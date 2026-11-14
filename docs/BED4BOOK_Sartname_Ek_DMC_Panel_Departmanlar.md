@@ -1,7 +1,7 @@
 # BED4BOOK — Şartname Eki S1: DMC Panelleri ve Departmanlar
 
 **Durum:** Taslak; Claude incelemesine tabidir. **Kapsam:** Ürün ve güvenlik şartnamesi; uygulama değişikliği değildir.  
-**Referans demo:** `src/domain/parties.js`, `src/domain/tenants.js`, `src/ui/v-hq.js`, `src/ui/v-common.js`, `src/ui/v-dmc.js`. Demo davranışı ile bu metin çelişirse **ürün sahibi kararları ve mevcut bağlayıcı BED4BOOK kuralları** geçerlidir.
+**Referans demo:** `src/domain/parties.js`, `src/domain/tenants.js`, `src/ui/v-hq.js`, `src/ui/v-common.js`, `src/ui/v-dmc.js` ve `src/domain/*`, `src/ui/*`, `src/updates/*`. Demo davranışı ile bu metin çelişirse **ürün sahibi kararları ve mevcut bağlayıcı BED4BOOK kuralları** geçerlidir.
 
 ## S1.1 Üç panel ve görünürlük sınırları
 1. **Operator / BED4BOOK:** Bütün DMC, alt acente, rezervasyon, finans ve sistem kayıtlarını, görev bazlı yetkilerle yönetir.
@@ -24,10 +24,10 @@ Operatör menüsü aşağıdaki departmanlar altında gruplanır; her ekranın g
 | **Operations** | Uçuş saatleriyle transferler, turlar, rehberlik, misafir listeleri, hatırlatmalar |
 | **Flight** | Net fare biletler; operatöre varsayılan açık, DMC'lere varsayılan kapalı |
 | **Finance** | Ledger, bakiyeler, kredi limitleri ve onayları, faturalar, para birimleri ve FX |
-| **Sales & Agencies** | DMC'ler, kullanıcılar, markup, CRM |
+| **Commercial** | DMC'ler, lisanslar/paketler, sözleşmeler, Legal, CRM, pazarlama/otel tanıtım anlaşmaları, duyurular |
 | **Integrations** | API, XML, kanal/tedarik bağlantıları, entegrasyon durumu |
 
-**Departmanlar dışında:** **Reports** ve **Management** bağımsız üst düzey menülerdir.
+**Departmanlar dışında:** **Reports** ve **Management** bağımsız üst düzey menülerdir. Management: kullanıcılar, departman yetki şablonları ve kullanıcı bazlı izinler, platform ayarları, marka/logo, onay kuyruğu dahil AI/agent merkezi, audit log.
 
 **Operations / Guiding:** Rehber listesi; rehberlerin turlara atanması; rehberlerin voucher üzerinden tur satışı; tur bazında voucher satışının Operations tarafından açılıp kapatılması. Kapalı turda yeni voucher satışı engellenir; önceki kayıtlar yetkili kullanıcıya izlenebilir kalır.
 
@@ -38,15 +38,15 @@ Operatör menüsü aşağıdaki departmanlar altında gruplanır; her ekranın g
 
 ## S1.3 DMC paneli
 DMC ana menüsü:
-- **My Products:** Kendi otellerini ve kontratlarını yükleme/yönetme; kendi ürünlerini BED4BOOK pazar yerine açma. Başka DMC'nin envanteri görünmez.
-- **Reservations:** Kendi rezervasyonları ve yetkili işlem akışları.
+- **Dashboard:** Kendi KPI'ları ve drill-down.\n- **My Products:** Kendi otellerini, kontratlarını, fiyat ve allotment girişlerini, SPO/EB/stop-sale durumlarını yükleme/yönetme; kendi ürünlerini BED4BOOK pazar yerine açma. Başka DMC'nin envanteri görünmez.
+- **Reservations:** Kendi rezervasyonları, satış ekranı ve yetkili işlem akışları.
 - **Operations:** Kendi transfer/tur/rehber operasyonları; sözleşme ve paket kapsamında.
 - **Finance:** Yalnızca kendi defteri/bakiyesi; kendi alt acentelerinin kredi limitleri, ödeme koşulları ve limit aşımı onayları.
-- **My Sub-agencies:** Alt acente oluşturma, açma/kapatma, profil, her alt acentenin görebileceği ürünler, markup.
-- **My Reports:** Yalnızca DMC kapsamındaki raporlar.
-- **Flight:** Ancak operatör etkinleştirmişse ve sözleşme/paket/rol kapsamı uygunsa görünür ve çalışır.
+- **My Sub-agencies:** Alt acente oluşturma, açma/kapatma, profil, her alt acentenin görebileceği ürünler, markup ve `can load products` anahtarı.
+- **Management:** Kendi kullanıcıları, kendi marka ve alan adı, yalnızca kendi audit kayıtları.\n- **Reports:** Yalnızca DMC kapsamındaki raporlar.
+- **HR:** Yalnızca operatör etkinleştirmişse, sadece DMC'nin kendi şirketi için.\n- **Flight:** Ancak operatör etkinleştirmişse ve sözleşme/paket/rol kapsamı uygunsa görünür ve çalışır.
 
-DMC kendi alt acentelerini yönetir; alt acente başka DMC'ye bağlanamaz. Alt acentenin görünür ürünleri DMC'nin izinli kapsamının alt kümesidir. DMC kendi marka/domain/e-posta kaynaklarını kullanabilir; BED4BOOK posta kutularını kullanamaz.
+Operatör yalnızca DMC oluşturur; demo içindeki doğrudan `Satış hesapları` kaldırılır. Tek çocuk türü `alt acente`dir; ayrı `alt DMC` türü yoktur. `can load products` yalnızca ilgili alt acenteye ürün yükleme izni verir ve ebeveynin sözleşme/ürün kapsamını aşamaz. DMC kendi alt acentelerini yönetir; alt acente başka DMC'ye bağlanamaz. Alt acentenin görünür ürünleri DMC'nin izinli kapsamının alt kümesidir. DMC kendi marka/domain/e-posta kaynaklarını kullanabilir; BED4BOOK posta kutularını kullanamaz.
 
 **Kabul kriterleri:** Tüm DMC menüleri sahiplik/kontrat/paket/rol ile filtrelenir; kendi ürününü pazar yerine açma mümkündür; alt acente ürün ve markup yetkisi yalnızca kendi ebeveynindedir.
 **Test ID:** S1-020 DMC menüsü; S1-021 My Products sahipliği; S1-022 alt acente ürün/markup izolasyonu; S1-023 DMC rapor/finans kapsamı; S1-024 Flight kapısı.
@@ -95,8 +95,54 @@ BED4BOOK yalnızca DMC master firmalarıyla ticari ilişki kurar. DMC hem satıc
 **Kabul kriterleri:** Gizli kimlikler tüm yüzeylerde gizli; BED4BOOK satıcı kimliği sabit; İngilizce sistem dili ve dört UI dili korunur; önceki kurallar bozulmaz.
 **Test ID:** S1-070 marketplace gizlilik; S1-071 proforma BED4BOOK; S1-072 dil ve sözleşme; S1-073 regresyon.
 
-## S1.9 Doğrulama ve teslim sınırı
-Bu görev **yalnızca bu yeni Markdown dosyasını** ekler; kod, migration, test, CI workflow, konfigürasyon veya canlı ortam değişmez. S1-001…S1-073 kimlikleri, sonraki implementasyon PR'larında otomatik test/manuel kabul senaryolarına bağlanacak gereksinim ID'leridir; bu doküman PR'ında çalıştırılmış test iddiası değildir. Claude, demo ile farkları, mevcut şartname uyumunu ve tenant/credit/onboarding köşe durumlarını inceleyip yorumlayacaktır. PR **draft** kalır; merge ve deploy yapılmaz.
+## S1.9 Operasyon, uçuş ve finans ayrıntıları
+**Operations:** Transfer ve güzergâhlarda uçuş varış/kalkış saatleri; turlar ve satılmış turların ek hizmetleri; rehber ürünleri alış/satış fiyatları, rehber listesi, tur ataması, voucher ile rehber satışı, tur bazında voucher satışını aç/kapat, rehber kasası, rehber/acente satış raporu, servis tedarikçilerine otomatik e-posta, giden e-postalar ve gelen bildirimler. Hatırlatmalar yalnızca e-posta ile gönderilir.
 
-**Kabul kriterleri:** Tek yeni dosya; taslak PR; Claude incelemesi; Issue #60 üzerinde `VERIFY S1 | PR=...` bildirimi.
+**Flight:** Ayrı departmanda net-fare bilet fiyat girişi, satış ve bilet yönetimi; DMC bazında operatör tarafından tek tıkla açılır, varsayılan kapalıdır.
+
+**Finance:** Tahsilatlar, tek fatura, ön ödeme ve bakiye blokajı, DMC ödemeleri, komisyon faturası ve mahsup, bankalar/ekstreler, ödeme onayları, alacak yaşlandırması ve e-posta hatırlatmaları, finans raporu ve bütçe. Ülkeye göre hesap planı ve vergi/sosyal güvenlik oranları parametreyle tanımlanır; Türkiye varsayılandır. **HR** giderler, maaş, sosyal güvenlik ve primleri kapsar; varsayılan kapalı, operatör DMC bazında açar, DMC yalnız kendi şirketini görür.
+
+**Kabul kriterleri:** Operasyon alt fonksiyonları tam; otomatik tedarikçi e-postaları yetkili alıcılara gider; uçuş ve HR bağımsız DMC kapıları; finans modülleri ve ülke parametreleri uygulanabilir.
+**Test ID:** S1-090 transfer/uçuş saatleri; S1-091 tur ve rehber voucher; S1-092 tedarikçi e-postaları; S1-093 net-fare Flight; S1-094 finans akışları; S1-095 HR ve ülke parametreleri.
+
+## S1.10 Ticari oranlar ve ödeme koşulları
+BED4BOOK hizmet bedeli **DMC bazında varsayılan %0**, BED4BOOK markup **DMC bazında varsayılan %0**; operatör her ikisini de geçerli herhangi bir değere değiştirebilir. Sözleşme oranları fiyat anlık görüntüsüne ve audit'e yansır. Operatörün DMC'ye ödeme varsayılanı **check-out tarihinden iki hafta sonraki ilk cuma**; her DMC sözleşmesinde ayrıca düzenlenebilir. Ön ödeme veya kredi modelinin seçimi iki kademeli kredi onay zincirini baypas edemez.
+
+**Kabul kriterleri:** Sıfır varsayılanlar; DMC bazında bağımsız düzenleme; sözleşmeye özgü ödeme günü; limit üstü rezervasyonun ebeveyn onayı.
+**Test ID:** S1-100 sıfır varsayılan; S1-101 DMC oran izolasyonu; S1-102 ödeme takvimi; S1-103 ledger/onay.
+
+## S1.11 Ortak çalışma alanı ve müdahale yetkileri
+Tüm panellerde bildirim zili, tek global arama, **My Work**, kayıtlı filtreler/raporlar, sütun seçimi, deep link ve ikinci ekran, tıklanabilir dashboard (detaya iniş, CSV, dönem karşılaştırması) bulunur; tüm sonuçlar tenant ve rol kapsamındadır. Tek rezervasyon ekranı misafirler, hizmet, fiyat, ödeme, iptal, belgeler, notlar ve geçmişi içerir. Rezervasyonu devralma, manuel fiyat düzeltme, ceza affı ve tedarikçi değiştirme **kullanıcı bazlı açık müdahale yetkileri** gerektirir ve audit'e kaydedilir; gizli tedarikçi kimliği DMC'ye açılmaz.
+
+**Kabul kriterleri:** Ortak gezinme ve rezervasyon ekranı; yetkisiz müdahale reddi; rapor/CSV izolasyonu.
+**Test ID:** S1-110 global arama ve bildirim; S1-111 My Work/filtreler; S1-112 booking tek ekran; S1-113 müdahale RBAC; S1-114 dashboard/CSV.
+
+## S1.12 Güvenlik, gizlilik ve üretim
+KVKK/GDPR için misafir verisine **veri kategorisi ve ülkeye göre tanımlanabilir saklama süreleri**, süre sonunda silme veya geri döndürülemez anonimleştirme, listelerde ve exportlarda alan bazlı maskeleme uygulanır; hukuki saklama yükümlülükleri ayrıca korunur. Operatör ve DMC adminleri için uygulama tabanlı **TOTP 2FA** zorunludur. Şifre sıfırlama yalnız yetkili admin üzerinden: operatör → DMC admini; DMC admini → kendi kullanıcıları; bu aşamada e-posta reset akışı yoktur. Her panel kendi kapsamına göre audit ekranı görür; support oturumları yalnız operatör audit'inde görünür. Üretim veritabanında **PITR ve günlük/haftalık yedekleme** ile geri yükleme doğrulaması zorunludur. Oturum **1 saat hareketsizlikte** sonlanır; aktif kullanıcı sayfa yenilemesinde çıkış yapmaz.
+
+**Kabul kriterleri:** KVKK/GDPR saklama/maskeleme; TOTP; hiyerarşik admin reset; audit izolasyonu; PITR ve yedek geri yükleme; 1 saat idle logout.
+**Test ID:** S1-120 retention/anonimleştirme; S1-121 maskeleme; S1-122 TOTP; S1-123 reset yetkisi; S1-124 audit; S1-125 PITR/backup; S1-126 oturum.
+
+## S1.13 Rebooking ve RateRelay (11 Kasım 2026 kesin kararları)
+Bu modüllerde **demo `u002e` referans değildir**; ana kaynak `docs/BED4BOOK_Rebooking_RateRelay_Teknik_Sartname.md` ve bu bölümün kesin kararlarıdır.
+- RateRelay teklifinin kazanabilmesi için güncel maliyete göre **en az 10 USD veya kur eşdeğeri net avantaj** gerekir. Yeni teklif mevcut en iyi geçerli tekliften **en az 10 USD eşdeğeri daha iyi** olmalıdır; eşit teklifler kabul edilmez. Verilmiş teklif geri çekilemez/değiştirilemez; yalnız operatör müdahale edebilir.
+- Katılımcı kaynak acenteyi, mevcut tedarikçiyi, diğer DMC'leri, teklifleri, teklif sayısını veya sıralamayı göremez. Gizlilik API, UI, export, bildirim ve audit yüzeylerinde korunur.
+- Rebooking geliri operatöre aittir; **DMC tarafından kullanılan Rebooking** gelirinde DMC ve operatör **%50/%50** paylaşır; **operatörün kendi yaptığı işlemde %100 operatör** payıdır.
+- Alıcı için satış fiyatı, rezervasyon numarası ve voucher **değişmez**.
+- **Sonraki faz fiyat benchmark:** Sadece aynı otel karşılaştırılır (ör. Rixos–Rixos), operatör marjı dahil edilir. Yetki verilmiş DMC yalnız **kendi sırasını ve en iyi fiyatı** görür, anlık yüzde indirim sunabilir; rakip kimlikleri ve teklif detayları açılmaz. Operatör DMC bazında etkinleştirir.
+- Mevcut kurallar: fiyat değişikliği **en geç 1 saat içinde canlıya yansır**; aynı otel rezervasyonları otomatik gruplanır; hatırlatmalar **yalnız e-posta** ile gönderilir.
+
+**Kabul kriterleri:** 10 USD eşikleri; teklif değişmezliği; kimlik gizliliği; gelir dağıtımı; alıcı kayıtlarının sabitliği; sonraki faz benchmark kapısı; fiyat canlılığı ve aynı otel gruplama.
+**Test ID:** S1-130 teklif eşikleri; S1-131 immutable bid; S1-132 anonimlik; S1-133 gelir payı; S1-134 alıcı sabitliği; S1-135 benchmark yetkisi; S1-136 fiyat 1 saat; S1-137 aynı otel grubu; S1-138 e-posta hatırlatma.
+
+## S1.14 Sonraki faz ve teslim
+PDF/fotoğraf kontrat okuma (OCR) **v1 kapsamı dışındadır**, sonraki faza aittir.
+
+**Kabul kriterleri:** OCR v1 kapsamına alınmaz; Rebooking ana şartnamesinin açık kararları bu PR'da güncellenir; yalnız doküman değişir.
+**Test ID:** S1-140 OCR kapsam dışı; S1-141 RateRelay şartname uyumu; S1-142 docs-only PR.
+
+## S1.15 Doğrulama ve teslim sınırı
+Bu görev **yalnızca bu ek Markdown dosyasını ve mevcut Rebooking/RateRelay şartnamesinin açık kararlar bölümünü** günceller; kod, migration, test, CI workflow, konfigürasyon veya canlı ortam değişmez. S1-001…S1-073 kimlikleri, sonraki implementasyon PR'larında otomatik test/manuel kabul senaryolarına bağlanacak gereksinim ID'leridir; bu doküman PR'ında çalıştırılmış test iddiası değildir. Claude, demo ile farkları, mevcut şartname uyumunu ve tenant/credit/onboarding köşe durumlarını inceleyip yorumlayacaktır. PR **draft** kalır; merge ve deploy yapılmaz.
+
+**Kabul kriterleri:** Yalnızca iki doküman; taslak PR; Claude incelemesi; Issue #60 üzerinde `VERIFY S1 | PR=...` bildirimi.
 **Test ID:** S1-080 docs-only diff; S1-081 draft PR; S1-082 Issue #60 doğrulama bildirimi.
