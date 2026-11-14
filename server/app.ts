@@ -14,6 +14,7 @@ import { FieldErrors, nightsBetween, validateGuest, validateNationalities, valid
 import { signQuote, verifyQuote } from "./quotes";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
+import { passwordResetRouter } from "./password-reset-routes";
 import { contractRouter } from "./contract-routes";
 import { contractImportRouter } from "./contract-import-routes";
 import { distributionRouter } from "./distribution-routes";
@@ -102,7 +103,7 @@ app.post("/api/auth/login", async (req, res, next) => {
     if (loginThrottled({ accountAndIp: recent.account_and_ip, ip: recent.ip, account: recent.account }))
       return res.status(429).json({ error: "TOO_MANY_LOGIN_ATTEMPTS" });
     const user = (await pool.query(
-      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, a.active AS agency_active
+      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, u.force_password_change, a.active AS agency_active
          FROM users u LEFT JOIN agencies a ON a.id = u.agency_id WHERE lower(u.email) = $1 LIMIT 1`, [email])).rows[0];
     const passwordOk = verifyPassword(password, user ? user.password_hash : DUMMY_HASH);
     const allowed = !!user && passwordOk && user.active && (!user.agency_id || user.agency_active);
@@ -112,7 +113,7 @@ app.post("/api/auth/login", async (req, res, next) => {
     const token = issueSession({ sub: user.id, role: user.role, agencyId: user.agency_id, ver: user.token_version }, sessionSecret());
     setSessionCookie(req, res, issueSession({ sub: user.id, role: user.role, agencyId: user.agency_id, ver: user.token_version,
       max: Math.floor(Date.now() / 1000) + BROWSER_SESSION_MAX_SECONDS }, sessionSecret()));
-    res.json({ token, tokenType: "Bearer", expiresIn: 28800, user: { id: user.id, email: user.email, role: user.role, agencyId: user.agency_id } });
+    res.json({ token, tokenType: "Bearer", expiresIn: 28800, user: { id: user.id, email: user.email, role: user.role, agencyId: user.agency_id, forcePasswordChange: user.force_password_change } });
   } catch (error) { next(error); }
 });
 
@@ -140,7 +141,7 @@ app.post("/api/auth/change-password", authenticate, async (req: AuthedRequest, r
     if (!user || !verifyPassword(currentPassword, user.password_hash))
       return res.status(401).json({ error: "INVALID_CURRENT_PASSWORD" });
     const updated = await pool.query(
-      "UPDATE users SET password_hash = $1, token_version = token_version + 1 WHERE id = $2 AND password_hash = $3",
+      "UPDATE users SET password_hash = $1, token_version = token_version + 1, force_password_change = false WHERE id = $2 AND password_hash = $3",
       [hashPassword(newPassword), req.auth!.sub, user.password_hash]);
     if (!updated.rowCount) return res.status(401).json({ error: "INVALID_CURRENT_PASSWORD" });
     res.json({ ok: true, sessionsRevoked: true });
@@ -159,6 +160,7 @@ app.get("/api/me", authenticate, (req: AuthedRequest, res) => {
   res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId });
 });
 
+app.use(passwordResetRouter);
 app.use(adminRouter);
 app.use(contractRouter);
 app.use(contractImportRouter);
