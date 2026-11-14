@@ -56,7 +56,7 @@ test("OW4: owner assistant tools are strictly read-only",{skip},async()=>{
   assert.ok(!tools.some(t=>["draftReply","changeBookingStatus","requestRefund"].includes(t.name)));
 });
 
-test("OW5: approval creation survives owner notification persistence failure",async()=>{
+test("OW5 approval creation survives owner notification persistence failure",async()=>{
   const {pgRunStore}=await import("../../server/ai/store");
   const approvalId="11111111-1111-4111-8111-111111111111";
   const queries:string[]=[];
@@ -81,7 +81,7 @@ test("OW5: approval creation survives owner notification persistence failure",as
   }finally{console.error=previous}
 });
 
-test("OW6: digest without AI_CENTER_URL omits link, retains pending approval",async()=>{
+test("OW6 digest without AI_CENTER_URL omits link, retains pending approval",async()=>{
   const prevUrl=process.env.AI_CENTER_URL,prevOwner=process.env.OWNER_EMAIL;
   delete process.env.AI_CENTER_URL;
   process.env.OWNER_EMAIL="owner@example.com";
