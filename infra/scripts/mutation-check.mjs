@@ -27,7 +27,7 @@ const M = [
   { id: "M5", what: "Back Office'i platform rolünden çıkar", expect: ["09", "11", "12"], edits: [["server/http.ts",
     "role === \"system_admin\" || role === \"back_office\";", "role === \"system_admin\";"]] },
   { id: "M6", what: "Aramaya envanter UPDATE'i ekle", expect: ["01"], edits: [["server/app.ts",
-    "    res.json({ results });", "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results });"]] },
+    "    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });", "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"]] },
   { id: "M7", what: "Stok güncellemesi başarısızsa başka fiyat planına geç", expect: ["14"], edits: [
     ["server/app.ts", "    if (updated.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");",
      "    if (updated.rowCount !== 1) {\n      const alt = await client.query(`UPDATE inventory_daily SET reserved = reserved + $3 WHERE id = (SELECT id FROM inventory_daily WHERE rate_plan_id <> $1 AND stay_date = $2::date AND allotment - reserved >= $3 ORDER BY price LIMIT 1) RETURNING id, price::text AS price`, [ratePlanId, date, rooms]);\n      if (alt.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");\n      updated.rows[0] = alt.rows[0];\n    }"],
