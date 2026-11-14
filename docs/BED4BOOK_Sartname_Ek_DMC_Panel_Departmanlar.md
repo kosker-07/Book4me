@@ -38,13 +38,16 @@ Operatör menüsü aşağıdaki departmanlar altında gruplanır; her ekranın g
 
 ## S1.3 DMC paneli
 DMC ana menüsü:
-- **Dashboard:** Kendi KPI'ları ve drill-down.\n- **My Products:** Kendi otellerini, kontratlarını, fiyat ve allotment girişlerini, SPO/EB/stop-sale durumlarını yükleme/yönetme; kendi ürünlerini BED4BOOK pazar yerine açma. Başka DMC'nin envanteri görünmez.
+- **Dashboard:** Kendi KPI'ları ve drill-down.
+- **My Products:** Kendi otellerini, kontratlarını, fiyat ve allotment girişlerini, SPO/EB/stop-sale durumlarını yükleme/yönetme; kendi ürünlerini BED4BOOK pazar yerine açma. Başka DMC'nin envanteri görünmez.
 - **Reservations:** Kendi rezervasyonları, satış ekranı ve yetkili işlem akışları.
 - **Operations:** Kendi transfer/tur/rehber operasyonları; sözleşme ve paket kapsamında.
 - **Finance:** Yalnızca kendi defteri/bakiyesi; kendi alt acentelerinin kredi limitleri, ödeme koşulları ve limit aşımı onayları.
 - **My Sub-agencies:** Alt acente oluşturma, açma/kapatma, profil, her alt acentenin görebileceği ürünler, markup ve `can load products` anahtarı.
-- **Management:** Kendi kullanıcıları, kendi marka ve alan adı, yalnızca kendi audit kayıtları.\n- **Reports:** Yalnızca DMC kapsamındaki raporlar.
-- **HR:** Yalnızca operatör etkinleştirmişse, sadece DMC'nin kendi şirketi için.\n- **Flight:** Ancak operatör etkinleştirmişse ve sözleşme/paket/rol kapsamı uygunsa görünür ve çalışır.
+- **Management:** Kendi kullanıcıları, kendi marka ve alan adı, yalnızca kendi audit kayıtları.
+- **Reports:** Yalnızca DMC kapsamındaki raporlar.
+- **HR:** Yalnızca operatör etkinleştirmişse, sadece DMC'nin kendi şirketi için.
+- **Flight:** Ancak operatör etkinleştirmişse ve sözleşme/paket/rol kapsamı uygunsa görünür ve çalışır.
 
 Operatör yalnızca DMC oluşturur; demo içindeki doğrudan `Satış hesapları` kaldırılır. Tek çocuk türü `alt acente`dir; ayrı `alt DMC` türü yoktur. `can load products` yalnızca ilgili alt acenteye ürün yükleme izni verir ve ebeveynin sözleşme/ürün kapsamını aşamaz. DMC kendi alt acentelerini yönetir; alt acente başka DMC'ye bağlanamaz. Alt acentenin görünür ürünleri DMC'nin izinli kapsamının alt kümesidir. DMC kendi marka/domain/e-posta kaynaklarını kullanabilir; BED4BOOK posta kutularını kullanamaz.
 
@@ -90,10 +93,10 @@ Operatör Management ekranında **satırlar modül, sütunlar paket, hücreler c
 **Test ID:** S1-060 marka/domain; S1-061 DMC e-posta izolasyonu; S1-062 kredi sözleşmesi; S1-063 support audit görünmezliği; S1-064 askıda bütün domainler kapalı.
 
 ## S1.8 Değişmez ürün sahibi kuralları ve dil
-BED4BOOK yalnızca DMC master firmalarıyla ticari ilişki kurar. DMC hem satıcı hem alıcı olabilir. Pazar yeri envanteri BED4BOOK'a aittir; dağıtımı, görünürlük kurallarını ve marjı operatör belirler. Alıcı DMC veya alt acente **başka DMC'nin/tedarikçinin kimliğini, net maliyetini, marjını ya da platform ücretini** öğrenemez. Alıcıya görünen sağlayıcı ve **proforma satıcısı BED4BOOK**'tur. DMC alt acentelerini kendisi açar ve yönetir; her alt acente yalnızca izinli ürünleri görür. Sistem içi adlar, tablo/kolonlar, API, audit olayları ve şablonlar **İngilizce**; arayüz varsayılan **İngilizce**, seçilebilir **TR/EN/AR/RU**. Sözleşme kullanıcının seçtiği dilde okunur. Bu ek, önceki bağlayıcı iş kurallarını yürürlükten kaldırmaz; çelişki uygulamadan önce ürün sahibi ve Claude incelemesinde çözülür.
+BED4BOOK yalnızca DMC master firmalarıyla ticari ilişki kurar. DMC hem satıcı hem alıcı olabilir. Pazar yeri envanteri BED4BOOK'a aittir; dağıtımı, görünürlük kurallarını ve marjı operatör belirler. Alıcı DMC veya alt acente **başka DMC'nin/tedarikçinin kimliğini, net maliyetini, marjını ya da platform ücretini** öğrenemez. Alıcıya görünen sağlayıcı ve **proforma satıcısı BED4BOOK**'tur. DMC alt acentelerini kendisi açar ve yönetir; her alt acente yalnızca izinli ürünleri görür. Sistem içi adlar, tablo/kolonlar, API, audit olayları ve şablonlar **İngilizce**; arayüz dili **kullanıcı profili → tarayıcı dili → İngilizce** önceliğiyle seçilir; **IP adresinden dil tespiti yapılmaz**. Desteklenen arayüz dilleri **TR/EN/AR/RU**; sözleşmeler ve diğer belgeler acentenin **`document_language`** ayarıyla hazırlanır. Bu ek, önceki bağlayıcı iş kurallarını yürürlükten kaldırmaz; çelişki uygulamadan önce ürün sahibi ve Claude incelemesinde çözülür.
 
 **Kabul kriterleri:** Gizli kimlikler tüm yüzeylerde gizli; BED4BOOK satıcı kimliği sabit; İngilizce sistem dili ve dört UI dili korunur; önceki kurallar bozulmaz.
-**Test ID:** S1-070 marketplace gizlilik; S1-071 proforma BED4BOOK; S1-072 dil ve sözleşme; S1-073 regresyon.
+**Test ID:** S1-070 marketplace gizlilik; S1-071 proforma BED4BOOK; S1-072 kullanıcı profili → tarayıcı → İngilizce fallback, IP tespiti yok, belgelerde acente `document_language`; S1-073 regresyon.
 
 ## S1.9 Operasyon, uçuş ve finans ayrıntıları
 **Operations:** Transfer ve güzergâhlarda uçuş varış/kalkış saatleri; turlar ve satılmış turların ek hizmetleri; rehber ürünleri alış/satış fiyatları, rehber listesi, tur ataması, voucher ile rehber satışı, tur bazında voucher satışını aç/kapat, rehber kasası, rehber/acente satış raporu, servis tedarikçilerine otomatik e-posta, giden e-postalar ve gelen bildirimler. Hatırlatmalar yalnızca e-posta ile gönderilir.
