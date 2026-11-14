@@ -121,7 +121,8 @@ test("DL2 voucher language follows document_language", {skip}, async () => {
   assert.ok(voucherText.includes("Booking No"),"en voucher label missing:\n"+voucherText);
 
   // set tr → voucher has TR strings
-  await request("PATCH","/api/admin/agencies/"+sa,a,{documentLanguage:"tr"});
+  const patchTr = await request("PATCH","/api/admin/agencies/"+sa,a,{documentLanguage:"tr"});
+  assert.equal(patchTr.status,200,JSON.stringify(patchTr.body));
   voucher = await pdfBytes(subA, "/api/agency/bookings/"+bookingId+"/voucher");
   voucherText = await pdfText(voucher);
   assert.ok(voucherText.includes("Konaklama Voucher'ı"),"tr voucher title missing:\n"+voucherText);
@@ -167,13 +168,18 @@ test("DL3 proforma language + seller hidden", {skip}, async () => {
   const approved = await request("PATCH","/api/backoffice/bookings/"+bookingId+"/status",a,{status:"approved"});
   assert.equal(approved.status,200,JSON.stringify(approved.body));
 
-  // proforma first issue → 201
-  const proformaRes = await fetch(base+"/api/agency/bookings/"+bookingId+"/proforma",{headers:{authorization:"Bearer "+subA}});
+  // proforma first issue in en → 201, assert EN label
+  let proformaRes = await fetch(base+"/api/agency/bookings/"+bookingId+"/proforma",{headers:{authorization:"Bearer "+subA}});
   assert.equal(proformaRes.status,201,"proforma first issue must be 201, got "+proformaRes.status);
-  const proformaBytes = Buffer.from(await proformaRes.arrayBuffer());
-  const proformaText = await pdfText(proformaBytes);
-  assert.ok(proformaText.includes("Proforma"),"proforma title missing:\n"+proformaText);
-  assert.ok(proformaText.includes("Kontrat tutarı"),"proforma TR label missing:\n"+proformaText);
+  let proformaText = await pdfText(Buffer.from(await proformaRes.arrayBuffer()));
   assert.ok(proformaText.includes("Contract amount"),"proforma EN label missing:\n"+proformaText);
   assert.ok(!proformaText.includes("DMC A"),"seller DMC name must not appear in proforma:\n"+proformaText);
+
+  // switch agency to tr → reissue proforma → assert TR label
+  const patchTr = await request("PATCH","/api/admin/agencies/"+sa,a,{documentLanguage:"tr"});
+  assert.equal(patchTr.status,200,JSON.stringify(patchTr.body));
+  proformaRes = await fetch(base+"/api/agency/bookings/"+bookingId+"/proforma",{headers:{authorization:"Bearer "+subA}});
+  assert.equal(proformaRes.status,200,"proforma reissue must be 200, got "+proformaRes.status);
+  proformaText = await pdfText(Buffer.from(await proformaRes.arrayBuffer()));
+  assert.ok(proformaText.includes("Kontrat tutarı"),"proforma TR label missing:\n"+proformaText);
 });
