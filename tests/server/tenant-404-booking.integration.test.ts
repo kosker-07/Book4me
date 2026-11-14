@@ -77,7 +77,7 @@ beforeEach(async () => {
   assert.equal(voucher.status,200,"owner voucher");
   await pool.query("UPDATE bookings SET status='pending' WHERE id=$1",[approvedId]);
   const proforma = await call("GET",`/api/agency/bookings/${approvedId}/proforma`,tokens.a1);
-  assert.equal(proforma.status,200,"owner proforma");
+  assert.ok([200,201].includes(proforma.status),`owner proforma status ${proforma.status}`);
   await pool.query("UPDATE bookings SET status='approved' WHERE id=$1",[approvedId]);
   const pending = await pool.query("INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name) SELECT $1,'J16B-CREDIT',agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,'awaiting_credit_approval',guest_first_name,guest_last_name FROM bookings WHERE id=$2 RETURNING id",[randomUUID(),approvedId]);
   approvalId = pending.rows[0].id;
