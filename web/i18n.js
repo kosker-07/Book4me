@@ -17,14 +17,86 @@ export const dictionaries = {
     "search.location": "Lokasyon / otel adı", "search.checkin": "Giriş tarihi", "search.checkout": "Çıkış tarihi", "search.rooms": "Oda ve misafirler", "search.nationality": "Ailenin milliyeti", "search.submit": "Otelleri ara", "search.adults": "Yetişkin", "search.children": "Çocuk", "search.addRoom": "Oda ekle", "search.noResults": "Bu koşullarda sonuç bulunamadı", "search.sort": "Sıralama", "search.price": "Fiyat",
     "nav.search": "Otel arama", "nav.bookings": "Rezervasyonlar", "nav.account": "Hesabım", "nav.dashboard": "Panel", "nav.hotels": "Oteller", "nav.markets": "Pazarlar", "nav.agencies": "Acenteler ve kullanıcılar", "nav.currencies": "Para birimleri ve kurlar", "nav.reports": "Raporlar", "nav.contract-import": "Sözleşme yükle",
     "top.appearance": "Görünüm", "top.system": "Sistemle Aynı", "top.day": "Gündüz", "top.night": "Gece"
+  },
+  ar: {
+    "login.eyebrow": "وصول آمن لشركاء الأعمال",
+    "login.title": "تسجيل دخول الشركاء",
+    "login.subtitle": "منصة BED4BOOK لبيع الفنادق بالجملة",
+    "login.email": "البريد الإلكتروني",
+    "login.password": "كلمة المرور",
+    "login.submit": "تسجيل الدخول",
+    "top.logout": "تسجيل الخروج",
+    "top.menu": "فتح القائمة",
+    "search.location": "الموقع / اسم الفندق",
+    "search.checkin": "تاريخ الوصول",
+    "search.checkout": "تاريخ المغادرة",
+    "search.rooms": "الغرف والضيوف",
+    "search.nationality": "جنسية العائلة",
+    "search.submit": "البحث عن الفنادق",
+    "search.adults": "البالغون",
+    "search.children": "الأطفال",
+    "search.addRoom": "إضافة غرفة",
+    "search.noResults": "لا توجد نتائج مطابقة",
+    "search.sort": "ترتيب حسب",
+    "search.price": "السعر",
+    "nav.search": "البحث عن الفنادق",
+    "nav.bookings": "الحجوزات",
+    "nav.account": "حسابي",
+    "nav.dashboard": "لوحة التحكم",
+    "nav.hotels": "الفنادق",
+    "nav.markets": "الأسواق",
+    "nav.agencies": "الوكالات والمستخدمون",
+    "nav.currencies": "العملات وأسعار الصرف",
+    "nav.reports": "التقارير",
+    "nav.contract-import": "رفع العقد",
+    "top.appearance": "المظهر",
+    "top.system": "النظام",
+    "top.day": "نهاري",
+    "top.night": "ليلي"
+  },
+  ru: {
+    "login.eyebrow": "БЕЗОПАСНЫЙ ДОСТУП B2B",
+    "login.title": "Вход для партнёров",
+    "login.subtitle": "BED4BOOK — оптовая платформа отелей",
+    "login.email": "Эл. почта",
+    "login.password": "Пароль",
+    "login.submit": "Войти",
+    "top.logout": "Выйти",
+    "top.menu": "Открыть меню",
+    "search.location": "Местоположение / название отеля",
+    "search.checkin": "Заезд",
+    "search.checkout": "Выезд",
+    "search.rooms": "Номера и гости",
+    "search.nationality": "Гражданство семьи",
+    "search.submit": "Найти отели",
+    "search.adults": "Взрослые",
+    "search.children": "Дети",
+    "search.addRoom": "Добавить номер",
+    "search.noResults": "По вашему запросу ничего не найдено",
+    "search.sort": "Сортировать по",
+    "search.price": "Цена",
+    "nav.search": "Поиск отелей",
+    "nav.bookings": "Бронирования",
+    "nav.account": "Мой аккаунт",
+    "nav.dashboard": "Панель управления",
+    "nav.hotels": "Отели",
+    "nav.markets": "Рынки",
+    "nav.agencies": "Агентства и пользователи",
+    "nav.currencies": "Валюты и курсы",
+    "nav.reports": "Отчёты",
+    "nav.contract-import": "Загрузить контракт",
+    "top.appearance": "Оформление",
+    "top.system": "Системная",
+    "top.day": "Дневная",
+    "top.night": "Ночная"
   }
 };
-export const supportedLanguages = ["en", "tr"];
-export const languageLabels = { en: "English", tr: "Türkçe" };
-export function browserLanguage(value = navigator.language) { return /^tr(?:-|$)/i.test(value) ? "tr" : "en"; }
+export const supportedLanguages = ["en", "tr", "ar", "ru"];
+export const languageLabels = { en: "English", tr: "Türkçe", ar: "العربية", ru: "Русский" };
+export function browserLanguage(value = globalThis.navigator?.language ?? "en") { const code = String(value ?? "").split(/[-_]/)[0].toLowerCase(); return supportedLanguages.includes(code) ? code : "en"; }
 let language = browserLanguage();
 let persistedLanguage = null;
-export function setLanguage(value) { language = supportedLanguages.includes(value) ? value : browserLanguage(); document.documentElement.lang = language; return language; }
+export function setLanguage(value) { language = supportedLanguages.includes(value) ? value : browserLanguage(); if (globalThis.document?.documentElement) { document.documentElement.lang = language; document.documentElement.dir = language === "ar" ? "rtl" : "ltr"; } return language; }
 export function getLanguage() { return language; }
 export function preferredLanguage(profileLanguage, browser = browserLanguage()) {
   return supportedLanguages.includes(profileLanguage) ? profileLanguage : browserLanguage(browser);
@@ -62,4 +134,4 @@ export function createLanguageSelector({ onChange, value = getLanguage() } = {})
   return select;
 }
 export function t(key) { return dictionaries[language][key] ?? dictionaries.en[key] ?? key; }
-export function equalKeys() { return Object.keys(dictionaries.en).sort().join("|") === Object.keys(dictionaries.tr).sort().join("|"); }
+export function equalKeys() { const keys = Object.keys(dictionaries.en).sort().join("|"); return supportedLanguages.every(code => Object.keys(dictionaries[code]).sort().join("|") === keys); }
