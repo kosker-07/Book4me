@@ -2,9 +2,11 @@ import { ratePlanTermsText } from "./rate-plan-terms";
 // BED4BOOK PDF voucher (Technical Specification §4.4).
 // Contains: booking number, hotel, stay dates, room/board, guest and operation notes.
 // No personal names, phone numbers or titles of company staff appear on the voucher.
+// J22: voucher fixed texts are printed in the agency's document language (docLang).
 import PDFDocument from "pdfkit";
 import { existsSync } from "node:fs";
 import { join, resolve as pathResolve } from "node:path";
+import { t, docLangOf } from "./documents-i18n";
 
 const FONT_REGULAR = join(__dirname, "assets", "fonts", "DejaVuSans.ttf");
 const FONT_BOLD = join(__dirname, "assets", "fonts", "DejaVuSans-Bold.ttf");
@@ -31,17 +33,22 @@ export interface VoucherData {
   operationNote: string | null;
   agencyName: string;
   issuedAt: Date;
+  /** Document language (en/tr/ar/ru). Defaults to "en". */
+  docLang?: string;
 }
 
 const trDate = (iso: string) => { const [y, m, d] = iso.split("-"); return `${d}.${m}.${y}`; };
 
 export function renderVoucher(v: VoucherData): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    const lang = docLangOf(v.docLang);
+    const L = (key: string, params?: Record<string, string>) => t(lang, key, params);
+
     const doc = new PDFDocument({
       size: "A4", margin: 50,
       info: {
-        Title: `BED4BOOK Voucher ${v.bookingNo}`,
-        Subject: `Accommodation voucher ${v.bookingNo}`,
+        Title: L("pdfTitleVoucher", { no: v.bookingNo }),
+        Subject: L("pdfSubjectVoucher", { no: v.bookingNo }),
         Author: "BED4BOOK",
         Keywords: `BED4BOOK voucher ${v.bookingNo}`,
         CreationDate: v.issuedAt
@@ -63,30 +70,33 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
       console.warn("BED4BOOK PDF logo missing:", logoPath);
       doc.font("bold").fontSize(26).fillColor("#000000").text("BED4BOOK");
     }
-    doc.font("regular").fontSize(10).text("Hotel Wholesale Platform · www.bed4book.com");
+    doc.font("regular").fontSize(10).text(L("headerLine"));
     doc.moveDown(1.5);
-    doc.font("bold").fontSize(16).text("Konaklama Voucher'ı / Accommodation Voucher");
+    doc.font("bold").fontSize(16).text(L("docTitleVoucher"));
     doc.moveDown(0.8);
 
     const occupancy = v.adults == null ? "—"
-      : `${v.adults} yetişkin / adults` + (v.children ? `, ${v.children} çocuk / children (${(v.childAges || []).join(", ")})` : "");
+      : `${v.adults} ${L("adults")}` + (v.children ? `, ${v.children} ${L("children")} (${(v.childAges || []).join(", ")})` : "");
     const rows: [string, string][] = [
-      ["Rezervasyon No / Booking No", v.bookingNo],
-      ["Durum / Status", v.status === "approved" ? "Onaylandı / Confirmed" : v.status],
-      ["Otel / Hotel", v.hotelName],
-      ["Konum / Location", v.hotelLocation],
-      ["Giriş / Check-in", trDate(v.checkIn)],
-      ["Çıkış / Check-out", trDate(v.checkOut)],
-      ["Gece / Nights", String(v.nights)],
-      ["Oda / Room", `${v.roomName} × ${v.rooms}`],
-      ["Pansiyon / Board", v.board],
-      ["İptal ve ödeme / Cancellation and payment", ratePlanTermsText(v.cancellationPolicy, v.paymentTerms)],
-      ["Misafir / Guest", v.guestName],
-      ["Kişi / Occupancy", occupancy],
-      ["Oda dağılımı / Per-room occupancy", v.roomOccupancies?.map((r, i) => `Oda ${i + 1}: ${r.adults} yetişkin, ${r.children} çocuk${r.children ? ` (${r.childAges.join(", ")})` : ""}`).join("\n") || "Eski rezervasyon / Legacy booking"],
-      ["Uyruk / Nationality", v.nationality || "—"],
-      ["Acente / Agency", v.agencyName],
-      ["Operasyon notu / Operation notes", v.operationNote || "—"]
+      [L("bookingNo"), v.bookingNo],
+      [L("status"), v.status === "approved" ? L("status") + " / Confirmed" : v.status],
+      [L("hotel"), v.hotelName],
+      [L("location"), v.hotelLocation],
+      [L("checkIn"), trDate(v.checkIn)],
+      [L("checkOut"), trDate(v.checkOut)],
+      [L("nights"), String(v.nights)],
+      [L("room"), `${v.roomName} × ${v.rooms}`],
+      [L("board"), v.board],
+      [L("cancellation"), ratePlanTermsText(v.cancellationPolicy, v.paymentTerms)],
+      [L("guest"), v.guestName],
+      [L("occupancy"), occupancy],
+      [L("perRoom"), v.roomOccupancies?.map((r, i) => {
+        const roomLabel = L("roomNo", { n: String(i + 1) });
+        return `${roomLabel}: ${r.adults} ${L("adults")}, ${r.children} ${L("children")}${r.children ? ` (${r.childAges.join(", ")})` : ""}`;
+      }).join("\n") || "Eski rezervasyon / Legacy booking"],
+      [L("nationality"), v.nationality || "—"],
+      [L("agency"), v.agencyName],
+      [L("operationNote"), v.operationNote || "—"]
     ];
     for (const [label, value] of rows) {
       const y = doc.y;
@@ -98,7 +108,7 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
 
     doc.moveDown(2);
     doc.font("regular").fontSize(8).fillColor("#000000")
-      .text(`Düzenlenme / Issued: ${v.issuedAt.toISOString().slice(0, 16).replace("T", " ")} UTC`, 50)
+      .text(`${L("issued")}: ${v.issuedAt.toISOString().slice(0, 16).replace("T", " ")} UTC`, 50)
       .text("BED4BOOK · www.bed4book.com · founder@bed4book.com");
     doc.end();
   });
