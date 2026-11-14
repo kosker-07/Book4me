@@ -93,7 +93,7 @@ jobs:
           curl -fsS "$BASE_URL/ready" | grep -q '"database":"up"'
       - name: Browser checks (login, admin pages, mobile menu)
         run: node tests/e2e/admin-login.e2e.mjs
-      - name: Server log
+      - name: J23 mobile 375x812 audit (observational; failures expected)\n        run: node tests/e2e/mobile-audit.e2e.mjs\n      - name: Upload J23 screenshots and per-page report\n        if: always()\n        uses: actions/upload-artifact@v4\n        with:\n          name: j23-mobile-audit\n          path: j23-screenshots/\n          if-no-files-found: warn\n      - name: Server log
         if: always()
         run: cat server.log || true
       - name: Upload failure screenshots
