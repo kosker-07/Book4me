@@ -92,6 +92,10 @@ M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], e
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
 
+M.push({ id: "M48", what: "F5 foreign DMC reset bypasses tenant check", expect: ["F5"], edits: [["server/password-reset-routes.ts",
+  'AND (u.agency_id=$2 OR (a.type=\'sub\' AND a.parent_agency_id=$2))',
+  'AND (u.agency_id IS NOT NULL)']] });
+
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
 const onlyArg = args[args.indexOf("--only") + 1];
