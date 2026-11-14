@@ -93,8 +93,8 @@ M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], e
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
 
 M.push({ id: "M49", what: "F6 DMC audit scope bypass", expect: ["F6"], edits: [["server/audit-read-routes.ts",
-  "AND l.agency_id=actor.agency_id",
-  "AND TRUE"]] });
+  "actor.role IN ('master_agency','sub_agency') AND (actor.agency_id=$1 OR (own.type='sub' AND own.parent_agency_id=$1)) AND l.agency_id=actor.agency_id",
+  "TRUE"]] });
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
