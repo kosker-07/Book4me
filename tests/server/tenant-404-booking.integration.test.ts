@@ -17,7 +17,7 @@ let approvedId: string, approvalId: string;
 const date = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 async function call(method: string, path: string, token: string, body?: unknown) {
   const response = await fetch(base + path, { method,
-    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    headers: { authorization: "Bearer " + token, "content-type": "application/json", ...(path === "/api/agency/bookings" ? { "Idempotency-Key": randomUUID() } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body) });
   const raw = await response.text();
   let parsed: unknown;
