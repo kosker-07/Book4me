@@ -92,6 +92,10 @@ M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], e
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
 
+M.push({ id: "M50", what: "F4 privileged login bypasses TOTP", expect: ["F4"], edits: [["server/app.ts",
+  'if (["system_admin","back_office","master_agency"].includes(user.role)) return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,challenge:issueTotpChallenge(user.id,user.token_version)});',
+  'if (false) return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,challenge:issueTotpChallenge(user.id,user.token_version)});']] });
+
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
 const onlyArg = args[args.indexOf("--only") + 1];
