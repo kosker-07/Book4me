@@ -69,7 +69,7 @@ beforeEach(async () => {
   const book = await call("POST","/api/agency/bookings",tokens.a1,{
     quoteId:quotes[0].quoteId,guest,otherGuests:[{firstName:"Other",lastName:"Guest",type:"adult",nationality:"TR"}]});
   assert.equal(book.status,201,JSON.stringify(book));
-  approvedId = (book.body as any).bookingId;
+  approvedId = (book.body as any).id;
   assert.ok(approvedId);
   await pool.query("UPDATE bookings SET status='approved' WHERE id=$1",[approvedId]);
   // Existing voucher/proforma routes must be functional for the owner.
