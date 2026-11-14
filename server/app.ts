@@ -14,6 +14,7 @@ import { FieldErrors, nightsBetween, validateGuest, validateNationalities, valid
 import { signQuote, verifyQuote } from "./quotes";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
+import { totpRouter,issueTotpChallenge } from "./totp-routes";
 import { contractRouter } from "./contract-routes";
 import { contractImportRouter } from "./contract-import-routes";
 import { distributionRouter } from "./distribution-routes";
@@ -102,13 +103,14 @@ app.post("/api/auth/login", async (req, res, next) => {
     if (loginThrottled({ accountAndIp: recent.account_and_ip, ip: recent.ip, account: recent.account }))
       return res.status(429).json({ error: "TOO_MANY_LOGIN_ATTEMPTS" });
     const user = (await pool.query(
-      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, a.active AS agency_active
+      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, u.totp_enabled, a.active AS agency_active
          FROM users u LEFT JOIN agencies a ON a.id = u.agency_id WHERE lower(u.email) = $1 LIMIT 1`, [email])).rows[0];
     const passwordOk = verifyPassword(password, user ? user.password_hash : DUMMY_HASH);
     const allowed = !!user && passwordOk && user.active && (!user.agency_id || user.agency_active);
     await pool.query("INSERT INTO login_attempts(email_lower, ip, success) VALUES ($1,$2,$3)", [email, ip, allowed]);
     if (!allowed) return res.status(401).json({ error: "INVALID_CREDENTIALS" });
     await audit(pool, user.id, user.agency_id, "auth.login", "user", user.id);
+    if (["system_admin","back_office","master_agency"].includes(user.role)) return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,challenge:issueTotpChallenge(user.id,user.token_version)});
     const token = issueSession({ sub: user.id, role: user.role, agencyId: user.agency_id, ver: user.token_version }, sessionSecret());
     setSessionCookie(req, res, issueSession({ sub: user.id, role: user.role, agencyId: user.agency_id, ver: user.token_version,
       max: Math.floor(Date.now() / 1000) + BROWSER_SESSION_MAX_SECONDS }, sessionSecret()));
@@ -159,6 +161,7 @@ app.get("/api/me", authenticate, (req: AuthedRequest, res) => {
   res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId });
 });
 
+app.use(totpRouter);
 app.use(adminRouter);
 app.use(contractRouter);
 app.use(contractImportRouter);
