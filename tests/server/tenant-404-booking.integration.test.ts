@@ -67,7 +67,7 @@ beforeEach(async () => {
   const guest = {firstName:"Tenant",lastName:"Owner",adults:2,children:0,childAges:[],
     email:"tenant@example.com",phone:"+90 555 111 22 33",nationality:"TR"};
   const book = await call("POST","/api/agency/bookings",tokens.a1,{
-    quoteId:quotes[0].quoteId,guest,otherGuests:[{firstName:"Other",lastName:"Guest",type:"adult",nationality:"TR"}]});
+    quoteId:quotes[0].quoteId,guest,operationNote:"J16b fixture booking",otherGuests:[{firstName:"Other",lastName:"Guest",type:"adult",nationality:"TR"}]});
   assert.equal(book.status,201,JSON.stringify(book));
   approvedId = (book.body as any).id;
   assert.ok(approvedId);
