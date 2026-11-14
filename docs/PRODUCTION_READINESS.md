@@ -72,3 +72,63 @@ Proforma must show the authorized **BED4BOOK issuing legal entity** (registered 
 
 ## 8. Current staging evidence (read-only snapshot, 14 Nov 2026)
 Railway project `BED4BOOK`, staging services `bed4book-api` and `Postgres`. PG volume `postgres-volume`: provisioned 5,000 MB; sampled disk usage ~0.180 GB. Staging API variable inventory lacks `ANTHROPIC_API_KEY`, `AI_WORKER`, `MAIL_WORKER`, `RESEND_WEBHOOK_SECRET`, `MAIL_FROM_ADDRESS`, `PUBLIC_BASE_URL`, `REMINDER_WORKER`, `PGPOOL_MAX` (after #65; current base still uses `DB_POOL_MAX`; defaults may apply). These are observations, **not instructions to set variables**. Backup enablement remains unverified and is a pre-live blocker; the staging Postgres image is version 16. The proforma issuer-data entry point is also unverified and a pre-live blocker.
+
+## 9. Production restore procedure
+
+### 9.1 Restore from Railway backup
+If a Railway automated backup/snapshot exists:
+1. Open the Railway project dashboard → PostgreSQL service → Backups tab.
+2. Select the backup to restore (by timestamp).
+3. Click **Restore** and choose a new PostgreSQL service (do not overwrite production).
+4. Record: backup timestamp, PostgreSQL version, backup size, checksum, restore start/end time.
+5. Run smoke checks (section 9.3) against the restored service.
+6. If smoke checks pass, update production connection string to point to the restored service only with explicit owner approval.
+
+### 9.2 Restore from pg_dump into a new DB
+Use the same drill as CI (`infra/scripts/backup-restore-drill.sh`):
+```bash
+SOURCE_URL=postgres://user:pass@host:5432/bed4book \
+ADMIN_URL=postgres://user:pass@host:5432/postgres \
+RESTORE_DB=bed4book_restore_production \
+infra/scripts/backup-restore-drill.sh
+```
+1. Dump the source database with `pg_dump --format=custom --no-owner`.
+2. Record dump sha256 and byte size.
+3. Create a new empty database on the same server.
+4. Restore with `pg_restore --no-owner --exit-on-error`.
+5. Run fingerprint comparison (row counts per public table + checksums for bookings, inventory_daily, booking_nights, users, booking_no_seq).
+6. If fingerprints match, the restore is valid.
+
+### 9.3 Smoke checks after restore
+Run against the restored database (read-only):
+- `GET /ready` → `{"database":"up"}`
+- Row counts: `SELECT count(*) FROM agencies; SELECT count(*) FROM hotels; SELECT count(*) FROM bookings;`
+- Latest booking exists and status is one of: draft, pending, approved, cancelled
+- Voucher generation for an approved booking returns `%PDF-`
+- No oversell: `SELECT rate_plan_id, stay_date, sum(reserved) FROM inventory_daily GROUP BY rate_plan_id, stay_date HAVING sum(reserved) > max(allotment)` returns zero rows
+
+### 9.4 RTO / RPO targets (owner to confirm)
+
+| Metric | Target | Notes |
+|--------|--------|-------|
+| RPO | ≤ 24 h | Maximum acceptable data loss; daily backup required |
+| RTO | ≤ 2 h | Maximum acceptable downtime from incident declaration to service restored |
+
+### 9.5 Drill log template
+
+| Field | Value |
+|-------|-------|
+| Drill date | |
+| Drill type | Railway backup / pg_dump |
+| Source DB | |
+| Restore DB name | |
+| Backup timestamp | |
+| PostgreSQL version | |
+| Backup size | |
+| Backup sha256 | |
+| Restore start | |
+| Restore end | |
+| Fingerprint match | yes / no |
+| Smoke checks pass | yes / no |
+| Issues | |
+| Owner approval | |
