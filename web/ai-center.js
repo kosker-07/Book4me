@@ -5,6 +5,8 @@ export async function aiCenter({view,api,message,session,errText}) {
   const add=(parent,tag,text)=>{const e=node(tag,text);parent.append(e);return e};
   const button=(parent,text,fn)=>{const e=add(parent,'button',text);e.type='button';e.addEventListener('click',fn);return e};
   const canWrite=session.user?.role==='system_admin';
+  // S1 / D1: back_office may approve AI actions even though it may not write agent configuration.
+  const canApprove=['system_admin','back_office'].includes(session.user?.role);
   const tabs=add(root,'div');tabs.className='tabs';
   const body=add(root,'div');
   const error=e=>message(errText(e));
@@ -19,7 +21,7 @@ export async function aiCenter({view,api,message,session,errText}) {
       const enabled=add(section,'input');enabled.type='checkbox';enabled.checked=a.enabled;enabled.disabled=!canWrite;
       const model=add(section,'input');model.value=a.model;model.disabled=!canWrite;model.setAttribute('aria-label','Model');
       const budget=add(section,'input');budget.type='number';budget.min='0';budget.max='5000000';budget.value=a.daily_token_budget;budget.disabled=!canWrite;budget.setAttribute('aria-label','Daily token budget');
-      if(canWrite)button(section,'Save',async()=>{try{await api('/api/ai/agents/'+encodeURIComponent(a.id),{method:'PATCH',body:{enabled:enabled.checked,model:model.value,daily_token_budget:Number(budget.value)}});message('Saved');await agents();}catch(e){error(e)}});
+      if(canWrite)button(section,'Save',async()=>{try{await api('/api/ai/agents/'+encodeURIComponent(a.id),{method:'PATCH',body:{enabled:enabled.checked,model:model.value,daily_token_budget:Number(budget.value)}});message('Saved');await agents();}catch(e){error(e)}}).dataset.testid='ai-agent-save';
     }
     // PR-F supplies the optional owner-only chat widget; keep PR-D independently deployable.
     if(canWrite){
@@ -35,9 +37,9 @@ export async function aiCenter({view,api,message,session,errText}) {
       const heading=add(section,'h3',a.agent_id+' · '+a.risk.toUpperCase());heading.className=a.risk==='high'?'ai-risk-high':'ai-risk-medium';
       add(section,'p',a.summary);
       add(section,'p','Amount: '+(a.amount_eur??'—')+' EUR · '+a.created_at);
-      if(canWrite)for(const decision of ['approve','reject'])button(section,decision==='approve'?'Approve':'Reject',async()=>{
+      if(canApprove)for(const decision of ['approve','reject']){const b=button(section,decision==='approve'?'Approve':'Reject',async()=>{
         try{await api('/api/ai/approvals/'+a.id+'/'+decision,{method:'POST',body:{}});await approvals()}catch(e){error(e)}
-      });
+      });b.dataset.testid='ai-'+decision}
     }
   }
   async function runs(){
