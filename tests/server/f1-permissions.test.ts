@@ -21,7 +21,7 @@ test("F1 permissions: package module off closes an otherwise allowed module", ()
 
 test("F1 permissions: role template bounds the user and a denial always wins", () => {
   assert.equal(effectivePermission("hotel", perm({ roleTemplate: [] })), false, "no template row means no access");
-  assert.equal(effectivePermission("hotel", perm({ roleTemplate: [], userPermission: true })), true, "a grant widens the template");
+  assert.equal(effectivePermission("hotel", perm({ roleTemplate: [], userPermission: true })), false, "a grant cannot exceed the role template");
   assert.equal(effectivePermission("hotel", perm({ userPermission: false })), false, "a denial narrows it");
 });
 
@@ -41,4 +41,5 @@ test("F1 permissions: fromRow fails closed and keeps Flight toggle-gated off by 
   assert.equal(fromRow({ ...base, module: "flight", agency_toggle: true }), true);
   assert.equal(fromRow({ ...base, module: "hotel", agency_toggle: null, user_permission: false }), false);
   assert.equal(fromRow({ ...base, module: "hotel", agency_toggle: null, in_contract: false }), false);
+  assert.equal(fromRow({ ...base, module: "hotel", agency_toggle: null, role_allows: false, user_permission: true }), false, "a grant cannot exceed the role template");
 });

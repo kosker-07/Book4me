@@ -107,6 +107,12 @@ M.push({ id: "M51", what: "F1 contract scope intersection dropped", expect: ["F1
 M.push({ id: "M52", what: "F2 package module matrix ignored by the resolver", expect: ["F2"], edits: [["server/permissions.ts",
   "  return r.in_contract && r.package_enabled && roleAllows && toggleEnabled;",
   "  return r.in_contract && roleAllows && toggleEnabled;"]] });
+M.push({ id: "M57", what: "F1 user grant widens the role template (S1.6 boundary)", expect: ["F1"], edits: [["server/permissions.ts",
+  "  const roleAllows = inRole;",
+  "  const roleAllows = i.userPermission === true ? true : inRole;"],
+  ["server/permissions.ts",
+  "  const roleAllows = r.role_allows;",
+  "  const roleAllows = userPermission === true ? true : r.role_allows;"]] });
 
 M.push({ id: "M53", what: "F3 canLoadProducts ignored when patching an alt acente", expect: ["F3"], edits: [["server/dmc-routes.ts",
   "can_load_products=CASE WHEN $6::boolean IS NULL THEN can_load_products ELSE $6 END,",

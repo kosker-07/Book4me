@@ -535,11 +535,11 @@ adminRouter.put("/api/admin/packages/:id/modules", authenticate, roles("system_a
   res.json({ id, modules: out });
 }));
 
-// F2 (S1.6, S1-013): operator per-agency module toggle. Flight/HR/benchmark default to off; the resolver
-// treats an absent row for a non-gated module as open. master_agency may only toggle its own sub-agencies.
-adminRouter.put("/api/admin/agencies/:id/modules", ...managers, h(async (req, res) => {
+// F2 (S1.3, S1.6, S1-013): operator per-agency module toggle, operator role only. Flight/HR/benchmark
+// default to off; the resolver treats an absent row for a non-gated module as open. A DMC (master_agency)
+// may never widen its own or its sub-agencies' scope, so the route stays platform-only.
+adminRouter.put("/api/admin/agencies/:id/modules", authenticate, roles("system_admin","back_office"), h(async (req, res) => {
   const id = uuidParam(req), entries = moduleToggles(req.body);
-  if (req.auth!.role === "master_agency") await hierarchyAgency(req, id);
   const out = await withTransaction(async client => {
     if (!(await client.query("SELECT 1 FROM agencies WHERE id = $1", [id])).rows[0]) throw httpError(404, "NOT_FOUND");
     for (const [module, enabled] of entries)
