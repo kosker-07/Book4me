@@ -32,17 +32,18 @@ beforeEach(async()=>{
  hotelA=(hA.body as any).id;hotelB=(hB.body as any).id;
  const room=await call("POST",`/api/admin/hotels/${hotelB}/rooms`,tB,{name:"Standard",maxAdults:2,maxChildren:0});
  assert.equal(room.status,201);roomB=(room.body as any).id;
- const plan=await call("POST",`/api/admin/rooms/${roomB}/rate-plans`,tB,{boardName:"RO",currency:"EUR",cancellationPolicy:{type:"non_refundable"},paymentTerms:{type:"prepayment"}});
- if(plan.status===201)planB=(plan.body as any).id;
- const contract=await call("POST",`/api/admin/hotels/${hotelB}/contracts`,tB,{name:"J16 Contract",currency:"EUR",validFrom:"2026-01-01",validTo:"2027-12-31"});
- if(contract.status===201)contractB=(contract.body as any).id;
+ const terms={cancellationPolicy:{freeUntilDays:7,penaltyType:"nights",penaltyValue:1,noShowPenaltyType:"nights",noShowPenaltyValue:1},paymentTerms:{dueDaysBeforeCheckIn:7},salesConditions:{}};
+ const plan=await call("POST",`/api/admin/rooms/${roomB}/rate-plans`,tB,{boardName:"RO",currency:"EUR",...terms});
+ assert.equal(plan.status,201,JSON.stringify(plan));planB=(plan.body as any).id;
+ const contract=await call("POST",`/api/admin/hotels/${hotelB}/contracts`,tB,{code:"J16C_"+randomUUID().slice(0,8).toUpperCase(),name:"J16 Contract",currency:"EUR",validFrom:"2026-01-01",validTo:"2027-12-31",sellerLegalName:"J16 B Seller Ltd",status:"draft"});
+ assert.equal(contract.status,201,JSON.stringify(contract));contractB=(contract.body as any).id;
 });
 const routes=[
  {method:"GET",route:"/api/admin/hotels/:id",id:()=>hotelB},
  {method:"PATCH",route:"/api/admin/hotels/:id",id:()=>hotelB,body:{name:"Updated"}},
  {method:"POST",route:"/api/admin/hotels/:id/rooms",id:()=>hotelB,body:{name:"Suite",maxAdults:2,maxChildren:0}},
  {method:"PATCH",route:"/api/admin/rooms/:id",id:()=>roomB,body:{name:"Updated"}},
- {method:"POST",route:"/api/admin/rooms/:id/rate-plans",id:()=>roomB,body:{boardName:"RO",currency:"EUR",cancellationPolicy:{type:"non_refundable"},paymentTerms:{type:"prepayment"}}},
+ {method:"POST",route:"/api/admin/rooms/:id/rate-plans",id:()=>roomB,body:{boardName:"RO",currency:"EUR",...terms}},
  {method:"GET",route:"/api/admin/hotels/:id/contracts",id:()=>hotelB},
  {method:"GET",route:"/api/admin/contracts/:id",id:()=>contractB},
  {method:"PATCH",route:"/api/admin/contracts/:id",id:()=>contractB,body:{name:"Updated"}}
