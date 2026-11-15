@@ -13,7 +13,7 @@
 // matches the code exactly once). --unit-only needs no database: it runs only the unit test files and checks
 // the mutations that a unit test must catch (M2, M3, M8, M10, M19); the others are reported as not verifiable. Exit code 0 only when every mutation was caught and all files restored.
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 const M = [
   { id: "M1", what: "İptal/ret stok iadesini kaldır", expect: ["11", "12"], edits: [["server/booking-transition.ts",
@@ -122,55 +122,23 @@ M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expe
     'const centerUrl=process.env.AI_CENTER_URL?.trim();',
     'const centerUrl=process.env.AI_CENTER_URL?.trim()||"https://aget.bed4book.com";']] });
 
-// CI-2: every mutation declares the test files that can detect it.
-// Keep this mapping explicit: new IDs must be assigned before CI can pass.
-const TESTS_BY_ID = {
-  M1:["tests/server/booking.integration.test.ts"],M2:["tests/server/rules.test.ts"],M3:["tests/server/rules.test.ts"],
-  M4:["tests/server/booking.integration.test.ts"],M5:["tests/server/booking.integration.test.ts"],
-  M6:["tests/server/booking.integration.test.ts"],M7:["tests/server/booking.integration.test.ts"],
-  M8:["tests/server/rules.test.ts"],M9:["tests/server/booking.integration.test.ts"],
-  M10:["tests/server/rules.test.ts"],M11:["tests/server/booking.integration.test.ts"],
-  M12:["tests/server/booking.integration.test.ts"],M13:["tests/server/booking.integration.test.ts"],
-  M14:["tests/server/booking.integration.test.ts"],M15:["tests/server/security.test.ts"],
-  M16:["tests/server/security.test.ts"],M17:["tests/server/booking.integration.test.ts"],
-  M18:["tests/server/booking.integration.test.ts"],M19:["tests/server/rules.test.ts"],
-  M20:["tests/server/booking.integration.test.ts"],M21:["tests/server/booking.integration.test.ts"],
-  M22:["tests/server/booking.integration.test.ts"],M23:["tests/server/booking.integration.test.ts"],
-  M24:["tests/server/booking.integration.test.ts"],M25:["tests/server/booking.integration.test.ts"],
-  M26:["tests/server/booking.integration.test.ts"],M27:["tests/server/booking.integration.test.ts"],
-  M31:["tests/server/booking.integration.test.ts"],M32:["tests/server/booking.integration.test.ts"],
-  M34:["tests/server/booking.integration.test.ts"],M35:["tests/server/booking.integration.test.ts"],
-  M36:["tests/server/security.test.ts"],M37:["tests/server/booking.integration.test.ts"],
-  M38:["tests/server/booking.integration.test.ts"],M40:["tests/server/booking.integration.test.ts"],
-  M42:["tests/server/booking.integration.test.ts"],M43:["tests/server/booking.integration.test.ts"],
-  M44:["tests/server/booking.integration.test.ts"],M45:["tests/server/booking.integration.test.ts"],
-  M49:["tests/server/booking.integration.test.ts"]
-};
-const ALL_SERVER_TESTS = readdirSync("tests/server").filter(f => f.endsWith(".test.ts")).map(f => "tests/server/" + f);
-for (const m of M) {
-  // Conservative until exact detecting-file ownership is proven; never trade mutation coverage for speed.
-  m.tests = [...new Set([...(TESTS_BY_ID[m.id] || []), ...ALL_SERVER_TESTS])];
-  if (!Array.isArray(m.tests) || !m.tests.length || m.tests.some(f => !f.startsWith("tests/server/"))) {
-    throw new Error(`Missing tests: [...] declaration for ${m.id}`);
-  }
-  for (const f of m.tests) if (!readFileSync(f, "utf8")) throw new Error(`Empty test file ${f}`);
-}
-
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
 const skipFinal = args.includes("--skip-final");
 if (args.includes("--list-json")) { console.log(JSON.stringify(M.map(m => m.id))); process.exit(0); }
-if (args.includes("--plan-json")) { console.log(JSON.stringify(M.map(m => ({id:m.id,tests:m.tests,files:[...new Set(m.edits.map(e=>e[0]))]})))); process.exit(0); }
-const affectedIndex = args.indexOf("--affected");
-if (affectedIndex !== -1 && (!args[affectedIndex+1] || args[affectedIndex+1].startsWith("--"))) throw new Error("--affected requires base SHA");
-const changed = affectedIndex === -1 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedIndex+1],"HEAD"],{encoding:"utf8"}).trim().split("\n").filter(Boolean));
+const affectedAt = args.indexOf("--affected");
+if (affectedAt !== -1 && (!args[affectedAt+1] || args[affectedAt+1].startsWith("--"))) throw Error("--affected requires base SHA");
+const changed = affectedAt < 0 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedAt+1],"HEAD"],{encoding:"utf8"}).trim().split("\n").filter(Boolean));
 const onlyArg = args[args.indexOf("--only") + 1];
 const candidates = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
 const selected = changed === null ? candidates : candidates.filter(m =>
-  changed.has("infra/scripts/mutation-check.mjs") ||
-  m.edits.some(e => changed.has(e[0])) || m.tests.some(t => changed.has(t))
+  changed.has("infra/scripts/mutation-check.mjs") || m.edits.some(e => changed.has(e[0])) ||
+  changed.has("tests/server/booking.integration.test.ts") ||
+  changed.has("tests/server/v1-flows.test.ts") ||
+  changed.has("tests/server/rules.test.ts") ||
+  changed.has("tests/server/security.test.ts")
 );
-console.log(`AFFECTED: ${selected.length} / ${candidates.length} mutations (${selected.map(m=>m.id).join(",") || "0 affected — PASS"})`);
+console.log(`AFFECTED: ${selected.length}/${candidates.length} [${selected.map(m=>m.id).join(",") || "0 affected — PASS"}]`);
 if (!selected.length) process.exit(0);
 const files = [...new Set(M.flatMap(m => m.edits.map(e => e[0])))];
 
@@ -218,10 +186,10 @@ function setupDatabase() {
 }
 
 /** Runs the server test suite; returns the ids of failed tests (first word of the test name) and full names. */
-function runTests(testFiles = null) {
+function runTests() {
   const cmd = unitOnly
     ? ["tsx", ["--test", "--test-concurrency=1", "--test-reporter=tap", "tests/server/rules.test.ts", "tests/server/security.test.ts"]]
-    : testFiles ? ["npx", ["tsx","--test","--test-concurrency=1","--test-reporter=tap",...testFiles]] : ["npm", ["run", "test:server"]];
+    : ["npm", ["run", "test:server"]];
   const r = spawnSync(cmd[0], cmd[1], {
     encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
     env: unitOnly ? { ...process.env, DATABASE_URL: "", CI: "", NODE_ENV: "test" }
@@ -255,7 +223,7 @@ for (const m of selected) {
     touched = apply(m);
     if (dryRun) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | (dry run) | patch applies |`); continue; }
     if (unitOnly && !m.unit) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | — | DOĞRULANAMADI (veritabanlı test gerekli) |`); continue; }
-    const r = runTests(unitOnly ? null : m.tests);
+    const r = runTests();
     const red = unitOnly ? r.names : [...r.failed];
     const caught = unitOnly ? m.unit.every(u => r.names.some(n => n.startsWith(u))) : m.expect.every(e => r.failed.has(e));
     allOk &&= caught;
