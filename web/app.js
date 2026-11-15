@@ -993,6 +993,11 @@ function search() {
         childAges: [...r.ages],
       })),
       nationalities: nats,
+      location: String(f.get("location") || "")
+        .trim()
+        .slice(0, 100),
+      limit: 50,
+      page: 1,
     };
     const result = $("searchResults");
     result.replaceChildren(
@@ -1005,6 +1010,7 @@ function search() {
         body: searchRequest,
       });
       offers = Array.isArray(data.results) ? data.results : [];
+      searchPagination = data.pagination || null;
       renderOffers(String(f.get("location") || ""));
     } catch (err) {
       result.replaceChildren(node("div", "Arama başarısız.", "card"));
@@ -1035,6 +1041,24 @@ function renderNats(root) {
   inp.placeholder = "TR";
   grid.append(f);
   root.append(grid);
+}
+
+let searchPagination = null;
+async function loadMoreOffers() {
+  if (!searchPagination?.hasMore) return;
+  const next = searchPagination.page + 1;
+  const data = await api("/api/agency/searches", {
+    method: "POST",
+    body: { ...searchRequest, page: next },
+  });
+  const seen = new Set(offers.map((o) => o.quoteId));
+  for (const offer of data.results || [])
+    if (!seen.has(offer.quoteId)) {
+      offers.push(offer);
+      seen.add(offer.quoteId);
+    }
+  searchPagination = data.pagination || null;
+  renderOffers("");
 }
 
 function renderOffers(initial = "") {
@@ -1098,6 +1122,21 @@ function renderOffers(initial = "") {
   filters.append(controls);
   const list = el("div");
   root.append(filters, list);
+if (searchPagination?.hasMore)
+    root.append(
+      btn(
+        "Daha fazla göster",
+        async () => {
+          try {
+            await loadMoreOffers();
+          } catch (e) {
+            fail(e);
+          }
+        },
+        false,
+        "search-load-more",
+      ),
+    );
   function paint() {
     list.replaceChildren();
     const q = location
@@ -1597,7 +1636,7 @@ async function hotelDetail(id) {
     ]);
     const roomActions = el("div", { cls: "actions" }, [
       btn(
-        "Düzenle",
+        "Odayı düzenle",
         () => {
           clear();
           view().append(
