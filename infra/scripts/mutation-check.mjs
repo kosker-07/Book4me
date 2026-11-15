@@ -104,7 +104,7 @@ M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], e
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
 
-M.push({ id: "M53", what: "Force-password-change guard also blocks sign-out", expect: ["F5-logout"], edits: [["server/http.ts",
+M.push({ id: "M55", what: "Force-password-change guard also blocks sign-out", expect: ["F5-logout"], edits: [["server/http.ts",
   ' && req.path!=="/api/auth/logout"',
   '']] });
 
