@@ -90,7 +90,14 @@ await audit("search-results", async () => {
   await nav(page, "search");
   await page.getByTestId("search-submit").click();
   // The submit button is disabled while the search request runs; audit the settled results page, not the loading state.
-  await page.waitForFunction(() => document.querySelector('[data-testid="search-submit"]')?.disabled === false, null, { timeout: 15000 });
+  // page.waitForFunction is unusable here: the app ships script-src 'self', which blocks the
+  // string-eval poller Playwright injects. Poll from Node using an ordinary locator instead.
+  const submit = page.getByTestId("search-submit");
+  const deadline = Date.now() + 15000;
+  while (await submit.isDisabled()) {
+    if (Date.now() > deadline) throw new Error("search request did not settle within 15000ms");
+    await page.waitForTimeout(100);
+  }
 }, '[data-testid="search-result"], [data-testid="book-button"], [data-testid="search-submit"]');
 await audit("voucher-list", () => nav(page, "bookings"), '[data-testid="voucher"], #pageTitle');
 writeFileSync("j23-screenshots/report.json", JSON.stringify(results, null, 2));
