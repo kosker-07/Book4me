@@ -110,7 +110,7 @@ app.post("/api/auth/login", async (req, res, next) => {
     await pool.query("INSERT INTO login_attempts(email_lower, ip, success) VALUES ($1,$2,$3)", [email, ip, allowed]);
     if (!allowed) return res.status(401).json({ error: "INVALID_CREDENTIALS" });
     await audit(pool, user.id, user.agency_id, "auth.login", "user", user.id);
-    if (["system_admin","back_office","master_agency"].includes(user.role)) return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,challenge:issueTotpChallenge(user.id,user.token_version)});
+    if (process.env.TOTP_ENFORCE === "true" && ["system_admin","back_office","master_agency"].includes(user.role)) return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,challenge:issueTotpChallenge(user.id,user.token_version)});
     const token = issueSession({ sub: user.id, role: user.role, agencyId: user.agency_id, ver: user.token_version }, sessionSecret());
     setSessionCookie(req, res, issueSession({ sub: user.id, role: user.role, agencyId: user.agency_id, ver: user.token_version,
       max: Math.floor(Date.now() / 1000) + BROWSER_SESSION_MAX_SECONDS }, sessionSecret()));
