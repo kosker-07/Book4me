@@ -10,6 +10,7 @@ if(skip&&process.env.CI)throw new Error("DATABASE_URL required in CI");
 process.env.SESSION_SECRET||="j16c-test-secret-at-least-32-characters";
 let pool:any,server:Server,base:string,tA:string,tB:string;
 let hotelA:string,hotelB:string,roomB:string,planB:string,contractB:string;
+const terms={cancellationPolicy:{freeUntilDays:7,penaltyType:"nights",penaltyValue:1,noShowPenaltyType:"nights",noShowPenaltyValue:1},paymentTerms:{dueDaysBeforeCheckIn:7},salesConditions:{}};
 async function call(method:string,path:string,token:string,body?:unknown){
  const r=await fetch(base+path,{method,headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
  const raw=await r.text();let json:unknown;try{json=JSON.parse(raw)}catch{json=raw}
@@ -32,7 +33,6 @@ beforeEach(async()=>{
  hotelA=(hA.body as any).id;hotelB=(hB.body as any).id;
  const room=await call("POST",`/api/admin/hotels/${hotelB}/rooms`,tB,{name:"Standard",maxAdults:2,maxChildren:0});
  assert.equal(room.status,201);roomB=(room.body as any).id;
- const terms={cancellationPolicy:{freeUntilDays:7,penaltyType:"nights",penaltyValue:1,noShowPenaltyType:"nights",noShowPenaltyValue:1},paymentTerms:{dueDaysBeforeCheckIn:7},salesConditions:{}};
  const plan=await call("POST",`/api/admin/rooms/${roomB}/rate-plans`,tB,{boardName:"RO",currency:"EUR",...terms});
  assert.equal(plan.status,201,JSON.stringify(plan));planB=(plan.body as any).id;
  const contract=await call("POST",`/api/admin/hotels/${hotelB}/contracts`,tB,{code:"J16C_"+randomUUID().slice(0,8).toUpperCase(),name:"J16 Contract",currency:"EUR",validFrom:"2026-01-01",validTo:"2027-12-31",sellerLegalName:"J16 B Seller Ltd",status:"draft"});
