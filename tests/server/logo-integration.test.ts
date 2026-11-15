@@ -34,7 +34,7 @@ const voucher:any={...common,bookingNo:"B-1",status:"approved",guestName:"Test G
 const proforma:any={...common,number:"PF-1",version:1,supersedesNumber:null,issuedAt:now,sellerLegalName:"BED4BOOK",bookingNo:"B-1",bookingStatus:"approved",agencyName:"Test Agency",guests:[],contractCode:"C1",contractCurrency:"EUR",contractAmount:"100.00",paymentCurrency:"EUR",paymentAmount:"100.00",fx:null};
 test("L3 proforma embeds logo image and retains tax notice",async()=>{
  const pdf=await renderProforma(proforma);pdfImage(pdf);
- assert.match(readFileSync(join(root,"server/proforma.ts"),"utf8"),/Not a tax invoice/);
+ assert.match(readFileSync(join(root,"server/documents-i18n.ts"),"utf8"),/Not a tax invoice/);
 });
 test("L4 voucher embeds logo image",async()=>{pdfImage(await renderVoucher(voucher));});
 test("L5 missing logo falls back to wordmark without PDF crash",async()=>{

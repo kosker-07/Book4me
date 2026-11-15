@@ -1,9 +1,11 @@
 import { ratePlanTermsText } from "./rate-plan-terms";
 // Proforma PDF. Informational pre-payment document — NOT a tax invoice or e-invoice.
 // Amounts come only from the booking's immutable price snapshot; nothing is re-priced or re-converted.
+// J22: proforma fixed texts are printed in the agency's document language (docLang).
 import PDFDocument from "pdfkit";
 import { existsSync } from "node:fs";
 import { join, resolve as pathResolve } from "node:path";
+import { t, docLangOf } from "./documents-i18n";
 
 const FONT_REGULAR = join(__dirname, "assets", "fonts", "DejaVuSans.ttf");
 const FONT_BOLD = join(__dirname, "assets", "fonts", "DejaVuSans-Bold.ttf");
@@ -42,16 +44,20 @@ export interface ProformaData {
   paymentAmount: string;
   /** Present when the payment currency differs from the contract currency. */
   fx: { contractEurPerUnit: string; paymentEurPerUnit: string; source: string | null; validAt: string | null } | null;
+  /** Document language (en/tr/ar/ru). Defaults to "en". */
+  docLang?: string;
 }
 
 const trDate = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("-"); return `${d}.${m}.${y}`; };
-const STATUS_TR: Record<string, string> = { pending: "Beklemede / Pending", approved: "Onaylandı / Confirmed" };
 
 export function renderProforma(p: ProformaData): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    const lang = docLangOf(p.docLang);
+    const L = (key: string, params?: Record<string, string>) => t(lang, key, params);
+
     const doc = new PDFDocument({
       size: "A4", margin: 50,
-      info: { Title: `BED4BOOK Proforma ${p.number}`, Subject: `Proforma ${p.number} for booking ${p.bookingNo}`,
+      info: { Title: L("pdfTitleProforma", { no: p.number }), Subject: L("pdfSubjectProforma", { no: p.number, bookingNo: p.bookingNo }),
               Author: "BED4BOOK", Keywords: `BED4BOOK proforma ${p.number} ${p.bookingNo}`, CreationDate: p.issuedAt }
     });
     const chunks: Buffer[] = [];
@@ -69,37 +75,41 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
       console.warn("BED4BOOK PDF logo missing:", logoPath);
       doc.font("bold").fontSize(26).fillColor("#000000").text("BED4BOOK");
     }
-    doc.font("regular").fontSize(10).text("Hotel Wholesale Platform · www.bed4book.com");
+    doc.font("regular").fontSize(10).text(L("headerLine"));
     doc.moveDown(1.2);
-    doc.font("bold").fontSize(16).text("PROFORMA");
-    doc.font("bold").fontSize(10).text("Vergi faturası değildir / Not a tax invoice");
+    doc.font("bold").fontSize(16).text(L("docTitleProforma"));
+    doc.font("bold").fontSize(10).text(L("notTaxInvoice"));
     doc.moveDown(0.8);
 
+    const statusLabel = p.bookingStatus === "approved" ? L("statusApproved") : p.bookingStatus;
     const rows: [string, string][] = [
-      ["Proforma No", `${p.number}${p.version > 1 ? `  (sürüm / version ${p.version}${p.supersedesNumber ? `, ${p.supersedesNumber} yerine / replaces ${p.supersedesNumber}` : ""})` : ""}`],
-      ["Düzenlenme / Issued", `${trDate(p.issuedAt.toISOString())} ${p.issuedAt.toISOString().slice(11, 16)} UTC`],
-      ["Satıcı / Seller", p.sellerLegalName],
-      ...(p.sellerAddress ? [["Adres / Address", p.sellerAddress] as [string,string]] : []),
-      ...(p.sellerTaxOffice ? [["Vergi Dairesi / Tax Office", p.sellerTaxOffice] as [string,string]] : []),
-      ...(p.sellerTaxNumber ? [["Vergi No / Tax Number", p.sellerTaxNumber] as [string,string]] : []),
-      ...(p.sellerPhone ? [["Telefon / Phone", p.sellerPhone] as [string,string]] : []),
-      ...(p.sellerEmail ? [["E-posta / Email", p.sellerEmail] as [string,string]] : []),
-      ["Acente / Agency", p.agencyName],
-      ["Rezervasyon No / Booking No", p.bookingNo],
-      ["Durum / Status", STATUS_TR[p.bookingStatus] ?? p.bookingStatus],
-      ["Otel / Hotel", `${p.hotelName}, ${p.hotelLocation}`],
-      ["Konaklama / Stay", `${trDate(p.checkIn)} – ${trDate(p.checkOut)} (${p.nights} gece / nights)`],
-      ["Oda / Room", `${p.roomName} × ${p.rooms} · ${p.board}`],
-      ["İptal ve ödeme / Cancellation and payment", ratePlanTermsText(p.cancellationPolicy, p.paymentTerms)],
-      ["Oda dağılımı / Per-room occupancy", p.roomOccupancies?.map((r, i) => `Oda ${i + 1}: ${r.adults} yetişkin, ${r.children} çocuk${r.children ? ` (${r.childAges.join(", ")})` : ""}`).join("\n") || "Eski rezervasyon / Legacy booking"],
-      ["Misafirler / Guests", p.guests.map(g => `${g.name} (${g.type === "child" ? `çocuk/child ${g.age}` : "yetişkin/adult"}, ${g.nationality})`).join("\n")],
-      ["Kontrat tutarı / Contract amount", `${p.contractAmount} ${p.contractCurrency}`],
-      ["Ödenecek tutar / Amount payable", `${p.paymentAmount} ${p.paymentCurrency}`]
+      [L("proformaNo"), `${p.number}${p.version > 1 ? `  (${L("proformaVersion", { v: String(p.version) })}${p.supersedesNumber ? L("proformaReplaces", { no: p.supersedesNumber }) : ""})` : ""}`],
+      [L("issued"), `${trDate(p.issuedAt.toISOString())} ${p.issuedAt.toISOString().slice(11, 16)} UTC`],
+      [L("seller"), p.sellerLegalName],
+      ...(p.sellerAddress ? [[L("sellerAddress"), p.sellerAddress] as [string,string]] : []),
+      ...(p.sellerTaxOffice ? [[L("sellerTaxOffice"), p.sellerTaxOffice] as [string,string]] : []),
+      ...(p.sellerTaxNumber ? [[L("sellerTaxNumber"), p.sellerTaxNumber] as [string,string]] : []),
+      ...(p.sellerPhone ? [[L("sellerPhone"), p.sellerPhone] as [string,string]] : []),
+      ...(p.sellerEmail ? [[L("sellerEmail"), p.sellerEmail] as [string,string]] : []),
+      [L("agency"), p.agencyName],
+      [L("bookingNo"), p.bookingNo],
+      [L("status"), statusLabel],
+      [L("hotel"), `${p.hotelName}, ${p.hotelLocation}`],
+      [L("stay"), `${trDate(p.checkIn)} – ${trDate(p.checkOut)} (${p.nights} ${L("nights")})`],
+      [L("room"), `${p.roomName} × ${p.rooms} · ${p.board}`],
+      [L("cancellation"), ratePlanTermsText(p.cancellationPolicy, p.paymentTerms)],
+      [L("perRoom"), p.roomOccupancies?.map((r, i) => {
+        const roomLabel = L("roomNo", { n: String(i + 1) });
+        return `${roomLabel}: ${r.adults} ${L("adult")}, ${r.children} ${L("child")}${r.children ? ` (${r.childAges.join(", ")})` : ""}`;
+      }).join("\n") || "Legacy booking"],
+      [L("guests"), p.guests.map(g => `${g.name} (${g.type === "child" ? `${L("child")} ${g.age}` : L("adult")}, ${g.nationality})`).join("\n")],
+      [L("contractAmount"), `${p.contractAmount} ${p.contractCurrency}`],
+      [L("paymentAmount"), `${p.paymentAmount} ${p.paymentCurrency}`]
     ];
-    if (p.fx) rows.push(["Kur / Exchange rate",
+    if (p.fx) rows.push([L("exchangeRate"),
       [p.contractCurrency !== "EUR" ? `1 ${p.contractCurrency} = ${p.fx.contractEurPerUnit} EUR` : null,
        p.paymentCurrency !== "EUR" ? `1 ${p.paymentCurrency} = ${p.fx.paymentEurPerUnit} EUR` : null].filter(Boolean).join("; ") +
-      `${p.fx.source ? ` · ${p.fx.source}` : ""}${p.fx.validAt ? ` · ${trDate(p.fx.validAt)}` : ""} · yuvarlama / rounding: half-up`]);
+      `${p.fx.source ? ` · ${p.fx.source}` : ""}${p.fx.validAt ? ` · ${trDate(p.fx.validAt)}` : ""} · ${L("rounding")}`]);
     for (const [label, value] of rows) {
       const y = doc.y;
       doc.font("bold").fontSize(10).text(label, 50, y, { width: 190 });
@@ -109,8 +119,7 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
     }
     doc.moveDown(2);
     doc.font("regular").fontSize(8)
-      .text("Bu belge ödeme öncesi bilgilendirme amaçlıdır; vergi faturası veya e-fatura değildir. Tutarlar rezervasyon anında dondurulmuş fiyat ve kurlara dayanır.", 50)
-      .text("This document is for information before payment; it is not a tax invoice or e-invoice. Amounts are based on the price and exchange rates frozen at booking.")
+      .text(L("proformaInfo"), 50)
       .text("BED4BOOK · www.bed4book.com · founder@bed4book.com");
     doc.end();
   });
