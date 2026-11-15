@@ -161,7 +161,7 @@ if (args.includes("--list-json")) { console.log(JSON.stringify(M.map(m => m.id))
 if (args.includes("--plan-json")) { console.log(JSON.stringify(M.map(m => ({id:m.id,tests:m.tests,files:[...new Set(m.edits.map(e=>e[0]))]})))); process.exit(0); }
 const affectedIndex = args.indexOf("--affected");
 if (affectedIndex !== -1 && (!args[affectedIndex+1] || args[affectedIndex+1].startsWith("--"))) throw new Error("--affected requires base SHA");
-const changed = affectedIndex === -1 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedIndex+1],"HEAD"],{encoding:"utf8"}).trim().split("\\n").filter(Boolean));
+const changed = affectedIndex === -1 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedIndex+1],"HEAD"],{encoding:"utf8"}).trim().split("\n").filter(Boolean));
 const onlyArg = args[args.indexOf("--only") + 1];
 const candidates = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
 const selected = changed === null ? candidates : candidates.filter(m =>
