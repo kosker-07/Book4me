@@ -13,12 +13,27 @@ DUMP="$(mktemp -d)/bed4book.dump"
 ADMIN_BASE="${ADMIN_URL%%\?*}"; ADMIN_QUERY=""; [[ "$ADMIN_URL" == *\?* ]] && ADMIN_QUERY="?${ADMIN_URL#*\?}"
 RESTORE_URL="${ADMIN_BASE%/*}/${RESTORE_DB}${ADMIN_QUERY}"
 
-echo "pg_dump: $(pg_dump --version)"
-pg_dump --format=custom --no-owner --file="$DUMP" "$SOURCE_URL"
+# In CI, run the PostgreSQL 16 client binaries in the PostgreSQL 16 service container.
+# On a developer machine, require the explicit PostgreSQL 16 client installation.
+PG16_CONTAINER=""
+if [[ "${CI:-}" == "true" ]]; then
+  PG16_CONTAINER="$(docker ps --filter 'ancestor=postgres:16' --format '{{.ID}}' | head -n 1)"
+  [[ -n "$PG16_CONTAINER" ]] || { echo "PostgreSQL 16 service container not found"; exit 2; }
+  pg16() { docker exec -i "$PG16_CONTAINER" "$@"; }
+else
+  [[ -x /usr/lib/postgresql/16/bin/pg_dump && -x /usr/lib/postgresql/16/bin/pg_restore ]] || {
+    echo "PostgreSQL 16 client tools are required at /usr/lib/postgresql/16/bin"; exit 2;
+  }
+  pg16() { /usr/lib/postgresql/16/bin/"$1" "${@:2}"; }
+fi
+echo "pg_dump --version: $(pg16 pg_dump --version)"
+echo "pg_restore --version: $(pg16 pg_restore --version)"
+echo "server version: $(psql "$SOURCE_URL" -v ON_ERROR_STOP=1 -Atqc 'SHOW server_version')"
+pg16 pg_dump --format=custom --no-owner "$SOURCE_URL" > "$DUMP"
 echo "dump written: $(du -h "$DUMP" | cut -f1) sha256=$(sha256sum "$DUMP" | cut -d' ' -f1)"
 
 psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -qc "DROP DATABASE IF EXISTS ${RESTORE_DB}" -c "CREATE DATABASE ${RESTORE_DB}"
-pg_restore --no-owner --exit-on-error --dbname="$RESTORE_URL" "$DUMP"
+pg16 pg_restore --no-owner --exit-on-error --dbname="$RESTORE_URL" < "$DUMP"
 
 fingerprint() {
   psql "$1" -v ON_ERROR_STOP=1 -At <<'SQL'
