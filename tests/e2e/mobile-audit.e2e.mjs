@@ -45,28 +45,52 @@ async function audit(name, navigate, buttonSelector) {
   results.push({ page: name, problems, status: problems.length ? "FAIL" : "OK" });
   console.log("J23 " + name + " " + (problems.length ? "FAIL: " + problems.join("; ") : "OK"));
 }
-await audit("login", async () => { await page.goto(base + "/app/"); await page.locator("#login").waitFor({state:"visible"}); }, '[data-testid="login-submit"]');
-await page.getByTestId("login-email").fill(process.env.ADMIN_EMAIL);
-await page.getByTestId("login-password").fill(process.env.ADMIN_PASSWORD);
-await page.getByTestId("login-submit").click();
-await page.locator("#app").waitFor({state:"visible"});
-async function nav(id) {
-  const target = page.getByTestId("nav-" + id);
+async function signIn(p, email, password) {
+  if (!await p.locator("#login").isVisible()) { await p.goto(base + "/app/"); await p.locator("#login").waitFor({state:"visible"}); }
+  await p.getByTestId("login-email").fill(email);
+  await p.getByTestId("login-password").fill(password);
+  await p.getByTestId("login-submit").click();
+  await p.locator("#app").waitFor({state:"visible"});
+}
+// On 375 px the sidebar is collapsed behind #menuToggle; open it before clicking a menu entry.
+async function nav(p, id) {
+  const target = p.getByTestId("nav-" + id);
   if (!await target.isVisible()) {
-    const menu = page.locator("#menuToggle");
+    const menu = p.locator("#menuToggle");
     if (await menu.isVisible()) await menu.click();
   }
   await target.click();
 }
-await audit("search", () => nav("search"), '[data-testid="search-submit"], #searchSubmit, button[type="submit"]');
+// Admin session: operator screens. Search is an agency-only menu (navAgency), so it is audited below as a sub-agency user.
+await audit("login", async () => { await page.goto(base + "/app/"); await page.locator("#login").waitFor({state:"visible"}); }, '[data-testid="login-submit"]');
+await signIn(page, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
+await audit("booking-detail", () => nav(page, "bookings"), '[data-testid="booking-detail"], #pageTitle');
+await audit("dmc-subagency-list", () => nav(page, "agencies"), '#pageTitle');
+
+// Test-only fixture: one master DMC, one sub-agency and a sub_agency user, created through the admin API.
+const stamp = Date.now(), agencyEmail = `j23-agency-${stamp}@test.local`, agencyPassword = "j23-agency-password-2026";
+const fixture = await page.evaluate(async ({ stamp, agencyEmail, agencyPassword }) => {
+  const post = async (url, body) => {
+    const r = await fetch(url, { method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "bed4book" }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  const master = await post("/api/admin/agencies", { name: "J23 DMC " + stamp, type: "master" });
+  const sub = await post("/api/admin/agencies", { name: "J23 Sub " + stamp, type: "sub", parentAgencyId: master.body.id });
+  const user = await post("/api/admin/users", { email: agencyEmail, password: agencyPassword, role: "sub_agency", agencyId: sub.body.id });
+  return [master.status, sub.status, user.status];
+}, { stamp, agencyEmail, agencyPassword });
+assert.deepEqual(fixture, [201, 201, 201], "J23 agency fixture: " + JSON.stringify(fixture));
+await context.clearCookies();
+
+// Agency session: search, search results and the booking/voucher list.
+await signIn(page, agencyEmail, agencyPassword);
+await audit("search", () => nav(page, "search"), '[data-testid="search-submit"]');
 await audit("search-results", async () => {
-  await nav("search");
-  const submit = page.locator('[data-testid="search-submit"], #searchSubmit');
-  if (await submit.count()) await submit.first().click();
-}, '[data-testid="search-result"], [data-testid="book-button"], .hotel-card button, #searchSubmit');
-await audit("booking-detail", () => nav("bookings"), '[data-testid="booking-detail"], [data-testid="nav-bookings"], #pageTitle');
-await audit("voucher-list", () => nav("bookings"), '[data-testid="voucher"], [data-testid="nav-bookings"], #pageTitle');
-await audit("dmc-subagency-list", () => nav("agencies"), '[data-testid="nav-agencies"], #pageTitle, button');
+  await nav(page, "search");
+  await page.getByTestId("search-submit").click();
+}, '[data-testid="search-result"], [data-testid="book-button"], [data-testid="search-submit"]');
+await audit("voucher-list", () => nav(page, "bookings"), '[data-testid="voucher"], #pageTitle');
 writeFileSync("j23-screenshots/report.json", JSON.stringify(results, null, 2));
 await browser.close();
 assert.equal(results.filter(x => x.status === "FAIL").length, 0, "J23 page failures: " + results.filter(x => x.status === "FAIL").map(x => x.page + " → " + x.problems.join(", ")).join(" | "));
