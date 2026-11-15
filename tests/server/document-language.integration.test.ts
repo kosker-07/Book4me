@@ -175,11 +175,16 @@ test("DL3 proforma language + seller hidden", {skip}, async () => {
   assert.ok(proformaText.includes("Contract amount"),"proforma EN label missing:\n"+proformaText);
   assert.ok(!proformaText.includes("DMC A"),"seller DMC name must not appear in proforma:\n"+proformaText);
 
-  // switch agency to tr → reissue proforma → assert TR label
+  // switch agency to tr → Back Office reissue → assert TR label on the new version
   const patchTr = await request("PATCH","/api/admin/agencies/"+sa,a,{documentLanguage:"tr"});
   assert.equal(patchTr.status,200,JSON.stringify(patchTr.body));
-  proformaRes = await fetch(base+"/api/agency/bookings/"+bookingId+"/proforma",{headers:{authorization:"Bearer "+subA}});
-  assert.equal(proformaRes.status,200,"proforma reissue must be 200, got "+proformaRes.status);
-  proformaText = await pdfText(Buffer.from(await proformaRes.arrayBuffer()));
+  const reissue = await fetch(base+"/api/backoffice/bookings/"+bookingId+"/proforma/reissue", {
+    method: "POST",
+    headers: { authorization: "Bearer " + admin, "content-type": "application/json" },
+    body: JSON.stringify({ reason: "document language changed to tr" }),
+  });
+  assert.equal(reissue.status,201,"proforma reissue must be 201, got "+reissue.status);
+  proformaText = await pdfText(Buffer.from(await reissue.arrayBuffer()));
   assert.ok(proformaText.includes("Kontrat tutarı"),"proforma TR label missing:\n"+proformaText);
+  assert.ok(!proformaText.includes("DMC A"),"seller DMC name must not appear in proforma:");
 });
