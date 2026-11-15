@@ -187,6 +187,7 @@ function setupDatabase() {
 
 /** Runs the server test suite; returns the ids of failed tests (first word of the test name) and full names. */
 function runTests() {
+  const startedAt = Date.now();
   const cmd = unitOnly
     ? ["tsx", ["--test", "--test-concurrency=1", "--test-reporter=tap", "tests/server/rules.test.ts", "tests/server/security.test.ts"]]
     : ["npm", ["run", "test:server"]];
@@ -206,7 +207,7 @@ function runTests() {
     failed.add(name);
   }
   const total = /# tests (\d+)/.exec(out)?.[1], pass = /# pass (\d+)/.exec(out)?.[1], fail = /# fail (\d+)/.exec(out)?.[1];
-  return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status };
+  return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status, total: Number(total ?? 0), elapsedMs: Date.now() - startedAt };
 }
 
 let allOk = true;
@@ -224,6 +225,7 @@ for (const m of selected) {
     if (dryRun) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | (dry run) | patch applies |`); continue; }
     if (unitOnly && !m.unit) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | — | DOĞRULANAMADI (veritabanlı test gerekli) |`); continue; }
     const r = runTests();
+    if (r.total === 0 || r.elapsedMs < 5000) throw new Error(`RUNNER_ERROR: ${m.id} ran ${r.total} tests in ${r.elapsedMs}ms (${r.summary}); refusing KAÇTI/YAKALANDI classification`);
     const red = unitOnly ? r.names : [...r.failed];
     const caught = unitOnly ? m.unit.every(u => r.names.some(n => n.startsWith(u))) : m.expect.every(e => r.failed.has(e));
     allOk &&= caught;
