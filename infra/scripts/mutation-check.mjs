@@ -143,8 +143,17 @@ M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expe
     'const centerUrl=process.env.AI_CENTER_URL?.trim();',
     'const centerUrl=process.env.AI_CENTER_URL?.trim()||"https://aget.bed4book.com";']] });
 
+M.push({ id: "M59", what: "Expose support operator in a DMC write response", expect: ["S1-063-3"], edits: [["server/dmc-routes.ts",
+  'import { authenticateSupport } from "./support-mode";',
+  'import { authenticateSupport } from "./support-mode";\nimport { currentContext } from "./context";'], ["server/dmc-routes.ts",
+  " res.json(result);",
+  ' res.json(currentContext()?.supportTenantId ? { ...result, operatorId: req.auth!.sub } : result);']] });
+const duplicateIds = M.length - new Set(M.map(m => m.id)).size;
+if (duplicateIds) throw new Error(`Duplicate mutation IDs: ${duplicateIds}`);
+
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
+if (dryRun) console.log(`Duplicate mutation IDs: ${duplicateIds}`);
 const skipFinal = args.includes("--skip-final");
 if (args.includes("--list-json")) { console.log(JSON.stringify(M.map(m => m.id))); process.exit(0); }
 const affectedAt = args.indexOf("--affected");
