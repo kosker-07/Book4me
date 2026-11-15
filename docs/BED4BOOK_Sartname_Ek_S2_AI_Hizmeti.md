@@ -1,0 +1,92 @@
+# BED4BOOK — Şartname Eki S2: AI Hizmeti ve Model Yönlendirme
+
+**Durum:** DRAFT — Claude teknik lider incelemesine sunulmuştur; onaylanıp birleştirilmeden uygulama başlatılamaz.  
+**Kaynak:** Issue #60, [CLAUDE][TECH LEAD] “OWNER DECISIONS — AI service, FINAL”, 15.11.2026 04:47 TRT (04:42 kararının yerine geçer).  
+**Kapsam:** A1–A4; mevcut dört ana şartnameyi değiştirmez.  
+**Uygulama ön koşulu:** Bu ek merge edilecek; Phase 1 F1/F2 tamamlanacak; ardından bağımsız, küçük uygulama PR'ları açılacak.
+
+## Bağlayıcı genel ilkeler
+
+1. AI hizmeti BED4BOOK tarafından DMC'lere **satılan, isteğe bağlı bir modüldür**. Operatör her DMC için açabilir/kapatabilir. Mevcut F2 **paket × modül matrisi** ve DMC bazlı yetki/anahtarları genişletilir; paralel AI Service Manager kurulmaz.
+2. **Fiyatlar ürün sahibi tarafından** operatör panelinde paket ve DMC bazında belirlenir; uygulama kodunda sabit fiyat bulunmaz.
+3. **Ücretsiz model yoktur.** Yalnızca BED4BOOK'un sözleşmeli, ücretli ve ticari kullanıma yetkili sağlayıcıları kullanılabilir. **BYOK yoktur:** DMC kendi API anahtarını ekleyemez; tüm çağrılar BED4BOOK tarafından yönetilen sağlayıcılar üzerinden yürür.
+4. Tüm agent çağrıları tek, sağlayıcıdan bağımsız **Model Router** üzerinden geçer. Sağlayıcılar operatör panelinden eklenir, çıkarılır, etkinleştirilir ve sıralanır; uygun maliyetliden pahalıya otomatik yükseltme uygulanır. Her DMC için ürün sahibinin belirlediği **maksimum kademe** aşılmaz.
+5. Tenant izolasyonu zorunludur. Prompt ve loglarda **net fiyat, marj, platform hizmet bedeli, gizli tedarikçi veya diğer DMC kimliği** bulunamaz. Rezervasyon, stok, fiyat, kredi ve hesaplaşma kararları deterministik servislerde kalır; bütün yazma işlemleri mevcut onay kuyruğundan geçer.
+6. AI erişiminin kapanması, kotasının dolması veya sağlayıcı hatası **temel rezervasyon işlevlerini durduramaz**. Başarısız AI işleri güvenli şekilde kuyruğa alınır ve yetkili operatör uyarılır.
+7. Mevcut `server/ai` runtime/model/approvals/store, AI Center (#48), Owner Assistant (#84) ve Finance ledger (Phase 4) yeniden kullanılır; bağımsız, çakışan agent veya muhasebe altyapısı oluşturulmaz.
+
+## A1 — DMC AI yetkilendirme, paket, kota, kademe ve fiyat
+
+**Gereksinimler**
+- F2 paket × modül matrisi içinde AI modülü tanımlanır. Her DMC için açık/kapalı durum, atanmış paket, yetkili agent kapsamı, aylık kota, maksimum model kademesi ve ürün sahibinin belirlediği paket/DMC fiyatı saklanır.
+- Operatör paneli bu alanları yönetir; DMC kendi fiyatını, maksimum kademesini, sağlayıcılarını veya platform anahtarlarını değiştiremez.
+- AI kapalıysa tüm DMC AI route'ları diğer tenant'ın veya var olmayan kaydın ifşasına yol açmadan 404 döner. Yetkisiz tenant erişimi aynı gizlilik ilkesini korur.
+- Kapatma, mevcut rezervasyon API'lerini, voucher ve temel ticari akışları etkilemez. Ayarlar değişiklikleri audit kaydına alınır.
+- Ücretsiz sağlayıcı veya DMC'ye ait BYOK yapılandırma seçeneği bulunmaz.
+
+**Kabul kriterleri**
+- **S2-A1-AC01:** Operatör bir DMC için AI modülünü açar/kapatır; kapalı DMC AI route'larından 404 alır, rezervasyon işlemleri normal çalışır.
+- **S2-A1-AC02:** Paket, agent yetkisi, aylık kota, maksimum kademe ve DMC'ye özel fiyat yalnızca yetkili operatörce güncellenebilir; fiyatlar hard-code değildir.
+- **S2-A1-AC03:** DMC kendi veya başka DMC'nin model üst sınırını, fiyatını ve sağlayıcı ayarlarını değiştiremez; tenant verileri izoledir.
+- **S2-A1-AC04:** BYOK ve ücretsiz model seçeneği sunulmaz; değişiklikler audit edilir.
+
+**Test kimlikleri:** `S2-A1-T01` AI kapalı → 404; `S2-A1-T02` rezervasyon pozitif kontrol; `S2-A1-T03` operatör fiyat/paket güncellemesi; `S2-A1-T04` DMC yetkisiz güncelleme/tenant izolasyonu; `S2-A1-T05` ücretsiz/BYOK reddi; `S2-A1-M01` kapalı DMC için AI yetki denetimini kaldırma mutasyonu **YAKALANDI**.
+
+## A2 — Kullanım ölçümü, idempotent ledger, kota ve uyarılar
+
+**Gereksinimler**
+- **Her model çalıştırması ve her eskalasyon denemesi** DMC, agent/iş, sağlayıcı/model, token miktarı (giriş/çıkış), hesaplanan gerçek maliyet, zaman, sonuç ve idempotency anahtarıyla ölçülür. Başarısız veya timeout denemelerinde elde edilebilen kullanım ve maliyet kaydedilir; bilinmeyen tüketim sıfırmış gibi gösterilmez.
+- Her run için **tek idempotent ledger kaydı** Finance ledger'a yazılır; retry, webhook veya yeniden teslim çift tahsilat oluşturamaz. Eskalasyondaki her ayrı run kendi tekil idempotent kaydına sahiptir.
+- Aylık DMC kotası ve tüketimi izlenir; **%80 ve %100** eşiklerinde uyarı oluşturulur; aynı eşik için yinelenen bildirim önlenir. **%100'de AI çağrıları durur**, rezervasyon devam eder.
+- Paket satış fiyatı, gerçek sağlayıcı maliyeti ve faturalanabilir kullanım ayrıştırılır. Finansal veriler yalnızca yetkili operatör kapsamındadır; DMC'ye gizli platform maliyeti veya marjı gösterilmez.
+
+**Kabul kriterleri**
+- **S2-A2-AC01:** Başarılı, başarısız ve eskale edilen her run için sağlayıcı, token, maliyet ve DMC bazında izlenebilir kullanım kaydı bulunur.
+- **S2-A2-AC02:** Aynı run yeniden işlendiğinde ledger'a ikinci kayıt/tahsilat eklenmez; farklı eskalasyon run'ları ayrı ölçülür.
+- **S2-A2-AC03:** %80/%100 uyarıları tetiklenir; %100'de yalnız AI durur ve rezervasyon pozitif kontrolü geçer.
+- **S2-A2-AC04:** Finansal görünürlük ve tenant izolasyonu korunur.
+
+**Test kimlikleri:** `S2-A2-T01` tek run metering; `S2-A2-T02` eskalasyon metering; `S2-A2-T03` idempotent ledger retry; `S2-A2-T04` %80 uyarısı; `S2-A2-T05` %100 hard-stop + booking pozitif kontrol; `S2-A2-T06` maliyet/tenant gizliliği; `S2-A2-M01` idempotency kontrolünü kaldırma mutasyonu **YAKALANDI**.
+
+## A3 — Mevcut runtime üzerinde DMC'ye izole agent'lar ve onay kuyruğu
+
+**Gereksinimler**
+- DMC agent'ları mevcut `server/ai` runtime, model arayüzü, run store, audit ve approval queue üzerine kurulur. Her istek ve araç çağrısı sunucu tarafında DMC kimliği ve rol/yetki ile bağlanır; alt acente yalnızca kendi DMC'sinin izinli kapsamına erişebilir.
+- Okuma araçları tenant ve veri sınıfı filtresi uygular. **Bütün yazma aksiyonları** mevcut approval queue üzerinden yetkili onayına tabi tutulur; agent doğrudan DB yazamaz.
+- Prompt, tool payload ve uygulama logları net fiyat, marj, platform fee, gizli sağlayıcı ve başka DMC kimliklerini içermez; redaksiyon ve yetki kontrolü çağrı öncesinde uygulanır.
+- AI hatası, kapalı abonelik veya onay reddi rezervasyon motorunu etkilemez; her işlem audit edilir.
+
+**Kabul kriterleri**
+- **S2-A3-AC01:** DMC-A agent'ı DMC-B verilerini ve gizli sağlayıcı kimliğini göremez; erişim denemeleri güvenli şekilde reddedilir.
+- **S2-A3-AC02:** Yazma eylemleri onay olmadan gerçekleşmez; ret ve onay audit edilir.
+- **S2-A3-AC03:** Prompt/log redaksiyonu ve veri sınıfı kuralları tüm agent ve araçlarda geçerlidir.
+- **S2-A3-AC04:** Var olan runtime/approval queue kullanılır; paralel servis veya doğrudan DB yazma yolu açılmaz.
+
+**Test kimlikleri:** `S2-A3-T01` çapraz tenant erişim reddi; `S2-A3-T02` approval olmadan yazma engeli; `S2-A3-T03` redaksiyon ve gizli kimlik testi; `S2-A3-T04` onay reddi/audit; `S2-A3-T05` AI arızasında booking pozitif kontrol; `S2-A3-M01` approval gate kaldırma mutasyonu **YAKALANDI**.
+
+## A4 — Sağlayıcıdan bağımsız, ücretli Model Router
+
+**Gereksinimler**
+- Tüm platform ve DMC agent'ları **tek provider-neutral router** kullanır. Operatör paneli yalnızca BED4BOOK'un **ücretli, sözleşmeli** sağlayıcılarını ekleme/çıkarma/sıralama/etkinleştirme imkânı sunar; BYOK veya ücretsiz model seçeneği yoktur.
+- Her sağlayıcı/model kaydında birim maliyet, kullanım limitleri, izinli veri sınıfları (**public / tenant-commercial / guest-personal**), aktif/pasif durumu ve model kademesi bulunur. Her istek DMC, görev türü ve veri sınıfını taşır. Router sadece **aktif, veri sınıfı için yetkili, kapasitesi uygun ve DMC maksimum kademesini aşmayan** sağlayıcıları seçer.
+- Varsayılan rota **uygun fiyatlıdan pahalıya** gider. Görev türü için operatörce daha yüksek başlangıç kademesi tanımlanabilir; ancak DMC üst sınırı yine geçilemez. Sağlayıcı hata/timeout üretirse, doğrulama başarısızsa veya kalite kontrolü yanıtı yetersiz bulursa sıradaki **daha pahalı ve uygun** modele otomatik yükseltilir. Kalite kararı tanımlı, test edilebilir kontrollerle verilir; kontrolsüz sonsuz retry yoktur.
+- **Fail closed:** DMC üst kademesi içinde veri sınıfına uygun aktif sağlayıcı kalmazsa görev kuyruğa alınır ve yetkili operatöre uyarı gönderilir; daha pahalı üst kademe veya yetkisiz veri sınıfı sağlayıcısına sessiz geçiş yasaktır. Kota %100 ise yeni AI çağrısı yapılmaz.
+- Her deneme/eskalasyon A2 üzerinden ayrı ölçülür ve idempotent ledger'a yazılır. Prompt/log gizliliği ve A3 onay kuyruğu tüm sağlayıcılar için aynıdır.
+
+**Kabul kriterleri**
+- **S2-A4-AC01:** Tek router, operatörün etkinleştirdiği sözleşmeli ücretli sağlayıcıları maliyet sırasıyla kullanır; ücretsiz model ve BYOK yapılandırılamaz.
+- **S2-A4-AC02:** Hata, timeout, başarısız doğrulama ve kalite kontrolünde uygun daha pahalı modele otomatik yükselir; görev tipi daha yüksek başlangıç kademesi belirleyebilir.
+- **S2-A4-AC03:** DMC maksimum kademe sınırı ve public/tenant-commercial/guest-personal veri sınıfı kısıtları hiçbir koşulda aşılmaz.
+- **S2-A4-AC04:** Uygun sağlayıcı yoksa iş kuyruğa alınır, alarm oluşturulur; sessiz veya uygunsuz fallback olmaz.
+- **S2-A4-AC05:** Her eskalasyon A2 ledger ve kota kurallarına, A3 tenant/redaksiyon/onay kurallarına uyar.
+
+**Test kimlikleri:** `S2-A4-T01` ucuzdan pahalıya sıralama; `S2-A4-T02` hata/timeout eskalasyonu; `S2-A4-T03` validation/quality eskalasyonu; `S2-A4-T04` DMC maksimum kademe sınırı; `S2-A4-T05` guest-personal veri sınıfı sağlayıcı reddi; `S2-A4-T06` fail-closed queue + alert; `S2-A4-T07` görev bazlı yüksek başlangıç kademesi; `S2-A4-T08` provider etkinleştirme/sıralama ve ücretsiz/BYOK reddi; `S2-A4-T09` eskalasyon ledger/approval entegrasyonu; `S2-A4-M01` maksimum kademe kontrolünü kaldırma mutasyonu **YAKALANDI**; `S2-A4-M02` veri sınıfı kontrolünü kaldırma mutasyonu **YAKALANDI**.
+
+## Uygulama sırası ve değişiklik kontrolü
+
+1. Bu **S2 docs-only draft PR** Claude tarafından incelenir; gerekli düzeltmeler aynı belge üzerinde yapılır. Ana şartnameler değişmez.
+2. S2 eki **merge edilmeden** kod, migration, API, UI veya test uygulaması yapılmaz.
+3. **Phase 1 F1/F2 tamamlandıktan sonra** A1–A4 küçük ve bağımsız PR'larla uygulanır; F2 modül matrisi, mevcut AI runtime ve Phase 4 Finance ledger entegrasyonu korunur.
+4. Her uygulama PR'ında ilgili `S2-A*-T*` kabul testleri ve `S2-A*-M*` mutation doğrulamaları CI'da çalışır. Mutation sonuçları **YAKALANDI**, testler yeşil ve atlanan kontrol sıfır olmadan merge yoktur. Kod ve production deploy ayrıca yetkili onaya tabidir.
+
+**Değişiklik yetkisi:** Ürün sahibi fiyat/paket/üst kademe kararlarını verir; Claude teknik lider bu ekin uygunluğunu değerlendirir. Bu belge tek başına uygulama veya canlıya alma onayı değildir.
