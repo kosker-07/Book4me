@@ -35,6 +35,7 @@ concurrency:
 
 jobs:
   web:
+    timeout-minutes: 35
     runs-on: ubuntu-latest
     services:
       postgres:
