@@ -105,8 +105,11 @@ M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], e
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
 
 M.push({ id: "M50", what: "F4 privileged login bypasses TOTP", expect: ["F4"], edits: [["server/app.ts",
-  'if (process.env.TOTP_ENFORCE === "true" && ["system_admin","back_office","master_agency"].includes(user.role)) return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,challenge:issueTotpChallenge(user.id,user.token_version)});',
-  'if (false) return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,challenge:issueTotpChallenge(user.id,user.token_version)});']] });
+  'if (process.env.TOTP_ENFORCE === "true" && ["system_admin","back_office","master_agency"].includes(user.role)) {',
+  'if (false) {']] });
+M.push({ id: "M56", what: "TOTP-gated login audited as a completed login", expect: ["F4"], edits: [["server/app.ts",
+  'await audit(pool, user.id, user.agency_id, "auth.password_verified", "user", user.id);',
+  'await audit(pool, user.id, user.agency_id, "auth.login", "user", user.id);']] });
 M.push({ id: "M49", what: "F6 DMC audit scope bypass", expect: ["F6"], edits: [["server/audit-read-routes.ts",
   "actor.role IN ('master_agency','sub_agency') AND (actor.agency_id=$1::uuid OR (own.type='sub' AND own.parent_agency_id=$1::uuid)) AND l.agency_id=actor.agency_id",
   "TRUE"]] });

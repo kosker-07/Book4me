@@ -14,10 +14,14 @@ after(async()=>{if(!skip){server.close();await pool.end()}});
 test("F4 privileged login requires TOTP; enrol, verify, recovery one-use",{skip},async()=>{
  process.env.TOTP_ENFORCE="true";
  const login=await post("/api/auth/login",{email,password:"test-password-123"});assert.equal(login.status,200);assert.equal(login.body.twoFactorRequired,true);assert.equal(login.body.token,undefined);
+ const pw=await pool.query("SELECT action FROM audit_logs WHERE entity_id=(SELECT id FROM users WHERE email=$1) ORDER BY id DESC LIMIT 1",[email]);
+ assert.equal(pw.rows[0].action,"auth.password_verified");
  const challenge=login.body.challenge;
  const enrol=await post("/api/auth/2fa/enrol",{challenge});assert.equal(enrol.status,200);assert.match(enrol.body.otpauthUri,/otpauth:\/\/totp\//);
  const {totp}=await import("../../server/totp-routes");
  const verify=await post("/api/auth/2fa/verify",{challenge,code:totp(enrol.body.secret)});assert.equal(verify.status,200);assert.ok(verify.body.token);assert.equal(verify.body.recoveryCodes.length,8);
+ const done=await pool.query("SELECT action FROM audit_logs WHERE entity_id=(SELECT id FROM users WHERE email=$1) AND action='auth.login' ORDER BY id DESC LIMIT 1",[email]);
+ assert.equal(done.rows[0]?.action,"auth.login");
  const again=await post("/api/auth/login",{email,password:"test-password-123"});assert.equal(again.body.enrolRequired,false);
  const recovery=await post("/api/auth/2fa/recover",{challenge:again.body.challenge,recoveryCode:verify.body.recoveryCodes[0]});assert.equal(recovery.status,200);
  const reused=await post("/api/auth/2fa/recover",{challenge:again.body.challenge,recoveryCode:verify.body.recoveryCodes[0]});assert.equal(reused.status,401);
