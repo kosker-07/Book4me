@@ -88,6 +88,10 @@ const M = [
     "  if (totalDays > 400) throw httpError(400, \"DATE_RANGE_TOO_LONG\", { days: totalDays, max: 400 });", ""]] }
 ];
 
+M.push({ id: "M51", what: "F1 contract scope intersection dropped", expect: ["F1"], edits: [["server/permissions.ts",
+  "  const inContract = i.contractServices.includes(module);",
+  "  const inContract = true;"]] });
+
 M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], edits: [["server/security.ts",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
