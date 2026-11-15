@@ -76,10 +76,10 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
     doc.moveDown(0.8);
 
     const occupancy = v.adults == null ? "—"
-      : `${v.adults} ${L("adults")}` + (v.children ? `, ${v.children} ${L("children")} (${(v.childAges || []).join(", ")})` : "");
+      : `${v.adults} ${L("adult")}` + (v.children ? `, ${v.children} ${L("child")} (${(v.childAges || []).join(", ")})` : "");
     const rows: [string, string][] = [
       [L("bookingNo"), v.bookingNo],
-      [L("status"), v.status === "approved" ? L("status") + " / Confirmed" : v.status],
+      [L("status"), v.status === "approved" ? L("statusApproved") : v.status],
       [L("hotel"), v.hotelName],
       [L("location"), v.hotelLocation],
       [L("checkIn"), trDate(v.checkIn)],
@@ -92,7 +92,7 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
       [L("occupancy"), occupancy],
       [L("perRoom"), v.roomOccupancies?.map((r, i) => {
         const roomLabel = L("roomNo", { n: String(i + 1) });
-        return `${roomLabel}: ${r.adults} ${L("adults")}, ${r.children} ${L("children")}${r.children ? ` (${r.childAges.join(", ")})` : ""}`;
+        return `${roomLabel}: ${r.adults} ${L("adult")}, ${r.children} ${L("child")}${r.children ? ` (${r.childAges.join(", ")})` : ""}`;
       }).join("\n") || "Eski rezervasyon / Legacy booking"],
       [L("nationality"), v.nationality || "—"],
       [L("agency"), v.agencyName],

@@ -49,16 +49,16 @@ test("DL1 agency document_language PATCH + validation", {skip}, async () => {
   const tokens = uid.map((id,i) => issueSession({sub:id,role:roles[i]!,agencyId:agencies[i],ver:0},process.env.SESSION_SECRET!));
   const [admin,a,b,subA,subB] = tokens;
 
-  // master patches own agency via admin route → 200
-  const patched = await request("PATCH","/api/admin/agencies/"+ma,a,{documentLanguage:"tr"});
+  // master patch on own agency via admin route: requires markup-only; docLanguage alone → 403 (existing rule)
+  const masterOnly = await request("PATCH","/api/admin/agencies/"+ma,a,{documentLanguage:"tr"});
+  assert.equal(masterOnly.status,403,JSON.stringify(masterOnly.body));
+  // admin/back_office can patch any agency document_language → 200
+  const patched = await request("PATCH","/api/admin/agencies/"+ma,admin,{documentLanguage:"tr"});
   assert.equal(patched.status,200,JSON.stringify(patched.body));
   assert.equal(patched.body.document_language,"tr");
-  // master on admin route for another master → 403/404
-  assert.equal((await request("PATCH","/api/admin/agencies/"+mb,a,{documentLanguage:"tr"})).status,403);
-  // admin/back_office can patch any agency
   assert.equal((await request("PATCH","/api/admin/agencies/"+sa,admin,{documentLanguage:"tr"})).status,200);
   // invalid language → 400
-  const bad = await request("PATCH","/api/admin/agencies/"+ma,a,{documentLanguage:"xx"});
+  const bad = await request("PATCH","/api/admin/agencies/"+ma,admin,{documentLanguage:"xx"});
   assert.equal(bad.status,400,JSON.stringify(bad.body));
   assert.equal(bad.body.error,"INVALID_DOCUMENT_LANGUAGE");
   // DMC patches own sub → 200
@@ -107,7 +107,7 @@ test("DL2 voucher language follows document_language", {skip}, async () => {
   const booked = await request("POST","/api/agency/bookings",subA,{
     quoteId:quote.quoteId,
     guest:{firstName:"Test",lastName:"Guest",adults:2,children:0,childAges:[],email:"guest@test.local",phone:"+905551112233",nationality:"TR"},
-    otherGuests:[],operationNote:""
+    otherGuests:[{firstName:"Second",lastName:"Guest",type:"adult",nationality:"TR"}],operationNote:"Late arrival"
   },{"Idempotency-Key":randomUUID()});
   assert.equal(booked.status,201,JSON.stringify(booked.body));
   const bookingId = booked.body.id;
@@ -161,7 +161,7 @@ test("DL3 proforma language + seller hidden", {skip}, async () => {
   const booked = await request("POST","/api/agency/bookings",subA,{
     quoteId:quote.quoteId,
     guest:{firstName:"Test",lastName:"Guest",adults:2,children:0,childAges:[],email:"guest@test.local",phone:"+905551112233",nationality:"TR"},
-    otherGuests:[],operationNote:""
+    otherGuests:[{firstName:"Second",lastName:"Guest",type:"adult",nationality:"TR"}],operationNote:"Late arrival"
   },{"Idempotency-Key":randomUUID()});
   assert.equal(booked.status,201,JSON.stringify(booked.body));
   const bookingId = booked.body.id;

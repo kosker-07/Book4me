@@ -81,7 +81,7 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
     doc.font("bold").fontSize(10).text(L("notTaxInvoice"));
     doc.moveDown(0.8);
 
-    const statusLabel = p.bookingStatus === "approved" ? L("status") + " / Confirmed" : p.bookingStatus;
+    const statusLabel = p.bookingStatus === "approved" ? L("statusApproved") : p.bookingStatus;
     const rows: [string, string][] = [
       [L("proformaNo"), `${p.number}${p.version > 1 ? `  (${L("proformaVersion", { v: String(p.version) })}${p.supersedesNumber ? L("proformaReplaces", { no: p.supersedesNumber }) : ""})` : ""}`],
       [L("issued"), `${trDate(p.issuedAt.toISOString())} ${p.issuedAt.toISOString().slice(11, 16)} UTC`],
@@ -100,9 +100,9 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
       [L("cancellation"), ratePlanTermsText(p.cancellationPolicy, p.paymentTerms)],
       [L("perRoom"), p.roomOccupancies?.map((r, i) => {
         const roomLabel = L("roomNo", { n: String(i + 1) });
-        return `${roomLabel}: ${r.adults} ${L("adults")}, ${r.children} ${L("children")}${r.children ? ` (${r.childAges.join(", ")})` : ""}`;
+        return `${roomLabel}: ${r.adults} ${L("adult")}, ${r.children} ${L("child")}${r.children ? ` (${r.childAges.join(", ")})` : ""}`;
       }).join("\n") || "Legacy booking"],
-      [L("guests"), p.guests.map(g => `${g.name} (${g.type === "child" ? L("children") + "/" + "child " + g.age : L("adults") + "/" + "adult"}, ${g.nationality})`).join("\n")],
+      [L("guests"), p.guests.map(g => `${g.name} (${g.type === "child" ? `${L("child")} ${g.age}` : L("adult")}, ${g.nationality})`).join("\n")],
       [L("contractAmount"), `${p.contractAmount} ${p.contractCurrency}`],
       [L("paymentAmount"), `${p.paymentAmount} ${p.paymentCurrency}`]
     ];
