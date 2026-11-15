@@ -1051,7 +1051,11 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
   try {
     return await withTransaction(async client => {
       const settings = (await client.query("SELECT legal_name,address,tax_office,tax_number,phone,email FROM platform_settings WHERE id=1")).rows[0] || {};
-      const platformSeller = settings.legal_name || "BED4BOOK";
+      // J24 (PRODUCTION_READINESS §7, S1-071): a legally incomplete proforma must never be issued. Checked before the
+      // counter upsert so a blocked attempt does not consume a number.
+      const missing = ["legal_name", "address", "tax_office", "tax_number"].filter(k => !String(settings[k] ?? "").trim());
+      if (missing.length) throw httpError(409, "PROFORMA_ISSUER_INCOMPLETE", { missing });
+      const platformSeller = settings.legal_name;
       const year = new Date().getUTCFullYear();
       // Atomic per-year counter: one conditional upsert, no explicit lock; concurrent issues get distinct numbers.
       const seq = (await client.query(
