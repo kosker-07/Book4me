@@ -125,7 +125,9 @@ jobs:
           import { appendFileSync } from 'node:fs';
           const all = JSON.parse(execFileSync('node', ['infra/scripts/mutation-check.mjs','--list-json'], {encoding:'utf8'}));
           if (!all.length || new Set(all).size !== all.length || all.some(id => !/^M\d+$/.test(id))) throw Error('Invalid or duplicate mutation IDs');
-          const shards = Array.from({length:4}, (_,i) => ({index:i+1,only:all.filter((_,j)=>j%4===i).join(',')}));
+          const groups = Array.from({length:4}, (_,i)=>all.filter((_,j)=>j%4===i));
+          if (groups[1].length >= 10) { groups[0].push(groups[1].shift()); groups[2].push(groups[1].shift()); }
+          const shards = groups.map((ids,i)=>({index:i+1,only:ids.join(',')}));
           const assigned = shards.flatMap(s=>s.only.split(','));
           if (assigned.length !== all.length || new Set(assigned).size !== all.length || assigned.some(id=>!all.includes(id))) throw Error('Mutation coverage mismatch');
           console.log('COVERAGE PASS: '+all.length+' unique mutations, assigned exactly once');
