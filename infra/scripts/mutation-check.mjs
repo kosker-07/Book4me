@@ -128,6 +128,8 @@ M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expe
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
+const skipFinal = args.includes("--skip-final");
+if (args.includes("--list-json")) { console.log(JSON.stringify(M.map(m => m.id))); process.exit(0); }
 const onlyArg = args[args.indexOf("--only") + 1];
 const selected = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
 const files = [...new Set(M.flatMap(m => m.edits.map(e => e[0])))];
@@ -226,7 +228,7 @@ for (const m of selected) {
 }
 if (spawnSync("git", ["diff", "--quiet", "HEAD", "--", ...files]).status !== 0) { console.error("source files differ from HEAD after the run"); allOk = false; }
 else console.log(`\nall mutated files restored: git diff --quiet HEAD -- ${files.join(" ")} → clean`);
-if (!dryRun) {
+if (!dryRun && !skipFinal) {
   const fin = runTests();
   console.log(`final run (no mutation): ${fin.summary}`);
   allOk &&= fin.code === 0 && fin.failed.size === 0;
