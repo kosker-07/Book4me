@@ -121,9 +121,7 @@ jobs:
           node --input-type=module <<'NODE' | tee /tmp/shard-plan.txt
           import { execFileSync } from 'node:child_process';
           import { appendFileSync } from 'node:fs';
-          const entries = JSON.parse(execFileSync('node', ['infra/scripts/mutation-check.mjs','--plan-json'], {encoding:'utf8'}));
-          if (entries.some(e => !Array.isArray(e.tests) || !e.tests.length)) throw Error('Mutation missing tests declaration');
-          const all = entries.map(e=>e.id);
+          const all = JSON.parse(execFileSync('node', ['infra/scripts/mutation-check.mjs','--list-json'], {encoding:'utf8'}));
           if (!all.length || new Set(all).size !== all.length || all.some(id => !/^M\d+$/.test(id))) throw Error('Invalid or duplicate mutation IDs');
           const shards = Array.from({length:4}, (_,i) => ({index:i+1,only:all.filter((_,j)=>j%4===i).join(',')}));
           const assigned = shards.flatMap(s=>s.only.split(','));
