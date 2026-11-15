@@ -99,7 +99,7 @@ let persistedLanguage = null;
 export function setLanguage(value) { language = supportedLanguages.includes(value) ? value : browserLanguage(); if (globalThis.document?.documentElement) { document.documentElement.lang = language; document.documentElement.dir = language === "ar" ? "rtl" : "ltr"; } return language; }
 export function getLanguage() { return language; }
 export function preferredLanguage(profileLanguage, browser = browserLanguage()) {
-  return supportedLanguages.includes(profileLanguage) ? profileLanguage : browserLanguage(browser);
+  return supportedLanguages.includes(profileLanguage) ? profileLanguage : (supportedLanguages.includes(browser) ? browser : browserLanguage(browser));
 }
 export function hydrateLanguage(profileLanguage, browser = browserLanguage()) {
   persistedLanguage = supportedLanguages.includes(profileLanguage) ? profileLanguage : null;
@@ -129,7 +129,7 @@ export function createLanguageSelector({ onChange, value = getLanguage() } = {})
     try {
       if (onChange) await onChange(select.value);
       else setLanguage(select.value);
-    } catch (error) { select.value = previous; throw error; }
+    } catch (error) { select.value = previous; setLanguage(previous); select.dispatchEvent(new CustomEvent("language-error", { detail: error })); }
   });
   return select;
 }
