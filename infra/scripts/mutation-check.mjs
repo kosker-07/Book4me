@@ -13,7 +13,7 @@
 // matches the code exactly once). --unit-only needs no database: it runs only the unit test files and checks
 // the mutations that a unit test must catch (M2, M3, M8, M10, M19); the others are reported as not verifiable. Exit code 0 only when every mutation was caught and all files restored.
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 
 const M = [
   { id: "M1", what: "İptal/ret stok iadesini kaldır", expect: ["11", "12"], edits: [["server/booking-transition.ts",
@@ -146,8 +146,10 @@ const TESTS_BY_ID = {
   M44:["tests/server/booking.integration.test.ts"],M45:["tests/server/booking.integration.test.ts"],
   M49:["tests/server/booking.integration.test.ts"]
 };
+const ALL_SERVER_TESTS = readdirSync("tests/server").filter(f => f.endsWith(".test.ts")).map(f => "tests/server/" + f);
 for (const m of M) {
-  m.tests = TESTS_BY_ID[m.id];
+  // Conservative until exact detecting-file ownership is proven; never trade mutation coverage for speed.
+  m.tests = [...new Set([...(TESTS_BY_ID[m.id] || []), ...ALL_SERVER_TESTS])];
   if (!Array.isArray(m.tests) || !m.tests.length || m.tests.some(f => !f.startsWith("tests/server/"))) {
     throw new Error(`Missing tests: [...] declaration for ${m.id}`);
   }
