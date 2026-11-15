@@ -24,9 +24,9 @@ export interface PermissionInputs {
 export function effectivePermission(module: string, i: PermissionInputs): boolean {
   const inContract = i.contractServices.includes(module);
   const inRole = i.roleTemplate.includes(module);
-  // A user row can widen the template (grant) or narrow it (deny). A denial is absolute.
+  // S1.6: a user row may only narrow the role template, never widen it. A denial is absolute.
   if (i.userPermission === false) return false;
-  const roleAllows = i.userPermission === true ? true : inRole;
+  const roleAllows = inRole;
   return inContract && i.packageModuleEnabled && roleAllows && i.agencyToggleEnabled;
 }
 
@@ -57,8 +57,8 @@ export interface PermissionRow {
 export function fromRow(r: PermissionRow): boolean {
   const toggleEnabled = r.agency_toggle ?? !TOGGLE_GATED.includes(r.module);
   const userPermission = r.user_permission === null ? undefined : r.user_permission;
-  const roleAllows = userPermission === true ? true : r.role_allows;
   if (userPermission === false) return false;
+  const roleAllows = r.role_allows;
   return r.in_contract && r.package_enabled && roleAllows && toggleEnabled;
 }
 
