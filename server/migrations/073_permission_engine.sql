@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS department_permissions (
 );
 
 INSERT INTO department_permissions (role, module) VALUES
-  ('master_agency','hotel'), ('master_agency','transfer'), ('master_agency','tour'),
+  ('master_agency','hotel'), ('master_agency','transfer'), ('master_agency','flight'), ('master_agency','tour'),
   ('master_agency','finance'), ('master_agency','reservations'), ('master_agency','reports'),
   ('sub_agency','hotel'), ('sub_agency','reservations')
 ON CONFLICT DO NOTHING;
