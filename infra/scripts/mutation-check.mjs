@@ -104,6 +104,9 @@ M.push({ id: "M51", what: "F1 contract scope intersection dropped", expect: ["F1
   "  const inContract = i.contractServices.includes(module);",
   "  const inContract = true;"]] });
 
+M.push({ id: "M52", what: "F2 package module matrix ignored by the resolver", expect: ["F2"], edits: [["server/permissions.ts",
+  "  return r.in_contract && r.package_enabled && roleAllows && toggleEnabled;",
+  "  return r.in_contract && roleAllows && toggleEnabled;"]] });
 M.push({ id: "M57", what: "F1 user grant widens the role template (S1.6 boundary)", expect: ["F1"], edits: [["server/permissions.ts",
   "  const roleAllows = inRole;",
   "  const roleAllows = i.userPermission === true ? true : inRole;"],
