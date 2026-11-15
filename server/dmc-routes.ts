@@ -38,9 +38,10 @@ dmcRouter.post("/api/dmc/subagencies",...access,h(async(req,res)=>{
 dmcRouter.patch("/api/dmc/subagencies/:id",...access,h(async(req,res)=>{
  const id=uuidParam(req),body=req.body||{};
  const keys=Object.keys(body);
- const hasActive=Object.prototype.hasOwnProperty.call(body,"active"),hasLimit=Object.prototype.hasOwnProperty.call(body,"creditLimitEur");
- if(!keys.length||keys.some(k=>k!=="active"&&k!=="creditLimitEur")||(hasActive&&typeof body.active!=="boolean"))
+ const hasActive=Object.prototype.hasOwnProperty.call(body,"active"),hasLimit=Object.prototype.hasOwnProperty.call(body,"creditLimitEur"),hasLang=Object.prototype.hasOwnProperty.call(body,"documentLanguage");
+ if(!keys.length||keys.some(k=>k!=="active"&&k!=="creditLimitEur"&&k!=="documentLanguage")||(hasActive&&typeof body.active!=="boolean"))
   throw httpError(400,"INVALID_SUBAGENCY");
+ if(hasLang&&!["en","tr","ar","ru"].includes(body.documentLanguage))throw httpError(400,"INVALID_DOCUMENT_LANGUAGE");
  let limit:string|null|undefined;
  if(hasLimit){
   const v=body.creditLimitEur;
@@ -52,8 +53,8 @@ dmcRouter.patch("/api/dmc/subagencies/:id",...access,h(async(req,res)=>{
   const before=(await client.query("SELECT * FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2",[id,req.auth!.agencyId])).rows[0];
   if(!before)throw httpError(404,"NOT_FOUND");
   const updated=(await client.query(
-   "UPDATE agencies SET active=CASE WHEN $3::boolean IS NULL THEN active ELSE $3 END, credit_limit_eur=CASE WHEN $4::boolean THEN $5::numeric ELSE credit_limit_eur END WHERE id=$1 AND parent_agency_id=$2 RETURNING id,name,active,credit_limit_eur::text AS credit_limit_eur",
-   [id,req.auth!.agencyId,hasActive?body.active:null,hasLimit,limit??null])).rows[0];
+   "UPDATE agencies SET active=CASE WHEN $3::boolean IS NULL THEN active ELSE $3 END, credit_limit_eur=CASE WHEN $4::boolean THEN $5::numeric ELSE credit_limit_eur END, document_language=COALESCE($6, document_language) WHERE id=$1 AND parent_agency_id=$2 RETURNING id,name,active,credit_limit_eur::text AS credit_limit_eur, document_language",
+   [id,req.auth!.agencyId,hasActive?body.active:null,hasLimit,limit??null,body.documentLanguage??null])).rows[0];
   await audit(client,req.auth!.sub,id,"agency.updated","agency",id,{targetAgencyId:id,before,after:await rowJson(client,"agencies",id)});
   return updated;
  });

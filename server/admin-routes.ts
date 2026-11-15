@@ -582,17 +582,22 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
       throw httpError(400, "INVALID_PERCENTAGE", { field: key });
     percentages[key] = String(value);
   }
-  if (b.active === undefined && b.parentAgencyId === undefined && !hasFinancial) throw httpError(400, "INVALID_AGENCY");
+  if (b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))
+    throw httpError(400, "INVALID_DOCUMENT_LANGUAGE");
+  if (b.active === undefined && b.parentAgencyId === undefined && !hasFinancial && b.documentLanguage === undefined)
+    throw httpError(400, "INVALID_AGENCY");
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "agencies", id);
     const result = (await client.query(
       `UPDATE agencies SET active = COALESCE($2, active), parent_agency_id = CASE WHEN $3::boolean THEN $4 ELSE parent_agency_id END,
           marketplace_markup_percent = COALESCE($5::numeric, marketplace_markup_percent),
-          platform_fee_percent = COALESCE($6::numeric, platform_fee_percent)
+          platform_fee_percent = COALESCE($6::numeric, platform_fee_percent),
+          document_language = COALESCE($7, document_language)
         WHERE id = $1 RETURNING id, name, type, active, parent_agency_id,
-          marketplace_markup_percent::text, platform_fee_percent::text`,
+          marketplace_markup_percent::text, platform_fee_percent::text, document_language`,
       [id, b.active ?? null, b.parentAgencyId !== undefined, b.parentAgencyId ?? null,
-       percentages.marketplaceMarkupPercent ?? null, percentages.platformFeePercent ?? null])).rows[0];
+       percentages.marketplaceMarkupPercent ?? null, percentages.platformFeePercent ?? null,
+       b.documentLanguage ?? null])).rows[0];
     await audit(client, req.auth!.sub, id, "agency.updated", "agency", id,
       { targetAgencyId: id, before, after: await rowJson(client, "agencies", id) });
     return result;
