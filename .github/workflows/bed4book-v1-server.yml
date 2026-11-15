@@ -13,6 +13,8 @@ on:
       - "tsconfig.server.json"
       - "infra/**"
       - ".github/workflows/bed4book-v1-server.yml"
+  schedule:
+    - cron: '0 23 * * *' # 02:00 TRT (UTC+3)
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -119,7 +121,9 @@ jobs:
           node --input-type=module <<'NODE' | tee /tmp/shard-plan.txt
           import { execFileSync } from 'node:child_process';
           import { appendFileSync } from 'node:fs';
-          const all = JSON.parse(execFileSync('node', ['infra/scripts/mutation-check.mjs','--list-json'], {encoding:'utf8'}));
+          const entries = JSON.parse(execFileSync('node', ['infra/scripts/mutation-check.mjs','--plan-json'], {encoding:'utf8'}));
+          if (entries.some(e => !Array.isArray(e.tests) || !e.tests.length)) throw Error('Mutation missing tests declaration');
+          const all = entries.map(e=>e.id);
           if (!all.length || new Set(all).size !== all.length || all.some(id => !/^M\d+$/.test(id))) throw Error('Invalid or duplicate mutation IDs');
           const shards = Array.from({length:4}, (_,i) => ({index:i+1,only:all.filter((_,j)=>j%4===i).join(',')}));
           const assigned = shards.flatMap(s=>s.only.split(','));
@@ -130,10 +134,10 @@ jobs:
           NODE
 
   mutation:
-    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event.pull_request.draft == false
     needs: [server, mutation-plan]
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -156,6 +160,8 @@ jobs:
       SESSION_SECRET: ci-only-session-secret-at-least-32-characters
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -167,39 +173,24 @@ jobs:
         env:
           ADMIN_URL: postgres://bed4book:bed4book@localhost:5432/postgres
           MUTATION_ONLY: ${{ matrix.shard.only }}
-        run: node infra/scripts/mutation-check.mjs --only "$MUTATION_ONLY" --skip-final
+          MUTATION_BASELINE_PASSED: "true"
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node infra/scripts/mutation-check.mjs --only "$MUTATION_ONLY" --affected "$PR_BASE_SHA" --skip-final
+          else
+            node infra/scripts/mutation-check.mjs --only "$MUTATION_ONLY" --skip-final
+          fi
 
   mutation-final:
-    if: github.event_name == 'push' || github.event.pull_request.draft == false
-    needs: [mutation]
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event.pull_request.draft == false
+    needs: [server, mutation-plan, mutation]
     runs-on: ubuntu-latest
-    timeout-minutes: 75
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: bed4book
-          POSTGRES_PASSWORD: bed4book
-          POSTGRES_DB: bed4book_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U bed4book -d bed4book_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DATABASE_URL: postgres://bed4book:bed4book@localhost:5432/bed4book_test
-      SESSION_SECRET: ci-only-session-secret-at-least-32-characters
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Install PDF text parser (npm only, pinned)
-        run: npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
-      - run: npm run db:migrate
-      - name: Final full server test suite (once after all shards)
-        run: npm run test:server
+      - name: Reuse server baseline and successful mutation shards
+        run: |
+          echo "Baseline reused from server job: ${{ needs.server.result }}"
+          echo "All four mutation shards: ${{ needs.mutation.result }}"
+          test "${{ needs.server.result }}" = "success"
+          test "${{ needs.mutation.result }}" = "success"
+          echo "mutation-final PASS (no redundant full test suite)"
