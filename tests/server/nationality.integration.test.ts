@@ -352,7 +352,8 @@ test("N17 proforma: pending/approved only, numbered, stored once, from the snaps
   const draft = (await bookFor(["GB"], { draft: true, searchExtra: { paymentCurrency: "EUR" } })).booking.body.id;
   assert.equal((await call("GET", `/api/agency/bookings/${draft}/proforma`, undefined, tok.a)).status, 409, "no proforma for a draft");
   const id1 = (await bookFor(["GB"], { searchExtra: { paymentCurrency: "EUR" } })).booking.body.id;
-  await pool.query("UPDATE platform_settings SET legal_name=NULL,address=NULL,tax_office=NULL,tax_number=NULL,phone=NULL,email=NULL WHERE id=1");
+  // J24: complete issuer identity is required; an incomplete proforma is refused with 409.
+  await pool.query("INSERT INTO platform_settings(id,legal_name,address,tax_office,tax_number) VALUES (1,'BED4BOOK Turizm A.Ş.','Antalya, TR','Antalya Kurumlar','1234567890') ON CONFLICT (id) DO UPDATE SET legal_name=EXCLUDED.legal_name,address=EXCLUDED.address,tax_office=EXCLUDED.tax_office,tax_number=EXCLUDED.tax_number");
   const first = await call("GET", `/api/agency/bookings/${id1}/proforma`, undefined, tok.a);
   assert.equal(first.status, 201);
   assert.equal(first.headers.get("content-type"), "application/pdf");
@@ -364,7 +365,7 @@ test("N17 proforma: pending/approved only, numbered, stored once, from the snaps
   await pool.query("UPDATE fx_rates SET eur_per_unit=5, valid_at=now() WHERE currency='GBP'"); // later FX change
   const row = (await pool.query("SELECT payment_amount::text AS p, contract_amount::text AS c FROM proformas WHERE booking_id=$1", [id1])).rows[0];
   assert.deepEqual(row, { p: "168.00", c: "140.00" });
-  assert.equal((await pool.query("SELECT seller_legal_name FROM proformas WHERE booking_id=$1",[id1])).rows[0].seller_legal_name,"BED4BOOK");
+  assert.equal((await pool.query("SELECT seller_legal_name FROM proformas WHERE booking_id=$1",[id1])).rows[0].seller_legal_name,"BED4BOOK Turizm A.Ş.");
   {
     const text = await pdfText(first.buf);
     for (const s of ["Proforma", "Not a tax invoice", `PF-${year}-000001`, "BED4BOOK", "140.00 GBP", "168.00 EUR", "Lead Guest (adult, GB)", "rounding: half-up"])
