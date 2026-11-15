@@ -502,7 +502,7 @@ adminRouter.get("/api/admin/agencies", ...managers, h(async (req, res) => {
   res.json({ items: result.rows });
 }));
 
-// F2 (S1.6, S1-012, S1-014): package x module matrix. The operator sets it per package; every agency in
+// F2 (S1.6, S1-050, S1-051): package x module matrix. The operator sets it per package; every agency in
 // that package inherits it, and a module switched off here is off even for an open session (S1-053).
 // system_admin only: the platform-wide catalogue authority (S1-015 keeps flight a per-DMC toggle).
 adminRouter.get("/api/admin/packages", authenticate, roles("system_admin"), h(async (_req, res) => {
