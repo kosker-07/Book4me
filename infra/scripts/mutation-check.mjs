@@ -137,8 +137,20 @@ const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
 const skipFinal = args.includes("--skip-final");
 if (args.includes("--list-json")) { console.log(JSON.stringify(M.map(m => m.id))); process.exit(0); }
+const affectedAt = args.indexOf("--affected");
+if (affectedAt !== -1 && (!args[affectedAt+1] || args[affectedAt+1].startsWith("--"))) throw Error("--affected requires base SHA");
+const changed = affectedAt < 0 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedAt+1],"HEAD"],{encoding:"utf8"}).trim().split("\n").filter(Boolean));
 const onlyArg = args[args.indexOf("--only") + 1];
-const selected = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
+const candidates = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
+const selected = changed === null ? candidates : candidates.filter(m =>
+  changed.has("infra/scripts/mutation-check.mjs") || m.edits.some(e => changed.has(e[0])) ||
+  changed.has("tests/server/booking.integration.test.ts") ||
+  changed.has("tests/server/v1-flows.test.ts") ||
+  changed.has("tests/server/rules.test.ts") ||
+  changed.has("tests/server/security.test.ts")
+);
+console.log(`AFFECTED: ${selected.length}/${candidates.length} [${selected.map(m=>m.id).join(",") || "0 affected — PASS"}]`);
+if (!selected.length) process.exit(0);
 const files = [...new Set(M.flatMap(m => m.edits.map(e => e[0])))];
 
 // ---- refuse to start on a dirty tree: restoring must yield the committed bytes
@@ -186,6 +198,7 @@ function setupDatabase() {
 
 /** Runs the server test suite; returns the ids of failed tests (first word of the test name) and full names. */
 function runTests() {
+  const startedAt = Date.now();
   const cmd = unitOnly
     ? ["tsx", ["--test", "--test-concurrency=1", "--test-reporter=tap", "tests/server/rules.test.ts", "tests/server/security.test.ts"]]
     : ["npm", ["run", "test:server"]];
@@ -205,7 +218,7 @@ function runTests() {
     failed.add(name);
   }
   const total = /# tests (\d+)/.exec(out)?.[1], pass = /# pass (\d+)/.exec(out)?.[1], fail = /# fail (\d+)/.exec(out)?.[1];
-  return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status };
+  return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status, total: Number(total ?? 0), elapsedMs: Date.now() - startedAt };
 }
 
 let allOk = true;
@@ -223,6 +236,7 @@ for (const m of selected) {
     if (dryRun) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | (dry run) | patch applies |`); continue; }
     if (unitOnly && !m.unit) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | — | DOĞRULANAMADI (veritabanlı test gerekli) |`); continue; }
     const r = runTests();
+    if (r.total === 0 || r.elapsedMs < 5000) throw new Error(`RUNNER_ERROR: ${m.id} ran ${r.total} tests in ${r.elapsedMs}ms (${r.summary}); refusing KAÇTI/YAKALANDI classification`);
     const red = unitOnly ? r.names : [...r.failed];
     const caught = unitOnly ? m.unit.every(u => r.names.some(n => n.startsWith(u))) : m.expect.every(e => r.failed.has(e));
     allOk &&= caught;
