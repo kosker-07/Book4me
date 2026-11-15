@@ -92,6 +92,9 @@ export const authenticate = async (req: AuthedRequest, res: Response, next: Next
     const session = await resolveSession(req, res);
     if ("error" in session) return res.status(session.status).json({ error: session.error });
     req.auth = session.claims;
+    // A temporary-password session can change its password or sign out, but cannot use application APIs.
+    const forced=(await pool.query("SELECT force_password_change FROM users WHERE id=$1",[req.auth.sub])).rows[0]?.force_password_change;
+    if(forced && req.path!=="/api/auth/change-password" && req.path!=="/api/auth/logout") return res.status(403).json({error:"PASSWORD_CHANGE_REQUIRED"});
     next();
   } catch (error) { next(error); }
 };
