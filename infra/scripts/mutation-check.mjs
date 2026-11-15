@@ -140,23 +140,52 @@ M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expe
     'const centerUrl=process.env.AI_CENTER_URL?.trim();',
     'const centerUrl=process.env.AI_CENTER_URL?.trim()||"https://aget.bed4book.com";']] });
 
+// CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
+const TEST_FILES = {
+  M1:["tests/server/booking.integration.test.ts"],M2:["tests/server/rules.test.ts"],M3:["tests/server/rules.test.ts"],
+  M4:["tests/server/booking.integration.test.ts"],M5:["tests/server/booking.integration.test.ts"],
+  M6:["tests/server/booking.integration.test.ts"],M7:["tests/server/booking.integration.test.ts"],
+  M8:["tests/server/rules.test.ts"],M9:["tests/server/booking.integration.test.ts"],
+  M10:["tests/server/rules.test.ts"],M11:["tests/server/booking.integration.test.ts"],
+  M12:["tests/server/booking.integration.test.ts"],M13:["tests/server/booking.integration.test.ts"],
+  M14:["tests/server/booking.integration.test.ts"],M15:["tests/server/security.test.ts"],
+  M16:["tests/server/security.test.ts"],M17:["tests/server/booking.integration.test.ts"],
+  M18:["tests/server/booking.integration.test.ts"],M19:["tests/server/rules.test.ts"],
+  M20:["tests/server/nationality.integration.test.ts"],M21:["tests/server/nationality.integration.test.ts"],
+  M22:["tests/server/nationality.integration.test.ts"],M23:["tests/server/nationality.integration.test.ts"],
+  M24:["tests/server/nationality.integration.test.ts"],M25:["tests/server/booking.integration.test.ts"],
+  M26:["tests/server/booking.integration.test.ts"],M27:["tests/server/booking.integration.test.ts"],
+  M31:["tests/server/booking.integration.test.ts"],M32:["tests/server/booking.integration.test.ts"],
+  M34:["tests/server/booking.integration.test.ts"],M35:["tests/server/booking.integration.test.ts"],
+  M36:["tests/server/security.test.ts"],M37:["tests/server/booking.integration.test.ts"],
+  M38:["tests/server/booking.integration.test.ts"],M40:["tests/server/booking.integration.test.ts"],
+  M42:["tests/server/document-language.integration.test.ts"],M43:["tests/server/document-language.integration.test.ts"],
+  M44:["tests/server/document-language.integration.test.ts"],M45:["tests/server/document-language.integration.test.ts"],
+  M49:["tests/server/booking.integration.test.ts"],M51:["tests/server/permissions.integration.test.ts"],
+  M52:["tests/server/permissions.integration.test.ts"],M53:["tests/server/booking.integration.test.ts"],
+  M57:["tests/server/permissions.integration.test.ts"]
+};
+for (const m of M) {
+  m.tests = TEST_FILES[m.id];
+  if (!Array.isArray(m.tests) || m.tests.length === 0) throw Error(`COVERAGE GUARD: ${m.id} lacks tests: [...]`);
+}
+
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
 const skipFinal = args.includes("--skip-final");
 if (args.includes("--list-json")) { console.log(JSON.stringify(M.map(m => m.id))); process.exit(0); }
 const affectedAt = args.indexOf("--affected");
 if (affectedAt !== -1 && (!args[affectedAt+1] || args[affectedAt+1].startsWith("--"))) throw Error("--affected requires base SHA");
-const changed = affectedAt < 0 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedAt+1],"HEAD"],{encoding:"utf8"}).trim().split("\n").filter(Boolean));
+const changed = affectedAt < 0 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedAt+1]+"...HEAD"],{encoding:"utf8"}).trim().split("\\n").filter(Boolean));
 const onlyArg = args[args.indexOf("--only") + 1];
 const candidates = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
-const selected = changed === null ? candidates : candidates.filter(m =>
-  changed.has("infra/scripts/mutation-check.mjs") || m.edits.some(e => changed.has(e[0])) ||
-  changed.has("tests/server/booking.integration.test.ts") ||
-  changed.has("tests/server/v1-flows.test.ts") ||
-  changed.has("tests/server/rules.test.ts") ||
-  changed.has("tests/server/security.test.ts")
-);
+const reasons = m => changed === null ? ["full-sweep"] : [
+  ...m.edits.map(e=>e[0]).filter(f=>changed.has(f)).map(f=>"edit:"+f),
+  ...m.tests.filter(f=>changed.has(f)).map(f=>"test:"+f)
+];
+const selected = candidates.filter(m=>reasons(m).length>0);
 console.log(`AFFECTED: ${selected.length}/${candidates.length} [${selected.map(m=>m.id).join(",") || "0 affected — PASS"}]`);
+for (const m of selected) console.log(`SELECT ${m.id}: ${reasons(m).join(", ")}`);
 if (!selected.length) process.exit(0);
 const files = [...new Set(M.flatMap(m => m.edits.map(e => e[0])))];
 
