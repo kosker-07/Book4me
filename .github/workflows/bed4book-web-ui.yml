@@ -14,6 +14,7 @@ on:
       - "web/**"
       - "server/**"
       - "tests/e2e/**"
+      - "tests/web/**"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/bed4book-web-ui.yml"
@@ -23,6 +24,7 @@ on:
       - "web/**"
       - "server/**"
       - "tests/e2e/**"
+      - "tests/web/**"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/bed4book-web-ui.yml"
@@ -33,6 +35,7 @@ concurrency:
 
 jobs:
   web:
+    timeout-minutes: 35
     runs-on: ubuntu-latest
     services:
       postgres:
