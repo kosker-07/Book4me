@@ -128,6 +128,9 @@ M.push({ id: "M50", what: "F4 privileged login bypasses TOTP", expect: ["F4"], e
 M.push({ id: "M56", what: "TOTP-gated login audited as a completed login", expect: ["F4"], edits: [["server/app.ts",
   'await audit(pool, user.id, user.agency_id, "auth.password_verified", "user", user.id);',
   'await audit(pool, user.id, user.agency_id, "auth.login", "user", user.id);']] });
+M.push({ id: "M46", what: "Booking detail ownership predicate removed", expect: ["J16"], edits: [["server/app.ts",
+  "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"b.agency_id = $2\", [req.auth!.agencyId]);",
+  "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"TRUE\", []);"]] });
 M.push({ id: "M49", what: "F6 DMC audit scope bypass", expect: ["F6"], edits: [["server/audit-read-routes.ts",
   "actor.role IN ('master_agency','sub_agency') AND (actor.agency_id=$1::uuid OR (own.type='sub' AND own.parent_agency_id=$1::uuid)) AND l.agency_id=actor.agency_id",
   "TRUE"]] });
