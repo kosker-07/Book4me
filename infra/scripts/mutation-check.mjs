@@ -111,6 +111,12 @@ M.push({ id: "M37", what: "Location filtering after pagination hides matching ho
 M.push({ id: "M38", what: "FX cache invalidation disabled", expect: ["J13 FX cache invalidates after rate update"], edits: [["server/fx.ts",
   "export function invalidateFreshRatesCache(): void { cachedRates = null; inflightRates = null; }",
   "export function invalidateFreshRatesCache(): void { /* stale cache */ }"]] });
+M.push({ id: "M34", what: "Owner notification failure aborts approval", expect: ["OW5"], edits: [["server/ai/store.ts",
+    '      } catch (error) {\n        console.error("owner notification failed after approval creation", error);\n      }',
+    '      } catch (error) {\n        throw error;\n      }']] });
+M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expect: ["OW6"], edits: [["server/ai/owner-notify.ts",
+    'const centerUrl=process.env.AI_CENTER_URL?.trim();',
+    'const centerUrl=process.env.AI_CENTER_URL?.trim()||"https://aget.bed4book.com";']] });
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
