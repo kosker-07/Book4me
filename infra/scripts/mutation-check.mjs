@@ -96,6 +96,10 @@ M.push({ id: "M52", what: "F2 package module matrix ignored by the resolver", ex
   "  return r.in_contract && r.package_enabled && roleAllows && toggleEnabled;",
   "  return r.in_contract && roleAllows && toggleEnabled;"]] });
 
+M.push({ id: "M53", what: "F3 canLoadProducts ignored when patching an alt acente", expect: ["F3"], edits: [["server/dmc-routes.ts",
+  "can_load_products=CASE WHEN $6::boolean IS NULL THEN can_load_products ELSE $6 END ",
+  ""]] });
+
 M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], edits: [["server/security.ts",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
