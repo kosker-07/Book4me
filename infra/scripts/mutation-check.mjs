@@ -90,7 +90,7 @@ const M = [
   { id: "M23", what: "Rezervasyonda kontrat para birimi kur değişimini kontrol etme", expect: ["N12"], edits: [["server/app.ts",
     "  if (!contract || contract.historyId !== fxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] },
   { id: "M40", what: "Remove DMC subagency ownership predicate", expect: ["J16"], edits: [["server/dmc-routes.ts",
-    "SELECT id,name,active,parent_agency_id,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2", "SELECT id,name,active,parent_agency_id,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"]] },
+    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2", "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"]] },
   { id: "M24", what: "Rezervasyonda ödeme para birimi kur değişimini kontrol etme", expect: ["N12"], edits: [["server/app.ts",
     "  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] },
   { id: "M26", what: "Otel silme korumasını kaldır (boş olmayan otel silinir)", expect: ["T13"], edits: [["server/admin-routes.ts",
@@ -113,6 +113,10 @@ M.push({ id: "M57", what: "F1 user grant widens the role template (S1.6 boundary
   ["server/permissions.ts",
   "  const roleAllows = r.role_allows;",
   "  const roleAllows = userPermission === true ? true : r.role_allows;"]] });
+
+M.push({ id: "M53", what: "F3 canLoadProducts ignored when patching an alt acente", expect: ["F3"], edits: [["server/dmc-routes.ts",
+  "can_load_products=CASE WHEN $6::boolean IS NULL THEN can_load_products ELSE $6 END,",
+  ""]] });
 
 M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], edits: [["server/security.ts",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
