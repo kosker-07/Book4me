@@ -89,6 +89,8 @@ await audit("search", () => nav(page, "search"), '[data-testid="search-submit"]'
 await audit("search-results", async () => {
   await nav(page, "search");
   await page.getByTestId("search-submit").click();
+  // The submit button is disabled while the search request runs; audit the settled results page, not the loading state.
+  await page.waitForFunction(() => document.querySelector('[data-testid="search-submit"]')?.disabled === false, null, { timeout: 15000 });
 }, '[data-testid="search-result"], [data-testid="book-button"], [data-testid="search-submit"]');
 await audit("voucher-list", () => nav(page, "bookings"), '[data-testid="voucher"], #pageTitle');
 writeFileSync("j23-screenshots/report.json", JSON.stringify(results, null, 2));
