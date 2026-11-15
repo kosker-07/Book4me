@@ -134,7 +134,7 @@ M.push({ id: "M38", what: "FX cache invalidation disabled", expect: ["J13 FX cac
   "export function invalidateFreshRatesCache(): void { cachedRates = null; inflightRates = null; }",
   "export function invalidateFreshRatesCache(): void { /* stale cache */ }"]] });
 
-M.push({ id: "M54", what: "J24 proforma issued with incomplete issuer data", expect: ["J24"], tests: ["tests/server/j24-proforma-issuer.integration.test.ts"], edits: [["server/app.ts",
+M.push({ id: "M54", what: "J24 proforma issued with incomplete issuer data", expect: ["J24-2", "J24-6"], tests: ["tests/server/j24-proforma-issuer.integration.test.ts"], edits: [["server/app.ts",
   '  if (missing.length) throw httpError(409, "PROFORMA_ISSUER_INCOMPLETE", { missing });', ""]] });
 M.push({ id: "M34", what: "Owner notification failure aborts approval", expect: ["OW5"], edits: [["server/ai/store.ts",
     '      } catch (error) {\n        console.error("owner notification failed after approval creation", error);\n      }',
