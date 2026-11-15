@@ -22,6 +22,12 @@ const handler=(fn:(req:AuthedRequest,res:any)=>Promise<void>)=>async(req:AuthedR
 const getUser=async(req:AuthedRequest)=>{const p=pending(String(req.body?.challenge||""));const u=(await pool.query("SELECT id,email,role,agency_id,active,token_version,totp_enabled,totp_secret_enc,totp_recovery_hashes FROM users WHERE id=$1",[p.id])).rows[0];if(!u||!u.active||u.token_version!==p.ver||!required(u.role))throw httpError(401,"INVALID_2FA_CHALLENGE");return u};
 const throttle=async(id:string)=>{const r=await pool.query("SELECT count(*)::int AS n FROM totp_attempts WHERE user_id=$1 AND NOT success AND attempted_at>now()-interval '15 minutes'",[id]);if(r.rows[0].n>=5)throw httpError(429,"TOO_MANY_2FA_ATTEMPTS")};
 const record=async(id:string,success:boolean)=>pool.query("INSERT INTO totp_attempts(user_id,success) VALUES($1,$2)",[id,success]);
+// When enforcement is OFF, an authenticated administrator can opt into enrolment.
+totpRouter.post("/api/auth/2fa/challenge",authenticate,roles("system_admin","back_office","master_agency"),handler(async(req,res)=>{
+ const u=(await pool.query("SELECT id,token_version,totp_enabled FROM users WHERE id=$1",[req.auth!.sub])).rows[0];
+ if(!u)throw httpError(401,"INVALID_SESSION");
+ res.json({challenge:issueTotpChallenge(u.id,u.token_version),enrolRequired:!u.totp_enabled});
+}));
 totpRouter.post("/api/auth/2fa/enrol",handler(async(req,res)=>{const u=await getUser(req);if(u.totp_enabled)throw httpError(409,"2FA_ALREADY_ENABLED");const secret=b32(randomBytes(20));await pool.query("UPDATE users SET totp_secret_enc=$2 WHERE id=$1 AND NOT totp_enabled",[u.id,enc(secret)]);await audit(pool,u.id,u.agency_id,"auth.2fa_enrol_started","user",u.id);res.json({secret,otpauthUri:`otpauth://totp/${encodeURIComponent("BED4BOOK:"+u.email)}?secret=${secret}&issuer=BED4BOOK&algorithm=SHA1&digits=6&period=30`})}));
 totpRouter.post("/api/auth/2fa/verify",handler(async(req,res)=>{const u=await getUser(req);await throttle(u.id);const code=String(req.body?.code||"");const ok=!!u.totp_secret_enc&&valid(dec(u.totp_secret_enc),code);await record(u.id,ok);if(!ok)throw httpError(401,"INVALID_2FA_CODE");const recovery=Array.from({length:8},()=>randomBytes(12).toString("hex"));if(!u.totp_enabled){await pool.query("UPDATE users SET totp_enabled=true,totp_recovery_hashes=$2::jsonb WHERE id=$1",[u.id,JSON.stringify(recovery.map(hash))]);await audit(pool,u.id,u.agency_id,"auth.2fa_enabled","user",u.id)}
  const token=issueSession({sub:u.id,role:u.role,agencyId:u.agency_id,ver:u.token_version},sessionSecret());
