@@ -1,8 +1,8 @@
 # BED4BOOK — Şartname Eki S2: AI Hizmeti ve Model Yönlendirme
 
-**Durum:** DRAFT — Claude teknik lider incelemesine sunulmuştur; onaylanıp birleştirilmeden uygulama başlatılamaz.  
+**Durum:** BAĞLAYICI ŞARTNAME EKİ — Claude tarafından kabul edilmiştir; uygulama ancak bu ek birleştirildikten ve Phase 1 F1/F2 tamamlandıktan sonra başlar.  
 **Kaynak:** Issue #60, [CLAUDE][TECH LEAD] “OWNER DECISIONS — AI service, FINAL”, 15.11.2026 04:47 TRT (04:42 kararının yerine geçer).  
-**Kapsam:** A1–A4; mevcut dört ana şartnameyi değiştirmez.  
+**Kapsam:** A1–A4; mevcut dört ana şartnameyi değiştirmez. **R1 değişiklik listesine kayıt:** S2 — AI Hizmeti ve Model Router, docs/BED4BOOK_Sartname_Ek_S2_AI_Hizmeti.md (A1–A4), Phase 1 F1/F2 sonrası uygulama.  
 **Uygulama ön koşulu:** Bu ek merge edilecek; Phase 1 F1/F2 tamamlanacak; ardından bağımsız, küçük uygulama PR'ları açılacak.
 
 ## Bağlayıcı genel ilkeler
@@ -36,13 +36,13 @@
 
 **Gereksinimler**
 - **Her model çalıştırması ve her eskalasyon denemesi** DMC, agent/iş, sağlayıcı/model, token miktarı (giriş/çıkış), hesaplanan gerçek maliyet, zaman, sonuç ve idempotency anahtarıyla ölçülür. Başarısız veya timeout denemelerinde elde edilebilen kullanım ve maliyet kaydedilir; bilinmeyen tüketim sıfırmış gibi gösterilmez.
-- Her run için **tek idempotent ledger kaydı** Finance ledger'a yazılır; retry, webhook veya yeniden teslim çift tahsilat oluşturamaz. Eskalasyondaki her ayrı run kendi tekil idempotent kaydına sahiptir.
+- Phase 4 Finance ledger hazır olana kadar her run için **tek idempotent kullanım kaydı** tutulur; bu kayıtlar finansal ledger kaydı veya tahsilat değildir. Phase 4 ledger kullanılabilir olduğunda her run için tek idempotent ledger kaydı oluşturulur; retry, webhook veya yeniden teslim çift tahsilat oluşturamaz. Eskalasyondaki her ayrı run kendi tekil idempotent kaydına sahiptir.
 - Aylık DMC kotası ve tüketimi izlenir; **%80 ve %100** eşiklerinde uyarı oluşturulur; aynı eşik için yinelenen bildirim önlenir. **%100'de AI çağrıları durur**, rezervasyon devam eder.
 - Paket satış fiyatı, gerçek sağlayıcı maliyeti ve faturalanabilir kullanım ayrıştırılır. Finansal veriler yalnızca yetkili operatör kapsamındadır; DMC'ye gizli platform maliyeti veya marjı gösterilmez.
 
 **Kabul kriterleri**
 - **S2-A2-AC01:** Başarılı, başarısız ve eskale edilen her run için sağlayıcı, token, maliyet ve DMC bazında izlenebilir kullanım kaydı bulunur.
-- **S2-A2-AC02:** Aynı run yeniden işlendiğinde ledger'a ikinci kayıt/tahsilat eklenmez; farklı eskalasyon run'ları ayrı ölçülür.
+- **S2-A2-AC02:** Aynı run yeniden işlendiğinde kullanım kaydı çoğalmaz; Phase 4 ledger entegrasyonu sonrasında ikinci ledger kaydı/tahsilat oluşmaz. Farklı eskalasyon run'ları ayrı ölçülür.
 - **S2-A2-AC03:** %80/%100 uyarıları tetiklenir; %100'de yalnız AI durur ve rezervasyon pozitif kontrolü geçer.
 - **S2-A2-AC04:** Finansal görünürlük ve tenant izolasyonu korunur.
 
