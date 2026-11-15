@@ -607,7 +607,7 @@ test("J13 pagination filters location before slicing and validates bounds", { sk
     await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,$3,$4,'active')",[hotel,M1,i===50?"Unique J13 Destination":"J13 Hotel "+String(i).padStart(3,"0"),"J13 City"]);
     await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES($1,$2,'Double',2,2)",[room,hotel]);
     await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES($1,$2,'AI','EUR',$3::jsonb,$4::jsonb)",[plan,room,JSON.stringify(VALID_TERMS.cancellationPolicy),JSON.stringify(VALID_TERMS.paymentTerms)]);
-    await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES($1,$2,100,5),($1,$3,100,5)",[plan,CHECK_IN,NIGHT2]);
+    await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES($1,$2,$4,5),($1,$3,$4,5)",[plan,CHECK_IN,NIGHT2,i===50?999:100]);
     await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value) VALUES($1,$2,$3,'percent',10)",[SA,hotel,plan]);
   }
   const base={...STAY};
