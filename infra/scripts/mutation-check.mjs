@@ -161,9 +161,9 @@ const TEST_FILES = {
   M38:["tests/server/booking.integration.test.ts"],M40:["tests/server/booking.integration.test.ts"],
   M42:["tests/server/document-language.integration.test.ts"],M43:["tests/server/document-language.integration.test.ts"],
   M44:["tests/server/document-language.integration.test.ts"],M45:["tests/server/document-language.integration.test.ts"],
-  M49:["tests/server/booking.integration.test.ts"],M51:["tests/server/permissions.integration.test.ts"],
-  M52:["tests/server/permissions.integration.test.ts"],M53:["tests/server/booking.integration.test.ts"],
-  M57:["tests/server/permissions.integration.test.ts"]
+  M49:["tests/server/booking.integration.test.ts"],M51:["tests/server/phase1-api.integration.test.ts"],
+  M52:["tests/server/phase1-api.integration.test.ts"],M53:["tests/server/booking.integration.test.ts"],
+  M57:["tests/server/phase1-api.integration.test.ts"]
 };
 for (const m of M) {
   m.tests = TEST_FILES[m.id];
