@@ -128,6 +128,13 @@ M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], e
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
 
+M.push({ id: "M47", what: "J16c tenant hotel ownership bypass", expect: ["J16"], edits: [["server/admin-routes.ts",
+  'if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, "NOT_FOUND");',
+  'if (false && !isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, "NOT_FOUND");']] });
+
+M.push({ id: "M46", what: "Booking detail ownership predicate removed", expect: ["J16"], edits: [["server/app.ts",
+  "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"b.agency_id = $2\", [req.auth!.agencyId]);",
+  "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"TRUE\", []);"]] });
 M.push({ id: "M49", what: "F6 DMC audit scope bypass", expect: ["F6"], edits: [["server/audit-read-routes.ts",
   "actor.role IN ('master_agency','sub_agency') AND (actor.agency_id=$1::uuid OR (own.type='sub' AND own.parent_agency_id=$1::uuid)) AND l.agency_id=actor.agency_id",
   "TRUE"]] });
@@ -139,6 +146,9 @@ M.push({ id: "M37", what: "Location filtering after pagination hides matching ho
 M.push({ id: "M38", what: "FX cache invalidation disabled", expect: ["J13 FX cache invalidates after rate update"], edits: [["server/fx.ts",
   "export function invalidateFreshRatesCache(): void { cachedRates = null; inflightRates = null; }",
   "export function invalidateFreshRatesCache(): void { /* stale cache */ }"]] });
+
+M.push({ id: "M54", what: "J24 proforma issued with incomplete issuer data", expect: ["J24-2", "J24-6"], tests: ["tests/server/j24-proforma-issuer.integration.test.ts"], edits: [["server/app.ts",
+  '  if (missing.length) throw httpError(409, "PROFORMA_ISSUER_INCOMPLETE", { missing });', ""]] });
 M.push({ id: "M34", what: "Owner notification failure aborts approval", expect: ["OW5"], edits: [["server/ai/store.ts",
     '      } catch (error) {\n        console.error("owner notification failed after approval creation", error);\n      }',
     '      } catch (error) {\n        throw error;\n      }']] });
