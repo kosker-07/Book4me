@@ -27,7 +27,7 @@ const M = [
   { id: "M5", what: "Back Office'i platform rolünden çıkar", expect: ["09", "11", "12"], edits: [["server/http.ts",
     "role === \"system_admin\" || role === \"back_office\";", "role === \"system_admin\";"]] },
   { id: "M6", what: "Aramaya envanter UPDATE'i ekle", expect: ["01"], edits: [["server/app.ts",
-    "    res.json({ results });", "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results });"]] },
+    "    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });", "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"]] },
   { id: "M7", what: "Stok güncellemesi başarısızsa başka fiyat planına geç", expect: ["14"], edits: [
     ["server/app.ts", "    if (updated.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");",
      "    if (updated.rowCount !== 1) {\n      const alt = await client.query(`UPDATE inventory_daily SET reserved = reserved + $3 WHERE id = (SELECT id FROM inventory_daily WHERE rate_plan_id <> $1 AND stay_date = $2::date AND allotment - reserved >= $3 ORDER BY price LIMIT 1) RETURNING id, price::text AS price`, [ratePlanId, date, rooms]);\n      if (alt.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");\n      updated.rows[0] = alt.rows[0];\n    }"],
@@ -60,6 +60,18 @@ const M = [
     "  if (!target) throw httpError(400, \"TARGET_MUST_BE_ACTIVE_SUB_AGENCY\");"]] },
   { id: "M18", what: "Voucher otel adını konumla değiştir", expect: ["A2"], edits: [["server/app.ts",
     "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_name,", "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_location,"]] },
+  { id: "M42", what: "Document language validation removed (admin route)", expect: ["DL1"], edits: [["server/admin-routes.ts",
+    '  if (b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))',
+    '  if (false && b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))']] },
+  { id: "M43", what: "Document language validation removed (DMC route)", expect: ["DL1"], edits: [["server/dmc-routes.ts",
+    'if(hasLang&&!["en","tr","ar","ru"].includes(body.documentLanguage))throw httpError(400,"INVALID_DOCUMENT_LANGUAGE");',
+    'if(false&&hasLang&&!["en","tr","ar","ru"].includes(body.documentLanguage))throw httpError(400,"INVALID_DOCUMENT_LANGUAGE");']] },
+  { id: "M44", what: "docLang ignored in voucher (always en)", expect: ["DL2"], edits: [["server/voucher.ts",
+    '    const lang = docLangOf(v.docLang);',
+    '    const lang = "en";']] },
+  { id: "M45", what: "docLang ignored in proforma (always en)", expect: ["DL3"], edits: [["server/proforma.ts",
+    '    const lang = docLangOf(p.docLang);',
+    '    const lang = "en";']] },
   { id: "M32", what: "transient AI provider error is never retried (mail lost)", expect: ["IN11:"], edits: [["server/ai/jobs.ts",
     "  if(isTransientAiError(error)&&attempts<MAX_AI_JOB_ATTEMPTS){", "  if(false&&attempts<MAX_AI_JOB_ATTEMPTS){"]] },
   { id: "M31", what: "quote token readable", expect: ["quotes:"], unit: ["quotes: encrypted q3"], edits: [["server/quotes.ts",
@@ -95,6 +107,23 @@ M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], e
 M.push({ id: "M46", what: "Booking detail ownership predicate removed", expect: ["J16"], edits: [["server/app.ts",
   "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"b.agency_id = $2\", [req.auth!.agencyId]);",
   "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"TRUE\", []);"]] });
+M.push({ id: "M49", what: "F6 DMC audit scope bypass", expect: ["F6"], edits: [["server/audit-read-routes.ts",
+  "actor.role IN ('master_agency','sub_agency') AND (actor.agency_id=$1::uuid OR (own.type='sub' AND own.parent_agency_id=$1::uuid)) AND l.agency_id=actor.agency_id",
+  "TRUE"]] });
+
+M.push({ id: "M37", what: "Location filtering after pagination hides matching hotel", expect: ["J13 pagination filters location before slicing and validates bounds"], edits: [["server/app.ts",
+  "const results = filteredWinners.slice(start, start + limit).map(w => {",
+  "const results = winners.slice(start, start + limit).filter(w => !locationQuery || (byRatePlan.get(w.ratePlanId)!.hotel_name + ' ' + byRatePlan.get(w.ratePlanId)!.location).toLocaleLowerCase('tr').includes(locationQuery)).map(w => {"]] });
+
+M.push({ id: "M38", what: "FX cache invalidation disabled", expect: ["J13 FX cache invalidates after rate update"], edits: [["server/fx.ts",
+  "export function invalidateFreshRatesCache(): void { cachedRates = null; inflightRates = null; }",
+  "export function invalidateFreshRatesCache(): void { /* stale cache */ }"]] });
+M.push({ id: "M34", what: "Owner notification failure aborts approval", expect: ["OW5"], edits: [["server/ai/store.ts",
+    '      } catch (error) {\n        console.error("owner notification failed after approval creation", error);\n      }',
+    '      } catch (error) {\n        throw error;\n      }']] });
+M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expect: ["OW6"], edits: [["server/ai/owner-notify.ts",
+    'const centerUrl=process.env.AI_CENTER_URL?.trim();',
+    'const centerUrl=process.env.AI_CENTER_URL?.trim()||"https://aget.bed4book.com";']] });
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
@@ -163,6 +192,7 @@ function runTests() {
     const name = m[1]; names.push(name);
     if (/no explicit row locks/.test(name)) failed.add("static");
     failed.add(name.split(/\s+/)[0]);
+    failed.add(name);
   }
   const total = /# tests (\d+)/.exec(out)?.[1], pass = /# pass (\d+)/.exec(out)?.[1], fail = /# fail (\d+)/.exec(out)?.[1];
   return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status };
