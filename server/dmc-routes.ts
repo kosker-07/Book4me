@@ -4,6 +4,7 @@ import { pool, withTransaction } from "./db";
 import { authenticate, roles, httpError, audit, uuidParam } from "./http";
 import { h, rowJson } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
+import { fromRow, MODULES, PERMISSION_SQL } from "./permissions";
 
 export const dmcRouter = Router();
 const access=[authenticate,roles("master_agency")] as const;
@@ -96,4 +97,14 @@ dmcRouter.put("/api/dmc/subagencies/:id/markup",...access,h(async(req,res)=>{
   return result;
  });
  res.json(out);
+}));
+
+// F1 (S1-011, S1-052, S1-053): the caller's effective modules, resolved fresh from the database on every
+// request. Nothing is carried in the session, so switching a package module off closes already-open sessions.
+dmcRouter.get("/api/dmc/permissions",...access,h(async(req,res)=>{
+ const rows=(await pool.query(PERMISSION_SQL,[req.auth!.agencyId,req.auth!.role,req.auth!.sub,MODULES])).rows;
+ if(!rows.length)throw httpError(404,"NOT_FOUND");
+ const modules:Record<string,boolean>={};
+ for(const r of rows)modules[r.module]=fromRow(r);
+ res.json({modules,effective:MODULES.filter(m=>modules[m])});
 }));
