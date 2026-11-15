@@ -1,4 +1,4 @@
-// F2 (S1.6, S1-012, S1-013, S1-014, S1-053): package x module matrix and operator per-agency toggles.
+// F2 (S1.6, S1-050, S1-051, S1-013, S1-053): package x module matrix and operator per-agency toggles.
 // The matrix is set per package by the operator; a module switched off for the package closes access for
 // every agency in it, including open sessions, because the resolver reads it on each request.
 import test, { before, after, beforeEach } from "node:test";
