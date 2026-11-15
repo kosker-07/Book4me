@@ -55,3 +55,16 @@ test("F5 audit records reset without temporary password",{skip},async()=>{
  assert.equal(q.rows[0]?.action,"user.password_reset");
  assert.ok(!String(q.rows[0]?.detail).includes(r.body.temporaryPassword));
 });
+
+test("F5-logout temporary password session signs out but still cannot use application APIs",{skip},async()=>{
+ const r=await call("/api/admin/users/"+target+"/reset-password",operator);
+ assert.equal(r.status,200);
+ const login=await call("/api/auth/login",operator,{email:target+"@f5.local",password:r.body.temporaryPassword});
+ assert.equal(login.status,200);assert.equal(login.body.user.forcePasswordChange,true);
+ const blocked=await call("/api/admin/hotels",login.body.token,{},"GET");
+ assert.equal(blocked.status,403);assert.equal(blocked.body.error,"PASSWORD_CHANGE_REQUIRED");
+ const out=await call("/api/auth/logout",login.body.token);
+ assert.equal(out.status,200);assert.deepEqual(out.body,{ok:true});
+ const after=await call("/api/auth/logout",login.body.token);
+ assert.equal(after.status,401);
+});

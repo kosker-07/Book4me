@@ -9,12 +9,13 @@ import { bootstrapAdmin } from "./bootstrap-admin";
 import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword } from "./security";
 import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
-import { comparisonRates, FxRate, loadFreshRates } from "./fx";
+import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, nightsBetween, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
 import { passwordResetRouter } from "./password-reset-routes";
+import { auditReadRouter } from "./audit-read-routes";
 import { contractRouter } from "./contract-routes";
 import { contractImportRouter } from "./contract-import-routes";
 import { distributionRouter } from "./distribution-routes";
@@ -23,11 +24,14 @@ import { financeRouter } from "./finance-routes";
 import { reportRouter } from "./report-routes";
 import { mailRouter } from "./mail-routes";
 import { startMailWorker } from "./mail/worker";
+import { startOwnerDigestWorker } from "./ai/owner-notify";
+import { ownerAssistantRouter } from "./ai/owner-routes";
 import { startAiWorker } from "./ai/jobs";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
 import { renderVoucher } from "./voucher";
 import { renderProforma } from "./proforma";
+import { docLangOf } from "./documents-i18n";
 import { LOGIN_WINDOW_MINUTES, loginThrottled, parseTrustProxy } from "./login-guard";
 import { requestContext } from "./context";
 
@@ -161,6 +165,7 @@ app.get("/api/me", authenticate, (req: AuthedRequest, res) => {
 });
 
 app.use(passwordResetRouter);
+app.use(auditReadRouter);
 app.use(adminRouter);
 app.use(contractRouter);
 app.use(contractImportRouter);
@@ -169,6 +174,7 @@ app.use(dmcRouter);
 app.use(financeRouter);
 app.use(reportRouter);
 app.use(mailRouter);
+app.use(ownerAssistantRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
 app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
@@ -309,10 +315,20 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     const requestedPayment = req.body?.paymentCurrency;
     if (requestedPayment !== undefined && (typeof requestedPayment !== "string" || !(await activeCurrency(pool, requestedPayment))))
       return res.status(400).json({ error: "PAYMENT_CURRENCY_NOT_SUPPORTED" });
-    const [rows, fx] = await Promise.all([loadCandidates(pool, agencyId, stay.checkIn, stay.checkOut, stay.rooms), loadFreshRates(pool)]);
+    const profile = process.env.SEARCH_PROFILE === "1";
+    const timings: Record<string, number> = {};
+    const profileStart = performance.now();
+    const [rows, fx] = await Promise.all([
+      (async () => { const t = performance.now(); const value = await loadCandidates(pool, agencyId, stay.checkIn, stay.checkOut, stay.rooms); timings.db = performance.now() - t; return value; })(),
+      (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })()
+    ]);
     const payment = requestedPayment ? await activeCurrency(pool, requestedPayment) : null;
     if (payment && !fx.get(payment.code)) return res.status(409).json({ error: "FX_RATE_UNAVAILABLE", currency: payment.code });
+    const rulesStart = performance.now();
     const rulesFor = rulesByContract(await loadRules(pool, [...new Set(rows.map(r => r.contract_id))]));
+    timings.rules = performance.now() - rulesStart;
+    const pricingStart = performance.now();
+    const fxComparison = comparisonRates(fx);
     const byRatePlan = new Map(rows.map(r => [r.rate_plan_id, r]));
     const eligibilityOf = new Map<string, ContractEligibility>();
     const offers = rows
@@ -335,22 +351,48 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
           ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(formatMinor(Math.round(v * 10 ** r.minor_units), r.minor_units))) } : {})
         }));
         if (r.source === "distribution_rule") candidate.markup = { type: "percent", value: "0" };
-        return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, comparisonRates(fx), nationalities)];
+        return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities)];
       });
-    const results = chooseWinners(offers).map(w => {
+    // Winner selection runs across the full candidate set; pagination only limits serialization.
+    timings.pricing = performance.now() - pricingStart;
+    const winnerStart = performance.now();
+    const winners = chooseWinners(offers);
+    timings.chooseWinnersMs = performance.now() - winnerStart;
+    const locationRaw = req.body?.location ?? "";
+    if (typeof locationRaw !== "string" || locationRaw.length > 100)
+      return res.status(400).json({ error: "INVALID_LOCATION" });
+    const locationQuery = locationRaw.trim().toLocaleLowerCase("tr");
+    const filteredWinners = locationQuery
+      ? winners.filter(w => {
+          const hotel = byRatePlan.get(w.ratePlanId)!;
+          return (hotel.hotel_name + " " + hotel.location).toLocaleLowerCase("tr").includes(locationQuery);
+        })
+      : winners;
+    const pageRaw = req.body?.page ?? 1;
+    const limitRaw = req.body?.limit ?? 50;
+    if (!Number.isInteger(pageRaw) || pageRaw < 1 || !Number.isInteger(limitRaw) || limitRaw < 1 || limitRaw > 100)
+      return res.status(400).json({ error: "INVALID_PAGINATION" });
+    const page = pageRaw as number, limit = limitRaw as number;
+    const start = (page - 1) * limit;
+    const serializationStart = performance.now();
+    let signingMs = 0;
+    const results = filteredWinners.slice(start, start + limit).map(w => {
       const row = byRatePlan.get(w.ratePlanId)!, digits = row.minor_units, contractFx = fx.get(w.currency)!;
       const pay = payment ?? { code: w.currency, minorUnits: digits };
       const payFx = fx.get(pay.code)!;
       const paymentAmountMinor = pay.code === w.currency ? w.totalMinor
         : convertMinor(w.totalMinor, digits, contractFx.eurPerUnit, pay.minorUnits, payFx.eurPerUnit);
       const matches = eligibilityOf.get(w.ratePlanId)!.matches;
-      return {
-        quoteId: signQuote({
+      const signStart = performance.now();
+      const quoteId = signQuote({
           agencyId, ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
           ruleIds: matches.map(m => m.ruleId), totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
           paymentFxRateId: payFx.historyId
-        }, sessionSecret()),
+        }, sessionSecret());
+      signingMs += performance.now() - signStart;
+      return {
+        quoteId,
         hotel: { id: row.hotel_id, name: row.hotel_name, location: row.location, category: row.category },
         room: { name: row.room_name },
         board: row.board_name,
@@ -365,7 +407,11 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
                                              toEurPerUnit: payFx.eurPerUnit, validAt: [contractFx.validAt, payFx.validAt].filter(Boolean) } } : {})
       };
     });
-    res.json({ results });
+    timings.signQuote = signingMs;
+    timings.json = performance.now() - serializationStart - signingMs;
+    timings.total = performance.now() - profileStart;
+    if (profile) console.info("SEARCH_PROFILE", JSON.stringify({ ...timings, candidates: rows.length, winnerCount: winners.length, returned: results.length }));
+    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });
   } catch (error) { next(error); }
 });
 
@@ -781,8 +827,8 @@ app.get("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgency
 
 async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: unknown[]) {
   const b = (await pool.query(
-    `SELECT b.id, b.booking_no, b.status, b.agency_id, a.name AS agency_name, b.hotel_id, b.rate_plan_id,
-            b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency,
+    `SELECT b.id, b.booking_no, b.status, b.agency_id, a.name AS agency_name, a.document_language AS document_language,
+            b.hotel_id, b.rate_plan_id, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency,
             b.guest_first_name, b.guest_last_name, b.guest_email, b.guest_phone, b.guest_nationality,
             b.adults, b.children, b.child_ages, b.room_occupancies, b.operation_note, b.created_at, b.updated_at,
             h.name AS hotel_name, h.location AS hotel_location, r.name AS room_name, rp.board_name, rp.cancellation_policy, rp.payment_terms,
@@ -959,7 +1005,8 @@ async function sendVoucher(req: AuthedRequest, res: Response, scopeSql: string, 
     roomName: b.room_name, board: b.board_name, rooms: b.room_count, roomOccupancies: b.room_occupancies,
     cancellationPolicy: b.cancellation_policy, paymentTerms: b.payment_terms,
     guestName: `${b.guest_first_name} ${b.guest_last_name}`, adults: b.adults, children: b.children, childAges: b.child_ages,
-    nationality: b.guest_nationality, operationNote: b.operation_note, agencyName: (await visibleBooking(b, req)).agency_name, issuedAt: new Date()
+    nationality: b.guest_nationality, operationNote: b.operation_note, agencyName: (await visibleBooking(b, req)).agency_name,
+    issuedAt: new Date(), docLang: b.document_language
   });
   const sha256 = createHash("sha256").update(pdf).digest("hex");
   await withTransaction(async client => {
@@ -1024,7 +1071,8 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
         guests: b.guests.map((g: any) => ({ name: `${g.first_name} ${g.last_name}`, type: g.type, age: g.age, nationality: String(g.nationality).trim() })),
         contractCode: snap.contract_code, contractCurrency, contractAmount: snap.total, paymentCurrency, paymentAmount: snap.payment_amount,
         fx: paymentCurrency === contractCurrency ? null : { contractEurPerUnit: snap.eur_per_unit, paymentEurPerUnit: snap.payment_eur_per_unit,
-                                                            source: snap.fx_source, validAt: snap.fx_valid_at ? new Date(snap.fx_valid_at).toISOString() : null }
+                                                            source: snap.fx_source, validAt: snap.fx_valid_at ? new Date(snap.fx_valid_at).toISOString() : null },
+        docLang: b.document_language
       });
       const sha256 = createHash("sha256").update(pdf).digest("hex");
       const id = randomUUID();
@@ -1107,6 +1155,7 @@ if (require.main === module) {
   }).finally(() => {
     app.listen(port, () => console.log(`BED4BOOK API listening on :${port}`));
     startMailWorker();
+    startOwnerDigestWorker();
     startAiWorker();
     startReminderWorker(pool);
   });
