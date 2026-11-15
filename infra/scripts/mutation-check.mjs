@@ -90,7 +90,7 @@ const M = [
   { id: "M23", what: "Rezervasyonda kontrat para birimi kur değişimini kontrol etme", expect: ["N12"], edits: [["server/app.ts",
     "  if (!contract || contract.historyId !== fxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] },
   { id: "M40", what: "Remove DMC subagency ownership predicate", expect: ["J16"], edits: [["server/dmc-routes.ts",
-    "SELECT id,name,active,parent_agency_id,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2", "SELECT id,name,active,parent_agency_id,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"]] },
+    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2", "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"]] },
   { id: "M24", what: "Rezervasyonda ödeme para birimi kur değişimini kontrol etme", expect: ["N12"], edits: [["server/app.ts",
     "  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] },
   { id: "M26", what: "Otel silme korumasını kaldır (boş olmayan otel silinir)", expect: ["T13"], edits: [["server/admin-routes.ts",
@@ -104,12 +104,19 @@ M.push({ id: "M51", what: "F1 contract scope intersection dropped", expect: ["F1
   "  const inContract = i.contractServices.includes(module);",
   "  const inContract = true;"]] });
 
+M.push({ id: "M52", what: "F2 package module matrix ignored by the resolver", expect: ["F2"], edits: [["server/permissions.ts",
+  "  return r.in_contract && r.package_enabled && roleAllows && toggleEnabled;",
+  "  return r.in_contract && roleAllows && toggleEnabled;"]] });
 M.push({ id: "M57", what: "F1 user grant widens the role template (S1.6 boundary)", expect: ["F1"], edits: [["server/permissions.ts",
   "  const roleAllows = inRole;",
   "  const roleAllows = i.userPermission === true ? true : inRole;"],
   ["server/permissions.ts",
   "  const roleAllows = r.role_allows;",
   "  const roleAllows = userPermission === true ? true : r.role_allows;"]] });
+
+M.push({ id: "M53", what: "F3 canLoadProducts ignored when patching an alt acente", expect: ["F3"], edits: [["server/dmc-routes.ts",
+  "can_load_products=CASE WHEN $6::boolean IS NULL THEN can_load_products ELSE $6 END,",
+  ""]] });
 
 M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], edits: [["server/security.ts",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
@@ -140,8 +147,20 @@ const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
 const skipFinal = args.includes("--skip-final");
 if (args.includes("--list-json")) { console.log(JSON.stringify(M.map(m => m.id))); process.exit(0); }
+const affectedAt = args.indexOf("--affected");
+if (affectedAt !== -1 && (!args[affectedAt+1] || args[affectedAt+1].startsWith("--"))) throw Error("--affected requires base SHA");
+const changed = affectedAt < 0 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedAt+1],"HEAD"],{encoding:"utf8"}).trim().split("\n").filter(Boolean));
 const onlyArg = args[args.indexOf("--only") + 1];
-const selected = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
+const candidates = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
+const selected = changed === null ? candidates : candidates.filter(m =>
+  changed.has("infra/scripts/mutation-check.mjs") || m.edits.some(e => changed.has(e[0])) ||
+  changed.has("tests/server/booking.integration.test.ts") ||
+  changed.has("tests/server/v1-flows.test.ts") ||
+  changed.has("tests/server/rules.test.ts") ||
+  changed.has("tests/server/security.test.ts")
+);
+console.log(`AFFECTED: ${selected.length}/${candidates.length} [${selected.map(m=>m.id).join(",") || "0 affected — PASS"}]`);
+if (!selected.length) process.exit(0);
 const files = [...new Set(M.flatMap(m => m.edits.map(e => e[0])))];
 
 // ---- refuse to start on a dirty tree: restoring must yield the committed bytes
@@ -189,6 +208,7 @@ function setupDatabase() {
 
 /** Runs the server test suite; returns the ids of failed tests (first word of the test name) and full names. */
 function runTests() {
+  const startedAt = Date.now();
   const cmd = unitOnly
     ? ["tsx", ["--test", "--test-concurrency=1", "--test-reporter=tap", "tests/server/rules.test.ts", "tests/server/security.test.ts"]]
     : ["npm", ["run", "test:server"]];
@@ -208,7 +228,7 @@ function runTests() {
     failed.add(name);
   }
   const total = /# tests (\d+)/.exec(out)?.[1], pass = /# pass (\d+)/.exec(out)?.[1], fail = /# fail (\d+)/.exec(out)?.[1];
-  return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status };
+  return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status, total: Number(total ?? 0), elapsedMs: Date.now() - startedAt };
 }
 
 let allOk = true;
@@ -226,6 +246,7 @@ for (const m of selected) {
     if (dryRun) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | (dry run) | patch applies |`); continue; }
     if (unitOnly && !m.unit) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | — | DOĞRULANAMADI (veritabanlı test gerekli) |`); continue; }
     const r = runTests();
+    if (r.total === 0 || r.elapsedMs < 5000) throw new Error(`RUNNER_ERROR: ${m.id} ran ${r.total} tests in ${r.elapsedMs}ms (${r.summary}); refusing KAÇTI/YAKALANDI classification`);
     const red = unitOnly ? r.names : [...r.failed];
     const caught = unitOnly ? m.unit.every(u => r.names.some(n => n.startsWith(u))) : m.expect.every(e => r.failed.has(e));
     allOk &&= caught;

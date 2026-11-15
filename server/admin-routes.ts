@@ -9,6 +9,7 @@ import { hashPassword } from "./security";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
 import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
+import { MODULES, Module } from "./permissions";
 
 export const adminRouter = Router();
 
@@ -499,6 +500,57 @@ adminRouter.get("/api/admin/agencies", ...managers, h(async (req, res) => {
       ORDER BY a.name, a.id`,
     [isPlatformWide(req.auth!.role), req.auth!.agencyId]);
   res.json({ items: result.rows });
+}));
+
+// F2 (S1.6, S1-050, S1-051): package x module matrix. The operator sets it per package; every agency in
+// that package inherits it, and a module switched off here is off even for an open session (S1-053).
+// system_admin only: the platform-wide catalogue authority (S1-015 keeps flight a per-DMC toggle).
+adminRouter.get("/api/admin/packages", authenticate, roles("system_admin"), h(async (_req, res) => {
+  const items = (await pool.query(
+    `SELECT p.id, p.name, COALESCE(json_object_agg(pm.module, pm.enabled) FILTER (WHERE pm.module IS NOT NULL), '{}'::json) AS modules
+       FROM packages p LEFT JOIN package_modules pm ON pm.package_id = p.id
+      GROUP BY p.id, p.name ORDER BY p.name, p.id`)).rows;
+  res.json({ items });
+}));
+
+const moduleToggles = (body: unknown) => {
+  const entries = Object.entries((body || {}) as Record<string, unknown>);
+  if (!entries.length || entries.some(([m, v]) => !MODULES.includes(m as Module) || typeof v !== "boolean"))
+    throw httpError(400, "INVALID_MODULES");
+  return entries as [string, boolean][];
+};
+
+adminRouter.put("/api/admin/packages/:id/modules", authenticate, roles("system_admin"), h(async (req, res) => {
+  const id = uuidParam(req), entries = moduleToggles(req.body);
+  const out = await withTransaction(async client => {
+    if (!(await client.query("SELECT 1 FROM packages WHERE id = $1", [id])).rows[0]) throw httpError(404, "NOT_FOUND");
+    for (const [module, enabled] of entries)
+      await client.query(
+        `INSERT INTO package_modules (package_id, module, enabled) VALUES ($1, $2, $3)
+           ON CONFLICT (package_id, module) DO UPDATE SET enabled = EXCLUDED.enabled`, [id, module, enabled]);
+    const rows = (await client.query("SELECT module, enabled FROM package_modules WHERE package_id = $1 ORDER BY module", [id])).rows;
+    await audit(client, req.auth!.sub, null, "package.modules_updated", "package", id, { after: rows });
+    return rows;
+  });
+  res.json({ id, modules: out });
+}));
+
+// F2 (S1.3, S1.6, S1-013): operator per-agency module toggle, operator role only. Flight/HR/benchmark
+// default to off; the resolver treats an absent row for a non-gated module as open. A DMC (master_agency)
+// may never widen its own or its sub-agencies' scope, so the route stays platform-only.
+adminRouter.put("/api/admin/agencies/:id/modules", authenticate, roles("system_admin","back_office"), h(async (req, res) => {
+  const id = uuidParam(req), entries = moduleToggles(req.body);
+  const out = await withTransaction(async client => {
+    if (!(await client.query("SELECT 1 FROM agencies WHERE id = $1", [id])).rows[0]) throw httpError(404, "NOT_FOUND");
+    for (const [module, enabled] of entries)
+      await client.query(
+        `INSERT INTO agency_module_toggles (agency_id, module, enabled) VALUES ($1, $2, $3)
+           ON CONFLICT (agency_id, module) DO UPDATE SET enabled = EXCLUDED.enabled`, [id, module, enabled]);
+    const rows = (await client.query("SELECT module, enabled FROM agency_module_toggles WHERE agency_id = $1 ORDER BY module", [id])).rows;
+    await audit(client, req.auth!.sub, id, "agency.modules_updated", "agency", id, { targetAgencyId: id, after: rows });
+    return rows;
+  });
+  res.json({ id, modules: out });
 }));
 
 adminRouter.get("/api/admin/agencies/:id", ...managers, h(async (req, res) => {
