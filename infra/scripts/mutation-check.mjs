@@ -60,6 +60,18 @@ const M = [
     "  if (!target) throw httpError(400, \"TARGET_MUST_BE_ACTIVE_SUB_AGENCY\");"]] },
   { id: "M18", what: "Voucher otel adını konumla değiştir", expect: ["A2"], edits: [["server/app.ts",
     "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_name,", "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_location,"]] },
+  { id: "M42", what: "Document language validation removed (admin route)", expect: ["DL1"], edits: [["server/admin-routes.ts",
+    '  if (b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))',
+    '  if (false && b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))']] },
+  { id: "M43", what: "Document language validation removed (DMC route)", expect: ["DL1"], edits: [["server/dmc-routes.ts",
+    'if(hasLang&&!["en","tr","ar","ru"].includes(body.documentLanguage))throw httpError(400,"INVALID_DOCUMENT_LANGUAGE");',
+    'if(false&&hasLang&&!["en","tr","ar","ru"].includes(body.documentLanguage))throw httpError(400,"INVALID_DOCUMENT_LANGUAGE");']] },
+  { id: "M44", what: "docLang ignored in voucher (always en)", expect: ["DL2"], edits: [["server/voucher.ts",
+    '    const lang = docLangOf(v.docLang);',
+    '    const lang = "en";']] },
+  { id: "M45", what: "docLang ignored in proforma (always en)", expect: ["DL3"], edits: [["server/proforma.ts",
+    '    const lang = docLangOf(p.docLang);',
+    '    const lang = "en";']] },
   { id: "M32", what: "transient AI provider error is never retried (mail lost)", expect: ["IN11:"], edits: [["server/ai/jobs.ts",
     "  if(isTransientAiError(error)&&attempts<MAX_AI_JOB_ATTEMPTS){", "  if(false&&attempts<MAX_AI_JOB_ATTEMPTS){"]] },
   { id: "M31", what: "quote token readable", expect: ["quotes:"], unit: ["quotes: encrypted q3"], edits: [["server/quotes.ts",
@@ -103,6 +115,10 @@ M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], e
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
 
+M.push({ id: "M49", what: "F6 DMC audit scope bypass", expect: ["F6"], edits: [["server/audit-read-routes.ts",
+  "actor.role IN ('master_agency','sub_agency') AND (actor.agency_id=$1::uuid OR (own.type='sub' AND own.parent_agency_id=$1::uuid)) AND l.agency_id=actor.agency_id",
+  "TRUE"]] });
+
 M.push({ id: "M37", what: "Location filtering after pagination hides matching hotel", expect: ["J13 pagination filters location before slicing and validates bounds"], edits: [["server/app.ts",
   "const results = filteredWinners.slice(start, start + limit).map(w => {",
   "const results = winners.slice(start, start + limit).filter(w => !locationQuery || (byRatePlan.get(w.ratePlanId)!.hotel_name + ' ' + byRatePlan.get(w.ratePlanId)!.location).toLocaleLowerCase('tr').includes(locationQuery)).map(w => {"]] });
@@ -110,6 +126,12 @@ M.push({ id: "M37", what: "Location filtering after pagination hides matching ho
 M.push({ id: "M38", what: "FX cache invalidation disabled", expect: ["J13 FX cache invalidates after rate update"], edits: [["server/fx.ts",
   "export function invalidateFreshRatesCache(): void { cachedRates = null; inflightRates = null; }",
   "export function invalidateFreshRatesCache(): void { /* stale cache */ }"]] });
+M.push({ id: "M34", what: "Owner notification failure aborts approval", expect: ["OW5"], edits: [["server/ai/store.ts",
+    '      } catch (error) {\n        console.error("owner notification failed after approval creation", error);\n      }',
+    '      } catch (error) {\n        throw error;\n      }']] });
+M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expect: ["OW6"], edits: [["server/ai/owner-notify.ts",
+    'const centerUrl=process.env.AI_CENTER_URL?.trim();',
+    'const centerUrl=process.env.AI_CENTER_URL?.trim()||"https://aget.bed4book.com";']] });
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");

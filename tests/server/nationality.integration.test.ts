@@ -367,7 +367,7 @@ test("N17 proforma: pending/approved only, numbered, stored once, from the snaps
   assert.equal((await pool.query("SELECT seller_legal_name FROM proformas WHERE booking_id=$1",[id1])).rows[0].seller_legal_name,"BED4BOOK");
   {
     const text = await pdfText(first.buf);
-    for (const s of ["PROFORMA", "Not a tax invoice", "Vergi faturası değildir", `PF-${year}-000001`, "BED4BOOK", "140.00 GBP", "168.00 EUR", "Lead Guest (yetişkin/adult, GB)", "half-up"])
+    for (const s of ["Proforma", "Not a tax invoice", `PF-${year}-000001`, "BED4BOOK", "140.00 GBP", "168.00 EUR", "Lead Guest (adult, GB)", "rounding: half-up"])
       assert.ok(text.includes(s), `proforma must contain "${s}"; got ${text}`);
     // The contract code is the seller DMC's own label; the buyer's proforma never prints it.
     for (const s of ["UK-MARKET", "Kontrat / Contract"]) assert.ok(!text.includes(s), `proforma must not contain "${s}"`);
