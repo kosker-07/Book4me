@@ -128,6 +128,9 @@ M.push({ id: "M50", what: "F4 privileged login bypasses TOTP", expect: ["F4"], e
 M.push({ id: "M56", what: "TOTP-gated login audited as a completed login", expect: ["F4"], edits: [["server/app.ts",
   'await audit(pool, user.id, user.agency_id, "auth.password_verified", "user", user.id);',
   'await audit(pool, user.id, user.agency_id, "auth.login", "user", user.id);']] });
+M.push({ id: "M58", what: "Recovery code consume is not atomic (check-then-write)", expect: ["F4"], tests: ["tests/server/f4-totp.integration.test.ts"], edits: [["server/totp-routes.ts",
+  "    WHERE u.id=$1 AND u.totp_recovery_hashes @> to_jsonb($2::text)\n    RETURNING u.id`,[u.id,digest])).rowCount===1;",
+  "    WHERE u.id=$1 AND (u.totp_recovery_hashes @> to_jsonb($2::text) OR TRUE)\n    RETURNING u.id`,[u.id,digest])).rowCount===1;"]] });
 M.push({ id: "M46", what: "Booking detail ownership predicate removed", expect: ["J16"], edits: [["server/app.ts",
   "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"b.agency_id = $2\", [req.auth!.agencyId]);",
   "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"TRUE\", []);"]] });

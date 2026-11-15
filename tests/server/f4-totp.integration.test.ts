@@ -47,3 +47,50 @@ test("F4 explicit false does not enforce",{skip},async()=>{
  assert.equal(login.status,200);assert.ok(login.body.token);
  delete process.env.TOTP_ENFORCE;
 });
+
+// S1.12 recovery codes are single-use even when two requests race with the same code: the consume is one
+// conditional UPDATE, so the database decides the winner rather than a check-then-write in application code.
+test("F4 concurrent recovery with the same code succeeds exactly once",{skip},async()=>{
+ process.env.TOTP_ENFORCE="true";
+ const {hashPassword}=await import("../../server/security");
+ const {createHash}=await import("node:crypto");
+ const {issueTotpChallenge}=await import("../../server/totp-routes");
+ const id=randomUUID(),mail=id+"@f4.local";
+ const code1="code1-"+randomUUID(),code2="code2-"+randomUUID();
+ const digest=(s:string)=>createHash("sha256").update(s).digest("hex");
+ await pool.query("INSERT INTO users(id,email,password_hash,role,totp_enabled,totp_secret_enc,totp_recovery_hashes) VALUES($1,$2,$3,'system_admin',true,'x.y.z',$4::jsonb)",
+   [id,mail,hashPassword("test-password-123"),JSON.stringify([digest(code1),digest(code2)])]);
+ const challenge=issueTotpChallenge(id,0);
+ const results=await Promise.all([
+   post("/api/auth/2fa/recover",{challenge,recoveryCode:code1}),
+   post("/api/auth/2fa/recover",{challenge,recoveryCode:code1}),
+ ]);
+ const ok=results.filter(r=>r.status===200),bad=results.filter(r=>r.status===401);
+ assert.equal(ok.length,1,"exactly one concurrent recovery must succeed, got "+JSON.stringify(results.map(r=>r.status)));
+ assert.equal(bad.length,1,"the losing request must be rejected, got "+JSON.stringify(results.map(r=>r.status)));
+ const row=await pool.query("SELECT totp_recovery_hashes FROM users WHERE id=$1",[id]);
+ assert.equal(row.rows[0].totp_recovery_hashes.length,1,"only the used code is removed");
+ assert.ok(!row.rows[0].totp_recovery_hashes.includes(digest(code1)));
+ assert.ok(row.rows[0].totp_recovery_hashes.includes(digest(code2)),"the unused code stays valid");
+ const reused=await post("/api/auth/2fa/recover",{challenge,recoveryCode:code1});
+ assert.equal(reused.status,401,"a consumed code stays consumed");
+ delete process.env.TOTP_ENFORCE;
+});
+test("F4 recovery sets the browser session cookie like verify",{skip},async()=>{
+ process.env.TOTP_ENFORCE="true";
+ const {hashPassword}=await import("../../server/security");
+ const {createHash}=await import("node:crypto");
+ const {issueTotpChallenge}=await import("../../server/totp-routes");
+ const id=randomUUID(),code="cookie-"+randomUUID();
+ const digest=createHash("sha256").update(code).digest("hex");
+ await pool.query("INSERT INTO users(id,email,password_hash,role,totp_enabled,totp_secret_enc,totp_recovery_hashes) VALUES($1,$2,$3,'system_admin',true,'x.y.z',$4::jsonb)",
+   [id,id+"@f4.local",hashPassword("test-password-123"),JSON.stringify([digest])]);
+ const r=await fetch(base+"/api/auth/2fa/recover",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({challenge:issueTotpChallenge(id,0),recoveryCode:code})});
+ assert.equal(r.status,200);
+ const cookie=r.headers.getSetCookie().find((c:string)=>c.startsWith("b4b_session="));
+ assert.ok(cookie,"/recover must issue the same browser session cookie as /verify");
+ assert.match(cookie!,/(^|;\s*)HttpOnly/i);
+ assert.match(cookie!,/(^|;\s*)SameSite=Strict/i);
+ assert.ok((await r.json()).token);
+ delete process.env.TOTP_ENFORCE;
+});
