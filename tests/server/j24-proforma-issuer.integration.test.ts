@@ -133,7 +133,7 @@ for (const field of ISSUER_FIELDS) {
     assert.equal(res.status, 409, res.buf.toString("utf8"));
     assert.equal(res.body?.error, "PROFORMA_ISSUER_INCOMPLETE", JSON.stringify(res.body));
     assert.deepEqual(res.body?.missing, [field]);
-    assert.equal(res.headers.get("content-type"), "application/json", "a refused issue must not return a PDF");
+    assert.match(String(res.headers.get("content-type")), /^application\/json/, "a refused issue must not return a PDF");
     assert.equal((await pool.query("SELECT count(*)::int AS c FROM proformas WHERE booking_id=$1", [bookingId])).rows[0].c, 0);
   });
 }
