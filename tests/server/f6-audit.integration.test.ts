@@ -42,3 +42,20 @@ test("F6 foreign actor filter returns empty, never leaked",{skip},async()=>{
  const {verifySession}=await import("../../server/security");const foreignId=verifySession(foreign,process.env.SESSION_SECRET!)!.sub;
  const r=await get("/api/dmc/audit?actor="+foreignId,dmc);assert.equal(r.status,200);assert.equal(r.body.total,0);assert.deepEqual(r.body.items,[]);
 });
+
+
+test("F6 date range filters records inclusively",{skip},async()=>{
+ const day=new Date().toISOString().slice(0,10);
+ const r=await get("/api/admin/audit?from="+day+"&to="+day,op);assert.equal(r.status,200);assert.ok(r.body.items.some((x:any)=>x.action==="master_agency_f6"));
+ const none=await get("/api/admin/audit?from=2000-01-01&to=2000-01-02",op);assert.equal(none.status,200);assert.equal(none.body.total,0);
+});
+test("F6 actor filter selects only requested actor",{skip},async()=>{
+ const {verifySession}=await import("../../server/security");const id=verifySession(dmc,process.env.SESSION_SECRET!)!.sub;
+ const r=await get("/api/admin/audit?actor="+id,op);assert.equal(r.status,200);assert.ok(r.body.items.length>0);assert.ok(r.body.items.every((x:any)=>x.actor_id===id));
+});
+test("F6 action filter is exact",{skip},async()=>{
+ const r=await get("/api/admin/audit?action=sub_agency_f6",op);assert.equal(r.status,200);assert.ok(r.body.items.length>0);assert.ok(r.body.items.every((x:any)=>x.action==="sub_agency_f6"));
+});
+test("F6 entity filter is exact",{skip},async()=>{
+ const r=await get("/api/admin/audit?entity=user",op);assert.equal(r.status,200);assert.ok(r.body.items.length>0);assert.ok(r.body.items.every((x:any)=>x.entity_type==="user"));
+});
