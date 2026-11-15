@@ -104,10 +104,12 @@ test("F2 per-agency toggle: Flight stays off by default and opens only when the 
   assert.equal(res.body.modules.flight, false, "switching it off closes an open session");
 });
 
-test("F2 per-agency toggle: a master agency cannot toggle a foreign agency's modules", { skip }, async () => {
+test("F2 per-agency toggle: a master agency cannot toggle any agency's modules, including its own and its subs", { skip }, async () => {
   const foreign = randomUUID();
   await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'Other DMC','master')", [foreign]);
-  const res = await request("PUT", "/api/admin/agencies/" + foreign + "/modules", dmcToken, { hotel: false });
-  assert.equal(res.status, 404);
-  assert.deepEqual(res.body, { error: "NOT_FOUND" });
+  for (const target of [foreign, dmcAgencyId, subAgencyId]) {
+    const res = await request("PUT", "/api/admin/agencies/" + target + "/modules", dmcToken, { flight: true });
+    assert.equal(res.status, 403, "S1.3/S1.6: only the operator opens a module, target " + target);
+    assert.deepEqual(res.body, { error: "FORBIDDEN" });
+  }
 });
