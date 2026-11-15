@@ -107,6 +107,10 @@ jobs:
   mutation:
     if: github.event_name == 'push' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    timeout-minutes: 75
+    concurrency:
+      group: mutation-${{ github.head_ref }}
+      cancel-in-progress: true
     needs: server
     services:
       postgres:

@@ -27,7 +27,7 @@ const M = [
   { id: "M5", what: "Back Office'i platform rolünden çıkar", expect: ["09", "11", "12"], edits: [["server/http.ts",
     "role === \"system_admin\" || role === \"back_office\";", "role === \"system_admin\";"]] },
   { id: "M6", what: "Aramaya envanter UPDATE'i ekle", expect: ["01"], edits: [["server/app.ts",
-    "    res.json({ results });", "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results });"]] },
+    "    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });", "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"]] },
   { id: "M7", what: "Stok güncellemesi başarısızsa başka fiyat planına geç", expect: ["14"], edits: [
     ["server/app.ts", "    if (updated.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");",
      "    if (updated.rowCount !== 1) {\n      const alt = await client.query(`UPDATE inventory_daily SET reserved = reserved + $3 WHERE id = (SELECT id FROM inventory_daily WHERE rate_plan_id <> $1 AND stay_date = $2::date AND allotment - reserved >= $3 ORDER BY price LIMIT 1) RETURNING id, price::text AS price`, [ratePlanId, date, rooms]);\n      if (alt.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");\n      updated.rows[0] = alt.rows[0];\n    }"],
@@ -83,9 +83,28 @@ const M = [
     "            payment_currency, round(total * coalesce((SELECT f.eur_per_unit FROM fx_rates f WHERE f.currency = contract_currency), 1) / payment_eur_per_unit, 2)::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit"]] },
   { id: "M23", what: "Rezervasyonda kontrat para birimi kur değişimini kontrol etme", expect: ["N12"], edits: [["server/app.ts",
     "  if (!contract || contract.historyId !== fxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] },
+  { id: "M40", what: "Remove DMC subagency ownership predicate", expect: ["J16"], edits: [["server/dmc-routes.ts",
+    "SELECT id,name,active,parent_agency_id,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2", "SELECT id,name,active,parent_agency_id,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"]] },
   { id: "M24", what: "Rezervasyonda ödeme para birimi kur değişimini kontrol etme", expect: ["N12"], edits: [["server/app.ts",
-    "  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] }
+    "  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] },
+  { id: "M26", what: "Otel silme korumasını kaldır (boş olmayan otel silinir)", expect: ["T13"], edits: [["server/admin-routes.ts",
+    "          AND h.status IN ('draft','inactive')\n          AND NOT EXISTS (SELECT 1 FROM hotel_contracts hc WHERE hc.hotel_id = h.id)\n          AND NOT EXISTS (SELECT 1 FROM inventory_daily i\n                            JOIN rate_plans rp ON rp.id = i.rate_plan_id\n                            JOIN rooms r ON r.id = rp.room_id\n                           WHERE r.hotel_id = h.id)\n          AND NOT EXISTS (SELECT 1 FROM agency_hotel_sales s WHERE s.hotel_id = h.id)\n          AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.hotel_id = h.id)",
+    "          AND h.status IN ('draft','inactive')"]] },
+  { id: "M27", what: "extra_range toplam gün sınırını kaldır", expect: ["T05b"], edits: [["server/admin-routes.ts",
+    "  if (totalDays > 400) throw httpError(400, \"DATE_RANGE_TOO_LONG\", { days: totalDays, max: 400 });", ""]] }
 ];
+
+M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], edits: [["server/security.ts",
+  "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
+  "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
+
+M.push({ id: "M37", what: "Location filtering after pagination hides matching hotel", expect: ["J13 pagination filters location before slicing and validates bounds"], edits: [["server/app.ts",
+  "const results = filteredWinners.slice(start, start + limit).map(w => {",
+  "const results = winners.slice(start, start + limit).filter(w => !locationQuery || (byRatePlan.get(w.ratePlanId)!.hotel_name + ' ' + byRatePlan.get(w.ratePlanId)!.location).toLocaleLowerCase('tr').includes(locationQuery)).map(w => {"]] });
+
+M.push({ id: "M38", what: "FX cache invalidation disabled", expect: ["J13 FX cache invalidates after rate update"], edits: [["server/fx.ts",
+  "export function invalidateFreshRatesCache(): void { cachedRates = null; inflightRates = null; }",
+  "export function invalidateFreshRatesCache(): void { /* stale cache */ }"]] });
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
@@ -154,6 +173,7 @@ function runTests() {
     const name = m[1]; names.push(name);
     if (/no explicit row locks/.test(name)) failed.add("static");
     failed.add(name.split(/\s+/)[0]);
+    failed.add(name);
   }
   const total = /# tests (\d+)/.exec(out)?.[1], pass = /# pass (\d+)/.exec(out)?.[1], fail = /# fail (\d+)/.exec(out)?.[1];
   return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status };
