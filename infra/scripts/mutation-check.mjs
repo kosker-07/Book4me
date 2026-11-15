@@ -89,9 +89,20 @@ const M = [
     "            payment_currency, round(total * coalesce((SELECT f.eur_per_unit FROM fx_rates f WHERE f.currency = contract_currency), 1) / payment_eur_per_unit, 2)::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit"]] },
   { id: "M23", what: "Rezervasyonda kontrat para birimi kur değişimini kontrol etme", expect: ["N12"], edits: [["server/app.ts",
     "  if (!contract || contract.historyId !== fxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] },
+  { id: "M40", what: "Remove DMC subagency ownership predicate", expect: ["J16"], edits: [["server/dmc-routes.ts",
+    "SELECT id,name,active,parent_agency_id,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2", "SELECT id,name,active,parent_agency_id,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"]] },
   { id: "M24", what: "Rezervasyonda ödeme para birimi kur değişimini kontrol etme", expect: ["N12"], edits: [["server/app.ts",
-    "  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] }
+    "  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] },
+  { id: "M26", what: "Otel silme korumasını kaldır (boş olmayan otel silinir)", expect: ["T13"], edits: [["server/admin-routes.ts",
+    "          AND h.status IN ('draft','inactive')\n          AND NOT EXISTS (SELECT 1 FROM hotel_contracts hc WHERE hc.hotel_id = h.id)\n          AND NOT EXISTS (SELECT 1 FROM inventory_daily i\n                            JOIN rate_plans rp ON rp.id = i.rate_plan_id\n                            JOIN rooms r ON r.id = rp.room_id\n                           WHERE r.hotel_id = h.id)\n          AND NOT EXISTS (SELECT 1 FROM agency_hotel_sales s WHERE s.hotel_id = h.id)\n          AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.hotel_id = h.id)",
+    "          AND h.status IN ('draft','inactive')"]] },
+  { id: "M27", what: "extra_range toplam gün sınırını kaldır", expect: ["T05b"], edits: [["server/admin-routes.ts",
+    "  if (totalDays > 400) throw httpError(400, \"DATE_RANGE_TOO_LONG\", { days: totalDays, max: 400 });", ""]] }
 ];
+
+M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], edits: [["server/security.ts",
+  "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
+  "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
