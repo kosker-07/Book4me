@@ -45,7 +45,7 @@ INSERT INTO department_permissions (role, module) VALUES
   ('sub_agency','hotel'), ('sub_agency','reservations')
 ON CONFLICT DO NOTHING;
 
--- Per-user override: granted rows widen, denied rows narrow, and a denial always wins over the template.
+-- Per-user override: a row may only narrow the role template (S1.6); a grant never widens it, a denial always wins.
 CREATE TABLE IF NOT EXISTS user_permissions (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   module text NOT NULL,
