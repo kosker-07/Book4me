@@ -1,5 +1,5 @@
 // F3 (S1.3, S1-022): one child type only ("alt acente" = agencies.type 'sub'), and the parent owns the
-// can_load_products switch. A foreign DMC can neither read nor flip it.
+// can_load_products switch. A foreign DMC can neither read nor flip it, nor exceed the parent scope.
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
