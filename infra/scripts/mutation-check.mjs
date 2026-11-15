@@ -92,6 +92,10 @@ M.push({ id: "M51", what: "F1 contract scope intersection dropped", expect: ["F1
   "  const inContract = i.contractServices.includes(module);",
   "  const inContract = true;"]] });
 
+M.push({ id: "M52", what: "F2 package module matrix ignored by the resolver", expect: ["F2"], edits: [["server/permissions.ts",
+  "  return r.in_contract && r.package_enabled && roleAllows && toggleEnabled;",
+  "  return r.in_contract && roleAllows && toggleEnabled;"]] });
+
 M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], edits: [["server/security.ts",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
