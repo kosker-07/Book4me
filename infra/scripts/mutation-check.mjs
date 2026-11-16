@@ -158,29 +158,34 @@ M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expe
     'const centerUrl=process.env.AI_CENTER_URL?.trim()||"https://aget.bed4book.com";']] });
 
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
+// Selection-only: which test files a change must touch to pull a mutation into a PR run.
+// Over-inclusion costs shard time; under-inclusion silently loses an anchor.
 const TEST_FILES = {
-  M1:["tests/server/booking.integration.test.ts"],M2:["tests/server/rules.test.ts"],M3:["tests/server/rules.test.ts"],
-  M4:["tests/server/booking.integration.test.ts"],M5:["tests/server/booking.integration.test.ts"],
-  M6:["tests/server/booking.integration.test.ts"],M7:["tests/server/booking.integration.test.ts"],
-  M8:["tests/server/rules.test.ts"],M9:["tests/server/booking.integration.test.ts"],
-  M10:["tests/server/rules.test.ts"],M11:["tests/server/booking.integration.test.ts"],
-  M12:["tests/server/booking.integration.test.ts"],M13:["tests/server/booking.integration.test.ts"],
-  M14:["tests/server/booking.integration.test.ts"],M15:["tests/server/security.test.ts"],
-  M16:["tests/server/security.test.ts"],M17:["tests/server/booking.integration.test.ts"],
-  M18:["tests/server/booking.integration.test.ts"],M19:["tests/server/rules.test.ts"],
-  M20:["tests/server/nationality.integration.test.ts"],M21:["tests/server/nationality.integration.test.ts"],
-  M22:["tests/server/nationality.integration.test.ts"],M23:["tests/server/nationality.integration.test.ts"],
-  M24:["tests/server/nationality.integration.test.ts"],M25:["tests/server/booking.integration.test.ts"],
-  M26:["tests/server/booking.integration.test.ts"],M27:["tests/server/booking.integration.test.ts"],
-  M31:["tests/server/booking.integration.test.ts"],M32:["tests/server/booking.integration.test.ts"],
-  M34:["tests/server/ai-owner.integration.test.ts"],M35:["tests/server/ai-owner.integration.test.ts"],
-  M36:["tests/server/session-idle.test.ts"],M37:["tests/server/booking.integration.test.ts"],
-  M38:["tests/server/fx-cache.test.ts"],M40:["tests/server/booking.integration.test.ts"],
-  M42:["tests/server/document-language.integration.test.ts"],M43:["tests/server/document-language.integration.test.ts"],
-  M44:["tests/server/document-language.integration.test.ts"],M45:["tests/server/document-language.integration.test.ts"],
-  M49:["tests/server/f6-audit.integration.test.ts"],M51:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],
-  M52:["tests/server/f2-package-matrix.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],M53:["tests/server/f3-alt-acente.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],
-  M57:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts"]
+  M1:["tests/server/booking.integration.test.ts"],M2:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],
+  M3:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],M4:["tests/server/booking.integration.test.ts"],
+  M5:["tests/server/booking.integration.test.ts"],M6:["tests/server/booking.integration.test.ts"],
+  M7:["tests/server/booking.integration.test.ts"],M8:["tests/server/rules.test.ts"],
+  M9:["tests/server/booking.integration.test.ts"],M10:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],
+  M11:["tests/server/booking.integration.test.ts","tests/server/v1-flows.integration.test.ts"],M12:["tests/server/booking.integration.test.ts","tests/server/v1-flows.integration.test.ts"],
+  M13:["tests/server/audit-coverage.integration.test.ts","tests/server/booking.integration.test.ts","tests/server/v1-flows.integration.test.ts"],M14:["tests/server/booking.integration.test.ts","tests/server/dmc-credit.integration.test.ts","tests/server/v1-flows.integration.test.ts"],
+  M15:["tests/server/distribution-rules.integration.test.ts","tests/server/dmc-isolation.integration.test.ts","tests/server/security.test.ts","tests/server/v1-flows.integration.test.ts"],M16:["tests/server/distribution-rules.integration.test.ts","tests/server/dmc-markup.integration.test.ts","tests/server/security.test.ts","tests/server/v1-flows.integration.test.ts"],
+  M17:["tests/server/booking.integration.test.ts","tests/server/dmc-credit.integration.test.ts","tests/server/v1-flows.integration.test.ts"],M18:["tests/server/audit-coverage.integration.test.ts","tests/server/booking.integration.test.ts","tests/server/v1-flows.integration.test.ts"],
+  M19:["tests/server/nationality.integration.test.ts","tests/server/rules.test.ts"],M20:["tests/server/nationality.integration.test.ts"],
+  M21:["tests/server/nationality.integration.test.ts"],M22:["tests/server/nationality.integration.test.ts"],
+  M23:["tests/server/nationality.integration.test.ts"],M24:["tests/server/nationality.integration.test.ts"],
+  M25:["tests/server/booking.integration.test.ts","tests/server/dmc-credit.integration.test.ts","tests/server/v1-flows.integration.test.ts"],M26:["tests/server/booking.integration.test.ts","tests/server/hotel-inventory-verification.integration.test.ts"],
+  M27:["tests/server/booking.integration.test.ts","tests/server/hotel-inventory-verification.integration.test.ts"],M31:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],
+  M32:["tests/server/ai-inbound.integration.test.ts","tests/server/booking.integration.test.ts"],M34:["tests/server/ai-owner.integration.test.ts","tests/server/booking.integration.test.ts"],
+  M35:["tests/server/ai-owner.integration.test.ts","tests/server/booking.integration.test.ts"],M36:["tests/server/security.test.ts","tests/server/session-idle.test.ts"],
+  M37:["tests/server/booking.integration.test.ts"],M38:["tests/server/booking.integration.test.ts","tests/server/fx-cache.test.ts"],
+  M40:["tests/server/booking.integration.test.ts","tests/server/tenant-404-admin-j16c.integration.test.ts"],M42:["tests/server/document-language.integration.test.ts"],
+  M43:["tests/server/document-language.integration.test.ts"],M44:["tests/server/document-language.integration.test.ts"],
+  M45:["tests/server/document-language.integration.test.ts"],M46:["tests/server/tenant-404-admin-j16c.integration.test.ts"],
+  M47:["tests/server/tenant-404-admin-j16c.integration.test.ts"],M48:["tests/server/f5-password-reset.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],
+  M49:["tests/server/booking.integration.test.ts","tests/server/f6-audit.integration.test.ts"],M51:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],
+  M52:["tests/server/f2-package-matrix.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],M53:["tests/server/booking.integration.test.ts","tests/server/f3-alt-acente.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],
+  M54:["tests/server/j24-proforma-issuer.integration.test.ts"],M55:["tests/server/f5-password-reset.integration.test.ts"],
+  M57:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"]
 };
 for (const m of M) {
   // Entries may declare tests: inline; the table is the legacy fallback only.
