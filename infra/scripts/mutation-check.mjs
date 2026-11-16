@@ -60,6 +60,12 @@ const M = [
     "  if (!target) throw httpError(400, \"TARGET_MUST_BE_ACTIVE_SUB_AGENCY\");"]] },
   { id: "M18", what: "Voucher otel adını konumla değiştir", expect: ["A2"], edits: [["server/app.ts",
     "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_name,", "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_location,"]] },
+  { id: "M29", what: "DMC can read AI runs (operator gate removed)", expect: ["AP6"], edits: [["server/ai/center-routes.ts",
+    '  if (req.auth?.role !== "system_admin" && req.auth?.role !== "back_office")',
+    '  if (req.auth?.role === undefined)']] },
+  { id: "M30", what: "seller DMC identity reaches the AI model", expect: ["AG11"], edits: [["server/ai/tools/platform.ts",
+    "    b.total, b.currency, h.name AS hotel_name, r.name AS room_name, a.name AS agency_name`;",
+    "    b.total, b.currency, h.name AS hotel_name, h.owner_agency_id, r.name AS room_name, a.name AS agency_name`;"]] },
   { id: "M42", what: "Document language validation removed (admin route)", expect: ["DL1"], edits: [["server/admin-routes.ts",
     '  if (b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))',
     '  if (false && b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))']] },
@@ -171,6 +177,44 @@ M.push({ id: "M59", what: "Expose support operator in a DMC write response", exp
   'import { authenticateSupport } from "./support-mode";\nimport { currentContext } from "./context";'], ["server/dmc-routes.ts",
   " res.json(result);",
   ' res.json(currentContext()?.supportTenantId ? { ...result, operatorId: req.auth!.sub } : result);']] });
+// CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
+// Selection-only: which test files a change must touch to pull a mutation into a PR run.
+// Over-inclusion costs shard time; under-inclusion silently loses an anchor.
+const TEST_FILES = {
+  M29:["tests/server/ai-center.integration.test.ts"],M30:["tests/server/agent-platform.test.ts"],
+  M50:["tests/server/f4-totp.integration.test.ts"],M56:["tests/server/f4-totp.integration.test.ts"],
+  M1:["tests/server/booking.integration.test.ts"],M2:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],
+  M3:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],M4:["tests/server/booking.integration.test.ts"],
+  M5:["tests/server/booking.integration.test.ts"],M6:["tests/server/booking.integration.test.ts"],
+  M7:["tests/server/booking.integration.test.ts"],M8:["tests/server/rules.test.ts"],
+  M9:["tests/server/booking.integration.test.ts"],M10:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],
+  M11:["tests/server/booking.integration.test.ts","tests/server/v1-flows.integration.test.ts"],M12:["tests/server/booking.integration.test.ts","tests/server/v1-flows.integration.test.ts"],
+  M13:["tests/server/audit-coverage.integration.test.ts","tests/server/booking.integration.test.ts","tests/server/v1-flows.integration.test.ts"],M14:["tests/server/booking.integration.test.ts","tests/server/dmc-credit.integration.test.ts","tests/server/v1-flows.integration.test.ts"],
+  M15:["tests/server/distribution-rules.integration.test.ts","tests/server/dmc-isolation.integration.test.ts","tests/server/security.test.ts","tests/server/v1-flows.integration.test.ts"],M16:["tests/server/distribution-rules.integration.test.ts","tests/server/dmc-markup.integration.test.ts","tests/server/security.test.ts","tests/server/v1-flows.integration.test.ts"],
+  M17:["tests/server/booking.integration.test.ts","tests/server/dmc-credit.integration.test.ts","tests/server/v1-flows.integration.test.ts"],M18:["tests/server/audit-coverage.integration.test.ts","tests/server/booking.integration.test.ts","tests/server/v1-flows.integration.test.ts"],
+  M19:["tests/server/nationality.integration.test.ts","tests/server/rules.test.ts"],M20:["tests/server/nationality.integration.test.ts"],
+  M21:["tests/server/nationality.integration.test.ts"],M22:["tests/server/nationality.integration.test.ts"],
+  M23:["tests/server/nationality.integration.test.ts"],M24:["tests/server/nationality.integration.test.ts"],
+  M25:["tests/server/booking.integration.test.ts","tests/server/dmc-credit.integration.test.ts","tests/server/v1-flows.integration.test.ts"],M26:["tests/server/booking.integration.test.ts","tests/server/hotel-inventory-verification.integration.test.ts"],
+  M27:["tests/server/booking.integration.test.ts","tests/server/hotel-inventory-verification.integration.test.ts"],M31:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],
+  M32:["tests/server/ai-inbound.integration.test.ts","tests/server/booking.integration.test.ts"],M34:["tests/server/ai-owner.integration.test.ts","tests/server/booking.integration.test.ts"],
+  M35:["tests/server/ai-owner.integration.test.ts","tests/server/booking.integration.test.ts"],M36:["tests/server/security.test.ts","tests/server/session-idle.test.ts"],
+  M37:["tests/server/booking.integration.test.ts"],M38:["tests/server/booking.integration.test.ts","tests/server/fx-cache.test.ts"],
+  M40:["tests/server/booking.integration.test.ts","tests/server/tenant-404-admin-j16c.integration.test.ts"],M42:["tests/server/document-language.integration.test.ts"],
+  M43:["tests/server/document-language.integration.test.ts"],M44:["tests/server/document-language.integration.test.ts"],
+  M45:["tests/server/document-language.integration.test.ts"],M46:["tests/server/tenant-404-admin-j16c.integration.test.ts"],
+  M47:["tests/server/tenant-404-admin-j16c.integration.test.ts"],M48:["tests/server/f5-password-reset.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],
+  M49:["tests/server/booking.integration.test.ts","tests/server/f6-audit.integration.test.ts"],M51:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],
+  M52:["tests/server/f2-package-matrix.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],M53:["tests/server/booking.integration.test.ts","tests/server/f3-alt-acente.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],
+  M54:["tests/server/j24-proforma-issuer.integration.test.ts"],M55:["tests/server/f5-password-reset.integration.test.ts"],
+  M57:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],
+  M59:["tests/server/f7-support-mode.integration.test.ts"]
+};
+for (const m of M) {
+  // Entries may declare tests: inline; the table is the legacy fallback only.
+  m.tests = m.tests ?? TEST_FILES[m.id];
+  if (!Array.isArray(m.tests) || m.tests.length === 0) throw Error(`COVERAGE GUARD: ${m.id} lacks tests: [...] — declare them inline or add to TEST_FILES`);
+}
 const duplicateIds = M.length - new Set(M.map(m => m.id)).size;
 if (duplicateIds) throw new Error(`Duplicate mutation IDs: ${duplicateIds}`);
 
@@ -178,20 +222,31 @@ const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
 if (dryRun) console.log(`Duplicate mutation IDs: ${duplicateIds}`);
 const skipFinal = args.includes("--skip-final");
-if (args.includes("--list-json")) { console.log(JSON.stringify(M.map(m => m.id))); process.exit(0); }
 const affectedAt = args.indexOf("--affected");
 if (affectedAt !== -1 && (!args[affectedAt+1] || args[affectedAt+1].startsWith("--"))) throw Error("--affected requires base SHA");
-const changed = affectedAt < 0 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedAt+1],"HEAD"],{encoding:"utf8"}).trim().split("\n").filter(Boolean));
+const HARNESS_TRIGGERS = ["infra/scripts/mutation-check.mjs", ".github/workflows/bed4book-v1-server.yml",
+  "package.json", "package-lock.json", "tests/helpers/"];
+const changed = affectedAt < 0 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedAt+1]+"...HEAD"],{encoding:"utf8"}).trim().split("\n").filter(Boolean));
+const harnessChanged = changed !== null && [...changed].some(f => HARNESS_TRIGGERS.some(t => f === t || f.startsWith(t)));
+const reasons = m => changed === null ? ["full-sweep"] : harnessChanged ? ["full-sweep:harness"] : [
+  ...m.edits.map(e=>e[0]).filter(f=>changed.has(f)).map(f=>"edit:"+f),
+  ...m.tests.filter(f=>changed.has(f)).map(f=>"test:"+f)
+];
+// --list-json honours --affected so the plan job shards only the selected IDs.
+if (args.includes("--list-json")) {
+  const ids = changed === null || harnessChanged ? M : M.filter(m => reasons(m).length > 0);
+  console.log(JSON.stringify(ids.map(m => m.id)));
+  process.exit(0);
+}
 const onlyArg = args[args.indexOf("--only") + 1];
 const candidates = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
-const selected = changed === null ? candidates : candidates.filter(m =>
-  changed.has("infra/scripts/mutation-check.mjs") || m.edits.some(e => changed.has(e[0])) ||
-  changed.has("tests/server/booking.integration.test.ts") ||
-  changed.has("tests/server/v1-flows.test.ts") ||
-  changed.has("tests/server/rules.test.ts") ||
-  changed.has("tests/server/security.test.ts")
-);
+if (harnessChanged) {
+  const hits = [...changed].filter(f => HARNESS_TRIGGERS.some(t => f === t || f.startsWith(t)));
+  console.log(`FULL SWEEP: harness change (${hits.join(", ")}): every anchor must be exercised; the plan job spreads this set across the shards.`);
+}
+const selected = candidates.filter(m=>reasons(m).length>0);
 console.log(`AFFECTED: ${selected.length}/${candidates.length} [${selected.map(m=>m.id).join(",") || "0 affected — PASS"}]`);
+for (const m of selected) console.log(`SELECT ${m.id}: ${reasons(m).join(", ")}`);
 if (!selected.length) process.exit(0);
 const files = [...new Set(M.flatMap(m => m.edits.map(e => e[0])))];
 
