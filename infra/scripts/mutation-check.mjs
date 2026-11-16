@@ -181,6 +181,10 @@ M.push({ id: "M59", what: "Expose support operator in a DMC write response", exp
 M.push({ id: "M62", what: "Drop agent id format guard (raw path parameter reaches the update)", expect: ["AP8"], tests: ["tests/server/ai-center.integration.test.ts"], edits: [["server/ai/center-routes.ts",
   '  if (!AGENT_ID_RE.test(String(req.params.id))) return res.status(400).json({ error: "INVALID_INPUT" });',
   '  /* guard removed */']] });
+M.push({ id: "M64", what: "S1-113 intervention gate bypassed for one action (takeover)", expect: ["S1-113a"],
+  tests: ["tests/server/booking-intervention.integration.test.ts"], edits: [["server/permissions.ts",
+  "  return i.grants[i.action] === true;",
+  "  return i.action === \"takeover\" || i.grants[i.action] === true;"]] });
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
@@ -213,7 +217,8 @@ const TEST_FILES = {
   M54:["tests/server/j24-proforma-issuer.integration.test.ts"],M55:["tests/server/f5-password-reset.integration.test.ts"],
   M57:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],
   M59:["tests/server/f7-support-mode.integration.test.ts"],
-  M62:["tests/server/ai-center.integration.test.ts"]
+  M62:["tests/server/ai-center.integration.test.ts"],
+  M64:["tests/server/booking-intervention.integration.test.ts"]
 };
 for (const m of M) {
   // Entries may declare tests: inline; the table is the legacy fallback only.

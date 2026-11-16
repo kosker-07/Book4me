@@ -10,7 +10,7 @@ import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword
 import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
-import { FieldErrors, nightsBetween, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
+import { FieldErrors, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
@@ -37,6 +37,7 @@ import { docLangOf } from "./documents-i18n";
 import { LOGIN_WINDOW_MINUTES, loginThrottled, parseTrustProxy } from "./login-guard";
 import { requestContext } from "./context";
 import { supportRouter, trackSupportRequest } from "./support-mode";
+import { INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
 registerPlatformApprovalHandlers();
 const app = express();
@@ -870,7 +871,9 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
 // hotel belongs to another DMC than the viewer's) the contract code and name are the seller's own labels and are
 // withheld too, so nothing identifies the seller DMC. Hierarchy columns are internal and never returned.
 async function visibleBooking(detail: any, req: AuthedRequest) {
-  const { hotel_owner_agency_id: owner, agency_parent_id: parent, ...rest } = detail;
+  // S1-113: supplier identity and the intervening operator are internal to BED4BOOK, never returned here.
+  const { hotel_owner_agency_id: owner, agency_parent_id: parent,
+          supplier_agency_id: _supplier, taken_over_by: _takeover, penalty_waived_by: _waiver, ...rest } = detail;
   const role = req.auth!.role;
   if (role !== "master_agency" && role !== "sub_agency") return rest;
   const { agency_id, priceSnapshot, ...safe } = rest;
@@ -997,6 +1000,64 @@ app.patch("/api/backoffice/bookings/:id/status", ...backoffice, async (req: Auth
       const visible = await client.query(`SELECT b.status FROM bookings b WHERE b.id = $1 AND ${withParamIndex(scope.sql, 2)}`, [bookingId, ...scope.params]);
       if (!visible.rowCount) throw httpError(404, "BOOKING_NOT_FOUND");
       throw httpError(409, "INVALID_STATUS_TRANSITION", { status: visible.rows[0].status });
+    });
+    res.json(result);
+  } catch (error) { next(error); }
+});
+
+// ---------------------------------------------------------------------------------------------
+// S1.11 / S1-113: booking interventions. Takeover, manual price correction, penalty waiver and supplier
+// change each need an explicit per-user grant (the operator role alone is not enough). Every accepted use
+// is audited with the actor and before/after, and the internal columns (supplier, takeover, waiver) never
+// reach a DMC — see visibleBooking().
+// ---------------------------------------------------------------------------------------------
+const interventionGrants = async (userId: string): Promise<Record<string, boolean>> => {
+  const grants: Record<string, boolean> = {};
+  for (const row of (await pool.query(INTERVENTION_SQL, [userId])).rows) grants[row.action] = row.granted;
+  return grants;
+};
+
+app.post("/api/backoffice/bookings/:id/interventions", ...backoffice, async (req: AuthedRequest, res, next) => {
+  try {
+    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND");
+    const action = String(req.body?.action || "");
+    if (!isInterventionAction(action)) return res.status(400).json({ error: "INVALID_INTERVENTION_ACTION" });
+    if (!canIntervene({ role: req.auth!.role, action, grants: await interventionGrants(req.auth!.sub) }))
+      return res.status(403).json({ error: "INTERVENTION_PERMISSION_REQUIRED", action });
+    const scope = backofficeScope(req);
+    const result = await withTransaction(async client => {
+      const current = (await client.query(
+        `SELECT b.agency_id, b.status, b.total::text AS total, b.supplier_agency_id, b.taken_over_by, b.penalty_waived_by
+           FROM bookings b WHERE b.id = $1 AND ${withParamIndex(scope.sql, 2)}`, [bookingId, ...scope.params])).rows[0];
+      if (!current) throw httpError(404, "BOOKING_NOT_FOUND");
+      const actorId = req.auth!.sub;
+      const write = async (after: Record<string, unknown>, auditAction: string) => {
+        await audit(client, actorId, current.agency_id, auditAction, "booking", bookingId,
+          { targetAgencyId: current.agency_id, before: {}, after });
+      };
+      if (action === "takeover") {
+        await client.query("UPDATE bookings SET taken_over_by = $2, updated_at = now() WHERE id = $1", [bookingId, actorId]);
+        await write({ taken_over_by: actorId }, "booking.taken_over");
+      } else if (action === "penalty_waiver") {
+        await client.query("UPDATE bookings SET penalty_waived_by = $2, updated_at = now() WHERE id = $1", [bookingId, actorId]);
+        await write({ penalty_waived_by: actorId }, "booking.penalty_waived");
+      } else if (action === "price_correction") {
+        const total = Number(req.body?.total);
+        if (!Number.isFinite(total) || total < 0) throw httpError(400, "INVALID_AMOUNT");
+        const after = total.toFixed(2);
+        await client.query("UPDATE bookings SET total = $2::numeric, updated_at = now() WHERE id = $1", [bookingId, after]);
+        await audit(client, actorId, current.agency_id, "booking.price_corrected", "booking", bookingId,
+          { targetAgencyId: current.agency_id, before: { total: current.total }, after: { total: after } });
+      } else {
+        const supplierAgencyId = String(req.body?.supplierAgencyId || "");
+        if (!UUID_RE.test(supplierAgencyId)) throw httpError(400, "INVALID_SUPPLIER_AGENCY");
+        const supplier = (await client.query("SELECT id FROM agencies WHERE id = $1 AND type = 'master' AND active", [supplierAgencyId])).rows[0];
+        if (!supplier) throw httpError(400, "INVALID_SUPPLIER_AGENCY");
+        await client.query("UPDATE bookings SET supplier_agency_id = $2, updated_at = now() WHERE id = $1", [bookingId, supplierAgencyId]);
+        await audit(client, actorId, current.agency_id, "booking.supplier_changed", "booking", bookingId,
+          { targetAgencyId: current.agency_id, before: { supplier_agency_id: current.supplier_agency_id }, after: { supplier_agency_id: supplierAgencyId } });
+      }
+      return { id: bookingId, action };
     });
     res.json(result);
   } catch (error) { next(error); }
