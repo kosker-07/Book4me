@@ -49,7 +49,7 @@ function sessionCookie(req: Request): string | null {
   return null;
 }
 
-type SessionResult = { claims: SessionClaims; forcedPassword?: boolean; onboardingPanelClosed?: boolean } | { status: number; error: string };
+type SessionResult = { claims: SessionClaims; onboardingPanelClosed?: boolean } | { status: number; error: string };
 
 /** Verifies the session and re-checks the user: active user, active agency, unchanged role/agency and
  *  unchanged token_version (logout and deactivation revoke sessions).
@@ -86,8 +86,7 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
       setSessionCookie(req, res, issueSession(rest, sessionSecret()));
     }
   }
-  return { claims, forcedPassword: Boolean(user.force_password_change),
-           onboardingPanelClosed: user.onboarding_panel_open === false };
+  return { claims, onboardingPanelClosed: user.onboarding_panel_open === false };
 }
 
 export const authenticate = async (req: AuthedRequest, res: Response, next: NextFunction) => {
@@ -96,8 +95,8 @@ export const authenticate = async (req: AuthedRequest, res: Response, next: Next
     if ("error" in session) return res.status(session.status).json({ error: session.error });
     req.auth = session.claims;
     // A temporary-password session can change its password or sign out, but cannot use application APIs.
-    if (session.forcedPassword && req.path !== "/api/auth/change-password" && req.path !== "/api/auth/logout")
-      return res.status(403).json({ error: "PASSWORD_CHANGE_REQUIRED" });
+    const forced=(await pool.query("SELECT force_password_change FROM users WHERE id=$1",[req.auth.sub])).rows[0]?.force_password_change;
+    if(forced && req.path!=="/api/auth/change-password" && req.path!=="/api/auth/logout") return res.status(403).json({error:"PASSWORD_CHANGE_REQUIRED"});
     // S1.5 step 5 / S1-040: a DMC whose onboarding gates are not all satisfied has a CLOSED panel.
     // Creating the account must never grant access; the operator-side onboarding APIs stay reachable so
     // the remaining gates can be completed, and so the platform operator can still administer the DMC.
