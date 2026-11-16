@@ -182,6 +182,11 @@ M.push({ id: "M60", what: "O1 onboarding gate removed: a closed DMC panel is rea
     '    if (session.onboardingPanelClosed && req.auth!.agencyId && req.auth!.role !== "system_admin"\n        && !req.path.startsWith("/api/operator/") && req.path !== "/api/auth/change-password" && req.path !== "/api/auth/logout")\n      return res.status(403).json({ error: "DMC_PANEL_CLOSED" });',
     '    /* gate removed */']] });
 
+M.push({ id: "M61", what: "Oversell kill-check removed: allotment guard accepts any remaining stock", expect: ["D1"],
+  tests: ["tests/server/cross-dmc-concurrency.integration.test.ts"], edits: [["server/app.ts",
+  "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3",
+  "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= 0"]] });
+
 M.push({ id: "M62", what: "Drop agent id format guard (raw path parameter reaches the update)", expect: ["AP8"], tests: ["tests/server/ai-center.integration.test.ts"], edits: [["server/ai/center-routes.ts",
   '  if (!AGENT_ID_RE.test(String(req.params.id))) return res.status(400).json({ error: "INVALID_INPUT" });',
   '  /* guard removed */']] });
