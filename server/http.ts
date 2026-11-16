@@ -118,10 +118,12 @@ export interface AuditDetail { targetAgencyId?: string | null; before?: unknown;
 export const audit = async (client: { query: (...a: any[]) => Promise<any> }, actorId: string, agencyId: string | null,
                             action: string, entityType: string, entityId: string, detail: AuditDetail = {}) => {
   const ctx = currentContext();
+  // Support writes keep their audit details on the operator side, outside the tenant audit scope.
+  const supportTenant = ctx?.supportTenantId;
   await client.query(
     `INSERT INTO audit_logs(actor_id, agency_id, action, entity_type, entity_id, target_agency_id, before, after, ip, user_agent, request_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11)`,
-    [actorId, agencyId, action, entityType, entityId, detail.targetAgencyId ?? null,
+    [actorId, supportTenant ? null : agencyId, action, entityType, entityId, supportTenant ?? detail.targetAgencyId ?? null,
      detail.before === undefined ? null : JSON.stringify(detail.before), detail.after === undefined ? null : JSON.stringify(detail.after),
      ctx?.ip ?? null, ctx?.userAgent ?? null, ctx?.requestId ?? null]
   );
