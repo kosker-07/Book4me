@@ -198,6 +198,10 @@ M.push({ id: "M66", what: "Signature version link dropped: the gate follows any 
   '          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)\n            AND s.side = \'dmc\')',
   '          WHERE c.agency_id = $1 AND s.side = \'dmc\')']] });
 
+M.push({ id: "M67", what: "Next-version conflict retry removed: concurrent contract saves surface the unique-version violation instead of taking the next version", expect: ["S1-042d"], tests: ["tests/server/dmc-signatures.integration.test.ts"], edits: [["server/onboarding-routes.ts",
+  'if (error?.code === "23505" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;',
+  'if (false) continue;']] });
+
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
@@ -233,7 +237,8 @@ const TEST_FILES = {
   M60:["tests/server/dmc-onboarding.integration.test.ts"],
   M62:["tests/server/ai-center.integration.test.ts"],
   M65:["tests/server/dmc-contract.integration.test.ts"],
-  M66:["tests/server/dmc-signatures.integration.test.ts"]
+  M66:["tests/server/dmc-signatures.integration.test.ts"],
+  M67:["tests/server/dmc-signatures.integration.test.ts"]
 };
 for (const m of M) {
   // Entries may declare tests: inline; the table is the legacy fallback only.

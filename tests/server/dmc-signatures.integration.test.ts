@@ -148,7 +148,26 @@ test("S1-042b after the operator, the DMC officer accepts in their chosen langua
   assert.equal((await db.query("SELECT language FROM dmc_signatures WHERE side='dmc'")).rows[0].language, "tr");
 });
 
-test("S1-042d the signing exemption is narrow: a closed DMC reaches only the acceptance endpoint", { skip }, async () => {
+test("S1-042d concurrent contract saves get distinct consecutive versions — no 500, no duplicate version", { skip }, async () => {
+  const opened = await req("/api/operator/dmcs", admin, "POST", { name: "Racing DMC", adminEmail: "admin@racing.example", packageId });
+  assert.equal(opened.status, 201);
+  const agencyId = opened.body.id as string;
+
+  // Several saves at the same instant: each computes "next version" from the same rows, so without a
+  // row lock two of them pick the same version and one hits dmc_contracts_version_unique -> 500.
+  const N = 6;
+  const results = await Promise.all(Array.from({ length: N }, (_, i) =>
+    req(`/api/operator/dmcs/${agencyId}/contracts`, admin, "POST", { ...contract, currencies: i % 2 ? ["EUR"] : ["EUR", "TRY"] })));
+
+  assert.deepEqual(results.map(r => r.status), Array(N).fill(201),
+    "every save succeeds: " + JSON.stringify(results.map(r => [r.status, r.body])));
+  assert.deepEqual(results.map(r => r.body.version).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6],
+    "the versions are exactly 1..6, each used once");
+  const rows = (await db.query("SELECT version FROM dmc_contracts WHERE agency_id=$1 ORDER BY version", [agencyId])).rows;
+  assert.deepEqual(rows.map((r: any) => r.version), [1, 2, 3, 4, 5, 6]);
+});
+
+test("S1-042e the signing exemption is narrow: a closed DMC reaches only the acceptance endpoint", { skip }, async () => {
   const { agencyId } = await openWithContract("Narrow DMC", "admin@narrow.example");
   assert.equal((await req(`/api/operator/dmcs/${agencyId}/contracts/1/sign`, admin, "POST", {})).status, 201);
   const session = await dmcSessionOf(agencyId);
@@ -206,4 +225,43 @@ test("S1-042c a new contract version needs its own signatures; old ones stay on 
   const afterV2 = await req(`/api/operator/dmcs/${agencyId}/signatures`, admin);
   assert.equal(afterV2.body.filter((s: any) => s.version === 1).length, 2, "v1 keeps both signatures");
   assert.equal(afterV2.body.filter((s: any) => s.version === 2).length, 1);
+});
+
+test("S1-042f a signature that collides with a concurrently committed one is 409 ALREADY_SIGNED, never 500", { skip }, async () => {
+  const { agencyId, contractId } = await openWithContract("Double Sign DMC", "admin@doublesign.example");
+  const path = `/api/operator/dmcs/${agencyId}/contracts/1/sign`;
+
+  // A real double-click: five requests at once. Exactly one wins.
+  const N = 5;
+  const results = await Promise.all(Array.from({ length: N }, () => req(path, admin, "POST", {})));
+  const created = results.filter(r => r.status === 201);
+  const conflicts = results.filter(r => r.status === 409);
+  assert.equal(created.length, 1, "exactly one signature wins: " + JSON.stringify(results.map(r => [r.status, r.body])));
+  assert.equal(conflicts.length, N - 1);
+  for (const c of conflicts) assert.equal(c.body.error, "ALREADY_SIGNED", "losers say ALREADY_SIGNED, not INVALID_REQUEST");
+  assert.equal(results.filter(r => r.status >= 500).length, 0, "never a 500");
+
+  // The race where the loser's existence check runs BEFORE the winner commits — this is the case the
+  // row lock cannot cover and the unique constraint must, so pin it deterministically: another
+  // transaction holds the winning row open, invisible to the route's SELECT until it commits.
+  await db.query("DELETE FROM dmc_signatures WHERE contract_id=$1", [contractId]);
+  await db.query("DELETE FROM dmc_signatures WHERE agency_id=$1", [agencyId]);
+  const other = await db.connect();
+  try {
+    await other.query("BEGIN");
+    await other.query(
+      "INSERT INTO dmc_signatures(id, agency_id, contract_id, side, signer_user_id, accepted) VALUES($1,$2,$3,'bed4book',$4,true)",
+      [randomUUID(), agencyId, contractId, dmcAdminId]);
+    // The request blocks on the row lock then sees the committed row; when the lock is released the
+    // insert would collide. Either way it must never be a 500.
+    const blocked = req(path, admin, "POST", {});
+    await new Promise(r => setTimeout(r, 300));
+    await other.query("COMMIT");
+    const raced = await blocked;
+    assert.ok(raced.status === 409 || raced.status === 201, "race resolves without a 500: " + JSON.stringify(raced));
+    if (raced.status === 409) assert.equal(raced.body.error, "ALREADY_SIGNED");
+  } finally { other.release(); }
+
+  const rows = (await db.query("SELECT count(*)::int AS n FROM dmc_signatures WHERE contract_id=$1 AND side='bed4book'", [contractId])).rows[0].n;
+  assert.equal(rows, 1, "the unique constraint held: still exactly one bed4book signature");
 });

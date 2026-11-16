@@ -149,7 +149,7 @@ onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("s
   if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
   const agencyId = String(req.params.id);
 
-  const saved = await withTransaction(async client => {
+  const saved = await retryOnVersionConflict(() => withTransaction(async client => {
     const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
     if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
 
@@ -170,7 +170,7 @@ onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("s
     await audit(client, req.auth!.sub, agencyId, "dmc.contract.saved", "dmc_contract", id,
       { targetAgencyId: agencyId, before: prev.rows[0] ? contractJson(prev.rows[0]) : null, after });
     return after;
-  });
+  }));
 
   res.status(201).json(saved);
 }));
@@ -215,6 +215,34 @@ const signatureJson = (r: any) => ({
   signedAt: r.signed_at
 });
 
+// Concurrent saves both compute "next version" from the same rows and one loses on
+// dmc_contracts_version_unique. The codebase resolves this optimistically rather than by locking rows
+// (tests/server/rules.test.ts forbids them), so re-run the transaction: the loser now sees the
+// winner's version and takes the next one.
+async function retryOnVersionConflict<T>(work: () => Promise<T>, attempts = 5): Promise<T> {
+  for (let i = 1; ; i++) {
+    try { return await work(); }
+    catch (error: any) {
+      if (error?.code === "23505" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;
+      throw error;
+    }
+  }
+}
+
+/**
+ * If a concurrent transaction slips a duplicate signature past the existence check, the unique
+ * (contract_id, side) constraint raises 23505 — report that as ALREADY_SIGNED, not a bare 409.
+ */
+async function signTransaction<T>(work: () => Promise<T>): Promise<T> {
+  try { return await work(); }
+  catch (error: any) {
+    if (error?.code === "23505" && /dmc_signatures_one_per_side/.test(String(error?.constraint))) {
+      throw httpError(409, "ALREADY_SIGNED");
+    }
+    throw error;
+  }
+}
+
 /** Resolves <agencyId, version> to the contract row, or 404 — a foreign or absent version is the same answer. */
 async function contractOfVersion(client: { query: (q: string, p?: any[]) => Promise<any> }, agencyId: string, version: number) {
   const r = await client.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 AND version=$2", [agencyId, version]);
@@ -246,7 +274,7 @@ onboardingRouter.post("/api/operator/dmcs/:id/contracts/:version/sign", authenti
   const version = Number(req.params.version);
   if (!Number.isInteger(version) || version < 1) throw httpError(404, "NOT_FOUND");
 
-  const signed = await withTransaction(async client => {
+  const signed = await signTransaction(() => withTransaction(async client => {
     const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
     if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
     const contract = await contractOfVersion(client, agencyId, version);
@@ -265,7 +293,7 @@ onboardingRouter.post("/api/operator/dmcs/:id/contracts/:version/sign", authenti
     await audit(client, req.auth!.sub, agencyId, "dmc.contract.signed", "dmc_signature", id,
       { targetAgencyId: agencyId, after: payload });
     return payload;
-  });
+  }));
 
   res.status(201).json(signed);
 }));
@@ -285,7 +313,9 @@ onboardingRouter.post("/api/dmc/contracts/:version/sign", authenticate, roles("m
   if (!language || !(LANGS as readonly string[]).includes(language)) fields.language = "REQUIRED_ONE_OF_en_tr_ar_ru";
   if (Object.keys(fields).length) throw httpError(400, "INVALID_INPUT", { fields });
 
-  const signed = await withTransaction(async client => {
+  const signed = await signTransaction(() => withTransaction(async client => {
+    const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+    if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
     const contract = await contractOfVersion(client, agencyId, version);
 
     const bed4book = await client.query("SELECT 1 FROM dmc_signatures WHERE contract_id=$1 AND side='bed4book'", [contract.id]);
@@ -297,7 +327,6 @@ onboardingRouter.post("/api/dmc/contracts/:version/sign", authenticate, roles("m
     await client.query(
       "INSERT INTO dmc_signatures(id, agency_id, contract_id, side, signer_user_id, language, accepted) VALUES($1,$2,$3,'dmc',$4,$5,true)",
       [id, agencyId, contract.id, req.auth!.sub, language]);
-    await client.query("UPDATE agencies SET document_language=$2 WHERE id=$1", [agencyId, language]);
     await syncSignatureGates(client, agencyId);
 
     const row = (await client.query("SELECT * FROM dmc_signatures WHERE id=$1", [id])).rows[0];
@@ -305,7 +334,7 @@ onboardingRouter.post("/api/dmc/contracts/:version/sign", authenticate, roles("m
     await audit(client, req.auth!.sub, agencyId, "dmc.contract.signed", "dmc_signature", id,
       { targetAgencyId: agencyId, after: payload });
     return payload;
-  });
+  }));
 
   res.status(201).json(signed);
 }));
