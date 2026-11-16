@@ -156,33 +156,46 @@ const TEST_FILES = {
   M24:["tests/server/nationality.integration.test.ts"],M25:["tests/server/booking.integration.test.ts"],
   M26:["tests/server/booking.integration.test.ts"],M27:["tests/server/booking.integration.test.ts"],
   M31:["tests/server/booking.integration.test.ts"],M32:["tests/server/booking.integration.test.ts"],
-  M34:["tests/server/booking.integration.test.ts"],M35:["tests/server/booking.integration.test.ts"],
-  M36:["tests/server/security.test.ts"],M37:["tests/server/booking.integration.test.ts"],
-  M38:["tests/server/booking.integration.test.ts"],M40:["tests/server/booking.integration.test.ts"],
+  M34:["tests/server/ai-owner.integration.test.ts"],M35:["tests/server/ai-owner.integration.test.ts"],
+  M36:["tests/server/session-idle.test.ts"],M37:["tests/server/booking.integration.test.ts"],
+  M38:["tests/server/fx-cache.test.ts"],M40:["tests/server/booking.integration.test.ts"],
   M42:["tests/server/document-language.integration.test.ts"],M43:["tests/server/document-language.integration.test.ts"],
   M44:["tests/server/document-language.integration.test.ts"],M45:["tests/server/document-language.integration.test.ts"],
-  M49:["tests/server/booking.integration.test.ts"],M51:["tests/server/phase1-api.integration.test.ts"],
-  M52:["tests/server/phase1-api.integration.test.ts"],M53:["tests/server/booking.integration.test.ts"],
-  M57:["tests/server/phase1-api.integration.test.ts"]
+  M49:["tests/server/f6-audit.integration.test.ts"],M51:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],
+  M52:["tests/server/f2-package-matrix.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],M53:["tests/server/f3-alt-acente.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],
+  M57:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts"]
 };
 for (const m of M) {
-  m.tests = TEST_FILES[m.id];
-  if (!Array.isArray(m.tests) || m.tests.length === 0) throw Error(`COVERAGE GUARD: ${m.id} lacks tests: [...]`);
+  // Entries may declare tests: inline; the table is the legacy fallback only.
+  m.tests = m.tests ?? TEST_FILES[m.id];
+  if (!Array.isArray(m.tests) || m.tests.length === 0) throw Error(`COVERAGE GUARD: ${m.id} lacks tests: [...] — declare them inline or add to TEST_FILES`);
 }
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
 const skipFinal = args.includes("--skip-final");
-if (args.includes("--list-json")) { console.log(JSON.stringify(M.map(m => m.id))); process.exit(0); }
 const affectedAt = args.indexOf("--affected");
 if (affectedAt !== -1 && (!args[affectedAt+1] || args[affectedAt+1].startsWith("--"))) throw Error("--affected requires base SHA");
-const changed = affectedAt < 0 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedAt+1]+"...HEAD"],{encoding:"utf8"}).trim().split("\\n").filter(Boolean));
-const onlyArg = args[args.indexOf("--only") + 1];
-const candidates = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
-const reasons = m => changed === null ? ["full-sweep"] : [
+const HARNESS_TRIGGERS = ["infra/scripts/mutation-check.mjs", ".github/workflows/bed4book-v1-server.yml",
+  "package.json", "package-lock.json", "tests/helpers/"];
+const changed = affectedAt < 0 ? null : new Set(execFileSync("git",["diff","--name-only",args[affectedAt+1]+"...HEAD"],{encoding:"utf8"}).trim().split("\n").filter(Boolean));
+const harnessChanged = changed !== null && [...changed].some(f => HARNESS_TRIGGERS.some(t => f === t || f.startsWith(t)));
+const reasons = m => changed === null ? ["full-sweep"] : harnessChanged ? ["full-sweep:harness"] : [
   ...m.edits.map(e=>e[0]).filter(f=>changed.has(f)).map(f=>"edit:"+f),
   ...m.tests.filter(f=>changed.has(f)).map(f=>"test:"+f)
 ];
+// --list-json honours --affected so the plan job shards only the selected IDs.
+if (args.includes("--list-json")) {
+  const ids = changed === null || harnessChanged ? M : M.filter(m => reasons(m).length > 0);
+  console.log(JSON.stringify(ids.map(m => m.id)));
+  process.exit(0);
+}
+const onlyArg = args[args.indexOf("--only") + 1];
+const candidates = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
+if (harnessChanged) {
+  const hits = [...changed].filter(f => HARNESS_TRIGGERS.some(t => f === t || f.startsWith(t)));
+  console.log(`FULL SWEEP: harness change (${hits.join(", ")}): every anchor must be exercised; the plan job spreads this set across the shards.`);
+}
 const selected = candidates.filter(m=>reasons(m).length>0);
 console.log(`AFFECTED: ${selected.length}/${candidates.length} [${selected.map(m=>m.id).join(",") || "0 affected — PASS"}]`);
 for (const m of selected) console.log(`SELECT ${m.id}: ${reasons(m).join(", ")}`);
