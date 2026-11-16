@@ -28,6 +28,7 @@ import { mailRouter } from "./mail-routes";
 import { startMailWorker } from "./mail/worker";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
+import { onboardingRouter } from "./onboarding-routes";
 import { startAiWorker } from "./ai/jobs";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
@@ -184,6 +185,7 @@ app.use(aiCenterRouter);
 app.use(reportRouter);
 app.use(mailRouter);
 app.use(ownerAssistantRouter);
+app.use(onboardingRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
 app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {

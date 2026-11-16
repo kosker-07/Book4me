@@ -172,6 +172,10 @@ M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expe
     'const centerUrl=process.env.AI_CENTER_URL?.trim();',
     'const centerUrl=process.env.AI_CENTER_URL?.trim()||"https://aget.bed4book.com";']] });
 
+M.push({ id: "M60", what: "O1 onboarding gate removed: a closed DMC panel is reachable", expect: ["S1-040"], tests: ["tests/server/dmc-onboarding.integration.test.ts"], edits: [["server/http.ts",
+    '    if (session.onboardingPanelClosed && req.auth!.agencyId && req.auth!.role !== "system_admin"\n        && !req.path.startsWith("/api/operator/") && req.path !== "/api/auth/change-password" && req.path !== "/api/auth/logout")\n      return res.status(403).json({ error: "DMC_PANEL_CLOSED" });',
+    '    /* gate removed */']] });
+
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
