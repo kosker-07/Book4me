@@ -190,6 +190,9 @@ M.push({ id: "M61", what: "Oversell kill-check removed: allotment guard accepts 
 M.push({ id: "M62", what: "Drop agent id format guard (raw path parameter reaches the update)", expect: ["AP8"], tests: ["tests/server/ai-center.integration.test.ts"], edits: [["server/ai/center-routes.ts",
   '  if (!AGENT_ID_RE.test(String(req.params.id))) return res.status(400).json({ error: "INVALID_INPUT" });',
   '  /* guard removed */']] });
+M.push({ id: "M63", what: "BED4BOOK service fee becomes a non-zero default instead of the DMC's own rate (S1.10)", expect: ["S1-100", "S1-101"], tests: ["tests/server/commercial-terms.integration.test.ts"], edits: [["server/pricing.ts",
+  '  return nightlySellMinor(netMinor, { type: "percent", value: String(milli / 1000) }, digits) - netMinor;',
+  '  return nightlySellMinor(netMinor, { type: "percent", value: "2" }, digits) - netMinor;']] });
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.

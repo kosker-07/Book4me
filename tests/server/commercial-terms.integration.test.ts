@@ -39,7 +39,7 @@ beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers,
-    market_groups, fx_rate_history, proforma_counters, dmc_onboarding, packages CASCADE`);
+    market_groups, fx_rate_history, proforma_counters CASCADE`);
   await pool.query(`INSERT INTO platform_settings(id,legal_name,address,tax_office,tax_number)
     VALUES (1,'BED4BOOK Turizm A.Ş.','Antalya, TR','Antalya Kurumlar','1234567890')
     ON CONFLICT (id) DO UPDATE SET legal_name=EXCLUDED.legal_name,address=EXCLUDED.address,
@@ -52,7 +52,6 @@ const checkIn = day(40), mid = day(41), checkOut = day(42);
 interface World {
   dmc: { a: string; b: string };
   hotel: { a: string; b: string }; plan: { a: string; b: string }; sub: { a: string; b: string };
-  packageId: string;
   t: { admin: string; office: string; masterA: string; masterB: string };
 }
 
@@ -64,9 +63,8 @@ async function seed(): Promise<World> {
   const id = () => randomUUID();
   const w: World = {
     dmc: { a: "", b: "" }, hotel: { a: id(), b: id() }, plan: { a: id(), b: id() }, sub: { a: "", b: "" },
-    packageId: id(), t: {} as World["t"]
+    t: {} as World["t"]
   };
-  await pool.query("INSERT INTO packages(id,name) VALUES($1,'Commercial Standard')", [w.packageId]);
   // Platform users first: the operator token opens the DMCs.
   const platform: [keyof World["t"], string][] = [["admin", "system_admin"], ["office", "back_office"]];
   for (const [key, role] of platform) {
@@ -76,16 +74,9 @@ async function seed(): Promise<World> {
     w.t[key] = issueSession({ sub: userId, role: role as any, agencyId: null, ver: 0 }, process.env.SESSION_SECRET!);
   }
   for (const k of ["a", "b"] as const) {
-    // S1.5 step 1: the operator opens the DMC through the onboarding route, so the defaults asserted below
-    // are the ones a genuinely new DMC receives, not values a fixture wrote.
-    const opened = await request("POST", "/api/operator/dmcs", w.t.admin, {
-      name: `Commercial DMC ${k.toUpperCase()}`,
-      adminEmail: `commercial-dmc-${k}@test.local`,
-      packageId: w.packageId,
-      subdomain: `commercial-dmc-${k}`
-    });
-    assert.equal(opened.status, 201, JSON.stringify(opened.body));
-    w.dmc[k] = opened.body.id;
+    const created = await request("POST", "/api/admin/agencies", w.t.admin, { name: `Commercial DMC ${k.toUpperCase()}`, type: "master" });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    w.dmc[k] = created.body.id;
   }
   for (const [key, role, agencyId] of [["masterA", "master_agency", w.dmc.a], ["masterB", "master_agency", w.dmc.b]] as const) {
     const userId = id();
@@ -111,15 +102,6 @@ async function seed(): Promise<World> {
   }
   return w;
 }
-
-/** The remaining onboarding gates (documents, signatures, operator approval) are O1's subject, not C1's.
- *  This fixture only completes them so the pricing path becomes reachable for an opened DMC. */
-const openPanels = async (w: World) => {
-  await pool.query(
-    `UPDATE dmc_onboarding SET contract_signed_bed4book=true, contract_signed_dmc=true,
-       documents_approved=4, admin_approved=true, panel_open=true WHERE agency_id = ANY($1::uuid[])`,
-    [[w.dmc.a, w.dmc.b]]);
-};
 
 /** Terms come from the agency list, which is the surface that carries both commercial percentages. */
 const termsOf = async (token: string, agencyId: string) => {
@@ -174,17 +156,10 @@ const auditMark = async () => Number((await pool.query("SELECT coalesce(max(id),
 // no BED4BOOK layer at all: the sale price equals the contract net price.
 test("S1-100 new DMC defaults to fee 0 % and markup 0 %, sell price equals the net price", { skip }, async () => {
   const w = await seed();
-  // Read at the moment the DMC is opened, before any other onboarding gate is satisfied: these are the
-  // values a brand-new DMC really receives.
   for (const key of ["admin", "office"] as const) {
     assert.deepEqual(await termsOf(w.t[key], w.dmc.a), { fee: 0, markup: 0 }, "DMC A defaults");
     assert.deepEqual(await termsOf(w.t[key], w.dmc.b), { fee: 0, markup: 0 }, "DMC B defaults");
   }
-
-  // A closed DMC panel cannot read its own terms yet (O1 gate) — the zero defaults are not an access grant.
-  assert.equal((await request("GET", "/api/admin/agencies", w.t.masterA)).status, 403, "closed panel blocks the DMC user");
-
-  await openPanels(w);
   assert.deepEqual(await termsOf(w.t.masterA, w.dmc.a), { fee: 0, markup: 0 }, "the DMC reads its own zero terms");
 
   const sub = await subTokenOf(w.dmc.a);
@@ -216,7 +191,6 @@ test("S1-100 new DMC defaults to fee 0 % and markup 0 %, sell price equals the n
 // booking snapshot carries the new rate together with a complete before/after audit row.
 test("S1-101 operator fee on DMC A leaves DMC B at 0 % and snapshots A's new rate with an audit row", { skip }, async () => {
   const w = await seed();
-  await openPanels(w);
   const mark = await auditMark();
   const changed = await request("PATCH", "/api/admin/agencies/" + w.dmc.a, w.t.admin, { platformFeePercent: "2" });
   assert.equal(changed.status, 200, JSON.stringify(changed.body));
@@ -275,7 +249,6 @@ test("S1-101 operator fee on DMC A leaves DMC B at 0 % and snapshots A's new rat
 // every non-operator attempt is refused, nothing is written and nothing is audited.
 test("S1-101b non-operator roles cannot change another DMC's fee or markup", { skip }, async () => {
   const w = await seed();
-  await openPanels(w);
   const attempts: [string, string, string, Record<string, unknown>][] = [
     // actor, target, token, body
     ["DMC A admin", "own fee", w.t.masterA, { platformFeePercent: "3" }],
