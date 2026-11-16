@@ -172,10 +172,15 @@ M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expe
     'const centerUrl=process.env.AI_CENTER_URL?.trim();',
     'const centerUrl=process.env.AI_CENTER_URL?.trim()||"https://aget.bed4book.com";']] });
 
+M.push({ id: "M59", what: "Expose support operator in a DMC write response", expect: ["S1-063-3"], edits: [["server/dmc-routes.ts",
+  'import { authenticateSupport } from "./support-mode";',
+  'import { authenticateSupport } from "./support-mode";\nimport { currentContext } from "./context";'], ["server/dmc-routes.ts",
+  " res.json(result);",
+  ' res.json(currentContext()?.supportTenantId ? { ...result, operatorId: req.auth!.sub } : result);']] });
+
 M.push({ id: "M60", what: "O1 onboarding gate removed: a closed DMC panel is reachable", expect: ["S1-040"], tests: ["tests/server/dmc-onboarding.integration.test.ts"], edits: [["server/http.ts",
     '    if (session.onboardingPanelClosed && req.auth!.agencyId && req.auth!.role !== "system_admin"\n        && !req.path.startsWith("/api/operator/") && req.path !== "/api/auth/change-password" && req.path !== "/api/auth/logout")\n      return res.status(403).json({ error: "DMC_PANEL_CLOSED" });',
     '    /* gate removed */']] });
-
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
@@ -206,16 +211,21 @@ const TEST_FILES = {
   M49:["tests/server/booking.integration.test.ts","tests/server/f6-audit.integration.test.ts"],M51:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],
   M52:["tests/server/f2-package-matrix.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],M53:["tests/server/booking.integration.test.ts","tests/server/f3-alt-acente.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],
   M54:["tests/server/j24-proforma-issuer.integration.test.ts"],M55:["tests/server/f5-password-reset.integration.test.ts"],
-  M57:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"]
+  M57:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],
+  M59:["tests/server/f7-support-mode.integration.test.ts"],
+  M60:["tests/server/dmc-onboarding.integration.test.ts"]
 };
 for (const m of M) {
   // Entries may declare tests: inline; the table is the legacy fallback only.
   m.tests = m.tests ?? TEST_FILES[m.id];
   if (!Array.isArray(m.tests) || m.tests.length === 0) throw Error(`COVERAGE GUARD: ${m.id} lacks tests: [...] — declare them inline or add to TEST_FILES`);
 }
+const duplicateIds = M.length - new Set(M.map(m => m.id)).size;
+if (duplicateIds) throw new Error(`Duplicate mutation IDs: ${duplicateIds}`);
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
+if (dryRun) console.log(`Duplicate mutation IDs: ${duplicateIds}`);
 const skipFinal = args.includes("--skip-final");
 const affectedAt = args.indexOf("--affected");
 if (affectedAt !== -1 && (!args[affectedAt+1] || args[affectedAt+1].startsWith("--"))) throw Error("--affected requires base SHA");

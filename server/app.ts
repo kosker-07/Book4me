@@ -37,6 +37,7 @@ import { renderProforma } from "./proforma";
 import { docLangOf } from "./documents-i18n";
 import { LOGIN_WINDOW_MINUTES, loginThrottled, parseTrustProxy } from "./login-guard";
 import { requestContext } from "./context";
+import { supportRouter, trackSupportRequest } from "./support-mode";
 
 registerPlatformApprovalHandlers();
 const app = express();
@@ -51,6 +52,7 @@ app.use((_req, res, next) => {
   next();
 });
 app.use(requestContext);
+app.use(trackSupportRequest);
 // Webhook signatures are computed over the exact raw bytes, so keep them for /api/webhooks/ only.
 app.use(express.json({ limit: "1mb", verify: (req: any, _res, buf) => { if (String(req.url).startsWith("/api/webhooks/")) req.rawBody = buf; } }));
 
@@ -173,6 +175,7 @@ app.get("/api/me", authenticate, (req: AuthedRequest, res) => {
 });
 
 app.use(passwordResetRouter);
+app.use(supportRouter);
 app.use(totpRouter);
 app.use(auditReadRouter);
 app.use(adminRouter);
