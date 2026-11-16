@@ -138,6 +138,13 @@ M.push({ id: "M47", what: "J16c tenant hotel ownership bypass", expect: ["J16"],
 M.push({ id: "M46", what: "Booking detail ownership predicate removed", expect: ["J16"], edits: [["server/app.ts",
   "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"b.agency_id = $2\", [req.auth!.agencyId]);",
   "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"TRUE\", []);"]] });
+M.push({ id: "M55", what: "Force-password-change guard also blocks sign-out", expect: ["F5-logout"], edits: [["server/http.ts",
+  ' && req.path!=="/api/auth/logout"',
+  '']] });
+
+M.push({ id: "M48", what: "F5 foreign DMC reset bypasses tenant check", expect: ["F5"], edits: [["server/password-reset-routes.ts",
+  'AND (u.agency_id=$2 OR (a.type=\'sub\' AND a.parent_agency_id=$2))',
+  'AND (u.agency_id IS NOT NULL)']] });
 M.push({ id: "M49", what: "F6 DMC audit scope bypass", expect: ["F6"], edits: [["server/audit-read-routes.ts",
   "actor.role IN ('master_agency','sub_agency') AND (actor.agency_id=$1::uuid OR (own.type='sub' AND own.parent_agency_id=$1::uuid)) AND l.agency_id=actor.agency_id",
   "TRUE"]] });
