@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 
-export interface RequestContext { requestId: string; ip: string | null; userAgent: string | null }
+export interface RequestContext { requestId: string; ip: string | null; userAgent: string | null; supportTenantId?: string }
 
 const storage = new AsyncLocalStorage<RequestContext>();
 const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,100}$/;
