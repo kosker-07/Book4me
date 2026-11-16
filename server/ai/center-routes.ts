@@ -37,7 +37,10 @@ aiCenterRouter.get("/api/ai/agents", wrap(async (_req: AuthedRequest, res: any) 
     ORDER BY a.id`);
   res.json({ items: rows, configured: Boolean(process.env.ANTHROPIC_API_KEY) });
 }));
+// Agent ids are seeded slugs, not UUIDs (migration 033: 'support', 'owner-assistant', ...).
+const AGENT_ID_RE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 aiCenterRouter.patch("/api/ai/agents/:id", write, wrap(async (req: any, res: any) => {
+  if (!AGENT_ID_RE.test(String(req.params.id))) return res.status(400).json({ error: "INVALID_INPUT" });
   const b = req.body;
   if (!fields(b) || Object.keys(b).some(k => !["enabled","model","daily_token_budget"].includes(k))
       || Object.keys(b).length === 0
