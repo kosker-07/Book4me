@@ -4,6 +4,8 @@
 // <slug>.bed4book.com. Creating the account does NOT grant panel access.
 // S1.5 step 5: the panel stays CLOSED until two signatures, four approved documents and the operator
 // admin approval. This slice creates the DMC and its admin user in the closed state; O2..O5 fill the gates.
+// O2 (S1-041): the contract — term, service scope, allowed currencies, extra terms, payment terms —
+// stored as immutable versions. Saving a contract opens nothing.
 
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
@@ -85,6 +87,109 @@ onboardingRouter.post("/api/operator/dmcs", authenticate, roles("system_admin"),
     address: result.subdomain + ".bed4book.com",
     panelOpen: false
   });
+}));
+
+// ---------------------------------------------------------------------------
+// O2 (S1-041): the contract. Server-only, operator-write.
+//
+// S1.5 step 2 fixes the five parts: term, service scope, allowed currencies, extra terms and payment
+// terms. Scope is a subset of the four services the spec names. Contracts are versioned because S1-042
+// requires a signature to name the version it accepted, so an accepted v1 must stay readable forever.
+// ---------------------------------------------------------------------------
+
+const SERVICES = ["Hotel", "Transfer", "Flight", "Tour"] as const;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const contractJson = (r: any) => ({
+  id: r.id,
+  agencyId: r.agency_id,
+  version: r.version,
+  startsOn: r.starts_on instanceof Date ? r.starts_on.toISOString().slice(0, 10) : String(r.starts_on),
+  endsOn: r.ends_on instanceof Date ? r.ends_on.toISOString().slice(0, 10) : String(r.ends_on),
+  services: r.services,
+  currencies: r.currencies,
+  extraTerms: r.extra_terms,
+  paymentTerms: r.payment_terms,
+  createdAt: r.created_at
+});
+
+/** Validates the five contract parts; returns the normalised values or throws INVALID_INPUT. */
+async function readContract(client: { query: (q: string, p?: any[]) => Promise<any> }, b: any) {
+  const fields: Record<string, string> = {};
+  const startsOn = typeof b.startsOn === "string" && DATE_RE.test(b.startsOn) ? b.startsOn : null;
+  const endsOn = typeof b.endsOn === "string" && DATE_RE.test(b.endsOn) ? b.endsOn : null;
+  if (!startsOn) fields.startsOn = "REQUIRED_DATE";
+  if (!endsOn) fields.endsOn = "REQUIRED_DATE";
+  if (startsOn && endsOn && !(startsOn < endsOn)) fields.endsOn = "MUST_BE_AFTER_START";
+
+  const rawServices = Array.isArray(b.services) ? b.services : null;
+  const services = rawServices && rawServices.every((s: unknown) => typeof s === "string") ? [...new Set(rawServices as string[])] : null;
+  if (!services || services.length === 0) fields.services = "REQUIRED";
+  else if (services.some((s: string) => !(SERVICES as readonly string[]).includes(s))) fields.services = "UNKNOWN_SERVICE";
+
+  const rawCurrencies = Array.isArray(b.currencies) ? b.currencies : null;
+  const currencies = rawCurrencies && rawCurrencies.every((c: unknown) => typeof c === "string")
+    ? [...new Set((rawCurrencies as string[]).map(c => c.toUpperCase()))] : null;
+  if (!currencies || currencies.length === 0) fields.currencies = "REQUIRED";
+  else {
+    const known = await client.query("SELECT code FROM currencies WHERE code = ANY($1)", [currencies]);
+    if (known.rowCount !== currencies.length) fields.currencies = "UNKNOWN_CURRENCY";
+  }
+
+  const extraTerms = b.extraTerms === undefined || b.extraTerms === null ? null : trimmed(b.extraTerms, 4000);
+  if (b.extraTerms !== undefined && b.extraTerms !== null && !extraTerms) fields.extraTerms = "INVALID";
+  const paymentTerms = b.paymentTerms === undefined || b.paymentTerms === null ? null : trimmed(b.paymentTerms, 1000);
+  if (b.paymentTerms !== undefined && b.paymentTerms !== null && !paymentTerms) fields.paymentTerms = "INVALID";
+
+  if (Object.keys(fields).length) throw httpError(400, "INVALID_INPUT", { fields });
+  return { startsOn: startsOn!, endsOn: endsOn!, services: services!, currencies: currencies!, extraTerms, paymentTerms };
+}
+
+onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("system_admin"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const agencyId = String(req.params.id);
+
+  const saved = await withTransaction(async client => {
+    const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+    if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+
+    const contract = await readContract(client, req.body || {});
+
+    const prev = await client.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC LIMIT 1", [agencyId]);
+    const version = (prev.rows[0]?.version ?? 0) + 1;
+
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO dmc_contracts(id, agency_id, version, starts_on, ends_on, services, currencies, extra_terms, payment_terms, created_by)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [id, agencyId, version, contract.startsOn, contract.endsOn, contract.services, contract.currencies,
+       contract.extraTerms, contract.paymentTerms, req.auth!.sub]);
+    const row = (await client.query("SELECT * FROM dmc_contracts WHERE id=$1", [id])).rows[0];
+    const after = contractJson(row);
+
+    await audit(client, req.auth!.sub, agencyId, "dmc.contract.saved", "dmc_contract", id,
+      { targetAgencyId: agencyId, before: prev.rows[0] ? contractJson(prev.rows[0]) : null, after });
+    return after;
+  });
+
+  res.status(201).json(saved);
+}));
+
+onboardingRouter.get("/api/operator/dmcs/:id/contracts", authenticate, roles("system_admin"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const dmc = await pool.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [req.params.id]);
+  if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+  const r = await pool.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC", [req.params.id]);
+  res.json(r.rows.map(contractJson));
+}));
+
+onboardingRouter.get("/api/operator/dmcs/:id/contracts/:version", authenticate, roles("system_admin"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const version = Number(req.params.version);
+  if (!Number.isInteger(version) || version < 1) throw httpError(404, "NOT_FOUND");
+  const r = await pool.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 AND version=$2", [req.params.id, version]);
+  if (!r.rows[0]) throw httpError(404, "NOT_FOUND");
+  res.json(contractJson(r.rows[0]));
 }));
 
 onboardingRouter.get("/api/operator/dmcs/:id", authenticate, roles("system_admin"), h(async (req, res) => {
