@@ -178,6 +178,15 @@ M.push({ id: "M59", what: "Expose support operator in a DMC write response", exp
   " res.json(result);",
   ' res.json(currentContext()?.supportTenantId ? { ...result, operatorId: req.auth!.sub } : result);']] });
 
+M.push({ id: "M60", what: "O1 onboarding gate removed: a closed DMC panel is reachable", expect: ["S1-040"], tests: ["tests/server/dmc-onboarding.integration.test.ts"], edits: [["server/http.ts",
+    '    if (session.onboardingPanelClosed && req.auth!.agencyId && req.auth!.role !== "system_admin"\n        && !req.path.startsWith("/api/operator/") && req.path !== "/api/auth/change-password" && req.path !== "/api/auth/logout")\n      return res.status(403).json({ error: "DMC_PANEL_CLOSED" });',
+    '    /* gate removed */']] });
+
+M.push({ id: "M61", what: "Oversell kill-check removed: allotment guard accepts any remaining stock", expect: ["D1"],
+  tests: ["tests/server/cross-dmc-concurrency.integration.test.ts"], edits: [["server/app.ts",
+  "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3",
+  "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= 0"]] });
+
 M.push({ id: "M62", what: "Drop agent id format guard (raw path parameter reaches the update)", expect: ["AP8"], tests: ["tests/server/ai-center.integration.test.ts"], edits: [["server/ai/center-routes.ts",
   '  if (!AGENT_ID_RE.test(String(req.params.id))) return res.status(400).json({ error: "INVALID_INPUT" });',
   '  /* guard removed */']] });
@@ -213,6 +222,7 @@ const TEST_FILES = {
   M54:["tests/server/j24-proforma-issuer.integration.test.ts"],M55:["tests/server/f5-password-reset.integration.test.ts"],
   M57:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],
   M59:["tests/server/f7-support-mode.integration.test.ts"],
+  M60:["tests/server/dmc-onboarding.integration.test.ts"],
   M62:["tests/server/ai-center.integration.test.ts"]
 };
 for (const m of M) {
