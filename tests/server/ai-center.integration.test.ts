@@ -127,3 +127,15 @@ test("AP7 two required approvals: the same user voting twice is not enough",{ski
   const second=await req("/api/ai/approvals/"+approval+"/approve",bo,"POST",{});
   assert.equal(second.status,200);assert.equal(second.body.state,"approved");assert.equal(executed,1);
 });
+test("AP8 agent id format is validated before the update: malformed ids are rejected, valid slugs still work",{skip},async()=>{
+  // S2-A1-AC02: agent configuration is operator-only and never a raw passthrough of the path parameter.
+  for(const bad of ["Support","-lead","has space","a".repeat(101),"support%00","../support"]){
+    const r=await req("/api/ai/agents/"+encodeURIComponent(bad),admin,"PATCH",{enabled:true});
+    assert.equal(r.status,400,bad);
+    assert.equal(r.body.error,"INVALID_INPUT",bad);
+  }
+  const ok=await req("/api/ai/agents/owner-assistant",admin,"PATCH",{enabled:true});
+  assert.equal(ok.status,200);assert.equal(ok.body.id,"owner-assistant");assert.equal(ok.body.enabled,true);
+  const unchanged=(await db.query("SELECT enabled FROM ai_agents WHERE id='support'")).rows[0].enabled;
+  assert.equal(unchanged,false,"a rejected id must not reach the update");
+});

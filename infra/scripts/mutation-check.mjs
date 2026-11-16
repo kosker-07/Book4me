@@ -182,6 +182,10 @@ M.push({ id: "M61", what: "Oversell kill-check removed: allotment guard accepts 
   tests: ["tests/server/cross-dmc-concurrency.integration.test.ts"], edits: [["server/app.ts",
   "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3",
   "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= 0"]] });
+
+M.push({ id: "M62", what: "Drop agent id format guard (raw path parameter reaches the update)", expect: ["AP8"], tests: ["tests/server/ai-center.integration.test.ts"], edits: [["server/ai/center-routes.ts",
+  '  if (!AGENT_ID_RE.test(String(req.params.id))) return res.status(400).json({ error: "INVALID_INPUT" });',
+  '  /* guard removed */']] });
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
@@ -213,7 +217,8 @@ const TEST_FILES = {
   M52:["tests/server/f2-package-matrix.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],M53:["tests/server/booking.integration.test.ts","tests/server/f3-alt-acente.integration.test.ts","tests/server/finance-ledger.integration.test.ts"],
   M54:["tests/server/j24-proforma-issuer.integration.test.ts"],M55:["tests/server/f5-password-reset.integration.test.ts"],
   M57:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],
-  M59:["tests/server/f7-support-mode.integration.test.ts"]
+  M59:["tests/server/f7-support-mode.integration.test.ts"],
+  M62:["tests/server/ai-center.integration.test.ts"]
 };
 for (const m of M) {
   // Entries may declare tests: inline; the table is the legacy fallback only.
