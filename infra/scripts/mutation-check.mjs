@@ -178,6 +178,11 @@ M.push({ id: "M59", what: "Expose support operator in a DMC write response", exp
   " res.json(result);",
   ' res.json(currentContext()?.supportTenantId ? { ...result, operatorId: req.auth!.sub } : result);']] });
 
+M.push({ id: "M61", what: "Oversell kill-check removed: allotment guard accepts any remaining stock", expect: ["D1"],
+  tests: ["tests/server/cross-dmc-concurrency.integration.test.ts"], edits: [["server/app.ts",
+  "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3",
+  "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= 0"]] });
+
 M.push({ id: "M62", what: "Drop agent id format guard (raw path parameter reaches the update)", expect: ["AP8"], tests: ["tests/server/ai-center.integration.test.ts"], edits: [["server/ai/center-routes.ts",
   '  if (!AGENT_ID_RE.test(String(req.params.id))) return res.status(400).json({ error: "INVALID_INPUT" });',
   '  /* guard removed */']] });
