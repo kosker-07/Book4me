@@ -72,3 +72,8 @@ SELECT m.module AS module,
        (SELECT up.allowed FROM user_permissions up WHERE up.user_id = $3 AND up.module = m.module) AS user_permission,
        (SELECT t.enabled FROM agency_module_toggles t WHERE t.agency_id = me.id AND t.module = m.module) AS agency_toggle
   FROM me CROSS JOIN (SELECT unnest($4::text[]) AS module) m`;
+
+// Support is an explicit operator grant outside the DMC module matrix.
+export const SUPPORT_PERMISSION = "operator_support";
+export const canSupportDmc = (role: string, allowed: boolean) =>
+  (role === "system_admin" || role === "back_office") && allowed;
