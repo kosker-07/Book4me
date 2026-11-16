@@ -11,9 +11,12 @@ import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from ".
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { MODULES, Module } from "./permissions";
 
+import { authenticateSupport } from "./support-mode";
+
 export const adminRouter = Router();
 
 export const managers = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
+export const supportManagers = [authenticateSupport, managers[1]] as const;
 type Handler = (req: AuthedRequest, res: Response) => Promise<unknown>;
 export const h = (fn: Handler) => async (req: AuthedRequest, res: Response, next: NextFunction) => {
   try { await fn(req, res); } catch (error) { next(error); }
@@ -93,7 +96,7 @@ function patchSet(fields: Record<string, unknown>, columns: Record<string, strin
 }
 
 // List hotels visible to the caller: platform-wide or owned by their agency.
-adminRouter.get("/api/admin/hotels", ...managers, h(async (req, res) => {
+adminRouter.get("/api/admin/hotels", ...supportManagers, h(async (req, res) => {
   const result = await pool.query(
     `SELECT h.id, h.name, h.location, h.category, h.status, h.created_at, h.updated_at,
             h.owner_agency_id, a.name AS owner_agency_name, a.type AS owner_agency_type,
@@ -127,7 +130,7 @@ adminRouter.post("/api/admin/hotels", ...managers, h(async (req, res) => {
   res.status(201).json({ id, ownerAgencyId, name: name.trim(), status: "draft" });
 }));
 
-adminRouter.get("/api/admin/hotels/:id", ...managers, h(async (req, res) => {
+adminRouter.get("/api/admin/hotels/:id", ...supportManagers, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, HOTEL_SQL, id);
   const hotel = (await pool.query("SELECT * FROM hotels WHERE id = $1", [id])).rows[0];
@@ -371,7 +374,7 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req,
   res.json(result);
 }));
 
-adminRouter.get("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req, res) => {
+adminRouter.get("/api/admin/rate-plans/:id/calendar", ...supportManagers, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, RATE_PLAN_SQL, id);
   const rows = (await pool.query(
@@ -461,7 +464,7 @@ adminRouter.patch("/api/admin/publications/:id", ...managers, h(async (req, res)
 
 // Active sub-agencies eligible for publication selectors. Master agencies only see
 // sub-agencies already associated with hotels they own through publications.
-adminRouter.get("/api/admin/publication-agencies", ...managers, h(async (req, res) => {
+adminRouter.get("/api/admin/publication-agencies", ...supportManagers, h(async (req, res) => {
   const ratePlanId = req.query.ratePlanId;
   if (typeof ratePlanId !== "string" || !UUID_RE.test(ratePlanId)) throw httpError(400, "RATE_PLAN_REQUIRED");
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, ratePlanId);
@@ -490,7 +493,7 @@ async function publicationHierarchy(ratePlanId: string, targetAgencyId: string, 
 }
 
 // Read-only lists for management selectors; never expose password hashes.
-adminRouter.get("/api/admin/agencies", ...managers, h(async (req, res) => {
+adminRouter.get("/api/admin/agencies", ...supportManagers, h(async (req, res) => {
   const result = await pool.query(
     `SELECT a.id, a.name, a.type, a.active, a.parent_agency_id, p.name AS parent_agency_name,
            CASE WHEN $1::boolean OR a.id = $2 THEN a.marketplace_markup_percent::text ELSE NULL END AS marketplace_markup_percent,
@@ -553,7 +556,7 @@ adminRouter.put("/api/admin/agencies/:id/modules", authenticate, roles("system_a
   res.json({ id, modules: out });
 }));
 
-adminRouter.get("/api/admin/agencies/:id", ...managers, h(async (req, res) => {
+adminRouter.get("/api/admin/agencies/:id", ...supportManagers, h(async (req, res) => {
   const agency = await hierarchyAgency(req, uuidParam(req));
   res.json(agency);
 }));
