@@ -122,6 +122,15 @@ M.push({ id: "M36", what: "Browser idle expiry not enforced", expect: ["SI4"], e
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
   "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"]] });
 
+M.push({ id: "M50", what: "F4 privileged login bypasses TOTP", expect: ["F4"], edits: [["server/app.ts",
+  'if (process.env.TOTP_ENFORCE === "true" && ["system_admin","back_office","master_agency"].includes(user.role)) {',
+  'if (false) {']] });
+M.push({ id: "M56", what: "TOTP-gated login audited as a completed login", expect: ["F4"], edits: [["server/app.ts",
+  'await audit(pool, user.id, user.agency_id, "auth.password_verified", "user", user.id);',
+  'await audit(pool, user.id, user.agency_id, "auth.login", "user", user.id);']] });
+M.push({ id: "M58", what: "Recovery code consume is not atomic (check-then-write)", expect: ["F4"], tests: ["tests/server/f4-totp.integration.test.ts"], edits: [["server/totp-routes.ts",
+  "    WHERE u.id=$1 AND u.totp_recovery_hashes @> to_jsonb($2::text)\n    RETURNING u.id`,[u.id,digest])).rowCount===1;",
+  "    WHERE u.id=$1 AND (u.totp_recovery_hashes @> to_jsonb($2::text) OR TRUE)\n    RETURNING u.id`,[u.id,digest])).rowCount===1;"]] });
 M.push({ id: "M47", what: "J16c tenant hotel ownership bypass", expect: ["J16"], edits: [["server/admin-routes.ts",
   'if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, "NOT_FOUND");',
   'if (false && !isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, "NOT_FOUND");']] });
