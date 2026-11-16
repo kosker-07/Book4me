@@ -149,3 +149,26 @@ Bu görev **yalnızca bu ek Markdown dosyasını ve mevcut Rebooking/RateRelay �
 
 **Kabul kriterleri:** Yalnızca iki doküman; taslak PR; Claude incelemesi; Issue #60 üzerinde `VERIFY S1 | PR=...` bildirimi.
 **Test ID:** S1-080 docs-only diff; S1-081 draft PR; S1-082 Issue #60 doğrulama bildirimi.
+
+
+## S1.16 Paketler arama motoru — 16 Kasım 2026 karar kaydı (taslak)
+**Kararlaştırılan arayüz:** Üst sekmeler Oteller | Paketler | Transfer | Turlar | Uçuşlar; seçilen sekmeye göre aranan ürün değişir, tek satırlık arama kartının görsel dili ve yerleşimi korunur. Paketler sekmesinde üstte seçili uçuş şeridi (uçuş numarası, gidiş/dönüş tarih-saatleri, havalimanı, yolcu sayısı ve “Uçuşu değiştir”) bulunur. Altındaki tek satır arama kartı: Bölge/Otel, Giriş–Çıkış (seçili uçuş tarihleriyle ön dolu; gece sayısı), Misafirler & Oda, Milliyet, Konsept, Para Birimi ve Ara. Referans görsel `docs/ui-reference/paketler-arama-v1.png` olarak istenmiştir; dosyanın varlığı ayrıca doğrulanmalı, referans yeniden çizilmemelidir.
+**OWNER DECISION NEEDED:** Uçuş değişikliğinde otel tarihleri ve yolcu/oda eşleşmesi nasıl uzlaştırılacak; fiyatlandırma, uygunluk, paket iptal koşulları ve çoklu uçuş seçenekleri nasıl ele alınacak?
+**Kabul testi taslak kimlikleri:** `S1-PKG-01` sekme/arama alanları; `S1-PKG-02` uçuş-tarih otomatik doldurma; `S1-PKG-03` uçuş değiştirme. Kalıcı S1 numaraları Claude tarafından tahsis edilecek; mevcut S1-120..126, S1-130..138 ve S1-140..142 ile çakışma yasaktır.
+
+## S1.17 Uçuş ve transfer kontrat yükleme — karar bekliyor
+**Kapsam niyeti:** Operatörün uçuş ve transfer ürünlerine ait kontratları sisteme yükleyebilmesi, otel/paket aramasında kullanılabilecek doğrulanmış ürün verisine dönüştürülmesi.
+**OWNER DECISION NEEDED:** Dosya formatları, zorunlu alanlar, kur/para birimi, fiyat-periyot ve allotment modeli, onay/yayın akışı, hatalı satırların yönetimi ve charter uçuşu ile tarifeli uçuşun ayrımı kesinleştirilmeli. Mevcut S1.9 uçuş/transfer yetkileri ve tenant sınırları değişmez.
+**Kabul testi taslak kimlikleri:** `S1-CONTRACT-01` geçerli veri; `S1-CONTRACT-02` hatalı veri; `S1-CONTRACT-03` yayın/tenant izolasyonu. Kalıcı numaralar bekleniyor.
+
+## S1.18 Yönetim asistanı — karar bekliyor
+**Kapsam niyeti:** Operatörün iş akışlarını ve onay bekleyen kayıtlarını takip etmesine yardımcı olan AI destekli yönetim asistanı. Mevcut onay kapıları, rol/tenant izolasyonu ve audit kuralları aynen geçerlidir.
+**OWNER DECISION NEEDED:** Asistanın okuma/yazma yetkileri, hangi aksiyonlarda insan onayı gerektiği, raporlama kapsamı, bildirim sıklığı ve model harcama üst sınırları tanımlanmalı. Asistan, operatör onayı olmadan canlıya çıkış veya finansal işlem yapamaz.
+**Kabul testi taslak kimlikleri:** `S1-ASST-01` yetki; `S1-ASST-02` onay; `S1-ASST-03` audit/izolasyon. Kalıcı numaralar bekleniyor.
+
+## S1.19 Giderler içinde AI maliyeti — 16 Kasım karar kaydı (taslak)
+**Karar:** AI kullanımı maliyetleri Giderler bölümünde ayrı bir kalem olarak izlenir. Mevcut AI politikası gereği ücretsiz modeller ve BYOK yoktur; model fiyatlarını operatör belirler; yönlendirme DMC'nin izin verdiği azami seviyeyi aşamaz, limit aşıldığında işlem kapalı başarısız olur; kullanım ve maliyet ledger'a ölçülerek yazılır.
+**OWNER DECISION NEEDED:** Muhasebe dönemi, giderin operatör/DMC bazında dağıtımı, para birimi/kur dönüşümü, düzeltme ve mutabakat kuralları kesinleştirilmeli.
+**Kabul testi taslak kimlikleri:** `S1-AICOST-01` metering; `S1-AICOST-02` gider görünümü; `S1-AICOST-03` üst sınır. Kalıcı numaralar bekleniyor.
+
+**Bu dört bölüm şartname hazırlığıdır, implementasyon yetkisi değildir.** Sahibi tarafından karara bağlanmamış alanlar kodlanmaz. Bu PR yalnız doküman değiştirir.
