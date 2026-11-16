@@ -57,9 +57,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - name: Install PDF text parser (npm only, pinned)
-        run: npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
+      - name: Cache installed dependencies (CI-3)
+        id: dependency-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node22-pdfjs-4.10.38-${{ hashFiles('package-lock.json') }}
+      - name: Install dependencies on cache miss
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        run: |
+          npm ci
+          npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
       - name: Apply migrations to a clean database (migration runner)
         run: npm run db:migrate
       - name: Second runner pass must apply nothing
@@ -205,9 +213,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - name: Install PDF text parser (npm only, pinned)
-        run: npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
+      - name: Cache installed dependencies (CI-3)
+        id: dependency-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node22-pdfjs-4.10.38-${{ hashFiles('package-lock.json') }}
+      - name: Install dependencies on cache miss
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        run: |
+          npm ci
+          npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
       - name: Mutation shard ${{ matrix.shard.index }} (baseline first, mutation table, no duplicate final run)
         env:
           ADMIN_URL: postgres://bed4book:bed4book@localhost:5432/postgres
