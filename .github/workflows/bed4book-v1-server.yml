@@ -144,12 +144,12 @@ jobs:
           const n = ids.length === 0 ? 0 : ids.length === all.length ? 6 : Math.min(6, ids.length);
           // CI-3: deterministic longest-processing-time packing. Update measured seconds
           // from successful full-sweep job logs before tuning shard counts.
-          // Unknown IDs get a conservative default and remain covered.
-          const measuredSeconds = {
+          // These provisional weights are estimates, NOT measured timings.\n          // Unknown IDs get a conservative default and remain covered.
+          const provisionalSeconds = {
             M1: 190, M2: 165, M3: 160, M4: 185, M5: 185,
             M6: 190, M7: 190, M8: 110, M9: 185, M10: 160
           };
-          const weight = id => measuredSeconds[id] ?? 180;
+          const weight = id => provisionalSeconds[id] ?? 180;
           const groups = Array.from({length:n}, ()=>[]);
           const loads = Array(n).fill(0);
           for (const id of [...ids].sort((a,b)=>weight(b)-weight(a) || a.localeCompare(b,undefined,{numeric:true}))) {
@@ -157,7 +157,7 @@ jobs:
             groups[index].push(id);
             loads[index] += weight(id);
           }
-          console.log('Estimated shard weights (seconds): '+loads.join(','));
+          console.log('Provisional shard weights (seconds): '+loads.join(','));
           const shards = groups.map((g,i)=>({index:i+1,only:g.join(',')}));
 
           const assigned = shards.flatMap(shard=>shard.only.split(','));
