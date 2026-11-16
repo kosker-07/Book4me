@@ -11,6 +11,7 @@ import {
 import { contractImport } from "./contract-import.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations } from "./reports.js";
+import { aiCenter } from "./ai-center.js";
 const $ = (id) => document.getElementById(id),
   node = (tag, text, cls) => {
     const n = document.createElement(tag);
@@ -390,7 +391,11 @@ function adminNav() {
       ["platform-settings", "Şirket bilgileri"],
       ["integrations", "Entegrasyonlar"],
     );
-  if (isOperator()) extra.push(["distribution", "Pazar yeri dağıtımı"]);
+  if (isOperator())
+    extra.push(
+      ["distribution", "Pazar yeri dağıtımı"],
+      ["ai-center", "AI Center"],
+    );
   if (session.user?.role === "master_agency")
     extra.push(
       ["dmc-subagencies", "Alt acentelerim"],
@@ -419,6 +424,8 @@ async function go(id) {
     (isAgency() ? navAgency : adminNav()).find((x) => x[0] === id)?.[1] || id;
   $("pageTitle").textContent = title;
   try {
+    if (id === "ai-center")
+      return await aiCenter({ view, api, message, session, errText });
     if (id === "reports")
       return await reports({
         view,
@@ -2542,6 +2549,13 @@ setAuth(false);
 restoreSession().then((ok) => {
   if (ok) {
     setAuth(true);
-    go(isAgency() ? "search" : "dashboard");
+    go(
+      isOperator() &&
+        new URLSearchParams(location.search).get("page") === "ai-center"
+        ? "ai-center"
+        : isAgency()
+          ? "search"
+          : "dashboard",
+    );
   }
 });

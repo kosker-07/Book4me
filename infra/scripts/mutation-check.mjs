@@ -60,6 +60,12 @@ const M = [
     "  if (!target) throw httpError(400, \"TARGET_MUST_BE_ACTIVE_SUB_AGENCY\");"]] },
   { id: "M18", what: "Voucher otel adını konumla değiştir", expect: ["A2"], edits: [["server/app.ts",
     "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_name,", "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_location,"]] },
+  { id: "M29", what: "DMC can read AI runs (operator gate removed)", expect: ["AP6"], edits: [["server/ai/center-routes.ts",
+    '  if (req.auth?.role !== "system_admin" && req.auth?.role !== "back_office")',
+    '  if (req.auth?.role === undefined)']] },
+  { id: "M30", what: "seller DMC identity reaches the AI model", expect: ["AG11"], edits: [["server/ai/tools/platform.ts",
+    "    b.total, b.currency, h.name AS hotel_name, r.name AS room_name, a.name AS agency_name`;",
+    "    b.total, b.currency, h.name AS hotel_name, h.owner_agency_id, r.name AS room_name, a.name AS agency_name`;"]] },
   { id: "M42", what: "Document language validation removed (admin route)", expect: ["DL1"], edits: [["server/admin-routes.ts",
     '  if (b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))',
     '  if (false && b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))']] },
@@ -170,6 +176,7 @@ M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expe
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
 const TEST_FILES = {
+  M29:["tests/server/ai-center.integration.test.ts"],M30:["tests/server/agent-platform.test.ts"],
   M50:["tests/server/f4-totp.integration.test.ts"],M56:["tests/server/f4-totp.integration.test.ts"],
   M1:["tests/server/booking.integration.test.ts"],M2:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],
   M3:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],M4:["tests/server/booking.integration.test.ts"],
