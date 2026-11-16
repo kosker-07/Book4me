@@ -177,6 +177,11 @@ M.push({ id: "M59", what: "Expose support operator in a DMC write response", exp
   'import { authenticateSupport } from "./support-mode";\nimport { currentContext } from "./context";'], ["server/dmc-routes.ts",
   " res.json(result);",
   ' res.json(currentContext()?.supportTenantId ? { ...result, operatorId: req.auth!.sub } : result);']] });
+
+M.push({ id: "M61", what: "Oversell kill-check removed: allotment guard accepts any remaining stock", expect: ["D1"],
+  tests: ["tests/server/cross-dmc-concurrency.integration.test.ts"], edits: [["server/app.ts",
+  "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3",
+  "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= 0"]] });
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
