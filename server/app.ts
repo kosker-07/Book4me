@@ -1019,6 +1019,17 @@ const interventionGrants = async (userId: string): Promise<Record<string, boolea
   return grants;
 };
 
+const MONEY_RE = /^\d{1,12}(?:\.\d{1,2})?$/;
+
+/** An intervention amount is a decimal string in whole currency units with at most two decimals. It is
+ *  parsed exactly by parseMinor (integer minor units) and stored as the canonical two-decimal text — never
+ *  through Number()/toFixed(), which would silently accept 175.555 or lose a cent. */
+const moneyMinor = (value: unknown): { minor: number; text: string } => {
+  const raw = typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+  if (!MONEY_RE.test(raw)) throw httpError(400, "INVALID_AMOUNT");
+  return { minor: parseMinor(raw, 2), text: normalizeDecimal(raw, 2, 2) };
+};
+
 app.post("/api/backoffice/bookings/:id/interventions", ...backoffice, async (req: AuthedRequest, res, next) => {
   try {
     const bookingId = uuidParam(req, "BOOKING_NOT_FOUND");
@@ -1033,31 +1044,29 @@ app.post("/api/backoffice/bookings/:id/interventions", ...backoffice, async (req
            FROM bookings b WHERE b.id = $1 AND ${withParamIndex(scope.sql, 2)}`, [bookingId, ...scope.params])).rows[0];
       if (!current) throw httpError(404, "BOOKING_NOT_FOUND");
       const actorId = req.auth!.sub;
-      const write = async (after: Record<string, unknown>, auditAction: string) => {
+      // The audit row always names the changed column and the value that was really there before,
+      // including when that value is null — an empty `before` would hide the previous holder.
+      const write = async (before: Record<string, unknown>, after: Record<string, unknown>, auditAction: string) => {
         await audit(client, actorId, current.agency_id, auditAction, "booking", bookingId,
-          { targetAgencyId: current.agency_id, before: {}, after });
+          { targetAgencyId: current.agency_id, before, after });
       };
       if (action === "takeover") {
         await client.query("UPDATE bookings SET taken_over_by = $2, updated_at = now() WHERE id = $1", [bookingId, actorId]);
-        await write({ taken_over_by: actorId }, "booking.taken_over");
+        await write({ taken_over_by: current.taken_over_by }, { taken_over_by: actorId }, "booking.taken_over");
       } else if (action === "penalty_waiver") {
         await client.query("UPDATE bookings SET penalty_waived_by = $2, updated_at = now() WHERE id = $1", [bookingId, actorId]);
-        await write({ penalty_waived_by: actorId }, "booking.penalty_waived");
+        await write({ penalty_waived_by: current.penalty_waived_by }, { penalty_waived_by: actorId }, "booking.penalty_waived");
       } else if (action === "price_correction") {
-        const total = Number(req.body?.total);
-        if (!Number.isFinite(total) || total < 0) throw httpError(400, "INVALID_AMOUNT");
-        const after = total.toFixed(2);
-        await client.query("UPDATE bookings SET total = $2::numeric, updated_at = now() WHERE id = $1", [bookingId, after]);
-        await audit(client, actorId, current.agency_id, "booking.price_corrected", "booking", bookingId,
-          { targetAgencyId: current.agency_id, before: { total: current.total }, after: { total: after } });
+        const total = moneyMinor(req.body?.total);
+        await client.query("UPDATE bookings SET total = $2::numeric, updated_at = now() WHERE id = $1", [bookingId, total.text]);
+        await write({ total: current.total }, { total: total.text }, "booking.price_corrected");
       } else {
         const supplierAgencyId = String(req.body?.supplierAgencyId || "");
         if (!UUID_RE.test(supplierAgencyId)) throw httpError(400, "INVALID_SUPPLIER_AGENCY");
         const supplier = (await client.query("SELECT id FROM agencies WHERE id = $1 AND type = 'master' AND active", [supplierAgencyId])).rows[0];
         if (!supplier) throw httpError(400, "INVALID_SUPPLIER_AGENCY");
         await client.query("UPDATE bookings SET supplier_agency_id = $2, updated_at = now() WHERE id = $1", [bookingId, supplierAgencyId]);
-        await audit(client, actorId, current.agency_id, "booking.supplier_changed", "booking", bookingId,
-          { targetAgencyId: current.agency_id, before: { supplier_agency_id: current.supplier_agency_id }, after: { supplier_agency_id: supplierAgencyId } });
+        await write({ supplier_agency_id: current.supplier_agency_id }, { supplier_agency_id: supplierAgencyId }, "booking.supplier_changed");
       }
       return { id: bookingId, action };
     });

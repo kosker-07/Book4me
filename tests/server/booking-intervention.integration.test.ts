@@ -41,6 +41,9 @@ const auditSince = async (since: number) =>
 const auditMark = async () => Number((await pool.query("SELECT coalesce(max(id),0) AS m FROM audit_logs")).rows[0].m);
 const bookingRow = async () =>
   (await pool.query("SELECT status, total::text AS total, taken_over_by, penalty_waived_by, supplier_agency_id FROM bookings WHERE id = $1", [ids.booking])).rows[0];
+/** Money is asserted in the currency's minor unit, never through a float. */
+const bookingMinor = async () =>
+  Number((await pool.query("SELECT (total * 100)::bigint AS minor FROM bookings WHERE id = $1", [ids.booking])).rows[0].minor);
 
 before(async () => {
   if (skip) return;
@@ -112,36 +115,125 @@ test("S1-113a back-office user without intervention permission is refused on all
   assert.equal(supplier.length, 36);
 });
 
-// S1-113b: the grant is per action, not per user. Price correction works and is audited; penalty waiver is refused.
-test("S1-113b price-correction-only grant corrects a price with audit, and penalty waiver is refused", { skip }, async () => {
-  const token = await login("bo-price@test.local");
+// S1-113b: the grant is per action, not per user, and every accepted action is audited with before/after.
+test("S1-113b every granted action is audited with actor and before/after", { skip }, async () => {
   const actor = (await pool.query("SELECT id FROM users WHERE email = 'bo-price@test.local'")).rows[0].id;
 
-  const mark = await auditMark();
-  const ok = await call("POST", `/api/backoffice/bookings/${ids.booking}/interventions`,
-    { action: "price_correction", total: 175.5, reason: "Manual correction" }, token);
-  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  // Only price_correction is granted in the fixture; the other three are added one at a time.
+  const grant = (action: string) => pool.query(
+    "INSERT INTO user_intervention_permissions(user_id, action, granted) VALUES($1,$2,true) ON CONFLICT (user_id, action) DO UPDATE SET granted = true",
+    [actor, action]);
+  await grant("takeover");
+  await grant("penalty_waiver");
+  await grant("supplier_change");
+  const token = await login("bo-price@test.local");
 
-  const row = await bookingRow();
-  assert.equal(Number(row.total), 175.5, "the booking total carries the corrected price");
+  const act = async (action: string, extra: Record<string, unknown>) =>
+    call("POST", `/api/backoffice/bookings/${ids.booking}/interventions`, { action, ...extra }, token);
+  const oneAudit = async (mark: number, expectedAction: string) => {
+    const rows = await auditSince(mark);
+    assert.equal(rows.length, 1, `one audit row per intervention, got ${JSON.stringify(rows.map(r => r.action))}`);
+    const entry = rows[0]!;
+    assert.equal(entry.action, expectedAction);
+    assert.equal(entry.entity_type, "booking");
+    assert.equal(entry.entity_id, ids.booking);
+    assert.equal(entry.actor_id, actor, "the audit row names the acting user");
+    return entry;
+  };
 
-  const rows = await auditSince(mark);
-  assert.equal(rows.length, 1, `one audit row per intervention, got ${JSON.stringify(rows.map(r => r.action))}`);
-  const entry = rows[0]!;
-  assert.equal(entry.action, "booking.price_corrected");
-  assert.equal(entry.entity_type, "booking");
-  assert.equal(entry.entity_id, ids.booking);
-  assert.equal(entry.actor_id, actor, "the audit row names the acting user");
+  // takeover: before carries the previous (empty) value, never `{}`.
+  let mark = await auditMark();
+  assert.equal((await act("takeover", {})).status, 200);
+  let entry = await oneAudit(mark, "booking.taken_over");
+  assert.deepEqual(entry.before, { taken_over_by: null }, "before names the column and its previous value");
+  assert.deepEqual(entry.after, { taken_over_by: actor });
+  assert.equal((await bookingRow()).taken_over_by, actor);
+
+  // price_correction: money before/after, still exactly one row.
+  mark = await auditMark();
+  assert.equal((await act("price_correction", { total: "175.50" })).status, 200);
+  entry = await oneAudit(mark, "booking.price_corrected");
   assert.equal(Number(entry.before.total), 200, "audit keeps the price before the correction");
   assert.equal(Number(entry.after.total), 175.5, "audit keeps the price after the correction");
+  assert.equal(await bookingMinor(), 17550, "the stored total is exact in minor units");
 
-  // The same user may not waive a penalty: the grant covers one action only.
+  // penalty_waiver: before carries the previous (empty) value.
+  mark = await auditMark();
+  assert.equal((await act("penalty_waiver", {})).status, 200);
+  entry = await oneAudit(mark, "booking.penalty_waived");
+  assert.deepEqual(entry.before, { penalty_waived_by: null });
+  assert.deepEqual(entry.after, { penalty_waived_by: actor });
+  assert.equal((await bookingRow()).penalty_waived_by, actor);
+
+  // supplier_change: before carries the previous supplier (none yet), after the new one.
+  mark = await auditMark();
+  assert.equal((await act("supplier_change", { supplierAgencyId: ids.otherDmc })).status, 200);
+  entry = await oneAudit(mark, "booking.supplier_changed");
+  assert.deepEqual(entry.before, { supplier_agency_id: null });
+  assert.deepEqual(entry.after, { supplier_agency_id: ids.otherDmc });
+  assert.equal((await bookingRow()).supplier_agency_id, ids.otherDmc);
+
+  // A second run reports the value that was really there before, not a placeholder.
+  mark = await auditMark();
+  assert.equal((await act("takeover", {})).status, 200);
+  entry = await oneAudit(mark, "booking.taken_over");
+  assert.deepEqual(entry.before, { taken_over_by: actor }, "a repeat takeover reports the previous holder");
+
+  // The grant stays per action: a user with price_correction only may not waive a penalty.
+  await pool.query("DELETE FROM user_intervention_permissions WHERE user_id = $1 AND action <> 'price_correction'", [actor]);
   const waiverMark = await auditMark();
-  const refused = await call("POST", `/api/backoffice/bookings/${ids.booking}/interventions`, { action: "penalty_waiver" }, token);
+  const refused = await act("penalty_waiver", {});
   assert.equal(refused.status, 403, JSON.stringify(refused.body));
   assert.equal((refused.body as any).error, "INTERVENTION_PERMISSION_REQUIRED");
-  assert.equal((await bookingRow()).penalty_waived_by, null, "a refused waiver changes nothing");
   assert.deepEqual(await auditSince(waiverMark), [], "a refused waiver writes no audit row");
+});
+
+// S1-113b2: money is parsed as a decimal string — no float, no rounding, no silent truncation.
+test("S1-113b2 price correction rejects more than two decimals and stores exact minor units", { skip }, async () => {
+  const actor = (await pool.query("SELECT id FROM users WHERE email = 'bo-price@test.local'")).rows[0].id;
+  const token = await login("bo-price@test.local");
+  const before = await bookingRow();
+  assert.equal(await bookingMinor(), 20000);
+
+  const rejected: unknown[] = [
+    "175.555",   // more than two decimals
+    "175.5555",  // ditto, deeper
+    "abc",       // not a number
+    "",          // empty
+    "-1",        // negative
+    "-175.50",   // negative with decimals
+    null,
+    undefined,
+    {},
+    [],          // an array is not a money value
+    1e309,       // not finite
+    "1e3"        // exponent notation is not a decimal amount
+  ];
+  for (const total of rejected) {
+    const mark = await auditMark();
+    const r = await call("POST", `/api/backoffice/bookings/${ids.booking}/interventions`,
+      { action: "price_correction", total }, token);
+    assert.equal(r.status, 400, `${JSON.stringify(total)} must be a client error: ${JSON.stringify(r.body)}`);
+    assert.equal((r.body as any).error, "INVALID_AMOUNT", `${JSON.stringify(total)} refusal reason`);
+    assert.deepEqual(await bookingRow(), before, `${JSON.stringify(total)} must leave the row unchanged`);
+    assert.deepEqual(await auditSince(mark), [], `${JSON.stringify(total)} must not write an audit row`);
+  }
+
+  // Exactly two decimals is accepted and stored as exact minor units.
+  const mark = await auditMark();
+  const ok = await call("POST", `/api/backoffice/bookings/${ids.booking}/interventions`,
+    { action: "price_correction", total: "175.50" }, token);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(await bookingMinor(), 17550, "175.50 is stored as 17550 minor units, not a rounded float");
+  const entry = (await auditSince(mark))[0]!;
+  assert.equal(Number(entry.after.total), 175.5);
+  assert.equal(Number(entry.before.total), 200);
+
+  // A whole number is normalised to the two-decimal form and stays exact.
+  assert.equal((await call("POST", `/api/backoffice/bookings/${ids.booking}/interventions`,
+    { action: "price_correction", total: "1234" }, token)).status, 200);
+  assert.equal(await bookingMinor(), 123400, "a whole number is exact in minor units");
+  assert.equal(actor.length, 36);
 });
 
 // S1-113c: the supplier identity and the intervening operator stay internal for a DMC reader.
