@@ -190,6 +190,10 @@ M.push({ id: "M61", what: "Oversell kill-check removed: allotment guard accepts 
 M.push({ id: "M62", what: "Drop agent id format guard (raw path parameter reaches the update)", expect: ["AP8"], tests: ["tests/server/ai-center.integration.test.ts"], edits: [["server/ai/center-routes.ts",
   '  if (!AGENT_ID_RE.test(String(req.params.id))) return res.status(400).json({ error: "INVALID_INPUT" });',
   '  /* guard removed */']] });
+
+M.push({ id: "M65", what: "Scope subset check dropped: a contract may name services outside the four the spec allows", expect: ["S1-041b"], tests: ["tests/server/dmc-contract.integration.test.ts"], edits: [["server/onboarding-routes.ts",
+  '  else if (services.some((s: string) => !(SERVICES as readonly string[]).includes(s))) fields.services = "UNKNOWN_SERVICE";',
+  '  /* scope subset check removed */']] });
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
@@ -223,7 +227,8 @@ const TEST_FILES = {
   M57:["tests/server/f1-permissions.test.ts","tests/server/f1-session-revocation.integration.test.ts","tests/server/finance-ledger.integration.test.ts","tests/server/phase1-api.integration.test.ts"],
   M59:["tests/server/f7-support-mode.integration.test.ts"],
   M60:["tests/server/dmc-onboarding.integration.test.ts"],
-  M62:["tests/server/ai-center.integration.test.ts"]
+  M62:["tests/server/ai-center.integration.test.ts"],
+  M65:["tests/server/dmc-contract.integration.test.ts"]
 };
 for (const m of M) {
   // Entries may declare tests: inline; the table is the legacy fallback only.
