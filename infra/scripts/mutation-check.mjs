@@ -176,6 +176,7 @@ M.push({ id: "M35", what: "Owner digest uses hardcoded AI Center fallback", expe
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
 const TEST_FILES = {
+  M29:["tests/server/ai-center.integration.test.ts"],M30:["tests/server/agent-platform.test.ts"],
   M50:["tests/server/f4-totp.integration.test.ts"],M56:["tests/server/f4-totp.integration.test.ts"],
   M1:["tests/server/booking.integration.test.ts"],M2:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],
   M3:["tests/server/booking.integration.test.ts","tests/server/rules.test.ts"],M4:["tests/server/booking.integration.test.ts"],
