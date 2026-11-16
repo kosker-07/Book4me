@@ -1,0 +1,209 @@
+// S1-042 — the two signatures (S1.5 step 3): the BED4BOOK officer signs, then the DMC officer reads
+// the contract in the language they choose, ticks the acceptance box and signs. Signer, time and the
+// accepted contract version are auditable. Neither signature opens the panel: the four documents
+// (O4) and the operator admin approval (O5) are still missing.
+import test, { before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { issueSession } from "../../server/security";
+
+const url = process.env.DATABASE_URL;
+if (!url && process.env.CI) throw new Error("DATABASE_URL required in CI");
+const skip = url ? false : "DATABASE_URL not set";
+process.env.SESSION_SECRET = process.env.SESSION_SECRET || "signatures-integration-secret-32-chars";
+
+let db: Pool, server: any, base: string;
+let admin: string, dmc: string, packageId: string, dmcAdminId: string;
+
+const req = async (path: string, role: string, method = "GET", body?: unknown) => {
+  const r = await fetch(base + path, { method, headers: { "content-type": "application/json", "x-requested-with": "bed4book", authorization: "Bearer " + role }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const raw = await r.text();
+  const isJson = (r.headers.get("content-type") || "").includes("application/json");
+  return { status: r.status, body: raw && isJson ? JSON.parse(raw) : null };
+};
+
+const contract = {
+  startsOn: "2026-01-01", endsOn: "2026-12-31",
+  services: ["Hotel", "Transfer"], currencies: ["EUR"], extraTerms: null, paymentTerms: "Net 30"
+};
+
+/** opens a DMC (O1) and saves contract v1 (O2); returns {agencyId, contractId} */
+const openWithContract = async (name: string, email: string) => {
+  const opened = await req("/api/operator/dmcs", admin, "POST", { name, adminEmail: email, packageId });
+  assert.equal(opened.status, 201);
+  dmcAdminId = opened.body.adminUserId;
+  const saved = await req(`/api/operator/dmcs/${opened.body.id}/contracts`, admin, "POST", contract);
+  assert.equal(saved.status, 201);
+  return { agencyId: opened.body.id as string, contractId: saved.body.id as string };
+};
+
+before(async () => {
+  if (skip) return;
+  db = new Pool({ connectionString: url });
+  const { default: app } = await import("../../server/app");
+  server = app.listen(0);
+  base = "http://127.0.0.1:" + server.address().port;
+});
+after(async () => { if (skip) return; await new Promise<void>(r => server.close(() => r())); await db.end(); });
+
+beforeEach(async () => {
+  if (skip) return;
+  await db.query("TRUNCATE dmc_signatures, dmc_contracts, dmc_onboarding, agencies, users, packages CASCADE");
+  const adminId = randomUUID(), otherAgencyId = randomUUID();
+  packageId = randomUUID();
+  await db.query("INSERT INTO packages(id,name) VALUES($1,'Standard')", [packageId]);
+  await db.query("INSERT INTO agencies(id,name,type) VALUES($1,'Other DMC','master')", [otherAgencyId]);
+  await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','system_admin',NULL)", [adminId, adminId + "@test.local"]);
+  await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','master_agency',$3)", [otherAgencyId, otherAgencyId + "@test.local", otherAgencyId]);
+  const secret = process.env.SESSION_SECRET!;
+  admin = issueSession({ sub: adminId, role: "system_admin", agencyId: null, ver: 0 }, secret);
+  dmc = issueSession({ sub: otherAgencyId, role: "master_agency", agencyId: otherAgencyId, ver: 0 }, secret);
+});
+
+/** the DMC-side session of the DMC that was just opened, with the forced password change cleared */
+const dmcSessionOf = async (agencyId: string) => {
+  await db.query("UPDATE users SET force_password_change=false WHERE id=$1", [dmcAdminId]);
+  return issueSession({ sub: dmcAdminId, role: "master_agency", agencyId, ver: 0 }, process.env.SESSION_SECRET!);
+};
+
+test("S1-042a the BED4BOOK officer signs v1: signer, time and version are recorded, the panel stays CLOSED", { skip }, async () => {
+  const { agencyId, contractId } = await openWithContract("Signing DMC", "admin@signing.example");
+
+  const signed = await req(`/api/operator/dmcs/${agencyId}/contracts/1/sign`, admin, "POST", {});
+  assert.equal(signed.status, 201);
+  assert.equal(signed.body.side, "bed4book");
+  assert.equal(signed.body.contractId, contractId);
+  assert.equal(signed.body.version, 1);
+  assert.ok(signed.body.signedAt, "time is recorded");
+  assert.ok(signed.body.signerUserId, "signer is recorded");
+
+  const row = (await db.query("SELECT * FROM dmc_signatures WHERE agency_id=$1", [agencyId])).rows[0];
+  assert.equal(row.side, "bed4book");
+  assert.equal(row.contract_id, contractId, "the signature points at the contract version row");
+  assert.equal(row.signer_user_id, signed.body.signerUserId);
+  assert.ok(row.signed_at instanceof Date);
+
+  // The operator's signature is one of three gates; documents (O4) and admin approval (O5) are missing.
+  const onb = (await db.query("SELECT contract_signed_bed4book, contract_signed_dmc, panel_open FROM dmc_onboarding WHERE agency_id=$1", [agencyId])).rows[0];
+  assert.equal(onb.contract_signed_bed4book, true, "the operator gate is now satisfied");
+  assert.equal(onb.contract_signed_dmc, false);
+  assert.equal(onb.panel_open, false, "O3 must not open the panel");
+
+  const session = await dmcSessionOf(agencyId);
+  assert.equal((await req("/api/dmc/subagencies", session)).body.error, "DMC_PANEL_CLOSED");
+
+  const audit = await db.query("SELECT action, after FROM audit_logs WHERE action='dmc.contract.signed' ORDER BY id");
+  assert.equal(audit.rows.length, 1);
+  assert.equal(audit.rows[0].after.side, "bed4book");
+  assert.equal(audit.rows[0].after.version, 1);
+});
+
+test("S1-042b after the operator, the DMC officer accepts in their chosen language; a missing box is refused", { skip }, async () => {
+  const { agencyId, contractId } = await openWithContract("Accepting DMC", "admin@accepting.example");
+  const session = await dmcSessionOf(agencyId);
+  const path = `/api/dmc/contracts/1/sign`;
+
+  // The DMC cannot accept before the BED4BOOK side has signed the same version.
+  const premature = await req(path, session, "POST", { accept: true, language: "tr" });
+  assert.equal(premature.status, 409);
+  assert.equal(premature.body.error, "BED4BOOK_SIGNATURE_REQUIRED");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM dmc_signatures WHERE side='dmc'")).rows[0].n, 0);
+
+  assert.equal((await req(`/api/operator/dmcs/${agencyId}/contracts/1/sign`, admin, "POST", {})).status, 201);
+
+  // The acceptance box is the signature: absent, false or a language outside the supported set is refused.
+  for (const [label, body] of [
+    ["missing accept", { language: "tr" }],
+    ["accept false", { accept: false, language: "tr" }],
+    ["accept as string", { accept: "true", language: "tr" }],
+    ["no language", { accept: true }],
+    ["unknown language", { accept: true, language: "fr" }]
+  ] as Array<[string, Record<string, unknown>]>) {
+    const refused = await req(path, session, "POST", body);
+    assert.equal(refused.status, 400, label);
+    assert.equal(refused.body.error, "INVALID_INPUT", label);
+  }
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM dmc_signatures WHERE side='dmc'")).rows[0].n, 0,
+    "a refused acceptance leaves no signature row");
+
+  const accepted = await req(path, session, "POST", { accept: true, language: "tr" });
+  assert.equal(accepted.status, 201);
+  assert.equal(accepted.body.side, "dmc");
+  assert.equal(accepted.body.language, "tr", "the language the signatory chose to read in");
+  assert.equal(accepted.body.accepted, true);
+  assert.equal(accepted.body.version, 1);
+  assert.equal(accepted.body.contractId, contractId);
+  assert.ok(accepted.body.signedAt);
+
+  const onb = (await db.query("SELECT contract_signed_bed4book, contract_signed_dmc, documents_approved, admin_approved, panel_open FROM dmc_onboarding WHERE agency_id=$1", [agencyId])).rows[0];
+  assert.equal(onb.contract_signed_bed4book, true);
+  assert.equal(onb.contract_signed_dmc, true);
+  assert.equal(onb.documents_approved, 0);
+  assert.equal(onb.panel_open, false, "both signatures still do not open the panel");
+
+  // One signature per side per version: a second acceptance is refused, and the first is preserved.
+  const again = await req(path, session, "POST", { accept: true, language: "en" });
+  assert.equal(again.status, 409);
+  assert.equal((await db.query("SELECT language FROM dmc_signatures WHERE side='dmc'")).rows[0].language, "tr");
+});
+
+test("S1-042d the signing exemption is narrow: a closed DMC reaches only the acceptance endpoint", { skip }, async () => {
+  const { agencyId } = await openWithContract("Narrow DMC", "admin@narrow.example");
+  assert.equal((await req(`/api/operator/dmcs/${agencyId}/contracts/1/sign`, admin, "POST", {})).status, 201);
+  const session = await dmcSessionOf(agencyId);
+
+  // The acceptance endpoint is reachable while closed ...
+  const sign = await req("/api/dmc/contracts/1/sign", session, "POST", { accept: true, language: "en" });
+  assert.equal(sign.status, 201);
+
+  // ... but every other DMC endpoint is still gated, and the panel is still closed after signing.
+  for (const p of ["/api/dmc/subagencies", "/api/dmc/subagencies/x", "/api/dmc/contracts/1/sign/extra"]) {
+    const r = await req(p, session, "GET");
+    assert.ok(r.status === 403 || r.status === 404, p + " stayed gated");
+  }
+  assert.equal((await req("/api/me", session)).body.error, "DMC_PANEL_CLOSED");
+  // A path under the same prefix that is not the signing endpoint gets no exemption: the gate (or the
+  // absence of a route) answers, never a 2xx.
+  const nearMiss = await req("/api/dmc/contracts/1/other", session);
+  assert.ok(nearMiss.status === 403 || nearMiss.status === 404, "near miss not exempted: " + nearMiss.status);
+  assert.equal((await db.query("SELECT panel_open FROM dmc_onboarding WHERE agency_id=$1", [agencyId])).rows[0].panel_open, false);
+});
+
+test("S1-042c a new contract version needs its own signatures; old ones stay on v1 and a non-operator cannot sign for BED4BOOK", { skip }, async () => {
+  const { agencyId, contractId } = await openWithContract("Versioned Signing", "admin@vsigning.example");
+  assert.equal((await req(`/api/operator/dmcs/${agencyId}/contracts/1/sign`, admin, "POST", {})).status, 201);
+  const session = await dmcSessionOf(agencyId);
+  assert.equal((await req(`/api/dmc/contracts/1/sign`, session, "POST", { accept: true, language: "ar" })).status, 201);
+
+  // Only the platform operator signs the BED4BOOK side (S1.5 step 3).
+  const byDmc = await req(`/api/operator/dmcs/${agencyId}/contracts/1/sign`, session, "POST", {});
+  assert.equal(byDmc.status, 403);
+  const foreign = await req(`/api/operator/dmcs/${agencyId}/contracts/1/sign`, dmc, "POST", {});
+  assert.equal(foreign.status, 403);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM dmc_signatures WHERE side='bed4book'")).rows[0].n, 1,
+    "a refused signature adds nothing");
+
+  // v2 is a different contract: v1's signatures must not move onto it.
+  const v2 = await req(`/api/operator/dmcs/${agencyId}/contracts`, admin, "POST", { ...contract, currencies: ["EUR", "TRY"] });
+  assert.equal(v2.status, 201);
+  assert.equal(v2.body.version, 2);
+
+  const signatureList = await req(`/api/operator/dmcs/${agencyId}/signatures`, admin);
+  assert.equal(signatureList.status, 200);
+  assert.equal(signatureList.body.length, 2);
+  for (const s of signatureList.body) {
+    assert.equal(s.contractId, contractId, "every existing signature still points at v1");
+    assert.equal(s.version, 1);
+  }
+
+  // v2 has no signatures of its own, and the panel gate reflects the signed version, not "any version".
+  assert.equal((await req(`/api/operator/dmcs/${agencyId}/contracts/2/sign`, admin, "POST", {})).status, 201);
+  const onb = (await db.query("SELECT contract_signed_dmc, panel_open FROM dmc_onboarding WHERE agency_id=$1", [agencyId])).rows[0];
+  assert.equal(onb.contract_signed_dmc, false, "signing v2 does not carry v1's DMC signature forward");
+  assert.equal(onb.panel_open, false);
+
+  const afterV2 = await req(`/api/operator/dmcs/${agencyId}/signatures`, admin);
+  assert.equal(afterV2.body.filter((s: any) => s.version === 1).length, 2, "v1 keeps both signatures");
+  assert.equal(afterV2.body.filter((s: any) => s.version === 2).length, 1);
+});

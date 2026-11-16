@@ -194,6 +194,10 @@ M.push({ id: "M62", what: "Drop agent id format guard (raw path parameter reache
 M.push({ id: "M65", what: "Scope subset check dropped: a contract may name services outside the four the spec allows", expect: ["S1-041b"], tests: ["tests/server/dmc-contract.integration.test.ts"], edits: [["server/onboarding-routes.ts",
   '  else if (services.some((s: string) => !(SERVICES as readonly string[]).includes(s))) fields.services = "UNKNOWN_SERVICE";',
   '  /* scope subset check removed */']] });
+M.push({ id: "M66", what: "Signature version link dropped: the gate follows any signed version, so a v1 acceptance carries onto v2", expect: ["S1-042c"], tests: ["tests/server/dmc-signatures.integration.test.ts"], edits: [["server/onboarding-routes.ts",
+  '          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)\n            AND s.side = \'dmc\')',
+  '          WHERE c.agency_id = $1 AND s.side = \'dmc\')']] });
+
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
@@ -228,7 +232,8 @@ const TEST_FILES = {
   M59:["tests/server/f7-support-mode.integration.test.ts"],
   M60:["tests/server/dmc-onboarding.integration.test.ts"],
   M62:["tests/server/ai-center.integration.test.ts"],
-  M65:["tests/server/dmc-contract.integration.test.ts"]
+  M65:["tests/server/dmc-contract.integration.test.ts"],
+  M66:["tests/server/dmc-signatures.integration.test.ts"]
 };
 for (const m of M) {
   // Entries may declare tests: inline; the table is the legacy fallback only.

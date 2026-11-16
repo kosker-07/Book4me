@@ -192,6 +192,134 @@ onboardingRouter.get("/api/operator/dmcs/:id/contracts/:version", authenticate, 
   res.json(contractJson(r.rows[0]));
 }));
 
+// ---------------------------------------------------------------------------
+// O3 (S1-042): the two signatures of S1.5 step 3.
+//
+// The BED4BOOK officer signs first; the DMC officer then reads the contract in a language of their
+// choosing, ticks the acceptance box and signs. Signer, time and the accepted contract version are
+// auditable — the version is the dmc_contracts row the signature points at, so it cannot drift.
+// A signature opens nothing: the documents (O4) and the admin approval (O5) are still missing.
+// ---------------------------------------------------------------------------
+
+const LANGS = ["en", "tr", "ar", "ru"] as const;
+
+const signatureJson = (r: any) => ({
+  id: r.id,
+  agencyId: r.agency_id,
+  contractId: r.contract_id,
+  version: r.version === undefined ? undefined : r.version,
+  side: r.side,
+  signerUserId: r.signer_user_id,
+  language: r.language,
+  accepted: r.accepted,
+  signedAt: r.signed_at
+});
+
+/** Resolves <agencyId, version> to the contract row, or 404 — a foreign or absent version is the same answer. */
+async function contractOfVersion(client: { query: (q: string, p?: any[]) => Promise<any> }, agencyId: string, version: number) {
+  const r = await client.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 AND version=$2", [agencyId, version]);
+  if (!r.rows[0]) throw httpError(404, "NOT_FOUND");
+  return r.rows[0];
+}
+
+/**
+ * Mirrors which gates the CURRENT contract version has satisfied. A new version starts with neither
+ * signature, so a v1 acceptance never carries over to v2 (S1-042c).
+ */
+async function syncSignatureGates(client: { query: (q: string, p?: any[]) => Promise<any> }, agencyId: string) {
+  await client.query(
+    `UPDATE dmc_onboarding SET
+       contract_signed_bed4book = EXISTS (
+         SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
+          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
+            AND s.side = 'bed4book'),
+       contract_signed_dmc = EXISTS (
+         SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
+          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
+            AND s.side = 'dmc')
+     WHERE agency_id = $1`, [agencyId]);
+}
+
+onboardingRouter.post("/api/operator/dmcs/:id/contracts/:version/sign", authenticate, roles("system_admin"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const agencyId = String(req.params.id);
+  const version = Number(req.params.version);
+  if (!Number.isInteger(version) || version < 1) throw httpError(404, "NOT_FOUND");
+
+  const signed = await withTransaction(async client => {
+    const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+    if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+    const contract = await contractOfVersion(client, agencyId, version);
+
+    const existing = await client.query("SELECT 1 FROM dmc_signatures WHERE contract_id=$1 AND side='bed4book'", [contract.id]);
+    if (existing.rowCount) throw httpError(409, "ALREADY_SIGNED");
+
+    const id = randomUUID();
+    await client.query(
+      "INSERT INTO dmc_signatures(id, agency_id, contract_id, side, signer_user_id, accepted) VALUES($1,$2,$3,'bed4book',$4,true)",
+      [id, agencyId, contract.id, req.auth!.sub]);
+    await syncSignatureGates(client, agencyId);
+
+    const row = (await client.query("SELECT * FROM dmc_signatures WHERE id=$1", [id])).rows[0];
+    const payload = { ...signatureJson(row), version: contract.version };
+    await audit(client, req.auth!.sub, agencyId, "dmc.contract.signed", "dmc_signature", id,
+      { targetAgencyId: agencyId, after: payload });
+    return payload;
+  });
+
+  res.status(201).json(signed);
+}));
+
+// DMC side: the signatory reads the contract in the language they choose and ticks the box. Only the
+// DMC's own admin may accept, and only after BED4BOOK has signed the same version.
+onboardingRouter.post("/api/dmc/contracts/:version/sign", authenticate, roles("master_agency"), h(async (req, res) => {
+  const agencyId = req.auth!.agencyId;
+  if (!agencyId) throw httpError(403, "AGENCY_CONTEXT_REQUIRED");
+  const version = Number(req.params.version);
+  if (!Number.isInteger(version) || version < 1) throw httpError(404, "NOT_FOUND");
+
+  const b = req.body || {};
+  const fields: Record<string, string> = {};
+  if (b.accept !== true) fields.accept = "REQUIRED";
+  const language = typeof b.language === "string" ? b.language : null;
+  if (!language || !(LANGS as readonly string[]).includes(language)) fields.language = "REQUIRED_ONE_OF_en_tr_ar_ru";
+  if (Object.keys(fields).length) throw httpError(400, "INVALID_INPUT", { fields });
+
+  const signed = await withTransaction(async client => {
+    const contract = await contractOfVersion(client, agencyId, version);
+
+    const bed4book = await client.query("SELECT 1 FROM dmc_signatures WHERE contract_id=$1 AND side='bed4book'", [contract.id]);
+    if (!bed4book.rowCount) throw httpError(409, "BED4BOOK_SIGNATURE_REQUIRED");
+    const existing = await client.query("SELECT 1 FROM dmc_signatures WHERE contract_id=$1 AND side='dmc'", [contract.id]);
+    if (existing.rowCount) throw httpError(409, "ALREADY_SIGNED");
+
+    const id = randomUUID();
+    await client.query(
+      "INSERT INTO dmc_signatures(id, agency_id, contract_id, side, signer_user_id, language, accepted) VALUES($1,$2,$3,'dmc',$4,$5,true)",
+      [id, agencyId, contract.id, req.auth!.sub, language]);
+    await client.query("UPDATE agencies SET document_language=$2 WHERE id=$1", [agencyId, language]);
+    await syncSignatureGates(client, agencyId);
+
+    const row = (await client.query("SELECT * FROM dmc_signatures WHERE id=$1", [id])).rows[0];
+    const payload = { ...signatureJson(row), version: contract.version };
+    await audit(client, req.auth!.sub, agencyId, "dmc.contract.signed", "dmc_signature", id,
+      { targetAgencyId: agencyId, after: payload });
+    return payload;
+  });
+
+  res.status(201).json(signed);
+}));
+
+onboardingRouter.get("/api/operator/dmcs/:id/signatures", authenticate, roles("system_admin"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const dmc = await pool.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [req.params.id]);
+  if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+  const r = await pool.query(
+    `SELECT s.*, c.version FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
+      WHERE s.agency_id=$1 ORDER BY c.version, s.side`, [req.params.id]);
+  res.json(r.rows.map(signatureJson));
+}));
+
 onboardingRouter.get("/api/operator/dmcs/:id", authenticate, roles("system_admin"), h(async (req, res) => {
   if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
   const r = await pool.query(
