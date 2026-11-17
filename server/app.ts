@@ -856,8 +856,19 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
     `SELECT stay_date::text AS date, sum(rooms)::int AS rooms, (sum(sell_price * rooms) / sum(rooms))::numeric(14,2)::text AS sell_price,
             sum(sell_price * rooms)::numeric(14,2)::text AS night_total, currency
        FROM booking_nights WHERE booking_id=$1 GROUP BY stay_date, currency ORDER BY stay_date`, [bookingId])).rows;
+  // S1-112: one timeline — status changes from booking_status_history plus the audited interventions.
+  // Both sources key on the same booking, so the union is per-booking and never spans tenants.
   const history = (await pool.query(
-    "SELECT from_status, to_status, actor_id, note, created_at FROM booking_status_history WHERE booking_id=$1 ORDER BY id", [bookingId])).rows;
+    `SELECT 'status'::text AS kind, h.from_status, h.to_status, h.actor_id, h.note,
+            NULL::text AS action, NULL::jsonb AS before, NULL::jsonb AS after, h.created_at
+       FROM booking_status_history h WHERE h.booking_id = $1
+     UNION ALL
+     SELECT 'audit'::text AS kind, NULL::text, NULL::text, l.actor_id, NULL::text,
+            l.action, l.before, l.after, l.created_at
+       FROM audit_logs l
+      WHERE l.entity_type = 'booking' AND l.entity_id = $1::text
+        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived', 'booking.supplier_changed')
+      ORDER BY created_at, kind DESC`, [bookingId])).rows;
   const guests = (await pool.query(
     `SELECT guest_index AS index, first_name, last_name, guest_type AS type, age, nationality, is_lead
        FROM booking_guests WHERE booking_id = $1 ORDER BY guest_index`, [bookingId])).rows;
@@ -879,6 +890,18 @@ async function visibleBooking(detail: any, req: AuthedRequest) {
   const role = req.auth!.role;
   if (role !== "master_agency" && role !== "sub_agency") return rest;
   const { agency_id, priceSnapshot, ...safe } = rest;
+  // S1-112: a DMC learns that something happened on its booking, not who did it or which supplier
+  // was behind a marketplace sale. Status rows and audit rows are sanitised the same way.
+  const history = Array.isArray(safe.history) ? safe.history.map((row: any) => {
+    const { actor_id: _actor, ...kept } = row;
+    for (const side of ["before", "after"] as const) {
+      if (kept[side] && typeof kept[side] === "object") {
+        const { supplier_agency_id: _s, taken_over_by: _t, penalty_waived_by: _w, ...restOfSide } = kept[side];
+        kept[side] = restOfSide;
+      }
+    }
+    return kept;
+  }) : safe.history;
   const viewerDmc = role === "master_agency" ? req.auth!.agencyId : parent;
   let snapshot: any = null;
   if (priceSnapshot) {
@@ -887,8 +910,8 @@ async function visibleBooking(detail: any, req: AuthedRequest) {
     if (owner !== viewerDmc) { delete snapshot.contract_code; delete snapshot.contract_name; }
   }
   if (role === "master_agency")
-    return { ...safe, priceSnapshot: snapshot, agency_name: parent === req.auth!.agencyId ? detail.agency_name : "BED4BOOK" };
-  return { ...safe, priceSnapshot: snapshot };
+    return { ...safe, history, priceSnapshot: snapshot, agency_name: parent === req.auth!.agencyId ? detail.agency_name : "BED4BOOK" };
+  return { ...safe, history, priceSnapshot: snapshot };
 }
 
 app.get("/api/agency/bookings/:id", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {

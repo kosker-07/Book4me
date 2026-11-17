@@ -202,6 +202,18 @@ M.push({ id: "M65", what: "Scope subset check dropped: a contract may name servi
 M.push({ id: "M69", what: "Default DMC payment date off by one day (check-out +13 instead of +14)", expect: ["S1-102a"], tests: ["tests/server/payment-schedule.test.ts"], edits: [["server/payment-schedule.ts",
   "  const base = parseCheckOut(checkOut) + 14 * DAY_MS;",
   "  const base = parseCheckOut(checkOut) + 13 * DAY_MS;"]] });
+M.push({ id: "M77", what: "Booking history drops the supplier-change audit row, so a DMC never learns a supplier was reassigned", expect: ["S1-112b"], tests: ["tests/server/booking-history.integration.test.ts"], edits: [["server/app.ts",
+  "        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived', 'booking.supplier_changed')",
+  "        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived')"]] });
+
+M.push({ id: "M78", what: "DMC booking history leaks the identity of the operator behind an intervention (actor_id kept)", expect: ["S1-112b"], tests: ["tests/server/booking-history.integration.test.ts"], edits: [["server/app.ts",
+  "    const { actor_id: _actor, ...kept } = row;",
+  "    const kept = { ...row };"]] });
+
+M.push({ id: "M79", what: "Booking history timeline reversed: newest entry first instead of oldest first", expect: ["S1-112a"], tests: ["tests/server/booking-history.integration.test.ts"], edits: [["server/app.ts",
+  "      ORDER BY created_at, kind DESC`, [bookingId])).rows;",
+  "      ORDER BY created_at DESC, kind DESC`, [bookingId])).rows;"]] });
+
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
