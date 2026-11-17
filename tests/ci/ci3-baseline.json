@@ -1126,6 +1126,24 @@
   ]
  },
  {
+  "id": "M68",
+  "what": "S1.11 search tenant scope dropped: every tenant searches the whole platform",
+  "expect": [
+   "S1-110a",
+   "S1-110b"
+  ],
+  "tests": [
+   "tests/server/global-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/workspace-routes.ts",
+    "  if (isPlatformWide(req.auth!.role)) return { sql: \"true\", params: [] as unknown[] };",
+    "  return { sql: \"true\", params: [] as unknown[] };"
+   ]
+  ]
+ },
+ {
   "id": "M69",
   "what": "Default DMC payment date off by one day (check-out +13 instead of +14)",
   "expect": [
@@ -1159,6 +1177,57 @@
   ]
  ]
 },
+ {
+  "id": "M74",
+  "what": "S1.11 master agency scope no longer includes its sub-agencies",
+  "expect": [
+   "S1-110a"
+  ],
+  "tests": [
+   "tests/server/global-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/workspace-routes.ts",
+    "    return { sql: \"(b.agency_id = $3 OR a.parent_agency_id = $3)\", params: [req.auth!.agencyId] as unknown[] };",
+    "    return { sql: \"b.agency_id = $3\", params: [req.auth!.agencyId] as unknown[] };"
+   ]
+  ]
+ },
+ {
+  "id": "M75",
+  "what": "S1.11 minimum query length guard dropped (blank search allowed)",
+  "expect": [
+   "S1-110c"
+  ],
+  "tests": [
+   "tests/server/global-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/workspace-routes.ts",
+    "    if (q.length < MIN_QUERY) throw httpError(400, \"SEARCH_QUERY_TOO_SHORT\");",
+    "    /* length guard removed */"
+   ]
+  ]
+ },
+ {
+  "id": "M76",
+  "what": "S1.11 result cap dropped: limit from the client is used unchecked",
+  "expect": [
+   "S1-110c"
+  ],
+  "tests": [
+   "tests/server/global-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/workspace-routes.ts",
+    "Math.min(Math.floor(requested), MAX_LIMIT)",
+    "Math.floor(requested)"
+   ]
+  ]
+ },
  {
   "id": "M80",
   "what": "S1-072 language write loses its user scope: one PATCH rewrites every user's language",
