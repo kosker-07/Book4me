@@ -14,6 +14,7 @@ on:
       - "web/**"
       - "server/**"
       - "tests/e2e/**"
+      - "tests/web/**"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/bed4book-web-ui.yml"
@@ -23,6 +24,7 @@ on:
       - "web/**"
       - "server/**"
       - "tests/e2e/**"
+      - "tests/web/**"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/bed4book-web-ui.yml"
@@ -33,6 +35,7 @@ concurrency:
 
 jobs:
   web:
+    timeout-minutes: 35
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -93,6 +96,15 @@ jobs:
           curl -fsS "$BASE_URL/ready" | grep -q '"database":"up"'
       - name: Browser checks (login, admin pages, mobile menu)
         run: node tests/e2e/admin-login.e2e.mjs
+      - name: J23 mobile 375x812 audit (observational; failures expected)
+        run: node tests/e2e/mobile-audit.e2e.mjs
+      - name: Upload J23 screenshots and per-page report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: j23-mobile-audit
+          path: j23-screenshots/
+          if-no-files-found: warn
       - name: Server log
         if: always()
         run: cat server.log || true

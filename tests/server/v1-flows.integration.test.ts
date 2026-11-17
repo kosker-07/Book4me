@@ -128,7 +128,7 @@ test("A2 acceptance: booking → Back Office queue → approval → BED4BOOK PDF
     const text = await pdfText(v.buf);
     const [y1, m1, d1] = D1.split("-"), [y3, m3, d3] = D3.split("-");
     for (const expected of ["BED4BOOK", "Hotel Wholesale Platform", created.body.bookingNo, "Deniz Kıyısı Otel", "Antalya / Lara",
-                            `${d1}.${m1}.${y1}`, `${d3}.${m3}.${y3}`, "Standart Oda", "Her Şey Dahil", "Ayşe Yılmaz", NOTE, "Onaylandı"])
+                            `${d1}.${m1}.${y1}`, `${d3}.${m3}.${y3}`, "Standart Oda", "Her Şey Dahil", "Ayşe Yılmaz", NOTE, "Confirmed"])
       assert.ok(text.includes(expected), `voucher text must contain "${expected}"; got: ${text}`);
   }
 });
