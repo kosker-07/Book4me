@@ -12,9 +12,11 @@ on:
       - "package-lock.json"
       - "tsconfig.server.json"
       - "infra/**"
+      - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
   schedule:
     - cron: '0 23 * * *' # 02:00 TRT (UTC+3)
+  workflow_dispatch: {} # manual full sweep (CI-3)
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -24,6 +26,7 @@ on:
       - "package-lock.json"
       - "tsconfig.server.json"
       - "infra/**"
+      - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
 
 concurrency:
@@ -120,6 +123,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: CI-3 loader contract (CI3-T4..T6, no database)
+        run: node --test --test-reporter=spec tests/ci/ci3-loader.test.mjs
       - id: plan
         name: Select affected mutations and pack balanced shards
         shell: bash
@@ -141,7 +146,7 @@ jobs:
           const reason = !isPR ? 'full-sweep:push'
             : ids.length === all.length ? 'full-sweep:harness' : 'affected';
 
-          const n = ids.length === 0 ? 0 : ids.length === all.length ? 6 : Math.min(6, ids.length);
+          const n = ids.length === 0 ? 0 : ids.length === all.length ? 10 : Math.min(10, ids.length);
           const groups = Array.from({length:n}, (_,i)=>ids.filter((_,j)=>j%n===i));
           const shards = groups.map((g,i)=>({index:i+1,only:g.join(',')}));
 
@@ -158,8 +163,8 @@ jobs:
           NODE
 
   mutation:
-    timeout-minutes: 35
-    if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event.pull_request.draft == false)
+    timeout-minutes: 45
+    if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
     needs: [server, mutation-plan]
     runs-on: ubuntu-latest
     strategy:
@@ -208,7 +213,7 @@ jobs:
 
   mutation-final:
     timeout-minutes: 35
-    if: always() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event.pull_request.draft == false)
+    if: always() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
     needs: [server, mutation-plan, mutation]
     runs-on: ubuntu-latest
     steps:
