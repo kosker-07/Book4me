@@ -45,6 +45,32 @@
 - Fiyat ve marj değişikliği en geç 1 saat içinde API'ye de yansır (11 Kasım kuralı).
 - API kullanımı, hata oranı ve satış müşteri bazında raporlanır.
 
+## S4.5 Otel eşleştirme (mapping) — GIATA/JP kodları, puanlama, kriz akışı
+**Dış kodlar:** Her otel kaydına bağlı bir dış kod listesi tutulur (kaynak + kod: GIATA ID, JP/Juniper kodu, her tedarikçinin kendi kodu). Bir otelin birden fazla kodu olabilir. Hangi kod lisansının (GIATA, Juniper) alınacağı owner'ın ticari kararıdır. DMC Excel şablonunda opsiyonel "GIATA ID / JP kodu" sütunu bulunur.
+
+**Eşleştirme sırası:** (1) GIATA veya JP kodu varsa doğrudan eşleşir; (2) kod yoksa veya çakışıyorsa puanlama: koordinat mesafesi, normalize edilmiş isim benzerliği, adres/şehir/posta kodu, yıldız, telefon ve web sitesi, zincir/marka kodu; (3) yüksek puan otomatik eşleşir, orta puan operatör onay kuyruğuna düşer, düşük puan yeni otel sayılır. Onaylanan eşleşme kalıcı saklanır. Oda ve pansiyon eşleştirmesi aynı mantıkla yapılır. DMC'lerin yüklediği aynı oteller de bu motorla gruplanır (11 Kasım kuralı).
+
+**Satış kapısı:** Eşleşmesi kesinleşmemiş otel **satışa çıkmaz**; aramada görünmez, "eşleşme bekliyor" durumunda kalır.
+
+**Sürekli bildirim:** Eşleşme bekleyen her otel bir listede, bekleme süresi ve kaynağıyla durur. Çözülene kadar her gün operatöre özet bildirim gider (panel + e-posta); bekleme uzadıkça (3 / 7 gün) acil olarak öne çıkar. Bildirim yalnız otel eşleşince veya operatör "alınmayacak" deyince durur.
+
+**Şüpheli eşleşme tespiti (satıştaki otelde):** koordinat/adres çelişkisi; aynı GIATA/JP kodunun iki farklı otele bağlanması; teklifin aynı oteldeki diğer tekliflerden aşırı farklı fiyatı (yanlış eşleşme belirtisi); tedarikçinin kod değiştirmesi; otelin rezervasyonu "kayıt yok" diye reddetmesi. Her biri operatöre uyarı üretir.
+
+**Kriz akışı (yanlış eşleşme satıştan sonra fark edilirse):** (1) eşleşme ve teklif hemen satıştan çekilir; (2) etkilenen tüm rezervasyonlar listelenir (acente, tarih, misafir); (3) her rezervasyonun tedarikçide gerçekte hangi otele yapıldığı kontrol edilir; (4) etkilenen acentelere bildirim gider, voucher doğru otelle düzeltilir veya alternatif önerilir; (5) eşleşme düzeltilir; (6) giriş tarihi 7 gün içindeki rezervasyonlar acil olarak en üstte gösterilir. Her adım audit'e yazılır.
+
+**Müşteri tarafı eşleşme kontrolü (çıkış API'si):** API müşterisinin bizim otelleri kendi sisteminde eşleştirip eşleştirmediği izlenir: müşterinin gönderdiği eşleşme raporu (kendi kodu ↔ bizim kod) karşılaştırılır; statik içeriği alınıp hiç aranmayan oteller "eşleştirilmemiş olabilir" sayılır; yanlış kodla istenen oteller uyarı üretir. Müşteriye ve operatöre "eşleştirmediğiniz / yanlış eşleştirmiş olabileceğiniz oteller" raporu gider.
+
+## S4.6 Sorgu kayıtları ve talep analizi
+**Kapsam:** Öncelik API üzerinden aldığımız sorgulardır; kayıt sistemin tamamında (B2B arayüz, DMC, alt acente, API müşterisi, tedarikçiye giden sorgular) tutulur. **Kontrol operatördedir.**
+
+**Her sorgu için kaydedilir:** kim (API müşterisi / acente / DMC), ne (bölge/otel, giriş–çıkış, oda ve kişi sayısı, milliyet), sonuç (sonuç sayısı, gösterilen fiyatlar, sonuçsuz mu), rezervasyona dönüp dönmediği, süre ve hata.
+
+**Analizler:** otel ve tarih bazında talep; kaçan talep (arandı ama ürün/müsaitlik yoktu, "bu bölgede bu tarihlerde ürün eksik"); API müşterisi başına look-to-book oranı (limit ve ücretlendirme kararına veri); talebe göre fiyatlama önerisi (yönetim asistanı ve rakip analizine girdi).
+
+**Satış:** DMC'ler bu analizleri yalnız operatörün açtığı **ücretli eklenti** olarak kullanır; fiyatı operatör belirler. DMC yalnız kendi ürünleri ve kendi kanalının verisini görür; başka DMC'nin veya operatörün verisini göremez.
+
+**Saklama ve gizlilik:** Ham kayıtlar sınırlı süre (öneri 90 gün), günlük özetler kalıcı saklanır. Sorgu kayıtlarında kişisel veri (misafir adı vb.) tutulmaz (KVKK/GDPR).
+
 ## S4.4 Test ID
 - **S4-001** adapter sözleşmesi: test tedarikçisi (mock) arama → fiyat kontrolü → rezervasyon → iptal akışını tamamlar.
 - **S4-002** tedarikçi zaman aşımı/hatası aramayı düşürmez; devre kesici tedarikçiyi geçici çıkarır.
@@ -56,3 +82,11 @@
 - **S4-008** idempotency: aynı anahtarla tekrar eden rezervasyon isteği tek rezervasyon üretir.
 - **S4-009** API müşterisi kredi limitini aşınca rezervasyon onaya düşer, otomatik onaylanmaz.
 - **S4-010** kimlik bilgileri şifreli saklanır; log ve ekranlarda görünmez; her dış çağrı loglanır.
+- **S4-011** GIATA/JP kodu olan tedarikçi oteli doğrudan eşleşir; kodsuz otel puanlamayla eşleşir, orta puan onay kuyruğuna düşer.
+- **S4-012** eşleşmemiş otel aramada görünmez ve satılamaz.
+- **S4-013** eşleşme bekleyen otel için operatöre günlük bildirim gider; süre aşımında acil işaretlenir; eşleşince veya reddedilince durur.
+- **S4-014** aynı kodun iki otele bağlanması ve aşırı fiyat sapması şüpheli eşleşme uyarısı üretir.
+- **S4-015** kriz akışı: eşleşme dondurulunca teklif satıştan çekilir, etkilenen rezervasyonlar listelenir, düzeltme audit'e yazılır.
+- **S4-016** API müşterisinin eşleştirmediği/yanlış eşleştirdiği oteller raporlanır.
+- **S4-017** her sorgu kaydedilir (kişisel veri olmadan); look-to-book ve kaçan talep raporu kayıtlarla tutarlıdır.
+- **S4-018** sorgu analizi eklentisi kapalı DMC raporu göremez; açık DMC yalnız kendi verisini görür.

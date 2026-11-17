@@ -58,6 +58,10 @@ Built ready now, connected later: the first supplier and the first API customer 
 - **IN3** Net price → our margin chain, supplier hidden, re-price before booking, no open booking on supplier failure (S4-004, S4-005)
 - **OUT1** Outbound API v1: keys, rate limit, sandbox, per-customer products + markup, identity hidden (S4-006, S4-007)
 - **OUT2** Idempotent booking + credit chain for API customers (S4-008, S4-009)
+- **MAP1** Mapping engine: external codes (GIATA/JP), scoring, review queue, sale gate, daily notifications (S4-011..013)
+- **MAP2** Suspicious-mapping detection + crisis flow (freeze, affected bookings, fix, audit) (S4-014, S4-015)
+- **MAP3** Customer-side mapping check for outbound API customers (S4-016)
+- **LOG1** Query log system-wide (no personal data) + demand / lost demand / look-to-book analytics; DMC access = paid add-on (S4-017, S4-018)
 - First real supplier / GDS-NDC flight connection: after the commercial deal (IATA or consolidator is the owner's prerequisite)
 
 ### Later (not v1): PDF/photo OCR (S1-140)
