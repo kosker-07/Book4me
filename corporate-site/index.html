@@ -128,6 +128,27 @@ if(globeHost){
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;const clock=new THREE.Clock();
  function frame(){requestAnimationFrame(frame);const t=clock.getElapsedTime();if(!dragging&&!reduced){root.rotation.y+=.0017;root.rotation.x+=Math.sin(t*.2)*.00005}for(const o of satellites){const a=t*.38+o.phase;o.sat.position.set(Math.cos(a)*o.radius,Math.sin(a)*.8,Math.sin(a)*o.radius*.9);o.sat.rotation.y=a}for(const p of planes){const u=reduced?p.offset%1:(t*p.speed+p.offset)%1;const pos=p.curve.getPointAt(u),next=p.curve.getPointAt(Math.min(.999,u+.002));p.plane.position.copy(pos);p.plane.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),next.clone().sub(pos).normalize())}renderer.render(scene,camera)}frame();
 }
+
+const atlasPanel=document.querySelector('.v3-map-glass');
+if(atlasPanel){
+ const old=atlasPanel.querySelector('.geo-real-map');if(old)old.style.display='none';
+ const host=document.createElement('div');host.className='b4b-atlas';atlasPanel.appendChild(host);
+ const caption=document.createElement('div');caption.className='b4b-atlas-caption';caption.textContent='GLOBAL 3D ATLAS';atlasPanel.appendChild(caption);
+ const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,100);cam.position.z=5.8;
+ const ren=new THREE.WebGLRenderer({alpha:true,antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio||1,2));host.appendChild(ren.domElement);
+ const root=new THREE.Group();sc.add(root);sc.add(new THREE.AmbientLight(0xffffff,.8));const light=new THREE.DirectionalLight(0xffc9d0,2.2);light.position.set(-3,4,6);sc.add(light);
+ root.add(new THREE.Mesh(new THREE.SphereGeometry(1.7,64,48),new THREE.MeshPhongMaterial({color:0x180914,specular:0xff3855,shininess:55})));
+ const ll=(lat,lon,r)=>{const p=(90-lat)*Math.PI/180,t=(lon+180)*Math.PI/180;return new THREE.Vector3(-r*Math.sin(p)*Math.cos(t),r*Math.cos(p),r*Math.sin(p)*Math.sin(t))};
+ try{const res=await fetch('https://raw.githubusercontent.com/holtzy/D3-graph-gallery/master/DATA/world.geojson');if(!res.ok)throw Error(res.status);const geo=await res.json();const mat=new THREE.LineBasicMaterial({color:0xff5b71,transparent:true,opacity:.9});for(const f of geo.features){const g=f.geometry;if(!g)continue;const polygons=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];for(const p of polygons)for(const ring of p){let points=[],last=null;for(const c of ring){const v=ll(c[1],c[0],1.714);if(last&&last.distanceTo(v)>1){if(points.length>1)root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),mat));points=[]}points.push(v);last=v}if(points.length>1)root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),mat))}}}catch(e){console.error('Atlas geographic data',e)}
+ const hubs=[[36.9,30.7],[25.2,55.27],[51.5,-.12],[40.7,-74],[1.35,103.8],[30,31]];
+ const white=new THREE.MeshBasicMaterial({color:0xffffff});for(const [lat,lon] of hubs){const p=new THREE.Mesh(new THREE.SphereGeometry(.036,10,10),white);p.position.copy(ll(lat,lon,1.74));root.add(p)}
+ const orbiters=[];for(let i=0;i<4;i++){const sat=new THREE.Mesh(new THREE.OctahedronGeometry(.06),white);root.add(sat);orbiters.push(sat)}
+ let down=false,px=0,py=0;host.addEventListener('pointerdown',e=>{down=true;px=e.clientX;py=e.clientY;host.setPointerCapture(e.pointerId)});host.addEventListener('pointermove',e=>{if(!down)return;root.rotation.y+=(e.clientX-px)*.006;root.rotation.x+=(e.clientY-py)*.006;px=e.clientX;py=e.clientY});host.addEventListener('pointerup',()=>down=false);host.addEventListener('pointercancel',()=>down=false);
+ const fit=()=>{const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};new ResizeObserver(fit).observe(host);fit();
+ const clock=new THREE.Clock(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ function frame(){requestAnimationFrame(frame);const t=clock.getElapsedTime();if(!down&&!reduced)root.rotation.y+=.0014;orbiters.forEach((o,i)=>{const a=t*.32+i*1.57;o.position.set(Math.cos(a)*2.1,Math.sin(a)*.75,Math.sin(a)*1.9)});ren.render(sc,cam)}frame();
+}
+
 const nav=document.querySelector('header .nav');
 if(nav){
  const canvas=document.createElement('canvas');canvas.className='b4b-wave-canvas';nav.prepend(canvas);const ctx=canvas.getContext('2d');let w=0,h=0;
