@@ -382,8 +382,8 @@ const landHigh = new THREE.Color('#c9c9cd');
 const landPeak = new THREE.Color('#e0e0e1');
 const redAccent = new THREE.Color('#7d1c28');
 const sea = new THREE.Color('#0a0b0e');
-const atlasSea = new THREE.Color('#70091d');
-const atlasCoast = new THREE.Color('#ec1941');
+const atlasSea = new THREE.Color('#210d1a');
+const atlasCoast = new THREE.Color('#541426');
 const color = new THREE.Color();
 const relief = elevation => Math.pow(Math.max(0, Math.min(elevation, 9000)) / 9000, .8);
 
@@ -770,17 +770,17 @@ async function drawAtlas() {
     const lon=wrapLongitude(x+centralMeridian);
     const elevation=sample(lon,lat);
     const accent=.24*Math.exp(-((lon-35)**2/120+(lat-39)**2/52));
-    const tint=elevation<=0 ? color.copy(atlasSea).lerp(atlasCoast,.48*Math.exp(elevation/1300)) : elevationColor(elevation,accent);
+    const tint=elevation<=0 ? color.copy(atlasSea).lerp(atlasCoast,.65*Math.exp(elevation/1300)) : elevationColor(elevation,accent);
     return [x/36,lat/36,mapHeight(elevation),tint];
   });
   const surface = new THREE.Mesh(geometry,material);
   scene.add(surface);
   const deck=new THREE.Mesh(new THREE.BoxGeometry(10.04,4.76,.30),
-    new THREE.MeshStandardMaterial({color:0x280b13,roughness:.72,metalness:.12}));
+    new THREE.MeshStandardMaterial({color:0x1c101b,roughness:.72,metalness:.12}));
   deck.position.z=-.16;
   surface.add(deck);
   const rim=new THREE.LineSegments(new THREE.EdgesGeometry(deck.geometry),
-    new THREE.LineBasicMaterial({color:0xb82b48,transparent:true,opacity:.55}));
+    new THREE.LineBasicMaterial({color:0x8e3249,transparent:true,opacity:.52}));
   deck.add(rim);
   const turkey=features.find(f=>f.id==='TUR'||/^(Turkey|Türkiye)$/.test(f.properties?.name));
   for (const polygon of polygons(turkey?.geometry)) for (const ring of polygon) {
