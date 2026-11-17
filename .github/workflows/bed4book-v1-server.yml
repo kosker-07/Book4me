@@ -141,7 +141,7 @@ jobs:
           const reason = !isPR ? 'full-sweep:push'
             : ids.length === all.length ? 'full-sweep:harness' : 'affected';
 
-          const n = ids.length === 0 ? 0 : ids.length === all.length ? 6 : Math.min(6, ids.length);
+          const n = ids.length === 0 ? 0 : ids.length === all.length ? 10 : Math.min(10, ids.length);
           const groups = Array.from({length:n}, (_,i)=>ids.filter((_,j)=>j%n===i));
           const shards = groups.map((g,i)=>({index:i+1,only:g.join(',')}));
 
@@ -158,7 +158,7 @@ jobs:
           NODE
 
   mutation:
-    timeout-minutes: 35
+    timeout-minutes: 45
     if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event.pull_request.draft == false)
     needs: [server, mutation-plan]
     runs-on: ubuntu-latest
