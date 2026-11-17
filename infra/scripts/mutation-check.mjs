@@ -198,6 +198,21 @@ M.push({ id: "M64", what: "S1-113 intervention gate bypassed for one action (tak
 M.push({ id: "M65", what: "Scope subset check dropped: a contract may name services outside the four the spec allows", expect: ["S1-041b"], tests: ["tests/server/dmc-contract.integration.test.ts"], edits: [["server/onboarding-routes.ts",
   '  else if (services.some((s: string) => !(SERVICES as readonly string[]).includes(s))) fields.services = "UNKNOWN_SERVICE";',
   '  /* scope subset check removed */']] });
+M.push({ id: "M70", what: "S1.11 search tenant scope dropped: every tenant searches the whole platform", expect: ["S1-110a", "S1-110b"],
+  tests: ["tests/server/global-search.integration.test.ts"], edits: [["server/workspace-routes.ts",
+  '  if (isPlatformWide(req.auth!.role)) return { sql: "true", params: [] as unknown[] };',
+  '  return { sql: "true", params: [] as unknown[] };']] });
+M.push({ id: "M71", what: "S1.11 master agency scope no longer includes its sub-agencies", expect: ["S1-110a"],
+  tests: ["tests/server/global-search.integration.test.ts"], edits: [["server/workspace-routes.ts",
+  '    return { sql: "(b.agency_id = $3 OR a.parent_agency_id = $3)", params: [req.auth!.agencyId] as unknown[] };',
+  '    return { sql: "b.agency_id = $3", params: [req.auth!.agencyId] as unknown[] };']] });
+M.push({ id: "M72", what: "S1.11 minimum query length guard dropped (blank search allowed)", expect: ["S1-110c"],
+  tests: ["tests/server/global-search.integration.test.ts"], edits: [["server/workspace-routes.ts",
+  '    if (q.length < MIN_QUERY) throw httpError(400, "SEARCH_QUERY_TOO_SHORT");',
+  '    /* length guard removed */']] });
+M.push({ id: "M73", what: "S1.11 result cap dropped: limit from the client is used unchecked", expect: ["S1-110c"],
+  tests: ["tests/server/global-search.integration.test.ts"], edits: [["server/workspace-routes.ts",
+  "Math.min(Math.floor(requested), MAX_LIMIT)", "Math.floor(requested)"]] });
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
