@@ -9,7 +9,7 @@ header.b4b-header-live{background-image:none}
 #marketplace .v3-globe-wrap{width:min(100%,480px)}
 #marketplace .v2-hero{gap:clamp(16px,3vw,44px)}
 #marketplace::before{background:radial-gradient(ellipse at 77% 32%,#5b0d2370,transparent 54%)}
-#marketplace::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse 38% 62% at var(--hero-x,77%) var(--hero-y,38%),#fa22422d,transparent 100%)}
+#marketplace::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse 38% 62% at 77% 38%,#fa22422d,transparent 100%)}
 #marketplace .btn{transition:background-color .2s,border-color .2s,box-shadow .2s,transform .2s}
 #marketplace .btn:hover,#marketplace .btn:focus-visible{transform:translateY(-2px);box-shadow:0 8px 26px #fb173644}
 @media(max-width:850px){html{scroll-padding-top:107px}}
@@ -83,7 +83,6 @@ header .b4b-menu{display:flex;gap:clamp(12px,1.65vw,23px);margin-left:auto;white
 .b4b-atlas-label{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-size:clamp(9px,1.1vw,13px);font-weight:700;color:#fff2f3;background:#180710d9;border:1px solid #d44b6599;padding:2px 6px;border-radius:5px}
 .b4b-atlas-label.is-active{background:#a30727;border-color:#ff8093;box-shadow:0 0 18px #fb163875;z-index:1}
 .b4b-atlas-label[data-region=turkey]{transform:translate(-16%,-125%)}
-[data-reactive]{background-image:radial-gradient(ellipse at var(--hit-x,75%) var(--hit-y,30%),#d1204525,transparent 66%)}
 :where(.b4b-menu,.b4b-options,.b4b-editorial) :focus-visible{outline:2px solid #ff7488;outline-offset:3px}
 @media(max-width:720px){.b4b-editorial-grid{grid-template-columns:1fr}.b4b-atlas-label:not(.is-active):not([data-region=turkey]){display:none}.b4b-atlas-grid .v3-map-glass{aspect-ratio:2.05}}
 
@@ -103,16 +102,15 @@ footer.b4b-site-reactive,.v2-ribbon.b4b-site-reactive{position:relative;overflow
 header>.b4b-site-light{z-index:0}
 .b4b-site-light::before,.b4b-site-light::after{
   content:"";position:absolute;left:0;top:0;pointer-events:none;
-  width:min(850px,155vw);height:clamp(280px,53vw,560px);
+  width:28px;height:28px;
   transform:translate3d(var(--light-x,0px),var(--light-y,0px),0) translate(-50%,-50%)
 }
 .b4b-site-light::before{
-  background:radial-gradient(ellipse at center,#a222465d 0%,#7114303d 34%,#3b102020 54%,transparent 72%)
+  background:radial-gradient(ellipse at center,#ff506c9c 0%,#c7244e59 32%,#83133427 53%,transparent 71%)
 }
 .b4b-site-light::after{
-  width:min(940px,168vw);height:clamp(200px,37vw,415px);
-  transform:translate3d(var(--trail-x,0px),var(--trail-y,0px),0) translate(-50%,-50%) rotate(-13deg);
-  background:radial-gradient(ellipse at center,transparent 38%,#ff315017 44%,#e7284a28 48%,#65152b1a 53%,transparent 65%)
+  width:36px;height:36px;
+  background:radial-gradient(circle at center,transparent 44%,#ed365749 52%,#b3244a24 60%,transparent 70%)
 }
 .b4b-site-reactive>.wrap{position:relative}
 header>.wrap.nav{z-index:1}
@@ -122,8 +120,10 @@ header>.wrap.nav{z-index:1}
 .b4b-site-reactive :is(a.btn,button:not([disabled]),summary):active{
   box-shadow:inset 0 0 0 1px #ff9dab88,0 0 16px #e7174470
 }
-.b4b-site-reactive [data-reactive]{
-  background-image:radial-gradient(ellipse 105% 91% at var(--hit-x,75%) var(--hit-y,30%),#a62a4b35,transparent 72%)
+@media(prefers-reduced-motion:no-preference){
+  .b4b-site-reactive [data-reactive]:hover{
+    background-image:radial-gradient(circle 18px at var(--hit-x,75%) var(--hit-y,30%),#d13b5e59,transparent),linear-gradient(135deg,#ffffff18,#ffffff05 60%)
+  }
 }
 .b4b-site-reactive [data-reactive]:is(:hover,:focus-within){
   border-color:#da506b86;
@@ -252,7 +252,7 @@ header>.wrap.nav{z-index:1}
     light.setAttribute('aria-hidden','true');
     surface.classList.add('b4b-site-reactive');
     surface.append(light);
-    states.set(surface,{light,opacity:0,x:0,y:0,trailX:0,trailY:0,aimX:0,aimY:0});
+    states.set(surface,{light,opacity:0,x:0,y:0});
   }
   document.querySelectorAll('main .v2-glass,main .v2-flow-step').forEach(card=>card.setAttribute('data-reactive',''));
 
@@ -264,13 +264,9 @@ header>.wrap.nav{z-index:1}
     active=state??null;
     if(!state)return;
     const bounds=surface.getBoundingClientRect();
-    state.aimX=x-bounds.left;
-    state.aimY=y-bounds.top;
-    if(state.opacity<.02){
-      state.opacity=.14;
-      state.x=state.trailX=state.aimX;
-      state.y=state.trailY=state.aimY;
-    }
+    state.x=x-bounds.left;
+    state.y=y-bounds.top;
+    if(state.opacity<.02)state.opacity=.14;
     const card=target.closest('[data-reactive]');
     if(card){
       const b=card.getBoundingClientRect();
@@ -289,7 +285,7 @@ header>.wrap.nav{z-index:1}
     }
     const elapsed=previousTime ? Math.min(48,now-previousTime) : 16;
     previousTime=now;
-    const follow=1-Math.exp(-elapsed/92),trail=1-Math.exp(-elapsed/205);
+    const follow=1-Math.exp(-elapsed/92);
     energy*=Math.exp(-elapsed/360);
     let visible=false;
     for(const state of states.values()){
@@ -300,14 +296,8 @@ header>.wrap.nav{z-index:1}
       state.light.style.opacity=String(Math.min(1,state.opacity));
       if(!state.opacity)continue;
       visible=true;
-      state.x=lerp(state.x,state.aimX,follow);
-      state.y=lerp(state.y,state.aimY,follow);
-      state.trailX=lerp(state.trailX,state.x,trail);
-      state.trailY=lerp(state.trailY,state.y,trail);
       state.light.style.setProperty('--light-x',state.x.toFixed(1)+'px');
       state.light.style.setProperty('--light-y',state.y.toFixed(1)+'px');
-      state.light.style.setProperty('--trail-x',state.trailX.toFixed(1)+'px');
-      state.light.style.setProperty('--trail-y',state.trailY.toFixed(1)+'px');
     }
     if(visible||active||latest?.touch)start();
   }
@@ -869,8 +859,6 @@ async function drawGlobe() {
     if (!reduced.matches&&!paused&&pointer===undefined&&time>=resumeAt) root.rotateY(delta*.21);
     accentLight.position.set(2.5+Math.sin(time*.43)*1.3+x*3.5,2-y*3,4);
     accentLight.intensity = .23 + Math.sin(time*.62)*.08;
-    hero.style.setProperty('--hero-x',(76+x*22+Math.sin(time*.36)*4)+'%');
-    hero.style.setProperty('--hero-y',(38+y*24)+'%');
     draw();
   });
 }
