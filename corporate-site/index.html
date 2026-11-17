@@ -100,18 +100,25 @@ header .b4b-menu{display:flex;gap:clamp(12px,1.65vw,23px);margin-left:auto;white
 footer.b4b-site-reactive,.v2-ribbon.b4b-site-reactive{position:relative;overflow:hidden}
 .b4b-site-light{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;opacity:0}
 header>.b4b-site-light{z-index:0}
+.b4b-map-light{z-index:5}
 .b4b-site-light::before,.b4b-site-light::after{
   content:"";position:absolute;left:0;top:0;pointer-events:none;
-  width:28px;height:28px;
+  width:48px;height:48px;
   transform:translate3d(var(--light-x,0px),var(--light-y,0px),0) translate(-50%,-50%)
 }
 .b4b-site-light::before{
-  background:radial-gradient(ellipse at center,#ff506c9c 0%,#c7244e59 32%,#83133427 53%,transparent 71%)
+  background:radial-gradient(ellipse at center,#ea426789 0%,#c7244e51 32%,#83133422 53%,transparent 71%)
 }
 .b4b-site-light::after{
-  width:36px;height:36px;
-  background:radial-gradient(circle at center,transparent 44%,#ed365749 52%,#b3244a24 60%,transparent 70%)
+  width:56px;height:42px;
+  transform:translate3d(var(--trail-x,var(--light-x,0px)),var(--trail-y,var(--light-y,0px)),0) translate(-50%,-50%);
+  background:radial-gradient(ellipse at center,#c9284f4a 0%,#9e1f3d33 32%,#65182f18 48%,transparent 70%)
 }
+.b4b-map-light::before{
+  width:24px;height:24px;
+  background:radial-gradient(circle at center,#f85b775f 0%,#b9244c40 37%,transparent 70%)
+}
+.b4b-map-light::after{display:none}
 .b4b-site-reactive>.wrap{position:relative}
 header>.wrap.nav{z-index:1}
 .b4b-site-reactive :is(a.btn,button:not([disabled]),summary):is(:hover,:focus-visible){
@@ -122,7 +129,7 @@ header>.wrap.nav{z-index:1}
 }
 @media(prefers-reduced-motion:no-preference){
   .b4b-site-reactive [data-reactive]:hover{
-    background-image:radial-gradient(circle 18px at var(--hit-x,75%) var(--hit-y,30%),#d13b5e59,transparent),linear-gradient(135deg,#ffffff18,#ffffff05 60%)
+    background-image:radial-gradient(circle 24px at var(--hit-x,75%) var(--hit-y,30%),#d13b5e59,transparent),linear-gradient(135deg,#ffffff18,#ffffff05 60%)
   }
 }
 .b4b-site-reactive [data-reactive]:is(:hover,:focus-within){
@@ -245,14 +252,16 @@ header>.wrap.nav{z-index:1}
 (() => {
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   const states=new Map();
-  const surfaces=document.querySelectorAll('header, main > section, main > .v2-ribbon, footer');
+  const mapSelector='.b4b-webgl-globe,.v3-map-glass';
+  const surfaces=document.querySelectorAll('header,main > section,main > .v2-ribbon,footer,'+mapSelector);
   for(const surface of surfaces){
     const light=document.createElement('span');
-    light.className='b4b-site-light';
+    const mapSurface=surface.matches(mapSelector);
+    light.className=mapSurface?'b4b-site-light b4b-map-light':'b4b-site-light';
     light.setAttribute('aria-hidden','true');
     surface.classList.add('b4b-site-reactive');
     surface.append(light);
-    states.set(surface,{light,opacity:0,x:0,y:0});
+    states.set(surface,{light,mapSurface,opacity:0,x:0,y:0,trailX:0,trailY:0});
   }
   document.querySelectorAll('main .v2-glass,main .v2-flow-step').forEach(card=>card.setAttribute('data-reactive',''));
 
@@ -266,7 +275,11 @@ header>.wrap.nav{z-index:1}
     const bounds=surface.getBoundingClientRect();
     state.x=x-bounds.left;
     state.y=y-bounds.top;
-    if(state.opacity<.02)state.opacity=.14;
+    if(state.opacity<.02){
+      state.opacity=.14;
+      state.trailX=state.x;
+      state.trailY=state.y;
+    }
     const card=target.closest('[data-reactive]');
     if(card){
       const b=card.getBoundingClientRect();
@@ -285,7 +298,7 @@ header>.wrap.nav{z-index:1}
     }
     const elapsed=previousTime ? Math.min(48,now-previousTime) : 16;
     previousTime=now;
-    const follow=1-Math.exp(-elapsed/92);
+    const follow=1-Math.exp(-elapsed/92),trail=1-Math.exp(-elapsed/82);
     energy*=Math.exp(-elapsed/360);
     let visible=false;
     for(const state of states.values()){
@@ -298,6 +311,13 @@ header>.wrap.nav{z-index:1}
       visible=true;
       state.light.style.setProperty('--light-x',state.x.toFixed(1)+'px');
       state.light.style.setProperty('--light-y',state.y.toFixed(1)+'px');
+      if(!state.mapSurface){
+        // Keep the afterglow close to the cursor, even on large jumps.
+        state.trailX=state.x+Math.max(-12,Math.min(12,lerp(state.trailX,state.x,trail)-state.x));
+        state.trailY=state.y+Math.max(-12,Math.min(12,lerp(state.trailY,state.y,trail)-state.y));
+        state.light.style.setProperty('--trail-x',state.trailX.toFixed(1)+'px');
+        state.light.style.setProperty('--trail-y',state.trailY.toFixed(1)+'px');
+      }
     }
     if(visible||active||latest?.touch)start();
   }
@@ -921,12 +941,12 @@ async function drawAtlas() {
     const focus=labels.find(({label})=>label.dataset.region===panel.dataset.region)||labels[0];
     // Low-angle key light reveals the relief; the moving red light grazes
     // the same terrain geometry so oceans stay flat and dark.
-    key.position.set(-4.5+Math.sin(time*.30)*2.8+x*4,4.7-y*1.9,4.2);
-    red.position.set(focus.origin.x+.60*Math.sin(time*.37)+x*1.3,focus.origin.y-y,2.25);
-    red.intensity = 5.8+Math.sin(time*.44)*1.2+Math.hypot(x,y)*1.5;
-    const desired=view==='top' ? 0 : .68-y*.15;
+    key.position.set(-4.5+Math.sin(time*.30)*2.8+x*.65,4.7-y*.32,4.2);
+    red.position.set(focus.origin.x+.60*Math.sin(time*.37)+x*.30,focus.origin.y-y*.24,2.25);
+    red.intensity = 5.8+Math.sin(time*.44)*1.2+Math.hypot(x,y)*.32;
+    const desired=view==='top' ? 0 : .68-y*.055;
     tilt=reduced.matches ? desired : THREE.MathUtils.lerp(tilt,desired,.16);
-    aimCamera(tilt,view==='top' ? 0 : x);
+    aimCamera(tilt,view==='top' ? 0 : x*.4);
     draw();
     for (const {label,origin} of labels) {
       surface.localToWorld(projected.copy(origin)).project(camera);
