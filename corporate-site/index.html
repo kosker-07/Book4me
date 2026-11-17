@@ -204,9 +204,12 @@ if(nav){
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  function draw(ms){requestAnimationFrame(draw);if(w<1||h<1)return;ctx.clearRect(0,0,w,h);
   const t=reduced?0:ms*.001;
-  const start=Math.min(w*.30,410),length=Math.max(1,w-start);
+  const brand=nav.querySelector('a[aria-label="BED4BOOK ana sayfa"]');
+  const navRect=nav.getBoundingClientRect(),brandRect=brand?.getBoundingClientRect();
+  const start=Math.max(0,Math.min(w-1,brandRect?brandRect.right-navRect.left-3:w*.30)),length=Math.max(1,w-start);
   // Three harmonically related red strands follow the original brand ribbon.
   const base=h*.53;
+  const connection=h*.53;
   for(let layer=2;layer>=0;layer--){
    const amplitude=[.14,.105,.07][layer]*h;
    const speed=[1.55,1.18,.88][layer];
@@ -216,7 +219,7 @@ if(nav){
     const u=(x-start)/length;
     const envelope=Math.pow(Math.sin(Math.PI*Math.min(1,u)),.65);
     const signal=Math.sin(u*16-t*speed+phase)*.62+Math.sin(u*27+t*.73+phase)*.24+Math.sin(u*8-t*.47)*.14;
-    const y=base+(layer-1)*h*.042+signal*amplitude*envelope;
+    const entry=Math.min(1,u*13);const y=connection+(base-connection)*entry+(layer-1)*h*.042*entry+signal*amplitude*envelope;
     if(x===start)ctx.moveTo(x,y);else ctx.lineTo(x,y);
    }
    ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle=['#ff3a54','#ff6478','#f7173c'][layer];ctx.lineWidth=[2.8,1.8,1.25][layer];
@@ -227,7 +230,7 @@ if(nav){
   for(let p=0;p<2;p++){
    const u=((t*.13+p*.5)%1);const x=start+u*length;
    const envelope=Math.pow(Math.sin(Math.PI*u),.65);
-   const y=base+(.62*Math.sin(u*16-t*1.55)+.24*Math.sin(u*27+t*.73)+.14*Math.sin(u*8-t*.47))*h*.14*envelope;
+   const y=connection+(.62*Math.sin(u*16-t*1.55)+.24*Math.sin(u*27+t*.73)+.14*Math.sin(u*8-t*.47))*h*.14*envelope;
    const glow=ctx.createRadialGradient(x,y,0,x,y,25);
    glow.addColorStop(0,'rgba(255,255,255,.96)');glow.addColorStop(.16,'rgba(255,92,112,.75)');glow.addColorStop(1,'rgba(255,30,60,0)');
    ctx.fillStyle=glow;ctx.beginPath();ctx.arc(x,y,25,0,Math.PI*2);ctx.fill();
