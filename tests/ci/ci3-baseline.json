@@ -1126,36 +1126,20 @@
   ]
  },
  {
-  "id": "M66",
-  "what": "Signature version link dropped: the gate follows any signed version, so a v1 acceptance carries onto v2",
+  "id": "M68",
+  "what": "S1.11 search tenant scope dropped: every tenant searches the whole platform",
   "expect": [
-   "S1-042c"
+   "S1-110a",
+   "S1-110b"
   ],
   "tests": [
-   "tests/server/dmc-signatures.integration.test.ts"
+   "tests/server/global-search.integration.test.ts"
   ],
   "edits": [
    [
-    "server/onboarding-routes.ts",
-    "          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)\n            AND s.side = 'dmc')",
-    "          WHERE c.agency_id = $1 AND s.side = 'dmc')"
-   ]
-  ]
- },
- {
-  "id": "M67",
-  "what": "Next-version conflict retry removed: concurrent contract saves surface the unique-version violation instead of taking the next version",
-  "expect": [
-   "S1-042d"
-  ],
-  "tests": [
-   "tests/server/dmc-signatures.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/onboarding-routes.ts",
-    "if (error?.code === \"23505\" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;",
-    "if (false) continue;"
+    "server/workspace-routes.ts",
+    "  if (isPlatformWide(req.auth!.role)) return { sql: \"true\", params: [] as unknown[] };",
+    "  return { sql: \"true\", params: [] as unknown[] };"
    ]
   ]
  },
@@ -1193,6 +1177,91 @@
   ]
  ]
 },
+ {
+  "id": "M74",
+  "what": "S1.11 master agency scope no longer includes its sub-agencies",
+  "expect": [
+   "S1-110a"
+  ],
+  "tests": [
+   "tests/server/global-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/workspace-routes.ts",
+    "    return { sql: \"(b.agency_id = $3 OR a.parent_agency_id = $3)\", params: [req.auth!.agencyId] as unknown[] };",
+    "    return { sql: \"b.agency_id = $3\", params: [req.auth!.agencyId] as unknown[] };"
+   ]
+  ]
+ },
+ {
+  "id": "M75",
+  "what": "S1.11 minimum query length guard dropped (blank search allowed)",
+  "expect": [
+   "S1-110c"
+  ],
+  "tests": [
+   "tests/server/global-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/workspace-routes.ts",
+    "    if (q.length < MIN_QUERY) throw httpError(400, \"SEARCH_QUERY_TOO_SHORT\");",
+    "    /* length guard removed */"
+   ]
+  ]
+ },
+ {
+  "id": "M76",
+  "what": "S1.11 result cap dropped: limit from the client is used unchecked",
+  "expect": [
+   "S1-110c"
+  ],
+  "tests": [
+   "tests/server/global-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/workspace-routes.ts",
+    "Math.min(Math.floor(requested), MAX_LIMIT)",
+    "Math.floor(requested)"
+   ]
+  ]
+ },
+ {
+  "id": "M66",
+  "what": "Signature version link dropped: the gate follows any signed version, so a v1 acceptance carries onto v2",
+  "expect": [
+   "S1-042c"
+  ],
+  "tests": [
+   "tests/server/dmc-signatures.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)\n            AND s.side = 'dmc')",
+    "          WHERE c.agency_id = $1 AND s.side = 'dmc')"
+   ]
+  ]
+ },
+ {
+  "id": "M67",
+  "what": "Next-version conflict retry removed: concurrent contract saves surface the unique-version violation instead of taking the next version",
+  "expect": [
+   "S1-042d"
+  ],
+  "tests": [
+   "tests/server/dmc-signatures.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "if (error?.code === \"23505\" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;",
+    "if (false) continue;"
+   ]
+  ]
+ },
  {
   "id": "M81",
   "what": "Contract save no longer re-syncs signature gates: an unsigned new version keeps the previous version's contract_signed_* flags",
