@@ -44,7 +44,15 @@ Multi-service orders (hotel + transfer + tour) · intervention rights (S1-113) �
 ### Phase 7 — Operations (S1.9)
 Transfer + routes with flight times (S1-090) · tours · guiding: guide products, guides, assignment, voucher sales open/close, cash box, reports (S1-091) · service suppliers + automatic e-mail (S1-092) · outgoing/incoming messages
 
-### Phase 8 — Flight (S1.9): net-fare tickets behind the per-DMC toggle (S1-093)
+### Phase 8 — Flight package (S1.9, S1.16, S1.17 — owner decisions 18 Nov 2026)
+One sellable package, operator-owned, per-DMC toggle (default off). Starts after the BACKLOG FIRST list is empty. Order:
+- **FL1** Flight contract + net fare: charter block vs scheduled net fare, form + standard Excel template; release and cancellation type set by the loader; DMC upload only with operator permission and mandatory marketplace price (S1-150..154, S1-156, S1-093)
+- **FL2** Upload agent: system code parses, AI only for exceptions with user approval (S1-151)
+- **FL3** Sales: markup chain, PNR, passenger list (S1-155)
+- **FL4** Packages tab: flight → hotel dates → transfer, one price; no automatic change on flight change/cancel (S1-160..162)
+- **FL5** Own analytics: load factor, sales pace, profit per seat, rotation/aircraft profitability → management assistant (S1-158)
+- **FL6** Flight tracking via external API → transfer times + notifications (S1-157); API chosen in this phase
+- **FL7** Competitor flight analysis, separate paid add-on and toggle; credentials vault + audit (S1-159); legal side owner
 
 ### Phase 9 — Privacy and production (S1.12, PRODUCTION_READINESS)
 KVKK/GDPR retention, anonymisation, masking (S1-120, S1-121) · production environment · PITR + backups + restore drill (S1-125) · go-live gates

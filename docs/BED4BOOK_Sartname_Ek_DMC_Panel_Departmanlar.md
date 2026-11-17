@@ -151,15 +151,31 @@ Bu görev **yalnızca bu ek Markdown dosyasını ve mevcut Rebooking/RateRelay �
 **Test ID:** S1-080 docs-only diff; S1-081 draft PR; S1-082 Issue #60 doğrulama bildirimi.
 
 
-## S1.16 Paketler arama motoru — 16 Kasım 2026 karar kaydı (taslak)
+## S1.16 Paketler arama motoru — 16 Kasım karar kaydı, 18 Kasım kararlarıyla tamamlandı
 **Kararlaştırılan arayüz:** Üst sekmeler Oteller | Paketler | Transfer | Turlar | Uçuşlar; seçilen sekmeye göre aranan ürün değişir, tek satırlık arama kartının görsel dili ve yerleşimi korunur. Paketler sekmesinde üstte seçili uçuş şeridi (uçuş numarası, gidiş/dönüş tarih-saatleri, havalimanı, yolcu sayısı ve “Uçuşu değiştir”) bulunur. Altındaki tek satır arama kartı: Bölge/Otel, Giriş–Çıkış (seçili uçuş tarihleriyle ön dolu; gece sayısı), Misafirler & Oda, Milliyet, Konsept, Para Birimi ve Ara. Referans görsel `docs/ui-reference/paketler-arama-v1.png` olarak istenmiştir; dosyanın varlığı ayrıca doğrulanmalı, referans yeniden çizilmemelidir.
-**OWNER DECISION NEEDED:** Uçuş değişikliğinde otel tarihleri ve yolcu/oda eşleşmesi nasıl uzlaştırılacak; fiyatlandırma, uygunluk, paket iptal koşulları ve çoklu uçuş seçenekleri nasıl ele alınacak?
-**Kabul testi taslak kimlikleri:** `S1-PKG-01` sekme/arama alanları; `S1-PKG-02` uçuş-tarih otomatik doldurma; `S1-PKG-03` uçuş değiştirme. Kalıcı S1 numaraları Claude tarafından tahsis edilecek; mevcut S1-120..126, S1-130..138 ve S1-140..142 ile çakışma yasaktır.
+**Kararlar (owner, 18 Kasım 2026):** Paket seçilen uçuşla başlar; otel tarihleri uçuştan ön dolar; transfer seçilir; acente tek paket fiyatı görür. Uçuş değişikliği veya uçuş iptalinde sistem otomatik değişiklik yapmaz: müdahale ve tüm inisiyatif satan şirkettedir, aralarındaki anlaşmaya bağlıdır. Paket iptalinde varsayılan **tam no-show** uygulanır; koşulu her zaman fiyatı yükleyen belirler (S1.17).
+**Test ID:** S1-160 sekme/arama alanları; S1-161 uçuş seçilince otel tarihlerinin ön dolması ve tek paket fiyatı; S1-162 uçuş değişikliği/iptalinde otomatik değişiklik olmaması ve paket iptal koşulunun yükleyenin koşuluyla uygulanması.
 
-## S1.17 Uçuş ve transfer kontrat yükleme — karar bekliyor
-**Kapsam niyeti:** Operatörün uçuş ve transfer ürünlerine ait kontratları sisteme yükleyebilmesi, otel/paket aramasında kullanılabilecek doğrulanmış ürün verisine dönüştürülmesi.
-**OWNER DECISION NEEDED:** Dosya formatları, zorunlu alanlar, kur/para birimi, fiyat-periyot ve allotment modeli, onay/yayın akışı, hatalı satırların yönetimi ve charter uçuşu ile tarifeli uçuşun ayrımı kesinleştirilmeli. Mevcut S1.9 uçuş/transfer yetkileri ve tenant sınırları değişmez.
-**Kabul testi taslak kimlikleri:** `S1-CONTRACT-01` geçerli veri; `S1-CONTRACT-02` hatalı veri; `S1-CONTRACT-03` yayın/tenant izolasyonu. Kalıcı numaralar bekleniyor.
+## S1.17 Flight paketi — uçuş sözleşmesi, net fare, satış ve analiz (owner kararı, 18 Kasım 2026)
+**Kapsam:** Flight tek ve satılabilir bir pakettir; operatöre aittir, DMC bazında operatör tarafından tek tıkla açılır, varsayılanı kapalıdır (S1.1, S1.9). Uçuşlar şimdilik manuel yüklenir; mantık otel yüklemesiyle aynıdır: sözleşme yüklenir, uçuşlar sözleşmeden tanımlanır. Charter ve tarifeli uçuşların ikisi de desteklenir. Çıkış API'si bu paketin parçası değildir; ayrı şartname olarak yazılır, veri modeli ona hazır kurulur.
+
+**Modüller:**
+- **F1 Uçuş sözleşmesi ve net fare:** Charter blok (allotment) ve tarifeli net fare ayrı tutulur. Alanlar: uçuş no, rota, tarih-saat, uçak tipi ve kapasite, bagaj kg, sınıf, net fiyat, para birimi, release ve iptal koşulları. Giriş formla ve Excel'le yapılır; önce tek standart Excel şablonu, yeni formatlar geldikçe eklenir.
+- **F2 Yükleme agent'ı:** Excel'i sistemin kendi kodu okur. Agent yalnız istisnalarda devreye girer (tanınmayan format, eksik alan, şüpheli fiyat) ve kullanıcı onayı ister. Hatalı satır yayına çıkmaz.
+- **F3 Satış ve paket:** Net fare'e operatör/DMC markup zinciri eklenir (varsayılan %0). Bilet, PNR ve yolcu listesi yönetilir. Paket bağlantısı S1.16'dadır.
+- **F4 Uçuş takibi:** Rötar veya saat değişikliğinde transfer saati güncellenir; şoför, rehber, acente ve otele bildirim gider. Dış uçuş veri API'si gerektirir; satış başladıktan sonraki fazdadır.
+- **F5 Kendi analizimiz:** Uçuş bazında doluluk (satılan / blok), satış hızı, koltuk başı kâr, rotasyon ve uçak tipi kârlılığı. Yönetim asistanına öneri üretir.
+- **F6 Rakip uçuş analizi (ayrı ücretli eklenti, ayrı anahtar):** Agent'a verilen kullanıcı adı ve şifreyle rakip ekranlarından fiyat ve boş koltuk toplanır. Ekran: rota rekabeti (kim, kaç sefer, uçak tipi), fiyat zaman çizelgesi bizim fiyatla yan yana, tahmini doluluk, sefer değişikliği uyarısı. Kimlik bilgileri şifreli kasada tutulur; operatör DMC şifresini görmez; her kullanım audit'e yazılır. Hukuki taraf owner'dadır.
+
+**Kararlar (owner, 18 Kasım 2026):**
+- **Temel ilke: koşulları her zaman fiyatı yükleyen belirler.**
+- Operatör ana sağlayıcıdır. DMC yalnız operatör izin verirse uçuş yükler ve **BED4BOOK pazarı için fiyat vermek zorundadır**; fiyatsız blok kaydedilmez. Kimlikler gizli kalır.
+- Release: sözleşmedeki release koşulları aynen uygulanır; yükleyen kullanıcı release'leri sonradan yeniden düzenleyebilir.
+- İptal koşulu yükleyen tarafından seçilir: tam no-show (iadesiz), iptal edilebilir veya kısmen iptal edilebilir.
+- Uçak değişikliği / uçuş iptali: müdahale ve tüm inisiyatif satan şirkettedir; sistem otomatik değişiklik yapmaz.
+- Etkili izin = sözleşmedeki Flight kapsamı ∩ paket matrisi ∩ DMC anahtarı ∩ rol (S1.7). F1–F5 Flight paketiyle, F6 ayrı anahtarla açılır.
+
+**Test ID:** S1-150 uçuş sözleşmesi form girişi, zorunlu alan eksikse 400 ve hiçbir şey yazılmaz; S1-151 Excel yükleme, geçerli satırlar yüklenir, hatalı satırlar listelenir ve yayına çıkmaz; S1-152 charter blok ve tarifeli net fare ayrımı, blok aşımı reddedilir; S1-153 Flight kapalı DMC menü/işlem/API'ye erişemez, başka DMC'nin uçuşu yok gibi 404 döner; S1-154 DMC yüklemesinde pazar fiyatı zorunlu; S1-155 net fare + markup zinciri (varsayılan %0); S1-156 release ve iptal tipi yükleyenin koşuluyla uygulanır, release düzenlenebilir; S1-157 uçuş saati değişince transfer saati güncellenir ve bildirim gider; S1-158 doluluk ve satış hızı raporu satışlarla tutarlı; S1-159 F6 anahtarı kapalı DMC ekranı göremez, kimlik bilgileri şifreli ve her kullanım audit'te.
 
 ## S1.18 Yönetim asistanı — karar bekliyor
 **Kapsam niyeti:** Operatörün iş akışlarını ve onay bekleyen kayıtlarını takip etmesine yardımcı olan AI destekli yönetim asistanı. Mevcut onay kapıları, rol/tenant izolasyonu ve audit kuralları aynen geçerlidir.
@@ -171,4 +187,4 @@ Bu görev **yalnızca bu ek Markdown dosyasını ve mevcut Rebooking/RateRelay �
 **OWNER DECISION NEEDED:** Muhasebe dönemi, giderin operatör/DMC bazında dağıtımı, para birimi/kur dönüşümü, düzeltme ve mutabakat kuralları kesinleştirilmeli.
 **Kabul testi taslak kimlikleri:** `S1-AICOST-01` metering; `S1-AICOST-02` gider görünümü; `S1-AICOST-03` üst sınır. Kalıcı numaralar bekleniyor.
 
-**Bu dört bölüm şartname hazırlığıdır, implementasyon yetkisi değildir.** Sahibi tarafından karara bağlanmamış alanlar kodlanmaz. Bu PR yalnız doküman değiştirir.
+**S1.16 ve S1.17 18 Kasım 2026 owner kararlarıyla kesinleşmiştir. S1.18 ve S1.19 şartname hazırlığıdır, implementasyon yetkisi değildir.** Sahibi tarafından karara bağlanmamış alanlar kodlanmaz. Bu PR yalnız doküman değiştirir.
