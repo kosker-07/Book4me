@@ -26,7 +26,7 @@ before(async () => {
 after(async () => { if (!skip) { server.close(); await pool.end(); } });
 beforeEach(async () => {
   if (skip) return;
-  await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
+  await pool.query(`TRUNCATE ledger_lines, ledger_entries, agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
   // J24: proforma issuance requires a complete BED4BOOK issuer identity.
   await pool.query("INSERT INTO platform_settings(id,legal_name,address,tax_office,tax_number) VALUES (1,'BED4BOOK Turizm A.Ş.','Antalya, TR','Antalya Kurumlar','1234567890') ON CONFLICT (id) DO UPDATE SET legal_name=EXCLUDED.legal_name,address=EXCLUDED.address,tax_office=EXCLUDED.tax_office,tax_number=EXCLUDED.tax_number");
@@ -177,4 +177,71 @@ test("C5 credit limit editing: validation, clearing, DMC-scoped", { skip }, asyn
   assert.deepEqual([foreign.status, foreign.body], [none.status, none.body]);
   assert.equal((await request("PATCH", "/api/dmc/subagencies/" + w.sub.a, w.t.subA, { creditLimitEur: 1 })).status, 403);
   assert.equal((await request("PATCH", "/api/dmc/subagencies/" + w.sub.a, w.t.masterA, { name: "x" })).status, 400);
+});
+
+// S1.4 | S1-033, S1-034: the ledger only ever sees an approved booking. Nothing is posted while a booking waits for
+// credit approval or after a credit rejection; approval posts once and a repeat decision is refused.
+const ledgerRows = async (bookingId: string) => (await pool.query(
+  `SELECT (SELECT count(*) FROM ledger_entries WHERE booking_id=$1) AS entries,
+          (SELECT count(*) FROM ledger_lines l JOIN ledger_entries e ON e.id=l.entry_id WHERE e.booking_id=$1) AS lines`,
+  [bookingId])).rows[0];
+
+test("S1-033a a booking awaiting credit approval has no ledger rows", { skip }, async () => {
+  const w = await seed();
+  await openDirect(w);
+  assert.equal((await setLimit(w, 100)).status, 200);
+  const waiting = await bookOnce(w);
+  assert.equal(waiting.status, "awaiting_credit_approval");
+  const rows = await ledgerRows(waiting.id);
+  assert.equal(Number(rows.entries), 0, "no ledger entry before approval");
+  assert.equal(Number(rows.lines), 0, "no ledger line before approval");
+});
+
+test("S1-034a a rejected credit request leaves no ledger rows", { skip }, async () => {
+  const w = await seed();
+  await openDirect(w);
+  assert.equal((await setLimit(w, 100)).status, 200);
+  const waiting = await bookOnce(w);
+  const rejected = await request("POST", `/api/dmc/credit-approvals/${waiting.id}/reject`, w.t.masterA);
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+  assert.equal((await pool.query("SELECT status FROM bookings WHERE id=$1", [waiting.id])).rows[0].status, "rejected");
+  const rows = await ledgerRows(waiting.id);
+  assert.equal(Number(rows.entries), 0, "rejection posts nothing");
+  assert.equal(Number(rows.lines), 0, "rejection posts nothing");
+});
+
+test("S1-034b approving the booking posts the ledger once; a refused repeat approval posts nothing more", { skip }, async () => {
+  const w = await seed();
+  await openDirect(w);
+  assert.equal((await setLimit(w, 100)).status, 200);
+  const waiting = await bookOnce(w);
+  assert.equal((await request("POST", `/api/dmc/credit-approvals/${waiting.id}/approve`, w.t.masterA)).status, 200);
+  assert.equal(Number((await ledgerRows(waiting.id)).entries), 0, "credit approval takes stock but does not approve the booking");
+  const approved = await request("PATCH", `/api/backoffice/bookings/${waiting.id}/status`, w.t.admin, { status: "approved" });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  const posted = await ledgerRows(waiting.id);
+  assert.ok(Number(posted.entries) >= 1, "approval posts at least one ledger entry");
+  assert.ok(Number(posted.lines) >= 2, "every posted entry has at least two balanced lines");
+  assert.equal((await request("POST", `/api/dmc/credit-approvals/${waiting.id}/approve`, w.t.masterA)).status, 404, "already decided");
+  assert.deepEqual(await ledgerRows(waiting.id), posted, "a refused repeat approval posts nothing");
+});
+
+test("S1-034c two parallel approvals: one wins, one is refused, exactly one transition and audit row", { skip }, async () => {
+  const w = await seed();
+  await openDirect(w);
+  assert.equal((await setLimit(w, 100)).status, 200);
+  const waiting = await bookOnce(w);
+  const results = await Promise.all([
+    request("POST", `/api/dmc/credit-approvals/${waiting.id}/approve`, w.t.masterA),
+    request("POST", `/api/dmc/credit-approvals/${waiting.id}/approve`, w.t.masterA)
+  ]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 404], JSON.stringify(results));
+  assert.equal((await pool.query(
+    "SELECT count(*) AS n FROM booking_status_history WHERE booking_id=$1 AND to_status='pending'", [waiting.id])).rows[0].n, "1",
+    "exactly one approval transition");
+  assert.equal((await pool.query(
+    "SELECT count(*) AS n FROM audit_logs WHERE entity_type='booking' AND entity_id=$1 AND action='booking.credit_approved'", [waiting.id])).rows[0].n, "1",
+    "exactly one approval audit row");
+  assert.equal(Number((await ledgerRows(waiting.id)).entries), 0, "credit approval posts no ledger entry");
+  assert.equal((await pool.query("SELECT status FROM bookings WHERE id=$1", [waiting.id])).rows[0].status, "pending");
 });
