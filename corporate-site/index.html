@@ -98,27 +98,10 @@ header .b4b-menu{display:flex;gap:clamp(12px,1.65vw,23px);margin-left:auto;white
 
 .b4b-site-reactive{isolation:isolate}
 footer.b4b-site-reactive,.v2-ribbon.b4b-site-reactive{position:relative;overflow:hidden}
-.b4b-site-light{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;opacity:0}
-header>.b4b-site-light{z-index:0}
-.b4b-map-light{z-index:5}
-.b4b-site-light::before,.b4b-site-light::after{
-  content:"";position:absolute;left:0;top:0;pointer-events:none;
-  width:48px;height:48px;
-  transform:translate3d(var(--light-x,0px),var(--light-y,0px),0) translate(-50%,-50%)
-}
-.b4b-site-light::before{
-  background:radial-gradient(ellipse at center,#ea426789 0%,#c7244e51 32%,#83133422 53%,transparent 71%)
-}
-.b4b-site-light::after{
-  width:56px;height:42px;
-  transform:translate3d(var(--trail-x,var(--light-x,0px)),var(--trail-y,var(--light-y,0px)),0) translate(-50%,-50%);
-  background:radial-gradient(ellipse at center,#c9284f4a 0%,#9e1f3d33 32%,#65182f18 48%,transparent 70%)
-}
-.b4b-map-light::before{
-  width:24px;height:24px;
-  background:radial-gradient(circle at center,#f85b775f 0%,#b9244c40 37%,transparent 70%)
-}
-.b4b-map-light::after{display:none}
+
+.b4b-water-wake{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+header>.b4b-water-wake{z-index:0}
+.b4b-map-wake{z-index:4}
 .b4b-site-reactive>.wrap{position:relative}
 header>.wrap.nav{z-index:1}
 .b4b-site-reactive :is(a.btn,button:not([disabled]),summary):is(:hover,:focus-visible){
@@ -127,17 +110,12 @@ header>.wrap.nav{z-index:1}
 .b4b-site-reactive :is(a.btn,button:not([disabled]),summary):active{
   box-shadow:inset 0 0 0 1px #ff9dab88,0 0 16px #e7174470
 }
-@media(prefers-reduced-motion:no-preference){
-  .b4b-site-reactive [data-reactive]:hover{
-    background-image:radial-gradient(circle 24px at var(--hit-x,75%) var(--hit-y,30%),#d13b5e59,transparent),linear-gradient(135deg,#ffffff18,#ffffff05 60%)
-  }
-}
 .b4b-site-reactive [data-reactive]:is(:hover,:focus-within){
   border-color:#da506b86;
   box-shadow:0 12px 36px #1b030e9c, inset 0 0 17px #f44a6621
 }
 @media(prefers-reduced-motion:reduce){
-  .b4b-site-light{display:none}
+  .b4b-water-wake{display:none}
   .b4b-site-reactive [data-reactive]:is(:hover,:focus-within){transform:none}
 }
 </style></head><body><header><div class="wrap nav"><a href="#marketplace" aria-label="BED4BOOK ana sayfa"><img class="brand-logo" src="./bed4book-logo.png" width="300" height="100" alt="bed4book.com — hotel wholesale platform"></a><nav class="b4b-menu" aria-label="Ana menü"><a class="b4b-wide" href="#marketplace" data-tr="Ana Sayfa" data-en="Home">Ana Sayfa</a><a class="b4b-wide" href="#about" data-tr="Hakkımızda" data-en="About">Hakkımızda</a><details class="b4b-menu-group"><summary><span class="b4b-wide" data-tr="Çözümler" data-en="Solutions">Çözümler</span><span class="b4b-narrow" aria-hidden="true">☰</span><span class="b4b-narrow b4b-sr" data-tr="Menü" data-en="Menu">Menü</span></summary><div class="b4b-dropdown"><a class="b4b-narrow" href="#marketplace" data-tr="Ana Sayfa" data-en="Home">Ana Sayfa</a><a class="b4b-narrow" href="#about" data-tr="Hakkımızda" data-en="About">Hakkımızda</a><a href="#v2-solutions" data-tr="Tüm Çözümler" data-en="All Solutions">Tüm Çözümler</a><a href="#detail-marketplace" data-tr="Merkezi Pazaryeri" data-en="Central Marketplace">Merkezi Pazaryeri</a><a href="#detail-distribution" data-tr="Akıllı Dağıtım" data-en="Intelligent Distribution">Akıllı Dağıtım</a><a href="#detail-contracts" data-tr="Kontrat ve Fiyat Yönetimi" data-en="Contracts &amp; Pricing">Kontrat ve Fiyat Yönetimi</a><a href="#detail-technology" data-tr="API ve Entegrasyon" data-en="API &amp; Connectivity">API ve Entegrasyon</a><a href="#detail-ai" data-tr="Yapay Zekâ ve Otomasyon" data-en="AI &amp; Automation">Yapay Zekâ ve Otomasyon</a><a href="#detail-global" data-tr="Global İş Ortaklıkları" data-en="Global Partnerships">Global İş Ortaklıkları</a><a class="b4b-narrow" href="#roadmap" data-tr="Yol Haritası" data-en="Roadmap">Yol Haritası</a><a class="b4b-narrow" href="#contact" data-tr="İletişim" data-en="Contact">İletişim</a></div></details><a class="b4b-wide" href="#roadmap" data-tr="Yol Haritası" data-en="Roadmap">Yol Haritası</a><a class="b4b-wide" href="#contact" data-tr="İletişim" data-en="Contact">İletişim</a><a class="btn" href="https://agent.bed4book.com/app/" data-tr="B2B Giriş" data-en="B2B Login">B2B Giriş</a></nav></div></header><main><section id="marketplace" class="v2-shell"><div class="wrap"><div class="v2-head"><div class="eyebrow" data-tr="GLOBAL SEYAHAT PAZARYERİ" data-en="GLOBAL TRAVEL MARKETPLACE">GLOBAL SEYAHAT PAZARYERİ</div><div class="v2-langs" aria-label="Language"><button type="button" data-lang="tr" aria-pressed="true">TR</button><button type="button" data-lang="en" aria-pressed="false">EN</button></div></div><div class="v2-hero"><div><h2 data-tr="Ürün, teknoloji ve satış desteği <span>tek platformda.</span>" data-en="Product, technology and sales support <span>in one platform.</span>">Ürün, teknoloji ve satış desteği <span>tek platformda.</span></h2><p data-tr="Otel, uçuş, transfer ve tur ürünlerinizi tek yerden yönetin. Talebinizi yazın, agent işlemi hazırlasın. Siz onaylayın, BED4BOOK işi yapsın." data-en="Manage hotels, flights, transfers and tours in one place. Write your request and let the agent prepare the action. You approve, BED4BOOK does the work.">Otel, uçuş, transfer ve tur ürünlerinizi tek yerden yönetin. Talebinizi yazın, agent işlemi hazırlasın. Siz onaylayın, BED4BOOK işi yapsın.</p><div class="actions"><a class="btn" href="https://agent.bed4book.com/app/" data-tr="B2B Giriş" data-en="B2B Login">B2B Giriş</a><a class="btn alt" href="#v2-solutions" data-tr="Platformu Keşfet" data-en="Explore Platform">Platformu Keşfet</a></div><a class="b4b-next" href="#roadmap" data-tr="Pilot hedefi · Aralık 2026" data-en="Pilot target · December 2026">Pilot hedefi · Aralık 2026</a></div><div class="v3-globe-wrap"><div class="v3-globe"><svg class="b4b-map-fallback" viewBox="0 0 360 170" aria-hidden="true"></svg><div class="b4b-webgl-globe" role="img" aria-label="Türkiye’den dünyaya temsili bağlantıları gösteren etkileşimli üç boyutlu küre"></div></div><div class="b4b-earth-controls b4b-options"><button type="button" disabled data-globe-toggle data-tr="Dönüşü durdur" data-en="Pause rotation">Dönüşü durdur</button><a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/" target="_blank" rel="noopener noreferrer" data-earth-credit hidden>NASA Blue Marble</a></div></div></div></div></section><div class="v2-ribbon"></div>
@@ -251,107 +229,119 @@ header>.wrap.nav{z-index:1}
 </script><script id="b4b-site-reactions">
 (() => {
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
-  const states=new Map();
   const mapSelector='.b4b-webgl-globe,.v3-map-glass';
-  const surfaces=document.querySelectorAll('header,main > section,main > .v2-ribbon,footer,'+mapSelector);
-  for(const surface of surfaces){
-    const light=document.createElement('span');
-    const mapSurface=surface.matches(mapSelector);
-    light.className=mapSurface?'b4b-site-light b4b-map-light':'b4b-site-light';
-    light.setAttribute('aria-hidden','true');
-    surface.classList.add('b4b-site-reactive');
-    surface.append(light);
-    states.set(surface,{light,mapSurface,opacity:0,x:0,y:0,trailX:0,trailY:0});
-  }
+  const selector='header,main > section,main > .v2-ribbon,footer,'+mapSelector;
+  document.querySelectorAll(selector).forEach(surface=>surface.classList.add('b4b-site-reactive'));
   document.querySelectorAll('main .v2-glass,main .v2-flow-step').forEach(card=>card.setAttribute('data-reactive',''));
 
-  let active=null,frame=0,latest=null,dirty=false,touchUntil=0,energy=0,previousTime=0;
-  const lerp=(from,to,amount)=>from+(to-from)*amount;
-  function move(target,x,y) {
-    const surface=target?.closest('.b4b-site-reactive');
-    const state=states.get(surface);
-    active=state??null;
-    if(!state)return;
+  const layers=new WeakMap(),active=new Set();
+  const lifetime=780,spacing=9,delay=56;
+  let last=null,frame=0;
+
+  function layerFor(surface) {
+    let layer=layers.get(surface);
+    if(layer)return layer;
+    const canvas=document.createElement('canvas');
+    const map=surface.matches(mapSelector);
+    canvas.className=map?'b4b-water-wake b4b-map-wake':'b4b-water-wake';
+    canvas.setAttribute('aria-hidden','true');
+    surface.append(canvas);
+    layer={canvas,ctx:canvas.getContext('2d'),surface,map,waves:[]};
+    layers.set(surface,layer);
+    return layer;
+  }
+
+  function flow(e) {
+    if(motion.matches)return;
+    const surface=e.target.closest?.('.b4b-site-reactive');
+    if(!surface){last=null;return;}
     const bounds=surface.getBoundingClientRect();
-    state.x=x-bounds.left;
-    state.y=y-bounds.top;
-    if(state.opacity<.02){
-      state.opacity=.14;
-      state.trailX=state.x;
-      state.trailY=state.y;
+    const point={surface,x:e.clientX,y:e.clientY,at:performance.now()};
+    if(!last||last.surface!==surface||point.at-last.at>240){last=point;return;}
+    const dx=point.x-last.x,dy=point.y-last.y,distance=Math.hypot(dx,dy);
+    if(distance<spacing)return;
+    if(distance>220){last=point;return;}
+    const layer=layerFor(surface),segments=Math.ceil(distance/spacing);
+    const nx=-dy/distance,ny=dx/distance;
+    for(let i=0;i<segments;i++){
+      const u=i/segments,v=(i+1)/segments;
+      layer.waves.push({
+        ax:last.x-bounds.left+dx*u,ay:last.y-bounds.top+dy*u,
+        bx:last.x-bounds.left+dx*v,by:last.y-bounds.top+dy*v,
+        nx,ny,at:point.at-(1-v)*45,
+        shift:(point.x+point.y)*.022
+      });
     }
-    const card=target.closest('[data-reactive]');
-    if(card){
-      const b=card.getBoundingClientRect();
-      card.style.setProperty('--hit-x',100*(x-b.left)/b.width+'%');
-      card.style.setProperty('--hit-y',100*(y-b.top)/b.height+'%');
+    if(layer.waves.length>110)layer.waves.splice(0,layer.waves.length-110);
+    active.add(layer);
+    last=point;
+    if(!frame)frame=requestAnimationFrame(draw);
+  }
+
+  function drawWave(ctx,wave,age,map) {
+    const fade=Math.min(1,age/110)*(1-age/(lifetime-delay))**1.65;
+    const growth=1-Math.exp(-age/280);
+    const spread=(map?12:26)*growth;
+    const drift=3*Math.sin(wave.shift+age/145)*growth;
+    const bend=1.8+growth*(map?2:4);
+    const {ax,ay,bx,by,nx,ny}=wave;
+    const mx=(ax+bx)*.5,my=(ay+by)*.5;
+    // Only paint the wake behind the path. The leading cursor has no marker.
+    for(const side of [-1,1]){
+      const edge=side*spread+drift;
+      ctx.beginPath();
+      ctx.moveTo(ax+nx*edge,ay+ny*edge);
+      ctx.quadraticCurveTo(mx+nx*(edge+side*bend),my+ny*(edge+side*bend),bx+nx*edge,by+ny*edge);
+      ctx.lineWidth=map?3.0:5.5;
+      ctx.strokeStyle='rgba(102,14,40,'+(fade*.19)+')';
+      ctx.stroke();
+      ctx.lineWidth=map?.8:1.2;
+      ctx.strokeStyle='rgba(247,77,109,'+(fade*(map?.45:.60))+')';
+      ctx.stroke();
     }
   }
-  function animate(now){
+
+  function draw(now) {
     frame=0;
-    if(motion.matches)return;
-    if(latest?.touch&&now>touchUntil){latest=null;active=null;}
-    if(latest&&dirty){
-      dirty=false;
-      const target=document.elementFromPoint(latest.x,latest.y);
-      move(target,latest.x,latest.y);
-    }
-    const elapsed=previousTime ? Math.min(48,now-previousTime) : 16;
-    previousTime=now;
-    const follow=1-Math.exp(-elapsed/92),trail=1-Math.exp(-elapsed/82);
-    energy*=Math.exp(-elapsed/360);
-    let visible=false;
-    for(const state of states.values()){
-      const isActive=state===active;
-      if(!isActive&&state.opacity===0)continue;
-      state.opacity=lerp(state.opacity,isActive ? .78+.09*Math.sin(now/620)+energy*.3 : 0,follow);
-      if(!isActive&&state.opacity<.008)state.opacity=0;
-      state.light.style.opacity=String(Math.min(1,state.opacity));
-      if(!state.opacity)continue;
-      visible=true;
-      state.light.style.setProperty('--light-x',state.x.toFixed(1)+'px');
-      state.light.style.setProperty('--light-y',state.y.toFixed(1)+'px');
-      if(!state.mapSurface){
-        // Keep the afterglow close to the cursor, even on large jumps.
-        state.trailX=state.x+Math.max(-12,Math.min(12,lerp(state.trailX,state.x,trail)-state.x));
-        state.trailY=state.y+Math.max(-12,Math.min(12,lerp(state.trailY,state.y,trail)-state.y));
-        state.light.style.setProperty('--trail-x',state.trailX.toFixed(1)+'px');
-        state.light.style.setProperty('--trail-y',state.trailY.toFixed(1)+'px');
+    for(const layer of active){
+      const {canvas,ctx,surface,map}=layer;
+      layer.waves=layer.waves.filter(w=>now-w.at<lifetime);
+      if(!layer.waves.length||!surface.clientWidth||!surface.clientHeight){
+        canvas.width=canvas.height=0;
+        layer.waves=[];
+        active.delete(layer);
+        continue;
+      }
+      const scale=Math.min(devicePixelRatio||1,1.5);
+      const w=Math.round(surface.clientWidth*scale),h=Math.round(surface.clientHeight*scale);
+      if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+      ctx.setTransform(scale,0,0,scale,0,0);
+      ctx.clearRect(0,0,w/scale,h/scale);
+      ctx.lineCap='round';
+      for(const wave of layer.waves){
+        const age=now-wave.at-delay;
+        if(age>0)drawWave(ctx,wave,age,map);
       }
     }
-    if(visible||active||latest?.touch)start();
+    if(active.size)frame=requestAnimationFrame(draw);
   }
-  function start(){if(!frame&&!motion.matches)frame=requestAnimationFrame(animate);}
-  function clear(){latest=null;active=null;start();}
-  document.addEventListener('pointermove',event=>{
-    if(motion.matches||event.pointerType==='touch')return;
-    latest={x:event.clientX,y:event.clientY,touch:false};
-    dirty=true;
-    start();
-  },{passive:true});
-  document.addEventListener('pointerdown',event=>{
-    if(motion.matches)return;
-    const touch=event.pointerType==='touch';
-    if(touch)touchUntil=performance.now()+680;
-    latest={x:event.clientX,y:event.clientY,touch};
-    dirty=true;
-    energy=1;
-    start();
-  },{passive:true});
-  document.documentElement.addEventListener('pointerleave',clear);
-  document.addEventListener('pointercancel',clear,{passive:true});
-  window.addEventListener('blur',clear);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();});
-  window.addEventListener('scroll',()=>{if(latest){dirty=true;start();}},{passive:true});
-  window.addEventListener('hashchange',()=>{if(latest){dirty=true;start();}});
-  motion.addEventListener('change',()=>{
-    if(!motion.matches){start();return;}
+
+  function clearInput(){last=null;}
+  function stop(){
+    clearInput();
     cancelAnimationFrame(frame);
     frame=0;
-    latest=active=null;
-    energy=0;
-    for(const state of states.values()){state.opacity=0;state.light.style.opacity='0';}
-  });
+    for(const layer of active){layer.canvas.width=layer.canvas.height=0;layer.waves=[];}
+    active.clear();
+  }
+  document.addEventListener('pointermove',flow,{passive:true});
+  document.addEventListener('pointerdown',clearInput,{passive:true});
+  document.documentElement.addEventListener('pointerleave',clearInput);
+  document.addEventListener('pointercancel',clearInput,{passive:true});
+  window.addEventListener('scroll',stop,{passive:true});
+  window.addEventListener('hashchange',stop);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+  motion.addEventListener('change',()=>{if(motion.matches)stop();});
 })();
 </script><script id="b4b-header-wave">
 (() => {
