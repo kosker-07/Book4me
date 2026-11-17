@@ -208,6 +208,13 @@ test("S1-042c a new contract version needs its own signatures; old ones stay on 
   assert.equal(v2.status, 201);
   assert.equal(v2.body.version, 2);
 
+  // Saving v2 alone must drop the gates: v1 was signed by both sides, v2 by nobody (S1-042c).
+  const gatesAfterSave = (await db.query(
+    "SELECT contract_signed_bed4book, contract_signed_dmc, panel_open FROM dmc_onboarding WHERE agency_id=$1", [agencyId])).rows[0];
+  assert.equal(gatesAfterSave.contract_signed_bed4book, false, "an unsigned v2 must not inherit v1's BED4BOOK signature");
+  assert.equal(gatesAfterSave.contract_signed_dmc, false, "an unsigned v2 must not inherit v1's DMC signature");
+  assert.equal(gatesAfterSave.panel_open, false);
+
   const signatureList = await req(`/api/operator/dmcs/${agencyId}/signatures`, admin);
   assert.equal(signatureList.status, 200);
   assert.equal(signatureList.body.length, 2);

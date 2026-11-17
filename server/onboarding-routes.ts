@@ -166,6 +166,7 @@ onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("s
        contract.extraTerms, contract.paymentTerms, req.auth!.sub]);
     const row = (await client.query("SELECT * FROM dmc_contracts WHERE id=$1", [id])).rows[0];
     const after = contractJson(row);
+    await syncSignatureGates(client, agencyId); // new version starts unsigned: gates follow the latest version (S1-042c)
 
     await audit(client, req.auth!.sub, agencyId, "dmc.contract.saved", "dmc_contract", id,
       { targetAgencyId: agencyId, before: prev.rows[0] ? contractJson(prev.rows[0]) : null, after });
