@@ -190,6 +190,9 @@ M.push({ id: "M61", what: "Oversell kill-check removed: allotment guard accepts 
 M.push({ id: "M62", what: "Drop agent id format guard (raw path parameter reaches the update)", expect: ["AP8"], tests: ["tests/server/ai-center.integration.test.ts"], edits: [["server/ai/center-routes.ts",
   '  if (!AGENT_ID_RE.test(String(req.params.id))) return res.status(400).json({ error: "INVALID_INPUT" });',
   '  /* guard removed */']] });
+M.push({ id: "M63", what: "BED4BOOK service fee becomes a fixed 2 % instead of the DMC's own rate", expect: ["S1-100", "S1-101"], tests: ["tests/server/commercial-terms.integration.test.ts"], edits: [["server/pricing.ts",
+  '  return nightlySellMinor(netMinor, { type: "percent", value: String(milli / 1000) }, digits) - netMinor;',
+  '  return nightlySellMinor(netMinor, { type: "percent", value: "2" }, digits) - netMinor;']] });
 M.push({ id: "M64", what: "S1-113 intervention gate bypassed for one action (takeover)", expect: ["S1-113a"],
   tests: ["tests/server/booking-intervention.integration.test.ts"], edits: [["server/permissions.ts",
   "  return i.grants[i.action] === true;",
