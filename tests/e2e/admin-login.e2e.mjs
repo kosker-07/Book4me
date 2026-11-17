@@ -40,7 +40,8 @@ async function signIn(page, email, password) {
 
 async function run(name, contextOptions, body, allowConsole) {
   const browser = await chromium.launch();
-  const context = await browser.newContext(contextOptions);
+  // J20 / S1-072: the UI follows the browser language; these assertions are Turkish, so run in tr-TR.
+  const context = await browser.newContext({ locale: "tr-TR", ...contextOptions });
   const page = await context.newPage();
   const errors = watchErrors(page, allowConsole);
   try {

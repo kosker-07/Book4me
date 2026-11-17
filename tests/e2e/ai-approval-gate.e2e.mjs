@@ -30,7 +30,7 @@ const signIn = async (page, email, password) => {
 
 const browser = await chromium.launch();
 try {
-  const admin = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const admin = await browser.newContext({ locale: "tr-TR", viewport: { width: 1280, height: 900 } });
   const adminPage = await admin.newPage();
   await signIn(adminPage, EMAIL, PASSWORD);
 
@@ -53,7 +53,7 @@ try {
   await admin.close();
 
   const run = async (name, email, password) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const context = await browser.newContext({ locale: "tr-TR", viewport: { width: 1280, height: 900 } });
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", e => errors.push("pageerror: " + e.message));
@@ -93,10 +93,10 @@ try {
 
   // 2) Negative role: a DMC user must not see the AI Center entry at all.
   const dmcEmail = `e2e-dmc-${randomUUID().slice(0, 8)}@test.local`;
-  const dmcContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const dmcContext = await browser.newContext({ locale: "tr-TR", viewport: { width: 1280, height: 900 } });
   const dmcPage = await dmcContext.newPage();
   try {
-    const adminCtx = await browser.newContext();
+    const adminCtx = await browser.newContext({ locale: "tr-TR" });
     const adminPage = await adminCtx.newPage();
     await signIn(adminPage, EMAIL, PASSWORD);
     const dmcUser = await adminPage.evaluate(async (email) => {
