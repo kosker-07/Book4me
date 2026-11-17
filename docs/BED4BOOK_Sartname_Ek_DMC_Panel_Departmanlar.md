@@ -172,3 +172,15 @@ Bu görev **yalnızca bu ek Markdown dosyasını ve mevcut Rebooking/RateRelay �
 **Kabul testi taslak kimlikleri:** `S1-AICOST-01` metering; `S1-AICOST-02` gider görünümü; `S1-AICOST-03` üst sınır. Kalıcı numaralar bekleniyor.
 
 **Bu dört bölüm şartname hazırlığıdır, implementasyon yetkisi değildir.** Sahibi tarafından karara bağlanmamış alanlar kodlanmaz. Bu PR yalnız doküman değiştirir.
+
+## S1.20 Kişisel AI asistanı (owner kararı, 18 Kasım 2026)
+**Kapsam:** Her kullanıcıya kendine ait bir AI asistanı tanımlanabilir. Asistan yalnız kullanıcının kendi işiyle ilgili bölümlerde analiz yapar ve kullanıcının verdiği görevleri yürütür.
+**Kurallar:**
+- **Asistan kullanıcının yetkisini asla aşamaz.** Kullanıcı adına çalışır ve her istekte aynı yetki motorundan geçer (sözleşme ∩ paket ∩ rol/departman ∩ kullanıcı izni ∩ operatör anahtarı, S1.7). Kullanıcının göremediği ekranı, kaydı ve veriyi asistan da göremez.
+- Asistana kullanıcının yetkisinin tamamı değil, bir alt kümesi verilebilir: yalnız okuma/analiz, okuma + taslak, okuma + onaylı işlem.
+- **Kim tanımlar:** Operatörün yetkili kişisi operatör kullanıcıları için asistanı açar ve kapatır. DMC yöneticisi kendi operasyonunu yönetir: operatörün o DMC'ye açtığı kapsam ve kota içinde kendi kullanıcılarına asistan açar ve kapatır. DMC kotayı ve kapsamı aşamaz.
+- **Fiyatlandırma operatöre aittir.** Asistan hizmetinin DMC'ye satış fiyatını ve kotasını operatör belirler (S2 AI hizmeti fiyat politikası; ücretsiz model ve BYOK yok).
+- **Kayıt değiştiren işlemler:** Asistan hazırlar, kullanıcı onaylar. Zarar ettiren işlem owner onayına düşer (yönetim asistanı kararı, 16 Kasım).
+- Her asistan işlemi audit'e "asistan üzerinden, kullanıcı X adına" olarak yazılır. Kullanıcı başına AI maliyeti ölçülür ve Giderler'de görünür (S1.19).
+- Tenant ve kullanıcı izolasyonu: Asistan başka kullanıcının konuşmasını, verisini veya asistanını göremez; başka DMC'nin kaydı "yok" gibi 404 döner.
+**Test ID:** S1-170 asistan yalnız kullanıcının etkili yetkisi içindeki ekran/kayda erişir; S1-171 asistan kapsamı kullanıcının alt kümesi olarak sınırlanır (okuma-only asistan yazamaz); S1-172 yalnız operatör yetkilisi operatör kullanıcılarına asistan açar/kapatır; S1-173 DMC yöneticisi yalnız kendi kullanıcılarına ve operatörün verdiği kota/kapsam içinde asistan açar, aşım reddedilir; S1-174 kayıt değiştiren işlem kullanıcı onayı olmadan uygulanmaz, zarar ettiren işlem owner onayına düşer; S1-175 her asistan işlemi audit'te asistan + kullanıcı ile görünür ve maliyet kullanıcı başına ölçülür; S1-176 başka kullanıcının/DMC'nin verisi ve konuşmaları asistana kapalı (404).

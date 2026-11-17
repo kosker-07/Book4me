@@ -46,6 +46,14 @@ Transfer + routes with flight times (S1-090) · tours · guiding: guide products
 
 ### Phase 8 — Flight (S1.9): net-fare tickets behind the per-DMC toggle (S1-093)
 
+### Phase 8b — Personal AI assistant (S1.20 — owner decision 18 Nov 2026)
+Depends on the Phase 1 permission engine (F1) and the S2 AI router. Starts after the BACKLOG FIRST list is empty.
+- **AI1** Assistant acts as the user through the same permission engine; scope can be a subset (read / read+draft / read+approved action) (S1-170, S1-171)
+- **AI2** Who enables: operator admin for operator users; DMC admin for its own users within the operator-set quota and scope; operator sets pricing (S1-172, S1-173)
+- **AI3** Changes need user approval; loss-making actions go to the owner (S1-174)
+- **AI4** Audit "via assistant, on behalf of user X" + per-user AI cost in Giderler (S1-175)
+- **AI5** User and tenant isolation (S1-176)
+
 ### Phase 9 — Privacy and production (S1.12, PRODUCTION_READINESS)
 KVKK/GDPR retention, anonymisation, masking (S1-120, S1-121) · production environment · PITR + backups + restore drill (S1-125) · go-live gates
 
