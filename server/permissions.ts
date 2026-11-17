@@ -77,3 +77,30 @@ SELECT m.module AS module,
 export const SUPPORT_PERMISSION = "operator_support";
 export const canSupportDmc = (role: string, allowed: boolean) =>
   (role === "system_admin" || role === "back_office") && allowed;
+
+// ---------------------------------------------------------------------------------------------
+// S1.11 / S1-113: booking intervention rights. Each of the four actions is a separate per-user grant;
+// the operator role alone never authorises one. Fail-closed: no row, or a false row, means "no".
+// ---------------------------------------------------------------------------------------------
+export const INTERVENTION_ACTIONS = ["takeover", "price_correction", "penalty_waiver", "supplier_change"] as const;
+export type InterventionAction = (typeof INTERVENTION_ACTIONS)[number];
+
+export const isInterventionAction = (action: string): action is InterventionAction =>
+  (INTERVENTION_ACTIONS as readonly string[]).includes(action);
+
+export interface InterventionInputs {
+  role: string;
+  action: string;
+  /** Explicit rows for this user: action → granted. A missing action is a denial. */
+  grants: Readonly<Record<string, boolean>>;
+}
+
+/** One intervention action for one user. Only an operator role may hold these grants (S1.11). */
+export function canIntervene(i: InterventionInputs): boolean {
+  if (i.role !== "system_admin" && i.role !== "back_office") return false;
+  if (!isInterventionAction(i.action)) return false;
+  return i.grants[i.action] === true;
+}
+
+/** Grant rows for one user, read on every request like the module matrix (S1-053). */
+export const INTERVENTION_SQL = "SELECT action, granted FROM user_intervention_permissions WHERE user_id = $1";

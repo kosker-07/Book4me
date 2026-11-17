@@ -190,6 +190,10 @@ M.push({ id: "M61", what: "Oversell kill-check removed: allotment guard accepts 
 M.push({ id: "M62", what: "Drop agent id format guard (raw path parameter reaches the update)", expect: ["AP8"], tests: ["tests/server/ai-center.integration.test.ts"], edits: [["server/ai/center-routes.ts",
   '  if (!AGENT_ID_RE.test(String(req.params.id))) return res.status(400).json({ error: "INVALID_INPUT" });',
   '  /* guard removed */']] });
+M.push({ id: "M64", what: "S1-113 intervention gate bypassed for one action (takeover)", expect: ["S1-113a"],
+  tests: ["tests/server/booking-intervention.integration.test.ts"], edits: [["server/permissions.ts",
+  "  return i.grants[i.action] === true;",
+  "  return i.action === \"takeover\" || i.grants[i.action] === true;"]] });
 
 M.push({ id: "M65", what: "Scope subset check dropped: a contract may name services outside the four the spec allows", expect: ["S1-041b"], tests: ["tests/server/dmc-contract.integration.test.ts"], edits: [["server/onboarding-routes.ts",
   '  else if (services.some((s: string) => !(SERVICES as readonly string[]).includes(s))) fields.services = "UNKNOWN_SERVICE";',
@@ -232,6 +236,7 @@ const TEST_FILES = {
   M59:["tests/server/f7-support-mode.integration.test.ts"],
   M60:["tests/server/dmc-onboarding.integration.test.ts"],
   M62:["tests/server/ai-center.integration.test.ts"],
+  M64:["tests/server/booking-intervention.integration.test.ts"],
   M65:["tests/server/dmc-contract.integration.test.ts"]
 };
 for (const m of M) {
