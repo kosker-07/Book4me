@@ -245,27 +245,53 @@ test("S1-101 operator fee on DMC A leaves DMC B at 0 % and snapshots A's new rat
   assert.deepEqual(await termsOf(w.t.admin, w.dmc.b), { fee: 0, markup: 0 }, "DMC B terms untouched");
 });
 
-// S1-101b — the BED4BOOK fee is operator-only and one DMC never reaches another DMC's commercial terms:
-// every non-operator attempt is refused, nothing is written and nothing is audited.
-test("S1-101b non-operator roles cannot change another DMC's fee or markup", { skip }, async () => {
+// S1-101b — an invalid value is refused by the operator route itself: negative, above 100 %, and a
+// non-number are all 400, and the read-back shows the old values with no new audit row.
+test("S1-101b operator rejects negative, above-100 % and non-numeric fee/markup values with 400 and no change", { skip }, async () => {
   const w = await seed();
-  const attempts: [string, string, string, Record<string, unknown>][] = [
-    // actor, target, token, body
-    ["DMC A admin", "own fee", w.t.masterA, { platformFeePercent: "3" }],
-    ["DMC B admin", "own fee", w.t.masterB, { platformFeePercent: "3" }],
-    ["DMC A admin", "B's fee", w.t.masterA, { platformFeePercent: "3" }],
-    ["DMC A admin", "B's markup", w.t.masterA, { marketplaceMarkupPercent: "5" }],
-    ["DMC B admin", "A's fee", w.t.masterB, { platformFeePercent: "3" }],
-    ["DMC B admin", "A's markup", w.t.masterB, { marketplaceMarkupPercent: "5" }]
+  const invalid = ["-1", "101", "abc"];
+  for (const field of ["platformFeePercent", "marketplaceMarkupPercent"] as const) {
+    for (const value of invalid) {
+      const mark = await auditMark();
+      const res = await request("PATCH", "/api/admin/agencies/" + w.dmc.a, w.t.admin, { [field]: value });
+      assert.equal(res.status, 400, `${field} ${value} must be 400, got ${res.status} ${JSON.stringify(res.body)}`);
+      assert.deepEqual(await auditRows(mark), [], `${field} ${value} writes no audit row`);
+      assert.deepEqual(await termsOf(w.t.admin, w.dmc.a), { fee: 0, markup: 0 },
+        `${field} ${value} leaves the DMC's terms unchanged`);
+    }
+  }
+  // A mixed body is refused as a whole: the valid half must not be applied.
+  const mark = await auditMark();
+  const mixed = await request("PATCH", "/api/admin/agencies/" + w.dmc.a, w.t.admin,
+    { platformFeePercent: "2", marketplaceMarkupPercent: "abc" });
+  assert.equal(mixed.status, 400, "one bad value rejects the whole PATCH");
+  assert.deepEqual(await termsOf(w.t.admin, w.dmc.a), { fee: 0, markup: 0 }, "no partial write");
+  assert.deepEqual(await auditRows(mark), [], "no audit row for a rejected PATCH");
+});
+
+// S1-101c — the BED4BOOK fee is operator-only and one DMC never reaches another DMC's commercial terms:
+// every non-operator attempt is refused, nothing is written and nothing is audited. A master agency that
+// targets its OWN agency is denied by role (403); a foreign agency id is not in its scope at all, so the
+// route answers 404 and never reveals whether that agency exists.
+test("S1-101c non-operator roles cannot change another DMC's fee or markup", { skip }, async () => {
+  const w = await seed();
+  const attempts: [string, string, string, Record<string, unknown>, number][] = [
+    // actor, what, token, body, expected status
+    ["DMC A admin", "own fee", w.t.masterA, { platformFeePercent: "3" }, 403],
+    ["DMC B admin", "own fee", w.t.masterB, { platformFeePercent: "3" }, 403],
+    ["DMC A admin", "B's fee", w.t.masterA, { platformFeePercent: "3" }, 404],
+    ["DMC A admin", "B's markup", w.t.masterA, { marketplaceMarkupPercent: "5" }, 404],
+    ["DMC B admin", "A's fee", w.t.masterB, { platformFeePercent: "3" }, 404],
+    ["DMC B admin", "A's markup", w.t.masterB, { marketplaceMarkupPercent: "5" }, 404]
   ];
-  for (const [actor, what, token, body] of attempts) {
+  for (const [actor, what, token, body, expected] of attempts) {
     const target = actor === "DMC A admin"
       ? (what.startsWith("B's") ? w.dmc.b : w.dmc.a)
       : (what.startsWith("A's") ? w.dmc.a : w.dmc.b);
     const mark = await auditMark();
     const res = await request("PATCH", "/api/admin/agencies/" + target, token, body);
-    assert.equal(res.status === 403 || res.status === 404, true,
-      `${actor} changing ${what} must be refused, got ${res.status}`);
+    assert.equal(res.status, expected,
+      `${actor} changing ${what} must be refused with ${expected}, got ${res.status} ${JSON.stringify(res.body)}`);
     assert.deepEqual(await auditRows(mark), [], `${actor} ${what} refusal writes no audit row`);
   }
   // A sub-agency cannot reach agency management at all.
