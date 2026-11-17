@@ -206,6 +206,9 @@ M.push({ id: "M67", what: "Next-version conflict retry removed: concurrent contr
   'if (error?.code === "23505" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;',
   'if (false) continue;']] });
 
+M.push({ id: "M69", what: "Default DMC payment date off by one day (check-out +13 instead of +14)", expect: ["S1-102a"], tests: ["tests/server/payment-schedule.test.ts"], edits: [["server/payment-schedule.ts",
+  "  const base = parseCheckOut(checkOut) + 14 * DAY_MS;",
+  "  const base = parseCheckOut(checkOut) + 13 * DAY_MS;"]] });
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
