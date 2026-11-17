@@ -213,6 +213,10 @@ M.push({ id: "M75", what: "S1.11 minimum query length guard dropped (blank searc
 M.push({ id: "M76", what: "S1.11 result cap dropped: limit from the client is used unchecked", expect: ["S1-110c"],
   tests: ["tests/server/global-search.integration.test.ts"], edits: [["server/workspace-routes.ts",
   "Math.min(Math.floor(requested), MAX_LIMIT)", "Math.floor(requested)"]] });
+
+M.push({ id: "M69", what: "Default DMC payment date off by one day (check-out +13 instead of +14)", expect: ["S1-102a"], tests: ["tests/server/payment-schedule.test.ts"], edits: [["server/payment-schedule.ts",
+  "  const base = parseCheckOut(checkOut) + 14 * DAY_MS;",
+  "  const base = parseCheckOut(checkOut) + 13 * DAY_MS;"]] });
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
