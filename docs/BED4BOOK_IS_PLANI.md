@@ -53,6 +53,7 @@ Depends on the Phase 1 permission engine (F1) and the S2 AI router. Starts after
 - **AI3** Changes need user approval; loss-making actions go to the owner (S1-174)
 - **AI4** Audit "via assistant, on behalf of user X" + per-user AI cost in Giderler (S1-175)
 - **AI5** User and tenant isolation (S1-176)
+- **AI6** Development request box: assistant uses existing tools only; a new capability opens a request → operator decides → docs PR (R1) → developer task; assistant never tasks the developer agent directly; request reporting (S1-177)
 
 ### Phase 9 — Privacy and production (S1.12, PRODUCTION_READINESS)
 KVKK/GDPR retention, anonymisation, masking (S1-120, S1-121) · production environment · PITR + backups + restore drill (S1-125) · go-live gates
