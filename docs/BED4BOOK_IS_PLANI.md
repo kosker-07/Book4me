@@ -1,7 +1,7 @@
 ## [CLAUDE][TECH LEAD] MASTER WORK PLAN v1 — binding (owner-approved, 15 Nov 2026)
 
 ### Binding rules (no exceptions)
-- **R1 — Spec boundary:** work only from these documents: `BED4BOOK_Proje_Sartnamesi.md` (incl. the language rule), `BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` (S1), `BED4BOOK_Rebooking_RateRelay_Teknik_Sartname.md`, `PRODUCTION_READINESS.md`. Anything that is not in them is **not built**. If something is missing, the owner decides first, the spec is updated by a docs PR, and only then is the task opened.
+- **R1 — Spec boundary:** work only from these documents: `BED4BOOK_Proje_Sartnamesi.md` (incl. the language rule), `BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` (S1), `BED4BOOK_Rebooking_RateRelay_Teknik_Sartname.md`, `PRODUCTION_READINESS.md`, `BED4BOOK_Sartname_Ek_S4_Entegrasyon.md` (S4, added 18 Nov 2026). Anything that is not in them is **not built**. If something is missing, the owner decides first, the spec is updated by a docs PR, and only then is the task opened.
 - **R2 — Traceability:** every task and PR names its spec section and its test IDs (e.g. `S1.5 / S1-040..047`). A PR without them is rejected.
 - **R3 — Conflicts:** if the demo, old code or an old doc disagrees with the spec, the spec wins. If two specs disagree, stop and ask the owner.
 - **R4 — Unchanged process:** green = exact-head server + mutation + web with 0 skips; merge method `merge`; product-code PRs need Claude ACCEPTED; test/CI/docs PRs may be merged by ChatGPT; `web/app.js` PRs merge one at a time.
@@ -44,7 +44,15 @@ Multi-service orders (hotel + transfer + tour) · intervention rights (S1-113) �
 ### Phase 7 — Operations (S1.9)
 Transfer + routes with flight times (S1-090) · tours · guiding: guide products, guides, assignment, voucher sales open/close, cash box, reports (S1-091) · service suppliers + automatic e-mail (S1-092) · outgoing/incoming messages
 
-### Phase 8 — Flight (S1.9): net-fare tickets behind the per-DMC toggle (S1-093)
+### Phase 8 — Flight package (S1.9, S1.16, S1.17 — owner decisions 18 Nov 2026)
+One sellable package, operator-owned, per-DMC toggle (default off). Starts after the BACKLOG FIRST list is empty. Order:
+- **FL1** Flight contract + net fare: charter block vs scheduled net fare, form + standard Excel template; release and cancellation type set by the loader; DMC upload only with operator permission and mandatory marketplace price (S1-150..154, S1-156, S1-093)
+- **FL2** Upload agent: system code parses, AI only for exceptions with user approval (S1-151)
+- **FL3** Sales: markup chain, PNR, passenger list (S1-155)
+- **FL4** Packages tab: flight → hotel dates → transfer, one price; no automatic change on flight change/cancel (S1-160..162)
+- **FL5** Own analytics: load factor, sales pace, profit per seat, rotation/aircraft profitability → management assistant (S1-158)
+- **FL6** Flight tracking via external API → transfer times + notifications (S1-157); API chosen in this phase
+- **FL7** Competitor flight analysis, separate paid add-on and toggle; credentials vault + audit (S1-159); legal side owner
 
 ### Phase 8b — Personal AI assistant (S1.20 — owner decision 18 Nov 2026)
 Depends on the Phase 1 permission engine (F1) and the S2 AI router. Starts after the BACKLOG FIRST list is empty.
@@ -59,6 +67,19 @@ Depends on the Phase 1 permission engine (F1) and the S2 AI router. Starts after
 KVKK/GDPR retention, anonymisation, masking (S1-120, S1-121) · production environment · PITR + backups + restore drill (S1-125) · go-live gates
 
 ### Phase 10 — Rebooking and RateRelay (S1.13 + RateRelay spec): RR-S1-01..10, S1-130..138. Benchmark = later phase.
+
+### Phase 11 — Integrations (S4 — owner decision 18 Nov 2026)
+Built ready now, connected later: the first supplier and the first API customer are chosen when the commercial deal is set.
+- **IN1** Common adapter contract + mock supplier, timeouts/circuit breaker, call log + credentials vault (S4-001, S4-002, S4-010)
+- **IN2** Hotel matching into the existing grouping + operator review queue (S4-003)
+- **IN3** Net price → our margin chain, supplier hidden, re-price before booking, no open booking on supplier failure (S4-004, S4-005)
+- **OUT1** Outbound API v1: keys, rate limit, sandbox, per-customer products + markup, identity hidden (S4-006, S4-007)
+- **OUT2** Idempotent booking + credit chain for API customers (S4-008, S4-009)
+- **MAP1** Mapping engine: external codes (GIATA/JP), scoring, review queue, sale gate, daily notifications (S4-011..013)
+- **MAP2** Suspicious-mapping detection + crisis flow (freeze, affected bookings, fix, audit) (S4-014, S4-015)
+- **MAP3** Customer-side mapping check for outbound API customers (S4-016)
+- **LOG1** Query log system-wide (no personal data) + demand / lost demand / look-to-book analytics; DMC access = paid add-on (S4-017, S4-018)
+- First real supplier / GDS-NDC flight connection: after the commercial deal (IATA or consolidator is the owner's prerequisite)
 
 ### Later (not v1): PDF/photo OCR (S1-140)
 
