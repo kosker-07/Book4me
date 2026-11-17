@@ -194,6 +194,10 @@ M.push({ id: "M62", what: "Drop agent id format guard (raw path parameter reache
 M.push({ id: "M65", what: "Scope subset check dropped: a contract may name services outside the four the spec allows", expect: ["S1-041b"], tests: ["tests/server/dmc-contract.integration.test.ts"], edits: [["server/onboarding-routes.ts",
   '  else if (services.some((s: string) => !(SERVICES as readonly string[]).includes(s))) fields.services = "UNKNOWN_SERVICE";',
   '  /* scope subset check removed */']] });
+
+M.push({ id: "M71", what: "Credit reject approves the booking instead (ledger posts before approval)", expect: ["S1-034a"], tests: ["tests/server/dmc-credit.integration.test.ts"], edits: [["server/app.ts",
+  'bookingId, to: "rejected", from: ["awaiting_credit_approval"], scopeSql: OWN_SUB.replace("$X", "$4"), scopeParams: [dmcId],',
+  'bookingId, to: "approved", from: ["awaiting_credit_approval"], scopeSql: OWN_SUB.replace("$X", "$4"), scopeParams: [dmcId],']] });
 // CI POLICY v1: explicit test-file ownership. New mutations without a declaration fail closed.
 // Selection-only: which test files a change must touch to pull a mutation into a PR run.
 // Over-inclusion costs shard time; under-inclusion silently loses an anchor.
