@@ -67,6 +67,18 @@ jobs:
         run: npm run db:migrate
       - name: Second runner pass must apply nothing
         run: npm run db:migrate | tee runner2.log && grep -q "no pending migrations" runner2.log
+      - name: Provide PostgreSQL 16 psql client on self-hosted runner
+        shell: bash
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/bin"
+            cat > "$RUNNER_TEMP/bin/psql" <<'SH'
+          #!/usr/bin/env bash
+          exec docker run --rm -i --network host -v "$PWD:$PWD" -w "$PWD" postgres:16-alpine psql "$@"
+          SH
+            chmod +x "$RUNNER_TEMP/bin/psql"
+            echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          fi
       - name: Re-apply migrations after 001 by hand (files must stay re-runnable)
         run: |
           for f in server/migrations/*.sql; do
