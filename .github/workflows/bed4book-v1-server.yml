@@ -15,7 +15,7 @@ on:
       - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
   schedule:
-    - cron: '0 23 * * 0' # weekly full sweep + perf, Sunday 02:00 TRT (owner order 18 Nov: Actions minutes)
+    - cron: '0 23 * * *' # nightly full sweep + perf, 02:00 TRT, on the owner's self-hosted runner (18 Nov)
   workflow_dispatch: {} # manual full sweep (CI-3)
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -36,7 +36,7 @@ concurrency:
 jobs:
   server:
     timeout-minutes: 35
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     services:
       postgres:
         image: postgres:16
@@ -113,7 +113,7 @@ jobs:
     # J6 perf gate (PRODUCTION_READINESS): nightly schedule + manual dispatch only. PR and push runs are unchanged.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     timeout-minutes: 35
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     services:
       postgres:
         image: postgres:16
@@ -146,7 +146,7 @@ jobs:
 
   mutation-plan:
     timeout-minutes: 35
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       count: ${{ steps.plan.outputs.count }}
@@ -203,7 +203,7 @@ jobs:
     # Pushes to base run the server job only; the full sweep runs weekly (schedule) or on demand (owner order 18 Nov).
     if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
     needs: [server, mutation-plan]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     strategy:
       fail-fast: false
       matrix:
@@ -252,7 +252,7 @@ jobs:
     timeout-minutes: 35
     if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
     needs: [server, mutation-plan, mutation]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     steps:
       - name: Reuse server baseline and successful mutation shards
         run: |
