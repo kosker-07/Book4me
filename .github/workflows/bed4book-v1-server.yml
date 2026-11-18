@@ -109,6 +109,41 @@ jobs:
           DATABASE_URL="$BASE/bed4book_perf" npm run db:migrate
           DATABASE_URL="$BASE/bed4book_perf" npx tsx infra/scripts/perf-smoke.ts
 
+  perf:
+    # J6 perf gate (PRODUCTION_READINESS): nightly schedule + manual dispatch only. PR and push runs are unchanged.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 35
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bed4book
+          POSTGRES_PASSWORD: bed4book
+          POSTGRES_DB: bed4book_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bed4book -d bed4book_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SESSION_SECRET: ci-only-session-secret-at-least-32-characters
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: J6 100-concurrent search and booking p95 gate (PostgreSQL 16)
+        run: |
+          BASE="postgres://bed4book:bed4book@localhost:5432"
+          psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_perf100"
+          DATABASE_URL="$BASE/bed4book_perf100" npm run db:migrate
+          DATABASE_URL="$BASE/bed4book_perf100" npx tsx infra/scripts/perf-booking-p95.ts
+
   mutation-plan:
     timeout-minutes: 35
     runs-on: ubuntu-latest
