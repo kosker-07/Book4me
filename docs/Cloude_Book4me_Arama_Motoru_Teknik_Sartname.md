@@ -3,7 +3,7 @@
 - **Belge sürümü:** 1.0
 - **Tarih:** 07.11.2026
 - **Durum:** Bağlayıcı şartname (R1), 18 Kasım 2026'da resmi listeye alındı. **Öncelik:** Bu belge ile S1 (özellikle S1.16, S1.24) veya S4 çelişirse S1 / S4'teki owner kararları geçerlidir.
-- **18 Kasım uyum notları:** (1) Arama kuralları (ikamet ülkesi, en fazla 5 oda, giriş 15:00, 21 gece, kontrat çocuk politikası, ilk sonuç 3–5 sn) S1.24'tedir. (2) Fiyat önbelleği: §7'deki "canlı fiyat için yaş ve geçerlilik sınırları" kuralı S4.7 talebe dayalı önbellekle birlikte uygulanır; rezervasyondan önce kazanan teklif her zaman canlı doğrulanır. (3) Tedarikçi bağlantıları, eşleştirme ve sorgu kayıtları S4'tedir. (4) Rezervasyon anında fiyat değişirse davranış için bkz. "Açık owner kararı" notu (§2.3).
+- **18 Kasım uyum notları:** (1) Arama kuralları (ikamet ülkesi, en fazla 5 oda, giriş 15:00, 21 gece, kontrat çocuk politikası, ilk sonuç 3–5 sn) S1.24'tedir. (2) Fiyat önbelleği: §7'deki "canlı fiyat için yaş ve geçerlilik sınırları" kuralı S4.7 talebe dayalı önbellekle birlikte uygulanır; rezervasyondan önce kazanan teklif her zaman canlı doğrulanır. (3) Tedarikçi bağlantıları, eşleştirme ve sorgu kayıtları S4'tedir. (4) Rezervasyon anında fiyat değişimi: §2.3 owner kararı (yeni fiyat onaya sunulur; müsaitlik yoksa yeni arama).
 - **Depo:** `kosker-07/Book4me`
 - **Kapsam:** B2B otel/DMC arzı, arama, teklif normalizasyonu, tek kazanan fiyatın seçilmesi ve rezervasyon devri
 
@@ -47,7 +47,7 @@ Platformun uzun vadeli hedefi üç ana kabiliyeti birleştirmektir:
 5. Tek en düşük fiyatlı kazananı belirle.
 6. Kullanıcı rezervasyon istediğinde yalnızca kazanan tedarikçide fiyat ve müsaitliği yeniden doğrula.
 7. Yeniden doğrulama başarısızsa otomatik olarak ikinci teklife geçme; işlem başarısız dönsün ve yeni arama yapılmasını iste.
-   - **Açık owner kararı (18 Kasım):** S4.2 "fiyat veya koşul değiştiyse kullanıcıya yeni fiyat gösterilir; onaysız rezervasyon yapılmaz" der; bu belge "başarısız dön, yeni arama iste" der. İkisi de otomatik ikinci teklife geçmeyi ve onaysız rezervasyonu yasaklar; fark yalnız fiyat değişiminde yeni fiyatın onaya sunulup sunulmayacağıdır. Owner karar verene kadar güvenli davranış: başarısız dön ve yeni arama iste.
+   - **Owner kararı (18 Kasım 2026):** Kazanan teklif yeniden doğrulamada **hâlâ müsait ama fiyatı veya koşulu değişmişse**, yeni fiyat ve fark (eski → yeni, değişen koşul) kullanıcıya gösterilir; kullanıcı kısa geçerlilik süresi içinde onaylarsa yalnız bu teklifle rezervasyon yapılır, onaylamazsa işlem iptal olur. **Müsaitlik yoksa** işlem başarısız döner ve yeni arama istenir. Hiçbir durumda başka tedarikçiye / ikinci teklife otomatik geçilmez ve onaysız rezervasyon yapılmaz (S4.2 ile aynı).
 8. Yeniden doğrulama başarılıysa doğrudan kesin rezervasyon talebi gönder.
 9. Rezervasyon ancak tedarikçinin kesin onayıyla oluşturulmuş kabul edilir; tedarikçi onay numarası ve yanıtı kaydedilir.
 

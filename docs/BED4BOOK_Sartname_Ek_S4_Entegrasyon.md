@@ -23,7 +23,7 @@
 - **Otel eşleştirme:** Tedarikçiden gelen otel, mevcut otel gruplama kuralına göre (11 Kasım: aynı otel otomatik gruplanır, en iyi fiyat öne çıkar) bizim otellerle eşleşir. Eşleşmeyen veya şüpheli eşleşme operatör onay kuyruğuna düşer.
 - Tedarikçi fiyatı **net** olarak alınır; satış fiyatı bizim marj/markup zinciriyle oluşur (S1.10). Tedarikçinin kendi tavsiye satış fiyatı kullanılmaz.
 - Dış ürün, operatörün belirlediği DMC/alt acentelere bizim pazar kurallarıyla açılır; tedarikçinin adı alt acenteye gösterilmez.
-- Rezervasyon anında fiyat veya koşul değiştiyse kullanıcıya yeni fiyat gösterilir; onaysız rezervasyon yapılmaz.
+- Rezervasyon anında fiyat veya koşul değiştiyse kullanıcıya yeni fiyat ve fark gösterilir; kısa geçerlilik süresi içinde onaylanırsa rezervasyon yapılır, onaysız rezervasyon yapılmaz. Müsaitlik yoksa işlem başarısız döner ve yeni arama istenir; başka tedarikçiye otomatik geçilmez (owner kararı, 18 Kasım 2026).
 - Dış rezervasyon bizim sistemde normal rezervasyon gibi akar (onay, kredi, defter, voucher); tedarikçi referansı ayrıca saklanır. Tedarikçide başarısız olan rezervasyon bizde açık kalmaz.
 
 **Uçuş tedarikçileri:** GDS (Amadeus, Sabre, Travelport) veya havayolu NDC bağlantısı aynı adapter mantığıyla eklenir. Bilet kesimi IATA akreditasyonu veya konsolidatör anlaşması gerektirir; bu ticari/yasal ön koşul owner'dadır.
