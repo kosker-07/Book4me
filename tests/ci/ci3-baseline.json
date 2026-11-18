@@ -1,0 +1,1282 @@
+[
+ {
+  "id": "M1",
+  "what": "İptal/ret stok iadesini kaldır",
+  "expect": [
+   "11",
+   "12"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/booking-transition.ts",
+    "if (RELEASING.has(opts.to) && CONSUMES_INVENTORY.has(from)) await releaseInventory(client, opts.bookingId);",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M2",
+  "what": "En yüksek fiyatı kazandır",
+  "expect": [
+   "13"
+  ],
+  "unit": [
+   "winner: lowest normalized total"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/rules.test.ts"
+  ],
+  "edits": [
+   [
+    "server/pricing.ts",
+    "if (!cur || o.eurCents < cur.eurCents!",
+    "if (!cur || o.eurCents > cur.eurCents!"
+   ]
+  ]
+ },
+ {
+  "id": "M3",
+  "what": "Kur yoksa 1 kabul et",
+  "expect": [
+   "15b"
+  ],
+  "unit": [
+   "winner: an offer without an exchange rate"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/rules.test.ts"
+  ],
+  "edits": [
+   [
+    "server/pricing.ts",
+    "const rate = c.currency === \"EUR\" ? 1 : eurPerUnit.get(c.currency);",
+    "const rate = c.currency === \"EUR\" ? 1 : (eurPerUnit.get(c.currency) ?? 1);"
+   ]
+  ]
+ },
+ {
+  "id": "M4",
+  "what": "Ana acente iptal engelini kaldır",
+  "expect": [
+   "08"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "if (nextStatus === \"cancelled\" && !isPlatformWide(req.auth!.role)) return res.status(403).json({ error: \"CANCEL_NOT_ALLOWED\" });",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M5",
+  "what": "Back Office'i platform rolünden çıkar",
+  "expect": [
+   "09",
+   "11",
+   "12"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/http.ts",
+    "role === \"system_admin\" || role === \"back_office\";",
+    "role === \"system_admin\";"
+   ]
+  ]
+ },
+ {
+  "id": "M6",
+  "what": "Aramaya envanter UPDATE'i ekle",
+  "expect": [
+   "01"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
+    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
+   ]
+  ]
+ },
+ {
+  "id": "M7",
+  "what": "Stok güncellemesi başarısızsa başka fiyat planına geç",
+  "expect": [
+   "14"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    if (updated.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");",
+    "    if (updated.rowCount !== 1) {\n      const alt = await client.query(`UPDATE inventory_daily SET reserved = reserved + $3 WHERE id = (SELECT id FROM inventory_daily WHERE rate_plan_id <> $1 AND stay_date = $2::date AND allotment - reserved >= $3 ORDER BY price LIMIT 1) RETURNING id, price::text AS price`, [ratePlanId, date, rooms]);\n      if (alt.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");\n      updated.rows[0] = alt.rows[0];\n    }"
+   ],
+   [
+    "server/app.ts",
+    "  if (totalMinor !== expectedTotalMinor) throw httpError(409, \"PRICE_CHANGED\");",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M8",
+  "what": "Sorguya FOR UPDATE ekle",
+  "expect": [
+   "static"
+  ],
+  "unit": [
+   "no explicit row locks"
+  ],
+  "tests": [
+   "tests/server/rules.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "      WHERE s.agency_id = $1 AND s.rate_plan_id = $2 AND s.active`,",
+    "      WHERE s.agency_id = $1 AND s.rate_plan_id = $2 AND s.active FOR UPDATE OF s`,"
+   ]
+  ]
+ },
+ {
+  "id": "M9",
+  "what": "Alt acenteye onaylı rezervasyon iptali aç",
+  "expect": [
+   "11b"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "bookingId, to: \"cancelled\", from: [\"draft\", \"awaiting_credit_approval\", \"pending\"], scopeSql: \"b.agency_id = $4\"",
+    "bookingId, to: \"cancelled\", from: [\"draft\", \"awaiting_credit_approval\", \"pending\", \"approved\"], scopeSql: \"b.agency_id = $4\""
+   ]
+  ]
+ },
+ {
+  "id": "M10",
+  "what": "Telefon doğrulamasını kaldır",
+  "expect": [
+   "17"
+  ],
+  "unit": [
+   "validation: guest fields"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/rules.test.ts"
+  ],
+  "edits": [
+   [
+    "server/validation.ts",
+    "  if (typeof g.phone !== \"string\" || !PHONE_RE.test(g.phone.trim())) errors[\"guest.phone\"] = \"REQUIRED_VALID_PHONE\";",
+    ""
+   ],
+   [
+    "server/validation.ts",
+    "phone: g.phone.trim(),",
+    "phone: String(g.phone ?? \"\").trim(),"
+   ]
+  ]
+ },
+ {
+  "id": "M11",
+  "what": "Draft sırasında stok düş",
+  "expect": [
+   "B1",
+   "B2"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/v1-flows.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "      if (!asDraft && !awaitingApproval) await reserveNights(",
+    "      if (!awaitingApproval) await reserveNights("
+   ]
+  ]
+ },
+ {
+  "id": "M12",
+  "what": "Draft iptalinde stok iadesi yap",
+  "expect": [
+   "B2"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/v1-flows.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/booking-transition.ts",
+    "export const CONSUMES_INVENTORY = new Set([\"pending\", \"approved\"]);",
+    "export const CONSUMES_INVENTORY = new Set([\"draft\", \"pending\", \"approved\"]);"
+   ]
+  ]
+ },
+ {
+  "id": "M13",
+  "what": "Onaysız rezervasyona voucher üret",
+  "expect": [
+   "A2",
+   "A3"
+  ],
+  "tests": [
+   "tests/server/audit-coverage.integration.test.ts",
+   "tests/server/booking.integration.test.ts",
+   "tests/server/v1-flows.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "  if (b.status !== \"approved\") throw httpError(409, \"VOUCHER_REQUIRES_APPROVED_BOOKING\", { status: b.status });",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M14",
+  "what": "Ana acenteye başka otel yönetimi aç",
+  "expect": [
+   "C1"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/dmc-credit.integration.test.ts",
+   "tests/server/v1-flows.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M15",
+  "what": "Giriş kilidini kaldır",
+  "expect": [
+   "D1"
+  ],
+  "tests": [
+   "tests/server/distribution-rules.integration.test.ts",
+   "tests/server/dmc-isolation.integration.test.ts",
+   "tests/server/security.test.ts",
+   "tests/server/v1-flows.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    if (loginThrottled({",
+    "    if (false && loginThrottled({"
+   ]
+  ]
+ },
+ {
+  "id": "M16",
+  "what": "token_version kontrolünü kaldır",
+  "expect": [
+   "D2"
+  ],
+  "tests": [
+   "tests/server/distribution-rules.integration.test.ts",
+   "tests/server/dmc-markup.integration.test.ts",
+   "tests/server/security.test.ts",
+   "tests/server/v1-flows.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/http.ts",
+    "      || (user.agency_id && !user.agency_active) || user.token_version !== (claims.ver ?? 0)) {",
+    "      || (user.agency_id && !user.agency_active)) {"
+   ]
+  ]
+ },
+ {
+  "id": "M17",
+  "what": "Yayın hedefi alt acente şartını kaldır",
+  "expect": [
+   "C2"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/dmc-credit.integration.test.ts",
+   "tests/server/v1-flows.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "  if (!target || target.type !== \"sub\" || !target.active) throw httpError(400, \"TARGET_MUST_BE_ACTIVE_SUB_AGENCY\");",
+    "  if (!target) throw httpError(400, \"TARGET_MUST_BE_ACTIVE_SUB_AGENCY\");"
+   ]
+  ]
+ },
+ {
+  "id": "M18",
+  "what": "Voucher otel adını konumla değiştir",
+  "expect": [
+   "A2"
+  ],
+  "tests": [
+   "tests/server/audit-coverage.integration.test.ts",
+   "tests/server/booking.integration.test.ts",
+   "tests/server/v1-flows.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_name,",
+    "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_location,"
+   ]
+  ]
+ },
+ {
+  "id": "M19",
+  "what": "Uyruk hariç tutma kuralını yok say",
+  "expect": [
+   "N04"
+  ],
+  "unit": [
+   "eligibility: exclusion first"
+  ],
+  "tests": [
+   "tests/server/nationality.integration.test.ts",
+   "tests/server/rules.test.ts"
+  ],
+  "edits": [
+   [
+    "server/eligibility.ts",
+    "  const excluded = rules.filter(r => r.type === \"exclude\" && appliesTo(r, nationality));",
+    "  const excluded: NationalityRule[] = [];"
+   ]
+  ]
+ },
+ {
+  "id": "M20",
+  "what": "Uygun olmayan kontrat aramada yarışsın (başka pazarın fiyatına düşüş)",
+  "expect": [
+   "N05"
+  ],
+  "tests": [
+   "tests/server/nationality.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "        return e.eligible;   // ineligible contracts never compete and are never shown",
+    "        return true;"
+   ]
+  ]
+ },
+ {
+  "id": "M21",
+  "what": "Rezervasyonda uyruk uygunluğunu yeniden kontrol etme",
+  "expect": [
+   "N09",
+   "N16"
+  ],
+  "tests": [
+   "tests/server/nationality.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "  if (!e.eligible) throw httpError(409, \"NATIONALITY_NOT_ELIGIBLE\", { nationalities: e.matches.filter(m => !m.eligible).map(m => m.nationality) });",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M22",
+  "what": "Proforma güncel kurla yeniden çevirsin",
+  "expect": [
+   "N17"
+  ],
+  "tests": [
+   "tests/server/nationality.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "            payment_currency, payment_amount::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit",
+    "            payment_currency, round(total * coalesce((SELECT f.eur_per_unit FROM fx_rates f WHERE f.currency = contract_currency), 1) / payment_eur_per_unit, 2)::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit"
+   ]
+  ]
+ },
+ {
+  "id": "M23",
+  "what": "Rezervasyonda kontrat para birimi kur değişimini kontrol etme",
+  "expect": [
+   "N12"
+  ],
+  "tests": [
+   "tests/server/nationality.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "  if (!contract || contract.historyId !== fxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M24",
+  "what": "Rezervasyonda ödeme para birimi kur değişimini kontrol etme",
+  "expect": [
+   "N12"
+  ],
+  "tests": [
+   "tests/server/nationality.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M25",
+  "what": "Kredi onayı beklerken stok düş",
+  "expect": [
+   "C1"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/dmc-credit.integration.test.ts",
+   "tests/server/v1-flows.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "      if (!asDraft && !awaitingApproval) await reserveNights(",
+    "      if (!asDraft) await reserveNights("
+   ]
+  ]
+ },
+ {
+  "id": "M26",
+  "what": "Otel silme korumasını kaldır (boş olmayan otel silinir)",
+  "expect": [
+   "T13"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/hotel-inventory-verification.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "          AND h.status IN ('draft','inactive')\n          AND NOT EXISTS (SELECT 1 FROM hotel_contracts hc WHERE hc.hotel_id = h.id)\n          AND NOT EXISTS (SELECT 1 FROM inventory_daily i\n                            JOIN rate_plans rp ON rp.id = i.rate_plan_id\n                            JOIN rooms r ON r.id = rp.room_id\n                           WHERE r.hotel_id = h.id)\n          AND NOT EXISTS (SELECT 1 FROM agency_hotel_sales s WHERE s.hotel_id = h.id)\n          AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.hotel_id = h.id)",
+    "          AND h.status IN ('draft','inactive')"
+   ]
+  ]
+ },
+ {
+  "id": "M27",
+  "what": "extra_range toplam gün sınırını kaldır",
+  "expect": [
+   "T05b"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/hotel-inventory-verification.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "  if (totalDays > 400) throw httpError(400, \"DATE_RANGE_TOO_LONG\", { days: totalDays, max: 400 });",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M29",
+  "what": "DMC can read AI runs (operator gate removed)",
+  "expect": [
+   "AP6"
+  ],
+  "tests": [
+   "tests/server/ai-center.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/center-routes.ts",
+    "  if (req.auth?.role !== \"system_admin\" && req.auth?.role !== \"back_office\")",
+    "  if (req.auth?.role === undefined)"
+   ]
+  ]
+ },
+ {
+  "id": "M30",
+  "what": "seller DMC identity reaches the AI model",
+  "expect": [
+   "AG11"
+  ],
+  "tests": [
+   "tests/server/agent-platform.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/tools/platform.ts",
+    "    b.total, b.currency, h.name AS hotel_name, r.name AS room_name, a.name AS agency_name`;",
+    "    b.total, b.currency, h.name AS hotel_name, h.owner_agency_id, r.name AS room_name, a.name AS agency_name`;"
+   ]
+  ]
+ },
+ {
+  "id": "M31",
+  "what": "quote token readable",
+  "expect": [
+   "quotes:"
+  ],
+  "unit": [
+   "quotes: encrypted q3"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/rules.test.ts"
+  ],
+  "edits": [
+   [
+    "server/quotes.ts",
+    "  return `q3.${iv.toString(\"base64url\")}.${encrypted.toString(\"base64url\")}.${cipher.getAuthTag().toString(\"base64url\")}`;",
+    "  return `q2.${Buffer.from(JSON.stringify(payload)).toString(\"base64url\")}.plain`;"
+   ]
+  ]
+ },
+ {
+  "id": "M32",
+  "what": "transient AI provider error is never retried (mail lost)",
+  "expect": [
+   "IN11:"
+  ],
+  "tests": [
+   "tests/server/ai-inbound.integration.test.ts",
+   "tests/server/booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/jobs.ts",
+    "  if(isTransientAiError(error)&&attempts<MAX_AI_JOB_ATTEMPTS){",
+    "  if(false&&attempts<MAX_AI_JOB_ATTEMPTS){"
+   ]
+  ]
+ },
+ {
+  "id": "M34",
+  "what": "Owner notification failure aborts approval",
+  "expect": [
+   "OW5"
+  ],
+  "tests": [
+   "tests/server/ai-owner.integration.test.ts",
+   "tests/server/booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/store.ts",
+    "      } catch (error) {\n        console.error(\"owner notification failed after approval creation\", error);\n      }",
+    "      } catch (error) {\n        throw error;\n      }"
+   ]
+  ]
+ },
+ {
+  "id": "M35",
+  "what": "Owner digest uses hardcoded AI Center fallback",
+  "expect": [
+   "OW6"
+  ],
+  "tests": [
+   "tests/server/ai-owner.integration.test.ts",
+   "tests/server/booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/owner-notify.ts",
+    "const centerUrl=process.env.AI_CENTER_URL?.trim();",
+    "const centerUrl=process.env.AI_CENTER_URL?.trim()||\"https://aget.bed4book.com\";"
+   ]
+  ]
+ },
+ {
+  "id": "M36",
+  "what": "Browser idle expiry not enforced",
+  "expect": [
+   "SI4"
+  ],
+  "tests": [
+   "tests/server/security.test.ts",
+   "tests/server/session-idle.test.ts"
+  ],
+  "edits": [
+   [
+    "server/security.ts",
+    "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : Math.min(nowSec + IDLE_TTL_SECONDS, claims.max);",
+    "const exp = claims.max === undefined ? nowSec + TOKEN_TTL_SECONDS : claims.max;"
+   ]
+  ]
+ },
+ {
+  "id": "M37",
+  "what": "Location filtering after pagination hides matching hotel",
+  "expect": [
+   "J13 pagination filters location before slicing and validates bounds"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "const results = filteredWinners.slice(start, start + limit).map(w => {",
+    "const results = winners.slice(start, start + limit).filter(w => !locationQuery || (byRatePlan.get(w.ratePlanId)!.hotel_name + ' ' + byRatePlan.get(w.ratePlanId)!.location).toLocaleLowerCase('tr').includes(locationQuery)).map(w => {"
+   ]
+  ]
+ },
+ {
+  "id": "M38",
+  "what": "FX cache invalidation disabled",
+  "expect": [
+   "J13 FX cache invalidates after rate update"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/fx-cache.test.ts"
+  ],
+  "edits": [
+   [
+    "server/fx.ts",
+    "export function invalidateFreshRatesCache(): void { cachedRates = null; inflightRates = null; }",
+    "export function invalidateFreshRatesCache(): void { /* stale cache */ }"
+   ]
+  ]
+ },
+ {
+  "id": "M40",
+  "what": "Remove DMC subagency ownership predicate",
+  "expect": [
+   "J16"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/tenant-404-admin-j16c.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/dmc-routes.ts",
+    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2",
+    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"
+   ]
+  ]
+ },
+ {
+  "id": "M42",
+  "what": "Document language validation removed (admin route)",
+  "expect": [
+   "DL1"
+  ],
+  "tests": [
+   "tests/server/document-language.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "  if (b.documentLanguage !== undefined && ![\"en\",\"tr\",\"ar\",\"ru\"].includes(b.documentLanguage))",
+    "  if (false && b.documentLanguage !== undefined && ![\"en\",\"tr\",\"ar\",\"ru\"].includes(b.documentLanguage))"
+   ]
+  ]
+ },
+ {
+  "id": "M43",
+  "what": "Document language validation removed (DMC route)",
+  "expect": [
+   "DL1"
+  ],
+  "tests": [
+   "tests/server/document-language.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/dmc-routes.ts",
+    "if(hasLang&&![\"en\",\"tr\",\"ar\",\"ru\"].includes(body.documentLanguage))throw httpError(400,\"INVALID_DOCUMENT_LANGUAGE\");",
+    "if(false&&hasLang&&![\"en\",\"tr\",\"ar\",\"ru\"].includes(body.documentLanguage))throw httpError(400,\"INVALID_DOCUMENT_LANGUAGE\");"
+   ]
+  ]
+ },
+ {
+  "id": "M44",
+  "what": "docLang ignored in voucher (always en)",
+  "expect": [
+   "DL2"
+  ],
+  "tests": [
+   "tests/server/document-language.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/voucher.ts",
+    "    const lang = docLangOf(v.docLang);",
+    "    const lang = \"en\";"
+   ]
+  ]
+ },
+ {
+  "id": "M45",
+  "what": "docLang ignored in proforma (always en)",
+  "expect": [
+   "DL3"
+  ],
+  "tests": [
+   "tests/server/document-language.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/proforma.ts",
+    "    const lang = docLangOf(p.docLang);",
+    "    const lang = \"en\";"
+   ]
+  ]
+ },
+ {
+  "id": "M46",
+  "what": "Booking detail ownership predicate removed",
+  "expect": [
+   "J16"
+  ],
+  "tests": [
+   "tests/server/tenant-404-admin-j16c.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"b.agency_id = $2\", [req.auth!.agencyId]);",
+    "    const detail = await bookingDetail(uuidParam(req, \"BOOKING_NOT_FOUND\"), \"TRUE\", []);"
+   ]
+  ]
+ },
+ {
+  "id": "M47",
+  "what": "J16c tenant hotel ownership bypass",
+  "expect": [
+   "J16"
+  ],
+  "tests": [
+   "tests/server/tenant-404-admin-j16c.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");",
+    "if (false && !isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");"
+   ]
+  ]
+ },
+ {
+  "id": "M48",
+  "what": "F5 foreign DMC reset bypasses tenant check",
+  "expect": [
+   "F5"
+  ],
+  "tests": [
+   "tests/server/f5-password-reset.integration.test.ts",
+   "tests/server/finance-ledger.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/password-reset-routes.ts",
+    "AND (u.agency_id=$2 OR (a.type='sub' AND a.parent_agency_id=$2))",
+    "AND (u.agency_id IS NOT NULL)"
+   ]
+  ]
+ },
+ {
+  "id": "M49",
+  "what": "F6 DMC audit scope bypass",
+  "expect": [
+   "F6"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/f6-audit.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/audit-read-routes.ts",
+    "actor.role IN ('master_agency','sub_agency') AND (actor.agency_id=$1::uuid OR (own.type='sub' AND own.parent_agency_id=$1::uuid)) AND l.agency_id=actor.agency_id",
+    "TRUE"
+   ]
+  ]
+ },
+ {
+  "id": "M50",
+  "what": "F4 privileged login bypasses TOTP",
+  "expect": [
+   "F4"
+  ],
+  "tests": [
+   "tests/server/f4-totp.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "if (process.env.TOTP_ENFORCE === \"true\" && [\"system_admin\",\"back_office\",\"master_agency\"].includes(user.role)) {",
+    "if (false) {"
+   ]
+  ]
+ },
+ {
+  "id": "M51",
+  "what": "F1 contract scope intersection dropped",
+  "expect": [
+   "F1"
+  ],
+  "tests": [
+   "tests/server/f1-permissions.test.ts",
+   "tests/server/f1-session-revocation.integration.test.ts",
+   "tests/server/finance-ledger.integration.test.ts",
+   "tests/server/phase1-api.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/permissions.ts",
+    "  const inContract = i.contractServices.includes(module);",
+    "  const inContract = true;"
+   ]
+  ]
+ },
+ {
+  "id": "M52",
+  "what": "F2 package module matrix ignored by the resolver",
+  "expect": [
+   "F2"
+  ],
+  "tests": [
+   "tests/server/f2-package-matrix.integration.test.ts",
+   "tests/server/finance-ledger.integration.test.ts",
+   "tests/server/phase1-api.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/permissions.ts",
+    "  return r.in_contract && r.package_enabled && roleAllows && toggleEnabled;",
+    "  return r.in_contract && roleAllows && toggleEnabled;"
+   ]
+  ]
+ },
+ {
+  "id": "M53",
+  "what": "F3 canLoadProducts ignored when patching an alt acente",
+  "expect": [
+   "F3"
+  ],
+  "tests": [
+   "tests/server/booking.integration.test.ts",
+   "tests/server/f3-alt-acente.integration.test.ts",
+   "tests/server/finance-ledger.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/dmc-routes.ts",
+    "can_load_products=CASE WHEN $6::boolean IS NULL THEN can_load_products ELSE $6 END,",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M54",
+  "what": "J24 proforma issued with incomplete issuer data",
+  "expect": [
+   "J24-2",
+   "J24-6"
+  ],
+  "tests": [
+   "tests/server/j24-proforma-issuer.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "  if (missing.length) throw httpError(409, \"PROFORMA_ISSUER_INCOMPLETE\", { missing });",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M55",
+  "what": "Force-password-change guard also blocks sign-out",
+  "expect": [
+   "F5-logout"
+  ],
+  "tests": [
+   "tests/server/f5-password-reset.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/http.ts",
+    " && req.path!==\"/api/auth/logout\"",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M56",
+  "what": "TOTP-gated login audited as a completed login",
+  "expect": [
+   "F4"
+  ],
+  "tests": [
+   "tests/server/f4-totp.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "await audit(pool, user.id, user.agency_id, \"auth.password_verified\", \"user\", user.id);",
+    "await audit(pool, user.id, user.agency_id, \"auth.login\", \"user\", user.id);"
+   ]
+  ]
+ },
+ {
+  "id": "M57",
+  "what": "F1 user grant widens the role template (S1.6 boundary)",
+  "expect": [
+   "F1"
+  ],
+  "tests": [
+   "tests/server/f1-permissions.test.ts",
+   "tests/server/f1-session-revocation.integration.test.ts",
+   "tests/server/finance-ledger.integration.test.ts",
+   "tests/server/phase1-api.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/permissions.ts",
+    "  const roleAllows = inRole;",
+    "  const roleAllows = i.userPermission === true ? true : inRole;"
+   ],
+   [
+    "server/permissions.ts",
+    "  const roleAllows = r.role_allows;",
+    "  const roleAllows = userPermission === true ? true : r.role_allows;"
+   ]
+  ]
+ },
+ {
+  "id": "M58",
+  "what": "Recovery code consume is not atomic (check-then-write)",
+  "expect": [
+   "F4"
+  ],
+  "tests": [
+   "tests/server/f4-totp.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/totp-routes.ts",
+    "    WHERE u.id=$1 AND u.totp_recovery_hashes @> to_jsonb($2::text)\n    RETURNING u.id`,[u.id,digest])).rowCount===1;",
+    "    WHERE u.id=$1 AND (u.totp_recovery_hashes @> to_jsonb($2::text) OR TRUE)\n    RETURNING u.id`,[u.id,digest])).rowCount===1;"
+   ]
+  ]
+ },
+ {
+  "id": "M59",
+  "what": "Expose support operator in a DMC write response",
+  "expect": [
+   "S1-063-3"
+  ],
+  "tests": [
+   "tests/server/f7-support-mode.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/dmc-routes.ts",
+    "import { authenticateSupport } from \"./support-mode\";",
+    "import { authenticateSupport } from \"./support-mode\";\nimport { currentContext } from \"./context\";"
+   ],
+   [
+    "server/dmc-routes.ts",
+    " res.json(result);",
+    " res.json(currentContext()?.supportTenantId ? { ...result, operatorId: req.auth!.sub } : result);"
+   ]
+  ]
+ },
+ {
+  "id": "M60",
+  "what": "O1 onboarding gate removed: a closed DMC panel is reachable",
+  "expect": [
+   "S1-040"
+  ],
+  "tests": [
+   "tests/server/dmc-onboarding.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/http.ts",
+    "    if (session.onboardingPanelClosed && req.auth!.agencyId && req.auth!.role !== \"system_admin\"\n        && !req.path.startsWith(\"/api/operator/\") && req.path !== \"/api/auth/change-password\" && req.path !== \"/api/auth/logout\")\n      return res.status(403).json({ error: \"DMC_PANEL_CLOSED\" });",
+    "    /* gate removed */"
+   ]
+  ]
+ },
+ {
+  "id": "M61",
+  "what": "Oversell kill-check removed: allotment guard accepts any remaining stock",
+  "expect": [
+   "D1"
+  ],
+  "tests": [
+   "tests/server/cross-dmc-concurrency.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3",
+    "        WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= 0"
+   ]
+  ]
+ },
+ {
+  "id": "M62",
+  "what": "Drop agent id format guard (raw path parameter reaches the update)",
+  "expect": [
+   "AP8"
+  ],
+  "tests": [
+   "tests/server/ai-center.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/center-routes.ts",
+    "  if (!AGENT_ID_RE.test(String(req.params.id))) return res.status(400).json({ error: \"INVALID_INPUT\" });",
+    "  /* guard removed */"
+   ]
+  ]
+ },
+ {
+  "id": "M63",
+  "what": "BED4BOOK service fee becomes a fixed 2 % instead of the DMC's own rate",
+  "expect": [
+   "S1-100",
+   "S1-101"
+  ],
+  "tests": [
+   "tests/server/commercial-terms.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/pricing.ts",
+    "  return nightlySellMinor(netMinor, { type: \"percent\", value: String(milli / 1000) }, digits) - netMinor;",
+    "  return nightlySellMinor(netMinor, { type: \"percent\", value: \"2\" }, digits) - netMinor;"
+   ]
+  ]
+ },
+ {
+  "id": "M64",
+  "what": "S1-113 intervention gate bypassed for one action (takeover)",
+  "expect": [
+   "S1-113a"
+  ],
+  "tests": [
+   "tests/server/booking-intervention.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/permissions.ts",
+    "  return i.grants[i.action] === true;",
+    "  return i.action === \"takeover\" || i.grants[i.action] === true;"
+   ]
+  ]
+ },
+ {
+  "id": "M65",
+  "what": "Scope subset check dropped: a contract may name services outside the four the spec allows",
+  "expect": [
+   "S1-041b"
+  ],
+  "tests": [
+   "tests/server/dmc-contract.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "  else if (services.some((s: string) => !(SERVICES as readonly string[]).includes(s))) fields.services = \"UNKNOWN_SERVICE\";",
+    "  /* scope subset check removed */"
+   ]
+  ]
+ },
+ {
+  "id": "M68",
+  "what": "S1.11 search tenant scope dropped: every tenant searches the whole platform",
+  "expect": [
+   "S1-110a",
+   "S1-110b"
+  ],
+  "tests": [
+   "tests/server/global-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/workspace-routes.ts",
+    "  if (isPlatformWide(req.auth!.role)) return { sql: \"true\", params: [] as unknown[] };",
+    "  return { sql: \"true\", params: [] as unknown[] };"
+   ]
+  ]
+ },
+ {
+  "id": "M69",
+  "what": "Default DMC payment date off by one day (check-out +13 instead of +14)",
+  "expect": [
+   "S1-102a"
+  ],
+  "tests": [
+   "tests/server/payment-schedule.test.ts"
+  ],
+  "edits": [
+   [
+    "server/payment-schedule.ts",
+    "  const base = parseCheckOut(checkOut) + 14 * DAY_MS;",
+    "  const base = parseCheckOut(checkOut) + 13 * DAY_MS;"
+   ]
+  ]
+ },
+{
+ "id": "M71",
+ "what": "Credit reject approves the booking instead (ledger posts before approval)",
+ "expect": [
+  "S1-034a"
+ ],
+ "tests": [
+  "tests/server/dmc-credit.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
+   "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
+  ]
+ ]
+},
+ {
+  "id": "M74",
+  "what": "S1.11 master agency scope no longer includes its sub-agencies",
+  "expect": [
+   "S1-110a"
+  ],
+  "tests": [
+   "tests/server/global-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/workspace-routes.ts",
+    "    return { sql: \"(b.agency_id = $3 OR a.parent_agency_id = $3)\", params: [req.auth!.agencyId] as unknown[] };",
+    "    return { sql: \"b.agency_id = $3\", params: [req.auth!.agencyId] as unknown[] };"
+   ]
+  ]
+ },
+ {
+  "id": "M75",
+  "what": "S1.11 minimum query length guard dropped (blank search allowed)",
+  "expect": [
+   "S1-110c"
+  ],
+  "tests": [
+   "tests/server/global-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/workspace-routes.ts",
+    "    if (q.length < MIN_QUERY) throw httpError(400, \"SEARCH_QUERY_TOO_SHORT\");",
+    "    /* length guard removed */"
+   ]
+  ]
+ },
+ {
+  "id": "M76",
+  "what": "S1.11 result cap dropped: limit from the client is used unchecked",
+  "expect": [
+   "S1-110c"
+  ],
+  "tests": [
+   "tests/server/global-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/workspace-routes.ts",
+    "Math.min(Math.floor(requested), MAX_LIMIT)",
+    "Math.floor(requested)"
+   ]
+  ]
+ },
+ {
+  "id": "M66",
+  "what": "Signature version link dropped: the gate follows any signed version, so a v1 acceptance carries onto v2",
+  "expect": [
+   "S1-042c"
+  ],
+  "tests": [
+   "tests/server/dmc-signatures.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)\n            AND s.side = 'dmc')",
+    "          WHERE c.agency_id = $1 AND s.side = 'dmc')"
+   ]
+  ]
+ },
+ {
+  "id": "M67",
+  "what": "Next-version conflict retry removed: concurrent contract saves surface the unique-version violation instead of taking the next version",
+  "expect": [
+   "S1-042d"
+  ],
+  "tests": [
+   "tests/server/dmc-signatures.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "if (error?.code === \"23505\" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;",
+    "if (false) continue;"
+   ]
+  ]
+ },
+ {
+  "id": "M81",
+  "what": "Contract save no longer re-syncs signature gates: an unsigned new version keeps the previous version's contract_signed_* flags",
+  "expect": [
+   "S1-042c"
+  ],
+  "tests": [
+   "tests/server/dmc-signatures.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "    await syncSignatureGates(client, agencyId); // new version starts unsigned: gates follow the latest version (S1-042c)",
+    "    // (mutant) gate sync removed from contract save"
+   ]
+  ]
+ }
+]
