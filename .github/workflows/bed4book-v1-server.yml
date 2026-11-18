@@ -15,7 +15,7 @@ on:
       - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
   schedule:
-    - cron: '0 23 * * *' # 02:00 TRT (UTC+3)
+    - cron: '0 23 * * 0' # weekly full sweep + perf, Sunday 02:00 TRT (owner order 18 Nov: Actions minutes)
   workflow_dispatch: {} # manual full sweep (CI-3)
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -181,7 +181,8 @@ jobs:
           const reason = !isPR ? 'full-sweep:push'
             : ids.length === all.length ? 'full-sweep:harness' : 'affected';
 
-          const n = ids.length === 0 ? 0 : ids.length === all.length ? 10 : Math.min(10, ids.length);
+          // PRs pack affected mutations into at most 4 shards (each shard pays ~3 min setup); full sweeps keep 10.
+          const n = ids.length === 0 ? 0 : ids.length === all.length ? 10 : Math.min(4, ids.length);
           const groups = Array.from({length:n}, (_,i)=>ids.filter((_,j)=>j%n===i));
           const shards = groups.map((g,i)=>({index:i+1,only:g.join(',')}));
 
@@ -199,7 +200,8 @@ jobs:
 
   mutation:
     timeout-minutes: 45
-    if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
+    # Pushes to base run the server job only; the full sweep runs weekly (schedule) or on demand (owner order 18 Nov).
+    if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
     needs: [server, mutation-plan]
     runs-on: ubuntu-latest
     strategy:
@@ -248,7 +250,7 @@ jobs:
 
   mutation-final:
     timeout-minutes: 35
-    if: always() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
     needs: [server, mutation-plan, mutation]
     runs-on: ubuntu-latest
     steps:

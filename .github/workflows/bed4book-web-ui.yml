@@ -111,12 +111,12 @@ jobs:
           path: j23-screenshots/
           if-no-files-found: warn
       - name: UI screenshot sheet (4 languages x desktop/mobile; observational)
-        if: always()
+        if: always() && github.event_name == 'pull_request'
         continue-on-error: true
         run: node tests/e2e/ui-shots.e2e.mjs
       - name: Upload UI screenshot sheet
         id: uishots
-        if: always()
+        if: always() && github.event_name == 'pull_request'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
