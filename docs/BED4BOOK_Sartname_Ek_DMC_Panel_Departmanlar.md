@@ -1,6 +1,6 @@
 # BED4BOOK — Şartname Eki S1: DMC Panelleri ve Departmanlar
 
-**Durum:** Taslak; Claude incelemesine tabidir. **Kapsam:** Ürün ve güvenlik şartnamesi; uygulama değişikliği değildir.  
+**Durum:** Bağlayıcı şartname (R1); owner kararlarıyla kesinleşmiştir, son güncelleme 18 Kasım 2026. Açık owner kararları yalnız metinde "Açık owner kararı" olarak işaretli yerlerdir. **Kapsam:** Ürün ve güvenlik şartnamesi.  
 **Referans demo:** `src/domain/parties.js`, `src/domain/tenants.js`, `src/ui/v-hq.js`, `src/ui/v-common.js`, `src/ui/v-dmc.js` ve `src/domain/*`, `src/ui/*`, `src/updates/*`. Demo davranışı ile bu metin çelişirse **ürün sahibi kararları ve mevcut bağlayıcı BED4BOOK kuralları** geçerlidir.
 
 ## S1.1 Üç panel ve görünürlük sınırları
