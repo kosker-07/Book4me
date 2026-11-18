@@ -105,6 +105,9 @@ BED4BOOK yalnızca DMC master firmalarıyla ticari ilişki kurar. DMC hem satıc
 
 **Finance:** Tahsilatlar, tek fatura, ön ödeme ve bakiye blokajı, DMC ödemeleri, komisyon faturası ve mahsup, bankalar/ekstreler, ödeme onayları, alacak yaşlandırması ve e-posta hatırlatmaları, finans raporu ve bütçe. Ülkeye göre hesap planı ve vergi/sosyal güvenlik oranları parametreyle tanımlanır; Türkiye varsayılandır. **HR** giderler, maaş, sosyal güvenlik ve primleri kapsar; varsayılan kapalı, operatör DMC bazında açar, DMC yalnız kendi şirketini görür.
 
+**Döviz kurları (owner kararı, 18 Kasım 2026):** Kur kaynağı şimdilik **TCMB**dir. Kurlar AI ile değil, sistemin arka plan görevi ile saatte bir kontrol edilir; TCMB yeni kur yayımladığında (iş günleri) veritabanına yazılır, hafta sonu/tatilde son kur geçerli kalır. Sunucu kurları bellekte tutar; arama ve fiyatlama kuru her istekte veritabanından veya dış kaynaktan okumaz. Operatörün yetkili finans kullanıcısı bir para birimi için kuru elle sabitleyebilir (geçerlilik süresiyle); elle sabitleme audit'e yazılır ve otomatik kurdan önce gelir. Kaynağa ulaşılamazsa son geçerli kur kullanılır ve operatöre uyarı gider. Ani büyük kur değişimi yönetim asistanına uyarı olarak düşer.
+**Test ID (kur):** S1-096 arka plan görevi TCMB kurunu yazar, kaynak hatasında son kur kalır ve uyarı üretilir; S1-097 arama/fiyatlama her istekte kur sorgusu yapmaz (bellekten okur); S1-098 elle sabitlenen kur otomatik kurdan önce uygulanır, süresi bitince otomatik kura döner, audit'e yazılır.
+
 **Kabul kriterleri:** Operasyon alt fonksiyonları tam; otomatik tedarikçi e-postaları yetkili alıcılara gider; uçuş ve HR bağımsız DMC kapıları; finans modülleri ve ülke parametreleri uygulanabilir.
 **Test ID:** S1-090 transfer/uçuş saatleri; S1-091 tur ve rehber voucher; S1-092 tedarikçi e-postaları; S1-093 net-fare Flight; S1-094 finans akışları; S1-095 HR ve ülke parametreleri.
 
