@@ -38,9 +38,11 @@
 
 ### Phase 5 — Product (S1.3)
 SPO / EB / stop-sale · combination prices · location database · .xls/.csv/Crystal import · market from the file · price analysis
+- **TR1** Transfer contract loading: form + Excel, loader exception queue, loader-set cancellation/validity, contract-scope gate (S1.23, S1-200..203)
 
 ### Phase 6 — Reservations (S1.11)
 Multi-service orders (hotel + transfer + tour) · intervention rights (S1-113) · payment deadline + auto-cancel · DMC sales screen
+- **SR1** Search rules: residence country, max 5 rooms, check-in 15:00, 21-night default, contract child policy, first results 3–5 s (S1.24, S1-210..215)
 
 ### Phase 7 — Operations (S1.9)
 Transfer + routes with flight times (S1-090) · tours · guiding: guide products, guides, assignment, voucher sales open/close, cash box, reports (S1-091) · service suppliers + automatic e-mail (S1-092) · outgoing/incoming messages
@@ -63,6 +65,10 @@ Depends on the Phase 1 permission engine (F1) and the S2 AI router. Starts after
 - **AI4** Audit "via assistant, on behalf of user X" + per-user AI cost in Giderler (S1-175)
 - **AI5** User and tenant isolation (S1-176)
 - **AI6** Development request box: assistant uses existing tools only; a new capability opens a request → operator decides → docs PR (R1) → developer task; assistant never tasks the developer agent directly; request reporting (S1-177)
+
+### Phase 8a — Management assistant + AI cost (S1.18, S1.19 — owner decisions 16 and 18 Nov 2026)
+- **MA1** Loss warning + owner-only approval, allotment/credit critical alerts (panel + e-mail), chat + e-mail channels together, no live/financial action without approval (S1-204..207)
+- **AIC1** AI cost metered to ledger, visible only to the operator (Giderler); DMCs billed the package fee only, never see cost/model price/margin (S1-216..219)
 
 ### Phase 8c — CRM, system-supervised (S1.21 — owner decision 18 Nov 2026)
 Built on existing data (bookings, ledger, credit, S4.6 query log, mail). Automatic monitoring 24/7; owner can view and intervene any time.
