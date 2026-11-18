@@ -79,6 +79,8 @@ Built ready now, connected later: the first supplier and the first API customer 
 - **MAP2** Suspicious-mapping detection + crisis flow (freeze, affected bookings, fix, audit) (S4-014, S4-015)
 - **MAP3** Customer-side mapping check for outbound API customers (S4-016)
 - **LOG1** Query log system-wide (no personal data) + demand / lost demand / look-to-book analytics; DMC access = paid add-on (S4-017, S4-018)
+- **PERF1** Supplier calls in parallel with timeout, own results never wait, supplier performance report + threshold alerts (S4-019, S4-020)
+- **CACHE1** Demand-driven cache (top-sold/most-searched per region from LOG1) + live re-check before booking + quote FX lock (S4-021..023)
 - First real supplier / GDS-NDC flight connection: after the commercial deal (IATA or consolidator is the owner's prerequisite)
 
 ### Later (not v1): PDF/photo OCR (S1-140)
