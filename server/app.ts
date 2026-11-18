@@ -226,11 +226,9 @@ interface CandidateRow {
 }
 
 /** Published, active, bookable rate plans with allotment for every night, whose contract is active and valid
- *  for every night of the stay and whose currency is allow-listed and active. */
-async function loadCandidates(db: { query: PoolClient["query"] }, agencyId: string, checkIn: string, checkOut: string, rooms: number) {
-  const nights = nightsBetween(checkIn, checkOut).length;
-  const result = await db.query(
-    `SELECT rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
+ *  for every night of the stay and whose currency is allow-listed and active.
+ *  Named and exported so the J13d EXPLAIN diagnostic (infra/scripts/explain-candidates.ts) plans this exact text. */
+export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
             hc.id AS contract_id,
             r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children,
             h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category,
@@ -259,9 +257,12 @@ async function loadCandidates(db: { query: PoolClient["query"] }, agencyId: stri
             AND d.stay_date >= $2::date AND d.stay_date < $3::date AND d.allotment - d.reserved >= $4
       WHERE s.agency_id = $1 AND s.active
       GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
-     HAVING count(*) = $5`,
-    [agencyId, checkIn, checkOut, rooms, nights]
-  );
+     HAVING count(*) = $5`;
+
+/** Runs LOAD_CANDIDATES_SQL: params are (agencyId, checkIn, checkOut, rooms, nights). */
+export async function loadCandidates(db: { query: PoolClient["query"] }, agencyId: string, checkIn: string, checkOut: string, rooms: number) {
+  const nights = nightsBetween(checkIn, checkOut).length;
+  const result = await db.query(LOAD_CANDIDATES_SQL, [agencyId, checkIn, checkOut, rooms, nights]);
   return result.rows as CandidateRow[];
 }
 
