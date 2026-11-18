@@ -8,6 +8,10 @@ on:
       - "tools/load.js"
       - ".github/workflows/bed4book-check.yml"
   workflow_dispatch:
+# GitHub-hosted runners and production (Railway) run in UTC; the self-hosted laptop is Europe/Istanbul.
+env:
+  TZ: UTC
+
 jobs:
   bed4book:
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}

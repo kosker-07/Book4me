@@ -33,6 +33,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# GitHub-hosted runners and production (Railway) run in UTC; the self-hosted laptop is Europe/Istanbul.
+env:
+  TZ: UTC
+
 jobs:
   server:
     timeout-minutes: 35
