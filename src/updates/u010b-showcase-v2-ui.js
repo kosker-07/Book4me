@@ -128,7 +128,7 @@ A.sc2Case = () => UI.val("sc2_cs").trim() ? { ok: true, msg: "Demo: vaka kaydedi
 SC.subRender = () => { const T = SC.SUBT, keys = T.flatMap(g => g[1].map(l => l[1][0][0])); if (!keys.includes(S.tab) && S.tab != "pw") S.tab = keys[0];
   const nav = NV.build(T, "aTab"), acc = db().get("accounts", B4M.ctx.acct) || {}, title = S.tab == "pw" ? "Hesabım" : nav.title;
   return VL.page(nav, VL.pre + NV.head(title, `${U.esc(acc.name || "")} · ${t("alt acente")} · ${t("üst firma")}: ${U.esc(P.dmcName(acc.owner) || "—")}`) + SC.subBody(S.tab)); };
-const baseMain = SH.main; SH.main = () => { const c = B4M.ctx; if (c.uid && c.org == "a") { VL.pre = ""; return SC.subRender(); } return baseMain(); };
+const baseMain = SH.main; SH.main = () => { const c = B4M.ctx; const h = c.uid && c.org == "a" ? (VL.pre = "", SC.subRender()) : baseMain(); return h.replace(/book4me ai/gi, "BED4BOOK").replace(/book4me-ai\.com/g, "bed4book.com"); };
 const baseLogin = SH.login; SH.login = () => baseLogin().replace(/book4me-ai\.com/g, "bed4book.com").replace(/<optgroup label="">/, `<optgroup label="${U.esc(t("Alt acente") + " · " + (P.accName(SC.SUBACC) || ""))}">`);
 
 /* ================= Paketler araması — S1.16 / S1.24 ================= */
@@ -224,12 +224,40 @@ SH.header = () => { let h = baseHdr(); const c = B4M.ctx;
     const mw = c.org != "a" ? `<button class="g sc2mw" ${UI.a(tab, NV.first || (c.org == "h" ? "o" : "db"))} title="${t("İşlerim")}">${t("İşlerim")}</button>` : "";
     const srch = c.org != "a" ? `<button class="g sc2sb" ${UI.a("sc2Srch")} aria-label="${t("Ara")}" aria-expanded="${!!S.sc2s}" title="${t("Ara")}">🔍</button>` : "";
     h = h.replace(/<div class="hsr">/, `<div class="hsr${S.sc2s && c.org != "a" ? " open" : ""}">`).replace('<div class="end">', `<div class="end">${srch}${mw}${ai}`); }
+  h = h.replace(/<button class="g thm"[^>]*>[^<]*<\/button>/, SC.thSel("sc2th"));
   return `<span class="sc2sp" aria-hidden="true"></span>` + h.replace(/book4me-ai\.com/g, "bed4book.com"); };
 A.sc2Srch = () => { S.sc2s = !S.sc2s; setTimeout(() => { const e = document.querySelector(".hsr input"); if (e && S.sc2s) e.focus(); }, 30); };
 if (typeof window != "undefined") { const f = () => { const e = document.getElementById("hdr"); if (e) e.classList.toggle("cmp", window.scrollY > 40); }; window.addEventListener("scroll", f, { passive: true }); }
 
+/* ================= görünüm (arka plan) — gerçek sistemdeki gibi Sistem / Koyu / Açık seçimi ================= */
+const TH = B4M.theme;
+/* seçim yoksa marka varsayılanı: koyu (gerçek sistemin siyah + kırmızı tasarımı) */
+const baseThGet = TH.get; TH.get = () => { const u = B4M.ctx.uid; let v = u && B4M.db ? PF.get(u, "theme", null) : null; if (v == null) { try { v = localStorage.getItem(TH.LS); } catch (e) { } } return v == "light" || v == "auto" ? v : "dark"; };
+SC.TH = [["dark", "Koyu"], ["light", "Açık"], ["auto", "Sistem"]];
+SC.thSel = cls => `<label class="${cls}"><span>${t("Görünüm")}</span><select ${UI.c("sc2Th")} aria-label="${t("Görünüm")}">${UI.opt(SC.TH, TH.get())}</select></label>`;
+A.sc2Th = (a, el) => { const v = el.value, u = B4M.ctx.uid; if (u) PF.set(u, "theme", v); try { localStorage.setItem(TH.LS, v); } catch (e) { } TH.apply(); };
+const baseThApply = TH.apply; TH.apply = () => { baseThApply(); try { const r = document.documentElement, v = TH.get(); if (v == "auto") r.removeAttribute("data-theme"); else r.setAttribute("data-theme", v); const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute("content", "#09090c"); } catch (e) { } };
+/* telefonda seçim menü çekmecesinin altında */
+const baseBuild2 = NV.build; NV.build = (T, act, badge) => { const r = baseBuild2(T, act, badge); if (r.side) r.side += `<div class="sc2thd">${SC.thSel("sc2thm")}</div>`; return r; };
+
 /* ================= stil ================= */
 SC.CSS = `
+:root,:root[data-theme="dark"]{--bg:#0b0d12;--sf:rgba(28,31,40,.76);--tx:#f6f6f8;--mu:#adb0ba;--ln:#35333a;--ac:#ff7782;--gd:#e30613;--on:#fff;--glass:rgba(28,31,40,.76);--glass-b:rgba(255,255,255,.14);--glass-sh:0 12px 30px rgba(0,0,0,.22);--sc2fld:#151820;--sc2fb:#50535e;--sc2side:rgba(15,17,24,.86);--sc2act:#54131e;--sc2glow:#44020d;color-scheme:dark}
+:root[data-theme="light"]{--bg:#f4f5f7;--sf:rgba(255,255,255,.84);--tx:#20242d;--mu:#525b69;--ln:#d9dde4;--ac:#a50015;--glass:rgba(255,255,255,.84);--glass-b:rgba(40,46,59,.13);--glass-sh:0 12px 30px rgba(28,33,46,.08);--sc2fld:#fff;--sc2fb:#aab1be;--sc2side:rgba(248,249,251,.92);--sc2act:#f9dce0;--sc2glow:rgba(227,6,19,.10);color-scheme:light}
+@media(prefers-color-scheme:light){:root:not([data-theme]){--bg:#f4f5f7;--sf:rgba(255,255,255,.84);--tx:#20242d;--mu:#525b69;--ln:#d9dde4;--ac:#a50015;--glass:rgba(255,255,255,.84);--glass-b:rgba(40,46,59,.13);--glass-sh:0 12px 30px rgba(28,33,46,.08);--sc2fld:#fff;--sc2fb:#aab1be;--sc2side:rgba(248,249,251,.92);--sc2act:#f9dce0;--sc2glow:rgba(227,6,19,.10);color-scheme:light}}
+html,body{background-color:var(--bg);color:var(--tx)}
+body{background:radial-gradient(ellipse at 100% 0,var(--sc2glow) 0,transparent 40%),var(--bg)!important;background-attachment:fixed!important}
+.side,.sidenav{background:var(--sc2side)!important}
+.side nav.tabs button.on,.sidenav button.on{background:var(--sc2act)!important;color:var(--tx)!important;border-inline-start:3px solid #e30613!important;border-radius:0 10px 10px 0!important}
+.sidenav .gh.cur{color:#e30613}
+input,select,textarea{background:var(--sc2fld);color:var(--tx);border-color:var(--sc2fb)}
+.tabs button.on{background:linear-gradient(115deg,#e30613,#a90019);color:#fff;border-color:transparent}
+.sc2th{display:flex!important;flex-direction:row;align-items:center;gap:6px;margin:0}.sc2th span{font-size:12px;color:#A9ADB8}.sc2th select{min-height:34px;width:auto;padding:5px 8px;border-radius:10px;background:rgba(255,255,255,.06);color:#F2F2F2;border:1px solid rgba(255,255,255,.14);font-size:12.5px}
+.sc2th option{color:#20242d}
+.sc2thd{display:none;padding:12px 10px 4px;border-top:1px solid var(--ln);margin-top:10px}.sc2thm{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mu)}
+@media(max-width:767px){#hdr .sc2th{display:none!important}.sc2thd{display:block}}
+#hdr .end,#hdr .end button{white-space:nowrap}#hdr select{background:rgba(255,255,255,.06)!important;color:#F2F2F2!important;border:1px solid rgba(255,255,255,.14)!important;min-height:34px;padding:5px 8px;border-radius:10px}#hdr select option{color:#20242d}
+@media(max-width:1600px){#hdr .lngw>span,#hdr .sc2th>span{display:none}}@media(max-width:1280px){#hdr .un{display:none}}
 #hdr.lgo{--hh:144px;min-height:var(--hh);background:#09090c url("${SC.HDR}") left center/auto 100% no-repeat!important;border:0!important;border-bottom:1px solid rgba(255,23,40,.18)!important;border-radius:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;padding:0 18px!important;transition:min-height .2s ease;color:#F2F2F2}
 #hdr.lgo.cmp{--hh:72px}
 #hdr .sc2sp{flex:none;width:calc(var(--hh) * 2.9);max-width:46vw;align-self:stretch}@media(max-width:600px){#hdr .sc2sp{max-width:62vw!important}#hdr .ntf{white-space:nowrap;padding:6px 7px}}
