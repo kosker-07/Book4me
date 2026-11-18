@@ -20,6 +20,7 @@
 ### Phase 2 — Menu and shell (S1.2, S1.3, S1.11) — after the app.js queue
 - **U1** Operator department menu · **U2** DMC panel menu · **U3** Sub-agency menu (S1-010, S1-020)
 - **U4** Notification bell, global search, My Work, saved filters, column choice, deep links (S1-110, S1-111)
+- **U7** Menu v2 per S1.2/S1.3 tables (18 Nov) + AI panel on every screen (S1-190..197)
 - **U5** Single booking screen (S1-112) · **U6** clickable dashboard + CSV (S1-114)
 
 ### Phase 3 — DMC onboarding and contracts (S1.5, S1.7)
