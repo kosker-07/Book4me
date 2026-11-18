@@ -15,7 +15,7 @@ on:
       - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
   schedule:
-    - cron: '0 23 * * 0' # weekly full sweep + perf, Sunday 02:00 TRT (owner order 18 Nov: Actions minutes)
+    - cron: '0 23 * * *' # nightly full sweep + perf, 02:00 TRT, on the owner's self-hosted runner (18 Nov)
   workflow_dispatch: {} # manual full sweep (CI-3)
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -33,10 +33,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# GitHub-hosted runners and production (Railway) run in UTC; the self-hosted laptop is Europe/Istanbul.
+env:
+  TZ: UTC
+
 jobs:
   server:
     timeout-minutes: 35
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     services:
       postgres:
         image: postgres:16
@@ -67,6 +71,18 @@ jobs:
         run: npm run db:migrate
       - name: Second runner pass must apply nothing
         run: npm run db:migrate | tee runner2.log && grep -q "no pending migrations" runner2.log
+      - name: Provide PostgreSQL 16 psql client on self-hosted runner
+        shell: bash
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/bin"
+            cat > "$RUNNER_TEMP/bin/psql" <<'SH'
+          #!/usr/bin/env bash
+          exec docker run --rm -i --network host -v "$PWD:$PWD" -w "$PWD" postgres:16-alpine psql "$@"
+          SH
+            chmod +x "$RUNNER_TEMP/bin/psql"
+            echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          fi
       - name: Re-apply migrations after 001 by hand (files must stay re-runnable)
         run: |
           for f in server/migrations/*.sql; do
@@ -113,7 +129,7 @@ jobs:
     # J6 perf gate (PRODUCTION_READINESS): nightly schedule + manual dispatch only. PR and push runs are unchanged.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     timeout-minutes: 35
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     services:
       postgres:
         image: postgres:16
@@ -146,7 +162,7 @@ jobs:
 
   mutation-plan:
     timeout-minutes: 35
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       count: ${{ steps.plan.outputs.count }}
@@ -203,7 +219,7 @@ jobs:
     # Pushes to base run the server job only; the full sweep runs weekly (schedule) or on demand (owner order 18 Nov).
     if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
     needs: [server, mutation-plan]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     strategy:
       fail-fast: false
       matrix:
@@ -252,7 +268,7 @@ jobs:
     timeout-minutes: 35
     if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
     needs: [server, mutation-plan, mutation]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     steps:
       - name: Reuse server baseline and successful mutation shards
         run: |
