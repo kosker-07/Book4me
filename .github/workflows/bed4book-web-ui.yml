@@ -54,20 +54,27 @@ jobs:
           POSTGRES_PASSWORD: bed4book
           POSTGRES_DB: bed4book_e2e
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U bed4book -d bed4book_e2e"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgres://bed4book:bed4book@localhost:5432/bed4book_e2e
       SESSION_SECRET: ci-only-session-secret-at-least-32-characters
       ADMIN_EMAIL: e2e-admin@test.local
       ADMIN_PASSWORD: e2e-admin-password-2026
       PORT: "3999"
       BASE_URL: http://127.0.0.1:3999
     steps:
+      - name: Configure ephemeral PostgreSQL host port
+        shell: bash
+        run: |
+          echo "PGPORT=${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/${f.path.includes("web-ui")?"bed4book_e2e":"bed4book_test"}" >> "$GITHUB_ENV"
+          echo "BASE=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
+          echo "SOURCE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_upgrade" >> "$GITHUB_ENV"
+          echo "ADMIN_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/${f.path.includes("web-ui")?"bed4book_e2e":"bed4book_test"}" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
