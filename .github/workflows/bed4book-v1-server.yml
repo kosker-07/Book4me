@@ -108,6 +108,7 @@ jobs:
       - name: Backup → restore drill (and self-test that a tampered restore fails)
         env:
           RESTORE_DB: bed4book_restore_drill
+          PG16_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
           SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh
