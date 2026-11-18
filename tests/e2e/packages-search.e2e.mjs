@@ -55,6 +55,13 @@ async function run(name, contextOptions, body, allowConsole) {
 await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, height: 900 } }, async page => {
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
+  const ai = page.locator("#aiAssistBtn");
+  const icon = ai.locator("img");
+  assert.match((await icon.getAttribute("src")) || "", /ai-icon-small-32\.png$/);
+  const srcset = (await icon.getAttribute("srcset")) || "";
+  assert.match(srcset, /2x/);
+  assert.match(srcset, /3x/);
+  assert.match(await ai.innerText(), /AI/);
   await page.getByTestId("nav-search").click();
   await page.waitForLoadState("networkidle");
 
@@ -67,7 +74,7 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   for (const label of ["Bölge / Otel", "Giriş – Çıkış", "Misafirler & Oda", "Milliyet", "İkamet ülkesi", "Konsept", "Para birimi"]) {
     await page.getByText(label).waitFor({ state: "visible" });
   }
-  await page.getByRole("button", { name: "Ara" }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Ara", exact: true }).waitFor({ state: "visible" });
   assert.equal(await toastText(page), "");
 });
 

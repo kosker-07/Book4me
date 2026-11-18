@@ -156,3 +156,14 @@
     setOpen(aiBtn, aiPanel, false);
   });
 })();
+
+(function () {
+  document.querySelectorAll("[data-testid^='lang-']").forEach((button) => {
+    button.addEventListener("click", () => {
+      const code = button.getAttribute("data-testid").slice(5);
+      document.documentElement.lang = code;
+      document.documentElement.dir = code === "ar" ? "rtl" : "ltr";
+    });
+  });
+})();
+
