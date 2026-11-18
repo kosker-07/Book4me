@@ -72,7 +72,7 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   await page.getByRole("tab", { name: "Paketler" }).click();
   await page.getByText("Uçuşu değiştir").waitFor({ state: "visible" });
   for (const label of ["Bölge / Otel", "Giriş – Çıkış", "Misafirler & Oda", "Milliyet", "İkamet ülkesi", "Konsept", "Para birimi"]) {
-    await page.getByText(label).waitFor({ state: "visible" });
+    await page.getByText(label).first().waitFor({ state: "visible" });
   }
   await page.getByRole("button", { name: "Ara", exact: true }).waitFor({ state: "visible" });
   assert.equal(await toastText(page), "");

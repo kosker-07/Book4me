@@ -841,6 +841,86 @@ function selectBox(labelText, testid) {
   label.append(span, select);
   return label;
 }
+function packageRules() {
+  return node(
+    "p",
+    "Acente tek paket fiyatı görür. Giriş saati 15:00; en fazla 21 gece (otel kontratı aksi belirtmedikçe). Çocuk fiyatı otelin kontrattaki yaş bantlarına göre.",
+    "pkg-rules",
+  );
+}
+function filterField(labelText, control) {
+  const label = document.createElement("label");
+  label.append(node("span", labelText), control);
+  return label;
+}
+function packageResults() {
+  const section = document.createElement("section");
+  section.className = "pkg-results";
+  section.setAttribute("aria-label", "Sonuçlar");
+  const aside = document.createElement("aside");
+  aside.setAttribute("aria-label", "Filtreler");
+  const price = document.createElement("input");
+  price.type = "text";
+  price.placeholder = "[min – max]";
+  price.setAttribute("aria-label", "Fiyat aralığı");
+  const star = document.createElement("select");
+  const cancel = document.createElement("select");
+  const board = document.createElement("select");
+  for (const select of [star, cancel, board]) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "Tümü";
+    select.append(option);
+  }
+  aside.append(
+    node("strong", "Filtreler"),
+    filterField("Fiyat aralığı", price),
+    filterField("Yıldız", star),
+    filterField("İptal koşulu", cancel),
+    filterField("Konsept", board),
+  );
+  const main = document.createElement("div");
+  main.className = "pkg-result-main";
+  const bar = document.createElement("div");
+  bar.className = "pkg-result-bar";
+  const status = node(
+    "span",
+    "Sonuçlar arama sonrası burada aşağı doğru açılır",
+  );
+  status.dataset.pkgStatus = "";
+  const sort = document.createElement("select");
+  sort.setAttribute("aria-label", "Sırala");
+  const sortOption = document.createElement("option");
+  sortOption.textContent = "En iyi fiyat";
+  sort.append(sortOption);
+  const sortLabel = filterField("Sırala", sort);
+  bar.append(status, sortLabel);
+  const card = document.createElement("article");
+  card.className = "pkg-card";
+  const photo = document.createElement("div");
+  photo.className = "pkg-photo";
+  photo.setAttribute("aria-hidden", "true");
+  photo.textContent = "[otel görseli]";
+  const info = document.createElement("div");
+  info.append(
+    node("strong", "[Otel adı]"),
+    node("span", "[bölge] · [konsept] · [oda tipi]"),
+    node("span", "Uçuş + otel + transfer · [iptal koşulu]"),
+  );
+  const priceCol = document.createElement("div");
+  priceCol.className = "pkg-price";
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.className = "primary";
+  pick.textContent = "Seç";
+  pick.disabled = true;
+  pick.title = "Seçilecek paket yok";
+  priceCol.append(node("span", "Paket fiyatı"), node("strong", "[fiyat]"), pick);
+  card.append(photo, info, priceCol);
+  main.append(bar, card);
+  section.append(aside, main);
+  return section;
+}
 function packagesPanel() {
   const rooms = [{ adults: 2 }];
   const panel = document.createElement("div");
@@ -929,18 +1009,13 @@ function packagesPanel() {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     message("");
-    const note = form.querySelector(".pkg-empty");
-    if (note) note.remove();
-    form.append(
-      node(
-        "p",
-        "Paket arama servisi bağlı değil. Sonuç uydurulmaz.",
-        "small pkg-empty",
-      ),
-    );
+    const status = panel.querySelector("[data-pkg-status]");
+    if (status)
+      status.textContent =
+        "Paket arama servisi bağlı değil. Sonuç uydurulmaz.";
   });
   renderRooms();
-  panel.append(strip, form);
+  panel.append(strip, form, packageRules(), packageResults(form));
   return panel;
 }
 function productTabs(hotelPanel) {
