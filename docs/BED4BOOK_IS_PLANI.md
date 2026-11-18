@@ -63,6 +63,15 @@ Depends on the Phase 1 permission engine (F1) and the S2 AI router. Starts after
 - **AI5** User and tenant isolation (S1-176)
 - **AI6** Development request box: assistant uses existing tools only; a new capability opens a request → operator decides → docs PR (R1) → developer task; assistant never tasks the developer agent directly; request reporting (S1-177)
 
+### Phase 8c — CRM, system-supervised (S1.21 — owner decision 18 Nov 2026)
+Built on existing data (bookings, ledger, credit, S4.6 query log, mail). Automatic monitoring 24/7; owner can view and intervene any time.
+- **CRM1** Customer 360 screen + churn-risk alert (S1-180, S1-181)
+- **CRM2** Sales pipeline with stages, owner, next step, mandatory lost reason, auto-escalation (S1-182, S1-183)
+- **CRM3** Rule-based follow-ups and reminders; DMC mail via DMC's own settings (S1-184)
+- **CRM4** Booking cases with SLA + auto-escalation, inbound complaint → case, identity hidden across DMCs (S1-185..187)
+- **CRM5** Satisfaction surveys + scores + low-score alerts; relationship timeline + health indicator (S1-188)
+- **CRM6** Approval limit: money-out/loss → owner (operator) or DMC admin (DMC book) (S1-189)
+
 ### Phase 9 — Privacy and production (S1.12, PRODUCTION_READINESS)
 KVKK/GDPR retention, anonymisation, masking (S1-120, S1-121) · production environment · PITR + backups + restore drill (S1-125) · go-live gates
 
