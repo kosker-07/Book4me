@@ -1227,5 +1227,56 @@
     "Math.floor(requested)"
    ]
   ]
+ },
+ {
+  "id": "M66",
+  "what": "Signature version link dropped: the gate follows any signed version, so a v1 acceptance carries onto v2",
+  "expect": [
+   "S1-042c"
+  ],
+  "tests": [
+   "tests/server/dmc-signatures.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)\n            AND s.side = 'dmc')",
+    "          WHERE c.agency_id = $1 AND s.side = 'dmc')"
+   ]
+  ]
+ },
+ {
+  "id": "M67",
+  "what": "Next-version conflict retry removed: concurrent contract saves surface the unique-version violation instead of taking the next version",
+  "expect": [
+   "S1-042d"
+  ],
+  "tests": [
+   "tests/server/dmc-signatures.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "if (error?.code === \"23505\" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;",
+    "if (false) continue;"
+   ]
+  ]
+ },
+ {
+  "id": "M81",
+  "what": "Contract save no longer re-syncs signature gates: an unsigned new version keeps the previous version's contract_signed_* flags",
+  "expect": [
+   "S1-042c"
+  ],
+  "tests": [
+   "tests/server/dmc-signatures.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "    await syncSignatureGates(client, agencyId); // new version starts unsigned: gates follow the latest version (S1-042c)",
+    "    // (mutant) gate sync removed from contract save"
+   ]
+  ]
  }
 ]
