@@ -89,6 +89,10 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
   return { claims, onboardingPanelClosed: user.onboarding_panel_open === false };
 }
 
+// Endpoints a DMC must reach while its panel is still closed, because they ARE the onboarding gates
+// (S1.5 steps 3-5). Everything else stays behind the closed-panel gate.
+const ONBOARDING_REACHABLE = /^\/api\/dmc\/contracts\/\d+\/sign$/;
+
 export const authenticate = async (req: AuthedRequest, res: Response, next: NextFunction) => {
   try {
     const session = await resolveSession(req, res);
@@ -97,6 +101,10 @@ export const authenticate = async (req: AuthedRequest, res: Response, next: Next
     // A temporary-password session can change its password or sign out, but cannot use application APIs.
     const forced=(await pool.query("SELECT force_password_change FROM users WHERE id=$1",[req.auth.sub])).rows[0]?.force_password_change;
     if(forced && req.path!=="/api/auth/change-password" && req.path!=="/api/auth/logout") return res.status(403).json({error:"PASSWORD_CHANGE_REQUIRED"});
+    // S1.5 step 5: signing the contract is itself part of onboarding — the panel opens only AFTER the
+    // two signatures, four documents and the admin approval. If the closed-panel gate covered signing,
+    // the DMC could never satisfy it. Only the acceptance endpoint of the DMC's own agency is exempt.
+    if (session.onboardingPanelClosed && ONBOARDING_REACHABLE.test(req.path) && req.auth!.agencyId) return next();
     // S1.5 step 5 / S1-040: a DMC whose onboarding gates are not all satisfied has a CLOSED panel.
     // Creating the account must never grant access; the operator-side onboarding APIs stay reachable so
     // the remaining gates can be completed, and so the platform operator can still administer the DMC.
