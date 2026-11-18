@@ -18,16 +18,20 @@ Operatör menüsü aşağıdaki departmanlar altında gruplanır; her ekranın g
 
 | Departman | Alt modüller |
 | --- | --- |
-| **Product & Contracts** | Oteller, odalar, fiyat planları, kontratlar, allotment, sözleşme yönetimi |
+| **Product & Contracts** | Oteller, odalar, fiyat planları, kontratlar (form + Excel yükleme, yükleme istisna kuyruğu), allotment, sözleşme yönetimi |
 | **Distribution & Pricing** | Pazar yeri dağıtımı, görünürlük kuralları, marjlar, para birimine göre fiyat zinciri |
-| **Reservations** | Rezervasyonlar, Support, voucher, proforma, Rebooking |
-| **Operations** | Uçuş saatleriyle transferler, turlar, rehberlik, misafir listeleri, hatırlatmalar |
-| **Flight** | Net fare biletler; operatöre varsayılan açık, DMC'lere varsayılan kapalı |
-| **Finance** | Ledger, bakiyeler, kredi limitleri ve onayları, faturalar, para birimleri ve FX |
-| **Commercial** | DMC'ler, lisanslar/paketler, sözleşmeler, Legal, CRM, pazarlama/otel tanıtım anlaşmaları, duyurular |
-| **Integrations** | API, XML, kanal/tedarik bağlantıları, entegrasyon durumu |
+| **Reservations** | Rezervasyonlar, **Support — vakalar ve SLA (S1.21)**, voucher, proforma, Rebooking |
+| **Operations** | Uçuş saatleriyle transferler (uçuş takibi uyarıları, S1.17 F4), turlar, rehberlik, misafir listeleri, hatırlatmalar |
+| **Flight** | Uçuş sözleşmeleri ve net fare (charter blok / tarifeli), form + Excel yükleme ve yükleme agent'ı istisna kuyruğu, release ve iptal koşulları, satış / PNR / yolcu listesi, uçuş takibi, Flight analizleri (doluluk, satış hızı, koltuk başı kâr), **Rakip uçuş analizi** (ayrı eklenti ve anahtar) — S1.17; operatöre varsayılan açık, DMC'lere varsayılan kapalı |
+| **Finance** | Ledger, bakiyeler, kredi limitleri ve onayları, faturalar, para birimleri ve **FX (TCMB, elle sabitleme — S1.9)**, Giderler içinde AI maliyeti (S1.19), iade / tazminat onayları (S1.21) |
+| **Commercial** | DMC'ler, lisanslar / paketler ve eklentiler (CRM, sorgu analizi, rakip analizi, AI asistan), sözleşmeler, Legal, **CRM — müşteri 360, satış hattı, otomatik takip, ilişki zaman çizelgesi, memnuniyet (S1.21)**, pazarlama / otel tanıtım anlaşmaları, duyurular |
+| **Integrations** | Tedarikçi bağlantıları (giriş API, S4.2), API müşterileri (çıkış API: anahtar, limit, sandbox, ürün / markup — S4.3), **Otel eşleştirme kuyruğu** (GIATA / JP, şüpheli eşleşme, kriz akışı — S4.5), bağlantı izleme ve tedarikçi performansı, önbellek kuralları (S4.7), sorgu kayıtları (S4.6), kanal / XML durumu |
 
-**Departmanlar dışında:** **Reports** ve **Management** bağımsız üst düzey menülerdir. Management: kullanıcılar, departman yetki şablonları ve kullanıcı bazlı izinler, platform ayarları, marka/logo, onay kuyruğu dahil AI/agent merkezi, audit log.
+**Departmanlar dışında:** **Reports** ve **Management** bağımsız üst düzey menülerdir.
+- **Reports:** satış ve kârlılık, acente kârlılığı ve müşteri 360 raporları, talep analizi (talep, kaçan talep, look-to-book — S4.6), tedarikçi performansı (S4.7), Flight analizleri ve yetkiliye rakip analizi (S1.17), hizmet raporları (vaka, SLA, memnuniyet — S1.21), AI maliyeti (S1.19).
+- **Management:** kullanıcılar, departman yetki şablonları ve kullanıcı bazlı izinler, platform ayarları, marka/logo, **AI Merkezi** (agent'lar, onay kuyruğu, kişisel asistan atamaları ve kotaları, geliştirme talepleri / talep kutusu — S1.20, AI kullanım ve limitleri), audit log.
+- **AI paneli** bir menü değil, her ekranda açılabilen ortak paneldir (S1.22).
+Menü ve departman yapısı 18 Kasım 2026'da güncellenmiştir; gerekçe ve doğrulanmış sektör karşılaştırması S1.22'dedir.
 
 **Operations / Guiding:** Rehber listesi; rehberlerin turlara atanması; rehberlerin voucher üzerinden tur satışı; tur bazında voucher satışının Operations tarafından açılıp kapatılması. Kapalı turda yeni voucher satışı engellenir; önceki kayıtlar yetkili kullanıcıya izlenebilir kalır.
 
@@ -45,7 +49,9 @@ DMC ana menüsü:
 - **Finance:** Yalnızca kendi defteri/bakiyesi; kendi alt acentelerinin kredi limitleri, ödeme koşulları ve limit aşımı onayları.
 - **My Sub-agencies:** Alt acente oluşturma, açma/kapatma, profil, her alt acentenin görebileceği ürünler, markup ve `can load products` anahtarı.
 - **Management:** Kendi kullanıcıları, kendi marka ve alan adı, yalnızca kendi audit kayıtları.
-- **Reports:** Yalnızca DMC kapsamındaki raporlar.
+- **Reports:** Yalnızca DMC kapsamındaki raporlar; operatör açarsa sorgu analizi eklentisi yalnız kendi verisiyle (S4-018).
+- **CRM:** Yalnız operatör açarsa; yalnız kendi alt acenteleri için müşteri 360, satış hattı, otomatik takip, vakalar ve memnuniyet; e-postalar DMC'nin kendi posta ayarıyla gider (S1.21).
+- **AI paneli ve kişisel asistanlar:** Operatörün verdiği kota ve kapsam içinde; DMC yöneticisi kendi kullanıcılarına açar (S1.20, S1.22).
 - **HR:** Yalnızca operatör etkinleştirmişse, sadece DMC'nin kendi şirketi için.
 - **Flight:** Ancak operatör etkinleştirmişse ve sözleşme/paket/rol kapsamı uygunsa görünür ve çalışır.
 
@@ -235,3 +241,32 @@ Bu görev **yalnızca bu ek Markdown dosyasını ve mevcut Rebooking/RateRelay �
 
 **Test ID:** S1-180 müşteri 360 ekranı ciro/kâr/look-to-book/bakiye/vaka verisini kaynaklarla tutarlı gösterir; DMC yalnız kendi alt acentelerini görür (başka DMC kaydı 404); S1-181 kayıp riski uyarısı satış/arama düşüşünde üretilir; S1-182 fırsat aşamaları, sorumlu ve sonraki adım tutulur; kaybedilen işte sebep zorunlu; S1-183 süre aşan iş otomatik işaretlenir ve yükseltilir; S1-184 kural tabanlı hatırlatma e-postası doğru zamanda gider; DMC e-postası DMC'nin kendi posta ayarıyla gider; S1-185 vaka rezervasyona bağlı açılır, SLA aşımında otomatik yükselir, giriş tarihi yakın vaka öne çıkar; S1-186 gelen şikayet e-postası doğru rezervasyona bağlı vakaya dönüşür; S1-187 başka DMC/tedarikçi ürünüyle ilgili vakada alıcı ve satıcı kimlikleri birbirine görünmez; tedarikçi/DMC puanı yalnız operatöre görünür; S1-188 anket konaklama sonrası otomatik gider, puanlar otel/tedarikçi/DMC/acente bazında toplanır, düşük puanda uyarı üretilir; S1-189 zarar/para çıkışı doğuran çözüm onaysız uygulanmaz (operatörde owner, DMC defterinde DMC yöneticisi); diğer adımlar otomatik çalışır ve audit'e yazılır.
 
+## S1.22 Menü güncellemesi ve AI paneli (owner kararı, 18 Kasım 2026)
+**Amaç:** 16–18 Kasım'da eklenen modüller (Flight paketi S1.16–S1.17, kişisel asistan ve talep kutusu S1.20, CRM S1.21, entegrasyon / eşleştirme / sorgu kayıtları / önbellek S4, FX S1.9) S1.2 ve S1.3 menülerine departmanlara göre yerleştirilmiştir. Arayüz bu yapıya göre şekillenir; owner'ın logosu ve koyu / kırmızı marka dili kullanılır, yeni görsel dil icat edilmez.
+
+**Doğrulanmış sektör karşılaştırması (18 Kasım 2026 araştırması):** İncelenen yapılar departman ayrımımızı destekler:
+- WebBeds pazaryeri ekibini teknoloji, kontrat, satış, operasyon, finans ve pazarlama uzmanlıkları olarak tanımlar ve ticari tarafta ayrı bir global ürün grubu kurmuştur.
+- Tourplan iş akışını ürün, teklif, satış, rezervasyon, operasyon, muhasebe ve yönetim raporlaması modülleri olarak ayırır; muhasebede çok para birimi ve kur yönetimi yerleşiktir.
+- Lemax satış, pazarlama, operasyon, tedarikçi yönetimi, finans ve raporları ayırır; CRM'i sistemin içinde sunar ve XML OUT ile B2B dağıtım yapar.
+- Juniper Booking Engine arka ofis erişim yetkileri, kanal yönetimi, CRM ve tedarikçi yönetimi içerir.
+- TravelgateX alıcıya göre dağıtım kuralları, bağlantı izleme ve önbellekleme sunar (bizde Integrations).
+- Dolphin Dynamics tur operatörü çözümüne kontratlı uçuş koltukları ve tam uçak charter yönetimi modülü eklemiştir (bizde Flight).
+- Kaptio CRM ve vaka yönetimini, Bókun envanter, kanal yönetimi, B2B pazaryeri ve raporlamayı ayrı alanlar olarak sunar.
+- Softrip CRM ve pazarlama bölümünde acente performansını ve geçmişini tek profilde değerlendirir; Moonstride CRM'i satış hattı ve talepleri ekiplere uzmanlık ve iş yüküne göre dağıtmak için kullanır (bizde Commercial → CRM).
+- HBX Group 2025'te organizasyonunu AI'ı operasyonlara daha derin yerleştirecek şekilde yeniden yapılandırdığını açıklamıştır.
+Kaynaklar: webbeds.com, Tourplan (GetApp, Tourism Update), lemax.net, ejuniper.com / GetApp, travelgate.com, TravelMole (Dolphin Dynamics), kaptio.notion.site, bokun.is, cms.hotelbeds.com (HBX Group basın açıklaması, 14 Ekim 2025), softrip.com, moonstride.com. Toplam 11 şirket / platform.
+
+**AI paneli — kullanılabilirlik kuralları:**
+1. **Her ekranda tek tıkla açılır:** masaüstünde sağ kenar paneli, mobilde tam ekran; ekranı terk etmeden kullanılır.
+2. **Bağlamı bilir:** açık ekranı ve kaydı (ör. bir rezervasyon, bir acente, bir uçuş) bilir; o kayıt hakkında soru ve işlem önerir. Her zaman kullanıcının yetkisi içinde kalır (S1.20).
+3. **Üç sekme:** *Sor* (sohbet), *Gelen kutusu* (bana bekleyen onaylar, asistan taslakları, uyarılar), *Raporlar* (tek tıkla günlük özet, haftalık satış / hizmet raporu vb.).
+4. **Ekrana özel hızlı eylemler:** her ekranda ilgili hazır komutlar gösterilir (ör. rezervasyonda "sorunu özetle", acentede "360'ı göster", uçuşta "doluluk ve satış hızı").
+5. **Şeffaflık:** her cevap dayandığı kayıtlara bağlantı verir; kayıt değiştiren her işlem önce önizleme gösterir, onay / ret düğmesiyle uygulanır; uyarılarda "neden" açıklaması bulunur.
+6. **Kapsam ve maliyet görünür:** asistanın yetkisi (okuma / taslak / onaylı işlem) ve kullanıcının kota / maliyet kullanımı panelde görünür.
+7. **Dil:** arayüz dilini izler (EN / TR / AR / RU, Arapça sağdan sola).
+8. **Talep kutusu:** sistemde olmayan bir istekte panel "geliştirme talebi oluştur" seçeneği sunar (S1.20).
+9. **Bildirimler:** kritik uyarılar panelde ve e-postayla gelir (16 Kasım kararı).
+10. **Gizlilik:** konuşma geçmişi kullanıcıya özeldir; başka kullanıcı veya tenant göremez.
+11. **Owner görünümü:** operatör ana panelinde yönetim asistanı canlı göstergeler, uyarılar ve soru alanıyla sabit bulunur.
+
+**Test ID:** S1-190 menüler S1.2 / S1.3 tablolarına göre departmanlı görünür; yetkisiz veya anahtarı kapalı modül (Flight, rakip analizi, CRM, sorgu analizi) menüde ve API'de kapalıdır; S1-191 AI paneli her ekranda açılır ve açık kaydın bağlamını alır; S1-192 panel kullanıcı yetkisi dışındaki kaydı göstermez / işlemez (404); S1-193 kayıt değiştiren işlem önizleme + onay olmadan uygulanmaz; S1-194 cevaplar kaynak kayıt bağlantısı içerir; S1-195 kapsam ve kota / maliyet göstergesi doğru; S1-196 panel arayüz dilini izler, Arapça RTL çalışır; S1-197 konuşma geçmişi kullanıcıya özeldir (başka kullanıcı / tenant göremez).
