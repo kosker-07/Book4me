@@ -43,7 +43,7 @@ async function seedPublishedPlan() {
   return { sub, hotel, plan };
 }
 
-test("J13d-T1: explainCandidates returns the ANALYZE plan of the published candidate query", { skip }, async () => {
+test("J13d-T1 explainCandidates returns the ANALYZE plan of the published candidate query", { skip }, async () => {
   const { sub } = await seedPublishedPlan();
   const lines = await explainCandidates(pool, sub, CHECK_IN, CHECK_OUT, 1);
   assert.ok(Array.isArray(lines), "plan lines are an array");
@@ -51,7 +51,7 @@ test("J13d-T1: explainCandidates returns the ANALYZE plan of the published candi
   assert.match(lines.join("\n"), /Execution Time/);
 });
 
-test("J13d-T2: loadCandidates runs exactly LOAD_CANDIDATES_SQL, so the diagnostic can never drift from the product query", async () => {
+test("J13d-T2 loadCandidates runs exactly LOAD_CANDIDATES_SQL, so the diagnostic can never drift from the product query", async () => {
   const calls: { sql: string; params: unknown }[] = [];
   const fake = { query: async (sql: string, params?: unknown) => { calls.push({ sql, params }); return { rows: [] }; } };
   const rows = await loadCandidates(fake as any, randomUUID(), CHECK_IN, CHECK_OUT, 1);
