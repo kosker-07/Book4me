@@ -77,13 +77,11 @@ await run("S1-160b max 5 rooms", { viewport: { width: 1440, height: 900 } }, asy
   await page.locator("#app").waitFor({ state: "visible" });
   await page.getByTestId("nav-search").click();
   await page.getByRole("tab", { name: "Paketler" }).click();
-  // Assume room adder control; add 5 rooms then 6th is blocked.
-  for (let i = 0; i < 5; i++) {
-    await page.getByTestId("add-room").click().catch(() => {});
-  }
   const addBtn = page.getByTestId("add-room");
+  for (let i = 0; i < 4; i++) await addBtn.click();
+  assert.equal(await page.locator("[data-testid='room-row']").count(), 5);
   assert.equal(await addBtn.isEnabled(), false);
-  assert.match(await page.getByText(/en fazla 5|maksimum 5/).textContent() || "", /5/);
+  assert.match((await page.getByText(/en fazla 5|maksimum 5/).textContent()) || "", /5/);
 });
 
 // S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 72 px; back at the top it is >= 144 px (desktop 1440x900).
@@ -113,7 +111,7 @@ await run("S1-160d language order and RTL", { viewport: { width: 1440, height: 9
   // Language switcher order EN/TR/AR/RU
   const langs = page.locator("[data-testid^=lang-]");
   const order = await langs.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-testid") || n.textContent));
-  assert.deepEqual(order.slice(0, 4), ["lang-en", "lang-tr", "lang-ar", "lang-ru"] || order);
+  assert.deepEqual(order.slice(0, 4), ["lang-en", "lang-tr", "lang-ar", "lang-ru"]);
   await page.getByTestId("lang-ar").click();
   assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
 });

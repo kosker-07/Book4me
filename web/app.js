@@ -375,6 +375,7 @@ function setAuth(ok) {
   show("login", !ok);
   show("app", ok);
   show("logout", ok);
+  show("headerNav", ok);
   $("menuToggle").classList.toggle("hidden", !ok);
   $("userBadge").textContent = ok
     ? roleNames[session.user.role] || session.user.role
@@ -421,8 +422,15 @@ async function go(id) {
   clear();
   message("");
   const title =
-    (isAgency() ? navAgency : adminNav()).find((x) => x[0] === id)?.[1] || id;
+    (isAgency() ? navAgency : adminNav()).find((x) => x[0] === id)?.[1] ||
+    { voucher: "Voucher ve proforma", support: "Destek" }[id] ||
+    id;
   $("pageTitle").textContent = title;
+  const headerKey = id === "soon-balance" || id === "soon-accounting" ? "balance" : id;
+  document.querySelectorAll("[data-go]").forEach((el) => {
+    if (el.dataset.go === headerKey) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  });
   try {
     if (id === "ai-center")
       return await aiCenter({ view, api, message, session, errText });
@@ -527,6 +535,13 @@ $("menuToggle").onclick = () => {
   const open = $("sidebar").classList.toggle("open");
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
+document.getElementById("headerNav")?.addEventListener("click", (event) => {
+  const trigger = event.target.closest("[data-go]");
+  if (!trigger || !session.user) return;
+  const dest = trigger.dataset.go;
+  if (dest === "balance") return go(isAgency() ? "soon-balance" : "soon-accounting");
+  return go(dest);
+});
 $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
   message("");
