@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Paketler arama — masaüstü</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#09090c}
+a{color:#F2F2F2}a:hover{color:#FFFFFF}
+.b4b-header{background:#09090c url(./header-art.png) left center/auto 100% no-repeat;border-bottom:1px solid rgba(255,23,40,.18)}
+.b4b-nav a{color:#F2F2F2;text-decoration:none;font:500 14px system-ui,-apple-system,Segoe UI,sans-serif;text-shadow:0 1px 4px #09090c}
+.b4b-nav a:hover{color:#ff4953}
+.field label{display:block;font-size:12px;color:#A9ADB8;margin-bottom:6px;letter-spacing:.02em}
+.field input,.field select{width:100%;box-sizing:border-box;height:44px;border-radius:10px;border:1px solid #2A2D36;background:#12141A;color:#F2F2F2;padding:0 12px;font:500 14px Inter,sans-serif}
+</style>
+</helmet>
+<div style="min-height: 1250px; background: #09090c; color: #F2F2F2; font-family: Inter, sans-serif; display: flex; flex-direction: column">
+  <header class="b4b-header" style="position: sticky; top: 0; z-index: 10; min-height: 144px; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 0 clamp(16px, 3vw, 56px)">
+    <a href="#" aria-label="BED4BOOK ana sayfa" style="display: block; flex: 0 0 clamp(295px, 30vw, 432px); height: 144px"></a>
+    <nav class="b4b-nav" aria-label="Ana menü" style="display: flex; gap: clamp(12px, 1.65vw, 23px); align-items: center; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; padding: 8px 8px 8px 18px; border-radius: 14px; background: rgba(9,9,12,.55)">
+      <a href="#" aria-current="page" style="color: #ff4953">Arama</a>
+      <a href="#">Rezervasyonlarım</a>
+      <a href="#">Voucher ve proforma</a>
+      <a href="#">Cari hesap</a>
+      <a href="#">Destek</a>
+<button type="button" aria-label="Global arama (rezervasyon no, misafir, otel)" title="Global arama" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid rgba(255,255,255,.17); background: rgba(29,31,40,.68); color: #F2F2F2; cursor: pointer">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      </button>
+      <button type="button" aria-label="Bildirimler" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid rgba(255,255,255,.17); background: rgba(29,31,40,.68); color: #F2F2F2; cursor: pointer">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.7 21a2 2 0 0 1-3.4 0"></path></svg>
+      </button>
+      <button type="button" style="height: 46px; padding: 0 22px; border-radius: 10px; border: 1px solid {{accent}}; background: {{accent}}; color: #FFFFFF; font: 700 14px system-ui, sans-serif; cursor: pointer">AI asistan</button>
+    </nav>
+  </header>
+
+  <main style="flex: 1; display: flex; justify-content: center; padding: 32px 32px 48px">
+    <div style="width: 100%; max-width: 1280px; display: flex; flex-direction: column; gap: 20px">
+      <h1 style="margin: 0; font: 700 32px Montserrat, sans-serif">Paket ara</h1>
+
+      <div role="tablist" aria-label="Ürün türü" style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 20px; border-radius: 22px; border: 1px solid #2A2D36; background: #12141A; color: #C9CCD4; font: 600 14px Inter, sans-serif">Oteller</button>
+        <button type="button" role="tab" aria-selected="true" style="height: 44px; padding: 0 20px; border-radius: 22px; border: 1px solid {{accent}}; background: {{accent}}; color: #FFFFFF; font: 600 14px Inter, sans-serif">Paketler</button>
+        <button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 20px; border-radius: 22px; border: 1px solid #2A2D36; background: #12141A; color: #C9CCD4; font: 600 14px Inter, sans-serif">Transfer</button>
+        <button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 20px; border-radius: 22px; border: 1px solid #2A2D36; background: #12141A; color: #C9CCD4; font: 600 14px Inter, sans-serif">Turlar</button>
+        <button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 20px; border-radius: 22px; border: 1px solid #2A2D36; background: #12141A; color: #C9CCD4; font: 600 14px Inter, sans-serif">Uçuşlar</button>
+      </div>
+
+      <section aria-label="Seçili uçuş" style="display: flex; align-items: center; gap: 24px; flex-wrap: wrap; padding: 16px 20px; border-radius: 14px; background: #12141A; border: 1px solid #2A2D36">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="{{accent}}" stroke-width="2"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"></path></svg>
+          <strong style="font: 600 15px Montserrat, sans-serif">[Uçuş no]</strong>
+        </div>
+        <div style="font-size: 14px; color: #C9CCD4">Gidiş: <span style="color: #F2F2F2">[tarih · saat]</span></div>
+        <div style="font-size: 14px; color: #C9CCD4">Dönüş: <span style="color: #F2F2F2">[tarih · saat]</span></div>
+        <div style="font-size: 14px; color: #C9CCD4">Havalimanı: <span style="color: #F2F2F2">[kalkış → varış]</span></div>
+        <div style="font-size: 14px; color: #C9CCD4">Yolcu: <span style="color: #F2F2F2">[sayı]</span></div>
+        <button type="button" style="margin-left: auto; height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #2A2D36; background: transparent; color: #F2F2F2; font: 600 14px Inter, sans-serif">Uçuşu değiştir</button>
+      </section>
+
+      <form aria-label="Paket arama" style="display: grid; grid-template-columns: 2fr 1.6fr 1.3fr 1fr 1fr 1fr 0.8fr auto; gap: 12px; align-items: end; padding: 20px; border-radius: 16px; background: #0F1116; border: 1px solid #2A2D36">
+        <div class="field"><label for="d-region">Bölge / Otel</label><input id="d-region" type="text" placeholder="Bölge veya otel adı"></div>
+        <div class="field"><label for="d-dates">Giriş – Çıkış</label><input id="d-dates" type="text" value="Uçuş tarihlerinden dolu · [gece]"></div>
+        <div class="field"><label for="d-guests">Misafirler &amp; Oda</label><input id="d-guests" type="text" value="[yetişkin] · [çocuk] · [oda, en fazla 5]"></div>
+        <div class="field"><label for="d-nat">Milliyet</label><select id="d-nat"><option>Seçin</option></select></div>
+        <div class="field"><label for="d-res">İkamet ülkesi</label><select id="d-res"><option>Seçin</option></select></div>
+        <div class="field"><label for="d-board">Konsept</label><select id="d-board"><option>Tümü</option></select></div>
+        <div class="field"><label for="d-cur">Para birimi</label><select id="d-cur"><option>EUR</option></select></div>
+        <button type="submit" style="height: 44px; padding: 0 28px; border-radius: 10px; border: 0; background: {{accent}}; color: #FFFFFF; font: 700 15px Montserrat, sans-serif; cursor: pointer">Ara</button>
+      </form>
+
+      <p style="margin: 0; font-size: 13px; color: #A9ADB8">Acente tek paket fiyatı görür. Giriş saati 15:00; en fazla 21 gece (otel kontratı aksi belirtmedikçe). Çocuk fiyatı otelin kontrattaki yaş bantlarına göre.</p>
+
+      <section aria-label="Sonuçlar" style="display: grid; grid-template-columns: 260px 1fr; gap: 20px; margin-top: 8px">
+        <aside aria-label="Filtreler" style="padding: 16px; border-radius: 14px; background: #0F1116; border: 1px solid #2A2D36; display: flex; flex-direction: column; gap: 14px">
+          <strong style="font: 600 15px Montserrat, sans-serif">Filtreler</strong>
+          <div class="field"><label for="f-price">Fiyat aralığı</label><input id="f-price" type="text" placeholder="[min – max]"></div>
+          <div class="field"><label for="f-star">Yıldız</label><select id="f-star"><option>Tümü</option></select></div>
+          <div class="field"><label for="f-cancel">İptal koşulu</label><select id="f-cancel"><option>Tümü</option></select></div>
+          <div class="field"><label for="f-board">Konsept</label><select id="f-board"><option>Tümü</option></select></div>
+        </aside>
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+            <span style="font-size: 14px; color: #A9ADB8">Sonuçlar arama sonrası burada aşağı doğru açılır</span>
+            <div class="field" style="width: 220px"><label for="f-sort">Sırala</label><select id="f-sort"><option>En iyi fiyat</option></select></div>
+          </div>
+          <article style="display: grid; grid-template-columns: 180px 1fr auto; gap: 16px; align-items: center; padding: 16px; border-radius: 14px; background: #12141A; border: 1px solid #2A2D36">
+            <div aria-hidden="true" style="height: 110px; border-radius: 10px; background: #1A1D25; display: flex; align-items: center; justify-content: center; color: #6B7080; font-size: 12px">[otel görseli]</div>
+            <div style="display: flex; flex-direction: column; gap: 6px">
+              <strong style="font: 600 17px Montserrat, sans-serif">[Otel adı]</strong>
+              <span style="font-size: 13px; color: #A9ADB8">[bölge] · [konsept] · [oda tipi]</span>
+              <span style="font-size: 13px; color: #A9ADB8">Uçuş + otel + transfer · [iptal koşulu]</span>
+            </div>
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px">
+              <span style="font-size: 12px; color: #A9ADB8">Paket fiyatı</span>
+              <strong style="font: 700 22px Montserrat, sans-serif">[fiyat]</strong>
+              <button type="button" style="height: 44px; padding: 0 18px; border-radius: 10px; border: 0; background: {{accent}}; color: #FFFFFF; font: 600 14px Inter, sans-serif">Seç</button>
+            </div>
+          </article>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#ED101D"},"$preview":{"width":1440,"height":1250}}'>
+class Component extends DCLogic {
+renderVals() {
+return { accent: this.props.accent ?? '#ED101D' };
+}
+}
+</script>
+</body>
+</html>
