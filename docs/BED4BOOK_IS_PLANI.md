@@ -38,6 +38,7 @@
 
 ### Phase 5 — Product (S1.3)
 SPO / EB / stop-sale · combination prices · location database · .xls/.csv/Crystal import · market from the file · price analysis
+- ⚠ **OPEN OWNER DECISION — Tour contract loading (S1.23 note):** not decided yet. Do NOT ask now. Remind the owner when Phase 5 work starts, or at the end of the work if it is forgotten. Not built until the owner decides.
 - **TR1** Transfer contract loading: form + Excel, loader exception queue, loader-set cancellation/validity, contract-scope gate (S1.23, S1-200..203)
 
 ### Phase 6 — Reservations (S1.11)

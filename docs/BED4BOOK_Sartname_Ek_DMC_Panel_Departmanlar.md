@@ -287,7 +287,7 @@ Kaynaklar: webbeds.com, Tourplan (GetApp, Tourism Update), lemax.net, ejuniper.c
 - Giriş formla ve Excel'le yapılır; Excel'i sistemin kendi kodu okur, AI yalnız istisnalarda devreye girer ve kullanıcı onayı ister; hatalı satır yayına çıkmaz (otel ve uçuş yükleyicisiyle aynı ilke, S1.17 F2).
 - Koşulları fiyatı yükleyen belirler: iptal tipi (tam no-show / iptal edilebilir / kısmen iptal edilebilir) ve geçerlilik dönemleri yükleyenin girdiğiyle uygulanır (18 Kasım ilkesi).
 - DMC transfer yükleyebilir ve pazara açabilir; değişmez pazar ve kimlik gizliliği kuralları geçerlidir (S1.8). Sözleşmesinde Transfer kapsamı olmayan DMC yükleyemez (S1.5).
-- Turların ürün ve satış kuralları S1.9 Operations altında kalır; tur sözleşmesi yükleme ayrı owner kararı gerektirir.
+- Turların ürün ve satış kuralları S1.9 Operations altında kalır. **Açık owner kararı:** tur sözleşmesi yükleme henüz kararlaştırılmadı; Faz 5 başlarken veya iş bitiminde owner'a hatırlatılır, o zamana kadar inşa edilmez.
 **Test ID:** S1-200 transfer sözleşmesi form girişi, zorunlu alan eksikse 400 ve hiçbir şey yazılmaz; S1-201 Excel yükleme: geçerli satırlar yüklenir, hatalı satırlar listelenir ve yayına çıkmaz; S1-202 iptal tipi ve geçerlilik yükleyenin koşuluyla uygulanır; S1-203 Transfer kapsamı olmayan DMC yükleyemez; başka DMC'nin transferi yok gibi 404 döner.
 
 ## S1.24 Arama kuralları (owner kararları, 16 Kasım 2026)
