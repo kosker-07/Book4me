@@ -1,0 +1,53 @@
+diff --git a/.github/workflows/bed4book-v1-server.yml b/.github/workflows/bed4book-v1-server.yml
+index f42a747..bf5b6c3 100644
+--- a/.github/workflows/bed4book-v1-server.yml
++++ b/.github/workflows/bed4book-v1-server.yml
+@@ -102,12 +102,48 @@ jobs:
+           curl -fsS http://127.0.0.1:3999/ready | grep -q '"database":"up"'
+           kill "$(cat server.pid)"
+       - run: npm run test:server
++
++  perf:
++    timeout-minutes: 35
++    # Perf gate runs only on the nightly schedule and manual dispatch; PRs and pushes must not change or get slower.
++    if: github.event_name != 'pull_request' && github.event_name != 'push'
++    runs-on: ubuntu-latest
++    services:
++      postgres:
++        image: postgres:16
++        env:
++          POSTGRES_USER: bed4book
++          POSTGRES_PASSWORD: bed4book
++          POSTGRES_DB: bed4book_test
++        ports:
++          - 5432:5432
++        options: >-
++          --health-cmd "pg_isready -U bed4book -d bed4book_test"
++          --health-interval 5s
++          --health-timeout 5s
++          --health-retries 10
++    env:
++      DATABASE_URL: postgres://bed4book:bed4book@localhost:5432/bed4book_test
++      SESSION_SECRET: ci-only-session-secret-at-least-32-characters
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with:
++          node-version: 22
++          cache: npm
++      - run: npm ci
+       - name: Basic performance smoke test (search p95 must stay under 500 ms)
+         run: |
+           BASE="postgres://bed4book:bed4book@localhost:5432"
+           psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_perf"
+           DATABASE_URL="$BASE/bed4book_perf" npm run db:migrate
+           DATABASE_URL="$BASE/bed4book_perf" npx tsx infra/scripts/perf-smoke.ts
++      - name: J6 100-concurrent search and booking p95 gate (PostgreSQL 16)
++        run: |
++          BASE="postgres://bed4book:bed4book@localhost:5432"
++          psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_perf100"
++          DATABASE_URL="$BASE/bed4book_perf100" npm run db:migrate
++          DATABASE_URL="$BASE/bed4book_perf100" npx tsx infra/scripts/perf-booking-p95.ts
+ 
+   mutation-plan:
+     timeout-minutes: 35
