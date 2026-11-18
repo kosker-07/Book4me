@@ -1,0 +1,90 @@
+## [CLAUDE][TECH LEAD] MASTER WORK PLAN v1 — binding (owner-approved, 15 Nov 2026)
+
+### Binding rules (no exceptions)
+- **R1 — Spec boundary:** work only from these documents: `BED4BOOK_Proje_Sartnamesi.md` (incl. the language rule), `BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` (S1), `BED4BOOK_Rebooking_RateRelay_Teknik_Sartname.md`, `PRODUCTION_READINESS.md`, `BED4BOOK_Sartname_Ek_S4_Entegrasyon.md` (S4, added 18 Nov 2026). Anything that is not in them is **not built**. If something is missing, the owner decides first, the spec is updated by a docs PR, and only then is the task opened.
+- **R2 — Traceability:** every task and PR names its spec section and its test IDs (e.g. `S1.5 / S1-040..047`). A PR without them is rejected.
+- **R3 — Conflicts:** if the demo, old code or an old doc disagrees with the spec, the spec wins. If two specs disagree, stop and ask the owner.
+- **R4 — Unchanged process:** green = exact-head server + mutation + web with 0 skips; merge method `merge`; product-code PRs need Claude ACCEPTED; test/CI/docs PRs may be merged by ChatGPT; `web/app.js` PRs merge one at a time.
+- **R5 — Roles:** Jarvis = implementation + all git work (sync, conflicts). ChatGPT = implementation via connector, tests, docs, i18n, CI watching, merge + staging deploy check. Claude = tasks + accept/reject only.
+
+### Phase 0 — finish what is in flight (now)
+#65 sync → #48 sync → #75 (i18n, app.js) · #77 J22 · #52 · #69 · #80 J16b · #81 J23 · J16c · J24 proforma issuer check (409 if incomplete) · S1 follow-up: contract = reader's chosen language, document_language = voucher/proforma.
+
+### Phase 1 — Foundation: permissions and tenancy (S1.1, S1.6, S1.7, S1.12)
+- **F1** Permission engine: effective = contract scope ∩ package module ∩ role/department template ∩ per-user permission ∩ operator per-DMC toggle; re-checked on every request (S1-011, S1-052, S1-053)
+- **F2** Package × module matrix + per-DMC toggles (Flight, HR, benchmark) (S1-050..053, S1-013)
+- **F3** One child type `alt acente` + `can_load_products`; remove direct sales accounts (S1.3)
+- **F4** TOTP 2FA for operator and DMC admins (S1-122) · **F5** admin password reset chain (S1-123)
+- **F6** Audit log screen per panel (S1-124) · **F7** support mode logged only in the operator audit (S1-063)
+
+### Phase 2 — Menu and shell (S1.2, S1.3, S1.11) — after the app.js queue
+- **U1** Operator department menu · **U2** DMC panel menu · **U3** Sub-agency menu (S1-010, S1-020)
+- **U4** Notification bell, global search, My Work, saved filters, column choice, deep links (S1-110, S1-111)
+- **U5** Single booking screen (S1-112) · **U6** clickable dashboard + CSV (S1-114)
+
+### Phase 3 — DMC onboarding and contracts (S1.5, S1.7)
+- **O1** Open DMC (company, admin e-mail, package, `firma.bed4book.com`), closed by default (S1-040)
+- **O2** Contract: term, scope, currencies, extra terms, versions + Legal (S1-041, S1-045)
+- **O3** Two signatures (S1-042) · **O4** 4 documents: upload/approve/reject with reason (S1-043)
+- **O5** Admin approval gate + one-click suspend of panel and addresses (S1-044, S1-046)
+- **O6** The same flow DMC → sub-agency (S1-047) · **O7** own domain DNS/SSL, own mail (S1-060, S1-061, S1-064)
+
+### Phase 4 — Commercial terms and finance (S1.4, S1.9, S1.10)
+- **C1** Per-DMC fee + markup, default 0 % (S1-100, S1-101) · **C2** credit chain operator → DMC, operator approval of DMC over-limit (S1-030..035)
+- **C3** DMC payment schedule (S1-102) · **C4** collections, single invoice, prepayment/balance blocking
+- **C5** Bank/statements, payment approvals, ageing + e-mail reminders · **C6** commission invoice and offset
+- **C7** HR module behind its toggle + per-country chart of accounts and rates (S1-095)
+
+### Phase 5 — Product (S1.3)
+SPO / EB / stop-sale · combination prices · location database · .xls/.csv/Crystal import · market from the file · price analysis
+
+### Phase 6 — Reservations (S1.11)
+Multi-service orders (hotel + transfer + tour) · intervention rights (S1-113) · payment deadline + auto-cancel · DMC sales screen
+
+### Phase 7 — Operations (S1.9)
+Transfer + routes with flight times (S1-090) · tours · guiding: guide products, guides, assignment, voucher sales open/close, cash box, reports (S1-091) · service suppliers + automatic e-mail (S1-092) · outgoing/incoming messages
+
+### Phase 8 — Flight package (S1.9, S1.16, S1.17 — owner decisions 18 Nov 2026)
+One sellable package, operator-owned, per-DMC toggle (default off). Starts after the BACKLOG FIRST list is empty. Order:
+- **FL1** Flight contract + net fare: charter block vs scheduled net fare, form + standard Excel template; release and cancellation type set by the loader; DMC upload only with operator permission and mandatory marketplace price (S1-150..154, S1-156, S1-093)
+- **FL2** Upload agent: system code parses, AI only for exceptions with user approval (S1-151)
+- **FL3** Sales: markup chain, PNR, passenger list (S1-155)
+- **FL4** Packages tab: flight → hotel dates → transfer, one price; no automatic change on flight change/cancel (S1-160..162)
+- **FL5** Own analytics: load factor, sales pace, profit per seat, rotation/aircraft profitability → management assistant (S1-158)
+- **FL6** Flight tracking via external API → transfer times + notifications (S1-157); API chosen in this phase
+- **FL7** Competitor flight analysis, separate paid add-on and toggle; credentials vault + audit (S1-159); legal side owner
+
+### Phase 8b — Personal AI assistant (S1.20 — owner decision 18 Nov 2026)
+Depends on the Phase 1 permission engine (F1) and the S2 AI router. Starts after the BACKLOG FIRST list is empty.
+- **AI1** Assistant acts as the user through the same permission engine; scope can be a subset (read / read+draft / read+approved action) (S1-170, S1-171)
+- **AI2** Who enables: operator admin for operator users; DMC admin for its own users within the operator-set quota and scope; operator sets pricing (S1-172, S1-173)
+- **AI3** Changes need user approval; loss-making actions go to the owner (S1-174)
+- **AI4** Audit "via assistant, on behalf of user X" + per-user AI cost in Giderler (S1-175)
+- **AI5** User and tenant isolation (S1-176)
+- **AI6** Development request box: assistant uses existing tools only; a new capability opens a request → operator decides → docs PR (R1) → developer task; assistant never tasks the developer agent directly; request reporting (S1-177)
+
+### Phase 9 — Privacy and production (S1.12, PRODUCTION_READINESS)
+KVKK/GDPR retention, anonymisation, masking (S1-120, S1-121) · production environment · PITR + backups + restore drill (S1-125) · go-live gates
+
+### Phase 10 — Rebooking and RateRelay (S1.13 + RateRelay spec): RR-S1-01..10, S1-130..138. Benchmark = later phase.
+
+### Phase 11 — Integrations (S4 — owner decision 18 Nov 2026)
+Built ready now, connected later: the first supplier and the first API customer are chosen when the commercial deal is set.
+- **IN1** Common adapter contract + mock supplier, timeouts/circuit breaker, call log + credentials vault (S4-001, S4-002, S4-010)
+- **IN2** Hotel matching into the existing grouping + operator review queue (S4-003)
+- **IN3** Net price → our margin chain, supplier hidden, re-price before booking, no open booking on supplier failure (S4-004, S4-005)
+- **OUT1** Outbound API v1: keys, rate limit, sandbox, per-customer products + markup, identity hidden (S4-006, S4-007)
+- **OUT2** Idempotent booking + credit chain for API customers (S4-008, S4-009)
+- **MAP1** Mapping engine: external codes (GIATA/JP), scoring, review queue, sale gate, daily notifications (S4-011..013)
+- **MAP2** Suspicious-mapping detection + crisis flow (freeze, affected bookings, fix, audit) (S4-014, S4-015)
+- **MAP3** Customer-side mapping check for outbound API customers (S4-016)
+- **LOG1** Query log system-wide (no personal data) + demand / lost demand / look-to-book analytics; DMC access = paid add-on (S4-017, S4-018)
+- First real supplier / GDS-NDC flight connection: after the commercial deal (IATA or consolidator is the owner's prerequisite)
+
+### Later (not v1): PDF/photo OCR (S1-140)
+
+Order: Phase 0 → 1 → 2 → 3 → 4, then 5–8 in parallel where files do not collide, then 9 → 10. Every task posted on Issue #60 uses its ID (F1, U2, O4…).
+
+
+---
+_Generated by [Claude Code](https://claude.ai/code)_

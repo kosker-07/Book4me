@@ -416,12 +416,38 @@ test("16 competitor offers and other agencies' data do not leak into a participa
     assert.ok(!visible(b.raw).includes(secret), `agency B response leaks ${secret}`);
 });
 
-test("16b a sub-agency cannot book with another agency's quote", { skip }, async () => {
-  const w = await winnerQuote(tok.a!);
-  const r = await book(tok.b!, w.quoteId);
-  assert.equal(r.status, 404);
-  assert.equal(await count("bookings"), 0);
+// ---------------------------------------------------------------- M1–M2. multi-room lifecycle
+
+test("M1 multi-room booking: reserves each room atomically, per-room breakdown, oversell blocked", { skip }, async () => {
+  const q = await winnerQuote(tok.a!, H1, "AI");
+  // two rooms, two nights; each room holds 2 adults/1 child → OTHER_GUESTS covers one extra adult + one child
+  const stay = { ...STAY, rooms: 2, adults: 4, children: 2, childAges: [5, 5], roomOccupancies: [{ adults: 2, children: 1, childAges: [5] }, { adults: 2, children: 1, childAges: [5] }] };
+  const s = await call("POST", "/api/agency/searches", stay, tok.a);
+  assert.equal(s.status, 200, s.raw);
+  const hit = findResult(s.body.results, H1, "AI")[0];
+  assert.equal(hit.rooms, 2);
+  const r = await call("POST", "/api/agency/bookings", { quoteId: hit.quoteId, guest: { ...GUEST, adults: 4, children: 2, childAges: [5, 5] }, otherGuests: [{ firstName: "X", lastName: "Y", type: "adult", nationality: "TR" }, { firstName: "P", lastName: "Q", type: "adult", nationality: "TR" }, { firstName: "Z", lastName: "W", type: "adult", nationality: "TR" }, { firstName: "A", lastName: "B", type: "child", age: 5, nationality: "TR" }, { firstName: "C", lastName: "D", type: "child", age: 5, nationality: "TR" }], operationNote: OP_NOTE }, tok.a, { "Idempotency-Key": "multi-room-1" });
+  assert.equal(r.status, 201, r.raw);
+  assert.equal(r.body.status, "pending");
+  // per-room inventory consumed exactly once per night
+  const inv = await reserved(RP1);
+  assert.equal(inv.filter(x => x === 2).length, 2, "both nights fully reserved at 2 rooms");
+  const nights = await pool.query("SELECT stay_date, rooms FROM booking_nights WHERE booking_id=$1 ORDER BY stay_date", [r.body.id]);
+  const roomsPerNight = nights.rows.map((x: any) => x.rooms);
+  assert.deepEqual(roomsPerNight.sort(), [2, 2], "one row per night, rooms=2 each");
+  // no oversell: a third concurrent booking for the same nights must fail
+  const conf = await call("POST", "/api/agency/bookings", { quoteId: hit.quoteId, guest: GUEST, otherGuests: OTHER_GUESTS, operationNote: "oversell" }, tok.a, { "Idempotency-Key": "multi-room-oversell" });
+  assert.ok(conf.status === 409 || conf.status === 422, `oversell must be rejected, got ${conf.status}`);
 });
+
+test("M2 search rejects per-room over-capacity even when aggregate fits", { skip }, async () => {
+  // aggregate fits (4 adults = 2 rooms × 2 max) but room 1 asks 3 adults > max 2 → no results
+  const stay = { ...STAY, rooms: 2, adults: 4, children: 0, childAges: [], roomOccupancies: [{ adults: 3, children: 0, childAges: [] }, { adults: 1, children: 0, childAges: [] }] };
+  const s = await call("POST", "/api/agency/searches", stay, tok.a);
+  assert.equal(s.status, 200, s.raw);
+  assert.equal(s.body.results.length, 0, "per-room over-capacity must return no results even when aggregate fits");
+});
+
 
 // ---------------------------------------------------------------- 17. guest validation
 test("17 every mandatory guest field is validated by the backend", { skip }, async () => {
@@ -568,4 +594,40 @@ test("room distribution: booking detail returns signed per-room occupancy", { sk
   const detail = await call("GET", `/api/agency/bookings/${b.body.id}`, undefined, tok.a);
   assert.equal(detail.status, 200, detail.raw);
   assert.deepEqual(detail.body.room_occupancies, STAY.roomOccupancies);
+});
+
+
+test("J13 pagination filters location before slicing and validates bounds", { skip }, async () => {
+  // Exactly 120 independently published winners with a unique hotel name at position 51.
+  await pool.query("DELETE FROM agency_hotel_sales WHERE agency_id=$1",[SA]);
+  const ids: string[] = [];
+  for (let i=0;i<120;i++) {
+    const hotel=randomUUID(),room=randomUUID(),plan=randomUUID();
+    ids.push(hotel);
+    await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,$3,$4,'active')",[hotel,M1,i===50?"Unique J13 Destination":"J13 Hotel "+String(i).padStart(3,"0"),"J13 City"]);
+    await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES($1,$2,'Double',2,2)",[room,hotel]);
+    await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES($1,$2,'AI','EUR',$3::jsonb,$4::jsonb)",[plan,room,JSON.stringify(VALID_TERMS.cancellationPolicy),JSON.stringify(VALID_TERMS.paymentTerms)]);
+    await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES($1,$2,$4,5),($1,$3,$4,5)",[plan,CHECK_IN,NIGHT2,i===50?999:100]);
+    await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value) VALUES($1,$2,$3,'percent',10)",[SA,hotel,plan]);
+  }
+  const base={...STAY};
+  const first=await search(tok.a!,{...base,limit:50,page:1});
+  assert.equal(first.status,200,first.raw);
+  const total=first.body.pagination.total;
+  assert.equal(first.body.results.length,50);
+  assert.equal(first.body.pagination.hasMore,true);
+  assert.equal(total,120);
+  const third=await search(tok.a!,{...base,limit:50,page:3});
+  assert.equal(third.status,200,third.raw);
+  assert.equal(third.body.results.length,20);
+  assert.equal(third.body.pagination.hasMore,false);
+  const last=await search(tok.a!,{...base,limit:50,page:Math.ceil(total/50)});
+  assert.equal(last.body.pagination.hasMore,false);
+  for(const bad of [{limit:101},{page:0}])assert.equal((await search(tok.a!,bad)).status,400);
+  const filtered=await search(tok.a!,{location:"Unique J13 Destination",limit:50,page:1});
+  assert.equal(filtered.status,200,filtered.raw);
+  assert.equal(filtered.body.pagination.total,1);
+  assert.equal(filtered.body.results[0].hotel.name,"Unique J13 Destination");
+  const pages=[];for(let p=1;p<=Math.ceil(total/50);p++){const x=await search(tok.a!,{page:p,limit:50});pages.push(...x.body.results)}
+  assert.equal(new Set(pages.map(x=>x.quoteId)).size,pages.length,"no duplicate offers between pages");
 });

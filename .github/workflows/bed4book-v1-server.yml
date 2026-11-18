@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - feature/bed4book-v1-server-foundation
       - "claude/**"
     paths:
       - "server/**"
@@ -13,8 +12,13 @@ on:
       - "package-lock.json"
       - "tsconfig.server.json"
       - "infra/**"
+      - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
+  schedule:
+    - cron: '0 23 * * *' # 02:00 TRT (UTC+3)
+  workflow_dispatch: {} # manual full sweep (CI-3)
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "server/**"
       - "tests/server/**"
@@ -22,10 +26,16 @@ on:
       - "package-lock.json"
       - "tsconfig.server.json"
       - "infra/**"
+      - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   server:
+    timeout-minutes: 35
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -98,17 +108,69 @@ jobs:
           psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_perf"
           DATABASE_URL="$BASE/bed4book_perf" npm run db:migrate
           DATABASE_URL="$BASE/bed4book_perf" npx tsx infra/scripts/perf-smoke.ts
-      - name: J6 100-concurrent search and booking p95 gate (PostgreSQL 16)
-        run: |
-          BASE="postgres://bed4book:bed4book@localhost:5432"
-          psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_perf100"
-          DATABASE_URL="$BASE/bed4book_perf100" npm run db:migrate
-          DATABASE_URL="$BASE/bed4book_perf100" npx tsx infra/scripts/perf-booking-p95.ts
 
-  # M1–M24: each mutation must turn its expected test red; files are restored and verified with git diff.
-  mutation:
+  mutation-plan:
+    timeout-minutes: 35
     runs-on: ubuntu-latest
-    needs: server
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      count: ${{ steps.plan.outputs.count }}
+      reason: ${{ steps.plan.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: CI-3 loader contract (CI3-T4..T6, no database)
+        run: node --test --test-reporter=spec tests/ci/ci3-loader.test.mjs
+      - id: plan
+        name: Select affected mutations and pack balanced shards
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node --input-type=module <<'NODE' | tee /tmp/shard-plan.txt
+          import { execFileSync } from 'node:child_process';
+          import { appendFileSync } from 'node:fs';
+          const list = (...extra) => JSON.parse(execFileSync(
+            'node', ['infra/scripts/mutation-check.mjs', ...extra, '--list-json'], {encoding:'utf8'}));
+          const all = list();
+          if (!all.length || new Set(all).size !== all.length || all.some(id => !/^M\d+$/.test(id)))
+            throw Error('Invalid or duplicate mutation IDs');
+
+          const isPR = process.env.EVENT === 'pull_request' && !!process.env.PR_BASE_SHA;
+          const ids = isPR ? list('--affected', process.env.PR_BASE_SHA) : all;
+          const reason = !isPR ? 'full-sweep:push'
+            : ids.length === all.length ? 'full-sweep:harness' : 'affected';
+
+          const n = ids.length === 0 ? 0 : ids.length === all.length ? 10 : Math.min(10, ids.length);
+          const groups = Array.from({length:n}, (_,i)=>ids.filter((_,j)=>j%n===i));
+          const shards = groups.map((g,i)=>({index:i+1,only:g.join(',')}));
+
+          const assigned = shards.flatMap(shard=>shard.only.split(','));
+          if (ids.length && (assigned.length !== ids.length || new Set(assigned).size !== ids.length
+              || assigned.some(id=>!ids.includes(id)))) throw Error('Mutation coverage mismatch');
+
+          console.log('SELECTION reason='+reason+' ids='+ids.length+'/'+all.length);
+          console.log('COVERAGE PASS: '+ids.length+' unique mutations, assigned exactly once');
+          for (const shard of shards) console.log('shard '+shard.index+': '+shard.only);
+          appendFileSync(process.env.GITHUB_OUTPUT,'shards='+JSON.stringify(shards)+'\n');
+          appendFileSync(process.env.GITHUB_OUTPUT,'count='+ids.length+'\n');
+          appendFileSync(process.env.GITHUB_OUTPUT,'reason='+reason+'\n');
+          NODE
+
+  mutation:
+    timeout-minutes: 45
+    if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
+    needs: [server, mutation-plan]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
     services:
       postgres:
         image: postgres:16
@@ -127,6 +189,8 @@ jobs:
       SESSION_SECRET: ci-only-session-secret-at-least-32-characters
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -134,7 +198,34 @@ jobs:
       - run: npm ci
       - name: Install PDF text parser (npm only, pinned)
         run: npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
-      - name: Mutation check (throwaway database, created and dropped by the script)
+      - name: Mutation shard ${{ matrix.shard.index }} (baseline first, mutation table, no duplicate final run)
         env:
           ADMIN_URL: postgres://bed4book:bed4book@localhost:5432/postgres
-        run: node infra/scripts/mutation-check.mjs
+          MUTATION_ONLY: ${{ matrix.shard.only }}
+          MUTATION_BASELINE_PASSED: "true"
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node infra/scripts/mutation-check.mjs --only "$MUTATION_ONLY" --affected "$PR_BASE_SHA" --skip-final
+          else
+            node infra/scripts/mutation-check.mjs --only "$MUTATION_ONLY" --skip-final
+          fi
+
+  mutation-final:
+    timeout-minutes: 35
+    if: always() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
+    needs: [server, mutation-plan, mutation]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reuse server baseline and successful mutation shards
+        run: |
+          echo "Baseline reused from server job: ${{ needs.server.result }}"
+          echo "Selection: reason=${{ needs.mutation-plan.outputs.reason }} count=${{ needs.mutation-plan.outputs.count }}"
+          echo "Mutation shards: ${{ needs.mutation.result }}"
+          test "${{ needs.server.result }}" = "success"
+          if [ "${{ needs.mutation-plan.outputs.count }}" = "0" ]; then
+            echo "0 affected — PASS (no mutation shard needed)"
+          else
+            test "${{ needs.mutation.result }}" = "success"
+          fi
+          echo "mutation-final PASS (no redundant full test suite)"

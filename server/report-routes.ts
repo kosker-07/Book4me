@@ -6,7 +6,7 @@
 import { Router } from "express";
 import { pool, withTransaction } from "./db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
-import { h, managers } from "./admin-routes";
+import { h, supportManagers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
 
 export const reportRouter = Router();
@@ -48,7 +48,7 @@ function totals(rows: any[]) {
   return { bookings: rows.length, countedBookings: counted.length, totalEur: (eur / 100).toFixed(2), missingRate: counted.filter(r => r.total_eur === null).length };
 }
 
-reportRouter.get("/api/reports/sales", ...managers, h(async (req, res) => {
+reportRouter.get("/api/reports/sales", ...supportManagers, h(async (req, res) => {
   const rows = await salesRows(req, filters(req.query as Record<string, unknown>));
   res.json({ items: rows, totals: totals(rows) });
 }));
@@ -58,7 +58,7 @@ const csvCell = (v: unknown) => {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;          // no spreadsheet formulas from data
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
-reportRouter.get("/api/reports/sales.csv", ...managers, h(async (req, res) => {
+reportRouter.get("/api/reports/sales.csv", ...supportManagers, h(async (req, res) => {
   const rows = await salesRows(req, filters(req.query as Record<string, unknown>));
   const cols = ["booking_no", "status", "check_in", "check_out", "room_count", "hotel_name", "seller", "buyer", "total", "currency", "total_eur", "created_at"];
   const body = [cols.join(","), ...rows.map(r => cols.map(c => csvCell(r[c])).join(","))].join("\r\n") + "\r\n";
