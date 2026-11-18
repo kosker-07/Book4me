@@ -189,17 +189,22 @@ Bu görev **yalnızca bu ek Markdown dosyasını ve mevcut Rebooking/RateRelay �
 
 **Test ID:** S1-150 uçuş sözleşmesi form girişi, zorunlu alan eksikse 400 ve hiçbir şey yazılmaz; S1-151 Excel yükleme, geçerli satırlar yüklenir, hatalı satırlar listelenir ve yayına çıkmaz; S1-152 charter blok ve tarifeli net fare ayrımı, blok aşımı reddedilir; S1-153 Flight kapalı DMC menü/işlem/API'ye erişemez, başka DMC'nin uçuşu yok gibi 404 döner; S1-154 DMC yüklemesinde pazar fiyatı zorunlu; S1-155 net fare + markup zinciri (varsayılan %0); S1-156 release ve iptal tipi yükleyenin koşuluyla uygulanır, release düzenlenebilir; S1-157 uçuş saati değişince transfer saati güncellenir ve bildirim gider; S1-158 doluluk ve satış hızı raporu satışlarla tutarlı; S1-159 F6 anahtarı kapalı DMC ekranı göremez, kimlik bilgileri şifreli ve her kullanım audit'te.
 
-## S1.18 Yönetim asistanı — karar bekliyor
-**Kapsam niyeti:** Operatörün iş akışlarını ve onay bekleyen kayıtlarını takip etmesine yardımcı olan AI destekli yönetim asistanı. Mevcut onay kapıları, rol/tenant izolasyonu ve audit kuralları aynen geçerlidir.
-**OWNER DECISION NEEDED:** Asistanın okuma/yazma yetkileri, hangi aksiyonlarda insan onayı gerektiği, raporlama kapsamı, bildirim sıklığı ve model harcama üst sınırları tanımlanmalı. Asistan, operatör onayı olmadan canlıya çıkış veya finansal işlem yapamaz.
-**Kabul testi taslak kimlikleri:** `S1-ASST-01` yetki; `S1-ASST-02` onay; `S1-ASST-03` audit/izolasyon. Kalıcı numaralar bekleniyor.
+## S1.18 Yönetim asistanı (owner kararları, 16 Kasım 2026)
+**Kapsam:** Operatörün şirketi yönetmesi için sistem içi AI yönetim asistanı (arama motoru için değil). Artıları ve eksileri raporlar, neyin düzeltilmesi gerektiğini söyler. Uygulama içi yönetim sohbeti ve e-posta (agent function adresleri) aynı anda çalışır (17 Kasım). Mevcut onay kapıları, rol/tenant izolasyonu ve audit kuralları aynen geçerlidir; AI paneli kuralları S1.22'dedir.
+**Kararlar:**
+- Yanlış veya zarar ettiren bir işlemde asistan uyarır ("burada zarar edeceksiniz"); işlem yalnız owner zararı kabul edip onaylarsa ilerler. Zarar ettiren her işlem veya rezervasyon **owner'ın kendi onayına** düşer (back office değil).
+- Kontenjan (allotment) veya kredi kritik seviyeye düştüğünde asistan her zaman uyarır. Uyarılar hem panelde hem e-postayla gider.
+- Asistan owner'a yalnız önemli gördüğü şeyleri gönderir, her şeyi değil (12 Kasım).
+- Şimdilik AI bütçe tavanı yoktur: önce sistemin gerçek aylık AI maliyeti ölçülür ve Giderler'de gösterilir (S1.19), sonra optimize edilir.
+- Asistan owner onayı olmadan canlıya çıkış veya finansal işlem yapamaz.
+**Test ID:** S1-204 zarar ettiren işlem uyarı üretir ve owner onayı olmadan uygulanmaz (back office onayı yetmez); S1-205 kontenjan / kredi kritik eşiğinde panel + e-posta uyarısı gider; S1-206 asistan canlıya çıkış veya finansal işlemi onaysız yapamaz; S1-207 yönetim sohbeti ve e-posta kanalı aynı kayıt üzerinde tutarlı çalışır, audit'e yazılır.
 
-## S1.19 Giderler içinde AI maliyeti — 16 Kasım karar kaydı (taslak)
+## S1.19 Giderler içinde AI maliyeti (owner kararları, 16 ve 18 Kasım 2026)
 **Karar:** AI kullanımı maliyetleri Giderler bölümünde ayrı bir kalem olarak izlenir. Mevcut AI politikası gereği ücretsiz modeller ve BYOK yoktur; model fiyatlarını operatör belirler; yönlendirme DMC'nin izin verdiği azami seviyeyi aşamaz, limit aşıldığında işlem kapalı başarısız olur; kullanım ve maliyet ledger'a ölçülerek yazılır.
-**OWNER DECISION NEEDED:** Muhasebe dönemi, giderin operatör/DMC bazında dağıtımı, para birimi/kur dönüşümü, düzeltme ve mutabakat kuralları kesinleştirilmeli.
-**Kabul testi taslak kimlikleri:** `S1-AICOST-01` metering; `S1-AICOST-02` gider görünümü; `S1-AICOST-03` üst sınır. Kalıcı numaralar bekleniyor.
+**Karar (18 Kasım 2026):** AI maliyeti **sadece ve sadece operatörde** görünür ve operatörün Giderler kalemine yazılır; DMC'ler arasında maliyet dağıtımı yapılmaz. AI hizmetini kullanmak isteyen DMC, operatörün belirlediği paketi alır ve operatör DMC'ye **paket ücretini fatura eder**. DMC hiçbir ekranda, raporda, API'de veya faturada AI maliyetini, model fiyatını veya operatörün marjını görmez. Muhasebe dönemi ve kur dönüşümü operatörün finans ayarlarını (S1.9 FX) izler.
+**Test ID:** S1-216 AI kullanımı ve maliyeti ölçülerek ledger'a yazılır; S1-217 maliyet yalnız operatörün Giderler görünümünde; DMC hiçbir yüzeyde maliyet / model fiyatı / marj görmez; S1-218 DMC'ye yalnız paket ücreti faturalanır; S1-219 DMC'nin izin verdiği azami model seviyesi aşılamaz, limit aşımında işlem kapalı başarısız olur.
 
-**S1.16 ve S1.17 18 Kasım 2026 owner kararlarıyla kesinleşmiştir. S1.18 ve S1.19 şartname hazırlığıdır, implementasyon yetkisi değildir.** Sahibi tarafından karara bağlanmamış alanlar kodlanmaz. Bu PR yalnız doküman değiştirir.
+**S1.16, S1.17, S1.18 ve S1.19 owner kararlarıyla kesinleşmiştir.** Sahibi tarafından karara bağlanmamış alanlar kodlanmaz. Bu PR yalnız doküman değiştirir.
 
 ## S1.20 Kişisel AI asistanı (owner kararı, 18 Kasım 2026)
 **Kapsam:** Her kullanıcıya kendine ait bir AI asistanı tanımlanabilir. Asistan yalnız kullanıcının kendi işiyle ilgili bölümlerde analiz yapar ve kullanıcının verdiği görevleri yürütür.
@@ -275,3 +280,24 @@ Kaynaklar: webbeds.com, Tourplan (GetApp, Tourism Update), lemax.net, ejuniper.c
 11. **Owner görünümü:** operatör ana panelinde yönetim asistanı canlı göstergeler, uyarılar ve soru alanıyla sabit bulunur.
 
 **Test ID:** S1-190 menüler S1.2 / S1.3 tablolarına göre departmanlı görünür; yetkisiz veya anahtarı kapalı modül (Flight, rakip analizi, CRM, sorgu analizi, Rebooking / RateRelay, benchmark, HR) menüde ve API'de kapalıdır; S1-191 AI paneli her ekranda açılır ve açık kaydın bağlamını alır; S1-192 panel kullanıcı yetkisi dışındaki kaydı göstermez / işlemez (404); S1-193 kayıt değiştiren işlem önizleme + onay olmadan uygulanmaz; S1-194 cevaplar kaynak kayıt bağlantısı içerir; S1-195 kapsam ve kota / maliyet göstergesi doğru; S1-196 panel arayüz dilini izler, Arapça RTL çalışır; S1-197 konuşma geçmişi kullanıcıya özeldir (başka kullanıcı / tenant göremez).
+
+## S1.23 Transfer sözleşmesi yükleme (owner kararı, 16 Kasım 2026; 18 Kasım ilkeleriyle)
+**Karar:** Transferler de otel yüklemesiyle aynı mantıkta, **sözleşmeye dayalı manuel yükleme** ile sisteme girer: transfer sözleşmesi yüklenir, transfer ürünleri (güzergâh, araç tipi, kapasite, fiyat, geçerlilik dönemi) sözleşmeden tanımlanır. Paketler (S1.16) transferleri buradan seçer; Operations transfer operasyonunu ve uçuş saati eşleşmesini yürütür (S1.9, S1.17 F4).
+**Kurallar:**
+- Giriş formla ve Excel'le yapılır; Excel'i sistemin kendi kodu okur, AI yalnız istisnalarda devreye girer ve kullanıcı onayı ister; hatalı satır yayına çıkmaz (otel ve uçuş yükleyicisiyle aynı ilke, S1.17 F2).
+- Koşulları fiyatı yükleyen belirler: iptal tipi (tam no-show / iptal edilebilir / kısmen iptal edilebilir) ve geçerlilik dönemleri yükleyenin girdiğiyle uygulanır (18 Kasım ilkesi).
+- DMC transfer yükleyebilir ve pazara açabilir; değişmez pazar ve kimlik gizliliği kuralları geçerlidir (S1.8). Sözleşmesinde Transfer kapsamı olmayan DMC yükleyemez (S1.5).
+- Turların ürün ve satış kuralları S1.9 Operations altında kalır; tur sözleşmesi yükleme ayrı owner kararı gerektirir.
+**Test ID:** S1-200 transfer sözleşmesi form girişi, zorunlu alan eksikse 400 ve hiçbir şey yazılmaz; S1-201 Excel yükleme: geçerli satırlar yüklenir, hatalı satırlar listelenir ve yayına çıkmaz; S1-202 iptal tipi ve geçerlilik yükleyenin koşuluyla uygulanır; S1-203 Transfer kapsamı olmayan DMC yükleyemez; başka DMC'nin transferi yok gibi 404 döner.
+
+## S1.24 Arama kuralları (owner kararları, 16 Kasım 2026)
+Arama ekranı (S1.16 sekmeleri) ve arama motoru aşağıdaki kurallara uyar:
+- **İkamet ülkesi** milliyetten ayrı bir alandır. Tek aile milliyeti kuralı aynen geçerlidir (`docs/NATIONALITY_PRICING_TR.md`).
+- Bir aramada **en fazla 5 oda** seçilir; oda bazında misafir adları ve çocuklar girilir.
+- Otel giriş saati dünya genelinde **15:00**'tir; daha erken gelen misafir, önceki gece rezerve edilmemişse bekler.
+- Varsayılan **azami konaklama 21 gece**dir; otelin kendi kontrat koşulları bu sınırları değiştirebilir.
+- **Çocuk fiyatı** her otelin kendi kontratındaki çocuk politikasına (kontrattaki yaş bantları) göre hesaplanır.
+- Paket iptal koşulu bileşenlerin en katısıdır; paket iptalinde varsayılan tam no-show (S1.16).
+- **İlk arama sonuçları 3–5 saniye** içinde gelir (performans hedefleri PRODUCTION_READINESS ve S4.7 ile birlikte izlenir).
+**Test ID:** S1-210 ikamet ülkesi milliyetten ayrı saklanır ve fiyat uygunluğunda milliyet kuralı bozulmaz; S1-211 6. oda reddedilir; S1-212 giriş 15:00 kuralı ve önceki gece istisnası; S1-213 21 gece varsayılan sınırı ve kontrat istisnası; S1-214 çocuk fiyatı kontrat yaş bantlarıyla hesaplanır; S1-215 ilk sonuçlar hedef süre içinde döner (CI ölçümü).
+
