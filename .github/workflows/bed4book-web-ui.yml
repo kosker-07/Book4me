@@ -71,10 +71,10 @@ jobs:
         shell: bash
         run: |
           echo "PGPORT=${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
-          echo "DATABASE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/${f.path.includes("web-ui")?"bed4book_e2e":"bed4book_test"}" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_e2e" >> "$GITHUB_ENV"
           echo "BASE=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
           echo "SOURCE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_upgrade" >> "$GITHUB_ENV"
-          echo "ADMIN_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/${f.path.includes("web-ui")?"bed4book_e2e":"bed4book_test"}" >> "$GITHUB_ENV"
+          echo "ADMIN_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_e2e" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
