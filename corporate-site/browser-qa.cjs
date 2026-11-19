@@ -47,7 +47,7 @@ async function verify(browser, width, height) {
       if (!(await link.isVisible())) await page.locator('header summary').click();
       await link.click();
       await page.waitForFunction(expected => location.hash === expected, hash);
-      assert(await page.locator(hash).isVisible(), hash);
+      await page.locator(hash).waitFor({ state: 'visible' });
     }
     console.log(`PASS ${width}x${height}`);
   } finally {
