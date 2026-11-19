@@ -33,10 +33,19 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+# GitHub-hosted runners and production (Railway) run in UTC; the self-hosted laptop is Europe/Istanbul.
+env:
+  TZ: UTC
+
 jobs:
   web:
     timeout-minutes: 35
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     services:
       postgres:
         image: postgres:16
@@ -45,20 +54,27 @@ jobs:
           POSTGRES_PASSWORD: bed4book
           POSTGRES_DB: bed4book_e2e
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U bed4book -d bed4book_e2e"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgres://bed4book:bed4book@localhost:5432/bed4book_e2e
       SESSION_SECRET: ci-only-session-secret-at-least-32-characters
       ADMIN_EMAIL: e2e-admin@test.local
       ADMIN_PASSWORD: e2e-admin-password-2026
       PORT: "3999"
       BASE_URL: http://127.0.0.1:3999
     steps:
+      - name: Configure ephemeral PostgreSQL host port
+        shell: bash
+        run: |
+          echo "PGPORT=${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_e2e" >> "$GITHUB_ENV"
+          echo "BASE=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
+          echo "SOURCE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_upgrade" >> "$GITHUB_ENV"
+          echo "ADMIN_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_e2e" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -105,6 +121,35 @@ jobs:
           name: j23-mobile-audit
           path: j23-screenshots/
           if-no-files-found: warn
+      - name: UI screenshot sheet (4 languages x desktop/mobile; observational)
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        run: node tests/e2e/ui-shots.e2e.mjs
+      - name: Upload UI screenshot sheet
+        id: uishots
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: ui-shots/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Link the screenshot sheet on the PR
+        if: always() && github.event_name == 'pull_request' && steps.uishots.outputs.artifact-url != ''
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const marker = '<!-- ui-shots -->';
+            const body = `${marker}\n**UI screenshots** for \`${context.payload.pull_request.head.sha.slice(0, 8)}\` (EN / TR / AR / RU × desktop / mobile): ${process.env.URL}\nDownload the zip and open \`index.html\`.`;
+            const { owner, repo } = context.repo, issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const old = comments.find(c => c.body && c.body.startsWith(marker));
+            if (old) await github.rest.issues.updateComment({ owner, repo, comment_id: old.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+        env:
+          URL: ${{ steps.uishots.outputs.artifact-url }}
       - name: Server log
         if: always()
         run: cat server.log || true

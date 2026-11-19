@@ -1,7 +1,7 @@
 ## [CLAUDE][TECH LEAD] MASTER WORK PLAN v1 — binding (owner-approved, 15 Nov 2026)
 
 ### Binding rules (no exceptions)
-- **R1 — Spec boundary:** work only from these documents: `BED4BOOK_Proje_Sartnamesi.md` (incl. the language rule), `BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` (S1), `BED4BOOK_Rebooking_RateRelay_Teknik_Sartname.md`, `PRODUCTION_READINESS.md`, `BED4BOOK_Sartname_Ek_S4_Entegrasyon.md` (S4, added 18 Nov 2026). Anything that is not in them is **not built**. If something is missing, the owner decides first, the spec is updated by a docs PR, and only then is the task opened.
+- **R1 — Spec boundary:** work only from these documents: `BED4BOOK_Proje_Sartnamesi.md` (incl. the language rule), `BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` (S1), `BED4BOOK_Rebooking_RateRelay_Teknik_Sartname.md`, `PRODUCTION_READINESS.md`, `BED4BOOK_Sartname_Ek_S4_Entegrasyon.md` (S4, added 18 Nov 2026), `Cloude_Book4me_Arama_Motoru_Teknik_Sartname.md` (search engine; added 18 Nov 2026 — on conflict S1/S4 owner decisions win). Anything that is not in them is **not built**. If something is missing, the owner decides first, the spec is updated by a docs PR, and only then is the task opened.
 - **R2 — Traceability:** every task and PR names its spec section and its test IDs (e.g. `S1.5 / S1-040..047`). A PR without them is rejected.
 - **R3 — Conflicts:** if the demo, old code or an old doc disagrees with the spec, the spec wins. If two specs disagree, stop and ask the owner.
 - **R4 — Unchanged process:** green = exact-head server + mutation + web with 0 skips; merge method `merge`; product-code PRs need Claude ACCEPTED; test/CI/docs PRs may be merged by ChatGPT; `web/app.js` PRs merge one at a time.
@@ -20,6 +20,7 @@
 ### Phase 2 — Menu and shell (S1.2, S1.3, S1.11) — after the app.js queue
 - **U1** Operator department menu · **U2** DMC panel menu · **U3** Sub-agency menu (S1-010, S1-020)
 - **U4** Notification bell, global search, My Work, saved filters, column choice, deep links (S1-110, S1-111)
+- **U7** Menu v2 per S1.2/S1.3 tables (18 Nov) + AI panel on every screen (S1-190..197)
 - **U5** Single booking screen (S1-112) · **U6** clickable dashboard + CSV (S1-114)
 
 ### Phase 3 — DMC onboarding and contracts (S1.5, S1.7)
@@ -37,9 +38,12 @@
 
 ### Phase 5 — Product (S1.3)
 SPO / EB / stop-sale · combination prices · location database · .xls/.csv/Crystal import · market from the file · price analysis
+- ⚠ **OPEN OWNER DECISION — Tour contract loading (S1.23 note):** not decided yet. Do NOT ask now. Remind the owner when Phase 5 work starts, or at the end of the work if it is forgotten. Not built until the owner decides.
+- **TR1** Transfer contract loading: form + Excel, loader exception queue, loader-set cancellation/validity, contract-scope gate (S1.23, S1-200..203)
 
 ### Phase 6 — Reservations (S1.11)
 Multi-service orders (hotel + transfer + tour) · intervention rights (S1-113) · payment deadline + auto-cancel · DMC sales screen
+- **SR1** Search rules: residence country, max 5 rooms, check-in 15:00, 21-night default, contract child policy, first results 3–5 s (S1.24, S1-210..215)
 
 ### Phase 7 — Operations (S1.9)
 Transfer + routes with flight times (S1-090) · tours · guiding: guide products, guides, assignment, voucher sales open/close, cash box, reports (S1-091) · service suppliers + automatic e-mail (S1-092) · outgoing/incoming messages
@@ -63,6 +67,19 @@ Depends on the Phase 1 permission engine (F1) and the S2 AI router. Starts after
 - **AI5** User and tenant isolation (S1-176)
 - **AI6** Development request box: assistant uses existing tools only; a new capability opens a request → operator decides → docs PR (R1) → developer task; assistant never tasks the developer agent directly; request reporting (S1-177)
 
+### Phase 8a — Management assistant + AI cost (S1.18, S1.19 — owner decisions 16 and 18 Nov 2026)
+- **MA1** Loss warning + owner-only approval, allotment/credit critical alerts (panel + e-mail), chat + e-mail channels together, no live/financial action without approval (S1-204..207)
+- **AIC1** AI cost metered to ledger, visible only to the operator (Giderler); DMCs billed the package fee only, never see cost/model price/margin (S1-216..219)
+
+### Phase 8c — CRM, system-supervised (S1.21 — owner decision 18 Nov 2026)
+Built on existing data (bookings, ledger, credit, S4.6 query log, mail). Automatic monitoring 24/7; owner can view and intervene any time.
+- **CRM1** Customer 360 screen + churn-risk alert (S1-180, S1-181)
+- **CRM2** Sales pipeline with stages, owner, next step, mandatory lost reason, auto-escalation (S1-182, S1-183)
+- **CRM3** Rule-based follow-ups and reminders; DMC mail via DMC's own settings (S1-184)
+- **CRM4** Booking cases with SLA + auto-escalation, inbound complaint → case, identity hidden across DMCs (S1-185..187)
+- **CRM5** Satisfaction surveys + scores + low-score alerts; relationship timeline + health indicator (S1-188)
+- **CRM6** Approval limit: money-out/loss → owner (operator) or DMC admin (DMC book) (S1-189)
+
 ### Phase 9 — Privacy and production (S1.12, PRODUCTION_READINESS)
 KVKK/GDPR retention, anonymisation, masking (S1-120, S1-121) · production environment · PITR + backups + restore drill (S1-125) · go-live gates
 
@@ -79,6 +96,8 @@ Built ready now, connected later: the first supplier and the first API customer 
 - **MAP2** Suspicious-mapping detection + crisis flow (freeze, affected bookings, fix, audit) (S4-014, S4-015)
 - **MAP3** Customer-side mapping check for outbound API customers (S4-016)
 - **LOG1** Query log system-wide (no personal data) + demand / lost demand / look-to-book analytics; DMC access = paid add-on (S4-017, S4-018)
+- **PERF1** Supplier calls in parallel with timeout, own results never wait, supplier performance report + threshold alerts (S4-019, S4-020)
+- **CACHE1** Demand-driven cache (top-sold/most-searched per region from LOG1) + live re-check before booking + quote FX lock (S4-021..023)
 - First real supplier / GDS-NDC flight connection: after the commercial deal (IATA or consolidator is the owner's prerequisite)
 
 ### Later (not v1): PDF/photo OCR (S1-140)

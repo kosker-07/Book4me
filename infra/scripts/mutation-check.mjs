@@ -61,10 +61,14 @@ const affectedBase = argValue("--affected"), changedArg = argValue("--changed-fi
 // Loader/harness files: a change here can alter every mutation, so the full sweep runs.
 const HARNESS_TRIGGERS = ["infra/scripts/mutation-check.mjs", ".github/workflows/bed4book-v1-server.yml",
   "package.json", "package-lock.json", "tests/helpers/", "tests/ci/"];
+// Registering a mutation in the frozen baseline is data, not harness: the new infra/mutations/M<nn>.mjs file selects its
+// own mutation (id-file) and the plan job's CI3-T4..T6 loader contract already validates the baseline on every run.
+// Owner order 18 Nov 2026 (Actions minutes): it no longer forces the full sweep.
+const NOT_HARNESS = new Set(["tests/ci/ci3-baseline.json"]);
 const changed = changedArg !== undefined ? new Set(changedArg.split(",").map(s => s.trim()).filter(Boolean))
   : affectedBase === undefined ? null
   : new Set(execFileSync("git",["diff","--name-only",affectedBase+"...HEAD"],{encoding:"utf8"}).trim().split("\n").filter(Boolean));
-const harnessChanged = changed !== null && [...changed].some(f => HARNESS_TRIGGERS.some(t => f === t || f.startsWith(t)));
+const harnessChanged = changed !== null && [...changed].some(f => !NOT_HARNESS.has(f) && HARNESS_TRIGGERS.some(t => f === t || f.startsWith(t)));
 const reasons = m => changed === null ? ["full-sweep"] : harnessChanged ? ["full-sweep:harness"] : [
   ...(changed.has(m.file) ? ["id-file:"+m.file] : []),
   ...[...new Set(m.edits.map(e=>e[0]))].filter(f=>changed.has(f)).map(f=>"edit:"+f),
@@ -87,7 +91,7 @@ const candidates = onlyArg !== undefined ? M.filter(m => onlyArg.split(",").incl
 if (onlyArg !== undefined) { const unknown = onlyArg.split(",").filter(id => id && !M.some(m => m.id === id));
   if (unknown.length) throw Error(`--only names unknown mutation id(s): ${unknown.join(",")}`); }
 if (harnessChanged) {
-  const hits = [...changed].filter(f => HARNESS_TRIGGERS.some(t => f === t || f.startsWith(t)));
+  const hits = [...changed].filter(f => !NOT_HARNESS.has(f) && HARNESS_TRIGGERS.some(t => f === t || f.startsWith(t)));
   console.log(`FULL SWEEP: harness change (${hits.join(", ")}): every anchor must be exercised; the plan job spreads this set across the shards.`);
 }
 const selected = candidates.filter(m=>reasons(m).length>0);

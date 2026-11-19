@@ -23,7 +23,7 @@
 - **Otel eşleştirme:** Tedarikçiden gelen otel, mevcut otel gruplama kuralına göre (11 Kasım: aynı otel otomatik gruplanır, en iyi fiyat öne çıkar) bizim otellerle eşleşir. Eşleşmeyen veya şüpheli eşleşme operatör onay kuyruğuna düşer.
 - Tedarikçi fiyatı **net** olarak alınır; satış fiyatı bizim marj/markup zinciriyle oluşur (S1.10). Tedarikçinin kendi tavsiye satış fiyatı kullanılmaz.
 - Dış ürün, operatörün belirlediği DMC/alt acentelere bizim pazar kurallarıyla açılır; tedarikçinin adı alt acenteye gösterilmez.
-- Rezervasyon anında fiyat veya koşul değiştiyse kullanıcıya yeni fiyat gösterilir; onaysız rezervasyon yapılmaz.
+- Rezervasyon anında fiyat veya koşul değiştiyse kullanıcıya yeni fiyat ve fark gösterilir; kısa geçerlilik süresi içinde onaylanırsa rezervasyon yapılır, onaysız rezervasyon yapılmaz. Müsaitlik yoksa işlem başarısız döner ve yeni arama istenir; başka tedarikçiye otomatik geçilmez (owner kararı, 18 Kasım 2026).
 - Dış rezervasyon bizim sistemde normal rezervasyon gibi akar (onay, kredi, defter, voucher); tedarikçi referansı ayrıca saklanır. Tedarikçide başarısız olan rezervasyon bizde açık kalmaz.
 
 **Uçuş tedarikçileri:** GDS (Amadeus, Sabre, Travelport) veya havayolu NDC bağlantısı aynı adapter mantığıyla eklenir. Bilet kesimi IATA akreditasyonu veya konsolidatör anlaşması gerektirir; bu ticari/yasal ön koşul owner'dadır.
@@ -71,6 +71,13 @@
 
 **Saklama ve gizlilik:** Ham kayıtlar sınırlı süre (öneri 90 gün), günlük özetler kalıcı saklanır. Sorgu kayıtlarında kişisel veri (misafir adı vb.) tutulmaz (KVKK/GDPR).
 
+## S4.7 Hız, önbellek ve tedarikçi raporlaması (owner kararı, 18 Kasım 2026)
+**Kendi ürünümüz tedarikçiyi beklemez:** Arama tedarikçilere paralel ve süre sınırlı (öneri 2–3 sn) sorgu atar; kendi otellerimizin sonuçları beklemeden gösterilir. Zamanında cevap vermeyen tedarikçi o aramada atlanır.
+**Beklemez ama raporlar:** Her tedarikçi çağrısı kaydedilir. Tedarikçi bazında rapor: ortalama ve en kötü cevap süresi, zaman aşımı ve hata oranı, sonuç veremediği aramalar (kaçan satış). Operatörün belirlediği eşik aşılınca (ör. günün aramalarının %20'sinde geç kalma) operatöre bildirim gider.
+**Talebe dayalı önbellek:** Tedarikçi ürünlerinin statik içeriği her zaman bizde tutulur. Fiyat/müsaitlik önbelleği analizlere dayanır: sorgu kayıtlarından (S4.6) bölge bazında en çok satan ve en çok aranan oteller ve tarihler belirlenir; bunlar için otel + tarih + kişi sayısı başına **en iyi fiyat** önbelleğe alınır ve arama listesi buradan gelir. Popüler kayıtlar daha sık, az aranan seyrek yenilenir; listede olmayan otel canlı sorgulanır. Kullanıcı otele girdiğinde tüm oda/pansiyon seçenekleri canlı sorgulanır. Tedarikçi sözleşmesi fiyat saklamayı veya sorgu/satış oranını kısıtlıyorsa önbellek o tedarikçi için o kurala uyar (ticari koşul owner'dadır). Tedarikçi değişiklik gönderimi (push) destekliyorsa tercih edilir.
+**Rezervasyonda canlı kontrol:** Önbellekten gelen her fiyat rezervasyondan hemen önce tedarikçiden canlı doğrulanır (S4.2); fark varsa kullanıcı yeni fiyatı onaylamadan rezervasyon yapılmaz.
+**Teklif kuru sabitlenir:** Çıkış API'si ve arayüz teklifi müşterinin para biriminde, o anki bellekteki kurla (S1.9, TCMB) sabitlenmiş ve imzalı döner; teklif süresi içinde rezervasyon aynı kurla yapılır, süre dolunca yeniden fiyatlanır.
+
 ## S4.4 Test ID
 - **S4-001** adapter sözleşmesi: test tedarikçisi (mock) arama → fiyat kontrolü → rezervasyon → iptal akışını tamamlar.
 - **S4-002** tedarikçi zaman aşımı/hatası aramayı düşürmez; devre kesici tedarikçiyi geçici çıkarır.
@@ -90,3 +97,8 @@
 - **S4-016** API müşterisinin eşleştirmediği/yanlış eşleştirdiği oteller raporlanır.
 - **S4-017** her sorgu kaydedilir (kişisel veri olmadan); look-to-book ve kaçan talep raporu kayıtlarla tutarlıdır.
 - **S4-018** sorgu analizi eklentisi kapalı DMC raporu göremez; açık DMC yalnız kendi verisini görür.
+- **S4-019** yavaş tedarikçi kendi sonuçlarımızı geciktirmez; süre aşan tedarikçi o aramada atlanır ve olay kaydedilir.
+- **S4-020** tedarikçi raporu cevap süresi, zaman aşımı/hata oranı ve kaçan aramaları kayıtlarla tutarlı verir; eşik aşımında operatöre bildirim gider.
+- **S4-021** önbellek yalnız analizle seçilen (bölgede en çok satan/aranan) otel-tarihler için en iyi fiyatı tutar; seçilmeyen otel canlı sorgulanır; popüler kayıt daha sık yenilenir.
+- **S4-022** önbellekten gelen fiyat rezervasyon öncesi canlı doğrulanır; fark varsa onaysız rezervasyon yapılmaz.
+- **S4-023** teklif kuru sabitlenir; teklif süresi içinde kur değişse de rezervasyon teklif fiyatıyla yapılır, süre dolunca yeniden fiyatlanır.
