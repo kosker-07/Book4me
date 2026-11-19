@@ -123,6 +123,22 @@ const navAdmin = [
   ["soon-h2h", "Entegrasyonlar / H2H · Yakında"],
   ["soon-brand", "Platform markası · Yakında"],
 ];
+const operatorDepartments = [
+  ["product-contracts", "Product & Contracts", ["hotels", "contract-import"]],
+  ["distribution-pricing", "Distribution & Pricing", ["distribution", "markets"]],
+  ["reservations", "Reservations", ["bookings", "search"]],
+  ["operations", "Operations", ["soon-transfer", "soon-tour"]],
+  ["soon-flight", "Flight"],
+  ["finance", "Finance", ["soon-accounting", "currencies"]],
+  ["commercial", "Commercial", ["agencies"]],
+  ["soon-hr", "HR"],
+  ["integrations", "Integrations"],
+  ["reports", "Reports"],
+  ["management", "Management", ["dashboard", "agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
+];
+const operatorDepartmentRoutes = new Map(
+  operatorDepartments.map(([id, label]) => [id, label]),
+);
 let page = "",
   bookingRows = [],
   offers = [],
@@ -412,16 +428,48 @@ function adminNav() {
     );
   return [...navAdmin.slice(0, 7), ...extra, ...navAdmin.slice(7)];
 }
+function navLabel(id, fallback) {
+  const key = "nav." + id;
+  const label = t(key);
+  return label === key ? fallback : label;
+}
+function navButton(id, label, testid = "nav-" + id) {
+  const button = btn(label, () => go(id), false, testid);
+  button.classList.toggle("active", id === page);
+  if (id === page) button.setAttribute("aria-current", "page");
+  return button;
+}
 function nav() {
   const root = $("navItems");
+  const expanded = new Set(
+    [...root.querySelectorAll("details[open]")].map((group) => group.dataset.testid),
+  );
   root.replaceChildren();
-  for (const [id, label] of isAgency() ? navAgency : adminNav()) {
-    const b = btn(t("nav." + id) === "nav." + id ? label : t("nav." + id), () =>
-      go(id),
-    );
-    b.dataset.testid = "nav-" + id;
-    b.classList.toggle("active", id === page);
-    root.append(b);
+  const items = isAgency() ? navAgency : adminNav();
+  if (!isOperator()) {
+    for (const [id, label] of items) root.append(navButton(id, navLabel(id, label)));
+    return;
+  }
+
+  const available = new Map(items);
+  for (const [id, label, routes] of operatorDepartments) {
+    if (!routes) {
+      if (id === "integrations" && !available.has(id)) continue;
+      root.append(navButton(id, navLabel("department." + id, label)));
+      continue;
+    }
+    const testid = "nav-department-" + id;
+    const group = el("details", { cls: "nav-department", testid });
+    const summary = node("summary", navLabel("department." + id, label));
+    summary.classList.toggle("active", routes.includes(page));
+    group.open = expanded.has(testid);
+    group.append(summary);
+    for (const route of routes) {
+      if (!available.has(route)) continue;
+      const testid = id === "commercial" ? "nav-commercial-" + route : undefined;
+      group.append(navButton(route, navLabel(route, available.get(route)), testid));
+    }
+    root.append(group);
   }
 }
 async function go(id) {
@@ -435,8 +483,10 @@ async function go(id) {
     (isAgency() ? navAgency : adminNav()).find((x) => x[0] === id)?.[1] ||
     { voucher: "Voucher ve proforma", support: "Destek" }[id] ||
     id;
-  const title =
-    t("nav." + id) === "nav." + id ? fallbackTitle : t("nav." + id);
+  const department = isOperator() && operatorDepartmentRoutes.get(id);
+  const title = department
+    ? navLabel("department." + id, department)
+    : navLabel(id, fallbackTitle);
   $("pageTitle").textContent = title;
   const headerKey = id === "soon-balance" || id === "soon-accounting" ? "balance" : id;
   document.querySelectorAll("[data-go]").forEach((el) => {

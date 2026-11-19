@@ -148,3 +148,7 @@ body.operator-session .b4b-nav-link{display:none}
     transition:none!important;transform:none!important;animation:none!important;
   }
 }
+
+.sidebar .nav-department summary{cursor:pointer;color:var(--nav-text);padding:13px 14px;border-radius:10px;margin-bottom:5px}
+.sidebar .nav-department summary:hover,.sidebar .nav-department summary.active{background:var(--nav-active);color:var(--body-text)}
+.sidebar .nav-department button{padding-inline-start:30px}

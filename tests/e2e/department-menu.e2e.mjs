@@ -72,8 +72,21 @@ for (const { name, role, canLoadProducts, expected } of scenarios) {
       const labels = (await items.allInnerTexts()).map((label) => label.trim());
 
       await t.test("visible top-level labels match the spec in order", {
-        todo: strict ? false : "Menu v2 implementation is tracked by #204 steps 2–4",
+        todo: !strict && role !== "system_admin" && "Remaining role menus are tracked by #204 steps 3–4",
       }, () => assert.deepEqual(labels, expected));
+
+      if (role === "system_admin") {
+        await t.test("operator navigates to hotels from Product & Contracts", async () => {
+          assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
+          const product = page.getByTestId("nav-department-product-contracts");
+          const hotels = product.getByTestId("nav-hotels");
+          assert.equal(await hotels.isVisible(), false);
+          await product.locator("summary").click();
+          await hotels.click();
+          assert.equal(await hotels.getAttribute("aria-current"), "page");
+          assert.equal(await page.locator("#pageTitle").innerText(), "Hotels");
+        });
+      }
     } finally {
       await page.close();
     }
