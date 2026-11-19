@@ -7,7 +7,7 @@ const base = process.env.BASE_URL || "http://127.0.0.1:3999";
 assert.ok(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD, "Admin test credentials required");
 mkdirSync("j23-screenshots", { recursive: true });
 const browser = await chromium.launch();
-const context = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 1 });
+const context = await browser.newContext({ locale: "tr-TR", viewport: { width: 375, height: 812 }, deviceScaleFactor: 1 });
 const page = await context.newPage();
 const results = [];
 async function audit(name, navigate, buttonSelector) {
