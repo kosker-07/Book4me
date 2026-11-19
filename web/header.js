@@ -9,7 +9,9 @@
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(() => {
-      header.classList.toggle("scrolled", window.scrollY > 40);
+      const y = window.scrollY;
+      if (y > 120) header.classList.add("scrolled");
+      else if (y < 8) header.classList.remove("scrolled");
       ticking = false;
     });
   }
@@ -33,6 +35,8 @@
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let width, height, originX, originY, menuX, frame;
   let pointer = 0, target = 0, response = 0, strength = 0;
+  let scrolling = false;
+  let scrollIdleFrame = 0;
   const strands = [
     { amplitude: 0.105, speed: 1.19, phase: 0, stroke: "255,65,87", width: 1.35, offset: 0 },
     { amplitude: 0.081, speed: 1.02, phase: 1.8, stroke: "250,26,59", width: 1.05, offset: 5 },
@@ -96,7 +100,7 @@
   function animate(ms) {
     pointer += (target - pointer) * 0.13;
     strength += (response - strength) * 0.11;
-    paint(ms * 0.001);
+    if (!scrolling) paint(ms * 0.001);
     frame = requestAnimationFrame(animate);
   }
   function applyMotion() {
@@ -106,6 +110,16 @@
       paint(0);
     } else frame = requestAnimationFrame(animate);
   }
+  window.addEventListener("scroll", () => {
+    scrolling = true;
+    cancelAnimationFrame(scrollIdleFrame);
+    let idleFrames = 0;
+    function settle() {
+      if (++idleFrames >= 8) { scrolling = false; return; }
+      scrollIdleFrame = requestAnimationFrame(settle);
+    }
+    scrollIdleFrame = requestAnimationFrame(settle);
+  }, { passive: true });
   resize();
   new ResizeObserver(resize).observe(nav);
   document.fonts.ready.then(resize);
