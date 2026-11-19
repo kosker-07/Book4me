@@ -49,7 +49,7 @@ function sessionCookie(req: Request): string | null {
   return null;
 }
 
-type SessionResult = { claims: SessionClaims } | { status: number; error: string };
+type SessionResult = { claims: SessionClaims; onboardingPanelClosed?: boolean } | { status: number; error: string };
 
 /** Verifies the session and re-checks the user: active user, active agency, unchanged role/agency and
  *  unchanged token_version (logout and deactivation revoke sessions).
@@ -68,8 +68,10 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
   if (!bearer && !["GET", "HEAD", "OPTIONS"].includes(req.method) && req.headers["x-requested-with"] !== CSRF_HEADER_VALUE)
     return { status: 403, error: "CSRF_CHECK_FAILED" };
   const result = await pool.query(
-    `SELECT u.id, u.role, u.agency_id, u.active, u.token_version, a.active AS agency_active
-       FROM users u LEFT JOIN agencies a ON a.id = u.agency_id WHERE u.id = $1`, [claims.sub]);
+    `SELECT u.id, u.role, u.agency_id, u.active, u.token_version, u.force_password_change,
+            a.active AS agency_active, o.panel_open AS onboarding_panel_open
+       FROM users u LEFT JOIN agencies a ON a.id = u.agency_id
+       LEFT JOIN dmc_onboarding o ON o.agency_id = u.agency_id WHERE u.id = $1`, [claims.sub]);
   const user = result.rows[0];
   if (!user || !user.active || user.role !== claims.role || user.agency_id !== claims.agencyId
       || (user.agency_id && !user.agency_active) || user.token_version !== (claims.ver ?? 0)) {
@@ -84,14 +86,31 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
       setSessionCookie(req, res, issueSession(rest, sessionSecret()));
     }
   }
-  return { claims };
+  return { claims, onboardingPanelClosed: user.onboarding_panel_open === false };
 }
+
+// Endpoints a DMC must reach while its panel is still closed, because they ARE the onboarding gates
+// (S1.5 steps 3-5). Everything else stays behind the closed-panel gate.
+const ONBOARDING_REACHABLE = /^\/api\/dmc\/contracts\/\d+\/sign$/;
 
 export const authenticate = async (req: AuthedRequest, res: Response, next: NextFunction) => {
   try {
     const session = await resolveSession(req, res);
     if ("error" in session) return res.status(session.status).json({ error: session.error });
     req.auth = session.claims;
+    // A temporary-password session can change its password or sign out, but cannot use application APIs.
+    const forced=(await pool.query("SELECT force_password_change FROM users WHERE id=$1",[req.auth.sub])).rows[0]?.force_password_change;
+    if(forced && req.path!=="/api/auth/change-password" && req.path!=="/api/auth/logout") return res.status(403).json({error:"PASSWORD_CHANGE_REQUIRED"});
+    // S1.5 step 5: signing the contract is itself part of onboarding — the panel opens only AFTER the
+    // two signatures, four documents and the admin approval. If the closed-panel gate covered signing,
+    // the DMC could never satisfy it. Only the acceptance endpoint of the DMC's own agency is exempt.
+    if (session.onboardingPanelClosed && ONBOARDING_REACHABLE.test(req.path) && req.auth!.agencyId) return next();
+    // S1.5 step 5 / S1-040: a DMC whose onboarding gates are not all satisfied has a CLOSED panel.
+    // Creating the account must never grant access; the operator-side onboarding APIs stay reachable so
+    // the remaining gates can be completed, and so the platform operator can still administer the DMC.
+    if (session.onboardingPanelClosed && req.auth!.agencyId && req.auth!.role !== "system_admin"
+        && !req.path.startsWith("/api/operator/") && req.path !== "/api/auth/change-password" && req.path !== "/api/auth/logout")
+      return res.status(403).json({ error: "DMC_PANEL_CLOSED" });
     next();
   } catch (error) { next(error); }
 };
@@ -115,10 +134,12 @@ export interface AuditDetail { targetAgencyId?: string | null; before?: unknown;
 export const audit = async (client: { query: (...a: any[]) => Promise<any> }, actorId: string, agencyId: string | null,
                             action: string, entityType: string, entityId: string, detail: AuditDetail = {}) => {
   const ctx = currentContext();
+  // Support writes keep their audit details on the operator side, outside the tenant audit scope.
+  const supportTenant = ctx?.supportTenantId;
   await client.query(
     `INSERT INTO audit_logs(actor_id, agency_id, action, entity_type, entity_id, target_agency_id, before, after, ip, user_agent, request_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11)`,
-    [actorId, agencyId, action, entityType, entityId, detail.targetAgencyId ?? null,
+    [actorId, supportTenant ? null : agencyId, action, entityType, entityId, supportTenant ?? detail.targetAgencyId ?? null,
      detail.before === undefined ? null : JSON.stringify(detail.before), detail.after === undefined ? null : JSON.stringify(detail.after),
      ctx?.ip ?? null, ctx?.userAgent ?? null, ctx?.requestId ?? null]
   );

@@ -12,74 +12,92 @@
 // --dry-run applies and restores every mutation without running tests (checks that each patch still
 // matches the code exactly once). --unit-only needs no database: it runs only the unit test files and checks
 // the mutations that a unit test must catch (M2, M3, M8, M10, M19); the others are reported as not verifiable. Exit code 0 only when every mutation was caught and all files restored.
+// CI-3 (CI POLICY v1): every mutation lives in its own file infra/mutations/M<nn>.mjs (`export default {id, what,
+// expect, unit?, tests, edits}`). This script only loads that directory. A PR that only adds or changes one id file
+// runs only that id; a loader/harness change runs the full sweep; nothing selected → PASS.
+//   node infra/scripts/mutation-check.mjs --plan --changed-files a,b[,..] [--mutations-dir dir]   → selection JSON
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-
-const M = [
-  { id: "M1", what: "İptal/ret stok iadesini kaldır", expect: ["11", "12"], edits: [["server/booking-transition.ts",
-    "if (RELEASING.has(opts.to) && CONSUMES_INVENTORY.has(from)) await releaseInventory(client, opts.bookingId);", ""]] },
-  { id: "M2", what: "En yüksek fiyatı kazandır", expect: ["13"], unit: ["winner: lowest normalized total"], edits: [["server/pricing.ts",
-    "if (!cur || o.eurCents < cur.eurCents!", "if (!cur || o.eurCents > cur.eurCents!"]] },
-  { id: "M3", what: "Kur yoksa 1 kabul et", expect: ["15b"], unit: ["winner: an offer without an exchange rate"], edits: [["server/pricing.ts",
-    "const rate = c.currency === \"EUR\" ? 1 : eurPerUnit.get(c.currency);", "const rate = c.currency === \"EUR\" ? 1 : (eurPerUnit.get(c.currency) ?? 1);"]] },
-  { id: "M4", what: "Ana acente iptal engelini kaldır", expect: ["08"], edits: [["server/app.ts",
-    "if (nextStatus === \"cancelled\" && !isPlatformWide(req.auth!.role)) return res.status(403).json({ error: \"CANCEL_NOT_ALLOWED\" });", ""]] },
-  { id: "M5", what: "Back Office'i platform rolünden çıkar", expect: ["09", "11", "12"], edits: [["server/http.ts",
-    "role === \"system_admin\" || role === \"back_office\";", "role === \"system_admin\";"]] },
-  { id: "M6", what: "Aramaya envanter UPDATE'i ekle", expect: ["01"], edits: [["server/app.ts",
-    "    res.json({ results });", "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results });"]] },
-  { id: "M7", what: "Stok güncellemesi başarısızsa başka fiyat planına geç", expect: ["14"], edits: [
-    ["server/app.ts", "    if (updated.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");",
-     "    if (updated.rowCount !== 1) {\n      const alt = await client.query(`UPDATE inventory_daily SET reserved = reserved + $3 WHERE id = (SELECT id FROM inventory_daily WHERE rate_plan_id <> $1 AND stay_date = $2::date AND allotment - reserved >= $3 ORDER BY price LIMIT 1) RETURNING id, price::text AS price`, [ratePlanId, date, rooms]);\n      if (alt.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");\n      updated.rows[0] = alt.rows[0];\n    }"],
-    ["server/app.ts", "  if (totalMinor !== expectedTotalMinor) throw httpError(409, \"PRICE_CHANGED\");", ""]] },
-  { id: "M8", what: "Sorguya FOR UPDATE ekle", expect: ["static"], unit: ["no explicit row locks"], edits: [["server/app.ts",
-    "      WHERE s.agency_id = $1 AND s.rate_plan_id = $2 AND s.active`,", "      WHERE s.agency_id = $1 AND s.rate_plan_id = $2 AND s.active FOR UPDATE OF s`,"]] },
-  { id: "M9", what: "Alt acenteye onaylı rezervasyon iptali aç", expect: ["11b"], edits: [["server/app.ts",
-    "bookingId, to: \"cancelled\", from: [\"draft\", \"awaiting_credit_approval\", \"pending\"], scopeSql: \"b.agency_id = $4\"",
-    "bookingId, to: \"cancelled\", from: [\"draft\", \"awaiting_credit_approval\", \"pending\", \"approved\"], scopeSql: \"b.agency_id = $4\""]] },
-  { id: "M10", what: "Telefon doğrulamasını kaldır", expect: ["17"], unit: ["validation: guest fields"], edits: [["server/validation.ts",
-    "  if (typeof g.phone !== \"string\" || !PHONE_RE.test(g.phone.trim())) errors[\"guest.phone\"] = \"REQUIRED_VALID_PHONE\";", ""],
-    ["server/validation.ts", "phone: g.phone.trim(),", "phone: String(g.phone ?? \"\").trim(),"]] },
-  { id: "M11", what: "Draft sırasında stok düş", expect: ["B1", "B2"], edits: [["server/app.ts",
-    "      if (!asDraft && !awaitingApproval) await reserveNights(", "      if (!awaitingApproval) await reserveNights("]] },
-  { id: "M25", what: "Kredi onayı beklerken stok düş", expect: ["C1"], edits: [["server/app.ts",
-    "      if (!asDraft && !awaitingApproval) await reserveNights(", "      if (!asDraft) await reserveNights("]] },
-  { id: "M12", what: "Draft iptalinde stok iadesi yap", expect: ["B2"], edits: [["server/booking-transition.ts",
-    "export const CONSUMES_INVENTORY = new Set([\"pending\", \"approved\"]);", "export const CONSUMES_INVENTORY = new Set([\"draft\", \"pending\", \"approved\"]);"]] },
-  { id: "M13", what: "Onaysız rezervasyona voucher üret", expect: ["A2", "A3"], edits: [["server/app.ts",
-    "  if (b.status !== \"approved\") throw httpError(409, \"VOUCHER_REQUIRES_APPROVED_BOOKING\", { status: b.status });", ""]] },
-  { id: "M14", what: "Ana acenteye başka otel yönetimi aç", expect: ["C1"], edits: [["server/admin-routes.ts",
-    "  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");", ""]] },
-  { id: "M15", what: "Giriş kilidini kaldır", expect: ["D1"], edits: [["server/app.ts",
-    "    if (loginThrottled({", "    if (false && loginThrottled({"]] },
-  { id: "M16", what: "token_version kontrolünü kaldır", expect: ["D2"], edits: [["server/http.ts",
-    "      || (user.agency_id && !user.agency_active) || user.token_version !== (claims.ver ?? 0)) {",
-    "      || (user.agency_id && !user.agency_active)) {"]] },
-  { id: "M17", what: "Yayın hedefi alt acente şartını kaldır", expect: ["C2"], edits: [["server/admin-routes.ts",
-    "  if (!target || target.type !== \"sub\" || !target.active) throw httpError(400, \"TARGET_MUST_BE_ACTIVE_SUB_AGENCY\");",
-    "  if (!target) throw httpError(400, \"TARGET_MUST_BE_ACTIVE_SUB_AGENCY\");"]] },
-  { id: "M18", what: "Voucher otel adını konumla değiştir", expect: ["A2"], edits: [["server/app.ts",
-    "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_name,", "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_location,"]] },
-  // ---- nationality-based contract pricing
-  { id: "M19", what: "Uyruk hariç tutma kuralını yok say", expect: ["N04"], unit: ["eligibility: exclusion first"], edits: [["server/eligibility.ts",
-    "  const excluded = rules.filter(r => r.type === \"exclude\" && appliesTo(r, nationality));", "  const excluded: NationalityRule[] = [];"]] },
-  { id: "M20", what: "Uygun olmayan kontrat aramada yarışsın (başka pazarın fiyatına düşüş)", expect: ["N05"], edits: [["server/app.ts",
-    "        return e.eligible;   // ineligible contracts never compete and are never shown", "        return true;"]] },
-  { id: "M21", what: "Rezervasyonda uyruk uygunluğunu yeniden kontrol etme", expect: ["N09", "N16"], edits: [["server/app.ts",
-    "  if (!e.eligible) throw httpError(409, \"NATIONALITY_NOT_ELIGIBLE\", { nationalities: e.matches.filter(m => !m.eligible).map(m => m.nationality) });", ""]] },
-  { id: "M22", what: "Proforma güncel kurla yeniden çevirsin", expect: ["N17"], edits: [["server/app.ts",
-    "            payment_currency, payment_amount::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit",
-    "            payment_currency, round(total * coalesce((SELECT f.eur_per_unit FROM fx_rates f WHERE f.currency = contract_currency), 1) / payment_eur_per_unit, 2)::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit"]] },
-  { id: "M23", what: "Rezervasyonda kontrat para birimi kur değişimini kontrol etme", expect: ["N12"], edits: [["server/app.ts",
-    "  if (!contract || contract.historyId !== fxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] },
-  { id: "M24", what: "Rezervasyonda ödeme para birimi kur değişimini kontrol etme", expect: ["N12"], edits: [["server/app.ts",
-    "  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });", ""]] }
-];
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const args = process.argv.slice(2);
+const argValue = name => { const i = args.indexOf(name); if (i === -1) return undefined;
+  const v = args[i + 1]; if (v === undefined || v.startsWith("--")) throw Error(`${name} requires a value`); return v; };
+const MUTATIONS_DIR = argValue("--mutations-dir") ?? "infra/mutations";
+const ID_FILE_RE = /^M\d+\.mjs$/;
+
+/** Loads every infra/mutations/M<nn>.mjs. Fails closed on a stray file, an id/file-name mismatch, a duplicate
+ *  mutation id, a missing tests: declaration or a malformed edit. */
+export async function loadMutations(dir = MUTATIONS_DIR) {
+  const names = readdirSync(dir).filter(f => f.endsWith(".mjs"));
+  const stray = names.filter(f => !ID_FILE_RE.test(f));
+  if (stray.length) throw Error(`stray mutation file(s): ${stray.join(", ")} — name each file M<nn>.mjs`);
+  const list = [], seen = new Map();
+  for (const f of names.sort((a, b) => Number(a.slice(1, -4)) - Number(b.slice(1, -4)))) {
+    const m = (await import(pathToFileURL(resolve(dir, f)).href)).default;
+    if (!m || typeof m.id !== "string") throw Error(`${f}: missing export default { id, ... }`);
+    if (seen.has(m.id)) throw Error(`duplicate mutation id ${m.id} (${seen.get(m.id)}, ${f})`);
+    seen.set(m.id, f);
+    if (`${m.id}.mjs` !== f) throw Error(`${f}: file name must match its id ${m.id}`);
+    if (!Array.isArray(m.tests) || m.tests.length === 0) throw Error(`COVERAGE GUARD: ${m.id} lacks tests: [...]`);
+    if (!Array.isArray(m.expect) || m.expect.length === 0) throw Error(`${m.id}: expect must list the tests that turn red`);
+    if (!Array.isArray(m.edits) || !m.edits.length || m.edits.some(e => !Array.isArray(e) || e.length !== 3 || e.some(x => typeof x !== "string")))
+      throw Error(`${m.id}: edits must be [file, find, replace] string triples`);
+    list.push({ ...m, file: join(dir, f).split("\\").join("/") });
+  }
+  if (!list.length) throw Error(`no mutations found in ${dir}`);
+  return list;
+}
+
+const M = await loadMutations();
+const duplicateIds = 0; // loadMutations() throws "duplicate mutation id" before this line
+
+
 const dryRun = args.includes("--dry-run"), unitOnly = args.includes("--unit-only");
-const onlyArg = args[args.indexOf("--only") + 1];
-const selected = args.includes("--only") ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
+if (dryRun) console.log(`Duplicate mutation IDs: ${duplicateIds}`);
+const skipFinal = args.includes("--skip-final");
+const affectedBase = argValue("--affected"), changedArg = argValue("--changed-files");
+// Loader/harness files: a change here can alter every mutation, so the full sweep runs.
+const HARNESS_TRIGGERS = ["infra/scripts/mutation-check.mjs", ".github/workflows/bed4book-v1-server.yml",
+  "package.json", "package-lock.json", "tests/helpers/", "tests/ci/"];
+// Registering a mutation in the frozen baseline is data, not harness: the new infra/mutations/M<nn>.mjs file selects its
+// own mutation (id-file) and the plan job's CI3-T4..T6 loader contract already validates the baseline on every run.
+// Owner order 18 Nov 2026 (Actions minutes): it no longer forces the full sweep.
+const NOT_HARNESS = new Set(["tests/ci/ci3-baseline.json"]);
+const changed = changedArg !== undefined ? new Set(changedArg.split(",").map(s => s.trim()).filter(Boolean))
+  : affectedBase === undefined ? null
+  : new Set(execFileSync("git",["diff","--name-only",affectedBase+"...HEAD"],{encoding:"utf8"}).trim().split("\n").filter(Boolean));
+const harnessChanged = changed !== null && [...changed].some(f => !NOT_HARNESS.has(f) && HARNESS_TRIGGERS.some(t => f === t || f.startsWith(t)));
+const reasons = m => changed === null ? ["full-sweep"] : harnessChanged ? ["full-sweep:harness"] : [
+  ...(changed.has(m.file) ? ["id-file:"+m.file] : []),
+  ...[...new Set(m.edits.map(e=>e[0]))].filter(f=>changed.has(f)).map(f=>"edit:"+f),
+  ...m.tests.filter(f=>changed.has(f)).map(f=>"test:"+f)
+];
+if (args.includes("--plan")) {
+  const sel = changed === null || harnessChanged ? M : M.filter(m => reasons(m).length > 0);
+  console.log(JSON.stringify({ selected: sel.map(m => m.id), fullSweep: changed === null || harnessChanged,
+    reason: changed === null ? "full-sweep" : harnessChanged ? "full-sweep:harness" : sel.length ? "affected" : "none", total: M.length }));
+  process.exit(0);
+}
+// --list-json honours --affected so the plan job shards only the selected IDs.
+if (args.includes("--list-json")) {
+  const ids = changed === null || harnessChanged ? M : M.filter(m => reasons(m).length > 0);
+  console.log(JSON.stringify(ids.map(m => m.id)));
+  process.exit(0);
+}
+const onlyArg = argValue("--only");
+const candidates = onlyArg !== undefined ? M.filter(m => onlyArg.split(",").includes(m.id)) : M;
+if (onlyArg !== undefined) { const unknown = onlyArg.split(",").filter(id => id && !M.some(m => m.id === id));
+  if (unknown.length) throw Error(`--only names unknown mutation id(s): ${unknown.join(",")}`); }
+if (harnessChanged) {
+  const hits = [...changed].filter(f => !NOT_HARNESS.has(f) && HARNESS_TRIGGERS.some(t => f === t || f.startsWith(t)));
+  console.log(`FULL SWEEP: harness change (${hits.join(", ")}): every anchor must be exercised; the plan job spreads this set across the shards.`);
+}
+const selected = candidates.filter(m=>reasons(m).length>0);
+console.log(`AFFECTED: ${selected.length}/${candidates.length} [${selected.map(m=>m.id).join(",") || "0 affected — PASS"}]`);
+for (const m of selected) console.log(`SELECT ${m.id}: ${reasons(m).join(", ")}`);
+if (!selected.length) process.exit(0);
 const files = [...new Set(M.flatMap(m => m.edits.map(e => e[0])))];
 
 // ---- refuse to start on a dirty tree: restoring must yield the committed bytes
@@ -127,6 +145,7 @@ function setupDatabase() {
 
 /** Runs the server test suite; returns the ids of failed tests (first word of the test name) and full names. */
 function runTests() {
+  const startedAt = Date.now();
   const cmd = unitOnly
     ? ["tsx", ["--test", "--test-concurrency=1", "--test-reporter=tap", "tests/server/rules.test.ts", "tests/server/security.test.ts"]]
     : ["npm", ["run", "test:server"]];
@@ -143,14 +162,21 @@ function runTests() {
     const name = m[1]; names.push(name);
     if (/no explicit row locks/.test(name)) failed.add("static");
     failed.add(name.split(/\s+/)[0]);
+    failed.add(name);
   }
   const total = /# tests (\d+)/.exec(out)?.[1], pass = /# pass (\d+)/.exec(out)?.[1], fail = /# fail (\d+)/.exec(out)?.[1];
-  return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status };
+  return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status, total: Number(total ?? 0), elapsedMs: Date.now() - startedAt };
 }
 
 let allOk = true;
+// The server job of the same run already proved the baseline green (mutation-final re-checks that), so a CI shard
+// sets MUTATION_BASELINE_PASSED=true and skips the duplicate full baseline run — one baseline per workflow run.
 if (!dryRun) {
   if (!unitOnly) setupDatabase();
+}
+if (!dryRun && process.env.MUTATION_BASELINE_PASSED === "true" && process.env.CI === "true" && !unitOnly) {
+  console.log("baseline: reused from the server job of this run (MUTATION_BASELINE_PASSED=true)");
+} else if (!dryRun) {
   const base = runTests();
   console.log(`baseline: ${base.summary}`);
   if (base.code !== 0 || base.failed.size) { console.error(`baseline is not green: ${[...base.failed].join(", ")}`); process.exit(1); }
@@ -163,6 +189,7 @@ for (const m of selected) {
     if (dryRun) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | (dry run) | patch applies |`); continue; }
     if (unitOnly && !m.unit) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | — | DOĞRULANAMADI (veritabanlı test gerekli) |`); continue; }
     const r = runTests();
+    if (r.total === 0 || r.elapsedMs < 5000) throw new Error(`RUNNER_ERROR: ${m.id} ran ${r.total} tests in ${r.elapsedMs}ms (${r.summary}); refusing KAÇTI/YAKALANDI classification`);
     const red = unitOnly ? r.names : [...r.failed];
     const caught = unitOnly ? m.unit.every(u => r.names.some(n => n.startsWith(u))) : m.expect.every(e => r.failed.has(e));
     allOk &&= caught;
@@ -175,7 +202,7 @@ for (const m of selected) {
 }
 if (spawnSync("git", ["diff", "--quiet", "HEAD", "--", ...files]).status !== 0) { console.error("source files differ from HEAD after the run"); allOk = false; }
 else console.log(`\nall mutated files restored: git diff --quiet HEAD -- ${files.join(" ")} → clean`);
-if (!dryRun) {
+if (!dryRun && !skipFinal) {
   const fin = runTests();
   console.log(`final run (no mutation): ${fin.summary}`);
   allOk &&= fin.code === 0 && fin.failed.size === 0;
