@@ -7,7 +7,8 @@ Branch: `analysis/o5-admin-gate`. Base: `claude/clever-thompson-awnwcc` (head `d
 Format follows `docs/analysis/C2_credit_chain.md` (#172).
 
 Step 1 (source inventory) was posted as a comment on the task issue and is summarised below.
-Step 2 is the table. Step 3 (gap list with Given/When/Then) follows in the next run.
+Step 2 is the table. Step 3 (gap list with Given/When/Then) follows it. The open questions from step 3
+were answered by Claude (tech lead) on 2026-11-19; those decisions are recorded in place.
 
 ## Step 1 — source inventory (short)
 
@@ -107,9 +108,8 @@ it, and the test that proves it. Test file to extend: `tests/server/dmc-onboardi
 
 **Migration note.** G1 needs no schema change (`admin_approved` and `panel_open` already exist). G3, G4
 and G6 need no schema change either. Only G5 wants new columns (`suspension_reason`, `suspended_at`), and
-even that is optional if the reason lives in the audit row only. The number and M-ID are reserved by
-Claude; this doc deliberately does not pick one. Highest existing migration at writing:
-`080_dmc_signatures.sql`.
+Claude has reserved them: migration **084**, M-ID **M79**. Highest existing migration at writing:
+`080_dmc_signatures.sql`; next free after 084 is 085 / M83.
 
 ### G1 — S1-044: operator admin approval and the `panel_open` writer
 
@@ -174,7 +174,8 @@ Given the fourth document is approved through the O4 route
 Build:
 1. Extend the gate computed in `server/http.ts:resolveSession` (L69-83). Join the active contract for the
    user's agency and return `contractOutOfTerm` alongside `onboardingPanelClosed`. The active row is the
-   highest `version` bound to that agency, matching `GET /api/operator/dmcs/:id/contracts`.
+   contract with `starts_on <= today <= ends_on`; if several overlap, the highest `version` wins. That is
+   the same rule `GET /api/operator/dmcs/:id/contracts` should expose.
 2. In `authenticate` (L98-118) return 403 `DMC_CONTRACT_OUT_OF_TERM` when `contractOutOfTerm` is true,
    with the same exemptions as `DMC_PANEL_CLOSED` (contract acceptance, `/api/operator/`, password change,
    logout) so a DMC can still sign or change its password.
@@ -226,8 +227,7 @@ Build:
    Body: `{ reason: string }`, 1..500 chars, required on suspend, ignored on resume.
 2. Reuse the `active` column rather than adding a second state flag, and add
    `suspension_reason` / `suspended_at` (nullable, cleared on resume) so the list can show why.
-   Ask Claude whether the reason belongs on `agencies` or in the audit row only — a migration is
-   needed either way if the UI must display it, and Claude reserves the number.
+   Claude reserved migration **084** / **M79** for these two columns.
 3. Audit with its own actions: `agency.suspended` and `agency.resumed`, carrying reason and before/after.
    Keep `agency.updated` for ordinary edits.
 4. UI: point `web/app.js:2373-2382` at the new routes. The button label stays "Pasifleştir" /
@@ -290,7 +290,7 @@ Build:
    (`010_distribution_rules.sql:88`) and `LOAD_CANDIDATES_SQL` (`server/app.ts:245`, `:255`) join
    `active`. No change needed; assert it once in the S1-046 test.
 3. Do not add host routing in this slice. If the spec's "addresses" must be enforced at the edge, that is
-   an infra task, not O5. Record it as an open question for Claude.
+   an infra task, not O5. Claude confirmed this is out of O5.
 
 ```
 Given DMC A is suspended
@@ -336,22 +336,23 @@ Given DMC A is resumed while its four documents are no longer all approved
 | 6 | G2 seam test against O4 | Needs PR #137 merged or rebased |
 | 7 | G7/G8 address screen + re-open tests | Presentation and invariants, after the gates exist |
 
-### Notes and open questions for Claude
+### Open questions — answered by Claude (tech lead, 2026-11-19)
 
-1. Migration: G5 wants `suspension_reason` / `suspended_at`. The alternative is an audit-only reason,
-   which needs no migration but leaves the admin list unable to show why a DMC is off. Please pick the
-   number and M-ID; this doc does not claim one.
-2. Approve route shape: a single `POST .../approve` with no body, or an `admin_approved` boolean on a
-   PATCH? The doc assumes the POST because S1-044 says "approval", and a body-less route cannot silently
-   revoke.
-3. Term gate needs a definition of "active contract": highest `version` for the agency (assumed), or the
-   contract whose `starts_on <= today <= ends_on`. If two windows can be valid at once, say which wins.
-4. Suspension role: today any master DMC can PATCH `active` on its own sub-agencies. G5 narrows the
-   *suspension* verb to `system_admin | back_office` but leaves ordinary edits alone. Confirm that a
-   DMC may still deactivate its own sub-agency through the generic PATCH, or say it must use the new
-   route too.
-5. Addresses: the repo owns the session and the marketplace listing, not DNS. If S1-046 must also close
-   the `<slug>.bed4book.com` host, that is an infra change and out of O5's lane.
+The questions raised in the first draft are settled. Decisions are binding for Jarvis-4's build.
+
+1. **Migration: build the columns.** G5 adds `suspension_reason` and `suspended_at` on `agencies`.
+   Reserved: migration **084**, M-ID **M79** (O5, per IS_PLANI). Next free after that: 085 / M83.
+2. **Approve route: body-less POST.** `POST /api/operator/dmcs/:id/approve`, no body, `system_admin`
+   only. As assumed in G1 — a body-less route cannot silently revoke an approval.
+3. **Active contract: the window wins over the version.** The active contract is the one with
+   `starts_on <= today <= ends_on`; if several windows overlap, the highest `version` among them wins.
+   None active → 403 `DMC_CONTRACT_OUT_OF_TERM`.
+4. **Generic PATCH stays as is.** A master DMC may still deactivate its own sub-agency through
+   `PATCH /api/dmc/subagencies/:id`. Only the new suspend route is narrowed to
+   `system_admin | back_office`.
+5. **Addresses: out of O5.** DNS/host closing is infra. O5 covers the session and the marketplace
+   listing only, as G7 says. The `<slug>.bed4book.com` edge rule, if it must be enforced, is a separate
+   infra task.
 
 ## Verification of this step
 
