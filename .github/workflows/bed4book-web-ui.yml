@@ -112,8 +112,8 @@ jobs:
           curl -fsS "$BASE_URL/ready" | grep -q '"database":"up"'
       - name: Browser checks (login, admin pages, mobile menu)
         run: node tests/e2e/admin-login.e2e.mjs
-      - name: S1.16 Packages search browser checks (S1-160a..d)
-        run: node tests/e2e/packages-search.e2e.mjs
+      - name: P0 header scroll stability E2E (#188, desktop + mobile)
+        run: node tests/e2e/header-scroll-stability.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)
         run: node tests/e2e/mobile-audit.e2e.mjs
       - name: Upload J23 screenshots and per-page report
@@ -123,6 +123,8 @@ jobs:
           name: j23-mobile-audit
           path: j23-screenshots/
           if-no-files-found: warn
+      - name: S1.16 Packages search browser checks (S1-160a..d)
+        run: node tests/e2e/packages-search.e2e.mjs
       - name: UI screenshot sheet (4 languages x desktop/mobile; observational)
         if: always() && github.event_name == 'pull_request'
         continue-on-error: true
