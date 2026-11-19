@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { chromium } = require('playwright');
 
-const url = 'http://127.0.0.1:8080/';
+const url = process.env.QA_URL || 'http://127.0.0.1:8080/';
 const viewports = [[1440, 900], [1366, 768], [768, 1024], [390, 844], [375, 667]];
 
 async function verify(browser, width, height) {
