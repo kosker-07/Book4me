@@ -7,7 +7,6 @@ export async function finance({view,api,session,message,errText}) {
   const book=make('select',undefined,filters);book.setAttribute('aria-label','Ledger');
   const option=(value,label)=>{const e=make('option',label,book);e.value=value};
   option(operator?'operator':'own',operator?'BED4BOOK operator ledger':'My DMC ledger');
-  if(!operator)option('operator','My balance in BED4BOOK operator ledger');
   if(operator){
     try {
       const data=await api('/api/admin/agencies');
@@ -32,7 +31,9 @@ export async function finance({view,api,session,message,errText}) {
     if(Number(value)<0)c.className='danger-text';
     return c;
   };
+  let latestLoad=0;
   async function load(){
+    const loadId=++latestLoad;
     balanceSection.replaceChildren();ledgerSection.replaceChildren();
     make('h2','Balances',balanceSection);make('h2','Ledger entries',ledgerSection);
     const q='book='+encodeURIComponent(book.value);
@@ -41,6 +42,7 @@ export async function finance({view,api,session,message,errText}) {
       const [balances,ledger]=await Promise.all([
         api('/api/finance/balances?'+q),api('/api/finance/ledger?'+q+range)
       ]);
+      if(loadId!==latestLoad)return;
       const b=table(balanceSection,['Party','Currency','Debit','Credit','Balance']);
       for(const x of balances.items){
         const tr=make('tr',undefined,b);
@@ -58,7 +60,10 @@ export async function finance({view,api,session,message,errText}) {
         financialCell(tr,x.debit,e.currency);financialCell(tr,x.credit,e.currency);
       }
       if(!ledger.entries.length)make('p','No ledger entries',ledgerSection);
-    }catch(e){message(errText(e));make('p','Unable to load finance data',ledgerSection)}
+    }catch(e){
+      if(loadId!==latestLoad)return;
+      message(errText(e));make('p','Unable to load finance data',ledgerSection);
+    }
   }
   filters.addEventListener('submit',e=>{e.preventDefault();void load()});
   book.addEventListener('change',()=>void load());
