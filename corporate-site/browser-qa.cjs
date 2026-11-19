@@ -6,7 +6,12 @@ const url = process.env.QA_URL || 'http://127.0.0.1:8080/';
 const viewports = [[1440, 900], [1366, 768], [768, 1024], [390, 844], [375, 667]];
 
 async function verify(browser, width, height) {
-  const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 768, hasTouch: width < 768 });
+  const page = await browser.newPage({
+    viewport: { width, height },
+    isMobile: width < 768,
+    hasTouch: width < 768,
+    reducedMotion: 'reduce',
+  });
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.locator('header .brand-logo').evaluate(img => img.decode());
@@ -59,9 +64,14 @@ async function main() {
   await fs.mkdir('corporate-qa-results', { recursive: true });
   const browser = await chromium.launch();
   try {
-    const results = await Promise.allSettled(viewports.map(([width, height]) => verify(browser, width, height)));
-    for (const result of results) if (result.status === 'rejected') console.error(result.reason);
-    if (results.some(result => result.status === 'rejected')) process.exitCode = 1;
+    for (const [width, height] of viewports) {
+      try {
+        await verify(browser, width, height);
+      } catch (error) {
+        console.error(`FAIL ${width}x${height}`, error);
+        process.exitCode = 1;
+      }
+    }
   } finally {
     await browser.close();
   }

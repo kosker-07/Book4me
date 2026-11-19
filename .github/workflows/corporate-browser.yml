@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: corporate-browser-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   chromium:
     runs-on: [self-hosted, Linux]
@@ -34,7 +38,7 @@ jobs:
               ln -s /qa-results corporate-qa-results
               cp /qa-test.cjs ./browser-qa.cjs
               npm install --no-save --no-audit --no-fund playwright@1.56.1
-              curl --fail --retry 10 --retry-connrefused "$QA_URL"
+              curl --fail --silent --show-error --retry 10 --retry-connrefused --output /dev/null "$QA_URL"
               node browser-qa.cjs
             '
       - uses: actions/upload-artifact@v4
