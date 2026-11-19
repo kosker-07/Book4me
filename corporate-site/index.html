@@ -202,7 +202,7 @@ nav a[aria-current="page"], .b4b-menu a[href="#marketplace"] {
 /* Single continuous wave layer, with the original brand asset displayed only once. */
 html body header,html[data-theme] body header{
   position:relative!important;isolation:isolate!important;overflow:visible!important;
-  background:#09090c!important;min-height:0!important;
+  background:#09090c url("./header-waves.svg") center bottom/100% 100% no-repeat!important;min-height:0!important;
   border-bottom:1px solid rgba(237,16,29,.3)!important;
   backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
 }
@@ -222,14 +222,17 @@ html body header .nav>a[aria-label="BED4BOOK ana sayfa"]{
 html body header img.brand-logo{
   display:block!important;opacity:1!important;width:100%!important;max-width:260px!important;
   height:auto!important;object-fit:contain!important;
+  mask-image:linear-gradient(to right,transparent 17%,#000 20%,#000 81%,transparent 84%),
+    linear-gradient(to bottom,transparent 23%,#000 28%,#000 63%,transparent 69%);
+  mask-composite:intersect;mix-blend-mode:lighten;
 }
 html body header .nav::before{
   content:""!important;display:block!important;position:absolute!important;
   z-index:-1!important;inset:0!important;pointer-events:none!important;
   background:url("./header-waves.svg") center bottom/100% 100% no-repeat!important;
 }
-html body .hero h1{font-size:clamp(34px,5.3vw,78px)!important;max-width:100%!important;overflow-wrap:break-word}
-html body .hero .wrap{min-width:0}
+html body .v2-hero h2{font-size:clamp(34px,5.3vw,78px)!important;max-width:100%!important;overflow-wrap:break-word}
+html body .v2-hero > div{min-width:0}
 @media(max-width:850px){
   html body header .nav{min-height:88px!important}
   html body header .nav>a[aria-label="BED4BOOK ana sayfa"]{flex-basis:210px!important;max-width:210px!important}
@@ -237,7 +240,7 @@ html body .hero .wrap{min-width:0}
 @media(max-width:600px){
   html body header .nav{min-height:76px!important;flex-wrap:nowrap!important;padding:8px 14px!important}
   html body header .nav>a[aria-label="BED4BOOK ana sayfa"]{flex:0 1 170px!important;max-width:170px!important}
-  html body .hero h1{font-size:clamp(32px,9vw,46px)!important;letter-spacing:-1px!important}
+  html body .v2-hero h2{font-size:clamp(32px,9vw,46px)!important;letter-spacing:-1px!important}
 }
 </style></head><body><header><div class="wrap nav"><a href="#marketplace" aria-label="BED4BOOK ana sayfa"><img class="brand-logo" src="./bed4book-logo.png" width="300" height="100" alt="bed4book.com — hotel wholesale platform"></a><nav class="b4b-menu" aria-label="Ana menü"><a class="b4b-wide" href="#marketplace" data-tr="Ana Sayfa" data-en="Home">Ana Sayfa</a><a class="b4b-wide" href="#about" data-tr="Hakkımızda" data-en="About">Hakkımızda</a><details class="b4b-menu-group"><summary><span class="b4b-wide" data-tr="Çözümler" data-en="Solutions">Çözümler</span><span class="b4b-narrow" aria-hidden="true">☰</span><span class="b4b-narrow b4b-sr" data-tr="Menü" data-en="Menu">Menü</span></summary><div class="b4b-dropdown"><a class="b4b-narrow" href="#marketplace" data-tr="Ana Sayfa" data-en="Home">Ana Sayfa</a><a class="b4b-narrow" href="#about" data-tr="Hakkımızda" data-en="About">Hakkımızda</a><a href="#v2-solutions" data-tr="Tüm Çözümler" data-en="All Solutions">Tüm Çözümler</a><a href="#detail-marketplace" data-tr="Merkezi Pazaryeri" data-en="Central Marketplace">Merkezi Pazaryeri</a><a href="#detail-distribution" data-tr="Akıllı Dağıtım" data-en="Intelligent Distribution">Akıllı Dağıtım</a><a href="#detail-contracts" data-tr="Kontrat ve Fiyat Yönetimi" data-en="Contracts &amp; Pricing">Kontrat ve Fiyat Yönetimi</a><a href="#detail-technology" data-tr="API ve Entegrasyon" data-en="API &amp; Connectivity">API ve Entegrasyon</a><a href="#detail-ai" data-tr="Yapay Zekâ ve Otomasyon" data-en="AI &amp; Automation">Yapay Zekâ ve Otomasyon</a><a href="#detail-global" data-tr="Global İş Ortaklıkları" data-en="Global Partnerships">Global İş Ortaklıkları</a><a class="b4b-narrow" href="#roadmap" data-tr="Yol Haritası" data-en="Roadmap">Yol Haritası</a><a class="b4b-narrow" href="#contact" data-tr="İletişim" data-en="Contact">İletişim</a></div></details><a class="b4b-wide" href="#roadmap" data-tr="Yol Haritası" data-en="Roadmap">Yol Haritası</a><a class="b4b-wide" href="#contact" data-tr="İletişim" data-en="Contact">İletişim</a><a class="btn" href="https://agent.bed4book.com/app/" data-tr="B2B Giriş" data-en="B2B Login">B2B Giriş</a></nav></div></header><main><section id="marketplace" class="v2-shell"><div class="wrap"><div class="v2-head"><div class="eyebrow" data-tr="GLOBAL SEYAHAT PAZARYERİ" data-en="GLOBAL TRAVEL MARKETPLACE">GLOBAL SEYAHAT PAZARYERİ</div><div class="v2-langs" aria-label="Language"><button type="button" data-lang="tr" aria-pressed="true">TR</button><button type="button" data-lang="en" aria-pressed="false">EN</button></div></div><div class="v2-hero"><div><h2 data-tr="Ürün, teknoloji ve satış desteği <span>tek platformda.</span>" data-en="Product, technology and sales support <span>in one platform.</span>">Ürün, teknoloji ve satış desteği <span>tek platformda.</span></h2><p data-tr="Otel, uçuş, transfer ve tur ürünlerinizi tek yerden yönetin. Talebinizi yazın, agent işlemi hazırlasın. Siz onaylayın, BED4BOOK işi yapsın." data-en="Manage hotels, flights, transfers and tours in one place. Write your request and let the agent prepare the action. You approve, BED4BOOK does the work.">Otel, uçuş, transfer ve tur ürünlerinizi tek yerden yönetin. Talebinizi yazın, agent işlemi hazırlasın. Siz onaylayın, BED4BOOK işi yapsın.</p><div class="actions"><a class="btn" href="https://agent.bed4book.com/app/" data-tr="B2B Giriş" data-en="B2B Login">B2B Giriş</a><a class="btn alt" href="#v2-solutions" data-tr="Platformu Keşfet" data-en="Explore Platform">Platformu Keşfet</a></div><a class="b4b-next" href="#roadmap" data-tr="Pilot hedefi · Aralık 2026" data-en="Pilot target · December 2026">Pilot hedefi · Aralık 2026</a></div><div class="v3-globe-wrap"><div class="v3-globe"><svg class="b4b-map-fallback" viewBox="0 0 360 170" aria-hidden="true"></svg><div class="b4b-webgl-globe" role="img" aria-label="Türkiye’den dünyaya temsili bağlantıları gösteren etkileşimli üç boyutlu küre"></div></div><div class="b4b-earth-controls b4b-options"><button type="button" disabled data-globe-toggle data-tr="Dönüşü durdur" data-en="Pause rotation">Dönüşü durdur</button><a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/" target="_blank" rel="noopener noreferrer" data-earth-credit hidden>NASA Blue Marble</a></div></div></div></div></section><div class="v2-ribbon"></div>
 <section id="about" class="v2-shell b4b-editorial"><div class="wrap"><h2 data-tr="Hakkımızda" data-en="About BED4BOOK">Hakkımızda</h2><p data-tr="BED4BOOK, seyahat şirketlerine ürün, teknoloji ve satış desteğini aynı platformda sunar. Otel, uçuş, transfer ve tur ürünleri tek yerde yönetilir, paketlenir ve yetkili iş ortaklarına satışa açılır." data-en="BED4BOOK brings product, technology and sales support together for travel companies. Manage hotels, flights, transfers and tours in one place, bundle them and open sales to authorised partners.">BED4BOOK, seyahat şirketlerine ürün, teknoloji ve satış desteğini aynı platformda sunar. Otel, uçuş, transfer ve tur ürünleri tek yerde yönetilir, paketlenir ve yetkili iş ortaklarına satışa açılır.</p><div class="b4b-editorial-grid"><article class="v2-glass" data-reactive><h3 data-tr="Ürün desteği" data-en="Product support">Ürün desteği</h3><p data-tr="Oda, sefer, transfer rotası ve tur kapasitesini tek yerde toplayın. Kontrat, tarih ve satış koşullarını ürünle birlikte yönetin." data-en="Bring room types, flights, transfer routes and tour capacity into one place. Keep contract terms, travel dates and sales rules with the product.">Oda, sefer, transfer rotası ve tur kapasitesini tek yerde toplayın. Kontrat, tarih ve satış koşullarını ürünle birlikte yönetin.</p></article><article class="v2-glass" data-reactive><h3 data-tr="Teknoloji desteği" data-en="Technology support">Teknoloji desteği</h3><p data-tr="Talebinizi kendi kelimelerinizle yazın. Agent değişikliği hazırlar, eksik koşulları sorar ve onaylanan işlemi sistem uygular. Günlük talep için Excel veya PDF hazırlama adımı kalkar." data-en="Write requests in your own words. An agent prepares the change and asks about missing terms. The system applies the approved action without requiring you to prepare spreadsheets or PDFs for daily requests.">Talebinizi kendi kelimelerinizle yazın. Agent değişikliği hazırlar, eksik koşulları sorar ve onaylanan işlemi sistem uygular. Günlük talep için Excel veya PDF hazırlama adımı kalkar.</p></article><article class="v2-glass" data-reactive><h3 data-tr="Satış desteği" data-en="Sales support">Satış desteği</h3><p data-tr="Fiyatı, pazarı ve satışa açık stoğu birlikte kontrol edin. Yeni fırsatları daha hızlı yayınlayın ve ekibin zamanını satış görüşmelerine ayırın." data-en="Control prices, markets and stock together. Publish opportunities sooner and give your team more time for sales.">Fiyatı, pazarı ve satışa açık stoğu birlikte kontrol edin. Yeni fırsatları daha hızlı yayınlayın ve ekibin zamanını satış görüşmelerine ayırın.</p></article></div></div></section><section class="v3-network v2-shell" id="global-network"><div class="wrap"><div class="v3-network-layout"><div><div class="eyebrow">GLOBAL DISTRIBUTION / BED4BOOK</div><h2 data-tr="Global Bağlantı Ağımız" data-en="Our Global Connectivity Vision">Global Bağlantı Ağımız</h2><p data-tr="DMC'ler, otel tedarikçileri ve teknoloji ortaklarıyla uluslararası pazarlarda kontrollü dağıtım ilişkileri kurmayı hedefliyoruz." data-en="We aim to build controlled international distribution relationships with DMCs, hotel suppliers and technology partners.">DMC'ler, otel tedarikçileri ve teknoloji ortaklarıyla uluslararası pazarlarda kontrollü dağıtım ilişkileri kurmayı hedefliyoruz.</p><a class="btn alt" href="#detail-global" data-tr="Global İş Ortaklıklarını Keşfet" data-en="Explore Global Partnerships">Global İş Ortaklıklarını Keşfet</a><p class="v2-note" data-tr="Harita temsili bir görselleştirmedir; aktif ağ veya partner sayısı beyanı değildir." data-en="This map is an illustrative visualization, not a claim of active network coverage or partner counts.">Harita temsili bir görselleştirmedir; aktif ağ veya partner sayısı beyanı değildir.</p></div><div class="b4b-atlas-grid"><div class="b4b-options b4b-atlas-view" role="group" aria-label="Atlas görünümü" hidden><button type="button" data-atlas-view="relief" aria-pressed="true" data-tr="3B Kabartma" data-en="3D relief">3B Kabartma</button><button type="button" data-atlas-view="top" aria-pressed="false" data-tr="Üstten görünüm" data-en="Top view">Üstten görünüm</button></div><div class="v3-map-glass" role="img" aria-label="Dünya fiziki atlası, gerçek yükselti verilerine dayalı üç boyutlu kabartma"><svg class="b4b-map-fallback" viewBox="0 0 360 170" aria-hidden="true"></svg><div class="b4b-terrain"><div class="b4b-atlas-labels" aria-hidden="true"><span class="b4b-atlas-label is-active" data-region="turkey" data-lon="35" data-lat="39">Türkiye</span><span class="b4b-atlas-label" data-region="europe" data-lon="13" data-lat="54">Avrupa</span><span class="b4b-atlas-label" data-region="mena" data-lon="44" data-lat="24">Orta Doğu ve Kuzey Afrika</span><span class="b4b-atlas-label" data-region="asia" data-lon="101" data-lat="45">Asya</span><span class="b4b-atlas-label" data-region="africa" data-lon="20" data-lat="-19">Afrika</span><span class="b4b-atlas-label" data-region="americas" data-lon="-91" data-lat="10">Amerika</span><span class="b4b-atlas-label" data-region="oceania" data-lon="134" data-lat="-24">Okyanusya</span></div></div></div><div class="b4b-options" role="group" aria-label="Atlas bölgeleri"><button type="button" aria-pressed="true" data-select-region="turkey" data-tr="Türkiye" data-en="Türkiye">Türkiye</button><button type="button" aria-pressed="false" data-select-region="europe" data-tr="Avrupa" data-en="Europe">Avrupa</button><button type="button" aria-pressed="false" data-select-region="mena" data-tr="Orta Doğu ve Kuzey Afrika" data-en="Middle East &amp; North Africa">Orta Doğu ve Kuzey Afrika</button><button type="button" aria-pressed="false" data-select-region="asia" data-tr="Asya" data-en="Asia">Asya</button><button type="button" aria-pressed="false" data-select-region="africa" data-tr="Afrika" data-en="Africa">Afrika</button><button type="button" aria-pressed="false" data-select-region="americas" data-tr="Amerika" data-en="Americas">Amerika</button><button type="button" aria-pressed="false" data-select-region="oceania" data-tr="Okyanusya" data-en="Oceania">Okyanusya</button></div><p role="status" class="b4b-atlas-region"></p></div></div></div></section><section class="v2-shell shade" id="v2-solutions"><div class="wrap"><div class="sectionhead"><div class="eyebrow">BED4BOOK / ECOSYSTEM</div><h2 data-tr="Turizm operasyonu ve satış için çözümler" data-en="Solutions for travel operations and sales">Turizm operasyonu ve satış için çözümler</h2><p data-tr="Platform operatörü dağıtım kurallarını yönetir. DMC'ler hem tedarik hem satın alma tarafında yer alabilir; ticari tarafların kimlikleri korunur." data-en="The platform operator controls distribution rules. DMCs can participate as suppliers and buyers, with commercial identities protected.">Platform operatörü dağıtım kurallarını yönetir. DMC'ler hem tedarik hem satın alma tarafında yer alabilir; ticari tarafların kimlikleri korunur.</p></div><div class="v2-grid"><a class="v2-glass v2-glass-link" data-reactive href="#detail-marketplace"><div class="v2-card-icon" aria-hidden="true">◉</div><div class="num">01 / MARKETPLACE</div><h3 data-tr="Merkezi Pazaryeri" data-en="Central Marketplace">Merkezi Pazaryeri</h3><p data-tr="Otel, uçuş, transfer ve turları yetkili iş ortaklarına açın. Ticari tarafların kimlikleri ve sözleşme koşulları korunur." data-en="Open hotels, flights, transfers and tours to authorised partners while protecting commercial identities and contract terms.">Otel, uçuş, transfer ve turları yetkili iş ortaklarına açın. Ticari tarafların kimlikleri ve sözleşme koşulları korunur.</p><span class="v2-card-more" data-tr="Detayları keşfet →" data-en="Explore details →">Detayları keşfet →</span></a><a class="v2-glass v2-glass-link" data-reactive href="#detail-distribution"><div class="v2-card-icon" aria-hidden="true">⌁</div><div class="num">02 / DISTRIBUTION</div><h3 data-tr="Akıllı Dağıtım" data-en="Intelligent Distribution">Akıllı Dağıtım</h3><p data-tr="Kontenjanı, fiyatı ve stop-sale koşullarını oda, tarih ve pazara göre dağıtın." data-en="Distribute allotments, rates and stop-sales by room, date and market.">Kontenjanı, fiyatı ve stop-sale koşullarını oda, tarih ve pazara göre dağıtın.</p><span class="v2-card-more" data-tr="Detayları keşfet →" data-en="Explore details →">Detayları keşfet →</span></a><a class="v2-glass v2-glass-link" data-reactive href="#detail-contracts"><div class="v2-card-icon" aria-hidden="true">▤</div><div class="num">03 / CONTRACTS</div><h3 data-tr="Kontrat ve Fiyat Yönetimi" data-en="Contracts &amp; Pricing">Kontrat ve Fiyat Yönetimi</h3><p data-tr="Kontrat koşullarını bir yerde tutun. Gelen SPO’nun hangi oda, tarih ve pazarlarda geçerli olduğunu kontrol edin." data-en="Keep contract terms in one place and check which rooms, dates and markets a hotel offer applies to.">Kontrat koşullarını bir yerde tutun. Gelen SPO’nun hangi oda, tarih ve pazarlarda geçerli olduğunu kontrol edin.</p><span class="v2-card-more" data-tr="Detayları keşfet →" data-en="Explore details →">Detayları keşfet →</span></a><a class="v2-glass v2-glass-link" data-reactive href="#detail-technology"><div class="v2-card-icon" aria-hidden="true">⌘</div><div class="num">04 / TECHNOLOGY</div><h3 data-tr="API ve Entegrasyon" data-en="API &amp; Connectivity">API ve Entegrasyon</h3><p data-tr="Tedarikçi ve satış kanalı bağlantılarıyla ürün, fiyat ve müsaitlik akışlarını yönetin." data-en="Manage product, rate and availability flows across supplier and sales channel connections.">Tedarikçi ve satış kanalı bağlantılarıyla ürün, fiyat ve müsaitlik akışlarını yönetin.</p><span class="v2-card-more" data-tr="Detayları keşfet →" data-en="Explore details →">Detayları keşfet →</span></a><a class="v2-glass v2-glass-link" data-reactive href="#detail-ai"><div class="v2-card-icon" aria-hidden="true">✧</div><div class="num">05 / AI</div><h3 data-tr="Yapay Zekâ ve Otomasyon" data-en="AI &amp; Automation">Yapay Zekâ ve Otomasyon</h3><p data-tr="Talebi doğal dille iletin. Agent etkiyi gösterir, eksik bilgiyi sorar ve onaylanan işlemi kayda alır." data-en="Describe the request in plain language. The agent shows its impact, asks for missing information and records the approved action.">Talebi doğal dille iletin. Agent etkiyi gösterir, eksik bilgiyi sorar ve onaylanan işlemi kayda alır.</p><span class="v2-card-more" data-tr="Detayları keşfet →" data-en="Explore details →">Detayları keşfet →</span></a><a class="v2-glass v2-glass-link" data-reactive href="#detail-global"><div class="v2-card-icon" aria-hidden="true">◎</div><div class="num">06 / GLOBAL</div><h3 data-tr="Global İş Ortaklıkları" data-en="Global Partnerships">Global İş Ortaklıkları</h3><p data-tr="Türkiye merkezinden DMC, otel ve teknoloji ortaklıklarıyla yeni pazarlara ürün dağıtımı hedefliyoruz." data-en="From Türkiye, we aim to expand product distribution with DMC, hotel and technology partners.">Türkiye merkezinden DMC, otel ve teknoloji ortaklıklarıyla yeni pazarlara ürün dağıtımı hedefliyoruz.</p><span class="v2-card-more" data-tr="Detayları keşfet →" data-en="Explore details →">Detayları keşfet →</span></a></div><p class="v2-note" data-tr="Not: Bazı platform özellikleri geliştirme veya planlama aşamasındadır." data-en="Note: Some platform capabilities remain under development or planning.">Not: Bazı platform özellikleri geliştirme veya planlama aşamasındadır.</p></div></section>
@@ -468,164 +471,6 @@ html body .hero .wrap{min-width:0}
   window.addEventListener('hashchange',stop);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   motion.addEventListener('change',()=>{if(motion.matches)stop();});
-})();
-</script><script id="b4b-header-wave">
-(() => {
-  const nav = document.querySelector('header .nav');
-  const header = nav.closest('header');
-  const canvas = document.createElement('canvas');
-  canvas.className = 'b4b-siri-wave';
-  canvas.setAttribute('aria-hidden','true');
-  nav.prepend(canvas);
-  const context = canvas.getContext('2d');
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let width, height, originX, originY, menuX, frame;
-  let artwork, ribbons = [], pointer = 0, target = 0, response = 0, strength = 0;
-  const strands = [
-    {amplitude:.105,speed:1.19,phase:0,stroke:'255,65,87',width:1.35,offset:0},
-    {amplitude:.081,speed:1.02,phase:1.8,stroke:'250,26,59',width:1.05,offset:5},
-    {amplitude:.069,speed:.87,phase:3.7,stroke:'255,124,137',width:.75,offset:-5}
-  ];
-
-  function resize() {
-    const navRect = nav.getBoundingClientRect(), headerRect = header.getBoundingClientRect();
-    const scale = Math.min(devicePixelRatio || 1,2);
-    ({width,height} = navRect);
-    canvas.width = Math.max(1,Math.round(width*scale));
-    canvas.height = Math.max(1,Math.round(height*scale));
-    context.setTransform(scale,0,0,scale,0,0);
-    // The header SVG is left-centered at full height. The origin is the
-    // right edge and vertical center of the final letter in its viewBox.
-    originX = headerRect.left - navRect.left + header.clientHeight * 1222 / 512;
-    originY = headerRect.top - navRect.top + header.clientHeight * 246 / 512;
-    const menu = [...nav.querySelectorAll('nav,.mobile.btn')].find(el => el.getClientRects().length);
-    menuX = menu ? menu.getBoundingClientRect().left-navRect.left : width;
-    if (artwork) artwork.setAttribute('viewBox','0 0 '+header.clientWidth/header.clientHeight*512+' 512');
-    if (motion.matches) paint(0);
-  }
-
-  // Reuse the original artwork and its gradient, mask and glow. Only the
-  // lower ribbon curves are redrawn, in their original SVG coordinate system.
-  async function prepareArtwork() {
-    const result = await fetch('./header-unified.svg');
-    if (!result.ok) throw Error('Header artwork HTTP '+result.status);
-    const doc = new DOMParser().parseFromString(await result.text(),'image/svg+xml');
-    const source = doc.documentElement;
-    if (source.localName !== 'svg') throw Error('Invalid header artwork');
-    const paths = [...source.querySelectorAll(':scope > path')];
-    if (paths.length !== 5) throw Error('Unexpected header ribbon geometry');
-    ribbons = paths.map((path,i) => {
-      const original = path.getAttribute('d');
-      const parts = original.match(/[A-Za-z]|-?\d+(?:\.\d+)?/g);
-      return {path,original,parts,lane:i<3 ? 0 : 1};
-    });
-    artwork = source;
-    artwork.classList.add('b4b-header-art');
-    artwork.setAttribute('aria-hidden','true');
-    artwork.setAttribute('focusable','false');
-    artwork.removeAttribute('width');
-    artwork.removeAttribute('height');
-    header.prepend(artwork);
-    header.classList.add('b4b-header-live');
-    resize();
-  }
-
-  function lowerRibbons(time) {
-    if (!artwork) return;
-    const scale = header.clientHeight/512;
-    for (const {path,original,parts,lane} of ribbons) {
-      if (motion.matches) {
-        if (path.getAttribute('d') !== original) path.setAttribute('d',original);
-        continue;
-      }
-      let x = 0, xNext = true, command = '';
-      const geometry = parts.map(part => {
-        if (/[A-Za-z]/.test(part)) {
-          command = part;
-          xNext = true;
-          return part;
-        }
-        if (xNext) {
-          x = Number(part);
-          xNext = false;
-          return part;
-        }
-        xNext = true;
-        if (command === 'L') return part;
-        const position = x * scale;
-        const local = Math.exp(-(((position-pointer)/160)**2));
-        const envelope = Math.min(1,position/55);
-        const oscillation = Math.sin(x*.0024-time*(1.09-lane*.19)+lane*1.7)*11;
-        return (Number(part)+envelope*(oscillation-local*strength*(20+lane*7))).toFixed(1);
-      });
-      path.setAttribute('d',geometry.join(' '));
-    }
-  }
-
-  function point(strand,u,time) {
-    const entry = Math.min(1,u*9);
-    const envelope = Math.sin(Math.PI*u)**.78;
-    const signal = .67*Math.sin(u*18-time*strand.speed+strand.phase)
-      + .23*Math.sin(u*31+time*.58+strand.phase) + .10*Math.sin(u*8-time*.31);
-    return originY + entry*strand.offset + signal*strand.amplitude*height*envelope
-      - 5*strength*envelope*Math.exp(-(((originX+u*(width-originX)-pointer)/150)**2));
-  }
-
-  function paint(time) {
-    context.clearRect(0,0,width,height);
-    const length = width-originX;
-    if (length <= 1) return;
-    const fadeStart = Math.max(0,Math.min(1,(menuX-originX-17)/length));
-    const fadeEnd = Math.min(1,fadeStart+Math.min(.20,90/length));
-    for (const strand of strands) {
-      const gradient = context.createLinearGradient(originX,0,width,0);
-      gradient.addColorStop(0,'rgba('+strand.stroke+',.80)');
-      gradient.addColorStop(fadeStart,'rgba('+strand.stroke+',.91)');
-      gradient.addColorStop(fadeEnd,'rgba('+strand.stroke+',.27)');
-      gradient.addColorStop(1,'rgba('+strand.stroke+',0)');
-      context.beginPath();
-      context.moveTo(originX,originY);
-      const steps = Math.ceil(length/2);
-      for (let i=1;i<=steps;i++) {
-        const u=i/steps;
-        context.lineTo(originX+u*length,point(strand,u,time));
-      }
-      context.strokeStyle=gradient;
-      context.lineWidth=strand.width;
-      context.lineCap='round';
-      context.shadowColor='#ff2347';
-      context.shadowBlur=7;
-      context.stroke();
-    }
-    context.shadowBlur=0;
-    lowerRibbons(time);
-  }
-
-  function animate(ms) {
-    pointer += (target-pointer)*.13;
-    strength += (response-strength)*.11;
-    paint(ms*.001);
-    frame=requestAnimationFrame(animate);
-  }
-  function applyMotion() {
-    cancelAnimationFrame(frame);
-    if (motion.matches) {
-      strength = 0;
-      paint(0);
-    } else frame=requestAnimationFrame(animate);
-  }
-  resize();
-  new ResizeObserver(resize).observe(nav);
-  document.fonts.ready.then(resize);
-  header.addEventListener('pointermove',event => {
-    target = event.clientX-nav.getBoundingClientRect().left;
-    if (!response && strength < .05) pointer = target;
-    response = 1;
-  });
-  header.addEventListener('pointerleave',() => {response = 0;});
-  prepareArtwork().catch(error => console.warn('BED4BOOK header artwork:',error));
-  motion.addEventListener('change',applyMotion);
-  applyMotion();
 })();
 </script><script type="module" id="bed4book-real-webgl-module">
 import * as THREE from 'https://esm.sh/three@0.160.1';
