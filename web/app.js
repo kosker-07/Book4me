@@ -8,10 +8,16 @@ import {
   resetSession,
   errText,
 } from "./service.js";
+import { t, setLanguage } from "./i18n.js";
 import { contractImport } from "./contract-import.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations } from "./reports.js";
 import { aiCenter } from "./ai-center.js";
+const applyLoginTranslations = () => {
+  for (const e of document.querySelectorAll("[data-i18n]"))
+    e.textContent = t(e.dataset.i18n);
+};
+setLanguage();
 const $ = (id) => document.getElementById(id),
   node = (tag, text, cls) => {
     const n = document.createElement(tag);
@@ -410,7 +416,9 @@ function nav() {
   const root = $("navItems");
   root.replaceChildren();
   for (const [id, label] of isAgency() ? navAgency : adminNav()) {
-    const b = btn(label, () => go(id));
+    const b = btn(t("nav." + id) === "nav." + id ? label : t("nav." + id), () =>
+      go(id),
+    );
     b.dataset.testid = "nav-" + id;
     b.classList.toggle("active", id === page);
     root.append(b);
@@ -423,10 +431,12 @@ async function go(id) {
   nav();
   clear();
   message("");
-  const title =
+  const fallbackTitle =
     (isAgency() ? navAgency : adminNav()).find((x) => x[0] === id)?.[1] ||
     { voucher: "Voucher ve proforma", support: "Destek" }[id] ||
     id;
+  const title =
+    t("nav." + id) === "nav." + id ? fallbackTitle : t("nav." + id);
   $("pageTitle").textContent = title;
   const headerKey = id === "soon-balance" || id === "soon-accounting" ? "balance" : id;
   document.querySelectorAll("[data-go]").forEach((el) => {
@@ -537,6 +547,7 @@ $("menuToggle").onclick = () => {
   const open = $("sidebar").classList.toggle("open");
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
+applyLoginTranslations();
 document.getElementById("headerNav")?.addEventListener("click", (event) => {
   const trigger = event.target.closest("[data-go]");
   if (!trigger || !session.user) return;
