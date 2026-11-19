@@ -373,6 +373,7 @@ function fail(e) {
   message(errText(e));
 }
 function setAuth(ok) {
+  document.body.classList.toggle("operator-session", !!ok && ["system_admin", "back_office"].includes(session.user?.role));
   show("login", !ok);
   show("app", ok);
   show("logout", ok);
