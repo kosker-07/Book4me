@@ -61,7 +61,7 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   const srcset = (await icon.getAttribute("srcset")) || "";
   assert.match(srcset, /2x/);
   assert.match(srcset, /3x/);
-  assert.match(await ai.innerText(), /AI/);
+  assert.equal((await ai.innerText()).trim(), "", "AI control must be icon-only");
   await page.getByTestId("nav-search").click();
   await page.waitForLoadState("networkidle");
 
@@ -72,8 +72,9 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   await page.getByRole("tab", { name: "Paketler" }).click();
   await page.getByText("Uçuşu değiştir").waitFor({ state: "visible" });
   for (const label of ["Bölge / Otel", "Giriş – Çıkış", "Misafirler & Oda", "Milliyet", "İkamet ülkesi", "Konsept", "Para birimi"]) {
-    await page.getByText(label).first().waitFor({ state: "visible" });
+    await page.getByText(label, { exact: true }).first().waitFor({ state: "visible" });
   }
+  await page.getByTestId("pkg-nationality").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Ara", exact: true }).waitFor({ state: "visible" });
   assert.equal(await toastText(page), "");
 });
