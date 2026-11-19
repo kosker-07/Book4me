@@ -123,6 +123,8 @@ jobs:
           name: j23-mobile-audit
           path: j23-screenshots/
           if-no-files-found: warn
+      - name: S1.16 Packages search browser checks (S1-160a..d)
+        run: node tests/e2e/packages-search.e2e.mjs
       - name: UI screenshot sheet (4 languages x desktop/mobile; observational)
         if: always() && github.event_name == 'pull_request'
         continue-on-error: true

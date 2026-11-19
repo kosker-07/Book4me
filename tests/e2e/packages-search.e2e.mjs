@@ -61,7 +61,7 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   const srcset = (await icon.getAttribute("srcset")) || "";
   assert.match(srcset, /2x/);
   assert.match(srcset, /3x/);
-  assert.match(await ai.innerText(), /AI/);
+  assert.equal((await ai.innerText()).trim(), "", "AI control must be icon-only");
   await page.getByTestId("nav-search").click();
   await page.waitForLoadState("networkidle");
 
@@ -72,8 +72,9 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   await page.getByRole("tab", { name: "Paketler" }).click();
   await page.getByText("Uçuşu değiştir").waitFor({ state: "visible" });
   for (const label of ["Bölge / Otel", "Giriş – Çıkış", "Misafirler & Oda", "Milliyet", "İkamet ülkesi", "Konsept", "Para birimi"]) {
-    await page.getByText(label).first().waitFor({ state: "visible" });
+    await page.getByText(label, { exact: true }).first().waitFor({ state: "visible" });
   }
+  await page.getByTestId("pkg-nationality").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Ara", exact: true }).waitFor({ state: "visible" });
   assert.equal(await toastText(page), "");
 });
@@ -88,7 +89,7 @@ await run("S1-160b max 5 rooms", { viewport: { width: 1440, height: 900 } }, asy
   for (let i = 0; i < 4; i++) await addBtn.click();
   assert.equal(await page.locator("[data-testid='room-row']").count(), 5);
   assert.equal(await addBtn.isEnabled(), false);
-  assert.match((await page.getByText(/en fazla 5|maksimum 5/).textContent()) || "", /5/);
+  assert.match((await page.getByText(/en fazla 5|maksimum 5/i).textContent()) || "", /5/);
 });
 
 // S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 72 px; back at the top it is >= 144 px (desktop 1440x900).
