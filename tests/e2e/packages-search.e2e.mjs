@@ -89,7 +89,7 @@ await run("S1-160b max 5 rooms", { viewport: { width: 1440, height: 900 } }, asy
   for (let i = 0; i < 4; i++) await addBtn.click();
   assert.equal(await page.locator("[data-testid='room-row']").count(), 5);
   assert.equal(await addBtn.isEnabled(), false);
-  assert.match((await page.getByText(/en fazla 5|maksimum 5/).textContent()) || "", /5/);
+  assert.match((await page.getByText(/en fazla 5|maksimum 5/i).textContent()) || "", /5/);
 });
 
 // S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 72 px; back at the top it is >= 144 px (desktop 1440x900).
