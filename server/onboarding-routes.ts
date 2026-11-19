@@ -1,0 +1,362 @@
+// O1 (S1-040): operator opens a DMC. Server-only in this slice — no UI.
+//
+// S1.5 step 1: the operator supplies company name, admin e-mail and package. The standard address is
+// <slug>.bed4book.com. Creating the account does NOT grant panel access.
+// S1.5 step 5: the panel stays CLOSED until two signatures, four approved documents and the operator
+// admin approval. This slice creates the DMC and its admin user in the closed state; O2..O5 fill the gates.
+// O2 (S1-041): the contract — term, service scope, allowed currencies, extra terms, payment terms —
+// stored as immutable versions. Saving a contract opens nothing.
+
+import { Router } from "express";
+import { randomUUID } from "node:crypto";
+import { pool, withTransaction } from "./db";
+import { authenticate, roles, httpError, audit } from "./http";
+import { h, rowJson } from "./admin-routes";
+import { hashPassword } from "./security";
+import { UUID_RE } from "./validation";
+
+export const onboardingRouter = Router();
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+const RESERVED_SUBDOMAINS = new Set(["app", "www", "api", "admin", "static", "mail", "cdn"]);
+
+const trimmed = (v: unknown, max: number) => (typeof v === "string" && v.trim().length > 0 && v.trim().length <= max ? v.trim() : null);
+
+/** derived from the company name: "Acme Travel GmbH" -> "acme-travel-gmbh" */
+const slugify = (name: string) =>
+  name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63).replace(/-+$/g, "");
+
+// Operator only: creating a DMC is the platform operator's action (S1.5 step 1, S1-040).
+onboardingRouter.post("/api/operator/dmcs", authenticate, roles("system_admin"), h(async (req, res) => {
+  const b = req.body || {};
+  const name = trimmed(b.name, 200);
+  const adminEmail = trimmed(b.adminEmail, 254);
+  const packageId = b.packageId;
+
+  const fields: Record<string, string> = {};
+  if (!name) fields.name = "REQUIRED";
+  if (!adminEmail || !EMAIL_RE.test(adminEmail)) fields.adminEmail = "REQUIRED_VALID_EMAIL";
+  if (typeof packageId !== "string" || !UUID_RE.test(packageId)) fields.packageId = "REQUIRED";
+  // An explicit subdomain may be supplied; otherwise it is derived from the name.
+  const requested = b.subdomain === undefined ? null : trimmed(b.subdomain, 63);
+  if (b.subdomain !== undefined && (!requested || !SLUG_RE.test(requested) || RESERVED_SUBDOMAINS.has(requested)))
+    fields.subdomain = "INVALID_SUBDOMAIN";
+  if (Object.keys(fields).length) throw httpError(400, "INVALID_INPUT", { fields });
+
+  const agencyId = randomUUID();
+  const userId = randomUUID();
+  const result = await withTransaction(async client => {
+    const pkg = await client.query("SELECT id FROM packages WHERE id=$1", [packageId]);
+    if (!pkg.rows[0]) throw httpError(400, "INVALID_PACKAGE");
+
+    const subdomain = requested ?? slugify(name!);
+    if (!subdomain || !SLUG_RE.test(subdomain) || RESERVED_SUBDOMAINS.has(subdomain))
+      throw httpError(400, "INVALID_SUBDOMAIN", { fields: { subdomain: "INVALID_SUBDOMAIN" } });
+
+    const dupEmail = await client.query("SELECT 1 FROM users WHERE lower(email)=lower($1)", [adminEmail]);
+    if (dupEmail.rowCount) throw httpError(409, "EMAIL_ALREADY_EXISTS");
+    const dupDomain = await client.query("SELECT 1 FROM dmc_onboarding WHERE subdomain=$1", [subdomain]);
+    if (dupDomain.rowCount) throw httpError(409, "SUBDOMAIN_TAKEN");
+
+    await client.query("INSERT INTO agencies(id,name,type,package_id) VALUES($1,$2,'master',$3)", [agencyId, name, packageId]);
+    // The admin account is created with a random password: the operator never invents or sees one,
+    // and the first sign-in must go through the password reset chain (F5).
+    await client.query(
+      "INSERT INTO users(id,email,password_hash,role,agency_id,force_password_change) VALUES($1,$2,$3,'master_agency',$4,true)",
+      [userId, adminEmail!.toLowerCase(), hashPassword(randomUUID() + randomUUID()), agencyId]);
+    // Closed by default: every gate false, panel_open false.
+    await client.query("INSERT INTO dmc_onboarding(agency_id,admin_email,subdomain) VALUES($1,$2,$3)",
+      [agencyId, adminEmail!.toLowerCase(), subdomain]);
+
+    await audit(client, req.auth!.sub, agencyId, "dmc.opened", "agency", agencyId,
+      { targetAgencyId: agencyId, after: await rowJson(client, "agencies", agencyId) });
+    await audit(client, req.auth!.sub, agencyId, "user.created", "user", userId,
+      { targetAgencyId: agencyId, after: await rowJson(client, "users", userId) });
+    return { subdomain };
+  });
+
+  res.status(201).json({
+    id: agencyId,
+    name,
+    adminEmail: adminEmail!.toLowerCase(),
+    adminUserId: userId,
+    packageId,
+    subdomain: result.subdomain,
+    address: result.subdomain + ".bed4book.com",
+    panelOpen: false
+  });
+}));
+
+// ---------------------------------------------------------------------------
+// O2 (S1-041): the contract. Server-only, operator-write.
+//
+// S1.5 step 2 fixes the five parts: term, service scope, allowed currencies, extra terms and payment
+// terms. Scope is a subset of the four services the spec names. Contracts are versioned because S1-042
+// requires a signature to name the version it accepted, so an accepted v1 must stay readable forever.
+// ---------------------------------------------------------------------------
+
+const SERVICES = ["Hotel", "Transfer", "Flight", "Tour"] as const;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const contractJson = (r: any) => ({
+  id: r.id,
+  agencyId: r.agency_id,
+  version: r.version,
+  startsOn: r.starts_on instanceof Date ? r.starts_on.toISOString().slice(0, 10) : String(r.starts_on),
+  endsOn: r.ends_on instanceof Date ? r.ends_on.toISOString().slice(0, 10) : String(r.ends_on),
+  services: r.services,
+  currencies: r.currencies,
+  extraTerms: r.extra_terms,
+  paymentTerms: r.payment_terms,
+  createdAt: r.created_at
+});
+
+/** Validates the five contract parts; returns the normalised values or throws INVALID_INPUT. */
+async function readContract(client: { query: (q: string, p?: any[]) => Promise<any> }, b: any) {
+  const fields: Record<string, string> = {};
+  const startsOn = typeof b.startsOn === "string" && DATE_RE.test(b.startsOn) ? b.startsOn : null;
+  const endsOn = typeof b.endsOn === "string" && DATE_RE.test(b.endsOn) ? b.endsOn : null;
+  if (!startsOn) fields.startsOn = "REQUIRED_DATE";
+  if (!endsOn) fields.endsOn = "REQUIRED_DATE";
+  if (startsOn && endsOn && !(startsOn < endsOn)) fields.endsOn = "MUST_BE_AFTER_START";
+
+  const rawServices = Array.isArray(b.services) ? b.services : null;
+  const services = rawServices && rawServices.every((s: unknown) => typeof s === "string") ? [...new Set(rawServices as string[])] : null;
+  if (!services || services.length === 0) fields.services = "REQUIRED";
+  else if (services.some((s: string) => !(SERVICES as readonly string[]).includes(s))) fields.services = "UNKNOWN_SERVICE";
+
+  const rawCurrencies = Array.isArray(b.currencies) ? b.currencies : null;
+  const currencies = rawCurrencies && rawCurrencies.every((c: unknown) => typeof c === "string")
+    ? [...new Set((rawCurrencies as string[]).map(c => c.toUpperCase()))] : null;
+  if (!currencies || currencies.length === 0) fields.currencies = "REQUIRED";
+  else {
+    const known = await client.query("SELECT code FROM currencies WHERE code = ANY($1)", [currencies]);
+    if (known.rowCount !== currencies.length) fields.currencies = "UNKNOWN_CURRENCY";
+  }
+
+  const extraTerms = b.extraTerms === undefined || b.extraTerms === null ? null : trimmed(b.extraTerms, 4000);
+  if (b.extraTerms !== undefined && b.extraTerms !== null && !extraTerms) fields.extraTerms = "INVALID";
+  const paymentTerms = b.paymentTerms === undefined || b.paymentTerms === null ? null : trimmed(b.paymentTerms, 1000);
+  if (b.paymentTerms !== undefined && b.paymentTerms !== null && !paymentTerms) fields.paymentTerms = "INVALID";
+
+  if (Object.keys(fields).length) throw httpError(400, "INVALID_INPUT", { fields });
+  return { startsOn: startsOn!, endsOn: endsOn!, services: services!, currencies: currencies!, extraTerms, paymentTerms };
+}
+
+onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("system_admin"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const agencyId = String(req.params.id);
+
+  const saved = await retryOnVersionConflict(() => withTransaction(async client => {
+    const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+    if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+
+    const contract = await readContract(client, req.body || {});
+
+    const prev = await client.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC LIMIT 1", [agencyId]);
+    const version = (prev.rows[0]?.version ?? 0) + 1;
+
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO dmc_contracts(id, agency_id, version, starts_on, ends_on, services, currencies, extra_terms, payment_terms, created_by)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [id, agencyId, version, contract.startsOn, contract.endsOn, contract.services, contract.currencies,
+       contract.extraTerms, contract.paymentTerms, req.auth!.sub]);
+    const row = (await client.query("SELECT * FROM dmc_contracts WHERE id=$1", [id])).rows[0];
+    const after = contractJson(row);
+    await syncSignatureGates(client, agencyId); // new version starts unsigned: gates follow the latest version (S1-042c)
+
+    await audit(client, req.auth!.sub, agencyId, "dmc.contract.saved", "dmc_contract", id,
+      { targetAgencyId: agencyId, before: prev.rows[0] ? contractJson(prev.rows[0]) : null, after });
+    return after;
+  }));
+
+  res.status(201).json(saved);
+}));
+
+onboardingRouter.get("/api/operator/dmcs/:id/contracts", authenticate, roles("system_admin"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const dmc = await pool.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [req.params.id]);
+  if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+  const r = await pool.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC", [req.params.id]);
+  res.json(r.rows.map(contractJson));
+}));
+
+onboardingRouter.get("/api/operator/dmcs/:id/contracts/:version", authenticate, roles("system_admin"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const version = Number(req.params.version);
+  if (!Number.isInteger(version) || version < 1) throw httpError(404, "NOT_FOUND");
+  const r = await pool.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 AND version=$2", [req.params.id, version]);
+  if (!r.rows[0]) throw httpError(404, "NOT_FOUND");
+  res.json(contractJson(r.rows[0]));
+}));
+
+// ---------------------------------------------------------------------------
+// O3 (S1-042): the two signatures of S1.5 step 3.
+//
+// The BED4BOOK officer signs first; the DMC officer then reads the contract in a language of their
+// choosing, ticks the acceptance box and signs. Signer, time and the accepted contract version are
+// auditable — the version is the dmc_contracts row the signature points at, so it cannot drift.
+// A signature opens nothing: the documents (O4) and the admin approval (O5) are still missing.
+// ---------------------------------------------------------------------------
+
+const LANGS = ["en", "tr", "ar", "ru"] as const;
+
+const signatureJson = (r: any) => ({
+  id: r.id,
+  agencyId: r.agency_id,
+  contractId: r.contract_id,
+  version: r.version === undefined ? undefined : r.version,
+  side: r.side,
+  signerUserId: r.signer_user_id,
+  language: r.language,
+  accepted: r.accepted,
+  signedAt: r.signed_at
+});
+
+// Concurrent saves both compute "next version" from the same rows and one loses on
+// dmc_contracts_version_unique. The codebase resolves this optimistically rather than by locking rows
+// (tests/server/rules.test.ts forbids them), so re-run the transaction: the loser now sees the
+// winner's version and takes the next one.
+async function retryOnVersionConflict<T>(work: () => Promise<T>, attempts = 5): Promise<T> {
+  for (let i = 1; ; i++) {
+    try { return await work(); }
+    catch (error: any) {
+      if (error?.code === "23505" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;
+      throw error;
+    }
+  }
+}
+
+/**
+ * If a concurrent transaction slips a duplicate signature past the existence check, the unique
+ * (contract_id, side) constraint raises 23505 — report that as ALREADY_SIGNED, not a bare 409.
+ */
+async function signTransaction<T>(work: () => Promise<T>): Promise<T> {
+  try { return await work(); }
+  catch (error: any) {
+    if (error?.code === "23505" && /dmc_signatures_one_per_side/.test(String(error?.constraint))) {
+      throw httpError(409, "ALREADY_SIGNED");
+    }
+    throw error;
+  }
+}
+
+/** Resolves <agencyId, version> to the contract row, or 404 — a foreign or absent version is the same answer. */
+async function contractOfVersion(client: { query: (q: string, p?: any[]) => Promise<any> }, agencyId: string, version: number) {
+  const r = await client.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 AND version=$2", [agencyId, version]);
+  if (!r.rows[0]) throw httpError(404, "NOT_FOUND");
+  return r.rows[0];
+}
+
+/**
+ * Mirrors which gates the CURRENT contract version has satisfied. A new version starts with neither
+ * signature, so a v1 acceptance never carries over to v2 (S1-042c).
+ */
+async function syncSignatureGates(client: { query: (q: string, p?: any[]) => Promise<any> }, agencyId: string) {
+  await client.query(
+    `UPDATE dmc_onboarding SET
+       contract_signed_bed4book = EXISTS (
+         SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
+          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
+            AND s.side = 'bed4book'),
+       contract_signed_dmc = EXISTS (
+         SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
+          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
+            AND s.side = 'dmc')
+     WHERE agency_id = $1`, [agencyId]);
+}
+
+onboardingRouter.post("/api/operator/dmcs/:id/contracts/:version/sign", authenticate, roles("system_admin"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const agencyId = String(req.params.id);
+  const version = Number(req.params.version);
+  if (!Number.isInteger(version) || version < 1) throw httpError(404, "NOT_FOUND");
+
+  const signed = await signTransaction(() => withTransaction(async client => {
+    const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+    if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+    const contract = await contractOfVersion(client, agencyId, version);
+
+    const existing = await client.query("SELECT 1 FROM dmc_signatures WHERE contract_id=$1 AND side='bed4book'", [contract.id]);
+    if (existing.rowCount) throw httpError(409, "ALREADY_SIGNED");
+
+    const id = randomUUID();
+    await client.query(
+      "INSERT INTO dmc_signatures(id, agency_id, contract_id, side, signer_user_id, accepted) VALUES($1,$2,$3,'bed4book',$4,true)",
+      [id, agencyId, contract.id, req.auth!.sub]);
+    await syncSignatureGates(client, agencyId);
+
+    const row = (await client.query("SELECT * FROM dmc_signatures WHERE id=$1", [id])).rows[0];
+    const payload = { ...signatureJson(row), version: contract.version };
+    await audit(client, req.auth!.sub, agencyId, "dmc.contract.signed", "dmc_signature", id,
+      { targetAgencyId: agencyId, after: payload });
+    return payload;
+  }));
+
+  res.status(201).json(signed);
+}));
+
+// DMC side: the signatory reads the contract in the language they choose and ticks the box. Only the
+// DMC's own admin may accept, and only after BED4BOOK has signed the same version.
+onboardingRouter.post("/api/dmc/contracts/:version/sign", authenticate, roles("master_agency"), h(async (req, res) => {
+  const agencyId = req.auth!.agencyId;
+  if (!agencyId) throw httpError(403, "AGENCY_CONTEXT_REQUIRED");
+  const version = Number(req.params.version);
+  if (!Number.isInteger(version) || version < 1) throw httpError(404, "NOT_FOUND");
+
+  const b = req.body || {};
+  const fields: Record<string, string> = {};
+  if (b.accept !== true) fields.accept = "REQUIRED";
+  const language = typeof b.language === "string" ? b.language : null;
+  if (!language || !(LANGS as readonly string[]).includes(language)) fields.language = "REQUIRED_ONE_OF_en_tr_ar_ru";
+  if (Object.keys(fields).length) throw httpError(400, "INVALID_INPUT", { fields });
+
+  const signed = await signTransaction(() => withTransaction(async client => {
+    const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+    if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+    const contract = await contractOfVersion(client, agencyId, version);
+
+    const bed4book = await client.query("SELECT 1 FROM dmc_signatures WHERE contract_id=$1 AND side='bed4book'", [contract.id]);
+    if (!bed4book.rowCount) throw httpError(409, "BED4BOOK_SIGNATURE_REQUIRED");
+    const existing = await client.query("SELECT 1 FROM dmc_signatures WHERE contract_id=$1 AND side='dmc'", [contract.id]);
+    if (existing.rowCount) throw httpError(409, "ALREADY_SIGNED");
+
+    const id = randomUUID();
+    await client.query(
+      "INSERT INTO dmc_signatures(id, agency_id, contract_id, side, signer_user_id, language, accepted) VALUES($1,$2,$3,'dmc',$4,$5,true)",
+      [id, agencyId, contract.id, req.auth!.sub, language]);
+    await syncSignatureGates(client, agencyId);
+
+    const row = (await client.query("SELECT * FROM dmc_signatures WHERE id=$1", [id])).rows[0];
+    const payload = { ...signatureJson(row), version: contract.version };
+    await audit(client, req.auth!.sub, agencyId, "dmc.contract.signed", "dmc_signature", id,
+      { targetAgencyId: agencyId, after: payload });
+    return payload;
+  }));
+
+  res.status(201).json(signed);
+}));
+
+onboardingRouter.get("/api/operator/dmcs/:id/signatures", authenticate, roles("system_admin"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const dmc = await pool.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [req.params.id]);
+  if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+  const r = await pool.query(
+    `SELECT s.*, c.version FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
+      WHERE s.agency_id=$1 ORDER BY c.version, s.side`, [req.params.id]);
+  res.json(r.rows.map(signatureJson));
+}));
+
+onboardingRouter.get("/api/operator/dmcs/:id", authenticate, roles("system_admin"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const r = await pool.query(
+    `SELECT a.id, a.name, a.package_id, o.admin_email, o.subdomain,
+            o.contract_signed_bed4book, o.contract_signed_dmc, o.documents_approved, o.admin_approved, o.panel_open
+       FROM agencies a JOIN dmc_onboarding o ON o.agency_id = a.id WHERE a.id=$1`, [req.params.id]);
+  if (!r.rows[0]) throw httpError(404, "NOT_FOUND");
+  const row = r.rows[0];
+  res.json({ ...row, address: row.subdomain + ".bed4book.com" });
+}));

@@ -40,7 +40,7 @@ Required state concepts include ACTIVE, UNDER_REVIEW, REBOOKING_SEARCH, REBOOKIN
 - First valid bid starts 24 hours. A better valid bid renews the window while cancellation deadline is sufficiently far away.
 - Close at a configurable safe cutoff before cancellation deadline; do not rely on a provider API call at the last second.
 - No valid bid means preserve existing reservation and record NO_WINNER/EXPIRED.
-- Select the lowest comparable valid total-cost bid. Equal bids require an explicit deterministic policy.
+- Select the lowest comparable valid total-cost bid, subject to the binding minimum advantage of 10 USD equivalent versus current cost. Each subsequent bid must beat the best valid bid by at least 10 USD equivalent; equal bids are rejected.
 - Confirm replacement with winning DMC before source cancellation. On failure preserve existing booking; on source cancellation failure create critical Back Office reconciliation. No second winner or parallel transfer.
 
 ## Back Office and integrations
@@ -56,8 +56,23 @@ Core acceptance: tenant isolation, independent feature flags, correct FX/tax tot
 ## Deployment stages
 Discovery; design/migrations/rollback; Core lock/audit/feature flags/adapters/test foundation; Rebooking recommendation then sandbox then limited pilot; RateRelay anonymized panel/timer/close/transfer sandbox; selected pilot; general release only after acceptance/security/performance/monitoring/rollback/operations.
 
-## Open decisions
-Safety buffer; tie-break; bid update/withdraw; mandatory non-price bid terms; Rebooking minimum saving and FX source/frequency; accounting treatment; real supplier sandbox/production access.
+## Owner decisions — 11 November 2026 (closed items)
+- **RateRelay advantage:** A bid is eligible to win only if its comparable total cost is at least **USD 10 (or FX equivalent)** lower than the current reservation cost. A new bid must improve on the current best eligible bid by at least USD 10 equivalent. Equal bids are **not accepted**, so no tie-break is needed. FX source and timestamp must be captured consistently for the comparison.
+- **Bid immutability:** Once submitted, a bid cannot be modified or withdrawn. Only the operator may intervene, with explicit permission and immutable operator audit.
+- **Participant anonymity:** Never expose source agency, current supplier, other DMCs, their bids, bid count or ranking in UI, API, exports, notifications or tenant-visible logs.
+- **Rebooking revenue:** Income belongs to the operator. When a DMC uses Rebooking, income is split **50% DMC / 50% operator**; operator-initiated Rebooking is **100% operator**. Record attribution and settlement without exposing hidden identities.
+- **Buyer continuity:** Buyer-facing sale price, booking number and voucher remain unchanged through Rebooking/RateRelay replacement.
+- **Later-phase benchmark:** Compare the **same hotel only**, with operator margin included. An operator-enabled DMC sees only its own rank and the best price and may offer an immediate percentage discount; no competitor identity or bid detail is revealed. Disabled by default per DMC.
+- **Related invariants:** Rate changes go live within one hour; same-hotel reservations group automatically; reminders are email-only. These do not override tenant isolation or reservation safety.
+
+**Acceptance criteria:** USD 10 eligibility and incremental improvement, rejected equal bids, immutable bids, operator-only intervention, participant anonymity, correct 50/50 versus 100% revenue attribution, unchanged buyer-facing records, gated same-hotel benchmark.
+**Test IDs:** RR-S1-01 threshold vs current; RR-S1-02 threshold vs best/equal rejection; RR-S1-03 immutable bids; RR-S1-04 operator intervention audit; RR-S1-05 anonymity; RR-S1-06 revenue shares; RR-S1-07 buyer continuity; RR-S1-08 benchmark gate; RR-S1-09 rate/group/reminder invariants.
+
+## Open decisions — remaining implementation details
+Safety buffer and cancellation cutoff; mandatory non-price bid terms; Rebooking search minimum saving outside the fixed RateRelay bid threshold; FX provider/source and refresh cadence; detailed accounting posting and settlement mechanics (revenue allocation itself is decided); real supplier sandbox/production access. These implementation choices must not reopen the owner decisions above.
+
+**Acceptance criteria:** Closed owner decisions are not treated as open questions; unresolved operational parameters remain explicitly listed.
+**Test IDs:** RR-S1-10 decision register consistency.
 
 ## Important note
 This document specifies requirements and acceptance expectations. It does not prove that code has been completed, supplier integrations exist or production behavior has been verified.

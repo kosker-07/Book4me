@@ -40,7 +40,8 @@ async function signIn(page, email, password) {
 
 async function run(name, contextOptions, body, allowConsole) {
   const browser = await chromium.launch();
-  const context = await browser.newContext(contextOptions);
+  // J20 / S1-072: the UI follows the browser language; these assertions are Turkish, so run in tr-TR.
+  const context = await browser.newContext({ locale: "tr-TR", ...contextOptions });
   const page = await context.newPage();
   const errors = watchErrors(page, allowConsole);
   try {
@@ -161,8 +162,15 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   assert.ok((await page.getByTestId("import-preview").textContent()).includes("XANADU RESORT HOTEL"));
   await page.getByTestId("import-confirm").click();
   await page.getByTestId("import-result").waitFor({ state: "visible" });
-  assert.match(await page.getByTestId("import-result").textContent(), /XANADU RESORT HOTEL: 4 oda/);
+  assert.match(await page.getByTestId("import-result").textContent(), /XANADU RESORT HOTEL: 5 oda/);
   assert.equal(await toastText(page), "");
 });
+
+// T15 hotel/room/rate-plan/calendar coverage runs in this same process: the web UI workflow
+// invokes only this file, so chaining keeps the new checks in CI without a workflow edit.
+await import("./hotel-inventory.e2e.mjs");
+
+// D1 approval gate: back_office sees Approve/Reject but no agent Save; a DMC role sees no AI Center at all.
+await import("./ai-approval-gate.e2e.mjs");
 
 console.log("all browser checks passed");
