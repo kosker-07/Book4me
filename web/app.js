@@ -136,9 +136,16 @@ const operatorDepartments = [
   ["reports", "Reports"],
   ["management", "Management", ["dashboard", "agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
 ];
-const operatorDepartmentRoutes = new Map(
-  operatorDepartments.map(([id, label]) => [id, label]),
-);
+const dmcDepartments = [
+  ["dashboard", "Dashboard"],
+  ["my-products", "My Products", ["hotels", "contract-import"]],
+  ["reservations", "Reservations", ["bookings", "search"]],
+  ["operations", "Operations", ["soon-transfer", "soon-tour"]],
+  ["finance", "Finance", ["soon-accounting", "dmc-approvals"]],
+  ["dmc-subagencies", "My Sub-agencies"],
+  ["management", "Management", ["account"]],
+  ["reports", "Reports"],
+];
 let page = "",
   bookingRows = [],
   offers = [],
@@ -395,7 +402,7 @@ function fail(e) {
   message(errText(e));
 }
 function setAuth(ok) {
-  document.body.classList.toggle("operator-session", !!ok && ["system_admin", "back_office"].includes(session.user?.role));
+  document.body.classList.toggle("department-session", !!ok && departments().length > 0);
   show("login", !ok);
   show("app", ok);
   show("logout", ok);
@@ -408,6 +415,12 @@ function setAuth(ok) {
 }
 const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
+const isDmc = () => session.user?.role === "master_agency";
+const departments = () => {
+  if (isOperator()) return operatorDepartments;
+  if (isDmc()) return dmcDepartments;
+  return [];
+};
 // Platform operator screens sit after "Acenteler ve kullanıcılar": company details (system admin only) and marketplace distribution.
 function adminNav() {
   const extra = [];
@@ -421,7 +434,7 @@ function adminNav() {
       ["distribution", "Pazar yeri dağıtımı"],
       ["ai-center", "AI Center"],
     );
-  if (session.user?.role === "master_agency")
+  if (isDmc())
     extra.push(
       ["dmc-subagencies", "Alt acentelerim"],
       ["dmc-approvals", "Kredi onayları"],
@@ -446,13 +459,14 @@ function nav() {
   );
   root.replaceChildren();
   const items = isAgency() ? navAgency : adminNav();
-  if (!isOperator()) {
+  const groups = departments();
+  if (!groups.length) {
     for (const [id, label] of items) root.append(navButton(id, navLabel(id, label)));
     return;
   }
 
   const available = new Map(items);
-  for (const [id, label, routes] of operatorDepartments) {
+  for (const [id, label, routes] of groups) {
     if (!routes) {
       if (id === "integrations" && !available.has(id)) continue;
       root.append(navButton(id, navLabel("department." + id, label)));
@@ -483,7 +497,7 @@ async function go(id) {
     (isAgency() ? navAgency : adminNav()).find((x) => x[0] === id)?.[1] ||
     { voucher: "Voucher ve proforma", support: "Destek" }[id] ||
     id;
-  const department = isOperator() && operatorDepartmentRoutes.get(id);
+  const department = departments().find(([route]) => route === id)?.[1];
   const title = department
     ? navLabel("department." + id, department)
     : navLabel(id, fallbackTitle);

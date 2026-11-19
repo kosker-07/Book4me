@@ -72,8 +72,23 @@ for (const { name, role, canLoadProducts, expected } of scenarios) {
       const labels = (await items.allInnerTexts()).map((label) => label.trim());
 
       await t.test("visible top-level labels match the spec in order", {
-        todo: !strict && role !== "system_admin" && "Remaining role menus are tracked by #204 steps 3–4",
+        todo: !strict && role === "sub_agency" && "Sub-agency menus are tracked by #204 step 4",
       }, () => assert.deepEqual(labels, expected));
+
+      if (role === "master_agency") {
+        await t.test("DMC uses the sidebar to reach its sub-agencies and credit approvals", async () => {
+          assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
+          const subagencies = page.getByTestId("nav-dmc-subagencies");
+          await subagencies.click();
+          assert.equal(await subagencies.getAttribute("aria-current"), "page");
+          assert.equal(await page.locator("#pageTitle").innerText(), "My Sub-agencies");
+          const finance = page.getByTestId("nav-department-finance");
+          await finance.locator("summary").click();
+          const approvals = finance.getByTestId("nav-dmc-approvals");
+          await approvals.click();
+          assert.equal(await approvals.getAttribute("aria-current"), "page");
+        });
+      }
 
       if (role === "system_admin") {
         await t.test("operator navigates to hotels from Product & Contracts", async () => {
