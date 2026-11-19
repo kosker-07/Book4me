@@ -1,9 +1,13 @@
 /* BED4BOOK module tests. Run with: node tests/bed4book.js */
+const { spawnSync } = require("node:child_process");
 const load = require("../tools/load.js");
 const B = load();
 const ok = (v,m) => { if(!v) throw new Error(m || "assertion failed"); };
 const eq = (a,b,m) => { if(JSON.stringify(a)!==JSON.stringify(b)) throw new Error((m||"not equal")+": "+JSON.stringify(a)+" !== "+JSON.stringify(b)); };
 (async () => {
+  const codemap = spawnSync(process.execPath, [require("node:path").join(__dirname, "..", "tools", "codemap.mjs"), "--check"], { encoding: "utf8", cwd: require("node:path").join(__dirname, "..") });
+  ok(codemap.status === 0, "codemap --check failed: " + (codemap.stderr || codemap.stdout));
+  ok(/codemap --check OK/.test(codemap.stdout), "codemap --check printed no OK line");
   const now = Date.parse("2026-11-07T12:00:00Z");
   B.util._now = now;
   const X = B.bed4book;

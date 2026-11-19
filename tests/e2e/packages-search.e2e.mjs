@@ -1,0 +1,125 @@
+// Browser test for the packages search UI (S1-160).
+// Same style as admin-login.e2e.mjs. Real Chromium via Playwright.
+//
+// Env: BASE_URL, ADMIN_EMAIL, ADMIN_PASSWORD.
+import { chromium, devices } from "playwright";
+import assert from "node:assert/strict";
+
+const BASE = process.env.BASE_URL || "http://127.0.0.1:3999";
+const EMAIL = process.env.ADMIN_EMAIL;
+const PASSWORD = process.env.ADMIN_PASSWORD;
+assert.ok(EMAIL && PASSWORD, "ADMIN_EMAIL and ADMIN_PASSWORD are required");
+
+function watchErrors(page, allowConsole) {
+  const errors = [];
+  page.on("pageerror", e => errors.push("pageerror: " + e.message));
+  page.on("console", m => {
+    if (m.type() !== "error" || (allowConsole && allowConsole.test(m.text()))) return;
+    errors.push("console: " + m.text());
+  });
+  page.on("requestfailed", r => errors.push("requestfailed: " + r.url()));
+  return errors;
+}
+
+async function toastText(page) {
+  const toast = page.getByTestId("error-message");
+  return (await toast.isVisible()) ? (await toast.textContent()).trim() : "";
+}
+
+async function signIn(page, email, password) {
+  await page.goto(BASE + "/app/");
+  await page.getByTestId("login-email").fill(email);
+  await page.getByTestId("login-password").fill(password);
+  await page.getByTestId("login-submit").click();
+}
+
+async function run(name, contextOptions, body, allowConsole) {
+  const browser = await chromium.launch();
+  const context = await browser.newContext(contextOptions);
+  const page = await context.newPage();
+  const errors = watchErrors(page, allowConsole);
+  try {
+    await body(page);
+    assert.deepEqual(errors, [], `${name}: browser errors`);
+    console.log(`ok - ${name}`);
+  } catch (e) {
+    await page.screenshot({ path: `e2e-${name.replace(/\W+/g, "-")}.png`, fullPage: true }).catch(() => {});
+    console.log(`not ok - ${name}`);
+    throw e;
+  } finally {
+    await browser.close();
+  }
+}
+
+// S1-160a: five tabs render; Paketler shows flight strip and every search field, incl. İkamet ülkesi.
+await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, height: 900 } }, async page => {
+  await signIn(page, EMAIL, PASSWORD);
+  await page.locator("#app").waitFor({ state: "visible" });
+  const ai = page.locator("#aiAssistBtn");
+  const icon = ai.locator("img");
+  assert.match((await icon.getAttribute("src")) || "", /ai-icon-full-512\.png$/);
+  assert.equal(await icon.getAttribute("width"), "64", "approved full icon source must be used");
+  assert.equal((await ai.innerText()).trim(), "", "AI control must be icon-only");
+  await page.getByTestId("nav-search").click();
+  await page.waitForLoadState("networkidle");
+
+  const tabs = ["Oteller", "Paketler", "Transfer", "Turlar", "Uçuşlar"];
+  for (const t of tabs) {
+    await page.getByRole("tab", { name: t }).waitFor({ state: "visible" });
+  }
+  await page.getByRole("tab", { name: "Paketler" }).click();
+  await page.getByText("Uçuşu değiştir").waitFor({ state: "visible" });
+  for (const label of ["Bölge / Otel", "Giriş – Çıkış", "Misafirler & Oda", "Milliyet", "İkamet ülkesi", "Konsept", "Para birimi"]) {
+    await page.getByText(label, { exact: true }).first().waitFor({ state: "visible" });
+  }
+  await page.getByTestId("pkg-nationality").waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Ara", exact: true }).waitFor({ state: "visible" });
+  assert.equal(await toastText(page), "");
+});
+
+// S1-160b: a 6th room cannot be added (control disabled + message).
+await run("S1-160b max 5 rooms", { viewport: { width: 1440, height: 900 } }, async page => {
+  await signIn(page, EMAIL, PASSWORD);
+  await page.locator("#app").waitFor({ state: "visible" });
+  await page.getByTestId("nav-search").click();
+  await page.getByRole("tab", { name: "Paketler" }).click();
+  const addBtn = page.getByTestId("add-room");
+  for (let i = 0; i < 4; i++) await addBtn.click();
+  assert.equal(await page.locator("[data-testid='room-row']").count(), 5);
+  assert.equal(await addBtn.isEnabled(), false);
+  assert.match((await page.getByText(/en fazla 5|maksimum 5/i).textContent()) || "", /5/);
+});
+
+// S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 72 px; back at the top it is >= 144 px (desktop 1440x900).
+await run("S1-160c header scroll shrink", { viewport: { width: 1440, height: 900 } }, async page => {
+  await signIn(page, EMAIL, PASSWORD);
+  await page.locator("#app").waitFor({ state: "visible" });
+  const header = page.locator("header.topbar, header.b4b-header");
+  await header.waitFor();
+  const bg = await header.evaluate(el => getComputedStyle(el).backgroundImage);
+  assert.match(bg, /header-unified\.svg/);
+  const startH = await header.evaluate(el => el.getBoundingClientRect().height);
+  assert.ok(startH >= 144, `start height ${startH}`);
+  await page.evaluate(() => window.scrollBy(0, 400));
+  await page.waitForTimeout(300);
+  const midH = await header.evaluate(el => el.getBoundingClientRect().height);
+  assert.ok(Math.abs(midH - 72) < 4, `scrolled height ${midH}`);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(300);
+  const endH = await header.evaluate(el => el.getBoundingClientRect().height);
+  assert.ok(endH >= 144, `restored height ${endH}`);
+});
+
+// S1-160d: UI follows the S1-072 language order; ar is RTL (dir=rtl on the root).
+await run("S1-160d language order and RTL", { viewport: { width: 1440, height: 900 } }, async page => {
+  await signIn(page, EMAIL, PASSWORD);
+  await page.locator("#app").waitFor({ state: "visible" });
+  // Language switcher order EN/TR/AR/RU
+  const langs = page.locator("[data-testid^=lang-]");
+  const order = await langs.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-testid") || n.textContent));
+  assert.deepEqual(order.slice(0, 4), ["lang-en", "lang-tr", "lang-ar", "lang-ru"]);
+  await page.getByTestId("lang-ar").click();
+  assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
+});
+
+console.log("packages search checks passed");

@@ -232,7 +232,9 @@ jobs:
   mutation:
     timeout-minutes: 45
     # Pushes to base run the server job only; the full sweep runs weekly (schedule) or on demand (owner order 18 Nov).
-    if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
+    # CI-4 (owner order 18 Nov 23:06): mutation is too heavy for every push/PR (10 shards x ~40 min locked all runners).
+    # It now runs nightly (schedule), on manual dispatch, or on a PR that carries the label `mutation`.
+    if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation')))
     needs: [server, mutation-plan]
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     strategy:
@@ -289,7 +291,7 @@ jobs:
 
   mutation-final:
     timeout-minutes: 35
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation')))
     needs: [server, mutation-plan, mutation]
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     steps:
