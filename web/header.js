@@ -1,0 +1,169 @@
+/* Header behaviour for /app. External file: /app CSP is script-src 'self'.
+   Do not rewrite web/assets/header-unified.svg — the CSS background already
+   references the restored corporate file (S1-160c). */
+(function () {
+  const header = document.getElementById("appHeader");
+  if (!header) return;
+  let ticking = false;
+  function onScroll() {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      header.classList.toggle("scrolled", window.scrollY > 40);
+      ticking = false;
+    });
+  }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+})();
+
+/* Corporate live-wave, adapted from corporate-site (#b4b-header-wave).
+   The canvas is the live layer. The SVG stays a CSS background so the
+   e2e still sees header-unified.svg and the artwork file is never rewritten.
+   prefers-reduced-motion paints one static frame and does not animate. */
+(() => {
+  const nav = document.querySelector("header .nav");
+  if (!nav) return;
+  const header = nav.closest("header");
+  const canvas = document.createElement("canvas");
+  canvas.className = "b4b-siri-wave";
+  canvas.setAttribute("aria-hidden", "true");
+  nav.prepend(canvas);
+  const context = canvas.getContext("2d");
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  let width, height, originX, originY, menuX, frame;
+  let pointer = 0, target = 0, response = 0, strength = 0;
+  const strands = [
+    { amplitude: 0.105, speed: 1.19, phase: 0, stroke: "255,65,87", width: 1.35, offset: 0 },
+    { amplitude: 0.081, speed: 1.02, phase: 1.8, stroke: "250,26,59", width: 1.05, offset: 5 },
+    { amplitude: 0.069, speed: 0.87, phase: 3.7, stroke: "255,124,137", width: 0.75, offset: -5 },
+  ];
+
+  function resize() {
+    const navRect = nav.getBoundingClientRect();
+    const headerRect = header.getBoundingClientRect();
+    const scale = Math.min(devicePixelRatio || 1, 2);
+    ({ width, height } = navRect);
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    context.setTransform(scale, 0, 0, scale, 0, 0);
+    originX = headerRect.left - navRect.left + header.clientHeight * 1222 / 512;
+    originY = headerRect.top - navRect.top + header.clientHeight * 246 / 512;
+    const menu = [...nav.querySelectorAll("nav,.mobile.btn")].find((el) => el.getClientRects().length);
+    menuX = menu ? menu.getBoundingClientRect().left - navRect.left : width;
+    if (motion.matches) paint(0);
+  }
+
+  function point(strand, u, time) {
+    const entry = Math.min(1, u * 9);
+    const envelope = Math.sin(Math.PI * u) ** 0.78;
+    const signal = 0.67 * Math.sin(u * 18 - time * strand.speed + strand.phase)
+      + 0.23 * Math.sin(u * 31 + time * 0.58 + strand.phase)
+      + 0.1 * Math.sin(u * 8 - time * 0.31);
+    return originY + entry * strand.offset + signal * strand.amplitude * height * envelope
+      - 5 * strength * envelope * Math.exp(-(((originX + u * (width - originX) - pointer) / 150) ** 2));
+  }
+
+  function paint(time) {
+    context.clearRect(0, 0, width, height);
+    const length = width - originX;
+    if (length <= 1) return;
+    const fadeStart = Math.max(0, Math.min(1, (menuX - originX - 17) / length));
+    const fadeEnd = Math.min(1, fadeStart + Math.min(0.2, 90 / length));
+    for (const strand of strands) {
+      const gradient = context.createLinearGradient(originX, 0, width, 0);
+      gradient.addColorStop(0, "rgba(" + strand.stroke + ",.80)");
+      gradient.addColorStop(fadeStart, "rgba(" + strand.stroke + ",.91)");
+      gradient.addColorStop(fadeEnd, "rgba(" + strand.stroke + ",.27)");
+      gradient.addColorStop(1, "rgba(" + strand.stroke + ",0)");
+      context.beginPath();
+      context.moveTo(originX, originY);
+      const steps = Math.ceil(length / 2);
+      for (let i = 1; i <= steps; i++) {
+        const u = i / steps;
+        context.lineTo(originX + u * length, point(strand, u, time));
+      }
+      context.strokeStyle = gradient;
+      context.lineWidth = strand.width;
+      context.lineCap = "round";
+      context.shadowColor = "#ff2347";
+      context.shadowBlur = 7;
+      context.stroke();
+    }
+    context.shadowBlur = 0;
+  }
+
+  function animate(ms) {
+    pointer += (target - pointer) * 0.13;
+    strength += (response - strength) * 0.11;
+    paint(ms * 0.001);
+    frame = requestAnimationFrame(animate);
+  }
+  function applyMotion() {
+    cancelAnimationFrame(frame);
+    if (motion.matches) {
+      strength = 0;
+      paint(0);
+    } else frame = requestAnimationFrame(animate);
+  }
+  resize();
+  new ResizeObserver(resize).observe(nav);
+  document.fonts.ready.then(resize);
+  header.addEventListener("pointermove", (event) => {
+    target = event.clientX - nav.getBoundingClientRect().left;
+    if (!response && strength < 0.05) pointer = target;
+    response = 1;
+  });
+  header.addEventListener("pointerleave", () => { response = 0; });
+  motion.addEventListener("change", applyMotion);
+  applyMotion();
+})();
+
+(function () {
+  const searchBtn = document.getElementById("globalSearchBtn");
+  const searchBox = document.getElementById("globalSearchBox");
+  const bellBtn = document.getElementById("bellBtn");
+  const bellPanel = document.getElementById("bellPanel");
+  const aiBtn = document.getElementById("aiAssistBtn");
+  const aiPanel = document.getElementById("aiPanel");
+
+  function setOpen(button, panel, open) {
+    if (!button || !panel) return;
+    panel.classList.toggle("hidden", !open);
+    panel.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+  }
+
+  searchBtn?.addEventListener("click", () => {
+    const open = searchBox.classList.contains("hidden");
+    setOpen(searchBtn, searchBox, open);
+    setOpen(bellBtn, bellPanel, false);
+    if (open) searchBox.querySelector("input")?.focus();
+  });
+  document.getElementById("globalSearchBox")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+  });
+  bellBtn?.addEventListener("click", () => {
+    const open = bellPanel.classList.contains("hidden");
+    setOpen(bellBtn, bellPanel, open);
+    setOpen(searchBtn, searchBox, false);
+  });
+  aiBtn?.addEventListener("click", () => {
+    const open = aiPanel.classList.contains("hidden");
+    setOpen(aiBtn, aiPanel, open);
+  });
+  aiPanel?.querySelector("[data-close-ai]")?.addEventListener("click", () => {
+    setOpen(aiBtn, aiPanel, false);
+  });
+})();
+
+(function () {
+  document.querySelectorAll("[data-testid^='lang-']").forEach((button) => {
+    button.addEventListener("click", () => {
+      const code = button.getAttribute("data-testid").slice(5);
+      document.documentElement.lang = code;
+      document.documentElement.dir = code === "ar" ? "rtl" : "ltr";
+    });
+  });
+})();
+

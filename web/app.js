@@ -100,6 +100,7 @@ const navAgency = [
 ];
 const navAdmin = [
   ["dashboard", "Panel"],
+  ["search", "Arama"],
   ["bookings", "Rezervasyonlar"],
   ["hotels", "Oteller"],
   ["contract-import", "Sözleşme yükle"],
@@ -375,6 +376,7 @@ function setAuth(ok) {
   show("login", !ok);
   show("app", ok);
   show("logout", ok);
+  show("headerNav", ok);
   $("menuToggle").classList.toggle("hidden", !ok);
   $("userBadge").textContent = ok
     ? roleNames[session.user.role] || session.user.role
@@ -421,8 +423,15 @@ async function go(id) {
   clear();
   message("");
   const title =
-    (isAgency() ? navAgency : adminNav()).find((x) => x[0] === id)?.[1] || id;
+    (isAgency() ? navAgency : adminNav()).find((x) => x[0] === id)?.[1] ||
+    { voucher: "Voucher ve proforma", support: "Destek" }[id] ||
+    id;
   $("pageTitle").textContent = title;
+  const headerKey = id === "soon-balance" || id === "soon-accounting" ? "balance" : id;
+  document.querySelectorAll("[data-go]").forEach((el) => {
+    if (el.dataset.go === headerKey) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  });
   try {
     if (id === "ai-center")
       return await aiCenter({ view, api, message, session, errText });
@@ -527,6 +536,13 @@ $("menuToggle").onclick = () => {
   const open = $("sidebar").classList.toggle("open");
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
+document.getElementById("headerNav")?.addEventListener("click", (event) => {
+  const trigger = event.target.closest("[data-go]");
+  if (!trigger || !session.user) return;
+  const dest = trigger.dataset.go;
+  if (dest === "balance") return go(isAgency() ? "soon-balance" : "soon-accounting");
+  return go(dest);
+});
 $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
   message("");
@@ -812,6 +828,246 @@ async function cancelBooking(id) {
     fail(e);
   }
 }
+function selectBox(labelText, testid) {
+  const label = document.createElement("label");
+  const span = document.createElement("span");
+  span.textContent = labelText;
+  const select = document.createElement("select");
+  if (testid) select.dataset.testid = testid;
+  const option = document.createElement("option");
+  option.value = "";
+  option.textContent = labelText === "Konsept" ? "Tümü" : "Seçin";
+  select.append(option);
+  label.append(span, select);
+  return label;
+}
+function packageRules() {
+  return node(
+    "p",
+    "Acente tek paket fiyatı görür. Giriş saati 15:00; en fazla 21 gece (otel kontratı aksi belirtmedikçe). Çocuk fiyatı otelin kontrattaki yaş bantlarına göre.",
+    "pkg-rules",
+  );
+}
+function filterField(labelText, control) {
+  const label = document.createElement("label");
+  label.append(node("span", labelText), control);
+  return label;
+}
+function packageResults() {
+  const section = document.createElement("section");
+  section.className = "pkg-results";
+  section.setAttribute("aria-label", "Sonuçlar");
+  const aside = document.createElement("aside");
+  aside.setAttribute("aria-label", "Filtreler");
+  const price = document.createElement("input");
+  price.type = "text";
+  price.placeholder = "[min – max]";
+  price.setAttribute("aria-label", "Fiyat aralığı");
+  const star = document.createElement("select");
+  const cancel = document.createElement("select");
+  const board = document.createElement("select");
+  for (const select of [star, cancel, board]) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "Tümü";
+    select.append(option);
+  }
+  aside.append(
+    node("strong", "Filtreler"),
+    filterField("Fiyat aralığı", price),
+    filterField("Yıldız", star),
+    filterField("İptal koşulu", cancel),
+    filterField("Konsept", board),
+  );
+  const main = document.createElement("div");
+  main.className = "pkg-result-main";
+  const bar = document.createElement("div");
+  bar.className = "pkg-result-bar";
+  const status = node(
+    "span",
+    "Sonuçlar arama sonrası burada aşağı doğru açılır",
+  );
+  status.dataset.pkgStatus = "";
+  const sort = document.createElement("select");
+  sort.setAttribute("aria-label", "Sırala");
+  const sortOption = document.createElement("option");
+  sortOption.textContent = "En iyi fiyat";
+  sort.append(sortOption);
+  const sortLabel = filterField("Sırala", sort);
+  bar.append(status, sortLabel);
+  const card = document.createElement("article");
+  card.className = "pkg-card";
+  const photo = document.createElement("div");
+  photo.className = "pkg-photo";
+  photo.setAttribute("aria-hidden", "true");
+  photo.textContent = "[otel görseli]";
+  const info = document.createElement("div");
+  info.append(
+    node("strong", "[Otel adı]"),
+    node("span", "[bölge] · [konsept] · [oda tipi]"),
+    node("span", "Uçuş + otel + transfer · [iptal koşulu]"),
+  );
+  const priceCol = document.createElement("div");
+  priceCol.className = "pkg-price";
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.className = "primary";
+  pick.textContent = "Seç";
+  pick.disabled = true;
+  pick.title = "Seçilecek paket yok";
+  priceCol.append(node("span", "Paket fiyatı"), node("strong", "[fiyat]"), pick);
+  card.append(photo, info, priceCol);
+  main.append(bar, card);
+  section.append(aside, main);
+  return section;
+}
+function packagesPanel() {
+  const rooms = [{ adults: 2 }];
+  const panel = document.createElement("div");
+  panel.id = "product-packages";
+  panel.className = "hidden";
+  const strip = document.createElement("section");
+  strip.className = "flight-strip";
+  strip.setAttribute("aria-label", "Seçili uçuş");
+  strip.append(
+    node("p", "Gidiş: [tarih · saat]"),
+    node("p", "Dönüş: [tarih · saat]"),
+    node("p", "Havalimanı: [kalkış → varış]"),
+    node("p", "Yolcu: [sayı]"),
+  );
+  const change = document.createElement("button");
+  change.type = "button";
+  change.className = "ghost";
+  change.textContent = "Uçuşu değiştir";
+  change.addEventListener("click", () =>
+    message("Seçili uçuş yok. Uçuş listesi uydurulmaz."),
+  );
+  strip.append(change);
+  const form = document.createElement("form");
+  form.className = "pkg-form";
+  form.setAttribute("aria-label", "Paket arama");
+  const region = field("Bölge / Otel", "region", "search", "", "pkg-region");
+  const dates = field("Giriş – Çıkış", "stay", "text", "", "pkg-dates");
+  dates.querySelector("input").required = false;
+  dates.querySelector("input").placeholder = "Uçuş tarihlerinden";
+  const guests = document.createElement("div");
+  const guestLabel = document.createElement("span");
+  guestLabel.textContent = "Misafirler & Oda";
+  const list = document.createElement("div");
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "ghost";
+  add.dataset.testid = "add-room";
+  add.textContent = "Oda ekle";
+  const note = document.createElement("p");
+  note.className = "small";
+  function renderRooms() {
+    list.replaceChildren();
+    rooms.forEach((room, index) => {
+      const row = document.createElement("div");
+      row.className = "room-row";
+      row.dataset.testid = "room-row";
+      row.append(node("span", "Oda " + (index + 1)));
+      if (rooms.length > 1) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "ghost";
+        remove.textContent = "Kaldır";
+        remove.addEventListener("click", () => {
+          rooms.splice(index, 1);
+          renderRooms();
+        });
+        row.append(remove);
+      }
+      list.append(row);
+    });
+    const maxed = rooms.length >= 5;
+    add.disabled = maxed;
+    note.textContent = maxed ? "En fazla 5 oda." : "";
+  }
+  add.addEventListener("click", () => {
+    if (rooms.length >= 5) return;
+    rooms.push({ adults: 2 });
+    renderRooms();
+  });
+  guests.append(guestLabel, list, add, note);
+  guests.className = "pkg-rooms";
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "primary";
+  submit.textContent = "Ara";
+  form.append(
+    region,
+    dates,
+    selectBox("Milliyet", "pkg-nationality"),
+    selectBox("İkamet ülkesi", "pkg-residence"),
+    selectBox("Konsept", "pkg-board"),
+    selectBox("Para birimi", "pkg-currency"),
+    submit,
+    guests,
+  );
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    message("");
+    const status = panel.querySelector("[data-pkg-status]");
+    if (status)
+      status.textContent =
+        "Paket arama servisi bağlı değil. Sonuç uydurulmaz.";
+  });
+  renderRooms();
+  panel.append(strip, form, packageRules(), packageResults(form));
+  return panel;
+}
+function productTabs(hotelPanel) {
+  const tabs = document.createElement("div");
+  tabs.className = "product-tabs";
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", "Ürün türü");
+  const panels = document.createElement("div");
+  const items = [
+    ["hotels", "Oteller", hotelPanel],
+    ["packages", "Paketler", packagesPanel()],
+    ["transfer", "Transfer", null],
+    ["tours", "Turlar", null],
+    ["flights", "Uçuşlar", null],
+  ];
+  const built = items.map(([id, label, panel]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "tab");
+    button.textContent = label;
+    button.id = "tab-" + id;
+    const body =
+      panel ||
+      (() => {
+        const empty = document.createElement("div");
+        empty.className = "card hidden";
+        empty.append(
+          node("h2", label),
+          node(
+            "p",
+            "Bu ürünün arama ekranı sonraki adımda. Kayıtlı veri yok.",
+          ),
+        );
+        return empty;
+      })();
+    body.setAttribute("role", "tabpanel");
+    body.setAttribute("aria-labelledby", button.id);
+    if (id !== "hotels") body.classList.add("hidden");
+    button.setAttribute("aria-selected", id === "hotels" ? "true" : "false");
+    button.addEventListener("click", () => {
+      for (const item of built) {
+        const on = item.id === id;
+        item.button.setAttribute("aria-selected", on ? "true" : "false");
+        item.body.classList.toggle("hidden", !on);
+      }
+    });
+    tabs.append(button);
+    panels.append(body);
+    return { id, button, body };
+  });
+  return el("div", {}, [tabs, panels]);
+}
 function search() {
   const form = el("form", { id: "searchForm" }),
     fields = el("div", { cls: "fields" });
@@ -1027,8 +1283,12 @@ function search() {
     }
   };
   view().append(
-    card("Otel arama", form),
-    el("section", { id: "searchResults" }),
+    productTabs(
+      el("div", { id: "product-hotels" }, [
+        card("Otel arama", form),
+        el("section", { id: "searchResults" }),
+      ]),
+    ),
   );
   renderRooms();
 }
