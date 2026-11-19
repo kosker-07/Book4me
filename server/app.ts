@@ -24,7 +24,9 @@ import { dmcRouter } from "./dmc-routes";
 import { financeRouter } from "./finance-routes";
 import { aiCenterRouter } from "./ai/center-routes";
 import { reportRouter } from "./report-routes";
+import { workspaceRouter } from "./workspace-routes";
 import { mailRouter } from "./mail-routes";
+import { languageRouter } from "./language-routes";
 import { startMailWorker } from "./mail/worker";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
@@ -171,8 +173,12 @@ app.get("/api/auth/session", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get("/api/me", authenticate, (req: AuthedRequest, res) => {
-  res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId });
+app.get("/api/me", authenticate, async (req: AuthedRequest, res, next) => {
+  try {
+    const result = await pool.query("SELECT language FROM users WHERE id = $1", [req.auth!.sub]);
+    if (!result.rowCount) return res.status(404).json({ error: "NOT_FOUND" });
+    res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId, language: result.rows[0].language });
+  } catch (error) { next(error); }
 });
 
 app.use(passwordResetRouter);
@@ -186,10 +192,12 @@ app.use(distributionRouter);
 app.use(dmcRouter);
 app.use(financeRouter);
 app.use(aiCenterRouter);
+app.use(workspaceRouter);
 app.use(reportRouter);
 app.use(mailRouter);
 app.use(ownerAssistantRouter);
 app.use(onboardingRouter);
+app.use(languageRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
 app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
@@ -224,11 +232,9 @@ interface CandidateRow {
 }
 
 /** Published, active, bookable rate plans with allotment for every night, whose contract is active and valid
- *  for every night of the stay and whose currency is allow-listed and active. */
-async function loadCandidates(db: { query: PoolClient["query"] }, agencyId: string, checkIn: string, checkOut: string, rooms: number) {
-  const nights = nightsBetween(checkIn, checkOut).length;
-  const result = await db.query(
-    `SELECT rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
+ *  for every night of the stay and whose currency is allow-listed and active.
+ *  Named and exported so the J13d EXPLAIN diagnostic (infra/scripts/explain-candidates.ts) plans this exact text. */
+export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
             hc.id AS contract_id,
             r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children,
             h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category,
@@ -257,9 +263,12 @@ async function loadCandidates(db: { query: PoolClient["query"] }, agencyId: stri
             AND d.stay_date >= $2::date AND d.stay_date < $3::date AND d.allotment - d.reserved >= $4
       WHERE s.agency_id = $1 AND s.active
       GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
-     HAVING count(*) = $5`,
-    [agencyId, checkIn, checkOut, rooms, nights]
-  );
+     HAVING count(*) = $5`;
+
+/** Runs LOAD_CANDIDATES_SQL: params are (agencyId, checkIn, checkOut, rooms, nights). */
+export async function loadCandidates(db: { query: PoolClient["query"] }, agencyId: string, checkIn: string, checkOut: string, rooms: number) {
+  const nights = nightsBetween(checkIn, checkOut).length;
+  const result = await db.query(LOAD_CANDIDATES_SQL, [agencyId, checkIn, checkOut, rooms, nights]);
   return result.rows as CandidateRow[];
 }
 
@@ -856,8 +865,19 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
     `SELECT stay_date::text AS date, sum(rooms)::int AS rooms, (sum(sell_price * rooms) / sum(rooms))::numeric(14,2)::text AS sell_price,
             sum(sell_price * rooms)::numeric(14,2)::text AS night_total, currency
        FROM booking_nights WHERE booking_id=$1 GROUP BY stay_date, currency ORDER BY stay_date`, [bookingId])).rows;
+  // S1-112: one timeline — status changes from booking_status_history plus the audited interventions.
+  // Both sources key on the same booking, so the union is per-booking and never spans tenants.
   const history = (await pool.query(
-    "SELECT from_status, to_status, actor_id, note, created_at FROM booking_status_history WHERE booking_id=$1 ORDER BY id", [bookingId])).rows;
+    `SELECT 'status'::text AS kind, h.from_status, h.to_status, h.actor_id, h.note,
+            NULL::text AS action, NULL::jsonb AS before, NULL::jsonb AS after, h.created_at
+       FROM booking_status_history h WHERE h.booking_id = $1
+     UNION ALL
+     SELECT 'audit'::text AS kind, NULL::text, NULL::text, l.actor_id, NULL::text,
+            l.action, l.before, l.after, l.created_at
+       FROM audit_logs l
+      WHERE l.entity_type = 'booking' AND l.entity_id = $1::text
+        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived', 'booking.supplier_changed')
+      ORDER BY created_at, kind DESC`, [bookingId])).rows;
   const guests = (await pool.query(
     `SELECT guest_index AS index, first_name, last_name, guest_type AS type, age, nationality, is_lead
        FROM booking_guests WHERE booking_id = $1 ORDER BY guest_index`, [bookingId])).rows;
@@ -879,6 +899,18 @@ async function visibleBooking(detail: any, req: AuthedRequest) {
   const role = req.auth!.role;
   if (role !== "master_agency" && role !== "sub_agency") return rest;
   const { agency_id, priceSnapshot, ...safe } = rest;
+  // S1-112: a DMC learns that something happened on its booking, not who did it or which supplier
+  // was behind a marketplace sale. Status rows and audit rows are sanitised the same way.
+  const history = Array.isArray(safe.history) ? safe.history.map((row: any) => {
+    const { actor_id: _actor, ...kept } = row;
+    for (const side of ["before", "after"] as const) {
+      if (kept[side] && typeof kept[side] === "object") {
+        const { supplier_agency_id: _s, taken_over_by: _t, penalty_waived_by: _w, ...restOfSide } = kept[side];
+        kept[side] = restOfSide;
+      }
+    }
+    return kept;
+  }) : safe.history;
   const viewerDmc = role === "master_agency" ? req.auth!.agencyId : parent;
   let snapshot: any = null;
   if (priceSnapshot) {
@@ -887,8 +919,8 @@ async function visibleBooking(detail: any, req: AuthedRequest) {
     if (owner !== viewerDmc) { delete snapshot.contract_code; delete snapshot.contract_name; }
   }
   if (role === "master_agency")
-    return { ...safe, priceSnapshot: snapshot, agency_name: parent === req.auth!.agencyId ? detail.agency_name : "BED4BOOK" };
-  return { ...safe, priceSnapshot: snapshot };
+    return { ...safe, history, priceSnapshot: snapshot, agency_name: parent === req.auth!.agencyId ? detail.agency_name : "BED4BOOK" };
+  return { ...safe, history, priceSnapshot: snapshot };
 }
 
 app.get("/api/agency/bookings/:id", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {

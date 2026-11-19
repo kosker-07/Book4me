@@ -11,7 +11,7 @@ const PASSWORD = process.env.ADMIN_PASSWORD;
 assert.ok(EMAIL && PASSWORD, "ADMIN_EMAIL and ADMIN_PASSWORD are required");
 
 const browser = await chromium.launch();
-const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const context = await browser.newContext({ locale: "tr-TR", viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();
 const errors = [];
 page.on("pageerror", e => errors.push("pageerror: " + e.message));

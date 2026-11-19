@@ -1,7 +1,7 @@
 ## [CLAUDE][TECH LEAD] MASTER WORK PLAN v1 — binding (owner-approved, 15 Nov 2026)
 
 ### Binding rules (no exceptions)
-- **R1 — Spec boundary:** work only from these documents: `BED4BOOK_Proje_Sartnamesi.md` (incl. the language rule), `BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` (S1), `BED4BOOK_Rebooking_RateRelay_Teknik_Sartname.md`, `PRODUCTION_READINESS.md`. Anything that is not in them is **not built**. If something is missing, the owner decides first, the spec is updated by a docs PR, and only then is the task opened.
+- **R1 — Spec boundary:** work only from these documents: `BED4BOOK_Proje_Sartnamesi.md` (incl. the language rule), `BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` (S1), `BED4BOOK_Rebooking_RateRelay_Teknik_Sartname.md`, `PRODUCTION_READINESS.md`, `BED4BOOK_Sartname_Ek_S4_Entegrasyon.md` (S4, added 18 Nov 2026), `Cloude_Book4me_Arama_Motoru_Teknik_Sartname.md` (search engine; added 18 Nov 2026 — on conflict S1/S4 owner decisions win). Anything that is not in them is **not built**. If something is missing, the owner decides first, the spec is updated by a docs PR, and only then is the task opened.
 - **R2 — Traceability:** every task and PR names its spec section and its test IDs (e.g. `S1.5 / S1-040..047`). A PR without them is rejected.
 - **R3 — Conflicts:** if the demo, old code or an old doc disagrees with the spec, the spec wins. If two specs disagree, stop and ask the owner.
 - **R4 — Unchanged process:** green = exact-head server + mutation + web with 0 skips; merge method `merge`; product-code PRs need Claude ACCEPTED; test/CI/docs PRs may be merged by ChatGPT; `web/app.js` PRs merge one at a time.
@@ -20,6 +20,7 @@
 ### Phase 2 — Menu and shell (S1.2, S1.3, S1.11) — after the app.js queue
 - **U1** Operator department menu · **U2** DMC panel menu · **U3** Sub-agency menu (S1-010, S1-020)
 - **U4** Notification bell, global search, My Work, saved filters, column choice, deep links (S1-110, S1-111)
+- **U7** Menu v2 per S1.2/S1.3 tables (18 Nov) + AI panel on every screen (S1-190..197)
 - **U5** Single booking screen (S1-112) · **U6** clickable dashboard + CSV (S1-114)
 
 ### Phase 3 — DMC onboarding and contracts (S1.5, S1.7)
@@ -37,19 +38,67 @@
 
 ### Phase 5 — Product (S1.3)
 SPO / EB / stop-sale · combination prices · location database · .xls/.csv/Crystal import · market from the file · price analysis
+- ⚠ **OPEN OWNER DECISION — Tour contract loading (S1.23 note):** not decided yet. Do NOT ask now. Remind the owner when Phase 5 work starts, or at the end of the work if it is forgotten. Not built until the owner decides.
+- **TR1** Transfer contract loading: form + Excel, loader exception queue, loader-set cancellation/validity, contract-scope gate (S1.23, S1-200..203)
 
 ### Phase 6 — Reservations (S1.11)
 Multi-service orders (hotel + transfer + tour) · intervention rights (S1-113) · payment deadline + auto-cancel · DMC sales screen
+- **SR1** Search rules: residence country, max 5 rooms, check-in 15:00, 21-night default, contract child policy, first results 3–5 s (S1.24, S1-210..215)
 
 ### Phase 7 — Operations (S1.9)
 Transfer + routes with flight times (S1-090) · tours · guiding: guide products, guides, assignment, voucher sales open/close, cash box, reports (S1-091) · service suppliers + automatic e-mail (S1-092) · outgoing/incoming messages
 
-### Phase 8 — Flight (S1.9): net-fare tickets behind the per-DMC toggle (S1-093)
+### Phase 8 — Flight package (S1.9, S1.16, S1.17 — owner decisions 18 Nov 2026)
+One sellable package, operator-owned, per-DMC toggle (default off). Starts after the BACKLOG FIRST list is empty. Order:
+- **FL1** Flight contract + net fare: charter block vs scheduled net fare, form + standard Excel template; release and cancellation type set by the loader; DMC upload only with operator permission and mandatory marketplace price (S1-150..154, S1-156, S1-093)
+- **FL2** Upload agent: system code parses, AI only for exceptions with user approval (S1-151)
+- **FL3** Sales: markup chain, PNR, passenger list (S1-155)
+- **FL4** Packages tab: flight → hotel dates → transfer, one price; no automatic change on flight change/cancel (S1-160..162)
+- **FL5** Own analytics: load factor, sales pace, profit per seat, rotation/aircraft profitability → management assistant (S1-158)
+- **FL6** Flight tracking via external API → transfer times + notifications (S1-157); API chosen in this phase
+- **FL7** Competitor flight analysis, separate paid add-on and toggle; credentials vault + audit (S1-159); legal side owner
+
+### Phase 8b — Personal AI assistant (S1.20 — owner decision 18 Nov 2026)
+Depends on the Phase 1 permission engine (F1) and the S2 AI router. Starts after the BACKLOG FIRST list is empty.
+- **AI1** Assistant acts as the user through the same permission engine; scope can be a subset (read / read+draft / read+approved action) (S1-170, S1-171)
+- **AI2** Who enables: operator admin for operator users; DMC admin for its own users within the operator-set quota and scope; operator sets pricing (S1-172, S1-173)
+- **AI3** Changes need user approval; loss-making actions go to the owner (S1-174)
+- **AI4** Audit "via assistant, on behalf of user X" + per-user AI cost in Giderler (S1-175)
+- **AI5** User and tenant isolation (S1-176)
+- **AI6** Development request box: assistant uses existing tools only; a new capability opens a request → operator decides → docs PR (R1) → developer task; assistant never tasks the developer agent directly; request reporting (S1-177)
+
+### Phase 8a — Management assistant + AI cost (S1.18, S1.19 — owner decisions 16 and 18 Nov 2026)
+- **MA1** Loss warning + owner-only approval, allotment/credit critical alerts (panel + e-mail), chat + e-mail channels together, no live/financial action without approval (S1-204..207)
+- **AIC1** AI cost metered to ledger, visible only to the operator (Giderler); DMCs billed the package fee only, never see cost/model price/margin (S1-216..219)
+
+### Phase 8c — CRM, system-supervised (S1.21 — owner decision 18 Nov 2026)
+Built on existing data (bookings, ledger, credit, S4.6 query log, mail). Automatic monitoring 24/7; owner can view and intervene any time.
+- **CRM1** Customer 360 screen + churn-risk alert (S1-180, S1-181)
+- **CRM2** Sales pipeline with stages, owner, next step, mandatory lost reason, auto-escalation (S1-182, S1-183)
+- **CRM3** Rule-based follow-ups and reminders; DMC mail via DMC's own settings (S1-184)
+- **CRM4** Booking cases with SLA + auto-escalation, inbound complaint → case, identity hidden across DMCs (S1-185..187)
+- **CRM5** Satisfaction surveys + scores + low-score alerts; relationship timeline + health indicator (S1-188)
+- **CRM6** Approval limit: money-out/loss → owner (operator) or DMC admin (DMC book) (S1-189)
 
 ### Phase 9 — Privacy and production (S1.12, PRODUCTION_READINESS)
 KVKK/GDPR retention, anonymisation, masking (S1-120, S1-121) · production environment · PITR + backups + restore drill (S1-125) · go-live gates
 
 ### Phase 10 — Rebooking and RateRelay (S1.13 + RateRelay spec): RR-S1-01..10, S1-130..138. Benchmark = later phase.
+
+### Phase 11 — Integrations (S4 — owner decision 18 Nov 2026)
+Built ready now, connected later: the first supplier and the first API customer are chosen when the commercial deal is set.
+- **IN1** Common adapter contract + mock supplier, timeouts/circuit breaker, call log + credentials vault (S4-001, S4-002, S4-010)
+- **IN2** Hotel matching into the existing grouping + operator review queue (S4-003)
+- **IN3** Net price → our margin chain, supplier hidden, re-price before booking, no open booking on supplier failure (S4-004, S4-005)
+- **OUT1** Outbound API v1: keys, rate limit, sandbox, per-customer products + markup, identity hidden (S4-006, S4-007)
+- **OUT2** Idempotent booking + credit chain for API customers (S4-008, S4-009)
+- **MAP1** Mapping engine: external codes (GIATA/JP), scoring, review queue, sale gate, daily notifications (S4-011..013)
+- **MAP2** Suspicious-mapping detection + crisis flow (freeze, affected bookings, fix, audit) (S4-014, S4-015)
+- **MAP3** Customer-side mapping check for outbound API customers (S4-016)
+- **LOG1** Query log system-wide (no personal data) + demand / lost demand / look-to-book analytics; DMC access = paid add-on (S4-017, S4-018)
+- **PERF1** Supplier calls in parallel with timeout, own results never wait, supplier performance report + threshold alerts (S4-019, S4-020)
+- **CACHE1** Demand-driven cache (top-sold/most-searched per region from LOG1) + live re-check before booking + quote FX lock (S4-021..023)
+- First real supplier / GDS-NDC flight connection: after the commercial deal (IATA or consolidator is the owner's prerequisite)
 
 ### Later (not v1): PDF/photo OCR (S1-140)
 

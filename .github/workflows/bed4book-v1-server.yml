@@ -12,9 +12,11 @@ on:
       - "package-lock.json"
       - "tsconfig.server.json"
       - "infra/**"
+      - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
   schedule:
-    - cron: '0 23 * * *' # 02:00 TRT (UTC+3)
+    - cron: '0 23 * * *' # nightly full sweep + perf, 02:00 TRT, on the owner's self-hosted runner (18 Nov)
+  workflow_dispatch: {} # manual full sweep (CI-3)
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -24,16 +26,21 @@ on:
       - "package-lock.json"
       - "tsconfig.server.json"
       - "infra/**"
+      - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# GitHub-hosted runners and production (Railway) run in UTC; the self-hosted laptop is Europe/Istanbul.
+env:
+  TZ: UTC
+
 jobs:
   server:
     timeout-minutes: 35
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     services:
       postgres:
         image: postgres:16
@@ -42,16 +49,23 @@ jobs:
           POSTGRES_PASSWORD: bed4book
           POSTGRES_DB: bed4book_test
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U bed4book -d bed4book_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgres://bed4book:bed4book@localhost:5432/bed4book_test
       SESSION_SECRET: ci-only-session-secret-at-least-32-characters
     steps:
+      - name: Configure ephemeral PostgreSQL host port
+        shell: bash
+        run: |
+          echo "PGPORT=${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_test" >> "$GITHUB_ENV"
+          echo "BASE=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
+          echo "SOURCE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_upgrade" >> "$GITHUB_ENV"
+          echo "ADMIN_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_test" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -64,6 +78,18 @@ jobs:
         run: npm run db:migrate
       - name: Second runner pass must apply nothing
         run: npm run db:migrate | tee runner2.log && grep -q "no pending migrations" runner2.log
+      - name: Provide PostgreSQL 16 psql client on self-hosted runner
+        shell: bash
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/bin"
+            cat > "$RUNNER_TEMP/bin/psql" <<'SH'
+          #!/usr/bin/env bash
+          exec docker run --rm -i --network host -v "$PWD:$PWD" -w "$PWD" postgres:16-alpine psql "$@"
+          SH
+            chmod +x "$RUNNER_TEMP/bin/psql"
+            echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          fi
       - name: Re-apply migrations after 001 by hand (files must stay re-runnable)
         run: |
           for f in server/migrations/*.sql; do
@@ -72,7 +98,7 @@ jobs:
           done
       - name: Upgrade a database that has only 001 and legacy data
         run: |
-          BASE="postgres://bed4book:bed4book@localhost:5432"
+          BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
           psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_upgrade"
           psql "$BASE/bed4book_upgrade" -v ON_ERROR_STOP=1 -q -f server/migrations/001_initial.sql
           psql "$BASE/bed4book_upgrade" -v ON_ERROR_STOP=1 -q -f tests/server/migrations/legacy_001_data.sql
@@ -81,12 +107,12 @@ jobs:
           psql "$BASE/bed4book_upgrade" -v ON_ERROR_STOP=1 -q -f tests/server/migrations/drill_v1_data.sql
       - name: Backup → restore drill (and self-test that a tampered restore fails)
         env:
-          SOURCE_URL: postgres://bed4book:bed4book@localhost:5432/bed4book_upgrade
-          ADMIN_URL: postgres://bed4book:bed4book@localhost:5432/bed4book_test
           RESTORE_DB: bed4book_restore_drill
+          PG16_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          infra/scripts/backup-restore-drill.sh
-          if DRILL_TAMPER_SQL="UPDATE bookings SET total = total + 1" infra/scripts/backup-restore-drill.sh; then
+          BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
+          SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh
+          if DRILL_TAMPER_SQL="UPDATE bookings SET total = total + 1" SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh; then
             echo "Self-test failed: a tampered restore was not detected"; exit 1
           fi
           echo "Self-test passed: tampered restore detected"
@@ -101,14 +127,57 @@ jobs:
       - run: npm run test:server
       - name: Basic performance smoke test (search p95 must stay under 500 ms)
         run: |
-          BASE="postgres://bed4book:bed4book@localhost:5432"
+          BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
           psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_perf"
           DATABASE_URL="$BASE/bed4book_perf" npm run db:migrate
           DATABASE_URL="$BASE/bed4book_perf" npx tsx infra/scripts/perf-smoke.ts
 
+  perf:
+    # J6 perf gate (PRODUCTION_READINESS): nightly schedule + manual dispatch only. PR and push runs are unchanged.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 35
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bed4book
+          POSTGRES_PASSWORD: bed4book
+          POSTGRES_DB: bed4book_test
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U bed4book -d bed4book_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SESSION_SECRET: ci-only-session-secret-at-least-32-characters
+    steps:
+      - name: Configure ephemeral PostgreSQL host port
+        shell: bash
+        run: |
+          echo "PGPORT=${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_test" >> "$GITHUB_ENV"
+          echo "BASE=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
+          echo "SOURCE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_upgrade" >> "$GITHUB_ENV"
+          echo "ADMIN_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_test" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: J6 100-concurrent search and booking p95 gate (PostgreSQL 16)
+        run: |
+          BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
+          psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_perf100"
+          DATABASE_URL="$BASE/bed4book_perf100" npm run db:migrate
+          DATABASE_URL="$BASE/bed4book_perf100" npx tsx infra/scripts/perf-booking-p95.ts
+
   mutation-plan:
     timeout-minutes: 35
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       count: ${{ steps.plan.outputs.count }}
@@ -120,6 +189,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: CI-3 loader contract (CI3-T4..T6, no database)
+        run: node --test --test-reporter=spec tests/ci/ci3-loader.test.mjs
       - id: plan
         name: Select affected mutations and pack balanced shards
         shell: bash
@@ -141,7 +212,8 @@ jobs:
           const reason = !isPR ? 'full-sweep:push'
             : ids.length === all.length ? 'full-sweep:harness' : 'affected';
 
-          const n = ids.length === 0 ? 0 : ids.length === all.length ? 6 : Math.min(6, ids.length);
+          // PRs pack affected mutations into at most 4 shards (each shard pays ~3 min setup); full sweeps keep 10.
+          const n = ids.length === 0 ? 0 : ids.length === all.length ? 10 : Math.min(4, ids.length);
           const groups = Array.from({length:n}, (_,i)=>ids.filter((_,j)=>j%n===i));
           const shards = groups.map((g,i)=>({index:i+1,only:g.join(',')}));
 
@@ -158,10 +230,13 @@ jobs:
           NODE
 
   mutation:
-    timeout-minutes: 35
-    if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event.pull_request.draft == false)
+    timeout-minutes: 45
+    # Pushes to base run the server job only; the full sweep runs weekly (schedule) or on demand (owner order 18 Nov).
+    # CI-4 (owner order 18 Nov 23:06): mutation is too heavy for every push/PR (10 shards x ~40 min locked all runners).
+    # It now runs nightly (schedule), on manual dispatch, or on a PR that carries the label `mutation`.
+    if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation')))
     needs: [server, mutation-plan]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     strategy:
       fail-fast: false
       matrix:
@@ -174,7 +249,7 @@ jobs:
           POSTGRES_PASSWORD: bed4book
           POSTGRES_DB: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U bed4book -d postgres"
           --health-interval 5s
@@ -183,6 +258,14 @@ jobs:
     env:
       SESSION_SECRET: ci-only-session-secret-at-least-32-characters
     steps:
+      - name: Configure ephemeral PostgreSQL host port
+        shell: bash
+        run: |
+          echo "PGPORT=${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_test" >> "$GITHUB_ENV"
+          echo "BASE=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}" >> "$GITHUB_ENV"
+          echo "SOURCE_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_upgrade" >> "$GITHUB_ENV"
+          echo "ADMIN_URL=postgres://bed4book:bed4book@localhost:${{ job.services.postgres.ports['5432'] }}/bed4book_test" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -195,11 +278,11 @@ jobs:
         run: npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
       - name: Mutation shard ${{ matrix.shard.index }} (baseline first, mutation table, no duplicate final run)
         env:
-          ADMIN_URL: postgres://bed4book:bed4book@localhost:5432/postgres
           MUTATION_ONLY: ${{ matrix.shard.only }}
           MUTATION_BASELINE_PASSED: "true"
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          export ADMIN_URL="postgres://bed4book:bed4book@localhost:${PGPORT}/postgres"
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             node infra/scripts/mutation-check.mjs --only "$MUTATION_ONLY" --affected "$PR_BASE_SHA" --skip-final
           else
@@ -208,9 +291,9 @@ jobs:
 
   mutation-final:
     timeout-minutes: 35
-    if: always() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event.pull_request.draft == false)
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation')))
     needs: [server, mutation-plan, mutation]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     steps:
       - name: Reuse server baseline and successful mutation shards
         run: |
