@@ -57,10 +57,8 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   await page.locator("#app").waitFor({ state: "visible" });
   const ai = page.locator("#aiAssistBtn");
   const icon = ai.locator("img");
-  assert.match((await icon.getAttribute("src")) || "", /ai-icon-small-32\.png$/);
-  const srcset = (await icon.getAttribute("srcset")) || "";
-  assert.match(srcset, /2x/);
-  assert.match(srcset, /3x/);
+  assert.match((await icon.getAttribute("src")) || "", /ai-icon-full-512\.png$/);
+  assert.equal(await icon.getAttribute("width"), "64", "approved full icon source must be used");
   assert.equal((await ai.innerText()).trim(), "", "AI control must be icon-only");
   await page.getByTestId("nav-search").click();
   await page.waitForLoadState("networkidle");

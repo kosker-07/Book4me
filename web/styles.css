@@ -107,3 +107,13 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   .theme-picker select{max-width:80px;font-size:10px;padding:4px 6px}
   #userBadge{display:none}
 }
+
+/* Owner-approved AI asset, integrated without a second icon frame. */
+#aiAssistBtn.ai-assist{width:72px;height:72px;min-width:72px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;justify-content:center;flex:none}
+#aiAssistBtn.ai-assist img{display:block;width:72px;height:72px;object-fit:contain;max-width:none}
+#aiAssistBtn.ai-assist:hover{filter:brightness(1.12)}
+#aiAssistBtn.ai-assist:focus-visible{outline:2px solid #ff5966;outline-offset:2px}
+.b4b-nav:has(#aiAssistBtn){background:transparent}
+body.operator-session .b4b-nav-link{display:none}
+@media(max-width:600px){#aiAssistBtn.ai-assist{width:54px;height:54px;min-width:54px}#aiAssistBtn.ai-assist img{width:54px;height:54px}}
+@media(max-width:400px){#aiAssistBtn.ai-assist{width:48px;height:48px;min-width:48px}#aiAssistBtn.ai-assist img{width:48px;height:48px}}
