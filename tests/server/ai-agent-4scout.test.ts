@@ -11,12 +11,19 @@ let pool: any;
 const tag = randomUUID().slice(0, 8);
 let dmc: string, sub: string, otherDmc: string, operatorless: string;
 let pkg: string, hotel1: string, hotel2: string, hotel3: string;
+// The lane database keeps telemetry from other suites, so the operator-wide assertion is a delta.
+let operatorBaseline: { searches: number; zero_results: number };
 const regions = { a: `SC-A-${tag}`, b: `SC-B-${tag}`, other: `SC-OTHER-${tag}`, old: `SC-OLD-${tag}` };
 const checkIn = "2026-12-01";
 
 before(async () => {
   if (skip) return;
   ({ pool } = await import("../../server/db"));
+  const base = (await pool.query(
+    `SELECT COUNT(*)::int AS searches, COUNT(*) FILTER (WHERE zero_result)::int AS zero_results
+       FROM query_log WHERE created_at >= now() - INTERVAL '1 week'`
+  )).rows[0];
+  operatorBaseline = { searches: Number(base.searches), zero_results: Number(base.zero_results) };
   dmc = randomUUID();
   sub = randomUUID();
   otherDmc = randomUUID();
@@ -143,8 +150,8 @@ test("SC3: weekly summary counts searches, zero results, bookings and lost deman
   assert.equal(sum(own, "lost"), 3);
 
   const everything = await call(tools, "weeklySearchSummary", { weeks: 1 }, null);
-  assert.equal(sum(everything, "searches"), 8, "operator sees every DMC");
-  assert.equal(sum(everything, "zero_results"), 3);
+  assert.equal(sum(everything, "searches") - operatorBaseline.searches, 8, "operator sees every DMC");
+  assert.equal(sum(everything, "zero_results") - operatorBaseline.zero_results, 3);
 });
 
 test("SC4: a DMC agent sees only its own book through the mocked model loop", { skip }, async () => {
