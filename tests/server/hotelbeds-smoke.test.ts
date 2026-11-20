@@ -86,7 +86,8 @@ beforeEach(async () => {
   setHotelbedsClientForTests(null);
   delete process.env.HOTELBEDS_API_KEY;
   delete process.env.HOTELBEDS_SECRET;
-  await db.query("TRUNCATE audit_logs, agencies, users CASCADE");
+  await db.query("TRUNCATE audit_logs, agencies, users, supplier_connections CASCADE");
+  await db.query("INSERT INTO supplier_connections(kind, name, status) VALUES ('hotel_api', 'Hotelbeds', 'active')");
   const operatorId = randomUUID(), backOfficeId = randomUUID(), agencyId = randomUUID();
   await db.query("INSERT INTO agencies(id,name,type) VALUES($1,'Master','master')", [agencyId]);
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','system_admin',NULL)", [operatorId, operatorId + "@test.local"]);
@@ -142,7 +143,13 @@ test("S4-048 the endpoint is disabled without credentials", { skip }, async () =
   const result = await req(operator);
   assert.equal(result.status, 503);
   assert.equal(result.body.error, "SUPPLIER_DISABLED");
-  assert.equal((await db.query("SELECT count(*)::int AS n FROM audit_logs")).rows[0].n, 0);
+  const audit = (await db.query("SELECT after FROM audit_logs WHERE action = 'supplier.hotelbeds.smoke'")).rows;
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0].after.error, "SUPPLIER_DISABLED");
+  const connection = (await db.query("SELECT status, last_run_at, last_error FROM supplier_connections")).rows[0];
+  assert.equal(connection.status, "active");
+  assert.ok(connection.last_run_at instanceof Date);
+  assert.equal(connection.last_error, "SUPPLIER_DISABLED");
 });
 
 test("S4-048 every non-operator role gets the same 404", { skip }, async () => {
@@ -172,7 +179,7 @@ test("S4-048 a supplier failure is a 502 with the mapped code and an audit row",
 
 test("S4-048 book:true picks the cheapest refundable rate, books, then cancels immediately", { skip }, async () => {
   const availability = availabilityFixture([
-    rate("nrf-cheap", "10.00", { rateClass: "NOR", cancellationPolicies: {} }),
+    rate("nrf-cheap", "10.00", { rateClass: "NRF", cancellationPolicies: {} }),
     rate("ref-expensive", "150.00"),
     rate("ref-cheap", "95.50"),
   ]);
@@ -203,7 +210,7 @@ test("S4-048 book:true picks the cheapest refundable rate, books, then cancels i
 
 test("S4-048 book:true never books a non-refundable rate", { skip }, async () => {
   const { client, calls } = fakeClient({ availability: availabilityFixture([
-    rate("nrf-1", "10.00", { rateClass: "NOR", cancellationPolicies: {} }),
+    rate("nrf-1", "10.00", { rateClass: "NRF", cancellationPolicies: {} }),
     rate("nrf-2", "12.00", { rateClass: "NRF", cancellationPolicies: undefined }),
   ]) });
   setHotelbedsClientForTests(() => client);
@@ -253,4 +260,107 @@ test("S4-048 book:true resolves a timed-out booking by clientReference, then can
   assert.equal(result.body.booking.booked.state, "SUPPLIER_UNKNOWN");
   assert.deepEqual(result.body.booking.lookup, { state: "CONFIRMED", reference: "HB-9" });
   assert.deepEqual(calls.cancel, ["HB-9"]);
+});
+
+for (const connection of ["missing", "disabled"]) {
+  test(`S4-048e blocks a ${connection} Hotelbeds connection and records an audit`, { skip }, async () => {
+    if (connection === "missing") {
+      await db.query("DELETE FROM supplier_connections");
+    } else {
+      await db.query("UPDATE supplier_connections SET status = 'disabled'");
+    }
+    // An unrelated active connection with the same name cannot enable Hotelbeds.
+    await db.query("INSERT INTO supplier_connections(kind, name, status) VALUES ('other', 'Hotelbeds', 'active')");
+    let createdClients = 0;
+    setHotelbedsClientForTests(() => {
+      createdClients++;
+      return fakeClient().client;
+    });
+
+    const result = await req(operator, { book: true });
+    assert.equal(result.status, 409);
+    assert.equal(result.body.error, "SUPPLIER_OFF");
+    assert.equal(createdClients, 0);
+    const { rows } = await db.query("SELECT after FROM audit_logs WHERE action = 'supplier.hotelbeds.smoke'");
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].after.error, "SUPPLIER_OFF");
+  });
+}
+
+test("S4-048f records a safe failure and clears it after a successful run", { skip }, async () => {
+  await db.query("UPDATE supplier_connections SET name = 'HOTELBEDS'");
+  const upstreamDetail = "private supplier text";
+  const { client } = fakeClient();
+  client.availability = async () => {
+    throw new HotelbedsError("UNAVAILABLE", "availability", upstreamDetail, 500);
+  };
+  setHotelbedsClientForTests(() => client);
+  assert.equal((await req(operator)).status, 502);
+  const connection = async () => (await db.query(
+    "SELECT status, last_run_at, last_error FROM supplier_connections WHERE kind = 'hotel_api'",
+  )).rows[0];
+  const failure = await connection();
+  assert.equal(failure.status, "active");
+  assert.ok(failure.last_run_at instanceof Date);
+  assert.equal(failure.last_error, "SUPPLIER_ERROR:availability");
+
+  setHotelbedsClientForTests(() => fakeClient().client);
+  assert.equal((await req(operator)).status, 200);
+  const success = await connection();
+  assert.equal(success.status, "active");
+  assert.ok(success.last_run_at >= failure.last_run_at);
+  assert.equal(success.last_error, null);
+});
+
+test("S4-048 a failed cancellation preserves the confirmed booking reference", { skip }, async () => {
+  const { client } = fakeClient();
+  client.cancel = async () => { throw new HotelbedsError("UNAVAILABLE", "cancel", "private supplier text", 500); };
+  setHotelbedsClientForTests(() => client);
+  const result = await req(operator, { book: true });
+  assert.equal(result.status, 502);
+  assert.equal(result.body.operation, "cancel");
+  assert.deepEqual(result.body.booking.booked, { state: "CONFIRMED", reference: "HB-1" });
+  assert.equal(result.body.booking.cancelled, null);
+  assert.ok(!result.raw.includes("private supplier text"));
+  const connection = (await db.query("SELECT status, last_error FROM supplier_connections")).rows[0];
+  assert.deepEqual(connection, { status: "active", last_error: "SUPPLIER_ERROR:cancel" });
+});
+
+test("S4-048i book:true books the cheapest NOR (Normal) rate when every rate is NOR", { skip }, async () => {
+  const { client, calls } = fakeClient({ availability: availabilityFixture([
+    rate("nor-expensive", "120.00", { rateClass: "NOR" }),
+    rate("nor-cheap", "88.00", { rateClass: "NOR" }),
+  ]) });
+  setHotelbedsClientForTests(() => client);
+
+  const result = await req(operator, { book: true });
+  assert.equal(result.status, 200);
+  assert.equal(calls.book.length, 1);
+  assert.equal(calls.book[0].rateKey, "nor-cheap");
+  assert.equal(result.body.booking.rate.rateClass, "NOR");
+  assert.deepEqual(calls.cancel, ["HB-1"]);
+  assert.deepEqual(result.body.booking.cancelled, { state: "CANCELLED", reference: "HB-1" });
+});
+
+test("S4-048j book:true refuses NRF-only availability and reports safe rate-class counts", { skip }, async () => {
+  const { client, calls } = fakeClient({ availability: availabilityFixture([
+    rate("nrf-key-a", "10.00", { rateClass: "NRF", cancellationPolicies: undefined }),
+    rate("nrf-key-b", "12.00", { rateClass: "NRF", nonRefundable: true }),
+  ]) });
+  setHotelbedsClientForTests(() => client);
+
+  const result = await req(operator, { book: true });
+  assert.equal(result.status, 502);
+  assert.equal(result.body.error, "NO_REFUNDABLE_RATE");
+  assert.equal(result.body.ratesSeen, 2);
+  assert.deepEqual(result.body.byRateClass, { NRF: 2 });
+  // Safe counts only: no rateKey, no price, no supplier text.
+  assert.ok(!result.raw.includes("nrf-key-a") && !result.raw.includes("nrf-key-b"));
+  assert.ok(!result.raw.includes("10.00") && !result.raw.includes("12.00"));
+  assert.equal(calls.book.length, 0);
+  assert.equal(calls.cancel.length, 0);
+  const rows = (await db.query("SELECT after FROM audit_logs")).rows;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].after.error, "NO_REFUNDABLE_RATE");
+  assert.equal(rows[0].after.byRateClass.NRF, 2);
 });
