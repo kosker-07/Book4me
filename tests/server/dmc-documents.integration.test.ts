@@ -14,10 +14,12 @@ process.env.SESSION_SECRET = process.env.SESSION_SECRET || "documents-integratio
 const TYPES = ["signed_contract", "company_info", "tax_certificate", "bank_info"];
 
 let db: Pool, server: any, base: string;
-let admin: string, dmc: string, agencyId: string, otherAgencyId: string;
+let admin: string, dmc: string, sub: string, agencyId: string, otherAgencyId: string;
 
-const req = async (path: string, role: string, method = "GET", body?: unknown) => {
-  const r = await fetch(base + path, { method, headers: { "content-type": "application/json", "x-requested-with": "bed4book", authorization: "Bearer " + role }, body: body === undefined ? undefined : JSON.stringify(body) });
+const req = async (path: string, role: string | null, method = "GET", body?: unknown) => {
+  const headers: Record<string, string> = { "content-type": "application/json", "x-requested-with": "bed4book" };
+  if (role) headers.authorization = "Bearer " + role;
+  const r = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const raw = await r.text();
   return { status: r.status, body: raw ? JSON.parse(raw) : null };
 };
@@ -45,9 +47,13 @@ beforeEach(async () => {
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','system_admin',NULL)", [adminId, adminId + "@test.local"]);
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','master_agency',$3)", [dmcId, dmcId + "@test.local", agencyId]);
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','master_agency',$3)", [otherId, otherId + "@test.local", otherAgencyId]);
+  const subAgencyId = randomUUID(), subId = randomUUID();
+  await db.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'Acme Sub','sub',$2)", [subAgencyId, agencyId]);
+  await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','sub_agency',$3)", [subId, subId + "@test.local", subAgencyId]);
   const secret = process.env.SESSION_SECRET!;
   admin = issueSession({ sub: adminId, role: "system_admin", agencyId: null, ver: 0 }, secret);
   dmc = issueSession({ sub: dmcId, role: "master_agency", agencyId, ver: 0 }, secret);
+  sub = issueSession({ sub: subId, role: "sub_agency", agencyId: subAgencyId, ver: 0 }, secret);
 });
 
 const upload = (type: unknown, role = admin, agency = agencyId) =>
@@ -139,4 +145,74 @@ test("S1-043c a rejected document can be re-uploaded; the panel stays closed; on
 
   // A DMC cannot upload into another DMC's onboarding file.
   assert.equal((await upload("company_info", dmc, otherAgencyId)).status, 403);
+});
+
+// S1-043r — the operator read of the four document slots, needed by the U5a onboarding screen.
+const list = (agency = agencyId, role: string | null = admin) => req(`/api/operator/dmcs/${agency}/documents`, role);
+
+test("S1-043r-a the operator reads the uploaded documents in DOCUMENT_TYPES order", { skip }, async () => {
+  const companyInfo = (await upload("company_info")).body.id;
+  const bankInfo = (await upload("bank_info", admin, agencyId)).body.id;
+  assert.equal((await decide(companyInfo, "approve")).status, 200);
+  assert.equal((await decide(bankInfo, "reject", { reason: "IBAN unreadable" })).status, 200);
+
+  const r = await list();
+  assert.equal(r.status, 200);
+  assert.equal(r.body.length, 2, JSON.stringify(r.body));
+  assert.deepEqual(r.body.map((d: any) => d.type), ["company_info", "bank_info"]);
+  for (const d of r.body)
+    for (const key of ["id", "type", "status", "reason", "fileRef", "decidedAt"])
+      assert.ok(key in d, `item is missing ${key}`);
+  assert.equal(r.body[0].id, companyInfo);
+  assert.equal(r.body[0].status, "approved");
+  assert.equal(r.body[0].reason, null);
+  assert.ok(r.body[0].decidedAt);
+  assert.equal(r.body[1].id, bankInfo);
+  assert.equal(r.body[1].status, "rejected");
+  assert.equal(r.body[1].reason, "IBAN unreadable");
+
+  // Read-only: no audit row and no gate change.
+  const audit = await db.query("SELECT count(*)::int AS n FROM audit_logs WHERE entity_id = ANY($1) AND action LIKE 'dmc.document%'", [[companyInfo, bankInfo]]);
+  assert.equal(audit.rows[0].n, 1, "only the rejection is audited");
+  assert.equal((await db.query("SELECT documents_approved FROM dmc_onboarding WHERE agency_id=$1", [agencyId])).rows[0].documents_approved, 1);
+});
+
+test("S1-043r-b a DMC with no documents returns an empty list", { skip }, async () => {
+  const r = await list();
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, []);
+});
+
+test("S1-043r-c only the system administrator reads documents", { skip }, async () => {
+  await upload("company_info");
+  assert.equal((await list(agencyId, dmc)).status, 403, "the DMC itself");
+  assert.equal((await list(agencyId, sub)).status, 403, "a sub-agency of the DMC");
+  assert.equal((await list(otherAgencyId, dmc)).status, 403, "another DMC");
+  const anonymous = await list(agencyId, null);
+  assert.equal(anonymous.status, 401);
+  assert.equal(anonymous.body.error, "UNAUTHENTICATED");
+});
+
+test("S1-043r-d an invalid or unknown agency id is NOT_FOUND", { skip }, async () => {
+  const bad = await list("not-a-uuid");
+  assert.equal(bad.status, 404);
+  assert.deepEqual(bad.body, { error: "NOT_FOUND" });
+
+  const missing = await list(randomUUID());
+  assert.equal(missing.status, 404);
+  assert.deepEqual(missing.body, { error: "NOT_FOUND" });
+});
+
+test("S1-043r-e a re-uploaded slot appears once, pending and without a reason", { skip }, async () => {
+  const id = (await upload("bank_info")).body.id;
+  await decide(id, "reject", { reason: "IBAN unreadable" });
+  assert.equal((await upload("bank_info")).status, 201);
+
+  const r = await list();
+  assert.equal(r.status, 200);
+  assert.equal(r.body.length, 1, JSON.stringify(r.body));
+  assert.equal(r.body[0].id, id);
+  assert.equal(r.body[0].type, "bank_info");
+  assert.equal(r.body[0].status, "pending");
+  assert.equal(r.body[0].reason, null);
 });
