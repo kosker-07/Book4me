@@ -265,10 +265,21 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
       GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
      HAVING count(*) = $5`;
 
-/** Runs LOAD_CANDIDATES_SQL: params are (agencyId, checkIn, checkOut, rooms, nights). */
+/** Statement name of the candidate query. A named query is parsed and planned once per session, so the
+ *  ~30 ms planning cost of the five-way join is paid by the first search of a connection, not by every search. */
+export const LOAD_CANDIDATES_STATEMENT = "load_candidates";
+
+/** The named-statement form of LOAD_CANDIDATES_SQL: params stay (agencyId, checkIn, checkOut, rooms, nights). */
+export function loadCandidatesQuery(agencyId: string, checkIn: string, checkOut: string, rooms: number, nights: number) {
+  return { name: LOAD_CANDIDATES_STATEMENT,
+    text: LOAD_CANDIDATES_SQL,
+    values: [agencyId, checkIn, checkOut, rooms, nights] };
+}
+
+/** Runs LOAD_CANDIDATES_SQL as the prepared statement loadCandidatesQuery builds. */
 export async function loadCandidates(db: { query: PoolClient["query"] }, agencyId: string, checkIn: string, checkOut: string, rooms: number) {
   const nights = nightsBetween(checkIn, checkOut).length;
-  const result = await db.query(LOAD_CANDIDATES_SQL, [agencyId, checkIn, checkOut, rooms, nights]);
+  const result = await db.query(loadCandidatesQuery(agencyId, checkIn, checkOut, rooms, nights));
   return result.rows as CandidateRow[];
 }
 
