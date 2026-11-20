@@ -69,7 +69,9 @@ for (const { name, role, canLoadProducts, expected } of scenarios) {
       await page.locator("#sidebar").waitFor({ state: "visible" });
       const items = page.locator("#navItems > :visible");
       await items.first().waitFor({ state: "visible" });
-      const labels = (await items.allInnerTexts()).map((label) => label.trim());
+      const labels = await items.evaluateAll((entries) => entries.map((item) =>
+        (item.querySelector("summary") || item).innerText.trim(),
+      ));
 
       await t.test("visible top-level labels match the spec in order", {
         todo: !strict && role !== "system_admin" && "Remaining role menus are tracked by #204 steps 3–4",
@@ -78,11 +80,14 @@ for (const { name, role, canLoadProducts, expected } of scenarios) {
       if (role === "system_admin") {
         await t.test("operator navigates to hotels from Product & Contracts", async () => {
           assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
+          const management = page.getByTestId("nav-department-management");
+          assert.equal(await management.getByTestId("nav-dashboard").isVisible(), true);
           const product = page.getByTestId("nav-department-product-contracts");
           const hotels = product.getByTestId("nav-hotels");
           assert.equal(await hotels.isVisible(), false);
           await product.locator("summary").click();
           await hotels.click();
+          assert.equal(await product.getAttribute("open"), "");
           assert.equal(await hotels.getAttribute("aria-current"), "page");
           assert.equal(await page.locator("#pageTitle").innerText(), "Hotels");
         });

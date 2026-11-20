@@ -462,8 +462,9 @@ function nav() {
     const testid = "nav-department-" + id;
     const group = el("details", { cls: "nav-department", testid });
     const summary = node("summary", navLabel("department." + id, label));
-    summary.classList.toggle("active", routes.includes(page));
-    group.open = expanded.has(testid);
+    const active = routes.includes(page);
+    summary.classList.toggle("active", active);
+    group.open = active || expanded.has(testid);
     group.append(summary);
     for (const route of routes) {
       if (!available.has(route)) continue;
