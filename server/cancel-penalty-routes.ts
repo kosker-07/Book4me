@@ -1,6 +1,6 @@
 // S4.10 (S4-034): cancellation fee simulation. A read-only quote of what a cancellation would cost right
 // now, computed from the frozen booking nights and the rate plan's cancellation policy. Posting happens in
-// the database when the booking status changes (migration 088), so the simulation and the charge share one
+// the database when the booking status changes (migration 092), so the simulation and the charge share one
 // implementation and cannot drift apart.
 import { Router } from "express";
 import { pool } from "./db";
