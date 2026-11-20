@@ -125,7 +125,8 @@ the item that owns them so no test ID gets claimed twice. **S1-114 has no gap he
 by G1…G7 of `docs/analysis/R4_dashboard_csv.md` (merged, PR #216); this doc only points at it.
 
 **Migration note (do not pick numbers).** Highest file in `server/migrations/` at writing:
-`080_dmc_signatures.sql`. Per `docs/analysis/O5_admin_gate.md:344`, migration **084** / M-ID **M79** is
+`081_dmc_documents.sql` (DMC onboarding documents — it is **not** the per-booking document store G9 asks
+for; `dmc_documents` verifies the seller, it does not attach files to a reservation). Per `docs/analysis/O5_admin_gate.md:344`, migration **084** / M-ID **M79** is
 reserved by O5 and the next free slot is **085 / M83**. `server/migrate.ts` applies `*.sql` in file-name
 order, once each, SHA-pinned, so numbering gaps are normal and harmless. **G1, G3, G5, G6, G7, G10 and G11
 need no schema change** — G3 and G7 are scoped reads of tables that already exist, and G8's cancellation
