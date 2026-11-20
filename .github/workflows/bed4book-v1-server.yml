@@ -72,8 +72,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Install PDF text parser (npm only, pinned)
-        run: npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
+      - name: Install PDF text parser (npm only, pinned, retried)
+        shell: bash
+        # EINTEGRITY means a corrupt tarball in the npm cache: clear it and retry instead of failing the job
+        # on the first attempt. A run that fails every attempt still fails the step.
+        run: |
+          for attempt in 1 2 3; do
+            if npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38; then
+              exit 0
+            fi
+            echo "::warning::pdfjs-dist install failed (attempt $attempt); clearing the npm cache and retrying"
+            npm cache clean --force || true
+          done
+          echo "::error::pdfjs-dist install failed after 3 attempts"
+          exit 1
       # CI-6 (owner order v2 §6): mutation jobs are nightly-only now, so their contract tests must run
       # with the fast PR checks instead of inside mutation-plan.
       - name: CI policy contracts (tests/ci, no database)
@@ -274,8 +286,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Install PDF text parser (npm only, pinned)
-        run: npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
+      - name: Install PDF text parser (npm only, pinned, retried)
+        shell: bash
+        # EINTEGRITY means a corrupt tarball in the npm cache: clear it and retry instead of failing the job
+        # on the first attempt. A run that fails every attempt still fails the step.
+        run: |
+          for attempt in 1 2 3; do
+            if npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38; then
+              exit 0
+            fi
+            echo "::warning::pdfjs-dist install failed (attempt $attempt); clearing the npm cache and retrying"
+            npm cache clean --force || true
+          done
+          echo "::error::pdfjs-dist install failed after 3 attempts"
+          exit 1
       - name: Mutation shard ${{ matrix.shard.index }} (baseline first, mutation table, no duplicate final run)
         env:
           MUTATION_ONLY: ${{ matrix.shard.only }}
