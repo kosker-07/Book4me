@@ -1,6 +1,13 @@
 // J20: default English, then browser language; persisted profile language wins after login.
 export const dictionaries = {
   en: {
+    "intervention.title": "Booking intervention rights",
+    "intervention.takeover": "Take over booking",
+    "intervention.price_correction": "Manual price correction",
+    "intervention.penalty_waiver": "Waive penalty",
+    "intervention.supplier_change": "Change supplier",
+    "intervention.save": "Save rights",
+    "intervention.saved": "Intervention rights saved.",
     "columns.choose": "Columns",
     "columns.booking": "Booking",
     "columns.hotel": "Hotel",
@@ -22,6 +29,13 @@ export const dictionaries = {
     "top.appearance": "Appearance", "top.system": "System", "top.day": "Day", "top.night": "Night"
   },
   tr: {
+    "intervention.title": "Rezervasyon müdahale yetkileri",
+    "intervention.takeover": "Rezervasyonu devralma",
+    "intervention.price_correction": "Manuel fiyat düzeltme",
+    "intervention.penalty_waiver": "Cezadan muaf tutma",
+    "intervention.supplier_change": "Tedarikçiyi değiştirme",
+    "intervention.save": "Yetkileri kaydet",
+    "intervention.saved": "Müdahale yetkileri kaydedildi.",
     "columns.choose": "Sütunlar",
     "columns.booking": "Rezervasyon",
     "columns.hotel": "Otel",
@@ -43,6 +57,13 @@ export const dictionaries = {
     "top.appearance": "Görünüm", "top.system": "Sistemle Aynı", "top.day": "Gündüz", "top.night": "Gece"
   },
   ar: {
+    "intervention.title": "صلاحيات التدخل في الحجوزات",
+    "intervention.takeover": "تولي إدارة الحجز",
+    "intervention.price_correction": "تصحيح السعر يدويًا",
+    "intervention.penalty_waiver": "الإعفاء من الغرامة",
+    "intervention.supplier_change": "تغيير المورد",
+    "intervention.save": "حفظ الصلاحيات",
+    "intervention.saved": "تم حفظ صلاحيات التدخل.",
     "columns.choose": "الأعمدة",
     "columns.booking": "الحجز",
     "columns.hotel": "الفندق",
@@ -91,6 +112,13 @@ export const dictionaries = {
     "top.night": "ليلي"
   },
   ru: {
+    "intervention.title": "Права на изменение бронирований",
+    "intervention.takeover": "Взять бронирование в работу",
+    "intervention.price_correction": "Ручная корректировка цены",
+    "intervention.penalty_waiver": "Отмена штрафа",
+    "intervention.supplier_change": "Смена поставщика",
+    "intervention.save": "Сохранить права",
+    "intervention.saved": "Права на изменение бронирований сохранены.",
     "columns.choose": "Столбцы",
     "columns.booking": "Бронирование",
     "columns.hotel": "Отель",
