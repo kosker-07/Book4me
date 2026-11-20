@@ -120,7 +120,7 @@ test("S1-044f a reparented child follows the new parent's gates", { skip }, asyn
   await openPanel(agencyId);
   await openPanel(peerId);
   await closePanel(peerId);
-  assert.equal((await req("/api/agency/hotels", childUser)).body.error, "DMC_PANEL_CLOSED");
+  assert.equal((await req("/api/agency/hotels", childUser)).status, 200, "the current parent's open panel admits the child");
 
   await db.query("UPDATE agencies SET parent_agency_id=$2 WHERE id=$1", [childId, peerId]);
   const moved = await req("/api/agency/hotels", childUser);
