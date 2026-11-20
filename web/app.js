@@ -1822,7 +1822,15 @@ const selectField = (label, name, options, value = "") =>
     ),
   ]);
 const formValues = (form) => Object.fromEntries(new FormData(form));
-function editor(title, url, method, fields, done, transform = (x) => x) {
+function editor(
+  title,
+  url,
+  method,
+  fields,
+  done,
+  transform = (x) => x,
+  onSaveError = fail,
+) {
   const form = el("form");
   for (const spec of fields) {
     const [label, name, type = "text", value = ""] = spec;
@@ -1838,7 +1846,12 @@ function editor(title, url, method, fields, done, transform = (x) => x) {
     const raw = formValues(form);
     try {
       await api(url, { method, body: transform(raw) });
-      message("Kaydedildi.");
+    } catch (err) {
+      onSaveError(err, form);
+      return;
+    }
+    message("Kaydedildi.");
+    try {
       await done();
     } catch (err) {
       fail(err);
@@ -1879,6 +1892,17 @@ const askInline = (title, action) => {
   root.append(controls);
   view().prepend(root);
 };
+function hotelStatusError(error) {
+  if (!error.status) {
+    message(t("hotel.statusNetworkError"));
+    return;
+  }
+  const code =
+    typeof error.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
+      ? " · " + error.code
+      : "";
+  message(t("hotel.statusSaveError") + " (HTTP " + error.status + code + ")");
+}
 async function hotels() {
   const data = await api("/api/admin/hotels"),
     items = data.items || [];
@@ -1910,33 +1934,35 @@ async function hotels() {
       h.owner_agency_name || "",
     ])
       tr.append(node("td", x));
+    const active = h.status === "active";
+    const toggle = btn(
+      t(active ? "hotel.deactivate" : "hotel.activate"),
+      async () => {
+        toggle.disabled = true;
+        message("");
+        try {
+          await api("/api/admin/hotels/" + encodeURIComponent(h.id), {
+            method: "PATCH",
+            body: { status: active ? "inactive" : "active" },
+          });
+        } catch (error) {
+          hotelStatusError(error);
+          return;
+        } finally {
+          toggle.disabled = false;
+        }
+        try {
+          await hotels();
+        } catch (error) {
+          fail(error);
+        }
+      },
+      false,
+      "hotel-" + (active ? "deactivate" : "activate") + "-" + h.id,
+    );
     const actions = el("td", {}, [
       btn("Yönet", () => hotelDetail(h.id), false, "hotel-manage-" + h.id),
-      h.status !== "active"
-        ? btn(
-            "Etkinleştir",
-            async () => {
-              await api("/api/admin/hotels/" + encodeURIComponent(h.id), {
-                method: "PATCH",
-                body: { status: "active" },
-              });
-              await hotels();
-            },
-            false,
-            "hotel-activate-" + h.id,
-          )
-        : btn(
-            "Pasifleştir",
-            async () => {
-              await api("/api/admin/hotels/" + encodeURIComponent(h.id), {
-                method: "PATCH",
-                body: { status: "inactive" },
-              });
-              await hotels();
-            },
-            false,
-            "hotel-deactivate-" + h.id,
-          ),
+      toggle,
       btn(
         "Sil",
         () =>
@@ -2021,6 +2047,16 @@ async function hotelDetail(id) {
         ),
       ],
       () => hotelDetail(id),
+      undefined,
+      (error, form) => {
+        const status = form.elements.namedItem("status");
+        if (status.value === h.status) {
+          fail(error);
+          return;
+        }
+        status.value = h.status;
+        hotelStatusError(error);
+      },
     ),
   );
   const rooms = h.rooms || [],

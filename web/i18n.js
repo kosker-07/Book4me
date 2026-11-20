@@ -1,6 +1,10 @@
 // J20: default English, then browser language; persisted profile language wins after login.
 export const dictionaries = {
   en: {
+    "hotel.activate": "Activate",
+    "hotel.deactivate": "Deactivate",
+    "hotel.statusSaveError": "Could not change hotel status",
+    "hotel.statusNetworkError": "Network error while changing hotel status",
     "login.eyebrow": "SECURE B2B ACCESS", "login.title": "Partner sign in",
     "login.subtitle": "BED4BOOK hotel wholesale platform", "login.email": "Email",
     "login.password": "Password", "login.submit": "Sign in",
@@ -10,6 +14,10 @@ export const dictionaries = {
     "top.appearance": "Appearance", "top.system": "System", "top.day": "Day", "top.night": "Night"
   },
   tr: {
+    "hotel.activate": "Etkinleştir",
+    "hotel.deactivate": "Pasifleştir",
+    "hotel.statusSaveError": "Otel durumu değiştirilemedi",
+    "hotel.statusNetworkError": "Otel durumu değiştirilirken ağ hatası oluştu",
     "login.eyebrow": "GÜVENLİ B2B ERİŞİM", "login.title": "İş ortağı girişi",
     "login.subtitle": "BED4BOOK otel toptan satış platformu", "login.email": "E-posta",
     "login.password": "Şifre", "login.submit": "Giriş yap",
@@ -19,6 +27,10 @@ export const dictionaries = {
     "top.appearance": "Görünüm", "top.system": "Sistemle Aynı", "top.day": "Gündüz", "top.night": "Gece"
   },
   ar: {
+    "hotel.activate": "تفعيل",
+    "hotel.deactivate": "إلغاء التفعيل",
+    "hotel.statusSaveError": "تعذر تغيير حالة الفندق",
+    "hotel.statusNetworkError": "حدث خطأ في الشبكة أثناء تغيير حالة الفندق",
     "login.eyebrow": "وصول آمن لشركاء الأعمال",
     "login.title": "تسجيل دخول الشركاء",
     "login.subtitle": "منصة BED4BOOK لبيع الفنادق بالجملة",
@@ -55,6 +67,10 @@ export const dictionaries = {
     "top.night": "ليلي"
   },
   ru: {
+    "hotel.activate": "Активировать",
+    "hotel.deactivate": "Деактивировать",
+    "hotel.statusSaveError": "Не удалось изменить статус отеля",
+    "hotel.statusNetworkError": "Ошибка сети при изменении статуса отеля",
     "login.eyebrow": "БЕЗОПАСНЫЙ ДОСТУП B2B",
     "login.title": "Вход для партнёров",
     "login.subtitle": "BED4BOOK — оптовая платформа отелей",
