@@ -1,0 +1,245 @@
+// AG6 4SCOUT (Phase 8a+): search analytics agent.
+// Step 1 of #334 is tests first. These tests drive the read-only analytics tools, DMC tenant
+// scope, package gating and the proposal-through-approval rule. Implementation lands in step 2.
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
+
+let pool: any;
+const tag = randomUUID().slice(0, 8);
+let dmc: string, sub: string, otherDmc: string, operatorless: string;
+let pkg: string, hotel1: string, hotel2: string, hotel3: string;
+const regions = { a: `SC-A-${tag}`, b: `SC-B-${tag}`, other: `SC-OTHER-${tag}`, old: `SC-OLD-${tag}` };
+const checkIn = "2026-12-01";
+
+before(async () => {
+  if (skip) return;
+  ({ pool } = await import("../../server/db"));
+  dmc = randomUUID();
+  sub = randomUUID();
+  otherDmc = randomUUID();
+  operatorless = randomUUID();
+  pkg = randomUUID();
+  hotel1 = randomUUID();
+  hotel2 = randomUUID();
+  hotel3 = randomUUID();
+  await pool.query("INSERT INTO packages(id,name) VALUES($1,$2)", [pkg, `Scout package ${tag}`]);
+  await pool.query(
+    `INSERT INTO agencies(id,name,type,parent_agency_id,package_id) VALUES
+       ($1,$5,'master',NULL,$6),($2,$7,'sub',$1,$6),($3,$8,'master',NULL,NULL),($4,$9,'master',NULL,NULL)`,
+    [dmc, sub, otherDmc, operatorless,
+      `Scout DMC ${tag}`, pkg, `Scout sub ${tag}`, `Scout other DMC ${tag}`, `Scout operatorless ${tag}`]
+  );
+  await pool.query("INSERT INTO package_modules(package_id,module,enabled) VALUES($1,'agent',true)", [pkg]);
+  await pool.query(
+    "INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$4,$5,'Test','active'),($2,$4,$6,'Test','active'),($3,$7,$8,'Test','active')",
+    [hotel1, hotel2, hotel3, dmc, `Scout Hotel 1 ${tag}`, `Scout Hotel 2 ${tag}`, otherDmc, `Scout Hotel 3 ${tag}`]
+  );
+  // The agent row is normally seeded by the AG6 migration. Tests create it explicitly so
+  // step 1 can run before the seed exists.
+  await pool.query(
+    `INSERT INTO ai_agents(id,name,function_name,model,enabled,daily_token_budget)
+     VALUES('4scout','4SCOUT','scout','test-model',true,200000)
+     ON CONFLICT (id) DO UPDATE SET enabled=true`
+  );
+  const now = new Date();
+  const at = (hoursAgo: number) => new Date(now.getTime() - hoursAgo * 3_600_000);
+  // DMC + sub-agency searches.
+  await search({ agency: dmc, region: regions.a, hotel: hotel1, booked: true, hoursAgo: 1 });
+  await search({ agency: dmc, region: regions.a, hotel: hotel1, zero: true, hoursAgo: 2 });
+  await search({ agency: dmc, region: regions.b, hotel: hotel2, booked: true, hoursAgo: 24 });
+  await search({ agency: dmc, region: regions.a, hotel: hotel1, hoursAgo: 48 });
+  await search({ agency: sub, region: regions.a, zero: true, hoursAgo: 24 });
+  // Another DMC's searches must never appear in the first DMC's book.
+  await search({ agency: otherDmc, region: regions.other, hotel: hotel3, hoursAgo: 1 });
+  await search({ agency: otherDmc, region: regions.other, hotel: hotel3, zero: true, hoursAgo: 2 });
+  await search({ agency: otherDmc, region: regions.other, hotel: hotel3, hoursAgo: 3 });
+  // Outside the weekly window.
+  await search({ agency: dmc, region: regions.old, hotel: hotel1, booked: true, hoursAgo: 24 * 30 });
+});
+
+after(async () => {
+  if (skip) return;
+  await pool.query("DELETE FROM query_log WHERE region_id LIKE $1", [`SC-%-${tag}`]);
+  await pool.query("DELETE FROM hotels WHERE name LIKE $1", [`Scout Hotel % ${tag}`]);
+  await pool.query("DELETE FROM agencies WHERE id = ANY($1)", [[dmc, sub, otherDmc, operatorless]]);
+  await pool.query("DELETE FROM package_modules WHERE package_id=$1", [pkg]);
+  await pool.query("DELETE FROM packages WHERE id=$1", [pkg]);
+  await pool.end();
+});
+
+async function search(o: {
+  agency: string; region: string; hotel?: string; zero?: boolean; booked?: boolean; hoursAgo: number;
+}) {
+  await pool.query(
+    `INSERT INTO query_log(id,actor_kind,agency_id,region_id,hotel_id,check_in,check_out,result_count,
+       zero_result,booked_booking_id,created_at)
+     VALUES($1,'dmc',$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [randomUUID(), o.agency, o.region, o.hotel ?? null, checkIn, checkIn,
+      o.zero ? 0 : 5, Boolean(o.zero), o.booked ? randomUUID() : null,
+      new Date(Date.now() - o.hoursAgo * 3_600_000)]
+  );
+}
+
+async function load() {
+  const toolsMod = await import("../../server/ai/tools/scout");
+  const agentMod = await import("../../server/ai/agents/4scout");
+  return { ...toolsMod, ...agentMod };
+}
+
+const ctx = (tenantId: string | null) => ({ tenantId, runId: randomUUID(), agentId: "4scout" });
+const call = async (tools: any[], name: string, input: unknown, tenantId: string | null) => {
+  const tool = tools.find(t => t.name === name);
+  assert.ok(tool, `${name} tool is missing`);
+  return JSON.parse(await tool.run(input, ctx(tenantId)));
+};
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+
+test("SC1: top searched destinations and hotels come from the query log", { skip }, async () => {
+  const { scoutTools } = await load();
+  const tools = scoutTools(pool);
+  const destinations = await call(tools, "topSearchedDestinations", { from: daysAgo(7), to: daysAgo(0) }, dmc);
+  assert.equal(destinations[0].region_id, regions.a);
+  assert.equal(Number(destinations[0].searches), 4);
+  assert.equal(Number(destinations[0].zero_results), 2);
+  assert.ok(destinations.some((r: any) => r.region_id === regions.b));
+  assert.ok(!destinations.some((r: any) => r.region_id === regions.other), "another DMC must not appear");
+  assert.ok(!destinations.some((r: any) => r.region_id === regions.old), "outside the window must not appear");
+
+  const hotels = await call(tools, "topSearchedHotels", { from: daysAgo(7), to: daysAgo(0) }, dmc);
+  assert.equal(hotels[0].hotel_id, hotel1);
+  assert.equal(hotels[0].hotel_name, `Scout Hotel 1 ${tag}`);
+  assert.equal(Number(hotels[0].searches), 3);
+  assert.equal(Number(hotels[0].zero_results), 1);
+  assert.ok(!hotels.some((r: any) => r.hotel_id === hotel3), "another DMC's hotel must not appear");
+});
+
+test("SC2: zero-result searches and lost demand are scoped to the DMC and its sub-agencies", { skip }, async () => {
+  const { scoutTools } = await load();
+  const tools = scoutTools(pool);
+
+  const zero = await call(tools, "zeroResultSearches", { from: daysAgo(7), to: daysAgo(0) }, dmc);
+  assert.equal(zero.reduce((n: number, r: any) => n + Number(r.searches ?? r.zero_results ?? 0), 0), 2);
+  assert.ok(!zero.some((r: any) => r.region_id === regions.other), "another DMC's zero results must not appear");
+
+  const lost = await call(tools, "lostDemand", { from: daysAgo(7), to: daysAgo(0) }, dmc);
+  const row = lost.find((r: any) => r.region_id === regions.a && r.check_in === checkIn);
+  assert.ok(row, "lost demand for the DMC destination is missing");
+  assert.equal(Number(row.searches), 3);
+  assert.ok(!lost.some((r: any) => r.region_id === regions.other), "another DMC's lost demand must not appear");
+});
+
+test("SC3: weekly summary counts searches, zero results, bookings and lost demand", { skip }, async () => {
+  const { scoutTools } = await load();
+  const tools = scoutTools(pool);
+  const sum = (rows: any[], key: string) => rows.reduce((n: number, r: any) => n + Number(r[key] ?? 0), 0);
+
+  const own = await call(tools, "weeklySearchSummary", { weeks: 1 }, dmc);
+  assert.equal(sum(own, "searches"), 5);
+  assert.equal(sum(own, "zero_results"), 2);
+  assert.equal(sum(own, "booked"), 2);
+  assert.equal(sum(own, "lost"), 3);
+
+  const everything = await call(tools, "weeklySearchSummary", { weeks: 1 }, null);
+  assert.equal(sum(everything, "searches"), 8, "operator sees every DMC");
+  assert.equal(sum(everything, "zero_results"), 3);
+});
+
+test("SC4: a DMC agent sees only its own book through the mocked model loop", { skip }, async () => {
+  const { scoutTools, makeScoutAgent, SCOUT_AGENT_ID } = await load();
+  const { runAgent } = await import("../../server/ai/runtime");
+  const prompts: any[] = [];
+  const model = {
+    complete: async (req: any) => {
+      prompts.push(structuredClone(req));
+      if (prompts.length === 1) return {
+        content: [{ type: "tool_use", id: "sc-1", name: "topSearchedDestinations", input: { from: daysAgo(7), to: daysAgo(0) } }],
+        stopReason: "tool_use", inputTokens: 1, outputTokens: 1,
+      };
+      return { content: [{ type: "text", text: "Search summary ready" }], stopReason: "end_turn", inputTokens: 1, outputTokens: 1 };
+    },
+  };
+  const store = {
+    tokensUsedToday: async () => 0, startRun: async () => randomUUID(),
+    addUsage: async () => {}, finishRun: async () => {}, audit: async () => {},
+    enqueueApproval: async () => { throw new Error("SC4 must not queue an approval"); },
+  };
+  const agent = makeScoutAgent({ enabled: true, model: "test-model", dailyTokenBudget: 200000 }, scoutTools(pool));
+  assert.equal(agent.id, SCOUT_AGENT_ID);
+  const result = await runAgent({ store, model }, agent, { tenantId: dmc, trigger: "test", prompt: "Where do my users search?" });
+  assert.equal(result.status, "done");
+  const toolResult = JSON.stringify(prompts[1]);
+  assert.ok(toolResult.includes(regions.a), "the DMC's own destination must reach the model");
+  assert.ok(!toolResult.includes(regions.other), "another DMC's destination must not reach the model");
+});
+
+test("SC5: DMC package gate hides and locks the agent; a package member gets on/off", { skip }, async () => {
+  const { scoutCardState, runScoutAgent } = await load();
+  assert.equal(await scoutCardState(pool, null), "on", "operator sees the agent as on");
+  assert.equal(await scoutCardState(pool, dmc), "on", "DMC with the agent package sees on");
+  assert.equal(await scoutCardState(pool, sub), "locked", "a sub-agency does not own the agent");
+  assert.equal(await scoutCardState(pool, operatorless), "locked", "a DMC without the agent package is locked");
+  assert.equal(await scoutCardState(pool, randomUUID()), "locked", "unknown tenant is locked");
+
+  await pool.query("UPDATE package_modules SET enabled=false WHERE package_id=$1 AND module='agent'", [pkg]);
+  try {
+    assert.equal(await scoutCardState(pool, dmc), "locked", "package agent module off means locked");
+    let modelCalls = 0;
+    const result = await runScoutAgent(pool, dmc, { trigger: "test", prompt: "search report" }, {
+      model: { complete: async () => { modelCalls++; throw new Error("LOCKED_AGENT_RAN"); } },
+    });
+    assert.equal(result.status, "disabled");
+    assert.equal(modelCalls, 0, "a locked agent must not call the model");
+  } finally {
+    await pool.query("UPDATE package_modules SET enabled=true WHERE package_id=$1 AND module='agent'", [pkg]);
+  }
+});
+
+test("SC6: a change is proposed into approvals, never executed directly", { skip }, async () => {
+  const { scoutTools, makeScoutAgent } = await load();
+  const { runAgent } = await import("../../server/ai/runtime");
+  const queued: any[] = [];
+  const model = {
+    complete: async () => queued.length === 0
+      ? { content: [{ type: "tool_use", id: "sc-2", name: "proposeSearchAction",
+          input: { action: "request_allotment", region_id: regions.a, check_in: checkIn, reason: "Lost demand" } }],
+          stopReason: "tool_use", inputTokens: 1, outputTokens: 1 }
+      : { content: [{ type: "text", text: "Proposal awaits approval" }], stopReason: "end_turn", inputTokens: 1, outputTokens: 1 },
+  };
+  const store = {
+    tokensUsedToday: async () => 0, startRun: async () => randomUUID(),
+    addUsage: async () => {}, finishRun: async () => {}, audit: async () => {},
+    enqueueApproval: async (a: any) => { queued.push(a); return "approval-1"; },
+  };
+  const tools = scoutTools(pool);
+  const proposal = tools.find(t => t.name === "proposeSearchAction");
+  assert.ok(proposal, "proposeSearchAction tool is missing");
+  assert.equal(proposal.risk, "medium", "a change must not be low risk");
+  await assert.rejects(proposal.run({ action: "request_allotment", region_id: regions.a, check_in: checkIn, reason: "Lost demand" }, ctx(dmc)),
+    /APPROVAL_REQUIRED/, "the proposal tool must never execute a change");
+
+  const agent = makeScoutAgent({ enabled: true, model: "test-model", dailyTokenBudget: 200000 }, tools);
+  for (const tenantId of [dmc, null]) {
+    queued.length = 0;
+    const pending = { ...model };
+    const result = await runAgent({ store, model: pending }, agent, { tenantId, trigger: "test", prompt: "Fix lost demand" });
+    assert.equal(result.status, "done");
+    assert.equal(queued.length, 1, "exactly one proposal must wait for a human");
+    assert.equal(queued[0].action, "proposeSearchAction");
+    assert.equal(queued[0].risk, "medium");
+    assert.equal(queued[0].tenantId, tenantId, "DMC proposals belong to the DMC; operator proposals to the owner");
+    assert.deepEqual(queued[0].payload.action, "request_allotment");
+  }
+});
+
+test("SC7: every analytics tool is read-only", { skip }, async () => {
+  const { scoutTools } = await load();
+  const tools = scoutTools(pool);
+  for (const name of ["topSearchedDestinations", "topSearchedHotels", "zeroResultSearches", "lostDemand", "weeklySearchSummary"]) {
+    const tool = tools.find(t => t.name === name);
+    assert.ok(tool, `${name} tool is missing`);
+    assert.equal(tool.risk, "low", `${name} must be read-only`);
+  }
+});
