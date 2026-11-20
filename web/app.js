@@ -412,7 +412,7 @@ function fail(e) {
   }
   message(errText(e));
 }
-async function showAuthenticatedApp(startPage) {
+async function showAuthenticatedApp() {
   dmcModules = {};
   canLoadProducts = false;
   if (isAgency()) {
@@ -438,7 +438,7 @@ async function showAuthenticatedApp(startPage) {
     }
   }
   setAuth(true);
-  go(startPage || (isAgency() ? "search" : "dashboard"));
+  return openLocation();
 }
 function setAuth(ok) {
   document.body.classList.toggle("department-session", !!ok && departments().length > 0);
@@ -491,6 +491,26 @@ function adminNav() {
     );
   return [...navAdmin.slice(0, 7), ...extra, ...navAdmin.slice(7)];
 }
+function navigation() {
+  const items = new Map(isAgency() ? navAgency : adminNav());
+  const groups = departments()
+    .filter(([id]) => id !== "integrations" || items.has(id))
+    .map(([id, label, routes]) => [
+      id,
+      label,
+      routes?.filter((route) => items.has(route)),
+    ]);
+  return { items, groups };
+}
+function openLocation() {
+  const requested = new URLSearchParams(location.search).get("page");
+  const { items, groups } = navigation();
+  const allowed = groups.length
+    ? groups.some(([id, , routes]) => routes ? routes.includes(requested) : id === requested)
+    : items.has(requested);
+  const start = isAgency() ? "search" : "dashboard";
+  return go(allowed ? requested : start, "replaceState");
+}
 function navLabel(id, fallback) {
   const key = "nav." + id;
   const label = t(key);
@@ -508,17 +528,14 @@ function nav() {
     [...root.querySelectorAll("details[open]")].map((group) => group.dataset.testid),
   );
   root.replaceChildren();
-  const items = isAgency() ? navAgency : adminNav();
-  const groups = departments();
+  const { items, groups } = navigation();
   if (!groups.length) {
     for (const [id, label] of items) root.append(navButton(id, navLabel(id, label)));
     return;
   }
 
-  const available = new Map(items);
   for (const [id, label, routes] of groups) {
     if (!routes) {
-      if (id === "integrations" && !available.has(id)) continue;
       root.append(navButton(id, navLabel("department." + id, label)));
       continue;
     }
@@ -530,9 +547,8 @@ function nav() {
     group.open = active || expanded.has(testid);
     group.append(summary);
     for (const route of routes) {
-      if (!available.has(route)) continue;
       const testid = id === "commercial" ? "nav-commercial-" + route : undefined;
-      group.append(navButton(route, navLabel(route, available.get(route)), testid));
+      group.append(navButton(route, navLabel(route, items.get(route)), testid));
     }
     root.append(group);
   }
@@ -543,7 +559,13 @@ function setAssistantContext(screenId, recordId) {
   if (recordId == null) delete context.recordId;
   else context.recordId = recordId;
 }
-async function go(id) {
+async function go(id, historyMethod = "pushState") {
+  const url = new URL(location.href);
+  if (url.searchParams.get("page") !== id || url.searchParams.has("id")) {
+    url.searchParams.set("page", id);
+    url.searchParams.delete("id");
+    history[historyMethod](null, "", url);
+  }
   page = id;
   $("sidebar").classList.remove("open");
   $("menuToggle").setAttribute("aria-expanded", "false");
@@ -2944,9 +2966,9 @@ function adminForm(url, method, fields, done) {
   return form;
 }
 setAuth(false);
+window.addEventListener("popstate", () => {
+  if (session.user && !$("app").classList.contains("hidden")) openLocation();
+});
 restoreSession().then((ok) => {
-  if (ok) {
-    const openAiCenter = isOperator() && new URLSearchParams(location.search).get("page") === "ai-center";
-    return showAuthenticatedApp(openAiCenter ? "ai-center" : undefined);
-  }
+  if (ok) return showAuthenticatedApp();
 });
