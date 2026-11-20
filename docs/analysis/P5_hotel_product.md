@@ -216,3 +216,129 @@ ekranını ekler. Sunucu görevlerinde ürün kodu sahibi ilgili worker'dır; bu
    kullanılacak? Demo yalnız o anki katsayıyı kullanır.
 8. **Yetki:** SPO/stop-sale/pazar yüklemesi `can load products` alt acente anahtarına bağlı mı
    (S1.3), yoksa yalnız DMC master kullanıcısına mı açık?
+
+## Step 3 — Q4–Q6 decisions + test specs
+
+Yazan: JARVIS-L2, 20 Kasım 2026. Kapsam: yalnız doküman. `server/`, `web/`, `src/`, migration değişmez.
+Her soru için: kararı veren şartname cümlesi → cevap (**KARAR VERİLDİ**) veya **OWNER QUESTION** + en küçük
+şartnameye uygun varsayılan → Given/When/Then. Şartnamede olmayan davranış yazılmaz.
+
+**Graphify çapaları artık geçersiz:** `server/grid-reader.ts` ve `server/plan.ts` bu repoda yok (20 Kas 2026).
+Gerçek çapalar her sorunun altında. `hotels.region` diye bir kolon da yok: serbest metin kolonu
+`hotels.location` (`server/migrations/001_initial.sql:26`).
+
+### Q4 — Pazar sütunu: ISO-2 ülke kodu mu, pazar grubu adı mı? (S1-021, S1-003)
+
+**Kararı veren cümleler**
+
+| # | Cümle | Kaynak |
+| --- | --- | --- |
+| A1 | `countries` — ISO 3166-1 alfa-2 (249 ülke) | `docs/NATIONALITY_PRICING_TR.md:55` |
+| A2 | `market_groups`, `market_group_members` — "Adlandırılmış ülke grupları" | `:61` |
+| A3 | `contract_nationality_rules` — "`include` / `exclude`; **hedef tek ülke ya da grup**" | `:62` |
+| A4 | Uygunluk sırası: 1 hariç tutma (her zaman kazanır), 2 tam ülke dahil etme, 3 grup dahil etme, 4 kural yok (genel pazar) | `:85-88` |
+| A5 | Excel yükleme: "geçerli satırlar yüklenir, hatalı satırlar listelenir ve **yayına çıkmaz**" (S1-151) | `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:193` |
+| A6 | "Başka DMC'nin envanteri görünmez." (S1-003) | aynı dosya `:48` |
+
+**Cevap: KARAR VERİLDİ — ikisi de desteklenir.** A3 hedefi "tek ülke ya da grup" diye iki türlü tanımlar;
+yani soru "hangisi" değil, "hücre nasıl çözümlenir" sorusudur. Çözümleme sırası A4'teki uygunluk sırasının
+aynısıdır, böylece yükleyici ile arama motoru aynı önceliği kullanır:
+
+1. Hücre (trim + büyük harf) tam bir ISO-2 koda eşitse → `country_code` (tam ülke kuralı).
+2. Değilse `market_groups.code` **veya** `market_groups.name` ile aksan/büyük-küçük harf katlamalı tam
+   eşleşme → `market_group_id` (grup kuralı).
+3. Aksi halde satır hatası: `errors[]`'e yazılır, hiçbir kural oluşmaz, satır yayına çıkmaz (A5).
+4. **Çakışma** (grup `code` bir ISO-2 koda eşit — `^[A-Z0-9_-]{1,40}$` bunu yasaklamaz,
+   `server/migrations/006_*.sql:126`): ülke kazanır. Gerekçe A4 sırası (adım 2 < adım 3). Bu bilinçli bir
+   seçimdir, hata değildir.
+
+**OWNER QUESTION (bloklamaz, en küçük varsayılan uygulanır):** tek hücrede birden çok değer (`DE,FR`).
+Şartname hücre biçimini tanımlamıyor → varsayılan: **tek hedef**. Ayırıcı içeren hücre satır hatasıdır ve
+`errors[]`'te izin verilen biçim (`ISO-2 kod veya pazar grubu adı`) yazılır. Çoklu değer desteklenmeyecek
+denirse hiçbir şey değişmez; desteklenecek denirse her değer kendi kural satırını üretir.
+
+**Şema:** değişiklik yok. A2/A3 tabloları `006`'da mevcut, `countries` 249 satırla dolu
+(CI'da `countries=249`). **Migration gerekmez.**
+
+**Bugünkü durum (çapa):** demo `MARKET` meta satırını okur ama yalnız **para birimi** çıkarır
+(`src/readers/xlparse.js:47`, `:50`); milliyet/pazar kuralı üretmez. Sunucuda yükleme gövdesi hazır satır
+alır, sütun eşlemesi yok (`server/contract-import-routes.ts:54` yalnız dosya adı başlığını okur). Yani
+sütun ne demoda ne sunucuda var.
+
+**Test spesifikasyonu (P5-T5)**
+
+- **Q4-T1 (S1-021, A1/A3)** — Given yükleme satırında `MARKET` hücresi `DE`, When satır geçerli,
+  Then `contract_nationality_rules` içinde `rule_type='include'`, `country_code='DE'`, `market_group_id IS NULL`
+  olan tek satır oluşur; `DE` milliyetiyle arama bu fiyat planını görür, `FR` milliyeti varsayılan sıraya düşer.
+- **Q4-T2 (S1-021, A3/A4)** — Given hücre tanımlı grup adı `BALKAN`, Then `market_group_id` dolu tek kural
+  oluşur; gruba üye ülke fiyatı görür, üye olmayan görmez (`server/eligibility.ts:39 evaluateNationality`
+  sırası korunur).
+- **Q4-T3 (A4 adım 4)** — Given hücre boş, Then hiçbir kural yazılmaz ve otelin varsayılan genel pazar
+  kontratı geçerli kalır (bugünkü davranış, regresyon testi).
+- **Q4-T4 (S1-151, A5)** — Given hücre ne ISO-2 kod ne tanımlı grup (`XX`), Then satır `errors[]`'te
+  listelenir, o satır için kural yazılmaz, kalan geçerli satırlar yüklenir, hatalı satır yayına çıkmaz.
+- **Q4-T5 (S1-003, A6)** — Given A ve B DMC aynı dosyayı yükler, Then her kural kendi otelinin kontratında
+  kalır (`hotels.owner_agency_id`, `001_initial.sql:24`); B, A'nın kuralını ne okur ne listeler; arama
+  sonucu çapraz sızdırmaz.
+- **Q4-T6 (çakışma)** — Given `market_groups.code = 'DE'` tanımlı **ve** hücre `DE`, Then kural tam ülke
+  olarak yazılır, gruba bağlanmaz; grup kuralı ancak adıyla (`name`) yazıldığında oluşur.
+- **Q4-T7 (varsayılan, OWNER QUESTION)** — Given hücre `DE,FR`, Then satır hata verir; test owner kararı
+  gelirse birlikte iki kurala çevrilecek şekilde tek yerden güncellenebilir olmalı.
+
+### Q5 — Konum veritabanı kapsamı (S1-020)
+
+**Not:** Görev metni bu soruyu S1-020'ye bağlıyor, ama S1-020 "DMC menüsü" testidir
+(`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:64`). Bağlayıcı konum metni arama motoru
+şartnamesindedir; aşağıdaki alıntılar oradan.
+
+**Kararı veren cümleler**
+
+| # | Cümle | Kaynak |
+| --- | --- | --- |
+| B1 | "### 3.1 Lokasyon arama — Arama motoru aşağıdaki lokasyon türlerini destekleyecek şekilde tasarlanmalıdır:" | `docs/Cloude_Book4me_Arama_Motoru_Teknik_Sartname.md:56-58` |
+| B2 | "- Ülke, şehir, bölge/ilçe ve turistik destinasyon" | `:60` |
+| B3 | Beklenen UX: autocomplete, yazım hatası toleransı, eş anlamlı/transliterasyon, çok dilli arama | `:66` |
+| B4 | Otel kaydında "Otel adı, **konum**, yıldız/kategori … girilebilmelidir" | `docs/BED4BOOK_Teknik_Sartname.md:46` |
+| B5 | Arama kartı alanı "**Bölge**/Otel" | `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:167` |
+
+**Cevap: hiyerarşi KARAR VERİLDİ, kapsam OWNER QUESTION.**
+
+- Hiyerarşi (B1/B2/B5): ülke → bölge/ilçe → şehir, turistik destinasyon dahil, aranabilir olmalı.
+  Serbest metin bunu karşılamaz; normalize edilmiş kayıt tablosu gerekir.
+- Kapsam (dünya mı yalnız Türkiye mi?) şartnamede yok → **OWNER QUESTION**. En küçük şartnameye uygun
+  varsayılan: `locations` tablosu **küreseldir** (ISO ülke listesi zaten `countries`'te), satırlar
+  **yüklemede görüldükçe** oluşur; Türkiye'ye özel seed, elle bölge listesi, harita/koordinat yok.
+  Eşleşmeyen metin **uyarı** ile serbest metin olarak yüklenir, hata değil (G5'in kendi kuralı, B4'ün
+  "konum girilebilmelidir" cümlesiyle uyumlu).
+
+**Şema:** `locations` (id, country_code → `countries(code)`, region, city, slug) + `hotels.location_id`
+nullable. **Migration gerekir; numarayı Claude verir** (repoda son numara `081`). Mevcut
+`hotels.location text` korunur (serbest metin yolu ve geri uyum). Silme davranışı için örnek zaten var:
+`contract_nationality_rules.market_group_id ... ON DELETE RESTRICT` (`006_*.sql:141`).
+
+**Bugünkü durum (çapa):** `hotels.location text NOT NULL` (`001_initial.sql:26`) — bölge/ülke/şehir
+kolonu yok. Demoda bölge, INDEX sayfasından eşleme ile serbest metin türetilir (`src/readers/xlparse.js:31
+xRegion`, `:102 h.region = reg`; `:101`).
+
+**Test spesifikasyonu (P5-T6)**
+
+- **Q5-T1 (B2/B5)** — Given yükleme bölge metni `KEMER` ve `locations` içinde `TR / KEMER` var,
+  When otel yüklenir, Then `hotels.location_id` o kayda bağlanır; "Kemer" ile bölge araması oteli döndürür.
+- **Q5-T2 (varsayılan: on-demand)** — Given bölge metni ilk kez görülüyor, Then yükleme `locations`
+  satırını oluşturur ve oteli bağlar; aynı metin ikinci yüklemede **yeni satır açmaz**, aynı kaydı kullanır
+  (slug + `(country_code, region_slug, city_slug)` tekilliği).
+- **Q5-T3 (G5)** — Given eşleşme yok (ülke bilinmiyor), Then otel **uyarı** ile `hotels.location` serbest
+  metniyle yüklenir, `errors[]` boş kalır, `warnings[]` satırı gösterir; satır yayına çıkar.
+- **Q5-T4 (RESTRICT)** — Given `locations` kaydını kullanan otel var, When silme denenir, Then silme
+  engellenir (409); kullanan yoksa silinir ve audit'e yazılır.
+- **Q5-T5 (S1-003, OWNER QUESTION varsayılanı)** — Given iki DMC aynı `KEMER` metnini yükler, Then
+  varsayılan: `countries` küresel, `locations` **tenant kapsamlı**; A'nın konum kaydı B'nin listesinde
+  görünmez. Farklı DMC aynı bölge için ayrı satır açar. Owner "küresel sözlük" derse tek satır paylaşılır,
+  test tek yerden döner.
+- **Q5-T6 (B3)** — Given bölge alanına `beleek`, When aranır, Then v1 asgarisi: normalize edilmiş
+  önek/içerik eşleşmesi `BELEK`'i bulur. Tam yazım hatası toleransı (fuzzy) arama motoru fazının işidir;
+  bu sliceta yapılmaz, test olarak da yazılmaz — kapsam dışı olduğu burada kayda geçer.
+
+**Slice sonucu:** Q4 → migration yok, yalnız okuyucu + kural yazımı (P5-T5). Q5 → migration var
+(`locations` + `hotels.location_id`) ve yükleme eşlemesi (P5-T6, P5-T5 okuyucusuna bağlı). Q6 ve
+P5-T5..T7 slice planı Step 2'de.
