@@ -320,7 +320,7 @@ below. Default answers are assumed; if Claude flips one, only the named gap move
 | 4 | **G2** Panel period + CSV button | G1 | Reuses G1's date validation and points at the existing CSV route — no second export path, so `supportManagers` and the `salesRows` WHERE clause stay single-sourced. |
 | 5 | **G5** export audit | G2 | One call on the CSV route; landing it after G2 means the Panel export is covered by the same event. No schema change. |
 | 6 | **G4.3** period in the CSV filename | G2 | Cosmetic; ships with the export that generates the period. |
-| 7 | **G3** `compare=1` period comparison | G2 | The largest server change and the least-tested sentence. Flat `{items,totals}` remains the default response, so `web/reports.js:render` L30 never breaks. |
+| 7 | **G3** `compare=1` period comparison | G2 | The largest server change and the least-tested sentence. Flat `{items,totals}` remains the default response, so `web/reports.js:render` L23 never breaks. |
 | 8 | **G6** one role/module gate | Q2 answered | Deliberately last: the only gap whose shape depends on an open decision. Today's role-only gate already 403s `sub_agency`/`buyer`, so shipping 1-7 does not widen access for anyone. |
 
 Two ordering rules:
