@@ -1,4 +1,4 @@
-CREATE TABLE special_offers (
+CREATE TABLE IF NOT EXISTS special_offers (
   id uuid PRIMARY KEY,
   hotel_id uuid NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
   type text NOT NULL CHECK (type IN ('early_booking', 'last_minute', 'long_stay', 'honeymoon', 'discount')),
@@ -14,11 +14,22 @@ CREATE TABLE special_offers (
   UNIQUE (id, hotel_id)
 );
 
-CREATE INDEX special_offers_hotel_idx ON special_offers(hotel_id);
+CREATE INDEX IF NOT EXISTS special_offers_hotel_idx ON special_offers(hotel_id);
 
-ALTER TABLE rooms ADD UNIQUE (id, hotel_id);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conrelid = 'rooms'::regclass
+      AND conname = 'rooms_id_hotel_id_key'
+  ) THEN
+    ALTER TABLE rooms ADD CONSTRAINT rooms_id_hotel_id_key UNIQUE (id, hotel_id);
+  END IF;
+END;
+$$;
 
-CREATE TABLE special_offer_rooms (
+CREATE TABLE IF NOT EXISTS special_offer_rooms (
   special_offer_id uuid NOT NULL,
   room_id uuid NOT NULL,
   hotel_id uuid NOT NULL,
@@ -27,4 +38,4 @@ CREATE TABLE special_offer_rooms (
   CONSTRAINT special_offer_rooms_room_fk FOREIGN KEY (room_id, hotel_id) REFERENCES rooms(id, hotel_id)
 );
 
-CREATE INDEX special_offer_rooms_room_idx ON special_offer_rooms(room_id, hotel_id);
+CREATE INDEX IF NOT EXISTS special_offer_rooms_room_idx ON special_offer_rooms(room_id, hotel_id);
