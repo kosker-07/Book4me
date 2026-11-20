@@ -1,0 +1,30 @@
+key,tr,en,ar,ru,context
+role.system_admin,Sistem yöneticisi,System administrator,مدير النظام,,role name
+nav.search,Otel arama,Hotel search,بحث عن الفندق,,navigation
+dist.rules,Dağıtım kuralları,Distribution rules,قواعد التوزيع,,distribution
+finance.ledger,Ledger,Ledger,دفتر الأستاذ,,finance (already EN)
+dmc.sub.add,Alt acente ekle,Add sub-agency,إضافة وكالة فرعية,,dmc panel
+nav.bookings,Rezervasyonlar,Reservations,الحجوزات,,navigation
+nav.hotels,Oteller,Hotels,الفنادق,,navigation
+nav.finance,Cari,Finance,المالية,,navigation / finance
+finance.from,From,From,من,,finance filter
+finance.to,To,To,إلى,,finance filter
+finance.filter,Filter,Filter,تصفية,,finance
+finance.balances,Balances,Balances,الأرصدة,,finance
+finance.ledger_entries,Ledger entries,Ledger entries,قيود الدفتر,,finance
+finance.party,Party,Party,الطرف,,finance
+finance.currency,Currency,Currency,العملة,,finance
+finance.debit,Debit,Debit,مدين,,finance
+finance.credit,Credit,Credit,دائن,,finance
+finance.balance,Balance,Balance,الرصيد,,finance
+dist.seller,Satıcı DMC,Seller DMC,دمك البائع,,distribution rules
+dist.buyer,Alıcı,Buyer,المشتري,,distribution
+dist.hotel,Otel,Hotel,الفندق,,distribution
+dist.effect,Karar,Decision,القرار,,distribution
+dist.allow,Açık,Open,مفتوح,,distribution effect
+dist.deny,Kapalı,Closed,مغلق,,distribution effect
+dist.platform_margin,Platform kârı %,Platform margin %,هامش المنصة %,,distribution
+dist.active,Aktif,Active,نشط,,distribution
+dist.passive,Pasif,Passive,خامل,,distribution
+dist.note,Not,Note,ملاحظة,,distribution
+dist.save,Kuralı kaydet,Save rule,حفظ القاعدة,,distribution form
