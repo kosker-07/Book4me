@@ -26,6 +26,9 @@ export type SupplierOfferView = {
   totalMinor: number;
   currency: "EUR";
   recheck: boolean;
+  /** Raw rate type and net: both stay inside the signed quote (S4-027) and the operator row. */
+  rateType: "RECHECK" | "BOOKABLE";
+  net: number;
   rateKey: string;
   hotelCode: string;
   roomCode: string;
@@ -82,6 +85,8 @@ const offersFrom = (data: Record<string, any>, input: SupplierSearchInput, marku
           totalMinor,
           currency: "EUR",
           recheck: String(rate?.rateType ?? "").toUpperCase() === "RECHECK",
+          rateType: String(rate?.rateType ?? "").toUpperCase() === "RECHECK" ? "RECHECK" : "BOOKABLE",
+          net,
           rateKey: String(rate.rateKey),
           hotelCode: String(hotel?.code ?? ""),
           roomCode: String(room?.code ?? ""),

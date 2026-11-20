@@ -5,7 +5,8 @@
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { pool, withTransaction } from "../../db";
-import { audit, authenticate, httpError, type AuthedRequest } from "../../http";
+import { audit, authenticate, httpError, sessionSecret, type AuthedRequest } from "../../http";
+import { verifyQuote } from "../../quotes";
 import { h } from "../../admin-routes";
 import { HotelbedsError } from "./client";
 import { isRefundable, resolveHotelbedsClient, SMOKE_DESTINATION } from "./smoke-routes";
@@ -134,6 +135,65 @@ hotelbedsTestBookingRouter.post("/api/operator/suppliers/hotelbeds/test-bookings
       );
       await audit(db, auth.sub, auth.agencyId, "supplier.hotelbeds.test_booking.create", "supplier", "hotelbeds",
         { after: { testBooking } });
+    });
+    return res.status(201).json({ testBooking });
+  } catch (error) {
+    throw supplierFailure(error);
+  }
+}));
+
+
+/** #290 step 3: the operator books the supplier offer the search quoted, no second availability call. */
+hotelbedsTestBookingRouter.post("/api/operator/suppliers/hotelbeds/test-bookings/from-quote", authenticate, h(async (req, res) => {
+  const auth = (req as AuthedRequest).auth!;
+  if (auth.role !== "system_admin") throw httpError(404, "NOT_FOUND");
+
+  const checked = verifyQuote(req.body?.quoteId, sessionSecret());
+  if (!checked.ok) throw httpError(checked.error === "QUOTE_EXPIRED" ? 409 : 400, checked.error);
+  const quote = checked.quote;
+  // Only a supplier quote from the search can book here; our own inventory quotes go through the normal funnel.
+  if (quote.source !== "supplier" || !quote.rateKey) throw httpError(400, "INVALID_QUOTE");
+
+  const client = resolveHotelbedsClient();
+  if (!client) throw httpError(503, "SUPPLIER_DISABLED");
+
+  // 19 chars, inside the supplier's 20-char clientReference limit.
+  const clientReference = `B4B-TEST-${Math.floor(Date.now() / 1000)}`;
+  const rateType: "RECHECK" | "BOOKABLE" = quote.supplierRateType === "RECHECK" ? "RECHECK" : "BOOKABLE";
+  const guests = Array.from({ length: Math.max(1, quote.adults + quote.children) }, () => ({ ...HOLDER }));
+
+  try {
+    // The client runs the single CheckRate for RECHECK and skips it for BOOKABLE (S4-026).
+    const booked = await client.book({ rateKey: quote.rateKey, rateType, clientReference, holder: HOLDER, guests });
+    // A timed-out booking may exist at the supplier: resolve by clientReference, never resend the POST.
+    const resolved = booked.state === "SUPPLIER_UNKNOWN" ? await client.findByClientReference(clientReference) : booked;
+    if (resolved.state !== "CONFIRMED" || !resolved.reference) {
+      throw httpError(502, "SUPPLIER_ERROR", { code: resolved.state });
+    }
+
+    const testBooking = {
+      id: randomUUID(),
+      clientReference,
+      reference: resolved.reference,
+      state: "CONFIRMED" as const,
+      hotel: { code: quote.supplierHotelCode ?? null, name: quote.supplierHotelName ?? null },
+      rate: { rateKey: quote.rateKey, net: quote.supplierNet ?? null, rateType, rateClass: null },
+      rateComments: null,
+      cancellationPolicy: Array.isArray(quote.supplierCancellationPolicy) ? quote.supplierCancellationPolicy : [],
+      createdAt: new Date().toISOString(),
+    };
+
+    await withTransaction(async (db) => {
+      await db.query(
+        `INSERT INTO ${TABLE}(id, supplier, client_reference, supplier_reference, state, hotel, rate, rate_comments,
+                              cancellation_policy, created_by, created_at)
+         VALUES ($1, 'hotelbeds', $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8::jsonb, $9, $10)`,
+        [testBooking.id, testBooking.clientReference, testBooking.reference, testBooking.state,
+         JSON.stringify(testBooking.hotel), JSON.stringify(testBooking.rate), testBooking.rateComments,
+         JSON.stringify(testBooking.cancellationPolicy), auth.sub, testBooking.createdAt],
+      );
+      await audit(db, auth.sub, auth.agencyId, "supplier.hotelbeds.test_booking.create", "supplier", "hotelbeds",
+        { after: { testBooking, fromQuote: true } });
     });
     return res.status(201).json({ testBooking });
   } catch (error) {

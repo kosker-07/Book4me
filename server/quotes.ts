@@ -37,6 +37,13 @@ export interface QuotePayload {
   rateKey?: string;
   supplierHotelCode?: string;
   supplierRoomCode?: string;
+  /** Names, board, rate type and net are copied into the TEST booking row (#290 step 3). */
+  supplierHotelName?: string;
+  supplierRoomName?: string;
+  supplierBoard?: string;
+  supplierRateType?: "RECHECK" | "BOOKABLE";
+  supplierNet?: number;
+  supplierCancellationPolicy?: unknown[];
   exp: number; // unix seconds — price validity, not an inventory hold
 }
 

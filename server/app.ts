@@ -353,7 +353,14 @@ function supplierOfferJson(offer: SupplierOfferView, ctx: { agencyId: string | n
     roomOccupancies: ctx.stay.roomOccupancies, nationalities: ctx.nationalities, ruleIds: [],
     totalMinor: offer.totalMinor, currency: "EUR", minorUnits: 2, fxRateId: null,
     paymentCurrency: "EUR", paymentMinorUnits: 2, paymentAmountMinor: offer.totalMinor, paymentFxRateId: null,
-    source: "supplier", rateKey: offer.rateKey, supplierHotelCode: offer.hotelCode, supplierRoomCode: offer.roomCode
+    source: "supplier", rateKey: offer.rateKey, supplierHotelCode: offer.hotelCode, supplierRoomCode: offer.roomCode,
+    // #290 step 3: everything the operator TEST booking row needs, so booking never re-reads the search result.
+    supplierHotelName: offer.hotel.name, supplierRoomName: offer.room.name, supplierBoard: offer.board,
+    supplierRateType: offer.rateType, supplierNet: offer.net, supplierCancellationPolicy: offer.cancellationPolicy ? (
+      Array.isArray(offer.cancellationPolicy)
+        ? offer.cancellationPolicy as unknown[]
+        : ((offer.cancellationPolicy as any)?.cancelPolicy ?? []) as unknown[]
+    ) : []
   }, sessionSecret());
   return {
     source: "supplier" as const,
