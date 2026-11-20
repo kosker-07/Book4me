@@ -44,6 +44,9 @@ env:
 
 jobs:
   web:
+    # CI-8: the web workflow never subscribes to `labeled`; this gate keeps a label event from
+    # starting the browser checks if the trigger list ever grows. Normal PR pushes still run.
+    if: github.event_name != 'pull_request' || github.event.action != 'labeled'
     timeout-minutes: 35
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     services:

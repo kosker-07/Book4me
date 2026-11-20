@@ -27,7 +27,9 @@ test("CI6-T1: a PR without the mutation label runs server only — mutation-plan
     assert.equal(runs("mutation-plan", context), false, `mutation-plan must not run on ${label}`);
     assert.equal(runs("mutation", context), false, `mutation must not run on ${label}`);
     assert.equal(runs("mutation-final", context), false, `mutation-final must not run on ${label}`);
-    assert.equal(job("server").if, undefined, `server must stay ungated on ${label}`);
+    // CI-8 adds a label gate to the server job, so it is no longer `if`-less; the intent of CI-6 is
+    // that a normal PR / push still runs the server check.
+    assert.equal(runs("server", context), true, `server must still run on ${label}`);
   }
   assert.equal(runs("mutation-plan", PR_LABELLED), true, "the label must still open the PR mutation path");
   assert.equal(runs("mutation", PR_LABELLED), true, "the label must still open the PR mutation path");
