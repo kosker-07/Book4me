@@ -1,0 +1,162 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { platformTools } from "../../server/ai/tools/platform";
+import { TOOL_RISKS, makePlatformAgent } from "../../server/ai/agents/registry";
+import { runAgent } from "../../server/ai/runtime";
+import type { AgentTool, RunStore } from "../../server/ai/runtime";
+import type { ModelClient } from "../../server/ai/model";
+
+const id = "11111111-1111-4111-8111-111111111111";
+const ctx = { tenantId: null, agentId: "owner-assistant", runId: id };
+
+type Call = { sql: string; params: any[] };
+function fakeDb(calls: Call[], rows: any[] = [{}]) {
+  return { query: async (sql: string, params: any[] = []) => { calls.push({ sql, params }); return { rows: rows.filter(r => r.__sql === undefined || sql.includes(r.__sql)) }; } };
+}
+const emptyDb = (calls: Call[] = []) => fakeDb(calls, []);
+
+const readTools = ["listTodayBookings", "listDmcCredit", "listCriticalAllotment", "getFinanceSummary"];
+
+test("MA1-A: the owner's read tools exist, are low risk, and refuse a DMC tenant scope", async () => {
+  const calls: Call[] = [];
+  const tools = platformTools(emptyDb(calls));
+  for (const name of readTools) {
+    const tool = tools.find(t => t.name === name);
+    assert.ok(tool, `missing read tool ${name}`);
+    assert.equal(tool!.risk, "low", `${name} must be read-only`);
+    assert.equal(TOOL_RISKS[name as keyof typeof TOOL_RISKS], "low");
+    await assert.rejects(tool!.run({}, { ...ctx, tenantId: id }), /PLATFORM_ONLY/);
+  }
+  // The owner assistant gets all of them and stays read-only.
+  const owner = makePlatformAgent("owner-assistant", { enabled: true, model: "m", dailyTokenBudget: 1 }, tools);
+  assert.ok(owner.tools.every(t => t.risk === "low"));
+  for (const name of readTools) assert.ok(owner.tools.some(t => t.name === name));
+});
+
+test("MA1-B: today's bookings, credit per DMC, critical allotment and finance summary read real columns", async () => {
+  const calls: Call[] = [];
+  const tools = platformTools(fakeDb(calls));
+  const run = async (name: string, input: any) => {
+    calls.length = 0;
+    const out = JSON.parse(await tools.find(t => t.name === name)!.run(input, ctx));
+    return { out, sql: calls.map(c => c.sql).join("\n") };
+  };
+
+  const today = await run("listTodayBookings", {});
+  assert.match(today.sql, /FROM bookings/);
+  assert.match(today.sql, /CURRENT_DATE|now\(\)/);
+  assert.ok(Array.isArray(today.out.bookings), "today's bookings must be returned as rows");
+
+  const credit = await run("listDmcCredit", {});
+  assert.match(credit.sql, /credit_limit_eur/);
+  assert.match(credit.sql, /parent_agency_id/);
+  assert.ok(Array.isArray(credit.out.agencies));
+
+  const allot = await run("listCriticalAllotment", { threshold: 3 });
+  assert.match(allot.sql, /inventory_daily/);
+  assert.match(allot.sql, /allotment/);
+  assert.match(allot.sql, /reserved/);
+  assert.ok(Array.isArray(allot.out.ratePlans));
+
+  const fin = await run("getFinanceSummary", {});
+  assert.match(fin.sql, /bookings/);
+  assert.match(fin.sql, /ledger_entries/);
+  assert.match(fin.sql, /ai_cost/);
+  assert.equal(typeof fin.out.revenueEur, "string");
+  assert.equal(typeof fin.out.aiCostEur, "string");
+});
+
+test("MA1-C: a loss-making action is proposed, never executed, and is queued for the owner only", async () => {
+  const ran: string[] = [], queued: any[] = [];
+  const store: RunStore = {
+    tokensUsedToday: async () => 0, startRun: async () => id,
+    addUsage: async () => {}, finishRun: async () => {}, audit: async () => {},
+    enqueueApproval: async a => { queued.push(a); return id; },
+  };
+  let calls = 0;
+  const model: ModelClient = { complete: async () => ++calls === 1
+    ? { content: [{ type: "tool_use", id, name: "requestRefund", input: { bookingId: id, amount: 900 } }], stopReason: "tool_use", inputTokens: 1, outputTokens: 1 }
+    : { content: [{ type: "text", text: "Queued for owner" }], stopReason: "end_turn", inputTokens: 1, outputTokens: 1 } };
+  const refund: AgentTool = {
+    name: "requestRefund", description: "refund", input_schema: { type: "object" }, risk: "high",
+    amountEur: (i: any) => i.amount, summarize: (i: any) => `Refund ${i.amount} EUR`,
+    ownerOnly: async () => true,
+    run: async () => { ran.push("refund"); return "executed"; },
+  };
+  const before = await runAgent({ store, model }, makePlatformAgent("accounting", { enabled: true, model: "m", dailyTokenBudget: 1000 }, [refund]), { tenantId: null, trigger: "test", prompt: "refund" });
+  assert.equal(before.status, "done");
+  assert.deepEqual(ran, [], "loss-making action must never run before approval");
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].ownerOnly, true, "loss-making approval is owner-only");
+
+  const { approverAllowed, decideApproval } = await import("../../server/ai/approvals");
+  assert.equal(approverAllowed({ owner_only: true }, "system_admin"), true);
+  assert.equal(approverAllowed({ owner_only: true }, "back_office"), false);
+  assert.equal(approverAllowed({ owner_only: false }, "back_office"), true);
+  const db = fakeDb([], [{ __sql: "FROM approval_queue", id, owner_only: true }]);
+  await assert.rejects(decideApproval(db, id, id, "approve", { role: "back_office", decidedBy: id }), /NOT_OWNER/);
+});
+
+test("MA1-D: credit or allotment under threshold raises one panel alert and one e-mail", async () => {
+  const prev = process.env.OWNER_EMAIL;
+  process.env.OWNER_EMAIL = "owner@bed4book.com";
+  try {
+    const calls: Call[] = [];
+    const db = fakeDb(calls, [{ __sql: "FROM agencies", agency_id: id, name: "DMC A", credit_limit_eur: "1000", open_eur: "980", used_ratio: "0.98" }]);
+    const { checkCriticalThresholds } = await import("../../server/ai/alerts");
+    const first = await checkCriticalThresholds(db, { now: new Date("2026-11-20T09:00:00Z"), creditRatio: 0.9, allotmentMin: 3 });
+    assert.ok(first.alerts.length > 0, "a 98% credit usage must raise an alert");
+    const sql = calls.map(c => c.sql).join("\n");
+    assert.match(sql, /INSERT INTO owner_notifications/, "panel alert must be stored");
+    assert.match(sql, /kind/, "panel alert kind is required");
+    assert.match(sql, /INSERT INTO email_outbox/, "the alert must also send the owner e-mail");
+    assert.match(calls.map(c => c.params.join(",")).join("\n"), /owner@bed4book\.com/);
+
+    calls.length = 0;
+    const second = await checkCriticalThresholds(db, { now: new Date("2026-11-20T09:30:00Z"), creditRatio: 0.9, allotmentMin: 3 });
+    assert.equal(second.alerts.length, 0, "the same breach must not alert twice in a day");
+  } finally { if (prev === undefined) delete process.env.OWNER_EMAIL; else process.env.OWNER_EMAIL = prev; }
+});
+
+test("MA1-E: every model call books tokens plus EUR cost on the operator-only expense line", async () => {
+  const calls: Call[] = [];
+  const db = fakeDb(calls, [{ __sql: "INSERT INTO ledger_entries", id: "e1" }, { __sql: "RETURNING id", id: "run-1" }]);
+  const { pgRunStore } = await import("../../server/ai/store");
+  const { aiCostEur } = await import("../../server/ai/cost");
+  await pgRunStore(db as any).addUsage("run-1", 1200, 400);
+
+  const cost = aiCostEur("claude-sonnet-5-5", 1200, 400);
+  assert.ok(cost > 0, "EURO cost must be computed from tokens");
+  assert.ok(aiCostEur("claude-sonnet-5-5", 0, 1000) > aiCostEur("claude-sonnet-5-5", 1000, 0), "output tokens cost more than input");
+  assert.ok(aiCostEur("some-unknown-model", 1000, 1000) > 0, "unknown model falls back to a default price");
+
+  const entry = calls.find(c => /INSERT INTO ledger_entries/.test(c.sql));
+  assert.ok(entry, "cost must be booked as a ledger entry on the operator book");
+  assert.match(entry!.sql, /book_owner_id/);
+  assert.ok(entry!.params.includes(null), "operator book is book_owner_id NULL");
+  assert.ok(entry!.params.includes("ai_cost"), "the entry kind must be ai_cost");
+
+  const lines = calls.filter(c => /INSERT INTO ledger_lines/.test(c.sql));
+  assert.ok(lines.length >= 2, "a ledger entry needs balanced lines");
+  const booked = lines.flatMap(l => l.params.map(Number)).filter(n => Number.isFinite(n));
+  assert.ok(booked.some(n => Math.abs(n - cost) < 1e-6), "the booked amount must equal the model cost");
+
+  const { listAiCosts } = await import("../../server/ai/cost");
+  await assert.rejects(listAiCosts(db, { tenantId: id }), /OPERATOR_ONLY/);
+  calls.length = 0;
+  await listAiCosts(db, { tenantId: null, from: "2026-11-01", to: "2026-11-30" });
+  const read = calls.map(c => c.sql).join("\n");
+  assert.match(read, /kind\s*=\s*'ai_cost'/);
+  assert.match(read, /book_owner_id IS NULL/);
+});
+
+test("MA1-F: model id comes from AI_MODEL and keeps a safe default", async () => {
+  const { resolveModelId, DEFAULT_MODEL } = await import("../../server/ai/model");
+  assert.equal(DEFAULT_MODEL, "claude-sonnet-5-5");
+  assert.equal(resolveModelId({ AI_MODEL: "claude-test-1" }), "claude-test-1");
+  assert.equal(resolveModelId({}), DEFAULT_MODEL);
+  assert.equal(resolveModelId({ AI_MODEL: "   " }), DEFAULT_MODEL);
+  const prev = process.env.AI_MODEL;
+  process.env.AI_MODEL = "claude-env-2";
+  try { assert.equal(resolveModelId(), "claude-env-2"); } finally { if (prev === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = prev; }
+});
