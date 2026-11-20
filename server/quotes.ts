@@ -35,6 +35,8 @@ export interface QuotePayload {
   paymentAmountMinor: number;
   /** fx_rate_history id used for the payment currency (null for EUR). */
   paymentFxRateId: number | null;
+  /** LOG1a lookup: query_log row of the search that produced this quote. */
+  searchId?: string;
   exp: number; // unix seconds — price validity, not an inventory hold
 }
 

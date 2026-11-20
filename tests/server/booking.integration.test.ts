@@ -59,7 +59,8 @@ const reserved = async (ratePlanId: string) =>
   (await pool.query("SELECT stay_date::text AS d, reserved FROM inventory_daily WHERE rate_plan_id=$1 ORDER BY stay_date", [ratePlanId])).rows.map((r: any) => r.reserved);
 const count = async (table: string) => (await pool.query(`SELECT count(*)::int AS c FROM ${table}`)).rows[0].c;
 async function tableSnapshot() {
-  const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1")).rows.map((r: any) => r.tablename);
+  // query_log is append-only telemetry (LOG1a): a search writes there by design; domain state must not change.
+  const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1")).rows.map((r: any) => r.tablename).filter((t: string) => t !== "query_log");
   const counts: Record<string, number> = {};
   for (const t of tables) counts[t] = await count(t);
   const inventory = (await pool.query("SELECT id, rate_plan_id, stay_date::text, price::text, allotment, reserved FROM inventory_daily ORDER BY id")).rows;
