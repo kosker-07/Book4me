@@ -70,8 +70,9 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   }
   await page.getByRole("tab", { name: "Paketler" }).click();
   await page.getByText("Uçuşu değiştir").waitFor({ state: "visible" });
+  const packagePanel = page.locator("#product-packages");
   for (const label of ["Bölge / Otel", "Giriş – Çıkış", "Misafirler & Oda", "Milliyet", "İkamet ülkesi", "Konsept", "Para birimi"]) {
-    await page.getByText(label, { exact: true }).first().waitFor({ state: "visible" });
+    await packagePanel.getByText(label, { exact: true }).first().waitFor({ state: "visible" });
   }
   await page.getByTestId("pkg-nationality").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Ara", exact: true }).waitFor({ state: "visible" });
@@ -87,9 +88,9 @@ await run("S1-160b max 5 rooms", { viewport: { width: 1440, height: 900 } }, asy
   await page.getByRole("tab", { name: "Paketler" }).click();
   const addBtn = page.getByTestId("add-room");
   for (let i = 0; i < 4; i++) await addBtn.click();
-  assert.equal(await page.locator("[data-testid='room-row']").count(), 5);
+  assert.equal(await page.locator("#product-packages").getByTestId("room-row").count(), 5);
   assert.equal(await addBtn.isEnabled(), false);
-  assert.match((await page.getByText(/en fazla 5|maksimum 5/i).textContent()) || "", /5/);
+  assert.match((await page.locator("#product-packages").getByText(/en fazla 5|maksimum 5/i).textContent()) || "", /5/);
 });
 
 // S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 72 px; back at the top it is >= 144 px (desktop 1440x900).
