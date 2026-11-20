@@ -22,6 +22,13 @@ const credentials = () => {
   return apiKey && secret ? { apiKey, secret } : null;
 };
 
+/** Shared TEST client: operator-only flows use the CI override when the suite set one. */
+export const currentHotelbedsClient = (): HotelbedsClient | null => {
+  if (clientOverride) return clientOverride();
+  const env = credentials();
+  return env ? createHotelbedsClient(env) : null;
+};
+
 const isoDay = (offsetDays: number) => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
 
 const ratesOf = (data: Record<string, any>) => {

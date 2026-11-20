@@ -35,11 +35,9 @@ export type SupplierSearchResult = { offers: SupplierOfferView[]; skipped: boole
 
 type AuditTrail = { actorId: string; agencyId: string | null };
 
-const NRF = new Set(["NRF", "NOR"]);
-
-/** NRF/NOR rates carry no cancellation policy: a test sale must stay cancellable (S4-019). */
+/** A test sale must stay cancellable, so only rates that carry a cancellation policy are offered. */
 const isRefundable = (rate: Record<string, any>): boolean => {
-  if (NRF.has(String(rate.rateClass ?? "").toUpperCase()) || rate.nonRefundable === true) return false;
+  if (rate.nonRefundable === true) return false;
   const policies = rate.cancellationPolicies?.cancelPolicy ?? rate.cancellationPolicies;
   return Array.isArray(policies) && policies.length > 0;
 };

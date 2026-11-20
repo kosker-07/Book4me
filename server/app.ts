@@ -31,7 +31,8 @@ import { startMailWorker } from "./mail/worker";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
 import { onboardingRouter } from "./onboarding-routes";
-import { hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
+import { currentHotelbedsClient, hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
+import { HOTELBEDS_SEARCH_TIMEOUT_MS, searchHotelbedsOffers, type SupplierOfferView } from "./suppliers/hotelbeds/search";
 import { startAiWorker } from "./ai/jobs";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
@@ -328,7 +329,46 @@ async function activeCurrency(db: { query: PoolClient["query"] }, code: string) 
   return row ? { code: String(row.code).trim(), minorUnits: Number(row.minor_units) } : null;
 }
 
-app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+/** S4-016: sell markup for supplier TEST inventory, one platform-wide setting. */
+async function supplierMarkupPercent(db: { query: PoolClient["query"] }): Promise<number> {
+  const { rows } = await db.query("SELECT supplier_test_markup_percent FROM platform_settings WHERE id = 1");
+  const value = Number(rows[0]?.supplier_test_markup_percent ?? 0);
+  return Number.isFinite(value) ? value : 0;
+}
+
+type SupplierStay = {
+  checkIn: string; checkOut: string; rooms: number; adults: number; children: number; childAges: number[];
+  roomOccupancies: { adults: number; children: number; childAges: number[] }[];
+};
+
+/** Supplier offers look like our results but never name the supplier (S1.10); the rateKey lives only in the signed quote. */
+function supplierOfferJson(offer: SupplierOfferView, ctx: { agencyId: string | null; stay: SupplierStay; nationalities: string[] }) {
+  const quoteId = signQuote({
+    agencyId: ctx.agencyId ?? "", ratePlanId: "", contractId: "",
+    checkIn: ctx.stay.checkIn, checkOut: ctx.stay.checkOut, rooms: ctx.stay.rooms,
+    adults: ctx.stay.adults, children: ctx.stay.children, childAges: ctx.stay.childAges,
+    roomOccupancies: ctx.stay.roomOccupancies, nationalities: ctx.nationalities, ruleIds: [],
+    totalMinor: offer.totalMinor, currency: "EUR", minorUnits: 2, fxRateId: null,
+    paymentCurrency: "EUR", paymentMinorUnits: 2, paymentAmountMinor: offer.totalMinor, paymentFxRateId: null,
+    source: "supplier", rateKey: offer.rateKey, supplierHotelCode: offer.hotelCode, supplierRoomCode: offer.roomCode
+  }, sessionSecret());
+  return {
+    source: "supplier" as const,
+    quoteId,
+    hotel: offer.hotel,
+    room: offer.room,
+    board: offer.board,
+    cancellationPolicy: offer.cancellationPolicy,
+    checkIn: ctx.stay.checkIn, checkOut: ctx.stay.checkOut, rooms: ctx.stay.rooms,
+    adults: ctx.stay.adults, children: ctx.stay.children,
+    nights: offer.nights.map(night => ({ date: night.date, price: formatMinor(night.priceMinor, 2) })),
+    total: formatMinor(offer.totalMinor, 2),
+    currency: "EUR",
+    recheck: offer.recheck
+  };
+}
+
+app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin"), async (req: AuthedRequest, res, next) => {
   try {
     const errors: FieldErrors = {};
     const stay = validateStay(req.body, errors);
@@ -336,7 +376,13 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     if (nat.missing) return res.status(400).json({ error: "NATIONALITY_REQUIRED" });
     if (!stay || !nat.nationalities) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
     const nationalities = nat.nationalities;
-    const agencyId = req.auth!.agencyId!;
+    // S4-016: only the platform operator may search someone else's inventory and add supplier TEST offers.
+    const operator = req.auth!.role === "system_admin";
+    const requestedScope = req.body?.agencyId;
+    if (!operator && !req.auth!.agencyId) return res.status(403).json({ error: "AGENCY_CONTEXT_REQUIRED" });
+    const agencyId: string | null = operator
+      ? (typeof requestedScope === "string" && requestedScope ? requestedScope : null)
+      : req.auth!.agencyId!;
     const occupancy = { adults: stay.adults, children: stay.children, childAges: stay.childAges };
     const requestedPayment = req.body?.paymentCurrency;
     if (requestedPayment !== undefined && (typeof requestedPayment !== "string" || !(await activeCurrency(pool, requestedPayment))))
@@ -344,8 +390,29 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     const profile = process.env.SEARCH_PROFILE === "1";
     const timings: Record<string, number> = {};
     const profileStart = performance.now();
+    // Started before the inventory query so a slow supplier never delays our own results (S4-016).
+    const supplierAsked = operator && req.body?.supplier_test === "hotelbeds";
+    const supplierSearch = supplierAsked
+      ? searchHotelbedsOffers({
+          client: currentHotelbedsClient(),
+          input: {
+            checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms,
+            adults: stay.adults, children: stay.children, childAges: stay.childAges, nationalities,
+            destinationCode: typeof req.body?.supplierDestination === "string" && req.body.supplierDestination
+              ? req.body.supplierDestination : "PMI"
+          },
+          timeoutMs: HOTELBEDS_SEARCH_TIMEOUT_MS,
+          markupPercent: await supplierMarkupPercent(pool),
+          audit: { actorId: req.auth!.sub, agencyId }
+        })
+      : null;
     const [rows, fx] = await Promise.all([
-      (async () => { const t = performance.now(); const value = await loadCandidates(pool, agencyId, stay.checkIn, stay.checkOut, stay.rooms); timings.db = performance.now() - t; return value; })(),
+      (async () => {
+        const t = performance.now();
+        const value = agencyId ? await loadCandidates(pool, agencyId, stay.checkIn, stay.checkOut, stay.rooms) : [];
+        timings.db = performance.now() - t;
+        return value;
+      })(),
       (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })()
     ]);
     const payment = requestedPayment ? await activeCurrency(pool, requestedPayment) : null;
@@ -411,7 +478,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
       const matches = eligibilityOf.get(w.ratePlanId)!.matches;
       const signStart = performance.now();
       const quoteId = signQuote({
-          agencyId, ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
+          agencyId: agencyId ?? "", ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
           ruleIds: matches.map(m => m.ruleId), totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
           paymentFxRateId: payFx.historyId
@@ -437,7 +504,13 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     timings.json = performance.now() - serializationStart - signingMs;
     timings.total = performance.now() - profileStart;
     if (profile) console.info("SEARCH_PROFILE", JSON.stringify({ ...timings, candidates: rows.length, winnerCount: winners.length, returned: results.length }));
-    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });
+    // Supplier offers are appended after our own winners; a skipped supplier only means no extra rows.
+    const supplier = supplierSearch ? await supplierSearch : null;
+    const supplierResults = supplier?.offers.map(offer => supplierOfferJson(offer, { agencyId, stay, nationalities })) ?? [];
+    res.json({
+      results: [...results, ...supplierResults],
+      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length }
+    });
   } catch (error) { next(error); }
 });
 

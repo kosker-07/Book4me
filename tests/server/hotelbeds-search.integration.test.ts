@@ -138,6 +138,11 @@ const waitFor = async (predicate: () => boolean, ms: number, step = 40) => {
 
 const ownTotals = (body: any) => (body.results as any[]).map((item) => item.total).sort();
 const supplierOffers = (body: any) => (body.results as any[]).filter((item) => item.source === "supplier");
+/** quoteId is signed per request (random token), so "same response" is compared without it. */
+const bareResults = (body: any) => ({
+  results: (body.results as any[]).map(({ quoteId: _quoteId, ...rest }) => rest),
+  pagination: body.pagination
+});
 
 before(async () => {
   if (skip) return;
@@ -287,7 +292,7 @@ test("S4-016-3 a supplier that never answers is skipped at 3 s, own results are 
   assert.equal(r.status, 200, r.raw);
   assert.ok(elapsed >= 2_800, "the adapter waits for its own 3 s cap, took " + elapsed + " ms");
   assert.ok(elapsed < 6_000, "the search is never stalled past the cap, took " + elapsed + " ms");
-  assert.deepEqual(r.body.results, baseline.body.results, "own results are byte-identical to the run without the toggle");
+  assert.deepEqual(bareResults(r.body), bareResults(baseline.body), "own results are identical to the run without the toggle, apart from the per-request quote token");
 
   const { rows } = await db.query(
     "SELECT action, entity_type, entity_id, after FROM audit_logs WHERE action = 'supplier.hotelbeds.search_timeout' ORDER BY created_at DESC LIMIT 1");
@@ -303,7 +308,7 @@ test("S4-016-4 a supplier error is swallowed: own results complete, no supplier 
   const baseline = await request("POST", PATH, operator, searchBody({ agencyId: scopeId() }));
   const r = await request("POST", PATH, operator, searchBody({ agencyId: scopeId(), supplier_test: "hotelbeds" }));
   assert.equal(r.status, 200, r.raw);
-  assert.deepEqual(r.body.results, baseline.body.results);
+  assert.deepEqual(bareResults(r.body), bareResults(baseline.body));
   assert.equal(supplierOffers(r.body).length, 0);
   assert.ok(!/hotelbeds|HTTP 503|UNAVAILABLE/i.test(r.raw), "supplier internals never reach the client");
 
@@ -361,7 +366,7 @@ test("S4-016-8 a non-operator gets exactly the response of the same request with
   const plain = await request("POST", PATH, subUser, searchBody());
   const withToggle = await request("POST", PATH, subUser, searchBody({ supplier_test: "hotelbeds" }));
   assert.equal(withToggle.status, 200, withToggle.raw);
-  assert.equal(withToggle.raw, plain.raw, "the toggle changes nothing for a sub-agency user");
+  assert.deepEqual(bareResults(withToggle.body), bareResults(plain.body), "the toggle changes nothing for a sub-agency user, apart from the per-request quote token");
   assert.equal(supplierOffers(withToggle.body).length, 0);
   assert.equal(calls.length, 0, "Hotelbeds is never queried for a non-operator");
   assert.deepEqual(ownTotals(withToggle.body), ["200.00"]);
