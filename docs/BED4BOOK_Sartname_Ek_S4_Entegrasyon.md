@@ -1,6 +1,6 @@
 # BED4BOOK — Şartname Eki S4: Entegrasyon (Giriş ve Çıkış API'si)
 
-**Durum:** Owner kararı, 18 Kasım 2026. Bağlayıcı şartname (R1). 11 Kasım kararı geçerlidir: dış bağlantı henüz kurulmaz ama sistem ona hazır inşa edilir. İlk tedarikçi ve ilk API müşterisi ticari anlaşma netleşince seçilir; o zamana kadar yalnız ortak katman ve test tedarikçisi (mock) yapılır.
+**Durum:** Owner kararı, 18 Kasım 2026. Bağlayıcı şartname (R1). 11 Kasım kararı geçerlidir: dış bağlantı henüz kurulmaz ama sistem ona hazır inşa edilir. İlk tedarikçi ve ilk API müşterisi ticari anlaşma netleşince seçilir; o zamana kadar yalnız ortak katman ve test tedarikçisi (mock) yapılır. **Ek (owner kararı, 20 Kasım 2026):** Hotelbeds test ortamına (api.test.hotelbeds.com) staging'den bağlantı serbesttir — bkz. S4.14. Canlı Hotelbeds bağlantısı ve canlı rezervasyon yine ticari anlaşma ve owner onayı gerektirir.
 
 ## S4.1 Genel ilkeler
 - Dış sistemler bizim veri modelimizi değiştirmez; her bağlantı bir **adapter** üzerinden bizim modele çevrilir.
@@ -102,3 +102,21 @@
 - **S4-021** önbellek yalnız analizle seçilen (bölgede en çok satan/aranan) otel-tarihler için en iyi fiyatı tutar; seçilmeyen otel canlı sorgulanır; popüler kayıt daha sık yenilenir.
 - **S4-022** önbellekten gelen fiyat rezervasyon öncesi canlı doğrulanır; fark varsa onaysız rezervasyon yapılmaz.
 - **S4-023** teklif kuru sabitlenir; teklif süresi içinde kur değişse de rezervasyon teklif fiyatıyla yapılır, süre dolunca yeniden fiyatlanır.
+
+## S4.14 Hotelbeds test bağlantısı (owner kararı, 20 Kasım 2026)
+- Yalnız staging ve yalnız Hotelbeds **test** ortamı. Kimlik bilgileri Railway staging değişkenlerinde: `HOTELBEDS_API_KEY`, `HOTELBEDS_SECRET`; repoya, loga, ekrana yazılmaz.
+- İmza: `X-Signature` = SHA-256 hex (apiKey + secret + Unix saniye), `Api-key` başlığıyla birlikte.
+- Akış Hotelbeds best practice'e uyar: tek arama → yalnız `rateType = RECHECK` ise tek CheckRate (bir rateKey) → tek rezervasyon. rateKey ayrıştırılmaz, alındığı gibi saklanır.
+- Rezervasyon bekleme süresi tedarikçiye karşı en az 60 sn; müşteriye 15 sn içinde "onaylandı" veya "işleniyor + takip no" döner. Zaman aşımında rezervasyon tekrar gönderilmez; `clientReference` ile sorgulanır.
+- Sonuçlar yalnız operatöre görünür; acentelere satışa açılmaz. Her test rezervasyonu iptal edilir. Test ortamında otel eşleştirmesi yapılmaz.
+- Voucher'da tedarikçi satırı tedarikçi bazında bir ayardır (white-label izni sözleşmeye bağlı).
+- mTLS sertifikası ayrı adımdır (anahtar sertifikaya bağlanınca 14 gün sonra zorunlu olur).
+
+### Kabul testleri (S4.14)
+- **S4-024** imza sabit saat vektörüyle doğru üretilir; anahtar/secret hiçbir log, hata veya ekranda görünmez.
+- **S4-026** RECHECK oran → tam bir CheckRate; BOOKABLE → hiç; rezervasyon yalnız 200 CheckRate sonrası.
+- **S4-027** rateKey bayt bayt aynı saklanır ve gönderilir.
+- **S4-028** rezervasyonda zaman aşımı → `SUPPLIER_UNKNOWN`, tekrar gönderim yok; `clientReference` sorgusu bulursa `CONFIRMED`.
+- **S4-029** sorgu bulamazsa `FAILED` + operatör kuyruğu; defter kaydı açılmaz.
+- **S4-048** test ortamında uçtan uca: status → arama → (gerekirse) CheckRate → rezervasyon → iptal başarılı; çağrılar loglanır.
+
