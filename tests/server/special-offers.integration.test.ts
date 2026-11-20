@@ -88,6 +88,10 @@ describe("special offers", { skip: !databaseUrl }, () => {
       assert.deepEqual(listed.body.items[0][key], value, key);
     }
 
+    // Removing the only linked room must not turn a scoped offer into a hotel-wide offer.
+    const roomDeletion = await request(`/api/admin/rooms/${owner.roomId}`, owner.token, "DELETE");
+    assert.equal(roomDeletion.status, 409);
+
     const updated = await request(offer(id), owner.token, "PATCH", { pct: 100, roomIds: [], active: false });
     assert.equal(updated.status, 200);
     const afterUpdate = await request(hotelOffers(owner.hotelId), owner.token);
