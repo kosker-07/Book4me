@@ -1160,23 +1160,23 @@
    ]
   ]
  },
- {
-  "id": "M71",
-  "what": "Credit reject approves the booking instead (ledger posts before approval)",
-  "expect": [
-   "S1-034a"
-  ],
-  "tests": [
-   "tests/server/dmc-credit.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/app.ts",
-    "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
-    "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
-   ]
+{
+ "id": "M71",
+ "what": "Credit reject approves the booking instead (ledger posts before approval)",
+ "expect": [
+  "S1-034a"
+ ],
+ "tests": [
+  "tests/server/dmc-credit.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
+   "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
   ]
- },
+ ]
+},
  {
   "id": "M74",
   "what": "S1.11 master agency scope no longer includes its sub-agencies",
@@ -1312,7 +1312,8 @@
     "      WHERE false AND l.entity_type = 'booking' AND l.entity_id = $1::text"
    ]
   ]
- },
+ }
+,
  {
   "id": "M82",
   "what": "Candidate search drifts from the J13d EXPLAIN diagnostic: loadCandidates appends a trailing space to LOAD_CANDIDATES_SQL, so the profiled text is no longer the product's query text",
@@ -1346,7 +1347,8 @@
     "    // (mutant) M87: the incremental lastUpdateTime cursor is no longer sent"
    ]
   ]
- },
+ }
+,
  {
   "id": "M88",
   "what": "The 24 h auto-cancel cutoff becomes 48 h: a forgotten Hotelbeds test booking stays live at the supplier for a second night",
@@ -1364,21 +1366,38 @@
    ]
   ]
  },
- {
-  "id": "M93",
-  "what": "The owner-only approval check always passes: a back-office user can approve a loss-making action",
-  "expect": [
-   "S1-204"
-  ],
-  "tests": [
-   "tests/server/ai-ma1.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/approvals.ts",
-    "  if (!approval.owner_only) return true;",
-    "  if (true) return true; // (mutant) M93: owner-only guard removed"
-   ]
+{
+ "id": "M93",
+ "what": "The owner-only approval check always passes: a back-office user can approve a loss-making action",
+ "expect": [
+  "S1-204"
+ ],
+ "tests": [
+  "tests/server/ai-ma1.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/approvals.ts",
+   "  if (!approval.owner_only) return true;",
+   "  if (true) return true; // (mutant) M93: owner-only guard removed"
   ]
- }
+ ]
+},
+{
+ "id": "M95",
+ "what": "Query-log read loses its operator-only guard: a DMC or sub-agency token reads the system-wide search log",
+ "expect": [
+  "S4-017-6"
+ ],
+ "tests": [
+  "tests/server/query-log.test.ts"
+ ],
+ "edits": [
+  [
+   "server/query-log.ts",
+   "queryLogRouter.get(\"/api/admin/query-log\", authenticate, roles(\"system_admin\"), h(async (req, res) => {",
+   "queryLogRouter.get(\"/api/admin/query-log\", authenticate, h(async (req, res) => {"
+  ]
+ ]
+}
 ]
