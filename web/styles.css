@@ -404,3 +404,7 @@ body.department-session .b4b-nav-link{display:none}
 .department-agent:focus-visible { outline: 2px solid #ff5966; outline-offset: 2px; }
 .ai-chat-drawer .ai-prompt-chips { flex-wrap: wrap; margin-bottom: 8px; }
 .ai-chat-drawer .ai-prompt-chips button { white-space: normal; }
+
+.query-log-checkbox{flex-direction:row;align-items:center}
+.query-log-checkbox input{width:1rem;min-height:1rem;accent-color:var(--red)}
+.query-log-table th,.query-log-table td{text-align:start;white-space:nowrap}

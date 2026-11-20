@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -44,8 +44,10 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function openApp(t, role, search = "") {
-  const context = await browser.newContext({ locale: "en-US" });
+async function openApp(t, role, search = "", options = {}) {
+  const { theme, ...contextOptions } = options;
+  const context = await browser.newContext({ locale: "en-US", ...contextOptions });
+  if (theme) await context.addInitScript((value) => localStorage.setItem("b4b-theme", value), theme);
   t.after(() => context.close());
   const page = await context.newPage();
   page.setDefaultTimeout(3500);
@@ -65,6 +67,10 @@ async function openApp(t, role, search = "") {
     if (path === "/api/admin/query-log") {
       requests.push(url.searchParams);
       if (role !== "system_admin") return route.fulfill({ status: 403, json: { error: "forbidden" } });
+      const from = url.searchParams.get("from");
+      const to = url.searchParams.get("to");
+      if (from && to && from > to) return route.fulfill({ status: 400, json: { error: "INVALID_QUERY_LOG_FILTER" } });
+      if (from === "2026-11-21") return route.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0 } });
       const offset = Number(url.searchParams.get("offset"));
       const filtered = url.searchParams.get("zeroResult") === "true";
       const items = offset === 50 ? [nextRow] : filtered ? [zeroRow] : [zeroRow, bookedRow];
@@ -150,4 +156,49 @@ for (const role of ["master_agency", "sub_agency", "back_office"]) {
     assert.equal(await page.getByTestId("nav-query-log").count(), 0);
     assert.equal(requests.length, 0);
   });
+}
+
+test("query log reports invalid filters and shows an empty result after correction", async (t) => {
+  const { page } = await openApp(t, "system_admin", "?page=query-log");
+  await page.getByText("SUPPLIER_TIMEOUT", { exact: true }).waitFor();
+  await page.locator('input[name="from"]').fill("2026-11-21");
+  await page.locator('input[name="to"]').fill("2026-11-20");
+  const apply = page.getByRole("button", { name: "Apply filters" });
+  await apply.click();
+  await page.getByText("Invalid filters. Check the date range and try again.").waitFor();
+  await page.locator('input[name="to"]').fill("2026-11-22");
+  await apply.click();
+  await page.getByText("No queries match these filters.").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Next", exact: true }).count(), 0);
+});
+
+for (const [locale, direction, title] of [
+  ["tr-TR", "ltr", "Sorgu kayıtları"],
+  ["ar", "rtl", "سجل الاستعلامات"],
+  ["ru", "ltr", "Журнал запросов"],
+]) {
+  test("query log is localized in " + locale, async (t) => {
+    const { page } = await openApp(t, "system_admin", "?page=query-log", { locale });
+    await page.getByRole("heading", { name: title, exact: true }).waitFor();
+    await page.getByRole("table").waitFor();
+    assert.equal(await page.locator("html").getAttribute("dir"), direction);
+  });
+}
+
+for (const width of [1440, 390]) {
+  for (const theme of ["light", "dark"]) {
+    test("query log fits " + width + "px in " + theme + " mode", async (t) => {
+      const { page } = await openApp(t, "system_admin", "?page=query-log", {
+        theme, viewport: { width, height: 844 },
+      });
+      await page.getByRole("table").waitFor();
+      assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      const directory = process.env.QUERY_LOG_SCREENSHOTS;
+      if (directory) {
+        await mkdir(directory, { recursive: true });
+        await page.screenshot({ path: resolve(directory, theme + "-" + width + ".png"), fullPage: true });
+      }
+    });
+  }
 }
