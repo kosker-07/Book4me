@@ -18,7 +18,9 @@ on:
     - cron: '0 23 * * *' # nightly full sweep + perf, 02:00 TRT, on the owner's self-hosted runner (18 Nov)
   workflow_dispatch: {} # manual full sweep (CI-3)
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # CI-8: `labeled` lets the `mutation` label start an exact-head run. Every job below skips a
+    # label event unless the added label is `mutation`, so other labels start nothing.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - "server/**"
       - "tests/server/**"
@@ -30,7 +32,9 @@ on:
       - ".github/workflows/bed4book-v1-server.yml"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # CI-8: a `labeled` run gets its own group, so starting the affected-mutation run cancels no other
+  # check for the PR, and a later push does not cancel the mutation run. Normal pushes still coalesce.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && format('-{0}', github.event.label.name) || '' }}
   cancel-in-progress: true
 
 # GitHub-hosted runners and production (Railway) run in UTC; the self-hosted laptop is Europe/Istanbul.
@@ -39,6 +43,9 @@ env:
 
 jobs:
   server:
+    # CI-8: a label event runs the full server job only for the `mutation` label; every other label
+    # starts nothing. Push, schedule and dispatch are unchanged.
+    if: github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'mutation'
     timeout-minutes: 35
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     services:
@@ -205,7 +212,8 @@ jobs:
     timeout-minutes: 35
     # CI-6 (owner order v2 §6): the plan only feeds the mutation job, so it follows the same event gate.
     # PRs without the `mutation` label skip it; the contract tests now run in the server job.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation'))
+    # CI-8: a `labeled` event counts only when the added label is `mutation`; other labels start nothing.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name == 'mutation') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'mutation'))))
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
@@ -246,7 +254,8 @@ jobs:
     # CI-4 (owner order 18 Nov 23:06): mutation is too heavy for every push/PR (a full sweep locks the self-hosted runners).
     # CI-5: shard count is now ceil(affected/6), so each shard finishes inside the 45-min cap.
     # It now runs nightly (schedule), on manual dispatch, or on a PR that carries the label `mutation`.
-    if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation')))
+    # CI-8: only the `mutation` label itself starts a labelled run; any other added label starts nothing.
+    if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name == 'mutation') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'mutation')))))
     needs: [server, mutation-plan]
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     strategy:
@@ -315,7 +324,8 @@ jobs:
 
   mutation-final:
     timeout-minutes: 35
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation')))
+    # CI-8: the final job follows the same gate — only the `mutation` label starts a labelled run.
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name == 'mutation') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'mutation')))))
     needs: [server, mutation-plan, mutation]
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     steps:
