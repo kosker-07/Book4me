@@ -59,6 +59,9 @@ async function nav(p, id) {
     const menu = p.locator("#menuToggle");
     if (await menu.isVisible()) await menu.click();
   }
+  const collapsedGroup = p.locator("details.nav-department:not([open])").filter({ has: target });
+  const summary = collapsedGroup.locator("summary");
+  if (await summary.count()) await summary.click();
   await target.click();
 }
 // Admin session: operator screens. Search is an agency-only menu (navAgency), so it is audited below as a sub-agency user.

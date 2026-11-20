@@ -60,6 +60,7 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   assert.match((await icon.getAttribute("src")) || "", /ai-icon-full-512\.png$/);
   assert.equal(await icon.getAttribute("width"), "64", "approved full icon source must be used");
   assert.equal((await ai.innerText()).trim(), "", "AI control must be icon-only");
+  await page.getByTestId("nav-department-reservations").locator("summary").click();
   await page.getByTestId("nav-search").click();
   await page.waitForLoadState("networkidle");
 
@@ -81,6 +82,7 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
 await run("S1-160b max 5 rooms", { viewport: { width: 1440, height: 900 } }, async page => {
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
+  await page.getByTestId("nav-department-reservations").locator("summary").click();
   await page.getByTestId("nav-search").click();
   await page.getByRole("tab", { name: "Paketler" }).click();
   const addBtn = page.getByTestId("add-room");
