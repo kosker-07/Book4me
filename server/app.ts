@@ -12,6 +12,7 @@ import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
+import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
 import { passwordResetRouter } from "./password-reset-routes";
@@ -189,6 +190,7 @@ app.use(passwordResetRouter);
 app.use(supportRouter);
 app.use(totpRouter);
 app.use(auditReadRouter);
+app.use(queryLogRouter);
 app.use(adminRouter);
 app.use(contractRouter);
 app.use(contractImportRouter);
@@ -378,7 +380,24 @@ function supplierOfferJson(offer: SupplierOfferView, ctx: { agencyId: string | n
   };
 }
 
+type ShownPrice = { minor: number; digits: number; currency: string; eurPerUnit: string };
+/** Min/max of the prices actually shown to the buyer. Mixed currencies are compared in EUR. */
+function shownPriceRange(shown: ShownPrice[]): { min: string | null; max: string | null; currency: string | null } {
+  if (!shown.length) return { min: null, max: null, currency: null };
+  const currencies = new Set(shown.map(s => s.currency));
+  if (currencies.size === 1)
+    return { min: formatMinor(Math.min(...shown.map(s => s.minor)), shown[0]!.digits),
+             max: formatMinor(Math.max(...shown.map(s => s.minor)), shown[0]!.digits), currency: shown[0]!.currency };
+  const eur = shown.map(s => convertMinor(s.minor, s.digits, s.eurPerUnit, 2, 1));
+  return { min: formatMinor(Math.min(...eur), 2), max: formatMinor(Math.max(...eur), 2), currency: "EUR" };
+}
+
 app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin"), async (req: AuthedRequest, res, next) => {
+  const logId = randomUUID();
+  const logStartedAt = performance.now();
+  const logActorKind = actorKindOf(req.auth!.role);
+  const logAgencyId = req.auth!.agencyId ?? null;
+  let logStay: { checkIn: string; checkOut: string; rooms: number; adults: number; children: number } | null = null;
   try {
     const errors: FieldErrors = {};
     const stay = validateStay(req.body, errors);
@@ -396,6 +415,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const agencyId: string | null = operator
       ? (typeof requestedScope === "string" && requestedScope ? requestedScope : null)
       : req.auth!.agencyId!;
+    logStay = { checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms, adults: stay.adults, children: stay.children };
     const occupancy = { adults: stay.adults, children: stay.children, childAges: stay.childAges };
     const requestedPayment = req.body?.paymentCurrency;
     if (requestedPayment !== undefined && (typeof requestedPayment !== "string" || !(await activeCurrency(pool, requestedPayment))))
@@ -483,10 +503,12 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const start = (page - 1) * limit;
     const serializationStart = performance.now();
     let signingMs = 0;
+    const shown: ShownPrice[] = [];
     const results = filteredWinners.slice(start, start + limit).map(w => {
       const row = byRatePlan.get(w.ratePlanId)!, digits = row.minor_units, contractFx = fx.get(w.currency)!;
       const pay = payment ?? { code: w.currency, minorUnits: digits };
       const payFx = fx.get(pay.code)!;
+      shown.push({ minor: w.totalMinor, digits, currency: w.currency, eurPerUnit: contractFx.eurPerUnit });
       const paymentAmountMinor = pay.code === w.currency ? w.totalMinor
         : convertMinor(w.totalMinor, digits, contractFx.eurPerUnit, pay.minorUnits, payFx.eurPerUnit);
       const matches = eligibilityOf.get(w.ratePlanId)!.matches;
@@ -495,7 +517,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           agencyId: agencyId ?? "", ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
           ruleIds: matches.map(m => m.ruleId), totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
-          paymentFxRateId: payFx.historyId
+          paymentFxRateId: payFx.historyId, searchId: logId
         }, sessionSecret());
       signingMs += performance.now() - signStart;
       return {
@@ -521,11 +543,27 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     // Supplier offers are appended after our own winners; a skipped supplier only means no extra rows.
     const supplier = supplierSearch ? await supplierSearch : null;
     const supplierResults = supplier?.offers.map(offer => supplierOfferJson(offer, { agencyId, stay, nationalities })) ?? [];
-    res.json({
-      results: [...results, ...supplierResults],
-      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length }
+    const priceRange = shownPriceRange(shown);
+    recordQueryLog({
+      id: logId, actorKind: logActorKind, agencyId: logAgencyId,
+      checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms, adults: stay.adults, children: stay.children,
+      nationalities, resultCount: filteredWinners.length, zeroResult: filteredWinners.length === 0,
+      minSellPrice: priceRange.min, maxSellPrice: priceRange.max, sellCurrency: priceRange.currency,
+      durationMs: Math.round(performance.now() - logStartedAt), errorCode: null
     });
-  } catch (error) { next(error); }
+    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });
+  } catch (error) {
+    recordQueryLog({
+      id: logId, actorKind: logActorKind, agencyId: logAgencyId,
+      checkIn: logStay?.checkIn ?? null, checkOut: logStay?.checkOut ?? null,
+      rooms: logStay?.rooms ?? null, adults: logStay?.adults ?? null, children: logStay?.children ?? null,
+      nationalities: [], resultCount: 0, zeroResult: false,
+      minSellPrice: null, maxSellPrice: null, sellCurrency: null,
+      durationMs: Math.round(performance.now() - logStartedAt),
+      errorCode: (error as any)?.status ? String((error as any).message) : "INTERNAL_ERROR"
+    });
+    next(error);
+  }
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -814,6 +852,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       return { status: 201, body: response };
     }, agencyId);
     res.status(result.status).json(result.body);
+    if (q.searchId) linkQueryLogBooking(q.searchId, result.body.id);
   } catch (error) { next(error); }
 });
 
