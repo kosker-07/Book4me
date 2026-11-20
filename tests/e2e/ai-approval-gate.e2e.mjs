@@ -20,10 +20,14 @@ const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 
 const signIn = async (page, email, password) => {
-  await page.goto(BASE + "/app/");
+  await page.goto(BASE + "/app/", { waitUntil: "networkidle" });
   await page.getByTestId("login-email").fill(email);
   await page.getByTestId("login-password").fill(password);
-  await page.getByTestId("login-submit").click();
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url() === BASE + "/api/auth/login" && r.request().method() === "POST"),
+    page.getByTestId("login-submit").click(),
+  ]);
+  assert.ok(response.ok(), `sign-in for ${email} returned HTTP ${response.status()}`);
   await page.locator("#app").waitFor({ state: "visible" });
   await page.waitForLoadState("networkidle");
 };
