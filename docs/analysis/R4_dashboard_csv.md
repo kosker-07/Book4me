@@ -388,7 +388,7 @@ None block the build; each states the default R4 is written against.
    fixture or injecting a smaller limit. Which does Claude allow, or is the 413 path explicitly out of
    S1-114?
 
-## Verification of this step
+## Verification of the branch
 
 Docs only. `docs/` is not compiled by the build and no test reads this file, so the build and test gates are
 unaffected. Every symbol, line number and file name cited in steps 3a and 3b was re-read from the working
@@ -397,3 +397,8 @@ tree at `6385ef8`: `server/report-routes.ts` (whole file), `server/permissions.t
 `001`/`002`/`004`/`073`/`078`/`080`, `docs/BED4BOOK_IS_PLANI.md:22,24`,
 `docs/analysis/O5_admin_gate.md:344`, and the `tests/e2e/` harness list. No product code touched —
 `server/`, `web/`, `src/` unchanged. `docs/CODEMAP.md` was read only and never regenerated.
+
+Whole-branch evidence for the reviewer: against the merge-base `b8053b5` the branch changes exactly one
+path, `docs/analysis/R4_dashboard_csv.md` (`git diff --name-status`), added, no deletions elsewhere. Base is
+`claude/clever-thompson-awnwcc`; the base may advance during review, and this analysis cites base symbols as
+of `b8053b5`.
