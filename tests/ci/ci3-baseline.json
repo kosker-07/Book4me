@@ -1330,5 +1330,22 @@
     "  const result = await db.query(LOAD_CANDIDATES_SQL + \" \", [agencyId, checkIn, checkOut, rooms, nights]);"
    ]
   ]
+ },
+ {
+  "id": "M87",
+  "what": "Content sync drops the incremental lastUpdateTime cursor: every run asks for the full catalogue, so the second run no longer requests only updates",
+  "expect": [
+   "S4.5-3"
+  ],
+  "tests": [
+   "tests/server/hotelbeds-content-sync.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/hotelbeds/content-sync.ts",
+    "    if (lastUpdateTime) params.set(\"lastUpdateTime\", lastUpdateTime);",
+    "    // (mutant) M87: the incremental lastUpdateTime cursor is no longer sent"
+   ]
+  ]
  }
 ]
