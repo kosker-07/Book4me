@@ -77,3 +77,18 @@ test("S1-112n-b/c records the edit and gives the owning DMC an authorless histor
   assert.ok(change);
   assert.equal(Object.hasOwn(change, "actor_id"), false);
 });
+
+test("S1-112n concurrent edits preserve a continuous audit history", { skip }, async () => {
+  const notes = ["Concurrent edit A", "Concurrent edit B"];
+  const prior = (await (await detail(operator)).json()).operation_note;
+  const count = (await audits()).length;
+  const responses = await Promise.all(notes.map(note => patch(operator, note)));
+  for (const response of responses) assert.equal(response.status, 200, await response.text());
+
+  const changes = (await audits()).slice(count);
+  assert.equal(changes.length, 2);
+  assert.deepEqual(changes.map(change => change.after.operation_note).sort(), notes);
+  assert.equal(changes[0].before.operation_note, prior);
+  assert.equal(changes[1].before.operation_note, changes[0].after.operation_note);
+  assert.equal((await (await detail(operator)).json()).operation_note, changes[1].after.operation_note);
+});

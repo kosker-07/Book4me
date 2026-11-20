@@ -39,7 +39,7 @@ import { renderVoucher } from "./voucher";
 import { renderProforma } from "./proforma";
 import { docLangOf } from "./documents-i18n";
 import { LOGIN_WINDOW_MINUTES, loginThrottled, parseTrustProxy } from "./login-guard";
-import { requestContext } from "./context";
+import { currentContext, requestContext } from "./context";
 import { supportRouter, trackSupportRequest } from "./support-mode";
 import { INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
@@ -1045,28 +1045,49 @@ app.patch("/api/backoffice/bookings/:id/note", ...backoffice, async (req: Authed
   try {
     const bookingId = uuidParam(req, "BOOKING_NOT_FOUND");
     const scope = backofficeScope(req);
-    const result = await withTransaction(async client => {
-      const current = (await client.query(
-        `SELECT b.agency_id, b.operation_note FROM bookings b
-          WHERE b.id = $1 AND ${withParamIndex(scope.sql, 2)} FOR UPDATE OF b`,
-        [bookingId, ...scope.params])).rows[0];
-      if (!current) throw httpError(404, "BOOKING_NOT_FOUND");
+    const input = req.body?.note;
+    const note = typeof input === "string" ? input.trim() : null;
+    const noteError = note === null ? "INVALID_NOTE" : [...note].length > 2000 ? "NOTE_TOO_LONG" : null;
+    if (!isPlatformWide(req.auth!.role) || noteError) {
+      const visible = await pool.query(
+        `SELECT 1 FROM bookings b WHERE b.id = $1 AND ${withParamIndex(scope.sql, 2)}`,
+        [bookingId, ...scope.params]);
+      if (!visible.rowCount) throw httpError(404, "BOOKING_NOT_FOUND");
       if (!isPlatformWide(req.auth!.role)) throw httpError(403, "FORBIDDEN");
+      throw httpError(400, noteError!);
+    }
 
-      const input = req.body?.note;
-      if (typeof input !== "string") throw httpError(400, "INVALID_NOTE");
-      const note = input.trim();
-      if ([...note].length > 2000) throw httpError(400, "NOTE_TOO_LONG");
-      if (current.operation_note !== note) {
-        await client.query("UPDATE bookings SET operation_note = $2, updated_at = now() WHERE id = $1", [bookingId, note]);
-        await audit(client, req.auth!.sub, current.agency_id, "booking.note_updated", "booking", bookingId, {
-          before: { operation_note: current.operation_note },
-          after: { operation_note: note }
-        });
-      }
-      return { id: bookingId, operation_note: note };
-    });
-    res.json(result);
+    const ctx = currentContext();
+    // A concurrent update can invalidate the previous note in this statement's snapshot.
+    // Retry with a fresh snapshot so the audit entry always records the actual previous note.
+    for (;;) {
+      const { rows: [result] } = await pool.query(
+        `WITH previous AS MATERIALIZED (
+           SELECT b.operation_note FROM bookings b WHERE b.id = $1
+         ), changed AS (
+           UPDATE bookings b SET operation_note = $2, updated_at = now()
+           FROM previous
+           WHERE b.id = $1
+             AND b.operation_note IS NOT DISTINCT FROM previous.operation_note
+             AND b.operation_note IS DISTINCT FROM $2
+           RETURNING b.id, b.agency_id, previous.operation_note AS before_note, b.operation_note
+         ), history AS (
+           INSERT INTO audit_logs
+             (actor_id, agency_id, action, entity_type, entity_id, target_agency_id, before, after, ip, user_agent, request_id)
+           SELECT $3, CASE WHEN $4::uuid IS NULL THEN agency_id END, 'booking.note_updated', 'booking', id, $4,
+                  jsonb_build_object('operation_note', before_note),
+                  jsonb_build_object('operation_note', operation_note), $5, $6, $7
+           FROM changed
+         )
+         SELECT previous.operation_note IS NOT DISTINCT FROM $2 AS unchanged,
+                EXISTS (SELECT 1 FROM changed) AS applied
+         FROM previous`,
+        [bookingId, note, req.auth!.sub, ctx?.supportTenantId ?? null,
+          ctx?.ip ?? null, ctx?.userAgent ?? null, ctx?.requestId ?? null]);
+      if (!result) throw httpError(404, "BOOKING_NOT_FOUND");
+      if (result.applied || result.unchanged) break;
+    }
+    res.json({ id: bookingId, operation_note: note });
   } catch (error) { next(error); }
 });
 
