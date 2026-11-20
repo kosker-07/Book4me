@@ -1151,7 +1151,60 @@ function packagesPanel() {
         "Paket arama servisi bağlı değil. Sonuç uydurulmaz.";
   });
   renderRooms();
-  panel.append(strip, form, packageRules(), packageResults(form));
+  const results = packageResults();
+  const filters = results.querySelector("aside");
+  const searchRow = document.createElement("div");
+  searchRow.className = "pkg-search-row";
+  if (filters) searchRow.append(form, filters);
+  else searchRow.append(form);
+  panel.append(strip, searchRow, packageRules(), results);
+  return panel;
+}
+
+// #243 Shared compact product shell: UI only until product-specific APIs are available.
+function compactProductPanel(kind, label, fields) {
+  const panel = document.createElement("section");
+  panel.id = "product-" + kind;
+  panel.className = "compact-product-panel hidden";
+  const form = document.createElement("form");
+  form.className = "compact-product-form";
+  form.setAttribute("aria-label", label + " arama");
+  for (const [caption, name, type] of fields) {
+    const control = field(caption, kind + "-" + name, type || "text");
+    form.append(control);
+  }
+  const filters = document.createElement("div");
+  filters.className = "compact-product-filters";
+  filters.setAttribute("aria-label", label + " filtreleri");
+  const filterDefinitions = kind === "transfer"
+    ? [["Araç tipi", "vehicle"], ["Transfer tipi", "transferType"]]
+    : kind === "tours"
+      ? [["Tur tipi", "tourType"], ["Dil", "language"]]
+      : [["Kabin", "cabin"], ["Aktarma", "stops"]];
+  for (const [caption, name] of filterDefinitions) {
+    const select = document.createElement("select");
+    select.name = kind + "-" + name;
+    select.setAttribute("aria-label", caption);
+    select.append(new Option(caption + ": Tümü", ""));
+    filters.append(select);
+  }
+  const searchButton = document.createElement("button");
+  searchButton.type = "submit";
+  searchButton.className = "primary";
+  searchButton.textContent = "Ara";
+  form.append(searchButton);
+  const row = document.createElement("div");
+  row.className = "compact-product-row";
+  row.append(form, filters);
+  const results = document.createElement("div");
+  results.className = "compact-product-results";
+  results.setAttribute("role", "status");
+  results.textContent = label + " araması için bağlı servis bulunmuyor. Sonuç uydurulmaz.";
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    results.textContent = label + " arama servisi henüz bağlı değil. Sonuç uydurulmaz.";
+  });
+  panel.append(row, results);
   return panel;
 }
 function productTabs(hotelPanel) {
@@ -1163,9 +1216,9 @@ function productTabs(hotelPanel) {
   const items = [
     ["hotels", "Oteller", hotelPanel],
     ["packages", "Paketler", packagesPanel()],
-    ["transfer", "Transfer", null],
-    ["tours", "Turlar", null],
-    ["flights", "Uçuşlar", null],
+    ["transfer", "Transfer", compactProductPanel("transfer", "Transfer", [["Alış noktası", "pickup"], ["Bırakış noktası", "dropoff"], ["Tarih", "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
+    ["tours", "Turlar", compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
+    ["flights", "Uçuşlar", compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
   ];
   const built = items.map(([id, label, panel]) => {
     const button = document.createElement("button");
@@ -1248,6 +1301,7 @@ function search() {
       searchRooms.reduce((n, r) => n + r.ages.length, 0) +
       " çocuk";
     renderNats(natRoot);
+    if (typeof syncSummaries === "function") syncSummaries();
   };
   ci.querySelector("input").addEventListener("change", update);
   co.querySelector("input").addEventListener("change", update);
@@ -1332,25 +1386,28 @@ function search() {
     type: "submit",
     testid: "search-submit",
   });
-  form.append(
-    fields,
-    stayInfo,
-    node("h2", "Oda ve misafirler"),
-    add,
-    roomRoot,
-    count,
-    node("h2", "Aile milliyeti"),
-    natRoot,
-    el("div", {
-      cls: "notice",
-      text: "Seçilen milliyet tüm aile için geçerlidir. Yetişkin ve çocuk kapasitesi her oda için ayrı ayrı kontrol edilir.",
-    }),
-    el("div", {
-      cls: "notice",
-      text: "Lokasyon sunucuya gönderilmez; yalnızca API sonuçlarındaki otel adı ve konum metnini filtreler. Acente için ödeme para birimi listesi API üzerinden sunulmadığından seçim gösterilmiyor.",
-    }),
-    submit,
-  );
+  // Keep room occupancy and nationality functional without occupying the full page.
+  const roomDetails = el("details", { cls: "compact-room-details" });
+  const roomSummary = node("summary", "Misafirler ve oda");
+  roomDetails.append(roomSummary, add, roomRoot);
+  const natDetails = el("details", { cls: "compact-nationality-details" });
+  natDetails.append(node("summary", "Milliyet: TR"), natRoot);
+  const compactBar = el("div", { cls: "hotel-search-toolbar" }, [
+    fields, roomDetails, natDetails, submit,
+  ]);
+  form.classList.add("hotel-compact-form");
+  form.append(compactBar, stayInfo, count);
+  const originalUpdate = update;
+  // Summaries reflect the actual search state and remain accessible via details.
+  const syncSummaries = () => {
+    roomSummary.textContent = count.textContent || "Misafirler ve oda";
+    const nationality = natRoot.querySelector("input")?.value?.trim().toUpperCase() || "TR";
+    natDetails.querySelector("summary").textContent = "Milliyet: " + nationality;
+  };
+  const nationalityObserver = () => syncSummaries();
+  natRoot.addEventListener("input", nationalityObserver);
+  roomDetails.addEventListener("toggle", syncSummaries);
+  syncSummaries();
   form.onsubmit = async (e) => {
     e.preventDefault();
     message("");
