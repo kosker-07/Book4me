@@ -8,7 +8,7 @@ try {
  for (const width of [1440, 390]) {
   const page = await browser.newPage({viewport:{width,height:844}});
   const errors=[];
-  page.on("pageerror",e=>errors.push(e.message));
+  page.on("pageerror",e=>errors.push(e.stack || e.message));
   await page.goto(base+"/app/");
   await page.getByTestId("login-email").fill(process.env.ADMIN_EMAIL);
   await page.getByTestId("login-password").fill(process.env.ADMIN_PASSWORD);
