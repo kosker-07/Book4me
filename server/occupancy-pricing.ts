@@ -46,14 +46,15 @@ export function priceForOccupancy(table: OccupancyPrices | null | undefined, adu
   return null;
 }
 
-/** Combination table for a nightly base price: base × coefficient, rounded half-up to whole minor units.
- *  Coefficients are supplied by the caller on every write (they are never stored). */
-export function combinationPrices(baseMinor: number, coefficients: Record<string, number>): { prices: OccupancyPrices; unknown: string[] } {
+/** Combination table for a nightly base price: base × coefficient, rounded half-up to the currency's minor
+ *  unit (`digits` comes from the rate plan's currency). Coefficients are supplied by the caller on every write
+ *  (they are never stored). */
+export function combinationPrices(baseMinor: number, coefficients: Record<string, number>, digits: number): { prices: OccupancyPrices; unknown: string[] } {
   const prices: OccupancyPrices = {};
   const unknown: string[] = [];
   for (const [key, coefficient] of Object.entries(coefficients)) {
     if (!parseOccupancyKey(key)) { unknown.push(key); continue; }
-    prices[key] = Math.round(baseMinor * coefficient) / 100;
+    prices[key] = Math.round(baseMinor * coefficient) / 10 ** digits;
   }
   return { prices, unknown };
 }

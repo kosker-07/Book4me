@@ -341,7 +341,7 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req,
       if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1000) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
     coefficients = recompute as Record<string, number>;
   }
-  const combinations = coefficients ? combinationPrices(parseMinor(price, digits), coefficients) : null;
+  const combinations = coefficients ? combinationPrices(parseMinor(price, digits), coefficients, digits) : null;
   if (combinations?.unknown.length) throw httpError(400, "UNKNOWN_OCCUPANCY", { keys: combinations.unknown });
 
   const ranges: { dateFrom: string; dateTo: string }[] = [{ dateFrom, dateTo }];
