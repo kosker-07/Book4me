@@ -32,10 +32,10 @@ export const pgRunStore = (db: Db): RunStore => ({
         `INSERT INTO ledger_entries(book_owner_id, kind, currency, description) VALUES ($1, $2, 'EUR', $3) RETURNING id`,
         [null, "ai_cost", `AI cost ${model}: ${input} in / ${output} out tokens`])).rows[0];
       if (!entry) return;
-      // The ledger has no cash account: the expense line is debited and the platform revenue line is credited,
-      // so the entry balances while the AI spend still shows as a cost.
+      // AI spend is a cost owed to the provider, not revenue: debit expense, credit ai_provider_payable.
+      // Both are platform-level parties, so the operator book keeps the entry balanced and platform_revenue stays untouched.
       await q("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1, 'expense', NULL, $2, 0)", [entry.id, cost]);
-      await q("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1, 'platform_revenue', NULL, 0, $2)", [entry.id, cost]);
+      await q("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1, 'ai_provider_payable', NULL, 0, $2)", [entry.id, cost]);
     };
     const connect = connectable(db);
     if (!connect) return insert(db.query)();

@@ -3,8 +3,10 @@
 -- in-flight PRs ahead of this one. MA1 therefore takes 091, and its mutation id is M93.
 --  * ledger_entries.kind gains 'ai_cost': the Anthropic spend of every model call is booked on the operator's book
 --    (book_owner_id NULL), never on a DMC's book, so the owner can read one AI cost line.
---  * ledger_lines.party_kind gains 'expense': a platform-level party kind, like platform_revenue, with no agency id.
---    An ai_cost entry debits 'expense' and credits 'platform_revenue', so it stays balanced by the 050 trigger.
+--  * ledger_lines.party_kind gains 'expense' and 'ai_provider_payable' (TECH LEAD decision, 20 Nov 2026, S2 A2):
+--    both are platform-level party kinds, like platform_revenue, and carry no agency id.
+--    An ai_cost entry debits 'expense' and credits 'ai_provider_payable' (cost incurred, owed to the AI provider),
+--    so it stays balanced by the 050 trigger. It never touches platform_revenue: AI spend is not revenue.
 --  * approval_queue.owner_only marks money-out (loss-making) approvals: only the owner (system_admin) may approve.
 ALTER TABLE approval_queue ADD COLUMN IF NOT EXISTS owner_only boolean NOT NULL DEFAULT false;
 
@@ -30,10 +32,10 @@ END $$;
 ALTER TABLE ledger_entries ADD CONSTRAINT ledger_entries_kind_check
   CHECK (kind IN ('booking','reversal','ai_cost'));
 ALTER TABLE ledger_lines ADD CONSTRAINT ledger_lines_party_kind_check
-  CHECK (party_kind IN ('dmc','sub','platform_revenue','expense'));
+  CHECK (party_kind IN ('dmc','sub','platform_revenue','expense','ai_provider_payable'));
 -- Platform-level parties carry no agency id; DMC and sub-agency lines always name their agency.
 ALTER TABLE ledger_lines ADD CONSTRAINT ledger_lines_party_scope_check
-  CHECK (CASE WHEN party_kind IN ('platform_revenue','expense') THEN party_agency_id IS NULL ELSE party_agency_id IS NOT NULL END);
+  CHECK (CASE WHEN party_kind IN ('platform_revenue','expense','ai_provider_payable') THEN party_agency_id IS NULL ELSE party_agency_id IS NOT NULL END);
 
 CREATE INDEX IF NOT EXISTS ledger_entries_ai_cost_idx ON ledger_entries(posted_at DESC) WHERE kind = 'ai_cost';
 CREATE INDEX IF NOT EXISTS approval_queue_owner_only_idx ON approval_queue(owner_only, state) WHERE owner_only;
