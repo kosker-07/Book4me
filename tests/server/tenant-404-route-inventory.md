@@ -20,9 +20,9 @@ Static inventory from base `claude/clever-thompson-awnwcc` (`e5f085beb8074df12e1
 | POST | `/api/agency/bookings/:id/submit` | `server/app.ts:662` | Pending PG execution |
 | POST | `/api/dmc/credit-approvals/:id/approve` | `server/app.ts:720` | Pending PG execution |
 | POST | `/api/dmc/credit-approvals/:id/reject` | `server/app.ts:754` | Pending PG execution |
-| GET | `/api/agency/bookings/:id` | `server/app.ts:829` | Pending PG execution |
+| GET | `/api/agency/bookings/:id` | `server/app.ts:829` | Booking and payment payload covered by the booking tenant sweep |
 | POST | `/api/agency/bookings/:id/cancel` | `server/app.ts:838` | Pending PG execution |
-| GET | `/api/backoffice/bookings/:id` | `server/app.ts:875` | Pending PG execution |
+| GET | `/api/backoffice/bookings/:id` | `server/app.ts:875` | Booking and payment payload covered by the booking tenant sweep |
 | GET | `/api/backoffice/hotels/:id/rooms` | `server/app.ts:898` | Pending PG execution |
 | PATCH | `/api/backoffice/bookings/:id/status` | `server/app.ts:923` | Pending PG execution |
 | GET | `/api/agency/bookings/:id/voucher` | `server/app.ts:973` | Pending PG execution |

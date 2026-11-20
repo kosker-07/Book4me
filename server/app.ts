@@ -119,10 +119,14 @@ app.post("/api/auth/login", async (req, res, next) => {
     if (loginThrottled({ accountAndIp: recent.account_and_ip, ip: recent.ip, account: recent.account }))
       return res.status(429).json({ error: "TOO_MANY_LOGIN_ATTEMPTS" });
     const user = (await pool.query(
-      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, u.totp_enabled, u.force_password_change, a.active AS agency_active
-         FROM users u LEFT JOIN agencies a ON a.id = u.agency_id WHERE lower(u.email) = $1 LIMIT 1`, [email])).rows[0];
+      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, u.totp_enabled, u.force_password_change,
+              a.active AS agency_active, p.active AS parent_agency_active
+         FROM users u LEFT JOIN agencies a ON a.id = u.agency_id
+         LEFT JOIN agencies p ON p.id = a.parent_agency_id WHERE lower(u.email) = $1 LIMIT 1`, [email])).rows[0];
     const passwordOk = verifyPassword(password, user ? user.password_hash : DUMMY_HASH);
-    const allowed = !!user && passwordOk && user.active && (!user.agency_id || user.agency_active);
+    // A sub-agency user is gated by its own agency and by its parent DMC (S1-046: a suspended DMC locks out its children).
+    const allowed = !!user && passwordOk && user.active
+      && (!user.agency_id || (user.agency_active && user.parent_agency_active !== false));
     await pool.query("INSERT INTO login_attempts(email_lower, ip, success) VALUES ($1,$2,$3)", [email, ip, allowed]);
     if (!allowed) return res.status(401).json({ error: "INVALID_CREDENTIALS" });
     // A 2FA-gated login is not complete until the second factor passes: audit the password step only.
@@ -936,6 +940,27 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
   return { ...b, nights, history, guests, priceSnapshot: snapshot };
 }
 
+// Read only after the existing booking scope check succeeds.
+async function bookingPayments(bookingId: string, req: AuthedRequest) {
+  const { role, agencyId } = req.auth!;
+  const platform = isPlatformWide(role);
+  const result = await pool.query(
+    `SELECT e.posted_at AS date, e.kind AS type, e.currency, e.reverses_id IS NOT NULL AS reversal,
+            round(sum(CASE
+              WHEN NOT $2::boolean THEN l.debit - l.credit
+              WHEN e.kind = 'reversal' THEN -l.credit
+              ELSE l.debit END) * power(10::numeric, cur.minor_units))::float8 AS "amountMinor"
+       FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+       JOIN currencies cur ON cur.code = e.currency
+      WHERE e.booking_id = $1 AND (
+        ($2::boolean AND e.book_owner_id IS NULL) OR
+        (NOT $2::boolean AND l.party_agency_id = $3::uuid)
+      )
+      GROUP BY e.id, cur.minor_units
+      ORDER BY e.posted_at, e.kind, e.id`, [bookingId, platform, agencyId]);
+  return result.rows;
+}
+
 // Agency-facing booking detail. The seller's legal name never leaves the platform. On a marketplace sale (the
 // hotel belongs to another DMC than the viewer's) the contract code and name are the seller's own labels and are
 // withheld too, so nothing identifies the seller DMC. Hierarchy columns are internal and never returned.
@@ -974,7 +999,7 @@ app.get("/api/agency/bookings/:id", authenticate, roles("sub_agency"), requireAg
   try {
     const detail = await bookingDetail(uuidParam(req, "BOOKING_NOT_FOUND"), "b.agency_id = $2", [req.auth!.agencyId]);
     if (!detail) return res.status(404).json({ error: "BOOKING_NOT_FOUND" });
-    res.json(await visibleBooking(detail, req));
+    res.json({ ...await visibleBooking(detail, req), payments: await bookingPayments(detail.id, req) });
   } catch (error) { next(error); }
 });
 
@@ -1021,7 +1046,7 @@ app.get("/api/backoffice/bookings/:id", ...backoffice, async (req: AuthedRequest
     const scope = backofficeScope(req);
     const detail = await bookingDetail(uuidParam(req, "BOOKING_NOT_FOUND"), withParamIndex(scope.sql, 2), scope.params);
     if (!detail) return res.status(404).json({ error: "BOOKING_NOT_FOUND" });
-    res.json(await visibleBooking(detail, req));
+    res.json({ ...await visibleBooking(detail, req), payments: await bookingPayments(detail.id, req) });
   } catch (error) { next(error); }
 });
 
