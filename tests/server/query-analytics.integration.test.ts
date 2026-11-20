@@ -69,15 +69,23 @@ beforeEach(async () => {
   const { hashPassword, issueSession } = await import("../../server/security");
   const tables = ["query_log", "agencies", "users"];
   if (await tableExists("query_daily_summary")) tables.push("query_daily_summary");
+  if (await tableExists("query_summary_days")) tables.push("query_summary_days");
   await pool.query("TRUNCATE " + tables.join(", ") + " CASCADE");
 
   dmcA = randomUUID(); dmcB = randomUUID();
   for (const [id, name] of [[dmcA, "DMC A"], [dmcB, "DMC B"]])
     await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,$2,'master')", [id, name]);
 
-  tokenA = issueSession({ sub: randomUUID(), role: "master_agency", agencyId: dmcA, ver: 0 }, process.env.SESSION_SECRET!);
-  tokenB = issueSession({ sub: randomUUID(), role: "master_agency", agencyId: dmcB, ver: 0 }, process.env.SESSION_SECRET!);
-  tokenOperator = issueSession({ sub: randomUUID(), role: "system_admin", agencyId: null, ver: 0 }, process.env.SESSION_SECRET!);
+  const userA = randomUUID(), userB = randomUUID(), userOperator = randomUUID();
+  await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'master_agency',$4)",
+    [userA, "analytics-a@tests.local", hashPassword("password-123"), dmcA]);
+  await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'master_agency',$4)",
+    [userB, "analytics-b@tests.local", hashPassword("password-123"), dmcB]);
+  await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'system_admin',NULL)",
+    [userOperator, "analytics-op@tests.local", hashPassword("password-123")]);
+  tokenA = issueSession({ sub: userA, role: "master_agency", agencyId: dmcA, ver: 0 }, process.env.SESSION_SECRET!);
+  tokenB = issueSession({ sub: userB, role: "master_agency", agencyId: dmcB, ver: 0 }, process.env.SESSION_SECRET!);
+  tokenOperator = issueSession({ sub: userOperator, role: "system_admin", agencyId: null, ver: 0 }, process.env.SESSION_SECRET!);
 
   hotelA = randomUUID(); hotelB = randomUUID(); hotelOperator = randomUUID();
   // A: one normal and one zero-result search on the same hotel and region; one of them booked.
