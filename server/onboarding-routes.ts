@@ -361,6 +361,101 @@ onboardingRouter.get("/api/operator/dmcs/:id", authenticate, roles("system_admin
   res.json({ ...row, address: row.subdomain + ".bed4book.com" });
 }));
 
+// ---------------------------------------------------------------------------
+// O4 (S1-043): the four DMC documents of S1.5 step 4.
+//
+// "DMC, sözleşmesini imzaladıktan sonra imzalı sözleşme, şirket bilgileri, vergi levhası ve banka
+// bilgisi belgelerini yükler. Operatör her belgeyi ayrı ayrı onaylar veya gerekçesiyle reddeder."
+// Each slot is decided on its own, a rejection needs a reason, and a rejected slot is refilled by a
+// re-upload instead of gaining a fifth row. Approving never opens the panel; it only fills
+// dmc_onboarding.documents_approved (0..4), which O5 still gates.
+
+const DOCUMENT_TYPES = ["signed_contract", "company_info", "tax_certificate", "bank_info"] as const;
+
+const documentJson = (r: any) => ({
+  id: r.id,
+  agencyId: r.agency_id,
+  type: r.type,
+  status: r.status,
+  reason: r.reason,
+  fileRef: r.file_ref,
+  uploadedBy: r.uploaded_by,
+  decidedBy: r.decided_by,
+  decidedAt: r.decided_at,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at
+});
+
+/** documents_approved is the count of approved slots. panel_open is never touched here (O5 owns it). */
+async function syncDocumentGate(client: { query: (q: string, p?: any[]) => Promise<any> }, agencyId: string) {
+  await client.query(
+    `UPDATE dmc_onboarding SET documents_approved = (
+       SELECT count(*)::smallint FROM dmc_documents WHERE agency_id = $1 AND status = 'approved')
+     WHERE agency_id = $1`, [agencyId]);
+}
+
+// The DMC uploads into its own onboarding file; the operator uploads on any DMC's behalf.
+onboardingRouter.post("/api/operator/dmcs/:id/documents", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
+  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+  const agencyId = String(req.params.id);
+  // A DMC that targets another DMC is forbidden, and so is one that approves its own documents.
+  if (req.auth!.role === "master_agency" && req.auth!.agencyId !== agencyId) throw httpError(403, "FORBIDDEN");
+
+  const type = req.body?.type;
+  if (typeof type !== "string" || !DOCUMENT_TYPES.includes(type as any))
+    throw httpError(400, "INVALID_INPUT", { fields: { type: "INVALID" } });
+  const fileRef = trimmed(req.body?.fileRef, 500);
+
+  const saved = await withTransaction(async client => {
+    const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+    if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+
+    // One slot per type: a re-upload of a rejected document returns that slot to pending and clears the reason.
+    const r = await client.query(
+      `INSERT INTO dmc_documents(id, agency_id, type, file_ref, uploaded_by)
+       VALUES($1,$2,$3,$4,$5)
+       ON CONFLICT (agency_id, type) DO UPDATE SET
+         status = 'pending', reason = NULL, file_ref = EXCLUDED.file_ref,
+         uploaded_by = EXCLUDED.uploaded_by, decided_by = NULL, decided_at = NULL, updated_at = now()
+       RETURNING *`, [randomUUID(), agencyId, type, fileRef, req.auth!.sub]);
+    await syncDocumentGate(client, agencyId);
+    return documentJson(r.rows[0]);
+  });
+
+  res.status(201).json(saved);
+}));
+
+// Only the operator decides. A DMC is refused by the role guard, never by a tenant check.
+const decideDocument = (action: "approve" | "reject") => h(async (req, res) => {
+  const agencyId = String(req.params.id), docId = String(req.params.docId);
+  if (!UUID_RE.test(agencyId) || !UUID_RE.test(docId)) throw httpError(404, "NOT_FOUND");
+
+  const reason = action === "reject" ? trimmed(req.body?.reason, 1000) : null;
+  if (action === "reject" && !reason) throw httpError(400, "INVALID_INPUT", { fields: { reason: "REQUIRED" } });
+
+  const saved = await withTransaction(async client => {
+    const before = await client.query("SELECT status FROM dmc_documents WHERE id=$1 AND agency_id=$2", [docId, agencyId]);
+    if (!before.rowCount) throw httpError(404, "NOT_FOUND");
+
+    const status = action === "approve" ? "approved" : "rejected";
+    const r = await client.query(
+      `UPDATE dmc_documents SET status=$3, reason=$4, decided_by=$5, decided_at=now(), updated_at=now()
+        WHERE id=$1 AND agency_id=$2 RETURNING *`, [docId, agencyId, status, reason, req.auth!.sub]);
+    await syncDocumentGate(client, agencyId);
+
+    // A rejection is the only decision that is audited (S1-043b); approvals stay in the row itself.
+    if (action === "reject")
+      await audit(client, req.auth!.sub, agencyId, "dmc.document.rejected", "dmc_document", docId,
+        { targetAgencyId: agencyId, before: { status: before.rows[0].status }, after: { status, reason } });
+    return documentJson(r.rows[0]);
+  });
+
+  res.json(saved);
+});
+
+onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/approve", authenticate, roles("system_admin"), decideDocument("approve"));
+onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/reject", authenticate, roles("system_admin"), decideDocument("reject"));
+
 // O5 (S1-044): the operator's admin approval is the last gate. This route is the ONLY writer of
 // `admin_approved` and `panel_open`; the panel opens only when the two signatures and the four approved
 // documents are already in place, so approving never substitutes for a missing gate.
