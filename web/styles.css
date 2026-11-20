@@ -261,3 +261,10 @@ body.department-session .b4b-nav-link{display:none}
 .b4b-date-anchor{position:relative;flex:1 1 135px;min-width:0}
 .b4b-date-anchor>label{display:block;width:100%}
 .b4b-date-anchor input{width:100%;box-sizing:border-box}
+
+/* Session-backed search suggestions: no supplier data or artificial results. */
+.b4b-suggest-host{position:relative}
+.b4b-suggestions{position:absolute;z-index:45;top:100%;left:0;right:0;max-height:230px;overflow-y:auto;background:#181a20;border:1px solid #555761;border-radius:10px;box-shadow:0 12px 30px #0009;padding:4px}
+.b4b-suggestions[hidden]{display:none}
+.b4b-suggestions button{display:block;width:100%;padding:10px 12px;text-align:start;background:transparent;color:#f5f5f5;border:0;border-radius:7px;cursor:pointer}
+.b4b-suggestions button:hover,.b4b-suggestions button:focus-visible{background:#80202b;outline:2px solid #d84552;outline-offset:-2px}
