@@ -174,3 +174,54 @@ test("S1-044j an out-of-term DMC cannot bypass the gate with the operator or wit
   const logout = await req("/api/auth/logout", dmcUser, "POST", {});
   assert.equal(logout.status, 200, "logout stays reachable while the panel is out of term");
 });
+
+// --- G2 / G8: the seam with O4, and a resume that must not bypass the gates -----------------------
+
+test("S1-044k O4 document approval is a prerequisite of the admin approval (G2 seam)", { skip }, async () => {
+  const types = ["signed_contract", "company_info", "tax_certificate", "bank_info"];
+  const docs: string[] = [];
+  for (const type of types) {
+    const up = await req(`/api/operator/dmcs/${agencyId}/documents`, admin, "POST", { type, fileRef: type + ".pdf" });
+    assert.equal(up.status, 201, JSON.stringify(up.body));
+    docs.push(up.body.id);
+  }
+  await db.query("UPDATE dmc_onboarding SET contract_signed_bed4book=true, contract_signed_dmc=true WHERE agency_id=$1", [agencyId]);
+  for (const id of docs.slice(0, 3))
+    assert.equal((await req(`/api/operator/dmcs/${agencyId}/documents/${id}/approve`, admin, "POST")).status, 200);
+
+  const early = await req(`/api/operator/dmcs/${agencyId}/approve`, admin, "POST");
+  assert.equal(early.status, 409);
+  assert.equal(early.body.error, "ONBOARDING_GATES_INCOMPLETE");
+  assert.equal((await db.query("SELECT panel_open FROM dmc_onboarding WHERE agency_id=$1", [agencyId])).rows[0].panel_open, false);
+
+  // The fourth decision comes from the O4 route; O5 only reads the resulting count.
+  assert.equal((await req(`/api/operator/dmcs/${agencyId}/documents/${docs[3]}/approve`, admin, "POST")).status, 200);
+  assert.equal((await req(`/api/operator/dmcs/${agencyId}/approve`, admin, "POST")).status, 200);
+  assert.equal((await db.query("SELECT panel_open FROM dmc_onboarding WHERE agency_id=$1", [agencyId])).rows[0].panel_open, true);
+});
+
+const freshToken = async (agency: string, role: "master_agency" | "sub_agency") => {
+  const row = (await db.query("SELECT id, token_version FROM users WHERE agency_id=$1 AND role=$2", [agency, role])).rows[0];
+  return issueSession({ sub: row.id, role, agencyId: agency, ver: row.token_version }, process.env.SESSION_SECRET!);
+};
+
+test("S1-046e a resume does not bypass the term gate or a closed panel (G8)", { skip }, async () => {
+  await openPanel(agencyId);
+  await addContract(agencyId, 1, day(-30), day(-1));
+
+  assert.equal((await req(`/api/admin/agencies/${agencyId}/suspend`, admin, "POST", { reason: "review" })).status, 200);
+  assert.equal((await req(`/api/admin/agencies/${agencyId}/resume`, admin, "POST")).status, 200);
+
+  const live = await req("/api/dmc/subagencies", await freshToken(agencyId, "master_agency"));
+  assert.equal(live.status, 403, "resume did not bypass the expired contract");
+  assert.equal(live.body.error, "DMC_CONTRACT_OUT_OF_TERM");
+
+  // A DMC resumed with an incomplete document gate stays closed.
+  await db.query("UPDATE dmc_onboarding SET contract_signed_bed4book=true, contract_signed_dmc=true, documents_approved=3 WHERE agency_id=$1", [peerId]);
+  assert.equal((await req(`/api/admin/agencies/${peerId}/suspend`, admin, "POST", { reason: "review" })).status, 200);
+  assert.equal((await req(`/api/admin/agencies/${peerId}/resume`, admin, "POST")).status, 200);
+  const peerUser = await addUser("master_agency", peerId); // created after the resume, so its version is current
+  const closed = await req("/api/dmc/subagencies", peerUser.token);
+  assert.equal(closed.status, 403);
+  assert.equal(closed.body.error, "DMC_PANEL_CLOSED");
+});
