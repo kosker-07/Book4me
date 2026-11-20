@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ locale: "tr-TR" });
+  page.setDefaultTimeout(5000);
+  const origin = "http://hotelbeds-ui.test";
+  const bookingsPath = "/api/operator/suppliers/hotelbeds/test-bookings";
+  const booking = {
+    id: "test-booking",
+    booking_no: "B4B-TEST-001",
+    reference: "HB-TEST-001",
+    state: "CONFIRMED",
+    created_at: "2026-11-20T12:00:00Z",
+    cancellation_deadline: "2026-11-21T12:00:00Z",
+  };
+  const actions = [];
+  let items = [];
+  await page.route("**/*", async route => {
+    const { origin: requestOrigin, pathname } = new URL(route.request().url());
+    const method = route.request().method();
+    if (requestOrigin !== origin) return route.abort();
+    if (pathname === "/") {
+      return route.fulfill({ contentType: "text/html", body: "<main></main><p role=status></p>" });
+    }
+    if (pathname === "/reports.js" || pathname === "/i18n.js") {
+      const path = fileURLToPath(new URL("../../web" + pathname, import.meta.url));
+      return route.fulfill({ path, contentType: "text/javascript" });
+    }
+    if (pathname === "/api/integrations" && method === "GET") {
+      return route.fulfill({ json: { items: [{ id: "hb", kind: "hotel_api", name: "Hotelbeds" }] } });
+    }
+    if (pathname === bookingsPath && method === "GET") return route.fulfill({ json: { items } });
+    actions.push([method, pathname]);
+    if (pathname === bookingsPath && method === "POST") {
+      items = [booking];
+      return route.fulfill({ json: booking });
+    }
+    if (pathname === bookingsPath + "/test-booking/cancel-quote" && method === "GET") {
+      return route.fulfill({ json: { fee: 12.5, currency: "EUR" } });
+    }
+    if (pathname === bookingsPath + "/test-booking/cancel" && method === "POST") {
+      items = [];
+      return route.fulfill({ json: { state: "CANCELLED" } });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    const { integrations } = await import("/reports.js");
+    await integrations({
+      view: () => document.querySelector("main"),
+      card: (title, content) => {
+        const section = document.createElement("section");
+        const heading = document.createElement("h2");
+        heading.textContent = title;
+        section.append(heading, content);
+        return section;
+      },
+      btn: (text, action, primary, testId) => {
+        const button = document.createElement("button");
+        button.textContent = text;
+        button.onclick = action;
+        if (testId) button.dataset.testid = testId;
+        return button;
+      },
+      api: async (path, { method = "GET", body } = {}) => {
+        const response = await fetch(path, { method, body: JSON.stringify(body) });
+        if (!response.ok) throw new Error(method + " " + path);
+        return response.json();
+      },
+      message: text => { document.querySelector("[role=status]").textContent = text; },
+      errText: error => error.message,
+    });
+  });
+
+  await page.getByText("TEST ORTAMI", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Test rezervasyonu yap", exact: true }).click();
+  const row = page.getByRole("row").filter({ hasText: booking.booking_no });
+  await row.getByText(booking.reference, { exact: true }).waitFor();
+  await row.getByText(booking.state, { exact: true }).waitFor();
+
+  const cancel = row.getByRole("button", { name: "İptal et", exact: true });
+  const quote = ["GET", bookingsPath + "/test-booking/cancel-quote"];
+  const writes = [["POST", bookingsPath], quote];
+  for (const accept of [false, true]) {
+    const confirmation = page.waitForEvent("dialog").then(async dialog => {
+      const details = [dialog.type(), dialog.message()];
+      if (accept) await dialog.accept();
+      else await dialog.dismiss();
+      return details;
+    });
+    await cancel.click();
+    const fee = new Intl.NumberFormat("tr", { style: "currency", currency: "EUR" }).format(12.5);
+    assert.deepEqual(await confirmation, ["confirm", `İptal ücreti ${fee}. Test rezervasyonu iptal edilsin mi?`]);
+    if (!accept) {
+      await cancel.waitFor();
+      assert.deepEqual(actions, writes);
+    }
+  }
+  await row.waitFor({ state: "detached" });
+  assert.deepEqual(actions, [...writes, quote, ["POST", bookingsPath + "/test-booking/cancel"]]);
+  assert.equal(await page.locator("[role=status]").textContent(), "");
+  console.log("Hotelbeds test booking, cancellation fee, dismissal and confirmation passed.");
+} finally {
+  await browser.close();
+}
