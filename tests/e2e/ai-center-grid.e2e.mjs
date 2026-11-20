@@ -16,6 +16,7 @@ const server = createServer(async (req, res) => {
     };
     if (path === '/') {
       res.setHeader('Content-Type', 'text/html');
+      res.setHeader('Content-Security-Policy', "style-src 'self'");
       res.end('<link rel="stylesheet" href="/styles.css"><main id="grid"></main>');
     } else if (files[path]) {
       const type = path.endsWith('.css') ? 'text/css'
@@ -34,6 +35,10 @@ let browser;
 try {
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const styleErrors = [];
+  page.on('console', message => {
+    if (message.type() === 'error' && message.text().includes('style-src')) styleErrors.push(message.text());
+  });
   await page.goto('http://127.0.0.1:' + server.address().port);
   const render = role => page.evaluate(async role => {
     const { aiCenter } = await import('/ai-center.js');
@@ -49,7 +54,7 @@ try {
       api: async path => {
         window.aiRequests.push(path);
         if (path.includes('/agents')) return { configured: true, items: [
-          { id: 'owner-assistant', enabled: true, cost_today_eur: 2.5, last_run_at: '2026-11-20T12:00:00Z' },
+          { id: 'owner-assistant', enabled: true, tokens_today: '1234', last_run_at: '2026-11-20T12:00:00Z' },
         ] };
         return { items: [{ agent_id: 'owner-assistant' }] };
       },
@@ -63,7 +68,10 @@ try {
   const atlas = cards.filter({ hasText: '4ATLAS' });
   assert.match(await atlas.innerText(), /On\b/);
   assert.match(await atlas.innerText(), /Pending approvals.*1/);
-  assert.match(await atlas.innerText(), /€2\.50/);
+  assert.match(await atlas.innerText(), /Tokens today · 1,234/);
+  assert.match(await atlas.innerText(), /Cost today · —/);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.equal(await atlas.locator('.ai-agent-glass').evaluate(el => getComputedStyle(el).animationName), 'ai-agent-glow');
   const columns = () => page.getByTestId('ai-agent-grid').evaluate(
     grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length,
   );
@@ -80,7 +88,9 @@ try {
   assert.equal(await cards.count(), 8);
   assert.deepEqual(await page.evaluate(() => window.aiRequests), []);
   assert.equal(await page.getByTestId('ai-agent-cost').count(), 0);
-  assert.match(await atlas.innerText(), /Locked/);
+  assert.equal(await page.getByTestId('ai-agent-tokens').count(), 0);
+  assert.equal(await cards.filter({ hasText: 'Locked' }).count(), 8);
+  assert.deepEqual(styleErrors, []);
   await atlas.getByRole('button', { name: 'Upgrade package' }).click();
   assert.ok(await atlas.getByText('This agent is not in your package. Ask your operator to enable it.').isVisible());
   console.log('AI Center grid passed');

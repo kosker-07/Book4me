@@ -1,5 +1,10 @@
 import { agents as agentList, agentIcon } from './ai-agent-icons.js';
 import { getLanguage, t } from './i18n.js';
+function agentState(isDmc, details) {
+  if (isDmc) return 'locked';
+  return details?.enabled ? 'on' : 'off';
+}
+
 export async function aiCenter({view,api,message,session,errText}) {
   const root=view();
   const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);return e};
@@ -26,10 +31,10 @@ export async function aiCenter({view,api,message,session,errText}) {
     grid.dataset.testid = 'ai-agent-grid';
     const language = getLanguage();
     const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
-    const cost = new Intl.NumberFormat(language, { style: 'currency', currency: 'EUR' });
+    const tokens = new Intl.NumberFormat(language);
     for (const agent of agentList) {
       const details = data.items.find(item => item.id === agent.id);
-      const state = isDmc ? 'locked' : details?.enabled ? 'on' : 'off';
+      const state = agentState(isDmc, details);
       const card = add(grid, 'section');
       card.className = 'card ai-agent-card';
       card.dataset.testid = 'ai-agent-card';
@@ -53,10 +58,11 @@ export async function aiCenter({view,api,message,session,errText}) {
       add(metadata, 'p', t('ai.lastActivity') + ' · ' + (activity ? date.format(activity) : '—'));
       add(metadata, 'p', t('ai.pending') + ' · ' + pending);
       if (canApprove) {
-        const value = details?.cost_today_eur;
-        add(metadata, 'p', t('ai.cost') + ' · ' + (value == null ? '—' : cost.format(value))).dataset.testid = 'ai-agent-cost';
+        const usage = details?.tokens_today;
+        add(metadata, 'p', t('ai.tokens') + ' · ' + (usage == null ? '—' : tokens.format(usage))).dataset.testid = 'ai-agent-tokens';
+        add(metadata, 'p', t('ai.cost') + ' · —').dataset.testid = 'ai-agent-cost';
       }
-      if (isDmc) {
+      if (state === 'locked') {
         const upgrade = button(card, t('ai.upgrade'), () => {
           note.hidden = !note.hidden;
           upgrade.setAttribute('aria-expanded', String(!note.hidden));
