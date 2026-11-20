@@ -142,11 +142,23 @@ const dmcDepartments = [
   ["my-products", "My Products", ["hotels", "contract-import"]],
   ["reservations", "Reservations", ["bookings", "search"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
-  ["finance", "Finance", ["soon-accounting", "dmc-approvals"]],
+  ["finance", "Finance", ["finance", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies"],
   ["management", "Management", ["account"]],
   ["reports", "Reports"],
 ];
+const dmcRouteModules = {
+  hotels: "hotel",
+  "contract-import": "hotel",
+  bookings: "reservations",
+  search: "reservations",
+  "soon-transfer": "transfer",
+  "soon-tour": "tour",
+  finance: "finance",
+  "dmc-approvals": "finance",
+  reports: "reports",
+};
+let dmcModules = {};
 let page = "",
   bookingRows = [],
   offers = [],
@@ -402,6 +414,22 @@ function fail(e) {
   }
   message(errText(e));
 }
+async function showAuthenticatedApp(startPage) {
+  dmcModules = {};
+  if (isDmc()) {
+    try {
+      const permissions = await api("/api/dmc/permissions");
+      dmcModules = permissions.modules || {};
+    } catch (error) {
+      if (error.status === 401) {
+        fail(error);
+        return;
+      }
+    }
+  }
+  setAuth(true);
+  go(startPage || (isAgency() ? "search" : "dashboard"));
+}
 function setAuth(ok) {
   document.body.classList.toggle("department-session", !!ok && departments().length > 0);
   show("login", !ok);
@@ -419,7 +447,15 @@ const isOperator = () =>
 const isDmc = () => session.user?.role === "master_agency";
 const departments = () => {
   if (isOperator()) return operatorDepartments;
-  if (isDmc()) return dmcDepartments;
+  if (isDmc()) {
+    const enabled = (route) => {
+      const module = dmcRouteModules[route];
+      return !module || dmcModules[module] === true;
+    };
+    return dmcDepartments
+      .map(([id, label, routes]) => [id, label, routes?.filter(enabled)])
+      .filter(([id, , routes]) => routes ? routes.length > 0 : enabled(id));
+  }
   return [];
 };
 // Platform operator screens sit after "Acenteler ve kullanıcılar": company details (system admin only) and marketplace distribution.
@@ -631,8 +667,7 @@ $("loginForm").onsubmit = async (e) => {
   try {
     await signIn(f.get("email"), f.get("password"));
     form.reset();
-    setAuth(true);
-    go(isAgency() ? "search" : "dashboard");
+    await showAuthenticatedApp();
   } catch (err) {
     message(errText(err));
   }
@@ -2888,14 +2923,7 @@ function adminForm(url, method, fields, done) {
 setAuth(false);
 restoreSession().then((ok) => {
   if (ok) {
-    setAuth(true);
-    go(
-      isOperator() &&
-        new URLSearchParams(location.search).get("page") === "ai-center"
-        ? "ai-center"
-        : isAgency()
-          ? "search"
-          : "dashboard",
-    );
+    const openAiCenter = isOperator() && new URLSearchParams(location.search).get("page") === "ai-center";
+    return showAuthenticatedApp(openAiCenter ? "ai-center" : undefined);
   }
 });

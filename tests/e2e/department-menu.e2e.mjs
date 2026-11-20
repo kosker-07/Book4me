@@ -9,6 +9,11 @@ const strict = process.env.MENU_V2_STRICT === "1";
 const userId = "00000000-0000-4000-8000-000000000001";
 const agencyId = "00000000-0000-4000-8000-000000000002";
 
+const dmcModules = {
+  hotel: true, transfer: true, tour: true, reservations: true,
+  finance: true, reports: true, flight: true,
+};
+
 const scenarios = [
   {
     name: "S1-010 operator departments",
@@ -20,10 +25,20 @@ const scenarios = [
     ],
   },
   {
-    name: "S1-020 DMC without optional modules",
+    name: "S1-020 DMC with enabled modules and no Flight screen",
     role: "master_agency",
+    modules: dmcModules,
     expected: [
       "Dashboard", "My Products", "Reservations", "Operations", "Finance",
+      "My Sub-agencies", "Management", "Reports",
+    ],
+  },
+  {
+    name: "S1-020 DMC with finance and transfer disabled",
+    role: "master_agency",
+    modules: { ...dmcModules, finance: false, transfer: false },
+    expected: [
+      "Dashboard", "My Products", "Reservations", "Operations",
       "My Sub-agencies", "Management", "Reports",
     ],
   },
@@ -45,7 +60,7 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-for (const { name, role, canLoadProducts, expected } of scenarios) {
+for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
   test(name, async (t) => {
     const page = await browser.newPage({ locale: "en-US", viewport: { width: 1440, height: 900 } });
     try {
@@ -61,6 +76,7 @@ for (const { name, role, canLoadProducts, expected } of scenarios) {
         if (path === "/api/auth/session") {
           return route.fulfill({ json: { ...profile, authenticated: true } });
         }
+        if (path === "/api/dmc/permissions") return route.fulfill({ json: { modules } });
         if (path === "/api/me") return route.fulfill({ json: profile });
         return route.fulfill({ json: {} });
       });
@@ -77,7 +93,12 @@ for (const { name, role, canLoadProducts, expected } of scenarios) {
         todo: !strict && role === "sub_agency" && "Sub-agency menus are tracked by #204 step 4",
       }, () => assert.deepEqual(labels, expected));
 
-      if (role === "master_agency") {
+      if (modules && !modules.transfer) {
+        assert.equal(await page.getByTestId("nav-soon-transfer").count(), 0);
+        assert.equal(await page.getByTestId("nav-soon-tour").count(), 1);
+      }
+
+      if (modules?.finance) {
         await t.test("DMC uses the sidebar to reach its sub-agencies and credit approvals", async () => {
           assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
           const subagencies = page.getByTestId("nav-dmc-subagencies");
