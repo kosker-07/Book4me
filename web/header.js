@@ -135,7 +135,6 @@
   const bellBtn = document.getElementById("bellBtn");
   const bellPanel = document.getElementById("bellPanel");
   const aiBtn = document.getElementById("aiAssistBtn");
-  const aiPanel = document.getElementById("aiPanel");
 
   function setOpen(button, panel, open) {
     if (!button || !panel) return;
@@ -158,60 +157,9 @@
     setOpen(bellBtn, bellPanel, open);
     setOpen(searchBtn, searchBox, false);
   });
-  if (!aiBtn || !aiPanel) return;
-  const closeAi = aiPanel.querySelector("[data-close-ai]");
-  const pageTitle = document.getElementById("pageTitle");
-  const context = document.createElement("p");
-  context.dataset.assistantContext = "";
-  context.className = "ai-panel-context";
-  aiPanel.querySelector(".ai-panel-card").insertBefore(
-    context, aiPanel.querySelector(".ai-panel-card > p"),
-  );
-
-  function updateContext() {
-    context.textContent = pageTitle?.textContent || "";
-    for (const key of ["screenId", "recordId"]) {
-      const value = pageTitle?.dataset[key];
-      if (value) context.dataset[key] = value;
-      else delete context.dataset[key];
-    }
-  }
-
-  if (pageTitle) {
-    new MutationObserver(updateContext).observe(pageTitle, {
-      childList: true, characterData: true, subtree: true,
-      attributes: true, attributeFilter: ["data-screen-id", "data-record-id"],
-    });
-  }
-  const headerNav = document.getElementById("headerNav");
-  if (headerNav) {
-    new MutationObserver(() => {
-      if (!headerNav.classList.contains("hidden")) return;
-      setOpen(aiBtn, aiPanel, false);
-      context.textContent = "";
-      delete context.dataset.screenId;
-      delete context.dataset.recordId;
-    }).observe(headerNav, { attributes: true, attributeFilter: ["class"] });
-  }
-
-  function closeAssistant() {
-    setOpen(aiBtn, aiPanel, false);
-    aiBtn.focus();
-  }
-
-  aiBtn.addEventListener("click", () => {
-    if (!aiPanel.hidden) return closeAssistant();
-    updateContext();
+  aiBtn?.addEventListener("click", () => {
     setOpen(searchBtn, searchBox, false);
     setOpen(bellBtn, bellPanel, false);
-    setOpen(aiBtn, aiPanel, true);
-    closeAi?.focus();
-  });
-  closeAi?.addEventListener("click", closeAssistant);
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || aiPanel.hidden) return;
-    event.preventDefault();
-    closeAssistant();
   });
 })();
 

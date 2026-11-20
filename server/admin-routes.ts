@@ -9,6 +9,7 @@ import { hashPassword } from "./security";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
 import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
+import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
 
 import { authenticateSupport } from "./support-mode";
@@ -330,6 +331,19 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req,
     throw httpError(400, "INVALID_PRICE", { maxDecimals: digits });
   const storedPrice = formatMinor(parseMinor(price, digits), digits);
 
+  // Optional bulk recompute (P5-G3): every occupancy key becomes base × coefficient on the same write.
+  const recompute = req.body?.recomputeCombinations;
+  let coefficients: Record<string, number> | null = null;
+  if (recompute !== undefined && recompute !== null) {
+    const keys = typeof recompute === "object" && !Array.isArray(recompute) ? Object.keys(recompute) : null;
+    if (!keys || keys.length === 0 || keys.length > 50) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
+    for (const v of Object.values(recompute))
+      if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1000) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
+    coefficients = recompute as Record<string, number>;
+  }
+  const combinations = coefficients ? combinationPrices(parseMinor(price, digits), coefficients, digits) : null;
+  if (combinations?.unknown.length) throw httpError(400, "UNKNOWN_OCCUPANCY", { keys: combinations.unknown });
+
   const ranges: { dateFrom: string; dateTo: string }[] = [{ dateFrom, dateTo }];
   for (const e of extra) {
     if (!e || !isCalendarDate(e.dateFrom) || !isCalendarDate(e.dateTo) || e.dateTo < e.dateFrom)
@@ -359,17 +373,29 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req,
     const before = await auditRows();
 
     // Dates are generated inside SQL; the union of ranges is expanded and de-duplicated there.
-    await client.query(
-      `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
-       SELECT $1, d::date, $4::numeric, $5
-         FROM unnest($2::date[], $3::date[]) AS r(f, t)
-         CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-       ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment`,
-      [id, starts, ends, storedPrice, allotment]);
+    const written = await client.query(
+      combinations
+        ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices)
+           SELECT $1, d::date, $4::numeric, $5, $6::jsonb
+             FROM unnest($2::date[], $3::date[]) AS r(f, t)
+           CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
+           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment,
+             occupancy_prices = EXCLUDED.occupancy_prices
+           RETURNING stay_date`
+        : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
+           SELECT $1, d::date, $4::numeric, $5
+             FROM unnest($2::date[], $3::date[]) AS r(f, t)
+           CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
+           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment
+           RETURNING stay_date`,
+      combinations ? [id, starts, ends, storedPrice, allotment, JSON.stringify(combinations.prices)] : [id, starts, ends, storedPrice, allotment]);
 
-    await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id,
-      { before, after: await auditRows() });
-    return { ratePlanId: id, ranges, days: totalDays, price: storedPrice, allotment };
+    // A bulk recompute audits its shape once (cell count + coefficients), not every generated amount.
+    const combinations_summary = { cells: written.rowCount ?? 0, coefficients: coefficients ?? {} };
+    if (combinations) await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { after: { combinations: combinations_summary } });
+    else await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { before, after: await auditRows() });
+    return { ratePlanId: id, ranges, days: totalDays, price: storedPrice, allotment,
+      ...(combinations ? { combinations: combinations_summary } : {}) };
   });
   res.json(result);
 }));
