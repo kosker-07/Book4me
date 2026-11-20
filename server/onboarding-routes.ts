@@ -14,6 +14,7 @@ import { authenticate, roles, httpError, audit } from "./http";
 import { h, rowJson } from "./admin-routes";
 import { hashPassword } from "./security";
 import { UUID_RE } from "./validation";
+import { loadFreshRates } from "./fx";
 
 export const onboardingRouter = Router();
 
@@ -455,3 +456,130 @@ const decideDocument = (action: "approve" | "reject") => h(async (req, res) => {
 
 onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/approve", authenticate, roles("system_admin"), decideDocument("approve"));
 onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/reject", authenticate, roles("system_admin"), decideDocument("reject"));
+
+// ---------------------------------------------------------------------------
+// C2b (S1-030): the operator sets the DMC credit line — limit, currency and payment due days.
+//
+// S1.4 level 1: "Operator -> DMC: the operator sets the DMC credit limit, available balance, currency and
+// payment due date." credit_limit_eur stays the sub-agency column; a DMC (master agency) has its own
+// credit_limit / credit_currency / payment_due_days (migration 083).
+//
+// The available balance is DERIVED, never stored: available = credit_limit - exposure, where exposure is
+// the open snapshot value of the DMC and its sub-agencies (same rows creditExceeded counts), converted
+// from EUR into the credit currency with the current FX rate. A NULL limit means no limit, so no available.
+
+const CREDIT_AMOUNT_RE = /^\d{1,12}(?:\.\d{1,2})?$/;
+const CREDIT_KEYS = ["creditLimit", "currency", "paymentDueDays"] as const;
+
+interface CreditChanges { creditLimit?: string | null; currency?: string; paymentDueDays?: number | null }
+
+/** Strict body check: every field is optional, an unknown key or a bad value is one INVALID_CREDIT. */
+function parseCreditChanges(body: any): CreditChanges {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw httpError(400, "INVALID_CREDIT");
+  const keys = Object.keys(body);
+  if (!keys.length || keys.some(k => !(CREDIT_KEYS as readonly string[]).includes(k))) throw httpError(400, "INVALID_CREDIT");
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k);
+  const changes: CreditChanges = {};
+  if (has("creditLimit")) {
+    const v = body.creditLimit;
+    if (v === null) changes.creditLimit = null;
+    else if ((typeof v === "string" || typeof v === "number") && CREDIT_AMOUNT_RE.test(String(v))) changes.creditLimit = String(v);
+    else throw httpError(400, "INVALID_CREDIT");
+  }
+  if (has("currency")) {
+    const v = body.currency;
+    if (typeof v !== "string" || !/^[A-Z]{3}$/.test(v)) throw httpError(400, "INVALID_CREDIT");
+    changes.currency = v;
+  }
+  if (has("paymentDueDays")) {
+    const v = body.paymentDueDays;
+    if (v === null) changes.paymentDueDays = null;
+    else if (typeof v === "number" && Number.isInteger(v) && v >= 0) changes.paymentDueDays = v;
+    else throw httpError(400, "INVALID_CREDIT");
+  }
+  return changes;
+}
+
+/** EUR exposure of the DMC itself plus its sub-agencies: the rows creditExceeded sums, frozen in the snapshot. */
+async function openExposureEur(db: { query: (...a: any[]) => Promise<any> }, agencyId: string): Promise<number> {
+  const r = await db.query(
+    `SELECT coalesce(sum(s.payment_amount * s.payment_eur_per_unit), 0)::text AS eur
+       FROM bookings b
+       JOIN booking_price_snapshots s ON s.booking_id = b.id
+       JOIN agencies a ON a.id = b.agency_id
+      WHERE (b.agency_id = $1 OR a.parent_agency_id = $1)
+        AND b.status IN ('pending', 'approved')`, [agencyId]);
+  return Number(r.rows[0]?.eur ?? 0);
+}
+
+const money = (v: number) => v.toFixed(2);
+const agencyCreditRow = (id: string) =>
+  `SELECT credit_limit::text AS credit_limit, credit_currency::text AS credit_currency, payment_due_days
+     FROM agencies WHERE id=$1 AND type='master'`;
+
+/** One shape for GET and PATCH. Amounts are 2-dp strings in the credit currency; available is null without a limit. */
+async function creditView(db: { query: (...a: any[]) => Promise<any> }, agencyId: string, row: any) {
+  const currency = String(row.credit_currency).trim();
+  let eurPerUnit = 1;
+  if (currency !== "EUR") {
+    const rate = (await loadFreshRates(db)).get(currency);
+    // A limit in a currency we cannot price today cannot be reported honestly; refuse instead of guessing.
+    if (!rate) throw httpError(409, "FX_RATE_UNAVAILABLE");
+    eurPerUnit = Number(rate.eurPerUnit);
+  }
+  const exposure = money((await openExposureEur(db, agencyId)) / eurPerUnit);
+  return {
+    creditLimit: row.credit_limit === null ? null : String(row.credit_limit),
+    currency,
+    paymentDueDays: row.payment_due_days === null ? null : Number(row.payment_due_days),
+    exposure,
+    available: row.credit_limit === null ? null : money(Number(row.credit_limit) - Number(exposure))
+  };
+}
+
+onboardingRouter.get("/api/operator/dmcs/:id/credit", authenticate, roles("system_admin"), h(async (req, res) => {
+  const id = String(req.params.id);
+  // A bad UUID, an unknown id and a sub-agency id are one answer: NOT_FOUND, never a tenant leak.
+  if (!UUID_RE.test(id)) throw httpError(404, "NOT_FOUND");
+  const row = (await pool.query(agencyCreditRow(id), [id])).rows[0];
+  if (!row) throw httpError(404, "NOT_FOUND");
+  res.json(await creditView(pool, id, row));
+}));
+
+onboardingRouter.patch("/api/operator/dmcs/:id/credit", authenticate, roles("system_admin"), h(async (req, res) => {
+  const id = String(req.params.id);
+  if (!UUID_RE.test(id)) throw httpError(404, "NOT_FOUND");
+  const changes = parseCreditChanges(req.body);
+  const hasLimit = changes.creditLimit !== undefined, hasDue = changes.paymentDueDays !== undefined;
+
+  const view = await withTransaction(async client => {
+    const before = (await client.query(agencyCreditRow(id), [id])).rows[0];
+    if (!before) throw httpError(404, "NOT_FOUND");
+    if (changes.currency !== undefined) {
+      const known = await client.query("SELECT 1 FROM currencies WHERE code=$1 AND active", [changes.currency]);
+      if (!known.rowCount) throw httpError(400, "INVALID_CREDIT");
+    }
+
+    const after = (await client.query(
+      `UPDATE agencies SET
+         credit_limit = CASE WHEN $2::boolean THEN $3::numeric ELSE credit_limit END,
+         credit_currency = COALESCE($4, credit_currency),
+         payment_due_days = CASE WHEN $5::boolean THEN $6::integer ELSE payment_due_days END
+       WHERE id=$1
+       RETURNING credit_limit::text AS credit_limit, credit_currency::text AS credit_currency, payment_due_days`,
+      [id, hasLimit, changes.creditLimit ?? null, changes.currency ?? null, hasDue, changes.paymentDueDays ?? null])).rows[0];
+
+    // Built inside the transaction: a currency without a usable FX rate rolls the whole PATCH back.
+    const view = await creditView(client, id, after);
+    await audit(client, req.auth!.sub, id, "dmc.credit_updated", "agency", id, {
+      targetAgencyId: id,
+      before: { creditLimit: before.credit_limit === null ? null : String(before.credit_limit),
+                currency: String(before.credit_currency).trim(),
+                paymentDueDays: before.payment_due_days === null ? null : Number(before.payment_due_days) },
+      after: { creditLimit: view.creditLimit, currency: view.currency, paymentDueDays: view.paymentDueDays }
+    });
+    return view;
+  });
+
+  res.json(view);
+}));
