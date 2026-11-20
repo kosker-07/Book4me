@@ -135,10 +135,10 @@ const fakeClient = (options: {
 const install = (client: any) => setHotelbedsClientForTests(() => client);
 
 /** A real supplier quote from the search path: no stub token, the route must verify it. */
-const supplierQuote = async (rateOver: Record<string, unknown> = {}) => {
+const supplierQuote = async (rateOver: Record<string, unknown> = {}, bodyOver: Record<string, unknown> = {}) => {
   const { client } = fakeClient({ rates: [supplierRate(rateOver)] });
   install(client);
-  const r = await request("POST", SEARCH, operator, searchBody({ supplier_test: "hotelbeds" }));
+  const r = await request("POST", SEARCH, operator, searchBody({ supplier_test: "hotelbeds", ...bodyOver }));
   assert.equal(r.status, 200, r.raw);
   const offer = (r.body.results as any[]).find((item) => item.source === "supplier");
   assert.ok(offer?.quoteId, "the search must issue a signed supplier quote: " + JSON.stringify(r.body.results));
@@ -363,4 +363,34 @@ test("S4-016-20 the #285 actions list and cancel a booking made from a quote", {
 
   const after = await request("GET", PRESET, operator);
   assert.deepEqual(after.body.testBookings, [], "a cancelled booking leaves the open list");
+});
+
+// Tech lead REJECTED 7fe532c2 (PR #309, 23:58 TRT): from-quote booked every guest as type AD.
+test("S4-016-24 from-quote books AD x2 plus the quoted child as a CH pax with its age", { skip }, async () => {
+  const offer = await supplierQuote({}, {
+    adults: 2, children: 1, childAges: [7], roomOccupancies: [{ adults: 2, children: 1, childAges: [7] }],
+  });
+  assert.equal(offer.children, 1, "the quote keeps the child count");
+
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetchMock = async (url: any, init: any) => {
+    calls.push({ url: String(url), init });
+    const sent = JSON.parse(String(init.body));
+    return new Response(JSON.stringify({ booking: { reference: "HB-QB-CH", clientReference: sent.clientReference, status: "CONFIRMED" } }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  };
+  const { createHotelbedsClient } = await import("../../server/suppliers/hotelbeds/client");
+  install(createHotelbedsClient({ apiKey: "key", secret: "secret", fetch: fetchMock }) as any);
+
+  const r = await request("POST", FROM_QUOTE, operator, { quoteId: offer.quoteId });
+  assert.equal(r.status, 201, r.raw);
+
+  const booking = calls.find((call) => call.url.includes("/bookings") && call.init.method === "POST");
+  assert.ok(booking, "one booking POST: " + JSON.stringify(calls.map((call) => call.url)));
+  const paxes: any[] = JSON.parse(String(booking.init.body)).rooms[0].paxes;
+  assert.equal(paxes.filter((pax) => pax.type === "AD").length, 2, "both adults are booked as AD: " + JSON.stringify(paxes));
+  assert.deepEqual(paxes.filter((pax) => pax.type === "CH"), [{ roomId: 1, type: "CH", age: 7, name: "BED4BOOK", surname: "TEST" }],
+    "the child is booked as CH with age 7, never as an adult: " + JSON.stringify(paxes));
+  assert.equal(paxes.length, 3);
 });

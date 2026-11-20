@@ -411,7 +411,8 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           client: currentHotelbedsClient(),
           input: {
             checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms,
-            adults: stay.adults, children: stay.children, childAges: stay.childAges, nationalities,
+            adults: stay.adults, children: stay.children, childAges: stay.childAges,
+            roomOccupancies: stay.roomOccupancies, nationalities,
             destinationCode: typeof req.body?.supplierDestination === "string" && req.body.supplierDestination
               ? req.body.supplierDestination : "PMI"
           },

@@ -3,6 +3,7 @@
 // Sell prices only: the raw net and the raw rateKey stay in the signed quote (S4-027).
 import { audit } from "../../http";
 import type { HotelbedsClient } from "./client";
+import { isRefundable as refundableClass } from "./smoke-routes";
 
 export const HOTELBEDS_SEARCH_TIMEOUT_MS = 3_000;
 
@@ -13,6 +14,7 @@ export type SupplierSearchInput = {
   adults: number;
   children: number;
   childAges: number[];
+  roomOccupancies: { adults: number; children: number; childAges: number[] }[];
   nationalities: string[];
   destinationCode: string;
 };
@@ -38,9 +40,12 @@ export type SupplierSearchResult = { offers: SupplierOfferView[]; skipped: boole
 
 type AuditTrail = { actorId: string; agencyId: string | null };
 
-/** A test sale must stay cancellable, so only rates that carry a cancellation policy are offered. */
+/**
+ * A test sale must stay cancellable. The rate class alone is not enough: Hotelbeds NRF rates carry
+ * cancellation policies (usually 100%), so both checks are required — refundable class AND a policy.
+ */
 const isRefundable = (rate: Record<string, any>): boolean => {
-  if (rate.nonRefundable === true) return false;
+  if (!refundableClass(rate)) return false;
   const policies = rate.cancellationPolicies?.cancelPolicy ?? rate.cancellationPolicies;
   return Array.isArray(policies) && policies.length > 0;
 };
@@ -126,7 +131,9 @@ export const searchHotelbedsOffers = async (
     const data = await Promise.race([
       client.availability({
         checkIn: input.checkIn, checkOut: input.checkOut, rooms: input.rooms,
-        adults: input.adults, children: input.children, destinationCode: input.destinationCode,
+        adults: input.adults, children: input.children, childAges: input.childAges,
+        occupancies: input.rooms > 1 ? input.roomOccupancies : undefined,
+        destinationCode: input.destinationCode,
       }),
       cap,
     ]);
