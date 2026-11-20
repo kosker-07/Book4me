@@ -22,10 +22,10 @@ const D1 = day(40), D2 = day(41), D3 = day(42), D4 = day(43), D5 = day(44), D6 =
 const GUEST = { firstName: "Ayşe", lastName: "Yılmaz", email: "ayse@example.com", phone: "+90 532 000 11 22", nationality: "TR", adults: 2, children: 0, childAges: [] };
 const OTHER_GUESTS = [{ firstName: "Mehmet", lastName: "Yılmaz", type: "adult", nationality: "TR" }];
 
-async function call(method: string, path: string, token: string, body?: unknown) {
+async function call(method: string, path: string, token: string, body?: unknown, headers: Record<string, string> = {}) {
   const res = await fetch(base + path, {
     method,
-    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    headers: { authorization: "Bearer " + token, "content-type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const raw = await res.text();
@@ -58,7 +58,9 @@ async function deleteStopSale(hotelId: string, stopSaleId: string, token = tok.m
   return call("DELETE", `/api/admin/hotels/${hotelId}/stop-sales/${stopSaleId}`, token);
 }
 async function book(quoteId: string, token = tok.sub!) {
-  return call("POST", "/api/agency/bookings", token, { quoteId, guest: GUEST, otherGuests: OTHER_GUESTS, operationNote: "stop-sale recheck" });
+  return call("POST", "/api/agency/bookings", token,
+    { quoteId, guest: GUEST, otherGuests: OTHER_GUESTS, operationNote: "stop-sale recheck" },
+    { "idempotency-key": randomUUID() });
 }
 
 before(async () => {
@@ -125,8 +127,8 @@ test("S1-021-SS1 a stopped night is not sold while other nights, rooms and rate 
 
   const list = await listStopSales(H1);
   assert.equal(list.status, 200, list.raw);
-  assert.equal(list.body.length, 2, JSON.stringify(list.body));
-  assert.equal(list.body.filter((r: any) => r.roomId === R1).length, 1);
+  assert.equal(list.body.items.length, 2, JSON.stringify(list.body));
+  assert.equal(list.body.items.filter((r: any) => r.roomId === R1).length, 1);
 });
 
 test("S1-021-SS1b stop-sale never writes inventory_daily", { skip }, async () => {
