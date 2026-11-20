@@ -1160,6 +1160,53 @@ function packagesPanel() {
   panel.append(strip, searchRow, packageRules(), results);
   return panel;
 }
+
+// #243 Shared compact product shell: UI only until product-specific APIs are available.
+function compactProductPanel(kind, label, fields) {
+  const panel = document.createElement("section");
+  panel.id = "product-" + kind;
+  panel.className = "compact-product-panel hidden";
+  const form = document.createElement("form");
+  form.className = "compact-product-form";
+  form.setAttribute("aria-label", label + " arama");
+  for (const [caption, name, type] of fields) {
+    const control = field(caption, kind + "-" + name, type || "text");
+    form.append(control);
+  }
+  const filters = document.createElement("div");
+  filters.className = "compact-product-filters";
+  filters.setAttribute("aria-label", label + " filtreleri");
+  const filterDefinitions = kind === "transfer"
+    ? [["Araç tipi", "vehicle"], ["Transfer tipi", "transferType"]]
+    : kind === "tours"
+      ? [["Tur tipi", "tourType"], ["Dil", "language"]]
+      : [["Kabin", "cabin"], ["Aktarma", "stops"]];
+  for (const [caption, name] of filterDefinitions) {
+    const select = document.createElement("select");
+    select.name = kind + "-" + name;
+    select.setAttribute("aria-label", caption);
+    select.append(new Option(caption + ": Tümü", ""));
+    filters.append(select);
+  }
+  const searchButton = document.createElement("button");
+  searchButton.type = "submit";
+  searchButton.className = "primary";
+  searchButton.textContent = "Ara";
+  form.append(searchButton);
+  const row = document.createElement("div");
+  row.className = "compact-product-row";
+  row.append(form, filters);
+  const results = document.createElement("div");
+  results.className = "compact-product-results";
+  results.setAttribute("role", "status");
+  results.textContent = label + " araması için bağlı servis bulunmuyor. Sonuç uydurulmaz.";
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    results.textContent = label + " arama servisi henüz bağlı değil. Sonuç uydurulmaz.";
+  });
+  panel.append(row, results);
+  return panel;
+}
 function productTabs(hotelPanel) {
   const tabs = document.createElement("div");
   tabs.className = "product-tabs";
@@ -1169,9 +1216,9 @@ function productTabs(hotelPanel) {
   const items = [
     ["hotels", "Oteller", hotelPanel],
     ["packages", "Paketler", packagesPanel()],
-    ["transfer", "Transfer", null],
-    ["tours", "Turlar", null],
-    ["flights", "Uçuşlar", null],
+    ["transfer", "Transfer", compactProductPanel("transfer", "Transfer", [["Alış noktası", "pickup"], ["Bırakış noktası", "dropoff"], ["Tarih", "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
+    ["tours", "Turlar", compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
+    ["flights", "Uçuşlar", compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
   ];
   const built = items.map(([id, label, panel]) => {
     const button = document.createElement("button");
