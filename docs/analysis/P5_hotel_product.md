@@ -342,3 +342,81 @@ xRegion`, `:102 h.region = reg`; `:101`).
 **Slice sonucu:** Q4 → migration yok, yalnız okuyucu + kural yazımı (P5-T5). Q5 → migration var
 (`locations` + `hotels.location_id`) ve yükleme eşlemesi (P5-T6, P5-T5 okuyucusuna bağlı). Q6 ve
 P5-T5..T7 slice planı Step 2'de.
+
+### Q6 — Fiyat analizi karşılaştırma kümesi: konum + yıldız + pansiyon mu, aynı otel mi? (S1-135, S1-137)
+
+**Kararı veren cümleler**
+
+| # | Cümle | Kaynak |
+| --- | --- | --- |
+| C1 | "**Sonraki faz fiyat benchmark:** Sadece aynı otel karşılaştırılır (ör. Rixos–Rixos), operatör marjı dahil edilir. Yetki verilmiş DMC yalnız **kendi sırasını ve en iyi fiyatı** görür … rakip kimlikleri ve teklif detayları açılmaz. Operatör DMC bazında etkinleştirir." | `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:147` |
+| C2 | Modül tablosu: "fiyat benchmark (**aynı otel karşılaştırması**, DMC bazında yetki — S1.13)" | `:22` |
+| C3 | "Yalnız operatör DMC bazında açarsa; kurallar S1.13 (gelir payı, kimlik gizliliği)." | `:55` |
+| C4 | Kabul/test: "sonraki faz benchmark kapısı … S1-135 benchmark yetkisi; … S1-137 aynı otel grubu" | `:150-151` |
+| C5 | "yetkisiz veya anahtarı kapalı modül (… benchmark …) menüde ve API'de kapalıdır" (S1-190) | `:285` |
+| C6 | "Başka DMC'nin envanteri görünmez." (S1-003) | `:48` |
+
+**Cevap: KARAR VERİLDİ — yalnız aynı otel.** C1 ve C2 iki bağımsız yerde aynı şeyi söylüyor; C4 bunu
+S1-137 test adıyla kilitliyor. §P5-G6'nın "aynı konum + yıldız + pansiyon grubundaki dağılım" cümlesi
+şartnameyle **çelişiyor** ve üç nedenle uygulanmaz:
+
+1. C1 açıkça "sadece aynı otel" diyor; konum+yıldız+pansiyon farklı otelleri kıyaslar, yani yasak kümeyi
+   tanımlar.
+2. Farklı otellerin fiyatını toplamak C6 (envanter görünmezliği) ile çelişir; anonimleştirilse bile
+   C1'in "rakip kimlikleri ve teklif detayları açılmaz" kapısı için ayrı bir veri sözleşmesi gerekir ki
+   şartnamede böyle bir toplama kümesi tanımlı değil.
+3. C1 benchmark'ı "sonraki faz" olarak işaretliyor. v1'e toplama kümesi koymak, kapalı bir modülün veri
+   borcunu şimdi ödemek olur (kapsam dışı = yapılmaz).
+
+**v1 raporu (açık olan):** tek otel, seçilen dönem, otelin **kendi** satırları: gecelik net ve satış fiyatı,
+ortalama, en düşük/en yüksek, oda × pansiyon kırılımı. Pansiyon kırılımı serbesttir: aynı otelin kendi
+satırlarını böler, başka tenant verisi kullanmaz.
+
+**Kapatılan modül (C3/C5):** benchmark anahtarı DMC için varsayılan kapalı → menüde yok, endpoint 404,
+CSV 403. Açılırsa (operatör, DMC bazında) çıktı yalnız **kendi sırası + en iyi fiyat**; rakip kimliği,
+teklif sayısı, teklif detayı yok; "anlık yüzde indirim" ayrı onay akışından geçer (S1-193 önizleme + onay).
+
+**Şema:** yeni tablo gerekmez; gerekirse `hotel_price_analysis` view'ı (rapor yalnız okur). **Migration
+gerekmez** — benchmark açıldığında gereken anonim toplama kümesi ayrı fazdır.
+
+**Test spesifikasyonu (P5-T7)**
+
+- **Q6-T1 (C1, C4/S1-137)** — Given DMC kullanıcısı ve benchmark kapalı, When rapor açılır,
+  Then yalnız kendi otelinin satırları döner; başka otel/tenant satırı yok.
+- **Q6-T2 (C1)** — Given aynı konum + yıldız + pansiyonda başka oteller var, Then bu oteller sonuca
+  **girmez**; özet yalnız seçili otelin satırlarından hesaplanır (regresyon: "peer" alanı hiç dönmez).
+- **Q6-T3 (C5/S1-190, S1-135)** — Given benchmark anahtarı DMC için kapalı, Then menüde görünmez,
+  `GET` endpoint 404, CSV 403; audit'e yetkisiz deneme yazılır.
+- **Q6-T4 (C3)** — Given operatör anahtarı açar, When DMC raporu çağırır, Then yalnız sıra + en iyi
+  fiyat döner; rakip kimliği, teklif sayısı ve teklif detayı alanları yanıtta yok.
+- **Q6-T5 (C6, S1-005)** — Given CSV indirilir, Then aynı tenant filtresi uygulanır; başka tenant
+  satırı dosyada yok.
+- **Q6-T6 (G6 biçim kuralı)** — Given tutarlar minor units, Then çıktı biçimlendirilmiş gösterilir ama
+  hesaplama tam sayı üzerinden yapılır (yuvarlama farkı testi).
+
+### P5-T5..T7 slice planı (Q4–Q6 kararlarıyla)
+
+| Görev | Ne yapılır | Karar girdisi | Migration | Testler |
+| --- | --- | --- | --- | --- |
+| **P5-T5** | Yükleme okuyucuya pazar sütunu: hücre → `country_code` / `market_group_id`; çözülemeyen hücre satır hatası; kısmi başarı | Q4 | **Yok** (tablolar `006`) | Q4-T1..T7, S1-021, S1-151 |
+| **P5-T6** | `locations` + `hotels.location_id`; yüklemede bölge/şehir eşlemesi, on-demand oluşturma, eşleşmezse uyarı ile serbest metin; RESTRICT silme | Q5 | **Var**, numara Claude'dan (repoda son: `081`) | Q5-T1..T6 |
+| **P5-T7** | Fiyat analizi raporu (tek otel, dönem, oda × pansiyon), benchmark kapısı 404/403, CSV tenant filtresi | Q6 | **Yok** (gerekirse view) | Q6-T1..T6, S1-135, S1-137, S1-190 |
+| **P5-T8** | Demo rapor ekranı: Türkçe metin, orijinal bed4book logosu/yerleşimi, AI yalnız animasyonlu AI ikonu (metin yok) | Q6 | — | Demo görsel kontrol |
+
+**Değişen bağımlılıklar**
+
+1. **P5-T6 → P5-T7 bağımlılığı kalktı.** Eski tablo P5-T7'yi "P5-T6 (konum grubu)"na bağlıyordu. Q6
+   "yalnız aynı otel" dediği için rapor konum grubu kullanmıyor; P5-T7 artık yalnız kendi otelinin
+   satırlarına bakıyor. P5-T6 bittiğinde rapora bölge filtresi eklenebilir ama bu **kabul kriteri değil**.
+2. **P5-T5 → P5-T6 bağımlılığı duruyor.** İkisi aynı okuyucuya yazıyor; pazar sütunu kararı (satır
+   hatalarını `errors[]`'e yazma) ile konum uyarı yolu (`warnings[]`) aynı satır işleme döngüsünde
+   olmalı, yoksa aynı satır için iki farklı "yayına çıktı mı" sonucu doğar.
+3. **P5-T8 yalnız P5-T7'ye bağlı**; pazar/konum ekranları P5-T5/T6 ile gelir, rapor ekranı ayrı.
+
+**Okuyucu dosyaları (bugünkü çapalar):** demo `src/readers/xlparse.js:47` (`MARKET` meta) ve `:50`
+(yalnız para birimi), `src/readers/pdfx.js:48` (`P_META` market/pazar), bölge için
+`src/readers/xlparse.js:31` `xRegion`. Sunucu tarafı `server/contract-import-routes.ts` (sütun eşlemesi
+henüz yok), kural yazımı `server/migrations/006_*.sql`, uygunluk `server/eligibility.ts:39`.
+
+**Kabul kapısı (üç görev için ortak):** `node tools/build.js` + ilgili testler yeşil, `server/` ve `web/`
+değişiklikleri Codex-L / Jarvis-D sahipliğinde ayrı PR, bu PR **yalnız doküman**.
