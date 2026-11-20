@@ -5,6 +5,7 @@ import { transition } from "./booking-transition";
 import { priceForOccupancy, OccupancyPrices } from "./occupancy-pricing";
 import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
+import { currentContext } from "./context";
 import { bootstrapAdmin } from "./bootstrap-admin";
 import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword } from "./security";
 import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
@@ -1076,20 +1077,46 @@ app.put(interventionRightsPath, authenticate, operatorAdmin, async (req: AuthedR
         INTERVENTION_ACTIONS.some(action => typeof body[action] !== "boolean"))
       throw httpError(400, "INVALID_INTERVENTION_RIGHTS");
     const after = Object.fromEntries(INTERVENTION_ACTIONS.map(action => [action, body[action]]));
-    await withTransaction(async client => {
-      const user = await client.query("SELECT id FROM users WHERE id = $1 AND role IN ('system_admin', 'back_office') FOR UPDATE", [id]);
-      if (!user.rows.length) throw httpError(404, "NOT_FOUND");
-      const before = await interventionGrants(id, client);
-      const changed = INTERVENTION_ACTIONS.filter(action => before[action] !== after[action]);
-      for (const action of changed) {
-        await client.query(
-          `INSERT INTO user_intervention_permissions (user_id, action, granted) VALUES ($1, $2, $3)
-           ON CONFLICT (user_id, action) DO UPDATE SET granted = EXCLUDED.granted, granted_at = now()`,
-          [id, action, after[action]]);
+    const context = currentContext();
+    // Retry conflicting edits so each audit entry reflects the permissions immediately before its update.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await withTransaction(async client => {
+          await client.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+          const result = await client.query(
+            `WITH target AS (
+               SELECT id FROM users WHERE id = $1 AND role IN ('system_admin', 'back_office')
+             ), requested AS (
+               SELECT target.id, rights.key AS action, rights.value::boolean AS granted,
+                      COALESCE(previous.granted, false) AS was_granted
+               FROM target
+               CROSS JOIN jsonb_each_text($2::jsonb) AS rights
+               LEFT JOIN user_intervention_permissions previous
+                 ON previous.user_id = target.id AND previous.action = rights.key
+             ), changed AS (
+               INSERT INTO user_intervention_permissions (user_id, action, granted)
+               SELECT id, action, granted FROM requested WHERE granted <> was_granted ORDER BY action
+               ON CONFLICT (user_id, action) DO UPDATE SET granted = EXCLUDED.granted, granted_at = now()
+               RETURNING action
+             ), logged AS (
+               INSERT INTO audit_logs (
+                 actor_id, action, entity_type, entity_id, target_agency_id, before, after, ip, user_agent, request_id
+               )
+               SELECT $3, 'user.intervention_rights_updated', 'user', target.id, $4,
+                      (SELECT jsonb_object_agg(action, was_granted) FROM requested),
+                      $2::jsonb, $5, $6, $7
+               FROM target WHERE EXISTS (SELECT 1 FROM changed)
+             )
+             SELECT id FROM target`,
+            [id, after, req.auth!.sub, context?.supportTenantId ?? null, context?.ip ?? null,
+              context?.userAgent ?? null, context?.requestId ?? null]);
+          if (!result.rows.length) throw httpError(404, "NOT_FOUND");
+        });
+        break;
+      } catch (error) {
+        if ((error as { code?: string }).code !== "40001" || attempt >= 2) throw error;
       }
-      if (changed.length)
-        await audit(client, req.auth!.sub, null, "user.intervention_rights_updated", "user", id, { before, after });
-    });
+    }
     res.json(after);
   } catch (error) { next(error); }
 });
