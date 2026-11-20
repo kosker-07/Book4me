@@ -18,3 +18,47 @@ The payment rows use descriptive case names pending formal test IDs. Existing co
 | Default maximum stay is 21 nights with a hotel contract override (S1.24). | S1-213 | `server/validation.ts:validateStay` allows up to 60 nights. `server/app.ts:stayRestriction` handles minimum stay and release. The default and contract-level maximum are NOT BUILT. | `tests/server/occupancy-booking.integration.test.ts` X11 covers minimum stay and release. NONE for the maximum and override. |
 | Price children using the hotel's contract age bands (S1.24). | S1-214 | `server/app.ts:roomNets` calls `server/occupancy-pricing.ts:priceForOccupancy` on configured occupancy tables. It matches each child's age to the contract price key and excludes unpriced combinations. Classic nightly prices bypass occupancy-table matching, leaving their child-policy behavior to clarify. | `tests/server/occupancy-pricing.test.ts` covers age-band matching. `tests/server/occupancy-booking.integration.test.ts` X10/X12 cover priced search and booking. |
 | First search results arrive within the 3–5 s target measured in CI (S1.24, S4.7). | S1-215 | `server/app.ts` agency search loads candidates and cached FX concurrently, filters eligibility, calls `server/pricing.ts:chooseWinners` for equivalent offers, then filters location and paginates. It can profile these stages. | #169 owns the existing `infra/scripts/perf-booking-p95.ts` search latency gates. Booking tests 13/13b and J13 cover winner selection and pagination. |
+
+
+## Acceptance scenarios and implementation gaps
+
+The payment scenarios use descriptive case names until formal IDs are assigned. The deadline boundary and coverage below are proposals for review.
+
+| Test ID or case | Given | When | Then |
+| --- | --- | --- | --- |
+| Payment deadline | An eligible hotel booking with a check-in date and a rate-plan payment offset | The booking first enters the payable state | Persist the calculated due date and show that same date to the agency. An offset edit leaves the established booking date intact. Exercise a month boundary and a DST change with a different server time zone. |
+| Overdue unpaid booking | Eligible bookings with an outstanding balance, including a partially paid booking, and controls for a fully paid booking, a booking due today, and a historical booking without a due date | The expiry job runs the day after the due date in the configured business time zone | The overdue unpaid bookings transition once with a system audit actor and a payment-expiry reason. The controls retain their status. Compute the balance in integer currency minor units from the booked amount and settled payments, including a one-minor-unit shortfall. Exercise both payment-first and expiry-first ordering with concurrent transactions. |
+| Expiry returns inventory once | An overdue booking with multiple nightly allocations and a legacy fixture using the existing release fallback | Two workers select the booking concurrently, or the job retries after a transient failure | The committed transition releases the booked quantities exactly once. If the transaction rolls back, inventory and booking status remain consistent and a retry can complete both. |
+| Deadline reminders and cancellation notification | A payable booking with the persisted due date and an agency recipient | The reminder dates arrive, then an unpaid expiry commits and the delivery worker retries | Reminders use the persisted date, follow the existing acknowledgement rule, and stop after terminal cancellation. One cancellation event is queued for the agency under the DMC tenant. Delivery retries reuse the same event identity. |
+| S1-210 | A traveler with residence country A and family nationality B, and offers eligible for either A or B | The agency searches and books | The B offer qualifies under the family-nationality rule and the booking retains A and B as separate values. Changing residence alone leaves nationality eligibility and price unchanged. |
+| S1-211 | A search for five rooms with valid room-level adults, children, and ages | The agency submits it, then sends a valid sixth room directly to the search API | Five rooms are accepted. Six are rejected by server validation before candidate lookup. Exercise mismatched room-level and aggregate guest counts. |
+| S1-212 | A hotel in a different time zone from the browser, with arrivals at 14:59 and 15:00 hotel local time | The guest checks the displayed earliest check-in | At 14:59 the guest waits until 15:00 unless the booking covers the previous night. At 15:00 the standard window opens. Exercise the previous-night exception using hotel-local dates. |
+| S1-213 | One offer without a contract maximum and another with a 28-night override | The agency searches and books stays of 21, 22, 28, and 29 nights | The default accepts up to 21 nights. The override accepts up to 28 nights for that contract. Booking revalidation enforces the same rule after an offer is selected. |
+| S1-214 | A hotel contract with adjacent child age bands and an occupancy allocation with children on both sides of the cutoff | The agency searches and prices the selected offer for booking | Each child is priced using the contract band for that age in that room. Search and booking agree in minor units for unchanged prices. Exercise a missing band under the contract's agreed eligibility rule. |
+| S1-215 | The representative search fixture and timing harness owned by #169 | CI submits the search under its defined cache and concurrency conditions | The first usable result page meets the agreed gate for the 3–5 second target. Publish the timing through the existing #169 measurement. S4.7 live revalidation still runs before booking. |
+
+## Schema and transaction needs
+
+- Store the booking deadline as a nullable SQL `DATE` and pass it through APIs as `YYYY-MM-DD`. Compute business-local today from an explicit IANA time zone and compare civil dates, with the proposed rule `today > due_date`. Use calendar-day arithmetic for the offset. Keep legacy null dates outside the expiry candidate set until a backfill policy is agreed.
+- Index the worker's eligible status and due-date lookup. Recheck status, date, and settled balance inside the transition transaction. Serialize payment and expiry using the same booking lock or equivalent atomic guard. Define how the payment path handles a settlement arriving after cancellation. Reuse the inventory release path and record the system actor, reason, and durable notification event in the transaction.
+- Reuse existing ledger amounts and currency; calculate the outstanding balance in minor units without floating-point conversions or current offer repricing. Use the existing durable notification mechanism and a stable per-booking cancellation event key. Verify the delivery mechanism's retry guarantees.
+- Persist residence as a separate country code on the booking record or its traveler snapshot once ownership is confirmed. Add a nullable maximum-stay override to the effective hotel contract or rate-plan record if the existing schema lacks one. Confirm the existing hotel time-zone source before adding any field. SR1 room limits and existing contract age bands need validation and coverage.
+- The tech lead reserves migration numbers and migration test IDs.
+
+## Build order by file lane
+
+| Order | Lane | Work |
+| --- | --- | --- |
+| 1 | Schema and server tests | Agree the payment policy and migration fields. Add deadline, balance, boundary, and legacy fixtures. |
+| 2 | Server booking and job | Persist the deadline at the payable transition in `server/app.ts`. Wire expiry through `server/booking-transition.ts` and share the deadline with `server/booking-reminders.ts`. Verify concurrent settlement and expiry, rollback, release, and notification retry. |
+| 3 | Server search and booking | Cover S1-210 through S1-214 in the relevant search and booking suites. Apply the room limit in `server/validation.ts`, contract restrictions in `server/app.ts`, and child pricing through `server/occupancy-pricing.ts`. Expose the hotel-local check-in rule with the selected offer. |
+| 4 | Web | Consume the deadline and expiry status, collect residence separately from nationality, enforce five rooms in the form, and present check-in and contract limits from the API. Coordinate booking screen changes with S1.11. |
+| 5 | Search performance tests | Confirm the SR1 acceptance measurement in the existing #169 CI harness after the search eligibility changes. |
+
+## Questions for tech lead
+
+1. Which booking states, hotel sources, and rate plans have a payable deadline? Should a due date expire at the end of the business day, and is its zone the hotel’s or the DMC’s?
+2. Should existing open bookings receive deadlines, and can a date change after a booking amendment? Which payment events satisfy the balance, and how should a late settlement or a supplier-backed cancellation be handled?
+3. Who receives the expiry notice, and what event and audit vocabulary should the system use?
+4. Is residence recorded once per booking or per traveler? Which contract record owns the maximum-stay override, and what child pricing rule applies to classic nightly rates or ages outside configured bands?
+5. Should previously booked nights be verified against this booking only or linked bookings too? Which #169 fixture and CI threshold should formally close S1-215?
