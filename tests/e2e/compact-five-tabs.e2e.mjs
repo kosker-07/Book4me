@@ -34,6 +34,23 @@ try {
    } else if(id==="packages") {
     await panel.locator(".pkg-search-row aside").waitFor({state:"visible"});
     assert.equal(await panel.locator(".pkg-search-row aside select").count(),3);
+    const stay=panel.getByTestId("pkg-dates");
+    await stay.click();
+    const calendar=panel.locator(".b4b-calendar");
+    await calendar.waitFor({state:"visible"});
+    assert.equal(await calendar.locator(".b4b-calendar-month").count(),2,"two calendar months rendered");
+    const available=calendar.locator(".b4b-calendar-month:first-child .b4b-calendar-grid button:not(:disabled)");
+    if(await available.count()>=2) {
+      await available.nth(0).click();
+      await available.nth(1).click();
+    } else {
+      await calendar.locator('.b4b-calendar-nav button[aria-label="Sonraki ay"]').click();
+      const days=calendar.locator(".b4b-calendar-month:first-child .b4b-calendar-grid button:not(:disabled)");
+      await days.nth(0).click();
+      await days.nth(1).click();
+    }
+    assert.match(await stay.inputValue(),/1 gece/,"date range updates nights");
+    assert.equal(await calendar.isVisible(),false,"calendar closes after selection");
     // Current package form has no required fields; clicking must show a truthful unavailable-service status.
     const pkgForm=panel.locator(".pkg-form");
     assert.equal(await pkgForm.evaluate(form=>form.checkValidity()),true,"package form current validation behavior");
