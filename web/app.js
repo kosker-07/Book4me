@@ -12,7 +12,8 @@ import { t, setLanguage } from "./i18n.js";
 import { contractImport } from "./contract-import.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations } from "./reports.js";
-import { aiCenter } from "./ai-center.js";
+import { aiCenter, createAgentDrawer } from "./ai-center.js";
+import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { finance } from "./finance.js";
 const applyLoginTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
@@ -413,6 +414,89 @@ function fail(e) {
   }
   message(errText(e));
 }
+const atlas = aiAgents.find(agent => agent.id === "owner-assistant");
+const atlasTrigger = $("aiAssistBtn");
+const departmentTrigger = $("departmentAgentBtn");
+const screenAgents = new Map([
+  ["bookings", "DESK"], ["booking-detail", "DESK"],
+  ["finance", "LEDGER"], ["soon-balance", "LEDGER"],
+  ["distribution", "YIELD"], ["hotels", "YIELD"], ["hotel-detail", "YIELD"],
+  ["integrations", "LINK"], ["search", "SCOUT"],
+  ["contract-detail", "GUARD"], ["dmc-approvals", "GUARD"],
+]);
+atlasTrigger.innerHTML = agentIcon(atlas, undefined, "header-atlas-frame");
+let atlasDrawer;
+let departmentDrawer;
+let capabilityCheck = 0;
+let enabledAgents = new Set();
+
+function setAgentVisible(trigger, visible) {
+  trigger.hidden = !visible;
+  trigger.classList.toggle("hidden", !visible);
+}
+
+function departmentAgent(screenId) {
+  if (screenId === "search" && !isOperator()) return;
+  return aiAgents.find(agent => agent.name === screenAgents.get(screenId));
+}
+
+function renderAgentTriggers() {
+  const showAtlas = session.user?.role === "system_admin" && enabledAgents.has(atlas.id);
+  setAgentVisible(atlasTrigger, showAtlas);
+  if (!showAtlas) atlasDrawer?.close();
+
+  const agent = departmentAgent($("pageTitle").dataset.screenId);
+  const visible = Boolean(agent && enabledAgents.has(agent.id));
+  setAgentVisible(departmentTrigger, visible);
+  if (!visible) {
+    departmentDrawer?.close();
+    return;
+  }
+  departmentTrigger.setAttribute("aria-label", "4" + agent.name);
+  departmentTrigger.innerHTML = agentIcon(agent, undefined, "department-agent-frame");
+}
+
+async function refreshAgentCapabilities() {
+  const check = ++capabilityCheck;
+  const user = session.user;
+  const data = await api("/api/ai/agents").catch(() => null);
+  if (check !== capabilityCheck || session.user !== user) return;
+  enabledAgents = new Set(data?.configured === true
+    ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)
+    : []);
+  renderAgentTriggers();
+}
+
+function assistantContext() {
+  const { screenId, recordId } = $("pageTitle").dataset;
+  if (!screenId) return;
+  const context = { screenId };
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recordId)) {
+    context.recordId = recordId;
+  }
+  return context;
+}
+
+atlasTrigger.addEventListener("click", () => {
+  const context = assistantContext();
+  if (atlasTrigger.hidden || !context) return;
+  atlasDrawer ??= createAgentDrawer({
+    parent: document.body, id: "header-atlas-drawer", api, message, errText,
+  });
+  atlasDrawer.open(atlas, atlasTrigger, { context, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts"] });
+});
+
+departmentTrigger.addEventListener("click", () => {
+  const context = assistantContext();
+  if (departmentTrigger.hidden || !context) return;
+  const agent = departmentAgent(context.screenId);
+  if (!agent || !enabledAgents.has(agent.id)) return;
+  departmentDrawer ??= createAgentDrawer({
+    parent: document.body, id: "department-agent-drawer", api, message, errText,
+  });
+  departmentDrawer.open(agent, departmentTrigger, { context, prompts: ["ai.prompt." + agent.name] });
+});
+
 async function showAuthenticatedApp() {
   dmcModules = {};
   canLoadProducts = false;
@@ -439,6 +523,7 @@ async function showAuthenticatedApp() {
     }
   }
   setAuth(true);
+  void refreshAgentCapabilities();
   return openLocation();
 }
 function setAuth(ok) {
@@ -452,6 +537,11 @@ function setAuth(ok) {
     ? roleNames[session.user.role] || session.user.role
     : "";
   if (ok) nav();
+  else {
+    capabilityCheck++;
+    enabledAgents.clear();
+    renderAgentTriggers();
+  }
 }
 const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
@@ -599,7 +689,9 @@ async function go(route, historyMethod = "pushState", recordId = null) {
   const title = department
     ? navLabel("department." + id, department)
     : navLabel(id, fallbackTitle);
+  departmentDrawer?.close();
   setAssistantContext(route, record);
+  renderAgentTriggers();
   titleElement.textContent = title;
   const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
   document.querySelectorAll("[data-go]").forEach((el) => {
@@ -611,7 +703,7 @@ async function go(route, historyMethod = "pushState", recordId = null) {
     if (id === "finance")
       return await finance({ view, api, session, message, errText });
     if (id === "ai-center")
-      return await aiCenter({ view, api, message, session, errText });
+      return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities });
     if (id === "reports")
       return await reports({
         view,
