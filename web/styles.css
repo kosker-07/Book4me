@@ -268,3 +268,12 @@ body.department-session .b4b-nav-link{display:none}
 .b4b-suggestions[hidden]{display:none}
 .b4b-suggestions button{display:block;width:100%;padding:10px 12px;text-align:start;background:transparent;color:#f5f5f5;border:0;border-radius:7px;cursor:pointer}
 .b4b-suggestions button:hover,.b4b-suggestions button:focus-visible{background:#80202b;outline:2px solid #d84552;outline-offset:-2px}
+
+@media(max-width:740px){
+  .integration-list,.integration-list tbody,.integration-list tr{display:block}
+  .integration-list thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .integration-list tbody tr{padding-block:8px;border-bottom:1px solid var(--line)}
+  .integration-list td{display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:space-between;border:0;padding:5px 0;overflow-wrap:anywhere}
+  .integration-list td[data-label]::before{content:attr(data-label);color:var(--muted)}
+  .integration-list .actions{margin:6px 0}
+}
