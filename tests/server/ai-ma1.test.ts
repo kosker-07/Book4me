@@ -202,6 +202,41 @@ test("MA1-H: on DeepSeek without AI_MODEL the cost is the DeepSeek price, not th
   }
 });
 
+test("MA1-K: an ai_cost entry debits expense and credits ai_provider_payable, never platform revenue", async () => {
+  const calls: Call[] = [];
+  const db = fakeDb(calls, [{ __sql: "INSERT INTO ledger_entries", id: "e1" }]);
+  const { pgRunStore } = await import("../../server/ai/store");
+  await pgRunStore(db as any).addUsage("run-1", 1200, 400, "claude-sonnet-5-5");
+
+  const lines = calls.filter(c => /INSERT INTO ledger_lines/.test(c.sql));
+  assert.equal(lines.length, 2, "the cost entry has exactly two lines and balances");
+  const debit = lines.find(l => /'expense'/.test(l.sql));
+  const credit = lines.find(l => /ai_provider_payable/.test(l.sql));
+  assert.ok(debit, "AI spend is an expense on the operator book");
+  assert.ok(credit, "the offset is owed to the AI provider, not earned revenue");
+  assert.equal(Number(debit!.params[1]), Number(credit!.params[1]), "the entry balances");
+  assert.match(credit!.sql, /'ai_provider_payable', NULL/, "ai_provider_payable is a platform-level kind: no agency id");
+  assert.match(debit!.sql, /'expense', NULL/, "expense is a platform-level kind: no agency id");
+
+  const revenue = calls.filter(c => c.params.some(p => p === "platform_revenue") || /platform_revenue/.test(c.sql));
+  assert.equal(revenue.length, 0, "an ai_cost entry must leave the platform_revenue balance unchanged");
+});
+
+test("MA1-L: migration 091 admits ai_provider_payable as a platform-level kind and keeps platform_revenue", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync("server/migrations/091_ai_cost_line.sql", "utf8");
+  const kindCheck = sql.match(/party_kind IN \(([^)]*)\)/);
+  assert.ok(kindCheck, "091 must set the party_kind check");
+  for (const kind of ["dmc", "sub", "platform_revenue", "expense", "ai_provider_payable"]) {
+    assert.ok(kindCheck![1].includes(`'${kind}'`), `091 keeps the ${kind} party kind`);
+  }
+  const scope = sql.match(/party_kind IN \(([^)]*)\) THEN party_agency_id IS NULL/);
+  assert.ok(scope, "091 must scope platform-level kinds to a NULL agency");
+  assert.ok(scope![1].includes("'ai_provider_payable'"), "ai_provider_payable lines carry no agency id");
+  assert.match(sql, /ai_cost[^\n]*(credit|credits)[^\n]*ai_provider_payable/i, "the header states the credit side");
+  assert.match(sql, /never[^\n]*platform_revenue/i, "the header forbids platform revenue for an ai_cost entry");
+});
+
 test("MA1-I: the AI cost migration is reserved as 091 (088 belongs to Hotelbeds #309)", async () => {
   const { existsSync, readFileSync } = await import("node:fs");
   assert.equal(existsSync("server/migrations/088_ai_cost_line.sql"), false, "088 is reserved for #309 Hotelbeds");
