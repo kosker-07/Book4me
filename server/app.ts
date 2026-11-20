@@ -337,8 +337,8 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     const agencyId = req.auth!.agencyId!;
     const occupancy = { adults: stay.adults, children: stay.children, childAges: stay.childAges };
     const requestedPayment = req.body?.paymentCurrency;
-    if (requestedPayment !== undefined && (typeof requestedPayment !== "string" || !(await activeCurrency(pool, requestedPayment))))
-      return res.status(400).json({ error: "PAYMENT_CURRENCY_NOT_SUPPORTED" });
+    const payment = typeof requestedPayment === "string" ? await activeCurrency(pool, requestedPayment) : null;
+    if (requestedPayment !== undefined && !payment) return res.status(400).json({ error: "PAYMENT_CURRENCY_NOT_SUPPORTED" });
     const profile = process.env.SEARCH_PROFILE === "1";
     const timings: Record<string, number> = {};
     const profileStart = performance.now();
@@ -346,7 +346,6 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
       (async () => { const t = performance.now(); const value = await loadCandidates(pool, agencyId, stay.checkIn, stay.checkOut, stay.rooms); timings.db = performance.now() - t; return value; })(),
       (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })()
     ]);
-    const payment = requestedPayment ? await activeCurrency(pool, requestedPayment) : null;
     if (payment && !fx.get(payment.code)) return res.status(409).json({ error: "FX_RATE_UNAVAILABLE", currency: payment.code });
     const rulesStart = performance.now();
     const rulesFor = rulesByContract(await loadRules(pool, [...new Set(rows.map(r => r.contract_id))]));

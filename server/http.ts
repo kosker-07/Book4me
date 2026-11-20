@@ -49,7 +49,7 @@ function sessionCookie(req: Request): string | null {
   return null;
 }
 
-type SessionResult = { claims: SessionClaims; onboardingPanelClosed?: boolean } | { status: number; error: string };
+type SessionResult = { claims: SessionClaims; onboardingPanelClosed?: boolean; forcePasswordChange: boolean } | { status: number; error: string };
 
 /** Verifies the session and re-checks the user: active user, active agency, unchanged role/agency and
  *  unchanged token_version (logout and deactivation revoke sessions).
@@ -86,7 +86,7 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
       setSessionCookie(req, res, issueSession(rest, sessionSecret()));
     }
   }
-  return { claims, onboardingPanelClosed: user.onboarding_panel_open === false };
+  return { claims, onboardingPanelClosed: user.onboarding_panel_open === false, forcePasswordChange: user.force_password_change === true };
 }
 
 // Endpoints a DMC must reach while its panel is still closed, because they ARE the onboarding gates
@@ -99,8 +99,9 @@ export const authenticate = async (req: AuthedRequest, res: Response, next: Next
     if ("error" in session) return res.status(session.status).json({ error: session.error });
     req.auth = session.claims;
     // A temporary-password session can change its password or sign out, but cannot use application APIs.
-    const forced=(await pool.query("SELECT force_password_change FROM users WHERE id=$1",[req.auth.sub])).rows[0]?.force_password_change;
-    if(forced && req.path!=="/api/auth/change-password" && req.path!=="/api/auth/logout") return res.status(403).json({error:"PASSWORD_CHANGE_REQUIRED"});
+    // force_password_change comes from the resolveSession SELECT: no second users round-trip.
+    const forced = session.forcePasswordChange;
+    if (forced && req.path!=="/api/auth/change-password" && req.path!=="/api/auth/logout") return res.status(403).json({error:"PASSWORD_CHANGE_REQUIRED"});
     // S1.5 step 5: signing the contract is itself part of onboarding — the panel opens only AFTER the
     // two signatures, four documents and the admin approval. If the closed-panel gate covered signing,
     // the DMC could never satisfy it. Only the acceptance endpoint of the DMC's own agency is exempt.
