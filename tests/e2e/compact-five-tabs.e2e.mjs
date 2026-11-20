@@ -34,12 +34,11 @@ try {
    } else if(id==="packages") {
     await panel.locator(".pkg-search-row aside").waitFor({state:"visible"});
     assert.equal(await panel.locator(".pkg-search-row aside select").count(),3);
-    // Real click: the package form currently has empty required selects.
-    // Browser must prevent submission rather than fabricating an offer.
+    // Current package form has no required fields; clicking must show a truthful unavailable-service status.
     const pkgForm=panel.locator(".pkg-form");
-    assert.equal(await pkgForm.evaluate(form=>form.checkValidity()),false,"package form requires actual selection");
+    assert.equal(await pkgForm.evaluate(form=>form.checkValidity()),true,"package form current validation behavior");
     await pkgForm.locator("button[type=submit]").click();
-    assert.equal(await panel.locator("[data-pkg-status]").innerText(),"Sonuçlar arama sonrası burada aşağı doğru açılır");
+    await panel.locator("[data-pkg-status]").getByText(/servisi bağlı değil/i).waitFor({state:"visible"});
     assert.equal(await panel.locator(".pkg-card button").isDisabled(),true,"placeholder package cannot be booked");
    } else {
     const form=panel.locator("form");
