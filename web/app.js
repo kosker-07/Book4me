@@ -1224,6 +1224,60 @@ function bed4bookDateRange(input, { onChange } = {}) {
   document.addEventListener("click",e=>{if(!anchor.contains(e.target))popup.hidden=true;});
 }
 
+// Shared input suggestions use only values entered in this browser session.
+// No invented hotel, destination, airport, or supplier data.
+const searchSuggestionHistory = new Map();
+function attachSearchSuggestions(input, category) {
+  if (!input || input.dataset.suggestionsReady) return;
+  input.dataset.suggestionsReady = "true";
+  input.autocomplete = "off";
+  const label = input.closest("label");
+  if (!label) return;
+  const box = document.createElement("div");
+  box.className = "b4b-suggestions";
+  box.setAttribute("role", "listbox");
+  box.setAttribute("aria-label", "Önceki aramalar");
+  box.hidden = true;
+  const key = String(category || "destination");
+  const saved = () => searchSuggestionHistory.get(key) || [];
+  const hide = () => {box.hidden = true; box.replaceChildren();};
+  const show = () => {
+    box.replaceChildren();
+    const q = input.value.trim().toLocaleLowerCase("tr-TR");
+    const matches = saved().filter(x => x.toLocaleLowerCase("tr-TR").includes(q) && x !== input.value).slice(0, 6);
+    for (const value of matches) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.setAttribute("role", "option");
+      option.textContent = value;
+      option.addEventListener("mousedown", e => e.preventDefault());
+      option.addEventListener("click", () => {
+        input.value = value;
+        input.dispatchEvent(new Event("input", {bubbles:true}));
+        hide();
+      });
+      box.append(option);
+    }
+    box.hidden = matches.length === 0;
+  };
+  input.addEventListener("focus", show);
+  input.addEventListener("input", show);
+  input.addEventListener("keydown", e => {
+    if (e.key === "Escape") hide();
+    if (e.key === "ArrowDown" && !box.hidden) {
+      e.preventDefault();
+      box.querySelector("button")?.focus();
+    }
+  });
+  input.addEventListener("change", () => {
+    const value = input.value.trim().slice(0, 100);
+    if (value) searchSuggestionHistory.set(key, [value, ...saved().filter(x => x !== value)].slice(0, 12));
+  });
+  label.classList.add("b4b-suggest-host");
+  label.append(box);
+  document.addEventListener("pointerdown", e => {if (!label.contains(e.target)) hide();});
+}
+
 function packagesPanel() {
   const rooms = [{ adults: 2, ages: [] }];
   const panel = document.createElement("div");
@@ -1250,6 +1304,7 @@ function packagesPanel() {
   form.className = "pkg-form";
   form.setAttribute("aria-label", "Paket arama");
   const region = field("Bölge / Otel", "region", "search", "", "pkg-region");
+  attachSearchSuggestions(region.querySelector("input"), "destination");
   const dates = field("Giriş – Çıkış", "stay", "text", "", "pkg-dates");
   dates.querySelector("input").required = false;
   dates.querySelector("input").placeholder = "Uçuş tarihlerinden";
@@ -1446,6 +1501,7 @@ function compactProductPanel(kind, label, fields) {
       form.append(wrapper);
     } else {
       const control = field(caption, kind + "-" + name, type || "text");
+      if (type === "search" || name === "pickup" || name === "dropoff") attachSearchSuggestions(control.querySelector("input"), name === "origin" || name === "destination" ? "airport" : name === "pickup" || name === "dropoff" ? "place" : "destination");
       form.append(control);
     }
   }
@@ -1559,6 +1615,7 @@ function search() {
       "search-checkout",
     );
   fields.append(loc, ci, co);
+  attachSearchSuggestions(loc.querySelector("input"), "destination");
   const stayInfo = node("p", "3 gece", "muted");
   const roomRoot = el("div", { id: "roomRoot" }),
     natRoot = el("div", { id: "natRoot" });
