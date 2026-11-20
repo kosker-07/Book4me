@@ -325,3 +325,42 @@ test("S4-048 a failed cancellation preserves the confirmed booking reference", {
   const connection = (await db.query("SELECT status, last_error FROM supplier_connections")).rows[0];
   assert.deepEqual(connection, { status: "active", last_error: "SUPPLIER_ERROR:cancel" });
 });
+
+test("S4-048i book:true books the cheapest NOR (Normal) rate when every rate is NOR", { skip }, async () => {
+  const { client, calls } = fakeClient({ availability: availabilityFixture([
+    rate("nor-expensive", "120.00", { rateClass: "NOR" }),
+    rate("nor-cheap", "88.00", { rateClass: "NOR" }),
+  ]) });
+  setHotelbedsClientForTests(() => client);
+
+  const result = await req(operator, { book: true });
+  assert.equal(result.status, 200);
+  assert.equal(calls.book.length, 1);
+  assert.equal(calls.book[0].rateKey, "nor-cheap");
+  assert.equal(result.body.booking.rate.rateClass, "NOR");
+  assert.deepEqual(calls.cancel, ["HB-1"]);
+  assert.deepEqual(result.body.booking.cancelled, { state: "CANCELLED", reference: "HB-1" });
+});
+
+test("S4-048j book:true refuses NRF-only availability and reports safe rate-class counts", { skip }, async () => {
+  const { client, calls } = fakeClient({ availability: availabilityFixture([
+    rate("nrf-key-a", "10.00", { rateClass: "NRF", cancellationPolicies: undefined }),
+    rate("nrf-key-b", "12.00", { rateClass: "NRF", nonRefundable: true }),
+  ]) });
+  setHotelbedsClientForTests(() => client);
+
+  const result = await req(operator, { book: true });
+  assert.equal(result.status, 502);
+  assert.equal(result.body.error, "NO_REFUNDABLE_RATE");
+  assert.equal(result.body.ratesSeen, 2);
+  assert.deepEqual(result.body.byRateClass, { NRF: 2 });
+  // Safe counts only: no rateKey, no price, no supplier text.
+  assert.ok(!result.raw.includes("nrf-key-a") && !result.raw.includes("nrf-key-b"));
+  assert.ok(!result.raw.includes("10.00") && !result.raw.includes("12.00"));
+  assert.equal(calls.book.length, 0);
+  assert.equal(calls.cancel.length, 0);
+  const rows = (await db.query("SELECT after FROM audit_logs")).rows;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].after.error, "NO_REFUNDABLE_RATE");
+  assert.equal(rows[0].after.byRateClass.NRF, 2);
+});
