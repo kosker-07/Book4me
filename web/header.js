@@ -4,16 +4,12 @@
 (function () {
   const header = document.getElementById("appHeader");
   if (!header) return;
-  let ticking = false;
   function onScroll() {
-    if (ticking) return;
-    ticking = true;
-    requestAnimationFrame(() => {
-      const y = window.scrollY;
-      if (y > 120) header.classList.add("scrolled");
-      else if (y < 8) header.classList.remove("scrolled");
-      ticking = false;
-    });
+    // Update immediately: deferring the class change to an animation frame
+    // delays the CSS transition under heavy canvas/ResizeObserver activity.
+    const y = window.scrollY;
+    if (y > 120) header.classList.add("scrolled");
+    else if (y < 8) header.classList.remove("scrolled");
   }
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();

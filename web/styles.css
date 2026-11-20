@@ -224,3 +224,56 @@ body.department-session .b4b-nav-link{display:none}
 .hotel-compact-form>.muted{display:inline-block;margin:4px 12px 0 0;font-size:11px}
 @media(max-width:1100px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-column:1/-1}}
 @media(max-width:650px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields label:first-child{grid-column:1/-1}}
+
+
+/* Shared package-style search controls: preserve BED4BOOK dark/red identity. */
+.compact-trip-options{flex:1 1 100%;display:flex;gap:16px;border:0;margin:0;padding:0}
+.compact-trip-options label{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;cursor:pointer}
+.compact-trip-options input{width:auto;accent-color:#e33b45}
+.compact-guest-picker{position:relative;flex:1 1 155px;min-width:0;background:#15171d;border:1px solid #353842;border-radius:9px;padding:8px;color:#f3f3f5}
+.compact-guest-picker summary{cursor:pointer;list-style-position:inside;font-size:12px}
+.compact-guest-picker[open]{z-index:5}
+.compact-guest-picker label{display:block;margin:8px 0;font-size:12px}
+.compact-guest-picker input,.compact-guest-picker select{display:block;width:100%;margin-top:4px;box-sizing:border-box}
+.compact-child-ages{max-height:220px;overflow-y:auto}
+.compact-disabled{opacity:.45}
+.compact-product-form.pkg-form{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.compact-product-form.pkg-form>label{flex:1 1 135px;min-width:0}
+.compact-product-form.pkg-form>.primary{align-self:end}
+@media(max-width:650px){.compact-guest-picker{flex-basis:45%}.compact-trip-options{gap:10px}}
+
+/* Two-month BED4BOOK calendar, anchored to the Packages search field. */
+.b4b-date-host{position:relative}
+.b4b-date-host input{cursor:pointer}
+.b4b-calendar{position:absolute;z-index:30;top:calc(100% + 7px);left:0;width:min(620px,calc(100vw - 42px));padding:14px;background:#15171d;border:1px solid #444752;border-radius:14px;box-shadow:0 18px 48px #000a;color:#f5f5f6}
+.b4b-calendar[hidden]{display:none}
+.b4b-calendar-nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.b4b-calendar-nav button{background:#24262d;color:#fff;border:1px solid #444752;border-radius:8px;padding:4px 12px}
+.b4b-calendar-months{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.b4b-calendar-month>strong{display:block;margin-bottom:8px;text-align:center}
+.b4b-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+.b4b-calendar-grid>span{font-size:11px;color:#9fa3ac;padding:6px 0}
+.b4b-calendar-grid button{padding:7px 0;min-width:0;background:#24262d;color:#fff;border:1px solid transparent;border-radius:7px;cursor:pointer}
+.b4b-calendar-grid button:hover:not(:disabled),.b4b-calendar-grid button.selected{background:#aa2532;border-color:#f24b58}
+.b4b-calendar-grid button:disabled{opacity:.24;cursor:not-allowed}
+@media(max-width:650px){.b4b-calendar-months{grid-template-columns:1fr}.b4b-calendar-month:nth-child(2){display:none}.b4b-calendar{max-height:65vh;overflow:auto}}
+
+.b4b-date-anchor{position:relative;flex:1 1 135px;min-width:0}
+.b4b-date-anchor>label{display:block;width:100%}
+.b4b-date-anchor input{width:100%;box-sizing:border-box}
+
+/* Session-backed search suggestions: no supplier data or artificial results. */
+.b4b-suggest-host{position:relative}
+.b4b-suggestions{position:absolute;z-index:45;top:100%;left:0;right:0;max-height:230px;overflow-y:auto;background:#181a20;border:1px solid #555761;border-radius:10px;box-shadow:0 12px 30px #0009;padding:4px}
+.b4b-suggestions[hidden]{display:none}
+.b4b-suggestions button{display:block;width:100%;padding:10px 12px;text-align:start;background:transparent;color:#f5f5f5;border:0;border-radius:7px;cursor:pointer}
+.b4b-suggestions button:hover,.b4b-suggestions button:focus-visible{background:#80202b;outline:2px solid #d84552;outline-offset:-2px}
+
+@media(max-width:740px){
+  .integration-list,.integration-list tbody,.integration-list tr{display:block}
+  .integration-list thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .integration-list tbody tr{padding-block:8px;border-bottom:1px solid var(--line)}
+  .integration-list td{display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:space-between;border:0;padding:5px 0;overflow-wrap:anywhere}
+  .integration-list td[data-label]::before{content:attr(data-label);color:var(--muted)}
+  .integration-list .actions{margin:6px 0}
+}
