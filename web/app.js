@@ -502,7 +502,9 @@ function navigation() {
     ]);
   return { items, groups };
 }
+const canOpenDmcOnboarding = () => session.user?.role === "system_admin";
 const detailRoutes = new Map([
+  ["dmc-onboarding", { parent: "agencies", render: renderDmcOnboarding, allowed: canOpenDmcOnboarding }],
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
@@ -518,7 +520,7 @@ function openLocation() {
     ? groups.some(([id, , routes]) => routes ? routes.includes(route) : id === route)
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
-  if (!allowed || (detail && !recordId)) return go(start, "replaceState");
+  if (!allowed || (detail && (!recordId || detail.allowed?.() === false))) return go(start, "replaceState");
   return go(requested, "replaceState", recordId);
 }
 function navLabel(id, fallback) {
@@ -571,6 +573,8 @@ function setAssistantContext(screenId, recordId) {
 }
 async function go(route, historyMethod = "pushState", recordId = null) {
   const detail = detailRoutes.get(route);
+  if (detail?.allowed?.() === false)
+    return go(isAgency() ? "search" : "dashboard", "replaceState");
   const id = detail?.parent ?? route;
   const url = new URL(location.href);
   const record = recordId == null ? null : String(recordId);
@@ -2753,6 +2757,124 @@ async function currencies() {
     ),
   );
 }
+const onboardingDocumentTypes = ["signed_contract", "company_info", "tax_certificate", "bank_info"];
+
+async function renderDmcOnboarding(id) {
+  const label = (key) => t("onboarding." + key);
+  const endpoint = "/api/operator/dmcs/" + encodeURIComponent(id);
+  const screen = el("div", {}, [el("p", { role: "status", text: label("loading") })]);
+  view().append(screen);
+  await load();
+
+  async function load() {
+    try {
+      const [state, contracts, signatures, documents] = await Promise.all([
+        api(endpoint),
+        api(endpoint + "/contracts"),
+        api(endpoint + "/signatures"),
+        api(endpoint + "/documents").catch(() => null),
+      ]);
+      if (!screen.isConnected) return;
+
+      const gate = (key, value) => node("li", label(key) + " · " + value);
+      const gates = el("ul", { testid: "onboarding-gates" }, [
+        gate("panel", label(state.panel_open ? "open" : "closed")),
+        gate("bed4book", label(state.contract_signed_bed4book ? "signed" : "unsigned")),
+        gate("dmc", label(state.contract_signed_dmc ? "signed" : "unsigned")),
+        gate("documentsApproved", state.documents_approved + " / " + onboardingDocumentTypes.length),
+        gate("adminApproval", label(state.admin_approved ? "approved" : "pending")),
+      ]);
+      const version = (number) => label("version") + " " + number;
+      const signedVersions = new Set(signatures.filter((signature) => signature.side === "bed4book")
+        .map((signature) => signature.version));
+      const contractList = contracts.length
+        ? el("ul", {}, contracts.map((contract) => {
+            const details = [version(contract.version), contract.startsOn + " – " + contract.endsOn,
+              contract.services.join(", "), contract.currencies.join(", ")].filter(Boolean).join(" · ");
+            const row = el("li", { testid: "onboarding-contract-" + contract.version }, [node("span", details)]);
+            if (!signedVersions.has(contract.version)) {
+              row.append(" ", btn(label("sign"), async () => {
+                const buttons = contractList.querySelectorAll("button");
+                buttons.forEach((button) => { button.disabled = true; });
+                try {
+                  await api(endpoint + "/contracts/" + encodeURIComponent(contract.version) + "/sign", { method: "POST" });
+                  if (screen.isConnected) await load();
+                } catch (error) {
+                  if (screen.isConnected) fail(error);
+                } finally {
+                  buttons.forEach((button) => { button.disabled = false; });
+                }
+              }));
+            }
+            return row;
+          }))
+        : node("p", label("noContracts"));
+      const signatureList = el("div", { testid: "onboarding-signatures" }, [
+        signatures.length
+          ? el("ul", {}, signatures.map((signature) =>
+              node("li", [version(signature.version), label(signature.side), dateTR(signature.signedAt)].join(" · "))))
+          : node("p", label("noSignatures")),
+      ]);
+      const byType = new Map(documents?.map((document) => [document.type, document]));
+      const documentList = el("ul", { testid: "onboarding-documents" },
+        onboardingDocumentTypes.map((type) => {
+          const document = byType.get(type);
+          const status = documents ? document?.status ?? "notUploaded" : "unavailable";
+          const slot = el("li", { testid: "onboarding-document-" + type }, [
+            node("strong", label(type)),
+            node("span", " · " + label(status)),
+          ]);
+          if (status === "pending") slot.append(documentDecision(document));
+          if (status === "rejected") {
+            if (document.reason) slot.append(node("p", label("reason") + " · " + document.reason));
+            slot.append(node("p", label("reuploadExpected")));
+          }
+          return slot;
+        }),
+      );
+      screen.replaceChildren(
+        card(state.name, gates),
+        card(label("contracts"), contractList),
+        card(label("signatures"), signatureList),
+        card(label("documents"), documentList),
+      );
+    } catch (error) {
+      if (!screen.isConnected) return;
+      screen.replaceChildren();
+      fail(error);
+    }
+  }
+
+  function documentDecision(document) {
+    const reasonField = field(label("reason"), "reason");
+    const reason = reasonField.querySelector("input");
+    reason.maxLength = 1000;
+    const approve = btn(label("approve"), () => decide("approve"));
+    const reject = el("button", { type: "submit", cls: "ghost", text: label("reject") });
+    const form = el("form", {}, [reasonField, approve, reject]);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      reason.value = reason.value.trim();
+      if (reason.reportValidity()) void decide("reject", { reason: reason.value });
+    });
+
+    async function decide(action, body) {
+      const controls = screen.querySelectorAll('[data-testid="onboarding-documents"] button, [data-testid="onboarding-documents"] input');
+      controls.forEach((control) => { control.disabled = true; });
+      try {
+        await api(endpoint + "/documents/" + encodeURIComponent(document.id) + "/" + action, { method: "POST", body });
+        if (screen.isConnected) await load();
+      } catch (error) {
+        if (screen.isConnected) fail(error);
+      } finally {
+        controls.forEach((control) => { control.disabled = false; });
+      }
+    }
+
+    return form;
+  }
+}
+
 async function agencies() {
   if (
     !["system_admin", "back_office", "master_agency"].includes(
@@ -2859,6 +2981,9 @@ async function agencies() {
             ),
           );
         }),
+        ...(a.type === "master" && canOpenDmcOnboarding()
+          ? [btn(t("onboarding.title"), () => go("dmc-onboarding", "pushState", a.id))]
+          : []),
         btn(a.active ? "Pasifleştir" : "Etkinleştir", async () => {
           try {
             await api("/api/admin/agencies/" + encodeURIComponent(a.id), {
