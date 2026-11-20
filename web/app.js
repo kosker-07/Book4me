@@ -1308,6 +1308,8 @@ function packagesPanel() {
   const dates = field("Giriş – Çıkış", "stay", "text", "", "pkg-dates");
   dates.querySelector("input").required = false;
   dates.querySelector("input").placeholder = "Uçuş tarihlerinden";
+  // Mount the field before initializing its calendar: the popup anchor needs a parent.
+  form.append(dates);
   bed4bookDateRange(dates.querySelector("input"));
   const guests = document.createElement("div");
   const guestLabel = document.createElement("span");
