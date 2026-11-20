@@ -92,3 +92,122 @@ All integration tests skip without `DATABASE_URL`.
    non-tax document. If the operator needs one tax invoice per booking or per period, that is new.
 
 Details, spec → test-ID table, gap list and slice plan follow in step 2.
+
+## Step 2 — spec → test ID, gaps, ledger model, slice plan
+
+### 2.1 Spec sentences and test IDs
+
+Quoted from `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md`.
+
+| # | Spec sentence (source) | Test ID |
+| --- | --- | --- |
+| S-a | "Operatörün DMC'ye ödeme varsayılanı **check-out tarihinden iki hafta sonraki ilk cuma**." (§ S1.10, line 124) | S1-102a (built), S1-102c (new: persisted) |
+| S-b | "her DMC sözleşmesinde ayrıca düzenlenebilir." (line 124) | S1-102d (new: contract rule wins) |
+| S-c | "Ön ödeme veya kredi modelinin seçimi iki kademeli kredi onay zincirini baypas edemez." (line 124) | S1-103d (new: no-bypass invariant) |
+| S-d | "Tahsilatlar, tek fatura, ön ödeme ve bakiye blokajı, DMC ödemeleri, komisyon faturası ve mahsup, bankalar/ekstreler, ödeme onayları, alacak yaşlandırması ve e-posta hatırlatmaları" (§ S1.9 line 115) | S1-094a (collections), S1-094b (single invoice), S1-094c (prepayment), S1-094d (balance blocking), S1-094e (DMC payments), S1-094f (payment approvals) |
+| S-e | "Ülkeye göre hesap planı ve vergi/sosyal güvenlik oranları parametreyle tanımlanır; Türkiye varsayılandır." (line 115) | S1-095 (HR/country params — out of C4 scope) |
+
+Test-ID vocabulary for this item: `S1-102a..f` (C3), `S1-094a..f` (C4 flows), `S1-103a..d` (ledger + approvals). Existing `S1-102a/b` keep their meaning; `a` stays the arithmetic, `c` is the persistence of that result.
+
+### 2.2 Gaps with Given/When/Then specs
+
+Each gap: spec sentence, current evidence, the test that would fail today.
+
+**G1 — The DMC payment due date is never stored.**
+Spec S-a. Evidence: `firstFridayTwoWeeksAfter` has no caller; no column holds a payout date.
+- S1-102c — *Given* a booking that becomes `approved` with check-out 2027-03-10, *when* the operator opens the DMC payment list, *then* the row shows due date `2027-03-26` in UTC.
+- S1-102c' — *Given* the same booking, *when* it is cancelled before approval, *then* no due date row exists (nothing to pay).
+
+**G2 — The contract rule is prose only.**
+Spec S-b. Evidence: `dmc_contracts.payment_terms` is `text` (`079:25`), validated only for length (`onboarding-routes.ts:141`).
+- S1-102d — *Given* DMC A's active contract sets payment rule "10 days after check-out", *when* a booking with check-out 2027-03-10 is approved, *then* the due date is `2027-03-20`, not the default Friday.
+- S1-102d' — *Given* a contract without a payment rule, *then* the spec default applies (S1-102c).
+- S1-102e — *Given* an approved booking, *when* the operator writes a new contract version with a different rule, *then* existing due dates do not change (no retroactive rewrite); new bookings use the new rule. **QUESTION Q4** confirms this reading.
+
+**G3 — Precedence with PR #233 `agencies.payment_due_days`.**
+Spec S-b versus #233's integer column (not on base).
+- Resolution order proposed: **active contract rule → agency `payment_due_days` (as "N days after check-out") → spec default (first Friday on/after +14 days)**.
+- Test S1-102f — *Given* agency due days 30 and no contract rule, *then* due date = check-out + 30 days; *given* a contract rule too, *then* the contract rule wins.
+- Note for the lead: #233's integer cannot represent the Friday rule, so C3 must own the rule shape even if #233 lands first.
+
+**G4 — No payment / collection / settlement table.**
+Spec S-d ("Tahsilatlar", "DMC ödemeleri"). Evidence: no such table in `server/migrations/`.
+- S1-094a — *Given* a collection of 500 EUR against DMC A's booking, *when* recorded, *then* it appears once in the DMC's book, reduces its balance by 500, and posts a balanced ledger entry.
+- S1-094e — *Given* a DMC payment marked paid for a booking, *then* one payout line exists, reconcilable to the booking and its due date.
+
+**G5 — The ledger cannot carry a payment.**
+Evidence: `050:18` `kind IN ('booking','reversal')`; `050:32` `party_kind IN ('dmc','sub','platform_revenue')`; posting functions driven only by status transitions (`050:115,125`).
+- S1-103a — *Given* an approved payment document, *when* posted, *then* `ledger_entries.kind = 'payment'` (or `'collection'`/`'payout'` per model) with ≥ 2 lines and `sum(debit) = sum(credit)`; the `ledger_entry_balanced` trigger must accept it unchanged.
+- S1-103b — *Given* a posted payment, *when* someone tries `UPDATE`/`DELETE`, *then* `ledger_immutable` raises — unchanged behaviour.
+- S1-103c — *Given* a reversed payment, *then* mirror entries exist, the balance returns to the prior value, and a second reversal is refused (same shape as F4).
+
+**G6 — No balance blocking.**
+Spec S-d ("bakiye blokajı"). Evidence: `GET /api/finance/balances` (`finance-routes.ts:53`) is read-only; `creditExceeded` (`app.ts:610`) is the only gate and it uses the credit limit.
+- S1-094d — *Given* DMC A with an overdue balance above its limit/grace, *when* a new booking is submitted, *then* it is refused with a typed error (not a generic 400) and no stock is reserved.
+- S1-094d' — *Given* the same DMC below the threshold, *then* the booking proceeds as today.
+
+**G7 — Payment model choice must not bypass the credit approval chain.**
+Spec S-c.
+- S1-103d — *Given* a DMC that switches to prepayment, *when* it submits a booking that exceeds its limit, *then* the booking still enters `awaiting_credit_approval` and never reaches `approved` without the two-tier approval (mirrors `S1-033a`, `app.ts:698`). A prepayment flag must not set status `pending` or `approved` directly.
+
+**G8 — No invoice; a proforma is not a tax invoice.**
+Spec S-d ("tek fatura"). Evidence: `proformas` (`006:194`) is explicitly informational (`006:189`).
+- S1-094b — *Given* an approved booking, *when* an invoice is requested, *then* exactly one invoice exists per booking (or per period, Q7), numbered per operator per year, immutable after issue, superseded rather than edited.
+
+Deferred, out of this slice but named in S-d: commission invoice and set-off (mahsup), bank accounts and statements, aging report, finance report and budget, country chart of accounts. Each needs its own item.
+
+### 2.3 Ledger model for payments — options and trade-offs
+
+Constraint from `050`: entries are append-only (`ledger_immutable`, `050:42`), every entry must balance at commit (`ledger_entry_balanced`, `050:52`), and `GET /api/finance/balances` derives everything from `sum(debit) - sum(credit)` (`finance-routes.ts:53`). Existing integration tests F1–F5 and J8a pin those semantics, so the payment model must not fork the read path.
+
+**Option A — widen the ledger.**
+Add `kind` values (`payment`, `collection`, `payout`, `fee`) and `party_kind` `bank`/`cash`; add `ledger_post_payment(p_payment)` plus a generic `ledger_reverse_entry(p_entry, reason)`.
+- Pro: one source of truth; balances endpoint, tenant scoping and immutability work as-is; reversal reuses the mirror pattern; no second read model.
+- Con: the `kind`/`party_kind` CHECKs widen (small migration); `ledger_post_booking`'s idempotency test (`050:68`) is keyed on `kind='booking'` and stays valid, but `ledger_reverse_booking` (`050:103`) must not be reused for non-booking entries; cash/bank parties need a home (an `accounts` or `bank_accounts` table, or `party_id NULL` + a label — Q1).
+- Effort: one migration + two SQL functions + one posting route per document type.
+
+**Option B — separate payment subledger.**
+New `payments`, `collections`, `payment_lines` tables; balances computed from them separately, ledger untouched.
+- Pro: zero risk to F1–F5; payment domain modelled freely.
+- Con: **two balance sources of truth** — `GET /api/finance/balances` would report a booking balance that ignores payments, and the operator would see two numbers; the double-entry invariant does not cover payments; reconciliation code appears later. Rejects the reason 050 exists.
+
+**Option C — documents + ledger posting on approval (recommended).**
+`payments` / `collections` are operational documents with a status machine
+(`draft → awaiting_approval → approved → posted → reversed`); on `approved` a SQL function posts into the **existing** ledger with the new kinds from Option A. Balances stay derived from the ledger only.
+- Pro: one balance source; payments get approval and audit like bookings; immutability and balancing stay centralised; reversal is a normal mirror; the finance read endpoints need no new join.
+- Con: needs both parts of A (kinds + a generic reversal) plus the document tables; more moving parts than A alone.
+- Why this wins: it satisfies S-d's "ödeme onayları" (payment approvals) and S-c's no-bypass rule in one place, and it keeps F1–F5 valid because booking entries are untouched.
+
+**QUESTION Q1 (owner/lead):** are new `ledger_entries.kind` values acceptable, and where do cash/bank counter-parties live — a new `bank_accounts` table (needed later for "bankalar/ekstreler"), or `party_kind` extended with a free label? Option C assumes a real counter-party table.
+**QUESTION Q2 (lead):** migration number. Base head has `081`; PR #233 takes `083`. Propose `084` (payments/collections + kinds) and `085` (invoice) so the two PRs do not collide.
+**QUESTION Q3 (owner):** which contract rule forms are allowed — only "N days after check-out", or also "first Friday on/after N"? Propose `payment_rule_kind ∈ ('days_after_checkout','first_friday_after')` + `payment_rule_days int`.
+**QUESTION Q4 (owner):** is a new contract version retroactive for already-approved bookings? Proposed: no.
+**QUESTION Q5 (owner):** does balance blocking stop the booking at create (like `creditExceeded`) or only at approve? Proposed: create, so stock is never held for a blocked DMC.
+**QUESTION Q6 (owner):** are collections recorded per booking or per invoice/period? Affects the document key.
+**QUESTION Q7 (owner):** "tek fatura" — one invoice per booking, or one per period? And is a Turkish e-invoice integration in scope now, or only the internal document?
+**QUESTION Q8 (owner):** payment approval thresholds — same two-tier shape as credit approvals (DMC → operator), or operator-internal two-step (finance → owner)? S-c only constrains credit, not payments.
+
+None of the above blocks the C3 slice. Questions Q3/Q4 only need answers before C3-2; Q1/Q2/Q5/Q7 before C4-1/C4-3/C4-4.
+
+### 2.4 Slice plan (C3 first)
+
+Ordered so each slice is test-first, small, and independently mergeable.
+
+| Slice | Content | Tests | Depends on |
+| --- | --- | --- | --- |
+| **C3-1** | `bookings.dmc_payment_due_date date` + backfill; compute on `approved` using `firstFridayTwoWeeksAfter` | S1-102c, S1-102c' | none |
+| **C3-2** | Contract rule columns (`payment_rule_kind`, `payment_rule_days`) + `paymentRule` in the contract create route; resolution order | S1-102d, S1-102d', S1-102e, S1-102f | Q3, Q4 |
+| **C3-3** | `GET /api/operator/dmc-payments?from&to` — due list with amount, currency, due date, aging bucket; tenant-scoped | S1-102g (scoping), S1-102h (range) | C3-1 |
+| **C3-4** | Due-date reminder e-mail (separate axis from `booking-reminders`) | S1-102i | C3-3, lead approval (new mailer) |
+| **C4-1** | Ledger kinds `payment`/`collection`/`payout`/`fee`, counter-party (`bank`), generic `ledger_reverse_entry` | S1-103a, S1-103b, S1-103c | Q1, Q2 |
+| **C4-2** | `payments` + `collections` documents with status machine and approvals; post on approve | S1-094a, S1-094e, S1-094f | C4-1, Q6, Q8 |
+| **C4-3** | Balance blocking at booking create + the no-bypass invariant | S1-094d, S1-094d', S1-103d | C4-1, Q5 |
+| **C4-4** | Single invoice (internal document first), numbering, supersede | S1-094b | Q7 |
+
+C3-1 is the smallest slice that turns the existing tested function into product behaviour; it needs no owner decision and no new ledger kind. Recommended first implementation PR after this analysis.
+
+Risk notes:
+
+- C3-1 backfill is a one-shot `UPDATE` over approved bookings; safe because it is derived, but it must run after the column exists and before the read endpoint ships.
+- C4-1 widens CHECK constraints — a plain `ALTER TABLE ... DROP CONSTRAINT / ADD CONSTRAINT` on `ledger_entries`, verified by re-running F3 (every entry balances) and the immutability trigger.
+- Nothing here touches `server/` or `web/`; this document is the only artefact.
