@@ -55,6 +55,7 @@ try {
   assert.equal(dmc.status, 201, "master agency created: " + JSON.stringify(dmc.body));
 
   // Hotels page → create a hotel through the form.
+  await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-hotels").click();
   await page.waitForLoadState("networkidle");
   const hotelName = "E2E Otel " + Date.now();

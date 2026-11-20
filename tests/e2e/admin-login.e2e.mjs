@@ -162,6 +162,7 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
     return r.status;
   }, dmcName);
   assert.equal(created, 201);
+  await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-contract-import").click();
   await page.getByTestId("import-form").waitFor({ state: "visible" });
   await page.locator("select[name=ownerAgencyId]").selectOption({ label: dmcName });

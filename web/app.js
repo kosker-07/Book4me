@@ -130,7 +130,7 @@ const operatorDepartments = [
   ["reservations", "Reservations", ["bookings", "search"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["soon-flight", "Flight"],
-  ["finance", "Finance", ["soon-accounting", "currencies"]],
+  ["finance", "Finance", ["finance", "currencies"]],
   ["commercial", "Commercial", ["agencies"]],
   ["soon-hr", "HR"],
   ["integrations", "Integrations"],

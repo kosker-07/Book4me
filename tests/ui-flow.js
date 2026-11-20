@@ -51,6 +51,8 @@ async function financeFlow(browser) {
         return route.fulfill({ json });
       });
       await pg.goto("http://finance.test/");
+      const financeGroup = pg.getByTestId("nav-department-finance");
+      if (await financeGroup.count()) await financeGroup.locator("summary").click();
       await pg.getByTestId("nav-finance").click();
       const view = pg.locator("#view");
       const ledger = view.getByLabel("Ledger", { exact: true });
