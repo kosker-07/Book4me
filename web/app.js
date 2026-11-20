@@ -1149,6 +1149,74 @@ function packageResults() {
   section.append(aside, main);
   return section;
 }
+// Shared date-range picker: two months, keyboard-accessible native buttons, no fabricated availability.
+function bed4bookDateRange(input, { onChange } = {}) {
+  input.readOnly = true;
+  input.placeholder = "Giriş – Çıkış seçin";
+  const host = input.closest("label");
+  host.classList.add("b4b-date-host");
+  const popup = document.createElement("div");
+  popup.className = "b4b-calendar";
+  popup.hidden = true;
+  popup.setAttribute("role", "group");
+  popup.setAttribute("aria-label", "Giriş ve çıkış tarihleri");
+  let offset = 0;
+  let start = null;
+  const todayDate = new Date();
+  todayDate.setHours(0, 0, 0, 0);
+  const iso = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
+  const fmt = date => date.toLocaleDateString("tr-TR", {day:"numeric",month:"short"});
+  const render = () => {
+    popup.replaceChildren();
+    const header = document.createElement("div");
+    header.className = "b4b-calendar-nav";
+    const prev = document.createElement("button");
+    prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label","Önceki ay");
+    prev.disabled = offset === 0;
+    prev.onclick = () => { offset = Math.max(0,offset-1); render(); };
+    const next = document.createElement("button");
+    next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label","Sonraki ay");
+    next.onclick = () => { offset++; render(); };
+    header.append(prev,node("strong",start ? "Çıkış tarihini seçin" : "Giriş tarihini seçin"),next);
+    popup.append(header);
+    const months = document.createElement("div"); months.className = "b4b-calendar-months";
+    for(let m=0;m<2;m++){
+      const monthDate = new Date(todayDate.getFullYear(),todayDate.getMonth()+offset+m,1);
+      const group = document.createElement("div"); group.className = "b4b-calendar-month";
+      group.append(node("strong",monthDate.toLocaleDateString("tr-TR",{month:"long",year:"numeric"})));
+      const grid = document.createElement("div");grid.className="b4b-calendar-grid";
+      for(const day of ["Pt","Sa","Ça","Pe","Cu","Ct","Pz"])grid.append(node("span",day));
+      const first = (monthDate.getDay()+6)%7;
+      for(let blank=0;blank<first;blank++)grid.append(node("span",""));
+      const days = new Date(monthDate.getFullYear(),monthDate.getMonth()+1,0).getDate();
+      for(let d=1;d<=days;d++){
+        const date = new Date(monthDate.getFullYear(),monthDate.getMonth(),d);
+        const button=document.createElement("button");button.type="button";button.textContent=String(d);
+        button.disabled=date<todayDate;
+        button.setAttribute("aria-label",date.toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric"}));
+        if(start&&date.getTime()===start.getTime())button.classList.add("selected");
+        button.onclick=()=>{
+          if(!start||date<=start){start=date;render();return;}
+          const count=Math.round((date-start)/86400000);
+          input.value=fmt(start)+" – "+fmt(date)+" · "+count+" gece";
+          input.dataset.checkin=iso(start);input.dataset.checkout=iso(date);
+          popup.hidden=true;start=null;
+          input.dispatchEvent(new Event("change",{bubbles:true}));
+          if(onChange)onChange(input.dataset.checkin,input.dataset.checkout);
+        };
+        grid.append(button);
+      }
+      group.append(grid);months.append(group);
+    }
+    popup.append(months);
+  };
+  const toggle = () => { popup.hidden=!popup.hidden; if(!popup.hidden)render(); };
+  input.addEventListener("click",toggle);
+  input.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle();}if(e.key==="Escape")popup.hidden=true;});
+  document.addEventListener("click",e=>{if(!host.contains(e.target))popup.hidden=true;});
+  host.append(popup);
+}
+
 function packagesPanel() {
   const rooms = [{ adults: 2 }];
   const panel = document.createElement("div");
@@ -1178,6 +1246,7 @@ function packagesPanel() {
   const dates = field("Giriş – Çıkış", "stay", "text", "", "pkg-dates");
   dates.querySelector("input").required = false;
   dates.querySelector("input").placeholder = "Uçuş tarihlerinden";
+  bed4bookDateRange(dates.querySelector("input"));
   const guests = document.createElement("div");
   const guestLabel = document.createElement("span");
   guestLabel.textContent = "Misafirler & Oda";
