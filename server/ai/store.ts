@@ -1,7 +1,17 @@
 // PostgreSQL implementation of the runtime's store.
 import type { RunStore } from "./runtime";
 import { recordOwnerNotification } from "./owner-notify";
+import { aiCostEur } from "./cost";
+import { resolveModelId } from "./model";
 export interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> }
+
+// A pooled connection can open a transaction; a bare query function cannot. The ledger entry and its two lines
+// must land in one transaction, otherwise the deferred balance trigger rejects the entry.
+interface ClientLike { query: Db["query"]; release?: () => void }
+const connectable = (db: Db): (() => Promise<ClientLike>) | null =>
+  typeof (db as Db & { connect?: unknown }).connect === "function"
+    ? () => (db as unknown as { connect: () => Promise<ClientLike> }).connect()
+    : null;
 
 export const pgRunStore = (db: Db): RunStore => ({
   async tokensUsedToday(agentId) {
@@ -11,7 +21,33 @@ export const pgRunStore = (db: Db): RunStore => ({
     return (await db.query("INSERT INTO ai_runs(agent_id, tenant_id, trigger) VALUES ($1,$2,$3) RETURNING id", [agentId, tenantId, trigger])).rows[0].id;
   },
   async addUsage(runId, input, output) {
-    await db.query("UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1", [runId, input, output]);
+    const model = resolveModelId();
+    const cost = aiCostEur(model, input, output);
+    const insert = (q: Db["query"]) => async () => {
+      await q("UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1", [runId, input, output]);
+      if (!(cost > 0)) return;
+      const entry = (await q(
+        `INSERT INTO ledger_entries(book_owner_id, kind, currency, description) VALUES ($1, $2, 'EUR', $3) RETURNING id`,
+        [null, "ai_cost", `AI cost ${model}: ${input} in / ${output} out tokens`])).rows[0];
+      if (!entry) return;
+      // The ledger has no cash account: the expense line is debited and the platform revenue line is credited,
+      // so the entry balances while the AI spend still shows as a cost.
+      await q("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1, 'expense', NULL, $2, 0)", [entry.id, cost]);
+      await q("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1, 'platform_revenue', NULL, 0, $2)", [entry.id, cost]);
+    };
+    const connect = connectable(db);
+    if (!connect) return insert(db.query)();
+    const client = await connect();
+    // pg binds the client to its query method, so keep it in a closure rather than passing it bare.
+    const clientQuery: Db["query"] = (sql, params) => client.query(sql, params);
+    try {
+      await client.query("BEGIN");
+      await insert(clientQuery)();
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally { client.release?.(); }
   },
   async finishRun(runId, status, error) {
     await db.query("UPDATE ai_runs SET status = $2, error = $3, finished_at = now() WHERE id = $1", [runId, status, error ?? null]);
@@ -21,8 +57,8 @@ export const pgRunStore = (db: Db): RunStore => ({
   },
   async enqueueApproval(a) {
     const id = (await db.query(
-      "INSERT INTO approval_queue(run_id, agent_id, tenant_id, action, payload, summary, risk, amount_eur) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
-      [a.runId, a.agentId, a.tenantId, a.action, JSON.stringify(a.payload), a.summary.slice(0, 500), a.risk, a.amountEur ?? null])).rows[0].id;
+      "INSERT INTO approval_queue(run_id, agent_id, tenant_id, action, payload, summary, risk, amount_eur, owner_only) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
+      [a.runId, a.agentId, a.tenantId, a.action, JSON.stringify(a.payload), a.summary.slice(0, 500), a.risk, a.amountEur ?? null, a.ownerOnly === true])).rows[0].id;
     if (a.tenantId === null) {
       try {
         await recordOwnerNotification(db,"approval:"+id,
