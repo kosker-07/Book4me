@@ -13,6 +13,7 @@ import { contractImport } from "./contract-import.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations } from "./reports.js";
 import { aiCenter } from "./ai-center.js";
+import { finance } from "./finance.js";
 const applyLoginTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
@@ -117,7 +118,7 @@ const navAdmin = [
   ["soon-transfer", "Transfer · Yakında"],
   ["soon-tour", "Tur · Yakında"],
   ["soon-flight", "Uçak · Yakında"],
-  ["soon-accounting", "Muhasebe · Yakında"],
+  ["finance", "Cari"],
   ["reports", "Raporlar"],
   ["soon-rebooking", "Rebooking · Yakında"],
   ["soon-h2h", "Entegrasyonlar / H2H · Yakında"],
@@ -488,12 +489,14 @@ async function go(id) {
     ? navLabel("department." + id, department)
     : navLabel(id, fallbackTitle);
   $("pageTitle").textContent = title;
-  const headerKey = id === "soon-balance" || id === "soon-accounting" ? "balance" : id;
+  const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
   document.querySelectorAll("[data-go]").forEach((el) => {
     if (el.dataset.go === headerKey) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   });
   try {
+    if (id === "finance")
+      return await finance({ view, api, session, message, errText });
     if (id === "ai-center")
       return await aiCenter({ view, api, message, session, errText });
     if (id === "reports")
@@ -602,7 +605,7 @@ document.getElementById("headerNav")?.addEventListener("click", (event) => {
   const trigger = event.target.closest("[data-go]");
   if (!trigger || !session.user) return;
   const dest = trigger.dataset.go;
-  if (dest === "balance") return go(isAgency() ? "soon-balance" : "soon-accounting");
+  if (dest === "balance") return go(isAgency() ? "soon-balance" : "finance");
   return go(dest);
 });
 $("loginForm").onsubmit = async (e) => {
