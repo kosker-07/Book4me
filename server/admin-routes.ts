@@ -496,6 +496,7 @@ async function publicationHierarchy(ratePlanId: string, targetAgencyId: string, 
 adminRouter.get("/api/admin/agencies", ...supportManagers, h(async (req, res) => {
   const result = await pool.query(
     `SELECT a.id, a.name, a.type, a.active, a.parent_agency_id, p.name AS parent_agency_name,
+           a.suspension_reason, a.suspended_at,
            CASE WHEN $1::boolean OR a.id = $2 THEN a.marketplace_markup_percent::text ELSE NULL END AS marketplace_markup_percent,
            CASE WHEN $1::boolean OR a.id = $2 THEN a.platform_fee_percent::text ELSE NULL END AS platform_fee_percent
        FROM agencies a LEFT JOIN agencies p ON p.id = a.parent_agency_id
@@ -655,6 +656,46 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
        b.documentLanguage ?? null])).rows[0];
     await audit(client, req.auth!.sub, id, "agency.updated", "agency", id,
       { targetAgencyId: id, before, after: await rowJson(client, "agencies", id) });
+    return result;
+  });
+  res.json(row);
+}));
+
+// O5 (S1-046): one-click suspension of a DMC. `active` stays the single state flag; `suspension_reason`
+// and `suspended_at` are the audit-facing detail, cleared on resume. Platform operators only: a master
+// DMC must not suspend itself or a peer, and a sub-agency never suspends anything.
+adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_admin", "back_office"), h(async (req, res) => {
+  const id = uuidParam(req);
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+  if (!reason || reason.length > 500) throw httpError(400, "SUSPENSION_REASON_REQUIRED");
+  const row = await withTransaction(async client => {
+    const before = await rowJson(client, "agencies", id);
+    if (!before) throw httpError(404, "NOT_FOUND");
+    const result = (await client.query(
+      `UPDATE agencies SET active=false, suspension_reason=$2, suspended_at=now()
+        WHERE id=$1 RETURNING id, name, type, active, suspension_reason, suspended_at`,
+      [id, reason])).rows[0];
+    await audit(client, req.auth!.sub, id, "agency.suspended", "agency", id,
+      { targetAgencyId: id, before, after: { ...before, active: false, reason, suspended_at: result.suspended_at } });
+    return result;
+  });
+  res.json(row);
+}));
+
+adminRouter.post("/api/admin/agencies/:id/resume", authenticate, roles("system_admin", "back_office"), h(async (req, res) => {
+  const id = uuidParam(req);
+  const row = await withTransaction(async client => {
+    const before = await rowJson(client, "agencies", id);
+    if (!before) throw httpError(404, "NOT_FOUND");
+    // Resuming only clears the suspension. It never touches dmc_onboarding.panel_open, so a panel that
+    // was closed before the suspension stays closed (the DB gate constraint still applies).
+    const result = (await client.query(
+      `UPDATE agencies SET active=true, suspension_reason=NULL, suspended_at=NULL
+        WHERE id=$1 RETURNING id, name, type, active, suspension_reason, suspended_at`,
+      [id])).rows[0];
+    if (before.active === false)
+      await audit(client, req.auth!.sub, id, "agency.resumed", "agency", id,
+        { targetAgencyId: id, before, after: { ...before, active: true, suspension_reason: null, suspended_at: null } });
     return result;
   });
   res.json(row);

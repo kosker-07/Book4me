@@ -376,7 +376,7 @@ onboardingRouter.post("/api/operator/dmcs/:id/approve", authenticate, roles("sys
   const id = uuidParam(req);
   const decision = await withTransaction(async client => {
     const row = (await client.query(
-      "SELECT * FROM dmc_onboarding WHERE agency_id=$1 FOR UPDATE", [id])).rows[0];
+      "SELECT * FROM dmc_onboarding WHERE agency_id=$1", [id])).rows[0];
     if (!row) throw httpError(404, "NOT_FOUND");
 
     const before = gateSnapshot(row);
