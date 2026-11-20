@@ -18,7 +18,7 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
   let opener;
   drawer.addEventListener('close', () => opener?.focus());
 
-  function open(agent, trigger, { note, context } = {}) {
+  function open(agent, trigger, { note, context, prompts } = {}) {
     opener = trigger;
     drawer.replaceChildren();
     drawer.classList.remove('expanded');
@@ -38,7 +38,7 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
     close.className = 'ghost';
     close.autofocus = true;
     if (note) add(drawer, 'p', t(note));
-    else ownerAssistantWidget({ parent: drawer, api, message, errText, context });
+    else ownerAssistantWidget({ parent: drawer, api, message, errText, context, prompts, title: prompts && "4" + agent.name });
     drawer.showModal();
   }
   return { id, open, close: () => drawer.close() };

@@ -1,11 +1,11 @@
 export const agents = [
   { name: 'ATLAS', id: 'owner-assistant' },
-  { name: 'GUARD' },
+  { name: 'GUARD', id: '4guard' },
   { name: 'YIELD', id: 'pricing' },
   { name: 'DESK', id: 'reservations' },
   { name: 'LEDGER', id: 'accounting' },
   { name: 'LINK', id: 'integrations' },
-  { name: 'SCOUT' },
+  { name: 'SCOUT', id: '4scout' },
   { name: 'CARE' },
 ];
 

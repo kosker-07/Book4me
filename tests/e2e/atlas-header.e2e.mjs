@@ -146,6 +146,61 @@ try {
       await page.locator('#headerNav').waitFor();
       assert.ok(await trigger.isHidden());
     }
+    const departmentScreens = [
+      ['bookings', 'reservations', '4DESK', 'Is there a problem with this booking?'],
+      ['booking-detail', 'reservations', '4DESK', 'Is there a problem with this booking?'],
+      ['finance', 'accounting', '4LEDGER', 'Why is this balance outstanding?'],
+      ['distribution', 'pricing', '4YIELD', 'Suggest a margin for this hotel'],
+      ['hotel-detail', 'pricing', '4YIELD', 'Suggest a margin for this hotel'],
+      ['integrations', 'integrations', '4LINK', 'Connection status'],
+      ['search', '4scout', '4SCOUT', 'Most searched'],
+      ['contract-detail', '4guard', '4GUARD', 'Critical allotments'],
+    ];
+    const enabled = departmentScreens.map(([, id]) => ({ id, enabled: true }));
+    const departmentTrigger = page.getByTestId('department-agent');
+    async function visit(screenId) {
+      const id = screenId.endsWith('-detail') ? recordId : undefined;
+      const response = page.waitForResponse(res => res.url().endsWith('/api/ai/agents'));
+      await page.goto(base + '/?page=' + screenId + (id ? '&id=' + id : ''));
+      await (await response).finished();
+      await page.locator('#pageTitle').waitFor();
+      return { screenId, ...(id ? { recordId: id } : {}) };
+    }
+    role = 'back_office';
+    status = 200;
+    agents = { configured: true, items: enabled };
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const [screenId, , label, question] of departmentScreens) {
+      role = screenId === 'integrations' ? 'system_admin' : 'back_office';
+      const context = await visit(screenId);
+      await departmentTrigger.click({ timeout: 5000 });
+      const chat = page.getByRole('dialog', { name: label });
+      await chat.getByRole('button', { name: question, exact: true }).click();
+      assert.equal(await chat.getByRole('textbox').inputValue(), question);
+      await chat.getByRole('button', { name: 'Ask', exact: true }).click();
+      await chat.getByText('Atlas reply').waitFor();
+      assert.deepEqual(requests.at(-1), { question, context });
+      if (screenId === 'booking-detail' && process.env.DEPARTMENT_SCREENSHOTS) {
+        const output = process.env.DEPARTMENT_SCREENSHOTS;
+        await mkdir(output, { recursive: true });
+        for (const width of [1440, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.screenshot({ path: join(output, '4desk-' + width + '.png'), animations: 'disabled' });
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
+      await page.keyboard.press('Escape');
+    }
+    for (const fixture of [
+      { role: 'back_office', agents: { configured: true, items: [{ id: 'reservations', enabled: true, locked: true }] }, status: 200 },
+      { role: 'back_office', agents: { configured: true, items: [{ id: 'reservations', enabled: false }] }, status: 200 },
+      { role: 'back_office', agents: { configured: true, items: [] }, status: 200 },
+      { role: 'master_agency', agents: {}, status: 404 },
+    ]) {
+      ({ role, agents, status } = fixture);
+      await visit('bookings');
+      assert.ok(await departmentTrigger.isHidden());
+    }
     console.log('4ATLAS header visibility and request context passed');
   }
 } finally {

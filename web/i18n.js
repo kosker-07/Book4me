@@ -1,6 +1,14 @@
 // J20: default English, then browser language; persisted profile language wins after login.
 export const dictionaries = {
   en: {
+    "ai.prompt.ATLAS": "Daily brief",
+    "ai.prompt.ATLAS.alerts": "Critical alerts",
+    "ai.prompt.DESK": "Is there a problem with this booking?",
+    "ai.prompt.LEDGER": "Why is this balance outstanding?",
+    "ai.prompt.YIELD": "Suggest a margin for this hotel",
+    "ai.prompt.LINK": "Connection status",
+    "ai.prompt.SCOUT": "Most searched",
+    "ai.prompt.GUARD": "Critical allotments",
     "ai.role.ATLAS": "Management assistant — daily brief, loss alerts and owner approval",
     "ai.role.GUARD": "Allotment and credit guard",
     "ai.role.YIELD": "Price and margin suggestions",
@@ -92,6 +100,14 @@ export const dictionaries = {
     "top.appearance": "Appearance", "top.system": "System", "top.day": "Day", "top.night": "Night"
   },
   tr: {
+    "ai.prompt.ATLAS": "Günün özeti",
+    "ai.prompt.ATLAS.alerts": "Kritik uyarılar",
+    "ai.prompt.DESK": "Bu rezervasyonda sorun var mı?",
+    "ai.prompt.LEDGER": "Bu bakiye neden açık?",
+    "ai.prompt.YIELD": "Bu otel için marj önerisi",
+    "ai.prompt.LINK": "Bağlantı durumu",
+    "ai.prompt.SCOUT": "En çok aranan",
+    "ai.prompt.GUARD": "Kritik kontenjanlar",
     "ai.role.ATLAS": "Yönetim asistanı — günlük özet, zarar uyarıları ve işletme sahibi onayı",
     "ai.role.GUARD": "Kontenjan ve kredi denetimi",
     "ai.role.YIELD": "Fiyat ve kâr marjı önerileri",
@@ -183,6 +199,14 @@ export const dictionaries = {
     "top.appearance": "Görünüm", "top.system": "Sistemle Aynı", "top.day": "Gündüz", "top.night": "Gece"
   },
   ar: {
+    "ai.prompt.ATLAS": "ملخص اليوم",
+    "ai.prompt.ATLAS.alerts": "التنبيهات الحرجة",
+    "ai.prompt.DESK": "هل توجد مشكلة في هذا الحجز؟",
+    "ai.prompt.LEDGER": "لماذا لا يزال هذا الرصيد مستحقًا؟",
+    "ai.prompt.YIELD": "اقتراح هامش ربح لهذا الفندق",
+    "ai.prompt.LINK": "حالة الاتصال",
+    "ai.prompt.SCOUT": "الأكثر بحثًا",
+    "ai.prompt.GUARD": "الحصص الحرجة",
     "ai.role.ATLAS": "مساعد الإدارة — موجز يومي وتنبيهات الخسائر وموافقة المالك",
     "ai.role.GUARD": "مراقبة الحصص والائتمان",
     "ai.role.YIELD": "اقتراحات الأسعار وهوامش الربح",
@@ -301,6 +325,14 @@ export const dictionaries = {
     "top.night": "ليلي"
   },
   ru: {
+    "ai.prompt.ATLAS": "Сводка дня",
+    "ai.prompt.ATLAS.alerts": "Критические предупреждения",
+    "ai.prompt.DESK": "Есть ли проблема с этим бронированием?",
+    "ai.prompt.LEDGER": "Почему этот остаток не погашен?",
+    "ai.prompt.YIELD": "Рекомендуемая маржа для этого отеля",
+    "ai.prompt.LINK": "Статус подключения",
+    "ai.prompt.SCOUT": "Самые популярные запросы",
+    "ai.prompt.GUARD": "Критические квоты",
     "ai.role.ATLAS": "Помощник руководителя — ежедневная сводка, предупреждения об убытках и согласование с владельцем",
     "ai.role.GUARD": "Контроль квот и кредита",
     "ai.role.YIELD": "Рекомендации по ценам и марже",
