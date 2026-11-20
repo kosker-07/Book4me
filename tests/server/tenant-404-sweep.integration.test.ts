@@ -61,3 +61,22 @@ for (const item of cases) test("J16 tenant foreign/missing identical: " + item.m
   const owner = await call(item.method,item.route.replace(":id",foreignId),tokenB,item.body);
   assert.notEqual(owner.status,404,"owner must be able to access its own resource");
 });
+
+// S1-030e: the operator credit line is on a DMC, so the leak shape is a sub-agency, a non-UUID and an
+// unknown UUID — all three must answer the same 404. Found by J16 (C2b).
+test("J16 operator credit route: sub-agency, non-UUID and unknown id give the same 404", {skip}, async () => {
+  const { hashPassword, issueSession } = await import("../../server/security");
+  const admin = randomUUID();
+  await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,'ops@j16.local',$2,'system_admin',NULL)",
+    [admin, hashPassword("test-password-123")]);
+  const token = issueSession({sub:admin,role:"system_admin",agencyId:null,ver:0},process.env.SESSION_SECRET!);
+  for (const [method, body] of [["GET", undefined], ["PATCH", { creditLimit: "1.00" }]] as const) {
+    const foreign = await call(method, "/api/operator/dmcs/" + foreignId + "/credit", token, body);
+    assert.equal(foreign.status, 404, JSON.stringify({ method, foreign }));
+    assert.deepEqual(foreign.body, { error: "NOT_FOUND" });
+    assert.deepEqual(await call(method, "/api/operator/dmcs/" + randomUUID() + "/credit", token, body), foreign,
+      "missing vs foreign leak on " + method);
+    assert.deepEqual(await call(method, "/api/operator/dmcs/not-a-uuid/credit", token, body), foreign,
+      "non-UUID vs foreign leak on " + method);
+  }
+});

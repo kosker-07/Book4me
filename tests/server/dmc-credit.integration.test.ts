@@ -36,14 +36,14 @@ const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().sli
 const checkIn = day(40), mid = day(41), checkOut = day(42);
 
 interface World {
-  dmc: { a: string; b: string }; sub: { a: string; b: string }; plan: string; hotel: string;
+  dmc: { a: string; b: string }; sub: { a: string; b: string }; plan: string; hotel: string; contract: string;
   t: { admin: string; office: string; masterA: string; masterB: string; subA: string; subB: string };
 }
 
 /** DMC A owns the hotel (net 100.00 EUR/night, 2 nights). DMC B buys it through a rule. Sub A is A's own sub-agency. */
 async function seed(): Promise<World> {
   const id = () => randomUUID();
-  const w: World = { dmc: { a: id(), b: id() }, sub: { a: id(), b: id() }, plan: id(), hotel: id(), t: {} as World["t"] };
+  const w: World = { dmc: { a: id(), b: id() }, sub: { a: id(), b: id() }, plan: id(), hotel: id(), contract: id(), t: {} as World["t"] };
   for (const [agencyId, name, type, parent] of [
     [w.dmc.a, "Seller DMC Alpha", "master", null], [w.dmc.b, "Buyer DMC Bravo", "master", null],
     [w.sub.a, "Alpha Sub", "sub", w.dmc.a], [w.sub.b, "Bravo Sub", "sub", w.dmc.b]
@@ -61,6 +61,8 @@ async function seed(): Promise<World> {
   }
   const room = id();
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Chain Hotel','Antalya','active')", [w.hotel, w.dmc.a]);
+  await pool.query("INSERT INTO hotel_contracts(id,hotel_id,code,name,currency,seller_legal_name,status) VALUES($1,$2,'C2B-EXP','C2B exposure','EUR','Alpha Turizm A.Ş.','active')",
+    [w.contract, w.hotel]);
   await pool.query("INSERT INTO rooms(id,hotel_id,name) VALUES ($1,$2,'Double')", [room, w.hotel]);
   await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES ($1,$2,'BB','EUR',$3::jsonb,$4::jsonb)",
     [w.plan, room, JSON.stringify(VALID_TERMS.cancellationPolicy), JSON.stringify(VALID_TERMS.paymentTerms)]);
@@ -245,3 +247,118 @@ test("S1-034c two parallel approvals: one wins, one is refused, exactly one tran
   assert.equal(Number((await ledgerRows(waiting.id)).entries), 0, "credit approval posts no ledger entry");
   assert.equal((await pool.query("SELECT status FROM bookings WHERE id=$1", [waiting.id])).rows[0].status, "pending");
 });
+
+// S1.4 level 1 (S1-030): the operator sets the DMC's own credit line — limit, currency and payment due days.
+// Available balance is derived from exposure, never stored. The sub-agency credit_limit_eur is a separate
+// column and must stay untouched by every one of these routes.
+const creditPath = (id: string) => `/api/operator/dmcs/${id}/credit`;
+const readCredit = (token: string, id: string) => request("GET", creditPath(id), token);
+const writeCredit = (token: string, id: string, body: unknown) => request("PATCH", creditPath(id), token, body);
+
+/** Open exposure is read from the immutably frozen payment snapshot, exactly like creditExceeded does. */
+async function openBooking(w: World, agencyId: string, amount: string, status: "pending" | "approved" | "rejected" | "cancelled") {
+  const bookingId = randomUUID();
+  await pool.query(
+    `INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,quoted_total,currency,status,guest_first_name,guest_last_name)
+     VALUES($1,$2,$3,$4,$5,$6,$7,1,$8,$8,'EUR',$9,'Exposure','Guest')`,
+    [bookingId, "C2B-" + bookingId.slice(0, 8), agencyId, w.hotel, w.plan, checkIn, checkOut, amount, status]);
+  await pool.query(
+    `INSERT INTO booking_price_snapshots(booking_id,contract_id,contract_code,contract_name,seller_legal_name,rate_plan_id,nationalities,eligibility,
+        contract_currency,contract_minor_units,total,eur_per_unit,payment_currency,payment_minor_units,payment_eur_per_unit,payment_amount)
+     VALUES($1,$2,'C2B-EXP','C2B exposure','Alpha Turizm A.Ş.',$3,'{TR}'::char(2)[],'{}'::jsonb,'EUR',2,$4,1,'EUR',2,1,$4)`,
+    [bookingId, w.contract, w.plan, amount]);
+  return bookingId;
+}
+
+/** Regression guard: the DMC-level routes must never write the sub-agency credit column. */
+async function subLimitUnchanged(w: World, expected: string | null = null) {
+  assert.equal((await pool.query("SELECT credit_limit_eur FROM agencies WHERE id=$1", [w.sub.a])).rows[0].credit_limit_eur, expected);
+}
+
+test("S1-030a operator sets the DMC credit line: limit, currency and due days", { skip }, async () => {
+  const w = await seed();
+  const created = await writeCredit(w.t.admin, w.dmc.a, { creditLimit: "1000.00", currency: "EUR", paymentDueDays: 30 });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const expected = { creditLimit: "1000.00", currency: "EUR", paymentDueDays: 30, exposure: "0.00", available: "1000.00" };
+  assert.deepEqual(created.body, expected);
+  const read = await readCredit(w.t.admin, w.dmc.a);
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assert.deepEqual(read.body, expected);
+  const audits = (await pool.query(
+    "SELECT before, after FROM audit_logs WHERE entity_type='agency' AND entity_id=$1 AND action='dmc.credit_updated'", [w.dmc.a])).rows;
+  assert.equal(audits.length, 1, "one operator audit row");
+  assert.equal(audits[0].after.creditLimit, "1000.00");
+  await subLimitUnchanged(w);
+});
+
+test("S1-030b exposure is the open snapshot value of the DMC and its sub-agencies, converted to the credit currency", { skip }, async () => {
+  const w = await seed();
+  assert.equal((await writeCredit(w.t.admin, w.dmc.a, { creditLimit: "1000.00", currency: "EUR", paymentDueDays: 30 })).status, 200);
+  await openBooking(w, w.sub.a, "250.00", "pending");
+  await openBooking(w, w.sub.a, "300.00", "rejected");
+  await openBooking(w, w.sub.a, "40.00", "cancelled");
+  const eur = await readCredit(w.t.admin, w.dmc.a);
+  assert.equal(eur.status, 200, JSON.stringify(eur.body));
+  assert.equal(eur.body.exposure, "250.00");
+  assert.equal(eur.body.available, "750.00");
+
+  // The same EUR exposure priced in another credit currency: 250 EUR / 1.25 = 200.00 USD.
+  await pool.query("INSERT INTO fx_rates(currency,eur_per_unit,source,valid_at) VALUES('USD',1.25,'test',now())");
+  assert.equal((await writeCredit(w.t.admin, w.dmc.a, { currency: "USD" })).status, 200);
+  const usd = await readCredit(w.t.admin, w.dmc.a);
+  assert.deepEqual(usd.body, { creditLimit: "1000.00", currency: "USD", paymentDueDays: 30, exposure: "200.00", available: "800.00" });
+  await subLimitUnchanged(w);
+});
+
+test("S1-030c invalid credit input is refused and changes nothing", { skip }, async () => {
+  const w = await seed();
+  assert.equal((await writeCredit(w.t.admin, w.dmc.a, { creditLimit: "1000.00" })).status, 200);
+  for (const body of [{ creditLimit: "-5.00" }, { creditLimit: "10.123" }, { creditLimit: "abc" },
+                      { currency: "XYZ" }, { currency: "usd" }, { paymentDueDays: -1 }, { paymentDueDays: 1.5 }]) {
+    const bad = await writeCredit(w.t.admin, w.dmc.a, body);
+    assert.equal(bad.status, 400, JSON.stringify({ body, response: bad.body }));
+    assert.deepEqual(bad.body, { error: "INVALID_CREDIT" });
+  }
+  assert.deepEqual((await readCredit(w.t.admin, w.dmc.a)).body,
+    { creditLimit: "1000.00", currency: "EUR", paymentDueDays: null, exposure: "0.00", available: "1000.00" });
+  assert.equal((await pool.query(
+    "SELECT count(*) AS n FROM audit_logs WHERE entity_type='agency' AND entity_id=$1 AND action='dmc.credit_updated'", [w.dmc.a])).rows[0].n, "1",
+    "refused writes add no audit row");
+  await subLimitUnchanged(w);
+});
+
+test("S1-030d only the system operator reads or writes the credit line", { skip }, async () => {
+  const w = await seed();
+  assert.equal((await writeCredit(w.t.admin, w.dmc.a, { creditLimit: "1000.00" })).status, 200);
+  for (const token of [w.t.masterA, w.t.subA]) {
+    assert.deepEqual(await readCredit(token, w.dmc.a), { status: 403, body: { error: "FORBIDDEN" }, raw: null });
+    assert.deepEqual(await writeCredit(token, w.dmc.a, { creditLimit: "1.00" }), { status: 403, body: { error: "FORBIDDEN" }, raw: null });
+  }
+  const anonymous = await fetch(base + creditPath(w.dmc.a));
+  assert.equal(anonymous.status, 401);
+  assert.equal((await readCredit(w.t.admin, w.dmc.a)).body.creditLimit, "1000.00", "no change");
+  await subLimitUnchanged(w);
+});
+
+test("S1-030e a non-UUID, an unknown and a sub-agency id all give the same 404", { skip }, async () => {
+  const w = await seed();
+  const missing = await readCredit(w.t.admin, randomUUID());
+  assert.equal(missing.status, 404);
+  assert.deepEqual(missing.body, { error: "NOT_FOUND" });
+  for (const id of ["not-a-uuid", w.sub.a]) {
+    assert.deepEqual(await readCredit(w.t.admin, id), missing, "GET leak on " + id);
+    assert.deepEqual(await writeCredit(w.t.admin, id, { creditLimit: "1.00" }), missing, "PATCH leak on " + id);
+  }
+  await subLimitUnchanged(w);
+});
+
+test("S1-030f a null limit clears the credit line and leaves the sub-agency limit alone", { skip }, async () => {
+  const w = await seed();
+  assert.equal((await writeCredit(w.t.admin, w.dmc.a, { creditLimit: "1000.00", paymentDueDays: 30 })).status, 200);
+  await openBooking(w, w.sub.a, "250.00", "pending");
+  assert.equal((await writeCredit(w.t.admin, w.dmc.a, { creditLimit: null })).status, 200);
+  const cleared = (await readCredit(w.t.admin, w.dmc.a)).body;
+  assert.deepEqual(cleared, { creditLimit: null, currency: "EUR", paymentDueDays: 30, exposure: "250.00", available: null });
+  await subLimitUnchanged(w);
+});
+

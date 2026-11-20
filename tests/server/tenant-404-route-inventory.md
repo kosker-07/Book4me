@@ -48,8 +48,10 @@ Static inventory from base `claude/clever-thompson-awnwcc` (`e5f085beb8074df12e1
 | POST | `/api/webhooks/mail/inbound/:tenantKey` | `server/mail-routes.ts:28` | Pending PG execution |
 | GET | `/api/mail/inbox/:id` | `server/mail-routes.ts:58` | Pending PG execution |
 | PATCH | `/api/integrations/:id` | `server/report-routes.ts:90` | Pending PG execution |
+| GET | `/api/operator/dmcs/:id/credit` | `server/onboarding-routes.ts:460` | PG test added (`dmc-credit.integration.test.ts` S1-030e) |
+| PATCH | `/api/operator/dmcs/:id/credit` | `server/onboarding-routes.ts:468` | PG test added (`dmc-credit.integration.test.ts` S1-030e) |
 
-Total: 44 routes. A tenant test must compare both status and JSON body for existing foreign ID and random missing UUID. For PDF responses compare status and normalized body; successful foreign access is a security failure. No product code modifications permitted.
+Total: 46 routes. A tenant test must compare both status and JSON body for existing foreign ID and random missing UUID. For PDF responses compare status and normalized body; successful foreign access is a security failure. No product code modifications permitted.
 
 ## Role-gate exclusions (not tenant 404 candidates)
 
