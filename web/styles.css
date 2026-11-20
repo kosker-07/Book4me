@@ -257,3 +257,7 @@ body.department-session .b4b-nav-link{display:none}
 .b4b-calendar-grid button:hover:not(:disabled),.b4b-calendar-grid button.selected{background:#aa2532;border-color:#f24b58}
 .b4b-calendar-grid button:disabled{opacity:.24;cursor:not-allowed}
 @media(max-width:650px){.b4b-calendar-months{grid-template-columns:1fr}.b4b-calendar-month:nth-child(2){display:none}.b4b-calendar{max-height:65vh;overflow:auto}}
+
+.b4b-date-anchor{position:relative;flex:1 1 135px;min-width:0}
+.b4b-date-anchor>label{display:block;width:100%}
+.b4b-date-anchor input{width:100%;box-sizing:border-box}
