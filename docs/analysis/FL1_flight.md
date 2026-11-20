@@ -495,11 +495,575 @@ Step 1 Q1–Q10 stay open. Step 2 adds:
   `flight_fares`, each with its own bag/changes/refund rules), or demo-only? S1.17 F1 lists
   "sınıf" (class) only. Not modelled until answered.
 
+## Step 3 — Given/When/Then test spec, build order and open questions
+
+Tests first. On today's base every flight request below answers 404: no route, no table, no screen.
+Each block names the smallest shape that closes the gap and the tests that prove it. Nothing in this
+step is implemented here. Questions stay questions; a test that depends on an unanswered question is
+marked `TBD(Qn)` and is **not written** until the owner decides.
+
+Test names follow the existing `S1-1NN <letter> <sentence>` convention (`tests/server/booking-history.integration.test.ts`
+`:84` is the model), so a name list stays greppable and no two files reuse a name. Server tests run
+through `npm run test:server` (`tsx --test tests/server/*.test.ts`); browser tests are plain
+`node tests/e2e/<file>.e2e.mjs` and must be added to the webcheck workflow, like
+`.github/workflows/bed4book-web-ui.yml:134` does for `packages-search.e2e.mjs`.
+
+### 3.0 Corrections to the Step 1 map (found while writing the spec)
+
+Three rows move. The spec text did not change; the code reading was too coarse.
+
+| ID | Step 1 said | Actually in product | Consequence |
+| --- | --- | --- | --- |
+| S1-160 | DEMO ONLY | **PARTIAL.** `web/app.js:productTabs()`, `packagesPanel()`, `packageResults()`, `packageRules()`; test ids `pkg-nationality`, `pkg-residence`, `pkg-board`, `pkg-currency`, `add-room`, `room-row`; five tabs and the flight strip exist. Submit answers "Paket arama servisi bağlı değil. Sonuç uydurulmaz." Browser tests `tests/e2e/packages-search.e2e.mjs` **S1-160a…S1-160d** already run in CI webcheck. | The tab shell is BUILT. Do not add new `S1-160a…d` names: reuse them. Only the flight strip's real data test is new (`S1-160e`). |
+| S1-161 | DEMO ONLY | **NOT BUILT.** The strip is literal placeholders (`Gidiş: [tarih · saat]`, `Havalimanı: [kalkış → varış]`), the package card shows `[fiyat]` and its `Seç` button is `disabled` with title "Seçilecek paket yok". | No pre-fill, no package price. |
+| S1-163 | DEMO ONLY | **NOT BUILT.** `rooms` in `packagesPanel()` holds `{adults: 2}` and is capped at five; nothing compares room guests to flight passengers. | No match rule in product. |
+
+Also confirmed by name: `server/` contains no flight route, no flight table and no flight symbol.
+`server/permissions.ts:7` has the `"flight"` module, `:43` gates it in `TOGGLE_GATED`, and
+`server/report-routes.ts:71` lists `"flight"` only as a report kind. `src/` stays demo-only and is
+never evidence for a BUILT row.
+
+### 3.1 Test files
+
+| File | Kind | Covers | Mirrors |
+| --- | --- | --- | --- |
+| `tests/server/flight-contract.integration.test.ts` | HTTP + DB | S1-150, S1-153 (API half), S1-152 (kind stored) | `tests/server/contract-import.integration.test.ts` (`call()`, `skip`, `TRUNCATE`) |
+| `tests/server/flight-departures.integration.test.ts` | DB triggers + HTTP | S1-152 (model), S1-154, S1-156 | `tests/server/commercial-terms.integration.test.ts` |
+| `tests/server/flight-excel.test.ts` | unit, no DB | S1-151 (reader + planner) | `tests/server/contract-excel.test.ts` (`member()` workbook builder) |
+| `tests/server/flight-import.integration.test.ts` | HTTP + DB | S1-151 (preview/confirm/duplicate) | `tests/server/contract-import.integration.test.ts` |
+| `tests/server/flight-booking.integration.test.ts` | HTTP + DB | S1-152 (overrun, closes here), S1-093 (ticket/PNR/ledger) | `tests/server/booking.integration.test.ts` |
+| `tests/server/flight-pricing.integration.test.ts` | HTTP + DB | S1-155 | `tests/server/dmc-markup.integration.test.ts` |
+| `tests/server/flight-analytics.integration.test.ts` | HTTP + DB | S1-158 | `tests/server/reports.integration.test.ts` |
+| `tests/server/flight-tracker.integration.test.ts` | HTTP + DB | S1-157 (blocked, see G8) | `tests/server/booking-reminders.integration.test.ts` |
+| `tests/server/flight-competitor.integration.test.ts` | HTTP + DB | S1-159 | `tests/server/ai-owner.integration.test.ts` (vault + audit style) |
+| `tests/server/flight-package.integration.test.ts` | HTTP + DB | S1-161, S1-162, S1-163 | `tests/server/booking.integration.test.ts` |
+| `tests/e2e/flight-admin.e2e.mjs` | browser | S1-150 form, S1-153 menu, S1-156 edit | `tests/e2e/hotel-inventory.e2e.mjs` |
+| `tests/e2e/packages-search.e2e.mjs` (extend) | browser | S1-160e, S1-161, S1-163 | existing file, names `S1-160a…d` kept |
+| `tests/e2e/flight-competitor.e2e.mjs` | browser | S1-159 screen hidden/visible | `tests/e2e/department-menu.e2e.mjs` |
+
+`tests/server/audit-coverage.integration.test.ts` also gains the new action names. That file exists to
+prove every sensitive write is audited; a new route with no entry there is an incomplete slice.
+
+### 3.2 Hazards the tests must pin, not paper over
+
+1. **Two scope sources, two spellings.** `agencies.contract_services` (073) stores `'flight'`;
+   `dmc_contracts.services` (079) stores `'Flight'` (`server/onboarding-routes.ts:SERVICES`). A naive
+   `includes("flight")` against 079 is always false, so a flight-only DMC would be refused. Each
+   test seeds its own spelling and the gate must normalise case. Same hazard TR1 G4 records.
+2. **"Nothing written" means nothing sellable.** The preview already inserts a `contract_imports` row
+   (hotel behaviour). After a flight preview, `flight_contracts`, `flight_fares` and
+   `flight_departures` must be empty; the import row is expected.
+3. **Block overrun must be an atomic `UPDATE`.** `CHECK (seats_reserved <= seats_allotment)` alone
+   turns a race into a 500. The route must run
+   `UPDATE flight_departures SET seats_reserved = seats_reserved + $n WHERE id = $1 AND seats_reserved + $n <= seats_allotment`
+   and map `rowCount = 0` to `409 BLOCK_OVERRUN`. Two parallel requests of the last seat must give
+   one 201 and one 409.
+4. **`NULL` allotment is meaningful and must not be expressible for charter.** `seats_allotment IS NULL`
+   means "scheduled, no block". A `CHECK` cannot compare a non-NULL with a parent row, so a trigger
+   (pattern `006_contracts_nationality.sql:contract_rate_plans_check()`) rejects
+   `charter` + `NULL` and `scheduled` + non-NULL. The trigger is tested by **direct SQL insert**, not
+   only through the route, because the route is not the only writer.
+5. **Marketplace price is conditionally mandatory.** The column is nullable for operator loads and
+   `NOT NULL` for DMC loads (`loaded_by_agency_id <> owner_agency_id`). Test both the route (400/422)
+   and the trigger (direct SQL). See Q3 and Q13.
+6. **`timestamptz` is UTC.** Tests seed UTC and assert UTC in JSON. Any local-time presentation is a
+   `web/` concern (Q14). A test that "fixes" a timezone by adding hours would hide the bug.
+7. **Cancellation type applies from the loader, not from `now()`.** A test must seed
+   `loaded_by_agency_id = operator` and then confirm that a DMC cannot change the type.
+
+### G1 — S1-150: contract form, 400 on a missing field, nothing written
+
+**NOT BUILT.** No flight route on base.
+
+Build: `validateFlightContract(body)` in `server/validation.ts` (sibling of
+`validateRatePlanTerms`), then `POST /api/admin/flights/contracts` with the guard order of § 2.9:
+session → `effectivePermission("flight")` → validate → `withTransaction` (contract + fares) →
+`audit_logs` (`flight_contract.created`, with fare count). Validation throws **before** the first
+`INSERT`, so "nothing written" holds by construction.
+
+File: `tests/server/flight-contract.integration.test.ts`, names `S1-150a…f`.
+
+```
+Given DMC A with Flight scope and a master_agency token of A
+ When it posts /api/admin/flights/contracts with code, name, currency EUR,
+      cancellationType "no_show", validFrom <= validTo and two fares (one charter, one scheduled)
+ Then 201 and exactly one flight_contracts row status draft
+  And exactly two flight_fares rows, kinds charter and scheduled
+  And one audit row action flight_contract.created with the fare count
+Given the same request with "currency" removed
+ Then 400 INVALID_FLIGHT_CONTRACT with fields.currency
+  And count(flight_contracts) and count(flight_fares) are unchanged
+Given cancellationType "flexible" (not one of the three spec values)
+ Then 400 and nothing written
+Given a fare with origin_iata equal to destination_iata
+ Then 400 and neither the contract nor the other fare exists
+Given (owner_agency_id, code) already exists
+ Then 409 FLIGHT_CONTRACT_DUPLICATE and no fare rows from this request
+Given validFrom 2027-05-01 and validTo 2027-04-01
+ Then 400 and nothing written
+```
+
+### G2 — S1-151: Excel upload, valid rows load, invalid rows are listed and stay offline
+
+**NOT BUILT.** Reader and planner are hotel-shaped (§ 2.6).
+
+Build: `server/contract-import/flight-reader.ts:readFlightGridPreview()`,
+`server/contract-import/flight-plan.ts:planFlights()`, and the three `contractImportRouter` twins at
+`/api/flights/import/*` filtered by `kind = 'flight'`. `contract_imports.kind` plus the widened
+unique index (§ 2.6) land in the same migration as the reader wiring, because a confirmed hotel file
+with identical bytes must not block a flight file.
+
+Files: `tests/server/flight-excel.test.ts` (`S1-151a…e`, unit) and
+`tests/server/flight-import.integration.test.ts` (`S1-151f…m`).
+
+```
+Given a workbook with 3 valid flight rows and 1 row whose "flight_no" is empty
+ When readFlightGridPreview(file) runs
+ Then 3 FlightRow values and skipped[] holds {sheet, row, reason} for the bad row
+Given the same grid goes to planFlights()
+ Then errors[] names that row and only the 3 valid rows are planned
+Given the grid has a charter row with no allotment and a scheduled row with an allotment
+ Then the planner adds one error per row (the split is S1-152, the planner refuses first)
+Given the workbook has no flight sheet
+ Then NO_FLIGHTS_FOUND and skipped[] says which sheets were tried
+Given a plan above MAX_ROWS_PER_IMPORT (300 000)
+ Then TOO_MANY_ROWS, no partial plan
+When the DMC posts the workbook to /api/flights/import/preview
+ Then 201 with importId, sha256 and three planned fares
+  And flight_contracts, flight_fares and flight_departures are still empty
+  And exactly one contract_imports row exists with kind = "flight"
+Given confirm with every planned index selected
+ Then 200 and exactly three flight_fares rows status active under one flight_contracts row
+  And no row exists for the invalid row's (flight_no, route, cabin_class)
+Given confirm is repeated with the same importId
+ Then 409 ALREADY_CONFIRMED and no extra rows
+Given the same bytes were already confirmed as a hotel import
+ Then the flight preview answers 201 (the kind column keeps the two pipelines independent)
+Given the same bytes are confirmed twice as flight imports
+ Then 409 DUPLICATE_IMPORT with importId
+Given the upload is not a zip, or has no bytes
+ Then 422 INVALID_XLSX / 400 FILE_REQUIRED and nothing written
+Given the same bytes are previewed twice
+ Then both previews are byte-identical (the reader is deterministic; no AI on this path)
+```
+
+Partial publish of a file with mixed valid/invalid rows is **TBD(Q1)**: `S1-151j` asserts the
+current reading ("valid rows confirm, invalid rows listed") and is written only after Q1 is answered.
+
+### G3 — S1-152: charter block and scheduled net fare stay separate; block overrun is rejected
+
+**NOT BUILT.** Closes in two slices: model + triggers in FL1b, rejection at booking in FL1g.
+
+Files: `tests/server/flight-departures.integration.test.ts` (`S1-152a…d`),
+`tests/server/flight-booking.integration.test.ts` (`S1-152e…g`).
+
+```
+Given an active charter fare with capacity 180
+ When a departure is inserted with seats_allotment 60
+ Then the row exists and seats_allotment / capacity are stored, not derived
+Given the same fare with seats_allotment NULL
+ Then the trigger rejects it (direct SQL), because charter requires a block
+Given a scheduled fare
+ When a departure is inserted with seats_allotment 60
+ Then the trigger rejects it (direct SQL), because scheduled has no block
+Given a departure with seats_allotment 181 on a capacity-180 fare
+ Then the trigger rejects it (allotment <= capacity)
+Given a charter departure with seats_allotment 60, seats_reserved 59
+ When a booking for 2 passengers is posted
+ Then 409 BLOCK_OVERRUN and seats_reserved is still 59
+  And no flight_bookings row exists
+Given the same departure with 1 seat left
+ When two bookings for 1 passenger run in parallel
+ Then exactly one answers 201, the other 409 BLOCK_OVERRUN
+  And seats_reserved is exactly 60
+Given a scheduled departure (seats_allotment NULL)
+ When any number of bookings is posted
+ Then no BLOCK_OVERRUN is ever raised (the block rule does not apply)
+```
+
+`S1-152g` is the test that stops the overrun guard from leaking onto scheduled flights.
+
+### G4 — S1-153: Flight off ⇒ no menu, no action, no API; another DMC's flight = 404
+
+**PARTIAL.** `effectivePermission("flight", …)` exists; nothing calls it for flights; the menu is
+rendered client-side only.
+
+Build: one `assertFlightScope(req)` (reads one decided source, Q19b, normalises case) used by every
+flight write and by `GET`; `ownedFlight(pool, req, sql, id)` shaped like `ownedHotel()` in
+`server/admin-routes.ts`, returning **404** for a foreign id. The `web/` menu item is hidden by
+`effectiveModules`, not by a CSS class.
+
+Files: `tests/server/flight-contract.integration.test.ts` (`S1-153a…e`) and
+`tests/e2e/flight-admin.e2e.mjs` (`S1-153f`).
+
+```
+Given DMC A whose effective "flight" is false
+ When it calls GET /api/admin/flights/contracts or POST /api/admin/flights/contracts
+ Then 403 FLIGHT_SCOPE_MISSING, and no row is written
+Given DMC A has the DMC flight toggle on but its package matrix has no "flight" row
+ Then the same 403 (effective permission = contract ∩ matrix ∩ toggle ∩ role)
+Given DMC B owns contract X and DMC A holds a valid flight scope
+ When A calls GET /api/admin/flights/contracts/X
+ Then 404, with the same body a non-existent id returns (not 403, not 400)
+Given A posts a booking for B's departure id
+ Then 404 and nothing is written
+ Given the operator turns the flight toggle on for A only
+ Then A's menu shows the Flight entry and B's does not (browser, S1-153f)
+Given the DMC contract has "Flight" in dmc_contracts.services but agencies.contract_services lacks "flight"
+ Then the answer follows Q19b — TBD(Q19), not written
+```
+
+### G5 — S1-154: a DMC upload must carry a marketplace price; a block without a price is not saved
+
+**NOT BUILT.** Column and trigger land in FL1d.
+
+Files: `tests/server/flight-departures.integration.test.ts`, names `S1-154a…e`.
+
+```
+Given a contract with loaded_by_agency_id = DMC A = owner_agency_id
+ When a departure is saved without marketplace_price_minor
+ Then 422 MARKETPLACE_PRICE_REQUIRED and no departure row exists
+Given the same departure with marketplace_price_minor = 12000 and currency EUR
+ Then 201 and both columns are stored exactly (minor units, no float)
+Given a contract loaded by the operator (loaded_by_agency_id = operator)
+ When a departure is saved without a marketplace price
+ Then 201 (the rule applies to DMC loads only)
+Given a DMC-loaded contract
+ When a departure is inserted by direct SQL with marketplace_price_minor NULL
+ Then the trigger rejects it
+Given a marketplace price in a currency absent from currencies
+ Then 400 and nothing written
+```
+
+Whether the price is per departure or per fare, and what it means (DMC sell price vs a separate
+marketplace number), is **TBD(Q3, Q13)**. `S1-154b` is written against the proposed per-departure
+column and is revisited if Q13 changes the model.
+
+### G6 — S1-155: net fare plus operator/DMC markup chain, default 0 %
+
+**PARTIAL.** `server/pricing.ts:nightlySellMinor` and `platformFeeMinor` exist and the percentages
+default to 0 (`011_marketplace_price_chain.sql`). No flight route uses them. Demo
+`SC.FL.mk = 8` is a demo value and must not be read as the product default.
+
+File: `tests/server/flight-pricing.integration.test.ts`, names `S1-155a…e`.
+
+```
+Given a new DMC with marketplace_markup_percent 0 and platform_fee_percent 0
+ And a flight fare with net 100.00 EUR
+ When the operator reads the sale price
+ Then the sale price is 100.00 EUR exactly (sell == net, no rounding drift)
+Given marketplace_markup_percent 10 and net 100.00 EUR
+ Then the sale price is 110.00 EUR and the audit/snapshot shows markup 10.00 EUR
+Given markup 7.5 % and net 999.99 EUR
+ Then the result equals Math.round((netMinor * 107500) / 100000) — the same code path, asserted to the minor unit
+Given platform_fee_percent 2 and markup 10 on net 100.00
+ Then the chain applies margin, then markup, then fee, in that order (Q18 pins the order)
+Given the demo fare list
+ Then SC.FL.mk is 0 or the screen labels it a demo value (Q4) — TBD(Q4)
+```
+
+Order and whether a flight contract may override the agency percentage is **TBD(Q18)**; the
+0 %-default assertion itself is not in doubt (spec S1.17 F3 and S1.10).
+
+### G7 — S1-156: release and cancellation type from the loader; release is editable afterwards
+
+**NOT BUILT.** Columns land with FL1a/FL1b; the `PATCH` and the UI land in FL1f.
+
+File: `tests/server/flight-departures.integration.test.ts` (`S1-156a…e`), plus one browser check in
+`tests/e2e/flight-admin.e2e.mjs` (`S1-156f`).
+
+```
+Given a contract loaded by DMC A with release_days 7 and cancellation_type "cancellable"
+ When a departure is created without an override
+ Then the departure's effective release is 7 and its cancellation type reads "cancellable"
+Given the loader (DMC A) PATCHes release to 14 on one departure
+ Then 200, only that departure changes, the contract row is untouched
+  And one audit row action flight_departure.release_changed with before 7 and after 14
+Given the operator PATCHes the same departure's release
+ Then the answer follows Q19/Q5 ownership rules — TBD, not written until decided
+Given a contract with cancellation_type "partially_cancellable" and policy {deadlineHours: 48, penaltyPercent: 50}
+ Then the policy is stored verbatim (no default filled in, no rounding)
+Given a DMC that did not load the contract tries to PATCH the release
+ Then 404 (it does not see the row) and no audit row
+Given the contract's release was edited on one departure only
+ Then a second departure still shows the contract default
+```
+
+"Partially cancellable" has no field definition in the spec. **TBD(Q5)**: no test asserts a partial
+*amount* until the owner names the fields.
+
+### G8 — S1-157: flight time change updates the transfer time and notifies four parties
+
+**NOT BUILT and blocked.** Needs an external flight-data provider (Q6) and a transfer sale (TR1 still
+analysis). FL1i cannot start before both. The spec is written now so the slice has acceptance
+criteria; the test file is created with FL1i, not with FL1g.
+
+File: `tests/server/flight-tracker.integration.test.ts`, names `S1-157a…e`.
+
+```
+Given a live departure D linked to a sold transfer T with pickup at D.departs_at - 3h
+ When the provider reports D.departs_at moved 90 minutes later
+ Then one flight_departure_changes row holds old and new instants and the source
+  And T.pickup_at moves by exactly 90 minutes, once (not twice on a repeated poll)
+  And the change is not applied a second time when the same payload arrives again
+Given the same change
+ Then four notifications exist: driver, guide, agency, hotel
+  And none of them carries a net fare or supplier identity
+Given a provider outage
+ Then the poll records the failure and writes no change row
+Given a flight cancellation is reported
+ Then no package or transfer row is modified (S1-162) and the seller is notified
+Given the departure has no sold transfer
+ Then the change row exists and no transfer is modified
+```
+
+### G9 — S1-158: load factor and sales-pace report agrees with the sales
+
+**NOT BUILT.** Pure read model (FL1h), `/api/flights/analytics`.
+
+File: `tests/server/flight-analytics.integration.test.ts`, names `S1-158a…f`.
+
+```
+Given a charter departure with allotment 60 and three approved bookings of 4, 2 and 1 passengers
+ When the operator reads /api/flights/analytics
+ Then seats_reserved is 7 and load factor is 7/60, computed from flight_bookings, not a counter
+Given one of those bookings is cancelled
+ Then seats_reserved drops by its passenger count and the cancelled row is excluded
+Given a scheduled departure with seats_allotment NULL
+ Then the report marks load factor "n/a" and does not divide by NULL or by zero
+Given bookings on 2027-05-01 and 2027-05-02
+ Then sales pace has one bucket per day and the bucket sums equal the booking pax per day
+Given the same departure is sold by two agencies
+ Then the operator sees the combined figures and each agency sees only its own
+Given the report is read by a DMC
+ Then no cost column (net fare, markup, profit) appears in the response
+Given profit per seat is requested
+ Then its cost basis follows Q7 — TBD(Q7), not written
+```
+
+`S1-158e` is the tenant-isolation test; it must fail if a DMC sees another agency's seats.
+
+### G10 — S1-159: F6 off ⇒ screen hidden; credentials encrypted; every use audited
+
+**NOT BUILT.** Separate paid add-on key, vault and audit land in FL1j.
+
+Build: `"flight_competitor"` module in `server/permissions.ts` + `TOGGLE_GATED`; table
+`flight_competitor_credentials` with `*_cipher` columns encrypted by
+`server/mail/crypto.ts:encryptSecret`; every read/write/use writes `audit_logs`
+(`flight.competitor.use`).
+
+Files: `tests/server/flight-competitor.integration.test.ts` (`S1-159a…e`) and
+`tests/e2e/flight-competitor.e2e.mjs` (`S1-159f`).
+
+```
+Given a DMC with F1–F5 on and "flight_competitor" off
+ When it calls the competitor route or opens the menu
+ Then 403 COMPETITOR_SCOPE_MISSING and no screen entry is rendered (S1-159f)
+Given F1–F5 off and "flight_competitor" on
+ Then the flight contract route still answers 403 (the two keys are independent, S1.17 decision)
+Given a credential is saved
+ Then the stored columns are ciphertext; the plaintext appears in no column of any table
+  And GET of the credential returns no secret, only a masked name and last_used_at
+Given a competitor lookup runs
+ Then one audit row action flight.competitor.use names the actor and the credential id, never the secret
+Given the operator lists a DMC's credentials
+ Then the operator sees that a credential exists but cannot read the DMC's password
+Given the vault key version rotates
+ Then old rows still decrypt (key_version column) and the use is audited
+```
+
+Retention and vault choice are **TBD(Q8)**; `S1-159e` asserts the spec sentence only
+("operatör DMC şifresini görmez").
+
+### G11 — S1-093: net-fare Flight department, per-DMC one-click toggle, default off
+
+**PARTIAL.** The toggle gate exists (`TOGGLE_GATED`); no department, ticket or PNR.
+
+File: `tests/server/flight-booking.integration.test.ts` (`S1-093a…f`), plus
+`tests/e2e/flight-admin.e2e.mjs` (`S1-093g`).
+
+```
+Given a new DMC
+ Then effectivePermission("flight", …) is false and no Flight menu entry is rendered
+Given the operator enables flight for DMC A in one action
+ Then A's effective permission is true, DMC B stays false, and one audit row records the toggle
+Given a flight booking is approved
+ Then flight_bookings holds pnr, ticket_no and pax_count, and the passenger list equals the pax count
+  And ledger entries post through the existing booking approval path (no new ledger table)
+Given the same PNR is entered on a second booking of the same departure
+ Then 409 DUPLICATE_PNR (scope per Q16) — TBD(Q16)
+Given the same PNR is used on a different departure
+ Then the answer follows Q16 — TBD(Q16), not written
+Given the flight toggle is on and the DMC buys a ticket
+ Then the DMC sees its own sale price only, never the net fare
+```
+
+### G12 — S1-160: package tab and search fields
+
+**PARTIAL** — see 3.0. Names `S1-160a…d` already exist in
+`tests/e2e/packages-search.e2e.mjs` and already run in CI. They are **not** redefined here.
+One test is new:
+
+```
+Given a sold flight with number, departure and return instants, airports and 5 passengers
+ When the package tab loads
+ Then the strip shows those values, not the placeholders
+ And "Uçuşu değiştir" opens the flight list for the same route
+Given no flight is selected
+ Then the strip keeps its empty state and the results stay empty (no invented result)
+```
+
+Name: `S1-160e` (browser, same file). `S1-160e` depends on FL1k and on a flight list endpoint.
+
+### G13 — S1-161: selecting a flight pre-fills hotel dates and shows one package price
+
+**NOT BUILT.** FL1k, S1.16 owner. File `tests/server/flight-package.integration.test.ts`
+(`S1-161a…e`) and browser `S1-161f` in `packages-search.e2e.mjs`.
+
+```
+Given a selected flight departing 2027-05-01 08:00 and returning 2027-05-08 22:00
+ When the package search form renders
+ Then check-in is 2027-05-01, check-out is 2027-05-08 and the night count is 7
+Given the user edits the dates
+ Then the edited dates win (pre-fill, not a lock) and the night count follows the edit
+Given a hotel, a flight and a transfer are chosen
+ Then the agency sees exactly one package price and no flight net fare, no markup line
+Given the package price is computed
+ Then it equals hotel + flight + transfer for the same occupancy and currency
+Given the agency is DMC-owned
+ Then no net cost of any component appears in the response
+Given the loader entered a flight price in EUR and the package currency is TRY
+ Then FX is applied once with the cached rate (S1-096…098), not per component
+```
+
+Whether the package price includes the transfer and whether any net is ever disclosed is
+**TBD(Q9)**. Night-count and DST handling is **TBD(Q14)**. `S1-161d` is written against the
+proposed structure and is revisited if Q9 changes it.
+
+### G14 — S1-162: no automatic change on flight change or cancellation; the loader's cancellation applies
+
+**NOT BUILT.** Only note text today.
+
+File: `tests/server/flight-package.integration.test.ts`, names `S1-162a…d`.
+
+```
+Given a sold package and a flight cancelled at the source
+ When the cancellation is recorded
+ Then the package booking row, its price and its hotel/transfer rows are unchanged (byte-for-byte snapshot)
+  And no ledger entry is posted and no voucher is voided
+Given the same cancellation
+ Then the seller receives a task/notification and the package status is not auto-set
+Given the package is cancelled by the seller
+ Then the loader's cancellation_type is applied, and with none it is "no_show" (full, non-refundable)
+Given the loader's type is "partially_cancellable"
+ Then the policy stored with the contract is applied to the amount — fields TBD(Q5)
+```
+
+Whether the package gains a new `at_risk` state is **TBD(Q20)**. `S1-162b` asserts only what the
+spec says (notification, no automatic change) and not a state name.
+
+### G15 — S1-163: passenger-room exact match (5/4, 5/5, 5/6)
+
+**NOT BUILT** in product; the demo enforces it (`SC.placed`, `A.sc2pkGo`) and is not evidence.
+
+File: `tests/server/flight-package.integration.test.ts` (`S1-163a…e`) and browser
+`packages-search.e2e.mjs` (`S1-163f`).
+
+```
+Given a flight with 5 passengers and rooms holding 4 guests
+ When the package screen renders and the user tries to book
+ Then the screen says "1 yolcu yerleştirilmedi" and the booking control is disabled
+  And POST /api/flights/package-bookings answers 422 PASSENGERS_NOT_PLACED and writes nothing
+Given 5 passengers and rooms holding 5 guests
+ Then booking is enabled (other sale conditions permitting) and the POST succeeds once
+Given 5 passengers and rooms holding 6 guests
+ Then the screen rejects with an explanatory error and the POST answers 422 ROOM_OVERFILL
+Given the client is bypassed and the POST carries 6 guests for 5 passengers
+ Then the server rejects it too (the rule is not client-only)
+Given a guest is moved between rooms without changing the total
+ Then the match result does not change (only the total matters)
+```
+
+`S1-163d` is the test that satisfies "yalnız arayüz taslağı kapsamına girmez" (S1.16): the rule is
+server-side, and Q10 asks the owner to confirm.
+
+### 3.3 Open questions, consolidated (none decided here)
+
+Step 1 Q1–Q10 and Step 2 Q11–Q21 stay open. This table says where each one bites, so an answer
+unblocks a named test instead of a vague "later".
+
+| Q | Question | Blocks |
+| --- | --- | --- |
+| Q1 | Mixed workbook: publish valid rows and hold bad ones, or block the file? | `S1-151j` |
+| Q2 | "Block overrun": sold vs allotment per departure, block per flight or per date? | `S1-152e…g` (model) |
+| Q3 | Is "marketplace price" the DMC sell price or a separate field? | `S1-154b`, `S1-155a` |
+| Q4 | Confirm product default markup 0 %; align demo `SC.FL.mk = 8` or label it | `S1-155e` |
+| Q5 | What fields define "partially cancellable"? | `S1-156d`, `S1-162d` |
+| Q6 | Which flight-data provider, and is F4 later-phase? | `S1-157a…e` (whole G8) |
+| Q7 | "Profit per seat": net fare only, or net + allocated platform cost? | `S1-158f` |
+| Q8 | Which vault/key management and what audit retention for F6? | `S1-159d…e` |
+| Q9 | Does the package price include transfer; may an agency ever see a net? | `S1-161d…e` |
+| Q10 | Confirm over-placement is rejected client **and** server side | `S1-163d` |
+| Q11 | New `flight_bookings` vs widening `bookings` | all of G11, G13–G15 |
+| Q12 | One `flight_fares` with `kind` vs two tables | `S1-152a…c` |
+| Q13 | Marketplace price per departure or per fare? | `S1-154a…d` |
+| Q14 | Timezone source for `departs_at`; airport table or offset? | `S1-161a…b`, `S1-157a` |
+| Q15 | Separate `flight_price_snapshots` or the three frozen columns? | `S1-152e`, `S1-162a` |
+| Q16 | PNR unique per departure, contract or global? | `S1-093d…e` |
+| Q17 | Excel template headers; how a charter series avoids listing every date | `S1-151a…f` |
+| Q18 | Markup chain order and whether a contract may override the agency % | `S1-155d` |
+| Q19 | (a) `dmc_contract_id` NOT NULL? (b) which scope source wins? | `S1-153e`, `S1-156c` |
+| Q20 | On cancellation, leave the package `pending` with a task or add `at_risk`? | `S1-162b` |
+| Q21 | Are Basic/Flex/Flex Plus fare families product data or demo-only? | `S1-150a` (extra fare), `S1-155` |
+
+### 3.4 Build order for the tests
+
+1. **FL1a** — `flight-contract.integration.test.ts`: G1 (`S1-150a…f`), G4 API half (`S1-153a…d`),
+   `S1-152a` (kind stored). G1 fails first with 404, passes when the route exists.
+2. **FL1b** — `flight-departures.integration.test.ts`: `S1-152b…d` (trigger tests, direct SQL),
+   `S1-156a`, `S1-156e`.
+3. **FL1c** — `flight-excel.test.ts` (unit, `S1-151a…e`) before `flight-import.integration.test.ts`
+   (`S1-151f…i`, `S1-151k…m`). Unit first because the reader is pure.
+4. **FL1d** — `S1-154a…e`.
+5. **FL1e** — `flight-pricing.integration.test.ts`: `S1-155a…d`.
+6. **FL1f** — `S1-156b…d`, `S1-156f`; add `flight-admin.e2e.mjs`.
+7. **FL1g** — `flight-booking.integration.test.ts`: `S1-152e…g` (S1-152 closes here),
+   `S1-093a…f`; `flight-analytics` seeds depend on this file's booking helper.
+8. **FL1h** — `S1-158a…e`.
+9. **FL1i** — `S1-157a…e`, only after Q6 and TR1.
+10. **FL1j** — `S1-159a…f`.
+11. **FL1k** — `S1-161`, `S1-162`, `S1-163`, `S1-160e`.
+
+Rule: a slice is done when its own names pass **and** `tests/server/audit-coverage.integration.test.ts`
+still passes with the new action names.
+
+### 3.5 Test-name index (one id, one owner)
+
+| Test ID | Test names (planned) | File(s) | Slice |
+| --- | --- | --- | --- |
+| S1-150 | `S1-150a…f` | `flight-contract.integration.test.ts`, `flight-admin.e2e.mjs` | FL1a |
+| S1-151 | `S1-151a…m` | `flight-excel.test.ts`, `flight-import.integration.test.ts` | FL1c |
+| S1-152 | `S1-152a…g` | `flight-departures.integration.test.ts`, `flight-booking.integration.test.ts` | FL1b + FL1g |
+| S1-153 | `S1-153a…f` | `flight-contract.integration.test.ts`, `flight-admin.e2e.mjs` | FL1a + menu task |
+| S1-154 | `S1-154a…e` | `flight-departures.integration.test.ts` | FL1d |
+| S1-155 | `S1-155a…e` | `flight-pricing.integration.test.ts` | FL1e |
+| S1-156 | `S1-156a…f` | `flight-departures.integration.test.ts`, `flight-admin.e2e.mjs` | FL1f |
+| S1-157 | `S1-157a…e` | `flight-tracker.integration.test.ts` | FL1i (blocked) |
+| S1-158 | `S1-158a…f` | `flight-analytics.integration.test.ts` | FL1h |
+| S1-159 | `S1-159a…f` | `flight-competitor.integration.test.ts`, `flight-competitor.e2e.mjs` | FL1j |
+| S1-093 | `S1-093a…g` | `flight-booking.integration.test.ts`, `flight-admin.e2e.mjs` | FL1g |
+| S1-160 | `S1-160a…d` (exist) + `S1-160e` | `packages-search.e2e.mjs` | FL1k |
+| S1-161 | `S1-161a…f` | `flight-package.integration.test.ts`, `packages-search.e2e.mjs` | FL1k |
+| S1-162 | `S1-162a…d` | `flight-package.integration.test.ts` | FL1k |
+| S1-163 | `S1-163a…f` | `flight-package.integration.test.ts`, `packages-search.e2e.mjs` | FL1k |
+
+Count: 15 spec IDs, 15 rows, each row appears once. `S1-152` is the only ID split across two files,
+and it names both.
+
 ## Next steps
 
-- **Step 3** — Given/When/Then test spec for every ID in Step 1 (server integration + web e2e where
-  UI is named), with the questions kept as questions.
-- **Step 4** — self-check that every spec ID appears exactly once; PR ready.
+- **Step 4** — self-check that every spec ID appears exactly once across Step 1 (map), Step 2
+  (slices) and Step 3 (test names); check the PR body matches; mark PR #245 ready.
 
 ## Verification of Step 2
 
