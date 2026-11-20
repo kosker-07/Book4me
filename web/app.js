@@ -1259,25 +1259,99 @@ function compactProductPanel(kind, label, fields) {
   panel.id = "product-" + kind;
   panel.className = "compact-product-panel hidden";
   const form = document.createElement("form");
-  form.className = "compact-product-form";
+  form.className = "compact-product-form pkg-form";
   form.setAttribute("aria-label", label + " arama");
+  if (kind === "flights") {
+    const trip = document.createElement("fieldset");
+    trip.className = "compact-trip-options";
+    trip.setAttribute("aria-label", "Uçuş tipi");
+    for (const [value, title] of [["roundtrip", "Gidiş-dönüş"], ["oneway", "Tek yön"]]) {
+      const item = document.createElement("label");
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "flight-trip-type";
+      radio.value = value;
+      radio.checked = value === "roundtrip";
+      item.append(radio, document.createTextNode(title));
+      trip.append(item);
+      radio.addEventListener("change", () => {
+        const returnField = form.querySelector('[name="flights-return"]');
+        if (returnField) {
+          returnField.disabled = value === "oneway";
+          returnField.closest("label").classList.toggle("compact-disabled", value === "oneway");
+        }
+      });
+    }
+    form.append(trip);
+  }
   for (const [caption, name, type] of fields) {
-    const control = field(caption, kind + "-" + name, type || "text");
-    form.append(control);
+    if (name === "passengers" || name === "guests") {
+      const wrapper = document.createElement("details");
+      wrapper.className = "compact-guest-picker";
+      const summary = document.createElement("summary");
+      const adults = document.createElement("input");
+      adults.type = "number";
+      adults.name = kind + "-" + name;
+      adults.min = "1";
+      adults.max = "20";
+      adults.value = kind === "flights" ? "1" : "2";
+      adults.required = true;
+      const children = document.createElement("input");
+      children.type = "number";
+      children.name = kind + "-children";
+      children.min = "0";
+      children.max = "9";
+      children.value = "0";
+      const ages = document.createElement("div");
+      ages.className = "compact-child-ages";
+      const redraw = () => {
+        const count = Math.max(0, Math.min(9, Number(children.value) || 0));
+        summary.textContent = (Number(adults.value) || 0) + " yetişkin · " + count + " çocuk";
+        const old = [...ages.querySelectorAll("select")].map(x => x.value);
+        ages.replaceChildren();
+        for (let i = 0; i < count; i++) {
+          const label = document.createElement("label");
+          label.textContent = "Çocuk " + (i + 1) + " yaşı";
+          const select = document.createElement("select");
+          select.name = kind + "-child-age-" + i;
+          select.required = true;
+          select.append(new Option("Yaş seçin", ""));
+          for (let age = 0; age <= 17; age++) select.append(new Option(String(age), String(age)));
+          select.value = old[i] || "";
+          label.append(select);
+          ages.append(label);
+        }
+      };
+      const row = (caption, input) => {
+        const label = document.createElement("label");
+        label.textContent = caption;
+        label.append(input);
+        return label;
+      };
+      adults.addEventListener("change", redraw);
+      children.addEventListener("change", redraw);
+      wrapper.append(summary, row("Yetişkin", adults), row("Çocuk", children), ages);
+      redraw();
+      form.append(wrapper);
+    } else {
+      const control = field(caption, kind + "-" + name, type || "text");
+      form.append(control);
+    }
   }
   const filters = document.createElement("div");
   filters.className = "compact-product-filters";
   filters.setAttribute("aria-label", label + " filtreleri");
   const filterDefinitions = kind === "transfer"
-    ? [["Araç tipi", "vehicle"], ["Transfer tipi", "transferType"]]
+    ? [["Araç tipi", "vehicle", ["Sedan", "Minivan", "Minibüs"]], ["Transfer tipi", "transferType", ["Tek yön", "Gidiş-dönüş"]]]
     : kind === "tours"
-      ? [["Tur tipi", "tourType"], ["Dil", "language"]]
-      : [["Kabin", "cabin"], ["Aktarma", "stops"]];
-  for (const [caption, name] of filterDefinitions) {
+      ? [["Tur tipi", "tourType", ["Özel", "Grup"]], ["Dil", "language", ["Türkçe", "English", "العربية", "Русский"]]]
+      : [["Kabin", "cabin", ["Ekonomi", "Premium Ekonomi", "Business", "First"]], ["Aktarma", "stops", ["Aktarmasız", "En fazla 1 aktarma"]]];
+  for (const [caption, name, choices] of filterDefinitions) {
     const select = document.createElement("select");
     select.name = kind + "-" + name;
     select.setAttribute("aria-label", caption);
     select.append(new Option(caption + ": Tümü", ""));
+    for (const choice of choices) select.append(new Option(choice, choice));
     filters.append(select);
   }
   const searchButton = document.createElement("button");
@@ -1286,7 +1360,7 @@ function compactProductPanel(kind, label, fields) {
   searchButton.textContent = "Ara";
   form.append(searchButton);
   const row = document.createElement("div");
-  row.className = "compact-product-row";
+  row.className = "compact-product-row pkg-search-row";
   row.append(form, filters);
   const results = document.createElement("div");
   results.className = "compact-product-results";
