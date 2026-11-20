@@ -1151,7 +1151,13 @@ function packagesPanel() {
         "Paket arama servisi bağlı değil. Sonuç uydurulmaz.";
   });
   renderRooms();
-  panel.append(strip, form, packageRules(), packageResults(form));
+  const results = packageResults();
+  const filters = results.querySelector("aside");
+  const searchRow = document.createElement("div");
+  searchRow.className = "pkg-search-row";
+  if (filters) searchRow.append(form, filters);
+  else searchRow.append(form);
+  panel.append(strip, searchRow, packageRules(), results);
   return panel;
 }
 function productTabs(hotelPanel) {
