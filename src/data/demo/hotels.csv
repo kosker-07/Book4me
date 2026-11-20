@@ -1,0 +1,41 @@
+hotel_id,name,city,region,stars,board_types,room_types,child_age_bands
+H-01,Larissa Grand Resort,Antalya,Lara,5,UAI|HB|BB,Standard Land View|Standard Sea View|Family Room|Corner Suite,0-2|3-6|7-11|12-17
+H-02,Mavi Kule Hotel,Antalya,Kundu,4,UAI|HB,Standard Room|Sea View Room|Family Room,0-3|4-6|7-12
+H-03,Sedef Palace Belek,Antalya,Belek,5,UAI|FB,Standard Garden|Deluxe Sea View|Family Suite|Villa,0-2|3-6|7-11|12-17
+H-04,Kervan Garden Resort,Antalya,Side,4,UAI|HB,Standard Room|Family Room|Junior Suite,0-3|4-6|7-12
+H-05,Ayaz Bay Hotel,Antalya,Kemer,4,HB|BB,Standard Room|Sea View Room,0-2|3-11
+H-06,Kalyon Family Club,Antalya,Belek,5,UAI,Family Room|Family Suite|Connecting Room,0-2|3-6|7-11|12-17
+H-07,Portakal Beach Hotel,Antalya,Alanya,4,UAI|BB,Standard Room|Sea View Room|Family Room,0-3|4-12
+H-08,Deniz Yıldızı Resort,Antalya,Lara,5,UAI|HB,Standard Land View|Deluxe Sea View|Corner Suite,0-2|3-6|7-11|12-17
+H-09,Lale Bahçe Otel,Antalya,Kundu,3,BB,Standard Room|Triple Room,0-6|7-12
+H-10,Zeytinlik Suites,Antalya,Çıralı,4,BB|RO,Studio|One Bedroom Suite|Two Bedroom Suite,0-5|6-12
+H-11,Falez Park Hotel,Antalya,Antalya Merkez,4,BB|HB,Standard Room|Superior Room|Suite,0-3|4-6|7-12
+H-12,Side Antik Resort,Antalya,Side,5,UAI,Standard Room|Sea View Room|Family Suite,0-2|3-6|7-11|12-17
+H-13,Gökçe Marina Hotel,Antalya,Kemer,4,HB,Standard Room|Marina View Room,0-3|4-12
+H-14,Narlı Bahce Resort,Antalya,Alanya,5,UAI|FB,Standard Garden|Deluxe Sea View|Family Room|Suite,0-2|3-6|7-11|12-17
+H-15,Kumluca Sunset Hotel,Antalya,Kemer,3,BB,Standard Room|Double Room,0-6|7-12
+H-16,Aspendos Grand Hotel,Antalya,Belek,5,UAI|HB,Standard Land View|Deluxe Sea View|Family Suite|Presidential Suite,0-2|3-6|7-11|12-17
+H-17,Mandalya Bay Resort,Bodrum,Gündoğan,5,UAI|HB,Standard Garden|Sea View Room|Suite,0-2|3-6|7-11|12-17
+H-18,Bitez Rüzgar Otel,Bodrum,Bitez,4,BB|HB,Standard Room|Garden Room|Family Room,0-3|4-12
+H-19,Yalıkavak Marina Suites,Bodrum,Yalıkavak,5,BB|RO,Marina Suite|One Bedroom Suite|Two Bedroom Suite,0-5|6-12
+H-20,Turgutreis Mavi Otel,Bodrum,Turgutreis,4,HB,Standard Room|Sea View Room,0-3|4-12
+H-21,Gümüşlük Tas Ev,Bodrum,Gümüşlük,4,BB,Stone Room|Terrace Room|Suite,0-5|6-12
+H-22,Ortakent Sahil Hotel,Bodrum,Ortakent,4,HB|BB,Standard Room|Sea View Room|Family Room,0-3|4-6|7-12
+H-23,Bodrum Kule Resort,Bodrum,Bodrum Merkez,5,UAI,Standard Room|Deluxe Sea View|Family Suite,0-2|3-6|7-11|12-17
+H-24,Akyarlar Koyu Hotel,Bodrum,Akyarlar,3,BB,Standard Room|Double Room,0-6|7-12
+H-25,Al Marjan Pearl Hotel,Dubai,Marina,5,BB|HB,Deluxe City View|Deluxe Marina View|Executive Suite,0-3|4-11
+H-26,Dune Gate Suites,Dubai,Deira,4,BB,Standard Room|Family Suite,0-3|4-11
+H-27,Palm Crescent Resort,Dubai,Palm Jumeirah,5,HB|UAI,Deluxe Sea View|Family Suite|Beach Villa,0-3|4-11|12-17
+H-28,Creek Lantern Hotel,Dubai,Bur Dubai,4,BB,Standard Room|Creek View Room,0-3|4-11
+H-29,Jumeirah Sands Hotel,Dubai,JBR,5,BB|HB,Deluxe Sea View|Family Room|Corner Suite,0-3|4-11|12-17
+H-30,Oasis Metro Hotel,Dubai,Al Barsha,3,BB,Standard Room|Triple Room,0-6|7-12
+H-31,Falak Tower Hotel,Dubai,Downtown,5,BB,Deluxe City View|Club Room|Sky Suite,0-3|4-11|12-17
+H-32,Souk View Residence,Dubai,Deira,4,RO|BB,Studio|One Bedroom Apartment|Two Bedroom Apartment,0-5|6-12
+H-33,Coral Reef Bay Resort,Hurghada,Sahl Hasheesh,5,UAI|HB,Standard Garden|Sea View Room|Family Room|Swim-up Room,0-2|3-6|7-11|12-17
+H-34,Lagoon Palm Hotel,Hurghada,Makadi,4,UAI|HB,Standard Room|Pool View Room|Family Room,0-3|4-11
+H-35,Red Sea Breeze Resort,Hurghada,Soma Bay,5,UAI,Deluxe Sea View|Family Suite|Beach Bungalow,0-2|3-6|7-11|12-17
+H-36,Marina Dune Hotel,Hurghada,Hurghada Merkez,4,HB|BB,Standard Room|Marina View Room,0-3|4-11
+H-37,Halic Konak Otel,Istanbul,Sultanahmet,4,BB,Standard Room|Superior Room|Family Room,0-3|4-12
+H-38,Pera Han Suites,Istanbul,Beyoğlu,4,BB|RO,Studio|One Bedroom Suite,0-5|6-12
+H-39,Boğaz Yalı Hotel,Istanbul,Beşiktaş,5,BB|HB,Deluxe Bosphorus View|Junior Suite|Corner Suite,0-3|4-11
+H-40,Nisantasi Park Hotel,Istanbul,Şişli,4,BB,Standard Room|Superior Room|Suite,0-3|4-12

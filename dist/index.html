@@ -15162,6 +15162,610 @@ if (typeof document != "undefined") { const st = document.createElement("style")
 
 })(B4M,B4M.util,B4M.i18n,B4M.t,B4M.esc);
 
+/* ===== updates/u011-flight-ui.js ===== */
+;(function(B4M,U,I,t,esc){/* u011 · DEMO-2 uçuş araması (Issue #183, S1.17 F3/F5).
+   Arama formu → sonuç listesi → fare detayı. Uçuşlar demo uçuşudur (SC.FLIGHTS) ve ekranda "demo" yazılır;
+   gerçek uçuş verisi ya da API bağlantısı taklit edilmez. Operatör ve DMC Flight gruplarından açılır (S1.2 / S1.3). */
+const UI = B4M.ui, A = UI.A, S = UI.S, NV = B4M.vNav, U2 = B4M.util, I2 = B4M.i18n;
+const SC = B4M.sc2 = B4M.sc2 || {};
+SC.FL = SC.FL || {};
+
+/* fare aileleri: net fare + operatör/DMC markup zinciri (S1.17 F3, S1-155) */
+SC.FL.FARES = [
+  { k: "basic", n: "Basic", mul: 1, bag: 15, chg: 45, ref: 35, cx: "Tam no-show (iadesiz)" },
+  { k: "flex", n: "Flex", mul: 1.12, bag: 20, chg: 25, ref: 0, cx: "İptal edilebilir" },
+  { k: "flexplus", n: "Flex Plus", mul: 1.3, bag: 30, chg: 10, ref: 0, cx: "Kısmen iptal edilebilir" }
+];
+SC.FL.mk = 8; /* demo markup; şartnamede varsayılan %0 — S1-155 */
+SC.FL.q = () => { if (!S.fl) S.fl = { fid: SC.FLIGHTS()[0].id, pax: 2, fare: "flex", seen: null, sel: 0 }; return S.fl; };
+SC.FL.f = () => SC.FLIGHTS().find(x => x.id == SC.FL.q().fid) || SC.FLIGHTS()[0];
+SC.FL.row = (f, fa) => { const net = f.price * ((fa && fa.mul) || 1) * (+SC.FL.q().pax || 1), mk = net * SC.FL.mk / 100; return { net: U2.r2(net), mk: U2.r2(mk), sale: U2.r2(net + mk), cur: f.cur }; };
+
+A.sc2fl = ([k], el) => { const q = SC.FL.q(); q[k] = el.value; if (k == "fid") { q.seen = null; q.sel = 0; } };
+A.sc2flGo = () => { const q = SC.FL.q(), f = SC.FL.f(); if (!(+q.pax > 0)) return { ok: false, msg: "Yolcu sayısı en az 1 olmalı." }; if (+q.pax > f.pax) return { ok: false, msg: "Demo uçuşta yalnız {n} koltuk var.", p: { n: f.pax } }; q.seen = f.id; q.sel = 0; };
+A.sc2flSel = i => { SC.FL.q().sel = +i; };
+
+SC.FL.render = () => {
+  const q = SC.FL.q(), f = SC.FL.f(), F = SC.FL.FARES;
+  const form = `<div class="row" style="align-items:flex-end">
+    ${UI.fld(t("Uçuş"), `<select ${UI.c("sc2fl", ["fid"])}>${SC.FLIGHTS().map(x => `<option value="${x.id}" ${x.id == f.id ? "selected" : ""}>${U2.esc(x.no)} · ${U2.esc(x.from)} → ${U2.esc(x.to)}</option>`).join("")}</select>`, 340)}
+    ${UI.fld(t("Yolcu"), `<input type="number" min="1" max="9" value="${U2.esc(q.pax)}" ${UI.c("sc2fl", ["pax"])}>`, 110)}
+    ${UI.fld(t("Fare"), `<select ${UI.c("sc2fl", ["fare"])}>${UI.opt(F.map(x => [x.k, x.n]), q.fare, false)}</select>`, 150)}
+    ${UI.btn(t("Uçuş ara"), "sc2flGo", null, "b")}</div>
+    <p class="mu" style="margin:8px 0 0">${t("Net fareye operatör ve DMC markup zinciri eklenir (varsayılan %0; demoda %{m}).", { m: SC.FL.mk })}</p>`;
+  let res = "";
+  if (q.seen == f.id) {
+    const L = F.map(fa => ({ fa, ...SC.FL.row(f, fa) })), sel = L[q.sel] || L[0];
+    const rows = L.map((x, i) => `<tr><td><b>${U2.esc(t(x.fa.n))}</b>${i == q.sel ? ` <span class="chip">${t("seçili")}</span>` : ""}</td>
+      <td>${U2.esc(f.no)}</td><td>${I2.fd(f.a)} ${U2.esc(f.ta)} → ${I2.fd(f.b)} ${U2.esc(f.tb)}</td>
+      <td class="num">${I2.fm(x.net, x.cur)}</td><td class="num">${I2.fm(x.mk, x.cur)}</td><td class="num"><b>${I2.fm(x.sale, x.cur)}</b></td>
+      <td>${t("{n} kg", { n: x.fa.bag })}</td><td>${U2.esc(t(x.fa.cx))}</td>
+      <td>${UI.btn(t("Detay"), "sc2flSel", i)}</td></tr>`);
+    res = UI.box(t("Sonuç listesi") + " · " + U2.esc(f.no), `<p class="mu" style="margin-top:0">${t("Fiyatlar {n} yolcu içindir; kişi başı {p}. Blok {b} koltuk.", { n: q.pax, p: I2.fm(f.price, f.cur), b: f.pax })}</p>` +
+      UI.tbl([t("Fare"), t("Uçuş"), t("Tarih / saat"), [t("Net fare"), "num"], [t("Markup"), "num"], [t("Satış"), "num"], t("Bagaj"), t("İptal koşulu"), ""], rows));
+    res += UI.box(t("Fare detayı") + " · " + U2.esc(t(sel.fa.n)), `<div class="row" style="align-items:flex-start;gap:24px">
+      <div style="flex:1 1 260px"><p class="mu" style="margin:0 0 4px">${t("Uçuş")}</p><p style="margin:0"><b>${U2.esc(f.no)}</b><br>${U2.esc(f.from)} → ${U2.esc(f.to)}<br>${t("Gidiş")}: ${I2.fd(f.a)} · ${U2.esc(f.ta)}<br>${t("Dönüş")}: ${I2.fd(f.b)} · ${U2.esc(f.tb)}</p></div>
+      <div style="flex:1 1 220px"><p class="mu" style="margin:0 0 4px">${t("Koşullar")}</p><p style="margin:0;display:grid;gap:4px">
+        <span>${t("Bagaj")}: ${t("{n} kg", { n: sel.fa.bag })}</span>
+        <span>${t("Değişiklik")}: ${I2.fm(sel.fa.chg, sel.cur)}</span>
+        <span>${t("İade")}: ${I2.fm(sel.fa.ref, sel.cur)}</span>
+        <span>${t("İptal tipi")}: ${U2.esc(t(sel.fa.cx))}</span></p></div>
+      <div style="flex:1 1 220px"><p class="mu" style="margin:0 0 4px">${t("Fiyat zinciri")}</p>
+        <p style="margin:0;display:grid;gap:4px"><span>${t("Net fare")} · ${I2.fm(sel.net, sel.cur)}</span>
+        <span>${t("Markup")} %${SC.FL.mk} · ${I2.fm(sel.mk, sel.cur)}</span>
+        <span class="ok">${t("Satış")} · ${I2.fm(sel.sale, sel.cur)}</span></p>
+        <p class="mu" style="margin:8px 0 0">${t("Koşulları her zaman fiyatı yükleyen belirler; sistem otomatik değişiklik yapmaz.")}</p></div></div>
+      <div class="row" style="margin:10px 0 0">${UI.btn(t("Bu fareyi seç"), "sc2flSel", q.sel, "b")}<span class="mu">${t("Demo: seçim kaydedilmez, gerçek sistemde paket aramasına aktarılır.")}</span></div>`);
+  }
+  return UI.box("", form) + res;
+};
+
+SC.XS.xfl = { title: "Uçuş araması ve fare detayı", spec: "S1.17 F3 · F5 · S1-153 · S1-155", desc: "Uçuşlar şimdilik sözleşmeden manuel yüklenir; bu ekran demo uçuşuyla arama, sonuç listesi ve fare detayını gösterir. Gerçek sistemde liste bağlı tedarikçilerden canlı sorgulanır.", feats: [], render: () => SC.FL.render() };
+
+/* menü: operatör ve DMC Flight gruplarına eklenir (S1.2 / S1.3) */
+const pushFl = (NVx, gname) => { const g = NVx.find(x => x[0] == gname); if (g && !g[1].some(x => x[0] == "Uçuş araması ve fare detayı")) g[1].push(["Uçuş araması ve fare detayı", [["xfl"]]]); };
+pushFl(NV.H, "Flight");
+pushFl(NV.S, "Flight");
+SC.GATE.xfl = "flight";
+
+})(B4M,B4M.util,B4M.i18n,B4M.t,B4M.esc);
+
+/* ===== updates/u012-crm-ui.js ===== */
+;(function(B4M,U,I,t,esc){/* u012 · DEMO-2 CRM (Issue #183, S1.21). Commercial → CRM (xcrm) ve Reservations → Support (xsup) ekranları.
+   Sekmeler: müşteri 360, satış hattı, otomatik takip, memnuniyet, ilişkiler, onay sınırı; vakalar Support altında.
+   Operatör CRM'inde müşteri hesapları DMC'lerdir; DMC yalnız kendi alt acentelerini görür (S1-180).
+   Tüm sayılar demo örneğidir ve ekranda "Demo örnek ekran" yazılır; gerçek veri, gerçek e-posta ya da canlı bağlantı taklit edilmez. */
+const UI = B4M.ui, A = UI.A, S = UI.S, U2 = B4M.util, I2 = B4M.i18n, P2 = B4M.parties, db2 = () => B4M.db;
+const SC = B4M.sc2 = B4M.sc2 || {};
+const CR = SC.CRM = SC.CRM || {};
+const me2 = () => B4M.app.user() || {};
+const isAdm2 = () => me2().role == "admin";
+
+/* ---------- kapsam: kim hangi hesapları görür (S1.21 değişmez kurallar, S1-180 / S1-187) ---------- */
+CR.isOp = () => B4M.ctx.org == "h";
+CR.accts = () => {
+  if (CR.isOp()) return P2.list("s").map(d => ({ id: "s" + d.id, name: d.name, kind: "DMC" }));
+  const dmc = B4M.ctx.dmc;
+  return P2.list("a").filter(a => a.buyer == dmc || a.owner == dmc).map(a => ({ id: "a" + a.id, name: a.name, kind: "Alt acente" }));
+};
+/* tedarikçi ve oteller yalnız operatörde ilişki kaydıdır; adları demo olduğu açıkça yazılır */
+CR.rels = () => CR.isOp() ? [{ id: "x1", name: "Demo Otel A", kind: "Otel" }, { id: "x2", name: "Demo Tedarikçi B", kind: "Tedarikçi" }] : [];
+
+/* sabit örnek sayılar: hesap kimliğinden türetilir, her açılışta aynıdır (rastgele değil) */
+CR.h = (s, n) => { let x = 7; for (const c of String(s)) x = (x * 31 + c.charCodeAt(0)) % 100003; return x % n; };
+CR.m360 = a => { const h = k => CR.h(a.id + k, 1000);
+  const rev = 20000 + h("r") * 90, prof = U2.r2(rev * (0.06 + h("p") / 10000)), bk = 8 + h("b") % 60, srch = bk * (20 + h("s") % 40);
+  const prev = Math.round(srch * (0.7 + h("t") / 1000)); /* önceki dönem araması */
+  return { rev, prof, bk, cx: U2.r2(2 + h("c") / 100), srch, l2b: U2.r2(bk * 100 / srch), lost: h("l") % 25, bal: U2.r2(h("o") * 12.5), crd: 20 + h("k") % 75,
+    cases: h("v") % 4, sat: U2.r2(3 + (h("m") % 21) / 10), last: U2.addD(U2.today(), -(h("d") % 30)), prev,
+    /* kayıp riski: arama ya da satış belirgin düştüyse (S1-181) */
+    risk: srch < prev * 0.8 };
+};
+
+/* ---------- durum (oturum içi, demo) ---------- */
+CR.STAGES = [["lead", "Aday"], ["talk", "Görüşme"], ["offer", "Teklif"], ["deal", "Anlaşma"], ["active", "Aktif müşteri"], ["lost", "Kaybedildi"]];
+CR.LOST = [["price", "Fiyat"], ["noprod", "Ürün yok"], ["rival", "Rakip"], ["noans", "Cevap yok"], ["other", "Diğer"]];
+CR.q = () => {
+  if (S.crm && S.crm.org == B4M.ctx.org + B4M.ctx.dmc) return S.crm;
+  const L = CR.accts().concat(CR.rels()).slice(0, 6), today = U2.today();
+  const opps = L.map((a, i) => ({ id: i + 1, acc: a.id, name: a.name, st: CR.STAGES[i % 5][0], who: i % 2 ? "Satış 1" : "Satış 2",
+    since: U2.addD(today, -(i == 2 ? 21 : 3 + i)), next: ["Fiyat listesi gönder", "Toplantı planla", "Sözleşme taslağı", "Kontenjan teyidi"][i % 4], reason: "", note: "" }));
+  const rules = [
+    { k: "offer", n: "Teklif {d} gün cevapsız", d: 3, on: true },
+    { k: "drop", n: "Satış veya arama %20'den fazla düştü", d: 7, on: true },
+    { k: "renew", n: "Sözleşme bitişine {d} gün kaldı", d: 30, on: true },
+    { k: "pay", n: "Ödeme tarihine {d} gün kaldı", d: 5, on: false }];
+  return S.crm = { org: B4M.ctx.org + B4M.ctx.dmc, tab: "360", stall: 14, opps, rules, err: "", appr: {} };
+};
+/* aynı aşamada operatörün (DMC'de DMC'nin) belirlediği süreden uzun bekleyen iş (S1-183) */
+CR.age = o => Math.max(0, Math.round((Date.parse(U2.today()) - Date.parse(o.since)) / 864e5));
+CR.stalled = o => !["active", "lost"].includes(o.st) && CR.age(o) > +CR.q().stall;
+
+A.crmTab = k => { CR.q().tab = k; };
+A.crmStall = (_, el) => { const v = +el.value; if (!(v >= 1 && v <= 90)) return { ok: false, msg: "Süre 1–90 gün olmalı." }; CR.q().stall = v; };
+A.crmOpp = ([id, f], el) => { const q = CR.q(), o = q.opps.find(x => x.id == id); if (!o) return; o[f] = el.value; if (f == "st") { o.since = U2.today(); if (el.value != "lost") o.reason = ""; } q.err = ""; };
+/* kaybedilen işte sebep seçimi zorunlu (S1-182) */
+A.crmSave = id => { const q = CR.q(), o = q.opps.find(x => x.id == id); if (!o) return;
+  if (o.st == "lost" && !o.reason) { q.err = id; return { ok: false, msg: "Kaybedilen iş için sebep seçin." }; }
+  if (o.st == "lost" && o.reason == "other" && !o.note.trim()) { q.err = id; return { ok: false, msg: "“Diğer” sebebi için not yazın." }; }
+  q.err = ""; return { ok: true, msg: "{n} kaydedildi (demo).", p: { n: o.name } }; };
+A.crmRule = ([k, f], el) => { const r = CR.q().rules.find(x => x.k == k); if (!r) return; if (f == "on") r.on = !!el.checked; else { const v = +el.value; if (!(v >= 1 && v <= 120)) return { ok: false, msg: "Süre 1–120 gün olmalı." }; r.d = v; } };
+A.crmAppr = id => { if (!isAdm2()) return { ok: false, msg: "Bu onayı yalnız yetkili verebilir." }; CR.q().appr[id] = true; return { ok: true, msg: "Onaylandı (demo); cari hesaba işlenir." }; };
+
+/* ---------- sekmeler ---------- */
+const chip = (s, cls) => `<span class="chip"${cls ? ` style="color:${cls}"` : ""}>${s}</span>`;
+const RED = "#ED101D";
+
+CR.v360 = () => { const L = CR.accts().concat(CR.rels().filter(x => x.kind == "Otel")), cur = "EUR";
+  const rows = L.map(a => { const m = CR.m360(a);
+    return `<tr><td><b>${U2.esc(a.name)}</b><br><span class="mu">${U2.esc(t(a.kind))}</span>${m.risk ? `<br>${chip(t("Kayıp riski"), RED)}` : ""}</td>
+      <td class="num">${I2.fm(m.rev, cur)}</td><td class="num">${I2.fm(m.prof, cur)}</td><td class="num">${m.bk}</td><td class="num">%${I2.num(m.cx, 1)}</td>
+      <td class="num">${m.srch}</td><td class="num">%${I2.num(m.l2b, 2)}</td><td class="num">${m.lost}</td>
+      <td class="num">${I2.fm(m.bal, cur)}</td><td class="num">%${m.crd}</td><td class="num">${m.cases}</td>
+      <td class="num">${CR.isOp() || a.kind == "Alt acente" ? I2.num(m.sat, 1) + " / 5" : "—"}</td><td>${I2.fd(m.last)}</td></tr>`; });
+  return `<p class="mu" style="margin-top:0">${t(CR.isOp() ? "Müşteri hesapları DMC'lerdir. Veriler rezervasyon, cari, kredi ve sorgu kayıtlarından okunur; kopyalanmaz." : "Yalnız kendi alt acenteleriniz görünür; başka DMC'nin veya operatörün kaydı açılmaz.")}</p>` +
+    UI.tbl([t("Hesap"), [t("Ciro"), "num"], [t("Kâr"), "num"], [t("Rezervasyon"), "num"], [t("İptal oranı"), "num"], [t("Arama"), "num"], [t("Look-to-book"), "num"], [t("Kaçan talep"), "num"], [t("Açık bakiye"), "num"], [t("Kredi kullanımı"), "num"], [t("Açık vaka"), "num"], [t("Memnuniyet"), "num"], t("Son etkileşim")], rows) +
+    `<p class="mu" style="margin:8px 0 0">${t("Arama veya satışı önceki döneme göre %20'den fazla düşen hesapta otomatik kayıp riski uyarısı üretilir.")}</p>`; };
+
+CR.vPipe = () => { const q = CR.q();
+  const rows = q.opps.map(o => { const st = CR.stalled(o), err = q.err == o.id;
+    return `<tr${st ? ` style="background:rgba(237,16,29,.06)"` : ""}><td><b>${U2.esc(o.name)}</b>${st ? `<br>${chip(t("Süre aştı · yöneticiye yükseltildi"), RED)}` : ""}</td>
+      <td><select aria-label="${t("Aşama")}" ${UI.c("crmOpp", [o.id, "st"])}>${UI.opt(CR.STAGES, o.st)}</select></td>
+      <td>${U2.esc(t(o.who))}</td><td>${I2.fd(o.since)} · ${t("{n} gün", { n: CR.age(o) })}</td>
+      <td><input value="${U2.esc(t(o.next))}" aria-label="${t("Sonraki adım")}" ${UI.c("crmOpp", [o.id, "next"])}></td>
+      <td>${o.st == "lost" ? `<select aria-label="${t("Kayıp sebebi")}" ${err && !o.reason ? 'aria-invalid="true"' : ""} ${UI.c("crmOpp", [o.id, "reason"])}><option value="">${t("Sebep seçin")}</option>${UI.opt(CR.LOST, o.reason)}</select>
+        ${o.reason == "other" ? `<input placeholder="${t("Not")}" value="${U2.esc(o.note)}" ${UI.c("crmOpp", [o.id, "note"])}>` : ""}` : `<span class="mu">—</span>`}</td>
+      <td>${UI.btn(t("Kaydet"), "crmSave", o.id)}</td></tr>`; });
+  return `<div class="row" style="align-items:flex-end">${UI.fld(t("Aynı aşamada en fazla (gün)"), `<input type="number" min="1" max="90" value="${q.stall}" ${UI.c("crmStall")}>`, 200)}
+      <p class="mu" style="margin:0 0 6px">${t(CR.isOp() ? "Süreyi operatör belirler; aşan iş otomatik işaretlenir, sorumluya ve gerekirse yöneticisine yükseltilir." : "Kendi CRM'inizin süresini siz belirlersiniz; aşan iş otomatik işaretlenir ve yükseltilir.")}</p></div>` +
+    UI.tbl([t("Fırsat"), t("Aşama"), t("Sorumlu"), t("Aşamada"), t("Sonraki adım"), t("Kayıp sebebi"), ""], rows) +
+    `<p class="mu" style="margin:8px 0 0">${t("Aşamalar: aday → görüşme → teklif → anlaşma → aktif müşteri, veya kaybedildi. Kaybedilen işte sebep seçimi zorunludur.")}</p>`; };
+
+CR.vAuto = () => { const q = CR.q(), from = CR.isOp() ? t("BED4BOOK posta ayarı") : t("DMC'nin kendi domain ve posta ayarı");
+  const rows = q.rules.map(r => `<tr><td>${t(r.n, { d: r.d })}</td>
+    <td><input type="number" min="1" max="120" value="${r.d}" aria-label="${t("Gün")}" style="max-width:90px" ${UI.c("crmRule", [r.k, "d"])}></td>
+    <td><label class="sc2inl"><input type="checkbox" ${r.on ? "checked" : ""} ${UI.c("crmRule", [r.k, "on"])}> ${t(r.on ? "Açık" : "Kapalı")}</label></td>
+    <td>${from}</td></tr>`);
+  const drafts = CR.accts().slice(0, 2).map(a => `<li>${U2.esc(a.name)} · ${t("teklif hatırlatması")} — <span class="mu">${t("onayınızı bekliyor, onaysız gönderilmez")}</span></li>`).join("");
+  return `<p class="mu" style="margin-top:0">${t("Kural tabanlı e-postalar zamanı gelince otomatik gider. Demo: e-posta gönderilmez.")}</p>` +
+    UI.tbl([t("Kural"), t("Gün"), t("Durum"), t("Gönderen")], rows) +
+    `<h3 style="margin:14px 0 6px;display:flex;gap:8px;align-items:center">${SC.aiIcon ? SC.aiIcon(20) : ""}${t("Kişiye özel taslaklar")}</h3><ul class="sc2f">${drafts || `<li class="mu">${t("Kayıt yok.")}</li>`}</ul>`; };
+
+CR.vSat = () => { const L = CR.isOp() ? CR.accts().concat(CR.rels()) : CR.accts();
+  const rows = L.map(a => { const m = CR.m360(a), low = m.sat < 3.5;
+    return `<tr><td><b>${U2.esc(a.name)}</b></td><td>${U2.esc(t(a.kind))}</td><td class="num">${I2.num(m.sat, 1)} / 5</td><td class="num">${5 + CR.h(a.id + "n", 40)}</td><td>${low ? chip(t("Düşük puan uyarısı"), RED) : `<span class="ok">${t("Normal")}</span>`}</td></tr>`; });
+  return `<p class="mu" style="margin-top:0">${t("Konaklama bitince acenteye kısa anket otomatik gider; misafire anket yalnız satan tarafın izni ve kendi kanalıyla gönderilir.")}</p>` +
+    UI.tbl([t("Hesap"), t("Tür"), [t("Ortalama puan"), "num"], [t("Anket"), "num"], t("Uyarı")], rows) +
+    `<p class="mu" style="margin:8px 0 0">${t(CR.isOp() ? "Tedarikçi ve DMC puanları yalnız operatöre görünür." : "Yalnız kendi alt acentelerinizin puanları görünür; tedarikçi ve DMC puanları gösterilmez.")}</p>`; };
+
+CR.vRel = () => { const L = CR.accts().concat(CR.rels()), q = CR.q(); const sel = L.find(x => x.id == q.rel) || L[0];
+  if (!sel) return `<p class="mu">${t("Kayıt yok.")}</p>`;
+  const m = CR.m360(sel), health = Math.max(0, Math.min(100, Math.round(50 + (m.sat - 3) * 20 - m.cases * 8 + (m.risk ? -20 : 10) - (m.bal > 8000 ? 10 : 0))));
+  const ev = [[0, "Görüşme", "Sezon fiyatları konuşuldu"], [4, "E-posta", "Teklif gönderildi"], [9, "Vaka", "Transfer gecikmesi — çözüldü"], [15, "Ödeme", "Fatura ödendi"], [40, "Sözleşme", "Yeni versiyon imzalandı"]];
+  const tl = ev.map(([d, k, n]) => `<li><span class="mu">${I2.fd(U2.addD(m.last, -d))}</span> · <b>${t(k)}</b> — ${t(n)}</li>`).join("");
+  return `<div class="row" style="align-items:flex-end">${UI.fld(t("Şirket"), `<select ${UI.c("crmRel")}>${L.map(x => `<option value="${x.id}" ${x.id == sel.id ? "selected" : ""}>${U2.esc(x.name)} · ${U2.esc(t(x.kind))}</option>`).join("")}</select>`, 340)}
+      <div><p class="mu" style="margin:0">${t("İlişki sağlığı")}</p><b style="font-size:22px;color:${health < 50 ? RED : "inherit"}">${health} / 100</b>${health < 50 ? ` ${chip(t("Erken uyarı"), RED)}` : ""}</div></div>
+    <p class="mu">${t("Sağlık; satış trendi, açık vakalar, gecikmiş ödemeler ve memnuniyetten hesaplanır.")}</p><ul class="sc2f">${tl}</ul>`; };
+A.crmRel = (_, el) => { CR.q().rel = el.value; };
+
+/* para çıkışı / zarar doğuran çözümler onaysız uygulanmaz (S1-189) */
+CR.APPR = [{ id: 1, n: "İade · overbooking", amt: 240 }, { id: 2, n: "Tazminat · transfer gelmedi", amt: 80 }, { id: 3, n: "Ücretsiz oda yükseltme", amt: 0 }];
+CR.vAppr = () => { const q = CR.q(), who = CR.isOp() ? t("Owner onayı") : t("DMC yöneticisi onayı");
+  const rows = CR.APPR.map(x => { const need = x.amt > 0, done = q.appr[x.id];
+    return `<tr><td>${t(x.n)}</td><td class="num">${I2.fm(x.amt, "EUR")}</td><td>${need ? (done ? `<span class="ok">${t("Onaylandı")}</span>` : chip(who + " " + t("bekliyor"), RED)) : `<span class="mu">${t("Otomatik — para çıkışı yok")}</span>`}</td>
+      <td>${need && !done ? UI.btn(t("Onayla"), "crmAppr", x.id, isAdm2() ? "b" : "g", isAdm2() ? "" : "disabled") : ""}</td></tr>`; });
+  return `<p class="mu" style="margin-top:0">${t("İade, tazminat ve zarar eden işlemler otomatik uygulanmaz. Diğer takip, atama, yükseltme, hatırlatma ve raporlama otomatiktir ve işlem kaydına yazılır.")}</p>` +
+    UI.tbl([t("Çözüm"), [t("Tutar"), "num"], t("Durum"), ""], rows); };
+
+CR.TABS = [["360", "Müşteri 360"], ["pipe", "Satış hattı"], ["auto", "Otomatik takip"], ["sat", "Memnuniyet"], ["rel", "İlişkiler"], ["appr", "Onay sınırı"]];
+CR.render = () => { const q = CR.q(), V = { 360: CR.v360, pipe: CR.vPipe, auto: CR.vAuto, sat: CR.vSat, rel: CR.vRel, appr: CR.vAppr };
+  return UI.tabs(CR.TABS.map(([k, l]) => [k, t(l)]), q.tab, "crmTab", 'class="tabs sm" role="tablist"') + UI.box("", (V[q.tab] || CR.v360)()); };
+
+/* ---------- Support: vakalar ve SLA (S1.21 §4, S1-185..187) ---------- */
+CR.CSTG = ["Açıldı", "İnceleniyor", "Tedarikçi/otel bilgilendirildi", "Çözüldü", "Kapandı"];
+CR.cases = () => { const today = U2.today(), L = CR.accts();
+  const T = [["Overbooking", "Yüksek", 4], ["Yanlış oda tipi", "Orta", 24], ["Transfer gelmedi", "Yüksek", 2], ["Otel şikayeti", "Düşük", 48]];
+  return T.map(([k, pr, sla], i) => { const a = L[i % Math.max(1, L.length)] || { id: "-", name: "—" }, open = 1 + CR.h(a.id + i, 60);
+    return { id: "V-" + (101 + i), acc: a.name, res: "R-" + (5000 + CR.h(a.id + "r" + i, 900)), k, pr, sla, open, cin: U2.addD(today, [1, 12, 3, 30][i]),
+      st: CR.CSTG[i % 4], other: i == 0 }; })
+    /* giriş tarihi yakın vaka en üste (S1-185) */
+    .sort((a, b) => a.cin.localeCompare(b.cin));
+};
+CR.renderSup = () => { const rows = CR.cases().map(c => { const late = c.open > c.sla;
+  return `<tr><td><b>${c.id}</b></td><td>${c.res}<br><span class="mu">${t("Giriş")}: ${I2.fd(c.cin)}</span></td><td>${U2.esc(t(c.k))}</td><td>${t(c.pr)}</td>
+    <td>${t("{n} sa hedef", { n: c.sla })} · ${t("{n} sa açık", { n: c.open })}${late ? `<br>${chip(t("SLA aşıldı · yetkiliye, sonra owner'a yükseltildi"), RED)}` : ""}</td>
+    <td>${U2.esc(t(c.st))}</td><td>${c.other ? `<span class="mu">${t("Başka tarafın ürünü — süreç BED4BOOK üzerinden; taraf kimlikleri gizli")}</span>` : U2.esc(c.acc)}</td></tr>`; });
+  return `<p class="mu" style="margin-top:0">${t("Her vaka bir rezervasyona bağlıdır. Gelen şikayet e-postası doğru rezervasyona bağlanarak vakaya dönüşür; benzer geçmiş vakalardan çözüm önerilir.")}</p>` +
+    UI.tbl([t("Vaka"), t("Rezervasyon"), t("Konu"), t("Öncelik"), t("SLA"), t("Aşama"), t("Hesap")], rows) +
+    `<p class="mu" style="margin:8px 0 0">${t("Aşamalar: açıldı → inceleniyor → tedarikçi/otel bilgilendirildi → çözüldü → kapandı. İade ve tazminat onaya düşer, sonra cari hesaba işlenir.")}</p>`; };
+
+/* mevcut yer tutucu kartların yerine gerçek demo ekranları (menü ve kapı u010b'de: xcrm → "crm" anahtarı) */
+if (SC.XS.xcrm) Object.assign(SC.XS.xcrm, { spec: "S1.21 · S1-180 … S1-189", render: () => CR.render() });
+if (SC.XS.xsup) Object.assign(SC.XS.xsup, { spec: "S1.21 §4 · S1-185 · S1-186 · S1-187", render: () => CR.renderSup() });
+
+})(B4M,B4M.util,B4M.i18n,B4M.t,B4M.esc);
+
+/* ===== updates/u013-raterelay-op-ui.js ===== */
+;(function(B4M,U,I,t,esc){/* u013 · DEMO-2 Rebooking / RateRelay — operatör tarafı (Issue #183, S1.13).
+   Reservations → "Rebooking ve RateRelay" (rbo) ekranına: DMC bazında modül anahtarları (u010b xtog ile aynı veri),
+   RateRelay kuralları (10 USD eşikleri, gelir paylaşımı %50/%50 ve %100, alıcı sabitliği, fiyat canlılığı 1 saat,
+   aynı otel gruplama, e-posta hatırlatma) ve fiyat benchmark yetkisi.
+   DMC tarafı (teklif ekranları) ayrı bir adımda gelir. Tüm sayılar demo örneğidir; ekranda "Demo örnek ekran" yazılır,
+   gerçek veri ya da canlı bağlantı taklit edilmez. */
+const UI = B4M.ui, A = UI.A, S = UI.S, U2 = B4M.util, I2 = B4M.i18n, P2 = B4M.parties, db2 = () => B4M.db;
+const SC = B4M.sc2 = B4M.sc2 || {};
+const RR = SC.RR = SC.RR || {};
+
+/* ---------- kurallar (S1.13 kesin kararlar; u002e referans değildir) ---------- */
+RR.TH = 10;          /* kazanmak için gerekli net avantaj (USD veya kur eşdeğeri) */
+RR.SHARE = 50;       /* DMC üzerinden gelen rebooking gelirinde DMC payı (%) */
+RR.LIVE = 60;        /* fiyat değişikliğinin canlıya yansıma süresi (dk) */
+
+/* per-DMC RateRelay eşik ayarı (operatör; en az 10 USD, şartnameden düşmez) */
+RR.q = () => { if (!S.rr) S.rr = { min: {}, bm: {} }; return S.rr; };
+RR.minOf = id => RR.q().min[id] || RR.TH;
+
+/* ---------- operatör ekranı ---------- */
+const chip = (s) => `<span class="chip">${s}</span>`;
+
+/* anahtarlar: u010b SC.togAll() ile aynı depo (cfg "sc2tog") — xtog ile çift kayıt olmaz */
+RR.render = () => {
+  const m = SC.togAll(), q = RR.q(), D = db2().where("dmcs", d => !d.parent);
+  const rows = D.map(d => {
+    const on = !!(m[d.id] || {}).rb, bm = !!(m[d.id] || {}).bm;
+    return `<tr><td><b>${U2.esc(P2.dmcName(d.id))}</b></td>
+      <td><label class="rl"><input type="checkbox" ${on ? "checked" : ""} ${UI.c("sc2Tog", [d.id, "rb"])} aria-label="${U2.esc(P2.dmcName(d.id) + " · Rebooking / RateRelay")}"></label></td>
+      <td><label class="rl"><input type="checkbox" ${bm ? "checked" : ""} ${UI.c("sc2Tog", [d.id, "bm"])} aria-label="${U2.esc(P2.dmcName(d.id) + " · Fiyat benchmark")}"></label></td>
+      <td><input type="number" min="10" max="1000" step="1" value="${RR.minOf(d.id)}" style="max-width:110px" ${UI.c("rrMin", [d.id])}></td></tr>`;
+  });
+  const tog = UI.tbl([t("DMC"), t("Rebooking / RateRelay"), t("Fiyat benchmark"), [t("RateRelay eşiği (USD)"), "num"]], rows);
+  const rules = UI.tbl([t("Kural"), t("Değer")], [
+    `<tr><td>${t("Teklifin kazanması için net avantaj (güncel maliyete göre)")}</td><td class="num">${t("{n} USD veya kur eşdeğeri", { n: RR.TH })}</td></tr>`,
+    `<tr><td>${t("Yeni teklifin mevcut en iyi teklifi geçmesi")}</td><td class="num">${t("en az {n} USD eşdeğeri", { n: RR.TH })} · ${t("eşit teklif kabul edilmez")}</td></tr>`,
+    `<tr><td>${t("Verilmiş teklif")}</td><td>${t("Geri çekilemez ve değiştirilemez; yalnız operatör müdahale edebilir.")}</td></tr>`,
+    `<tr><td>${t("DMC üzerinden kullanılan rebooking gelir paylaşımı")}</td><td class="num">${t("DMC %50 · operatör %50")}</td></tr>`,
+    `<tr><td>${t("Operatörün kendi yaptığı işlemde pay")}</td><td class="num">${t("%100 operatör")}</td></tr>`,
+    `<tr><td>${t("Alıcı için değişmeyenler")}</td><td>${t("Satış fiyatı, rezervasyon numarası ve voucher")}</td></tr>`,
+    `<tr><td>${t("Fiyat değişikliğinin canlıya yansıması")}</td><td class="num">${t("en geç {n} dakika", { n: RR.LIVE })}</td></tr>`,
+    `<tr><td>${t("Aynı otel rezervasyonları")}</td><td>${t("Otomatik gruplanır")}</td></tr>`,
+    `<tr><td>${t("Hatırlatmalar")}</td><td>${t("Yalnız e-posta ile gönderilir")}</td></tr>`
+  ]);
+  const priv = `<p class="mu" style="margin:8px 0 0">${t("Katılımcı; kaynak acenteyi, mevcut tedarikçiyi, diğer DMC'leri, teklifleri, teklif sayısını ve sıralamayı göremez. Gizlilik arayüzde, API'de, dışa aktarımda, bildirimde ve işlem kaydında korunur.")}</p>`;
+  return UI.box("", `<div class="sc2xh"><span class="sc2demo">${t("Demo örnek ekran")}</span><span class="mu">${t("Şartname")}: S1.13 · S1-130 … S1-138</span></div>` +
+    `<p class="mu" style="margin:6px 0 10px">${t("Rebooking ve RateRelay tam otomatik çalışır; kontrol her zaman operatördedir. Bu ekrandan DMC bazında açıp kapatır, RateRelay eşik ve benchmark yetkilerini belirlersiniz.")}</p>` + tog +
+    `<h3 style="margin:14px 0 6px">${t("RateRelay kuralları (tüm DMC'ler için sabit)")}</h3>` + rules + priv);
+};
+
+/* eşik değişikliği: en az 10 USD (şartname alt sınırı), tam sayı */
+A.rrMin = ([id], el) => { const v = Math.round(+el.value);
+  if (!(v >= RR.TH && v <= 1000)) return { ok: false, msg: t("Eşik en az {n} USD olmalı (şartname sınırı).", { n: RR.TH }) };
+  RR.q().min[id] = v; return { ok: true, msg: t("{n} için RateRelay eşiği {v} USD olarak kaydedildi (demo).", { n: P2.dmcName(id), v }) }; };
+
+/* rbo u002g/u002j'de operatör sekmesidir (VY.HTAB, V.h_rbo — açık artırma, sonuçlananlar, firmalar ve risk).
+   Şartname ekranı mevcut dashboard'ın KAYBOLMAMASI için onun altına eklenir (u005e'nin baseRbo kalıbıyla aynı). */
+const baseRbo2 = B4M.vY1.V.h_rbo; B4M.vY1.V.h_rbo = () => baseRbo2() + RR.render();
+
+})(B4M,B4M.util,B4M.i18n,B4M.t,B4M.esc);
+
+/* ===== updates/u014-raterelay-dmc-ui.js ===== */
+;(function(B4M,U,I,t,esc){/* u014 · DEMO-2 RateRelay — DMC tarafı (Issue #183, S1.13).
+   DMC → Rezervasyon → "Rebooking ve RateRelay" (rb) ekranının altına kapalı teklif (blind bid) bölümü ve
+   DMC → My Products → "Fiyat benchmark" (xbm) ekranı eklenir. Kurallar S1.13 kesin kararlarıdır:
+   en az 10 USD net avantaj, eşit teklif kabul edilmez, verilmiş teklif değişmez, kimlik gizliliği,
+   DMC rebooking gelirinde %50/%50 pay, alıcı satış fiyatı/rezervasyon no/voucher sabit, fiyat 1 saatte canlı,
+   aynı otel gruplama, hatırlatmalar yalnız e-posta, benchmark'ta yalnız kendi sıra ve en iyi fiyat.
+   Tüm sayılar demo örneğidir; ekranda "Demo örnek ekran" yazılır, canlı bağlantı taklit edilmez. */
+const UI = B4M.ui, A = UI.A, S = UI.S, U2 = B4M.util, I2 = B4M.i18n, P2 = B4M.parties, db3 = () => B4M.db;
+const SC = B4M.sc2 = B4M.sc2 || {};
+const RRD = SC.RRD = SC.RRD || {};
+
+/* ---------- S1.13 sabitleri ---------- */
+RRD.TH = 10;       /* net avantaj eşiği (USD) */
+RRD.SHARE = 50;    /* DMC payı (%) */
+RRD.LIVE = 60;     /* fiyat canlılığı (dk) */
+
+/* teklif tutarları oturum içinde tutulur; gerçek sistemde teklif kaydı sunucuda değişmez olarak saklanır */
+RRD.q = () => { if (!S.rrd) S.rrd = { bid: {}, disc: {} }; return S.rrd; };
+
+/* demo müzayedeleri: _best yalnız doğrulamada kullanılır, ekranda gösterilmez (S1-132 anonimlik) */
+const H = () => { const L = db3().where("hotels", x => x.sup == B4M.ctx.dmc); return L.length ? L : db3().all("hotels"); };
+RRD.AUC = () => { const h = H(), g = i => (h[i] || h[0] || {}).name || t("Demo otel {n}", { n: i + 1 }),
+  c = i => (h[i] || h[0] || {}).city || "Antalya";
+  return [
+    { id: "RA1", hotel: g(0), city: c(0), room: t("Standart oda"), board: t("Her şey dahil"), occ: t("2 yetişkin"), cost: 420, _best: 402, a: U2.addD(U2.today(), 12), b: U2.addD(U2.today(), 16), end: U2.addD(U2.today(), 1) + " 17:00" },
+    { id: "RA2", hotel: g(1), city: c(1), room: t("Aile odası"), board: t("Yarım pansiyon"), occ: t("2 yetişkin + 1 çocuk"), cost: 560, _best: 548, a: U2.addD(U2.today(), 20), b: U2.addD(U2.today(), 27), end: U2.addD(U2.today(), 2) + " 17:00" },
+    { id: "RA3", hotel: g(2), city: c(2), room: t("Deluxe oda"), board: t("Oda kahvaltı"), occ: t("2 yetişkin"), cost: 310, _best: null, a: U2.addD(U2.today(), 30), b: U2.addD(U2.today(), 33), end: U2.addD(U2.today(), 3) + " 17:00" }
+  ]; };
+
+/* ---------- teklif doğrulama ve kayıt (S1-130, S1-131) ---------- */
+A.rrdBid = id => { const x = RRD.AUC().find(y => y.id == id), q = RRD.q();
+  if (!x) return { ok: false, msg: t("Müzayede bulunamadı.") };
+  if (q.bid[id]) return { ok: false, msg: t("Verdiğiniz teklif değiştirilemez; yalnız operatör müdahale edebilir.") };
+  const amt = Math.round(+UI.val("rrd_a_" + id) * 100) / 100;
+  if (!(amt > 0)) return { ok: false, msg: t("Teklif tutarını girin.") };
+  if (x.cost - amt < RRD.TH) return { ok: false, msg: t("Teklif güncel maliyetin en az {n} USD altında olmalı (net avantaj kuralı).", { n: RRD.TH }) };
+  if (x._best != null && x._best - amt < RRD.TH) return { ok: false, msg: t("Yeni teklif mevcut en iyi teklifi en az {n} USD geçmeli; eşit teklif kabul edilmez.", { n: RRD.TH }) };
+  q.bid[id] = { amt, at: new Date().toISOString().slice(0, 16).replace("T", " ") };
+  return { ok: true, msg: t("{h} için {a} USD teklifiniz kaydedildi (demo). Teklif sabittir; geri çekilemez.", { h: x.hotel, a: amt }) }; };
+
+/* ---------- benchmark: yalnız kendi sıra ve en iyi fiyat (S1-135) ---------- */
+A.rrdDisc = idx => { const p = Math.round(+UI.val("rrd_d_" + idx) * 10) / 10, q = RRD.q();
+  if (!(p > 0 && p <= 30)) return { ok: false, msg: t("İndirim yüzde olarak 0–30 arasında olmalı.") };
+  q.disc[idx] = p; return { ok: true, msg: t("Anlık %{p} indirim teklifi gönderildi (demo).", { p }) }; };
+
+const chip2 = s => `<span class="chip">${s}</span>`;
+const head2 = (spec, note) => `<div class="sc2xh"><span class="sc2demo">${t("Demo örnek ekran")}</span><span class="mu">${t("Şartname")}: ${spec}</span></div>` +
+  (note ? `<p class="mu" style="margin:6px 0 10px">${note}</p>` : "");
+
+/* ---------- DMC RateRelay bölümü (rb ekranının altına eklenir) ---------- */
+RRD.render = () => { const q = RRD.q();
+  const rows = RRD.AUC().map(x => {
+    const b = q.bid[x.id];
+    const bidHtml = b ? `<b>${I2.fm(b.amt, "USD")}</b> <span class="ok">${t("kaydedildi · sabit")}</span><div class="mu">${U2.esc(b.at)} UTC</div>`
+      : `<input id="rrd_a_${x.id}" type="number" min="0" step="0.01" style="width:110px" inputmode="decimal" aria-label="${U2.esc(t("Teklif tutarı") + " · " + x.hotel)}"> USD ${UI.btn(t("Teklif ver"), "rrdBid", x.id, "b")}`;
+    return `<tr><td><b>${U2.esc(x.hotel)}</b><div class="mu">${U2.esc(x.city)} · ${U2.esc(x.room)} · ${U2.esc(x.board)} · ${U2.esc(x.occ)}</div></td>
+      <td>${I2.fdr(x.a, x.b)}</td><td class="num">${I2.fm(x.cost, "USD")}</td><td>${I2.fd(x.end.slice(0, 10))} ${U2.esc(x.end.slice(11))}</td><td>${bidHtml}</td></tr>`; });
+  const rules = `<ul class="sc2f" style="margin:10px 0 0">
+    <li>${t("Teklif, güncel maliyetin en az {n} USD altında olmalı; eşit teklif kabul edilmez.", { n: RRD.TH })}</li>
+    <li>${t("Verdiğiniz teklif geri çekilemez ve değiştirilemez; yalnız operatör müdahale edebilir.")}</li>
+    <li>${t("Kaynak acente, mevcut tedarikçi, diğer DMC'ler, teklifler, teklif sayısı ve sıralama size gösterilmez.")}</li>
+    <li>${t("DMC üzerinden gelen rebooking gelirini DMC ve operatör %{d}/%{o} paylaşır.", { d: RRD.SHARE, o: 100 - RRD.SHARE })}</li>
+    <li>${t("Alıcı için satış fiyatı, rezervasyon numarası ve voucher değişmez.")}</li>
+    <li>${t("Fiyat değişikliği en geç {n} dakika içinde canlıya yansır; aynı otel rezervasyonları otomatik gruplanır.", { n: RRD.LIVE })}</li>
+    <li>${t("Hatırlatmalar yalnız e-posta ile gönderilir.")}</li></ul>`;
+  return UI.box(t("RateRelay — kapalı teklif (demo)"), head2("S1.13 · S1-130 … S1-138",
+    t("Teklifleriniz kapalı zarf gibidir: diğer teklifleri, sayısını ve sıralamayı görmezsiniz. Kurallar tüm DMC'ler için sabittir.")) +
+    UI.tbl([t("Otel / oda"), t("Tarih"), [t("Güncel maliyet"), "num"], t("Kapanış"), t("Teklifiniz")], rows, t("Şu an açık müzayede yok.")) + rules);
+};
+
+/* ---------- DMC fiyat benchmark ekranı (xbm) — S1.13 sonraki faz ---------- */
+RRD.BENCH = () => { const h = H(), g = i => (h[i] || h[0] || {}).name || t("Demo otel {n}", { n: i + 1 });
+  return [
+    { hotel: g(0), room: t("Standart oda"), mine: 438, best: 421, rank: 3 },
+    { hotel: g(1), room: t("Aile odası"), mine: 575, best: 560, rank: 2 },
+    { hotel: g(2), room: t("Deluxe oda"), mine: 322, best: 322, rank: 1 }
+  ]; };
+
+RRD.bench = () => { const q = RRD.q();
+  const rows = RRD.BENCH().map((x, i) => `<tr><td><b>${U2.esc(x.hotel)}</b><div class="mu">${U2.esc(x.room)}</div></td>
+    <td class="num">${I2.fm(x.mine, "USD")}</td><td class="num ${x.best < x.mine ? "ok" : ""}">${I2.fm(x.best, "USD")}</td>
+    <td class="num"><b>${x.rank}.</b></td>
+    <td>${q.disc[i] != null ? `<b>%${q.disc[i]}</b> <span class="ok">${t("gönderildi")}</span>`
+      : `<input id="rrd_d_${i}" type="number" min="0" max="30" step="0.5" style="width:80px" inputmode="decimal" aria-label="${U2.esc(t("İndirim %") + " · " + x.hotel)}"> % ${UI.btn(t("İndirim ver"), "rrdDisc", i, "b")}`}</td></tr>`);
+  return UI.box(t("Fiyat benchmark (demo)"), head2("S1.13 · S1-135",
+    t("Yalnız aynı otel aynı otelle karşılaştırılır; operatör marjı dahildir. Yalnız kendi sıranızı ve en iyi fiyatı görürsünüz; rakip kimlikleri ve teklif detayları açılmaz.")) +
+    UI.tbl([t("Otel / oda"), [t("Sizin fiyatınız"), "num"], [t("En iyi fiyat"), "num"], t("Sıranız"), t("Anlık indirim")], rows) +
+    `<ul class="sc2f" style="margin:10px 0 0"><li>${t("Benchmark yalnız operatörün yetki verdiği DMC'lerde açılır.")}</li>
+      <li>${t("İndirim yüzde olarak verilir; rakip firma adı hiçbir yüzeyde görünmez.")}</li>
+      <li>${t("Fiyat değişikliği en geç {n} dakika içinde canlıya yansır.", { n: RRD.LIVE })}</li></ul>`);
+};
+
+/* ---------- bağlama: DMC rb ekranı ve DMC xbm ---------- */
+const VY = B4M.vY1 && B4M.vY1.V;
+if (VY && VY.s_rb) { const baseSrb = VY.s_rb; VY.s_rb = () => baseSrb() + RRD.render(); }
+/* xbm, showcase (u010b) tarafından çizilir; örnek tablo yerine gerçek DMC benchmark'ı verilir */
+if (SC.XS && SC.XS.xbm) SC.XS.xbm = Object.assign({}, SC.XS.xbm, { feats: [], desc: "", render: () => RRD.bench() });
+
+})(B4M,B4M.util,B4M.i18n,B4M.t,B4M.esc);
+
+/* ===== updates/u015-s4-integrations-ui.js ===== */
+;(function(B4M,U,I,t,esc){/* u015 · DEMO-2 Entegrasyon (S4) — operatör tarafı (Issue #183, S4.2 / S4.5 / S4.6 / S4.7).
+   Yönetim → Entegrasyonlar (int) ekranına tedarikçi bağlantı listesi eklenir; "Otel eşleştirme kuyruğu" (xmap)
+   ve "Önbellek ve sorgu kayıtları" (xql) yer tutucuları demo verisiyle çizilir. Tüm değerler örnektir;
+   canlı tedarikçi çağrısı yapılmaz, gerçek firma adı kullanılmaz. */
+const UI = B4M.ui, A = UI.A, S = UI.S, U3 = B4M.util, I3 = B4M.i18n, P3 = B4M.parties, db4 = () => B4M.db;
+const SC3 = B4M.sc2 || (B4M.sc2 = {});
+const INT = SC3.INT = SC3.INT || {};
+
+/* S4.7 owner kararı: arama 2–3 sn ile sınırlı, tedarikçi geç kalırsa atlanır; %20 eşik bildirime girer */
+INT.SLOW_MS = 2500;
+INT.ALERT = 20;
+INT.KEEP = 90; /* ham sorgu kaydı saklama (gün), S4.6 */
+
+INT.q = () => { if (!S.intq) S.intq = { sup: {}, map: {} }; return S.intq; };
+
+/* ---------- S4.2 tedarikçi bağlantı katmanı (demo adapter'lar) ---------- */
+INT.SUP = () => [
+  { id: "ta", name: t("Demo Tedarikçi A"), kind: t("Otel API"), on: true, ms: 820, worst: 2350, to: 4, err: 1, calls: 1284 },
+  { id: "tb", name: t("Demo Tedarikçi B"), kind: t("Otel API"), on: true, ms: 1610, worst: 2900, to: 11, err: 3, calls: 968 },
+  { id: "gb", name: t("Demo GDS B"), kind: t("Uçuş · GDS"), on: true, ms: 2180, worst: 3150, to: 23, err: 2, calls: 302 },
+  { id: "kc", name: t("Demo Konsolidatör C"), kind: t("Uçuş · NDC"), on: false, ms: 0, worst: 0, to: 0, err: 0, calls: 0 }
+];
+
+A.intSup = id => { const q = INT.q(), x = INT.SUP().find(y => y.id == id);
+  if (!x) return { ok: false, msg: t("Tedarikçi bulunamadı.") };
+  q.sup[id] = !(q.sup[id] != null ? q.sup[id] : x.on);
+  return { ok: true, msg: t("{n} {s}. Yeni tedarikçi yalnız adapter eklentisidir; çekirdek kod değişmez, operatör açar/kapatır.", { n: x.name, s: t(q.sup[id] ? "açıldı" : "kapatıldı") }) }; };
+
+INT.suppliers = () => {
+  const q = INT.q();
+  const rows = INT.SUP().map(x => {
+    const on = q.sup[x.id] != null ? q.sup[x.id] : x.on;
+    const alert = on && x.to >= INT.ALERT;
+    return `<tr><td><b>${U3.esc(x.name)}</b><div class="mu">${U3.esc(x.kind)} · ${t("adapter sözleşmesi")}: ${t("arama, fiyat kontrolü, rezervasyon, iptal")}</div></td>
+      <td>${on ? `<span class="ok">${t("Açık")}</span>` : `<span class="mu">${t("Kapalı")}</span>`}</td>
+      <td class="num">${on ? x.ms + " ms" : "—"}</td><td class="num">${on ? x.worst + " ms" : "—"}</td>
+      <td class="num">${on ? "%" + x.to : "—"}${alert ? ` <span class="bad">${t("eşik aşıldı")}</span>` : ""}</td>
+      <td class="num">${on ? "%" + x.err : "—"}</td><td class="num">${on ? x.calls : "—"}</td>
+      <td>${UI.btn(t(on ? "Kapat" : "Aç"), "intSup", x.id)}</td></tr>`; });
+  return UI.box(t("Tedarikçi bağlantıları (demo)"), `<div class="sc2xh"><span class="sc2demo">${t("Demo örnek ekran")}</span><span class="mu">${t("Şartname")}: S4.2 · S4-001 … S4-004, S4-019, S4-020</span></div>
+    <p class="mu" style="margin:6px 0 10px">${t("Tedarikçinin API'si sabittir; biz uyarız. Tedarikçi fiyatı net alınır, satış fiyatı marj zinciriyle oluşur; tedarikçi adı alt acenteye gösterilmez.")}</p>` +
+    UI.tbl([t("Tedarikçi"), t("Durum"), [t("Ort. yanıt"), "num"], [t("En kötü"), "num"], [t("Zaman aşımı"), "num"], [t("Hata"), "num"], [t("Çağrı"), "num"], ""], rows) +
+    `<ul class="sc2f" style="margin:10px 0 0"><li>${t("Süre sınırı {n} ms; geç kalan tedarikçi o aramada atlanır, kendi ürünlerimiz beklemez.", { n: INT.SLOW_MS })}</li>
+      <li>${t("Zaman aşımı oranı günün aramalarının %{n}'ini geçince operatöre bildirim gider.", { n: INT.ALERT })}</li>
+      <li>${t("Kod değişmez: her yeni tedarikçi yalnız yeni bir adapter eklentisidir.")}</li></ul>`);
+};
+
+/* ---------- S4.5 otel eşleştirme kuyruğu ---------- */
+INT.MAP = () => {
+  const hs = db4().all("hotels"), g = (i, f) => (hs[i] || hs[0] || {})[f] || "";
+  return [
+    { id: "m1", hotel: g(0, "name"), city: g(0, "city"), sup: t("Demo Tedarikçi A"), code: "DMC-" + (4400 + (hs[0] ? hs[0].id : 1)), score: 96, days: 0, kind: "code", note: t("GIATA kodu var; doğrudan eşleşti.") },
+    { id: "m2", hotel: g(1, "name"), city: g(1, "city"), sup: t("Demo Tedarikçi B"), code: "EXT-" + (770 + (hs[1] ? hs[1].id : 2)), score: 78, days: 4, kind: "queue", note: t("Kod yok; isim, adres ve koordinat puanı orta. Operatör onayı bekliyor.") },
+    { id: "m3", hotel: g(2, "name"), city: g(2, "city"), sup: t("Demo Tedarikçi A"), code: "JP-88213", score: 88, days: 8, kind: "queue", note: t("JP kodu iki farklı otele bağlı; kod çakışması şüphesi.") },
+    { id: "m4", hotel: g(3, "name"), city: g(3, "city"), sup: t("Demo Tedarikçi B"), code: "EXT-9914", score: 54, days: 2, kind: "new", note: t("Düşük puan; yeni otel sayıldı, satışa açılmadı.") },
+    { id: "m5", hotel: g(4, "name"), city: g(4, "city"), sup: t("Demo Tedarikçi A"), code: "DMC-4498", score: 81, days: 6, kind: "susp", note: t("Aynı otelde diğer tekliflerden aşırı fiyat sapması; şüpheli eşleşme uyarısı.") }
+  ];
+};
+
+A.intMap = id => { const x = INT.MAP().find(y => y.id == id), q = INT.q();
+  if (!x) return { ok: false, msg: t("Kayıt bulunamadı.") };
+  if (!["queue", "susp"].includes(x.kind)) return { ok: false, msg: t("Bu kayıt onay kuyruğunda değil.") };
+  q.map[id] = true;
+  return { ok: true, msg: t("{h}: eşleşme onaylandı ve kalıcı saklandı; otel satışa açıldı (demo).", { h: x.hotel }) }; };
+
+INT.map = () => {
+  const q = INT.q(), L = INT.MAP();
+  const rows = L.map(x => {
+    const ok = q.map[x.id] || x.kind == "code";
+    const st = ok ? `<span class="ok">${t("Eşleşti")}</span>` : x.kind == "new" ? `<span class="mu">${t("Yeni otel")}</span>` : x.kind == "susp" ? `<span class="bad">${t("Şüpheli")}</span>` : `<span class="warn">${t("Onay bekliyor")}</span>`;
+    const urg = !ok && x.days >= 7 ? ` <span class="bad">${t("acil · 7 gün")}</span>` : !ok && x.days >= 3 ? ` <span class="warn">${t("3 gün")}</span>` : "";
+    return `<tr><td><b>${U3.esc(x.hotel)}</b><div class="mu">${U3.esc(x.city)} · ${U3.esc(x.sup)} · ${U3.esc(x.code)}</div></td>
+      <td class="num">${x.score}</td><td class="num">${x.days}</td><td>${st}${urg}<div class="mu">${U3.esc(x.note)}</div></td>
+      <td>${ok ? `<span class="mu">${t("satışta")}</span>` : x.kind == "new" ? `<span class="mu">${t("satışa kapalı")}</span>` : UI.btn(t("Eşleştirmeyi onayla"), "intMap", x.id)}</td></tr>`; });
+  return `<div class="sc2xh"><span class="sc2demo">${t("Demo örnek ekran")}</span><span class="mu">${t("Şartname")}: S4.5 · S4-003, S4-011 … S4-016</span></div>
+    <p style="margin:6px 0 10px">${t("Eşleşmesi kesinleşmemiş otel satışa çıkmaz; aramada görünmez. Bekleyen her otel için operatöre günlük bildirim gider, 3 / 7 günde acil işaretlenir.")}</p>` +
+    UI.tbl([t("Otel / kaynak"), [t("Puan"), "num"], [t("Bekleme (gün)"), "num"], t("Durum"), t("Satış kapısı")], rows) +
+    `<ul class="sc2f" style="margin:10px 0 0"><li>${t("Sıra: GIATA / JP kodu varsa doğrudan; yoksa koordinat, isim, adres, yıldız, telefon ve site puanı.")}</li>
+      <li>${t("Yüksek puan otomatik, orta puan operatör kuyruğu, düşük puan yeni otel. Onaylanan eşleşme kalıcıdır.")}</li>
+      <li>${t("Şüpheli eşleşme: kod çakışması, adres çelişkisi veya aşırı fiyat sapması operatöre uyarı üretir.")}</li></ul>`;
+};
+
+/* ---------- S4.6 / S4.7 sorgu kayıtları, look-to-book, önbellek ---------- */
+INT.LOG = () => [
+  { at: "09:42:11", ch: t("API müşterisi"), q: t("Antalya · 12–16 Ara · 2 yetişkin"), n: 24, price: 412, ms: 640, st: "ok", book: true },
+  { at: "09:41:52", ch: t("Acente"), q: t("Belek · 20–27 Ara · 2 + 1 çocuk"), n: 18, price: 548, ms: 910, st: "ok", book: false },
+  { at: "09:41:30", ch: t("DMC"), q: t("Kemer · 03–06 Oca · 2 yetişkin"), n: 0, price: null, ms: 1180, st: "none", book: false },
+  { at: "09:40:58", ch: t("API müşterisi"), q: t("Side · 28 Ara–02 Oca · 2 yetişkin"), n: 31, price: 386, ms: 3020, st: "slow", book: false },
+  { at: "09:40:12", ch: t("Alt acente"), q: t("Alanya · 15–19 Ara · 1 yetişkin"), n: 12, price: 295, ms: 780, st: "ok", book: false },
+  { at: "09:39:47", ch: t("API müşterisi"), q: t("Antalya · 12–16 Ara · 2 yetişkin"), n: 24, price: 412, ms: 120, st: "cache", book: true }
+];
+
+INT.log = () => {
+  const L = INT.LOG(), books = L.filter(x => x.book).length, none = L.filter(x => x.st == "none").length, cache = L.filter(x => x.st == "cache").length;
+  const rows = L.map(x => `<tr><td class="num">${U3.esc(x.at)}</td><td>${U3.esc(x.ch)}</td><td>${U3.esc(x.q)}</td>
+    <td class="num">${x.n}</td><td class="num">${x.price != null ? I3.fm(x.price, "EUR") : "—"}</td><td class="num">${x.ms} ms</td>
+    <td>${x.st == "ok" ? `<span class="ok">${t("Sonuç var")}</span>` : x.st == "cache" ? `<span class="ok">${t("Önbellekten")}</span>` : x.st == "none" ? `<span class="warn">${t("Sonuç yok")}</span>` : `<span class="bad">${t("Süre aşıldı")}</span>`}${x.book ? ` · <b>${t("rezerve")}</b>` : ""}</td></tr>`);
+  return `<div class="sc2xh"><span class="sc2demo">${t("Demo örnek ekran")}</span><span class="mu">${t("Şartname")}: S4.6 · S4.7 · S4-017 … S4-022</span></div>
+    <p style="margin:6px 0 10px">${t("Her sorgu kaydedilir: kim, ne, sonuç, rezervasyona dönüş, süre ve hata. Kayıtta kişisel veri tutulmaz; ham kayıt {n} gün, günlük özet kalıcıdır.", { n: INT.KEEP })}</p>` +
+    `<div class="row" style="margin:0 0 10px">${UI.card(t("Look-to-book"), "%" + Math.round(books / L.length * 100), t("API müşterisi başına"))}${UI.card(t("Kaçan talep"), none, t("aranan ama ürün yok"))}${UI.card(t("Önbellek isabeti"), "%" + Math.round(cache / L.length * 100), t("popüler otel–tarih"))}${UI.card(t("Önbellek kuralı"), t("en iyi fiyat"), t("otel + tarih + kişi"))}</div>` +
+    UI.tbl([t("Zaman"), t("Kim"), t("Arama"), [t("Sonuç"), "num"], [t("Gösterilen fiyat"), "num"], [t("Süre"), "num"], t("Durum")], rows) +
+    `<ul class="sc2f" style="margin:10px 0 0"><li>${t("Önbellek yalnız analizle seçilen bölge/otel–tarihlerde en iyi fiyatı tutar; listede olmayan otel canlı sorgulanır.")}</li>
+      <li>${t("Önbellekten gelen fiyat rezervasyondan önce canlı doğrulanır; fark varsa onaysız rezervasyon yapılmaz.")}</li>
+      <li>${t("DMC bu analizi yalnız operatörün açtığı ücretli eklentiyle ve yalnız kendi kanalı için görür.")}</li></ul>`;
+};
+
+/* ---------- bağlama ---------- */
+/* Yönetim → Entegrasyonlar: mevcut ekranın altına tedarikçi bağlantı listesi (DMC ve Back Office) */
+const baseIntBody = B4M.vDMC.body;
+B4M.vDMC.body = k => k == "int" ? baseIntBody(k) + INT.suppliers() : baseIntBody(k);
+const baseCenter = B4M.vInt.center;
+B4M.vInt.center = x => baseCenter(x) + (x == "P" ? INT.suppliers() : "");
+/* showcase yer tutucuları gerçek demo tablolarıyla değiştirilir */
+if (SC3.XS && SC3.XS.xmap) SC3.XS.xmap = Object.assign({}, SC3.XS.xmap, { feats: [], render: () => INT.map() });
+if (SC3.XS && SC3.XS.xql) SC3.XS.xql = Object.assign({}, SC3.XS.xql, { feats: [], render: () => INT.log() });
+
+})(B4M,B4M.util,B4M.i18n,B4M.t,B4M.esc);
+
+/* ===== updates/u016-hr-ui.js ===== */
+;(function(B4M,U,I,t,esc){/* u016 · DEMO-2 HR (S1.2 HR · S1-095) — Issue #183, adım 6.
+   HR menüsündeki personel / maaş / prim ekranları DEMO-1'de vardı; şartnamenin saydığı
+   "sosyal güvenlik" ekranı yoktu. Bu modül SGK bildirgesi ekranını (xsg) demo verisiyle ekler.
+   Tüm tutarlar örnek maaş kayıtlarından hesaplanır; canlı SGK/e-Devlet çağrısı yapılmaz. */
+const UI6 = B4M.ui, I6 = B4M.i18n, U6 = B4M.util, VY6 = B4M.vY1, FN6 = B4M.fin, Y6 = B4M.y1;
+const SC6 = B4M.sc2 || (B4M.sc2 = {});
+const t6 = B4M.t;
+
+const chip6 = () => `<span class="sc2demo">${t6("Demo örnek ekran")}</span>`;
+
+/* SGK çalışan payları: şartnamede sabit değil, prim oranları mali müşavir parametresi.
+   Demo ekranında 2026 örnek oranları gösterilir ve ekranda "demo oran" olarak işaretlenir. */
+const R6 = { sgkEe: 14, unempEe: 1, income: 15, stamp: 0.759 };
+
+SC6.sgk = tid => {
+  const m = VY6.thisM(), L = FN6.salOf(tid, m), er = Y6.prm("sgkEr"), unEmp = Y6.prm("unempEr");
+  const row = s => {
+    const g = +s.gross || 0, sgk = g * R6.sgkEe / 100, un = g * R6.unempEe / 100, gel = g * R6.income / 100, dm = g * R6.stamp / 100;
+    return { s, g, sgk, un, gel, dm, net: g - sgk - un - gel - dm, erc: g * (er + unEmp) / 100 };
+  };
+  const X = L.map(row), tr = X.filter(x => (x.s.cur || "TRY") == "TRY"), sum = k => tr.reduce((a, x) => a + x[k], 0);
+  return UI6.box(t6("Sosyal güvenlik (SGK) bildirgesi · {m}", { m }) + " · " + chip6(),
+    `<p class="mu" style="margin-top:0">${t6("Personel, maaş, prim ve sosyal güvenlik aynı HR departmanında durur; DMC yalnız kendi şirketini görür ve yalnız operatör HR'ı açtıysa erişir (S1.2, S1-095). Aşağıdaki oranlar demo örneğidir; gerçek oranlar Parametreler'den gelir.")}</p>` +
+    UI6.cards([
+      UI6.card(t6("Bildirilen personel"), String(X.length)),
+      UI6.card(t6("Brüt taban"), I6.fm(sum("g"), "TRY")),
+      UI6.card(t6("SGK işçi + işsizlik"), I6.fm(sum("sgk") + sum("un"), "TRY"), t6("Çalışan payı")),
+      UI6.card(t6("SGK işveren + işsizlik"), I6.fm(sum("erc"), "TRY"), t6("İşveren payı (Parametreler)"))
+    ]) +
+    UI6.tbl([t6("Çalışan"), t6("Departman"), [t6("Brüt"), "num"], [t6("SGK işçi %{p}", { p: R6.sgkEe }), "num"], [t6("İşsizlik %{p}", { p: R6.unempEe }), "num"],
+      [t6("Gelir vergisi (demo)"), "num"], [t6("Damga (demo)"), "num"], [t6("Net"), "num"], [t6("İşveren maliyeti"), "num"]],
+      X.map(x => `<tr><td>${U6.esc(x.s.name)}</td><td>${U6.esc(t6(x.s.dept || "—"))}</td><td class="num">${I6.fm(x.g, x.s.cur)}</td><td class="num">${I6.fm(x.sgk, x.s.cur)}</td><td class="num">${I6.fm(x.un, x.s.cur)}</td><td class="num">${I6.fm(x.gel, x.s.cur)}</td><td class="num">${I6.fm(x.dm, x.s.cur)}</td><td class="num">${I6.fm(x.net, x.s.cur)}</td><td class="num">${I6.fm(x.erc, x.s.cur)}</td></tr>`),
+      t6("Bu ay maaş kaydı yok."))) +
+    UI6.box(t6("Aylık beyan özeti · {m}", { m }), UI6.tbl([t6("Kalem"), [t6("Tutar"), "num"]], [
+      `<tr><td>${t6("Brüt ücret toplamı")}</td><td class="num">${I6.fm(sum("g"), "TRY")}</td></tr>`,
+      `<tr><td>${t6("SGK matrahı (brüt)")}</td><td class="num">${I6.fm(sum("g"), "TRY")}</td></tr>`,
+      `<tr><td>${t6("Çalışan payı kesintisi")}</td><td class="num">${I6.fm(sum("sgk") + sum("un"), "TRY")}</td></tr>`,
+      `<tr><td>${t6("İşveren payı")}</td><td class="num">${I6.fm(sum("erc"), "TRY")}</td></tr>`,
+      `<tr><td><b>${t6("Ödenecek toplam prim")}</b></td><td class="num"><b>${I6.fm(sum("sgk") + sum("un") + sum("erc"), "TRY")}</b></td></tr>`
+    ], "") + `<p class="mu" style="margin:8px 0 0">${t6("Demo: bildirim ve ödeme gerçek SGK sistemine gönderilmez; tutarlar örnek maaş kayıtlarından hesaplanır.")}</p>`);
+};
+
+SC6.XS = SC6.XS || {};
+SC6.XS.xprs = { title: t6("Personel"), spec: "S1.2 HR", desc: t6("Personel kayıtları: departman, hesap kodu, brüt ücret ve işe başlangıç. Demo: yalnız okunur."), feats: [], render: () => SC6.staff(VY6.tid()) };
+SC6.XS.xsg = { title: t6("Sosyal güvenlik (SGK)"), spec: "S1.2 HR · S1-095", desc: t6("Personel, maaş, sosyal güvenlik ve prim. Yalnız operatör HR'ı açtıysa ve yalnız DMC'nin kendi şirketi için."), feats: [], render: () => SC6.sgk(VY6.tid()) };
+
+SC6.staff = tid => {
+  const L = FN6.staff(tid), S2 = FN6.salOf(tid, VY6.thisM()), sal = Object.fromEntries(S2.map(s => [s.id, s]));
+  return UI6.box(t6("Personel") + " · " + chip6(),
+    `<p class="mu" style="margin-top:0">${t6("Operatörün kendi şirket personeli. Maaş ve prim kayıtları aynı kişilerden gelir; DMC yalnız kendi şirketini görür (S1.2, S1.3).")}</p>` +
+    UI6.tbl([t6("Çalışan"), t6("Departman"), t6("Hesap kodu"), [t6("Brüt (bu ay)"), "num"], t6("İşe başlangıç"), t6("Durum")],
+      L.map(u => `<tr><td>${U6.esc(u.name)}</td><td>${U6.esc(t6(u.dept || "—"))}</td><td>${U6.esc(u.code || "—")}</td><td class="num">${sal[u.id] ? I6.fm(sal[u.id].gross, sal[u.id].cur) : t6("Maaş kaydı yok")}</td><td>${U6.esc(sal[u.id] && sal[u.id].from || "—")}</td><td class="ok">${t6("Aktif")}</td></tr>`),
+      t6("Personel kaydı yok.")) +
+    `<p class="mu" style="margin:8px 0 0">${t6("Demo: kayıt ekleme/düzenleme kapalı; gerçek sistemde personel kaydı yetkiyle açılır.")}</p>`);
+};
+
+/* menü: operatör ve DMC HR gruplarına eklenir (S1.2 / S1.3) */
+const push6 = (NVx, gname, item) => {
+  const g = (NVx || []).find(x => x[0] == gname); if (!g) return;
+  if (g[1].some(x => x[1] && x[1].some(y => y[0] == item[1][0][0]))) return;
+  g[1].push(item);
+};
+[["Sosyal güvenlik (SGK)", [["xsg"]]], ["Personel", [["xprs"]]]].forEach(it => { push6(B4M.vNav && B4M.vNav.H, "HR", it); push6(B4M.vNav && B4M.vNav.S, "HR", it); });
+
+/* DMC tarafı: HR ekranları yalnız "hr" anahtarı açıkken görünür */
+if (SC6.GATE) { SC6.GATE.xsg = "hr"; SC6.GATE.xprs = "hr"; }
+const VM6 = B4M.vDMC;
+if (VM6 && VM6.can) {
+  const baseCan6 = VM6.can, HRX = ["xsg", "xprs"];
+  VM6.can = k => HRX.includes(k) ? (B4M.ctx.dmc ? SC6.on(B4M.ctx.dmc, "hr") : B4M.app.user().role == "admin") : baseCan6(k);
+}
+
+})(B4M,B4M.util,B4M.i18n,B4M.t,B4M.esc);
+
+/* ===== updates/u017-fx-tcmb-ui.js ===== */
+;(function(B4M,U,I,t,esc){/* DEMO-2 adım 7 — S1.9 TCMB kurları paneli (offline demo)
+   Kurlar sekmesine TCMB gösterge kurları tablosu ekler: tarih + kaynak satırı, demo etiketi.
+   Canlı TCMB çağrısı yoktur; değerler örnek demo verisidir (S1-096/S1-097 notu metin olarak). */
+const UI7 = B4M.ui, S7 = UI7.S, U7 = B4M.util, I7 = B4M.i18n, db7 = () => B4M.db, PR7 = B4M.price, VA7 = B4M.vAcc, t7 = I7.t, esc7 = U7.esc;
+
+const FX_SPREAD = 0.003;
+const fxSample = c => { const m = +PR7.rates()[c] || 1; return { buy: m * (1 - FX_SPREAD), sell: m * (1 + FX_SPREAD) }; };
+const fxDate = () => I7.fd(db7().cfg("ratesAt") || U7.today());
+
+UI7.fxTcmb = () => {
+  const R = PR7.rates(), CUR = U7.CUR.filter(c => c != "TRY");
+  return UI7.box(t7("TCMB gösterge kurları") + ` <span class="chip demo">${t7("Demo örnek ekran")}</span>`,
+    `<p class="mu" style="margin-top:0">${t7("Kaynak: TCMB gösterge kurları · {d} · saatlik arka plan görevi (demo: canlı çekim yok, değerler örnektir).", { d: fxDate() })}</p>` +
+    UI7.tbl([t7("Para birimi"), [t7("TCMB alış"), "num"], [t7("TCMB satış"), "num"], [t7("Sistem kuru (1 birim = ₺)"), "num"], t7("Kaynak")],
+      CUR.map(c => { const s = fxSample(c); return `<tr><td>${c}</td><td class="num">${s.buy.toFixed(4)}</td><td class="num">${s.sell.toFixed(4)}</td><td class="num">${(+R[c]).toFixed(4)}</td><td>${t7("TCMB")}</td></tr>`; })) +
+    `<p class="mu" style="margin:8px 0 0">${t7("Kur saatte bir kontrol edilir, yeni kur yayımlandığında yazılır; hafta sonu ve tatilde son kur geçerli kalır. Arama ve fiyatlama kuru her istekte dış kaynaktan okumaz. Elle sabitleme (geçerlilik süreli, audit kayıtlı) gerçek sistemde yetkili finans kullanıcısına açıktır; demo'da kapalıdır.")}</p>`);
+};
+
+const base7 = VA7.hq;
+VA7.hq = () => { const h = base7(); return S7.acT == "fx" ? h + UI7.fxTcmb() : h; };
+
+})(B4M,B4M.util,B4M.i18n,B4M.t,B4M.esc);
+
 /* ===== ui/main.js ===== */
 ;(function(B4M,U,I,t,esc){/* Açılış: veri katmanını kur, dili seç, olayları bağla, günlük işleri çalıştır ve ilk ekranı çiz. */
 const UI = B4M.ui;

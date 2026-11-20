@@ -3,7 +3,7 @@
 // in 4 UI languages (EN / TR / AR / RU, S1-072) on desktop and mobile. Output: ui-shots/ + ui-shots/index.html
 import { chromium } from "playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
-const base = process.env.BASE_URL || "http://127.0.0.1:3999";
+const base = process.env.BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 const email = process.env.ADMIN_EMAIL, password = process.env.ADMIN_PASSWORD;
 const locales = [["en", "en-US"], ["tr", "tr-TR"], ["ar", "ar-SA"], ["ru", "ru-RU"]];
 const viewports = [["desktop", { width: 1440, height: 900 }], ["mobile", { width: 390, height: 844 }]];

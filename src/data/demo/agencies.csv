@@ -1,0 +1,13 @@
+agency_id,parent_id,name,kind,city,country,nationality_examples,residence_examples
+A-01,,Anadolu Tur DMC,dmc,Antalya,Türkiye,DE|GB|RU,DE|TR
+A-02,,Levant Gate DMC,dmc,Dubai,Birleşik Arap Emirlikleri,AE|SA|IN,AE|GB
+A-03,,Nile Star DMC,dmc,Hurghada,Mısır,EG|PL|CZ,EG|PL
+A-0101,A-01,Anatolia Reisen,sub,Berlin,Almanya,DE|AT,DE
+A-0102,A-01,Volga Travel,sub,Moskova,Rusya,RU|KZ,RU
+A-0103,A-01,Briton Holidays,sub,Londra,Birleşik Krallık,GB|IE,GB
+A-0201,A-02,Gulf Escapes,sub,Dubai,Birleşik Arap Emirlikleri,AE|SA,AE
+A-0202,A-02,Delhi Voyages,sub,Yeni Delhi,Hindistan,IN|LK,IN
+A-0203,A-02,Emirates Weekend Club,sub,Abu Dabi,Birleşik Arap Emirlikleri,AE|OM,AE
+A-0301,A-03,Warsaw Sun Tours,sub,Varşova,Polonya,PL|LT,PL
+A-0302,A-03,Praha Holidays,sub,Prag,Çekya,CZ|SK,CZ
+A-0303,A-03,Cairo Nile Travel,sub,Kahire,Mısır,EG|JO,EG

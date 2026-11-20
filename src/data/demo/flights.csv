@@ -1,0 +1,21 @@
+flight_id,type,airline,route,days,aircraft,baggage_kg,net_fare_eur,cancellation_type
+F-001,charter,Lodos Air,AYT-IST,Pzt|Cum,A320,20,64,tam no-show
+F-002,charter,Lodos Air,AYT-LON,Pzt|Cmt,B738,20,148,tam no-show
+F-003,charter,Marmara Wings,AYT-BER,Cmt,A321,20,132,kısmi iptal
+F-004,charter,Marmara Wings,AYT-AMS,Çar|Paz,B738,23,156,iptal edilebilir
+F-005,charter,Anadolu Jetline,AYT-DXB,Paz|Per,A330,30,214,kısmi iptal
+F-006,charter,Anadolu Jetline,AYT-HRG,Cum,A321,25,188,tam no-show
+F-007,charter,Delta Coast Air,AYT-MOW,Sal,B763,30,236,iptal edilebilir
+F-008,charter,Delta Coast Air,AYT-TLV,Paz|Çar,A320,20,142,kısmi iptal
+F-009,charter,Blue Lodos,AYT-BJV,Per,B738,20,171,tam no-show
+F-010,charter,Blue Lodos,AYT-RUH,Cmt,A321,25,196,iptal edilebilir
+F-011,scheduled,Bosphorus Airways,IST-AYT,Her gün,A321,20,58,iptal edilebilir
+F-012,scheduled,Bosphorus Airways,IST-DXB,Her gün,A333,30,178,iptal edilebilir
+F-013,scheduled,Bosphorus Airways,IST-LON,Her gün,B789,30,192,kısmi iptal
+F-014,scheduled,Silk Route Air,IST-HRG,Sal|Cum|Paz,B738,23,164,kısmi iptal
+F-015,scheduled,Silk Route Air,IST-BER,Her gün,A320,20,104,iptal edilebilir
+F-016,scheduled,Levant Connect,DXB-HRG,Pzt|Çar|Cum,A320,20,121,tam no-show
+F-017,scheduled,Levant Connect,DXB-BOM,Her gün,B738,25,133,iptal edilebilir
+F-018,scheduled,Emira Sky,DXB-LON,Her gün,A388,35,248,kısmi iptal
+F-019,scheduled,Emira Sky,DXB-FRA,Her gün,A380,35,232,iptal edilebilir
+F-020,scheduled,Anadolu Jetline,AYT-FRA,Sal|Cmt,A321,20,127,tam no-show
