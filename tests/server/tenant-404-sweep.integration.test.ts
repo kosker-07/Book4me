@@ -61,3 +61,18 @@ for (const item of cases) test("J16 tenant foreign/missing identical: " + item.m
   const owner = await call(item.method,item.route.replace(":id",foreignId),tokenB,item.body);
   assert.notEqual(owner.status,404,"owner must be able to access its own resource");
 });
+
+// The operator documents read is platform-wide (system_admin), so a tenant comparison means
+// "agency without an onboarding row" vs "unknown UUID": both must be the same 404.
+test("J16 tenant foreign/missing identical: GET /api/operator/dmcs/:id/documents", {skip}, async () => {
+  const { hashPassword, issueSession } = await import("../../server/security");
+  const adminId = randomUUID();
+  await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'system_admin',NULL)",
+    [adminId,"j16-admin@local",hashPassword("test-password-123")]);
+  const adminToken = issueSession({sub:adminId,role:"system_admin",agencyId:null,ver:0},process.env.SESSION_SECRET!);
+  const foreign = await call("GET","/api/operator/dmcs/"+foreignId+"/documents",adminToken);
+  const absent = await call("GET","/api/operator/dmcs/"+randomUUID()+"/documents",adminToken);
+  assert.equal(foreign.status,404,JSON.stringify({foreign}));
+  assert.deepEqual(foreign,absent,"foreign/missing leak on /api/operator/dmcs/:id/documents");
+  assert.deepEqual(foreign.body,{error:"NOT_FOUND"});
+});
