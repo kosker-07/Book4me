@@ -173,3 +173,19 @@ body.department-session .b4b-nav-link{display:none}
 .product-tabs [role="tab"]{height:36px;padding:0 12px}
 @media(max-width:1100px){.pkg-search-row{grid-template-columns:1fr}.pkg-search-row aside{grid-template-columns:repeat(4,minmax(0,1fr))}.pkg-search-row aside strong{grid-column:1/-1}}
 @media(max-width:650px){.pkg-search-row .pkg-form{grid-template-columns:repeat(2,minmax(0,1fr))}.pkg-search-row aside{grid-template-columns:repeat(2,minmax(0,1fr))}.pkg-card{grid-template-columns:1fr}.pkg-search-row{min-width:0}}
+
+/* #243: same compact layout across five product tabs */
+.compact-product-row{display:grid;grid-template-columns:minmax(0,4fr) minmax(180px,1fr);gap:8px;align-items:stretch}
+.compact-product-form{display:flex;flex-wrap:wrap;align-items:end;gap:6px;padding:10px;border:1px solid #2a2d36;border-radius:12px;background:#0f1116}
+.compact-product-form label{flex:1 1 125px;min-width:0;margin:0;font-size:12px}
+.compact-product-form input{width:100%;min-width:0;box-sizing:border-box}
+.compact-product-form button{flex:0 0 auto}
+.compact-product-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px;border:1px solid #2a2d36;border-radius:12px;background:#0f1116}
+.compact-product-filters select{flex:1 1 90px;min-width:0}
+.compact-product-results{margin-top:12px;color:#a9adb8;font-size:13px}
+#product-hotels .fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#product-hotels .fields label{min-width:0}
+#product-hotels .fields input{min-width:0;width:100%;box-sizing:border-box}
+#product-hotels .card{padding:12px}
+@media(max-width:1000px){.compact-product-row{grid-template-columns:1fr}}
+@media(max-width:650px){#product-hotels .fields{grid-template-columns:1fr 1fr}.compact-product-form label{flex-basis:45%}}
