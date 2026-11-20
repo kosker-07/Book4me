@@ -14,6 +14,7 @@ import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
+import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
 const applyLoginTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
@@ -547,7 +548,12 @@ const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
 const isDmc = () => session.user?.role === "master_agency";
 const departments = () => {
-  if (isOperator()) return operatorDepartments;
+  if (isOperator()) {
+    if (session.user.role !== "system_admin") return operatorDepartments;
+    return operatorDepartments.map((department) =>
+      department[0] === "reports" ? [...department, ["reports", "query-log"]] : department,
+    );
+  }
   if (isAgency()) {
     return navAgency.filter(([id]) => id !== "soon-my-products" || canLoadProducts);
   }
@@ -568,6 +574,7 @@ function adminNav() {
   if (session.user?.role === "system_admin")
     extra.push(
       ["platform-settings", "Şirket bilgileri"],
+      ["query-log", "Sorgu kayıtları"],
       ["integrations", "Entegrasyonlar"],
     );
   if (isOperator())
@@ -714,6 +721,8 @@ async function go(route, historyMethod = "pushState", recordId = null) {
         errText,
         download,
       });
+    if (id === "query-log" && session.user?.role === "system_admin")
+      return await renderQueryLog({ root: view(), el, node, btn, api });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
     if (id === "dmc-subagencies")
