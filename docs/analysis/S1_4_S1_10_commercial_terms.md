@@ -383,3 +383,21 @@ Symbols cited in step 3 were re-checked against the working tree at `3fdb25f`:
 Branch `analysis/S1_4_S1_10_commercial_terms` from `origin/claude/clever-thompson-awnwcc`. This
 commit adds exactly one file, `docs/analysis/S1_4_S1_10_commercial_terms.md`. No change under
 `server/`, `web/`, `src/`, `tests/`, `infra/`, `migrations/` or CI.
+
+## Verification of the branch
+
+Docs only. `docs/` is not compiled by `tools/build.js` and no test reads this file, so the build and test
+gates are unaffected. Every symbol, line number and file name cited in steps 1 to 3 was re-read from the
+working tree at `a7c5955`: `server/marketplace-invariants.ts:2-7`, `server/admin-routes.ts:605-657`,
+`server/finance-routes.ts:13-24,33,53`, `server/payment-schedule.ts:16`, `server/pricing.ts:187`,
+`server/app.ts:245-248,466-469,564,610-617,698,706,792,826`, `server/validation.ts:159`,
+`server/rate-plan-terms.ts:3`, `server/booking-reminders.ts:23`, migrations `011`, `014`, `030`, `050`,
+`079`, `web/finance.js:2`, `web/app.js:2600-2640`, and the named tests under `tests/server/`.
+No product code touched — `server/`, `web/`, `src/`, `tests/`, `infra/` and CI unchanged.
+`docs/CODEMAP.md` was read only and never regenerated.
+
+Whole-branch evidence for the reviewer: against the merge-base `354a7f8` the branch changes exactly one
+path, `docs/analysis/S1_4_S1_10_commercial_terms.md` (`git diff --name-status`), added, no deletions
+elsewhere. Base is `claude/clever-thompson-awnwcc`; the base may advance during review, and this analysis
+cites base symbols as of `354a7f8`. S1.4 is not re-derived here — `docs/analysis/C2_credit_chain.md` owns
+it, and this document only carries S1-103 and cross-references C2 gaps.
