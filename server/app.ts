@@ -354,10 +354,18 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     const fxComparison = comparisonRates(fx);
     const byRatePlan = new Map(rows.map(r => [r.rate_plan_id, r]));
     const eligibilityOf = new Map<string, ContractEligibility>();
+    // Eligibility depends only on (contract rules, nationalities), so one evaluation serves every rate plan
+    // of the contract. Five rate plans over three contracts: three calls, not five.
+    const eligibilityByContract = new Map<string, ContractEligibility>();
+    const contractEligibility = (contractId: string) => {
+      let e = eligibilityByContract.get(contractId);
+      if (!e) { e = evaluateContract(rulesFor.get(contractId) ?? [], nationalities); eligibilityByContract.set(contractId, e); }
+      return e;
+    };
     const offers = rows
       .filter(r => fitsOccupancy(r, stay.roomOccupancies))
       .filter(r => {
-        const e = evaluateContract(rulesFor.get(r.contract_id) ?? [], nationalities);
+        const e = contractEligibility(r.contract_id);
         eligibilityOf.set(r.rate_plan_id, e);
         return e.eligible;   // ineligible contracts never compete and are never shown
       })
