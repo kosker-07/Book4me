@@ -34,7 +34,7 @@ after(async () => { if (skip) return; await new Promise<void>(r => server.close(
 
 beforeEach(async () => {
   if (skip) return;
-  await db.query("TRUNCATE dmc_onboarding, agencies, users CASCADE");
+  await db.query("TRUNCATE dmc_onboarding, agencies, users, login_attempts CASCADE");
   const adminId = randomUUID(), backOfficeId = randomUUID(), dmcUserId = randomUUID();
   agencyId = randomUUID();
   peerId = randomUUID();
