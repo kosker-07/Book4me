@@ -1160,6 +1160,9 @@ function bed4bookDateRange(input, { onChange } = {}) {
   popup.hidden = true;
   popup.setAttribute("role", "group");
   popup.setAttribute("aria-label", "Giriş ve çıkış tarihleri");
+  // Calendar day selection re-renders buttons; prevent the detached click target
+  // from reaching the document outside-click handler and closing the popup.
+  popup.addEventListener("click", event => event.stopPropagation());
   let offset = 0;
   let start = null;
   const todayDate = new Date();
