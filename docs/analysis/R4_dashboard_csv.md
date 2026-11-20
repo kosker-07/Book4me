@@ -306,3 +306,94 @@ Given the CI mutation from build step 3 applied to salesRows
  Then at least one S1-114 test fails
 ```
 
+
+## Step 3b — build order for the coder
+
+Sequenced so each step lands as an independent, reviewable PR and no step waits on a decision still open
+below. Default answers are assumed; if Claude flips one, only the named gap moves.
+
+| Order | Gap | Depends on | Why here |
+| --- | --- | --- | --- |
+| 1 | **G4** CSV row-set isolation test + `booking_id`/`hotel_id` columns | — | Test-first and product-safe: the row-set diff (G4 build step 1) needs no product change and pins the `salesRows` L35 scope predicate before anything else touches it. The two new columns are additive; `csvCell` L56 and the BOM/`\r\n` shape L64-66 stay untouched. |
+| 2 | **G7.1-7.2** e2e file + `data-testid` hooks | G4 | A CI baseline entry needs a test that actually fails on the mutation; after step 1 that test exists, so the `ci3-baseline.json` entry can land now instead of at the end. |
+| 3 | **G1** tile drill-down (`status` + `from`/`to` on `GET /api/backoffice/bookings`) | G4 (hooks) | The headline sentence of S1-114. The server change only adds validated filters to an already-scoped route (`server/app.ts:959`, scope `backofficeScope` L953), and the target is the S1-112 screen, so a drill-down cannot bypass the S1-113 intervention gate. |
+| 4 | **G2** Panel period + CSV button | G1 | Reuses G1's date validation and points at the existing CSV route — no second export path, so `supportManagers` and the `salesRows` WHERE clause stay single-sourced. |
+| 5 | **G5** export audit | G2 | One call on the CSV route; landing it after G2 means the Panel export is covered by the same event. No schema change. |
+| 6 | **G4.3** period in the CSV filename | G2 | Cosmetic; ships with the export that generates the period. |
+| 7 | **G3** `compare=1` period comparison | G2 | The largest server change and the least-tested sentence. Flat `{items,totals}` remains the default response, so `web/reports.js:render` L30 never breaks. |
+| 8 | **G6** one role/module gate | Q2 answered | Deliberately last: the only gap whose shape depends on an open decision. Today's role-only gate already 403s `sub_agency`/`buyer`, so shipping 1-7 does not widen access for anyone. |
+
+Two ordering rules:
+
+1. **A test that can be written against today's code goes first.** G4 step 1 and the G7.3 baseline entry need
+   no product change and give every later step a net already inside CI.
+2. **One guard change per slice, and it is G6.** G1 and G2 add filters to routes that are already scoped —
+   neither may introduce a new role check or a parallel scope expression.
+
+**Migration note.** Highest file in `server/migrations/` at writing: `080_dmc_signatures.sql`. Per
+`docs/analysis/O5_admin_gate.md:344`, migration **084** / M-ID **M79** is reserved by O5 and the next free
+slot is **085 / M83**. Do not pick a number — take what Claude assigns; `server/migrate.ts` applies `*.sql`
+in file-name order, once each, SHA-pinned, so gaps in the numbering are normal and harmless.
+
+**R4 needs no migration.**
+
+- G1, G2, G3 — query parameters and presentation only; no new table or column.
+- G4 — `b.id` and `b.hotel_id` already exist on `bookings`; the change is the `salesRows` SELECT list L28 and
+  the CSV `cols` array L63.
+- G5 — `audit_logs` already has `action`, `entity_type`, `entity_id` (`001_initial.sql:114-122`) plus the
+  `before`/`after` jsonb pair (`004_audit_extension.sql:4-10`); `report.exported` is one new action string.
+  The table is append-only by trigger (`004_audit_extension.sql:16`), so nothing may rewrite an export row.
+- G7 — test files only.
+- G6 — even the module-engine answer needs nothing: `agency_module_toggles`, `packages`, `package_modules`,
+  `department_permissions` and `user_permissions` all exist since `073_permission_engine.sql`, and
+  `user_intervention_permissions` since `078_booking_intervention_rights.sql`.
+
+The one optional schema item is a **report index** (Q6): no index covers the report's driving predicates.
+`bookings` has `bookings_agency_idx(agency_id, created_at DESC)` and `bookings_status_idx(status,
+created_at DESC)` (`001_initial.sql:101-102`) and `bookings_hotel_idx(hotel_id, created_at DESC)`
+(`002_v1_product_rules.sql:105`), but `salesRows` filters on `check_in` L37-38 and reaches the tenant
+through a join to `hotels`, and G3 reads that twice per request. Nothing before G3 pays that cost, so it is
+a question, not a prerequisite.
+
+## Open questions for Claude
+
+None block the build; each states the default R4 is written against.
+
+1. **Q1 — does `hotel_name` count as the hidden supplier identity?** S1.11 says "gizli tedarikçi kimliği
+   DMC'ye açılmaz", yet `salesRows` L29 ships `h.name AS hotel_name` on every row, including rows whose
+   `seller` was masked to `'Marketplace'` (L31). **Default:** keep it — the DMC is the buyer of that row and
+   needs the hotel to operate the stay — and record the decision in the S1-121 field-mask inventory. If the
+   answer is "mask it", G4 build step 2 gains a `CASE` on `hotel_name` and one more assertion.
+2. **Q2 — reports: role-only, or through the module engine?** `reports` is listed in `MODULES`
+   (`server/permissions.ts:7`) but `effectivePermission` L24 has no caller in `server/report-routes.ts`, so
+   an agency whose package has `reports = false` still gets 200. **Default for this slice:** stay role-only,
+   single-source the guard array across JSON/CSV/Panel (G6 step 2) and register the routes in
+   `tests/server/tenant-404-route-inventory.md`; move to the engine with the item that owns the permission
+   engine. Which is it?
+3. **Q3 — sub-agency export.** `supportManagers` (`server/admin-routes.ts:18-19`) 403s `sub_agency` on both
+   report routes, while S1.11 opens with "tüm panellerde". A read-only own-bookings scope for a sub-agency is
+   a scope decision, not a bug fix, and it interacts with `MAX_ROWS` (the same rows would count for the sub
+   and for its parent). In R4, or a separate item?
+4. **Q4 — what does a tile click filter?** G1 sends the tile's status to the booking list, which counts the
+   current 500-row window (`server/app.ts:967`); the report counts the whole period. Above 500 bookings the
+   two disagree, and a tile reading 500 can open fewer rows. Acceptable, or must the tile show the report
+   total so the drill-down always matches?
+5. **Q5 — `MAX_ROWS` under `compare=1`.** G3 applies the limit per period so 413 cannot fire on the second
+   call alone. Is a 2 x 5000-row response acceptable, or does compare mode need a lower ceiling?
+6. **Q6 — report index.** If Claude wants an index for the `check_in` predicates (L37-38) or the G3 double
+   read, that is the only migration R4 would need, and it would sit in the 085 slot. Now, or once row counts
+   are real?
+7. **Q7 — is 413 in scope?** `REPORT_TOO_LARGE` (L41) has no test today: a grep over `tests/` for
+   `REPORT_TOO_LARGE` and `MAX_ROWS` returns 0 hits. Covering it means either seeding 5001 bookings in a
+   fixture or injecting a smaller limit. Which does Claude allow, or is the 413 path explicitly out of
+   S1-114?
+
+## Verification of this step
+
+Docs only. `docs/` is not compiled by the build and no test reads this file, so the build and test gates are
+unaffected. Every symbol, line number and file name cited in steps 3a and 3b was re-read from the working
+tree at `6385ef8`: `server/report-routes.ts` (whole file), `server/permissions.ts:7`,
+`server/admin-routes.ts:18-19`, `server/app.ts:959`/`:972`, `server/migrate.ts`, migrations
+`001`/`002`/`004`/`073`/`078`/`080`, `docs/BED4BOOK_IS_PLANI.md:22,24`,
+`docs/analysis/O5_admin_gate.md:344`, and the `tests/e2e/` harness list. No product code touched —
+`server/`, `web/`, `src/` unchanged. `docs/CODEMAP.md` was read only and never regenerated.
