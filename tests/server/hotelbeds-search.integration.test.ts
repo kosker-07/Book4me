@@ -379,13 +379,24 @@ test("S4-016-9 the other agency's scope stays private: a non-operator's agencyId
   assert.equal(r.body.results.length, 0, "another agency's inventory is never readable through the body");
 });
 
-test("S4-016-10 back office is not the operator: the toggle is ignored", { skip }, async () => {
+// Decision (b) on S4-016-10 (tech lead, 2026-11-20 18:28 UTC): keep the route sub_agency-only;
+// back office is not the operator and stays refused. Only system_admin may add supplier TEST offers.
+test("S4-016-10 back office is refused: the search route stays sub_agency-only", { skip }, async () => {
   const calls = installMock(async () => availabilityPayload([supplierRate()]));
+  const events = async () => (await db.query(
+    "SELECT count(*)::int AS n FROM audit_logs WHERE action = 'supplier.hotelbeds.search_timeout'")).rows[0].n;
+  const eventsBefore = await events();
+
   const plain = await request("POST", PATH, office, searchBody());
-  const withToggle = await request("POST", PATH, office, searchBody({ supplier_test: "hotelbeds" }));
-  assert.equal(withToggle.status, 200, withToggle.raw);
-  assert.equal(withToggle.raw, plain.raw);
+  const withToggle = await request("POST", PATH, office, searchBody({ supplier_test: "hotelbeds", supplierDestination: "BCN" }));
+
+  assert.equal(plain.status, 403, plain.raw);
+  assert.equal(withToggle.status, 403, withToggle.raw);
+  assert.equal(withToggle.body?.error, "FORBIDDEN");
+  assert.equal(withToggle.raw, plain.raw, "the toggle changes nothing for back office");
   assert.equal(calls.length, 0, "only system_admin may search Hotelbeds test inventory");
+  assert.ok(!/hotelbeds/i.test(withToggle.raw));
+  assert.equal(await events(), eventsBefore, "a refused role never reaches the supplier or its skip event");
 });
 
 test("S4-016-11 without credentials or a mock the search still answers with own results only", { skip }, async () => {
