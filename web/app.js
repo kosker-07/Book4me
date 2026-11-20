@@ -142,7 +142,7 @@ const dmcDepartments = [
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies"],
-  ["management", "Management", ["account"]],
+  ["management", "Management", ["account", "ai-center"]],
   ["reports", "Reports"],
 ];
 const dmcRouteModules = {
@@ -483,8 +483,8 @@ function adminNav() {
   if (isOperator())
     extra.push(
       ["distribution", "Pazar yeri dağıtımı"],
-      ["ai-center", "AI Center"],
     );
+  if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"]);
   if (isDmc())
     extra.push(
       ["dmc-subagencies", "Alt acentelerim"],
