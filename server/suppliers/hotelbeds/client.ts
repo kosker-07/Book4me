@@ -58,12 +58,15 @@ export interface AvailabilityInput {
   hotelCodes?: string[];
   destinationCode?: string;
 }
+export type CallOutcome = "ok" | "error" | "timeout";
 export interface CallLog {
+  supplier: string;
   operation: string;
   method: string;
   path: string;
   status: number | null;
   durationMs: number;
+  outcome: CallOutcome;
 }
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -96,11 +99,13 @@ const mapStatus = (value: unknown): BookingStatus => {
   }
 };
 
-const transportFailure = (err: unknown): HotelbedsError => {
+const timedOut = (err: unknown): boolean => {
   const name = (err as { name?: string } | null)?.name;
-  const timedOut = name === "TimeoutError" || name === "AbortError";
-  return new HotelbedsError("UNKNOWN", "transport", timedOut ? "request timed out" : "network failure");
+  return name === "TimeoutError" || name === "AbortError";
 };
+
+const transportFailure = (err: unknown): HotelbedsError =>
+  new HotelbedsError("UNKNOWN", "transport", timedOut(err) ? "request timed out" : "network failure");
 
 export function createHotelbedsClient(options: ClientOptions) {
   const baseUrl = (options.baseUrl ?? HOTELBEDS_TEST_BASE_URL).replace(/\/+$/, "");
@@ -134,11 +139,18 @@ export function createHotelbedsClient(options: ClientOptions) {
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
-      options.onCall?.({ operation, method, path, status: null, durationMs: Date.now() - startedAt });
+      // S4-019: a transport timeout reaches the call log as its own outcome, so the report can count it.
+      options.onCall?.({
+        supplier: "hotelbeds", operation, method, path, status: null,
+        durationMs: Date.now() - startedAt, outcome: timedOut(err) ? "timeout" : "error",
+      });
       const failure = transportFailure(err);
       throw new HotelbedsError(failure.code, operation, failure.message);
     }
-    options.onCall?.({ operation, method, path, status: res.status, durationMs: Date.now() - startedAt });
+    options.onCall?.({
+      supplier: "hotelbeds", operation, method, path, status: res.status,
+      durationMs: Date.now() - startedAt, outcome: res.ok ? "ok" : "error",
+    });
     if (!res.ok) {
       // 400-class: our request was rejected. 500-class: supplier is down. Neither is retried.
       const code: HotelbedsErrorCode = res.status >= 500 ? "UNAVAILABLE" : "REQUEST";

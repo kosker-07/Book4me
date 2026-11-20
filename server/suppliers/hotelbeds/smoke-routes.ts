@@ -5,6 +5,11 @@ import { pool, withTransaction } from "../../db";
 import { audit, authenticate, httpError, type AuthedRequest } from "../../http";
 import { h } from "../../admin-routes";
 import { createHotelbedsClient, HotelbedsError, type HotelbedsClient } from "./client";
+import { createSupplierCallSink } from "../call-log";
+
+/** S4-010: every operator client writes one call-log row per supplier request. */
+const operatorClient = (env: { apiKey: string; secret: string }): HotelbedsClient =>
+  createHotelbedsClient({ ...env, onCall: createSupplierCallSink(pool) });
 
 /** Fixed test destination (Palma de Mallorca) so the smoke run is deterministic. */
 export const SMOKE_DESTINATION = "PMI";
@@ -20,7 +25,7 @@ export const setHotelbedsClientForTests = (factory: ClientFactory | null): void 
 export const resolveHotelbedsClient = (): HotelbedsClient | null => {
   if (clientOverride) return clientOverride();
   const env = credentials();
-  return env ? createHotelbedsClient(env) : null;
+  return env ? operatorClient(env) : null;
 };
 
 const credentials = () => {
@@ -33,7 +38,7 @@ const credentials = () => {
 export const currentHotelbedsClient = (): HotelbedsClient | null => {
   if (clientOverride) return clientOverride();
   const env = credentials();
-  return env ? createHotelbedsClient(env) : null;
+  return env ? operatorClient(env) : null;
 };
 
 const isoDay = (offsetDays: number) => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
@@ -143,7 +148,7 @@ hotelbedsSmokeRouter.post("/api/operator/suppliers/hotelbeds/smoke", authenticat
     };
   } = {};
   try {
-    const client = clientOverride ? clientOverride() : createHotelbedsClient(env!);
+    const client = clientOverride ? clientOverride() : operatorClient(env!);
     const statusStartedAt = Date.now();
     const status = await client.status();
     timings.statusMs = Date.now() - statusStartedAt;
