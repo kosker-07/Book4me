@@ -1,6 +1,10 @@
 // J20: default English, then browser language; persisted profile language wins after login.
 export const dictionaries = {
   en: {
+    "hotel.activate": "Activate",
+    "hotel.deactivate": "Deactivate",
+    "hotel.statusSaveError": "Could not change hotel status",
+    "hotel.statusNetworkError": "Network error while changing hotel status",
     "columns.choose": "Columns",
     "columns.booking": "Booking",
     "columns.hotel": "Hotel",
@@ -22,6 +26,10 @@ export const dictionaries = {
     "top.appearance": "Appearance", "top.system": "System", "top.day": "Day", "top.night": "Night"
   },
   tr: {
+    "hotel.activate": "Etkinleştir",
+    "hotel.deactivate": "Pasifleştir",
+    "hotel.statusSaveError": "Otel durumu değiştirilemedi",
+    "hotel.statusNetworkError": "Otel durumu değiştirilirken ağ hatası oluştu",
     "columns.choose": "Sütunlar",
     "columns.booking": "Rezervasyon",
     "columns.hotel": "Otel",
@@ -43,6 +51,10 @@ export const dictionaries = {
     "top.appearance": "Görünüm", "top.system": "Sistemle Aynı", "top.day": "Gündüz", "top.night": "Gece"
   },
   ar: {
+    "hotel.activate": "تفعيل",
+    "hotel.deactivate": "إلغاء التفعيل",
+    "hotel.statusSaveError": "تعذر تغيير حالة الفندق",
+    "hotel.statusNetworkError": "حدث خطأ في الشبكة أثناء تغيير حالة الفندق",
     "columns.choose": "الأعمدة",
     "columns.booking": "الحجز",
     "columns.hotel": "الفندق",
@@ -91,6 +103,10 @@ export const dictionaries = {
     "top.night": "ليلي"
   },
   ru: {
+    "hotel.activate": "Активировать",
+    "hotel.deactivate": "Деактивировать",
+    "hotel.statusSaveError": "Не удалось изменить статус отеля",
+    "hotel.statusNetworkError": "Ошибка сети при изменении статуса отеля",
     "columns.choose": "Столбцы",
     "columns.booking": "Бронирование",
     "columns.hotel": "Отель",
