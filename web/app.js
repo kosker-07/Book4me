@@ -1246,9 +1246,11 @@ function attachSearchSuggestions(input, category) {
   box.hidden = true;
   const key = String(category || "destination");
   const saved = () => searchSuggestionHistory.get(key) || [];
-  const hide = () => {box.hidden = true; box.replaceChildren();};
+  const hide = () => {box.hidden = true; box.textContent = "";};
   const show = () => {
-    box.replaceChildren();
+    // Suggestions can be cleared from focus/blur handlers while Chromium
+    // dispatches a click. Avoid replaceChildren reentrancy on this subtree.
+    box.textContent = "";
     const q = input.value.trim().toLocaleLowerCase("tr-TR");
     const matches = saved().filter(x => x.toLocaleLowerCase("tr-TR").includes(q) && x !== input.value).slice(0, 6);
     for (const value of matches) {
