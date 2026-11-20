@@ -121,7 +121,7 @@ describe("special offers", { skip: !databaseUrl }, () => {
       ...validOffer, roomIds: [owner.roomId], ...body,
     });
     for (const invalid of [
-      { pct: 0 }, { pct: -1 }, { pct: 101 },
+      { pct: 0 }, { pct: -1 },
       { stayFrom: "2027-07-01" }, { saleTo: "2026-12-31" },
       { roomIds: [owner.roomId, other.roomId] },
     ]) {
@@ -130,11 +130,22 @@ describe("special offers", { skip: !databaseUrl }, () => {
     const created = await create({ pct: 0.5, saleTo: validOffer.saleFrom });
     assert.equal(created.status, 201);
     for (const invalid of [
-      { pct: 0 }, { pct: 101 }, { stayTo: "2027-05-31" }, { saleFrom: "2027-02-01" },
+      { pct: 0 }, { stayTo: "2027-05-31" }, { saleFrom: "2027-02-01" },
       { roomIds: [other.roomId] },
     ]) {
       assert.equal((await request(offer(created.body.id), owner.token, "PATCH", invalid)).status, 400);
     }
+  });
+
+  it("S1-021-SPO1 rejects a 101 percent special offer on create and update", async () => {
+    const create = (pct: number) => request(hotelOffers(owner.hotelId), owner.token, "POST", {
+      ...validOffer, roomIds: [owner.roomId], pct,
+    });
+    assert.equal((await create(101)).status, 400);
+
+    const created = await create(100);
+    assert.equal(created.status, 201);
+    assert.equal((await request(offer(created.body.id), owner.token, "PATCH", { pct: 101 })).status, 400);
   });
 
   it("S1-022 returns the same 404 for foreign and missing hotels and offers", async () => {
