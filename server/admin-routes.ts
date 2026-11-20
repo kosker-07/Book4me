@@ -675,8 +675,13 @@ adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_
       `UPDATE agencies SET active=false, suspension_reason=$2, suspended_at=now()
         WHERE id=$1 RETURNING id, name, type, active, suspension_reason, suspended_at`,
       [id, reason])).rows[0];
+    // S1-046 G6: a suspended DMC closes with its children. Bumping token_version revokes every live
+    // session of the DMC's own users and of its sub-agencies' users in the same transaction.
+    const revoked = (await client.query(
+      `UPDATE users SET token_version = token_version + 1
+        WHERE agency_id = $1 OR agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $1)`, [id])).rowCount;
     await audit(client, req.auth!.sub, id, "agency.suspended", "agency", id,
-      { targetAgencyId: id, before, after: { ...before, active: false, reason, suspended_at: result.suspended_at } });
+      { targetAgencyId: id, before, after: { ...before, active: false, reason, suspended_at: result.suspended_at, revokedSessions: revoked } });
     return result;
   });
   res.json(row);

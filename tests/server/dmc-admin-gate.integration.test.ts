@@ -4,7 +4,7 @@ import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { issueSession } from "../../server/security";
+import { issueSession, hashPassword } from "../../server/security";
 
 const url = process.env.DATABASE_URL;
 if (!url && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -195,4 +195,61 @@ test("S1-046b suspend needs a reason and is limited to the platform operators", 
   // Resume on an agency that is not suspended changes nothing and audits nothing.
   assert.equal((await req(`/api/admin/agencies/${agencyId}/resume`, backOffice, "POST")).status, 200);
   assert.equal((await agencyAudit(agencyId, "agency.resumed")).length, 0);
+});
+
+// --- G6 / S1-046 -----------------------------------------------------------------------------------
+
+const PASSWORD = "child-session-secret-1";
+
+/** A sub-agency of `parent` with one active sub_agency user; returns the ids and a token at ver 0. */
+const addSub = async (parent: string) => {
+  const subId = randomUUID(), userId = randomUUID(), email = userId + "@test.local";
+  await db.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'Sub','sub',$2)", [subId, parent]);
+  await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'sub_agency',$4)",
+    [userId, email, hashPassword(PASSWORD), subId]);
+  return { subId, userId, email, token: issueSession({ sub: userId, role: "sub_agency", agencyId: subId, ver: 0 }, process.env.SESSION_SECRET!) };
+};
+
+const login = async (email: string) => {
+  const r = await fetch(base + "/api/auth/login", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password: PASSWORD }) });
+  return { status: r.status, body: await r.json().catch(() => null) };
+};
+
+const hotels = (token: string) => req("/api/agency/hotels", token);
+
+test("S1-046c suspending a DMC revokes the sessions of its own and its child users", { skip }, async () => {
+  const child = await addSub(agencyId);
+  assert.equal((await hotels(child.token)).status, 200, "the child token works before the suspend");
+  assert.equal((await login(child.email)).status, 200);
+
+  assert.equal((await req(`/api/admin/agencies/${agencyId}/suspend`, backOffice, "POST", { reason: "fraud review" })).status, 200);
+
+  const stale = await hotels(child.token);
+  assert.equal(stale.status, 401);
+  assert.equal(stale.body.error, "SESSION_REVOKED");
+  const own = await hotels(masterUser);
+  assert.equal(own.status, 401);
+  assert.equal(own.body.error, "SESSION_REVOKED", "users of the DMC itself are revoked too");
+
+  assert.equal((await db.query("SELECT token_version FROM users WHERE id=$1", [child.userId])).rows[0].token_version, 1);
+
+  const blocked = await login(child.email);
+  assert.equal(blocked.status, 401, JSON.stringify(blocked.body));
+  assert.equal(blocked.body.error, "INVALID_CREDENTIALS");
+
+  assert.equal((await req(`/api/admin/agencies/${agencyId}/resume`, backOffice, "POST")).status, 200);
+  const back = await login(child.email);
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.equal((await hotels(back.body.token)).status, 200);
+});
+
+test("S1-046d a sub-agency reparented away keeps its sessions through a suspend", { skip }, async () => {
+  const moved = await addSub(peerId);
+  assert.equal((await req(`/api/admin/agencies/${agencyId}/suspend`, backOffice, "POST", { reason: "fraud review" })).status, 200);
+
+  assert.equal((await db.query("SELECT token_version FROM users WHERE id=$1", [moved.userId])).rows[0].token_version, 0);
+  assert.equal((await hotels(moved.token)).status, 200);
+  assert.equal((await login(moved.email)).status, 200);
 });
