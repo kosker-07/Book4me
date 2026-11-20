@@ -390,6 +390,9 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const operator = req.auth!.role === "system_admin";
     const requestedScope = req.body?.agencyId;
     if (!operator && !req.auth!.agencyId) return res.status(403).json({ error: "AGENCY_CONTEXT_REQUIRED" });
+    if (operator && requestedScope !== undefined && requestedScope !== null
+      && (typeof requestedScope !== "string" || !UUID_RE.test(requestedScope)))
+      return res.status(400).json({ error: "VALIDATION_FAILED", fields: { agencyId: "INVALID_UUID" } });
     const agencyId: string | null = operator
       ? (typeof requestedScope === "string" && requestedScope ? requestedScope : null)
       : req.auth!.agencyId!;

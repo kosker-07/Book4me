@@ -20,7 +20,7 @@
 //            The adapter owns the 3 s cap, so a client that never answers cannot stall the search.
 //            When skipped it writes the S4-019 event (see below).
 //
-//   store    platform_settings.supplier_test_markup_percent numeric NOT NULL DEFAULT 0 (migration 082)
+//   store    platform_settings.supplier_test_markup_percent numeric NOT NULL DEFAULT 0 (migration 088)
 //            offer.total = net * (1 + supplier_test_markup_percent / 100); net is split evenly over
 //            the nights. Sell prices only: the raw net and the raw rateKey never leave the server.
 //
@@ -172,7 +172,7 @@ beforeEach(async () => {
   await db.query(`INSERT INTO platform_settings(id,legal_name,address,tax_office,tax_number)
     VALUES (1,'BED4BOOK Turizm A.Ş.','Antalya, TR','Antalya Kurumlar','1234567890')
     ON CONFLICT (id) DO UPDATE SET legal_name=EXCLUDED.legal_name`);
-  // The column arrives with migration 082; until then the reset is a no-op and the pricing test stays red.
+  // The column arrives with migration 088; until then the reset is a no-op and the pricing test stays red.
   await db.query("UPDATE platform_settings SET supplier_test_markup_percent = 0 WHERE id = 1").catch(() => undefined);
 
   agency = randomUUID();
@@ -433,4 +433,16 @@ test("S4-016-13 the signed quote keeps the rateKey byte-identical (S4-027), incl
   assert.equal(checked.quote.checkOut, stay.checkOut);
   assert.equal(checked.quote.rooms, 1);
   assert.equal(checked.quote.adults, 2);
+});
+
+// Tech lead (PR #309, 22:58 TRT): a non-UUID operator scope must be a 400, not a Postgres 500.
+test("S4-016-14 a malformed operator agencyId scope is a 400 VALIDATION_FAILED, not a database error", { skip }, async () => {
+  const calls = installMock(async () => availabilityPayload([supplierRate()]));
+  for (const bad of ["not-a-uuid", "123", "' OR 1=1 --"]) {
+    const r = await request("POST", PATH, operator, searchBody({ agencyId: bad, supplier_test: "hotelbeds" }));
+    assert.equal(r.status, 400, `${bad}: ${r.raw}`);
+    assert.equal(r.body?.error, "VALIDATION_FAILED", r.raw);
+    assert.equal(r.body?.fields?.agencyId, "INVALID_UUID", r.raw);
+  }
+  assert.equal(calls.length, 0, "a rejected scope never reaches the supplier");
 });
