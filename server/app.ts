@@ -865,7 +865,7 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
     `SELECT stay_date::text AS date, sum(rooms)::int AS rooms, (sum(sell_price * rooms) / sum(rooms))::numeric(14,2)::text AS sell_price,
             sum(sell_price * rooms)::numeric(14,2)::text AS night_total, currency
        FROM booking_nights WHERE booking_id=$1 GROUP BY stay_date, currency ORDER BY stay_date`, [bookingId])).rows;
-  // S1-112: one timeline — status changes from booking_status_history plus the audited interventions.
+  // S1-112: one timeline — status changes from booking_status_history plus audited booking changes.
   // Both sources key on the same booking, so the union is per-booking and never spans tenants.
   const history = (await pool.query(
     `SELECT 'status'::text AS kind, h.from_status, h.to_status, h.actor_id, h.note,
@@ -876,7 +876,7 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
             l.action, l.before, l.after, l.created_at
        FROM audit_logs l
       WHERE l.entity_type = 'booking' AND l.entity_id = $1::text
-        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived', 'booking.supplier_changed')
+        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived', 'booking.supplier_changed', 'booking.note_updated')
       ORDER BY created_at, kind DESC`, [bookingId])).rows;
   const guests = (await pool.query(
     `SELECT guest_index AS index, first_name, last_name, guest_type AS type, age, nationality, is_lead
@@ -1034,6 +1034,35 @@ app.patch("/api/backoffice/bookings/:id/status", ...backoffice, async (req: Auth
       const visible = await client.query(`SELECT b.status FROM bookings b WHERE b.id = $1 AND ${withParamIndex(scope.sql, 2)}`, [bookingId, ...scope.params]);
       if (!visible.rowCount) throw httpError(404, "BOOKING_NOT_FOUND");
       throw httpError(409, "INVALID_STATUS_TRANSITION", { status: visible.rows[0].status });
+    });
+    res.json(result);
+  } catch (error) { next(error); }
+});
+
+app.patch("/api/backoffice/bookings/:id/note", ...backoffice, async (req: AuthedRequest, res, next) => {
+  try {
+    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND");
+    const scope = backofficeScope(req);
+    const result = await withTransaction(async client => {
+      const current = (await client.query(
+        `SELECT b.agency_id, b.operation_note FROM bookings b
+          WHERE b.id = $1 AND ${withParamIndex(scope.sql, 2)} FOR UPDATE OF b`,
+        [bookingId, ...scope.params])).rows[0];
+      if (!current) throw httpError(404, "BOOKING_NOT_FOUND");
+      if (!isPlatformWide(req.auth!.role)) throw httpError(403, "FORBIDDEN");
+
+      const input = req.body?.note;
+      if (typeof input !== "string") throw httpError(400, "INVALID_NOTE");
+      const note = input.trim();
+      if ([...note].length > 2000) throw httpError(400, "NOTE_TOO_LONG");
+      if (current.operation_note !== note) {
+        await client.query("UPDATE bookings SET operation_note = $2, updated_at = now() WHERE id = $1", [bookingId, note]);
+        await audit(client, req.auth!.sub, current.agency_id, "booking.note_updated", "booking", bookingId, {
+          before: { operation_note: current.operation_note },
+          after: { operation_note: note }
+        });
+      }
+      return { id: bookingId, operation_note: note };
     });
     res.json(result);
   } catch (error) { next(error); }
