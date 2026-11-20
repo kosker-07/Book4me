@@ -64,7 +64,7 @@ Nine facts that drive the table:
 7. **Intervention RBAC core is built.** `canIntervene` (`server/permissions.ts:99`) is fail-closed:
    operator roles (`system_admin`/`back_office`) only, plus one explicit `user_intervention_permissions`
    row per action; grants re-read per request (`INTERVENTION_SQL`). The endpoint
-   `POST /api/backoffice/bookings/:id/interventions` (`server/app.ts:1064`) checks it, writes the change
+   `POST /api/backoffice/bookings/:id/interventions` (`server/app.ts:1065`) checks it, writes the change
    in a transaction, and audits before/after per action (`booking.taken_over` etc.). Migration 078 holds
    the grants table and the three internal `bookings` columns.
 8. **There is no way to grant or revoke an intervention right through the app.** No server route writes
@@ -90,16 +90,16 @@ Spec sentences verbatim from § S1.11 (L129-133); one row per clause. Line numbe
 | 2 | "…tüm sonuçlar **tenant ve rol kapsamındadır**" — search results are tenant- and role-scoped. | **S1-110** | **BUILT.** `server/workspace-routes.ts:scopeOf` L15-20: platform roles → all; `master_agency` → own + direct subs (`b.agency_id = $3 OR a.parent_agency_id = $3`); `sub_agency` → own only. Supplier columns are never in the SELECT list (L34-36), so masking is by omission. Guard: `authenticate` + `requireAgency` (L24). | `global-search.integration.test.ts:85` (S1-110a DMC sees only own), `:105` (S1-110b sub-agency scope + no supplier identity), `:123` (S1-110c 400/limit-cap/401). |
 | 3 | "Tüm panellerde **bildirim zili** … bulunur" — every panel carries a notification bell. | **S1-110** | **UI SHELL ONLY, data NOT BUILT.** Bell exists: `web/index.html` `#bellBtn`/`#bellPanel` (L3), toggle in `web/header.js:160-164`. Panel content is hardcoded `<p>Bildirim yok.</p>`; no `GET /api/notifications`-style route for panels and no panel-notification table. `owner_notifications` (`036_owner_notifications.sql`, `server/ai/owner-notify.ts`) is the AI-owner digest channel, not the panel bell. | **NONE** |
 | 4 | "**My Work**, kayıtlı filtreler/raporlar … bulunur" — My Work and saved filters/reports. | **S1-111** | **NOT BUILT.** No route, table, or UI: no `my_work`/`user_filter`/saved-report object anywhere in `server/` or `web/`; the reports module (`server/report-routes.ts`) has no persistence of user-run queries. | **NONE** (no test carries S1-111). |
-| 5 | "… **sütun seçimi, deep link ve ikinci ekran** … bulunur" — column choice, deep link, second screen. | **S1-111** | **NOT BUILT.** The real app renders screens with an in-memory `page` variable and never touches the URL: `web/app.js:go()` L428-445 has no `location.hash`/`pushState` (hash routing exists only in the demo `src/` prototypes, `src/updates/u005c-routes-ui.js` — not the shipped panel). No column-selection state, no second-screen/peek component. | **NONE** |
-| 6 | "… **tıklanabilir dashboard** (detaya iniş, CSV, dönem karşılaştırması) bulunur" — clickable dashboard, drill-down, CSV, period comparison. | **S1-114** | **SEE `docs/analysis/R4_dashboard_csv.md`** (merged, PR #216): gaps G1…G7 live there (`server/report-routes.ts`, `web/app.js:dashboard` L605, `web/reports.js`). Not re-opened here. | R4 doc's inventory; here: **NONE** new. |
-| 7 | "**Tek rezervasyon ekranı** misafirler, hizmet, fiyat … içerir" — the single booking screen carries guests, service, price. | **S1-112** | **BACKEND BUILT, UI PARTIAL.** `server/app.ts:bookingDetail` L852 returns guests (`booking_guests` L881-883), service (hotel/room/board L858), price (per-night rows L864-867 + `booking_price_snapshots` L884-889). Routes: `GET /api/agency/bookings/:id` L926, `GET /api/backoffice/bookings/:id` L972. UI `web/app.js:bookingDetail` L671-806 prints occupancy, guests, contract/payment line — but **never renders `b.history`** (zero `\.history` readers in `web/`). | `booking-history.integration.test.ts:84` (S1-112a merged timeline), `:124` (S1-112b no supplier identity / no foreign audit rows). No test names the UI screen. |
-| 8 | "Tek rezervasyon ekranı … **ödeme** … içerir" — payment on the same screen. | **S1-112** | **PARTIAL.** Screen-level payment data is the price snapshot only (`payment_amount`/`payment_currency` via `bookingDetail` L884-889; `payment_terms` from the rate plan L858). Real ledger rows exist per booking (`050_finance_ledger.sql:ledger_entries.booking_id` L17, indexed L25) but are read **only** in `server/finance-routes.ts` L38-39/L59-60 — no per-booking payment section in `bookingDetail` or any panel UI. | **NONE** for booking-level payment display. |
-| 9 | "Tek rezervasyon ekranı … **iptal** … içerir" — cancellation on the same screen. | **S1-112** | **PARTIAL.** Routes exist: `POST /api/agency/bookings/:id/cancel` L935 (own booking, draft/pending/awaiting-credit only), `PATCH /api/backoffice/bookings/:id/status` L1020 with `CANCEL_NOT_ALLOWED` for non-platform roles L1025; UI buttons `web/app.js:cancel-button` L751 / status select L755. Missing: no cancellation reason field, no fee/penalty display at cancel time, no link from the booking screen to the reversing ledger entries the cancel trigger posts (`050_finance_ledger.sql:106-108`). | Cancel routes are in the tenant sweep `tests/server/tenant-404-booking.integration.test.ts:85-93` (J16, `POST /api/agency/bookings/:id/cancel`). **NONE** for reason/fee behaviour. |
-| 10 | "Tek rezervasyon ekranı … **belgeler** … içerir" — documents on the same screen. | **S1-112** | **PARTIAL.** The only documents are the generated PDFs: voucher (`GET .../voucher` L1138/L1142) and proforma (`GET .../proforma` L1228/L1233), both wired as buttons in `web/app.js:bookingDetail` L736-737. There is **no per-booking document collection** (no `booking_documents` table in any migration) for uploads or supplier documents. | Voucher/proforma functional + tenant checks: `tenant-404-booking.integration.test.ts:75-81`, routes L85-93. **NONE** for a documents list. |
-| 11 | "Tek rezervasyon ekranı … **notlar ve geçmişi** içerir" — notes and history on the same screen. | **S1-112** | **HISTORY BUILT, NOTES NOT BUILT.** History: single merged timeline `bookingDetail` L870-881 (`booking_status_history` UNION audited interventions, ordered). Notes: the **single scalar column** `bookings.operation_note` (L857; set at booking creation `web/app.js:1593-1657`) — no notes table, no note history, not editable after creation on the detail screen. | S1-112a/S1-112b (row 7) cover history. **NONE** for notes. |
+| 5 | "… **sütun seçimi, deep link ve ikinci ekran** … bulunur" — column choice, deep link, second screen. | **S1-111** | **NOT BUILT.** The real app renders screens with an in-memory `page` variable and never touches the URL: `web/app.js:go()` L546-615 has no `location.hash`/`pushState` (hash routing exists only in the demo `src/` prototypes, `src/updates/u005c-routes-ui.js` — not the shipped panel). No column-selection state, no second-screen/peek component. | **NONE** |
+| 6 | "… **tıklanabilir dashboard** (detaya iniş, CSV, dönem karşılaştırması) bulunur" — clickable dashboard, drill-down, CSV, period comparison. | **S1-114** | **SEE `docs/analysis/R4_dashboard_csv.md`** (merged, PR #216): gaps G1…G7 live there (`server/report-routes.ts`, `web/app.js:dashboard` L725, `web/reports.js`). Not re-opened here. | R4 doc's inventory; here: **NONE** new. |
+| 7 | "**Tek rezervasyon ekranı** misafirler, hizmet, fiyat … içerir" — the single booking screen carries guests, service, price. | **S1-112** | **BACKEND BUILT, UI PARTIAL.** `server/app.ts:bookingDetail` L852 returns guests (`booking_guests` L881-883), service (hotel/room/board L858), price (per-night rows L864-867 + `booking_price_snapshots` L884-888). Routes: `GET /api/agency/bookings/:id` L926, `GET /api/backoffice/bookings/:id` L972. UI `web/app.js:bookingDetail` L791-926 prints occupancy, guests, contract/payment line — but **never renders `b.history`** (zero `\.history` readers in `web/`). | `booking-history.integration.test.ts:84` (S1-112a merged timeline), `:124` (S1-112b no supplier identity / no foreign audit rows). No test names the UI screen. |
+| 8 | "Tek rezervasyon ekranı … **ödeme** … içerir" — payment on the same screen. | **S1-112** | **PARTIAL.** Screen-level payment data is the price snapshot only (`payment_amount`/`payment_currency` via `bookingDetail` L884-888; `payment_terms` from the rate plan L858). Real ledger rows exist per booking (`050_finance_ledger.sql:ledger_entries.booking_id` L17, indexed L25) but are read **only** in `server/finance-routes.ts` L38-39/L59-60 — no per-booking payment section in `bookingDetail` or any panel UI. | **NONE** for booking-level payment display. |
+| 9 | "Tek rezervasyon ekranı … **iptal** … içerir" — cancellation on the same screen. | **S1-112** | **PARTIAL.** Routes exist: `POST /api/agency/bookings/:id/cancel` L935 (own booking, draft/pending/awaiting-credit only), `PATCH /api/backoffice/bookings/:id/status` L1020 with `CANCEL_NOT_ALLOWED` for non-platform roles L1025; UI buttons `web/app.js:cancel-button` L872 / status select L876. Missing: no cancellation reason field, no fee/penalty display at cancel time, no link from the booking screen to the reversing ledger entries the cancel trigger posts (`050_finance_ledger.sql:106-108`). | Cancel routes are in the tenant sweep `tests/server/tenant-404-booking.integration.test.ts:85-93` (J16, `POST /api/agency/bookings/:id/cancel`). **NONE** for reason/fee behaviour. |
+| 10 | "Tek rezervasyon ekranı … **belgeler** … içerir" — documents on the same screen. | **S1-112** | **PARTIAL.** The only documents are the generated PDFs: voucher (`GET .../voucher` L1138/L1142) and proforma (`GET .../proforma` L1228/L1233), both wired as buttons in `web/app.js:bookingDetail` L857-858. There is **no per-booking document collection** (no `booking_documents` table in any migration) for uploads or supplier documents. | Voucher/proforma functional + tenant checks: `tenant-404-booking.integration.test.ts:75-81`, routes L85-93. **NONE** for a documents list. |
+| 11 | "Tek rezervasyon ekranı … **notlar ve geçmişi** içerir" — notes and history on the same screen. | **S1-112** | **HISTORY BUILT, NOTES NOT BUILT.** History: single merged timeline `bookingDetail` L870-880 (`booking_status_history` UNION audited interventions, ordered). Notes: the **single scalar column** `bookings.operation_note` (L857; set at booking creation `web/app.js:bookingForm` L1676-1799 (note field L1713-1719)) — no notes table, no note history, not editable after creation on the detail screen. | S1-112a/S1-112b (row 7) cover history. **NONE** for notes. |
 | 12 | "Rezervasyonu devralma, manuel fiyat düzeltme, ceza affı ve tedarikçi değiştirme **kullanıcı bazlı açık müdahale yetkileri** gerektirir" — the four interventions need explicit per-user rights. | **S1-113** | **BUILT (enforcement).** `server/permissions.ts:canIntervene` L99-103 (fail-closed: operator role **and** an explicit `grants[action] === true`), `INTERVENTION_ACTIONS` L85, `INTERVENTION_SQL` L106 re-read per request; endpoint `POST /api/backoffice/bookings/:id/interventions` (`server/app.ts:1065`) → 403 `INTERVENTION_PERMISSION_REQUIRED` L1070-1071; grants table `078_booking_intervention_rights.sql:5-11`. **Hole:** nothing in `server/` ever INSERTs/UPDATEs that table — grants are DBA/test-fixture only (Step 1 fact 8). | `booking-intervention.integration.test.ts:92` (S1-113a refusal on all four actions). Grant-management itself: **NONE** (no route to manage it). |
-| 13 | "… ve **audit'e kaydedilir**" — every intervention is audited. | **S1-113** | **BUILT.** In-transaction audit writes `server/app.ts:1082-1109`: `booking.taken_over` / `.price_corrected` / `.penalty_waived` / `.supplier_changed`, each with actor + real before/after (L1079-1080 note: empty `before` would hide the previous holder). Money path is exact-minor: `moneyMinor` L1059 with `MONEY_RE` ≤2 decimals L1057. | `:119` S1-113b (all four actions audited with actor and before/after), `:192` S1-113b2 (two-decimal rejection, exact minor units). |
-| 14 | "… **gizli tedarikçi kimliği DMC'ye açılmaz**" — hidden supplier identity is never exposed to the DMC. | **S1-113** | **BUILT.** `server/app.ts:visibleBooking` L895-925: strips `supplier_agency_id`, `taken_over_by`, `penalty_waived_by` + `seller_legal_name`; on a marketplace sale also drops `contract_code`/`contract_name` when the hotel owner ≠ viewer's DMC; sanitises `before`/`after` inside history rows L905-913. Search never selects supplier columns (row 2). | `:240` S1-113c (DMC detail exposes no hidden supplier identity), S1-110b (search), S1-112b (history). |
+| 13 | "… ve **audit'e kaydedilir**" — every intervention is audited. | **S1-113** | **BUILT.** In-transaction audit writes `server/app.ts:1081-1102`: `booking.taken_over` / `.price_corrected` / `.penalty_waived` / `.supplier_changed`, each with actor + real before/after (L1079-1080 note: empty `before` would hide the previous holder). Money path is exact-minor: `moneyMinor` L1059 with `MONEY_RE` ≤2 decimals L1054. | `:119` S1-113b (all four actions audited with actor and before/after), `:192` S1-113b2 (two-decimal rejection, exact minor units). |
+| 14 | "… **gizli tedarikçi kimliği DMC'ye açılmaz**" — hidden supplier identity is never exposed to the DMC. | **S1-113** | **BUILT.** `server/app.ts:visibleBooking` L895-924: strips `supplier_agency_id`, `taken_over_by`, `penalty_waived_by` + `seller_legal_name`; on a marketplace sale also drops `contract_code`/`contract_name` when the hotel owner ≠ viewer's DMC; sanitises `before`/`after` inside history rows L904-913. Search never selects supplier columns (row 2). | `:240` S1-113c (DMC detail exposes no hidden supplier identity), S1-110b (search), S1-112b (history). |
 | 15 | Acceptance: "**yetkisiz müdahale reddi**" + cross-tenant refusal on the intervention route. | **S1-113** | **PARTIAL.** Permission refusal BUILT (row 12). Cross-tenant: the endpoint scopes the booking via `backofficeScope` L963-966 (`404 BOOKING_NOT_FOUND` for out-of-scope, L1077) — correct, but the intervention route is **not** in the tenant-404 sweep `tests/server/tenant-404-booking.integration.test.ts:85-93` (routes list covers agency booking routes only). | Sweep covers `GET/cancel/submit/voucher/proforma` agency routes (J16). **NONE** named S1-113 for cross-tenant intervention. |
 
 ### Row summary
@@ -268,8 +268,8 @@ there: `S1-110-DL1…DL4`, `S1-111-COL1`. **Jarvis-4 claims none of them.** Two 
 
 **UI NOT WIRED** (table row 7). `bookingDetail` builds one time-ordered `history` array: status rows from
 `booking_status_history` UNION the four audited interventions, `ORDER BY created_at, kind DESC`
-(`server/app.ts:870-881`). `visibleBooking` already strips `actor_id` and the supplier fields before a DMC
-sees it (`server/app.ts:905-913`). `web/app.js:bookingDetail` L671-806 never reads `b.history`: it renders
+(`server/app.ts:870-880`). `visibleBooking` already strips `actor_id` and the supplier fields before a DMC
+sees it (`server/app.ts:904-913`). `web/app.js:bookingDetail` L791-926 never reads `b.history`: it renders
 occupancy, guests and the price line, then stops. There is no "Geçmiş" heading and no row renderer, so the
 S1-112 history sentence is true only on the API.
 
@@ -304,7 +304,7 @@ Test: new `tests/e2e/booking-detail-history.e2e.mjs` (Playwright, reuses the log
 ### G7 — S1-112 (U5): a payment section built from the ledger that already exists
 
 **PARTIAL** (table row 8). The screen carries the price snapshot (`payment_currency`, `payment_amount`,
-`payment_eur_per_unit`, `bookingDetail` L884-889) and the rate plan's `payment_terms` (L858). The accounting
+`payment_eur_per_unit`, `bookingDetail` L884-888) and the rate plan's `payment_terms` (L858). The accounting
 side is already posted per booking: `ledger_entries.booking_id` (`050_finance_ledger.sql` L17, indexed L25),
 with the reversal written by the database trigger L106-108. But only `server/finance-routes.ts:38-60` reads
 it, as a book-wide list. No booking route and no panel render the entries for one booking. **No schema change
@@ -364,7 +364,7 @@ Build:
    - `penaltyType = 'percent'` → `round(total * penaltyValue / 100, 2)`;
    - `penaltyType = 'nights'` → sum of the first `min(penaltyValue, night count)` `booking_nights.night_total`
      rows (the nights the hotel keeps).
-   The helper follows the `moneyMinor` decimal-string path (`server/app.ts:1055-1061`); no float arithmetic.
+   The helper follows the `moneyMinor` decimal-string path (`server/app.ts:1059-1063`); no float arithmetic.
 3. Both cancel routes require `reason` (3-500 chars; 400 `CANCEL_REASON_REQUIRED`), pass it as the
    `transition` note, and set `cancel_fee` in the **same transaction** after a successful transition. On
    `PATCH /status`, the reason and fee apply only when `status === 'cancelled'`; the approve/reject paths keep
@@ -397,8 +397,10 @@ Test: new `tests/server/booking-cancellation.integration.test.ts`. Test ID **S1-
 
 **PARTIAL** (table row 10). The only booking documents are the generated PDFs, voucher and proforma
 (`server/app.ts:1138`, `:1228`), both already tenant-scoped and wired as buttons
-(`web/app.js:736-737`). There is no collection for supplier confirmations or other uploads: no
-`booking_documents` table in any migration, no upload route, no list route.
+(`web/app.js:857-858`). There is no collection for supplier confirmations or other uploads: no
+`booking_documents` table in any migration, no upload route, no list route. The merged base added
+`dmc_documents` (`081_dmc_documents.sql`, S1-043), but that is four fixed **onboarding** slots per agency
+with a `file_ref`, not per-booking rows and not stored bytes — do not reuse it here.
 
 Build:
 1. One table (one migration, shared with G8):
@@ -440,7 +442,7 @@ Test: new `tests/server/booking-documents.integration.test.ts`. Test ID **S1-112
 ### G10 — S1-112 (U5): notes — render the existing column, make it editable, keep the history
 
 **PARTIAL** (table row 11). `bookings.operation_note` exists and `bookingDetail` returns it (L857); it is set
-once at creation (`web/app.js:1593-1657`). The detail UI never renders it (`web/app.js:bookingDetail` L671-806
+once at creation (`web/app.js:bookingForm` L1676-1799 (note field L1713-1719)). The detail UI never renders it (`web/app.js:bookingDetail` L791-926
 has no `operation_note` reader), there is no edit route, and no note change reaches the timeline.
 
 Build:
@@ -451,8 +453,8 @@ Build:
    `UPDATE bookings SET operation_note = $2, updated_at = now() WHERE id = $1`, then
    `audit(..., 'booking.note_updated', 'booking', id, {before: {operation_note: old}, after: {operation_note:
    next}})`.
-3. Extend the history UNION in `bookingDetail` (L870-881) with `booking.note_updated`, so note edits appear in
-   the timeline. `visibleBooking` L905-913 already strips `actor_id` for a DMC, so the same sanitiser covers
+3. Extend the history UNION in `bookingDetail` (L870-880) with `booking.note_updated`, so note edits appear in
+   the timeline. `visibleBooking` L904-913 already strips `actor_id` for a DMC, so the same sanitiser covers
    this row.
 4. The agency route stays read-only in this gap: `operation_note` is returned, rendered in a "Notlar" card,
    and not editable by a DMC/sub-agency. A note edit by an operator is visible as an event, not as an author.
@@ -482,6 +484,10 @@ Test: new `tests/server/booking-note.integration.test.ts`. Test ID **S1-112g**.
 `INTERVENTION_SQL` L106 is re-read on every request. But nothing in `server/` ever writes
 `user_intervention_permissions` — grants are DBA/test-fixture only. The intervention route is also outside
 the cross-tenant sweep (`tests/server/tenant-404-booking.integration.test.ts:85-93` lists agency routes only).
+The J16 inventory's "Role-gate exclusions" note now states the same rule: operator-only `/api/backoffice/*`
+routes must be tested under an authorized role, not as tenant 404 candidates. The newer
+`tenant-404-sweep.integration.test.ts` covers only the three DMC subagency routes plus the operator documents
+read, so this route is in neither sweep.
 One correction to row 15: for platform roles `backofficeScope` is `true` (`server/app.ts:953`), so a granted
 operator can intervene on any tenant's booking by design; the 404 path on that route is a missing booking id,
 not a foreign tenant. A `master_agency` is in `...backoffice` but `canIntervene` refuses it before scope.
