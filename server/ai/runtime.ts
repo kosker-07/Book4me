@@ -10,7 +10,8 @@ export interface Agent { id: string; model: string; system: string; enabled: boo
 export interface RunStore {
   tokensUsedToday(agentId: string): Promise<number>;
   startRun(agentId: string, tenantId: string | null, trigger: string): Promise<string>;
-  addUsage(runId: string, input: number, output: number): Promise<void>;
+  // The model is the one this call actually used: the price depends on it, not on a global default.
+  addUsage(runId: string, input: number, output: number, model?: string): Promise<void>;
   finishRun(runId: string, status: RunStatus, error?: string): Promise<void>;
   audit(entry: { runId: string; agentId: string; tenantId: string | null; action: string; detail: Record<string, unknown> }): Promise<void>;
   enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
@@ -37,7 +38,7 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
       const reply = await model.complete({ model: agent.model, system: agent.system, messages, tools: specs, maxTokens: 2000 });
-      await store.addUsage(runId, reply.inputTokens, reply.outputTokens);
+      await store.addUsage(runId, reply.inputTokens, reply.outputTokens, agent.model);
       // Re-read today's total (it includes other runs of this agent) and stop before any tool runs once it is spent.
       used = await store.tokensUsedToday(agent.id);
       text = reply.content.filter((b): b is Extract<Block, { type: "text" }> => b.type === "text").map(b => b.text).join("\n");

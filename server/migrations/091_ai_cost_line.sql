@@ -1,4 +1,6 @@
--- AI operating cost and owner-only approvals (MA1).
+-- Migration 091 — AI operating cost and owner-only approvals (MA1, PR #322).
+-- Reservation (Claude, 20 Nov 2026): 088 is reserved for #309 (Hotelbeds); 089/090 stay free for the
+-- in-flight PRs ahead of this one. MA1 therefore takes 091, and its mutation id is M93.
 --  * ledger_entries.kind gains 'ai_cost': the Anthropic spend of every model call is booked on the operator's book
 --    (book_owner_id NULL), never on a DMC's book, so the owner can read one AI cost line.
 --  * ledger_lines.party_kind gains 'expense': a platform-level party kind, like platform_revenue, with no agency id.
