@@ -18,9 +18,9 @@ const scenarios = [
     name: "S1-010 operator departments",
     role: "system_admin",
     expected: [
-      "Product & Contracts", "Distribution & Pricing", "Reservations",
-      "Operations", "Flight", "Finance", "Commercial", "HR", "Integrations",
-      "Reports", "Management",
+      "Dashboard", "Management", "Reservations", "Product & Contracts",
+      "Distribution & Pricing", "Finance", "Commercial", "Operations",
+      "Flight", "Integrations", "Reports", "HR",
     ],
   },
   {
@@ -124,7 +124,9 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         await t.test("operator navigates to hotels from Product & Contracts", async () => {
           assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
           const management = page.getByTestId("nav-department-management");
-          assert.equal(await management.getByTestId("nav-dashboard").isVisible(), true);
+          assert.equal(await management.getByTestId("nav-dashboard").count(), 0);
+          const panel = page.locator("#navItems > [data-testid=nav-dashboard]");
+          assert.equal(await panel.getAttribute("aria-current"), "page");
           const product = page.getByTestId("nav-department-product-contracts");
           const hotels = product.getByTestId("nav-hotels");
           assert.equal(await hotels.isVisible(), false);

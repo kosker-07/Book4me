@@ -122,17 +122,18 @@ const navAdmin = [
   ["soon-brand", "Platform markası · Yakında"],
 ];
 const operatorDepartments = [
+  ["dashboard", "Panel"],
+  ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
+  ["reservations", "Reservations", ["bookings", "search"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution", "markets"]],
-  ["reservations", "Reservations", ["bookings", "search"]],
-  ["operations", "Operations", ["soon-transfer", "soon-tour"]],
-  ["soon-flight", "Flight"],
   ["finance", "Finance", ["finance", "currencies"]],
   ["commercial", "Commercial", ["agencies"]],
-  ["soon-hr", "HR"],
+  ["operations", "Operations", ["soon-transfer", "soon-tour"]],
+  ["soon-flight", "Flight"],
   ["integrations", "Integrations"],
   ["reports", "Reports"],
-  ["management", "Management", ["dashboard", "agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
+  ["soon-hr", "HR"],
 ];
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
@@ -546,7 +547,8 @@ function nav() {
 
   for (const [id, label, routes] of groups) {
     if (!routes) {
-      root.append(navButton(id, navLabel("department." + id, label)));
+      const labelKey = id === "dashboard" && isOperator() ? id : "department." + id;
+      root.append(navButton(id, navLabel(labelKey, label)));
       continue;
     }
     const testid = "nav-department-" + id;
