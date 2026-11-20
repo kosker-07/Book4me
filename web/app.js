@@ -1331,7 +1331,11 @@ function packagesPanel() {
   const note = document.createElement("p");
   note.className = "small";
   function renderRooms() {
-    list.replaceChildren();
+    // A focused child-count input can dispatch blur/change while being removed.
+    // Move focus outside the room subtree before clearing it, and avoid
+    // replaceChildren's re-entrant removal path in Chromium.
+    if (list.contains(document.activeElement)) add.focus({ preventScroll: true });
+    list.textContent = "";
     rooms.forEach((room, index) => {
       if (!Array.isArray(room.ages)) room.ages = [];
       const row = document.createElement("div");
