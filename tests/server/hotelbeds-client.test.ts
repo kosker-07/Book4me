@@ -11,7 +11,8 @@ function recorder(handler: (call: Call) => Response | Promise<Response>) {
   return { calls, fetch };
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const client = (fetch: any) => createHotelbedsClient({ apiKey: KEY, secret: SECRET, fetch, now: () => NOW });
+// The injected clock is milliseconds; NOW is the expected unix-seconds value.
+const client = (fetch: any) => createHotelbedsClient({ apiKey: KEY, secret: SECRET, fetch, now: () => NOW * 1000 });
 const holder = { name: "P", surname: "Q" }, guest = { name: "R", surname: "S" };
 
 test("S4-024 signature is sha256 hex of key+secret+unix seconds at a fixed clock", async () => {
@@ -67,7 +68,7 @@ test("S4-026 BOOKABLE skips CheckRate; a failed CheckRate never books", async ()
 test("S4-027 rateKey is stored and sent byte-identical", async () => {
   const rateKey = "20190615|20190616|W|75|2035|DBL.ST|RO||1~2~0||N@01~A2~1~0~0~0~0~0";
   const { calls, fetch } = recorder((call) => call.url.includes("/checkrates")
-    ? json({ hotel: { rooms: [{ rates: [{ rateKey, rateType: "RECHECK" }] }] } })
+    ? json({ hotel: { rooms: [{ rates: [{ rateKey, rateType: "BOOKABLE" }] }] } })
     : json({ booking: { reference: "B-3", clientReference: "CR-3", status: "CONFIRMED" } }));
   await client(fetch).book({ rateKey, rateType: "RECHECK", clientReference: "CR-3", holder, guests: [guest] });
   const check = calls.find((c) => c.url.includes("/checkrates"))!;
