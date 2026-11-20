@@ -457,6 +457,19 @@ const decideDocument = (action: "approve" | "reject") => h(async (req, res) => {
 onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/approve", authenticate, roles("system_admin"), decideDocument("approve"));
 onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/reject", authenticate, roles("system_admin"), decideDocument("reject"));
 
+// Read-only view of the four slots for the operator onboarding screen (U5a, S1-043r).
+// Types without a row are simply absent; the UI renders them as not uploaded.
+onboardingRouter.get("/api/operator/dmcs/:id/documents", authenticate, roles("system_admin"), h(async (req, res) => {
+  const agencyId = String(req.params.id);
+  if (!UUID_RE.test(agencyId)) throw httpError(404, "NOT_FOUND");
+  const dmc = await pool.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+  if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+
+  const r = await pool.query("SELECT * FROM dmc_documents WHERE agency_id=$1", [agencyId]);
+  const slot = (type: string) => DOCUMENT_TYPES.indexOf(type as any);
+  res.json(r.rows.map(documentJson).sort((a, b) => slot(a.type) - slot(b.type)));
+}));
+
 // ---------------------------------------------------------------------------
 // C2b (S1-030): the operator sets the DMC credit line — limit, currency and payment due days.
 //
