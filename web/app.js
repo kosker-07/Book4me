@@ -1314,8 +1314,8 @@ function packagesPanel() {
     add.disabled = maxed;
     const adults=rooms.reduce((sum,r)=>sum+r.adults,0);
     const children=rooms.reduce((sum,r)=>sum+r.ages.length,0);
-    guestLabel.textContent="Misafirler & Oda · "+rooms.length+" oda · "+adults+" yetişkin · "+children+" çocuk";
-    note.textContent = maxed ? "En fazla 5 oda." : "";
+    guestLabel.textContent="Misafirler & Oda";
+    note.textContent = rooms.length+" oda · "+adults+" yetişkin · "+children+" çocuk"+(maxed ? " · En fazla 5 oda." : "");
   }
   add.addEventListener("click", () => {
     if (rooms.length >= 5) return;
