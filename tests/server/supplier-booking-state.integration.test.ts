@@ -138,7 +138,7 @@ test("timeout keeps SUPPLIER_UNKNOWN without a resend; recovery confirms and sto
   // A late success after the deadline must not overwrite the unknown state.
   await new Promise(r => setTimeout(r, 300));
   assert.equal((await pool.query("SELECT state FROM supplier_bookings WHERE booking_id = $1", [bookingId])).rows[0].state, "SUPPLIER_UNKNOWN");
-  assert.equal(await reservedFor(rp), 1, "the booking still holds its allotment while the outcome is unknown");
+  assert.equal(await reservedFor(rp), 2, "the booking still holds its allotment (1 room on each of 2 nights)");
 
   // Recovery finds the booking by our client reference and confirms it.
   const recovery = mockAdapter({ findBy: async ref => ({ supplierRef: ref === row.client_reference ? "SUPPLIER-OK-1" : "WRONG" }) });
@@ -149,7 +149,7 @@ test("timeout keeps SUPPLIER_UNKNOWN without a resend; recovery confirms and sto
   assert.equal(recovery.calls.book, 0, "recovery never resends a booking");
   assert.deepEqual(recovery.calls.lookups, [row.client_reference]);
   assert.equal((await pool.query("SELECT status FROM bookings WHERE id = $1", [bookingId])).rows[0].status, "pending");
-  assert.equal(await reservedFor(rp), 1);
+  assert.equal(await reservedFor(rp), 2, "the confirmed booking still holds 1 room on each night");
 
   // Three references are stored; only ours and the customer's reach the buyer.
   const three = (await pool.query("SELECT client_reference, customer_ref, supplier_ref FROM supplier_bookings WHERE booking_id = $1", [bookingId])).rows[0];
@@ -181,7 +181,7 @@ test("recovery that finds nothing after the 15 minute window fails the booking o
   const pending = await submitSupplierBooking(pool, { bookingId, supplierCode: "mock", customerRef: "ACME-PO-78", adapter, timeoutMs: 30 });
   assert.equal(pending.state, "SUPPLIER_UNKNOWN");
   assert.ok((await openExposure(sub)) > 0, "the pending booking counts towards credit exposure");
-  assert.equal(await reservedFor(rp), 1);
+  assert.equal(await reservedFor(rp), 2, "1 room on each of the 2 nights is reserved");
   // Inside the window the row waits.
   await recoverSupplierBookings(pool, { adapters: { mock: mockAdapter() }, now: new Date(Date.now() + 60_000) });
   assert.equal((await pool.query("SELECT state FROM supplier_bookings WHERE booking_id = $1", [bookingId])).rows[0].state, "SUPPLIER_UNKNOWN");
