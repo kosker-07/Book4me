@@ -792,14 +792,64 @@ function metric(label, value) {
     node("div", value, "metric"),
   ]);
 }
+function columnPicker(list, table, columns) {
+  const user = session.user;
+  const storageKey = user?.id
+    ? "bed4book.columns." + JSON.stringify([user.agencyId, user.id, list])
+    : null;
+  let hidden = new Set();
+  if (storageKey) {
+    try {
+      const stored = JSON.parse(localStorage.getItem(storageKey));
+      if (Array.isArray(stored)) hidden = new Set(stored);
+    } catch {
+      // Keep the default columns when storage is unavailable.
+    }
+  }
+
+  const rows = Array.from(table.rows, (row) => [row, Array.from(row.cells)]);
+  const render = () => {
+    for (const [row, cells] of rows) {
+      row.replaceChildren(...cells.filter((_, index) => !hidden.has(columns[index])));
+    }
+  };
+  const picker = el("details", { cls: "column-picker" }, [
+    node("summary", t("columns.choose")),
+  ]);
+  for (const key of columns) {
+    picker.append(el("label", {}, [
+      el("input", {
+        type: "checkbox",
+        checked: !hidden.has(key),
+        onChange: ({ target }) => {
+          if (target.checked) hidden.delete(key);
+          else hidden.add(key);
+          if (storageKey) {
+            try {
+              localStorage.setItem(storageKey, JSON.stringify([...hidden]));
+            } catch {
+              // Keep the current selection in this view.
+            }
+          }
+          render();
+        },
+      }),
+      node("span", t("columns." + key)),
+    ]));
+  }
+  render();
+  return picker;
+}
+
 async function bookings() {
   const data = await api(bookingBase());
   bookingRows = Array.isArray(data.items) ? data.items : [];
   const list = el("div", { cls: "scroll" }),
     table = el("table", { cls: "list" }),
     head = el("tr");
-  for (const x of ["Rezervasyon", "Otel", "Tarih", "Durum", "Toplam", ""])
-    head.append(node("th", x));
+  const columns = ["booking", "hotel", "date", "status", "total", "actions"];
+  for (const key of columns)
+    head.append(node("th", key === "actions" ? "" : t("columns." + key)));
   table.append(head);
   for (const b of bookingRows) {
     const tr = el("tr", { testid: "booking-row" });
@@ -823,7 +873,7 @@ async function bookings() {
     card(
       "Rezervasyon kayıtları",
       bookingRows.length
-        ? list
+        ? wrap(columnPicker("bookings", table, columns), list)
         : node("div", "Henüz rezervasyon yok.", "empty"),
     ),
   );
@@ -1928,17 +1978,10 @@ async function hotels() {
   const list = el("div", { cls: "scroll" }),
     table = el("table", { cls: "list" }),
     head = el("tr");
-  for (const x of [
-    "Otel",
-    "Konum",
-    "Durum",
-    "Odalar",
-    "Fiyat planları",
-    "Yayınlar",
-    "Sahip acente",
-    "İşlem",
-  ])
-    head.append(node("th", x));
+  const columns = [
+    "hotel", "location", "status", "rooms", "ratePlans", "publications", "owner", "actions",
+  ];
+  for (const key of columns) head.append(node("th", t("columns." + key)));
   table.append(head);
   for (const h of items) {
     const tr = el("tr", { testid: "hotel-row-" + h.id });
@@ -2007,7 +2050,9 @@ async function hotels() {
     table.append(tr);
   }
   list.append(table);
-  view().append(card("Oteller (" + items.length + ")", list));
+  view().append(card("Oteller (" + items.length + ")",
+    wrap(columnPicker("hotels", table, columns), list),
+  ));
   if (
     ["system_admin", "back_office", "master_agency"].includes(
       session.user?.role,
