@@ -33,6 +33,8 @@ import { ownerAssistantRouter } from "./ai/owner-routes";
 import { onboardingRouter } from "./onboarding-routes";
 import { currentHotelbedsClient, hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
 import { HOTELBEDS_SEARCH_TIMEOUT_MS, searchHotelbedsOffers, type SupplierOfferView } from "./suppliers/hotelbeds/search";
+import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
+import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
@@ -200,6 +202,7 @@ app.use(mailRouter);
 app.use(ownerAssistantRouter);
 app.use(onboardingRouter);
 app.use(hotelbedsSmokeRouter);
+app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
@@ -1353,6 +1356,7 @@ if (require.main === module) {
     startOwnerDigestWorker();
     startAiWorker();
     startReminderWorker(pool);
+    startHotelbedsTestBookingWorker();
   });
 }
 export default app;
