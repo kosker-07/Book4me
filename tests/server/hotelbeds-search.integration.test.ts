@@ -446,3 +446,74 @@ test("S4-016-14 a malformed operator agencyId scope is a 400 VALIDATION_FAILED, 
   }
   assert.equal(calls.length, 0, "a rejected scope never reaches the supplier");
 });
+
+// Tech lead REJECTED 7fe532c2 (PR #309, 23:58 TRT): two defects in the supplier path.
+// 1. Hotelbeds NRF rates carry a cancellation policy, so a has-policy check alone offers them.
+test("S4-016-21 an NRF rate with a cancellation policy is never offered; a NOR rate with the same policy is", { skip }, async () => {
+  const policy = { cancelPolicy: [{ from: "2020-01-01T00:00:00", amount: "200.00", currency: "EUR" }] };
+  installMock(async () => availabilityPayload([
+    supplierRate({ rateKey: "NRF-KEY", rateClass: "NRF", cancellationPolicies: policy }),
+    supplierRate({ rateKey: "NOR-KEY", rateClass: "NOR", cancellationPolicies: policy }),
+  ]));
+  const r = await request("POST", PATH, operator, searchBody({ agencyId: scopeId(), supplier_test: "hotelbeds" }));
+  assert.equal(r.status, 200, r.raw);
+  const offers = supplierOffers(r.body);
+  assert.equal(offers.length, 1, JSON.stringify(r.body.results));
+  const checked = verifyQuote(offers[0].quoteId, process.env.SESSION_SECRET!);
+  assert.equal(checked.quote.rateKey, "NOR-KEY", "the NRF rate is refused even though it carries a policy");
+});
+
+// 2. A child must reach the supplier as a paxes entry with type CH and the age, not as a bare count.
+const recordingClient = async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetchMock = async (url: any, init: any) => {
+    calls.push({ url: String(url), init });
+    return new Response(JSON.stringify(availabilityPayload([supplierRate()])), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  };
+  const { createHotelbedsClient } = await import("../../server/suppliers/hotelbeds/client");
+  setHotelbedsClientForTests(() => createHotelbedsClient({ apiKey: "key", secret: "secret", fetch: fetchMock }) as any);
+  return calls;
+};
+
+const wireBody = (call: { init: RequestInit }) => JSON.parse(String(call.init.body));
+
+test("S4-016-22 a child traveller is sent as a paxes entry with type CH and its age", { skip }, async () => {
+  const calls = await recordingClient();
+  const r = await request("POST", PATH, operator, searchBody({
+    agencyId: scopeId(), supplier_test: "hotelbeds",
+    adults: 2, children: 1, childAges: [7], roomOccupancies: [{ adults: 2, children: 1, childAges: [7] }],
+  }));
+  assert.equal(r.status, 200, r.raw);
+  assert.equal(calls.length, 1, "one availability call");
+  const occupancy = wireBody(calls[0]!).occupancies?.[0];
+  assert.ok(occupancy, JSON.stringify(wireBody(calls[0]!)));
+  assert.equal(occupancy.adults, 2);
+  const paxes: any[] = occupancy.paxes ?? [];
+  assert.deepEqual(paxes.filter((pax) => pax.type === "CH"), [{ type: "CH", age: 7 }],
+    "the child is sent with type CH and age 7: " + JSON.stringify(occupancy));
+  assert.equal(paxes.filter((pax) => pax.type === "AD").length, 2, "both adults are sent");
+  assert.equal(supplierOffers(r.body).length, 1, "the supplier answer is used, not silently skipped");
+});
+
+test("S4-016-23 rooms > 1: guests are sent per room from roomOccupancies, never as one wrong occupancy", { skip }, async () => {
+  const calls = await recordingClient();
+  const r = await request("POST", PATH, operator, searchBody({
+    agencyId: scopeId(), supplier_test: "hotelbeds",
+    rooms: 2, adults: 3, children: 1, childAges: [4],
+    roomOccupancies: [{ adults: 2, children: 0, childAges: [] }, { adults: 1, children: 1, childAges: [4] }],
+  }));
+  assert.equal(r.status, 200, r.raw);
+  if (!calls.length) {
+    assert.equal(supplierOffers(r.body).length, 0, "skipping the supplier part means no supplier rows");
+    return;
+  }
+  const occupancies: any[] = wireBody(calls[0]!).occupancies ?? [];
+  assert.equal(occupancies.length, 2, "one occupancy per room, never a single merged one: " + JSON.stringify(wireBody(calls[0]!)));
+  assert.equal(occupancies[0].adults, 2);
+  assert.equal(occupancies[0].children ?? 0, 0);
+  assert.equal(occupancies[1].adults, 1);
+  assert.deepEqual((occupancies[1].paxes ?? []).filter((pax: any) => pax.type === "CH"), [{ type: "CH", age: 4 }],
+    "the second room keeps its child and age: " + JSON.stringify(occupancies[1]));
+});
