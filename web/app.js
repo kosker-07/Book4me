@@ -1261,10 +1261,42 @@ function packagesPanel() {
   function renderRooms() {
     list.replaceChildren();
     rooms.forEach((room, index) => {
+      if (!Array.isArray(room.ages)) room.ages = [];
       const row = document.createElement("div");
       row.className = "room-row";
       row.dataset.testid = "room-row";
       row.append(node("span", "Oda " + (index + 1)));
+      const numberField = (caption, value, min, max, callback) => {
+        const wrapper = document.createElement("label");
+        wrapper.textContent = caption;
+        const input = document.createElement("input");
+        input.type = "number"; input.min = String(min); input.max = String(max);
+        input.value = String(value); input.required = true;
+        input.addEventListener("change", () => {
+          const n = Number(input.value);
+          if (!Number.isInteger(n) || n < min || n > max) return;
+          callback(n);
+        });
+        wrapper.append(input);
+        return wrapper;
+      };
+      row.append(numberField("Yetişkin", room.adults, 1, 10, n => {room.adults=n; renderRooms();}));
+      row.append(numberField("Çocuk", room.ages.length, 0, 9, n => {
+        room.ages = Array.from({length:n},(_,i)=>room.ages[i] ?? null);
+        renderRooms();
+      }));
+      room.ages.forEach((age,i)=>{
+        const wrapper=document.createElement("label");
+        wrapper.textContent="Çocuk "+(i+1)+" yaşı";
+        const select=document.createElement("select");
+        select.name="pkg-room-"+index+"-age-"+i;
+        select.required=true;
+        select.append(new Option("Yaş seçin",""));
+        for(let n=0;n<=17;n++)select.append(new Option(String(n),String(n)));
+        select.value=age===null?"":String(age);
+        select.addEventListener("change",()=>{room.ages[i]=select.value===""?null:Number(select.value);});
+        wrapper.append(select);row.append(wrapper);
+      });
       if (rooms.length > 1) {
         const remove = document.createElement("button");
         remove.type = "button";
@@ -1280,11 +1312,14 @@ function packagesPanel() {
     });
     const maxed = rooms.length >= 5;
     add.disabled = maxed;
+    const adults=rooms.reduce((sum,r)=>sum+r.adults,0);
+    const children=rooms.reduce((sum,r)=>sum+r.ages.length,0);
+    guestLabel.textContent="Misafirler & Oda · "+rooms.length+" oda · "+adults+" yetişkin · "+children+" çocuk";
     note.textContent = maxed ? "En fazla 5 oda." : "";
   }
   add.addEventListener("click", () => {
     if (rooms.length >= 5) return;
-    rooms.push({ adults: 2 });
+    rooms.push({ adults: 2, ages: [] });
     renderRooms();
   });
   guests.append(guestLabel, list, add, note);
