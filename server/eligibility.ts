@@ -50,8 +50,14 @@ export function evaluateNationality(rules: readonly NationalityRule[], nationali
 
 export interface ContractEligibility { eligible: boolean; matches: NationalityMatch[] }
 
+/** Invocation counter for the SEARCH-PERF guard (SP-T2): one call per candidate row today, one per contract
+ *  after memoisation. Exposed so a test can prove the fan-out without mocking module resolution. */
+export const contractEvaluationCount = { value: 0 };
+export const resetContractEvaluationCount = () => { contractEvaluationCount.value = 0; };
+
 /** Every nationality must be eligible. Duplicate nationalities are evaluated once per guest (same result). */
 export function evaluateContract(rules: readonly NationalityRule[], nationalities: readonly string[]): ContractEligibility {
+  contractEvaluationCount.value += 1;
   const matches = nationalities.map(n => evaluateNationality(rules, n));
   return { eligible: matches.length > 0 && matches.every(m => m.eligible), matches };
 }
