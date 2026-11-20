@@ -112,4 +112,24 @@ Spec sentences verbatim from § S1.11 (L129-133); one row per clause. Line numbe
 | S1-113 | PARTIAL | fail-closed RBAC + audit + masking, 4 tests | no grant/revoke route or UI (row 12), intervention route missing from tenant sweep (row 15) |
 | S1-114 | SEE R4 | `docs/analysis/R4_dashboard_csv.md` (merged) | nothing new here |
 
-Step 3 (gaps G1…Gn with Given/When/Then, build order, questions for tech lead) follows in a later run.
+## Step 3 — gap list for the workers (what to build, with Given/When/Then)
+
+Analysis only. Nothing below is written yet. Each block names the gap, the smallest shape that closes it,
+and the test that proves it. Test naming follows the existing `S1-1NN <letter> <sentence>` convention so
+`tests/ci/ci3-baseline.json` (a mutation list: `id`/`what`/`expect`/`tests`/`edits`) can name them.
+
+**Ownership boundary.** `docs/BED4BOOK_IS_PLANI.md:22,24` splits S1.11 across three work items:
+**U4** = S1-110 + S1-111 (bell, search, My Work, saved filters, column choice, deep links),
+**U5** = S1-112 (single booking screen), **U6/R4** = S1-114 (dashboard + CSV). Gaps below are labelled with
+the item that owns them so no test ID gets claimed twice. **S1-114 has no gap here** — it is fully covered
+by G1…G7 of `docs/analysis/R4_dashboard_csv.md` (merged, PR #216); this doc only points at it.
+
+**Migration note (do not pick numbers).** Highest file in `server/migrations/` at writing:
+`080_dmc_signatures.sql`. Per `docs/analysis/O5_admin_gate.md:344`, migration **084** / M-ID **M79** is
+reserved by O5 and the next free slot is **085 / M83**. `server/migrate.ts` applies `*.sql` in file-name
+order, once each, SHA-pinned, so numbering gaps are normal and harmless. **G1, G5, G6, G10 and G11 need no
+schema change.** G2, G3, G4, G7, G8 and G9 each want a new table or column — take whatever slots Claude
+assigns, and prefer one migration per table over one per gap (G3 and G4 can share a user-preferences
+migration; G8 and G9 are two tables but can ship as one file).
+
+### G1 — S1-110 (U4): wire the header search box to `/api/search`
