@@ -1744,7 +1744,14 @@ function search() {
     fields, roomDetails, natDetails, submit,
   ]);
   form.classList.add("hotel-compact-form");
-  form.append(compactBar, stayInfo, count);
+  form.append(compactBar);
+  if (isOperator()) {
+    form.append(el("label", { cls: "hotelbeds-test-toggle" }, [
+      el("input", { type: "checkbox", name: "supplier_test", value: "hotelbeds" }),
+      node("span", t("hotelbeds.searchToggle")),
+    ]));
+  }
+  form.append(stayInfo, count);
   const originalUpdate = update;
   // Summaries reflect the actual search state and remain accessible via details.
   const syncSummaries = () => {
@@ -1802,6 +1809,9 @@ function search() {
         .slice(0, 100),
       limit: 50,
       page: 1,
+      ...(isOperator() && f.get("supplier_test") === "hotelbeds"
+        ? { supplier_test: "hotelbeds" }
+        : {}),
     };
     const result = $("searchResults");
     result.replaceChildren(
@@ -2007,6 +2017,9 @@ if (searchPagination?.hasMore)
         node("p", "İptal koşulu: " + policy(o.cancellationPolicy)),
         node("p", "Ödeme koşulu: " + policy(o.paymentTerms)),
       ]);
+      if (isOperator() && searchRequest.supplier_test === "hotelbeds" && o.source === "supplier") {
+        details.prepend(node("span", "TEST", "chip"));
+      }
       const price = el("div", {}, [
         node("div", money(o.total, o.currency), "price"),
         node(
