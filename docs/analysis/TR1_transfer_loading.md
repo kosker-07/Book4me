@@ -267,4 +267,221 @@ Step 1 QUESTIONS 1–4 stay open. Step 2 adds:
   or `dmc_contracts.services` (079, the signed contract)? If both, which wins on disagreement?
 - **QUESTION 12:** Is cancellation type per contract (as modelled) or per product/route?
 
-## Step 3 — Given/When/Then test spec and build order (pending)
+## Step 3 — Given/When/Then test spec and build order for Jarvis-4
+
+Analysis only. Nothing below is written. Each block names one gap, the smallest shape that closes it,
+and the tests that prove it. **Tests come first**: on today's base every request below answers 404
+(no transfer route exists), so the suite fails before the code is written and passes when the gap closes.
+
+**Test files.**
+
+- `tests/server/transfer-excel.test.ts` — unit, no DB. Mirrors `contract-excel.test.ts`: builds a
+  workbook in memory with the `member()` helper already in that file, then calls the reader and the
+  planner. Same `node:test` + `node:assert/strict` style.
+- `tests/server/transfer-contract.integration.test.ts` — HTTP + DB. Mirrors
+  `contract-import.integration.test.ts`: same `before/after/beforeEach`, same `call()` helper.
+  `TRUNCATE` gains `transfer_contracts, transfer_products, dmc_contracts`. The `World` gains
+  `contract_services` and a `dmc_contracts.services` seed per DMC.
+
+Test names follow the existing `S1-0NN <letter> <sentence>` convention (`S1-200 a …` … `S1-203 f …`)
+so a name list stays greppable for `tests/ci/ci3-baseline.json`. About 30 names: G1 6, G2 10, G3 6, G4 9.
+
+**Migration note.** Every schema sketch in step 2 needs a migration. Number and M-ID are **TBD by
+Claude** — not reserved here. No M-ID is claimed. The seed data the tests need already exists:
+`agencies.contract_services` (073) and `dmc_contracts.services` (079).
+
+**Two hazards the tests must pin down, not paper over.**
+
+1. **Case mismatch between the two scope sources.** `agencies.contract_services` stores lowercase
+   (`'hotel'`, `'transfer'`, 073); `dmc_contracts.services` stores capitalised (`'Hotel'`,
+   `'Transfer'`, 079). A naive `services.includes('transfer')` against 079 is always false, so a
+   transfer-only DMC would be wrongly refused. The gate must normalise case on both sides, and each
+   test seeds each table in its own spelling.
+2. **Preview does write one row.** The hotel preview already inserts into `contract_imports`. So
+   "preview writes nothing" means "nothing sellable": after a preview, `transfer_contracts` and
+   `transfer_products` are empty. The `contract_imports` row is expected and is not a leak.
+
+### G1 — S1-200: form entry, 400 on a missing field, nothing written
+
+**NOT BUILT.** No transfer route exists on base.
+
+Build:
+1. Pure `validateTransferContract(body)` in `server/validation.ts`, sibling of `validateRatePlanTerms`:
+   returns `false` and fills `{field: code}`. Rules from the spec only — `code`, `name`, `currency`
+   (an active row in `currencies`), `cancellationType ∈ {no_show, cancellable,
+   partially_cancellable}`, at least one product; each product needs `from`, `to`, `vehicleType`,
+   `capacity` (1..100), `priceMinor ≥ 0`, `validFrom ≤ validTo`.
+2. `POST /api/admin/transfers/contracts`: validate first, then the scope gate (G4), then one
+   `withTransaction` that inserts the contract and every product. A validation failure must be thrown
+   before any `INSERT`, so "nothing written" holds by construction, not by rollback alone.
+3. `audit(…, "transfer_contract.created", …)` inside the same transaction, with the product count.
+
+```
+Given DMC A with Transfer scope and a master_agency token of A
+ When it posts /api/admin/transfers/contracts with code, name, currency EUR,
+      cancellationType "no_show" and two products
+ Then 201, exactly one transfer_contracts row status draft and exactly two transfer_products rows
+  And one audit row action transfer_contract.created in the same transaction
+Given the same request with "currency" removed
+ Then 400 INVALID_TRANSFER_CONTRACT with fields.currency
+  And count(transfer_contracts) and count(transfer_products) are both unchanged
+Given cancellationType "flexible" (not one of the three spec values)
+ Then 400 and nothing written
+Given the second product has capacity 0
+ Then 400 and neither the contract row nor the first product exists
+Given (owner_agency_id, code) already exists
+ Then 409 TRANSFER_CONTRACT_DUPLICATE and no product rows from this request
+Given validFrom 2027-05-01 and validTo 2027-04-01
+ Then 400 and nothing written
+```
+
+### G2 — S1-201: Excel import, valid rows load, invalid rows listed and not published
+
+**NOT BUILT.** The reader and planner are hotel-shaped (step 2.4).
+
+Build:
+1. `server/contract-import/transfer-reader.ts` — `readTransferGridPreview(file)` returning
+   `{ rows, skipped, warnings }`. Share the zip walk (`entries`, `parseSheets`, `texts`, `attr`) by
+   exporting it from `grid-reader.ts`; do not fork the decompression caps.
+2. `server/contract-import/transfer-plan.ts` — `planTransfers(rows)` returning contracts with
+   products plus `errors` and `warnings`, and `transferRowCount()`. Reuse `MAX_ROWS_PER_IMPORT`.
+   `MAX_NIGHTS_PER_RANGE` (`plan.ts:6`, 731) is a nightly rule and must not be applied to a transfer.
+3. `POST /api/transfers/import/preview` and `POST /api/transfers/import/:id/confirm`, twins of
+   `contractImportRouter`, filtered by `kind = 'transfer'`. `ownerFor()` and `scope()` move to a shared
+   module (step 2.5) so the two pipelines cannot drift.
+
+```
+Given a workbook with 3 valid route rows and 1 row whose "to" is empty
+ When the DMC posts it to /api/transfers/import/preview
+ Then 201 with importId, sha256, three planned products
+  And skipped[] holds {sheet, row, code, message} for the bad row
+  And transfer_contracts and transfer_products are still empty
+Given every planned index is selected
+ When the DMC posts /api/transfers/import/:id/confirm with a valid cancellationType
+ Then 200 and exactly three transfer_products rows
+  And no product exists for the invalid row's (from_point, to_point, vehicle_type)
+Given the same import is confirmed again
+ Then 409 ALREADY_CONFIRMED and no extra rows
+Given the same bytes are uploaded again after a confirmed import
+ Then 409 DUPLICATE_IMPORT with importId
+  And the same bytes uploaded as a hotel import answer 201
+      (the kind column keeps the two pipelines independent — step 2.3)
+Given the upload is not a zip
+ Then 422 INVALID_XLSX and nothing written
+Given no bytes at all
+ Then 400 FILE_REQUIRED
+Given the workbook has no transfer sheet
+ Then 422 NO_TRANSFERS_FOUND and the skipped list says why
+Given a plan above MAX_ROWS_PER_IMPORT (300 000)
+ Then 413 TOO_MANY_ROWS
+Given the confirm insert hits a unique-key clash on the second product
+ Then the whole confirm rolls back: zero products from this import, status still preview
+Given the same bytes are previewed twice
+ Then both previews are identical (the reader is deterministic; no AI on this path)
+```
+
+### G3 — S1-202: cancellation type and validity applied as the loader entered them
+
+**NOT BUILT.** There is no transfer cancellation column and no product validity window on the server.
+
+Build:
+1. The confirm body carries `cancellationType` and an optional `cancellationPolicy` object. Validate
+   with the same pure helper as G1; store verbatim in `transfer_contracts` (step 2.1).
+2. Product `valid_from`/`valid_to` come from the accepted row, never from the contract envelope and
+   never from `now()`.
+
+```
+Given cancellationType "no_show" and no policy body
+ When the confirm succeeds
+ Then the contract's cancellation_type is "no_show" and cancellation_policy is '{}'
+Given cancellationType "partially_cancellable" with {deadlineHours: 48, penaltyPercent: 50}
+ Then cancellation_policy equals that object exactly — no default filled in, no rounding
+Given a row with validFrom 2026-12-01 and validTo 2026-12-31
+ Then transfer_products.valid_from/valid_to equal those dates and nothing widens them
+Given two rows for the same (from, to, vehicle) with different windows
+ Then two product rows exist, one is not overwritten
+Given the confirm body has no cancellationType
+ Then 400 INVALID_TRANSFER_TERMS with fields.cancellationType and nothing written
+Given the same contract is re-imported with a different cancellationType
+ Then the assertion follows QUESTION 12 (new version vs in-place update) — TBD(Q12), not written yet
+```
+
+### G4 — S1-203: no Transfer scope → refused; another DMC's transfer → 404
+
+**PARTIAL, no call site.** `effectivePermission("transfer", …)` already returns false when
+`contractServices` lacks `transfer` (`server/permissions.ts:24`) and
+`tests/server/f1-permissions.test.ts:8` already seeds `["hotel","transfer"]`. No transfer route calls
+it. The 404 pattern is `ownedHotel()` in `server/admin-routes.ts`.
+
+Build:
+1. One helper `transferScope(req)` (or `assertTransferScope`) that reads **one** decided source
+   (QUESTION 11), normalises case, and throws `403 TRANSFER_SCOPE_MISSING`. Called from every write
+   route: form create, preview, confirm, publish. Not from reads of already-published data.
+2. `ownedTransfer(pool, req, TRANSFER_SQL, id)` shaped like `ownedHotel`: a foreign row fails the
+   same lookup as a missing row. Use it on GET/PATCH/publish and on the confirm import lookup.
+
+```
+Given DMC A whose scope has hotel but not transfer (both sources agree)
+ When a master_agency token of A posts a transfer contract, a preview, a confirm or a publish
+ Then 403 TRANSFER_SCOPE_MISSING and every table is unchanged
+Given a DMC whose scope has transfer in both sources
+ Then the same four calls pass the gate and answer as G1–G3 describe
+Given the two sources disagree (transfer in one, not the other)
+ Then the result is the QUESTION 11 decision — TBD(Q11), one test after the answer
+Given DMC B and a contract that belongs to DMC A
+ When a master_agency token of B calls GET, PATCH or publish /api/admin/transfers/contracts/:id_A
+ Then 404 TRANSFER_CONTRACT_NOT_FOUND, never 403, and no row changes
+Given B posts confirm with A's import id
+ Then 404 IMPORT_NOT_FOUND
+Given a sub_agency token of A
+ Then 403 on all transfer write routes (they stay `managers`-only, like the hotel twins)
+Given a system_admin token of the platform
+ When it calls a transfer route without ownerAgencyId
+ Then 400 OWNER_AGENCY_REQUIRED
+Given the same token with ownerAgencyId pointing at a sub-agency
+ Then 400 OWNER_AGENCY_REQUIRED
+Given the same token with ownerAgencyId = DMC A
+ Then the call succeeds and the rows are owned by A
+```
+
+### Build order for Jarvis-4
+
+| Order | Gap | Why here |
+| --- | --- | --- |
+| 1 | Migration (Claude's number): `transfer_contracts`, `transfer_products`, `contract_imports.kind` + re-index | Every later step writes there; a schema smoke test proves the three-value CHECK and the unique keys |
+| 2 | `validateTransferContract` + S1-200 a–f | Pure function, no route, no DB; closes the "400 and nothing written" rule at its source |
+| 3 | `transfer-reader` + `transfer-plan` + S1-201 a, e, f | Pure too; proves bad rows never enter a plan before any route exists |
+| 4 | `transferScope()` + S1-203 a | Pure permission inputs; the route wiring then becomes one line |
+| 5 | `ownedTransfer()` + form routes POST/GET + S1-200 g, S1-203 b–f | First DB-write step, after the pure rules are green |
+| 6 | Preview/confirm routes + S1-201 b–l, S1-202 | Reuses step 3's planner; the two-phase contract is where rollback is proven |
+| 7 | Publish route `draft → active` + scope re-check | Last write route; only then does a product become buyer-visible |
+| 8 | Demo parity in `src/` (Turkish labels, bed4book logo, AI icon only) | Demo lane only; after the server shape stops moving |
+
+Each step ends with `node tools/build.js` and the two named test files. Steps 2–4 need no database,
+so they still run when `DATABASE_URL` is absent; steps 5–7 skip without it, as
+`contract-import.integration.test.ts` already does.
+
+### What this spec deliberately does not assert
+
+These assertions would invent a rule. They stay unwritten until the question is answered.
+
+| Question | Assertion blocked |
+| --- | --- |
+| Q1 contract granularity | whether one upload may create several contracts |
+| Q2 planner reuse | nothing — the sibling planner is chosen in step 2.4 |
+| Q3 403 vs 404 split | whether a scope failure on a read path is 403 or 404 |
+| Q4 vehicle types | whether an unknown vehicle string is a warning or an error |
+| Q5 `dmc_contract_id` | whether the column is NOT NULL and whether v2 contracts re-point products |
+| Q6 `price_basis` | whether a per-person price is accepted |
+| Q7 overlapping windows | warning + last-row-wins, or hard error |
+| Q8 publication | whether `status = 'active'` is enough or a sales row is needed |
+| Q9 import table | `contract_imports.kind` vs a separate `transfer_imports` table (G2's duplicate-import test is written for `kind`) |
+| Q10 Excel template | the exact headers, and therefore the reader's column detection |
+| Q11 scope source | the disagreeing-sources case in S1-203 |
+| Q12 cancellation granularity | re-import behaviour in S1-202 |
+
+## Verification of this step
+
+Docs only: one markdown file. `docs/` is not compiled by `tools/build.js` and no test reads this file,
+so the build and test gates are unaffected. `node` is still not installed in this WSL (same limitation
+as step 1), so `node tools/build.js` could not be re-run; the branch diff touches no executable file.
