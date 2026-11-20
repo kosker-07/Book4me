@@ -132,6 +132,30 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
           assert.equal(await page.locator("#pageTitle").innerText(), "Hotels");
         });
       }
+      await t.test("S1-191 the icon opens the assistant without leaving the screen", async () => {
+        const trigger = page.locator("#aiAssistBtn");
+        const panel = page.locator("#aiPanel");
+        const title = await page.locator("#pageTitle").innerText();
+        assert.equal((await trigger.innerText()).trim(), "");
+        await trigger.click();
+        await panel.waitFor({ state: "visible" });
+        assert.equal(await trigger.getAttribute("aria-expanded"), "true");
+        const context = panel.locator("[data-assistant-context]");
+        assert.equal(await context.count(), 1);
+        assert.equal(await context.innerText(), title);
+        assert.ok((await panel.boundingBox()).width < 1440);
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "hidden" });
+        assert.equal(await trigger.evaluate((element) => element === document.activeElement), true);
+        assert.equal(await page.locator("#pageTitle").innerText(), title);
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        await trigger.click();
+        await panel.waitFor({ state: "visible" });
+        assert.deepEqual(await panel.boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
+        await panel.locator("[data-close-ai]").click();
+        await panel.waitFor({ state: "hidden" });
+      });
     } finally {
       await page.close();
     }
