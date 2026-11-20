@@ -16,6 +16,13 @@ let clientOverride: ClientFactory | null = null;
 /** Tests only: CI must never reach Hotelbeds, so the suite injects a mocked client here. */
 export const setHotelbedsClientForTests = (factory: ClientFactory | null): void => { clientOverride = factory; };
 
+/** The operator client: the test override first, else the configured test credentials, else nothing. */
+export const resolveHotelbedsClient = (): HotelbedsClient | null => {
+  if (clientOverride) return clientOverride();
+  const env = credentials();
+  return env ? createHotelbedsClient(env) : null;
+};
+
 const credentials = () => {
   const apiKey = process.env.HOTELBEDS_API_KEY;
   const secret = process.env.HOTELBEDS_SECRET;
@@ -37,8 +44,8 @@ const countAvailability = (data: Record<string, any>) => {
   return { hotels: hotels.length, rooms: rooms.length, rates };
 };
 
-/** Non-refundable (NRF/NOR) rates carry no cancellation policy. The smoke run books only rates with one. */
-const isRefundable = (rate: Record<string, any>): boolean => {
+/** Non-refundable (NRF/NOR) rates carry no cancellation policy: a test booking must never book one. */
+export const isRefundable = (rate: Record<string, any>): boolean => {
   const rateClass = String(rate.rateClass ?? "").toUpperCase();
   if (rateClass === "NRF" || rateClass === "NOR" || rate.nonRefundable === true) return false;
   const policies = rate.cancellationPolicies?.cancelPolicy ?? rate.cancellationPolicies;

@@ -103,6 +103,11 @@ const fakeClient = (overrides: Partial<HotelbedsClient> & { rates?: any[] } = {}
     signatureFor: () => "sig",
     ...rest,
   } as unknown as HotelbedsClient;
+  // An overridden book must still land in calls.book: S4-050-7 counts the supplier POSTs.
+  if (rest.book) {
+    const custom = rest.book as (input: any) => Promise<any>;
+    (client as any).book = async (input: any) => { calls.book.push(input); return custom(input); };
+  }
   return { client, calls };
 };
 
