@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { createHotelbedsClient, hotelbedsSignature, HotelbedsError } from "../../server/suppliers/hotelbeds/client";
 
 const KEY = "test-key", SECRET = "test-secret", NOW = 1_700_000_000;
@@ -98,6 +99,24 @@ test("S4-029 a clientReference the supplier does not know is FAILED", async () =
   const result = await client(fetch).findByClientReference("CR-5");
   assert.equal(result?.state, "FAILED");
   assert.equal(result?.reference ?? null, null);
+});
+
+test("S4-024b a body already decompressed by fetch with content-encoding: gzip still parses", async () => {
+  // Node's fetch (undici) decompresses gzip itself and keeps the header, so the bytes are plain JSON.
+  const payload = { audits: [{ id: 1 }] };
+  const { fetch } = recorder(() => new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json", "content-encoding": "gzip" } }));
+  assert.deepEqual(await client(fetch).status(), payload);
+});
+
+test("S4-024c raw gzip bytes with content-encoding: gzip still parse", async () => {
+  const payload = { audits: [{ id: 2 }] };
+  const { fetch } = recorder(() => new Response(gzipSync(Buffer.from(JSON.stringify(payload))), { status: 200, headers: { "content-type": "application/json", "content-encoding": "gzip" } }));
+  assert.deepEqual(await client(fetch).status(), payload);
+});
+
+test("S4-024d a truly unreadable body is UNKNOWN unreadable response body", async () => {
+  const { fetch } = recorder(() => new Response(Buffer.from("this is not json"), { status: 200, headers: { "content-encoding": "gzip" } }));
+  await assert.rejects(client(fetch).status(), (e: any) => e instanceof HotelbedsError && e.code === "UNKNOWN" && /unreadable response body/.test(e.message));
 });
 
 test("S4-024 transport errors map to typed codes without retries", async () => {

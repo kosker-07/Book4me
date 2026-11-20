@@ -1,19 +1,129 @@
-// Operator AI Center. No platform credentials or DMC data are exposed to the browser.
-export async function aiCenter({view,api,message,session,errText}) {
+import { ownerAssistantWidget } from './owner-assistant.js';
+import { agents as agentList, agentIcon } from './ai-agent-icons.js';
+import { getLanguage, t } from './i18n.js';
+const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);return e};
+const add=(parent,tag,text)=>{const e=node(tag,text);parent.append(e);return e};
+const button=(parent,text,fn)=>{const e=add(parent,'button',text);e.type='button';e.addEventListener('click',fn);return e};
+
+function agentState(isDmc, details) {
+  if (isDmc) return 'locked';
+  return details?.enabled ? 'on' : 'off';
+}
+
+export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat-drawer' }) {
+  const drawer = add(parent, 'dialog');
+  drawer.className = 'ai-chat-drawer';
+  drawer.id = id;
+  drawer.setAttribute('aria-labelledby', id + '-heading');
+  let opener;
+  drawer.addEventListener('close', () => opener?.focus());
+
+  function open(agent, trigger, { note, context, prompts } = {}) {
+    opener = trigger;
+    drawer.replaceChildren();
+    drawer.classList.remove('expanded');
+    const header = add(drawer, 'header');
+    header.className = 'row between';
+    add(header, 'h2', '4' + agent.name).id = id + '-heading';
+    const controls = add(header, 'div');
+    controls.className = 'row';
+    const expand = button(controls, t('ai.expand'), () => {
+      const expanded = drawer.classList.toggle('expanded');
+      expand.setAttribute('aria-expanded', String(expanded));
+      expand.textContent = t(expanded ? 'ai.collapse' : 'ai.expand');
+    });
+    expand.className = 'ghost ai-chat-expand';
+    expand.setAttribute('aria-expanded', 'false');
+    const close = button(controls, t('ai.close'), () => drawer.close());
+    close.className = 'ghost';
+    close.autofocus = true;
+    if (note) add(drawer, 'p', t(note));
+    else ownerAssistantWidget({ parent: drawer, api, message, errText, context, prompts, title: prompts && "4" + agent.name });
+    drawer.showModal();
+  }
+  return { id, open, close: () => drawer.close() };
+}
+
+export async function aiCenter({view,api,message,session,errText,onAgentChange}) {
   const root=view();
-  const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);return e};
-  const add=(parent,tag,text)=>{const e=node(tag,text);parent.append(e);return e};
-  const button=(parent,text,fn)=>{const e=add(parent,'button',text);e.type='button';e.addEventListener('click',fn);return e};
+  const isDmc=session.user?.role==='master_agency';
   const canWrite=session.user?.role==='system_admin';
   // S1 / D1: back_office may approve AI actions even though it may not write agent configuration.
   const canApprove=['system_admin','back_office'].includes(session.user?.role);
   const tabs=add(root,'div');tabs.className='tabs';
   const body=add(root,'div');
   const error=e=>message(errText(e));
+  function pendingApprovals() {
+    return api('/api/ai/approvals?state=pending');
+  }
   async function agents() {
+    const [data, approvals] = isDmc
+      ? [{ configured: true, items: [] }, { items: [] }]
+      : await Promise.all([api('/api/ai/agents'), pendingApprovals()]);
+    body.replaceChildren();
+    if (!data.configured) add(body, 'p', t('ai.unconfigured')).setAttribute('role', 'alert');
+    const drawer = createAgentDrawer({ parent: body, api, message, errText });
+    function openDrawer(agent, state, trigger) {
+      let note;
+      if (state === 'locked') note = 'ai.upgradeNote';
+      else if (agent.id !== 'owner-assistant' || !canWrite) note = 'ai.comingSoon';
+      else if (!data.configured) note = 'ai.unconfigured';
+      drawer.open(agent, trigger, { note });
+    }
+
+    const grid = add(body, 'div');
+    grid.className = 'ai-agent-grid';
+    grid.dataset.testid = 'ai-agent-grid';
+    const language = getLanguage();
+    const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
+    const tokens = new Intl.NumberFormat(language);
+    for (const agent of agentList) {
+      const details = data.items.find(item => item.id === agent.id);
+      const state = agentState(isDmc, details);
+      const card = add(grid, 'section');
+      card.className = 'card ai-agent-card';
+      card.dataset.testid = 'ai-agent-card';
+      const title = add(card, 'h3', '4' + agent.name);
+      title.className = 'ai-agent-title';
+      const icon = add(card, 'div');
+      icon.className = 'ai-agent-art';
+      icon.innerHTML = agentIcon(agent);
+      const role = add(card, 'p', t('ai.role.' + agent.name));
+      role.className = 'ai-agent-role';
+      role.title = role.textContent;
+      const badge = add(card, 'span', t('ai.state.' + state));
+      badge.className = 'ai-agent-state';
+      badge.dataset.state = state;
+      const activity = details?.last_run_at ? new Date(details.last_run_at) : null;
+      const pending = details
+        ? approvals.items.filter(item => item.agent_id === details.id).length
+        : 0;
+      const metadata = add(card, 'div');
+      metadata.className = 'ai-agent-meta';
+      add(metadata, 'p', t('ai.lastActivity') + ' · ' + (activity ? date.format(activity) : '—'));
+      add(metadata, 'p', t('ai.pending') + ' · ' + pending);
+      if (canApprove) {
+        const usage = details?.tokens_today;
+        add(metadata, 'p', t('ai.tokens') + ' · ' + (usage == null ? '—' : tokens.format(usage))).dataset.testid = 'ai-agent-tokens';
+        add(metadata, 'p', t('ai.cost') + ' · —').dataset.testid = 'ai-agent-cost';
+      }
+      const open = button(card, '', () => openDrawer(agent, state, open));
+      open.className = 'ai-agent-open';
+      open.setAttribute('aria-label', '4' + agent.name);
+      open.setAttribute('aria-haspopup', 'dialog');
+      open.setAttribute('aria-controls', drawer.id);
+      if (state === 'locked') {
+        const upgrade = button(card, t('ai.upgrade'), () => openDrawer(agent, state, upgrade));
+        upgrade.className = 'ghost';
+        upgrade.setAttribute('aria-haspopup', 'dialog');
+        upgrade.setAttribute('aria-controls', drawer.id);
+      }
+    }
+  }
+
+  async function settings() {
     body.replaceChildren();
     const data=await api('/api/ai/agents');
-    if(!data.configured){const warning=add(body,'p','AI not configured');warning.setAttribute('role','alert');}
     for(const a of data.items){
       const section=add(body,'section');section.className='card';
       add(section,'h3',a.name||a.id);
@@ -21,16 +131,12 @@ export async function aiCenter({view,api,message,session,errText}) {
       const enabled=add(section,'input');enabled.type='checkbox';enabled.checked=a.enabled;enabled.disabled=!canWrite;
       const model=add(section,'input');model.value=a.model;model.disabled=!canWrite;model.setAttribute('aria-label','Model');
       const budget=add(section,'input');budget.type='number';budget.min='0';budget.max='5000000';budget.value=a.daily_token_budget;budget.disabled=!canWrite;budget.setAttribute('aria-label','Daily token budget');
-      if(canWrite)button(section,'Save',async()=>{try{await api('/api/ai/agents/'+encodeURIComponent(a.id),{method:'PATCH',body:{enabled:enabled.checked,model:model.value,daily_token_budget:Number(budget.value)}});message('Saved');await agents();}catch(e){error(e)}}).dataset.testid='ai-agent-save';
-    }
-    // PR-F supplies the optional owner-only chat widget; keep PR-D independently deployable.
-    if(canWrite){
-      void import('./owner-assistant.js').then(widget=>widget.ownerAssistantWidget({parent:body,api,message,errText})).catch(()=>{});
+      if(canWrite)button(section,'Save',async()=>{try{await api('/api/ai/agents/'+encodeURIComponent(a.id),{method:'PATCH',body:{enabled:enabled.checked,model:model.value,daily_token_budget:Number(budget.value)}});message('Saved');onAgentChange?.();await agents();}catch(e){error(e)}}).dataset.testid='ai-agent-save';
     }
   }
   async function approvals(){
     body.replaceChildren();
-    const data=await api('/api/ai/approvals?state=pending');
+    const data=await pendingApprovals();
     if(!data.items.length)add(body,'p','No pending approvals');
     for(const a of data.items){
       const section=add(body,'section');section.className='card';
@@ -81,6 +187,12 @@ export async function aiCenter({view,api,message,session,errText}) {
       form.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/ai/notify-rules',{method:'POST',body:{match_kind:kind.value,match_value:value.value,channel:channel.value,position:Number(position.value),active:true}});await rules()}catch(err){error(err)}});
     }
   }
-  for(const [name,fn] of [['Agents',agents],['Approvals',approvals],['Runs',runs],['Notify rules',rules]])button(tabs,name,()=>fn().catch(error));
+  if (!isDmc) {
+    const views = [['Agents', agents], ['Approvals', approvals], ['Runs', runs], ['Notify rules', rules]];
+    if (canWrite) views.push([t('ai.settings'), settings]);
+    for (const [name, fn] of views) button(tabs, name, () => fn().catch(error));
+  } else {
+    tabs.hidden = true;
+  }
   await agents();
 }

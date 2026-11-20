@@ -109,10 +109,10 @@ export function createHotelbedsClient(options: ClientOptions) {
   const now = options.now ?? Date.now;
 
   async function readJson(res: Response): Promise<Record<string, any>> {
-    if (res.headers.get("content-encoding") === "gzip") {
-      return JSON.parse(gunzipSync(Buffer.from(await res.arrayBuffer())).toString("utf8"));
-    }
-    return res.json() as Promise<Record<string, any>>;
+    // Node's fetch already decompresses a gzip body but keeps the header, so sniff the magic bytes.
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const body = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
+    return JSON.parse(body.toString("utf8"));
   }
 
   async function request(operation: string, method: string, path: string, body: unknown, timeoutMs: number): Promise<Record<string, any>> {
