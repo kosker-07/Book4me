@@ -68,7 +68,7 @@ let verifyQuote: (token: unknown, secret: string) => any;
 let operator: string, subUser: string, otherSubUser: string, office: string;
 let agency: string, otherAgency: string, subAgency: string, hotel: string, plan: string;
 
-const request = async (method: string, token: string, path: string, body?: unknown) => {
+const request = async (method: string, path: string, token: string, body?: unknown) => {
   const r = await fetch(base + path, {
     method,
     headers: { authorization: "Bearer " + token, "content-type": "application/json", "x-requested-with": "bed4book" },
