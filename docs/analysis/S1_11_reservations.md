@@ -127,10 +127,11 @@ by G1…G7 of `docs/analysis/R4_dashboard_csv.md` (merged, PR #216); this doc on
 **Migration note (do not pick numbers).** Highest file in `server/migrations/` at writing:
 `080_dmc_signatures.sql`. Per `docs/analysis/O5_admin_gate.md:344`, migration **084** / M-ID **M79** is
 reserved by O5 and the next free slot is **085 / M83**. `server/migrate.ts` applies `*.sql` in file-name
-order, once each, SHA-pinned, so numbering gaps are normal and harmless. **G1, G5, G6, G10 and G11 need no
-schema change.** G2, G3, G4, G7, G8 and G9 each want a new table or column — take whatever slots Claude
-assigns, and prefer one migration per table over one per gap (G3 and G4 can share a user-preferences
-migration; G8 and G9 are two tables but can ship as one file).
+order, once each, SHA-pinned, so numbering gaps are normal and harmless. **G1, G3, G5, G6, G7, G10 and G11
+need no schema change** — G3 and G7 are scoped reads of tables that already exist, and G8's cancellation
+reason already has a home in `booking_status_history.note`. Only **G2** (two tables), **G4** (one table),
+**G8** (one nullable column on `bookings`) and **G9** (one table) need a migration. G8 and G9 can share one
+file; take whatever slots Claude assigns.
 
 ### G1 — S1-110 (U4): wire the header search box to `/api/search`
 
@@ -262,3 +263,310 @@ there: `S1-110-DL1…DL4`, `S1-111-COL1`. **Jarvis-4 claims none of them.** Two 
    **filters/reports** server-side; the two must not fight over one control.
 2. Every page G2-G4 adds must be reachable through the `?page=` router PR #225 introduces, otherwise
    `tests/e2e/deep-link.e2e.mjs` silently stops covering the shell it is meant to protect.
+
+### G6 — S1-112 (U5): the single screen must render the history it already receives
+
+**UI NOT WIRED** (table row 7). `bookingDetail` builds one time-ordered `history` array: status rows from
+`booking_status_history` UNION the four audited interventions, `ORDER BY created_at, kind DESC`
+(`server/app.ts:870-881`). `visibleBooking` already strips `actor_id` and the supplier fields before a DMC
+sees it (`server/app.ts:905-913`). `web/app.js:bookingDetail` L671-806 never reads `b.history`: it renders
+occupancy, guests and the price line, then stops. There is no "Geçmiş" heading and no row renderer, so the
+S1-112 history sentence is true only on the API.
+
+Build:
+1. Add one `historySection(b.history)` renderer inside `web/app.js:bookingDetail`, under the price block and
+   above the action buttons. Print rows oldest-first in the API order as `date · label · note`, using the
+   existing `formatDate`/`escapeHtml` helpers and the existing card markup. No new CSS framework.
+2. Label by source without exposing internals: a status row prints `from → to` in Turkish; an audit row
+   prints one of the four public labels (`Devralındı`, `Fiyat düzeltildi`, `Ceza affedildi`,
+   `Tedarikçi değişti`). Never print `actor_id`, even for a platform user — one renderer for both roles, so
+   the two paths cannot drift apart.
+3. Print `note` when present. Print `before`/`after` only as the fields the API already returns; the server
+   has sanitised them. Empty history renders "Henüz hareket yok."
+4. Turkish copy throughout; the product name stays `bed4book`; the only AI signal on this screen is the
+   animated AI icon, never the text "AI".
+
+```
+Given a booking with one approval status row and one price correction audit row
+ When a back-office user opens the single booking screen
+ Then "Geçmiş" lists the approval first and the price correction second, each with its timestamp
+Given the same booking read by the owning DMC
+ Then both events still appear, in the same order, with no actor name, no supplier id and no seller legal name
+Given a booking with no status change and no intervention
+ Then the section renders "Henüz hareket yok." and the rest of the screen is unchanged
+Given a marketplace sale whose supplier is another DMC
+ Then no history row prints the supplier agency id, the contract code, the contract name or the seller legal name
+```
+
+Test: new `tests/e2e/booking-detail-history.e2e.mjs` (Playwright, reuses the login helper of the other
+`.e2e.mjs` files). Test ID **S1-112c**.
+
+### G7 — S1-112 (U5): a payment section built from the ledger that already exists
+
+**PARTIAL** (table row 8). The screen carries the price snapshot (`payment_currency`, `payment_amount`,
+`payment_eur_per_unit`, `bookingDetail` L884-889) and the rate plan's `payment_terms` (L858). The accounting
+side is already posted per booking: `ledger_entries.booking_id` (`050_finance_ledger.sql` L17, indexed L25),
+with the reversal written by the database trigger L106-108. But only `server/finance-routes.ts:38-60` reads
+it, as a book-wide list. No booking route and no panel render the entries for one booking. **No schema change
+is needed**: the ledger is the payment record; the section is a scoped read of rows that already exist.
+
+Build:
+1. New `bookingPayments(bookingId, viewer)` in `server/app.ts`, called by both booking-detail routes and
+   merged into the detail object before `visibleBooking`. It returns
+   `{summary: {currency, paymentCurrency, paymentAmount, paymentEurPerUnit, paymentTerms}, entries}`.
+   The summary comes from the snapshot and rate plan already loaded; only `entries` is a new query.
+2. Scope the entries with the finance rule, not a second one (`server/finance-routes.ts:scopeOf`):
+   platform roles get every entry and every line; `master_agency` gets every line of entries whose
+   `book_owner_id` is its own agency, plus, from the operator book (`book_owner_id IS NULL`), only lines whose
+   `party_agency_id` is its own agency; `sub_agency` gets `entries: null` (finance routes exclude
+   sub-agencies, and this keeps that boundary). Amounts use `round(amount, cur.minor_units)::text`, never a
+   JS float, exactly like the finance routes.
+3. UI `web/app.js:bookingDetail`: an "Ödeme" card under the price block. It shows the terms sentence and,
+   when `entries` is present, one row per posting: kind (`Satış` / `Ters kayıt`), date, description, and the
+   debit/credit of the viewer's own party only. Read-only; payment capture is not in this gap.
+4. DMC masking is part of the query, not a comment: never return a `platform_revenue` line, another DMC's
+   `party_agency_id`/`party_name`, or BED4BOOK's margin. Entries in another DMC's book are excluded even when
+   the viewer owns the hotel.
+
+```
+Given an approved booking whose approval posted one sale entry, with a debit line for the buying DMC and a credit line for BED4BOOK revenue
+ When the owning DMC opens the booking
+ Then "Ödeme" shows the sale amount and its own debit, and the response contains no platform_revenue line and no other agency id
+Given the same booking read by a back-office user
+ Then the card shows every line of the entry, including the revenue line
+Given a sub-agency token
+ Then the response carries the payment summary but `entries` is null, and no finance row leaks
+Given a cancelled booking with a reversal entry
+ Then the sale and the reversal are listed oldest-first and the DMC sees only its own two lines
+```
+
+Test: new `tests/server/booking-payment.integration.test.ts`. Test ID **S1-112d**.
+
+### G8 — S1-112 (U5): cancellation reason and fee, stored with the cancellation
+
+**PARTIAL** (table row 9). Both cancel paths exist: `POST /api/agency/bookings/:id/cancel` L935 (own booking,
+draft/pending/awaiting-credit) and `PATCH /api/backoffice/bookings/:id/status` L1020 with `CANCEL_NOT_ALLOWED`
+for non-platform roles L1025. Both write `booking_status_history` plus an audit row through `transition`
+(`server/booking-transition.ts:27`). Neither validates a reason, neither computes or stores a fee, and the
+screen shows neither. `cancellation_policy` is stored on the rate plan and rendered as text
+(`server/rate-plan-terms.ts:5-8`), but no code turns it into an amount.
+
+Build:
+1. One nullable column on `bookings` (one migration, shared with G9): `cancel_fee numeric(14,2) CHECK
+   (cancel_fee IS NULL OR cancel_fee >= 0)`. The fee currency is `bookings.currency`; no second column.
+   **No `booking_cancellations` table**: the reason already belongs to the `→ cancelled` row in
+   `booking_status_history.note` (and its `created_at` is the cancellation time), so a second table would
+   duplicate the same event.
+2. New `server/cancellation.ts:cancellationFee(policy, nights, total, checkIn, today)` returning exact minor
+   units:
+   - `daysBefore` = calendar days from today to check-in;
+   - `daysBefore >= freeUntilDays` → `0`;
+   - `penaltyType = 'percent'` → `round(total * penaltyValue / 100, 2)`;
+   - `penaltyType = 'nights'` → sum of the first `min(penaltyValue, night count)` `booking_nights.night_total`
+     rows (the nights the hotel keeps).
+   The helper follows the `moneyMinor` decimal-string path (`server/app.ts:1055-1061`); no float arithmetic.
+3. Both cancel routes require `reason` (3-500 chars; 400 `CANCEL_REASON_REQUIRED`), pass it as the
+   `transition` note, and set `cancel_fee` in the **same transaction** after a successful transition. On
+   `PATCH /status`, the reason and fee apply only when `status === 'cancelled'`; the approve/reject paths keep
+   their current body.
+4. `bookingDetail` adds `cancel_fee::text` and derives
+   `cancellation: {reason, feeAmount, feeCurrency, cancelledAt}` from the newest `to_status = 'cancelled'`
+   history row — no extra query. For a booking that can still be cancelled it also returns
+   `cancellationPreview: {feeAmount, daysBefore, freeUntilDays}` computed by the same helper, so the dialog
+   and the stored fee cannot disagree.
+5. UI: an "İptal" block with the reason and the fee when cancelled; the cancel dialog asks for a reason and
+   shows the preview before the request. Turkish copy, existing dialog markup.
+
+```
+Given a pending booking with freeUntilDays = 7 and check-in in 30 days
+ When the sub-agency cancels with reason "Plan değişikliği"
+ Then bookings.cancel_fee = 0, booking_status_history.note = "Plan değişikliği", and the screen shows both
+Given the same booking at check-in in 2 days, penaltyType = nights and penaltyValue = 1
+ Then cancellationPreview.feeAmount equals bookings.cancel_fee and both equal the first night's night_total exactly (two decimals)
+Given a cancel request with no reason, or a blank reason
+ Then the answer is 400 CANCEL_REASON_REQUIRED and the booking status is unchanged
+Given a second cancel request for the same booking
+ Then the answer is 409/404 as today and cancel_fee is unchanged
+Given a cancelled booking read by the owning DMC
+ Then cancellation carries the reason, fee and currency, and no actor id
+```
+
+Test: new `tests/server/booking-cancellation.integration.test.ts`. Test ID **S1-112e**.
+
+### G9 — S1-112 (U5): a per-booking document collection
+
+**PARTIAL** (table row 10). The only booking documents are the generated PDFs, voucher and proforma
+(`server/app.ts:1138`, `:1228`), both already tenant-scoped and wired as buttons
+(`web/app.js:736-737`). There is no collection for supplier confirmations or other uploads: no
+`booking_documents` table in any migration, no upload route, no list route.
+
+Build:
+1. One table (one migration, shared with G8):
+   `booking_documents(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), booking_id uuid NOT NULL REFERENCES
+   bookings(id), kind text NOT NULL CHECK (kind IN ('supplier','other')), file_name text NOT NULL, mime text
+   NOT NULL CHECK (mime IN ('application/pdf','image/png','image/jpeg')), size_bytes integer NOT NULL CHECK
+   (size_bytes BETWEEN 1 AND 5242880), sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'), content bytea
+   NOT NULL, uploaded_by uuid NOT NULL REFERENCES users(id), visible_to_agency boolean NOT NULL DEFAULT false,
+   created_at timestamptz NOT NULL DEFAULT now())` plus an index on `(booking_id, created_at)`.
+2. `GET /api/{agency|backoffice}/bookings/:id/documents`, same scope as the detail route. It returns generated
+   entries (`voucher`, `proforma`, `source: 'generated'`) plus stored rows. `visible_to_agency` means visible
+   to the **buying side**: the booking's agency and its parent DMC. The hotel-owning DMC gets generated
+   documents only, never uploads; platform roles get every row.
+3. `POST /api/backoffice/bookings/:id/documents`, operator only (`system_admin`/`back_office`), `express.raw`
+   with the `MAX_BYTES + 1` limit and the `x-file-name` header, exactly the pattern of
+   `server/contract-import-routes.ts:19-20`. Check MIME and size before the insert; compute sha256 from the
+   bytes; audit `booking.document_uploaded` with `{kind, file_name, sha256, visible_to_agency}`.
+4. `GET .../documents/:docId` streams `content` with the stored MIME and a safe filename. A DMC asking for an
+   operator-only row, or for a generated kind, gets 404, not 403.
+5. UI: a "Belgeler" card listing generated and uploaded rows with a download button. An operator also sees
+   the upload control and the `visible_to_agency` toggle. Turkish copy, no "AI" text.
+
+```
+Given a booking with one generated voucher and one operator upload with visible_to_agency = false
+ When the owning DMC lists documents
+ Then it sees the voucher entry only, and downloading the upload id answers 404
+Given the same upload changed to visible_to_agency = true
+ Then the DMC list contains it and the download returns the exact bytes with the stored sha256
+Given a 6 MB file
+ Then the answer is 413 and no row is written
+Given a .exe upload
+ Then the answer is 415 and no row is written
+Given another DMC's booking id
+ Then list, upload and download all answer 404 BOOKING_NOT_FOUND
+```
+
+Test: new `tests/server/booking-documents.integration.test.ts`. Test ID **S1-112f**.
+
+### G10 — S1-112 (U5): notes — render the existing column, make it editable, keep the history
+
+**PARTIAL** (table row 11). `bookings.operation_note` exists and `bookingDetail` returns it (L857); it is set
+once at creation (`web/app.js:1593-1657`). The detail UI never renders it (`web/app.js:bookingDetail` L671-806
+has no `operation_note` reader), there is no edit route, and no note change reaches the timeline.
+
+Build:
+1. **No schema change.** Reuse `operation_note` and `audit_logs` (append-only, already carries
+   `before`/`after`).
+2. `PATCH /api/backoffice/bookings/:id/note` body `{note}` (string, trimmed, max 2000; an empty string
+   clears). In one transaction: read the booking inside `backofficeScope`, compare the old value,
+   `UPDATE bookings SET operation_note = $2, updated_at = now() WHERE id = $1`, then
+   `audit(..., 'booking.note_updated', 'booking', id, {before: {operation_note: old}, after: {operation_note:
+   next}})`.
+3. Extend the history UNION in `bookingDetail` (L870-881) with `booking.note_updated`, so note edits appear in
+   the timeline. `visibleBooking` L905-913 already strips `actor_id` for a DMC, so the same sanitiser covers
+   this row.
+4. The agency route stays read-only in this gap: `operation_note` is returned, rendered in a "Notlar" card,
+   and not editable by a DMC/sub-agency. A note edit by an operator is visible as an event, not as an author.
+5. UI: "Notlar" card plus "Notu düzenle" for platform roles; Turkish placeholder; character count; no "AI"
+   text.
+
+```
+Given a booking whose operation_note is "Geç giriş"
+ When a back-office user opens the screen
+ Then "Notlar" shows that text and the edit control
+Given the operator changes it to "Geç giriş — 23:00"
+ Then one transaction writes audit_logs action = booking.note_updated with before.operation_note = "Geç giriş" and after.operation_note = "Geç giriş — 23:00"
+Given the owning DMC opens the same booking
+ Then it sees the new text and a timeline row for the edit, with no actor id
+Given a 2001-character note
+ Then the answer is 400 NOTE_TOO_LONG and operation_note is unchanged
+Given a back-office user PATCHing a booking outside backofficeScope
+ Then the answer is 404 BOOKING_NOT_FOUND and no note is written
+```
+
+Test: new `tests/server/booking-note.integration.test.ts`. Test ID **S1-112g**.
+
+### G11 — S1-113 (U5): grant management and the missing intervention sweep
+
+**PARTIAL** (table rows 12 and 15). Enforcement is complete and fail-closed:
+`server/permissions.ts:canIntervene` L99-103 requires an operator role **and** `grants[action] === true`, and
+`INTERVENTION_SQL` L106 is re-read on every request. But nothing in `server/` ever writes
+`user_intervention_permissions` — grants are DBA/test-fixture only. The intervention route is also outside
+the cross-tenant sweep (`tests/server/tenant-404-booking.integration.test.ts:85-93` lists agency routes only).
+One correction to row 15: for platform roles `backofficeScope` is `true` (`server/app.ts:953`), so a granted
+operator can intervene on any tenant's booking by design; the 404 path on that route is a missing booking id,
+not a foreign tenant. A `master_agency` is in `...backoffice` but `canIntervene` refuses it before scope.
+
+Build:
+1. **No schema change.** `user_intervention_permissions` already has `(user_id, action, granted, granted_at)`;
+   `audit_logs` holds the actor and before/after.
+2. `GET /api/backoffice/intervention-grants?userId=<uuid>` → `{userId, role, grants: {takeover,
+   price_correction, penalty_waiver, supplier_change}}`, `system_admin` only. Missing rows read as `false`.
+   The target must exist and be an operator; any other role is 404 (no user enumeration from a DMC id).
+3. `PUT /api/backoffice/intervention-grants/:userId` body `{action, granted}`. `action` must be one of
+   `INTERVENTION_ACTIONS` (400 `INVALID_INTERVENTION_ACTION`); `granted` must be boolean (400). Upsert with
+   `ON CONFLICT (user_id, action) DO UPDATE SET granted = EXCLUDED.granted, granted_at = now()`, then
+   `audit(..., 'intervention.grant_changed', 'user', userId, {before: {action, granted: old ?? false}, after:
+   {action, granted}})` in the same transaction. The next intervention request sees the change; no cache.
+4. `system_admin` only, for read and write. A `back_office` user cannot manage grants — otherwise a grant
+   holder could escalate itself. A `system_admin` granting itself is allowed and audited.
+5. UI: "Müdahale yetkileri" in the operator admin area, listing operator users from `GET /api/admin/users`
+   (`server/admin-routes.ts:576-582`) with four toggles. Turkish copy.
+6. Extend `tests/server/tenant-404-booking.integration.test.ts` with the intervention route and a **fully
+   granted** operator: a random booking id answers 404 `BOOKING_NOT_FOUND`, writes no audit row and changes no
+   booking column. Also assert a `master_agency` token is 403 `INTERVENTION_PERMISSION_REQUIRED` even for its
+   own hotel's booking (the role gate runs first and is fail-closed), and document that a granted platform
+   operator is platform-wide by design.
+
+```
+Given a back_office user with no grant rows
+ When a system_admin GETs their grants
+ Then all four actions read false
+Given the system_admin grants only price_correction
+ Then the next intervention request allows price_correction and refuses takeover, penalty_waiver and supplier_change
+Given the system_admin revokes price_correction
+ Then the next request is 403 INTERVENTION_PERMISSION_REQUIRED and audit_logs holds both changes with before/after
+Given a back_office token calls either grants route
+ Then the answer is 403 and no row changes
+Given a granted operator POSTs an intervention with a random booking id
+ Then the answer is 404 BOOKING_NOT_FOUND, audit_logs gains no intervention row and no booking column changes
+Given a master_agency user POSTs an intervention on its own hotel's booking
+ Then the answer is 403 INTERVENTION_PERMISSION_REQUIRED, not 404 and not 200
+Given a target user whose role is master_agency or sub_agency
+ Then GET/PUT grants answer 404 and no row is written
+```
+
+Tests: new `tests/server/intervention-grants.integration.test.ts` and the existing
+`tests/server/tenant-404-booking.integration.test.ts`. Test IDs **S1-113d** (grant lifecycle, audit, role
+guard) and **S1-113e** (intervention route scope/404 + master-agency refusal).
+
+### Build order for the U5 worker
+
+| Order | Gap | Why here |
+| --- | --- | --- |
+| 1 | G11 grant/revoke + intervention sweep | Security floor: without it the four grants are DBA-only and the role gate has no cross-check |
+| 2 | G6 history UI | No schema; backend is complete, so this makes the S1-112 history sentence true |
+| 3 | G10 notes | No schema; shares the same detail-screen edit path as G6 |
+| 4 | G7 payment section | No schema; scoped read of the existing ledger |
+| 5 | G8 cancellation reason + fee | One column, two routes, one shared helper |
+| 6 | G9 documents | One table plus upload/download; the largest surface, last |
+
+G8 and G9 can share one migration file (one `ALTER TABLE`, one `CREATE TABLE`) or take two slots; Claude
+decides. Do not start G9 before G8 if they share a file, or the first worker will ship an unused table.
+
+### Open questions for the tech lead
+
+1. **Cancellation fee basis.** For `penaltyType = 'nights'`, is the penalty the first N nights or the last N?
+   For `'percent'`, is the base `bookings.total` (all nights) or the remaining nights? Is the fee only shown
+   and stored, or should it also post a ledger line? G8 assumes stored-only, first N nights, `total` base.
+2. **Who may cancel with a reason.** G8 requires a reason on both cancel routes. The sub-agency route is
+   limited to draft/pending/awaiting-credit; the platform route may cancel approved bookings. Should the
+   platform be able to override the computed fee (waive or raise it), and would that need its own audit action?
+3. **Document storage.** G9 stores bytes in `bytea` (max 5 MB) because the repo has no object storage and the
+   contract import already uses `express.raw`. Is that acceptable, or should uploads wait for object storage?
+   Should the hotel-owning DMC see supplier confirmations (needs a second visibility flag), or is
+   buyer-visible/operator-only enough?
+4. **Notes.** G10 lets only platform operators edit `operation_note` and shows the edits to the owning DMC.
+   Should a DMC be able to add its own note? If several notes must coexist, a `booking_notes` table is needed
+   and the "no schema" assumption changes.
+5. **Grant management.** G11 restricts grant read/write to `system_admin`. Should `back_office` be allowed to
+   read (not write) grants? Should grants expire — the table has `granted_at` but no `expires_at`?
+6. **Payment visibility.** G7 gives sub-agencies no ledger entries and gives a DMC only its own lines, never
+   `platform_revenue` and never another DMC's book. Confirm that the payment card should show postings only,
+   or also a running balance (sum debit minus credit) per currency.
+
+## Verification of this step
+
+Docs only. `docs/` is not compiled by `tools/build.js` and no test reads this file, so the build and test
+gates are unaffected. `node tools/build.js` was run on `analysis/S1_11_reservations` for the record; the
+result and the head sha are in the run comment on the task issue. The test IDs above follow the existing
+`S1-1NN <letter> <sentence>` convention so `tests/ci/ci3-baseline.json` can name them when the code lands.
