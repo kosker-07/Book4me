@@ -6,8 +6,85 @@
    5) Agent Okeyle / Okeyleme sayfa içi iletişim kutusuyla */
 const { chromium } = require("playwright"), path = require("path");
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; console.log("✗", m); } };
-(async () => {
-  const br = await chromium.launch(), pg = await br.newPage({ viewport: { width: 1280, height: 900 } }), errs = [];
+async function financeFlow(browser) {
+  const assert = require("node:assert/strict");
+  const dmcBooks = [
+    { id: "north", name: "North DMC", type: "master" },
+    { id: "south", name: "South DMC", type: "master" },
+  ];
+  for (const role of ["master_agency", "back_office"]) {
+    const pg = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const requests = [];
+    const operator = role === "back_office";
+    try {
+      await pg.route(/^https?:[/][/]/, async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.origin !== "http://finance.test") return route.abort();
+        if (!url.pathname.startsWith("/api/")) {
+          const file = url.pathname === "/" ? "/index.html" : url.pathname;
+          return route.fulfill({ path: path.join(__dirname, "../web", file) });
+        }
+        const book = url.searchParams.get("book");
+        const party = { own: "Own agency", operator: "Operator account", north: "North agency", south: "South agency" }[book];
+        let json = {};
+        switch (url.pathname) {
+          case "/api/auth/session":
+            json = { authenticated: true, role, userId: "finance-user", agencyId: operator ? null : "north" };
+            break;
+          case "/api/admin/agencies":
+            requests.push([request.method(), url.pathname, book]);
+            json = [...dmcBooks, { id: "sub", name: "Subagency", type: "sub" }];
+            break;
+          case "/api/finance/balances":
+            requests.push([request.method(), url.pathname, book]);
+            json = { items: [{ party_name: party, currency: "EUR", debit: 25, credit: 0, balance: 25 }] };
+            break;
+          case "/api/finance/ledger":
+            requests.push([request.method(), url.pathname, book, url.searchParams.get("from")]);
+            json = { entries: [{
+              postedAt: "2026-01-10T12:00:00Z", bookingNo: "Booking " + book, currency: "EUR",
+              description: "Booking posted", lines: [{ party, debit: 25, credit: 0 }],
+            }] };
+            break;
+        }
+        return route.fulfill({ json });
+      });
+      await pg.goto("http://finance.test/");
+      await pg.getByTestId("nav-finance").click();
+      const view = pg.locator("#view");
+      const ledger = view.getByLabel("Ledger", { exact: true });
+      const initialBook = operator ? "operator" : "own";
+      await view.getByText("Booking " + initialBook, { exact: true }).waitFor();
+      assert.deepEqual(await ledger.locator("option").evaluateAll(options => options.map(option => option.value)),
+        operator ? ["operator", "north", "south"] : ["own"]);
+      for (const book of operator ? dmcBooks : []) {
+        await ledger.selectOption(book.id);
+        await view.getByText("Booking " + book.id, { exact: true }).waitFor();
+        assert.equal(await view.locator("section").first().getByText(book.name.replace("DMC", "agency"), { exact: true }).count(), 1);
+      }
+      await view.getByLabel("From", { exact: true }).fill("2026-01-01");
+      await view.getByRole("button", { name: "Filter", exact: true }).click();
+      const filteredBook = operator ? "south" : "own";
+      await view.getByText("Booking " + filteredBook, { exact: true }).waitFor();
+      const expected = operator ? [["GET", "/api/admin/agencies", null]] : [];
+      for (const book of operator ? ["operator", "north", "south", "south"] : ["own", "own"]) {
+        expected.push(["GET", "/api/finance/balances", book], ["GET", "/api/finance/ledger", book, null]);
+      }
+      expected[expected.length - 1][3] = "2026-01-01";
+      assert.deepEqual(requests.map(JSON.stringify).sort(), expected.map(JSON.stringify).sort());
+      assert.equal(await view.getByRole("button").count(), 1);
+      assert.equal(await view.locator("table input, table select, table [contenteditable]").count(), 0);
+      assert.equal(await view.locator("section").first().getByText("25.00 EUR", { exact: true }).count(), 2);
+      console.log("✓ Finance is read-only for " + role);
+    } finally {
+      await pg.close();
+    }
+  }
+}
+
+async function legacyFlow(br) {
+  const pg = await br.newPage({ viewport: { width: 1280, height: 900 } }), errs = [];
   await pg.route(/^https?:\/\//, r => r.abort()); pg.on("pageerror", e => errs.push(e.message)); pg.on("dialog", d => { errs.push("native dialog: " + d.type()); d.dismiss(); });
   const URL = "file://" + path.join(__dirname, "../dist/index.html"), ev = (f, a) => pg.evaluate(f, a), txt = () => pg.evaluate(() => document.body.innerText);
   const login = async (e, p, hash = "") => { await pg.goto(URL + hash); await pg.fill("#lg_e", e); await pg.fill("#lg_p", p); await pg.click("button[data-a=login]"); };
@@ -58,5 +135,17 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log("✓
   /* kalıcılık: yeniden yüklemede veri durur */
   const n = await ev(() => B4M.db.all("orders").length); await pg.reload(); ok(await ev(() => B4M.db.all("orders").length) == n, "tarayıcı depolamasında kalıcı");
   ok(errs.length == 0, "sayfa hatası yok" + (errs.length ? ": " + errs.slice(0, 3).join(" | ") : ""));
-  await br.close(); console.log(`\n${pass} geçti, ${fail} kaldı`); process.exit(fail ? 1 : 0);
-})();
+  await pg.close();
+  console.log(`\n${pass} geçti, ${fail} kaldı`);
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    await financeFlow(browser);
+    if (!process.argv.includes("--finance-only")) await legacyFlow(browser);
+    process.exitCode = fail ? 1 : 0;
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
