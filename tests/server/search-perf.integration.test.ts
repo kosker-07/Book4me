@@ -154,6 +154,21 @@ test("SP-T2 evaluateContract runs once per distinct contract per search", { skip
   assert.equal(contractEvaluationCount.value, 3, "a second search must not reuse a previous search's cache");
 });
 
+// ---------------------------------------------------------------- SP-T4: one rate plan, several contracts
+// A rate plan sold through two contracts yields two candidate rows for the same product. The per-rate-plan
+// memos (equivalence key, marketplace percentages) must not turn that into two results, and the cheaper of
+// the two deliveries must still win.
+test("SP-T4 one rate plan delivered by two contracts still returns a single priced offer", { skip }, async () => {
+  const C4 = id("e", 4);
+  await pool.query("INSERT INTO hotel_contracts(id,hotel_id,code,name,currency,status) VALUES ($1,$2,'ALL','All markets','EUR','active')", [C4, H1]);
+  await pool.query("INSERT INTO contract_rate_plans(contract_id,rate_plan_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [C4, RP5]);
+  await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES ($1,$2,90,5) ON CONFLICT DO NOTHING", [RP5, IN]);
+  const res = await search(["DE"]);
+  assert.equal(res.status, 200, res.raw);
+  assert.equal(res.body.pagination.total, 5, "a duplicated rate plan must not add a second result");
+  assert.equal(signature(res.body), EXPECTED_DE, "prices and order stay identical with duplicated delivery rows");
+});
+
 // ---------------------------------------------------------------- SP-T3: one users query per request
 test("SP-T3 one users query per authenticated request, force_password_change enforced", { skip }, async () => {
   const normal = await usersQueriesDuring(() => search(["DE"]));

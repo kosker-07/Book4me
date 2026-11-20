@@ -101,7 +101,9 @@ export function equivalenceKey(c: Candidate, occupancy: Occupancy, checkIn: stri
 
 export function priceCandidate(
   c: Candidate, occupancy: Occupancy, checkIn: string, checkOut: string, rooms: number,
-  eurPerUnit: Map<string, number>, nationalities: readonly string[] = []
+  eurPerUnit: Map<string, number>, nationalities: readonly string[] = [],
+  /** Key already computed for this rate plan; the search computes it once and passes it for every row. */
+  precomputedEquivalenceKey?: string
 ): PricedOffer {
   const digits = c.minorUnits ?? 2;
   const sellOf = (value: string | number) => {
@@ -113,7 +115,7 @@ export function priceCandidate(
   const totalMinor = nightSellMinor.reduce((s, v) => s + v, 0) * (byRoom ? 1 : rooms);
   const rate = c.currency === "EUR" ? 1 : eurPerUnit.get(c.currency);
   const eurCents = rate === undefined || !(rate > 0) ? null : Math.round((totalMinor * rate * 100) / 10 ** digits);
-  return { ...c, equivalenceKey: equivalenceKey(c, occupancy, checkIn, checkOut, rooms, nationalities), nightSellMinor, totalMinor, eurCents };
+  return { ...c, equivalenceKey: precomputedEquivalenceKey ?? equivalenceKey(c, occupancy, checkIn, checkOut, rooms, nationalities), nightSellMinor, totalMinor, eurCents };
 }
 
 /**
@@ -158,37 +160,46 @@ export interface MarketplacePriceChain {
   buyerMarkupMinor: number;
   saleMinor: number;
 }
+/** Validates one percentage: at most three decimals, 0-100. */
+function validatePercent(value: string | number) {
+  // Reject precision beyond three decimals rather than silently rounding percentages.
+  const raw = String(value).trim();
+  if (!/^(?:\d+)(?:\.\d{1,3})?$/.test(raw)) throw new Error("Invalid percentage precision");
+  const milli = parseMinor(raw, 3);
+  if (milli < 0 || milli > 100000) throw new Error("Percentage out of range");
+  return { milli, text: String(milli / 1000) };
+}
+
+export type MarketplaceChainFn = (netMinor: number, digits?: number) => MarketplacePriceChain;
+
+/** Binds a validated percentage pair, so a caller that prices many nights of one rate plan validates once.
+ *  Same arithmetic as priceMarketplaceChain. */
+export function marketplaceChainFor(platformMarginPercent: string | number, buyerMarkupPercent: string | number): MarketplaceChainFn {
+  const platform = validatePercent(platformMarginPercent), buyer = validatePercent(buyerMarkupPercent);
+  return (netMinor: number, digits = 2) => {
+    if (!Number.isSafeInteger(netMinor) || netMinor < 0) throw new Error("Invalid net amount");
+    const platformMarginMinor = nightlySellMinor(netMinor, { type: "percent", value: platform.text }, digits) - netMinor;
+    const buyerCostMinor = netMinor + platformMarginMinor;
+    const buyerMarkupMinor = nightlySellMinor(buyerCostMinor, { type: "percent", value: buyer.text }, digits) - buyerCostMinor;
+    return {
+      netMinor, platformMarginPercent: platform.text, platformMarginMinor, buyerCostMinor,
+      buyerMarkupPercent: buyer.text, buyerMarkupMinor, saleMinor: buyerCostMinor + buyerMarkupMinor
+    };
+  };
+}
+
 export function priceMarketplaceChain(
   netMinor: number, platformMarginPercent: string | number,
   buyerMarkupPercent: string | number,
   digits = 2
 ): MarketplacePriceChain {
   if (!Number.isSafeInteger(netMinor) || netMinor < 0) throw new Error("Invalid net amount");
-  const validated = [platformMarginPercent, buyerMarkupPercent].map(v => {
-    // Reject precision beyond three decimals rather than silently rounding percentages.
-    const raw = String(v).trim();
-    if (!/^(?:\d+)(?:\.\d{1,3})?$/.test(raw)) throw new Error("Invalid percentage precision");
-    const milli = parseMinor(raw, 3);
-    if (milli < 0 || milli > 100000) throw new Error("Percentage out of range");
-    const text = String(milli / 1000);
-    return { milli, text };
-  });
-  const platform = validated[0]!, buyer = validated[1]!;
-  const platformMarginMinor = nightlySellMinor(netMinor, { type: "percent", value: platform.text }, digits) - netMinor;
-  const buyerCostMinor = netMinor + platformMarginMinor;
-  const buyerMarkupMinor = nightlySellMinor(buyerCostMinor, { type: "percent", value: buyer.text }, digits) - buyerCostMinor;
-  return {
-    netMinor, platformMarginPercent: platform.text, platformMarginMinor, buyerCostMinor,
-    buyerMarkupPercent: buyer.text, buyerMarkupMinor, saleMinor: buyerCostMinor + buyerMarkupMinor
-  };
+  return marketplaceChainFor(platformMarginPercent, buyerMarkupPercent)(netMinor, digits);
 }
 
 /** Direct-publication service fee: exact percent validation, nightly half-up rounding. */
 export function platformFeeMinor(netMinor: number, percent: string | number, digits = 2): number {
   if (!Number.isSafeInteger(netMinor) || netMinor < 0) throw new Error("Invalid net amount");
-  const raw = String(percent).trim();
-  if (!/^(?:\d+)(?:\.\d{1,3})?$/.test(raw)) throw new Error("Invalid percentage precision");
-  const milli = parseMinor(raw, 3);
-  if (milli < 0 || milli > 100000) throw new Error("Percentage out of range");
-  return nightlySellMinor(netMinor, { type: "percent", value: String(milli / 1000) }, digits) - netMinor;
+  const { text } = validatePercent(percent);
+  return nightlySellMinor(netMinor, { type: "percent", value: text }, digits) - netMinor;
 }

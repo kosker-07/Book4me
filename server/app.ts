@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { bootstrapAdmin } from "./bootstrap-admin";
 import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword } from "./security";
-import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
+import { Candidate, chooseWinners, convertMinor, equivalenceKey, formatMinor, Markup, marketplaceChainFor, MarketplaceChainFn, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
@@ -353,6 +353,24 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     const pricingStart = performance.now();
     const fxComparison = comparisonRates(fx);
     const byRatePlan = new Map(rows.map(r => [r.rate_plan_id, r]));
+    // A rate plan can be delivered by several contracts (contract_rate_plans), which repeats its rows with a
+    // different contract and margin set. The equivalence key and the marketplace percentages depend on the
+    // rate plan alone, so both are computed once per rate_plan_id.
+    const keyByRatePlan = new Map<string, string>();
+    const chainByRatePlan = new Map<string, MarketplaceChainFn>();
+    const keyFor = (c: Candidate) => {
+      let k = keyByRatePlan.get(c.ratePlanId);
+      if (k === undefined) {
+        k = equivalenceKey(c, occupancy, stay.checkIn, stay.checkOut, stay.rooms, nationalities);
+        keyByRatePlan.set(c.ratePlanId, k);
+      }
+      return k;
+    };
+    const chainFor = (r: CandidateRow) => {
+      let f = chainByRatePlan.get(r.rate_plan_id);
+      if (!f) { f = marketplaceChainFor(r.platform_margin_percent, r.buyer_markup_percent); chainByRatePlan.set(r.rate_plan_id, f); }
+      return f;
+    };
     const eligibilityOf = new Map<string, ContractEligibility>();
     // Eligibility depends only on (contract rules, nationalities), so one evaluation serves every rate plan
     // of the contract. Five rate plans over three contracts: three calls, not five.
@@ -374,15 +392,16 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
         const candidate = toCandidate(r);
         const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies));
         if (perRoom.some(x => x === null)) return [];   // an occupancy the contract does not price is not sold
-        const chain = (v: string | number) => r.source === "distribution_rule"
-          ? formatMinor(priceMarketplaceChain(parseMinor(v, r.minor_units), r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
+        const distributionChain = r.source === "distribution_rule" ? chainFor(r) : null;
+        const chain = (v: string | number) => distributionChain
+          ? formatMinor(distributionChain(parseMinor(v, r.minor_units), r.minor_units).saleMinor, r.minor_units)
           : v;
         candidate.nights = r.nights.map((n, i) => ({
           date: n.date, netPrice: chain(n.price),
           ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(formatMinor(Math.round(v * 10 ** r.minor_units), r.minor_units))) } : {})
         }));
         if (r.source === "distribution_rule") candidate.markup = { type: "percent", value: "0" };
-        return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities)];
+        return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities, keyFor(candidate))];
       });
     // Winner selection runs across the full candidate set; pagination only limits serialization.
     timings.pricing = performance.now() - pricingStart;
