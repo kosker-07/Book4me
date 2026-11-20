@@ -56,6 +56,83 @@ export async function integrations(ctx){
   formWrap.append(form);
   view().append(card(label('details'),formWrap),card(label('connections'),list),result);
 
+
+  const testBookingsPath='/api/operator/suppliers/hotelbeds/test-bookings';
+  const testBookings=node('div');
+  const bookingList=node('div');
+  bookingList.setAttribute('aria-live','polite');
+  let bookingBusy=false;
+  const bookTest=btn(hb('openBooking'),()=>runBookingAction(()=>api(testBookingsPath,{method:'POST',body:{}})),true,'hotelbeds-test-book');
+  bookTest.disabled=true;
+  testBookings.append(node('p',hb('testEnvironment'),'muted'),bookTest,bookingList);
+  const bookingCard=card(hb('openBookings'),testBookings);
+  bookingCard.hidden=true;
+  result.after(bookingCard);
+
+  async function runBookingAction(action){
+    if(bookingBusy)return;
+    bookingBusy=true;
+    message('');
+    bookTest.disabled=true;
+    for(const button of bookingList.querySelectorAll('button'))button.disabled=true;
+    try{
+      await action();
+      await refreshBookings();
+    }catch(error){
+      message(errText(error));
+    }finally{
+      bookingBusy=false;
+      bookTest.disabled=false;
+      for(const button of bookingList.querySelectorAll('button'))button.disabled=false;
+    }
+  }
+
+  async function refreshBookings(){
+    const {items=[]}=await api(testBookingsPath);
+    bookingList.replaceChildren();
+    if(!items.length){
+      bookingList.append(node('p',hb('noBookings'),'empty'));
+      return;
+    }
+    const table=node('table',undefined,'list');
+    const header=table.createTHead().insertRow();
+    for(const title of ['bookingNumber','supplierReference','bookingState','deadline','age']){
+      header.append(node('th',hb(title)));
+    }
+    header.append(node('th',label('actions')));
+    const body=table.createTBody();
+    const locale=getLanguage();
+    const hours=new Intl.NumberFormat(locale,{style:'unit',unit:'hour',maximumFractionDigits:1});
+    const now=Date.now();
+    for(const booking of items){
+      const created=Date.parse(booking.created_at);
+      const deadline=Date.parse(booking.cancellation_deadline);
+      const row=body.insertRow();
+      for(const value of [booking.booking_no??booking.clientReference,booking.reference,booking.state,
+        Number.isFinite(deadline)?new Date(deadline).toLocaleString(locale):null,
+        Number.isFinite(created)?hours.format(Math.max(0,now-created)/3600000):null]){
+        row.insertCell().textContent=value??'—';
+      }
+      const cancel=btn(hb('cancelBooking'),()=>runBookingAction(async()=>{
+        const path=testBookingsPath+'/'+encodeURIComponent(booking.id);
+        const {fee,currency}=await api(path+'/cancel-quote');
+        if((typeof fee!=='number'&&typeof fee!=='string')||String(fee).trim()===''||
+          !Number.isFinite(Number(fee))||Number(fee)<0||typeof currency!=='string'||!/^[A-Z]{3}$/.test(currency)){
+          message(hb('feeUnavailable'));
+          return;
+        }
+        const amount=new Intl.NumberFormat(locale,{style:'currency',currency}).format(Number(fee));
+        if(window.confirm(hb('confirmCancellation').replace('{fee}',amount))){
+          await api(path+'/cancel',{method:'POST',body:{}});
+        }
+      }),false,'hotelbeds-test-cancel');
+      row.insertCell().append(cancel);
+    }
+    const scroll=node('div',undefined,'scroll');
+    scroll.append(table);
+    bookingList.append(scroll);
+  }
+
   function showResult(data={}, error) {
     const lines=node('ul');
     const line=(key,value)=>lines.append(node('li',hb(key)+' · '+value));
@@ -173,4 +250,11 @@ export async function integrations(ctx){
     list.append(scroll);
   }
   await refresh();
+  bookingCard.hidden=false;
+  try{
+    await refreshBookings();
+    bookTest.disabled=false;
+  }catch(error){
+    bookingList.replaceChildren(node('p',errText(error),'empty'));
+  }
 }
