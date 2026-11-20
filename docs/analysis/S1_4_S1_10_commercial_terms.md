@@ -145,9 +145,238 @@ over-limit manual approval at the operator level, ledger-before-approval and FX/
 **owned by `docs/analysis/C2_credit_chain.md` G1 … G6**. This document adds gaps only for rows 4,
 6, 7, 8, 9 and 10.
 
-## Step 3 — gaps
+## Step 3 — gap list for the coder (what to build, with Given/When/Then)
 
-*(to be added in step 3)*
+Analysis only. Nothing below is built yet. Each block names the gap, the smallest shape that closes it,
+and the test that proves it. Test names follow the existing `S1-1NN <letter> <sentence>` convention so
+`tests/ci/ci3-baseline.json` can list them, and every integration test keeps the file's existing
+`const skip = !process.env.DATABASE_URL …` guard.
+
+**Migration note.** Highest file in `server/migrations/` at writing: `080_dmc_signatures.sql`; highest
+mutation `infra/mutations/M82.mjs`. Reserved by a sibling analysis: **084 / M79** (O5), next free after
+that is **085 / M83** (`docs/analysis/O5_admin_gate.md:344`), and C2 G1 wants a credit-settings
+migration too. **Do not pick a number — take what Claude assigns.** Slots named below: G4 wants one
+nullable column on `dmc_contracts` and G6 wants one model field (on `dmc_contracts` or `agencies`,
+question 2); G1, G2, G3 and G5 need no schema change.
+
+**Test files.** G1–G3: extend `tests/server/commercial-terms.integration.test.ts` (it already seeds
+DMC A/B, the operator/back-office/master tokens and the request helper). G4: extend
+`tests/server/dmc-contract.integration.test.ts` (S1-041a–d already post full contract bodies through
+`POST /api/operator/dmcs/:id/contracts`). G5 is a `tests/e2e/*.e2e.mjs` Playwright flow — there is no
+DOM harness for `web/` beyond that. G6: extend `tests/server/dmc-credit.integration.test.ts` (seeds the
+two-level chain) with ledger assertions in the shape of `tests/server/finance-ledger.integration.test.ts`
+F1/F5.
+
+### G1 — S1-101: the PATCH route must call the pure rule, not re-encode it (table row 4)
+
+**PARTIAL** (row 4). `server/marketplace-invariants.ts:3` `mayChangePlatformFee` and `:6`
+`mayChangeOwnMarketplaceMarkup` implement the rule and are unit-tested
+(`tests/server/marketplace-invariants.test.ts:2-3`), but `adminRouter.patch("/api/admin/agencies/:id")`
+(`server/admin-routes.ts:605`) re-encodes the same rule inline (L607-611 self-markup lock, L624-630
+financial-fields gate via `isPlatformWide`) and never imports the module. A future edit to either copy
+silently diverges — the same duplication pattern C2 flags for the credit rule.
+
+Build:
+1. In `server/admin-routes.ts`, import both helpers and replace the inline checks: the self-markup lock
+   becomes `!mayChangeOwnMarketplaceMarkup(role, req.auth!.agencyId, id)` and L629 becomes
+   `!mayChangePlatformFee(req.auth!.role)`. The `agency.type !== "master"` guard stays in the route (the
+   helper is role-only). Behaviour must not change — `isPlatformWide` and `mayChangePlatformFee` accept
+   the same two roles today; if they do not line up, fix the helper and say so in the PR body.
+2. Do not add an `agency.type` parameter to the helpers unless the route check cannot stay — one rule,
+   one place, smallest diff.
+
+```
+Given the repo at head after the refactor
+ When tests/server/marketplace-invariants.test.ts runs
+ Then all three existing unit tests still pass unchanged
+Given a master_agency token that does not own DMC B
+ When it PATCHes /api/admin/agencies/B with marketplaceMarkupPercent "5"
+ Then 403 and B's columns are unchanged                       (S1-101c must not regress)
+Given a back_office token
+ When it PATCHes platformFeePercent "3" on DMC A
+ Then 200 and the new snapshot prices with 3 %                 (S1-101 must not regress)
+```
+
+Done means `grep -n mayChange server/admin-routes.ts` returns hits and S1-101/S1-101b/S1-101c stay
+green without edits.
+
+### G2 — S1-101: a commercial-terms change must be findable in the audit stream (table row 6)
+
+**PARTIAL** (row 6). The rate edit is audited, but as the generic `agency.updated` action
+(`server/admin-routes.ts:656`) shared with renames, `active` flips and `documentLanguage` edits. Finding
+"who changed DMC A's fee when" needs a JSON payload scan, and no test asserts otherwise
+(`commercial-terms.integration.test.ts:192` only proves a row exists next to the snapshot).
+
+Build (no schema change):
+1. In the same transaction, when `hasFinancial` is true, audit with action `agency.commercial_terms_updated`
+   instead of `agency.updated`; keep `agency.updated` for requests that touch no financial field. Same
+   `before`/`after` row JSON, so nothing is lost.
+2. Add the test below; assert the row is findable by action alone.
+
+```
+Given DMC A at fee 0 % and an operator token
+ When PATCH /api/admin/agencies/A sends platformFeePercent "2.5"
+ Then 200 and one audit row with action agency.commercial_terms_updated targeting A
+ And that row carries before.platform_fee_percent 0 and after.platform_fee_percent 2.5
+Given the same token PATCHes only { name: "new name" }
+ Then 200 and the audit action is agency.updated, not agency.commercial_terms_updated
+Given the operator audit list filtered by action agency.commercial_terms_updated
+ Then only fee/markup edits appear, no rename rows
+```
+
+Ask first whether a new action string breaks the operator audit screen's filter list (question 1);
+if it does, keep `agency.updated` and land only the assertion half.
+
+### G3 — S1-102: expose the default due date where the money is read (table row 7)
+
+**PARTIAL — library fact only** (row 7). `firstFridayTwoWeeksAfter` (`server/payment-schedule.ts:16`)
+is correct and unit-tested, but no route returns a due date, so no screen or export can show one
+(`grep -rn -e due_date -e dueDate server/` hits only the unrelated rate-plan reminder rule).
+
+Build:
+1. In `GET /api/finance/ledger` (`server/finance-routes.ts:33`), add `b.check_out` to the projection
+   (the bookings join at L39 is already there) and return `paymentDueDate:
+   firstFridayTwoWeeksAfter(check_out)` on every entry that carries a booking; null otherwise. Pure
+   function, no schema change; the spec calls the default a derivation, so deriving it keeps it
+   consistent when G4's override lands (override wins — question 3).
+2. One integration assertion here is enough; the schedule math itself is already S1-102a/b.
+
+```
+Given an approved booking on DMC A with check_out 2027-03-10 and its ledger entry posted
+ When the operator (or A's own DMC user) reads GET /api/finance/ledger for that month
+ Then the entry for that booking carries paymentDueDate "2027-03-26"
+Given an entry with booking_id null
+ Then paymentDueDate is null and the rest of the response shape is unchanged
+Given DMC B reads the same range
+ Then B sees no paymentDueDate for A's bookings (scopeOf already hides the rows, J8a/F2)
+```
+
+### G4 — S1-102: make the due date a real, per-contract editable field (table row 8)
+
+**NOT BUILT** (row 8). `dmc_contracts.payment_terms` is prose (`079_dmc_contract.sql:25`, trimmed to
+1000 chars in `readContract` at `server/onboarding-routes.ts:141`); nothing computes from it. The
+sentence "her DMC sözleşmesinde ayrıca düzenlenebilir" needs a typed date, and per
+`docs/analysis/C2_credit_chain.md` question 2 the agreed home is `dmc_contracts`.
+
+Build:
+1. Migration (slot from Claude): `ALTER TABLE dmc_contracts ADD COLUMN payment_due_date date NULL`.
+   NULL means "use the S1-102 default" — do **not** backfill a copy of the default, so an override
+   stays visibly an override.
+2. `readContract` (`server/onboarding-routes.ts:117`): accept `paymentDueDate` (`YYYY-MM-DD` or null);
+   when present it must be `>= starts_on` (flag if Claude wants `>= ends_on` instead); `contractJson`
+   (L103) returns it. Version semantics unchanged: the route copies nothing from the previous version,
+   so saving v2 without the field silently loses the override — pin whatever Claude decides (inherit
+   vs. require) in the test, question 3.
+3. G3's endpoint must then prefer the contract's `payment_due_date` over the derived default
+   (which version: max, or the O5 signed-active one — question 3).
+
+```
+Given DMC A with no override and an operator token
+ When the operator saves contract v1 with paymentDueDate null
+ Then v1 stores payment_due_date null and the finance read still derives the default Friday
+Given the operator saves v2 with paymentDueDate "2027-04-09"
+ Then v2 stores that date, v1 stays readable with null, and the dmc.contract.saved audit row
+  carries both values in before/after
+Given paymentDueDate earlier than starts_on
+ Then 400 INVALID_INPUT { field: "paymentDueDate" } and no version is appended
+Given a DMC user or a foreign actor posts the same body
+ Then 403 — the existing S1-041c guard covers the new field with no extra code
+```
+
+### G5 — S1-102: the finance screen must show the payment day (table row 9)
+
+**NOT BUILT (UI)** (row 9). `web/finance.js` (71 lines) renders Balances and Ledger tables with a book
+selector and date range, and has no due-date column; `tests/e2e/` has no S1-102 flow. Once G3 puts
+`paymentDueDate` on the ledger payload this is a rendering change only.
+
+Build:
+1. In `web/finance.js`, add a "Due" column to the ledger entries table (the `table(…)` heading list
+   near L38-50) rendering `paymentDueDate`, with `—` for null. No new fetch, no new state.
+2. `tests/e2e/finance-due-date.e2e.mjs`: log in as the operator, open Finance, filter to the seeded
+   month, assert the row shows the expected date; follow the shape of `tests/e2e/admin-login.e2e.mjs`.
+
+```
+Given an approved booking whose derived due date is 2027-03-26 and the operator logged in
+ When the operator opens the Finance screen filtered to that month
+ Then the ledger table has a Due column and the row shows 2027-03-26
+Given an entry with paymentDueDate null
+ Then its Due cell shows "—" and the table still renders
+Given a DMC user of A opening their own book
+ Then the same column renders from their own scoped rows and nothing extra leaks
+```
+
+### G6 — S1-103: there is no payment-model choice, so the bypass clause has no subject (table row 10)
+
+**NOT BUILT, untestable today** (row 10). The clause "Ön ödeme veya kredi modelinin seçimi iki kademeli
+kredi onay zincirini baypas edemez" presumes a selectable prepayment/credit model. `server/` has none
+(the concept exists only in the dead demo `src/domain/accounting.js` — `AC.preSet`, prepayment holds).
+The chain exists one level down (`creditExceeded` `server/app.ts:610`, `awaiting_credit_approval`
+`:698`, DMC approve/reject `:792`/`:826`); the operator→DMC level is owned by C2 G1/G3, and the ledger
+half is already green (F1/F5). Do not invent the field before Claude answers — this is the one gap
+whose *shape* needs a decision first (questions 2 and 4).
+
+Build (after Claude picks the carrier — `dmc_contracts.payment_model` or `agencies.payment_model`;
+suggested values `credit | prepayment`, default `credit` so existing tenants are unchanged):
+1. Persist the model on the carrier and expose it in the operator-side read that already owns that row.
+2. The invariant to encode is that approval and ledger posting never read the model:
+   `ledger_post_booking` (`050_finance_ledger.sql:63`) posts only on `approved`, and the credit gate
+   (`server/app.ts:698`) sets `awaiting_credit_approval` independent of any commercial field. The test
+   is therefore a *pin*: put the chain over its limit with the model set to `prepayment` and prove the
+   flow is identical to `credit`.
+3. If a future story lets prepayment change cash timing (like the demo's hold/release), that is a new
+   spec paragraph and a new gap — not this one.
+
+```
+Given a credit chain at its limit and payment_model prepayment
+ When the buyer books over the limit
+ Then the booking is awaiting_credit_approval, holds no stock, and posts no ledger entry —
+ identical to the same booking with payment_model credit
+Given that pending booking and any token other than the approving parent
+ When it calls approve
+ Then 403/409 and status unchanged — no auto-approval path keys off the model
+Given the parent approves twice (existing idempotency guard)
+ Then exactly one ledger posting, the second call is a no-op (S1-034 re-proved with the model set)
+```
+
+### Build order for the coder
+
+| Order | Gap | Why first |
+| --- | --- | --- |
+| 1 | G1 route uses the pure rule | Pure refactor, no schema; locks the rule before either copy drifts |
+| 2 | G2 dedicated audit action | Small, no schema; finishes the S1.10 audit sentence |
+| 3 | G3 due date on the ledger read | Small read-only server change; unblocks the UI |
+| 4 | G5 Due column + e2e | Rendering only once G3 exists; makes S1-102 visible |
+| 5 | G4 `payment_due_date` on contracts | Needs a migration slot from Claude; then G3 prefers it |
+| 6 | G6 payment-model pin | Needs Claude's decision; pairs with C2 G1/G3 for the operator level |
+
+G1 and G2 touch the same route — one PR. G3+G5 are one vertical slice. G6 before C2 G1/G3 can pin only
+the sub→DMC level; say so in the PR body rather than building the operator level twice.
+
+### Questions for tech lead (do not block on these)
+
+1. **G2 audit action name.** Is `agency.commercial_terms_updated` acceptable to the operator audit
+   screen and its filters, or must the action stay `agency.updated` with payload-only distinction?
+2. **G6 carrier for the payment model.** `dmc_contracts` (per contract version, sits next to
+   `payment_due_date`) or `agencies` (per credit line, like `credit_limit_eur`)? C2 question 2 leans
+   contract; this doc has no strong pull.
+3. **G3/G4 precedence and versioning.** When v(n) sets a date, does a newly saved v(n+1) inherit it or
+   must the operator re-enter it (the current route copies nothing)? And which version does the finance
+   read use — max version, or the O5 signed-active one?
+4. **G6 scope guard.** Confirm S1-103 means only "the model never bypasses the chain" (a pin, G6 as
+   written), not "prepayment changes pricing or cash timing" — the latter needs its own spec paragraph
+   before any build.
+5. **Migration slots.** G4 (and G6 if separate) need numbers. 081–083 look unused on base, but 084/M79
+   is O5-reserved and C2 wants a slot too — please hand out one assignment so three lanes don't collide.
+
+## Verification of this step
+
+Docs only. The step 3 commit touches exactly one file, `docs/analysis/S1_4_S1_10_commercial_terms.md`.
+No change under `server/`, `web/`, `src/`, `tests/`, `infra/`, `migrations/` or CI. `docs/` is not
+compiled by `tools/build.js` and no test reads this file, so the build and test gates are unaffected.
+Symbols cited in step 3 were re-checked against the working tree at `3fdb25f`:
+`server/marketplace-invariants.ts:3,6`, `server/admin-routes.ts:605-657`, `server/finance-routes.ts:33`,
+`server/payment-schedule.ts:16`, `server/onboarding-routes.ts:103,117,141,148`,
+`server/migrations/050_finance_ledger.sql:63`, `web/finance.js`, `tests/e2e/admin-login.e2e.mjs`.
 
 ## Verification of step 1
 
