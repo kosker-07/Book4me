@@ -34,13 +34,34 @@ try {
    } else if(id==="packages") {
     await panel.locator(".pkg-search-row aside").waitFor({state:"visible"});
     assert.equal(await panel.locator(".pkg-search-row aside select").count(),3);
-    await panel.locator(".pkg-form").evaluate(form => form.dispatchEvent(new Event("submit", {bubbles:true,cancelable:true})));
-    await panel.locator("[data-pkg-status]").getByText(/servisi bağlı değil/i).waitFor({state:"visible"});
+    // Real click: the package form currently has empty required selects.
+    // Browser must prevent submission rather than fabricating an offer.
+    const pkgForm=panel.locator(".pkg-form");
+    assert.equal(await pkgForm.evaluate(form=>form.checkValidity()),false,"package form requires actual selection");
+    await pkgForm.locator("button[type=submit]").click();
+    assert.equal(await panel.locator("[data-pkg-status]").innerText(),"Sonuçlar arama sonrası burada aşağı doğru açılır");
+    assert.equal(await panel.locator(".pkg-card button").isDisabled(),true,"placeholder package cannot be booked");
    } else {
     const form=panel.locator("form");
     assert.ok(await form.locator("input").count()>=3);
     assert.ok(await panel.locator(".compact-product-filters select").count()>=2);
-    await form.evaluate(element => element.dispatchEvent(new Event("submit", {bubbles:true,cancelable:true})));
+    // Exercise actual browser validation and a user click, not a synthetic submit event.
+    const required=await form.locator("input[required]").count();
+    assert.ok(required>=1,"required fields exist");
+    assert.equal(await form.evaluate(el=>el.checkValidity()),false,"empty required fields must block search");
+    await form.locator("button[type=submit]").click();
+    assert.match(await panel.locator("[role=status]").innerText(),/bağlı servis bulunmuyor/);
+    const tomorrow=new Date(Date.now()+86400000*3).toISOString().slice(0,10);
+    const later=new Date(Date.now()+86400000*10).toISOString().slice(0,10);
+    for(const input of await form.locator("input").all()) {
+      const type=await input.getAttribute("type");
+      if(type==="date") await input.fill((await input.getAttribute("name"))?.endsWith("-return")?later:tomorrow);
+      else if(type==="time") await input.fill("12:00");
+      else if(type==="number") await input.fill("2");
+      else await input.fill("Test");
+    }
+    assert.equal(await form.evaluate(el=>el.checkValidity()),true,"completed form should validate");
+    await form.locator("button[type=submit]").click();
     await panel.locator("[role=status]").getByText(/servisi henüz bağlı değil/i).waitFor({state:"visible"});
    }
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
