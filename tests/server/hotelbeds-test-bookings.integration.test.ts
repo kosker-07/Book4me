@@ -74,7 +74,7 @@ const availabilityOf = (rates: any[]) => ({
 
 /** Cheapest refundable wins: the NRF rate is cheaper but must never be booked. */
 const defaultRates = () => [
-  rate("nrf-cheap", "10.00", { rateClass: "NOR", cancellationPolicies: {} }),
+  rate("nrf-cheap", "10.00", { rateClass: "NRF", cancellationPolicies: {} }),
   rate("ref-1", "95.50"),
 ];
 
@@ -264,7 +264,7 @@ test("S4-050-5 the job cancels test bookings older than 24 h and leaves fresh on
 
 test("S4-050-6 a non-refundable rate is refused and never booked", { skip }, async () => {
   const { client, calls } = fakeClient({
-    rates: [rate("nrf-1", "10.00", { rateClass: "NOR", cancellationPolicies: {} })],
+    rates: [rate("nrf-1", "10.00", { rateClass: "NRF", cancellationPolicies: {} })],
   });
   setHotelbedsClientForTests(() => client);
 
@@ -272,6 +272,22 @@ test("S4-050-6 a non-refundable rate is refused and never booked", { skip }, asy
   assert.equal(refused.status, 502, `refusal failed: ${refused.raw}`);
   assert.equal(refused.body.error, "NO_REFUNDABLE_RATE");
   assert.equal(calls.book.length, 0);
+});
+
+test("S4-050-11 a NOR rate with cancellation policies is refundable and beats a dearer PUB rate", { skip }, async () => {
+  const { client, calls } = fakeClient({
+    rates: [
+      rate("nor-cheap", "80.00", { rateClass: "NOR" }),
+      rate("pub-dear", "95.50"),
+    ],
+  });
+  const booking = await openBooking(client);
+
+  assert.equal(calls.book.length, 1);
+  assert.equal(calls.book[0].rateKey, "nor-cheap");
+  assert.equal(booking.rate.rateKey, "nor-cheap");
+  assert.equal(booking.rate.rateClass, "NOR");
+  assert.equal(booking.cancellationPolicy.length, 1, "the NOR rate's policy is stored");
 });
 
 test("S4-050-7 a timed-out booking is resolved by clientReference and never resent", { skip }, async () => {
