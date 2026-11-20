@@ -1197,7 +1197,7 @@ function bed4bookDateRange(input, { onChange } = {}) {
         if(start&&date.getTime()===start.getTime())button.classList.add("selected");
         button.onclick=()=>{
           if(!start||date<=start){start=date;render();return;}
-          const count=Math.round((date-start)/86400000);
+          const count=Math.round((Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())-Date.UTC(start.getFullYear(),start.getMonth(),start.getDate()))/86400000);
           input.value=fmt(start)+" – "+fmt(date)+" · "+count+" gece";
           input.dataset.checkin=iso(start);input.dataset.checkout=iso(date);
           popup.hidden=true;start=null;
@@ -1225,7 +1225,7 @@ function bed4bookDateRange(input, { onChange } = {}) {
 }
 
 function packagesPanel() {
-  const rooms = [{ adults: 2 }];
+  const rooms = [{ adults: 2, ages: [] }];
   const panel = document.createElement("div");
   panel.id = "product-packages";
   panel.className = "hidden";
