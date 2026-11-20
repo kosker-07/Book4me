@@ -133,3 +133,132 @@ assigns, and prefer one migration per table over one per gap (G3 and G4 can shar
 migration; G8 and G9 are two tables but can ship as one file).
 
 ### G1 — S1-110 (U4): wire the header search box to `/api/search`
+
+**NOT WIRED** (table row 1). The API is complete and tenant-scoped (`server/workspace-routes.ts:24`); the UI
+never calls it. `web/header.js:157-159` registers a submit handler whose whole body is
+`event.preventDefault()`, and `web/index.html` still prints "Kayıtlı bir global arama API'si yok" inside the
+`#globalSearchBox` form.
+
+Build:
+1. On submit (and after a ~300 ms debounce once the input reaches `MIN_QUERY` chars) call
+   `GET /api/search?q=…&limit=…` through the existing `api()` helper; render
+   `booking_no · guest name · hotel_name · check_in · status` as links into the single booking screen — the same
+   `go()`/`bookingDetail` path the reservation list uses, so a search hit cannot bypass the S1-113 gate.
+2. Empty result and `SEARCH_QUERY_TOO_SHORT` render inline text; no alert.
+3. Delete the "Kayıtlı bir global arama API'si yok" paragraph — it becomes false the moment this ships.
+4. No `server/` change: scope, masking and the 50-row cap are already enforced server-side.
+
+```
+Given a DMC with 2 own bookings matching "Yilmaz" and another DMC holding 1 booking with the same surname
+ When the DMC user types "yilmaz" into the header search box
+ Then the dropdown lists exactly the 2 own bookings and no row carries supplier_agency_id or seller_legal_name
+Given the same user presses Enter with "yilm"
+ Then a request goes to /api/search?q=yilm and the response is rendered instead of preventDefault'ed away
+Given the user types a single character
+ Then no request is sent and the inline hint asks for at least 2 characters
+Given a query with 0 matches
+ Then the panel shows the empty-state text and the current screen is untouched
+```
+
+### G2 — S1-110 (U4): a tenant-scoped notification bell behind the existing shell
+
+**NOT BUILT** (table row 3). `web/header.js:160-164` only opens/closes `#bellPanel`; `web/index.html` hardcodes
+`<p>Bildirim yok.</p>`. There is no panel-notification table and no read route. `owner_notifications`
+(`036_owner_notifications.sql`, `server/ai/owner-notify.ts`) is the AI owner digest — a different audience and
+channel, not the panel bell.
+
+Build:
+1. One migration: `notifications(id bigserial, user_id uuid → users, kind text, booking_id uuid NULL,
+   title text, created_at timestamptz)` and `notification_reads(user_id, notification_id, read_at)`. The writer
+   is one call inside the existing status transition (`server/booking-transition.ts:27`), which already inserts
+   the `booking_status_history` row and its audit row in the same transaction — so a notification commits or
+   rolls back with the status change and can never announce a status nobody has.
+2. `GET /api/notifications` (`authenticate` + `requireAgency`): rows for `auth.sub` only, newest first,
+   `LIMIT 50`, plus an `unread` count. Title text is composed from already-visible fields only
+   (`booking_no`, guest name, status) — never `supplier_agency_id`, `taken_over_by`, `penalty_waived_by`
+   (the strip list of `visibleBooking`, `server/app.ts:895`).
+3. `POST /api/notifications/read` body `{ids?}` marks the caller's own rows only.
+4. Bell reads the unread count on panel load and re-reads on open; a row click routes to the booking screen.
+
+```
+Given a sub-agency user whose booking the DMC just approved
+ When that user opens the panel
+ Then the bell badge counts 1 unread and the panel lists the approval with a link to that booking
+Given the same user marks it read
+ Then POST /api/notifications/read answers 200 and the badge counts 0 unread
+Given a user of a different DMC, whose booking triggered the first user's notification
+ When they call GET /api/notifications
+ Then only their own rows return and the other user's notification id appears nowhere in the response
+Given a booking approved on a marketplace sale (hotel owner DMC ≠ buyer DMC)
+ Then the buyer's notification text contains no supplier agency id and no seller legal name
+```
+
+### G3 — S1-111 (U4): My Work — the caller's own queues
+
+**NOT BUILT** (table row 4). No route, table or UI for My Work anywhere in `server/` or `web/`.
+
+Build:
+1. `GET /api/me/work` (`authenticate`): a composition of **existing** scoped reads, and no new scope expression —
+   operator roles (`system_admin`, `back_office`) get `taken_over_by = auth.sub` plus `status = 'pending'` inside
+   `backofficeScope` (`server/app.ts:953`); `master_agency` gets bookings on its own hotels that await an action;
+   `sub_agency` gets its own `pending` / `awaiting_credit_approval` bookings.
+2. Response `{items: [{kind, booking_id, booking_no, status, label, created_at}], counts}`. Invariant to test:
+   every returned `booking_id` answers 200 on `GET /api/agency/bookings/:id` or
+   `GET /api/backoffice/bookings/:id` with the same token.
+3. Nav entry appears only in a role's menu that the endpoint actually serves; render through the existing
+   `card()`/list helpers in `web/app.js`.
+
+```
+Given a back-office user who took over 2 bookings, with 3 pending bookings in scope
+ When they open My Work
+ Then both taken-over bookings and the pending queue are listed with their booking_no
+Given a sub_agency token
+ Then the list holds only its own pending and awaiting-credit bookings and no row from another agency appears
+Given every booking_id in the response, read back with the same token
+ Then each booking-detail call answers 200 — no row is listed that the token cannot open
+Given no token
+ Then GET /api/me/work is 401
+```
+
+### G4 — S1-111 (U4): saved filters and saved reports
+
+**NOT BUILT** (table row 4). `server/report-routes.ts` never persists a user-run query; the booking-list filters
+live in memory only.
+
+Build:
+1. One table `user_saved_views(id uuid, user_id uuid → users, list text, name text, params jsonb, created_at)`
+   with `UNIQUE(user_id, list, name)`.
+2. `GET | POST | DELETE /api/me/views?list=bookings|reports` — a user reads, writes and deletes their own rows
+   only; another user's id in the body is 404 and no cross-user read exists at all.
+3. `POST` validates `params` **with the target route's own validator** before storing: the report shape reuses
+   `server/report-routes.ts:filters` (bad `from`/`to` → 400 `INVALID_FILTER`), the booking shape reuses the
+   `status` + `from`/`to` validators that `docs/analysis/R4_dashboard_csv.md` G1 adds. A stored row can therefore
+   never smuggle a new predicate into a scoped route.
+4. UI: "Bu filtreyi kaydet" next to the booking-list filter bar and the reports form, plus a saved list that
+   applies the stored params through the normal `api()` call.
+
+```
+Given a DMC user saves {status:"pending", from:"2027-01-01", to:"2027-01-31"} under the name "Ocak pending"
+ After a reload, they apply "Ocak pending"
+ Then the booking-list request carries exactly those query parameters
+Given a second user of the same DMC
+ Then their GET /api/me/views does not contain the first user's view
+Given a POST with params {from:"2027-13-45"}
+ Then the answer is 400 INVALID_FILTER and no row is stored
+Given a POST whose params contain a key the route does not accept (e.g. agency_id)
+ Then the answer is 400 and no row is stored
+Given the owner deletes their view
+ Then a later GET omits it and a second DELETE answers 404
+```
+
+### G5 — S1-111 (U4a): column choice, deep link, second screen — ownership, not a gap here
+
+**Claimed by another worker.** Table row 5. Codex-L owns it: issue **#224** (label `task:codex-l`) and draft PR
+**#225** implement `?page=` / `&id=` deep links, popstate, detail-screen id restore, and per-user / per-list
+column choice in `web/` — client-only by design, because those three need no endpoint. Test IDs already used
+there: `S1-110-DL1…DL4`, `S1-111-COL1`. **Jarvis-4 claims none of them.** Two notes for whoever builds G2-G4:
+
+1. Do not add a second preference mechanism. If PR #225 keeps column choice in `localStorage`, G4 keeps
+   **filters/reports** server-side; the two must not fight over one control.
+2. Every page G2-G4 adds must be reachable through the `?page=` router PR #225 introduces, otherwise
+   `tests/e2e/deep-link.e2e.mjs` silently stops covering the shell it is meant to protect.
