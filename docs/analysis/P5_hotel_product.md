@@ -90,3 +90,129 @@ Format follows `docs/analysis/O5_admin_gate.md`.
 4. Yükleme pazar/milliyet bilgisini taşımıyor (satır 9); konum tablosu yok (satır 10).
 5. Fiyat analizi hiç yok; `benchmark` anahtarı boş (satır 11).
 6. Demo'daki SPO/stop-sale davranışı tek referanstır; sunucu testi yoktur (satır 1-3).
+
+## Step 2 — boşluklar, şema ihtiyacı, yapım sırası
+
+Para birimi kuralı: bütün tutarlar **minor units** (kuruş/cent) tam sayıdır; yüzde ve katsayılar
+ondalık metin olarak saklanır, hesaplama tam sayı üzerinden yapılır. Mevcut oranlar için fiyat
+zinciri **değişmez**: `marketplace-price-chain` testleri ve `currentTotalMinor` toplamları aynı kalır.
+
+### P5-G1 — SPO ve erken rezervasyon (S1-021, S1-022)
+
+**Bugün:** sunucuda SPO yok. Demo davranışı `PD.spoAdd` / `PD.spoFor` / `PD.stayT`.
+
+Given bir otel ve rate planı, SPO kaydı `{type, pct, minN, sf, st, bf, bt, rooms[], on}` alanlarıyla
+yönetilir (type = Erken rezervasyon | Son dakika | Uzun konaklama | Balayı | İndirim).
+When arama girişi `sf..st` aralığında, satış tarihi `bf..bt` aralığında, gece sayısı `minN` üstünde ve
+oda kapsamı uyuyorsa, Then uyan tekliflerden **en yüksek `pct`** uygulanır ve toplam
+`currentTotalMinor` içinde indirimli döner.
+Given uyan teklif yoksa, Then toplam bugünkü değerle **birebir aynı** olur (regresyon).
+Given rezervasyon snapshot'ı alınmışsa, Then snapshot uygulanan `spo_id` + `pct` taşır; sonradan
+teklif değişse de snapshot değişmez; rezervasyon anındaki yeniden hesap aynı sonucu verir, aksi
+halde `PRICE_CHANGED`.
+Given başka DMC'nin SPO'su, Then liste/arama/rapor/404 kuralı § S1.1 step 5 ile aynıdır.
+
+**Şema:** yeni tablo `special_offers` (otel, tip, pct, min geceler, konaklama/satış aralığı, oda
+kapsamı `special_offer_rooms`, aktif). Rezervasyon fiyat snapshot'ına teklif referansı + pct.
+Tablo numarası Claude'a aittir.
+
+### P5-G2 — Tarih ve oda bazlı stop-sale (S1-021)
+
+**Bugün:** yalnız rate plan `active` (kaba vekil). Demo `PD.stopAdd` gece listesi tutar.
+
+Given otel + oda (veya "tüm odalar"), When yükleyen `from..to` aralığı ve gerekçe girer,
+Then o geceler aramada **satılmaz**, otelin diğer geceleri ve rate planları açık kalır.
+Given aralık dışı gece, Then fiyat/toplam bugünküyle aynı.
+Given aynı geceye iki stop-sale, Then kayıtlar birleşir; kaldırma sırası diğerini bozmaz (`stopSaleId`
+ile silme).
+Given yabancı DMC oteli, Then 404 (aynı gövde, aynı davranış).
+Mevcut rate plan pasifleştirme davranışı korunur; audit aksiyonları `stop_sale.created` /
+`stop_sale.deleted` olarak eklenir.
+
+**Şema:** `hotel_stop_sales` (otel, oda kapsamı, `from_date`, `to_date`, gerekçe, oluşturan).
+Arama filtresi `inventory_daily` join'inde uygulanır; `inventory_daily`'ye satır yazılmaz.
+
+### P5-G3 — Kombinasyon fiyatı katsayılı toplu güncelleme (S1-021)
+
+**Bugün:** `occupancy_prices` okuma/yazma var; baz fiyat değişince kombinasyonları güncelleyen yol yok.
+
+Given bir rate planı ve gecelik baz fiyat, When yükleyen baz fiyatı değiştirir ve "kombinasyonları
+katsayıyla güncelle" seçer, Then her occupancy anahtarı `baz × katsayı` ile **minor units** olarak
+yeniden hesaplanır ve tek transaction'da yazılır.
+Given seçenek kapalıysa, Then yalnız girilen hücre yazılır (bugünkü davranış).
+Given kombinasyon etiketi bilinmiyor, Then satır yüklenmez ve `UNKNOWN_OCCUPANCY` listelenir
+(mevcut davranış korunur).
+Audit: tek kayıt, önce/sonra özeti (hücre sayısı + katsayı), tüm tutarlar değil.
+
+**Şema:** katsayı saklanacaksa `inventory_daily` yanında ayrı tablo; katsayı saklanmadan her seferinde
+girilen değerle hesaplanacaksa şema değişmez. Karar: tech lead (soru 7).
+
+### P5-G4 — Dosyadan pazar/milliyet (S1-021, S1-003)
+
+**Bugün:** `GridHotel` pazar taşımıyor; `contract_nationality_rules` var, yükleme doldurmuyor.
+
+Given Excel'de pazar/milliyet sütunu, When satır geçerli ISO-2 ülke veya tanımlı pazar grubu taşır,
+Then `contract_nationality_rules` satırı oluşur ve arama o milliyete göre fiyatlar.
+Given sütun boş, Then otelin genel pazar kontratı geçerli (bugünkü davranış).
+Given bilinmeyen ülke kodu, Then satır `errors[]` ile listelenir ve yayına çıkmaz.
+Given iki DMC aynı dosyayı yükler, Then her kayıt kendi tenant'ında kalır; çapraz görünürlük yok.
+
+**Şema:** mevcut `contract_nationality_rules` + `market_groups` yeterli olabilir; ülke kodu
+doğrulaması `countries` tablosundan. Yeni tablo gerekiyorsa Claude karar verir.
+
+### P5-G5 — Konum veritabanı (S1-020)
+
+**Bugün:** `hotels.region` serbest metin. Demo `xIndex` / `xRegion` ile INDEX sayfasından bölge çıkarır.
+
+Given yükleme dosyasında bölge metni ("KEMER", "BELEK", …), When normalize edilir, Then tanımlı konum
+kaydına bağlanır (ülke → bölge → şehir).
+Given eşleşme yok, Then otel **uyarı** ile serbest metinle yüklenir, hata değil.
+Given konum kaydı silinmek istenir, Then kullanan otel varsa engellenir (RESTRICT).
+
+**Şema:** `locations` (ülke, bölge, şehir, slug); `hotels.location_id` nullable. Numara Claude'a ait.
+
+### P5-G6 — Fiyat analizi (S1-135, S1-023)
+
+**Bugün:** yalnız satış raporu. `benchmark` anahtarı var, arkası boş.
+
+Given yetkili kullanıcı, When otel + dönem seçer, Then gecelik net/satış fiyatı, ortalama, en düşük/en
+yüksek ve aynı konum + yıldız + pansiyon grubundaki dağılım gösterilir; tutarlar minor units'ten
+biçimlenir.
+Given benchmark anahtarı DMC için kapalı, Then menü, endpoint ve dosya **404/403** döner (S1-135).
+Given DMC kullanıcısı, Then yalnız kendi otelleri; başka DMC verisi toplama katılmaz (S1-003).
+Given rapor CSV indirilir, Then aynı tenant filtresi uygulanır (S1-005).
+
+**Şema:** okuma amaçlı görünüm/sorgu; yeni tablo gerekmez. Gerekirse `hotel_price_analysis` view'ı.
+
+### Yapım sırası (küçük ürün görevleri)
+
+| Görev | Kapsam | Önerilen sahip | Bağımlılık |
+| --- | --- | --- | --- |
+| P5-T1 | `special_offers` şeması + CRUD route + audit + tenant testleri | Codex-L (sunucu) | — |
+| P5-T2 | SPO'nun `currentTotalMinor` / arama sonucuna uygulanması + snapshot + regresyon | Codex-L | P5-T1 |
+| P5-T3 | `hotel_stop_sales` + arama filtresi + audit | Jarvis-D (sunucu) | — |
+| P5-T4 | Kombinasyon fiyatı katsayılı yeniden hesap endpoint'i + testler | Jarvis-D | — |
+| P5-T5 | Excel okuyucuya pazar/milliyet sütunu + planlayıcı + hata satırı | Codex-L | — |
+| P5-T6 | `locations` tablosu + yükleme eşlemesi + uyarı yolu | Jarvis-D | P5-T5 (aynı okuyucu) |
+| P5-T7 | Fiyat analizi raporu + `benchmark` kapısı + CSV | Jarvis-L | P5-T6 (konum grubu) |
+| P5-T8 | Demo UI: SPO/stop-sale/pazar sekmeleri zaten var; rapor ekranı Türkçe metin + AI ikonu | Jarvis-L | P5-T7 |
+
+Demo tarafı (`src/`) zaten SPO, stop-sale ve pazar kurallarını içeriyor; P5-T8 yalnız analiz
+ekranını ekler. Sunucu görevlerinde ürün kodu sahibi ilgili worker'dır; bu PR kod içermez.
+
+### Tech lead'e sorular (bloklamaz)
+
+1. **SPO sırası:** indirim satış fiyatına, platform payından **önce** mi uygulanır (demo `PD.stayT`
+   böyle)? Öneri: evet; snapshot `pct` + `spo_id` saklar.
+2. **İade edilemez fiyat:** SPO iade edilemez rate plana da uygulanır mı (demo: evet)?
+3. **Stop-sale kapsamı v1:** oda × tarih yeterli mi, yoksa rate plan/pansiyon bazı da gerekli mi?
+4. **Pazar sütunu:** dosyadaki milliyet ISO-2 ülke kodlarına mı, yoksa pazar grubu adlarına mı
+   eşlenir? İkisi de desteklenecek mi?
+5. **Konum veritabanı:** şimdi tam ülke/bölge/şehir tablosu mu, yalnız Türkiye + yükleme sırasında
+   normalize mi?
+6. **Fiyat analizi karşılaştırma kümesi:** aynı konum + yıldız + pansiyon mu, yoksa yalnız aynı otel
+   grubu mu (S1-137 mantığı)?
+7. **Kombinasyon katsayısı:** katsayı saklanacak mı, yoksa her güncellemede girilen değer mi
+   kullanılacak? Demo yalnız o anki katsayıyı kullanır.
+8. **Yetki:** SPO/stop-sale/pazar yüklemesi `can load products` alt acente anahtarına bağlı mı
+   (S1.3), yoksa yalnız DMC master kullanıcısına mı açık?
