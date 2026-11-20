@@ -40,7 +40,7 @@ try {
     if (message.type() === 'error' && message.text().includes('style-src')) styleErrors.push(message.text());
   });
   await page.goto('http://127.0.0.1:' + server.address().port);
-  const render = role => page.evaluate(async role => {
+  const render = (role, configured = true) => page.evaluate(async ({ role, configured }) => {
     const { aiCenter } = await import('/ai-center.js');
     const { setLanguage, equalKeys } = await import('/i18n.js');
     if (!equalKeys()) throw new Error('Translation dictionaries differ');
@@ -51,17 +51,18 @@ try {
     await aiCenter({
       view: () => root,
       session: { user: { role } },
-      api: async path => {
+      api: async (path, options) => {
         window.aiRequests.push(path);
-        if (path.includes('/agents')) return { configured: true, items: [
+        if (path.includes('/agents')) return { configured, items: [
           { id: 'owner-assistant', enabled: true, tokens_today: '1234', last_run_at: '2026-11-20T12:00:00Z' },
         ] };
+        if (path === '/api/ai/assistant/ask') return { answer: 'Reply to ' + options.body.question };
         return { items: [{ agent_id: 'owner-assistant' }] };
       },
       message: () => {},
       errText: String,
     });
-  }, role);
+  }, { role, configured });
   await render('system_admin');
   const cards = page.getByTestId('ai-agent-card');
   assert.equal(await cards.count(), 8);
@@ -70,6 +71,28 @@ try {
   assert.match(await atlas.innerText(), /Pending approvals.*1/);
   assert.match(await atlas.innerText(), /Tokens today · 1,234/);
   assert.match(await atlas.innerText(), /Cost today · —/);
+  const drawer = page.getByRole('dialog');
+  await atlas.getByRole('button', { name: '4ATLAS' }).click();
+  assert.ok(await drawer.isVisible());
+  assert.ok(await page.getByTestId('ai-agent-grid').isVisible());
+  await drawer.getByRole('textbox').fill('Daily brief');
+  await drawer.getByRole('button', { name: 'Ask', exact: true }).click();
+  await drawer.getByText('Reply to Daily brief').waitFor();
+  const narrow = await drawer.boundingBox();
+  await drawer.getByRole('button', { name: 'Expand' }).click();
+  assert.ok((await drawer.boundingBox()).width > narrow.width);
+  await page.keyboard.press('Escape');
+  assert.ok(await drawer.isHidden());
+  assert.ok(await atlas.getByRole('button', { name: '4ATLAS' }).evaluate(el => el === document.activeElement));
+  await cards.filter({ hasText: '4GUARD' }).getByRole('button', { name: '4GUARD' }).click();
+  assert.ok(await drawer.getByText('Coming soon').isVisible());
+  await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+  assert.ok(await drawer.isHidden());
+  await render('system_admin', false);
+  await atlas.getByRole('button', { name: '4ATLAS' }).click();
+  assert.ok(await drawer.getByText('AI not configured').isVisible());
+  assert.equal(await drawer.getByRole('textbox').count(), 0);
+  await drawer.getByRole('button', { name: 'Close', exact: true }).click();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   assert.equal(await atlas.locator('.ai-agent-glass').evaluate(el => getComputedStyle(el).animationName), 'ai-agent-glow');
   const columns = () => page.getByTestId('ai-agent-grid').evaluate(
@@ -92,7 +115,7 @@ try {
   assert.equal(await cards.filter({ hasText: 'Locked' }).count(), 8);
   assert.deepEqual(styleErrors, []);
   await atlas.getByRole('button', { name: 'Upgrade package' }).click();
-  assert.ok(await atlas.getByText('This agent is not in your package. Ask your operator to enable it.').isVisible());
+  assert.ok(await drawer.getByText('This agent is not in your package. Ask your operator to enable it.').isVisible());
   console.log('AI Center grid passed');
 } finally {
   await browser?.close();

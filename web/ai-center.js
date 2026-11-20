@@ -1,3 +1,4 @@
+import { ownerAssistantWidget } from './owner-assistant.js';
 import { agents as agentList, agentIcon } from './ai-agent-icons.js';
 import { getLanguage, t } from './i18n.js';
 function agentState(isDmc, details) {
@@ -26,6 +27,39 @@ export async function aiCenter({view,api,message,session,errText}) {
       : await Promise.all([api('/api/ai/agents'), pendingApprovals()]);
     body.replaceChildren();
     if (!data.configured) add(body, 'p', t('ai.unconfigured')).setAttribute('role', 'alert');
+    const drawer = add(body, 'dialog');
+    drawer.className = 'ai-chat-drawer';
+    drawer.id = 'ai-chat-drawer';
+    drawer.setAttribute('aria-labelledby', 'ai-chat-heading');
+    let opener;
+    drawer.addEventListener('close', () => opener?.focus());
+
+    function openDrawer(agent, state, trigger) {
+      opener = trigger;
+      drawer.replaceChildren();
+      drawer.classList.remove('expanded');
+      const header = add(drawer, 'header');
+      header.className = 'row between';
+      add(header, 'h2', '4' + agent.name).id = 'ai-chat-heading';
+      const controls = add(header, 'div');
+      controls.className = 'row';
+      const expand = button(controls, t('ai.expand'), () => {
+        const expanded = drawer.classList.toggle('expanded');
+        expand.setAttribute('aria-expanded', String(expanded));
+        expand.textContent = t(expanded ? 'ai.collapse' : 'ai.expand');
+      });
+      expand.className = 'ghost ai-chat-expand';
+      expand.setAttribute('aria-expanded', 'false');
+      const close = button(controls, t('ai.close'), () => drawer.close());
+      close.className = 'ghost';
+      close.autofocus = true;
+      if (state === 'locked') add(drawer, 'p', t('ai.upgradeNote'));
+      else if (agent.id !== 'owner-assistant' || !canWrite) add(drawer, 'p', t('ai.comingSoon'));
+      else if (!data.configured) add(drawer, 'p', t('ai.unconfigured'));
+      else ownerAssistantWidget({ parent: drawer, api, message, errText });
+      drawer.showModal();
+    }
+
     const grid = add(body, 'div');
     grid.className = 'ai-agent-grid';
     grid.dataset.testid = 'ai-agent-grid';
@@ -62,22 +96,17 @@ export async function aiCenter({view,api,message,session,errText}) {
         add(metadata, 'p', t('ai.tokens') + ' · ' + (usage == null ? '—' : tokens.format(usage))).dataset.testid = 'ai-agent-tokens';
         add(metadata, 'p', t('ai.cost') + ' · —').dataset.testid = 'ai-agent-cost';
       }
+      const open = button(card, '', () => openDrawer(agent, state, open));
+      open.className = 'ai-agent-open';
+      open.setAttribute('aria-label', '4' + agent.name);
+      open.setAttribute('aria-haspopup', 'dialog');
+      open.setAttribute('aria-controls', drawer.id);
       if (state === 'locked') {
-        const upgrade = button(card, t('ai.upgrade'), () => {
-          note.hidden = !note.hidden;
-          upgrade.setAttribute('aria-expanded', String(!note.hidden));
-        });
+        const upgrade = button(card, t('ai.upgrade'), () => openDrawer(agent, state, upgrade));
         upgrade.className = 'ghost';
-        upgrade.setAttribute('aria-expanded', 'false');
-        const note = add(card, 'p', t('ai.upgradeNote'));
-        note.id = 'ai-package-' + agent.name.toLowerCase();
-        note.hidden = true;
-        upgrade.setAttribute('aria-controls', note.id);
+        upgrade.setAttribute('aria-haspopup', 'dialog');
+        upgrade.setAttribute('aria-controls', drawer.id);
       }
-    }
-    if (canWrite) {
-      const assistant = add(body, 'div');
-      void import('./owner-assistant.js').then(widget=>widget.ownerAssistantWidget({parent:assistant,api,message,errText})).catch(()=>{});
     }
   }
 
