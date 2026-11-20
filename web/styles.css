@@ -242,7 +242,7 @@ body.department-session .b4b-nav-link{display:none}
 .compact-product-form.pkg-form>.primary{align-self:end}
 @media(max-width:650px){.compact-guest-picker{flex-basis:45%}.compact-trip-options{gap:10px}}
 
-/* Two-month BED4BOOK calendar, anchored to the Packages search field. */
+/* Two-month BED4BOOK calendar, shared by hotel and package search. */
 .b4b-date-host{position:relative}
 .b4b-date-host input{cursor:pointer}
 .b4b-calendar{position:absolute;z-index:30;top:calc(100% + 7px);left:0;width:min(620px,calc(100vw - 42px));padding:14px;background:#15171d;border:1px solid #444752;border-radius:14px;box-shadow:0 18px 48px #000a;color:#f5f5f6}
@@ -256,7 +256,7 @@ body.department-session .b4b-nav-link{display:none}
 .b4b-calendar-grid button{padding:7px 0;min-width:0;background:#24262d;color:#fff;border:1px solid transparent;border-radius:7px;cursor:pointer}
 .b4b-calendar-grid button:hover:not(:disabled),.b4b-calendar-grid button.selected{background:#aa2532;border-color:#f24b58}
 .b4b-calendar-grid button:disabled{opacity:.24;cursor:not-allowed}
-@media(max-width:650px){.b4b-calendar-months{grid-template-columns:1fr}.b4b-calendar-month:nth-child(2){display:none}.b4b-calendar{max-height:65vh;overflow:auto}}
+@media(max-width:650px){.b4b-calendar-months{grid-template-columns:1fr}.b4b-calendar{max-height:65vh;overflow:auto}}
 
 .b4b-date-anchor{position:relative;flex:1 1 135px;min-width:0}
 .b4b-date-anchor>label{display:block;width:100%}
@@ -277,3 +277,96 @@ body.department-session .b4b-nav-link{display:none}
   .integration-list td[data-label]::before{content:attr(data-label);color:var(--muted)}
   .integration-list .actions{margin:6px 0}
 }
+
+.ai-agent-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.ai-agent-card.card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  aspect-ratio: 1;
+  min-inline-size: 0;
+  margin: 0;
+  text-align: center;
+}
+.ai-agent-card p { margin: 0; }
+.ai-agent-card .ghost { padding: 5px 10px; }
+.ai-agent-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ai-agent-art { width: clamp(52px, 40%, 124px); }
+.ai-agent-icon { display: block; width: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .ai-agent-glass { animation: ai-agent-glow 4s ease-in-out infinite alternate; }
+}
+@keyframes ai-agent-glow { from { opacity: 0; } to { opacity: .56; } }
+.ai-agent-role {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.ai-agent-state {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.ai-agent-state[data-state="on"] { color: var(--chip-text, #ffb9c1); }
+.ai-agent-meta { font-size: .8rem; }
+@media (max-width: 1050px) {
+  .ai-agent-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .ai-agent-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.ai-agent-card.card { position: relative; }
+.ai-agent-open {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+}
+.ai-agent-card .ghost { position: relative; }
+.ai-chat-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(400px, 100%);
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 20px;
+  overflow-y: auto;
+  background: var(--bg);
+  color: var(--body-text);
+  border: 0;
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 32px #0004;
+}
+.ai-chat-drawer.expanded { width: min(680px, 100%); }
+.ai-chat-drawer::backdrop { background: #0002; }
+.ai-chat-drawer header { margin-bottom: 20px; }
+.ai-chat-drawer header h2 { margin: 0; }
+@media (max-width: 400px) {
+  .ai-chat-expand { display: none; }
+}
+
+.compact-room-details .room-row{flex-wrap:wrap}
+.compact-room-details .room-row label{min-width:0}
+.hotel-search-toolbar .compact-room-details .room-row input{width:5rem}
+@media(max-width:650px){.hotel-search-toolbar .b4b-date-anchor,.pkg-search-row .b4b-date-anchor{grid-column:1/-1}.b4b-calendar{width:100%}}
