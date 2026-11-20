@@ -5,9 +5,9 @@
 -- The three references stay apart: client_reference is ours (sent to the supplier and searched on
 -- recovery), supplier_ref is the supplier's (never shown to the buyer) and customer_ref is the buyer's.
 --
--- Number 087: 082-086 are already claimed by feature branches that have not reached the base yet
--- (082 agency suspension, 083 dmc credit line, 084 hotel stop sales, 085 special offers, 086 supplier
--- content). Taking the next free number anywhere avoids a duplicate file name when they merge.
+-- Number 089: 086 and 087 are on base, 088 is reserved by PR #309 (feature/hotelbeds-in-search), and
+-- 082-085 are claimed by feature branches that have not reached base yet. Taking the next free number
+-- anywhere avoids a duplicate file name when they merge.
 
 CREATE TABLE IF NOT EXISTS supplier_bookings (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
