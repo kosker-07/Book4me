@@ -62,7 +62,9 @@ try {
     });
     try {
       await signIn(page, email, password);
-      await page.getByTestId("nav-ai-center").click();
+      const management = page.getByTestId("nav-department-management");
+      await management.locator("summary").click();
+      await management.getByTestId("nav-ai-center").click();
       await page.waitForLoadState("networkidle");
       await page.locator(".tabs button", { hasText: "Approvals" }).click();
       await page.getByText("E2E approval").waitFor({ state: "visible" });
