@@ -160,3 +160,67 @@ test("MA1-F: model id comes from AI_MODEL and keeps a safe default", async () =>
   process.env.AI_MODEL = "claude-env-2";
   try { assert.equal(resolveModelId(), "claude-env-2"); } finally { if (prev === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = prev; }
 });
+
+test("MA1-G: the runtime prices every call with the model that was called, not the Claude default", async () => {
+  const booked: { input: number; output: number; model?: string }[] = [];
+  const store: RunStore = {
+    tokensUsedToday: async () => 0, startRun: async () => id,
+    addUsage: async (_runId, input, output, model) => { booked.push({ input, output, model }); },
+    finishRun: async () => {}, audit: async () => {}, enqueueApproval: async () => id,
+  };
+  const model: ModelClient = { complete: async () => ({ content: [{ type: "text", text: "ok" }], stopReason: "end_turn", inputTokens: 7, outputTokens: 3 }) };
+  await runAgent({ store, model }, makePlatformAgent("owner-assistant", { enabled: true, model: "deepseek-chat", dailyTokenBudget: 1000 }, []), { tenantId: null, trigger: "test", prompt: "hi" });
+  assert.equal(booked.length, 1);
+  assert.equal(booked[0].model, "deepseek-chat", "addUsage must receive the model the runtime actually called");
+  assert.equal(booked[0].input, 7);
+  assert.equal(booked[0].output, 3);
+});
+
+test("MA1-H: on DeepSeek without AI_MODEL the cost is the DeepSeek price, not the Claude Sonnet price", async () => {
+  const saved = { AI_MODEL: process.env.AI_MODEL, AI_PROVIDER: process.env.AI_PROVIDER, DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY, ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY };
+  delete process.env.AI_MODEL;
+  delete process.env.ANTHROPIC_API_KEY;
+  process.env.AI_PROVIDER = "deepseek";
+  process.env.DEEPSEEK_API_KEY = "sk-test";
+  try {
+    const calls: Call[] = [];
+    const db = fakeDb(calls, [{ __sql: "INSERT INTO ledger_entries", id: "e1" }]);
+    const { pgRunStore } = await import("../../server/ai/store");
+    const { aiCostEur } = await import("../../server/ai/cost");
+    // The agent row may still name a Claude model while the operator runs on DeepSeek: the provider decides the price.
+    await pgRunStore(db as any).addUsage("run-1", 1_000_000, 0, "claude-sonnet-5-5");
+    const debit = calls.filter(c => /INSERT INTO ledger_lines/.test(c.sql)).map(c => Number(c.params[1])).find(n => n > 0);
+    assert.ok(debit !== undefined, "the cost must be booked");
+    assert.ok(Math.abs(debit! - aiCostEur("deepseek-chat", 1_000_000, 0)) < 1e-9, "a DeepSeek run bills the DeepSeek price");
+    assert.ok(Math.abs(debit! - 0.25) < 1e-9, `expected 0.25 EUR per million input tokens, got ${debit}`);
+    calls.length = 0;
+    await pgRunStore(db as any).addUsage("run-1", 0, 1_000_000, "deepseek-reasoner");
+    const out = calls.filter(c => /INSERT INTO ledger_lines/.test(c.sql)).map(c => Number(c.params[1])).find(n => n > 0);
+    assert.ok(Math.abs(out! - 2.2) < 1e-9, "a deepseek-reasoner run bills the reasoner price");
+  } finally {
+    for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  }
+});
+
+test("MA1-I: the AI cost migration is reserved as 091 (088 belongs to Hotelbeds #309)", async () => {
+  const { existsSync, readFileSync } = await import("node:fs");
+  assert.equal(existsSync("server/migrations/088_ai_cost_line.sql"), false, "088 is reserved for #309 Hotelbeds");
+  const sql = readFileSync("server/migrations/091_ai_cost_line.sql", "utf8");
+  assert.match(sql, /091/, "the file name number belongs in the header");
+  assert.match(sql, /088[^\n]*(reserved|Hotelbeds|#309)/i, "the header must write the reservation");
+  assert.match(sql, /ai_cost/);
+});
+
+test("MA1-J: M93 guards the owner-only approval check", async () => {
+  const { readFileSync } = await import("node:fs");
+  const m93 = (await import("../../infra/mutations/M93.mjs")).default;
+  assert.equal(m93.id, "M93");
+  assert.ok(m93.edits.some(([file]: string[]) => file === "server/ai/approvals.ts"), "M93 must edit the owner-only check");
+  const source = readFileSync("server/ai/approvals.ts", "utf8");
+  for (const [, find, replace] of m93.edits) {
+    assert.ok(source.includes(find), "every M93 find string must still match approvals.ts");
+    assert.notEqual(find, replace);
+  }
+  const baseline = JSON.parse(readFileSync("tests/ci/ci3-baseline.json", "utf8"));
+  assert.ok(baseline.some((m: { id: string }) => m.id === "M93"), "M93 must be frozen in the CI-3 baseline");
+});
