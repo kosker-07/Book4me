@@ -788,7 +788,7 @@ async function bookings() {
     ),
   );
 }
-async function bookingDetail(id) {
+export async function bookingDetail(id) {
   const b = await api(bookingBase() + "/" + encodeURIComponent(id));
   selectedBooking = b;
   clear();

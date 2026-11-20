@@ -1,3 +1,7 @@
+import { api } from "./service.js";
+import { t } from "./i18n.js";
+import { bookingDetail } from "./app.js";
+
 /* Header behaviour for /app. External file: /app CSP is script-src 'self'.
    Do not rewrite web/assets/header-unified.svg — the CSS background already
    references the restored corporate file (S1-160c). */
@@ -136,6 +140,12 @@
 (function () {
   const searchBtn = document.getElementById("globalSearchBtn");
   const searchBox = document.getElementById("globalSearchBox");
+  const searchInput = document.getElementById("globalSearchInput");
+  const searchStatus = document.getElementById("globalSearchStatus");
+  const searchResults = document.getElementById("globalSearchResults");
+  let searchTimer;
+  let activeSearch;
+  let displayedQuery;
   const bellBtn = document.getElementById("bellBtn");
   const bellPanel = document.getElementById("bellPanel");
   const aiBtn = document.getElementById("aiAssistBtn");
@@ -146,6 +156,10 @@
     panel.classList.toggle("hidden", !open);
     panel.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
+    if (panel === searchBox && !open) {
+      resetSearch();
+      searchInput.value = "";
+    }
   }
 
   searchBtn?.addEventListener("click", () => {
@@ -154,8 +168,72 @@
     setOpen(bellBtn, bellPanel, false);
     if (open) searchBox.querySelector("input")?.focus();
   });
-  document.getElementById("globalSearchBox")?.addEventListener("submit", (event) => {
+  function resetSearch() {
+    clearTimeout(searchTimer);
+    activeSearch?.abort();
+    activeSearch = undefined;
+    displayedQuery = undefined;
+    searchStatus.textContent = "";
+    searchResults.replaceChildren();
+  }
+
+  async function searchBookings(query) {
+    if (activeSearch || displayedQuery === query) return;
+    const request = new AbortController();
+    activeSearch = request;
+    searchStatus.textContent = t("globalSearch.loading");
+
+    try {
+      const params = new URLSearchParams({ q: query });
+      const { items } = await api("/api/search?" + params, { signal: request.signal });
+      if (request.signal.aborted) return;
+      displayedQuery = query;
+      searchStatus.textContent = items.length ? "" : t("globalSearch.empty");
+      for (const booking of items) {
+        const row = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = "#";
+        link.textContent = [
+          booking.booking_no,
+          [booking.guest_first_name, booking.guest_last_name].filter(Boolean).join(" "),
+          booking.hotel_name,
+          booking.check_in,
+          booking.status,
+        ].filter(Boolean).join(" · ");
+        link.addEventListener("click", async (event) => {
+          event.preventDefault();
+          try {
+            await bookingDetail(booking.id);
+            setOpen(searchBtn, searchBox, false);
+          } catch {
+            searchStatus.textContent = t("globalSearch.detailError");
+          }
+        });
+        row.append(link);
+        searchResults.append(row);
+      }
+    } catch (error) {
+      if (request.signal.aborted) return;
+      searchStatus.textContent = t(error.code === "SEARCH_QUERY_TOO_SHORT"
+        ? "globalSearch.minimum"
+        : "globalSearch.error");
+    } finally {
+      if (activeSearch === request) activeSearch = undefined;
+    }
+  }
+
+  searchInput?.addEventListener("input", () => {
+    resetSearch();
+    const query = searchInput.value.trim();
+    if (query.length >= 2) searchTimer = setTimeout(() => searchBookings(query), 300);
+    else if (query) searchStatus.textContent = t("globalSearch.minimum");
+  });
+  searchBox?.addEventListener("submit", (event) => {
     event.preventDefault();
+    clearTimeout(searchTimer);
+    const query = searchInput.value.trim();
+    if (query.length >= 2) void searchBookings(query);
+    else searchStatus.textContent = t("globalSearch.minimum");
   });
   bellBtn?.addEventListener("click", () => {
     const open = bellPanel.classList.contains("hidden");
@@ -192,6 +270,7 @@
     new MutationObserver(() => {
       if (!headerNav.classList.contains("hidden")) return;
       setOpen(aiBtn, aiPanel, false);
+      setOpen(searchBtn, searchBox, false);
       context.textContent = "";
       delete context.dataset.screenId;
       delete context.dataset.recordId;

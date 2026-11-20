@@ -1,6 +1,11 @@
 // J20: default English, then browser language; persisted profile language wins after login.
 export const dictionaries = {
   en: {
+    "globalSearch.minimum": "Enter at least 2 characters.",
+    "globalSearch.loading": "Searching…",
+    "globalSearch.empty": "No matching bookings.",
+    "globalSearch.error": "Search failed. Try again.",
+    "globalSearch.detailError": "Could not open this booking. Try again.",
     "login.eyebrow": "SECURE B2B ACCESS", "login.title": "Partner sign in",
     "login.subtitle": "BED4BOOK hotel wholesale platform", "login.email": "Email",
     "login.password": "Password", "login.submit": "Sign in",
@@ -10,6 +15,11 @@ export const dictionaries = {
     "top.appearance": "Appearance", "top.system": "System", "top.day": "Day", "top.night": "Night"
   },
   tr: {
+    "globalSearch.minimum": "En az 2 karakter girin.",
+    "globalSearch.loading": "Aranıyor…",
+    "globalSearch.empty": "Eşleşen rezervasyon bulunamadı.",
+    "globalSearch.error": "Arama yapılamadı. Tekrar deneyin.",
+    "globalSearch.detailError": "Rezervasyon açılamadı. Tekrar deneyin.",
     "login.eyebrow": "GÜVENLİ B2B ERİŞİM", "login.title": "İş ortağı girişi",
     "login.subtitle": "BED4BOOK otel toptan satış platformu", "login.email": "E-posta",
     "login.password": "Şifre", "login.submit": "Giriş yap",
@@ -19,6 +29,11 @@ export const dictionaries = {
     "top.appearance": "Görünüm", "top.system": "Sistemle Aynı", "top.day": "Gündüz", "top.night": "Gece"
   },
   ar: {
+    "globalSearch.minimum": "أدخل حرفين على الأقل.",
+    "globalSearch.loading": "جارٍ البحث…",
+    "globalSearch.empty": "لا توجد حجوزات مطابقة.",
+    "globalSearch.error": "تعذّر البحث. حاول مرة أخرى.",
+    "globalSearch.detailError": "تعذّر فتح الحجز. حاول مرة أخرى.",
     "login.eyebrow": "وصول آمن لشركاء الأعمال",
     "login.title": "تسجيل دخول الشركاء",
     "login.subtitle": "منصة BED4BOOK لبيع الفنادق بالجملة",
@@ -55,6 +70,11 @@ export const dictionaries = {
     "top.night": "ليلي"
   },
   ru: {
+    "globalSearch.minimum": "Введите не менее 2 символов.",
+    "globalSearch.loading": "Поиск…",
+    "globalSearch.empty": "Подходящие бронирования не найдены.",
+    "globalSearch.error": "Не удалось выполнить поиск. Попробуйте снова.",
+    "globalSearch.detailError": "Не удалось открыть бронирование. Попробуйте снова.",
     "login.eyebrow": "БЕЗОПАСНЫЙ ДОСТУП B2B",
     "login.title": "Вход для партнёров",
     "login.subtitle": "BED4BOOK — оптовая платформа отелей",

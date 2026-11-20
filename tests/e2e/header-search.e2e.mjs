@@ -37,7 +37,7 @@ async function openSearch(t) {
       ).map(({ booking }) => ({ ...booking, supplier_agency_id: "private-id", seller_legal_name: "Private Supplier" }));
       return route.fulfill({ json: { items, limit: 20 } });
     }
-    if (url.pathname === "/api/agency/bookings/booking-0") {
+    if (url.pathname === "/api/backoffice/bookings/booking-0") {
       details.push(url.pathname);
       return route.fulfill({ json: bookings[0].booking });
     }
@@ -94,5 +94,5 @@ test("G1e choosing a hit opens the existing booking detail view", async (t) => {
   await input.fill("yilmaz");
   await box.getByRole("link", { name: /B4B-000/ }).click({ timeout: 3000 });
   await page.getByText("Rezervasyon: B4B-000", { exact: true }).waitFor({ timeout: 3000 });
-  assert.deepEqual(details, ["/api/agency/bookings/booking-0"]);
+  assert.deepEqual(details, ["/api/backoffice/bookings/booking-0"]);
 });
