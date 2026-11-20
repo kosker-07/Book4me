@@ -179,7 +179,7 @@ test("S4-048 a supplier failure is a 502 with the mapped code and an audit row",
 
 test("S4-048 book:true picks the cheapest refundable rate, books, then cancels immediately", { skip }, async () => {
   const availability = availabilityFixture([
-    rate("nrf-cheap", "10.00", { rateClass: "NOR", cancellationPolicies: {} }),
+    rate("nrf-cheap", "10.00", { rateClass: "NRF", cancellationPolicies: {} }),
     rate("ref-expensive", "150.00"),
     rate("ref-cheap", "95.50"),
   ]);
@@ -210,7 +210,7 @@ test("S4-048 book:true picks the cheapest refundable rate, books, then cancels i
 
 test("S4-048 book:true never books a non-refundable rate", { skip }, async () => {
   const { client, calls } = fakeClient({ availability: availabilityFixture([
-    rate("nrf-1", "10.00", { rateClass: "NOR", cancellationPolicies: {} }),
+    rate("nrf-1", "10.00", { rateClass: "NRF", cancellationPolicies: {} }),
     rate("nrf-2", "12.00", { rateClass: "NRF", cancellationPolicies: undefined }),
   ]) });
   setHotelbedsClientForTests(() => client);
