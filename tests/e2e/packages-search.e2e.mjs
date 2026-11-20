@@ -102,7 +102,10 @@ await run("S1-160c header scroll shrink", { viewport: { width: 1440, height: 900
   assert.match(bg, /header-unified\.svg/);
   const startH = await header.evaluate(el => el.getBoundingClientRect().height);
   assert.ok(startH >= 144, `start height ${startH}`);
-  await page.evaluate(() => window.scrollBy(0, 400));
+  await page.evaluate(() => {
+    document.body.style.minHeight = "2400px";
+    window.scrollTo(0, 400);
+  });
   await page.waitForTimeout(300);
   const midH = await header.evaluate(el => el.getBoundingClientRect().height);
   assert.ok(Math.abs(midH - 72) < 4, `scrolled height ${midH}`);
