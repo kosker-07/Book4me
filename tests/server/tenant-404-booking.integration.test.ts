@@ -43,7 +43,8 @@ beforeEach(async () => {
   ]) await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,$2,$3,$4)",[id,name,type,parent]);
   for (const [name,agency,role] of [
     ["a",ids.a,"master_agency"], ["b",ids.b,"master_agency"],
-    ["a1",ids.a1,"sub_agency"], ["a2",ids.a2,"sub_agency"], ["b1",ids.b1,"sub_agency"]
+    ["a1",ids.a1,"sub_agency"], ["a2",ids.a2,"sub_agency"], ["b1",ids.b1,"sub_agency"],
+    ["operator",null,"back_office"], ["admin",null,"system_admin"]
   ]) {
     const email = name + "@j16b.local";
     await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES($1,$2,$3,$4)",
@@ -127,4 +128,28 @@ test("S1-112d and f expose only the agency charge and reversal in minor units", 
   const pending = await call("GET", `/api/agency/bookings/${approvalId}`, tokens.a1);
   assert.equal(pending.status, 200);
   assert.deepEqual((pending.body as { payments: unknown[] }).payments, []);
+});
+
+for (const [viewer, amounts] of [
+  ["a", [-22000, 500]],
+  ["operator", [500]],
+  ["admin", [500]],
+] as const) test(`S1-112d returns only the permitted payment rows for ${viewer}`, { skip }, async () => {
+  await pool.query(
+    `WITH entry AS (
+       INSERT INTO ledger_entries(booking_id, kind, currency, description)
+       VALUES ($1, 'booking', 'EUR', 'Operator-side fixture') RETURNING id
+     )
+     INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit)
+     SELECT id, 'dmc', $2::uuid, 5, 0 FROM entry
+     UNION ALL SELECT id, 'dmc', $3::uuid, 0, 4 FROM entry
+     UNION ALL SELECT id, 'platform_revenue', NULL, 0, 1 FROM entry`,
+    [approvedId, ids.a, ids.b]);
+  const detail = await call("GET", `/api/backoffice/bookings/${approvedId}`, tokens[viewer]);
+  assert.equal(detail.status, 200, JSON.stringify(detail));
+  const { payments } = detail.body as { payments: Record<string, unknown>[] };
+  assert.deepEqual(payments.map(row => row.amountMinor), amounts);
+  for (const payment of payments) {
+    assert.deepEqual(Object.keys(payment).sort(), ["amountMinor", "currency", "date", "reversal", "type"]);
+  }
 });
