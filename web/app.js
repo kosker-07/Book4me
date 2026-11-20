@@ -1394,7 +1394,7 @@ function packagesPanel() {
   submit.textContent = "Ara";
   form.append(
     region,
-    dates,
+    dates.closest(".b4b-date-anchor"),
     selectBox("Milliyet", "pkg-nationality"),
     selectBox("İkamet ülkesi", "pkg-residence"),
     selectBox("Konsept", "pkg-board"),
