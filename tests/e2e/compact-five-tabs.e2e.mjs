@@ -51,6 +51,19 @@ try {
     }
     assert.match(await stay.inputValue(),/1 gece/,"date range updates nights");
     assert.equal(await calendar.isVisible(),false,"calendar closes after selection");
+    const rooms=panel.locator('[data-testid="room-row"]');
+    assert.equal(await rooms.count(),1,"package initial room");
+    await rooms.first().locator('input[type=number]').nth(1).fill("1");
+    await rooms.first().locator('input[type=number]').nth(1).dispatchEvent("change");
+    const age=panel.locator('select[name="pkg-room-0-age-0"]');
+    await age.waitFor({state:"visible"});
+    assert.equal(await panel.locator('.pkg-form').evaluate(el=>el.checkValidity()),false,"child age is required");
+    await age.selectOption("8");
+    assert.equal(await panel.locator('.pkg-form').evaluate(el=>el.checkValidity()),true,"package occupancy validates");
+    await panel.getByTestId("add-room").click();
+    assert.equal(await rooms.count(),2,"add package room");
+    assert.match(await panel.locator(".pkg-rooms").innerText(),/2 oda/);
+
     // Current package form has no required fields; clicking must show a truthful unavailable-service status.
     const pkgForm=panel.locator(".pkg-form");
     assert.equal(await pkgForm.evaluate(form=>form.checkValidity()),true,"package form current validation behavior");
@@ -79,6 +92,23 @@ try {
       else await input.fill("Test");
     }
     assert.equal(await form.evaluate(el=>el.checkValidity()),true,"completed form should validate");
+    if(id==="flights"){
+      const trip=form.locator('input[name="flight-trip-type"][value="oneway"]');
+      await trip.check();
+      assert.equal(await form.locator('[name="flights-return"]').isDisabled(),true,"one-way disables return");
+      await form.locator('input[name="flight-trip-type"][value="roundtrip"]').check();
+      assert.equal(await form.locator('[name="flights-return"]').isDisabled(),false,"round-trip enables return");
+    }
+    if(await guestPicker.count()){
+      const child=guestPicker.locator('input[name="'+id+'-children"]');
+      await child.fill("1"); await child.dispatchEvent("change");
+      const age=guestPicker.locator('select[name="'+id+'-child-age-0"]');
+      await age.waitFor({state:"visible"});
+      assert.equal(await form.evaluate(el=>el.checkValidity()),false,"child age required");
+      await age.selectOption("7");
+      assert.equal(await form.evaluate(el=>el.checkValidity()),true,"child age validates");
+    }
+
     await form.locator("button[type=submit]").click();
     await panel.locator("[role=status]").getByText(/servisi henüz bağlı değil/i).waitFor({state:"visible"});
    }
