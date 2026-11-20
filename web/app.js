@@ -1170,7 +1170,10 @@ function bed4bookDateRange(input, { onChange } = {}) {
   const iso = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
   const fmt = date => date.toLocaleDateString("tr-TR", {day:"numeric",month:"short"});
   const render = () => {
-    popup.replaceChildren();
+    // Focus can shift while a selected day is being re-rendered. Avoid
+    // replaceChildren on a live focused subtree (Chromium blur reentrancy).
+    if (popup.contains(document.activeElement)) input.focus({preventScroll:true});
+    popup.textContent = "";
     const header = document.createElement("div");
     header.className = "b4b-calendar-nav";
     const prev = document.createElement("button");
