@@ -52,7 +52,9 @@ try {
     assert.match(await panel.locator("[role=status]").innerText(),/bağlı servis bulunmuyor/);
     const tomorrow=new Date(Date.now()+86400000*3).toISOString().slice(0,10);
     const later=new Date(Date.now()+86400000*10).toISOString().slice(0,10);
-    for(const input of await form.locator("input").all()) {
+    const guestPicker=form.locator(".compact-guest-picker");
+    if(await guestPicker.count()) await guestPicker.locator("summary").click();
+    for(const input of await form.locator("input:not([type=radio]):not(:disabled)").all()) {
       const type=await input.getAttribute("type");
       if(type==="date") await input.fill((await input.getAttribute("name"))?.endsWith("-return")?later:tomorrow);
       else if(type==="time") await input.fill("12:00");
