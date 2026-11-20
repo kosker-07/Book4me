@@ -138,3 +138,14 @@ test("P5-T4e one audit record with cell count and coefficients, not the amounts"
     { cells: 2, coefficients: { dbl: 1, sgl: 0.5 } });
   assert.ok(!JSON.stringify(audits[0].after).includes("9.99"), "no per-cell amounts in the audit");
 });
+
+test("P5-T4f failure inside the write: nothing is written (one transaction)", { skip }, async () => {
+  const { m1, ratePlanId } = await setup();
+  assert.equal((await calendar(m1, ratePlanId, { price: 19.99, allotment: 50, recomputeCombinations: { dbl: 1, sgl: 0.5 } })).status, 200);
+  await pool.query("UPDATE inventory_daily SET reserved = 10 WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, D1]);
+  const r = await calendar(m1, ratePlanId, { price: 30, allotment: 1, recomputeCombinations: { dbl: 1, sgl: 0.5 } });
+  assert.equal(r.status, 409, r.text);
+  assert.equal(r.body?.error ?? r.body?.code, "ALLOTMENT_BELOW_RESERVED");
+  const row = (await pool.query("SELECT price::text AS p, occupancy_prices AS occ FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, D1])).rows[0];
+  assert.deepEqual(row, { p: "19.99", occ: { dbl: 19.99, sgl: 10 } }, "price and combinations from the earlier write survive");
+});
