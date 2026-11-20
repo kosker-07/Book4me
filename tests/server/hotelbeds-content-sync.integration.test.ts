@@ -111,14 +111,14 @@ test("S4.5-1 content pages are 1000 hotels wide and every page is stored", { ski
   assert.equal(stored.address, "Carrer 9001");
   assert.equal(Number(stored.latitude), 39.5);
   assert.deepEqual(stored.images.map((image: any) => image.path), ["https://photos.test/9001-1.jpg", "https://photos.test/9001-2.jpg"]);
-  assert.equal(stored.last_update.toISOString(), `${LAST_UPDATE}Z`, "the supplier lastUpdateTime must be stored for the incremental run");
+  assert.equal(stored.last_update.toISOString(), `${LAST_UPDATE}.000Z`, "the supplier lastUpdateTime must be stored for the incremental run");
 });
 
 test("S4.5-2 rooms, boards, categories and destinations land in supplier_codes once", { skip }, async () => {
   const { fetch } = recorder(twoPageHandler());
   await syncWith(fetch).run();
 
-  const rows = (await pool.query("SELECT kind, supplier_code, our_code FROM supplier_codes WHERE supplier_code = 'hotelbeds' ORDER BY kind, code")).rows;
+  const rows = (await pool.query("SELECT kind, code, supplier_code, our_code FROM supplier_codes WHERE supplier_code = 'hotelbeds' ORDER BY kind, code")).rows;
   const kinds = new Set(rows.map((row: any) => row.kind));
   assert.deepEqual([...kinds].sort(), ["board", "category", "destination", "room"]);
   assert.equal(rows.filter((row: any) => row.code === "DBL.ST" && row.kind === "room").length, 1, "a room code is stored once, not once per hotel");
