@@ -64,9 +64,16 @@ jobs:
       SESSION_SECRET: ci-only-session-secret-at-least-32-characters
       ADMIN_EMAIL: e2e-admin@test.local
       ADMIN_PASSWORD: e2e-admin-password-2026
-      PORT: "3999"
-      BASE_URL: http://127.0.0.1:3999
     steps:
+      # R13: four self-hosted runners share one laptop, so a fixed port collides
+      # between jobs. Each job binds its own free port and exports it to later steps.
+      - name: Pick a free local port for this job (R13)
+        shell: bash
+        run: |
+          PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+          echo "Using port $PORT"
+          echo "PORT=$PORT" >> "$GITHUB_ENV"
+          echo "BASE_URL=http://127.0.0.1:$PORT" >> "$GITHUB_ENV"
       - name: Configure ephemeral PostgreSQL host port
         shell: bash
         run: |

@@ -3,7 +3,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-const base = process.env.BASE_URL || "http://127.0.0.1:3999";
+const base = process.env.BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 assert.ok(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD, "Admin test credentials required");
 mkdirSync("j23-screenshots", { recursive: true });
 const browser = await chromium.launch();
@@ -59,6 +59,9 @@ async function nav(p, id) {
     const menu = p.locator("#menuToggle");
     if (await menu.isVisible()) await menu.click();
   }
+  const collapsedGroup = p.locator("details.nav-department:not([open])").filter({ has: target });
+  const summary = collapsedGroup.locator("summary");
+  if (await summary.count()) await summary.click();
   await target.click();
 }
 // Admin session: operator screens. Search is an agency-only menu (navAgency), so it is audited below as a sub-agency user.

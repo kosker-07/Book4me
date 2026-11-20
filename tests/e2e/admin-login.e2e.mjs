@@ -7,7 +7,7 @@ import { chromium, devices } from "playwright";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
-const BASE = process.env.BASE_URL || "http://127.0.0.1:3999";
+const BASE = process.env.BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 const EMAIL = process.env.ADMIN_EMAIL;
 const PASSWORD = process.env.ADMIN_PASSWORD;
 assert.ok(EMAIL && PASSWORD, "ADMIN_EMAIL and ADMIN_PASSWORD are required");
@@ -36,6 +36,14 @@ async function signIn(page, email, password) {
   await page.getByTestId("login-email").fill(email);
   await page.getByTestId("login-password").fill(password);
   await page.getByTestId("login-submit").click();
+}
+
+async function openAdminPage(page, id) {
+  const item = page.getByTestId("nav-" + id);
+  const group = page.locator("details:not([open])").filter({ has: item });
+  const summary = group.locator("summary");
+  if (await summary.count()) await summary.click();
+  await item.click();
 }
 
 async function run(name, contextOptions, body, allowConsole) {
@@ -75,8 +83,10 @@ await run("desktop admin login and pages", { viewport: { width: 1366, height: 90
   assert.equal((await page.locator("#pageTitle").textContent()).trim(), "Panel");
   assert.equal(await toastText(page), "", "no error toast after login");
 
+  assert.equal(await page.getByTestId("nav-dashboard").isVisible(), true);
+
   for (const id of ADMIN_PAGES) {
-    await page.getByTestId("nav-" + id).click();
+    await openAdminPage(page, id);
     await page.waitForLoadState("networkidle");
     const toast = await toastText(page);
     assert.ok(!/İşlem başarısız|Yetkiniz yok|Bağlantı hatası/.test(toast), `${id}: error toast "${toast}"`);
@@ -106,8 +116,7 @@ await run("mobile admin login and menu", { ...devices["iPhone 13"] }, async page
   await page.waitForLoadState("networkidle");
   assert.equal(await toastText(page), "", "no error toast after login");
   await page.locator("#menuToggle").click();
-  await page.getByTestId("nav-hotels").waitFor({ state: "visible" });
-  await page.getByTestId("nav-hotels").click();
+  await openAdminPage(page, "hotels");
   await page.waitForLoadState("networkidle");
   assert.equal(await page.getByText("Veri yüklenemedi.").count(), 0);
 });
@@ -153,6 +162,7 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
     return r.status;
   }, dmcName);
   assert.equal(created, 201);
+  await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-contract-import").click();
   await page.getByTestId("import-form").waitFor({ state: "visible" });
   await page.locator("select[name=ownerAgencyId]").selectOption({ label: dmcName });

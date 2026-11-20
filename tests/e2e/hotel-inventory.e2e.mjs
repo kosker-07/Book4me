@@ -5,7 +5,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
-const BASE = process.env.BASE_URL || "http://127.0.0.1:3999";
+const BASE = process.env.BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 const EMAIL = process.env.ADMIN_EMAIL;
 const PASSWORD = process.env.ADMIN_PASSWORD;
 assert.ok(EMAIL && PASSWORD, "ADMIN_EMAIL and ADMIN_PASSWORD are required");
@@ -55,6 +55,7 @@ try {
   assert.equal(dmc.status, 201, "master agency created: " + JSON.stringify(dmc.body));
 
   // Hotels page → create a hotel through the form.
+  await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-hotels").click();
   await page.waitForLoadState("networkidle");
   const hotelName = "E2E Otel " + Date.now();
