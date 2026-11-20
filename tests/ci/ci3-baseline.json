@@ -1330,5 +1330,40 @@
     "  const result = await db.query(LOAD_CANDIDATES_SQL + \" \", [agencyId, checkIn, checkOut, rooms, nights]);"
    ]
   ]
+ },
+ {
+  "id": "M87",
+  "what": "Content sync drops the incremental lastUpdateTime cursor: every run asks for the full catalogue, so the second run no longer requests only updates",
+  "expect": [
+   "S4.5-3"
+  ],
+  "tests": [
+   "tests/server/hotelbeds-content-sync.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/hotelbeds/content-sync.ts",
+    "    if (lastUpdateTime) params.set(\"lastUpdateTime\", lastUpdateTime);",
+    "    // (mutant) M87: the incremental lastUpdateTime cursor is no longer sent"
+   ]
+  ]
+ }
+,
+ {
+  "id": "M88",
+  "what": "The 24 h auto-cancel cutoff becomes 48 h: a forgotten Hotelbeds test booking stays live at the supplier for a second night",
+  "expect": [
+   "S4-050-5"
+  ],
+  "tests": [
+   "tests/server/hotelbeds-test-bookings.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/hotelbeds/test-bookings.ts",
+    "const MAX_AGE_MS = 24 * 60 * 60 * 1000;",
+    "const MAX_AGE_MS = 48 * 60 * 60 * 1000;"
+   ]
+  ]
  }
 ]

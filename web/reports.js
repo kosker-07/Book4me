@@ -1,3 +1,4 @@
+import { getLanguage, t } from "./i18n.js";
 // Sales report (filters, EUR totals, CSV) and, for system_admin, the integration registry. No inline styles.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
 const dateTR=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d/.test(s)?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4):'—';
@@ -35,23 +36,141 @@ function render(root,r){
 
 export async function integrations(ctx){
   const {view,card,btn,api,message,errText}=ctx;
-  const kinds=[['hotel_api','Otel API'],['channel_manager','Kanal yöneticisi'],['flight','Uçak'],['transfer','Transfer'],['payment','Ödeme'],['other','Diğer']];
+  const label=key=>t('integrations.'+key);
+  const kinds=[['hotel_api','hotelApi'],['channel_manager','channelManager'],['flight','flight'],
+    ['transfer','transfer'],['payment','payment'],['other','other']];
   const form=node('form'),name=input('name','text'),kind=document.createElement('select');kind.name='kind';
-  for(const[v,t]of kinds){const o=node('option',t);o.value=v;kind.append(o)}
+  for(const[v,t]of kinds){const o=node('option',label(t));o.value=v;kind.append(o)}
   name.required=true;name.maxLength=200;
-  const add=node('button','Bağlantı ekle','primary');add.type='submit';
-  const f=node('div',undefined,'fields');f.append(labelled('Ad',name),labelled('Tür',kind));form.append(f,add);
+  const add=node('button',label('add'),'primary');add.type='submit';
+  const f=node('div',undefined,'fields');f.append(labelled(label('name'),name),labelled(label('kind'),kind));form.append(f,add);
   form.onsubmit=async ev=>{ev.preventDefault();try{await api('/api/integrations',{method:'POST',body:{kind:kind.value,name:name.value.trim()}});name.value='';await refresh()}catch(e){message(errText(e))}};
-  const list=node('div',undefined,'scroll');
-  view().append(card('Entegrasyonlar',(()=>{const d=node('div');d.append(node('p','Dış bağlantılar henüz kurulmadı; bu liste bağlantılar eklendiğinde durumlarını ve hatalarını gösterir.','muted small'),form);return d})()),card('Bağlantılar',list));
+  const list=node('div');
+  const result=node('div');
+  result.setAttribute('aria-live','polite');
+  const hb=key=>t('hotelbeds.'+key);
+  const isHotelbeds=c=>c.kind==='hotel_api'&&c.name.toLowerCase()==='hotelbeds';
+  let running=false;
+  let smokeControls=[];
+  const formWrap=node('div');
+  formWrap.append(form);
+  view().append(card(label('details'),formWrap),card(label('connections'),list),result);
+
+  function showResult(data={}, error) {
+    const lines=node('ul');
+    const line=(key,value)=>lines.append(node('li',hb(key)+' · '+value));
+    const ms=value=>value==null?'—':value+' ms';
+    const outcome=value=>value?[value.state,value.reference].filter(Boolean).join(' · '):'—';
+    if(error){
+      const messages={SUPPLIER_OFF:'off',SUPPLIER_DISABLED:'disabled',NO_REFUNDABLE_RATE:'noRate',SUPPLIER_ERROR:'error'};
+      const label=messages[error.code];
+      const detail=error.code==='SUPPLIER_ERROR'?[data.code,data.operation].filter(Boolean).join(' · '):'';
+      lines.append(node('li',label?[hb(label),detail].filter(Boolean).join(' · '):errText(error)));
+    }
+    if(data.status) line('status',(data.status.ok?'✓':'—')+' · '+ms(data.status.durationMs));
+    if(data.availability){
+      const {hotels,rooms,rates,durationMs}=data.availability;
+      line('available',[hb('hotels')+' '+hotels,hb('rooms')+' '+rooms,hb('rates')+' '+rates,ms(durationMs)].join(' · '));
+    }
+    if(data.booking){
+      const {clientReference,rate,booked,lookup,cancelled}=data.booking;
+      line('client',clientReference);
+      line('rate',(rate.rateClass??'—')+' / '+(rate.net??'—'));
+      line('booked',outcome(booked));
+      if(lookup) line('lookup',outcome(lookup));
+      line('cancelled',outcome(cancelled));
+    }
+    const total=data.totalMs??data.timings?.totalMs;
+    if(total!=null) line('total',ms(total));
+    result.replaceChildren(card(hb('result'),lines));
+  }
+
+  async function runSmoke(book) {
+    if(running||(book&&!window.confirm(hb('confirm')))) return;
+    running=true;
+    for(const button of smokeControls) button.disabled=true;
+    result.replaceChildren(node('p',hb('running')));
+    try{
+      showResult(await api('/api/operator/suppliers/hotelbeds/smoke',{method:'POST',body:book?{book:true}:{}}));
+    }catch(error){
+      showResult(error.supplierResult,error);
+    }finally{
+      running=false;
+      // Release even if refreshing the registry fails.
+      for(const button of smokeControls) button.disabled=false;
+      try{await refresh()}catch(error){message(errText(error))}
+    }
+  }
+
   async function refresh(){
-    const items=(await api('/api/integrations')).items||[];list.replaceChildren();
-    if(!items.length){list.append(node('p','Kayıtlı bağlantı yok.','empty'));return}
-    const t=node('table',undefined,'list');const head=node('tr');for(const x of['Ad','Tür','Durum','Son çalışma','Son hata',''])head.append(node('th',x));t.append(head);
-    for(const c of items){const tr=node('tr'),act=node('td');
-      act.append(btn(c.status==='active'?'Kapat':'Aç',async()=>{try{await api('/api/integrations/'+c.id,{method:'PATCH',body:{status:c.status==='active'?'disabled':'active'}});await refresh()}catch(e){message(errText(e))}}));
-      tr.append(node('td',c.name),node('td',(kinds.find(k=>k[0]===c.kind)||[,c.kind])[1]),node('td',c.status==='active'?'Açık':c.status==='error'?'Hata':'Kapalı'),node('td',c.last_run_at?dateTR(String(c.last_run_at)):'—'),node('td',c.last_error||'—'),act);t.append(tr)}
-    list.append(t);
+    const items=(await api('/api/integrations')).items||[];
+    const hotelbeds=items.filter(isHotelbeds).sort((a,b)=>
+      (a.created_at??'').localeCompare(b.created_at??'')||a.id.localeCompare(b.id))[0];
+    list.replaceChildren();
+    smokeControls=[];
+    if(!hotelbeds){
+      const register=btn(hb('add'),async()=>{
+        register.disabled=true;
+        try{
+          await api('/api/integrations',{method:'POST',body:{kind:'hotel_api',name:'Hotelbeds'}});
+          await refresh();
+        }catch(error){message(errText(error));register.disabled=false}
+      });
+      list.append(register);
+    }
+    if(!items.length){list.append(node('p',label('empty'),'empty'));return}
+    const table=node('table',undefined,'list integration-list');
+    table.setAttribute('role','table');
+    const head=node('tr');
+    head.setAttribute('role','row');
+    const columns=['name','kind','status','lastRun','lastError','actions'].map(label);
+    for(const title of columns){
+      const cell=node('th',title);
+      cell.setAttribute('role','columnheader');
+      head.append(cell);
+    }
+    table.createTHead().append(head);
+    const body=table.createTBody();
+    for(const c of items){
+      const row=node('tr');
+      row.setAttribute('role','row');
+      const actions=node('td');
+      const active=c.status==='active';
+      const toggle=btn(label(active?'disable':'enable'),async()=>{
+        toggle.disabled=true;
+        for(const button of tests) button.disabled=true;
+        try{
+          await api('/api/integrations/'+c.id,{method:'PATCH',body:{status:active?'disabled':'active'}});
+          await refresh();
+        }catch(error){
+          message(errText(error));
+          toggle.disabled=false;
+          for(const button of tests) button.disabled=!active||running;
+        }
+      });
+      const tests=c===hotelbeds?[btn(hb('test'),()=>runSmoke(false)),btn(hb('book'),()=>runSmoke(true))]:[];
+      for(const button of tests) button.disabled=!active||running;
+      if(c===hotelbeds){
+        smokeControls=active?[toggle,...tests]:[];
+        toggle.disabled=running;
+      }
+      const controls=node('div',undefined,'actions');
+      controls.append(toggle,...tests);
+      actions.append(controls);
+      const runDate=c.last_run_at?new Date(c.last_run_at):null;
+      const runTime=runDate&&!Number.isNaN(runDate.getTime())?runDate.toLocaleString(getLanguage()):'—';
+      row.append(node('td',c.name),node('td',label(kinds.find(k=>k[0]===c.kind)?.[1]??'other')),
+        node('td',label(active?'active':c.status==='error'?'failed':'disabled')),node('td',runTime),
+        node('td',c.last_error||'—'),actions);
+      for(const [index,cell] of Array.from(row.cells).entries()){
+        cell.setAttribute('role','cell');
+        if(index<columns.length-1) cell.dataset.label=columns[index];
+      }
+      body.append(row);
+    }
+    const scroll=node('div',undefined,'scroll');
+    scroll.append(table);
+    list.append(scroll);
   }
   await refresh();
 }
