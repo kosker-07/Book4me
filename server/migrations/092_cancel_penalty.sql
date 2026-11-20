@@ -1,3 +1,7 @@
+-- Migration 092 / mutation M94. Numbering (owner order 20 Nov 2026): 088 stays reserved for #309
+-- (Hotelbeds), 089/090 are in flight on other branches; S4.10 therefore lands as 092. M93 belongs to the
+-- MA1 AI cost line (#322) and is not used here.
+--
 -- S4.10 (S4-034): a cancellation after approval reverses the posted journal in full (050) and, when the
 -- cancellation falls inside the rate plan's penalty window, adds one separate `booking_cancel_penalty`
 -- entry. The ledger stays append-only: nothing is ever updated, only new entries are inserted.
