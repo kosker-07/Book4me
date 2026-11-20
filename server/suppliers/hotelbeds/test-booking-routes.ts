@@ -160,7 +160,11 @@ hotelbedsTestBookingRouter.post("/api/operator/suppliers/hotelbeds/test-bookings
   // 19 chars, inside the supplier's 20-char clientReference limit.
   const clientReference = `B4B-TEST-${Math.floor(Date.now() / 1000)}`;
   const rateType: "RECHECK" | "BOOKABLE" = quote.supplierRateType === "RECHECK" ? "RECHECK" : "BOOKABLE";
-  const guests = Array.from({ length: Math.max(1, quote.adults + quote.children) }, () => ({ ...HOLDER }));
+  // S4-016: keep the pax types — adults as AD, each child as CH with the age from the quote.
+  const guests = [
+    ...Array.from({ length: Math.max(1, quote.adults) }, () => ({ ...HOLDER })),
+    ...quote.childAges.map((age) => ({ ...HOLDER, type: "CH" as const, age })),
+  ];
 
   try {
     // The client runs the single CheckRate for RECHECK and skips it for BOOKABLE (S4-026).
