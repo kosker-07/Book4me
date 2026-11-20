@@ -502,14 +502,24 @@ function navigation() {
     ]);
   return { items, groups };
 }
+const detailRoutes = new Map([
+  ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
+  ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
+  ["contract-detail", { parent: "hotels", render: renderContractDetail }],
+]);
 function openLocation() {
-  const requested = new URLSearchParams(location.search).get("page");
+  const params = new URLSearchParams(location.search);
+  const requested = params.get("page");
+  const detail = detailRoutes.get(requested);
+  const recordId = detail ? params.get("id") : null;
+  const route = detail?.parent ?? requested;
   const { items, groups } = navigation();
   const allowed = groups.length
-    ? groups.some(([id, , routes]) => routes ? routes.includes(requested) : id === requested)
-    : items.has(requested);
+    ? groups.some(([id, , routes]) => routes ? routes.includes(route) : id === route)
+    : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
-  return go(allowed ? requested : start, "replaceState");
+  if (!allowed || (detail && !recordId)) return go(start, "replaceState");
+  return go(requested, "replaceState", recordId);
 }
 function navLabel(id, fallback) {
   const key = "nav." + id;
@@ -559,11 +569,15 @@ function setAssistantContext(screenId, recordId) {
   if (recordId == null) delete context.recordId;
   else context.recordId = recordId;
 }
-async function go(id, historyMethod = "pushState") {
+async function go(route, historyMethod = "pushState", recordId = null) {
+  const detail = detailRoutes.get(route);
+  const id = detail?.parent ?? route;
   const url = new URL(location.href);
-  if (url.searchParams.get("page") !== id || url.searchParams.has("id")) {
-    url.searchParams.set("page", id);
-    url.searchParams.delete("id");
+  const record = recordId == null ? null : String(recordId);
+  if (url.searchParams.get("page") !== route || url.searchParams.get("id") !== record) {
+    url.searchParams.set("page", route);
+    if (record === null) url.searchParams.delete("id");
+    else url.searchParams.set("id", record);
     history[historyMethod](null, "", url);
   }
   page = id;
@@ -571,7 +585,10 @@ async function go(id, historyMethod = "pushState") {
   $("menuToggle").setAttribute("aria-expanded", "false");
   nav();
   clear();
-  message("");
+  const titleElement = $("pageTitle");
+  const refreshingDetail = detail &&
+    titleElement.dataset.screenId === route && titleElement.dataset.recordId === record;
+  if (!refreshingDetail) message("");
   const fallbackTitle =
     (isAgency() ? navAgency : adminNav()).find((x) => x[0] === id)?.[1] ||
     { voucher: "Voucher ve proforma", support: "Destek" }[id] ||
@@ -580,14 +597,15 @@ async function go(id, historyMethod = "pushState") {
   const title = department
     ? navLabel("department." + id, department)
     : navLabel(id, fallbackTitle);
-  setAssistantContext(id);
-  $("pageTitle").textContent = title;
+  setAssistantContext(route, record);
+  titleElement.textContent = title;
   const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
   document.querySelectorAll("[data-go]").forEach((el) => {
     if (el.dataset.go === headerKey) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   });
   try {
+    if (detail) return await detail.render(record);
     if (id === "finance")
       return await finance({ view, api, session, message, errText });
     if (id === "ai-center")
@@ -810,11 +828,13 @@ async function bookings() {
     ),
   );
 }
-async function bookingDetail(id) {
+function bookingDetail(id) {
+  return go("booking-detail", "pushState", id);
+}
+async function renderBookingDetail(id) {
   const b = await api(bookingBase() + "/" + encodeURIComponent(id));
   selectedBooking = b;
   clear();
-  setAssistantContext("booking-detail", id);
   const d = el("div", {}, [
     node("p", "Rezervasyon: " + String(b.booking_no || b.id)),
     node("p", "Otel: " + String(b.hotel_name || "")),
@@ -2018,10 +2038,12 @@ async function hotels() {
     );
   }
 }
-async function hotelDetail(id) {
+function hotelDetail(id) {
+  return go("hotel-detail", "pushState", id);
+}
+async function renderHotelDetail(id) {
   const h = await api("/api/admin/hotels/" + encodeURIComponent(id));
   clear();
-  setAssistantContext("hotel-detail", id);
   view().append(btn("Otellere dön", () => go("hotels")));
   view().append(
     editor(
@@ -2476,10 +2498,13 @@ async function publicationEditor(hotelId, plan, publications) {
     ),
   );
 }
-async function contractDetail(id) {
-  const data = await api("/api/admin/contracts/" + id);
+function contractDetail(id) {
+  return go("contract-detail", "pushState", id);
+}
+async function renderContractDetail(id) {
+  const endpoint = "/api/admin/contracts/" + encodeURIComponent(id);
+  const data = await api(endpoint);
   clear();
-  setAssistantContext("contract-detail", id);
   view().append(
     card("Kontrat detayı", node("pre", JSON.stringify(data, null, 2))),
   );
@@ -2512,7 +2537,7 @@ async function contractDetail(id) {
   view().append(
     editor(
       "Kontrat düzenle",
-      "/api/admin/contracts/" + id,
+      endpoint,
       "PATCH",
       [
         ["Ad", "name", "text", data.name],
@@ -2540,7 +2565,7 @@ async function contractDetail(id) {
   view().append(
     editor(
       "Milliyet kuralı ekle",
-      "/api/admin/contracts/" + id + "/nationality-rules",
+      endpoint + "/nationality-rules",
       "POST",
       [
         choice("Kural", "ruleType", [
@@ -2556,7 +2581,7 @@ async function contractDetail(id) {
   view().append(
     editor(
       "Pazar grubu kuralı ekle",
-      "/api/admin/contracts/" + id + "/nationality-rules",
+      endpoint + "/nationality-rules",
       "POST",
       [
         choice("Kural", "ruleType", [
