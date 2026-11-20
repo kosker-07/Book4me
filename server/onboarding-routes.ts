@@ -10,7 +10,7 @@
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
-import { authenticate, roles, httpError, audit } from "./http";
+import { authenticate, roles, httpError, audit, uuidParam } from "./http";
 import { h, rowJson } from "./admin-routes";
 import { hashPassword } from "./security";
 import { UUID_RE } from "./validation";
@@ -359,4 +359,46 @@ onboardingRouter.get("/api/operator/dmcs/:id", authenticate, roles("system_admin
   if (!r.rows[0]) throw httpError(404, "NOT_FOUND");
   const row = r.rows[0];
   res.json({ ...row, address: row.subdomain + ".bed4book.com" });
+}));
+
+// O5 (S1-044): the operator's admin approval is the last gate. This route is the ONLY writer of
+// `admin_approved` and `panel_open`; the panel opens only when the two signatures and the four approved
+// documents are already in place, so approving never substitutes for a missing gate.
+const gateSnapshot = (row: any) => ({
+  contract_signed_bed4book: row.contract_signed_bed4book,
+  contract_signed_dmc: row.contract_signed_dmc,
+  documents_approved: Number(row.documents_approved),
+  admin_approved: row.admin_approved,
+  panel_open: row.panel_open
+});
+
+onboardingRouter.post("/api/operator/dmcs/:id/approve", authenticate, roles("system_admin"), h(async (req, res) => {
+  const id = uuidParam(req);
+  const decision = await withTransaction(async client => {
+    const row = (await client.query(
+      "SELECT * FROM dmc_onboarding WHERE agency_id=$1 FOR UPDATE", [id])).rows[0];
+    if (!row) throw httpError(404, "NOT_FOUND");
+
+    const before = gateSnapshot(row);
+    const gatesComplete = row.contract_signed_bed4book && row.contract_signed_dmc
+      && Number(row.documents_approved) === 4;
+    // The refusal is a decision too: it is audited in its own committed transaction so the record
+    // survives the 409 the caller receives.
+    if (!gatesComplete) {
+      await audit(client, req.auth!.sub, id, "dmc_onboarding.approval_refused", "agency", id,
+        { targetAgencyId: id, before, after: before });
+      return { approved: false };
+    }
+
+    // One UPDATE so `dmc_onboarding_panel_open_gate` is satisfied by the end of the statement.
+    const updated = (await client.query(
+      `UPDATE dmc_onboarding SET admin_approved=true, panel_open=true WHERE agency_id=$1 RETURNING *`, [id])).rows[0];
+    const after = gateSnapshot(updated);
+    await audit(client, req.auth!.sub, id, "dmc_onboarding.admin_approved", "agency", id,
+      { targetAgencyId: id, before, after });
+    return { approved: true, ...after, agencyId: id };
+  });
+
+  if (!decision.approved) throw httpError(409, "ONBOARDING_GATES_INCOMPLETE");
+  res.json(decision);
 }));
