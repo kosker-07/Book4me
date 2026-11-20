@@ -330,7 +330,7 @@ const SPECIAL_OFFER_COLUMNS = {
   saleFrom: "sale_from", saleTo: "sale_to", active: "active",
 } as const;
 const SPECIAL_OFFER_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id
-  FROM special_offers s JOIN hotels h ON h.id = s.hotel_id WHERE s.id = $1 FOR UPDATE OF s`;
+  FROM special_offers s JOIN hotels h ON h.id = s.hotel_id WHERE s.id = $1`;
 const SPECIAL_OFFER_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.type, s.pct::float8 AS pct,
     s.min_nights AS "minNights", s.stay_from::text AS "stayFrom", s.stay_to::text AS "stayTo",
     s.sale_from::text AS "saleFrom", s.sale_to::text AS "saleTo", s.active,
@@ -357,13 +357,26 @@ function validateSpecialOffer(offer: Record<string, any>) {
 
 async function replaceSpecialOfferRooms(client: PoolClient, id: string, hotelId: string, roomIds: string[]) {
   const ids = [...new Set(roomIds.map(roomId => roomId.toLowerCase()))];
-  const rooms = await client.query(
-    "SELECT id FROM rooms WHERE hotel_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR KEY SHARE", [hotelId, ids]);
-  if (rooms.rowCount !== ids.length) throw httpError(400, "INVALID_SPECIAL_OFFER_ROOMS");
   await client.query("DELETE FROM special_offer_rooms WHERE special_offer_id = $1", [id]);
-  await client.query(
-    "INSERT INTO special_offer_rooms(special_offer_id, hotel_id, room_id) SELECT $1, $2, unnest($3::uuid[])",
-    [id, hotelId, ids]);
+  try {
+    const inserted = await client.query(
+      `INSERT INTO special_offer_rooms(special_offer_id, hotel_id, room_id)
+       SELECT $1, hotel_id, id FROM rooms WHERE hotel_id = $2 AND id = ANY($3::uuid[]) ORDER BY id`,
+      [id, hotelId, ids]);
+    if (inserted.rowCount !== ids.length) throw httpError(400, "INVALID_SPECIAL_OFFER_ROOMS");
+  } catch (error) {
+    if ((error as { constraint?: string }).constraint === "special_offer_rooms_room_fk")
+      throw httpError(400, "INVALID_SPECIAL_OFFER_ROOMS");
+    throw error;
+  }
+}
+
+async function ownedSpecialOfferForWrite(client: PoolClient, req: AuthedRequest, id: string) {
+  const owner = await ownedHotel(client, req, SPECIAL_OFFER_SQL, id);
+  // Serialize changes to the offer and its room links through a write to the parent.
+  const result = await client.query("UPDATE special_offers SET active = active WHERE id = $1", [id]);
+  if (!result.rowCount) throw httpError(404, "NOT_FOUND");
+  return owner;
 }
 
 adminRouter.get("/api/admin/hotels/:id/special-offers", ...managers, h(async (req, res) => {
@@ -376,13 +389,19 @@ adminRouter.get("/api/admin/hotels/:id/special-offers", ...managers, h(async (re
 adminRouter.post("/api/admin/hotels/:id/special-offers", ...managers, h(async (req, res) => {
   const hotelId = uuidParam(req), id = randomUUID();
   const row = await withTransaction(async client => {
-    const owner = await ownedHotel(client, req, `${HOTEL_SQL} FOR KEY SHARE`, hotelId);
+    const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
     const offer = { minNights: 1, active: true, roomIds: [] as string[], ...specialOfferBody(req.body) };
     validateSpecialOffer(offer);
-    await client.query(
-      `INSERT INTO special_offers(id, hotel_id, type, pct, min_nights, stay_from, stay_to, sale_from, sale_to, active)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [id, hotelId, ...Object.keys(SPECIAL_OFFER_COLUMNS).map(key => (offer as Record<string, unknown>)[key])]);
+    try {
+      await client.query(
+        `INSERT INTO special_offers(id, hotel_id, type, pct, min_nights, stay_from, stay_to, sale_from, sale_to, active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [id, hotelId, ...Object.keys(SPECIAL_OFFER_COLUMNS).map(key => (offer as Record<string, unknown>)[key])]);
+    } catch (error) {
+      if ((error as { constraint?: string }).constraint === "special_offers_hotel_id_fkey")
+        throw httpError(404, "NOT_FOUND");
+      throw error;
+    }
     await replaceSpecialOfferRooms(client, id, hotelId, offer.roomIds);
     const after = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
     await audit(client, req.auth!.sub, owner.owner_agency_id, "special_offer.created", "special_offer", id, { after });
@@ -394,7 +413,7 @@ adminRouter.post("/api/admin/hotels/:id/special-offers", ...managers, h(async (r
 adminRouter.patch("/api/admin/special-offers/:id", ...managers, h(async (req, res) => {
   const id = uuidParam(req);
   const row = await withTransaction(async client => {
-    const owner = await ownedHotel(client, req, SPECIAL_OFFER_SQL, id);
+    const owner = await ownedSpecialOfferForWrite(client, req, id);
     const body = specialOfferBody(req.body) as Record<string, unknown>;
     if (!Object.keys(body).length) throw httpError(400, "NO_FIELDS_TO_UPDATE");
     const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
@@ -415,7 +434,7 @@ adminRouter.patch("/api/admin/special-offers/:id", ...managers, h(async (req, re
 adminRouter.delete("/api/admin/special-offers/:id", ...managers, h(async (req, res) => {
   const id = uuidParam(req);
   await withTransaction(async client => {
-    const owner = await ownedHotel(client, req, SPECIAL_OFFER_SQL, id);
+    const owner = await ownedSpecialOfferForWrite(client, req, id);
     const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
     await client.query("DELETE FROM special_offers WHERE id = $1", [id]);
     await audit(client, req.auth!.sub, owner.owner_agency_id, "special_offer.deleted", "special_offer", id, { before });
