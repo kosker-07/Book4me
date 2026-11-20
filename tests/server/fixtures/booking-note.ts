@@ -18,7 +18,13 @@ export async function bookingNoteFixture() {
   const operatorEmail = `operator-${booking}@example.test`;
   const ownerEmail = `owner-${booking}@example.test`;
   const foreignEmail = `foreign-${booking}@example.test`;
-  await pool.query("INSERT INTO agencies(id,name,type) VALUES ($1,'Notes DMC','master'),($2,'Foreign DMC','master')", [dmc, otherDmc]);
+  const packageId = randomUUID();
+  await pool.query("INSERT INTO packages(id,name) VALUES ($1,$2)", [packageId, "Booking Notes " + packageId]);
+  await pool.query("INSERT INTO package_modules(package_id,module,enabled) VALUES ($1,'reservations',true)", [packageId]);
+  await pool.query(
+    `INSERT INTO agencies(id,name,type,contract_services,package_id)
+     VALUES ($1,'Notes DMC','master',ARRAY['reservations'],$3),($2,'Foreign DMC','master',DEFAULT,DEFAULT)`,
+    [dmc, otherDmc, packageId]);
   await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'Notes Agency','sub',$2)", [sub, dmc]);
   await pool.query(
     `INSERT INTO users(id,email,password_hash,role,agency_id,language)

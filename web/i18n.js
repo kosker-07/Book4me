@@ -1,6 +1,15 @@
 // J20: default English, then browser language; persisted profile language wins after login.
 export const dictionaries = {
   en: {
+    "booking.notes.title": "Notes",
+    "booking.notes.empty": "No notes yet",
+    "booking.notes.edit": "Edit note",
+    "booking.notes.placeholder": "Enter a booking note",
+    "booking.notes.cancel": "Cancel",
+    "booking.notes.save": "Save",
+    "booking.notes.label": "Note",
+    "booking.notes.updated": "Note updated",
+    "booking.notes.history": "Booking history",
     "columns.choose": "Columns",
     "columns.booking": "Booking",
     "columns.hotel": "Hotel",
@@ -22,6 +31,15 @@ export const dictionaries = {
     "top.appearance": "Appearance", "top.system": "System", "top.day": "Day", "top.night": "Night"
   },
   tr: {
+    "booking.notes.title": "Notlar",
+    "booking.notes.empty": "Henüz not yok",
+    "booking.notes.edit": "Notu düzenle",
+    "booking.notes.placeholder": "Rezervasyon notunu yazın",
+    "booking.notes.cancel": "Vazgeç",
+    "booking.notes.save": "Kaydet",
+    "booking.notes.label": "Not",
+    "booking.notes.updated": "Not güncellendi",
+    "booking.notes.history": "Rezervasyon geçmişi",
     "columns.choose": "Sütunlar",
     "columns.booking": "Rezervasyon",
     "columns.hotel": "Otel",
@@ -43,6 +61,15 @@ export const dictionaries = {
     "top.appearance": "Görünüm", "top.system": "Sistemle Aynı", "top.day": "Gündüz", "top.night": "Gece"
   },
   ar: {
+    "booking.notes.title": "الملاحظات",
+    "booking.notes.empty": "لا توجد ملاحظات بعد",
+    "booking.notes.edit": "تعديل الملاحظة",
+    "booking.notes.placeholder": "أدخل ملاحظة للحجز",
+    "booking.notes.cancel": "إلغاء",
+    "booking.notes.save": "حفظ",
+    "booking.notes.label": "ملاحظة",
+    "booking.notes.updated": "تم تحديث الملاحظة",
+    "booking.notes.history": "سجل الحجز",
     "columns.choose": "الأعمدة",
     "columns.booking": "الحجز",
     "columns.hotel": "الفندق",
@@ -91,6 +118,15 @@ export const dictionaries = {
     "top.night": "ليلي"
   },
   ru: {
+    "booking.notes.title": "Заметки",
+    "booking.notes.empty": "Заметок пока нет",
+    "booking.notes.edit": "Редактировать заметку",
+    "booking.notes.placeholder": "Введите заметку о бронировании",
+    "booking.notes.cancel": "Отмена",
+    "booking.notes.save": "Сохранить",
+    "booking.notes.label": "Заметка",
+    "booking.notes.updated": "Заметка обновлена",
+    "booking.notes.history": "История бронирования",
     "columns.choose": "Столбцы",
     "columns.booking": "Бронирование",
     "columns.hotel": "Отель",

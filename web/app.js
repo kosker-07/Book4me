@@ -881,6 +881,63 @@ async function bookings() {
 function bookingDetail(id) {
   return go("booking-detail", "pushState", id);
 }
+function bookingNotesCard(booking, id) {
+  const note = booking.operation_note || "";
+  const content = wrap();
+  const showNote = () => {
+    const text = node("p", note || t("booking.notes.empty"));
+    text.style.whiteSpace = "pre-wrap";
+    content.replaceChildren(text);
+    if (isOperator()) {
+      content.append(btn(t("booking.notes.edit"), editNote));
+    }
+  };
+  const editNote = () => {
+    const maxLength = 2000;
+    const input = el("textarea", {
+      value: note,
+      placeholder: t("booking.notes.placeholder"),
+      rows: 4,
+    });
+    const count = node("output");
+    const error = node("p", "");
+    error.setAttribute("role", "alert");
+    const cancel = btn(t("booking.notes.cancel"), showNote);
+    const save = btn(t("booking.notes.save"), async () => {
+      save.disabled = cancel.disabled = input.disabled = true;
+      error.textContent = "";
+      try {
+        await api("/api/backoffice/bookings/" + encodeURIComponent(id) + "/note", {
+          method: "PATCH",
+          body: { note: input.value },
+        });
+        if (content.isConnected) await bookingDetail(id);
+      } catch (e) {
+        if (e.status === 401) fail(e);
+        else error.textContent = errText(e);
+      } finally {
+        cancel.disabled = input.disabled = false;
+        updateCount();
+      }
+    }, true);
+    const updateCount = () => {
+      const length = [...input.value.trim()].length;
+      count.textContent = length + " / " + maxLength;
+      save.disabled = length > maxLength;
+    };
+    input.addEventListener("input", updateCount);
+    updateCount();
+    content.replaceChildren(
+      el("label", {}, [node("span", t("booking.notes.label")), input]),
+      count,
+      error,
+      el("div", { cls: "actions" }, [save, cancel]),
+    );
+    input.focus();
+  };
+  showNote();
+  return card(t("booking.notes.title"), content);
+}
 async function renderBookingDetail(id) {
   const b = await api(bookingBase() + "/" + encodeURIComponent(id));
   selectedBooking = b;
@@ -1014,7 +1071,21 @@ async function renderBookingDetail(id) {
         btn("Listeye dön", () => go("bookings")),
       ),
     ),
+    bookingNotesCard(b, id),
   );
+  const noteUpdates = (b.history || []).filter((entry) => entry.action === "booking.note_updated");
+  if (noteUpdates.length) {
+    const entries = noteUpdates.map((entry) =>
+      el("li", {}, [
+        node("span", t("booking.notes.updated")),
+        el("time", {
+          dateTime: entry.created_at,
+          text: " · " + new Date(entry.created_at).toLocaleString(document.documentElement.lang || undefined),
+        }),
+      ]),
+    );
+    view().append(card(t("booking.notes.history"), el("ol", {}, entries)));
+  }
 }
 async function pdf(id, type) {
   try {
