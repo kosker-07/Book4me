@@ -23,6 +23,25 @@ input,select,textarea{background:var(--field-bg);color:var(--field-text);border-
 .list th,.list td{border-bottom-color:var(--line)}
 .list th{color:var(--body-text)}
 .list tr:hover td{background:rgba(127,127,127,.045)}
+.column-picker {
+  margin-block-end: 12px;
+}
+.column-picker summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.column-picker label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  margin-block: 8px 0;
+  margin-inline-end: 16px;
+}
+.column-picker input {
+  width: 1rem;
+  min-height: 1rem;
+  margin: 0;
+}
 .theme-picker{display:flex;flex-direction:row;align-items:center;gap:8px;margin:0;font-size:12px}
 .theme-picker-label{color:var(--muted)}
 .theme-picker select{min-height:38px;width:auto;max-width:150px;padding:7px 9px;border-radius:12px;background:var(--glass-surface);border-color:var(--glass-border);color:var(--body-text);font-size:12px}
