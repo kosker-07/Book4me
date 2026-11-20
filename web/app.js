@@ -96,14 +96,11 @@ const nights = (a, b) =>
     (Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000,
   );
 const navAgency = [
-  ["search", "Otel arama"],
-  ["bookings", "Rezervasyonlarım"],
-  ["account", "Hesabım"],
-  ["soon-transfer", "Transfer · Yakında"],
-  ["soon-tour", "Tur · Yakında"],
-  ["soon-flight", "Uçak · Yakında"],
-  ["soon-balance", "Cari / bakiye · Yakında"],
-  ["soon-reports", "Raporlar · Yakında"],
+  ["search", "Search"],
+  ["soon-my-products", "My Products"],
+  ["bookings", "Reservations"],
+  ["soon-balance", "Finance"],
+  ["account", "Account"],
 ];
 const navAdmin = [
   ["dashboard", "Panel"],
@@ -159,6 +156,7 @@ const dmcRouteModules = {
   reports: "reports",
 };
 let dmcModules = {};
+let canLoadProducts = false;
 let page = "",
   bookingRows = [],
   offers = [],
@@ -416,6 +414,18 @@ function fail(e) {
 }
 async function showAuthenticatedApp(startPage) {
   dmcModules = {};
+  canLoadProducts = false;
+  if (isAgency()) {
+    try {
+      const profile = await api("/api/me");
+      canLoadProducts = profile.canLoadProducts === true;
+    } catch (error) {
+      if (error.status === 401) {
+        fail(error);
+        return;
+      }
+    }
+  }
   if (isDmc()) {
     try {
       const permissions = await api("/api/dmc/permissions");
@@ -447,6 +457,9 @@ const isOperator = () =>
 const isDmc = () => session.user?.role === "master_agency";
 const departments = () => {
   if (isOperator()) return operatorDepartments;
+  if (isAgency()) {
+    return navAgency.filter(([id]) => id !== "soon-my-products" || canLoadProducts);
+  }
   if (isDmc()) {
     const enabled = (route) => {
       const module = dmcRouteModules[route];
@@ -524,6 +537,12 @@ function nav() {
     root.append(group);
   }
 }
+function setAssistantContext(screenId, recordId) {
+  const context = $("pageTitle").dataset;
+  context.screenId = screenId;
+  if (recordId == null) delete context.recordId;
+  else context.recordId = recordId;
+}
 async function go(id) {
   page = id;
   $("sidebar").classList.remove("open");
@@ -539,6 +558,7 @@ async function go(id) {
   const title = department
     ? navLabel("department." + id, department)
     : navLabel(id, fallbackTitle);
+  setAssistantContext(id);
   $("pageTitle").textContent = title;
   const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
   document.querySelectorAll("[data-go]").forEach((el) => {
@@ -772,6 +792,7 @@ async function bookingDetail(id) {
   const b = await api(bookingBase() + "/" + encodeURIComponent(id));
   selectedBooking = b;
   clear();
+  setAssistantContext("booking-detail", id);
   const d = el("div", {}, [
     node("p", "Rezervasyon: " + String(b.booking_no || b.id)),
     node("p", "Otel: " + String(b.hotel_name || "")),
@@ -1978,6 +1999,7 @@ async function hotels() {
 async function hotelDetail(id) {
   const h = await api("/api/admin/hotels/" + encodeURIComponent(id));
   clear();
+  setAssistantContext("hotel-detail", id);
   view().append(btn("Otellere dön", () => go("hotels")));
   view().append(
     editor(
@@ -2435,6 +2457,7 @@ async function publicationEditor(hotelId, plan, publications) {
 async function contractDetail(id) {
   const data = await api("/api/admin/contracts/" + id);
   clear();
+  setAssistantContext("contract-detail", id);
   view().append(
     card("Kontrat detayı", node("pre", JSON.stringify(data, null, 2))),
   );

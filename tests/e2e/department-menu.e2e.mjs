@@ -1,12 +1,11 @@
 // Run against a local static server serving web/ at its root.
-// MENU_V2_STRICT=1 makes the menu contracts required before the implementation lands.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright";
 
 const base = process.env.BASE_URL || "http://127.0.0.1:3999/";
-const strict = process.env.MENU_V2_STRICT === "1";
 const userId = "00000000-0000-4000-8000-000000000001";
+const hotel = { id: "hotel-test", name: "Test Hotel", status: "active" };
 const agencyId = "00000000-0000-4000-8000-000000000002";
 
 const dmcModules = {
@@ -49,6 +48,11 @@ const scenarios = [
     expected: ["Search", "Reservations", "Finance", "Account"],
   },
   {
+    name: "S1-022 sub-agency with the product-loading field absent",
+    role: "sub_agency",
+    expected: ["Search", "Reservations", "Finance", "Account"],
+  },
+  {
     name: "S1-022 sub-agency with product loading",
     role: "sub_agency",
     canLoadProducts: true,
@@ -69,7 +73,6 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         role,
         agencyId: role === "system_admin" ? null : agencyId,
         language: "en",
-        canLoadProducts,
       };
       await page.route("**/api/**", async (route) => {
         const path = new URL(route.request().url()).pathname;
@@ -77,7 +80,9 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
           return route.fulfill({ json: { ...profile, authenticated: true } });
         }
         if (path === "/api/dmc/permissions") return route.fulfill({ json: { modules } });
-        if (path === "/api/me") return route.fulfill({ json: profile });
+        if (path === "/api/me") return route.fulfill({ json: { ...profile, canLoadProducts } });
+        if (path === "/api/admin/hotels") return route.fulfill({ json: { items: [hotel] } });
+        if (path === "/api/admin/hotels/" + hotel.id) return route.fulfill({ json: hotel });
         return route.fulfill({ json: {} });
       });
 
@@ -89,9 +94,11 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         (item.querySelector("summary") || item).innerText.trim(),
       ));
 
-      await t.test("visible top-level labels match the spec in order", {
-        todo: !strict && role === "sub_agency" && "Sub-agency menus are tracked by #204 step 4",
-      }, () => assert.deepEqual(labels, expected));
+      await t.test("visible top-level labels match the spec in order", () => assert.deepEqual(labels, expected));
+
+      if (role === "sub_agency") {
+        assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
+      }
 
       if (modules && !modules.transfer) {
         assert.equal(await page.getByTestId("nav-soon-transfer").count(), 0);
@@ -126,6 +133,51 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
           assert.equal(await product.getAttribute("open"), "");
           assert.equal(await hotels.getAttribute("aria-current"), "page");
           assert.equal(await page.locator("#pageTitle").innerText(), "Hotels");
+        });
+      }
+      await t.test("S1-191 the icon opens the assistant without leaving the screen", async () => {
+        const trigger = page.locator("#aiAssistBtn");
+        const panel = page.locator("#aiPanel");
+        const title = await page.locator("#pageTitle").innerText();
+        assert.equal((await trigger.innerText()).trim(), "");
+        await trigger.click();
+        await panel.waitFor({ state: "visible" });
+        assert.equal(await trigger.getAttribute("aria-expanded"), "true");
+        const context = panel.locator("[data-assistant-context]");
+        assert.equal(await context.count(), 1);
+        assert.equal(await context.innerText(), title);
+        assert.ok(await context.getAttribute("data-screen-id"));
+        assert.equal(await context.getAttribute("data-record-id"), null);
+        assert.equal(await panel.getByText("Panel henüz bağlı değil.").isVisible(), true);
+        assert.ok((await panel.boundingBox()).width < 1440);
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "hidden" });
+        assert.equal(await trigger.evaluate((element) => element === document.activeElement), true);
+        assert.equal(await page.locator("#pageTitle").innerText(), title);
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        await trigger.click();
+        await panel.waitFor({ state: "visible" });
+        assert.deepEqual(await panel.boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
+        await panel.locator("[data-close-ai]").click();
+        await panel.waitFor({ state: "hidden" });
+      });
+      if (role === "system_admin") {
+        await t.test("S1-191 the assistant context follows a hotel record and clears on return", async () => {
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await page.getByTestId("hotel-manage-" + hotel.id).click();
+          const back = page.getByRole("button", { name: "Otellere dön", exact: true });
+          await back.waitFor();
+          const trigger = page.locator("#aiAssistBtn");
+          const context = page.locator("[data-assistant-context]");
+          await trigger.click();
+          assert.equal(await context.getAttribute("data-screen-id"), "hotel-detail");
+          assert.equal(await context.getAttribute("data-record-id"), hotel.id);
+          await page.keyboard.press("Escape");
+          await back.click();
+          await trigger.click();
+          assert.equal(await context.getAttribute("data-screen-id"), "hotels");
+          assert.equal(await context.getAttribute("data-record-id"), null);
         });
       }
     } finally {
