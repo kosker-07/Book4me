@@ -32,6 +32,9 @@ async function financeFlow(browser) {
           case "/api/auth/session":
             json = { authenticated: true, role, userId: "finance-user", agencyId: operator ? null : "north" };
             break;
+          case "/api/dmc/permissions":
+            json = { modules: { finance: true } };
+            break;
           case "/api/admin/agencies":
             requests.push([request.method(), url.pathname, book]);
             json = [...dmcBooks, { id: "sub", name: "Subagency", type: "sub" }];
@@ -51,6 +54,8 @@ async function financeFlow(browser) {
         return route.fulfill({ json });
       });
       await pg.goto("http://finance.test/");
+      const financeGroup = pg.getByTestId("nav-department-finance");
+      await financeGroup.locator("summary").click();
       await pg.getByTestId("nav-finance").click();
       const view = pg.locator("#view");
       const ledger = view.getByLabel("Ledger", { exact: true });
