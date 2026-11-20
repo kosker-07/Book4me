@@ -189,3 +189,19 @@ body.department-session .b4b-nav-link{display:none}
 #product-hotels .card{padding:12px}
 @media(max-width:1000px){.compact-product-row{grid-template-columns:1fr}}
 @media(max-width:650px){#product-hotels .fields{grid-template-columns:1fr 1fr}.compact-product-form label{flex-basis:45%}}
+
+/* #243 Hotel search: full search fields visible, details only for variable room inputs */
+.hotel-compact-form{margin:0}
+.hotel-search-toolbar{display:grid;grid-template-columns:minmax(0,4fr) minmax(145px,1.15fr) minmax(110px,.9fr) auto;gap:8px;align-items:center}
+.hotel-search-toolbar .fields{margin:0}
+.hotel-search-toolbar details{min-width:0;border:1px solid #353842;border-radius:9px;padding:8px;background:#15171d}
+.hotel-search-toolbar summary{cursor:pointer;font-size:12px;white-space:normal}
+.hotel-search-toolbar details[open]{align-self:start}
+.hotel-search-toolbar .room{padding:6px 0}
+.hotel-search-toolbar .room h3{font-size:12px;margin:4px 0}
+.hotel-search-toolbar .room label{font-size:12px}
+.hotel-search-toolbar #roomRoot{max-height:260px;overflow:auto}
+.hotel-search-toolbar #natRoot .fields{display:block}
+.hotel-compact-form>.muted{display:inline-block;margin:4px 12px 0 0;font-size:11px}
+@media(max-width:1100px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-column:1/-1}}
+@media(max-width:650px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields label:first-child{grid-column:1/-1}}
