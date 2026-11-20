@@ -49,7 +49,7 @@ test("CI6-T2: nightly schedule and manual dispatch run the full sweep without --
 
   const plan = stepText("mutation-plan");
   assert.match(plan, /ARGS=\(\)/, "the plan must start with an empty argument list (full sweep)");
-  const affected = plan.split("\n").filter(line => line.includes("--affected"));
+  const affected = plan.split("\n").filter(line => line.includes("--affected") && !line.trim().startsWith("#"));
   assert.equal(affected.length, 1, "the plan must have exactly one --affected site");
   assert.match(affected[0], /if \[ "\$EVENT" = "pull_request" \]/, "--affected must sit behind the pull_request guard");
   assert.match(affected[0], /ARGS\+=\(--affected "\$PR_BASE_SHA"\)/, "the PR branch must pass the PR base sha");
@@ -97,7 +97,7 @@ test("CI6-T4: a red nightly opens or updates ONE NIGHTLY RED issue and comments 
   assert.match(alert.steps[0].env?.TRACKING_ISSUE ?? "", /^60$/, "the tracking issue is #60");
   assert.match(script, /issues\.update\(\{[^}]*state: "closed"/, "a green nightly must close the issue");
   assert.match(script, /KAÇTI/, "escaped mutations must be named from the shard logs");
-  assert.match(script, /M\d\+/, "the log scan must extract mutation IDs");
+  assert.ok(script.includes("(M\\d+)"), "the log scan must extract mutation IDs");
   assert.match(script, /actions\/runs\/\$\{context\.runId\}|context\.serverUrl[^\n]*runId/, "the body must link the run");
   assert.match(script, /context\.sha/, "the body must carry the base sha");
   assert.doesNotMatch(script, /pull_request/, "the alert must not branch on pull_request");
