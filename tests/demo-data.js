@@ -62,5 +62,34 @@ ok(CONTRACTS.filter(c => c.stop_sale.trim() !== "").length >= 3, "en az 3 stop-s
 ok(CONTRACTS.every(c => c.net_price_eur !== "" || c.stop_sale.trim() !== ""), "fiyatsız satırlar stop-sale ile açıklanmış");
 ok(CONTRACTS.every(c => c.season_from >= "2027-01-01"), "sözleşmeler gelecek sezon (2027+)");
 
+/* flights.csv */
+const FLIGHTS = csv("flights.csv");
+const CANCEL = new Set(["tam no-show", "iptal edilebilir", "kısmi iptal"]);
+const routeAirports = new Set(FLIGHTS.flatMap(f => f.route.split("-")));
+ok(FLIGHTS.length === 20, `20 uçuş (${FLIGHTS.length})`);
+ok(new Set(FLIGHTS.map(f => f.flight_id)).size === 20, "uçuş kimlikleri tekil");
+ok(FLIGHTS.filter(f => f.type === "charter").length === 10 && FLIGHTS.filter(f => f.type === "scheduled").length === 10, "10 charter + 10 tarifeli");
+ok(FLIGHTS.every(f => /^[A-Z]{3}-[A-Z]{3}$/.test(f.route) && f.route.slice(0, 3) !== f.route.slice(4)), "rota biçimi AAA-BBB ve farklı uçlar");
+ok(routeAirports.size >= 8, `en az 8 farklı havalimanı (${routeAirports.size})`);
+ok(["AYT", "IST", "DXB", "HRG"].every(a => routeAirports.has(a)), "AYT/IST/DXB/HRG rotalarda var");
+ok(FLIGHTS.every(f => f.days.trim() !== ""), "sefer günleri dolu");
+ok(FLIGHTS.every(f => /^[A-Z]\d{3}$|^[A-Z]\d{2}[A-Z]$/.test(f.aircraft)), "uçak tipi biçimli");
+ok(FLIGHTS.every(f => /^\d+$/.test(f.baggage_kg) && +f.baggage_kg >= 15 && +f.baggage_kg <= 40), "bagaj 15-40 kg");
+ok(FLIGHTS.every(f => +f.net_fare_eur > 0 && +f.net_fare_eur < 1500), "net ücret pozitif EUR");
+ok(FLIGHTS.every(f => CANCEL.has(f.cancellation_type)), "iptal tipi tanımlı üç değerden biri");
+ok(new Set(FLIGHTS.map(f => f.airline)).size >= 5, "en az 5 farklı (kurgusal) havayolu");
+
+/* agencies.csv */
+const AG = csv("agencies.csv");
+const dmc = AG.filter(a => a.kind === "dmc"), sub = AG.filter(a => a.kind === "sub");
+ok(dmc.length === 3 && sub.length === 9, `3 DMC + 9 alt acente (${dmc.length}+${sub.length})`);
+ok(new Set(AG.map(a => a.agency_id)).size === AG.length, "acente kimlikleri tekil");
+ok(dmc.every(a => a.parent_id === ""), "DMC'lerin üst acentesi yok");
+ok(sub.every(a => dmc.some(d => d.agency_id === a.parent_id)), "her alt acentenin üstü geçerli bir DMC");
+ok(dmc.every(d => sub.filter(a => a.parent_id === d.agency_id).length === 3), "her DMC'nin 3 alt acentesi var");
+ok(AG.every(a => a.name.trim() !== "" && a.city.trim() !== "" && a.country.trim() !== ""), "ad/şehir/ülke dolu");
+ok(AG.every(a => a.nationality_examples.split("|").every(c => /^[A-Z]{2}$/.test(c))), "uyruk örnekleri ISO2");
+ok(AG.every(a => a.residence_examples.split("|").every(c => /^[A-Z]{2}$/.test(c))), "ikamet örnekleri ISO2");
+
 console.log(`\n${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
