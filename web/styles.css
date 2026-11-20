@@ -224,3 +224,12 @@ body.department-session .b4b-nav-link{display:none}
 .hotel-compact-form>.muted{display:inline-block;margin:4px 12px 0 0;font-size:11px}
 @media(max-width:1100px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-column:1/-1}}
 @media(max-width:650px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields label:first-child{grid-column:1/-1}}
+
+@media(max-width:740px){
+  .integration-list,.integration-list tbody,.integration-list tr{display:block}
+  .integration-list thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .integration-list tbody tr{padding-block:8px;border-bottom:1px solid var(--line)}
+  .integration-list td{display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:space-between;border:0;padding:5px 0;overflow-wrap:anywhere}
+  .integration-list td[data-label]::before{content:attr(data-label);color:var(--muted)}
+  .integration-list .actions{margin:6px 0}
+}
