@@ -11,7 +11,7 @@ import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySel
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
-import { signQuote, verifyQuote } from "./quotes";
+import { quoteKeys, signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
@@ -48,6 +48,10 @@ import { supportRouter, trackSupportRequest } from "./support-mode";
 import { INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
 registerPlatformApprovalHandlers();
+// Quote signing keys: QUOTE_SIGNING_KEYS/QUOTE_SIGNING_KID, or SESSION_SECRET when unset. Built once so a
+// misconfiguration fails at first use, not on every request.
+let quoteKeyring: ReturnType<typeof quoteKeys> | undefined;
+const configuredQuoteKeys = () => (quoteKeyring ??= quoteKeys(process.env));
 const app = express();
 app.disable("x-powered-by");
 // Reverse-proxy trust is explicit (B4B-02): by default X-Forwarded-For is ignored and req.ip is the TCP peer.
@@ -526,7 +530,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           ruleIds: matches.map(m => m.ruleId), totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
           paymentFxRateId: payFx.historyId, searchId: logId
-        }, sessionSecret());
+        }, configuredQuoteKeys());
       signingMs += performance.now() - signStart;
       return {
         quoteId,
@@ -775,7 +779,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   const { adults, children, childAges } = occupancy;
   const asDraft = req.body.draft === true;
 
-  const checked = verifyQuote(req.body.quoteId, sessionSecret());
+  const checked = verifyQuote(req.body.quoteId, configuredQuoteKeys());
   if (!checked.ok) return res.status(checked.error === "QUOTE_EXPIRED" ? 409 : 400).json({ error: checked.error });
   const q = checked.quote;
   if (q.agencyId !== agencyId) return res.status(404).json({ error: "PRODUCT_NOT_PUBLISHED" });
