@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 const server = createServer(async (req, res) => {
@@ -35,6 +36,12 @@ let browser;
 try {
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const screenshotDir = process.env.AI_CENTER_SCREENSHOTS;
+  if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
+  const capture = width => screenshotDir && page.screenshot({
+    path: join(screenshotDir, width + '.png'),
+    animations: 'disabled',
+  });
   const styleErrors = [];
   page.on('console', message => {
     if (message.type() === 'error' && message.text().includes('style-src')) styleErrors.push(message.text());
@@ -78,6 +85,7 @@ try {
   await drawer.getByRole('textbox').fill('Daily brief');
   await drawer.getByRole('button', { name: 'Ask', exact: true }).click();
   await drawer.getByText('Reply to Daily brief').waitFor();
+  await capture(1440);
   const narrow = await drawer.boundingBox();
   await drawer.getByRole('button', { name: 'Expand' }).click();
   assert.ok((await drawer.boundingBox()).width > narrow.width);
@@ -116,7 +124,15 @@ try {
   assert.deepEqual(styleErrors, []);
   await atlas.getByRole('button', { name: 'Upgrade package' }).click();
   assert.ok(await drawer.getByText('This agent is not in your package. Ask your operator to enable it.').isVisible());
-  console.log('AI Center grid passed');
+  const mobileDrawer = await drawer.boundingBox();
+  assert.ok(mobileDrawer.x >= 0 && mobileDrawer.x + mobileDrawer.width <= 390);
+  await capture(390);
+  await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+  assert.ok(await drawer.isHidden());
+  assert.equal(await atlas.getByRole('button', { name: 'Upgrade package' }).evaluate(
+    el => el === document.activeElement,
+  ), true);
+  console.log('AI Center grid and drawer passed');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));
