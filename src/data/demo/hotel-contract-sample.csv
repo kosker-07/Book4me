@@ -1,0 +1,31 @@
+contract_id,hotel_id,hotel_name,season_from,season_to,room_type,board,net_price_eur,release_days,min_stay,cancellation_terms,stop_sale
+C-1001,H-01,Larissa Grand Resort,2027-04-01,2027-10-31,Standard Land View,UAI,96,7,2,Varışa 7 gün kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli alınır.,
+C-1001,H-01,Larissa Grand Resort,2027-04-01,2027-10-31,Standard Land View,HB,71,7,2,Varışa 7 gün kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli alınır.,
+C-1001,H-01,Larissa Grand Resort,2027-04-01,2027-10-31,Standard Sea View,UAI,112,7,2,Varışa 7 gün kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli alınır.,
+C-1001,H-01,Larissa Grand Resort,2027-04-01,2027-10-31,Standard Sea View,HB,84,7,2,Varışa 7 gün kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli alınır.,
+C-1001,H-01,Larissa Grand Resort,2027-07-15,2027-08-25,Family Room,UAI,158,14,3,Tüm satışlar kesin; iptal ve değişiklik yapılamaz.,20.07-10.08 UAI kontenjan kapalı
+C-1001,H-01,Larissa Grand Resort,2027-04-01,2027-10-31,Corner Suite,UAI,210,14,3,Varışa 14 gün kalaya kadar ücretsiz; 7-13 gün arası %50; 7 günden az tam bedel.,
+C-2002,H-03,Sedef Palace Belek,2027-04-15,2027-11-05,Standard Garden,UAI,104,10,2,Varışa 10 gün kalaya kadar ücretsiz iptal; sonrasında 2 gece bedeli.,
+C-2002,H-03,Sedef Palace Belek,2027-04-15,2027-11-05,Standard Garden,FB,88,10,2,Varışa 10 gün kalaya kadar ücretsiz iptal; sonrasında 2 gece bedeli.,
+C-2002,H-03,Sedef Palace Belek,2027-04-15,2027-11-05,Deluxe Sea View,UAI,131,10,2,Varışa 10 gün kalaya kadar ücretsiz iptal; sonrasında 2 gece bedeli.,
+C-2002,H-03,Sedef Palace Belek,2027-04-15,2027-11-05,Family Suite,UAI,168,14,3,Varışa 14 gün kalaya kadar ücretsiz; sonrasında tam bedel.,
+C-2002,H-03,Sedef Palace Belek,2027-04-15,2027-11-05,Villa,UAI,265,21,5,Varışa 21 gün kalaya kadar ücretsiz; 20-8 gün arası %75; 7 günden az tam bedel.,
+C-2002,H-03,Sedef Palace Belek,2027-08-01,2027-08-20,Deluxe Sea View,UAI,175,14,3,Kesin satış; iptal yok.,01.08-20.08 tüm odalar satışa kapalı
+C-3003,H-17,Mandalya Bay Resort,2027-05-01,2027-10-15,Standard Garden,UAI,118,7,2,Varışa 7 gün kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli alınır.,
+C-3003,H-17,Mandalya Bay Resort,2027-05-01,2027-10-15,Standard Garden,HB,89,7,2,Varışa 7 gün kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli alınır.,
+C-3003,H-17,Mandalya Bay Resort,2027-05-01,2027-10-15,Sea View Room,UAI,139,7,2,Varışa 7 gün kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli alınır.,
+C-3003,H-17,Mandalya Bay Resort,2027-05-01,2027-10-15,Suite,UAI,196,14,4,Varisa 14 gun kalaya kadar ucretsiz; sonrasinda 2 gece bedeli.,
+C-3003,H-17,Mandalya Bay Resort,2027-07-01,2027-09-05,Suite,UAI,232,14,4,Kesin satış; iptal ve değişiklik yok.,01.07-05.09 Suite kontenjan kapalı
+C-3003,H-17,Mandalya Bay Resort,2027-05-01,2027-06-30,Sea View Room,HB,,7,2,Ücretsiz iptal 7 gün; sonrasında ilk gece.,Açığa satılmıyor (kontrat dışı)
+C-4004,H-25,Al Marjan Pearl Hotel,2027-01-10,2027-12-20,Deluxe City View,BB,142,3,1,Varışa 72 saat kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli.,
+C-4004,H-25,Al Marjan Pearl Hotel,2027-01-10,2027-12-20,Deluxe City View,HB,181,3,1,Varışa 72 saat kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli.,
+C-4004,H-25,Al Marjan Pearl Hotel,2027-01-10,2027-12-20,Deluxe Marina View,BB,176,3,1,Varışa 72 saat kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli.,
+C-4004,H-25,Al Marjan Pearl Hotel,2027-01-10,2027-12-20,Deluxe Marina View,HB,214,5,2,Varışa 5 gün kalaya kadar ücretsiz iptal; sonrasında tam bedel.,
+C-4004,H-25,Al Marjan Pearl Hotel,2027-01-10,2027-12-20,Executive Suite,BB,298,7,2,Varışa 7 gün kalaya kadar ücretsiz iptal; sonrasında 2 gece bedeli.,
+C-4004,H-25,Al Marjan Pearl Hotel,2027-12-28,2028-01-03,Deluxe City View,BB,265,14,3,Yılbaşı dönemi kesin satış; iptal yok.,28.12-03.01 tüm odalar kapalı
+C-5005,H-33,Coral Reef Bay Resort,2027-03-15,2027-11-15,Standard Garden,UAI,79,5,2,Varışa 5 gün kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli.,
+C-5005,H-33,Coral Reef Bay Resort,2027-03-15,2027-11-15,Sea View Room,UAI,94,5,2,Varışa 5 gün kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli.,
+C-5005,H-33,Coral Reef Bay Resort,2027-03-15,2027-11-15,Family Room,UAI,126,7,3,Varışa 7 gün kalaya kadar ücretsiz iptal; sonrasında 2 gece bedeli.,
+C-5005,H-33,Coral Reef Bay Resort,2027-03-15,2027-11-15,Swim-up Room,UAI,143,7,3,Varışa 7 gün kalaya kadar ücretsiz iptal; sonrasında 2 gece bedeli.,
+C-5005,H-33,Coral Reef Bay Resort,2027-03-15,2027-11-15,Standard Garden,HB,58,5,2,Varışa 5 gün kalaya kadar ücretsiz iptal; sonrasında ilk gece bedeli.,
+C-5005,H-33,Coral Reef Bay Resort,2027-03-15,2027-11-15,Family Room,UAI,,7,3,Ücretsiz iptal 7 gün; sonrasında 2 gece bedeli.,22.12-05.01 arası satışa kapalı

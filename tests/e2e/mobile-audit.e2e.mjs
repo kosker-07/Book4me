@@ -3,7 +3,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-const base = process.env.BASE_URL || "http://127.0.0.1:3999";
+const base = process.env.BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 assert.ok(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD, "Admin test credentials required");
 mkdirSync("j23-screenshots", { recursive: true });
 const browser = await chromium.launch();

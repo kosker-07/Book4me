@@ -56,8 +56,9 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 .ai-panel-card h2{display:flex;align-items:center;gap:8px}
 .header-pop{position:absolute;top:calc(100% + 8px);right:0;width:min(320px,70vw);padding:14px;border-radius:14px;background:#12141a;border:1px solid rgba(255,255,255,.17);box-shadow:0 18px 45px rgba(0,0,0,.35);z-index:30}
 .header-pop p{margin:8px 0 0}
-.ai-panel{position:fixed;top:160px;right:16px;width:min(380px,calc(100vw - 32px));z-index:35}
-.ai-panel-card{background:#12141a;border:1px solid #ed101d;border-radius:16px;padding:18px;box-shadow:0 18px 45px rgba(0,0,0,.4)}
+.ai-panel{position:fixed;inset-block:160px 16px;inset-inline-end:16px;width:min(380px,calc(100vw - 32px));z-index:35}
+.ai-panel-context{font-weight:700}
+.ai-panel-card{height:100%;overflow:auto;background:#12141a;border:1px solid #ed101d;border-radius:16px;padding:18px;box-shadow:0 18px 45px rgba(0,0,0,.4)}
 .ai-panel-card h2{margin:0;font-size:18px}
 @media(max-width:850px){
   .b4b-nav-link{display:none}
@@ -65,7 +66,8 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   .ai-assist{height:44px;width:auto;padding:0 10px 0 4px}
   .ai-assist .ai-long{display:none}
   .ai-assist .ai-short{display:inline}
-  .ai-panel{top:96px}
+  .ai-panel{inset:0;width:auto}
+  .ai-panel-card{border-radius:0}
 }
 @media(prefers-reduced-motion:reduce){.b4b-siri-wave{display:none}.ai-assist img,.ai-panel-card img{animation:none}}
 
@@ -114,7 +116,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 #aiAssistBtn.ai-assist:hover{filter:brightness(1.12)}
 #aiAssistBtn.ai-assist:focus-visible{outline:2px solid #ff5966;outline-offset:2px}
 .b4b-nav:has(#aiAssistBtn){background:transparent}
-body.operator-session .b4b-nav-link{display:none}
+body.department-session .b4b-nav-link{display:none}
 @media(max-width:600px){#aiAssistBtn.ai-assist{width:54px;height:54px;min-width:54px}#aiAssistBtn.ai-assist img{width:54px;height:54px}}
 @media(max-width:400px){#aiAssistBtn.ai-assist{width:48px;height:48px;min-width:48px}#aiAssistBtn.ai-assist img{width:48px;height:48px}}
 
