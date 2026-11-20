@@ -23,7 +23,8 @@ Columns:
 | **Merged PR / open PR / task issue** | Where the work lives |
 | **Web E2E** | Does a Playwright spec cover it **in the `web` CI job** (`.github/workflows/bed4book-web-ui.yml`)? |
 
-Sources are **referenced, not duplicated**: `docs/analysis/O5_admin_gate.md` (#216-era, merged),
+Test links were collected with `grep -n '^test('` over `tests/` (the Graphify `graphify_tests_for` tool is
+not available in this local session). Sources are **referenced, not duplicated**: `docs/analysis/O5_admin_gate.md` (#216-era, merged),
 `docs/analysis/S1_11_reservations.md` (#208, merged), `docs/analysis/P5_hotel_product.md` (merged),
 `docs/analysis/C2_credit_chain.md` (merged), `docs/analysis/O6_subagency_onboarding.md` (PR #263, open),
 `docs/analysis/C3_C4_payments.md` (PR #261, open). Gap numbers (`O5-G…`, `P5-G…`, `S1.11` rows) point
@@ -149,23 +150,60 @@ Small, cheap, high-signal items: M8, M9, M10 (each a validation constant plus on
 
 ## Proposed single web E2E happy path (for the owner to approve)
 
-One Playwright spec `tests/e2e/hotel-flow.e2e.mjs`, added to the `web` job, walking the flow in the
-owner's order with a seeded fixture:
+One Playwright spec `tests/e2e/hotel-flow.e2e.mjs`, added to the `web` job. No code here, only the scenario.
 
-1. Sign in as operator, open a DMC (already seeded with gates complete), confirm the panel is reachable.
-2. Upload a small contract workbook fixture, confirm the hotel appears with its rate plan and nightly
-   prices.
-3. Search the hotel as the sub-agency (package search screen), open it, confirm price and allotment.
-4. Create a booking, confirm the booking screen shows guests, service, price and payment line.
-5. Open the same booking by deep link in a second browser context, confirm the same screen.
-6. Cancel the booking, confirm the status and that the history timeline shows the change.
-7. Sign in as Back Office, open the booking, confirm the intervention buttons are refused without a grant
-   and accepted with one.
+```gherkin
+Feature: hotel flow, onboarding to cancellation, in one browser run
 
-Steps 1-3 pass today only if the panel gate is seeded open with a raw `UPDATE` (row 2 has no code);
-step 4 passes; step 5 passes but the spec is not wired; step 6 passes except reason/fee; step 7 passes for
-enforcement. So the spec is writable now with two documented fixture shortcuts, and it becomes a true
-acceptance gate once M1 and M2 land.
+  Background:
+    Given the e2e database is seeded
+    And DMC "Demo Travel" exists with both signatures and four approved documents
+    And an operator account, a sub-agency account and a Back Office account
+
+  Scenario: operator opens the DMC and loads a hotel
+    Given the operator is signed in
+    When the operator opens Demo Travel in the onboarding list
+    Then the DMC panel is reachable
+    When the operator uploads "tests/fixtures/contract-mini.xlsx"
+    Then the hotel appears with one rate plan and nightly prices on the review screen
+    And the import is committed without errors
+
+  Scenario: sub-agency finds the hotel and prices it
+    Given the sub-agency is signed in
+    When the sub-agency searches for the hotel city
+    Then the hotel appears in the result list
+    When the sub-agency opens it for two adults and a child aged 7
+    Then the price shown equals the contract price for that occupancy
+    And the child line uses the contract age band
+
+  Scenario: booking screen shows what the agent must see
+    Given the sub-agency picks the first free night
+    When the sub-agency creates the booking
+    Then the booking screen shows guests, service, price and the payment line
+    And the payment line shows amount, currency and payment terms
+    When the same booking is opened by its deep link in a second browser context
+    Then the same booking screen is shown
+
+  Scenario: cancel and history
+    Given the booking is still cancellable
+    When the sub-agency cancels it with a reason
+    Then the status shows cancelled and the reason is visible
+    And the history timeline lists the cancellation with actor and time
+
+  Scenario: interventions need a grant
+    Given the Back Office user is signed in
+    When the user opens the booking and tries "price correction"
+    Then the action is refused with INTERVENTION_PERMISSION_REQUIRED
+    When an operator grants "price correction" to that user
+    And the user performs the correction
+    Then the correction is accepted and the history shows actor and before/after
+```
+
+What passes today: the import and pricing scenarios, the booking screen (except the payment section),
+cancel (except the reason), history (backend only, not rendered), and intervention enforcement. What needs
+a fixture shortcut until it is built: the DMC panel must be opened with a raw `UPDATE` (row 2 has no
+code), and the grant must be written by fixture (row 27 has no route). Both shortcuts disappear when M1,
+M2 and #254 land.
 
 ## Whole-flow summary
 
