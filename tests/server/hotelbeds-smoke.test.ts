@@ -86,7 +86,8 @@ beforeEach(async () => {
   setHotelbedsClientForTests(null);
   delete process.env.HOTELBEDS_API_KEY;
   delete process.env.HOTELBEDS_SECRET;
-  await db.query("TRUNCATE audit_logs, agencies, users CASCADE");
+  await db.query("TRUNCATE audit_logs, agencies, users, supplier_connections CASCADE");
+  await db.query("INSERT INTO supplier_connections(kind, name, status) VALUES ('hotel_api', 'Hotelbeds', 'active')");
   const operatorId = randomUUID(), backOfficeId = randomUUID(), agencyId = randomUUID();
   await db.query("INSERT INTO agencies(id,name,type) VALUES($1,'Master','master')", [agencyId]);
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','system_admin',NULL)", [operatorId, operatorId + "@test.local"]);
@@ -253,4 +254,54 @@ test("S4-048 book:true resolves a timed-out booking by clientReference, then can
   assert.equal(result.body.booking.booked.state, "SUPPLIER_UNKNOWN");
   assert.deepEqual(result.body.booking.lookup, { state: "CONFIRMED", reference: "HB-9" });
   assert.deepEqual(calls.cancel, ["HB-9"]);
+});
+
+for (const connection of ["missing", "disabled"]) {
+  test(`S4-048e blocks a ${connection} Hotelbeds connection and records an audit`, { skip }, async () => {
+    if (connection === "missing") {
+      await db.query("DELETE FROM supplier_connections");
+    } else {
+      await db.query("UPDATE supplier_connections SET status = 'disabled'");
+    }
+    // An unrelated active connection with the same name cannot enable Hotelbeds.
+    await db.query("INSERT INTO supplier_connections(kind, name, status) VALUES ('other', 'Hotelbeds', 'active')");
+    let createdClients = 0;
+    setHotelbedsClientForTests(() => {
+      createdClients++;
+      return fakeClient().client;
+    });
+
+    const result = await req(operator, { book: true });
+    assert.equal(result.status, 409);
+    assert.equal(result.body.error, "SUPPLIER_OFF");
+    assert.equal(createdClients, 0);
+    const { rows } = await db.query("SELECT after FROM audit_logs WHERE action = 'supplier.hotelbeds.smoke'");
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].after.error, "SUPPLIER_OFF");
+  });
+}
+
+test("S4-048f records a safe failure and clears it after a successful run", { skip }, async () => {
+  await db.query("UPDATE supplier_connections SET name = 'HOTELBEDS'");
+  const upstreamDetail = "private supplier text";
+  const { client } = fakeClient();
+  client.availability = async () => {
+    throw new HotelbedsError("UNAVAILABLE", "availability", upstreamDetail, 500);
+  };
+  setHotelbedsClientForTests(() => client);
+  assert.equal((await req(operator)).status, 502);
+  const connection = async () => (await db.query(
+    "SELECT status, last_run_at, last_error FROM supplier_connections WHERE kind = 'hotel_api'",
+  )).rows[0];
+  const failure = await connection();
+  assert.equal(failure.status, "active");
+  assert.ok(failure.last_run_at instanceof Date);
+  assert.equal(failure.last_error, "SUPPLIER_ERROR:availability");
+
+  setHotelbedsClientForTests(() => fakeClient().client);
+  assert.equal((await req(operator)).status, 200);
+  const success = await connection();
+  assert.equal(success.status, "active");
+  assert.ok(success.last_run_at >= failure.last_run_at);
+  assert.equal(success.last_error, null);
 });
