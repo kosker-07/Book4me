@@ -1301,6 +1301,7 @@ function search() {
       searchRooms.reduce((n, r) => n + r.ages.length, 0) +
       " çocuk";
     renderNats(natRoot);
+    if (typeof syncSummaries === "function") syncSummaries();
   };
   ci.querySelector("input").addEventListener("change", update);
   co.querySelector("input").addEventListener("change", update);
@@ -1385,25 +1386,28 @@ function search() {
     type: "submit",
     testid: "search-submit",
   });
-  form.append(
-    fields,
-    stayInfo,
-    node("h2", "Oda ve misafirler"),
-    add,
-    roomRoot,
-    count,
-    node("h2", "Aile milliyeti"),
-    natRoot,
-    el("div", {
-      cls: "notice",
-      text: "Seçilen milliyet tüm aile için geçerlidir. Yetişkin ve çocuk kapasitesi her oda için ayrı ayrı kontrol edilir.",
-    }),
-    el("div", {
-      cls: "notice",
-      text: "Lokasyon sunucuya gönderilmez; yalnızca API sonuçlarındaki otel adı ve konum metnini filtreler. Acente için ödeme para birimi listesi API üzerinden sunulmadığından seçim gösterilmiyor.",
-    }),
-    submit,
-  );
+  // Keep room occupancy and nationality functional without occupying the full page.
+  const roomDetails = el("details", { cls: "compact-room-details" });
+  const roomSummary = node("summary", "Misafirler ve oda");
+  roomDetails.append(roomSummary, add, roomRoot);
+  const natDetails = el("details", { cls: "compact-nationality-details" });
+  natDetails.append(node("summary", "Milliyet: TR"), natRoot);
+  const compactBar = el("div", { cls: "hotel-search-toolbar" }, [
+    fields, roomDetails, natDetails, submit,
+  ]);
+  form.classList.add("hotel-compact-form");
+  form.append(compactBar, stayInfo, count);
+  const originalUpdate = update;
+  // Summaries reflect the actual search state and remain accessible via details.
+  const syncSummaries = () => {
+    roomSummary.textContent = count.textContent || "Misafirler ve oda";
+    const nationality = natRoot.querySelector("input")?.value?.trim().toUpperCase() || "TR";
+    natDetails.querySelector("summary").textContent = "Milliyet: " + nationality;
+  };
+  const nationalityObserver = () => syncSummaries();
+  natRoot.addEventListener("input", nationalityObserver);
+  roomDetails.addEventListener("toggle", syncSummaries);
+  syncSummaries();
   form.onsubmit = async (e) => {
     e.preventDefault();
     message("");
