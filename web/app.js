@@ -537,6 +537,12 @@ function nav() {
     root.append(group);
   }
 }
+function setAssistantContext(screenId, recordId) {
+  const context = $("pageTitle").dataset;
+  context.screenId = screenId;
+  if (recordId == null) delete context.recordId;
+  else context.recordId = recordId;
+}
 async function go(id) {
   page = id;
   $("sidebar").classList.remove("open");
@@ -552,6 +558,7 @@ async function go(id) {
   const title = department
     ? navLabel("department." + id, department)
     : navLabel(id, fallbackTitle);
+  setAssistantContext(id);
   $("pageTitle").textContent = title;
   const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
   document.querySelectorAll("[data-go]").forEach((el) => {
@@ -785,6 +792,7 @@ async function bookingDetail(id) {
   const b = await api(bookingBase() + "/" + encodeURIComponent(id));
   selectedBooking = b;
   clear();
+  setAssistantContext("booking-detail", id);
   const d = el("div", {}, [
     node("p", "Rezervasyon: " + String(b.booking_no || b.id)),
     node("p", "Otel: " + String(b.hotel_name || "")),
@@ -1991,6 +1999,7 @@ async function hotels() {
 async function hotelDetail(id) {
   const h = await api("/api/admin/hotels/" + encodeURIComponent(id));
   clear();
+  setAssistantContext("hotel-detail", id);
   view().append(btn("Otellere dön", () => go("hotels")));
   view().append(
     editor(
@@ -2448,6 +2457,7 @@ async function publicationEditor(hotelId, plan, publications) {
 async function contractDetail(id) {
   const data = await api("/api/admin/contracts/" + id);
   clear();
+  setAssistantContext("contract-detail", id);
   view().append(
     card("Kontrat detayı", node("pre", JSON.stringify(data, null, 2))),
   );

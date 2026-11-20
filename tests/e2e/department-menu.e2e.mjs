@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 
 const base = process.env.BASE_URL || "http://127.0.0.1:3999/";
 const userId = "00000000-0000-4000-8000-000000000001";
+const hotel = { id: "hotel-test", name: "Test Hotel", status: "active" };
 const agencyId = "00000000-0000-4000-8000-000000000002";
 
 const dmcModules = {
@@ -80,6 +81,8 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         }
         if (path === "/api/dmc/permissions") return route.fulfill({ json: { modules } });
         if (path === "/api/me") return route.fulfill({ json: { ...profile, canLoadProducts } });
+        if (path === "/api/admin/hotels") return route.fulfill({ json: { items: [hotel] } });
+        if (path === "/api/admin/hotels/" + hotel.id) return route.fulfill({ json: hotel });
         return route.fulfill({ json: {} });
       });
 
@@ -143,6 +146,9 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         const context = panel.locator("[data-assistant-context]");
         assert.equal(await context.count(), 1);
         assert.equal(await context.innerText(), title);
+        assert.ok(await context.getAttribute("data-screen-id"));
+        assert.equal(await context.getAttribute("data-record-id"), null);
+        assert.equal(await panel.getByText("Panel henüz bağlı değil.").isVisible(), true);
         assert.ok((await panel.boundingBox()).width < 1440);
         await page.keyboard.press("Escape");
         await panel.waitFor({ state: "hidden" });
@@ -156,6 +162,24 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         await panel.locator("[data-close-ai]").click();
         await panel.waitFor({ state: "hidden" });
       });
+      if (role === "system_admin") {
+        await t.test("S1-191 the assistant context follows a hotel record and clears on return", async () => {
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await page.getByTestId("hotel-manage-" + hotel.id).click();
+          const back = page.getByRole("button", { name: "Otellere dön", exact: true });
+          await back.waitFor();
+          const trigger = page.locator("#aiAssistBtn");
+          const context = page.locator("[data-assistant-context]");
+          await trigger.click();
+          assert.equal(await context.getAttribute("data-screen-id"), "hotel-detail");
+          assert.equal(await context.getAttribute("data-record-id"), hotel.id);
+          await page.keyboard.press("Escape");
+          await back.click();
+          await trigger.click();
+          assert.equal(await context.getAttribute("data-screen-id"), "hotels");
+          assert.equal(await context.getAttribute("data-record-id"), null);
+        });
+      }
     } finally {
       await page.close();
     }
