@@ -105,3 +105,204 @@ exercises or enforces part of the sentence. **NOT BUILT** = no symbol performs i
 | S1-114 scope | PARTIAL | `salesRows` L35-36, `backofficeScope` (`server/app.ts:953`), `supportManagers` | `reports` module never checked, no report route in any isolation sweep, 413 path untested |
 | S1-114 masking | PARTIAL | `buyer`/`seller` projection L30-31, `agency_name` projection `server/app.ts:964`, I2 `:76` | `hotel_name` on masked rows, decision pending (Q1) |
 | S1-112 / S1-113 | BUILT | single booking screen, intervention RBAC | reference only — drill-down target and gate the dashboard must not bypass |
+
+## Step 3 — gap list for the coder (what to build, with Given/When/Then)
+
+Analysis only. Nothing below is written yet. Each block names the gap, the smallest shape that closes
+it, and the test that proves it. Test naming follows the existing `S1-0NN <letter> <sentence>`
+convention so `tests/ci/ci3-baseline.json` (a mutation list: `id`/`what`/`expect`/`tests`/`edits`)
+can name them.
+
+**File plan.** G1–G6 extend `tests/server/reports.integration.test.ts` — its `world()` helper (L34)
+already seeds DMC A/B, sub A/B and one marketplace booking per sub. G7 is a new
+`tests/e2e/dashboard-drilldown.e2e.mjs` on the existing playwright harness
+(`tests/e2e/hotel-inventory.e2e.mjs`: `BASE_URL` + `ADMIN_EMAIL`/`ADMIN_PASSWORD`).
+Migration note is deferred to step 3b.
+
+**Out-of-scope note (row 1, S1-110/S1-111).** The bell, the header search box, My Work, saved
+filters/column choice, deep link and second screen are **not** gaps of R4 — they belong to **U4**
+(`docs/BED4BOOK_IS_PLANI.md:22`, "S1-110, S1-111"), while R4 is **U6** (`:24`, "S1-114"). S1-110
+already has a tenant-scoped API and three tests; what is missing is the chrome wiring of U4. No G below
+covers U4 — claiming it here would make two items own the same test IDs. The `hotel_name` decision
+named Q1 in the row summary is question Q1 in step 3b.
+
+### G1 — S1-114: a metric tile drills down into the scoped booking list
+
+**NOT BUILT** (table rows 3, 4). `web/app.js:dashboard` L602 renders `metric()` L626 as a plain `div`
+with no click target; the only route to a booking is `bookings()` L632 → "Detay" → `bookingDetail`
+L668. The target already exists server-side and is already scoped: `GET /api/backoffice/bookings`
+(`server/app.ts:959`, scope `backofficeScope` L953) and `GET /api/backoffice/bookings/:id` (L972).
+
+Build:
+1. `GET /api/backoffice/bookings` accepts `status` and `from`/`to` on `check_in`, validated the way
+   `server/report-routes.ts:filters` L17-23 validates them → 400 `INVALID_FILTER`.
+2. `metric(label, value)` gains an optional click handler; a tile carries
+   `data-testid="dash-metric-<status>"` (`el()` already supports `testid`, `web/app.js:32`).
+3. A click routes to the booking list with the filter applied — the same `bookingBase()` path the
+   "Detay" button uses (`web/app.js:653`). Drill-down therefore reuses the single booking screen
+   (S1-112) and cannot bypass the intervention RBAC (S1-113).
+
+```
+Given a DMC whose scope holds 3 approved and 2 pending bookings
+ When the DMC opens the Panel and clicks the "approved" tile
+ Then the list shows exactly those 3 bookings and each row's Detay opens the single booking screen
+Given a platform role token and a sub_agency token
+ When both call GET /api/backoffice/bookings?status=approved
+ Then the platform role gets its scoped rows and the sub_agency gets 403
+Given the same route with from=2026-13-45
+ Then 400 INVALID_FILTER and no query runs
+```
+
+### G2 — S1-114: the Panel carries a period filter and a CSV export
+
+**NOT BUILT** (table row 3; row summary "S1-114 dashboard"). `dashboard()` calls
+`api("/api/backoffice/bookings")` with no query string at all, and `adminNav` (`web/app.js:111`) keeps
+Panel and `reports` as two separate pages, so the panel user never reaches the CSV button.
+
+Build:
+1. Two date inputs (from/to on `check_in`) above the metric grid, reusing the `labelled()`/`input()`
+   shape from `web/reports.js:6-7`; the tiles re-render through the G1 filtered call.
+2. A "CSV indir" button on the Panel that calls the existing download channel with the same from/to
+   (`web/reports.js:17`). No second CSV route — that keeps `supportManagers` and the `salesRows`
+   WHERE clause (L35-36) single-sourced.
+3. Do not move `salesRows` into `app.ts`; the Panel calls the report route it is already entitled to.
+
+```
+Given a DMC with bookings on 2027-01-10 and 2027-03-05
+ When the Panel is filtered to from=2027-01-01 to=2027-01-31
+ Then every tile counts January only and the March booking is absent from every tile
+Given the same filter
+ When the DMC presses "CSV indir"
+ Then the request is /api/reports/sales.csv?from=2027-01-01&to=2027-01-31
+ And the CSV data lines equal the rows behind the tile numbers
+Given a sub_agency session on the Panel
+ Then no CSV button renders and a direct call to the CSV route stays 403
+```
+
+### G3 — S1-114: period comparison (dönem karşılaştırması)
+
+**NOT BUILT** (table row 3). No symbol in `server/` or `web/` computes or renders a second period.
+
+Build:
+1. Add `compare=1` to `GET /api/reports/sales`: call `salesRows` L25-40 twice with two `{from,to}`
+   pairs and return `{ current: {items,totals}, previous: {items,totals},
+   delta: {bookings, countedBookings, totalEur} }`. Keep the flat `{items,totals}` when `compare` is
+   absent, so `web/reports.js:render` keeps working untouched.
+2. Apply `MAX_ROWS` per period, so `REPORT_TOO_LARGE` L41 is not reachable only on the second call.
+3. UI: under each tile show the delta against the previous equal-length period; negative uses the
+   existing `danger` class. The numbers come from the server — never a client-side diff of two pages.
+
+```
+Given period P1 = 10 bookings / 5000 EUR and P2 = 6 bookings / 3200 EUR
+ When the client calls /api/reports/sales?from&to&compare=1
+ Then current.totals = P1, previous.totals = P2, delta.bookings = 4, delta.totalEur = "1800.00"
+Given a DMC and a period holding a foreign DMC's booking
+ Then neither current.items nor previous.items contains that booking_no
+Given to < from with compare=1
+ Then 400 INVALID_REPORT_FILTER from filters() L20-21, and no second query runs
+```
+
+### G4 — S1-114: the CSV is proven a row-set isolation, and carries stable IDs
+
+**PARTIAL** (table rows 6, 7). I2 (`tests/server/reports.integration.test.ts:76`) asserts the masked
+`buyer`/`seller` strings on JSON; I3 L89 asserts the CSV header and formula safety but never its
+masked values, and no test diffs a CSV between tenants. `sales.csv` cols L63 carry `booking_no` but no
+`booking_id`/`hotel_id`, so a CSV row cannot be deep-linked back to a booking.
+
+Build:
+1. Test first, no product change: seed two DMCs each owning a hotel, then assert the set difference —
+   every `booking_no` in DMC A's CSV is inside A's scope and none of B's appears in any line, and the
+   reverse for B.
+2. Add `booking_id` and `hotel_id` to `cols` L63 and to the JSON rows; change nothing else about
+   column order, so `csvCell` quoting L56 and the BOM/`\r\n` shape L64-66 stay as they are.
+3. Filename carries the period (pairs with G2): `bed4book-sales-<from>-<to>.csv`; with no period,
+   today's fixed name L65 stands.
+
+```
+Given DMC A and DMC B each own a hotel with one booking from their own sub-agency
+ When the DMC A token requests /api/reports/sales.csv
+ Then every data line carries a booking_no inside A's scope and no line contains B's booking_no
+ And the buyer/seller cells of foreign rows read 'Marketplace'
+Given the same CSV
+ Then the header contains booking_id and hotel_id and both parse as UUIDs
+Given a sub_agency or buyer token
+ Then both report routes answer 403 — no CSV is produced at all
+```
+
+### G5 — S1-114: an export is an auditable act
+
+**NOT BUILT** (table row 6). `audit(` appears in `server/report-routes.ts` only for
+`integration.created` L84 and `integration.updated` L97. Downloading a CSV leaves no trace, so the
+S1.12 masking intent ("listelerde ve exportlarda") has no export-side evidence.
+
+Build:
+1. `audit(...)` with action `report.exported` on the CSV route only — not on the JSON route, so audit
+   volume stays at human download frequency.
+2. Payload: `{ format: "csv", filters, rows }` — filters and a row count, never row contents, so the
+   audit log does not become a second copy of the report.
+3. No schema change: `audit_logs` exists and is already truncated in the test `beforeEach` L27.
+
+```
+Given a DMC with scoped bookings
+ When it downloads /api/reports/sales.csv?from=2027-01-01&to=2027-01-31
+ Then one audit_logs row exists with action report.exported, the DMC id, and filters echoing from/to
+ And the payload holds a row count but no booking_no string
+Given the same DMC calls GET /api/reports/sales (JSON)
+ Then no audit_logs row is added
+Given an export that answers 413 REPORT_TOO_LARGE
+ Then no audit row exists — the response carried no data
+```
+
+### G6 — S1-114: role and module scope stated once
+
+**PARTIAL** (table row 3). The Panel (`backoffice`, `server/app.ts:957`) and the report routes
+(`supportManagers`, `server/admin-routes.ts:18-19`) admit the same three roles through two separate
+constants, and the `reports` module in `MODULES` (`server/permissions.ts:7`) is never consulted —
+`effectivePermission` L24 has no caller in `server/report-routes.ts`.
+
+Build:
+1. Decide (Q2 in step 3b) whether reports stay role-gated for the R4 slice. If they move onto the
+   permission engine, resolve the module through the same F1 inputs used elsewhere (contract ∩
+   package ∩ role template ∩ per-user ∩ operator toggle), not a bare role check, and apply the result
+   identically to JSON, CSV and the Panel's export button.
+2. Either way, single-source it: one guard array shared by the three surfaces.
+3. Record the two report routes in `tests/server/tenant-404-route-inventory.md` under an explicit
+   "collection routes — row-set tested instead" note, so the sweep's silence is deliberate rather
+   than accidental.
+
+```
+Given a master_agency user of an agency whose package has reports = false
+ When the decision in step 1 is "module engine" and that user calls /api/reports/sales
+ Then 403 REPORT_MODULE_DISABLED
+ Given the same user under today's role-only gate
+ Then 200 — this case marks the decision, it is not a regression claim
+Given a back_office token
+ Then JSON, CSV and the Panel export answer identically in one request triple
+```
+
+### G7 — S1-114: the drill-down path is browser-tested and inside the CI baseline
+
+**NOT BUILT** (table row 8). `grep -rn "S1-114" tests/` = 0 and
+`grep -c S1-114 tests/ci/ci3-baseline.json` = 0, so no test name and no mutation entry covers
+`salesRows` or `dashboard()` — a regression there fails nothing today.
+
+Build:
+1. `tests/e2e/dashboard-drilldown.e2e.mjs` on the existing playwright harness: Panel → tile click →
+   booking list → Detay → single booking screen; then Panel → CSV button, asserting the download
+   filename and that the CSV data-line count equals the tile number.
+2. Stable hooks the tests select on: `dash-metric-<status>`, `dash-from`, `dash-to`, `dash-csv`.
+   The report table already exposes `report-table` (`web/reports.js:29`).
+3. One baseline entry whose edit replaces the DMC disjunction in `salesRows` L35 with `true` and
+   expects the G4 row-set tests to fail — that is what pins isolation into CI.
+
+```
+Given an admin session with a DMC booking inside scope
+ When the browser loads the Panel and clicks the tile for that status
+ Then the booking list renders and the row's Detay opens the single booking screen
+Given the same Panel with a period set
+ When "CSV indir" is clicked
+ Then a file downloads whose data-line count equals the filtered tile number
+Given the CI mutation from build step 3 applied to salesRows
+ Then at least one S1-114 test fails
+```
+
