@@ -1,16 +1,51 @@
 import { ownerAssistantWidget } from './owner-assistant.js';
 import { agents as agentList, agentIcon } from './ai-agent-icons.js';
 import { getLanguage, t } from './i18n.js';
+const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);return e};
+const add=(parent,tag,text)=>{const e=node(tag,text);parent.append(e);return e};
+const button=(parent,text,fn)=>{const e=add(parent,'button',text);e.type='button';e.addEventListener('click',fn);return e};
+
 function agentState(isDmc, details) {
   if (isDmc) return 'locked';
   return details?.enabled ? 'on' : 'off';
 }
 
-export async function aiCenter({view,api,message,session,errText}) {
+export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat-drawer' }) {
+  const drawer = add(parent, 'dialog');
+  drawer.className = 'ai-chat-drawer';
+  drawer.id = id;
+  drawer.setAttribute('aria-labelledby', id + '-heading');
+  let opener;
+  drawer.addEventListener('close', () => opener?.focus());
+
+  function open(agent, trigger, { note, context } = {}) {
+    opener = trigger;
+    drawer.replaceChildren();
+    drawer.classList.remove('expanded');
+    const header = add(drawer, 'header');
+    header.className = 'row between';
+    add(header, 'h2', '4' + agent.name).id = id + '-heading';
+    const controls = add(header, 'div');
+    controls.className = 'row';
+    const expand = button(controls, t('ai.expand'), () => {
+      const expanded = drawer.classList.toggle('expanded');
+      expand.setAttribute('aria-expanded', String(expanded));
+      expand.textContent = t(expanded ? 'ai.collapse' : 'ai.expand');
+    });
+    expand.className = 'ghost ai-chat-expand';
+    expand.setAttribute('aria-expanded', 'false');
+    const close = button(controls, t('ai.close'), () => drawer.close());
+    close.className = 'ghost';
+    close.autofocus = true;
+    if (note) add(drawer, 'p', t(note));
+    else ownerAssistantWidget({ parent: drawer, api, message, errText, context });
+    drawer.showModal();
+  }
+  return { id, open, close: () => drawer.close() };
+}
+
+export async function aiCenter({view,api,message,session,errText,onAgentChange}) {
   const root=view();
-  const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);return e};
-  const add=(parent,tag,text)=>{const e=node(tag,text);parent.append(e);return e};
-  const button=(parent,text,fn)=>{const e=add(parent,'button',text);e.type='button';e.addEventListener('click',fn);return e};
   const isDmc=session.user?.role==='master_agency';
   const canWrite=session.user?.role==='system_admin';
   // S1 / D1: back_office may approve AI actions even though it may not write agent configuration.
@@ -27,37 +62,13 @@ export async function aiCenter({view,api,message,session,errText}) {
       : await Promise.all([api('/api/ai/agents'), pendingApprovals()]);
     body.replaceChildren();
     if (!data.configured) add(body, 'p', t('ai.unconfigured')).setAttribute('role', 'alert');
-    const drawer = add(body, 'dialog');
-    drawer.className = 'ai-chat-drawer';
-    drawer.id = 'ai-chat-drawer';
-    drawer.setAttribute('aria-labelledby', 'ai-chat-heading');
-    let opener;
-    drawer.addEventListener('close', () => opener?.focus());
-
+    const drawer = createAgentDrawer({ parent: body, api, message, errText });
     function openDrawer(agent, state, trigger) {
-      opener = trigger;
-      drawer.replaceChildren();
-      drawer.classList.remove('expanded');
-      const header = add(drawer, 'header');
-      header.className = 'row between';
-      add(header, 'h2', '4' + agent.name).id = 'ai-chat-heading';
-      const controls = add(header, 'div');
-      controls.className = 'row';
-      const expand = button(controls, t('ai.expand'), () => {
-        const expanded = drawer.classList.toggle('expanded');
-        expand.setAttribute('aria-expanded', String(expanded));
-        expand.textContent = t(expanded ? 'ai.collapse' : 'ai.expand');
-      });
-      expand.className = 'ghost ai-chat-expand';
-      expand.setAttribute('aria-expanded', 'false');
-      const close = button(controls, t('ai.close'), () => drawer.close());
-      close.className = 'ghost';
-      close.autofocus = true;
-      if (state === 'locked') add(drawer, 'p', t('ai.upgradeNote'));
-      else if (agent.id !== 'owner-assistant' || !canWrite) add(drawer, 'p', t('ai.comingSoon'));
-      else if (!data.configured) add(drawer, 'p', t('ai.unconfigured'));
-      else ownerAssistantWidget({ parent: drawer, api, message, errText });
-      drawer.showModal();
+      let note;
+      if (state === 'locked') note = 'ai.upgradeNote';
+      else if (agent.id !== 'owner-assistant' || !canWrite) note = 'ai.comingSoon';
+      else if (!data.configured) note = 'ai.unconfigured';
+      drawer.open(agent, trigger, { note });
     }
 
     const grid = add(body, 'div');
@@ -120,7 +131,7 @@ export async function aiCenter({view,api,message,session,errText}) {
       const enabled=add(section,'input');enabled.type='checkbox';enabled.checked=a.enabled;enabled.disabled=!canWrite;
       const model=add(section,'input');model.value=a.model;model.disabled=!canWrite;model.setAttribute('aria-label','Model');
       const budget=add(section,'input');budget.type='number';budget.min='0';budget.max='5000000';budget.value=a.daily_token_budget;budget.disabled=!canWrite;budget.setAttribute('aria-label','Daily token budget');
-      if(canWrite)button(section,'Save',async()=>{try{await api('/api/ai/agents/'+encodeURIComponent(a.id),{method:'PATCH',body:{enabled:enabled.checked,model:model.value,daily_token_budget:Number(budget.value)}});message('Saved');await agents();}catch(e){error(e)}}).dataset.testid='ai-agent-save';
+      if(canWrite)button(section,'Save',async()=>{try{await api('/api/ai/agents/'+encodeURIComponent(a.id),{method:'PATCH',body:{enabled:enabled.checked,model:model.value,daily_token_budget:Number(budget.value)}});message('Saved');onAgentChange?.();await agents();}catch(e){error(e)}}).dataset.testid='ai-agent-save';
     }
   }
   async function approvals(){

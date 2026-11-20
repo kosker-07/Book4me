@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdir, readFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { chromium } from 'playwright';
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const server = createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://localhost').pathname;
+  res.setHeader('Content-Type', types[extname(path)] || 'text/html');
+  try {
+    res.end(await readFile(new URL('../../web' + (path === '/' ? '/index.html' : path), import.meta.url)));
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const base = 'http://127.0.0.1:' + server.address().port;
+const atlas = { id: 'owner-assistant', enabled: true };
+const configured = { configured: true, items: [atlas] };
+const recordId = '00112233-4455-4677-8899-aabbccddeeff';
+const requests = [];
+let browser;
+try {
+  browser = await chromium.launch();
+  const page = await browser.newPage();
+  let role = 'system_admin', agents = configured, status = 200;
+  await page.route('**/api/**', async route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/api/ai/agents') return route.fulfill({ status, json: agents });
+    if (pathname === '/api/auth/session') return route.fulfill({ json: { authenticated: true, role } });
+    if (pathname === '/api/auth/logout') return route.fulfill({ json: {} });
+    if (pathname === '/api/ai/assistant/ask') {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ json: { answer: 'Atlas reply' } });
+    }
+    if (pathname.endsWith('/' + recordId)) return route.fulfill({ json: {
+      id: recordId, status: 'approved', hotel_name: 'Fixture Hotel',
+      check_in: '2026-12-01', check_out: '2026-12-03', total: 100, currency: 'EUR',
+    } });
+    return route.fulfill({ json: { items: [], modules: {} } });
+  });
+
+  const screenshotDir = process.env.ATLAS_SCREENSHOTS;
+  const baseline = process.env.ATLAS_BASELINE === '1';
+  if (screenshotDir) {
+    await mkdir(screenshotDir, { recursive: true });
+    for (const theme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(base + '/?page=ai-center');
+        await page.getByTestId('ai-agent-card').filter({ hasText: '4ATLAS' })
+          .getByRole('button', { name: '4ATLAS' }).click();
+        const drawer = page.getByRole('dialog');
+        await drawer.getByRole('textbox').fill('Daily brief');
+        await drawer.getByRole('button', { name: 'Ask', exact: true }).click();
+        await drawer.getByText('Atlas reply').waitFor();
+        await page.screenshot({
+          path: join(screenshotDir, `${baseline ? 'before' : 'after'}-${theme}-${width}.png`),
+          animations: 'disabled',
+        });
+      }
+    }
+  }
+
+  if (!baseline) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const trigger = page.locator('#aiAssistBtn');
+    const drawer = page.getByRole('dialog', { name: '4ATLAS' });
+    async function ask(question, context) {
+      await trigger.click();
+      await drawer.getByRole('textbox').fill(question);
+      await drawer.getByRole('button', { name: 'Ask', exact: true }).click();
+      await drawer.getByText('Atlas reply').waitFor();
+      assert.deepEqual(requests.at(-1), { question, context });
+      assert.equal(await drawer.evaluate(el => getComputedStyle(el).backdropFilter), 'blur(18px)');
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'hidden' });
+      assert.ok(await trigger.evaluate(el => el === document.activeElement));
+    }
+    await page.goto(base + '/?page=booking-detail&id=' + recordId);
+    await trigger.waitFor();
+    assert.equal(await trigger.getAttribute('aria-label'), '4ATLAS');
+    await ask('Check this booking', { screenId: 'booking-detail', recordId });
+    await page.getByTestId('nav-bookings').click();
+    await ask('What needs attention?', { screenId: 'bookings' });
+    for (const width of [1440, 1366, 768, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await trigger.evaluate(el => {
+        const icon = el.getBoundingClientRect();
+        return icon.left >= 0 && icon.right <= document.documentElement.clientWidth &&
+          ['#globalSearchBtn', '#bellBtn', '#themeMode'].every(selector => {
+            const other = document.querySelector(selector).getBoundingClientRect();
+            return !other.width || icon.right <= other.left || icon.left >= other.right ||
+              icon.bottom <= other.top || icon.top >= other.bottom;
+          });
+      }), 'Atlas fits alongside its neighbors at ' + width);
+    }
+    await trigger.click();
+    await drawer.getByRole('textbox').fill('Daily brief');
+    await drawer.getByRole('button', { name: 'Ask', exact: true }).click();
+    await drawer.getByText('Atlas reply').waitFor();
+    const mobile = await drawer.boundingBox();
+    assert.ok(mobile.x >= 0 && mobile.x + mobile.width <= 390);
+    const surfaces = await drawer.evaluate(el => {
+      const styles = selector => getComputedStyle(el.querySelector(selector));
+      return ['header', '.card', 'textarea', 'header .ghost', '.ai-chat-answer'].map(selector => {
+        const style = styles(selector);
+        return [style.color, style.backgroundColor];
+      });
+    });
+    const luminance = channels => channels.map(value => value / 255)
+      .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+    const channels = css => css.match(/[0-9.]+/g).map(Number);
+    for (const [text, background] of surfaces) {
+      const [r, g, b, alpha = 1] = channels(background);
+      const overWhite = [r, g, b].map(value => value * alpha + 255 * (1 - alpha));
+      assert.ok((luminance(channels(text)) + 0.05) / (luminance(overWhite) + 0.05) >= 4.5);
+    }
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+    });
+    assert.deepEqual(await drawer.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.backdropFilter, style.backgroundColor];
+    }), ['none', 'rgb(16, 16, 20)']);
+    await page.keyboard.press('Escape');
+    await page.getByTestId('logout-button').click();
+    await trigger.waitFor({ state: 'hidden' });
+
+    for (const fixture of [
+      { role: 'system_admin', agents: { ...configured, configured: false }, status: 200 },
+      { role: 'system_admin', agents: { ...configured, items: [{ ...atlas, enabled: false }] }, status: 200 },
+      { role: 'system_admin', agents: { ...configured, items: [] }, status: 200 },
+      { role: 'system_admin', agents: {}, status: 404 },
+      { role: 'back_office', agents: configured, status: 200 },
+      { role: 'master_agency', agents: {}, status: 404 },
+    ]) {
+      ({ role, agents, status } = fixture);
+      const response = page.waitForResponse(res => res.url().endsWith('/api/ai/agents'));
+      await page.goto(base + '/');
+      await (await response).finished();
+      await page.locator('#headerNav').waitFor();
+      assert.ok(await trigger.isHidden());
+    }
+    console.log('4ATLAS header visibility and request context passed');
+  }
+} finally {
+  await browser?.close();
+  await new Promise(resolve => server.close(resolve));
+}

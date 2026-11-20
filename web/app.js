@@ -12,7 +12,8 @@ import { t, setLanguage } from "./i18n.js";
 import { contractImport } from "./contract-import.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations } from "./reports.js";
-import { aiCenter } from "./ai-center.js";
+import { aiCenter, createAgentDrawer } from "./ai-center.js";
+import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { finance } from "./finance.js";
 const applyLoginTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
@@ -413,6 +414,45 @@ function fail(e) {
   }
   message(errText(e));
 }
+const atlas = aiAgents.find(agent => agent.id === "owner-assistant");
+const atlasTrigger = $("aiAssistBtn");
+atlasTrigger.innerHTML = agentIcon(atlas, undefined, "header-atlas-frame");
+let atlasDrawer;
+let atlasCheck = 0;
+
+function setAtlasVisible(visible) {
+  atlasTrigger.hidden = !visible;
+  atlasTrigger.classList.toggle("hidden", !visible);
+  if (!visible) atlasDrawer?.close();
+}
+
+async function refreshAtlasCapability() {
+  const check = ++atlasCheck;
+  const user = session.user;
+  try {
+    const data = await api("/api/ai/agents");
+    if (check !== atlasCheck || session.user !== user) return;
+    // The assistant ask endpoint is restricted to system admins.
+    setAtlasVisible(user?.role === "system_admin" && data.configured === true &&
+      data.items?.some(item => item.id === atlas.id && item.enabled === true));
+  } catch {
+    if (check === atlasCheck) setAtlasVisible(false);
+  }
+}
+
+atlasTrigger.addEventListener("click", () => {
+  const { screenId, recordId } = $("pageTitle").dataset;
+  if (atlasTrigger.hidden || !screenId) return;
+  const context = { screenId };
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recordId)) {
+    context.recordId = recordId;
+  }
+  atlasDrawer ??= createAgentDrawer({
+    parent: document.body, id: "header-atlas-drawer", api, message, errText,
+  });
+  atlasDrawer.open(atlas, atlasTrigger, { context });
+});
+
 async function showAuthenticatedApp() {
   dmcModules = {};
   canLoadProducts = false;
@@ -439,6 +479,7 @@ async function showAuthenticatedApp() {
     }
   }
   setAuth(true);
+  void refreshAtlasCapability();
   return openLocation();
 }
 function setAuth(ok) {
@@ -452,6 +493,10 @@ function setAuth(ok) {
     ? roleNames[session.user.role] || session.user.role
     : "";
   if (ok) nav();
+  else {
+    atlasCheck++;
+    setAtlasVisible(false);
+  }
 }
 const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
@@ -611,7 +656,7 @@ async function go(route, historyMethod = "pushState", recordId = null) {
     if (id === "finance")
       return await finance({ view, api, session, message, errText });
     if (id === "ai-center")
-      return await aiCenter({ view, api, message, session, errText });
+      return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAtlasCapability });
     if (id === "reports")
       return await reports({
         view,
