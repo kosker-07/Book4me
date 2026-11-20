@@ -87,3 +87,97 @@ into those docs; this checklist adds only the spec → test → PR/task → E2E 
 
 Step 2 adds rows 20+ (booking screen, payment deadline, finance chain), the MISSING list without a task
 issue, and one proposed Playwright happy path.
+
+## Step 2 — booking screen → payment → finance chain
+
+| # | Step | Spec ID | Existing test (`file:test name`) | Status | Merged PR / open PR / task issue | Web E2E |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20 | Open a booking (or any screen) by a shareable URL and land on it after sign-in | S1-111 | `tests/e2e/deep-link.e2e.mjs` "S1-110-DL1 opens a shareable Reservations link" (+ DL2-DL4) | BUILT — `web/app.js:572` `go(route, "pushState", id)`; **corrects** `S1_11_reservations.md` row 5 ("not built") | merged (base), PR #208 doc is stale on this row | **no** — spec exists, not wired into the `web` job |
+| 21 | Booking screen: guests, service, price, contract/payment line | S1-112 | `tests/server/booking-history.integration.test.ts:84` "S1-112a back-office booking detail history merges status changes and interventions in time order" (backend detail payload) | BUILT (backend `server/app.ts:bookingDetail`, UI `web/app.js:bookingDetail`) | merged (base) | no |
+| 22 | Same screen: payment section (paid/collected/outstanding for this booking) | S1-112 | **MISSING** | PARTIAL — price snapshot only; ledger rows are read per booking only by `server/finance-routes.ts` | none | no |
+| 23 | Same screen: cancel with a reason and a fee/penalty shown | S1-112 | `tests/server/tenant-404-booking.integration.test.ts:85` (cancel route tenant check only) | PARTIAL — cancel exists, no reason, no fee preview, no link to reversing ledger rows | none | no |
+| 24 | Same screen: documents (voucher, proforma, supplier documents) | S1-112 | `tests/server/v1-flows.integration.test.ts:108` "A2 acceptance: booking → Back Office queue → approval → BED4BOOK PDF voucher with the right content" | PARTIAL — voucher + proforma only, no `booking_documents` collection | merged (base) | no |
+| 25 | Same screen: notes (editable, with history) | S1-112 | **MISSING** (`bookings.operation_note` is set once at creation) | PARTIAL — single scalar column, not editable from the screen | task: #259 (S1-112 G10 booking notes), G10 gap | no |
+| 26 | Same screen: history timeline visible in the UI | S1-112 | `tests/server/booking-history.integration.test.ts:124` "S1-112b agency booking detail history carries no supplier identity and no foreign audit rows" | PARTIAL — backend returns `b.history`, **no `web/` file reads `.history`** | none | no |
+| 27 | Take over / correct price / waive penalty / change supplier, each behind a per-user grant | S1-113 | `tests/server/booking-intervention.integration.test.ts:92` "S1-113a back-office user without intervention permission is refused on all four actions" | BUILT enforcement, **no grant-management route** (table written by fixtures only) | task: #254 (grant/revoke route + UI + tests) | no |
+| 28 | My Work, saved filters/reports | S1-111 | **MISSING** | MISSING — no route, table or UI | none | no |
+| 29 | Clickable dashboard: drill-down, CSV, period comparison | S1-114 | `web/reports.js:17` "CSV indir" (exports exist), R4 doc gaps G1-G7 | PARTIAL — CSV works, drill-down and period comparison per R4 | merged (base) + `docs/analysis/R4_dashboard_csv.md` | `tests/ui-flow.js --finance-only` (not this screen) |
+| 30 | Payment deadline on the booking + automatic cancellation when it passes | Phase 6 | **MISSING** (no `auto-cancel`, `payment_deadline` or `hold expires` symbol in `server/`) | MISSING | task: #247 (ANALYSIS Phase 6, jarvis-4, in-progress) — do not duplicate | no |
+| 31 | Payment-due reminder e-mails to the agency (before and on the due day) | S1-102 (adjacent) | `tests/server/booking-reminders.integration.test.ts:63` "R5 two reminders are planned once; the early one is sent to the agency's users with a read link, via the DMC as tenant" | BUILT — `server/booking-reminders.ts`, due date derived from `rate_plan.payment_terms` | merged (base) | no |
+| 32 | DMC payment schedule: default = first Friday on/after check-out + 14 days, persisted, contract override | S1-102 | `tests/server/payment-schedule.test.ts:5` "S1-102a default DMC payment date is the first Friday on/after check-out +14 days" | PARTIAL — arithmetic BUILT, no persisted due date on the booking, no contract override | analysis PR #261 (open), C3 row S-a..S-c | no |
+| 33 | Operator sets the DMC credit limit; two-level approval; limit bypasses nothing | S1-030, S1-103 | `tests/server/dmc-credit.integration.test.ts:96` "C1 over the credit limit: booking waits for DMC approval and holds no stock; under the limit it is pending" | PARTIAL — `credit_limit_eur` (`030_credit_limit_approval.sql:5`) and booking gate BUILT | PR #233 (open, C2b operator credit S1-030) | no |
+| 34 | Collections, single invoice, prepayment, balance blocking, DMC payouts | S1-094 | `tests/server/finance-ledger.integration.test.ts` (ledger invariants only) | MISSING for the flows; ledger primitives BUILT | analysis PR #261 (open, C3/C4), no task issue | no |
+| 35 | Payment approvals, banks/statements, receivable ageing + e-mail reminders, commission invoice + set-off | S1-094, S1-103 (S1-095..S1-101) | **MISSING** | MISSING | analysis PR #269 (open, C5/C6), Q14 open (commission revenue double-count) | no |
+
+### Row notes (evidence only)
+
+- Row 20 is the one place where this checklist **contradicts** an earlier doc: `S1_11_reservations.md`
+  row 5 says deep links do not exist, but `web/app.js:572` pushes routes and `tests/e2e/deep-link.e2e.mjs`
+  covers DL1-DL4. The doc should be corrected in a follow-up, not here (this issue is hotel flow).
+- Row 22 and 26 are the same root cause: `bookingDetail` returns payment and history data, and
+  `web/app.js:bookingDetail` (L791-926) renders neither. Both are "one screen renders three of its seven
+  sections".
+- Row 23: the cancel trigger posts reversing ledger entries (`050_finance_ledger.sql:106-108`), so money
+  already follows the cancellation. Only the reason and the fee preview are missing.
+- Rows 30-35 are the finance half. C3/C4 analysis (PR #261) and C5/C6 (PR #269) already carry the gap
+  numbers and Given/When/Then; this table only fixes their position in the hotel happy path.
+
+## Missing list (no task issue yet)
+
+Only items with **no** open task/queue issue are listed. Everything else has an owner.
+
+| # | Missing item | Spec | Proposed owner lane |
+| --- | --- | --- | --- |
+| M1 | `admin_approved` + `panel_open` writer and approve route (S1-044) | S1-044 | jarvis-l (#206 is the blocked sibling, not this) |
+| M2 | Sub-agency onboarding chain beyond O6-1: parent signature, sub signature, document reuse, parent approval | S1-047b..f | jarvis-l after #267 |
+| M3 | Night-level stop-sale (date × room), keeping the hotel open | S1-021 | #264 covers it — listed for completeness, not missing |
+| M4 | Bulk re-price of combination prices by coefficient | S1-021 | unassigned |
+| M5 | Location DB (region/city mapping) + market from contract file | S1-020 | #265 is analysis Q4-Q6, build unassigned |
+| M6 | Header search box wired to `/api/search` | S1-110 | #252 covers it |
+| M7 | `residence` country stored separately from nationality | S1-210 | unassigned |
+| M8 | 5-room cap (currently 10) | S1-211 | unassigned, small |
+| M9 | Check-in 15:00 rule with previous-night exception | S1-212 | unassigned, small |
+| M10 | 21-night default + contract exception (currently hard 60) | S1-213 | unassigned, small |
+| M11 | Browser-side first-results performance measurement | S1-215 | #217 covers API p95 only |
+| M12 | Booking-screen payment section (rows 22) | S1-112 | unassigned |
+| M13 | Cancel reason + fee preview on screen (row 23) | S1-112 | unassigned |
+| M14 | Booking history rendered in the UI (row 26) | S1-112 | unassigned |
+| M15 | My Work + saved filters (row 28) | S1-111 | unassigned |
+| M16 | Wire `deep-link.e2e.mjs`, `hotel-inventory.e2e.mjs`, `ai-approval-gate.e2e.mjs`, `department-menu.e2e.mjs` into the `web` job | — | unassigned, CI-only change |
+
+Small, cheap, high-signal items: M8, M9, M10 (each a validation constant plus one test).
+
+## Proposed single web E2E happy path (for the owner to approve)
+
+One Playwright spec `tests/e2e/hotel-flow.e2e.mjs`, added to the `web` job, walking the flow in the
+owner's order with a seeded fixture:
+
+1. Sign in as operator, open a DMC (already seeded with gates complete), confirm the panel is reachable.
+2. Upload a small contract workbook fixture, confirm the hotel appears with its rate plan and nightly
+   prices.
+3. Search the hotel as the sub-agency (package search screen), open it, confirm price and allotment.
+4. Create a booking, confirm the booking screen shows guests, service, price and payment line.
+5. Open the same booking by deep link in a second browser context, confirm the same screen.
+6. Cancel the booking, confirm the status and that the history timeline shows the change.
+7. Sign in as Back Office, open the booking, confirm the intervention buttons are refused without a grant
+   and accepted with one.
+
+Steps 1-3 pass today only if the panel gate is seeded open with a raw `UPDATE` (row 2 has no code);
+step 4 passes; step 5 passes but the spec is not wired; step 6 passes except reason/fee; step 7 passes for
+enforcement. So the spec is writable now with two documented fixture shortcuts, and it becomes a true
+acceptance gate once M1 and M2 land.
+
+## Whole-flow summary
+
+| Stage | Rows | BUILT | PARTIAL | MISSING | In `web` E2E |
+| --- | --- | --- | --- | --- | --- |
+| Onboarding (O5/O6) | 4 | 0 | 2 | 2 | 0 |
+| Product load | 6 | 2 | 1 | 3 | 0 |
+| Search | 9 | 3 | 2 | 4 | 1 |
+| Booking screen | 10 | 3 | 6 | 1 | 0 (1 spec unwired) |
+| Payment + finance | 6 | 1 | 2 | 3 | 0 |
+| **Total** | **35** | **9** | **13** | **13** | **1** |
+
+Reading: one in four steps is finished end to end. The flow is blocked first by the onboarding gate code
+(rows 2-4), then by the six small search rules, then by the UI half of the booking screen. The finance
+chain is analysed but not built, and its C6 slice waits on lead answer Q14.
