@@ -1149,8 +1149,145 @@ function packageResults() {
   section.append(aside, main);
   return section;
 }
+// Shared date-range picker: two months, keyboard-accessible native buttons, no fabricated availability.
+function bed4bookDateRange(input, { onChange } = {}) {
+  input.readOnly = true;
+  input.placeholder = "Giriş – Çıkış seçin";
+  const host = input.closest("label");
+  host.classList.add("b4b-date-host");
+  const popup = document.createElement("div");
+  popup.className = "b4b-calendar";
+  popup.hidden = true;
+  popup.setAttribute("role", "group");
+  popup.setAttribute("aria-label", "Giriş ve çıkış tarihleri");
+  // Calendar day selection re-renders buttons; prevent the detached click target
+  // from reaching the document outside-click handler and closing the popup.
+  popup.addEventListener("click", event => event.stopPropagation());
+  let offset = 0;
+  let start = null;
+  const todayDate = new Date();
+  todayDate.setHours(0, 0, 0, 0);
+  const iso = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
+  const fmt = date => date.toLocaleDateString("tr-TR", {day:"numeric",month:"short"});
+  const render = () => {
+    // Focus can shift while a selected day is being re-rendered. Avoid
+    // replaceChildren on a live focused subtree (Chromium blur reentrancy).
+    if (popup.contains(document.activeElement)) input.focus({preventScroll:true});
+    popup.textContent = "";
+    const header = document.createElement("div");
+    header.className = "b4b-calendar-nav";
+    const prev = document.createElement("button");
+    prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label","Önceki ay");
+    prev.disabled = offset === 0;
+    prev.onclick = () => { offset = Math.max(0,offset-1); render(); };
+    const next = document.createElement("button");
+    next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label","Sonraki ay");
+    next.onclick = () => { offset++; render(); };
+    header.append(prev,node("strong",start ? "Çıkış tarihini seçin" : "Giriş tarihini seçin"),next);
+    popup.append(header);
+    const months = document.createElement("div"); months.className = "b4b-calendar-months";
+    for(let m=0;m<2;m++){
+      const monthDate = new Date(todayDate.getFullYear(),todayDate.getMonth()+offset+m,1);
+      const group = document.createElement("div"); group.className = "b4b-calendar-month";
+      group.append(node("strong",monthDate.toLocaleDateString("tr-TR",{month:"long",year:"numeric"})));
+      const grid = document.createElement("div");grid.className="b4b-calendar-grid";
+      for(const day of ["Pt","Sa","Ça","Pe","Cu","Ct","Pz"])grid.append(node("span",day));
+      const first = (monthDate.getDay()+6)%7;
+      for(let blank=0;blank<first;blank++)grid.append(node("span",""));
+      const days = new Date(monthDate.getFullYear(),monthDate.getMonth()+1,0).getDate();
+      for(let d=1;d<=days;d++){
+        const date = new Date(monthDate.getFullYear(),monthDate.getMonth(),d);
+        const button=document.createElement("button");button.type="button";button.textContent=String(d);
+        button.disabled=date<todayDate;
+        button.setAttribute("aria-label",date.toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric"}));
+        if(start&&date.getTime()===start.getTime())button.classList.add("selected");
+        button.onclick=()=>{
+          if(!start||date<=start){start=date;render();return;}
+          const count=Math.round((Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())-Date.UTC(start.getFullYear(),start.getMonth(),start.getDate()))/86400000);
+          input.value=fmt(start)+" – "+fmt(date)+" · "+count+" gece";
+          input.dataset.checkin=iso(start);input.dataset.checkout=iso(date);
+          popup.hidden=true;start=null;
+          input.dispatchEvent(new Event("change",{bubbles:true}));
+          if(onChange)onChange(input.dataset.checkin,input.dataset.checkout);
+        };
+        grid.append(button);
+      }
+      group.append(grid);months.append(group);
+    }
+    popup.append(months);
+  };
+  const toggle = () => { popup.hidden=!popup.hidden; if(!popup.hidden)render(); };
+  // A calendar containing buttons cannot live inside a label (nested interactive controls).
+  // Keep the calendar as a sibling of the field label, anchored by a positioned wrapper.
+  const parent = host.parentElement;
+  const anchor = document.createElement("div");
+  anchor.className = "b4b-date-anchor";
+  parent.insertBefore(anchor, host);
+  anchor.append(host);
+  anchor.append(popup);
+  input.addEventListener("click",toggle);
+  input.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle();}if(e.key==="Escape")popup.hidden=true;});
+  document.addEventListener("click",e=>{if(!anchor.contains(e.target))popup.hidden=true;});
+}
+
+// Shared input suggestions use only values entered in this browser session.
+// No invented hotel, destination, airport, or supplier data.
+const searchSuggestionHistory = new Map();
+function attachSearchSuggestions(input, category) {
+  if (!input || input.dataset.suggestionsReady) return;
+  input.dataset.suggestionsReady = "true";
+  input.autocomplete = "off";
+  const label = input.closest("label");
+  if (!label) return;
+  const box = document.createElement("div");
+  box.className = "b4b-suggestions";
+  box.setAttribute("role", "listbox");
+  box.setAttribute("aria-label", "Önceki aramalar");
+  box.hidden = true;
+  const key = String(category || "destination");
+  const saved = () => searchSuggestionHistory.get(key) || [];
+  const hide = () => {box.hidden = true; box.textContent = "";};
+  const show = () => {
+    // Suggestions can be cleared from focus/blur handlers while Chromium
+    // dispatches a click. Avoid replaceChildren reentrancy on this subtree.
+    box.textContent = "";
+    const q = input.value.trim().toLocaleLowerCase("tr-TR");
+    const matches = saved().filter(x => x.toLocaleLowerCase("tr-TR").includes(q) && x !== input.value).slice(0, 6);
+    for (const value of matches) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.setAttribute("role", "option");
+      option.textContent = value;
+      option.addEventListener("mousedown", e => e.preventDefault());
+      option.addEventListener("click", () => {
+        input.value = value;
+        input.dispatchEvent(new Event("input", {bubbles:true}));
+        hide();
+      });
+      box.append(option);
+    }
+    box.hidden = matches.length === 0;
+  };
+  input.addEventListener("focus", show);
+  input.addEventListener("input", show);
+  input.addEventListener("keydown", e => {
+    if (e.key === "Escape") hide();
+    if (e.key === "ArrowDown" && !box.hidden) {
+      e.preventDefault();
+      box.querySelector("button")?.focus();
+    }
+  });
+  input.addEventListener("change", () => {
+    const value = input.value.trim().slice(0, 100);
+    if (value) searchSuggestionHistory.set(key, [value, ...saved().filter(x => x !== value)].slice(0, 12));
+  });
+  label.classList.add("b4b-suggest-host");
+  label.append(box);
+  document.addEventListener("pointerdown", e => {if (!label.contains(e.target)) hide();});
+}
+
 function packagesPanel() {
-  const rooms = [{ adults: 2 }];
+  const rooms = [{ adults: 2, ages: [] }];
   const panel = document.createElement("div");
   panel.id = "product-packages";
   panel.className = "hidden";
@@ -1175,9 +1312,13 @@ function packagesPanel() {
   form.className = "pkg-form";
   form.setAttribute("aria-label", "Paket arama");
   const region = field("Bölge / Otel", "region", "search", "", "pkg-region");
+  attachSearchSuggestions(region.querySelector("input"), "destination");
   const dates = field("Giriş – Çıkış", "stay", "text", "", "pkg-dates");
   dates.querySelector("input").required = false;
   dates.querySelector("input").placeholder = "Uçuş tarihlerinden";
+  // Mount the field before initializing its calendar: the popup anchor needs a parent.
+  form.append(dates);
+  bed4bookDateRange(dates.querySelector("input"));
   const guests = document.createElement("div");
   const guestLabel = document.createElement("span");
   guestLabel.textContent = "Misafirler & Oda";
@@ -1190,12 +1331,48 @@ function packagesPanel() {
   const note = document.createElement("p");
   note.className = "small";
   function renderRooms() {
-    list.replaceChildren();
+    // A focused child-count input can dispatch blur/change while being removed.
+    // Move focus outside the room subtree before clearing it, and avoid
+    // replaceChildren's re-entrant removal path in Chromium.
+    if (list.contains(document.activeElement)) add.focus({ preventScroll: true });
+    list.textContent = "";
     rooms.forEach((room, index) => {
+      if (!Array.isArray(room.ages)) room.ages = [];
       const row = document.createElement("div");
       row.className = "room-row";
       row.dataset.testid = "room-row";
       row.append(node("span", "Oda " + (index + 1)));
+      const numberField = (caption, value, min, max, callback) => {
+        const wrapper = document.createElement("label");
+        wrapper.textContent = caption;
+        const input = document.createElement("input");
+        input.type = "number"; input.min = String(min); input.max = String(max);
+        input.value = String(value); input.required = true;
+        input.addEventListener("change", () => {
+          const n = Number(input.value);
+          if (!Number.isInteger(n) || n < min || n > max) return;
+          callback(n);
+        });
+        wrapper.append(input);
+        return wrapper;
+      };
+      row.append(numberField("Yetişkin", room.adults, 1, 10, n => {room.adults=n; renderRooms();}));
+      row.append(numberField("Çocuk", room.ages.length, 0, 9, n => {
+        room.ages = Array.from({length:n},(_,i)=>room.ages[i] ?? null);
+        renderRooms();
+      }));
+      room.ages.forEach((age,i)=>{
+        const wrapper=document.createElement("label");
+        wrapper.textContent="Çocuk "+(i+1)+" yaşı";
+        const select=document.createElement("select");
+        select.name="pkg-room-"+index+"-age-"+i;
+        select.required=true;
+        select.append(new Option("Yaş seçin",""));
+        for(let n=0;n<=17;n++)select.append(new Option(String(n),String(n)));
+        select.value=age===null?"":String(age);
+        select.addEventListener("change",()=>{room.ages[i]=select.value===""?null:Number(select.value);});
+        wrapper.append(select);row.append(wrapper);
+      });
       if (rooms.length > 1) {
         const remove = document.createElement("button");
         remove.type = "button";
@@ -1211,11 +1388,14 @@ function packagesPanel() {
     });
     const maxed = rooms.length >= 5;
     add.disabled = maxed;
-    note.textContent = maxed ? "En fazla 5 oda." : "";
+    const adults=rooms.reduce((sum,r)=>sum+r.adults,0);
+    const children=rooms.reduce((sum,r)=>sum+r.ages.length,0);
+    guestLabel.textContent="Misafirler & Oda";
+    note.textContent = rooms.length+" oda · "+adults+" yetişkin · "+children+" çocuk"+(maxed ? " · En fazla 5 oda." : "");
   }
   add.addEventListener("click", () => {
     if (rooms.length >= 5) return;
-    rooms.push({ adults: 2 });
+    rooms.push({ adults: 2, ages: [] });
     renderRooms();
   });
   guests.append(guestLabel, list, add, note);
@@ -1226,7 +1406,7 @@ function packagesPanel() {
   submit.textContent = "Ara";
   form.append(
     region,
-    dates,
+    dates.closest(".b4b-date-anchor"),
     selectBox("Milliyet", "pkg-nationality"),
     selectBox("İkamet ülkesi", "pkg-residence"),
     selectBox("Konsept", "pkg-board"),
@@ -1259,25 +1439,100 @@ function compactProductPanel(kind, label, fields) {
   panel.id = "product-" + kind;
   panel.className = "compact-product-panel hidden";
   const form = document.createElement("form");
-  form.className = "compact-product-form";
+  form.className = "compact-product-form pkg-form";
   form.setAttribute("aria-label", label + " arama");
+  if (kind === "flights") {
+    const trip = document.createElement("fieldset");
+    trip.className = "compact-trip-options";
+    trip.setAttribute("aria-label", "Uçuş tipi");
+    for (const [value, title] of [["roundtrip", "Gidiş-dönüş"], ["oneway", "Tek yön"]]) {
+      const item = document.createElement("label");
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "flight-trip-type";
+      radio.value = value;
+      radio.checked = value === "roundtrip";
+      item.append(radio, document.createTextNode(title));
+      trip.append(item);
+      radio.addEventListener("change", () => {
+        const returnField = form.querySelector('[name="flights-return"]');
+        if (returnField) {
+          returnField.disabled = value === "oneway";
+          returnField.closest("label").classList.toggle("compact-disabled", value === "oneway");
+        }
+      });
+    }
+    form.append(trip);
+  }
   for (const [caption, name, type] of fields) {
-    const control = field(caption, kind + "-" + name, type || "text");
-    form.append(control);
+    if (name === "passengers" || name === "guests") {
+      const wrapper = document.createElement("details");
+      wrapper.className = "compact-guest-picker";
+      const summary = document.createElement("summary");
+      const adults = document.createElement("input");
+      adults.type = "number";
+      adults.name = kind + "-" + name;
+      adults.min = "1";
+      adults.max = "20";
+      adults.value = kind === "flights" ? "1" : "2";
+      adults.required = true;
+      const children = document.createElement("input");
+      children.type = "number";
+      children.name = kind + "-children";
+      children.min = "0";
+      children.max = "9";
+      children.value = "0";
+      const ages = document.createElement("div");
+      ages.className = "compact-child-ages";
+      const redraw = () => {
+        const count = Math.max(0, Math.min(9, Number(children.value) || 0));
+        summary.textContent = (Number(adults.value) || 0) + " yetişkin · " + count + " çocuk";
+        const old = [...ages.querySelectorAll("select")].map(x => x.value);
+        ages.replaceChildren();
+        for (let i = 0; i < count; i++) {
+          const label = document.createElement("label");
+          label.textContent = "Çocuk " + (i + 1) + " yaşı";
+          const select = document.createElement("select");
+          select.name = kind + "-child-age-" + i;
+          select.required = true;
+          select.append(new Option("Yaş seçin", ""));
+          for (let age = 0; age <= 17; age++) select.append(new Option(String(age), String(age)));
+          select.value = old[i] || "";
+          label.append(select);
+          ages.append(label);
+        }
+      };
+      const row = (caption, input) => {
+        const label = document.createElement("label");
+        label.textContent = caption;
+        label.append(input);
+        return label;
+      };
+      adults.addEventListener("change", redraw);
+      children.addEventListener("change", redraw);
+      wrapper.append(summary, row("Yetişkin", adults), row("Çocuk", children), ages);
+      redraw();
+      form.append(wrapper);
+    } else {
+      const control = field(caption, kind + "-" + name, type || "text");
+      if (type === "search" || name === "pickup" || name === "dropoff") attachSearchSuggestions(control.querySelector("input"), name === "origin" || name === "destination" ? "airport" : name === "pickup" || name === "dropoff" ? "place" : "destination");
+      form.append(control);
+    }
   }
   const filters = document.createElement("div");
   filters.className = "compact-product-filters";
   filters.setAttribute("aria-label", label + " filtreleri");
   const filterDefinitions = kind === "transfer"
-    ? [["Araç tipi", "vehicle"], ["Transfer tipi", "transferType"]]
+    ? [["Araç tipi", "vehicle", ["Sedan", "Minivan", "Minibüs"]], ["Transfer tipi", "transferType", ["Tek yön", "Gidiş-dönüş"]]]
     : kind === "tours"
-      ? [["Tur tipi", "tourType"], ["Dil", "language"]]
-      : [["Kabin", "cabin"], ["Aktarma", "stops"]];
-  for (const [caption, name] of filterDefinitions) {
+      ? [["Tur tipi", "tourType", ["Özel", "Grup"]], ["Dil", "language", ["Türkçe", "English", "العربية", "Русский"]]]
+      : [["Kabin", "cabin", ["Ekonomi", "Premium Ekonomi", "Business", "First"]], ["Aktarma", "stops", ["Aktarmasız", "En fazla 1 aktarma"]]];
+  for (const [caption, name, choices] of filterDefinitions) {
     const select = document.createElement("select");
     select.name = kind + "-" + name;
     select.setAttribute("aria-label", caption);
     select.append(new Option(caption + ": Tümü", ""));
+    for (const choice of choices) select.append(new Option(choice, choice));
     filters.append(select);
   }
   const searchButton = document.createElement("button");
@@ -1286,7 +1541,7 @@ function compactProductPanel(kind, label, fields) {
   searchButton.textContent = "Ara";
   form.append(searchButton);
   const row = document.createElement("div");
-  row.className = "compact-product-row";
+  row.className = "compact-product-row pkg-search-row";
   row.append(form, filters);
   const results = document.createElement("div");
   results.className = "compact-product-results";
@@ -1374,6 +1629,7 @@ function search() {
       "search-checkout",
     );
   fields.append(loc, ci, co);
+  attachSearchSuggestions(loc.querySelector("input"), "destination");
   const stayInfo = node("p", "3 gece", "muted");
   const roomRoot = el("div", { id: "roomRoot" }),
     natRoot = el("div", { id: "natRoot" });

@@ -72,8 +72,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Install PDF text parser (npm only, pinned)
-        run: npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
+      - name: Install PDF text parser (npm only, pinned, retried)
+        shell: bash
+        # EINTEGRITY means a corrupt tarball in the npm cache: clear it and retry instead of failing the job
+        # on the first attempt. A run that fails every attempt still fails the step.
+        run: |
+          for attempt in 1 2 3; do
+            if npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38; then
+              exit 0
+            fi
+            echo "::warning::pdfjs-dist install failed (attempt $attempt); clearing the npm cache and retrying"
+            npm cache clean --force || true
+          done
+          echo "::error::pdfjs-dist install failed after 3 attempts"
+          exit 1
       # CI-6 (owner order v2 §6): mutation jobs are nightly-only now, so their contract tests must run
       # with the fast PR checks instead of inside mutation-plan.
       - name: CI policy contracts (tests/ci, no database)
@@ -116,10 +128,20 @@ jobs:
         run: |
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
           SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh
-          if DRILL_TAMPER_SQL="UPDATE bookings SET total = total + 1" SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh; then
+          # The tampered run must fail AND must fail because the comparison saw a difference. A drill that
+          # crashes for any other reason must not count as a passing self-test. Its output is prefixed so a
+          # green run never shows a bare "RESTORE DRILL FAILED" line (CI-7).
+          SELFTEST_LOG="$RUNNER_TEMP/restore-drill-selftest.log"
+          rc=0
+          DRILL_TAMPER_SQL="UPDATE bookings SET total = total + 1" SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh > "$SELFTEST_LOG" 2>&1 || rc=$?
+          sed 's/^/[self-test, expected failure] /' "$SELFTEST_LOG"
+          if [[ "$rc" -eq 0 ]]; then
             echo "Self-test failed: a tampered restore was not detected"; exit 1
           fi
-          echo "Self-test passed: tampered restore detected"
+          if ! grep -q "RESTORE DRILL FAILED: restored copy differs" "$SELFTEST_LOG"; then
+            echo "Self-test failed: the drill exited $rc without reporting that the restored copy differs"; exit 1
+          fi
+          echo "Self-test passed: tampered restore detected (exit $rc)"
       - run: npm run build:server
       - name: Compiled server smoke test (dist build, fonts bundled, /ready)
         run: |
@@ -264,8 +286,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Install PDF text parser (npm only, pinned)
-        run: npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
+      - name: Install PDF text parser (npm only, pinned, retried)
+        shell: bash
+        # EINTEGRITY means a corrupt tarball in the npm cache: clear it and retry instead of failing the job
+        # on the first attempt. A run that fails every attempt still fails the step.
+        run: |
+          for attempt in 1 2 3; do
+            if npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38; then
+              exit 0
+            fi
+            echo "::warning::pdfjs-dist install failed (attempt $attempt); clearing the npm cache and retrying"
+            npm cache clean --force || true
+          done
+          echo "::error::pdfjs-dist install failed after 3 attempts"
+          exit 1
       - name: Mutation shard ${{ matrix.shard.index }} (baseline first, mutation table, no duplicate final run)
         env:
           MUTATION_ONLY: ${{ matrix.shard.only }}
