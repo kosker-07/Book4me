@@ -1,11 +1,9 @@
 // Run against a local static server serving web/ at its root.
-// MENU_V2_STRICT=1 makes the menu contracts required before the implementation lands.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright";
 
 const base = process.env.BASE_URL || "http://127.0.0.1:3999/";
-const strict = process.env.MENU_V2_STRICT === "1";
 const userId = "00000000-0000-4000-8000-000000000001";
 const agencyId = "00000000-0000-4000-8000-000000000002";
 
@@ -49,6 +47,11 @@ const scenarios = [
     expected: ["Search", "Reservations", "Finance", "Account"],
   },
   {
+    name: "S1-022 sub-agency with the product-loading field absent",
+    role: "sub_agency",
+    expected: ["Search", "Reservations", "Finance", "Account"],
+  },
+  {
     name: "S1-022 sub-agency with product loading",
     role: "sub_agency",
     canLoadProducts: true,
@@ -69,7 +72,6 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         role,
         agencyId: role === "system_admin" ? null : agencyId,
         language: "en",
-        canLoadProducts,
       };
       await page.route("**/api/**", async (route) => {
         const path = new URL(route.request().url()).pathname;
@@ -77,7 +79,7 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
           return route.fulfill({ json: { ...profile, authenticated: true } });
         }
         if (path === "/api/dmc/permissions") return route.fulfill({ json: { modules } });
-        if (path === "/api/me") return route.fulfill({ json: profile });
+        if (path === "/api/me") return route.fulfill({ json: { ...profile, canLoadProducts } });
         return route.fulfill({ json: {} });
       });
 
@@ -89,9 +91,11 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         (item.querySelector("summary") || item).innerText.trim(),
       ));
 
-      await t.test("visible top-level labels match the spec in order", {
-        todo: !strict && role === "sub_agency" && "Sub-agency menus are tracked by #204 step 4",
-      }, () => assert.deepEqual(labels, expected));
+      await t.test("visible top-level labels match the spec in order", () => assert.deepEqual(labels, expected));
+
+      if (role === "sub_agency") {
+        assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
+      }
 
       if (modules && !modules.transfer) {
         assert.equal(await page.getByTestId("nav-soon-transfer").count(), 0);

@@ -96,14 +96,11 @@ const nights = (a, b) =>
     (Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000,
   );
 const navAgency = [
-  ["search", "Otel arama"],
-  ["bookings", "Rezervasyonlarım"],
-  ["account", "Hesabım"],
-  ["soon-transfer", "Transfer · Yakında"],
-  ["soon-tour", "Tur · Yakında"],
-  ["soon-flight", "Uçak · Yakında"],
-  ["soon-balance", "Cari / bakiye · Yakında"],
-  ["soon-reports", "Raporlar · Yakında"],
+  ["search", "Search"],
+  ["soon-my-products", "My Products"],
+  ["bookings", "Reservations"],
+  ["soon-balance", "Finance"],
+  ["account", "Account"],
 ];
 const navAdmin = [
   ["dashboard", "Panel"],
@@ -159,6 +156,7 @@ const dmcRouteModules = {
   reports: "reports",
 };
 let dmcModules = {};
+let canLoadProducts = false;
 let page = "",
   bookingRows = [],
   offers = [],
@@ -416,6 +414,18 @@ function fail(e) {
 }
 async function showAuthenticatedApp(startPage) {
   dmcModules = {};
+  canLoadProducts = false;
+  if (isAgency()) {
+    try {
+      const profile = await api("/api/me");
+      canLoadProducts = profile.canLoadProducts === true;
+    } catch (error) {
+      if (error.status === 401) {
+        fail(error);
+        return;
+      }
+    }
+  }
   if (isDmc()) {
     try {
       const permissions = await api("/api/dmc/permissions");
@@ -447,6 +457,9 @@ const isOperator = () =>
 const isDmc = () => session.user?.role === "master_agency";
 const departments = () => {
   if (isOperator()) return operatorDepartments;
+  if (isAgency()) {
+    return navAgency.filter(([id]) => id !== "soon-my-products" || canLoadProducts);
+  }
   if (isDmc()) {
     const enabled = (route) => {
       const module = dmcRouteModules[route];
