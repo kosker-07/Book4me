@@ -515,7 +515,8 @@ test("N18 proforma numbering is sequential and collision-free under concurrency"
 // ---------------------------------------------------------------- read-only search, authorization, audit, reference data
 test("N19 a nationality search with rules and FX still writes nothing", { skip }, async () => {
   const snapshot = async () => {
-    const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1")).rows.map((r: any) => r.tablename);
+    // query_log is append-only telemetry (LOG1a): a search writes there by design; domain state must not change.
+    const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1")).rows.map((r: any) => r.tablename).filter((t: string) => t !== "query_log");
     const counts: Record<string, number> = {};
     for (const t of tables) counts[t] = await count(`SELECT count(*)::int AS c FROM ${t}`);
     return { counts, inv: (await pool.query("SELECT id, reserved, allotment FROM inventory_daily ORDER BY id")).rows };
