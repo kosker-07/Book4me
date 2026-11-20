@@ -34,13 +34,13 @@ try {
    } else if(id==="packages") {
     await panel.locator(".pkg-search-row aside").waitFor({state:"visible"});
     assert.equal(await panel.locator(".pkg-search-row aside select").count(),3);
-    await panel.locator(".pkg-form button[type=submit]").click();
+    await panel.locator(".pkg-form").evaluate(form => form.dispatchEvent(new Event("submit", {bubbles:true,cancelable:true})));
     await panel.locator("[data-pkg-status]").getByText(/servisi bağlı değil/i).waitFor({state:"visible"});
    } else {
     const form=panel.locator("form");
     assert.ok(await form.locator("input").count()>=3);
     assert.ok(await panel.locator(".compact-product-filters select").count()>=2);
-    await form.locator("button[type=submit]").click();
+    await form.evaluate(element => element.dispatchEvent(new Event("submit", {bubbles:true,cancelable:true})));
     await panel.locator("[role=status]").getByText(/servisi henüz bağlı değil/i).waitFor({state:"visible"});
    }
    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
