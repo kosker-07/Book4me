@@ -27,17 +27,43 @@ const req = async (token: string | null, body: unknown = {}) => {
   return { status: r.status, raw, body: raw ? JSON.parse(raw) : null };
 };
 
-type FakeCalls = { status: number; availability: unknown[] };
-const fakeClient = (overrides: Partial<HotelbedsClient> = {}): { client: HotelbedsClient; calls: FakeCalls } => {
-  const calls: FakeCalls = { status: 0, availability: [] };
+type FakeCalls = { status: number; availability: any[]; book: any[]; cancel: string[]; lookup: string[] };
+
+const rate = (rateKey: string, net: string, extra: Record<string, unknown> = {}) => ({
+  rateKey, net, rateType: "BOOKABLE", rateClass: "PUB", cancellationPolicies: { cancelPolicy: [{ amount: net }] }, ...extra,
+});
+const availabilityFixture = (rates: any[]) => ({ hotels: { hotels: [{ code: 168, rooms: [{ rates }] }] } });
+
+const defaultAvailability = {
+  hotels: { hotels: [
+    { code: 168, rooms: [{ rates: [rate("r1", "100.00"), { rateKey: "r2", net: "90.00", rateClass: "NOR", rateType: "BOOKABLE" }] }] },
+    { code: 170, rooms: [{ rates: [rate("r3", "120.00")] }] },
+  ] },
+};
+
+const fakeClient = (overrides: Partial<HotelbedsClient> & { availability?: any } = {}): { client: HotelbedsClient; calls: FakeCalls } => {
+  const { availability: fixture, ...rest } = overrides;
+  const calls: FakeCalls = { status: 0, availability: [], book: [], cancel: [], lookup: [] };
   const client = {
     status: async () => { calls.status++; return { audits: [{ id: "a1" }, { id: "a2" }] }; },
-    availability: async (input: unknown) => {
-      calls.availability.push(input);
-      return { hotels: { hotels: [{ code: 168, rooms: [{ rates: [{ rateKey: "r1" }, { rateKey: "r2" }] }] }, { code: 170, rooms: [{ rates: [{ rateKey: "r3" }] }] }] } };
+    availability: async (input: unknown) => { calls.availability.push(input); return fixture ?? defaultAvailability; },
+    checkRate: async (rateKey: string) => rate(rateKey, "99.00", { rateType: "BOOKABLE" }),
+    book: async (input: any) => {
+      calls.book.push(input);
+      return { state: "CONFIRMED", reference: "HB-1", clientReference: input.clientReference };
     },
-    ...overrides,
-  } as HotelbedsClient;
+    findByClientReference: async (clientReference: string) => {
+      calls.lookup.push(clientReference);
+      return { state: "FAILED", reference: null, clientReference };
+    },
+    bookingDetail: async () => ({}),
+    cancel: async (reference: string) => {
+      calls.cancel.push(reference);
+      return { state: "CANCELLED", reference, clientReference: "" };
+    },
+    signatureFor: () => "sig",
+    ...rest,
+  } as unknown as HotelbedsClient;
   return { client, calls };
 };
 
@@ -142,4 +168,89 @@ test("S4-048 a supplier failure is a 502 with the mapped code and an audit row",
   assert.equal(rows.length, 1);
   assert.equal(rows[0].after.ok, false);
   assert.equal(rows[0].after.code, "UNAVAILABLE");
+});
+
+test("S4-048 book:true picks the cheapest refundable rate, books, then cancels immediately", { skip }, async () => {
+  const availability = availabilityFixture([
+    rate("nrf-cheap", "10.00", { rateClass: "NOR", cancellationPolicies: {} }),
+    rate("ref-expensive", "150.00"),
+    rate("ref-cheap", "95.50"),
+  ]);
+  const { client, calls } = fakeClient({ availability });
+  setHotelbedsClientForTests(() => client);
+
+  const result = await req(operator, { book: true });
+  assert.equal(result.status, 200);
+  assert.equal(calls.book.length, 1);
+  const booked = calls.book[0];
+  assert.equal(booked.rateKey, "ref-cheap");
+  assert.equal(booked.rateType, "BOOKABLE");
+  assert.match(booked.clientReference, /^B4B-TEST-\d{10}$/);
+  assert.deepEqual(booked.holder, { name: "BED4BOOK", surname: "SMOKE" });
+  assert.equal(booked.guests.length, 2);
+  assert.deepEqual(calls.cancel, ["HB-1"]);
+  assert.deepEqual(result.body.booking.booked, { state: "CONFIRMED", reference: "HB-1" });
+  assert.deepEqual(result.body.booking.cancelled, { state: "CANCELLED", reference: "HB-1" });
+  assert.equal(result.body.booking.clientReference, booked.clientReference);
+  assert.equal(result.body.booking.rate.rateClass, "PUB");
+  assert.equal(typeof result.body.booking.rate.net, "string");
+
+  const rows = (await db.query("SELECT after FROM audit_logs")).rows;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].after.booking.booked.state, "CONFIRMED");
+  assert.equal(rows[0].after.booking.cancelled.state, "CANCELLED");
+});
+
+test("S4-048 book:true never books a non-refundable rate", { skip }, async () => {
+  const { client, calls } = fakeClient({ availability: availabilityFixture([
+    rate("nrf-1", "10.00", { rateClass: "NOR", cancellationPolicies: {} }),
+    rate("nrf-2", "12.00", { rateClass: "NRF", cancellationPolicies: undefined }),
+  ]) });
+  setHotelbedsClientForTests(() => client);
+
+  const result = await req(operator, { book: true });
+  assert.equal(result.status, 502);
+  assert.equal(result.body.error, "NO_REFUNDABLE_RATE");
+  assert.equal(result.body.supplier, "hotelbeds");
+  assert.equal(calls.book.length, 0);
+  assert.equal(calls.cancel.length, 0);
+  const rows = (await db.query("SELECT after FROM audit_logs")).rows;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].after.error, "NO_REFUNDABLE_RATE");
+});
+
+test("S4-048 book:true re-checks a RECHECK rate (the client does the CheckRate)", { skip }, async () => {
+  const { client, calls } = fakeClient({ availability: availabilityFixture([
+    rate("recheck-cheap", "80.00", { rateType: "RECHECK" }),
+    rate("bookable", "95.00"),
+  ]) });
+  setHotelbedsClientForTests(() => client);
+
+  const result = await req(operator, { book: true });
+  assert.equal(result.status, 200);
+  assert.equal(calls.book[0].rateKey, "recheck-cheap");
+  assert.equal(calls.book[0].rateType, "RECHECK");
+});
+
+test("S4-048 book:true resolves a timed-out booking by clientReference, then cancels it", { skip }, async () => {
+  const calls: { lookup: string[]; cancel: string[] } = { lookup: [], cancel: [] };
+  const { client } = fakeClient({
+    book: async (input: any) => ({ state: "SUPPLIER_UNKNOWN", reference: null, clientReference: input.clientReference }),
+    findByClientReference: async (clientReference: string) => {
+      calls.lookup.push(clientReference);
+      return { state: "CONFIRMED", reference: "HB-9", clientReference };
+    },
+    cancel: async (reference: string) => {
+      calls.cancel.push(reference);
+      return { state: "CANCELLED", reference, clientReference: "" };
+    },
+  });
+  setHotelbedsClientForTests(() => client);
+
+  const result = await req(operator, { book: true });
+  assert.equal(result.status, 200);
+  assert.equal(calls.lookup.length, 1);
+  assert.equal(result.body.booking.booked.state, "SUPPLIER_UNKNOWN");
+  assert.deepEqual(result.body.booking.lookup, { state: "CONFIRMED", reference: "HB-9" });
+  assert.deepEqual(calls.cancel, ["HB-9"]);
 });
