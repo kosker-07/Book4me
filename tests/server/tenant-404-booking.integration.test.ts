@@ -75,6 +75,10 @@ beforeEach(async () => {
   // Existing voucher/proforma routes must be functional for the owner.
   const voucher = await call("GET",`/api/agency/bookings/${approvedId}/voucher`,tokens.a1);
   assert.equal(voucher.status,200,"owner voucher");
+  await pool.query(`INSERT INTO platform_settings(id, legal_name, address, tax_office, tax_number)
+    VALUES (1, 'Test Issuer', 'Antalya, TR', 'Antalya', '1234567890')
+    ON CONFLICT (id) DO UPDATE SET legal_name = EXCLUDED.legal_name, address = EXCLUDED.address,
+      tax_office = EXCLUDED.tax_office, tax_number = EXCLUDED.tax_number`);
   await pool.query("UPDATE bookings SET status='pending' WHERE id=$1",[approvedId]);
   const proforma = await call("GET",`/api/agency/bookings/${approvedId}/proforma`,tokens.a1);
   assert.ok([200,201].includes(proforma.status),`owner proforma status ${proforma.status}`);
@@ -104,4 +108,13 @@ for (const route of routes) test("J16 tenant 404 " + route.method + " " + route.
   }
   const own = await call(route.method,url(target),ownerToken);
   assert.notEqual(own.status,404,"owner positive control must not be 404");
+});
+
+test("S1-113e DMC intervention on a foreign booking matches a missing booking", { skip }, async () => {
+  const intervention = (id: string) =>
+    call("POST", `/api/backoffice/bookings/${id}/interventions`, tokens.b, { action: "takeover" });
+  const foreign = await intervention(approvedId);
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(foreign.body, { error: "BOOKING_NOT_FOUND" });
+  assert.deepEqual(foreign, await intervention(randomUUID()));
 });
