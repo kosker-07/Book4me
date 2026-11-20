@@ -1211,10 +1211,17 @@ function bed4bookDateRange(input, { onChange } = {}) {
     popup.append(months);
   };
   const toggle = () => { popup.hidden=!popup.hidden; if(!popup.hidden)render(); };
+  // A calendar containing buttons cannot live inside a label (nested interactive controls).
+  // Keep the calendar as a sibling of the field label, anchored by a positioned wrapper.
+  const parent = host.parentElement;
+  const anchor = document.createElement("div");
+  anchor.className = "b4b-date-anchor";
+  parent.insertBefore(anchor, host);
+  anchor.append(host);
+  anchor.append(popup);
   input.addEventListener("click",toggle);
   input.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle();}if(e.key==="Escape")popup.hidden=true;});
-  document.addEventListener("click",e=>{if(!host.contains(e.target))popup.hidden=true;});
-  host.append(popup);
+  document.addEventListener("click",e=>{if(!anchor.contains(e.target))popup.hidden=true;});
 }
 
 function packagesPanel() {
