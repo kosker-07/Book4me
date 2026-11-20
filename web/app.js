@@ -2820,10 +2820,16 @@ async function renderDmcOnboarding(id) {
         onboardingDocumentTypes.map((type) => {
           const document = byType.get(type);
           const status = documents ? document?.status ?? "notUploaded" : "unavailable";
-          return el("li", { testid: "onboarding-document-" + type }, [
+          const slot = el("li", { testid: "onboarding-document-" + type }, [
             node("strong", label(type)),
             node("span", " · " + label(status)),
           ]);
+          if (status === "pending") slot.append(documentDecision(document));
+          if (status === "rejected") {
+            if (document.reason) slot.append(node("p", label("reason") + " · " + document.reason));
+            slot.append(node("p", label("reuploadExpected")));
+          }
+          return slot;
         }),
       );
       screen.replaceChildren(
@@ -2837,6 +2843,35 @@ async function renderDmcOnboarding(id) {
       screen.replaceChildren();
       fail(error);
     }
+  }
+
+  function documentDecision(document) {
+    const reasonField = field(label("reason"), "reason");
+    const reason = reasonField.querySelector("input");
+    reason.maxLength = 1000;
+    const approve = btn(label("approve"), () => decide("approve"));
+    const reject = el("button", { type: "submit", cls: "ghost", text: label("reject") });
+    const form = el("form", {}, [reasonField, approve, reject]);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      reason.value = reason.value.trim();
+      if (reason.reportValidity()) void decide("reject", { reason: reason.value });
+    });
+
+    async function decide(action, body) {
+      const controls = screen.querySelectorAll('[data-testid="onboarding-documents"] button, [data-testid="onboarding-documents"] input');
+      controls.forEach((control) => { control.disabled = true; });
+      try {
+        await api(endpoint + "/documents/" + encodeURIComponent(document.id) + "/" + action, { method: "POST", body });
+        if (screen.isConnected) await load();
+      } catch (error) {
+        if (screen.isConnected) fail(error);
+      } finally {
+        controls.forEach((control) => { control.disabled = false; });
+      }
+    }
+
+    return form;
   }
 }
 
