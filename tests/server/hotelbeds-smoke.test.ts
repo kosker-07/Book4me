@@ -143,7 +143,13 @@ test("S4-048 the endpoint is disabled without credentials", { skip }, async () =
   const result = await req(operator);
   assert.equal(result.status, 503);
   assert.equal(result.body.error, "SUPPLIER_DISABLED");
-  assert.equal((await db.query("SELECT count(*)::int AS n FROM audit_logs")).rows[0].n, 0);
+  const audit = (await db.query("SELECT after FROM audit_logs WHERE action = 'supplier.hotelbeds.smoke'")).rows;
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0].after.error, "SUPPLIER_DISABLED");
+  const connection = (await db.query("SELECT status, last_run_at, last_error FROM supplier_connections")).rows[0];
+  assert.equal(connection.status, "active");
+  assert.ok(connection.last_run_at instanceof Date);
+  assert.equal(connection.last_error, "SUPPLIER_DISABLED");
 });
 
 test("S4-048 every non-operator role gets the same 404", { skip }, async () => {
@@ -304,4 +310,18 @@ test("S4-048f records a safe failure and clears it after a successful run", { sk
   assert.equal(success.status, "active");
   assert.ok(success.last_run_at >= failure.last_run_at);
   assert.equal(success.last_error, null);
+});
+
+test("S4-048 a failed cancellation preserves the confirmed booking reference", { skip }, async () => {
+  const { client } = fakeClient();
+  client.cancel = async () => { throw new HotelbedsError("UNAVAILABLE", "cancel", "private supplier text", 500); };
+  setHotelbedsClientForTests(() => client);
+  const result = await req(operator, { book: true });
+  assert.equal(result.status, 502);
+  assert.equal(result.body.operation, "cancel");
+  assert.deepEqual(result.body.booking.booked, { state: "CONFIRMED", reference: "HB-1" });
+  assert.equal(result.body.booking.cancelled, null);
+  assert.ok(!result.raw.includes("private supplier text"));
+  const connection = (await db.query("SELECT status, last_error FROM supplier_connections")).rows[0];
+  assert.deepEqual(connection, { status: "active", last_error: "SUPPLIER_ERROR:cancel" });
 });
