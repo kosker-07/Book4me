@@ -116,10 +116,20 @@ jobs:
         run: |
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
           SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh
-          if DRILL_TAMPER_SQL="UPDATE bookings SET total = total + 1" SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh; then
+          # The tampered run must fail AND must fail because the comparison saw a difference. A drill that
+          # crashes for any other reason must not count as a passing self-test. Its output is prefixed so a
+          # green run never shows a bare "RESTORE DRILL FAILED" line (CI-7).
+          SELFTEST_LOG="$RUNNER_TEMP/restore-drill-selftest.log"
+          rc=0
+          DRILL_TAMPER_SQL="UPDATE bookings SET total = total + 1" SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh > "$SELFTEST_LOG" 2>&1 || rc=$?
+          sed 's/^/[self-test, expected failure] /' "$SELFTEST_LOG"
+          if [[ "$rc" -eq 0 ]]; then
             echo "Self-test failed: a tampered restore was not detected"; exit 1
           fi
-          echo "Self-test passed: tampered restore detected"
+          if ! grep -q "RESTORE DRILL FAILED: restored copy differs" "$SELFTEST_LOG"; then
+            echo "Self-test failed: the drill exited $rc without reporting that the restored copy differs"; exit 1
+          fi
+          echo "Self-test passed: tampered restore detected (exit $rc)"
       - run: npm run build:server
       - name: Compiled server smoke test (dist build, fonts bundled, /ready)
         run: |
