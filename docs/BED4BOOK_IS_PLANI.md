@@ -4,7 +4,13 @@
 - **R1 — Spec boundary:** work only from these documents: `BED4BOOK_Proje_Sartnamesi.md` (incl. the language rule), `BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` (S1), `BED4BOOK_Rebooking_RateRelay_Teknik_Sartname.md`, `PRODUCTION_READINESS.md`, `BED4BOOK_Sartname_Ek_S4_Entegrasyon.md` (S4, added 18 Nov 2026), `Cloude_Book4me_Arama_Motoru_Teknik_Sartname.md` (search engine; added 18 Nov 2026 — on conflict S1/S4 owner decisions win). Anything that is not in them is **not built**. If something is missing, the owner decides first, the spec is updated by a docs PR, and only then is the task opened.
 - **R2 — Traceability:** every task and PR names its spec section and its test IDs (e.g. `S1.5 / S1-040..047`). A PR without them is rejected.
 - **R3 — Conflicts:** if the demo, old code or an old doc disagrees with the spec, the spec wins. If two specs disagree, stop and ask the owner.
-- **R4 — Unchanged process:** green = exact-head server + mutation + web with 0 skips; merge method `merge`; product-code PRs need Claude ACCEPTED; test/CI/docs PRs may be merged by ChatGPT; `web/app.js` PRs merge one at a time.
+- **R4 — Unchanged process:** green = exact-head server + web fast checks with 0 skips (mutation per R4b); merge method `merge`; product-code PRs need Claude ACCEPTED; test/CI/docs PRs may be merged by ChatGPT; `web/app.js` PRs merge one at a time.
+- **R4b — CI (owner order v2 §6, 20 Nov 2026):** PR CI = server + web fast checks. Mutation runs nightly
+  (23:00 UTC cron) and on the integration branch, or on demand when a PR carries the label `mutation`
+  (affected-only, `--affected $PR_BASE_SHA`); `mutation-plan` follows the same gate. A red nightly
+  opens or updates ONE issue `NIGHTLY RED — mutation` (run URL, base sha, escaped IDs) and comments the
+  same summary on Issue #60; a green nightly closes it. Contract: `tests/ci/ci6-nightly-mutation.test.mjs`
+  (CI6-T1..T4), details in `docs/analysis/CI6_nightly_mutation.md`.
 - **R5 — Roles:** Jarvis = implementation + all git work (sync, conflicts). ChatGPT = implementation via connector, tests, docs, i18n, CI watching, merge + staging deploy check. Claude = tasks + accept/reject only.
 
 ### Phase 0 — finish what is in flight (now)
