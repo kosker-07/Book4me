@@ -220,7 +220,8 @@ html body header .nav>a[aria-label="BED4BOOK ana sayfa"]{
   max-width:260px!important;min-width:0!important;
 }
 html body header img.brand-logo{
-  display:block!important;opacity:1!important;width:100%!important;max-width:260px!important;
+  /* The approved header-unified.svg already embeds the original logo. Keep this img for semantics and link sizing, but never paint a second copy. */
+  display:block!important;opacity:0!important;width:100%!important;max-width:260px!important;
   height:auto!important;object-fit:contain!important;
   mask-image:linear-gradient(to right,transparent 17%,#000 20%,#000 81%,transparent 84%),
     linear-gradient(to bottom,transparent 23%,#000 28%,#000 63%,transparent 69%);
