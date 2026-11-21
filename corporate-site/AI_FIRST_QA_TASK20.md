@@ -47,3 +47,8 @@ No merge or deployment. Task 20 remains **OPEN** until browser/device tests and 
 - [x] `.github/workflows/corporate-ai-first-qa.yml`: isolated preview-branch push trigger, Node source test and Playwright browser jobs.
 - [ ] **GitHub Actions result unverified**. The latest commit status endpoint returned no statuses and the available workflow-run lookup returned no PR-triggered runs; that lookup does not cover all push-triggered runs. Do not infer that the jobs passed or failed.
 - [ ] Browser evidence and performance/accessibility sign-off still pending. Keep task 20 OPEN, no merge/deploy.
+
+## Additional test coverage
+- [x] Added Playwright assertions for semantic main/navigation landmarks, skip-to-content target, image alternative text, HTTP 4xx/5xx local asset failures, and successful SVG decoding.
+- [x] Added responsive overflow checks at widths 320, 375, 430, 580, 768, 900, 1024 and 1440 px, in addition to desktop/mobile browser projects.
+- [ ] These new browser assertions are committed but **not verified as passing**. CI workflow status remains unavailable from the current connector; owner approval, browser execution evidence, performance and screen-reader review remain pending.
