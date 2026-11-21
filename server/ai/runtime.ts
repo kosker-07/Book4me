@@ -17,7 +17,7 @@ export interface RunStore {
   enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
 }
 export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit";
-export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[] }
+export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; error?: string }
 
 export const MAX_STEPS = 8;
 
@@ -29,7 +29,7 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
   const ctx: ToolContext = { tenantId: input.tenantId, runId, agentId: agent.id };
   const log = (action: string, detail: Record<string, unknown>) => store.audit({ runId, agentId: agent.id, tenantId: input.tenantId, action, detail });
   const approvals: string[] = [];
-  const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); return { runId, status, text, approvals }; };
+  const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); return { runId, status, text, approvals, error }; };
   if (used >= agent.dailyTokenBudget) return end("budget_exceeded", "");
 
   const specs: ToolSpec[] = agent.tools.map(t => ({ name: t.name, description: t.description, input_schema: t.input_schema }));

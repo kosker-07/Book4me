@@ -238,7 +238,7 @@ test("KB7: dispatch routes a covered topic to the agent, offers it read tools on
     { content: [{ type: "text", text: "Bugün 3 rezervasyon var." }] },
   ], seen);
   const calls: Call[] = [];
-  const db = fakeDb(calls, [agentRow("reservations"), { __sql: "FROM bookings", id }]);
+  const db = fakeDb(calls, [agentRow("reservations"), { __sql: "INSERT INTO ai_runs", id }, { __sql: "FROM bookings", id }]);
   const result = await dispatchQuestion(db, "Bugünkü rezervasyonları göster", { model });
   assert.equal(result.covered, true);
   assert.equal(result.agent, "reservations");
@@ -273,7 +273,7 @@ test("KB8: uncovered topic answers with no model call, disabled agent reports di
   assert.equal(called, 0, "a disabled agent never calls the model");
 
   const broken: ModelClient = { complete: async () => { throw new Error("AI_NOT_CONFIGURED"); } };
-  const failed = await dispatchQuestion(fakeDb([], [agentRow("reservations")]), "Bugünkü rezervasyonlar", { model: broken });
+  const failed = await dispatchQuestion(fakeDb([], [agentRow("reservations"), { __sql: "INSERT INTO ai_runs", id }]), "Bugünkü rezervasyonlar", { model: broken });
   assert.equal(failed.status, "failed");
   assert.match(String(failed.error), /AI_NOT_CONFIGURED/, "the provider failure is carried, not swallowed");
 });
@@ -287,8 +287,8 @@ test("KB9: dispatch behaves the same on DeepSeek and Anthropic", async () => {
   const anthropic = new AnthropicClient("sk-ant-test", fetchFor(() => anthropicReply("Yarın 2 rezervasyon var.")));
   const deepseek = new DeepSeekClient({ apiKey: "sk-deepseek-test", fetchImpl: fetchFor(() => deepseekReply("Yarın 2 rezervasyon var.")) });
 
-  const a = await dispatchQuestion(fakeDb([], [agentRow("reservations")]), "Yarınki rezervasyonlar", { model: anthropic });
-  const d = await dispatchQuestion(fakeDb([], [agentRow("reservations")]), "Yarınki rezervasyonlar", { model: deepseek });
+  const a = await dispatchQuestion(fakeDb([], [agentRow("reservations"), { __sql: "INSERT INTO ai_runs", id }]), "Yarınki rezervasyonlar", { model: anthropic });
+  const d = await dispatchQuestion(fakeDb([], [agentRow("reservations"), { __sql: "INSERT INTO ai_runs", id }]), "Yarınki rezervasyonlar", { model: deepseek });
   assert.equal(a.agent, "reservations");
   assert.equal(d.agent, "reservations");
   assert.equal(a.status, "done");

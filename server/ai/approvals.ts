@@ -1,6 +1,7 @@
 // Approval queue. An agent can only queue a medium/high-risk action; a human decides. The action runs exactly
 // once, after the last required approval, through a registered handler. One rejection closes the item.
 import type { Db } from "./store";
+import { recordFeedback } from "./feedback";
 
 export interface Approval { id: string; agent_id: string; tenant_id: string | null; action: string; payload: any; risk: "medium" | "high"; required_approvals: number; owner_only?: boolean; state: string }
 export type ApprovalHandler = (db: Db, approval: Approval, approverId: string) => Promise<string | void>;
@@ -33,7 +34,15 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
   }
   const handler = handlers.get(a.action);
   if (decision === "approve" && !handler) throw new Error("NO_HANDLER_FOR_ACTION");
-  await db.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING", [id, voter, decision]);
+  const vote = (await db.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING RETURNING approval_id", [id, voter, decision])).rows[0];
+  // The human's decision is training signal for the next draft. A failed log never blocks the decision itself.
+  if (vote) {
+    try {
+      await recordFeedback(db, { agentId: a.agent_id, action: a.action, decision, approvalId: a.id, before: a.payload, decidedBy: voter });
+    } catch (error) {
+      console.error("ai_feedback write failed after approval vote", error);
+    }
+  }
   if (decision === "reject") {
     await db.query("UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
     return { state: "rejected", approvals: await count(), required };
