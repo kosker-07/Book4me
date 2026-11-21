@@ -3,9 +3,7 @@
 // per subject and period; the sender mails the recipient agency's active users on that day. The mail is queued
 // with the recipient's DMC as tenant, so it leaves with that DMC's own mail settings. BED4BOOK mail is never used
 // on a DMC's behalf: without DMC settings nothing is sent and the decision is recorded as skipped.
-// Triggers whose data exists on base: contract_ending (dmc_contracts) and payment_due (bookings + rate plan term).
-// quote_unanswered has no persisted quote record on base and sales_dropped depends on CRM2 (#361); both are left
-// out of the CHECK list in migration 102 until their data exists.
+// This slice implements the triggers whose data exists on base: contract end and payment due.
 import { enqueueMail, tenantOf } from "../mail/outbox";
 import { contractExpiry, paymentReminder } from "../mail/templates";
 import type { Rendered } from "../mail/outbox";

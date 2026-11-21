@@ -4,7 +4,7 @@
 // The CRM module permission matrix arrives with CRM2 (#361); this slice gates on role and tenant only.
 import { Router } from "express";
 import { pool, withTransaction } from "./db";
-import { audit, authenticate, httpError, isPlatformWide, roles, uuidParam } from "./http";
+import { audit, authenticate, httpError, isPlatformWide, Role, roles, uuidParam } from "./http";
 import { h } from "./admin-routes";
 import { MAX_DAYS, MIN_DAYS, TRIGGERS, Trigger } from "./crm/reminders";
 
@@ -12,7 +12,7 @@ export const crmRouter = Router();
 
 const access = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
 const RULE_COLUMNS = 'id, trigger, days_before AS "daysBefore", active, created_at';
-const scopeOf = (auth: { role: string; agencyId: string | null }) => isPlatformWide(auth.role as any) ? null : auth.agencyId;
+const scopeOf = (auth: { role: Role; agencyId: string | null }) => isPlatformWide(auth.role) ? null : auth.agencyId;
 
 const validTrigger = (v: unknown): v is Trigger => typeof v === "string" && (TRIGGERS as readonly string[]).includes(v);
 const validDays = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= MIN_DAYS && (v as number) <= MAX_DAYS;
