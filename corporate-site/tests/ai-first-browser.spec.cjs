@@ -82,3 +82,20 @@ test('mobile and desktop viewport layouts avoid horizontal overflow',async({page
   expect(Math.max(dimensions.doc,dimensions.body),`horizontal overflow at ${width}px`).toBeLessThanOrEqual(dimensions.viewport+1);
  }
 });
+
+test('capture visual review evidence for all product routes',async({page},testInfo)=>{
+ const out=path.resolve(__dirname,'../visual-evidence',testInfo.project.name);
+ fs.mkdirSync(out,{recursive:true});
+ await page.goto('/index.html');
+ await page.screenshot({path:path.join(out,'00-homepage.png'),fullPage:true,animations:'disabled'});
+ await page.goto('/ai-first-solutions.html');
+ await page.getByRole('button',{name:'EN',exact:true}).click();
+ await page.screenshot({path:path.join(out,'01-solutions-overview.png'),fullPage:true,animations:'disabled'});
+ for(let i=0;i<products.length;i++){
+  const p=products[i];
+  await page.goto('/ai-first-solutions.html#'+p.id);
+  await expect(page.locator('.solution h2')).toHaveText(p.en);
+  await page.locator('.solution img').evaluate(el=>el.decode());
+  await page.screenshot({path:path.join(out,String(i+2).padStart(2,'0')+'-'+p.id+'.png'),fullPage:true,animations:'disabled'});
+ }
+});
