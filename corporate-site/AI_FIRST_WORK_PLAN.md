@@ -15,7 +15,7 @@ Status: Draft for owner review. Branch: website/ai-first-commercial-preview. No 
 - [x] 03. Hotel Wholesale: EN/TR commercial draft and product-specific SVG concept created (products/01-hotel-wholesale.md and products/hotel-wholesale-ai-flow.svg); live feature verification and website integration remain in tasks 18–20.
 - [x] 04. Hotel Contracting: bilingual editorial draft and original AI workflow SVG added (products/02-hotel-contracting.md, products/hotel-contracting-ai-flow.svg); product verification and website integration remain pending under tasks 18–20.
 - [x] 05. DMC Management: EN/TR editorial draft and custom AI workflow SVG created (products/03-dmc-management.md and products/dmc-management-ai-flow.svg); live feature verification and site integration remain tasks 18–20.
-- [ ] 06. B2B Marketplace: same structure; no supplier-identity or proprietary-pricing exposure.
+- [x] 06. B2B Marketplace: bilingual copy and original workflow SVG drafted (products/04-b2b-marketplace.md, products/b2b-marketplace-ai-flow.svg); capability verification and website integration remain tasks 18–20.
 - [ ] 07. Global Distribution: same structure; avoid unverified coverage metrics.
 - [ ] 08. Flight & Charter: same structure.
 - [ ] 09. Transfer Services: same structure.
