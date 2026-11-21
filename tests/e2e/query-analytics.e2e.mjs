@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const web = fileURLToPath(new URL("../../web", import.meta.url));
+const screenshots = fileURLToPath(new URL("./screenshots/query-analytics-log1b/", import.meta.url));
 const origin = "http://query-analytics.test";
 const ownHotel = "f062fd87-ca80-4ef4-acdc-6c83943de091";
 const otherHotel = "ec690a80-001c-402e-a89e-22efd2e73b23";
@@ -154,6 +155,11 @@ for (const width of [1440, 390]) {
         await page.getByRole("tab", { name, exact: true }).click();
         await rowFor(page, rowValue).waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, name);
+        if (process.env.QUERY_ANALYTICS_SCREENSHOTS === "1") {
+          await mkdir(screenshots, { recursive: true });
+          const report = name.toLowerCase().replaceAll(" ", "-");
+          await page.screenshot({ path: resolve(screenshots, `${width}-${theme}-${report}.png`), fullPage: true });
+        }
       }
     });
   }

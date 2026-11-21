@@ -15,6 +15,7 @@ import { reports, integrations } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
+import { queryAnalyticsPath, renderQueryAnalytics } from "./query-analytics.js";
 import { finance } from "./finance.js";
 const applyLoginTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
@@ -159,6 +160,7 @@ const dmcRouteModules = {
   reports: "reports",
 };
 let dmcModules = {};
+let dmcAnalyticsAccess = false;
 let canLoadProducts = false;
 let page = "",
   bookingRows = [],
@@ -500,6 +502,7 @@ departmentTrigger.addEventListener("click", () => {
 
 async function showAuthenticatedApp() {
   dmcModules = {};
+  dmcAnalyticsAccess = false;
   canLoadProducts = false;
   if (isAgency()) {
     try {
@@ -525,7 +528,19 @@ async function showAuthenticatedApp() {
   }
   setAuth(true);
   void refreshAgentCapabilities();
+  if (isDmc() && new URLSearchParams(location.search).get("page") !== "query-analytics") {
+    const user = session.user;
+    void api(queryAnalyticsPath("dmc")).then(({ items }) => {
+      if (session.user === user && page !== "query-analytics" && Array.isArray(items))
+        setDmcAnalyticsAccess(true);
+    }, () => {});
+  }
   return openLocation();
+}
+function setDmcAnalyticsAccess(allowed) {
+  if (dmcAnalyticsAccess === allowed) return;
+  dmcAnalyticsAccess = allowed;
+  nav();
 }
 function setAuth(ok) {
   document.body.classList.toggle("department-session", !!ok && departments().length > 0);
@@ -547,11 +562,12 @@ function setAuth(ok) {
 const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
 const isDmc = () => session.user?.role === "master_agency";
+const isSystemAdmin = () => session.user?.role === "system_admin";
 const departments = () => {
   if (isOperator()) {
-    if (session.user.role !== "system_admin") return operatorDepartments;
+    if (!isSystemAdmin()) return operatorDepartments;
     return operatorDepartments.map((department) =>
-      department[0] === "reports" ? [...department, ["reports", "query-log"]] : department,
+      department[0] === "reports" ? [...department, ["reports", "query-log", "query-analytics"]] : department,
     );
   }
   if (isAgency()) {
@@ -563,7 +579,10 @@ const departments = () => {
       return !module || dmcModules[module] === true;
     };
     return dmcDepartments
-      .map(([id, label, routes]) => [id, label, routes?.filter(enabled)])
+      .map(([id, label, routes]) => {
+        if (id === "reports" && dmcAnalyticsAccess) routes = ["reports", "query-analytics"];
+        return [id, label, routes?.filter(enabled)];
+      })
       .filter(([id, , routes]) => routes ? routes.length > 0 : enabled(id));
   }
   return [];
@@ -575,6 +594,7 @@ function adminNav() {
     extra.push(
       ["platform-settings", "Şirket bilgileri"],
       ["query-log", "Sorgu kayıtları"],
+      ["query-analytics", "Sorgu analizi"],
       ["integrations", "Entegrasyonlar"],
     );
   if (isOperator())
@@ -587,6 +607,7 @@ function adminNav() {
       ["dmc-subagencies", "Alt acentelerim"],
       ["dmc-approvals", "Kredi onayları"],
     );
+  if (isDmc() && dmcAnalyticsAccess) extra.push(["query-analytics", "Sorgu analizi"]);
   return [...navAdmin.slice(0, 7), ...extra, ...navAdmin.slice(7)];
 }
 function navigation() {
@@ -616,7 +637,8 @@ function openLocation() {
     ? groups.some(([id, , routes]) => routes ? routes.includes(route) : id === route)
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
-  if (!allowed || (detail && !recordId)) return go(start, "replaceState");
+  const dmcAnalyticsLink = isDmc() && route === "query-analytics";
+  if ((!allowed && !dmcAnalyticsLink) || (detail && !recordId)) return go(start, "replaceState");
   return go(requested, "replaceState", recordId);
 }
 function navLabel(id, fallback) {
@@ -723,6 +745,12 @@ async function go(route, historyMethod = "pushState", recordId = null) {
       });
     if (id === "query-log" && session.user?.role === "system_admin")
       return await renderQueryLog({ root: view(), el, node, btn, api });
+    if (id === "query-analytics" && (isSystemAdmin() || isDmc()))
+      return await renderQueryAnalytics({
+        root: view(), el, node, api,
+        scope: isDmc() ? "dmc" : "admin",
+        onAccess: isDmc() ? setDmcAnalyticsAccess : () => {},
+      });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
     if (id === "dmc-subagencies")
