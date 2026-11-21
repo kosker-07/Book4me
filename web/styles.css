@@ -408,3 +408,14 @@ body.department-session .b4b-nav-link{display:none}
 .query-log-checkbox{flex-direction:row;align-items:center}
 .query-log-checkbox input{width:1rem;min-height:1rem;accent-color:var(--red)}
 .query-log-table th,.query-log-table td{text-align:start;white-space:nowrap}
+
+.sidebar .nav-department .nav-crm-label{display:block;padding:8px 30px 2px;color:var(--muted);font-size:.8125rem;font-weight:600}
+.crm-reminders-toolbar{margin-block-end:16px}
+.crm-reminders-table{table-layout:fixed}
+.crm-reminders-table th,.crm-reminders-table td{text-align:start;overflow-wrap:anywhere}
+.crm-reminders-actions{display:flex;flex-wrap:wrap;gap:6px}
+.crm-reminders-table button{max-width:100%;overflow-wrap:anywhere}
+@media(max-width:600px){
+  .crm-reminders-table th,.crm-reminders-table td{padding:6px 4px;font-size:.8125rem}
+  .crm-reminders-table button{padding:7px 5px;min-height:36px}
+}

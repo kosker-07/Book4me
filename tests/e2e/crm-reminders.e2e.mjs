@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const web = fileURLToPath(new URL("../../web", import.meta.url));
+const screenshots = new URL("./screenshots/crm-reminders-crm3/", import.meta.url);
 const origin = "http://crm-reminders.test";
 const endpoint = "/api/crm/reminder-rules";
 const operatorId = "093f4a26-ce4d-4be5-b6cf-68fa7382f741";
@@ -206,6 +207,24 @@ test("a 409 response explains that the selected trigger already has a rule", asy
   await expectDays(table.getByRole("row", { name: /Contract ending/i }), 30);
 });
 
+test("a 404 while editing refreshes the list and closes the stale form", async (t) => {
+  const { page } = await openApp(t);
+  const table = await openReminders(page);
+  const row = table.getByRole("row", { name: /Contract ending/i });
+  await expectDays(row, 30);
+  await row.getByRole("button", { name: /edit/i }).click();
+
+  // Simulate another client deleting the rule after the edit form opened.
+  await page.evaluate((url) => fetch(url, { method: "DELETE" }), endpoint + "/" + operatorId);
+  const fields = form(page);
+  await fields.days.fill("31");
+  const response = await expectWrite(page, "PUT", "/" + operatorId, () => fields.save.click());
+  assert.equal(response.status(), 404);
+  await page.getByText("No reminder rules.").waitFor();
+  await fields.save.waitFor({ state: "hidden" });
+  await table.waitFor({ state: "detached" });
+});
+
 for (const width of [1440, 390]) {
   for (const theme of ["light", "dark"]) {
     test("reminder rules fit " + width + "px in " + theme + " mode", async (t) => {
@@ -214,6 +233,10 @@ for (const width of [1440, 390]) {
       await expectDays(table.getByRole("row", { name: /Contract ending/i }), 30);
       assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      if (process.env.CRM_REMINDER_SCREENSHOTS === "1") {
+        await mkdir(screenshots, { recursive: true });
+        await page.screenshot({ path: fileURLToPath(new URL(width + "-" + theme + ".png", screenshots)) });
+      }
     });
   }
 }
