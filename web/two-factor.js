@@ -50,7 +50,7 @@ export async function openTwoFactor({ loginChallenge, onClose, onVerified }) {
   let recovering = false;
   dialog.querySelector("h2").textContent = t("totp.title");
   qr.setAttribute("aria-label", t("totp.qr"));
-  for (const name of ["scan", "manual", "verify", "saved", "cancel"]) text(name);
+  for (const name of ["scan", "manual", "verify", "saved", "copy", "download", "cancel"]) text(name);
   text("recovery-help", "recoveryHelp");
 
   const close = () => {
@@ -153,6 +153,24 @@ export async function openTwoFactor({ loginChallenge, onClose, onVerified }) {
       item.append(value);
       part("codes").append(item);
     }
+    const error = part("error");
+    part("copy").onclick = async () => {
+      error.textContent = "";
+      try {
+        await navigator.clipboard.writeText(codes.join("\n") + "\n");
+      } catch {
+        error.textContent = t("totp.copyFailed");
+      }
+    };
+    part("download").onclick = () => {
+      const file = new Blob([codes.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "recovery-codes.txt";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    };
     part("saved").onclick = finish;
     part("saved").focus();
   };
