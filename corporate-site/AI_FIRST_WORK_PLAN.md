@@ -30,8 +30,8 @@ Status: Draft for owner review. Branch: website/ai-first-commercial-preview. No 
 - [x] 18. Implemented an isolated AI-first solutions hub (corporate-site/ai-first-solutions.html) with five categories, 15 hash-routed bilingual product detail views, EN/TR switch, preserved B2B Login and Contact Us links; linked hub from the existing homepage menu. Source-based integration only: browser/accessibility/regression validation remains task 20; visual polish and performance task 19. No deploy.
 - [x] 19. Integrated all 15 differentiated SVG concepts into their respective AI-first detail routes; verified each asset exists and contains SVG title/description. Improved narrow-screen header/layout and responsive 16:9 image presentation; optimized rendering to mount only the active detail view and load only its SVG. Source-level implementation complete; browser/device performance measurements and visual QA remain task 20. No deploy.
 - [ ] 20. QA: bilingual completeness, broken links, responsive layout, accessibility, factual/AI-status review and existing site regression.
-- [ ] 21. Generate final full-site visual review PDF (home page, 15 detail pages, desktop/mobile examples) for owner approval.
-- [ ] 22. Prepare review PR with screenshots and test evidence; do not merge/deploy without owner approval.
+- [x] 21. Generated owner visual-review PDF from verified GitHub Actions #23 screenshots (homepage, overview, 15 detail pages; desktop/mobile first-screen comparisons). Full-page originals retained in artifact 14714377753. Owner approved visual direction in chat; no merge/deploy.
+- [x] 22. Review PR #374 is open as DRAFT with screenshot artifact 14714377753 and passing source/browser CI run 44923268834; no merge/deploy. Factual claim sign-off and performance metrics remain open under task 20.
 
 ## Detail-page acceptance criteria
 Each page: hero headline; what it does; audience; commercial benefits; a realistic use case; 'You Lead' human decisions; 'AI Operates' assisted/automated workflows with accurate status labels; related solutions; contact CTA; EN/TR parity; relevant visual.
