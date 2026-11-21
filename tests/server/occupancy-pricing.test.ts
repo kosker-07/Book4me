@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseOccupancyKey, priceForOccupancy } from "../../server/occupancy-pricing";
+import { parseOccupancyKey, priceForOccupancy, combinationPrices } from "../../server/occupancy-pricing";
 import { priceCandidate } from "../../server/pricing";
 
 const crystal = { pp_dbl: 60, dbl: 120, sgl: 90, dbl_exb: 162, child_1_adl_1_chd_2_11_99: 90, child_1_adl_2_chd_2_11_99: 120, child_2_adl_1_chd_2_11_99: 120, child_2_adl_2_chd_2_11_99: 150 };
@@ -35,4 +35,20 @@ test("O3 per-room nets: the night's sell price covers all rooms and is not multi
   assert.equal(byRoom.totalMinor, 46200);
   const classic = priceCandidate({ ...base, nights: [{ date: "2027-01-01", netPrice: "120" }] }, o, "a", "b", 2, new Map());
   assert.equal(classic.totalMinor, 26400, "classic plans still multiply by rooms");
+});
+
+test("O4 combination prices: base × coefficient in minor units, half-up, unknown keys listed", () => {
+  const r = combinationPrices(1999, { dbl: 1, sgl: 0.5, pax3: 1.5 }, 2);
+  assert.deepEqual(r.prices, { dbl: 19.99, sgl: 10, pax3: 29.99 }, "999.5 and 2998.5 minor round half-up");
+  assert.deepEqual(r.unknown, []);
+  const bad = combinationPrices(1999, { dbl: 1, room: 2, pp_dbl: 3 }, 2);
+  assert.deepEqual(bad.unknown, ["room", "pp_dbl"], "labels the pricing table cannot express are refused");
+  assert.deepEqual(bad.prices, { dbl: 19.99 }, "valid keys still priced");
+});
+
+test("O5 combination prices follow the currency's own digits", () => {
+  // JPY has 0 decimals: ¥1999 × 0.5 = ¥999.5 → ¥1000, never 10.00.
+  assert.deepEqual(combinationPrices(1999, { dbl: 1, sgl: 0.5 }, 0).prices, { dbl: 1999, sgl: 1000 });
+  // KWD has 3 decimals: 1.999 × 1.5 = 2.9985 → 2.999.
+  assert.deepEqual(combinationPrices(1999, { dbl: 1, pax3: 1.5 }, 3).prices, { dbl: 1.999, pax3: 2.999 });
 });

@@ -72,8 +72,24 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Install PDF text parser (npm only, pinned)
-        run: npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
+      - name: Install PDF text parser (npm only, pinned, retried)
+        shell: bash
+        # EINTEGRITY means a corrupt tarball in the npm cache: clear it and retry instead of failing the job
+        # on the first attempt. A run that fails every attempt still fails the step.
+        run: |
+          for attempt in 1 2 3; do
+            if npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38; then
+              exit 0
+            fi
+            echo "::warning::pdfjs-dist install failed (attempt $attempt); clearing the npm cache and retrying"
+            npm cache clean --force || true
+          done
+          echo "::error::pdfjs-dist install failed after 3 attempts"
+          exit 1
+      # CI-6 (owner order v2 §6): mutation jobs are nightly-only now, so their contract tests must run
+      # with the fast PR checks instead of inside mutation-plan.
+      - name: CI policy contracts (tests/ci, no database)
+        run: node --test --test-reporter=spec "tests/ci/*.test.mjs"
       - name: Apply migrations to a clean database (migration runner)
         run: npm run db:migrate
       - name: Second runner pass must apply nothing
@@ -112,10 +128,20 @@ jobs:
         run: |
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
           SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh
-          if DRILL_TAMPER_SQL="UPDATE bookings SET total = total + 1" SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh; then
+          # The tampered run must fail AND must fail because the comparison saw a difference. A drill that
+          # crashes for any other reason must not count as a passing self-test. Its output is prefixed so a
+          # green run never shows a bare "RESTORE DRILL FAILED" line (CI-7).
+          SELFTEST_LOG="$RUNNER_TEMP/restore-drill-selftest.log"
+          rc=0
+          DRILL_TAMPER_SQL="UPDATE bookings SET total = total + 1" SOURCE_URL="$BASE/bed4book_upgrade" ADMIN_URL="$BASE/bed4book_test" infra/scripts/backup-restore-drill.sh > "$SELFTEST_LOG" 2>&1 || rc=$?
+          sed 's/^/[self-test, expected failure] /' "$SELFTEST_LOG"
+          if [[ "$rc" -eq 0 ]]; then
             echo "Self-test failed: a tampered restore was not detected"; exit 1
           fi
-          echo "Self-test passed: tampered restore detected"
+          if ! grep -q "RESTORE DRILL FAILED: restored copy differs" "$SELFTEST_LOG"; then
+            echo "Self-test failed: the drill exited $rc without reporting that the restored copy differs"; exit 1
+          fi
+          echo "Self-test passed: tampered restore detected (exit $rc)"
       - run: npm run build:server
       - name: Compiled server smoke test (dist build, fonts bundled, /ready)
         run: |
@@ -177,6 +203,9 @@ jobs:
 
   mutation-plan:
     timeout-minutes: 35
+    # CI-6 (owner order v2 §6): the plan only feeds the mutation job, so it follows the same event gate.
+    # PRs without the `mutation` label skip it; the contract tests now run in the server job.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation'))
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
@@ -257,8 +286,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Install PDF text parser (npm only, pinned)
-        run: npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38
+      - name: Install PDF text parser (npm only, pinned, retried)
+        shell: bash
+        # EINTEGRITY means a corrupt tarball in the npm cache: clear it and retry instead of failing the job
+        # on the first attempt. A run that fails every attempt still fails the step.
+        run: |
+          for attempt in 1 2 3; do
+            if npm install --no-save --no-audit --no-fund pdfjs-dist@4.10.38; then
+              exit 0
+            fi
+            echo "::warning::pdfjs-dist install failed (attempt $attempt); clearing the npm cache and retrying"
+            npm cache clean --force || true
+          done
+          echo "::error::pdfjs-dist install failed after 3 attempts"
+          exit 1
       - name: Mutation shard ${{ matrix.shard.index }} (baseline first, mutation table, no duplicate final run)
         env:
           MUTATION_ONLY: ${{ matrix.shard.only }}
@@ -290,3 +331,84 @@ jobs:
             test "${{ needs.mutation.result }}" = "success"
           fi
           echo "mutation-final PASS (no redundant full test suite)"
+
+  nightly-alert:
+    # CI-6 (owner order v2 §6): a red nightly is seen by nobody today. This job opens or updates ONE
+    # issue "NIGHTLY RED — mutation" and posts the same summary on #60; a green nightly closes it.
+    # It never runs on push or on pull_request, labelled or not.
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    needs: [server, mutation-plan, mutation, mutation-final]
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - name: Nightly red/green report (NIGHTLY RED issue + #60)
+        uses: actions/github-script@v7
+        env:
+          TRACKING_ISSUE: "60"
+          SERVER_RESULT: ${{ needs.server.result }}
+          PLAN_RESULT: ${{ needs.mutation-plan.result }}
+          SELECTED: ${{ needs.mutation-plan.outputs.count }}
+          MUTATION_RESULT: ${{ needs.mutation.result }}
+          FINAL_RESULT: ${{ needs.mutation-final.result }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const title = "NIGHTLY RED — mutation";
+            const results = {
+              server: process.env.SERVER_RESULT,
+              plan: process.env.PLAN_RESULT,
+              mutation: process.env.MUTATION_RESULT,
+              final: process.env.FINAL_RESULT,
+            };
+            const red = Object.values(results).some(result => result === "failure" || result === "cancelled");
+
+            // An escaped mutation (KAÇTI) fails its shard, so a red run already covers it. The log scan
+            // below names the IDs so the issue is actionable without opening every shard log.
+            const escaped = new Set();
+            if (red) {
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+                owner, repo, run_id: context.runId, per_page: 100,
+              });
+              for (const failed of jobs.filter(item => item.conclusion === "failure")) {
+                try {
+                  const response = await github.rest.actions.downloadJobLogsForWorkflowRun({ owner, repo, job_id: failed.id });
+                  const log = typeof response.data === "string" ? response.data : Buffer.from(response.data).toString("utf8");
+                  for (const line of log.split("\n")) {
+                    if (!line.includes("KAÇTI")) continue;
+                    const match = /\|\s*(M\d+)\s*\|/.exec(line);
+                    if (match) escaped.add(match[1]);
+                  }
+                } catch (error) {
+                  core.warning(`shard log unavailable (job ${failed.id}): ${error.message}`);
+                }
+              }
+            }
+
+            const summary = [
+              `Run: ${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+              `Base sha: ${context.sha}`,
+              `Event: ${context.eventName}`,
+              `Jobs: ${Object.entries(results).map(([name, result]) => `${name}=${result}`).join(" ")}`,
+              `Selected mutation IDs: ${process.env.SELECTED || "0"}`,
+              `Escaped (KAÇTI): ${escaped.size ? [...escaped].sort().join(", ") : "none"}`,
+            ].join("\n");
+
+            const { data: open } = await github.rest.issues.listForRepo({ owner, repo, state: "open", per_page: 100 });
+            const existing = open.find(issue => issue.title === title);
+            if (red) {
+              if (existing) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body: summary });
+              } else {
+                await github.rest.issues.create({ owner, repo, title, body: summary });
+              }
+              await github.rest.issues.createComment({ owner, repo, issue_number: Number(process.env.TRACKING_ISSUE), body: `**${title}**\n\n${summary}` });
+            } else if (existing) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body: `Green nightly — closing.\n\n${summary}` });
+              await github.rest.issues.update({ owner, repo, issue_number: existing.number, state: "closed" });
+              await github.rest.issues.createComment({ owner, repo, issue_number: Number(process.env.TRACKING_ISSUE), body: `**${title}** green — closed.\n\n${summary}` });
+            } else {
+              core.notice("Nightly green and no open NIGHTLY RED issue.");
+            }

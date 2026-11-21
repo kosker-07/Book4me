@@ -12,6 +12,7 @@ import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
+import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
 import { passwordResetRouter } from "./password-reset-routes";
@@ -31,6 +32,9 @@ import { startMailWorker } from "./mail/worker";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
 import { onboardingRouter } from "./onboarding-routes";
+import { hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
+import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
+import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
@@ -115,10 +119,14 @@ app.post("/api/auth/login", async (req, res, next) => {
     if (loginThrottled({ accountAndIp: recent.account_and_ip, ip: recent.ip, account: recent.account }))
       return res.status(429).json({ error: "TOO_MANY_LOGIN_ATTEMPTS" });
     const user = (await pool.query(
-      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, u.totp_enabled, u.force_password_change, a.active AS agency_active
-         FROM users u LEFT JOIN agencies a ON a.id = u.agency_id WHERE lower(u.email) = $1 LIMIT 1`, [email])).rows[0];
+      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, u.totp_enabled, u.force_password_change,
+              a.active AS agency_active, p.active AS parent_agency_active
+         FROM users u LEFT JOIN agencies a ON a.id = u.agency_id
+         LEFT JOIN agencies p ON p.id = a.parent_agency_id WHERE lower(u.email) = $1 LIMIT 1`, [email])).rows[0];
     const passwordOk = verifyPassword(password, user ? user.password_hash : DUMMY_HASH);
-    const allowed = !!user && passwordOk && user.active && (!user.agency_id || user.agency_active);
+    // A sub-agency user is gated by its own agency and by its parent DMC (S1-046: a suspended DMC locks out its children).
+    const allowed = !!user && passwordOk && user.active
+      && (!user.agency_id || (user.agency_active && user.parent_agency_active !== false));
     await pool.query("INSERT INTO login_attempts(email_lower, ip, success) VALUES ($1,$2,$3)", [email, ip, allowed]);
     if (!allowed) return res.status(401).json({ error: "INVALID_CREDENTIALS" });
     // A 2FA-gated login is not complete until the second factor passes: audit the password step only.
@@ -185,6 +193,7 @@ app.use(passwordResetRouter);
 app.use(supportRouter);
 app.use(totpRouter);
 app.use(auditReadRouter);
+app.use(queryLogRouter);
 app.use(adminRouter);
 app.use(contractRouter);
 app.use(contractImportRouter);
@@ -197,6 +206,8 @@ app.use(reportRouter);
 app.use(mailRouter);
 app.use(ownerAssistantRouter);
 app.use(onboardingRouter);
+app.use(hotelbedsSmokeRouter);
+app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
@@ -326,7 +337,24 @@ async function activeCurrency(db: { query: PoolClient["query"] }, code: string) 
   return row ? { code: String(row.code).trim(), minorUnits: Number(row.minor_units) } : null;
 }
 
+type ShownPrice = { minor: number; digits: number; currency: string; eurPerUnit: string };
+/** Min/max of the prices actually shown to the buyer. Mixed currencies are compared in EUR. */
+function shownPriceRange(shown: ShownPrice[]): { min: string | null; max: string | null; currency: string | null } {
+  if (!shown.length) return { min: null, max: null, currency: null };
+  const currencies = new Set(shown.map(s => s.currency));
+  if (currencies.size === 1)
+    return { min: formatMinor(Math.min(...shown.map(s => s.minor)), shown[0]!.digits),
+             max: formatMinor(Math.max(...shown.map(s => s.minor)), shown[0]!.digits), currency: shown[0]!.currency };
+  const eur = shown.map(s => convertMinor(s.minor, s.digits, s.eurPerUnit, 2, 1));
+  return { min: formatMinor(Math.min(...eur), 2), max: formatMinor(Math.max(...eur), 2), currency: "EUR" };
+}
+
 app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+  const logId = randomUUID();
+  const logStartedAt = performance.now();
+  const logActorKind = actorKindOf(req.auth!.role);
+  const logAgencyId = req.auth!.agencyId ?? null;
+  let logStay: { checkIn: string; checkOut: string; rooms: number; adults: number; children: number } | null = null;
   try {
     const errors: FieldErrors = {};
     const stay = validateStay(req.body, errors);
@@ -334,6 +362,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     if (nat.missing) return res.status(400).json({ error: "NATIONALITY_REQUIRED" });
     if (!stay || !nat.nationalities) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
     const nationalities = nat.nationalities;
+    logStay = { checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms, adults: stay.adults, children: stay.children };
     const agencyId = req.auth!.agencyId!;
     const occupancy = { adults: stay.adults, children: stay.children, childAges: stay.childAges };
     const requestedPayment = req.body?.paymentCurrency;
@@ -400,10 +429,12 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     const start = (page - 1) * limit;
     const serializationStart = performance.now();
     let signingMs = 0;
+    const shown: ShownPrice[] = [];
     const results = filteredWinners.slice(start, start + limit).map(w => {
       const row = byRatePlan.get(w.ratePlanId)!, digits = row.minor_units, contractFx = fx.get(w.currency)!;
       const pay = payment ?? { code: w.currency, minorUnits: digits };
       const payFx = fx.get(pay.code)!;
+      shown.push({ minor: w.totalMinor, digits, currency: w.currency, eurPerUnit: contractFx.eurPerUnit });
       const paymentAmountMinor = pay.code === w.currency ? w.totalMinor
         : convertMinor(w.totalMinor, digits, contractFx.eurPerUnit, pay.minorUnits, payFx.eurPerUnit);
       const matches = eligibilityOf.get(w.ratePlanId)!.matches;
@@ -412,7 +443,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
           agencyId, ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
           ruleIds: matches.map(m => m.ruleId), totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
-          paymentFxRateId: payFx.historyId
+          paymentFxRateId: payFx.historyId, searchId: logId
         }, sessionSecret());
       signingMs += performance.now() - signStart;
       return {
@@ -435,8 +466,27 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     timings.json = performance.now() - serializationStart - signingMs;
     timings.total = performance.now() - profileStart;
     if (profile) console.info("SEARCH_PROFILE", JSON.stringify({ ...timings, candidates: rows.length, winnerCount: winners.length, returned: results.length }));
+    const priceRange = shownPriceRange(shown);
+    recordQueryLog({
+      id: logId, actorKind: logActorKind, agencyId: logAgencyId,
+      checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms, adults: stay.adults, children: stay.children,
+      nationalities, resultCount: filteredWinners.length, zeroResult: filteredWinners.length === 0,
+      minSellPrice: priceRange.min, maxSellPrice: priceRange.max, sellCurrency: priceRange.currency,
+      durationMs: Math.round(performance.now() - logStartedAt), errorCode: null
+    });
     res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });
-  } catch (error) { next(error); }
+  } catch (error) {
+    recordQueryLog({
+      id: logId, actorKind: logActorKind, agencyId: logAgencyId,
+      checkIn: logStay?.checkIn ?? null, checkOut: logStay?.checkOut ?? null,
+      rooms: logStay?.rooms ?? null, adults: logStay?.adults ?? null, children: logStay?.children ?? null,
+      nationalities: [], resultCount: 0, zeroResult: false,
+      minSellPrice: null, maxSellPrice: null, sellCurrency: null,
+      durationMs: Math.round(performance.now() - logStartedAt),
+      errorCode: (error as any)?.status ? String((error as any).message) : "INTERNAL_ERROR"
+    });
+    next(error);
+  }
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -725,6 +775,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       return { status: 201, body: response };
     }, agencyId);
     res.status(result.status).json(result.body);
+    if (q.searchId) linkQueryLogBooking(q.searchId, result.body.id);
   } catch (error) { next(error); }
 });
 
@@ -889,6 +940,27 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
   return { ...b, nights, history, guests, priceSnapshot: snapshot };
 }
 
+// Read only after the existing booking scope check succeeds.
+async function bookingPayments(bookingId: string, req: AuthedRequest) {
+  const { role, agencyId } = req.auth!;
+  const platform = isPlatformWide(role);
+  const result = await pool.query(
+    `SELECT e.posted_at AS date, e.kind AS type, e.currency, e.reverses_id IS NOT NULL AS reversal,
+            round(sum(CASE
+              WHEN NOT $2::boolean THEN l.debit - l.credit
+              WHEN e.kind = 'reversal' THEN -l.credit
+              ELSE l.debit END) * power(10::numeric, cur.minor_units))::float8 AS "amountMinor"
+       FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+       JOIN currencies cur ON cur.code = e.currency
+      WHERE e.booking_id = $1 AND (
+        ($2::boolean AND e.book_owner_id IS NULL) OR
+        (NOT $2::boolean AND l.party_agency_id = $3::uuid)
+      )
+      GROUP BY e.id, cur.minor_units
+      ORDER BY e.posted_at, e.kind, e.id`, [bookingId, platform, agencyId]);
+  return result.rows;
+}
+
 // Agency-facing booking detail. The seller's legal name never leaves the platform. On a marketplace sale (the
 // hotel belongs to another DMC than the viewer's) the contract code and name are the seller's own labels and are
 // withheld too, so nothing identifies the seller DMC. Hierarchy columns are internal and never returned.
@@ -927,7 +999,7 @@ app.get("/api/agency/bookings/:id", authenticate, roles("sub_agency"), requireAg
   try {
     const detail = await bookingDetail(uuidParam(req, "BOOKING_NOT_FOUND"), "b.agency_id = $2", [req.auth!.agencyId]);
     if (!detail) return res.status(404).json({ error: "BOOKING_NOT_FOUND" });
-    res.json(await visibleBooking(detail, req));
+    res.json({ ...await visibleBooking(detail, req), payments: await bookingPayments(detail.id, req) });
   } catch (error) { next(error); }
 });
 
@@ -974,7 +1046,7 @@ app.get("/api/backoffice/bookings/:id", ...backoffice, async (req: AuthedRequest
     const scope = backofficeScope(req);
     const detail = await bookingDetail(uuidParam(req, "BOOKING_NOT_FOUND"), withParamIndex(scope.sql, 2), scope.params);
     if (!detail) return res.status(404).json({ error: "BOOKING_NOT_FOUND" });
-    res.json(await visibleBooking(detail, req));
+    res.json({ ...await visibleBooking(detail, req), payments: await bookingPayments(detail.id, req) });
   } catch (error) { next(error); }
 });
 
@@ -1278,6 +1350,7 @@ if (require.main === module) {
     startOwnerDigestWorker();
     startAiWorker();
     startReminderWorker(pool);
+    startHotelbedsTestBookingWorker();
   });
 }
 export default app;
