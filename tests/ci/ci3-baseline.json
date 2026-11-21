@@ -1332,6 +1332,23 @@
   ]
  },
  {
+  "id": "M86",
+  "what": "Special-offer input validation accepts 101 percent",
+  "expect": [
+   "S1-021-SPO1"
+  ],
+  "tests": [
+   "tests/server/special-offers.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "const MAX_SPECIAL_OFFER_PERCENT = 100;",
+    "const MAX_SPECIAL_OFFER_PERCENT = 101;"
+   ]
+  ]
+ },
+ {
   "id": "M87",
   "what": "Content sync drops the incremental lastUpdateTime cursor: every run asks for the full catalogue, so the second run no longer requests only updates",
   "expect": [
