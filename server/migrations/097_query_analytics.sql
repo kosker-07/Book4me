@@ -1,5 +1,5 @@
 -- LOG1b (S4.6, S4-018, spec S4.6 "Saklama"): query analytics.
--- Reservation: migration 094 / mutation M96.
+-- Reservation: migration 097 / mutation M99.
 -- 1) Per-DMC paid add-on flag (flag only, no billing here; the operator sets it).
 -- 2) Permanent daily summaries, filled by the daily maintenance job from query_log (LOG1a, 093).
 --    Raw query_log rows stay 90 days; the summary rows stay forever.

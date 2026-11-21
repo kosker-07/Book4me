@@ -2,7 +2,7 @@
 //   GET /api/dmc/query-analytics/demand|/lost-demand|/look-to-book?from&to
 //     -> 403 ADDON_REQUIRED when the DMC add-on flag is off, own-agency rows only when it is on.
 //   GET /api/admin/query-analytics/... -> operator sees every agency and the operator rows.
-//   agencies.query_analytics_addon boolean (migration 094) carries the per-DMC flag.
+//   agencies.query_analytics_addon boolean (migration 097) carries the per-DMC flag.
 //   server/query-analytics.ts exports runQueryAnalyticsMaintenance({ now, retentionDays }) which
 //   builds permanent daily summaries and purges raw query_log rows older than 90 days.
 // Fixed fixture: demand per hotel x date, lost demand per region x date, look-to-book per agency.
@@ -32,11 +32,11 @@ async function request(method: string, path: string, token: string) {
 const tableExists = async (name: string) =>
   Boolean((await pool.query("SELECT to_regclass($1) AS t", ["public." + name])).rows[0]?.t);
 
-/** The add-on flag is the only schema knowledge these specs need; say so when 094 is missing. */
+/** The add-on flag is the only schema knowledge these specs need; say so when 097 is missing. */
 async function setAddon(agencyId: string, on: boolean) {
   const column = await pool.query(
     "SELECT 1 FROM information_schema.columns WHERE table_name='agencies' AND column_name='query_analytics_addon'");
-  if (!column.rowCount) throw new Error("migration 094 not applied: agencies.query_analytics_addon is missing");
+  if (!column.rowCount) throw new Error("migration 097 not applied: agencies.query_analytics_addon is missing");
   await pool.query("UPDATE agencies SET query_analytics_addon=$2 WHERE id=$1", [agencyId, on]);
 }
 

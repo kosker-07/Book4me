@@ -1,6 +1,6 @@
-// Mutation M96 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
+// Mutation M99 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
-  "id": "M96",
+  "id": "M99",
   "what": "Query analytics demand loses its tenant filter: a DMC reads every agency's demand and the operator rows",
   "expect": [
     "S4-018-2"
