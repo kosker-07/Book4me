@@ -6,6 +6,10 @@ on:
     paths:
       - 'corporate-site/**'
       - '.github/workflows/corporate-ai-first-qa.yml'
+  pull_request:
+    paths:
+      - 'corporate-site/**'
+      - '.github/workflows/corporate-ai-first-qa.yml'
   workflow_dispatch:
 permissions:
   contents: read
