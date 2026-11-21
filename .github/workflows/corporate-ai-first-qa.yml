@@ -1,0 +1,52 @@
+name: Corporate AI-First Preview QA
+on:
+  push:
+    branches:
+      - website/ai-first-commercial-preview
+    paths:
+      - 'corporate-site/**'
+      - '.github/workflows/corporate-ai-first-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Source checks
+        run: node corporate-site/tests/ai-first-source.test.cjs
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: corporate-site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright
+        run: |
+          npm install --no-save @playwright/test@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Start local static preview
+        run: python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/b4b-corporate-http.log 2>&1 &
+      - name: Run bilingual browser tests
+        env:
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:8765
+        run: npx playwright test tests/ai-first-browser.spec.cjs --browser chromium --workers 2 --reporter line
+      - name: Upload browser report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corporate-ai-first-browser-failures
+          path: |
+            corporate-site/test-results
+            corporate-site/playwright-report
+          if-no-files-found: ignore
