@@ -108,6 +108,8 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 @media(max-width:400px){
   .logo-link{flex:0 0 80px;max-width:22vw}
   .topbar{gap:4px;padding:0 8px}
+  .topbar > .nav{gap:4px}
+  #logout{padding-inline:8px}
   .topright{gap:4px;flex-shrink:1;min-width:0}
   .b4b-nav{gap:4px;padding:4px}
   .icon-btn{width:36px;height:36px}
@@ -415,6 +417,12 @@ body.department-session .b4b-nav-link{display:none}
 #securityMenu summary{cursor:pointer;list-style:none;white-space:nowrap}
 #securityMenu summary::-webkit-details-marker{display:none}
 #securityMenu .header-pop{width:max-content;inset-inline: auto 0}
+#securityMenu .security-icon{display:none}
+@media(max-width:480px){
+  #securityMenu summary{display:grid;place-items:center;width:36px;height:36px;padding:0}
+  #securityMenu .security-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #securityMenu .security-icon{display:inline}
+}
 #twoFactor{margin:auto;width:min(460px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;color:var(--body-text)}
 #twoFactor::backdrop{background:#0009}
 #twoFactor canvas{display:block;width:min(100%,224px);height:auto;image-rendering:pixelated}

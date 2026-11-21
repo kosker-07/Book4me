@@ -145,3 +145,55 @@ test("S1-122-UI-c: a recovery code completes sign-in", async () => {
     ]);
   });
 });
+
+for (const role of ["system_admin", "back_office", "master_agency", "sub_agency"]) {
+  test(`S1-122-UI-d: disable 2FA access for ${role}`, async () => {
+    const page = await browser.newPage({ locale: "en-US" });
+    page.setDefaultTimeout(4000);
+    const requests = [];
+    const target = { id: "fixture-target", email: "target@example.test", role: "master_agency", active: true };
+    const subAgency = { id: "fixture-sub", email: "sub@example.test", role: "sub_agency", active: true };
+    const user = { authenticated: true, role, userId: "fixture-viewer", agencyId: null, language: "en" };
+    try {
+      await page.route("**/api/**", route => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (path.endsWith("/2fa/disable")) {
+          requests.push([request.method(), path]);
+          return route.fulfill({ json: { ok: true, sessionsRevoked: true } });
+        }
+        const responses = {
+          "/api/auth/session": user,
+          "/api/me": user,
+          "/api/admin/agencies": { items: [] },
+          "/api/admin/users": { items: [target, subAgency] }
+        };
+        return route.fulfill({ json: responses[path] || {} });
+      });
+      const route = role === "master_agency" ? "dmc-subagencies" : "agencies";
+      await page.goto(base + "/app/?page=" + route);
+      await page.locator("#app").waitFor({ state: "visible" });
+      if (role === "master_agency") await page.getByTestId("dmc-sub-name").waitFor();
+      else if (role === "sub_agency") await page.getByRole("heading", { name: /search/i }).first().waitFor();
+      else await page.getByText(target.email, { exact: true }).waitFor();
+
+      const disable = page.getByRole("button", { name: "Disable 2FA", exact: true });
+      if (role !== "system_admin") {
+        assert.equal(await disable.count(), 0);
+        assert.deepEqual(requests, []);
+        return;
+      }
+
+      assert.equal(await page.getByRole("row").filter({ hasText: subAgency.email }).getByRole("button", { name: "Disable 2FA" }).count(), 0);
+      page.once("dialog", dialog => dialog.dismiss());
+      await disable.click();
+      assert.deepEqual(requests, []);
+      page.once("dialog", dialog => dialog.accept());
+      await disable.click();
+      await page.getByText(/sessions revoked/i).waitFor();
+      assert.deepEqual(requests, [["POST", "/api/admin/users/fixture-target/2fa/disable"]]);
+    } finally {
+      await page.close();
+    }
+  });
+}

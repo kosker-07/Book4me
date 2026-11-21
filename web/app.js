@@ -3412,33 +3412,54 @@ async function agencies() {
       u.active ? "Aktif" : "Pasif",
     ])
       tr.append(node("td", x));
-    tr.append(
-      el("td", {}, [
-        btn("Düzenle", () => {
-          clear();
-          view().append(
-            editor(
-              "Kullanıcı düzenle",
-              "/api/admin/users/" + u.id,
-              "PATCH",
-              [
-                choice(
-                  "Aktif",
-                  "active",
-                  [
-                    ["true", "Evet"],
-                    ["false", "Hayır"],
-                  ],
-                  String(u.active),
-                ),
-              ],
-              () => go("agencies"),
-              (raw) => ({ active: raw.active === "true" }),
-            ),
-          );
-        }),
-      ]),
-    );
+    const actions = el("td", {}, [
+      btn("Düzenle", () => {
+        clear();
+        view().append(
+          editor(
+            "Kullanıcı düzenle",
+            "/api/admin/users/" + u.id,
+            "PATCH",
+            [
+              choice(
+                "Aktif",
+                "active",
+                [
+                  ["true", "Evet"],
+                  ["false", "Hayır"],
+                ],
+                String(u.active),
+              ),
+            ],
+            () => go("agencies"),
+            (raw) => ({ active: raw.active === "true" }),
+          ),
+        );
+      }),
+    ]);
+    if (session.user.role === "system_admin" &&
+        ["system_admin", "back_office", "master_agency"].includes(u.role)) {
+      const disable = btn(t("totp.disable"), async () => {
+        if (!window.confirm(t("totp.disableConfirm") + "\n" + u.email)) return;
+        disable.disabled = true;
+        try {
+          const result = await api("/api/admin/users/" + encodeURIComponent(u.id) + "/2fa/disable", {
+            method: "POST",
+          });
+          if (result.sessionsRevoked && u.id === session.user?.id) {
+            resetSession();
+            setAuth(false);
+          }
+          message(t(result.sessionsRevoked ? "totp.sessionsRevoked" : "totp.disableFailed"));
+        } catch (error) {
+          fail(error);
+        } finally {
+          disable.disabled = false;
+        }
+      });
+      actions.append(disable);
+    }
+    tr.append(actions);
     userTable.append(tr);
   }
   userList.append(userTable);
