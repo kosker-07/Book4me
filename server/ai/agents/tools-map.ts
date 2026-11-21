@@ -4,7 +4,8 @@ import type { PlatformAgentId } from "./registry";
 import { platformTools } from "../tools/platform";
 
 /** Explicit allowlist: never expose mutation tools to the owner assistant. */
-const READ = ["getBooking","listBookings","getAgencySummary","getInboxEmail","listOpenApprovals","getDailyStats"] as const;
+const READ = ["getBooking","listBookings","getAgencySummary","getInboxEmail","listOpenApprovals","getDailyStats",
+  "listTodayBookings","listDmcCredit","listCriticalAllotment","getFinanceSummary"] as const;
 const TOOL_MAP: Record<PlatformAgentId, readonly string[]> = {
   "owner-assistant": READ,
   reservations: [...READ,"changeBookingStatus","flagBooking","draftReply"],
