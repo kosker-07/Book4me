@@ -44,7 +44,7 @@ jobs:
           npm install --no-save @playwright/test@1.56.1 @axe-core/playwright@4.11.0
           npx playwright install chromium
       - name: Start local static preview
-        run: python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/b4b-corporate-http.log 2>&1 &
+        run: nohup python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/b4b-corporate-http.log 2>&1 < /dev/null &
       - name: Wait for local preview server
         run: |
           for attempt in $(seq 1 30); do
@@ -59,7 +59,8 @@ jobs:
       - name: Run bilingual browser tests
         env:
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:8765
-        run: npx playwright test tests/ai-first-browser.spec.cjs --project desktop-chromium --project mobile-chromium --workers 2 --reporter line
+        run: npx playwright test tests/ai-first-browser.spec.cjs --project desktop-chromium --workers 1 --reporter line
+          npx playwright test tests/ai-first-browser.spec.cjs --project mobile-chromium --workers 1 --reporter line
       - name: Record browser test result
         if: always()
         run: |
