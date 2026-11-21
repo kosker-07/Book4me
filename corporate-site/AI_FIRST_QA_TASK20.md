@@ -40,3 +40,10 @@ No merge or deployment. Task 20 remains **OPEN** until browser/device tests and 
 - This run used the available JavaScript orchestration environment to execute equivalent assertions on GitHub-fetched sources. It was **not** the Node CLI test file running in CI; no CI status or browser result is implied.
 - Local Git clone attempt was blocked by unavailable GitHub DNS/network in the execution container.
 - Remaining: execute committed Node test in CI or checkout, actual browser/mobile visual/accessibility/performance/regression checks and factual approval. Task 20 stays OPEN.
+
+## Browser CI automation added
+- [x] `corporate-site/tests/ai-first-browser.spec.cjs`: 15 detail routes × EN/TR = 30 browser cases, SVG load, language switching, original logo, B2B login, JS errors, horizontal overflow; category navigation and homepage regression smoke checks.
+- [x] `corporate-site/playwright.config.cjs`: Chromium desktop and mobile device projects, failure traces/screenshots.
+- [x] `.github/workflows/corporate-ai-first-qa.yml`: isolated preview-branch push trigger, Node source test and Playwright browser jobs.
+- [ ] **GitHub Actions result unverified**. The latest commit status endpoint returned no statuses and the available workflow-run lookup returned no PR-triggered runs; that lookup does not cover all push-triggered runs. Do not infer that the jobs passed or failed.
+- [ ] Browser evidence and performance/accessibility sign-off still pending. Keep task 20 OPEN, no merge/deploy.
