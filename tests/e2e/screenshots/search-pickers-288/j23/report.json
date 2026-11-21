@@ -1,0 +1,32 @@
+[
+  {
+    "page": "login",
+    "problems": [],
+    "status": "OK"
+  },
+  {
+    "page": "booking-detail",
+    "problems": [],
+    "status": "OK"
+  },
+  {
+    "page": "dmc-subagency-list",
+    "problems": [],
+    "status": "OK"
+  },
+  {
+    "page": "search",
+    "problems": [],
+    "status": "OK"
+  },
+  {
+    "page": "search-results",
+    "problems": [],
+    "status": "OK"
+  },
+  {
+    "page": "voucher-list",
+    "problems": [],
+    "status": "OK"
+  }
+]

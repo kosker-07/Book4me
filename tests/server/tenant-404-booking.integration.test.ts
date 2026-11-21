@@ -43,7 +43,8 @@ beforeEach(async () => {
   ]) await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,$2,$3,$4)",[id,name,type,parent]);
   for (const [name,agency,role] of [
     ["a",ids.a,"master_agency"], ["b",ids.b,"master_agency"],
-    ["a1",ids.a1,"sub_agency"], ["a2",ids.a2,"sub_agency"], ["b1",ids.b1,"sub_agency"]
+    ["a1",ids.a1,"sub_agency"], ["a2",ids.a2,"sub_agency"], ["b1",ids.b1,"sub_agency"],
+    ["operator",null,"back_office"], ["admin",null,"system_admin"]
   ]) {
     const email = name + "@j16b.local";
     await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES($1,$2,$3,$4)",
@@ -73,6 +74,10 @@ beforeEach(async () => {
   assert.ok(approvedId);
   await pool.query("UPDATE bookings SET status='approved' WHERE id=$1",[approvedId]);
   // Existing voucher/proforma routes must be functional for the owner.
+  await pool.query(`INSERT INTO platform_settings(id, legal_name, address, tax_office, tax_number)
+    VALUES (1, 'Test Issuer', 'Antalya, TR', 'Antalya', '1234567890')
+    ON CONFLICT (id) DO UPDATE SET legal_name = EXCLUDED.legal_name, address = EXCLUDED.address,
+      tax_office = EXCLUDED.tax_office, tax_number = EXCLUDED.tax_number`);
   const voucher = await call("GET",`/api/agency/bookings/${approvedId}/voucher`,tokens.a1);
   assert.equal(voucher.status,200,"owner voucher");
   await pool.query("UPDATE bookings SET status='pending' WHERE id=$1",[approvedId]);
@@ -84,6 +89,7 @@ beforeEach(async () => {
 });
 const routes = [
   { method:"GET", path:"/api/agency/bookings/:id" },
+  { method:"GET", path:"/api/backoffice/bookings/:id", backoffice:true },
   { method:"POST", path:"/api/agency/bookings/:id/cancel" },
   { method:"POST", path:"/api/agency/bookings/:id/submit" },
   { method:"GET", path:"/api/agency/bookings/:id/voucher" },
@@ -92,9 +98,9 @@ const routes = [
   { method:"POST", path:"/api/dmc/credit-approvals/:id/reject", dmc:true }
 ] as const;
 for (const route of routes) test("J16 tenant 404 " + route.method + " " + route.path, {skip}, async () => {
-  const target = route.dmc ? approvalId : approvedId;
-  const ownerToken = route.dmc ? tokens.a : tokens.a1;
-  const attackers = route.dmc ? [tokens.b] : [tokens.b1,tokens.a2];
+  const target = "dmc" in route ? approvalId : approvedId;
+  const ownerToken = "dmc" in route || "backoffice" in route ? tokens.a : tokens.a1;
+  const attackers = "dmc" in route || "backoffice" in route ? [tokens.b] : [tokens.b1, tokens.a2];
   const url = (id:string) => route.path.replace(":id",id);
   for (const token of attackers) {
     const missing = await call(route.method,url(randomUUID()),token);
@@ -104,4 +110,46 @@ for (const route of routes) test("J16 tenant 404 " + route.method + " " + route.
   }
   const own = await call(route.method,url(target),ownerToken);
   assert.notEqual(own.status,404,"owner positive control must not be 404");
+});
+
+test("S1-112d and f expose only the agency charge and reversal in minor units", { skip }, async () => {
+  await pool.query("UPDATE bookings SET status='cancelled' WHERE id=$1", [approvedId]);
+  const detail = await call("GET", `/api/agency/bookings/${approvedId}`, tokens.a1);
+  assert.equal(detail.status, 200);
+  const { payments } = detail.body as { payments: Record<string, unknown>[] };
+  assert.ok(Array.isArray(payments), "booking detail includes payments");
+  assert.deepEqual(payments.map(({ type, amountMinor, currency, reversal }) => ({
+    type, amountMinor, currency, reversal,
+  })), [
+    { type: "booking", amountMinor: 22000, currency: "EUR", reversal: false },
+    { type: "reversal", amountMinor: -22000, currency: "EUR", reversal: true },
+  ]);
+  assert.doesNotMatch(JSON.stringify(payments), /supplier_agency_id|seller_legal_name/);
+  const pending = await call("GET", `/api/agency/bookings/${approvalId}`, tokens.a1);
+  assert.equal(pending.status, 200);
+  assert.deepEqual((pending.body as { payments: unknown[] }).payments, []);
+});
+
+for (const [viewer, amounts] of [
+  ["a", [-22000, 500]],
+  ["operator", [500]],
+  ["admin", [500]],
+] as const) test(`S1-112d returns only the permitted payment rows for ${viewer}`, { skip }, async () => {
+  await pool.query(
+    `WITH entry AS (
+       INSERT INTO ledger_entries(booking_id, kind, currency, description)
+       VALUES ($1, 'booking', 'EUR', 'Operator-side fixture') RETURNING id
+     )
+     INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit)
+     SELECT id, 'dmc', $2::uuid, 5, 0 FROM entry
+     UNION ALL SELECT id, 'dmc', $3::uuid, 0, 4 FROM entry
+     UNION ALL SELECT id, 'platform_revenue', NULL, 0, 1 FROM entry`,
+    [approvedId, ids.a, ids.b]);
+  const detail = await call("GET", `/api/backoffice/bookings/${approvedId}`, tokens[viewer]);
+  assert.equal(detail.status, 200, JSON.stringify(detail));
+  const { payments } = detail.body as { payments: Record<string, unknown>[] };
+  assert.deepEqual(payments.map(row => row.amountMinor), amounts);
+  for (const payment of payments) {
+    assert.deepEqual(Object.keys(payment).sort(), ["amountMinor", "currency", "date", "reversal", "type"]);
+  }
 });

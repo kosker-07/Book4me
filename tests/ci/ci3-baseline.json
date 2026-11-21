@@ -1086,8 +1086,8 @@
   "edits": [
    [
     "server/pricing.ts",
-    "  return nightlySellMinor(netMinor, { type: \"percent\", value: String(milli / 1000) }, digits) - netMinor;",
-    "  return nightlySellMinor(netMinor, { type: \"percent\", value: \"2\" }, digits) - netMinor;"
+    "export function platformFeeMinor(netMinor: number, percent: string | number, digits = 2): number {",
+    "export function platformFeeMinor(netMinor: number, percent: string | number, digits = 2): number {\n  percent = \"2\";"
    ]
   ]
  },
@@ -1353,5 +1353,57 @@
     "        keyByRatePlan.set(c.hotelId, k);"
    ]
   ]
+ },
+ {
+  "id": "M87",
+  "what": "Content sync drops the incremental lastUpdateTime cursor: every run asks for the full catalogue, so the second run no longer requests only updates",
+  "expect": [
+   "S4.5-3"
+  ],
+  "tests": [
+   "tests/server/hotelbeds-content-sync.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/hotelbeds/content-sync.ts",
+    "    if (lastUpdateTime) params.set(\"lastUpdateTime\", lastUpdateTime);",
+    "    // (mutant) M87: the incremental lastUpdateTime cursor is no longer sent"
+   ]
+  ]
  }
+,
+ {
+  "id": "M88",
+  "what": "The 24 h auto-cancel cutoff becomes 48 h: a forgotten Hotelbeds test booking stays live at the supplier for a second night",
+  "expect": [
+   "S4-050-5"
+  ],
+  "tests": [
+   "tests/server/hotelbeds-test-bookings.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/hotelbeds/test-bookings.ts",
+    "const MAX_AGE_MS = 24 * 60 * 60 * 1000;",
+    "const MAX_AGE_MS = 48 * 60 * 60 * 1000;"
+   ]
+  ]
+ },
+{
+ "id": "M95",
+ "what": "Query-log read loses its operator-only guard: a DMC or sub-agency token reads the system-wide search log",
+ "expect": [
+  "S4-017-6"
+ ],
+ "tests": [
+  "tests/server/query-log.test.ts"
+ ],
+ "edits": [
+  [
+   "server/query-log.ts",
+   "queryLogRouter.get(\"/api/admin/query-log\", authenticate, roles(\"system_admin\"), h(async (req, res) => {",
+   "queryLogRouter.get(\"/api/admin/query-log\", authenticate, h(async (req, res) => {"
+  ]
+ ]
+}
 ]

@@ -216,3 +216,207 @@ ekranını ekler. Sunucu görevlerinde ürün kodu sahibi ilgili worker'dır; bu
    kullanılacak? Demo yalnız o anki katsayıyı kullanır.
 8. **Yetki:** SPO/stop-sale/pazar yüklemesi `can load products` alt acente anahtarına bağlı mı
    (S1.3), yoksa yalnız DMC master kullanıcısına mı açık?
+
+## Step 3 — Q4–Q6 decisions + test specs
+
+Yazan: JARVIS-L2, 20 Kasım 2026. Kapsam: yalnız doküman. `server/`, `web/`, `src/`, migration değişmez.
+Her soru için: kararı veren şartname cümlesi → cevap (**KARAR VERİLDİ**) veya **OWNER QUESTION** + en küçük
+şartnameye uygun varsayılan → Given/When/Then. Şartnamede olmayan davranış yazılmaz.
+
+**Graphify çapaları artık geçersiz:** `server/grid-reader.ts` ve `server/plan.ts` bu repoda yok (20 Kas 2026).
+Gerçek çapalar her sorunun altında. `hotels.region` diye bir kolon da yok: serbest metin kolonu
+`hotels.location` (`server/migrations/001_initial.sql:26`).
+
+### Q4 — Pazar sütunu: ISO-2 ülke kodu mu, pazar grubu adı mı? (S1-021, S1-003)
+
+**Kararı veren cümleler**
+
+| # | Cümle | Kaynak |
+| --- | --- | --- |
+| A1 | `countries` — ISO 3166-1 alfa-2 (249 ülke) | `docs/NATIONALITY_PRICING_TR.md:55` |
+| A2 | `market_groups`, `market_group_members` — "Adlandırılmış ülke grupları" | `:61` |
+| A3 | `contract_nationality_rules` — "`include` / `exclude`; **hedef tek ülke ya da grup**" | `:62` |
+| A4 | Uygunluk sırası: 1 hariç tutma (her zaman kazanır), 2 tam ülke dahil etme, 3 grup dahil etme, 4 kural yok (genel pazar) | `:85-88` |
+| A5 | Excel yükleme: "geçerli satırlar yüklenir, hatalı satırlar listelenir ve **yayına çıkmaz**" (S1-151) | `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:193` |
+| A6 | "Başka DMC'nin envanteri görünmez." (S1-003) | aynı dosya `:48` |
+
+**Cevap: KARAR VERİLDİ — ikisi de desteklenir.** A3 hedefi "tek ülke ya da grup" diye iki türlü tanımlar;
+yani soru "hangisi" değil, "hücre nasıl çözümlenir" sorusudur. Çözümleme sırası A4'teki uygunluk sırasının
+aynısıdır, böylece yükleyici ile arama motoru aynı önceliği kullanır:
+
+1. Hücre (trim + büyük harf) tam bir ISO-2 koda eşitse → `country_code` (tam ülke kuralı).
+2. Değilse `market_groups.code` **veya** `market_groups.name` ile aksan/büyük-küçük harf katlamalı tam
+   eşleşme → `market_group_id` (grup kuralı).
+3. Aksi halde satır hatası: `errors[]`'e yazılır, hiçbir kural oluşmaz, satır yayına çıkmaz (A5).
+4. **Çakışma** (grup `code` bir ISO-2 koda eşit — `^[A-Z0-9_-]{1,40}$` bunu yasaklamaz,
+   `server/migrations/006_*.sql:126`): ülke kazanır. Gerekçe A4 sırası (adım 2 < adım 3). Bu bilinçli bir
+   seçimdir, hata değildir.
+
+**OWNER QUESTION (bloklamaz, en küçük varsayılan uygulanır):** tek hücrede birden çok değer (`DE,FR`).
+Şartname hücre biçimini tanımlamıyor → varsayılan: **tek hedef**. Ayırıcı içeren hücre satır hatasıdır ve
+`errors[]`'te izin verilen biçim (`ISO-2 kod veya pazar grubu adı`) yazılır. Çoklu değer desteklenmeyecek
+denirse hiçbir şey değişmez; desteklenecek denirse her değer kendi kural satırını üretir.
+
+**Şema:** değişiklik yok. A2/A3 tabloları `006`'da mevcut, `countries` 249 satırla dolu
+(CI'da `countries=249`). **Migration gerekmez.**
+
+**Bugünkü durum (çapa):** demo `MARKET` meta satırını okur ama yalnız **para birimi** çıkarır
+(`src/readers/xlparse.js:47`, `:50`); milliyet/pazar kuralı üretmez. Sunucuda yükleme gövdesi hazır satır
+alır, sütun eşlemesi yok (`server/contract-import-routes.ts:54` yalnız dosya adı başlığını okur). Yani
+sütun ne demoda ne sunucuda var.
+
+**Test spesifikasyonu (P5-T5)**
+
+- **Q4-T1 (S1-021, A1/A3)** — Given yükleme satırında `MARKET` hücresi `DE`, When satır geçerli,
+  Then `contract_nationality_rules` içinde `rule_type='include'`, `country_code='DE'`, `market_group_id IS NULL`
+  olan tek satır oluşur; `DE` milliyetiyle arama bu fiyat planını görür, `FR` milliyeti varsayılan sıraya düşer.
+- **Q4-T2 (S1-021, A3/A4)** — Given hücre tanımlı grup adı `BALKAN`, Then `market_group_id` dolu tek kural
+  oluşur; gruba üye ülke fiyatı görür, üye olmayan görmez (`server/eligibility.ts:39 evaluateNationality`
+  sırası korunur).
+- **Q4-T3 (A4 adım 4)** — Given hücre boş, Then hiçbir kural yazılmaz ve otelin varsayılan genel pazar
+  kontratı geçerli kalır (bugünkü davranış, regresyon testi).
+- **Q4-T4 (S1-151, A5)** — Given hücre ne ISO-2 kod ne tanımlı grup (`XX`), Then satır `errors[]`'te
+  listelenir, o satır için kural yazılmaz, kalan geçerli satırlar yüklenir, hatalı satır yayına çıkmaz.
+- **Q4-T5 (S1-003, A6)** — Given A ve B DMC aynı dosyayı yükler, Then her kural kendi otelinin kontratında
+  kalır (`hotels.owner_agency_id`, `001_initial.sql:24`); B, A'nın kuralını ne okur ne listeler; arama
+  sonucu çapraz sızdırmaz.
+- **Q4-T6 (çakışma)** — Given `market_groups.code = 'DE'` tanımlı **ve** hücre `DE`, Then kural tam ülke
+  olarak yazılır, gruba bağlanmaz; grup kuralı ancak adıyla (`name`) yazıldığında oluşur.
+- **Q4-T7 (varsayılan, OWNER QUESTION)** — Given hücre `DE,FR`, Then satır hata verir; test owner kararı
+  gelirse birlikte iki kurala çevrilecek şekilde tek yerden güncellenebilir olmalı.
+
+### Q5 — Konum veritabanı kapsamı (S1-020)
+
+**Not:** Görev metni bu soruyu S1-020'ye bağlıyor, ama S1-020 "DMC menüsü" testidir
+(`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:64`). Bağlayıcı konum metni arama motoru
+şartnamesindedir; aşağıdaki alıntılar oradan.
+
+**Kararı veren cümleler**
+
+| # | Cümle | Kaynak |
+| --- | --- | --- |
+| B1 | "### 3.1 Lokasyon arama — Arama motoru aşağıdaki lokasyon türlerini destekleyecek şekilde tasarlanmalıdır:" | `docs/Cloude_Book4me_Arama_Motoru_Teknik_Sartname.md:56-58` |
+| B2 | "- Ülke, şehir, bölge/ilçe ve turistik destinasyon" | `:60` |
+| B3 | Beklenen UX: autocomplete, yazım hatası toleransı, eş anlamlı/transliterasyon, çok dilli arama | `:66` |
+| B4 | Otel kaydında "Otel adı, **konum**, yıldız/kategori … girilebilmelidir" | `docs/BED4BOOK_Teknik_Sartname.md:46` |
+| B5 | Arama kartı alanı "**Bölge**/Otel" | `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:167` |
+
+**Cevap: hiyerarşi KARAR VERİLDİ, kapsam OWNER QUESTION.**
+
+- Hiyerarşi (B1/B2/B5): ülke → bölge/ilçe → şehir, turistik destinasyon dahil, aranabilir olmalı.
+  Serbest metin bunu karşılamaz; normalize edilmiş kayıt tablosu gerekir.
+- Kapsam (dünya mı yalnız Türkiye mi?) şartnamede yok → **OWNER QUESTION**. En küçük şartnameye uygun
+  varsayılan: `locations` tablosu **küreseldir** (ISO ülke listesi zaten `countries`'te), satırlar
+  **yüklemede görüldükçe** oluşur; Türkiye'ye özel seed, elle bölge listesi, harita/koordinat yok.
+  Eşleşmeyen metin **uyarı** ile serbest metin olarak yüklenir, hata değil (G5'in kendi kuralı, B4'ün
+  "konum girilebilmelidir" cümlesiyle uyumlu).
+
+**Şema:** `locations` (id, country_code → `countries(code)`, region, city, slug) + `hotels.location_id`
+nullable. **Migration gerekir; numarayı Claude verir** (repoda son numara `081`). Mevcut
+`hotels.location text` korunur (serbest metin yolu ve geri uyum). Silme davranışı için örnek zaten var:
+`contract_nationality_rules.market_group_id ... ON DELETE RESTRICT` (`006_*.sql:141`).
+
+**Bugünkü durum (çapa):** `hotels.location text NOT NULL` (`001_initial.sql:26`) — bölge/ülke/şehir
+kolonu yok. Demoda bölge, INDEX sayfasından eşleme ile serbest metin türetilir (`src/readers/xlparse.js:31
+xRegion`, `:102 h.region = reg`; `:101`).
+
+**Test spesifikasyonu (P5-T6)**
+
+- **Q5-T1 (B2/B5)** — Given yükleme bölge metni `KEMER` ve `locations` içinde `TR / KEMER` var,
+  When otel yüklenir, Then `hotels.location_id` o kayda bağlanır; "Kemer" ile bölge araması oteli döndürür.
+- **Q5-T2 (varsayılan: on-demand)** — Given bölge metni ilk kez görülüyor, Then yükleme `locations`
+  satırını oluşturur ve oteli bağlar; aynı metin ikinci yüklemede **yeni satır açmaz**, aynı kaydı kullanır
+  (slug + `(country_code, region_slug, city_slug)` tekilliği).
+- **Q5-T3 (G5)** — Given eşleşme yok (ülke bilinmiyor), Then otel **uyarı** ile `hotels.location` serbest
+  metniyle yüklenir, `errors[]` boş kalır, `warnings[]` satırı gösterir; satır yayına çıkar.
+- **Q5-T4 (RESTRICT)** — Given `locations` kaydını kullanan otel var, When silme denenir, Then silme
+  engellenir (409); kullanan yoksa silinir ve audit'e yazılır.
+- **Q5-T5 (S1-003, OWNER QUESTION varsayılanı)** — Given iki DMC aynı `KEMER` metnini yükler, Then
+  varsayılan: `countries` küresel, `locations` **tenant kapsamlı**; A'nın konum kaydı B'nin listesinde
+  görünmez. Farklı DMC aynı bölge için ayrı satır açar. Owner "küresel sözlük" derse tek satır paylaşılır,
+  test tek yerden döner.
+- **Q5-T6 (B3)** — Given bölge alanına `beleek`, When aranır, Then v1 asgarisi: normalize edilmiş
+  önek/içerik eşleşmesi `BELEK`'i bulur. Tam yazım hatası toleransı (fuzzy) arama motoru fazının işidir;
+  bu sliceta yapılmaz, test olarak da yazılmaz — kapsam dışı olduğu burada kayda geçer.
+
+**Slice sonucu:** Q4 → migration yok, yalnız okuyucu + kural yazımı (P5-T5). Q5 → migration var
+(`locations` + `hotels.location_id`) ve yükleme eşlemesi (P5-T6, P5-T5 okuyucusuna bağlı). Q6 ve
+P5-T5..T7 slice planı Step 2'de.
+
+### Q6 — Fiyat analizi karşılaştırma kümesi: konum + yıldız + pansiyon mu, aynı otel mi? (S1-135, S1-137)
+
+**Kararı veren cümleler**
+
+| # | Cümle | Kaynak |
+| --- | --- | --- |
+| C1 | "**Sonraki faz fiyat benchmark:** Sadece aynı otel karşılaştırılır (ör. Rixos–Rixos), operatör marjı dahil edilir. Yetki verilmiş DMC yalnız **kendi sırasını ve en iyi fiyatı** görür … rakip kimlikleri ve teklif detayları açılmaz. Operatör DMC bazında etkinleştirir." | `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:147` |
+| C2 | Modül tablosu: "fiyat benchmark (**aynı otel karşılaştırması**, DMC bazında yetki — S1.13)" | `:22` |
+| C3 | "Yalnız operatör DMC bazında açarsa; kurallar S1.13 (gelir payı, kimlik gizliliği)." | `:55` |
+| C4 | Kabul/test: "sonraki faz benchmark kapısı … S1-135 benchmark yetkisi; … S1-137 aynı otel grubu" | `:150-151` |
+| C5 | "yetkisiz veya anahtarı kapalı modül (… benchmark …) menüde ve API'de kapalıdır" (S1-190) | `:285` |
+| C6 | "Başka DMC'nin envanteri görünmez." (S1-003) | `:48` |
+
+**Cevap: KARAR VERİLDİ — yalnız aynı otel.** C1 ve C2 iki bağımsız yerde aynı şeyi söylüyor; C4 bunu
+S1-137 test adıyla kilitliyor. §P5-G6'nın "aynı konum + yıldız + pansiyon grubundaki dağılım" cümlesi
+şartnameyle **çelişiyor** ve üç nedenle uygulanmaz:
+
+1. C1 açıkça "sadece aynı otel" diyor; konum+yıldız+pansiyon farklı otelleri kıyaslar, yani yasak kümeyi
+   tanımlar.
+2. Farklı otellerin fiyatını toplamak C6 (envanter görünmezliği) ile çelişir; anonimleştirilse bile
+   C1'in "rakip kimlikleri ve teklif detayları açılmaz" kapısı için ayrı bir veri sözleşmesi gerekir ki
+   şartnamede böyle bir toplama kümesi tanımlı değil.
+3. C1 benchmark'ı "sonraki faz" olarak işaretliyor. v1'e toplama kümesi koymak, kapalı bir modülün veri
+   borcunu şimdi ödemek olur (kapsam dışı = yapılmaz).
+
+**v1 raporu (açık olan):** tek otel, seçilen dönem, otelin **kendi** satırları: gecelik net ve satış fiyatı,
+ortalama, en düşük/en yüksek, oda × pansiyon kırılımı. Pansiyon kırılımı serbesttir: aynı otelin kendi
+satırlarını böler, başka tenant verisi kullanmaz.
+
+**Kapatılan modül (C3/C5):** benchmark anahtarı DMC için varsayılan kapalı → menüde yok, endpoint 404,
+CSV 403. Açılırsa (operatör, DMC bazında) çıktı yalnız **kendi sırası + en iyi fiyat**; rakip kimliği,
+teklif sayısı, teklif detayı yok; "anlık yüzde indirim" ayrı onay akışından geçer (S1-193 önizleme + onay).
+
+**Şema:** yeni tablo gerekmez; gerekirse `hotel_price_analysis` view'ı (rapor yalnız okur). **Migration
+gerekmez** — benchmark açıldığında gereken anonim toplama kümesi ayrı fazdır.
+
+**Test spesifikasyonu (P5-T7)**
+
+- **Q6-T1 (C1, C4/S1-137)** — Given DMC kullanıcısı ve benchmark kapalı, When rapor açılır,
+  Then yalnız kendi otelinin satırları döner; başka otel/tenant satırı yok.
+- **Q6-T2 (C1)** — Given aynı konum + yıldız + pansiyonda başka oteller var, Then bu oteller sonuca
+  **girmez**; özet yalnız seçili otelin satırlarından hesaplanır (regresyon: "peer" alanı hiç dönmez).
+- **Q6-T3 (C5/S1-190, S1-135)** — Given benchmark anahtarı DMC için kapalı, Then menüde görünmez,
+  `GET` endpoint 404, CSV 403; audit'e yetkisiz deneme yazılır.
+- **Q6-T4 (C3)** — Given operatör anahtarı açar, When DMC raporu çağırır, Then yalnız sıra + en iyi
+  fiyat döner; rakip kimliği, teklif sayısı ve teklif detayı alanları yanıtta yok.
+- **Q6-T5 (C6, S1-005)** — Given CSV indirilir, Then aynı tenant filtresi uygulanır; başka tenant
+  satırı dosyada yok.
+- **Q6-T6 (G6 biçim kuralı)** — Given tutarlar minor units, Then çıktı biçimlendirilmiş gösterilir ama
+  hesaplama tam sayı üzerinden yapılır (yuvarlama farkı testi).
+
+### P5-T5..T7 slice planı (Q4–Q6 kararlarıyla)
+
+| Görev | Ne yapılır | Karar girdisi | Migration | Testler |
+| --- | --- | --- | --- | --- |
+| **P5-T5** | Yükleme okuyucuya pazar sütunu: hücre → `country_code` / `market_group_id`; çözülemeyen hücre satır hatası; kısmi başarı | Q4 | **Yok** (tablolar `006`) | Q4-T1..T7, S1-021, S1-151 |
+| **P5-T6** | `locations` + `hotels.location_id`; yüklemede bölge/şehir eşlemesi, on-demand oluşturma, eşleşmezse uyarı ile serbest metin; RESTRICT silme | Q5 | **Var**, numara Claude'dan (repoda son: `081`) | Q5-T1..T6 |
+| **P5-T7** | Fiyat analizi raporu (tek otel, dönem, oda × pansiyon), benchmark kapısı 404/403, CSV tenant filtresi | Q6 | **Yok** (gerekirse view) | Q6-T1..T6, S1-135, S1-137, S1-190 |
+| **P5-T8** | Demo rapor ekranı: Türkçe metin, orijinal bed4book logosu/yerleşimi, AI yalnız animasyonlu AI ikonu (metin yok) | Q6 | — | Demo görsel kontrol |
+
+**Değişen bağımlılıklar**
+
+1. **P5-T6 → P5-T7 bağımlılığı kalktı.** Eski tablo P5-T7'yi "P5-T6 (konum grubu)"na bağlıyordu. Q6
+   "yalnız aynı otel" dediği için rapor konum grubu kullanmıyor; P5-T7 artık yalnız kendi otelinin
+   satırlarına bakıyor. P5-T6 bittiğinde rapora bölge filtresi eklenebilir ama bu **kabul kriteri değil**.
+2. **P5-T5 → P5-T6 bağımlılığı duruyor.** İkisi aynı okuyucuya yazıyor; pazar sütunu kararı (satır
+   hatalarını `errors[]`'e yazma) ile konum uyarı yolu (`warnings[]`) aynı satır işleme döngüsünde
+   olmalı, yoksa aynı satır için iki farklı "yayına çıktı mı" sonucu doğar.
+3. **P5-T8 yalnız P5-T7'ye bağlı**; pazar/konum ekranları P5-T5/T6 ile gelir, rapor ekranı ayrı.
+
+**Okuyucu dosyaları (bugünkü çapalar):** demo `src/readers/xlparse.js:47` (`MARKET` meta) ve `:50`
+(yalnız para birimi), `src/readers/pdfx.js:48` (`P_META` market/pazar), bölge için
+`src/readers/xlparse.js:31` `xRegion`. Sunucu tarafı `server/contract-import-routes.ts` (sütun eşlemesi
+henüz yok), kural yazımı `server/migrations/006_*.sql`, uygunluk `server/eligibility.ts:39`.
+
+**Kabul kapısı (üç görev için ortak):** `node tools/build.js` + ilgili testler yeşil, `server/` ve `web/`
+değişiklikleri Codex-L / Jarvis-D sahipliğinde ayrı PR, bu PR **yalnız doküman**.

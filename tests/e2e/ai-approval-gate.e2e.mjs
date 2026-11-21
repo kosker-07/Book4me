@@ -20,10 +20,14 @@ const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
 
 const signIn = async (page, email, password) => {
-  await page.goto(BASE + "/app/");
+  await page.goto(BASE + "/app/", { waitUntil: "networkidle" });
   await page.getByTestId("login-email").fill(email);
   await page.getByTestId("login-password").fill(password);
-  await page.getByTestId("login-submit").click();
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url() === BASE + "/api/auth/login" && r.request().method() === "POST"),
+    page.getByTestId("login-submit").click(),
+  ]);
+  assert.ok(response.ok(), `sign-in for ${email} returned HTTP ${response.status()}`);
   await page.locator("#app").waitFor({ state: "visible" });
   await page.waitForLoadState("networkidle");
 };
@@ -62,7 +66,9 @@ try {
     });
     try {
       await signIn(page, email, password);
-      await page.getByTestId("nav-ai-center").click();
+      const management = page.getByTestId("nav-department-management");
+      await management.locator("summary").click();
+      await management.getByTestId("nav-ai-center").click();
       await page.waitForLoadState("networkidle");
       await page.locator(".tabs button", { hasText: "Approvals" }).click();
       await page.getByText("E2E approval").waitFor({ state: "visible" });
