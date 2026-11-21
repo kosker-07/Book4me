@@ -62,9 +62,9 @@ beforeEach(async () => {
 });
 
 /** the DMC-side session of the DMC that was just opened, with the forced password change cleared */
-const dmcSessionOf = async (agencyId: string) => {
-  await db.query("UPDATE users SET force_password_change=false WHERE id=$1", [dmcAdminId]);
-  return issueSession({ sub: dmcAdminId, role: "master_agency", agencyId, ver: 0 }, process.env.SESSION_SECRET!);
+const dmcSessionOf = async (agencyId: string, userId = dmcAdminId) => {
+  await db.query("UPDATE users SET force_password_change=false WHERE id=$1", [userId]);
+  return issueSession({ sub: userId, role: "master_agency", agencyId, ver: 0 }, process.env.SESSION_SECRET!);
 };
 
 /** a sub-agency user under the given DMC: same tenant chain, but a non-admin agency role */
@@ -342,7 +342,7 @@ test("S1-042g the contract read stays reachable when the contract is out of term
   const past = await req(`/api/operator/dmcs/${agencyId}/contracts`, admin, "POST",
     { startsOn: "2020-01-01", endsOn: "2020-12-31", services: ["Hotel"], currencies: ["EUR"], extraTerms: null, paymentTerms: null });
   assert.equal(past.status, 201);
-  const session = await dmcSessionOf(agencyId);
+  const session = await dmcSessionOf(agencyId, opened.body.adminUserId);
 
   const current = await req("/api/dmc/contracts/current", session);
   assert.equal(current.status, 200, "the reader must reach the contract while out of term");
