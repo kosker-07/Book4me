@@ -10,7 +10,7 @@ import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword
 import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
-import { FieldErrors, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
+import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
@@ -1119,15 +1119,29 @@ const backofficeScope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
 const withParamIndex = (sql: string, index: number) => sql.replace("$X", `$${index}`);
 const backoffice = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
 
+const BOOKING_LIST_STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
+/** S1-114 drill-down filters; validated before any query, like the report filters. */
+function bookingListFilters(q: Record<string, unknown>) {
+  const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
+  const f = { status: str(q.status), from: str(q.from), to: str(q.to) };
+  if ((f.from && !isCalendarDate(f.from)) || (f.to && !isCalendarDate(f.to)) || (f.from && f.to && f.to < f.from)
+      || (f.status && !BOOKING_LIST_STATUSES.includes(f.status))) throw httpError(400, "INVALID_FILTER");
+  return f;
+}
+
 app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, res, next) => {
   try {
-    const scope = backofficeScope(req);
+    const scope = backofficeScope(req), f = bookingListFilters(req.query as Record<string, unknown>);
+    const base = 3 + scope.params.length;
     const result = await pool.query(
       `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at,
               h.name AS hotel_name, CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
         WHERE ${withParamIndex(scope.sql, 3)}
-        ORDER BY b.created_at DESC LIMIT 500`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params]);
+          AND ($${base}::text IS NULL OR b.status = $${base})
+          AND ($${base + 1}::date IS NULL OR b.check_in >= $${base + 1}::date)
+          AND ($${base + 2}::date IS NULL OR b.check_in <= $${base + 2}::date)
+        ORDER BY b.created_at DESC LIMIT 500`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to]);
     res.json({ items: result.rows });
   } catch (error) { next(error); }
 });
