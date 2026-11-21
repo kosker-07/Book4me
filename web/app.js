@@ -16,6 +16,7 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
+import { openTwoFactor } from "./two-factor.js";
 const applyLoginTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
@@ -532,6 +533,8 @@ function setAuth(ok) {
   show("login", !ok);
   show("app", ok);
   show("logout", ok);
+  show("securityMenu", ok && (isOperator() || isDmc()));
+  $("securityMenu").open = false;
   show("headerNav", ok);
   $("menuToggle").classList.toggle("hidden", !ok);
   $("userBadge").textContent = ok
@@ -827,13 +830,33 @@ $("loginForm").onsubmit = async (e) => {
   message("");
   const form = e.currentTarget,
     f = new FormData(form);
+  const submit = form.querySelector('[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
   try {
-    await signIn(f.get("email"), f.get("password"));
+    const result = await signIn(f.get("email"), f.get("password"));
     form.reset();
+    if (result.twoFactorRequired) {
+      form.hidden = true;
+      await openTwoFactor({
+        loginChallenge: result,
+        onClose: () => { form.hidden = false; },
+        onVerified: async () => {
+          if (await restoreSession()) await showAuthenticatedApp();
+          else message(t("totp.sessionFailed"));
+        },
+      });
+      return;
+    }
     await showAuthenticatedApp();
   } catch (err) {
     message(errText(err));
+  } finally {
+    submit.disabled = false;
   }
+};
+$("openTwoFactor").onclick = () => {
+  if (isOperator() || isDmc()) void openTwoFactor({});
 };
 $("logout").onclick = async () => {
   await signOut();
@@ -3389,33 +3412,54 @@ async function agencies() {
       u.active ? "Aktif" : "Pasif",
     ])
       tr.append(node("td", x));
-    tr.append(
-      el("td", {}, [
-        btn("Düzenle", () => {
-          clear();
-          view().append(
-            editor(
-              "Kullanıcı düzenle",
-              "/api/admin/users/" + u.id,
-              "PATCH",
-              [
-                choice(
-                  "Aktif",
-                  "active",
-                  [
-                    ["true", "Evet"],
-                    ["false", "Hayır"],
-                  ],
-                  String(u.active),
-                ),
-              ],
-              () => go("agencies"),
-              (raw) => ({ active: raw.active === "true" }),
-            ),
-          );
-        }),
-      ]),
-    );
+    const actions = el("td", {}, [
+      btn("Düzenle", () => {
+        clear();
+        view().append(
+          editor(
+            "Kullanıcı düzenle",
+            "/api/admin/users/" + u.id,
+            "PATCH",
+            [
+              choice(
+                "Aktif",
+                "active",
+                [
+                  ["true", "Evet"],
+                  ["false", "Hayır"],
+                ],
+                String(u.active),
+              ),
+            ],
+            () => go("agencies"),
+            (raw) => ({ active: raw.active === "true" }),
+          ),
+        );
+      }),
+    ]);
+    if (session.user.role === "system_admin" &&
+        ["system_admin", "back_office", "master_agency"].includes(u.role)) {
+      const disable = btn(t("totp.disable"), async () => {
+        if (!window.confirm(t("totp.disableConfirm") + "\n" + u.email)) return;
+        disable.disabled = true;
+        try {
+          const result = await api("/api/admin/users/" + encodeURIComponent(u.id) + "/2fa/disable", {
+            method: "POST",
+          });
+          if (result.sessionsRevoked && u.id === session.user?.id) {
+            resetSession();
+            setAuth(false);
+          }
+          message(t(result.sessionsRevoked ? "totp.sessionsRevoked" : "totp.disableFailed"));
+        } catch (error) {
+          fail(error);
+        } finally {
+          disable.disabled = false;
+        }
+      });
+      actions.append(disable);
+    }
+    tr.append(actions);
     userTable.append(tr);
   }
   userList.append(userTable);
