@@ -148,23 +148,36 @@ test("S1-042b after the operator, the DMC officer accepts in their chosen langua
   assert.equal((await db.query("SELECT language FROM dmc_signatures WHERE side='dmc'")).rows[0].language, "tr");
 });
 
-test("S1-042d concurrent contract saves get distinct consecutive versions — no 500, no duplicate version", { skip }, async () => {
+test("S1-042d concurrent contract saves get distinct consecutive versions — no spurious 409, no 500, no duplicate version", { skip }, async () => {
   const opened = await req("/api/operator/dmcs", admin, "POST", { name: "Racing DMC", adminEmail: "admin@racing.example", packageId });
   assert.equal(opened.status, 201);
   const agencyId = opened.body.id as string;
 
-  // Several saves at the same instant: each computes "next version" from the same rows, so without a
-  // row lock two of them pick the same version and one hits dmc_contracts_version_unique -> 500.
-  const N = 6;
-  const results = await Promise.all(Array.from({ length: N }, (_, i) =>
-    req(`/api/operator/dmcs/${agencyId}/contracts`, admin, "POST", { ...contract, currencies: i % 2 ? ["EUR"] : ["EUR", "TRY"] })));
+  // A held, uncommitted v1 forces every parallel save to line up on the same "next version" at the
+  // same instant: each computes MAX(version)+1 from the same snapshot, and the unique index makes
+  // them serialize. Without a robust retry the losers re-collide and one gives up with a 409. The
+  // decoy is committed mid-flight so the saves resume on a partially advanced version chain.
+  const decoy = await db.connect();
+  try {
+    await decoy.query("BEGIN");
+    await decoy.query(
+      `INSERT INTO dmc_contracts(id, agency_id, version, starts_on, ends_on, services, currencies)
+       VALUES($1,$2,1,'2026-01-01','2026-12-31',ARRAY['Hotel']::text[],ARRAY['EUR']::text[])`, [randomUUID(), agencyId]);
 
-  assert.deepEqual(results.map(r => r.status), Array(N).fill(201),
-    "every save succeeds: " + JSON.stringify(results.map(r => [r.status, r.body])));
-  assert.deepEqual(results.map(r => r.body.version).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6],
-    "the versions are exactly 1..6, each used once");
-  const rows = (await db.query("SELECT version FROM dmc_contracts WHERE agency_id=$1 ORDER BY version", [agencyId])).rows;
-  assert.deepEqual(rows.map((r: any) => r.version), [1, 2, 3, 4, 5, 6]);
+    const N = 6;
+    const pending = Promise.all(Array.from({ length: N }, (_, i) =>
+      req(`/api/operator/dmcs/${agencyId}/contracts`, admin, "POST", { ...contract, currencies: i % 2 ? ["EUR"] : ["EUR", "TRY"] })));
+    await new Promise(r => setTimeout(r, 400));
+    await decoy.query("COMMIT");
+    const results = await pending;
+
+    assert.deepEqual(results.map(r => r.status), Array(N).fill(201),
+      "every save succeeds, no spurious 409: " + JSON.stringify(results.map(r => [r.status, r.body])));
+    const saved = results.map(r => r.body.version).sort((a, b) => a - b);
+    assert.deepEqual(saved, [2, 3, 4, 5, 6, 7], "the decoy takes v1; the saves take v2..v7, each used once");
+    const rows = (await db.query("SELECT version FROM dmc_contracts WHERE agency_id=$1 ORDER BY version", [agencyId])).rows;
+    assert.deepEqual(rows.map((r: any) => r.version), [1, 2, 3, 4, 5, 6, 7]);
+  } finally { decoy.release(); }
 });
 
 test("S1-042e the signing exemption is narrow: a closed DMC reaches only the acceptance endpoint", { skip }, async () => {
