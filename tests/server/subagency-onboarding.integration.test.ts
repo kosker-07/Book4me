@@ -15,6 +15,7 @@ process.env.SESSION_SECRET = process.env.SESSION_SECRET || "subagency-onboarding
 
 let db: Pool, server: any, base: string;
 let parentId: string, peerId: string;
+let parentUserId: string;
 let parentToken: string, peerToken: string, adminToken: string;
 let subId: string, subEmail: string;
 const SUB_PASSWORD = "sub-agency-password-123";
@@ -40,7 +41,8 @@ beforeEach(async () => {
   if (skip) return;
   await db.query("TRUNCATE dmc_onboarding, dmc_contracts, dmc_signatures, dmc_documents, login_attempts, agencies, users, audit_logs CASCADE");
   parentId = randomUUID(); peerId = randomUUID();
-  const parentUserId = randomUUID(), peerUserId = randomUUID(), adminUserId = randomUUID();
+  const peerUserId = randomUUID(), adminUserId = randomUUID();
+  parentUserId = randomUUID();
   await db.query("INSERT INTO agencies(id,name,type) VALUES($1,'Parent DMC','master')", [parentId]);
   await db.query("INSERT INTO agencies(id,name,type) VALUES($1,'Peer DMC','master')", [peerId]);
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'master_agency',$4)",
@@ -245,6 +247,9 @@ test("S1-047a5 suspending the parent revokes the child session and resume does n
   const subUser = (await db.query("SELECT id, token_version FROM users WHERE email=$1", [subEmail])).rows[0];
   assert.ok(subUser, "the child user survives suspension and resume");
   assert.ok(subUser.token_version > 0, "suspension bumped the child user's token version");
+  // Suspension revoked the parent's own sessions too (S1-046 G6), so the parent signs in again.
+  const parentVer = (await db.query("SELECT token_version FROM users WHERE id=$1", [parentUserId])).rows[0].token_version;
+  parentToken = issueSession({ sub: parentUserId, role: "master_agency", agencyId: parentId, ver: parentVer }, process.env.SESSION_SECRET!);
   const fresh = await req("/api/dmc/subagencies/" + id, parentToken);
   assert.equal(fresh.status, 200);
   const sub = issueSession({ sub: subUser.id, role: "sub_agency", agencyId: id, ver: subUser.token_version }, process.env.SESSION_SECRET!);
