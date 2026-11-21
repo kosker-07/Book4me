@@ -26,7 +26,7 @@ Status: Draft for owner review. Branch: website/ai-first-commercial-preview. No 
 - [x] 14. Technology Solutions: bilingual editorial draft and original SVG concept added (products/12-technology-solutions.md, products/technology-solutions-ai-flow.svg); commercial benefits without sensitive architecture details. Capability verification and website integration remain tasks 18–20.
 - [x] 15. BED4BOOK Vision: EN/TR editorial draft and original five-pillar SVG concept added (products/13-bed4book-vision.md, products/bed4book-vision-pillars.svg); owner brand review and website integration remain tasks 18–20.
 - [x] 16. Technology Licensing: bilingual future-only editorial draft and SVG concept created (products/14-technology-licensing.md, products/technology-licensing-future-flow.svg); no launched licensing offer or rights implied. Owner/legal review and site integration remain pending.
-- [ ] 17. Strategic Partnerships: audience-specific opportunities and contact CTA.
+- [x] 17. Strategic Partnerships: bilingual audience-specific editorial draft and original workflow SVG created (products/15-strategic-partnerships.md, products/strategic-partnerships-ai-flow.svg); partner contact CTAs and commercial approval safeguards included. Public claims, contact functionality and website integration remain tasks 18–20.
 - [ ] 18. Implement five-category navigation, 15 accessible detail pages, EN/TR switch, B2B Login and Contact Us.
 - [ ] 19. Create and integrate 15 differentiated visuals with meaningful AI/human workflows; ensure mobile responsiveness and performance.
 - [ ] 20. QA: bilingual completeness, broken links, responsive layout, accessibility, factual/AI-status review and existing site regression.
