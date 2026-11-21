@@ -27,3 +27,10 @@ Status: **PARTIAL — source-level checks performed; browser/device/regression a
 
 ## Deployment and scope
 No merge or deployment. Task 20 remains **OPEN** until browser/device tests and owner-level factual review are complete. Task 21 visual review PDF and task 22 PR are not started.
+
+## Follow-up QA implementation
+- [x] Removed editorial-only "Hero / Ana başlık" headings from the rendered page while retaining the actual headline and body text.
+- [x] Added executable Node source-level regression checks at `corporate-site/tests/ai-first-source.test.cjs`. The checks assert 15 unique EN/TR products, five-category distribution, each SVG file with title/description, navigation targets, original brand references, route guards and future-only claims.
+- [ ] **Execution evidence is still required**: the test file was committed but has not been executed in GitHub Actions or a verified local checkout during this turn. Do not treat its presence as a passing test.
+- [ ] Full Playwright/browser and visual QA remains blocking. No completed CI/browser run is claimed.
+
