@@ -15,6 +15,7 @@ import { reports, integrations } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
+import { renderAudit, renderDmcUsers, resetPasswordButton } from "./audit.js";
 import { finance } from "./finance.js";
 const applyLoginTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
@@ -103,6 +104,7 @@ const navAgency = [
   ["bookings", "Reservations"],
   ["soon-balance", "Finance"],
   ["account", "Account"],
+  ["audit", t("nav.audit")],
 ];
 const navAdmin = [
   ["dashboard", "Panel"],
@@ -125,7 +127,7 @@ const navAdmin = [
 ];
 const operatorDepartments = [
   ["dashboard", "Panel"],
-  ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
+  ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "soon-brand", "audit"]],
   ["reservations", "Reservations", ["bookings", "search"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution", "markets"]],
@@ -144,7 +146,7 @@ const dmcDepartments = [
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies"],
-  ["management", "Management", ["account", "ai-center"]],
+  ["management", "Management", ["account", "ai-center", "audit", "dmc-users"]],
   ["reports", "Reports"],
 ];
 const dmcRouteModules = {
@@ -584,9 +586,11 @@ function adminNav() {
   if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"]);
   if (isDmc())
     extra.push(
+      ["dmc-users", t("nav.dmc-users")],
       ["dmc-subagencies", "Alt acentelerim"],
       ["dmc-approvals", "Kredi onayları"],
     );
+  if (isOperator() || isDmc()) extra.push(["audit", t("nav.audit")]);
   return [...navAdmin.slice(0, 7), ...extra, ...navAdmin.slice(7)];
 }
 function navigation() {
@@ -721,6 +725,10 @@ async function go(route, historyMethod = "pushState", recordId = null) {
         errText,
         download,
       });
+    if (id === "audit" && (isOperator() || isDmc() || isAgency()))
+      return await renderAudit({ root: view(), role: session.user.role, el, node, btn, api });
+    if (id === "dmc-users" && isDmc())
+      return await renderDmcUsers({ root: view(), el, node, btn, api });
     if (id === "query-log" && session.user?.role === "system_admin")
       return await renderQueryLog({ root: view(), el, node, btn, api });
     if (id === "integrations")
@@ -3252,6 +3260,7 @@ async function agencies() {
   const agencyRows = agenciesData.items || [],
     userRows = usersData.items || [];
   const agencyNames = new Map(agencyRows.map((a) => [a.id, a.name]));
+  const masterAgencyIds = new Set(agencyRows.filter((a) => a.type === "master").map((a) => a.id));
   const agencyList = el("div", { cls: "scroll" }),
     agencyTable = el("table", { cls: "list" });
   const agencyHead = el("tr");
@@ -3401,6 +3410,9 @@ async function agencies() {
             ),
           );
         }),
+        ...(isOperator() && u.active && u.role === "master_agency" && masterAgencyIds.has(u.agency_id)
+          ? [resetPasswordButton({ root: view(), user: u, scope: "admin", el, node, btn, api })]
+          : []),
       ]),
     );
     userTable.append(tr);
