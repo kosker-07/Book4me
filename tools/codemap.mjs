@@ -340,6 +340,10 @@ function build({ compact }) {
 
   // 5. Tests
   L.push("## Tests", "", "Each test file → repository files it imports or names.", "");
+  L.push("Local server suite: point `DATABASE_URL` at a throwaway PostgreSQL with `npm run db:migrate` applied,",
+    "then run `npm run test:server`. The script imports `tests/server/test-env.ts`, which sets `NODE_ENV=test`:",
+    "`server/fx.ts` caches fresh rates for 60 s otherwise, so a rate inserted mid-suite is invisible to later",
+    "assertions (FX 15b, N11-N17). A single-file run needs the same (`CI=true` or `NODE_ENV=test`).", "");
   for (const [file, refs] of [...testRefs.entries()].sort()) {
     L.push(`### ${file}`, "");
     L.push(refs.length ? `- references: ${refs.join(", ")}` : "- _no repository imports_");
