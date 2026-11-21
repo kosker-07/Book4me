@@ -219,13 +219,18 @@ const signatureJson = (r: any) => ({
 // Concurrent saves both compute "next version" from the same rows and one loses on
 // dmc_contracts_version_unique. The codebase resolves this optimistically rather than by locking rows
 // (tests/server/rules.test.ts forbids them), so re-run the transaction: the loser now sees the
-// winner's version and takes the next one.
-async function retryOnVersionConflict<T>(work: () => Promise<T>, attempts = 5): Promise<T> {
+// winner's version and takes the next one. Retrying in lockstep makes the losers collide again, so
+// each wait is jittered; a burst of N saves may need up to N-1 retries, hence the headroom. Only the
+// unique-version race is retried — every other 409 (e.g. ALREADY_SIGNED) still surfaces at once.
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+async function retryOnVersionConflict<T>(work: () => Promise<T>, attempts = 16): Promise<T> {
   for (let i = 1; ; i++) {
     try { return await work(); }
     catch (error: any) {
-      if (error?.code === "23505" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;
-      throw error;
+      const versionRace = error?.code === "23505" && /dmc_contracts_version_unique/.test(String(error?.constraint));
+      if (!versionRace || i >= attempts) throw error;
+      await sleep(Math.random() * Math.min(40, 4 * i));
     }
   }
 }
