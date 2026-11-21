@@ -981,7 +981,7 @@ async function bookings() {
     ),
   );
 }
-function bookingDetail(id) {
+export function bookingDetail(id) {
   return go("booking-detail", "pushState", id);
 }
 function bookingNotesCard(booking, id) {

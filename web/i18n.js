@@ -1,6 +1,11 @@
 // J20: default English, then browser language; persisted profile language wins after login.
 export const dictionaries = {
   en: {
+    "globalSearch.minimum": "Enter at least 2 characters.",
+    "globalSearch.loading": "Searching…",
+    "globalSearch.empty": "No matching bookings.",
+    "globalSearch.error": "Search failed. Try again.",
+    "globalSearch.detailError": "Could not open this booking. Try again.",
     "booking.notes.title": "Notes",
     "booking.notes.empty": "No notes yet",
     "booking.notes.edit": "Edit note",
@@ -174,6 +179,11 @@ export const dictionaries = {
     "top.appearance": "Appearance", "top.system": "System", "top.day": "Day", "top.night": "Night"
   },
   tr: {
+    "globalSearch.minimum": "En az 2 karakter girin.",
+    "globalSearch.loading": "Aranıyor…",
+    "globalSearch.empty": "Eşleşen rezervasyon bulunamadı.",
+    "globalSearch.error": "Arama yapılamadı. Tekrar deneyin.",
+    "globalSearch.detailError": "Rezervasyon açılamadı. Tekrar deneyin.",
     "booking.notes.title": "Notlar",
     "booking.notes.empty": "Henüz not yok",
     "booking.notes.edit": "Notu düzenle",
@@ -347,6 +357,11 @@ export const dictionaries = {
     "top.appearance": "Görünüm", "top.system": "Sistemle Aynı", "top.day": "Gündüz", "top.night": "Gece"
   },
   ar: {
+    "globalSearch.minimum": "أدخل حرفين على الأقل.",
+    "globalSearch.loading": "جارٍ البحث…",
+    "globalSearch.empty": "لا توجد حجوزات مطابقة.",
+    "globalSearch.error": "تعذّر البحث. حاول مرة أخرى.",
+    "globalSearch.detailError": "تعذّر فتح الحجز. حاول مرة أخرى.",
     "booking.notes.title": "الملاحظات",
     "booking.notes.empty": "لا توجد ملاحظات بعد",
     "booking.notes.edit": "تعديل الملاحظة",
@@ -547,6 +562,11 @@ export const dictionaries = {
     "top.night": "ليلي"
   },
   ru: {
+    "globalSearch.minimum": "Введите не менее 2 символов.",
+    "globalSearch.loading": "Поиск…",
+    "globalSearch.empty": "Подходящие бронирования не найдены.",
+    "globalSearch.error": "Не удалось выполнить поиск. Попробуйте снова.",
+    "globalSearch.detailError": "Не удалось открыть бронирование. Попробуйте снова.",
     "booking.notes.title": "Заметки",
     "booking.notes.empty": "Заметок пока нет",
     "booking.notes.edit": "Редактировать заметку",
