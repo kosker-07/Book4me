@@ -10,6 +10,7 @@ import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword
 import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
+import { searchLocations, normalizeLocationQuery } from "./locations";
 import { FieldErrors, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
@@ -348,6 +349,16 @@ function shownPriceRange(shown: ShownPrice[]): { min: string | null; max: string
   const eur = shown.map(s => convertMinor(s.minor, s.digits, s.eurPerUnit, 2, 1));
   return { min: formatMinor(Math.min(...eur), 2), max: formatMinor(Math.max(...eur), 2), currency: "EUR" };
 }
+
+app.get("/api/search/locations", authenticate, roles("sub_agency", "system_admin"), async (req: AuthedRequest, res, next) => {
+  try {
+    const term = normalizeLocationQuery(req.query.q);
+    if (!term) return res.status(400).json({ error: "VALIDATION_FAILED", fields: { q: "MIN_2_CHARS" } });
+    const scope = req.auth!.role === "system_admin" ? null : req.auth!.agencyId;
+    if (!scope && req.auth!.role !== "system_admin") return res.status(403).json({ error: "FORBIDDEN" });
+    res.json({ items: await searchLocations({ query: pool.query.bind(pool) }, scope, term) });
+  } catch (e) { next(e); }
+});
 
 app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   const logId = randomUUID();
