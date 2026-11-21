@@ -20,7 +20,7 @@ Status: Draft for owner review. Branch: website/ai-first-commercial-preview. No 
 - [x] 08. Flight & Charter: bilingual editorial draft and original workflow SVG added (products/06-flight-charter.md, products/flight-charter-ai-flow.svg); current flight capabilities and site integration still require verification in tasks 18–20.
 - [x] 09. Transfer Services: bilingual editorial draft and original workflow SVG added (products/07-transfer-services.md, products/transfer-services-ai-flow.svg); live capability verification and site integration remain pending under tasks 18–20.
 - [x] 10. Tours & Activities: EN/TR editorial draft and original workflow SVG created (products/08-tours-activities.md, products/tours-activities-ai-flow.svg); verify capabilities and integrate into website during tasks 18–20.
-- [ ] 11. Static Packaging: existing operator/DMC-owned flight, hotel and transfer inventory; AI opportunities separately labelled.
+- [x] 11. Static Packaging: bilingual editorial draft and dedicated SVG concept created (products/09-static-packaging.md, products/static-packaging-ai-flow.svg); existing operator/DMC-owned inventory and proposed AI features explicitly separated. Feature verification and website integration remain tasks 18–20.
 - [ ] 12. Dynamic Packaging: same structure; confirm actual AI status before public claims.
 - [ ] 13. AI & Automation: cross-platform layer, human approvals, scope and roadmap transparency.
 - [ ] 14. Technology Solutions: technology architecture benefits at commercial level, no sensitive internals.
