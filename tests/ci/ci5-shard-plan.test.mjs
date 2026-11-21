@@ -1,7 +1,8 @@
 // CI POLICY v1 — CI-5 mutation shard packing (CI5-T1..T4). Pure Node, no database: `node --test tests/ci/`.
-// Every shard must fit the 45-min job cap: at most 3 mutation IDs per shard, on PRs and on the nightly sweep.
+// Every shard must fit the mutation job cap: at most 3 mutation IDs per shard, on PRs and on the nightly sweep.
 // Measured 21 Nov 2026: one mutation is one full server suite, ~10.6 min while 13 shards run at once,
-// so 6 IDs needed ~64 min and every shard hit the cap. 3 IDs stay under it.
+// so 6 IDs needed ~64 min and every shard hit the old 45-min cap. 3 IDs stay under it. The workflow job
+// timeout must leave room for the install step on top of the packed mutations (CI5-T5).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -51,4 +52,16 @@ test("CI5-T3: 3 IDs make one shard; 0 IDs make no shard at all", () => {
 test("CI5-T4: packing is deterministic (same input, same shards)", () => {
   const all = ids(34);
   assert.deepEqual(plan(list(all)), plan(list(all)));
+});
+
+test("CI5-T5: the mutation job timeout leaves room for a full shard", async () => {
+  const { readFileSync } = await import("node:fs");
+  const wf = readFileSync(new URL("../../.github/workflows/bed4book-v1-server.yml", import.meta.url), "utf8");
+  const block = wf.split(/\n  mutation:\n/)[1]?.split(/\n  [a-z-]+:\n/)[0] ?? "";
+  const timeout = Number((block.match(/timeout-minutes:\s*(\d+)/) ?? [])[1]);
+  // Shared laptop: several workers' runs land on the same runners, so budget the contended rate (~20 min), not the quiet rate.
+  const MINUTES_PER_MUTATION = 20;
+  const INSTALL_MINUTES = 6;
+  assert.ok(timeout >= 3 * MINUTES_PER_MUTATION + INSTALL_MINUTES,
+    `mutation job timeout ${timeout} min cannot fit 3 mutations + install`);
 });

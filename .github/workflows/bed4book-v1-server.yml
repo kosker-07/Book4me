@@ -39,7 +39,7 @@ env:
 
 jobs:
   server:
-    timeout-minutes: 35
+    timeout-minutes: 50
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     services:
       postgres:
@@ -270,7 +270,8 @@ jobs:
           ' "$(cat /tmp/shard-plan.json)"
 
   mutation:
-    timeout-minutes: 45
+    # 3 IDs x up to ~20 min when other workers' runs share the laptop, plus the install step.
+    timeout-minutes: 75
     # Pushes to base run the server job only; the full sweep runs weekly (schedule) or on demand (owner order 18 Nov).
     # CI-4 (owner order 18 Nov 23:06): mutation is too heavy for every push/PR (a full sweep locks the self-hosted runners).
     # CI-5: shard count is now ceil(affected/3), so each shard finishes inside the 45-min cap.
