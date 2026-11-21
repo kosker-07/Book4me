@@ -58,3 +58,27 @@ test('language preference persists after navigation',async({page})=>{
  await page.locator('#nav a').last().click();
  await expect(page.locator('.solution')).toHaveCount(1);
 });
+
+test('semantic accessibility and broken local assets',async({page})=>{
+ const failed=[];
+ page.on('response',response=>{
+  if(response.url().startsWith('http://127.0.0.1:8765/')&&response.status()>=400)failed.push(response.status()+' '+response.url());
+ });
+ await page.goto('/ai-first-solutions.html#hotel-wholesale');
+ await expect(page.getByRole('main')).toHaveCount(1);
+ await expect(page.getByRole('navigation',{name:'Product categories'})).toHaveCount(1);
+ await expect(page.getByRole('link',{name:/Skip to content|İçeriğe geç/})).toHaveAttribute('href','#main');
+ await expect(page.locator('header .brand img')).toHaveAttribute('alt','BED4BOOK');
+ await expect(page.locator('.solution img')).toHaveAttribute('alt',/Hotel Wholesale/);
+ await page.locator('.solution img').evaluate(el=>el.decode());
+ expect(failed).toEqual([]);
+});
+test('mobile and desktop viewport layouts avoid horizontal overflow',async({page})=>{
+ for(const width of [320,375,430,580,768,900,1024,1440]){
+  await page.setViewportSize({width,height:900});
+  await page.goto('/ai-first-solutions.html#hotel-wholesale');
+  await expect(page.locator('.solution')).toBeVisible();
+  const dimensions=await page.evaluate(()=>({doc:document.documentElement.scrollWidth,body:document.body.scrollWidth,viewport:window.innerWidth}));
+  expect(Math.max(dimensions.doc,dimensions.body),`horizontal overflow at ${width}px`).toBeLessThanOrEqual(dimensions.viewport+1);
+ }
+});
