@@ -10,7 +10,7 @@ import {
 } from "./service.js";
 import { t, setLanguage, getLanguage } from "./i18n.js";
 import { contractImport } from "./contract-import.js";
-import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
+import { openDmcForm, dmcOnboardingDetail, currentDmcContractPath, dmcCurrentContract } from "./dmc-onboarding.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
@@ -160,6 +160,7 @@ const dmcRouteModules = {
   reports: "reports",
 };
 let dmcModules = {};
+let hasDmcOnboarding = false;
 let canLoadProducts = false;
 let page = "",
   bookingRows = [],
@@ -501,6 +502,7 @@ departmentTrigger.addEventListener("click", () => {
 
 async function showAuthenticatedApp() {
   dmcModules = {};
+  hasDmcOnboarding = false;
   canLoadProducts = false;
   if (isAgency()) {
     try {
@@ -514,6 +516,7 @@ async function showAuthenticatedApp() {
     }
   }
   if (isDmc()) {
+    const onboarding = api(currentDmcContractPath).catch(() => null);
     try {
       const permissions = await api("/api/dmc/permissions");
       dmcModules = permissions.modules || {};
@@ -523,6 +526,8 @@ async function showAuthenticatedApp() {
         return;
       }
     }
+    const current = await onboarding;
+    hasDmcOnboarding = Array.isArray(current?.languages);
   }
   setAuth(true);
   void refreshAgentCapabilities();
@@ -566,6 +571,8 @@ const departments = () => {
       return !module || dmcModules[module] === true;
     };
     return dmcDepartments
+      .map(([id, label, routes]) => id === "management" && hasDmcOnboarding
+        ? [id, label, [...routes, "dmc-contract"]] : [id, label, routes])
       .map(([id, label, routes]) => [id, label, routes?.filter(enabled)])
       .filter(([id, , routes]) => routes ? routes.length > 0 : enabled(id));
   }
@@ -591,6 +598,7 @@ function adminNav() {
       ["dmc-subagencies", "Alt acentelerim"],
       ["dmc-approvals", "Kredi onayları"],
     );
+  if (isDmc() && hasDmcOnboarding) extra.push(["dmc-contract", "Contract"]);
   return [...navAdmin.slice(0, 7), ...extra, ...navAdmin.slice(7)];
 }
 function navigation() {
@@ -607,7 +615,7 @@ function navigation() {
 const detailRoutes = new Map([
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
   ["dmc-detail", { parent: "dmcs", render: (id) =>
-    dmcOnboardingDetail({ id, api, el, node, card, view, btn, go }) }],
+    dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go }) }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
@@ -733,6 +741,8 @@ async function go(route, historyMethod = "pushState", recordId = null) {
       return await integrations({ view, card, btn, api, message, errText });
     if (id === "dmcs")
       return await openDmcForm({ api, el, node, card, view, field, go });
+    if (id === "dmc-contract" && isDmc() && hasDmcOnboarding)
+      return await dmcCurrentContract({ api, el, node, card, view, go });
     if (id === "dmc-subagencies")
       return await dmcSubagencies({ view, card, btn, api, message, errText });
     if (id === "dmc-approvals")
