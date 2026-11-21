@@ -102,3 +102,18 @@ test("CI6-T4: a red nightly opens or updates ONE NIGHTLY RED issue and comments 
   assert.match(script, /context\.sha/, "the body must carry the base sha");
   assert.doesNotMatch(script, /pull_request/, "the alert must not branch on pull_request");
 });
+
+test("CI6-T5: every mutation patch still applies exactly once to the current tree", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const dir = new URL("../../infra/mutations/", import.meta.url);
+  const bad = [];
+  for (const f of readdirSync(dir).filter(name => name.endsWith(".mjs")).sort()) {
+    const { default: m } = await import(new URL(f, dir).href);
+    for (const [file, find] of m.edits ?? []) {
+      const src = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+      const hits = src.split(find).length - 1;
+      if (hits !== 1) bad.push(`${m.id} ${file}: ${hits} matches`);
+    }
+  }
+  assert.deepEqual(bad, [], "stale mutation patches would fail the sweep with 'matches 0 times'");
+});

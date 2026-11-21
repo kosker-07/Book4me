@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// CI-5: pack mutation IDs into shards of at most 6. One mutation is one server suite (~5-6 min on the
-// self-hosted runners), so a bigger shard cannot fit the 45-min job cap. Shard count = ceil(ids / 6).
+// CI-5: pack mutation IDs into shards of at most 3. One mutation is one full server suite; measured
+// 21 Nov 2026 it takes ~10.6 min while 13 shards share the self-hosted runners, so 6 IDs need ~64 min
+// and every shard hit the 45-min job cap. 3 IDs (plus install) stay under it. Shard count = ceil(ids / 3).
 // Selection itself is unchanged: --affected <base> and the default full sweep still come from mutation-check.mjs.
 // Usage:
 //   node infra/scripts/mutation-shard-plan.mjs                      # full sweep (all IDs)
@@ -11,7 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
-const MAX_PER_SHARD = 6;
+const MAX_PER_SHARD = 3;
 const args = process.argv.slice(2);
 
 function argValue(flag) {

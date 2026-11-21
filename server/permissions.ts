@@ -4,7 +4,7 @@
 // Pure and fail-closed: any missing input means "no". Re-checked on every request (S1-053); nothing is
 // cached in the session, so switching a package module off closes already-open sessions.
 
-export const MODULES = ["hotel", "transfer", "flight", "tour", "finance", "reservations", "reports"] as const;
+export const MODULES = ["hotel", "transfer", "flight", "tour", "finance", "reservations", "reports", "agent"] as const;
 export type Module = (typeof MODULES)[number];
 
 export interface PermissionInputs {
