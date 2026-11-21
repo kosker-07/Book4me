@@ -60,3 +60,9 @@ Owner explicitly requested all tests to start. This commit triggers the preview-
 - Executed the **exact committed source-test script body** in a JavaScript runtime with Node `fs`, `path`, and `assert` interfaces emulated against freshly fetched GitHub files. All 15 SVG files and both HTML files were supplied. **180 assertions PASS / 0 FAIL**. The script's success message was emitted.
 - This is stronger than a manual spot check but **is not an actual Node CLI, GitHub Actions, or Playwright browser run**. It does not validate browser rendering, network behavior or GitHub CI conclusions.
 - GitHub Actions status/PR-run connector lookups remain empty; push-triggered runs are not covered by the available workflow-run lookup. Task 20 remains OPEN.
+
+
+## 2026-11-21 — Commercial claims versus binding specifications
+- [x] Audited all 15 EN/TR product positioning statements against project/technical specs, S1, S2, S4, RateRelay, search-engine spec and master work plan. See `AI_FIRST_COMMERCIAL_CLAIMS_AUDIT.md`.
+- [x] Recorded each product as IN SCOPE, PLANNED, CONDITIONAL or FUTURE; explicit no-live-guarantee publication restrictions.
+- [ ] Still required for any stronger 'live now' marketing claim: production/runtime acceptance proof, contracted supplier coverage, and owner approval. Spec consistency does not certify feature deployment.
