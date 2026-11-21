@@ -35,8 +35,8 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-async function openApp(t, role, { forbidReset = false } = {}) {
-  const context = await browser.newContext({ locale: "en-US" });
+async function openApp(t, role, { forbidReset = false, language = "en" } = {}) {
+  const context = await browser.newContext({ locale: language });
   t.after(() => context.close());
   const page = await context.newPage();
   page.setDefaultTimeout(4000);
@@ -50,7 +50,7 @@ async function openApp(t, role, { forbidReset = false } = {}) {
     const path = url.pathname;
     const method = route.request().method();
     if (path === "/api/auth/session") {
-      return route.fulfill({ json: { authenticated: true, userId: "fixture-user", role, language: "en" } });
+      return route.fulfill({ json: { authenticated: true, userId: "fixture-user", role, language } });
     }
     if (path === "/api/me") return route.fulfill({ json: { canLoadProducts: false } });
     if (path === "/api/dmc/permissions") return route.fulfill({ json: { modules: {} } });
@@ -192,3 +192,27 @@ test("DMC resets only listed users and shows a permission message on 403", async
   assert.deepEqual(resetRequests, [{ path: "/api/dmc/users/sub-user/reset-password", method: "POST" }]);
   assert.equal(await page.getByText(temporaryPassword, { exact: true }).count(), 0);
 });
+
+for (const [language, audit, users, reset, direction] of [
+  ["tr", "Denetim kaydı", "Kullanıcılar", "Parolayı sıfırla", "ltr"],
+  ["ar", "سجل التدقيق", "المستخدمون", "إعادة تعيين كلمة المرور", "rtl"],
+  ["ru", "Журнал аудита", "Пользователи", "Сбросить пароль", "ltr"],
+]) {
+  test(`audit and reset use the ${language} browser language`, async (t) => {
+    const { page } = await openApp(t, "master_agency", { language });
+    const management = page.getByTestId("nav-department-management");
+    await management.locator("summary").click();
+    const auditEntry = page.getByTestId("nav-audit");
+    assert.equal((await auditEntry.innerText()).trim(), audit);
+    await auditEntry.click();
+    await page.getByRole("row").filter({ hasText: "local-actor" }).waitFor();
+    assert.equal(await page.locator("html").getAttribute("dir"), direction);
+
+    const usersEntry = page.getByTestId("nav-dmc-users");
+    if (!await usersEntry.isVisible()) await management.locator("summary").click();
+    assert.equal((await usersEntry.innerText()).trim(), users);
+    await usersEntry.click();
+    await userRow(page, ownUser.email).getByRole("button", { name: reset, exact: true }).click();
+    await page.getByRole("dialog", { name: reset }).waitFor();
+  });
+}
