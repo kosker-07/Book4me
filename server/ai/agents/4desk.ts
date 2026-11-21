@@ -5,7 +5,7 @@ import { runAgent } from "../runtime";
 import type { Db } from "../store";
 import { pgRunStore } from "../store";
 import type { ModelClient } from "../model";
-import { AnthropicClient } from "../model";
+import { createModelClient } from "../model";
 import { deskTools, DESK_AGENT_ID, DESK_TOOL_RISKS } from "../tools/desk";
 
 export { DESK_AGENT_ID };
@@ -72,9 +72,7 @@ export async function runDeskAgent(
     model: String(row.model),
     dailyTokenBudget: Number(row.daily_token_budget),
   }, deskTools(db));
-  const apiKey = options.apiKey ?? process.env.ANTHROPIC_API_KEY ?? "";
-  const model: ModelClient = options.model ?? (apiKey
-    ? new AnthropicClient(apiKey)
-    : { complete: async () => { throw new Error("AI_NOT_CONFIGURED"); } });
+  const model: ModelClient = options.model
+    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
   return runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
 }

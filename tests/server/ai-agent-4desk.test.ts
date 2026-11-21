@@ -12,6 +12,7 @@ let pool: any;
 const tag = randomUUID().slice(0, 8);
 let dmc: string, sub: string, otherDmc: string, operatorless: string;
 let pkg: string, hotel1: string, hotel2: string, room1: string, room2: string, rate1: string, rate2: string;
+let deskPrev: { enabled: boolean; model: string; daily_token_budget: number } | null = null;
 const bookings = {
   stalePending: randomUUID(),
   staleApproval: randomUUID(),
@@ -64,7 +65,9 @@ before(async () => {
   );
 
   // The agent row is normally seeded by the AG3 migration. Tests create it explicitly so
-  // step 1 can run before the seed exists.
+  // step 1 can run before the seed exists, and restore the previous row afterwards.
+  deskPrev = (await pool.query(
+    "SELECT enabled, model, daily_token_budget FROM ai_agents WHERE id='4desk'")).rows[0] ?? null;
   await pool.query(
     `INSERT INTO ai_agents(id,name,function_name,model,enabled,daily_token_budget)
      VALUES('4desk','4DESK','desk','test-model',true,200000)
@@ -104,6 +107,12 @@ before(async () => {
 
 after(async () => {
   if (skip) return;
+  if (deskPrev) {
+    await pool.query("UPDATE ai_agents SET enabled=$1, model=$2, daily_token_budget=$3 WHERE id='4desk'",
+      [deskPrev.enabled, deskPrev.model, deskPrev.daily_token_budget]);
+  } else {
+    await pool.query("DELETE FROM ai_agents WHERE id='4desk'");
+  }
   await pool.query("DELETE FROM ai_booking_flags WHERE booking_id = ANY($1)", [Object.values(bookings)]);
   await pool.query("DELETE FROM bookings WHERE booking_no LIKE $1", [`DSK-${tag}-%`]);
   await pool.query("DELETE FROM rate_plans WHERE id = ANY($1)", [[rate1, rate2]]);
@@ -283,5 +292,51 @@ test("DS7: every attention tool is read-only", { skip }, async () => {
     const tool = tools.find(t => t.name === name);
     assert.ok(tool, `${name} tool is missing`);
     assert.equal(tool.risk, "low", `${name} must be read-only`);
+  }
+});
+
+test("DS8: 4DESK follows the configured provider: with only DeepSeek the run reaches the DeepSeek client", async () => {
+  const saved = {
+    AI_PROVIDER: process.env.AI_PROVIDER,
+    AI_MODEL: process.env.AI_MODEL,
+    DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+  };
+  const realFetch = globalThis.fetch;
+  const calls: { url: string; auth: string; model: string }[] = [];
+  process.env.AI_PROVIDER = "deepseek";
+  delete process.env.AI_MODEL;
+  process.env.DEEPSEEK_API_KEY = "sk-desk-deepseek";
+  delete process.env.ANTHROPIC_API_KEY;
+  globalThis.fetch = (async (url: any, init: any) => {
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    calls.push({ url: String(url), auth: String(init?.headers?.authorization ?? ""), model: String(body.model) });
+    return {
+      ok: true, status: 200,
+      json: async () => ({ choices: [{ finish_reason: "stop", message: { content: "Tamam" } }], usage: { prompt_tokens: 0, completion_tokens: 0 } }),
+    } as any;
+  }) as unknown as typeof fetch;
+  try {
+    // A fake DB keeps this a unit test: no audit rows, no ledger entries, no ai_runs cleanup.
+    const rows = [
+      { __sql: "SELECT enabled FROM ai_agents WHERE id", enabled: true },
+      { __sql: "SELECT type, package_id FROM agencies", type: "master", package_id: randomUUID() },
+      { __sql: "SELECT enabled FROM package_modules", enabled: true },
+      { __sql: "SELECT enabled, model, daily_token_budget FROM ai_agents", enabled: true, model: "claude-sonnet-5-5", daily_token_budget: 200000 },
+      { __sql: "SELECT COALESCE(SUM(input_tokens + output_tokens)", n: 0 },
+      { __sql: "INSERT INTO ai_runs", id: randomUUID() },
+    ];
+    const db = { query: async (sql: string) => ({ rows: rows.filter(r => sql.includes(r.__sql)) }) } as any;
+    const { runDeskAgent } = await load();
+    const result = await runDeskAgent(db, randomUUID(), { trigger: "question", prompt: "Hangi rezervasyonlar dikkat istiyor?" });
+    assert.equal(result.status, "done", "a DeepSeek-only setup must run, not fail AI_NOT_CONFIGURED");
+    assert.equal(calls.length, 1, "the run must make exactly one model call");
+    assert.equal(calls[0].url, "https://api.deepseek.com/chat/completions", "the run must reach the DeepSeek client, not a hard-wired Anthropic one");
+    assert.equal(calls[0].auth, "Bearer sk-desk-deepseek", "the run must use the DeepSeek key");
+    // The model id still follows the ai_agents row, exactly as 4scout/registry do after #322; the provider picks the client.
+    assert.equal(calls[0].model, "claude-sonnet-5-5");
+  } finally {
+    globalThis.fetch = realFetch;
+    for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }
 });
