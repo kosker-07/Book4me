@@ -10,7 +10,7 @@ Status: Draft for owner review. Branch: website/ai-first-commercial-preview. No 
 - Stage all changes in an isolated branch; test and review before any merge. Owner approval required for live deployment.
 
 ## Execution queue — sequential, one item at a time
-- [ ] 01. Inventory existing corporate site pages, routes, content and assets; record baseline.
+- [x] 01. Inventory existing corporate site pages, routes, content and assets; record baseline. See AI_FIRST_BASELINE_AUDIT.md.
 - [ ] 02. Build EN/TR site-wide messaging system: hero, value proposition, human control versus AI operations, CTAs and capability-status language.
 - [ ] 03. Hotel Wholesale: detailed EN/TR commercial copy, AI workflow opportunities, product-specific visual.
 - [ ] 04. Hotel Contracting: same structure; distinguish analysis recommendations from automated contractual decisions.
