@@ -11,7 +11,7 @@ Status: Draft for owner review. Branch: website/ai-first-commercial-preview. No 
 
 ## Execution queue — sequential, one item at a time
 - [x] 01. Inventory existing corporate site pages, routes, content and assets; record baseline. See AI_FIRST_BASELINE_AUDIT.md.
-- [ ] 02. Build EN/TR site-wide messaging system: hero, value proposition, human control versus AI operations, CTAs and capability-status language.
+- [x] 02. Build EN/TR site-wide messaging system: hero, value proposition, human control versus AI operations, CTAs and capability-status language. See AI_FIRST_MESSAGING_EN_TR.md.
 - [ ] 03. Hotel Wholesale: detailed EN/TR commercial copy, AI workflow opportunities, product-specific visual.
 - [ ] 04. Hotel Contracting: same structure; distinguish analysis recommendations from automated contractual decisions.
 - [ ] 05. DMC Management: same structure; preserve DMC autonomy and owner oversight.
