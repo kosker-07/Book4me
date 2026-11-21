@@ -1,5 +1,7 @@
 // CI POLICY v1 — CI-5 mutation shard packing (CI5-T1..T4). Pure Node, no database: `node --test tests/ci/`.
-// Every shard must fit the 45-min job cap: at most 6 mutation IDs per shard, on PRs and on the nightly sweep.
+// Every shard must fit the 45-min job cap: at most 3 mutation IDs per shard, on PRs and on the nightly sweep.
+// Measured 21 Nov 2026: one mutation is one full server suite, ~10.6 min while 13 shards run at once,
+// so 6 IDs needed ~64 min and every shard hit the cap. 3 IDs stay under it.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -15,31 +17,32 @@ const list = idList => `--ids=${idList.join(",")}`;
 const assigned = shards => shards.flatMap(shard => shard.only.split(","));
 const assertPacked = (result, idList) => {
   assert.equal(result.count, idList.length);
-  assert.equal(result.shards.length, Math.ceil(idList.length / 6));
+  assert.equal(result.shards.length, Math.ceil(idList.length / 3));
+  assert.equal(result.chunk, 3);
   for (const shard of result.shards) {
     const members = shard.only.split(",");
-    assert.ok(members.length <= 6, `shard ${shard.index} carries ${members.length} IDs`);
+    assert.ok(members.length <= 3, `shard ${shard.index} carries ${members.length} IDs`);
     assert.ok(members.every(id => /^M\d+$/.test(id)), `bad ID in shard ${shard.index}`);
   }
   assert.deepEqual([...assigned(result.shards)].sort(), [...idList].sort());
   assert.equal(new Set(assigned(result.shards)).size, idList.length, "an ID is assigned twice");
 };
 
-test("CI5-T1: 34 affected IDs pack into 6 shards, none above 6 IDs, union intact", () => {
+test("CI5-T1: 34 affected IDs pack into 12 shards, none above 3 IDs, union intact", () => {
   const all = ids(34);
   assertPacked(plan(list(all)), all);
 });
 
-test("CI5-T2: 70 nightly IDs pack into 12 shards of at most 6 IDs", () => {
+test("CI5-T2: 70 nightly IDs pack into 24 shards of at most 3 IDs", () => {
   const all = ids(70);
   assertPacked(plan(list(all)), all);
 });
 
-test("CI5-T3: 4 IDs make one shard; 0 IDs make no shard at all", () => {
-  const four = ids(4);
-  const one = plan(list(four));
+test("CI5-T3: 3 IDs make one shard; 0 IDs make no shard at all", () => {
+  const three = ids(3);
+  const one = plan(list(three));
   assert.equal(one.shards.length, 1);
-  assert.deepEqual(one.shards[0].only.split(","), four);
+  assert.deepEqual(one.shards[0].only.split(","), three);
   const none = plan("--ids=");
   assert.equal(none.count, 0);
   assert.deepEqual(none.shards, []);
