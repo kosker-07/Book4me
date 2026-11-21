@@ -32,6 +32,18 @@ export interface QuotePayload {
   paymentAmountMinor: number;
   /** fx_rate_history id used for the payment currency (null for EUR). */
   paymentFxRateId: number | null;
+  /** S4-016: supplier TEST inventory quotes carry the raw rateKey verbatim (S4-027) and their codes. */
+  source?: "supplier";
+  rateKey?: string;
+  supplierHotelCode?: string;
+  supplierRoomCode?: string;
+  /** Names, board, rate type and net are copied into the TEST booking row (#290 step 3). */
+  supplierHotelName?: string;
+  supplierRoomName?: string;
+  supplierBoard?: string;
+  supplierRateType?: "RECHECK" | "BOOKABLE";
+  supplierNet?: number;
+  supplierCancellationPolicy?: unknown[];
   /** LOG1a lookup: query_log row of the search that produced this quote. */
   searchId?: string;
   exp: number; // unix seconds — price validity, not an inventory hold
