@@ -5,6 +5,7 @@ const base = process.env.BASE_URL || "http://127.0.0.1:3000";
 const viewports = [
   { width: 1440, height: 900 },
   { width: 1366, height: 768 },
+  { width: 768, height: 900 },
   { width: 390, height: 844 },
 ];
 const products = [
@@ -37,7 +38,7 @@ async function checkLayout(page, tab, panel, product, viewport) {
     document.documentElement.scrollWidth - document.documentElement.clientWidth);
   if (overflow > 1) issues.push(`page overflows horizontally by ${overflow}px`);
 
-  const desktop = viewport.width > 390;
+  const desktop = viewport.width >= 1366;
   const tabsBox = await page.getByRole("tablist").boundingBox();
   const strip = panel.getByRole("region", { name: "Seçili uçuş" });
   const stripHeight = await strip.count() ? (await strip.boundingBox())?.height ?? 0 : 0;
@@ -117,6 +118,34 @@ async function checkSearch(page, panel, product) {
   await panel.getByText(/servisi (henüz )?bağlı değil/i).waitFor();
 }
 
+async function checkHotelFilters(page) {
+  const panel = page.getByRole("tabpanel", { name: "Oteller", exact: true });
+  const offers = [
+    { quoteId: "1", hotel: { name: "Bir", category: 4 }, board: "BB", currency: "EUR", total: 100 },
+    { quoteId: "2", hotel: { name: "İki", category: 5 }, board: "HB", currency: "EUR", total: 200 },
+    { quoteId: "3", hotel: { name: "Üç", category: 5 }, board: "HB", currency: "USD", total: 300 },
+  ].map(offer => ({
+    ...offer, checkIn: "2030-06-15", checkOut: "2030-06-16", rooms: 1,
+    cancellationPolicy: { freeUntilDays: Number(offer.quoteId) },
+  }));
+  await page.route("**/api/agency/searches", route => route.fulfill({ json: { results: offers } }));
+  await panel.getByTestId("search-submit").click();
+  const cards = panel.getByTestId("result-card");
+  await cards.nth(2).waitFor();
+  const filters = panel.getByRole("group", { name: "Filtreler" });
+  const currency = filters.getByRole("combobox", { name: "Para birimi" });
+  const min = filters.getByRole("spinbutton", { name: "Asgari fiyat" });
+  const max = filters.getByRole("spinbutton", { name: "Fiyat aralığı" });
+  assert.equal(await max.isEditable(), false, "Mixed currencies require a currency selection");
+  await currency.selectOption("EUR");
+  await min.fill("150");
+  await max.fill("250");
+  assert.equal(await cards.count(), 1);
+  assert.equal(await cards.first().getByRole("heading").innerText(), "İki");
+  await filters.getByRole("combobox", { name: "Yıldız" }).selectOption("4");
+  await panel.getByText("Bu koşullarda sonuç bulunamadı.", { exact: true }).waitFor();
+}
+
 const failures = [];
 const browser = await chromium.launch();
 try {
@@ -138,6 +167,19 @@ try {
         failures.push(...issues.map(issue => `${context}: ${issue}`));
         await checkSearch(page, panel, product);
         console.log(`${context}: search behavior passed; ${issues.length} layout failure(s)`);
+      }
+      if (viewport.width === 1366) {
+        const menu = page.locator("#menuToggle");
+        const sidebar = page.locator("#sidebar");
+        await menu.click();
+        assert.equal(await menu.getAttribute("aria-expanded"), "false");
+        assert.equal(await sidebar.isVisible(), false);
+        await menu.click();
+        assert.equal(await sidebar.isVisible(), true);
+
+        await page.getByRole("tab", { name: "Oteller", exact: true }).click();
+        await page.getByTestId("search-location").fill("");
+        await checkHotelFilters(page);
       }
       assert.deepEqual(pageErrors, [], "Uncaught browser errors");
     } finally {

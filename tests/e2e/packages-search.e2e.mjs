@@ -81,6 +81,7 @@ await run("S1-160b max 5 rooms", { viewport: { width: 1440, height: 900 } }, asy
   await page.getByTestId("nav-department-reservations").locator("summary").click();
   await page.getByTestId("nav-search").click();
   await page.getByRole("tab", { name: "Paketler" }).click();
+  await page.locator("#product-packages .compact-room-details summary").click();
   const addBtn = page.getByTestId("add-room");
   for (let i = 0; i < 4; i++) await addBtn.click();
   assert.equal(await page.locator("#product-packages").getByTestId("room-row").count(), 5);
