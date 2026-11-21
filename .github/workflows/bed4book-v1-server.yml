@@ -39,7 +39,7 @@ env:
 
 jobs:
   server:
-    timeout-minutes: 50
+    timeout-minutes: 35
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     services:
       postgres:
