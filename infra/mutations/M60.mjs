@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/http.ts",
-      "    if (session.onboardingPanelClosed && req.auth!.agencyId && req.auth!.role !== \"system_admin\"\n        && !req.path.startsWith(\"/api/operator/\") && req.path !== \"/api/auth/change-password\" && req.path !== \"/api/auth/logout\")\n      return res.status(403).json({ error: \"DMC_PANEL_CLOSED\" });",
+      "    if (panelClosed && !gateExempt)\n      return res.status(403).json({ error: \"DMC_PANEL_CLOSED\" });",
       "    /* gate removed */"
     ]
   ]
