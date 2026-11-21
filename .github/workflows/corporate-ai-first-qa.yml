@@ -59,7 +59,23 @@ jobs:
       - name: Run bilingual browser tests
         env:
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:8765
-        run: npx playwright test tests/ai-first-browser.spec.cjs --project desktop-chromium --workers 1 --reporter line
+        run: |
+          set -euo pipefail
+          check_server() {
+            if ! curl --fail --silent --output /dev/null http://127.0.0.1:8765/ai-first-solutions.html; then
+              echo 'Preview server unavailable; restarting before test group'
+              nohup python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/b4b-corporate-http.log 2>&1 < /dev/null &
+              for attempt in $(seq 1 30); do
+                if curl --fail --silent --output /dev/null http://127.0.0.1:8765/ai-first-solutions.html; then return 0; fi
+                sleep 1
+              done
+              cat /tmp/b4b-corporate-http.log
+              return 1
+            fi
+          }
+          check_server
+          npx playwright test tests/ai-first-browser.spec.cjs --project desktop-chromium --workers 1 --reporter line
+          check_server
           npx playwright test tests/ai-first-browser.spec.cjs --project mobile-chromium --workers 1 --reporter line
       - name: Record browser test result
         if: always()
