@@ -15,7 +15,7 @@ permissions:
   contents: read
 jobs:
   source:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     permissions:
       contents: read
     timeout-minutes: 10
@@ -27,7 +27,7 @@ jobs:
       - name: Source checks
         run: node corporate-site/tests/ai-first-source.test.cjs
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     permissions:
       contents: read
     timeout-minutes: 25
@@ -42,7 +42,7 @@ jobs:
       - name: Install Playwright
         run: |
           npm install --no-save @playwright/test@1.56.1
-          npx playwright install --with-deps chromium
+          npx playwright install chromium
       - name: Start local static preview
         run: python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/b4b-corporate-http.log 2>&1 &
       - name: Wait for local preview server
