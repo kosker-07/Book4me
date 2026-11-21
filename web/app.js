@@ -10,6 +10,7 @@ import {
 } from "./service.js";
 import { t, setLanguage, getLanguage } from "./i18n.js";
 import { contractImport } from "./contract-import.js";
+import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
@@ -551,7 +552,9 @@ const departments = () => {
   if (isOperator()) {
     if (session.user.role !== "system_admin") return operatorDepartments;
     return operatorDepartments.map((department) =>
-      department[0] === "reports" ? [...department, ["reports", "query-log"]] : department,
+      department[0] === "reports" ? [...department, ["reports", "query-log"]]
+        : department[0] === "management" ? ["management", department[1], ["dmcs", ...department[2]]]
+        : department,
     );
   }
   if (isAgency()) {
@@ -575,6 +578,7 @@ function adminNav() {
     extra.push(
       ["platform-settings", "Şirket bilgileri"],
       ["query-log", "Sorgu kayıtları"],
+      ["dmcs", "DMCs"],
       ["integrations", "Entegrasyonlar"],
     );
   if (isOperator())
@@ -602,6 +606,8 @@ function navigation() {
 }
 const detailRoutes = new Map([
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
+  ["dmc-detail", { parent: "dmcs", render: (id) =>
+    dmcOnboardingDetail({ id, api, el, node, card, view, btn, go }) }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
@@ -725,6 +731,8 @@ async function go(route, historyMethod = "pushState", recordId = null) {
       return await renderQueryLog({ root: view(), el, node, btn, api });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
+    if (id === "dmcs")
+      return await openDmcForm({ api, el, node, card, view, field, go });
     if (id === "dmc-subagencies")
       return await dmcSubagencies({ view, card, btn, api, message, errText });
     if (id === "dmc-approvals")
