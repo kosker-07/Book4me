@@ -28,3 +28,34 @@ dist.active,Aktif,Active,نشط,,distribution
 dist.passive,Pasif,Passive,خامل,,distribution
 dist.note,Not,Note,ملاحظة,,distribution
 dist.save,Kuralı kaydet,Save rule,حفظ القاعدة,,distribution form
+finance.operator_ledger,BED4BOOK operator ledger,BED4BOOK operator ledger,دفتر أستاذ مشغل BED4BOOK,,finance select
+finance.my_dmc_ledger,My DMC ledger,My DMC ledger,دفتر أستاذي DMC,,finance select
+finance.no_balances,No balances,No balances,لا توجد أرصدة,,finance empty
+finance.no_entries,No ledger entries,No ledger entries,لا توجد قيود دفتر,,finance empty
+finance.unable_load,Unable to load finance data,Unable to load finance data,تعذر تحميل بيانات المالية,,finance error
+finance.date,Date,Date,التاريخ,,finance table
+finance.booking,Booking,Booking,الحجز,,finance table
+finance.description,Description,Description,الوصف,,finance table
+dmc.sub.name,Alt acente adı,Sub-agency name,اسم الوكالة الفرعية,,dmc form
+dmc.sub.new,Yeni alt acente,New sub-agency,وكالة فرعية جديدة,,dmc card
+dmc.sub.mine,Alt acentelerim,My sub-agencies,وكالاتي الفرعية,,dmc card
+dmc.sub.empty,Henüz alt acente yok.,No sub-agencies yet.,لا توجد وكالات فرعية بعد.,dmc empty
+dmc.sub.col.name,Alt acente,Sub-agency,الوكالة الفرعية,,dmc table
+dmc.sub.col.status,Durum,Status,الحالة,,dmc table
+dmc.sub.col.limit,Kredi limiti (EUR),Credit limit (EUR),حد الائتمان (يورو),,dmc table
+dmc.sub.col.markup,Kâr oranı (%),Markup rate (%),نسبة الهامش (%),,dmc table
+dmc.sub.activate,Aktif · pasife al,Active · deactivate,نشط · إلغاء التفعيل,,dmc action
+dmc.sub.deactivate,Pasif · aktifleştir,Passive · activate,خامل · تفعيل,,dmc action
+dmc.sub.save,Kaydet,Save,حفظ,,dmc action
+dmc.sub.publish_all,Tüm otellerimi aç,Publish all my hotels,نشر جميع فنادقي,,dmc checkbox
+dmc.approvals.title,Kredi onayı bekleyen rezervasyonlar,Reservations awaiting credit approval,حجوزات بانتظار موافقة الائتمان,,dmc card
+dmc.approvals.empty,Onay bekleyen rezervasyon yok.,No reservations awaiting approval.,لا توجد حجوزات بانتظار الموافقة.,dmc empty
+dmc.approvals.col.booking,Rezervasyon,Reservation,الحجز,,dmc table
+dmc.approvals.col.sub,Alt acente,Sub-agency,الوكالة الفرعية,,dmc table
+dmc.approvals.col.hotel,Otel,Hotel,الفندق,,dmc table
+dmc.approvals.col.date,Tarih,Date,التاريخ,,dmc table
+dmc.approvals.col.amount,Tutar,Amount,المبلغ,,dmc table
+dmc.approvals.approve,Onayla,Approve,موافقة,,dmc action
+dmc.approvals.reject,Reddet,Reject,رفض,,dmc action
+dmc.note.markup,Kâr oranı, bu alt acenteye açık olan tüm otellerinizin yayınlarına birlikte uygulanır; mevcut rezervasyonların fiyatı değişmez. Kredi limiti boş = limitsiz.,Markup rate is applied together to all your hotels open to this sub-agency; existing reservation prices do not change. Empty credit limit = unlimited.,يُطبق معدل الهامش معاً على جميع فنادقك المفتوحة لهذه الوكالة الفرعية؛ لا تتغير أسعار الحجوزات الحالية. حد الائتمان الفارغ = غير محدود.,dmc note
+dmc.note.approvals,Onay bekleyen rezervasyon stok tutmaz; onayda fiyat ve kontenjan yeniden kontrol edilir.,A reservation awaiting approval does not hold stock; price and allotment are re-checked on approval.,الحجز المنتظر للموافقة لا يحجز مخزونًا؛ يُعاد فحص السعر والحصة عند الموافقة.,dmc note
