@@ -39,3 +39,10 @@ test("S1-189 only the owning DMC admin approves a DMC-book money resolution", ()
   assert.equal(canApprove(subAgent, "dmc", "dmc-a"), false);
   assert.equal(canApprove(owner, "dmc", "dmc-a"), false);
 });
+
+test("S1-189 the AI refund approval path reads the guard and stays owner-only on the operator book", async () => {
+  const { platformTools } = await import("../../server/ai/tools/platform");
+  const refund = platformTools({ query: async () => ({ rows: [] }) } as any).find(t => t.name === "requestRefund");
+  assert.ok(refund, "requestRefund tool must exist");
+  assert.equal(await refund!.ownerOnly?.({ amount: 900 }), true, "operator-book refund is owner-only");
+});
