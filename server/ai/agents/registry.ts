@@ -20,6 +20,10 @@ export const TOOL_RISKS = {
   getInboxEmail: "low",
   listOpenApprovals: "low",
   getDailyStats: "low",
+  listTodayBookings: "low",
+  listDmcCredit: "low",
+  listCriticalAllotment: "low",
+  getFinanceSummary: "low",
   draftReply: "medium",
   flagBooking: "medium",
   requestRefund: "high",
@@ -49,11 +53,12 @@ export function makePlatformAgent(
   tools: AgentTool[],
 ): Agent {
   if (!PLATFORM_AGENTS.some(a => a.id === id)) throw new Error("UNKNOWN_AGENT");
-  if (id === "owner-assistant" && tools.some(t => t.risk !== "low")) throw new Error("OWNER_READ_ONLY");
-  for (const tool of tools) {
+  // The owner assistant is read-only by construction: mutation tools are dropped, never offered.
+  const allowed = id === "owner-assistant" ? tools.filter(t => t.risk === "low") : tools;
+  for (const tool of allowed) {
     if (!(tool.name in TOOL_RISKS) || TOOL_RISKS[tool.name as keyof typeof TOOL_RISKS] !== tool.risk) {
       throw new Error("INVALID_TOOL_RISK");
     }
   }
-  return { id, system: agentSystemPrompt(id), enabled: config.enabled, model: config.model, dailyTokenBudget: config.dailyTokenBudget, tools };
+  return { id, system: agentSystemPrompt(id), enabled: config.enabled, model: config.model, dailyTokenBudget: config.dailyTokenBudget, tools: allowed };
 }
