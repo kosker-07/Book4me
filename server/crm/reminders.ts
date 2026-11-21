@@ -1,8 +1,9 @@
 // CRM3 (S1-184, S1.21 §3): rule-based follow-up / reminder e-mails.
 // A rule says which trigger and how many days before it fires. The planner turns each rule into one reminder row
-// per subject and period; the sender mails the recipient agency's active users on that day. The mail is queued
-// with the recipient's DMC as tenant, so it leaves with that DMC's own mail settings. BED4BOOK mail is never used
-// on a DMC's behalf: without DMC settings nothing is sent and the decision is recorded as skipped.
+// per subject and period; the sender mails the recipient agency's active users on that day.
+// Mail path follows the rule's owner: a DMC-owned rule leaves with that DMC's own mail settings (without them
+// nothing is sent and the decision is recorded as skipped); an operator-owned rule uses platform mail, because
+// S1.21 forbids BED4BOOK mail only on a DMC's behalf.
 // This slice implements the triggers whose data exists on base: contract end and payment due.
 import { enqueueMail, tenantOf } from "../mail/outbox";
 import { contractExpiry, paymentReminder } from "../mail/templates";
@@ -30,7 +31,8 @@ async function contractSubjects(db: Db, ownerAgencyId: string | null): Promise<S
       ORDER BY c.agency_id, c.version DESC`, [ownerAgencyId])).rows;
 }
 
-/** Payment dates approaching on open bookings. A DMC scope covers its sub-agencies' bookings. */
+/** Payment dates approaching on open bookings. A DMC scope covers its sub-agencies' bookings; operator scope
+ *  covers DMC customers only, so an operator reminder never reaches a sub-agency (S1.21 rule 1, S1.8). */
 async function paymentSubjects(db: Db, ownerAgencyId: string | null): Promise<Subject[]> {
   return (await db.query(
     `SELECT b.id AS subject_id, b.agency_id AS recipient_agency_id,
@@ -40,7 +42,8 @@ async function paymentSubjects(db: Db, ownerAgencyId: string | null): Promise<Su
        JOIN agencies a ON a.id = b.agency_id
       WHERE b.status IN ('pending','approved')
         AND jsonb_typeof(rp.payment_terms->'dueDaysBeforeCheckIn') = 'number'
-        AND ($1::uuid IS NULL OR a.parent_agency_id = $1)`, [ownerAgencyId])).rows;
+        AND (($1::uuid IS NULL AND a.type = 'master') OR ($1::uuid IS NOT NULL AND a.parent_agency_id = $1))`,
+    [ownerAgencyId])).rows;
 }
 
 /** Creates the reminder rows that fall on or after today. Existing subject/period rows are never duplicated. */
@@ -91,19 +94,24 @@ async function render(db: Db, r: any): Promise<{ mail: Rendered; kind: string } 
  */
 export async function sendDueReminders(db: Db, now: Date = new Date()): Promise<{ sent: number; skipped: number }> {
   const due = (await db.query(
-    `SELECT r.id, r.subject_type, r.subject_id, r.recipient_agency_id, r.period_key::text AS period_key, rule.created_by
+    `SELECT r.id, r.subject_type, r.subject_id, r.recipient_agency_id, r.period_key::text AS period_key,
+            r.owner_agency_id, rule.created_by
        FROM crm_reminders r JOIN crm_reminder_rules rule ON rule.id = r.rule_id
       WHERE r.state = 'scheduled' AND r.send_on <= $1::date
       ORDER BY r.send_on, r.id LIMIT 500`, [day(now)])).rows;
   let sent = 0, skipped = 0;
   for (const r of due) {
-    const tenant = await tenantOf(db, r.recipient_agency_id);
-    const configured = (await db.query(
-      "SELECT 1 FROM tenant_mail_settings WHERE tenant_id = $1 AND active AND verified_domain IS NOT NULL", [tenant])).rows[0];
-    if (!configured) {
-      await db.query("UPDATE crm_reminders SET state = 'skipped', skip_reason = 'NO_DMC_MAIL_SETTINGS' WHERE id = $1 AND state = 'scheduled'", [r.id]);
-      skipped++;
-      continue;
+    // Operator rule -> platform mail (tenant null). DMC rule -> that DMC's own settings, never platform mail.
+    let tenant: string | null = null;
+    if (r.owner_agency_id) {
+      tenant = await tenantOf(db, r.recipient_agency_id);
+      const configured = (await db.query(
+        "SELECT 1 FROM tenant_mail_settings WHERE tenant_id = $1 AND active AND verified_domain IS NOT NULL", [tenant])).rows[0];
+      if (!configured) {
+        await db.query("UPDATE crm_reminders SET state = 'skipped', skip_reason = 'NO_DMC_MAIL_SETTINGS' WHERE id = $1 AND state = 'scheduled'", [r.id]);
+        skipped++;
+        continue;
+      }
     }
     const users = (await db.query("SELECT id, email FROM users WHERE agency_id = $1 AND active ORDER BY email", [r.recipient_agency_id])).rows;
     if (!users.length) {

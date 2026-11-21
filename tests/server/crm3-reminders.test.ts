@@ -141,7 +141,7 @@ test("S1-184a rules are CRUD-scoped per tenant and audited; a sub-agency has no 
 test("S1-184b a rule fires on its day, never before and never twice per subject/period; the duration comes from the rule", { skip }, async () => {
   const w = await world();
   const contractA = await contract(w.dmcA, day(60));
-  await mailSettings(w.dmcA);
+  // Operator CRM: platform mail, so no DMC mail settings are needed for this reminder to leave.
   const rule = await request("POST", "/api/crm/reminder-rules", w.admin.token, { trigger: "contract_ending", daysBefore: 30 });
   assert.equal(rule.status, 201);
 
@@ -154,11 +154,15 @@ test("S1-184b a rule fires on its day, never before and never twice per subject/
 
   const reminder = (await pool.query("SELECT send_on::text, subject_id, state FROM crm_reminders")).rows[0];
   assert.deepEqual([reminder.send_on, reminder.subject_id, reminder.state], [day(30), contractA, "sent"]);
-  const mails = (await pool.query("SELECT tenant_id, to_address, subject, status FROM email_outbox")).rows;
+  const mails = (await pool.query("SELECT tenant_id, function_name, to_address, subject, status FROM email_outbox")).rows;
   assert.equal(mails.length, 1);
-  assert.equal(mails[0].tenant_id, w.dmcA, "the DMC is the mail tenant");
+  assert.equal(mails[0].tenant_id, null, "operator reply leaves with platform mail, not a DMC tenant");
+  assert.equal(mails[0].function_name, "noreply");
   assert.equal(mails[0].to_address, w.aAdmin.email);
   assert.match(mails[0].subject, /^Contract .* ends on /);
+  const operatorAudit = (await pool.query(
+    "SELECT agency_id FROM audit_logs WHERE action='crm.reminder.sent'")).rows;
+  assert.deepEqual(operatorAudit.map((r: any) => r.agency_id), [null], "operator send is audited in platform scope");
 
   // A new duration applies to the next subject: contract B ends on day 80; 10 days before is day 70, not day 50.
   const put = await request("PUT", `/api/crm/reminder-rules/${rule.body.id}`, w.admin.token, { daysBefore: 10 });
@@ -201,10 +205,28 @@ test("S1-184c a DMC reminder leaves with that DMC's own settings, never platform
   assert.deepEqual(skipped, { state: "skipped", skip_reason: "NO_DMC_MAIL_SETTINGS" });
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM email_outbox")).rows[0].n, 1, "nothing extra queued");
 
-  // Audit: one send row, attributed to the rule's creator and pointing at the reminder.
-  const audits = (await pool.query("SELECT actor_id, action, entity_id FROM audit_logs WHERE action='crm.reminder.sent'")).rows;
+  // Audit: one send row, attributed to the rule's creator, in the DMC's own scope, pointing at the reminder.
+  const audits = (await pool.query("SELECT actor_id, agency_id, action, entity_id FROM audit_logs WHERE action='crm.reminder.sent'")).rows;
   assert.equal(audits.length, 1);
   assert.equal(audits[0].actor_id, w.aAdmin.id);
+  assert.equal(audits[0].agency_id, w.dmcA, "a DMC send is visible in that DMC's audit scope");
   const reminderId = (await pool.query("SELECT id FROM crm_reminders WHERE owner_agency_id = $1", [w.dmcA])).rows[0].id;
   assert.equal(audits[0].entity_id, reminderId);
+});
+
+test("S1-184d an operator payment rule covers DMC customers only, never a sub-agency", { skip }, async () => {
+  const w = await world();
+  const dmcBooking = await booking(w.dmcA, w.dmcA, day(40)); // The operator's customer is the DMC itself.
+  const subBooking = await booking(w.subA, w.dmcA, day(40)); // A sub-agency booking must stay out of the operator's CRM.
+  const rule = await request("POST", "/api/crm/reminder-rules", w.admin.token, { trigger: "payment_due", daysBefore: 7 });
+  assert.equal(rule.status, 201);
+
+  await crm.planReminders(pool, dayDate(19));
+  const planned = (await pool.query("SELECT recipient_agency_id, subject_id FROM crm_reminders")).rows;
+  assert.deepEqual(planned, [{ recipient_agency_id: w.dmcA, subject_id: dmcBooking }]);
+  assert.equal(planned.some((r: any) => r.subject_id === subBooking), false);
+
+  assert.deepEqual(await crm.sendDueReminders(pool, dayDate(19)), { sent: 1, skipped: 0 });
+  const out = (await pool.query("SELECT tenant_id, to_address FROM email_outbox")).rows;
+  assert.deepEqual(out, [{ tenant_id: null, to_address: w.aAdmin.email }], "operator reminder uses platform mail");
 });
