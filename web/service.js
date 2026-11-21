@@ -118,6 +118,7 @@ export async function signIn(email, password) {
     method: "POST",
     body: { email, password },
   });
+  if (data.twoFactorRequired) return data;
   if (!data.user?.role)
     throw Object.assign(new Error("Eksik oturum"), { code: "INVALID_SESSION" });
   try {

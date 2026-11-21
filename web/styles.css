@@ -411,3 +411,14 @@ body.department-session .b4b-nav-link{display:none}
 .query-log-checkbox{flex-direction:row;align-items:center}
 .query-log-checkbox input{width:1rem;min-height:1rem;accent-color:var(--red)}
 .query-log-table th,.query-log-table td{text-align:start;white-space:nowrap}
+
+#securityMenu summary{cursor:pointer;list-style:none;white-space:nowrap}
+#securityMenu summary::-webkit-details-marker{display:none}
+#securityMenu .header-pop{width:max-content;inset-inline: auto 0}
+#twoFactor{margin:auto;width:min(460px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;color:var(--body-text)}
+#twoFactor::backdrop{background:#0009}
+#twoFactor canvas{display:block;width:min(100%,224px);height:auto;image-rendering:pixelated}
+#twoFactor code{overflow-wrap:anywhere}
+#twoFactor [data-codes]{display:grid;list-style:none;gap:4px;padding:0}
+#twoFactor [data-status]:empty,#twoFactor [data-error]:empty{display:none}
+#twoFactor [data-cancel]{margin-top:12px}

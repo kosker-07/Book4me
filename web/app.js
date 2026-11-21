@@ -16,6 +16,7 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
+import { openTwoFactor } from "./two-factor.js";
 const applyLoginTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
@@ -532,6 +533,8 @@ function setAuth(ok) {
   show("login", !ok);
   show("app", ok);
   show("logout", ok);
+  show("securityMenu", ok && (isOperator() || isDmc()));
+  $("securityMenu").open = false;
   show("headerNav", ok);
   $("menuToggle").classList.toggle("hidden", !ok);
   $("userBadge").textContent = ok
@@ -827,13 +830,33 @@ $("loginForm").onsubmit = async (e) => {
   message("");
   const form = e.currentTarget,
     f = new FormData(form);
+  const submit = form.querySelector('[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
   try {
-    await signIn(f.get("email"), f.get("password"));
+    const result = await signIn(f.get("email"), f.get("password"));
     form.reset();
+    if (result.twoFactorRequired) {
+      form.hidden = true;
+      await openTwoFactor({
+        loginChallenge: result,
+        onClose: () => { form.hidden = false; },
+        onVerified: async () => {
+          if (await restoreSession()) await showAuthenticatedApp();
+          else message(t("totp.sessionFailed"));
+        },
+      });
+      return;
+    }
     await showAuthenticatedApp();
   } catch (err) {
     message(errText(err));
+  } finally {
+    submit.disabled = false;
   }
+};
+$("openTwoFactor").onclick = () => {
+  if (isOperator() || isDmc()) void openTwoFactor({});
 };
 $("logout").onclick = async () => {
   await signOut();
