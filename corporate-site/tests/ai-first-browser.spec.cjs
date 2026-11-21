@@ -156,3 +156,21 @@ for(const target of [
   expect(metrics.resourceCount).toBeGreaterThan(0);
  });
 }
+
+// Automated WCAG 2.1 A/AA audit; complements but does not replace a human screen-reader test.
+for(const target of [
+ {name:'homepage',url:'/index.html'},
+ {name:'solutions-overview',url:'/ai-first-solutions.html'},
+ {name:'hotel-wholesale',url:'/ai-first-solutions.html#hotel-wholesale'}
+]){
+ test('axe WCAG 2.1 A/AA: '+target.name,async({page},testInfo)=>{
+  test.setTimeout(60000);
+  const AxeBuilder=require('@axe-core/playwright').default;
+  await page.goto(target.url);
+  const report=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
+  const out=path.resolve(__dirname,'../accessibility-evidence',testInfo.project.name);
+  fs.mkdirSync(out,{recursive:true});
+  fs.writeFileSync(path.join(out,target.name+'.json'),JSON.stringify({violations:report.violations,incomplete:report.incomplete.map(x=>({id:x.id,impact:x.impact,nodes:x.nodes.length})),passes:report.passes.length},null,2)+'\\n');
+  expect(report.violations.map(x=>({id:x.id,impact:x.impact,description:x.description,nodes:x.nodes.map(n=>n.target)}))).toEqual([]);
+ });
+}
