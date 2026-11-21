@@ -3,6 +3,7 @@ import { pool, withTransaction } from "../db";
 import { authenticate, type AuthedRequest } from "../http";
 import { decideApproval } from "./approvals";
 import { UUID_RE } from "../validation";
+import { aiConfig } from "./model";
 
 export const aiCenterRouter = Router();
 aiCenterRouter.use("/api/ai", authenticate, (req: AuthedRequest, res, next) => {
@@ -35,7 +36,8 @@ aiCenterRouter.get("/api/ai/agents", wrap(async (_req: AuthedRequest, res: any) 
     LEFT JOIN LATERAL
     (SELECT id,status,started_at FROM ai_runs WHERE agent_id=a.id ORDER BY started_at DESC LIMIT 1) latest ON true
     ORDER BY a.id`);
-  res.json({ items: rows, configured: Boolean(process.env.ANTHROPIC_API_KEY) });
+  const ai = aiConfig();
+  res.json({ items: rows, configured: ai.configured, provider: ai.provider, model: ai.model });
 }));
 // Agent ids are seeded slugs, not UUIDs (migration 033: 'support', 'owner-assistant', ...).
 const AGENT_ID_RE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
@@ -59,7 +61,7 @@ aiCenterRouter.get("/api/ai/approvals", wrap(async (req: any, res: any) => {
   const state = req.query.state;
   if (state !== undefined && !["pending","approved","rejected","expired"].includes(state))
     return res.status(400).json({ error: "INVALID_STATE" });
-  const r = await pool.query(`SELECT id,agent_id,action,summary,risk,amount_eur,state,created_at,
+  const r = await pool.query(`SELECT id,agent_id,action,summary,risk,amount_eur,owner_only,state,created_at,
     required_approvals,expires_at FROM approval_queue WHERE tenant_id IS NULL
     AND ($1::text IS NULL OR state=$1) ORDER BY created_at DESC LIMIT 100`,[state ?? null]);
   res.json({ items:r.rows });
@@ -70,11 +72,18 @@ for (const decision of ["approve","reject"] as const) {
     if (req.body && (typeof req.body !== "object" || Array.isArray(req.body) ||
         (req.body.note !== undefined && (typeof req.body.note !== "string" || req.body.note.length > 500))))
       return res.status(400).json({ error: "INVALID_INPUT" });
-    const result = await withTransaction(async client => {
-      const visible = await client.query("SELECT id FROM approval_queue WHERE id=$1 AND tenant_id IS NULL", [req.params.id]);
-      if (!visible.rows[0]) return null;
-      return decideApproval(client, String(req.params.id), req.auth!.sub, decision);
-    });
+    let result;
+    try {
+      result = await withTransaction(async client => {
+        const visible = await client.query("SELECT id FROM approval_queue WHERE id=$1 AND tenant_id IS NULL", [req.params.id]);
+        if (!visible.rows[0]) return null;
+        // The role travels with the decision: a money-out (owner-only) approval is the owner's alone.
+        return decideApproval(client, String(req.params.id), req.auth!.sub, decision, { role: req.auth!.role, decidedBy: req.auth!.sub });
+      });
+    } catch (error) {
+      if ((error as Error).message === "NOT_OWNER") return res.status(403).json({ error: "NOT_OWNER" });
+      throw error;
+    }
     if (!result) return missing(res);
     res.json(result);
   }));
