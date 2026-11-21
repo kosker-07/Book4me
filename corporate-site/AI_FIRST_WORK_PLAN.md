@@ -1,0 +1,40 @@
+# BED4BOOK Corporate Website — AI-First Implementation Work Plan
+Status: Draft for owner review. Branch: website/ai-first-commercial-preview. No live deployment authorized.
+
+## Non-negotiable principles
+- Positioning: "You Lead. AI Operates." / "Siz Yönetin. Yapay Zekâ Operasyonu Yürütsün."
+- AI is a cross-product operating layer, not merely the 11th product.
+- Separate current product capabilities from planned AI automations. Never claim unimplemented AI is live.
+- Commercial website EN/TR, dark-only, original BED4BOOK logo, red/black/white and premium Liquid Glass design.
+- No changes to application business rules, specifications, payment logic, or existing Static Packaging implementation.
+- Stage all changes in an isolated branch; test and review before any merge. Owner approval required for live deployment.
+
+## Execution queue — sequential, one item at a time
+- [ ] 01. Inventory existing corporate site pages, routes, content and assets; record baseline.
+- [ ] 02. Build EN/TR site-wide messaging system: hero, value proposition, human control versus AI operations, CTAs and capability-status language.
+- [ ] 03. Hotel Wholesale: detailed EN/TR commercial copy, AI workflow opportunities, product-specific visual.
+- [ ] 04. Hotel Contracting: same structure; distinguish analysis recommendations from automated contractual decisions.
+- [ ] 05. DMC Management: same structure; preserve DMC autonomy and owner oversight.
+- [ ] 06. B2B Marketplace: same structure; no supplier-identity or proprietary-pricing exposure.
+- [ ] 07. Global Distribution: same structure; avoid unverified coverage metrics.
+- [ ] 08. Flight & Charter: same structure.
+- [ ] 09. Transfer Services: same structure.
+- [ ] 10. Tours & Activities: same structure.
+- [ ] 11. Static Packaging: existing operator/DMC-owned flight, hotel and transfer inventory; AI opportunities separately labelled.
+- [ ] 12. Dynamic Packaging: same structure; confirm actual AI status before public claims.
+- [ ] 13. AI & Automation: cross-platform layer, human approvals, scope and roadmap transparency.
+- [ ] 14. Technology Solutions: technology architecture benefits at commercial level, no sensitive internals.
+- [ ] 15. BED4BOOK Vision: AI-first, all-in-one positioning.
+- [ ] 16. Technology Licensing: explicitly future strategic opportunity, not a launched offering.
+- [ ] 17. Strategic Partnerships: audience-specific opportunities and contact CTA.
+- [ ] 18. Implement five-category navigation, 15 accessible detail pages, EN/TR switch, B2B Login and Contact Us.
+- [ ] 19. Create and integrate 15 differentiated visuals with meaningful AI/human workflows; ensure mobile responsiveness and performance.
+- [ ] 20. QA: bilingual completeness, broken links, responsive layout, accessibility, factual/AI-status review and existing site regression.
+- [ ] 21. Generate final full-site visual review PDF (home page, 15 detail pages, desktop/mobile examples) for owner approval.
+- [ ] 22. Prepare review PR with screenshots and test evidence; do not merge/deploy without owner approval.
+
+## Detail-page acceptance criteria
+Each page: hero headline; what it does; audience; commercial benefits; a realistic use case; 'You Lead' human decisions; 'AI Operates' assisted/automated workflows with accurate status labels; related solutions; contact CTA; EN/TR parity; relevant visual.
+
+## First action
+Inspect the current corporate-site implementation and map existing components and links before editing.
