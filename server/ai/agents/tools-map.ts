@@ -2,6 +2,7 @@ import type { Db } from "../store";
 import type { AgentTool } from "../runtime";
 import type { PlatformAgentId } from "./registry";
 import { platformTools } from "../tools/platform";
+import { yieldTools } from "../tools/yield";
 
 /** Explicit allowlist: never expose mutation tools to the owner assistant. */
 const READ = ["getBooking","listBookings","getAgencySummary","getInboxEmail","listOpenApprovals","getDailyStats"] as const;
@@ -14,8 +15,10 @@ const TOOL_MAP: Record<PlatformAgentId, readonly string[]> = {
   pricing: ["getBooking","listBookings","getAgencySummary","getDailyStats"],
   operations: [...READ,"flagBooking","changeBookingStatus"],
   integrations: ["getDailyStats","listOpenApprovals"],
+  "4yield": ["listPriceBenchmark","listYieldSuggestions","proposeMarginChange","proposeDiscount"],
 };
 export function toolsForAgent(id: PlatformAgentId, db: Db): AgentTool[] {
+  if (id === "4yield") return yieldTools(db);
   const names = TOOL_MAP[id];
   if (!names) throw new Error("UNKNOWN_AGENT");
   return platformTools(db).filter(tool => names.includes(tool.name));

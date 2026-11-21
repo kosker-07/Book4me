@@ -28,7 +28,7 @@ const idField = { type: "string", format: "uuid" };
 const textField = { type: "string", maxLength: 500 };
 const validate = (name: keyof typeof TOOL_RISKS, input: unknown): void => {
   const v = object(input);
-  const allowed: Record<keyof typeof TOOL_RISKS, string[]> = {
+  const allowed: Record<string, string[]> = {
     getBooking: ["bookingId"], listBookings: ["status","from","to","limit"],
     getAgencySummary: ["agencyId"], getInboxEmail: ["inboxId"],
     listOpenApprovals: ["limit"], getDailyStats: [],
@@ -37,8 +37,8 @@ const validate = (name: keyof typeof TOOL_RISKS, input: unknown): void => {
     requestRefund: ["bookingId","amount","currency","reason"],
     changeBookingStatus: ["bookingId","status","reason"],
   };
-  if (Object.keys(v).some(k => !allowed[name].includes(k))) throw new Error("INVALID_INPUT");
-  const required: Partial<Record<keyof typeof TOOL_RISKS, string[]>> = {
+  if (Object.keys(v).some(k => !(allowed[name] ?? []).includes(k))) throw new Error("INVALID_INPUT");
+  const required: Partial<Record<string, string[]>> = {
     getBooking: ["bookingId"], getAgencySummary: ["agencyId"], getInboxEmail: ["inboxId"],
     draftReply: ["inboxId","toAddress","subject","textBody"],
     flagBooking: ["bookingId","reason"], requestRefund: ["bookingId","amount","currency","reason"],
