@@ -73,6 +73,14 @@ jobs:
           path: corporate-site/visual-evidence/
           if-no-files-found: warn
           retention-days: 14
+      - name: Upload performance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corporate-ai-first-performance-evidence
+          path: corporate-site/performance-evidence/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Upload browser report on failure
         if: failure()
         uses: actions/upload-artifact@v4
