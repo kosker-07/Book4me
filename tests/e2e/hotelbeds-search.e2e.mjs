@@ -51,7 +51,7 @@ try {
     await cards.filter({ hasText: "Own inventory" }).waitFor();
     assert.equal(Object.hasOwn(requests[0], "supplier_test"), false);
     assert.equal(await cards.getByText("TEST", { exact: true }).count(), 0);
-    if (role === "sub_agency") {
+    if (role !== "system_admin") {
       assert.equal(await toggle.count(), 0);
     } else {
       await toggle.check();

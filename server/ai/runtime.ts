@@ -5,15 +5,16 @@ import type { Block, Message, ModelClient, ToolSpec } from "./model";
 
 export type Risk = "low" | "medium" | "high";
 export interface ToolContext { tenantId: string | null; runId: string; agentId: string }
-export interface AgentTool extends ToolSpec { risk: Risk; validate?: (input: any) => void; summarize?: (input: any) => string; amountEur?: (input: any) => number | undefined; run: (input: any, ctx: ToolContext) => Promise<string> }
+export interface AgentTool extends ToolSpec { risk: Risk; validate?: (input: any) => void; summarize?: (input: any) => string; amountEur?: (input: any) => number | undefined; ownerOnly?: (input: any) => boolean | Promise<boolean>; run: (input: any, ctx: ToolContext) => Promise<string> }
 export interface Agent { id: string; model: string; system: string; enabled: boolean; dailyTokenBudget: number; tools: AgentTool[] }
 export interface RunStore {
   tokensUsedToday(agentId: string): Promise<number>;
   startRun(agentId: string, tenantId: string | null, trigger: string): Promise<string>;
-  addUsage(runId: string, input: number, output: number): Promise<void>;
+  // The model is the one this call actually used: the price depends on it, not on a global default.
+  addUsage(runId: string, input: number, output: number, model?: string): Promise<void>;
   finishRun(runId: string, status: RunStatus, error?: string): Promise<void>;
   audit(entry: { runId: string; agentId: string; tenantId: string | null; action: string; detail: Record<string, unknown> }): Promise<void>;
-  enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number }): Promise<string>;
+  enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
 }
 export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit";
 export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[] }
@@ -37,7 +38,7 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
       const reply = await model.complete({ model: agent.model, system: agent.system, messages, tools: specs, maxTokens: 2000 });
-      await store.addUsage(runId, reply.inputTokens, reply.outputTokens);
+      await store.addUsage(runId, reply.inputTokens, reply.outputTokens, agent.model);
       // Re-read today's total (it includes other runs of this agent) and stop before any tool runs once it is spent.
       used = await store.tokensUsedToday(agent.id);
       text = reply.content.filter((b): b is Extract<Block, { type: "text" }> => b.type === "text").map(b => b.text).join("\n");
@@ -56,9 +57,11 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
         }
         if (tool.risk !== "low") {
           const amountEur = tool.amountEur?.(call.input);
-          const id = await store.enqueueApproval({ runId, agentId: agent.id, tenantId: input.tenantId, action: tool.name, payload: call.input, summary: tool.summarize?.(call.input) ?? tool.name, risk: tool.risk, ...(amountEur === undefined ? {} : { amountEur }) });
+          // A loss-making action (money out) may only be approved by the owner, never by the back office.
+          const ownerOnly = (await tool.ownerOnly?.(call.input)) === true;
+          const id = await store.enqueueApproval({ runId, agentId: agent.id, tenantId: input.tenantId, action: tool.name, payload: call.input, summary: tool.summarize?.(call.input) ?? tool.name, risk: tool.risk, ownerOnly, ...(amountEur === undefined ? {} : { amountEur }) });
           approvals.push(id);
-          await log("tool.queued_for_approval", { name: tool.name, approvalId: id, risk: tool.risk });
+          await log("tool.queued_for_approval", { name: tool.name, approvalId: id, risk: tool.risk, ownerOnly });
           results.push({ type: "tool_result", tool_use_id: call.id, content: "QUEUED_FOR_HUMAN_APPROVAL: not executed. Do not retry; report that it awaits approval." });
           continue;
         }

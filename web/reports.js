@@ -88,7 +88,7 @@ export async function integrations(ctx){
   }
 
   async function refreshBookings(){
-    const {items=[]}=await api(testBookingsPath);
+    const {testBookings:items=[]}=await api(testBookingsPath);
     bookingList.replaceChildren();
     if(!items.length){
       bookingList.append(node('p',hb('noBookings'),'empty'));
@@ -105,17 +105,22 @@ export async function integrations(ctx){
     const hours=new Intl.NumberFormat(locale,{style:'unit',unit:'hour',maximumFractionDigits:1});
     const now=Date.now();
     for(const booking of items){
-      const created=Date.parse(booking.created_at);
-      const deadline=Date.parse(booking.cancellation_deadline);
+      const created=Date.parse(booking.createdAt);
+      const feeStarts=booking.cancellationPolicy
+        .filter(policy=>Number(policy.amount)>0)
+        .map(policy=>Date.parse(policy.from))
+        .filter(Number.isFinite);
+      const deadline=Math.min(...feeStarts);
       const row=body.insertRow();
-      for(const value of [booking.booking_no??booking.clientReference,booking.reference,booking.state,
+      for(const value of [booking.clientReference,booking.reference,booking.state,
         Number.isFinite(deadline)?new Date(deadline).toLocaleString(locale):null,
         Number.isFinite(created)?hours.format(Math.max(0,now-created)/3600000):null]){
         row.insertCell().textContent=value??'—';
       }
       const cancel=btn(hb('cancelBooking'),()=>runBookingAction(async()=>{
         const path=testBookingsPath+'/'+encodeURIComponent(booking.id);
-        const {fee,currency}=await api(path+'/cancel-quote');
+        const {fee:quoteFee}=await api(path+'/cancel-quote');
+        const {amount:fee,currency}=quoteFee??{};
         if((typeof fee!=='number'&&typeof fee!=='string')||String(fee).trim()===''||
           !Number.isFinite(Number(fee))||Number(fee)<0||typeof currency!=='string'||!/^[A-Z]{3}$/.test(currency)){
           message(hb('feeUnavailable'));

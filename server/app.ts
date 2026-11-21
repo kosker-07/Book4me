@@ -12,6 +12,7 @@ import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
+import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
 import { passwordResetRouter } from "./password-reset-routes";
@@ -31,7 +32,10 @@ import { startMailWorker } from "./mail/worker";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
 import { onboardingRouter } from "./onboarding-routes";
-import { hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
+import { currentHotelbedsClient, hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
+import { HOTELBEDS_SEARCH_TIMEOUT_MS, searchHotelbedsOffers, type SupplierOfferView } from "./suppliers/hotelbeds/search";
+import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
+import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
@@ -39,7 +43,7 @@ import { renderVoucher } from "./voucher";
 import { renderProforma } from "./proforma";
 import { docLangOf } from "./documents-i18n";
 import { LOGIN_WINDOW_MINUTES, loginThrottled, parseTrustProxy } from "./login-guard";
-import { requestContext } from "./context";
+import { currentContext, requestContext } from "./context";
 import { supportRouter, trackSupportRequest } from "./support-mode";
 import { INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
@@ -116,10 +120,14 @@ app.post("/api/auth/login", async (req, res, next) => {
     if (loginThrottled({ accountAndIp: recent.account_and_ip, ip: recent.ip, account: recent.account }))
       return res.status(429).json({ error: "TOO_MANY_LOGIN_ATTEMPTS" });
     const user = (await pool.query(
-      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, u.totp_enabled, u.force_password_change, a.active AS agency_active
-         FROM users u LEFT JOIN agencies a ON a.id = u.agency_id WHERE lower(u.email) = $1 LIMIT 1`, [email])).rows[0];
+      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, u.totp_enabled, u.force_password_change,
+              a.active AS agency_active, p.active AS parent_agency_active
+         FROM users u LEFT JOIN agencies a ON a.id = u.agency_id
+         LEFT JOIN agencies p ON p.id = a.parent_agency_id WHERE lower(u.email) = $1 LIMIT 1`, [email])).rows[0];
     const passwordOk = verifyPassword(password, user ? user.password_hash : DUMMY_HASH);
-    const allowed = !!user && passwordOk && user.active && (!user.agency_id || user.agency_active);
+    // A sub-agency user is gated by its own agency and by its parent DMC (S1-046: a suspended DMC locks out its children).
+    const allowed = !!user && passwordOk && user.active
+      && (!user.agency_id || (user.agency_active && user.parent_agency_active !== false));
     await pool.query("INSERT INTO login_attempts(email_lower, ip, success) VALUES ($1,$2,$3)", [email, ip, allowed]);
     if (!allowed) return res.status(401).json({ error: "INVALID_CREDENTIALS" });
     // A 2FA-gated login is not complete until the second factor passes: audit the password step only.
@@ -186,6 +194,7 @@ app.use(passwordResetRouter);
 app.use(supportRouter);
 app.use(totpRouter);
 app.use(auditReadRouter);
+app.use(queryLogRouter);
 app.use(adminRouter);
 app.use(contractRouter);
 app.use(contractImportRouter);
@@ -199,6 +208,7 @@ app.use(mailRouter);
 app.use(ownerAssistantRouter);
 app.use(onboardingRouter);
 app.use(hotelbedsSmokeRouter);
+app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
@@ -225,7 +235,7 @@ app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, 
 interface CandidateRow {
   rate_plan_id: string; board_name: string; currency: string; minor_units: number;
   cancellation_policy: unknown; payment_terms: unknown; sales_conditions: unknown;
-  contract_id: string;
+  contract_id: string; contract_max_stay_nights: number | null;
   room_id: string; room_name: string; room_key: string; max_adults: number; max_children: number;
   hotel_id: string; hotel_name: string; hotel_group_key: string | null; location: string; category: string | null;
   markup_type: "percent" | "fixed"; markup_value: string;
@@ -237,7 +247,7 @@ interface CandidateRow {
  *  for every night of the stay and whose currency is allow-listed and active.
  *  Named and exported so the J13d EXPLAIN diagnostic (infra/scripts/explain-candidates.ts) plans this exact text. */
 export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
-            hc.id AS contract_id,
+            hc.id AS contract_id, hc.max_stay_nights AS contract_max_stay_nights,
             r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children,
             h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category,
             s.markup_type, s.markup_value::text AS markup_value, s.source,
@@ -297,11 +307,15 @@ const fitsOccupancy = (row: { max_adults: number; max_children: number }, occupa
 type RoomOcc = { adults: number; children?: number; childAges?: number[] };
 const todayUtc = () => new Date().toISOString().slice(0, 10);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86_400_000);
+/** Default maximum stay; a hotel contract may override it (max_stay_nights, S1-213). */
+const DEFAULT_MAX_STAY_NIGHTS = 21;
 /** Minimum stay and release are read from the arrival night. null = allowed, otherwise the reason. */
-function stayRestriction(arrival: { min?: number | null; rel?: number | null } | undefined, checkIn: string, checkOut: string): string | null {
-  if (!arrival) return null;
-  if (arrival.min && daysBetween(checkIn, checkOut) < arrival.min) return "MIN_STAY";
-  if (arrival.rel !== null && arrival.rel !== undefined && daysBetween(todayUtc(), checkIn) < arrival.rel) return "RELEASE_PASSED";
+function stayRestriction(arrival: { min?: number | null; rel?: number | null } | undefined, checkIn: string, checkOut: string,
+                         maxStayNights: number | null = DEFAULT_MAX_STAY_NIGHTS): string | null {
+  const nights = daysBetween(checkIn, checkOut);
+  if (arrival?.min && nights < arrival.min) return "MIN_STAY";
+  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return "MAX_STAY";
+  if (arrival && arrival.rel !== null && arrival.rel !== undefined && daysBetween(todayUtc(), checkIn) < arrival.rel) return "RELEASE_PASSED";
   return null;
 }
 /** Per-room nets for a night priced by occupancy; null when any room's occupancy is not priced. */
@@ -328,7 +342,70 @@ async function activeCurrency(db: { query: PoolClient["query"] }, code: string) 
   return row ? { code: String(row.code).trim(), minorUnits: Number(row.minor_units) } : null;
 }
 
-app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+/** S4-016: sell markup for supplier TEST inventory, one platform-wide setting. */
+async function supplierMarkupPercent(db: { query: PoolClient["query"] }): Promise<number> {
+  const { rows } = await db.query("SELECT supplier_test_markup_percent FROM platform_settings WHERE id = 1");
+  const value = Number(rows[0]?.supplier_test_markup_percent ?? 0);
+  return Number.isFinite(value) ? value : 0;
+}
+
+type SupplierStay = {
+  checkIn: string; checkOut: string; rooms: number; adults: number; children: number; childAges: number[];
+  roomOccupancies: { adults: number; children: number; childAges: number[] }[];
+};
+
+/** Supplier offers look like our results but never name the supplier (S1.10); the rateKey lives only in the signed quote. */
+function supplierOfferJson(offer: SupplierOfferView, ctx: { agencyId: string | null; stay: SupplierStay; nationalities: string[] }) {
+  const quoteId = signQuote({
+    agencyId: ctx.agencyId ?? "", ratePlanId: "", contractId: "",
+    checkIn: ctx.stay.checkIn, checkOut: ctx.stay.checkOut, rooms: ctx.stay.rooms,
+    adults: ctx.stay.adults, children: ctx.stay.children, childAges: ctx.stay.childAges,
+    roomOccupancies: ctx.stay.roomOccupancies, nationalities: ctx.nationalities, ruleIds: [],
+    totalMinor: offer.totalMinor, currency: "EUR", minorUnits: 2, fxRateId: null,
+    paymentCurrency: "EUR", paymentMinorUnits: 2, paymentAmountMinor: offer.totalMinor, paymentFxRateId: null,
+    source: "supplier", rateKey: offer.rateKey, supplierHotelCode: offer.hotelCode, supplierRoomCode: offer.roomCode,
+    // #290 step 3: everything the operator TEST booking row needs, so booking never re-reads the search result.
+    supplierHotelName: offer.hotel.name, supplierRoomName: offer.room.name, supplierBoard: offer.board,
+    supplierRateType: offer.rateType, supplierNet: offer.net, supplierCancellationPolicy: offer.cancellationPolicy ? (
+      Array.isArray(offer.cancellationPolicy)
+        ? offer.cancellationPolicy as unknown[]
+        : ((offer.cancellationPolicy as any)?.cancelPolicy ?? []) as unknown[]
+    ) : []
+  }, sessionSecret());
+  return {
+    source: "supplier" as const,
+    quoteId,
+    hotel: offer.hotel,
+    room: offer.room,
+    board: offer.board,
+    cancellationPolicy: offer.cancellationPolicy,
+    checkIn: ctx.stay.checkIn, checkOut: ctx.stay.checkOut, rooms: ctx.stay.rooms,
+    adults: ctx.stay.adults, children: ctx.stay.children,
+    nights: offer.nights.map(night => ({ date: night.date, price: formatMinor(night.priceMinor, 2) })),
+    total: formatMinor(offer.totalMinor, 2),
+    currency: "EUR",
+    recheck: offer.recheck
+  };
+}
+
+type ShownPrice = { minor: number; digits: number; currency: string; eurPerUnit: string };
+/** Min/max of the prices actually shown to the buyer. Mixed currencies are compared in EUR. */
+function shownPriceRange(shown: ShownPrice[]): { min: string | null; max: string | null; currency: string | null } {
+  if (!shown.length) return { min: null, max: null, currency: null };
+  const currencies = new Set(shown.map(s => s.currency));
+  if (currencies.size === 1)
+    return { min: formatMinor(Math.min(...shown.map(s => s.minor)), shown[0]!.digits),
+             max: formatMinor(Math.max(...shown.map(s => s.minor)), shown[0]!.digits), currency: shown[0]!.currency };
+  const eur = shown.map(s => convertMinor(s.minor, s.digits, s.eurPerUnit, 2, 1));
+  return { min: formatMinor(Math.min(...eur), 2), max: formatMinor(Math.max(...eur), 2), currency: "EUR" };
+}
+
+app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin"), async (req: AuthedRequest, res, next) => {
+  const logId = randomUUID();
+  const logStartedAt = performance.now();
+  const logActorKind = actorKindOf(req.auth!.role);
+  const logAgencyId = req.auth!.agencyId ?? null;
+  let logStay: { checkIn: string; checkOut: string; rooms: number; adults: number; children: number } | null = null;
   try {
     const errors: FieldErrors = {};
     const stay = validateStay(req.body, errors);
@@ -336,7 +413,17 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     if (nat.missing) return res.status(400).json({ error: "NATIONALITY_REQUIRED" });
     if (!stay || !nat.nationalities) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
     const nationalities = nat.nationalities;
-    const agencyId = req.auth!.agencyId!;
+    // S4-016: only the platform operator may search someone else's inventory and add supplier TEST offers.
+    const operator = req.auth!.role === "system_admin";
+    const requestedScope = req.body?.agencyId;
+    if (!operator && !req.auth!.agencyId) return res.status(403).json({ error: "AGENCY_CONTEXT_REQUIRED" });
+    if (operator && requestedScope !== undefined && requestedScope !== null
+      && (typeof requestedScope !== "string" || !UUID_RE.test(requestedScope)))
+      return res.status(400).json({ error: "VALIDATION_FAILED", fields: { agencyId: "INVALID_UUID" } });
+    const agencyId: string | null = operator
+      ? (typeof requestedScope === "string" && requestedScope ? requestedScope : null)
+      : req.auth!.agencyId!;
+    logStay = { checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms, adults: stay.adults, children: stay.children };
     const occupancy = { adults: stay.adults, children: stay.children, childAges: stay.childAges };
     const requestedPayment = req.body?.paymentCurrency;
     if (requestedPayment !== undefined && (typeof requestedPayment !== "string" || !(await activeCurrency(pool, requestedPayment))))
@@ -344,8 +431,30 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     const profile = process.env.SEARCH_PROFILE === "1";
     const timings: Record<string, number> = {};
     const profileStart = performance.now();
+    // Started before the inventory query so a slow supplier never delays our own results (S4-016).
+    const supplierAsked = operator && req.body?.supplier_test === "hotelbeds";
+    const supplierSearch = supplierAsked
+      ? searchHotelbedsOffers({
+          client: currentHotelbedsClient(),
+          input: {
+            checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms,
+            adults: stay.adults, children: stay.children, childAges: stay.childAges,
+            roomOccupancies: stay.roomOccupancies, nationalities,
+            destinationCode: typeof req.body?.supplierDestination === "string" && req.body.supplierDestination
+              ? req.body.supplierDestination : "PMI"
+          },
+          timeoutMs: HOTELBEDS_SEARCH_TIMEOUT_MS,
+          markupPercent: await supplierMarkupPercent(pool),
+          audit: { actorId: req.auth!.sub, agencyId }
+        })
+      : null;
     const [rows, fx] = await Promise.all([
-      (async () => { const t = performance.now(); const value = await loadCandidates(pool, agencyId, stay.checkIn, stay.checkOut, stay.rooms); timings.db = performance.now() - t; return value; })(),
+      (async () => {
+        const t = performance.now();
+        const value = agencyId ? await loadCandidates(pool, agencyId, stay.checkIn, stay.checkOut, stay.rooms) : [];
+        timings.db = performance.now() - t;
+        return value;
+      })(),
       (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })()
     ]);
     const payment = requestedPayment ? await activeCurrency(pool, requestedPayment) : null;
@@ -364,7 +473,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
         eligibilityOf.set(r.rate_plan_id, e);
         return e.eligible;   // ineligible contracts never compete and are never shown
       })
-      .filter(r => stayRestriction(r.nights[0], stay.checkIn, stay.checkOut) === null)
+      .filter(r => stayRestriction(r.nights[0], stay.checkIn, stay.checkOut, r.contract_max_stay_nights) === null)
       .flatMap(r => {
         const candidate = toCandidate(r);
         const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies));
@@ -402,19 +511,21 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     const start = (page - 1) * limit;
     const serializationStart = performance.now();
     let signingMs = 0;
+    const shown: ShownPrice[] = [];
     const results = filteredWinners.slice(start, start + limit).map(w => {
       const row = byRatePlan.get(w.ratePlanId)!, digits = row.minor_units, contractFx = fx.get(w.currency)!;
       const pay = payment ?? { code: w.currency, minorUnits: digits };
       const payFx = fx.get(pay.code)!;
+      shown.push({ minor: w.totalMinor, digits, currency: w.currency, eurPerUnit: contractFx.eurPerUnit });
       const paymentAmountMinor = pay.code === w.currency ? w.totalMinor
         : convertMinor(w.totalMinor, digits, contractFx.eurPerUnit, pay.minorUnits, payFx.eurPerUnit);
       const matches = eligibilityOf.get(w.ratePlanId)!.matches;
       const signStart = performance.now();
       const quoteId = signQuote({
-          agencyId, ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
+          agencyId: agencyId ?? "", ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
           ruleIds: matches.map(m => m.ruleId), totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
-          paymentFxRateId: payFx.historyId
+          paymentFxRateId: payFx.historyId, searchId: logId
         }, sessionSecret());
       signingMs += performance.now() - signStart;
       return {
@@ -437,8 +548,30 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
     timings.json = performance.now() - serializationStart - signingMs;
     timings.total = performance.now() - profileStart;
     if (profile) console.info("SEARCH_PROFILE", JSON.stringify({ ...timings, candidates: rows.length, winnerCount: winners.length, returned: results.length }));
-    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });
-  } catch (error) { next(error); }
+    // Supplier offers are appended after our own winners; a skipped supplier only means no extra rows.
+    const supplier = supplierSearch ? await supplierSearch : null;
+    const supplierResults = supplier?.offers.map(offer => supplierOfferJson(offer, { agencyId, stay, nationalities })) ?? [];
+    const priceRange = shownPriceRange(shown);
+    recordQueryLog({
+      id: logId, actorKind: logActorKind, agencyId: logAgencyId,
+      checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms, adults: stay.adults, children: stay.children,
+      nationalities, resultCount: filteredWinners.length, zeroResult: filteredWinners.length === 0,
+      minSellPrice: priceRange.min, maxSellPrice: priceRange.max, sellCurrency: priceRange.currency,
+      durationMs: Math.round(performance.now() - logStartedAt), errorCode: null
+    });
+    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });
+  } catch (error) {
+    recordQueryLog({
+      id: logId, actorKind: logActorKind, agencyId: logAgencyId,
+      checkIn: logStay?.checkIn ?? null, checkOut: logStay?.checkOut ?? null,
+      rooms: logStay?.rooms ?? null, adults: logStay?.adults ?? null, children: logStay?.children ?? null,
+      nationalities: [], resultCount: 0, zeroResult: false,
+      minSellPrice: null, maxSellPrice: null, sellCurrency: null,
+      durationMs: Math.round(performance.now() - logStartedAt),
+      errorCode: (error as any)?.status ? String((error as any).message) : "INTERNAL_ERROR"
+    });
+    next(error);
+  }
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -452,7 +585,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency"), requireAgenc
 // ---------------------------------------------------------------------------------------------
 interface Sale {
   markup: Markup; currency: string; minorUnits: number; hotelId: string; maxAdults: number; maxChildren: number;
-  contractId: string; contractCode: string; contractName: string; sellerLegalName: string;
+  contractId: string; contractCode: string; contractName: string; sellerLegalName: string; maxStayNights: number | null;
   source: string; platformMarginPercent: string; buyerMarkupPercent: string; platformFeePercent: string;
 }
 
@@ -460,7 +593,7 @@ interface Sale {
 async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: string): Promise<Sale> {
   const row = (await client.query(
     `SELECT s.markup_type, s.markup_value::text AS markup_value, rp.currency, cur.minor_units, h.id AS hotel_id, r.max_adults, r.max_children,
-            hc.id AS contract_id, hc.code AS contract_code, hc.name AS contract_name, hc.seller_legal_name,
+            hc.id AS contract_id, hc.code AS contract_code, hc.name AS contract_name, hc.seller_legal_name, hc.max_stay_nights,
             s.source,
             CASE WHEN s.source = 'distribution_rule' THEN
               coalesce(marketplace_applicable_margin(h.owner_agency_id, buyer.parent_agency_id, h.id), 0)::text
@@ -487,6 +620,7 @@ async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: s
     markup: { type: row.markup_type, value: row.markup_value }, currency: String(row.currency).trim(), minorUnits: Number(row.minor_units),
     hotelId: row.hotel_id, maxAdults: row.max_adults, maxChildren: row.max_children,
     contractId: row.contract_id, contractCode: row.contract_code, contractName: row.contract_name, sellerLegalName: row.seller_legal_name,
+    maxStayNights: row.max_stay_nights === null ? null : Number(row.max_stay_nights),
     source: row.source, platformMarginPercent: row.platform_margin_percent, buyerMarkupPercent: row.buyer_markup_percent,
     platformFeePercent: row.platform_fee_percent
   };
@@ -496,11 +630,13 @@ async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: s
 async function revalidateContract(client: PoolClient, sale: Sale, quotedContractId: string, checkIn: string, checkOut: string,
                                   nationalities: string[]) {
   if (sale.contractId !== quotedContractId) throw httpError(409, "CONTRACT_CHANGED");
-  const ok = (await client.query(
-    `SELECT 1 FROM hotel_contracts WHERE id = $1 AND status = 'active'
+  const contract = (await client.query(
+    `SELECT max_stay_nights FROM hotel_contracts WHERE id = $1 AND status = 'active'
         AND (valid_from IS NULL OR valid_from <= $2::date) AND (valid_to IS NULL OR valid_to >= $3::date - 1)`,
-    [sale.contractId, checkIn, checkOut])).rowCount === 1;
-  if (!ok) throw httpError(409, "CONTRACT_NOT_AVAILABLE");
+    [sale.contractId, checkIn, checkOut])).rows[0];
+  if (!contract) throw httpError(409, "CONTRACT_NOT_AVAILABLE");
+  const maxStay = contract.max_stay_nights === null ? DEFAULT_MAX_STAY_NIGHTS : Number(contract.max_stay_nights);
+  if (daysBetween(checkIn, checkOut) > maxStay) throw httpError(409, "STAY_RESTRICTED", { reason: "MAX_STAY" });
   const e = evaluateContract(await loadRules(client, [sale.contractId]), nationalities);
   if (!e.eligible) throw httpError(409, "NATIONALITY_NOT_ELIGIBLE", { nationalities: e.matches.filter(m => !m.eligible).map(m => m.nationality) });
   return e;
@@ -547,7 +683,10 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
       RETURNING id, price::text AS price, occupancy_prices, min_stay AS min, release_days AS rel`,
       [ratePlanId, date, rooms]);
     if (updated.rowCount !== 1) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
-    if (!nights.length && stayRestriction(updated.rows[0], checkIn, checkOut)) throw httpError(409, "STAY_RESTRICTED", { reason: stayRestriction(updated.rows[0], checkIn, checkOut) });
+    if (!nights.length) {
+      const reason = stayRestriction(updated.rows[0], checkIn, checkOut, sale.maxStayNights);
+      if (reason) throw httpError(409, "STAY_RESTRICTED", { reason });
+    }
     const netMinor = parseMinor(updated.rows[0].price, digits);
     const perRoom = nightNets(updated.rows[0], rooms, occupancies, digits);
     nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, sale), 0) : saleNightMinor(netMinor, sale), perRoom });
@@ -727,6 +866,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       return { status: 201, body: response };
     }, agencyId);
     res.status(result.status).json(result.body);
+    if (q.searchId) linkQueryLogBooking(q.searchId, result.body.id);
   } catch (error) { next(error); }
 });
 
@@ -867,7 +1007,7 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
     `SELECT stay_date::text AS date, sum(rooms)::int AS rooms, (sum(sell_price * rooms) / sum(rooms))::numeric(14,2)::text AS sell_price,
             sum(sell_price * rooms)::numeric(14,2)::text AS night_total, currency
        FROM booking_nights WHERE booking_id=$1 GROUP BY stay_date, currency ORDER BY stay_date`, [bookingId])).rows;
-  // S1-112: one timeline — status changes from booking_status_history plus the audited interventions.
+  // S1-112: one timeline — status changes from booking_status_history plus audited booking changes.
   // Both sources key on the same booking, so the union is per-booking and never spans tenants.
   const history = (await pool.query(
     `SELECT 'status'::text AS kind, h.from_status, h.to_status, h.actor_id, h.note,
@@ -878,7 +1018,7 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
             l.action, l.before, l.after, l.created_at
        FROM audit_logs l
       WHERE l.entity_type = 'booking' AND l.entity_id = $1::text
-        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived', 'booking.supplier_changed')
+        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived', 'booking.supplier_changed', 'booking.note_updated')
       ORDER BY created_at, kind DESC`, [bookingId])).rows;
   const guests = (await pool.query(
     `SELECT guest_index AS index, first_name, last_name, guest_type AS type, age, nationality, is_lead
@@ -889,6 +1029,27 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
             payment_eur_per_unit::text AS payment_eur_per_unit, rounding, created_at
        FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0] ?? null;
   return { ...b, nights, history, guests, priceSnapshot: snapshot };
+}
+
+// Read only after the existing booking scope check succeeds.
+async function bookingPayments(bookingId: string, req: AuthedRequest) {
+  const { role, agencyId } = req.auth!;
+  const platform = isPlatformWide(role);
+  const result = await pool.query(
+    `SELECT e.posted_at AS date, e.kind AS type, e.currency, e.reverses_id IS NOT NULL AS reversal,
+            round(sum(CASE
+              WHEN NOT $2::boolean THEN l.debit - l.credit
+              WHEN e.kind = 'reversal' THEN -l.credit
+              ELSE l.debit END) * power(10::numeric, cur.minor_units))::float8 AS "amountMinor"
+       FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+       JOIN currencies cur ON cur.code = e.currency
+      WHERE e.booking_id = $1 AND (
+        ($2::boolean AND e.book_owner_id IS NULL) OR
+        (NOT $2::boolean AND l.party_agency_id = $3::uuid)
+      )
+      GROUP BY e.id, cur.minor_units
+      ORDER BY e.posted_at, e.kind, e.id`, [bookingId, platform, agencyId]);
+  return result.rows;
 }
 
 // Agency-facing booking detail. The seller's legal name never leaves the platform. On a marketplace sale (the
@@ -929,7 +1090,7 @@ app.get("/api/agency/bookings/:id", authenticate, roles("sub_agency"), requireAg
   try {
     const detail = await bookingDetail(uuidParam(req, "BOOKING_NOT_FOUND"), "b.agency_id = $2", [req.auth!.agencyId]);
     if (!detail) return res.status(404).json({ error: "BOOKING_NOT_FOUND" });
-    res.json(await visibleBooking(detail, req));
+    res.json({ ...await visibleBooking(detail, req), payments: await bookingPayments(detail.id, req) });
   } catch (error) { next(error); }
 });
 
@@ -976,7 +1137,7 @@ app.get("/api/backoffice/bookings/:id", ...backoffice, async (req: AuthedRequest
     const scope = backofficeScope(req);
     const detail = await bookingDetail(uuidParam(req, "BOOKING_NOT_FOUND"), withParamIndex(scope.sql, 2), scope.params);
     if (!detail) return res.status(404).json({ error: "BOOKING_NOT_FOUND" });
-    res.json(await visibleBooking(detail, req));
+    res.json({ ...await visibleBooking(detail, req), payments: await bookingPayments(detail.id, req) });
   } catch (error) { next(error); }
 });
 
@@ -1038,6 +1199,56 @@ app.patch("/api/backoffice/bookings/:id/status", ...backoffice, async (req: Auth
       throw httpError(409, "INVALID_STATUS_TRANSITION", { status: visible.rows[0].status });
     });
     res.json(result);
+  } catch (error) { next(error); }
+});
+
+app.patch("/api/backoffice/bookings/:id/note", ...backoffice, async (req: AuthedRequest, res, next) => {
+  try {
+    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND");
+    const scope = backofficeScope(req);
+    const input = req.body?.note;
+    const note = typeof input === "string" ? input.trim() : null;
+    const noteError = note === null ? "INVALID_NOTE" : [...note].length > 2000 ? "NOTE_TOO_LONG" : null;
+    if (!isPlatformWide(req.auth!.role) || noteError) {
+      const visible = await pool.query(
+        `SELECT 1 FROM bookings b WHERE b.id = $1 AND ${withParamIndex(scope.sql, 2)}`,
+        [bookingId, ...scope.params]);
+      if (!visible.rowCount) throw httpError(404, "BOOKING_NOT_FOUND");
+      if (!isPlatformWide(req.auth!.role)) throw httpError(403, "FORBIDDEN");
+      throw httpError(400, noteError!);
+    }
+
+    const ctx = currentContext();
+    // A concurrent update can invalidate the previous note in this statement's snapshot.
+    // Retry with a fresh snapshot so the audit entry always records the actual previous note.
+    for (;;) {
+      const { rows: [result] } = await pool.query(
+        `WITH previous AS MATERIALIZED (
+           SELECT b.operation_note FROM bookings b WHERE b.id = $1
+         ), changed AS (
+           UPDATE bookings b SET operation_note = $2, updated_at = now()
+           FROM previous
+           WHERE b.id = $1
+             AND b.operation_note IS NOT DISTINCT FROM previous.operation_note
+             AND b.operation_note IS DISTINCT FROM $2
+           RETURNING b.id, b.agency_id, previous.operation_note AS before_note, b.operation_note
+         ), history AS (
+           INSERT INTO audit_logs
+             (actor_id, agency_id, action, entity_type, entity_id, target_agency_id, before, after, ip, user_agent, request_id)
+           SELECT $3, CASE WHEN $4::uuid IS NULL THEN agency_id END, 'booking.note_updated', 'booking', id, $4,
+                  jsonb_build_object('operation_note', before_note),
+                  jsonb_build_object('operation_note', operation_note), $5, $6, $7
+           FROM changed
+         )
+         SELECT previous.operation_note IS NOT DISTINCT FROM $2 AS unchanged,
+                EXISTS (SELECT 1 FROM changed) AS applied
+         FROM previous`,
+        [bookingId, note, req.auth!.sub, ctx?.supportTenantId ?? null,
+          ctx?.ip ?? null, ctx?.userAgent ?? null, ctx?.requestId ?? null]);
+      if (!result) throw httpError(404, "BOOKING_NOT_FOUND");
+      if (result.applied || result.unchanged) break;
+    }
+    res.json({ id: bookingId, operation_note: note });
   } catch (error) { next(error); }
 });
 
@@ -1280,6 +1491,7 @@ if (require.main === module) {
     startOwnerDigestWorker();
     startAiWorker();
     startReminderWorker(pool);
+    startHotelbedsTestBookingWorker();
   });
 }
 export default app;

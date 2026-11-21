@@ -16,10 +16,24 @@ let clientOverride: ClientFactory | null = null;
 /** Tests only: CI must never reach Hotelbeds, so the suite injects a mocked client here. */
 export const setHotelbedsClientForTests = (factory: ClientFactory | null): void => { clientOverride = factory; };
 
+/** The operator client: the test override first, else the configured test credentials, else nothing. */
+export const resolveHotelbedsClient = (): HotelbedsClient | null => {
+  if (clientOverride) return clientOverride();
+  const env = credentials();
+  return env ? createHotelbedsClient(env) : null;
+};
+
 const credentials = () => {
   const apiKey = process.env.HOTELBEDS_API_KEY;
   const secret = process.env.HOTELBEDS_SECRET;
   return apiKey && secret ? { apiKey, secret } : null;
+};
+
+/** Shared TEST client: operator-only flows use the CI override when the suite set one. */
+export const currentHotelbedsClient = (): HotelbedsClient | null => {
+  if (clientOverride) return clientOverride();
+  const env = credentials();
+  return env ? createHotelbedsClient(env) : null;
 };
 
 const isoDay = (offsetDays: number) => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
@@ -37,12 +51,32 @@ const countAvailability = (data: Record<string, any>) => {
   return { hotels: hotels.length, rooms: rooms.length, rates };
 };
 
-/** Non-refundable (NRF/NOR) rates carry no cancellation policy. The smoke run books only rates with one. */
-const isRefundable = (rate: Record<string, any>): boolean => {
-  const rateClass = String(rate.rateClass ?? "").toUpperCase();
-  if (rateClass === "NRF" || rateClass === "NOR" || rate.nonRefundable === true) return false;
-  const policies = rate.cancellationPolicies?.cancelPolicy ?? rate.cancellationPolicies;
-  return Array.isArray(policies) && policies.length > 0;
+const rateClassOf = (rate: Record<string, any>): string =>
+  String(rate?.rateClass ?? "").trim().toUpperCase();
+
+const cancellationPoliciesOf = (rate: Record<string, any>): any[] => {
+  const policies = rate?.cancellationPolicies?.cancelPolicy ?? rate?.cancellationPolicies;
+  return Array.isArray(policies) ? policies : [];
+};
+
+/**
+ * Hotelbeds APItude rate classes: NRF is non-refundable, NOR (Normal) is the usual refundable class.
+ * The smoke run books then cancels, so it must pick a rate the supplier will cancel. Refundable rates
+ * carry cancellation policies, but the field may be missing on some, so it cannot be required.
+ */
+export const isRefundable = (rate: Record<string, any>): boolean =>
+  rateClassOf(rate) !== "NRF" && rate.nonRefundable !== true;
+
+/** Safe diagnostics: class counts only, never rateKeys, prices, or supplier text. */
+const rateClassCounts = (data: Record<string, any>) => {
+  const rates = ratesOf(data);
+  const byRateClass: Record<string, number> = {};
+  for (const rate of rates) {
+    const label = rateClassOf(rate);
+    const key = label ? (/^[A-Z0-9_-]{1,12}$/.test(label) ? label : "OTHER") : "NONE";
+    byRateClass[key] = (byRateClass[key] ?? 0) + 1;
+  }
+  return { ratesSeen: rates.length, byRateClass };
 };
 
 const cheapestRefundable = (data: Record<string, any>): Record<string, any> | null => {
@@ -102,7 +136,7 @@ hotelbedsSmokeRouter.post("/api/operator/suppliers/hotelbeds/smoke", authenticat
     };
     booking?: {
       clientReference: string;
-      rate: { rateType: string; rateClass: string | null; net: string | null };
+      rate: { rateType: string; rateClass: string | null; net: string | null; cancellationPolicyCount: number };
       booked: { state: string; reference: string | null };
       lookup?: { state: string; reference: string | null };
       cancelled: { state: string; reference: string | null } | null;
@@ -133,7 +167,11 @@ hotelbedsSmokeRouter.post("/api/operator/suppliers/hotelbeds/smoke", authenticat
     if (req.body?.book === true) {
       const rate = cheapestRefundable(availability);
       if (!rate) {
-        const failure = { ...summary, ok: false, error: "NO_REFUNDABLE_RATE", totalMs: Date.now() - startedAt };
+        const failure = {
+          ...summary, ok: false, error: "NO_REFUNDABLE_RATE",
+          ...rateClassCounts(availability),
+          totalMs: Date.now() - startedAt,
+        };
         await recordRun(failure, failure.error);
         return res.status(502).json(failure);
       }
@@ -149,7 +187,10 @@ hotelbedsSmokeRouter.post("/api/operator/suppliers/hotelbeds/smoke", authenticat
       timings.bookMs = Date.now() - bookingStartedAt;
       const booking: NonNullable<typeof result.booking> = {
         clientReference,
-        rate: { rateType, rateClass: rate.rateClass ?? null, net: rate.net ?? null },
+        rate: {
+          rateType, rateClass: rate.rateClass ?? null, net: rate.net ?? null,
+          cancellationPolicyCount: cancellationPoliciesOf(rate).length,
+        },
         booked: { state: booked.state, reference: booked.reference },
         cancelled: null,
       };

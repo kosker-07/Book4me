@@ -10,11 +10,14 @@ try {
   const bookingsPath = "/api/operator/suppliers/hotelbeds/test-bookings";
   const booking = {
     id: "test-booking",
-    booking_no: "B4B-TEST-001",
+    clientReference: "B4B-TEST-001",
     reference: "HB-TEST-001",
     state: "CONFIRMED",
-    created_at: "2026-11-20T12:00:00Z",
-    cancellation_deadline: "2026-11-21T12:00:00Z",
+    createdAt: "2026-11-20T12:00:00Z",
+    cancellationPolicy: [
+      { from: "2099-11-22T12:00:00Z", amount: "20.00", currency: "EUR" },
+      { from: "2099-11-21T12:00:00Z", amount: "12.50", currency: "EUR" },
+    ],
   };
   const actions = [];
   let items = [];
@@ -32,18 +35,18 @@ try {
     if (pathname === "/api/integrations" && method === "GET") {
       return route.fulfill({ json: { items: [{ id: "hb", kind: "hotel_api", name: "Hotelbeds" }] } });
     }
-    if (pathname === bookingsPath && method === "GET") return route.fulfill({ json: { items } });
+    if (pathname === bookingsPath && method === "GET") return route.fulfill({ json: { testBookings: items } });
     actions.push([method, pathname]);
     if (pathname === bookingsPath && method === "POST") {
       items = [booking];
-      return route.fulfill({ json: booking });
+      return route.fulfill({ json: { testBooking: booking } });
     }
     if (pathname === bookingsPath + "/test-booking/cancel-quote" && method === "GET") {
-      return route.fulfill({ json: { fee: 12.5, currency: "EUR" } });
+      return route.fulfill({ json: { free: false, fee: { amount: "12.50", currency: "EUR" } } });
     }
     if (pathname === bookingsPath + "/test-booking/cancel" && method === "POST") {
       items = [];
-      return route.fulfill({ json: { state: "CANCELLED" } });
+      return route.fulfill({ json: { testBooking: { ...booking, state: "CANCELLED" } } });
     }
     return route.fulfill({ status: 404, json: {} });
   });
@@ -79,9 +82,11 @@ try {
 
   await page.getByText("TEST ORTAMI", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Test rezervasyonu yap", exact: true }).click();
-  const row = page.getByRole("row").filter({ hasText: booking.booking_no });
+  const row = page.getByRole("row").filter({ hasText: booking.clientReference });
   await row.getByText(booking.reference, { exact: true }).waitFor();
   await row.getByText(booking.state, { exact: true }).waitFor();
+  await row.getByText(new Date(booking.cancellationPolicy[1].from).toLocaleString("tr"), { exact: true }).waitFor();
+  assert.notEqual(await row.getByRole("cell").nth(4).textContent(), "—");
 
   const cancel = row.getByRole("button", { name: "İptal et", exact: true });
   const quote = ["GET", bookingsPath + "/test-booking/cancel-quote"];

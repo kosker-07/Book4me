@@ -9,6 +9,7 @@ import { hashPassword } from "./security";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
 import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
+import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
 
 import { authenticateSupport } from "./support-mode";
@@ -222,7 +223,13 @@ adminRouter.delete("/api/admin/rooms/:id", ...managers, h(async (req, res) => {
   const hasRatePlans = (await pool.query("SELECT 1 FROM rate_plans WHERE room_id = $1 LIMIT 1", [id])).rowCount;
   if (hasRatePlans) throw httpError(409, "ROOM_HAS_RATE_PLANS");
   await withTransaction(async client => {
-    await client.query("DELETE FROM rooms WHERE id = $1", [id]);
+    try {
+      await client.query("DELETE FROM rooms WHERE id = $1", [id]);
+    } catch (error) {
+      if ((error as { constraint?: string }).constraint === "special_offer_rooms_room_fk")
+        throw httpError(409, "ROOM_HAS_SPECIAL_OFFERS");
+      throw error;
+    }
     await audit(client, req.auth!.sub, owner.owner_agency_id, "room.deleted", "room", id);
   });
   res.json({ ok: true, id });
@@ -316,6 +323,126 @@ adminRouter.patch("/api/admin/rate-plans/:id", ...managers, h(async (req, res) =
   res.json(row);
 }));
 
+// ---------------------------------------------------------------- special offers
+const SPECIAL_OFFER_TYPES = new Set(["early_booking", "last_minute", "long_stay", "honeymoon", "discount"]);
+const MAX_SPECIAL_OFFER_PERCENT = 100;
+const SPECIAL_OFFER_COLUMNS = {
+  type: "type", pct: "pct", minNights: "min_nights", stayFrom: "stay_from", stayTo: "stay_to",
+  saleFrom: "sale_from", saleTo: "sale_to", active: "active",
+} as const;
+const SPECIAL_OFFER_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id
+  FROM special_offers s JOIN hotels h ON h.id = s.hotel_id WHERE s.id = $1`;
+const SPECIAL_OFFER_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.type, s.pct::float8 AS pct,
+    s.min_nights AS "minNights", s.stay_from::text AS "stayFrom", s.stay_to::text AS "stayTo",
+    s.sale_from::text AS "saleFrom", s.sale_to::text AS "saleTo", s.active,
+    ARRAY(SELECT room_id FROM special_offer_rooms WHERE special_offer_id = s.id ORDER BY room_id) AS "roomIds"
+  FROM special_offers s`;
+
+function specialOfferBody(body: unknown) {
+  if (!body || typeof body !== "object" || Array.isArray(body)
+      || Object.keys(body).some(key => key !== "roomIds" && !Object.hasOwn(SPECIAL_OFFER_COLUMNS, key)))
+    throw httpError(400, "INVALID_SPECIAL_OFFER");
+  return body;
+}
+
+function validateSpecialOffer(offer: Record<string, any>) {
+  const { type, pct, minNights, stayFrom, stayTo, saleFrom, saleTo, active, roomIds } = offer;
+  if (!SPECIAL_OFFER_TYPES.has(type) || !Number.isFinite(pct) || pct <= 0 || pct > MAX_SPECIAL_OFFER_PERCENT
+      || !Number.isInteger(minNights) || minNights < 1 || minNights > 2147483647
+      || !isCalendarDate(stayFrom) || !isCalendarDate(stayTo) || stayFrom > stayTo
+      || !isCalendarDate(saleFrom) || !isCalendarDate(saleTo) || saleFrom > saleTo
+      || typeof active !== "boolean" || !Array.isArray(roomIds)
+      || roomIds.some(id => typeof id !== "string" || !UUID_RE.test(id)))
+    throw httpError(400, "INVALID_SPECIAL_OFFER");
+}
+
+async function replaceSpecialOfferRooms(client: PoolClient, id: string, hotelId: string, roomIds: string[]) {
+  const ids = [...new Set(roomIds.map(roomId => roomId.toLowerCase()))];
+  await client.query("DELETE FROM special_offer_rooms WHERE special_offer_id = $1", [id]);
+  try {
+    const inserted = await client.query(
+      `INSERT INTO special_offer_rooms(special_offer_id, hotel_id, room_id)
+       SELECT $1, hotel_id, id FROM rooms WHERE hotel_id = $2 AND id = ANY($3::uuid[]) ORDER BY id`,
+      [id, hotelId, ids]);
+    if (inserted.rowCount !== ids.length) throw httpError(400, "INVALID_SPECIAL_OFFER_ROOMS");
+  } catch (error) {
+    if ((error as { constraint?: string }).constraint === "special_offer_rooms_room_fk")
+      throw httpError(400, "INVALID_SPECIAL_OFFER_ROOMS");
+    throw error;
+  }
+}
+
+async function ownedSpecialOfferForWrite(client: PoolClient, req: AuthedRequest, id: string) {
+  const owner = await ownedHotel(client, req, SPECIAL_OFFER_SQL, id);
+  // Serialize changes to the offer and its room links through a write to the parent.
+  const result = await client.query("UPDATE special_offers SET active = active WHERE id = $1", [id]);
+  if (!result.rowCount) throw httpError(404, "NOT_FOUND");
+  return owner;
+}
+
+adminRouter.get("/api/admin/hotels/:id/special-offers", ...managers, h(async (req, res) => {
+  const hotelId = uuidParam(req);
+  await ownedHotel(pool, req, HOTEL_SQL, hotelId);
+  const { rows } = await pool.query(`${SPECIAL_OFFER_VIEW} WHERE s.hotel_id = $1 ORDER BY s.id`, [hotelId]);
+  res.json({ items: rows });
+}));
+
+adminRouter.post("/api/admin/hotels/:id/special-offers", ...managers, h(async (req, res) => {
+  const hotelId = uuidParam(req), id = randomUUID();
+  const row = await withTransaction(async client => {
+    const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
+    const offer = { minNights: 1, active: true, roomIds: [] as string[], ...specialOfferBody(req.body) };
+    validateSpecialOffer(offer);
+    try {
+      await client.query(
+        `INSERT INTO special_offers(id, hotel_id, type, pct, min_nights, stay_from, stay_to, sale_from, sale_to, active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [id, hotelId, ...Object.keys(SPECIAL_OFFER_COLUMNS).map(key => (offer as Record<string, unknown>)[key])]);
+    } catch (error) {
+      if ((error as { constraint?: string }).constraint === "special_offers_hotel_id_fkey")
+        throw httpError(404, "NOT_FOUND");
+      throw error;
+    }
+    await replaceSpecialOfferRooms(client, id, hotelId, offer.roomIds);
+    const after = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "special_offer.created", "special_offer", id, { after });
+    return after;
+  });
+  res.status(201).json(row);
+}));
+
+adminRouter.patch("/api/admin/special-offers/:id", ...managers, h(async (req, res) => {
+  const id = uuidParam(req);
+  const row = await withTransaction(async client => {
+    const owner = await ownedSpecialOfferForWrite(client, req, id);
+    const body = specialOfferBody(req.body) as Record<string, unknown>;
+    if (!Object.keys(body).length) throw httpError(400, "NO_FIELDS_TO_UPDATE");
+    const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    const offer = { ...before, ...body };
+    validateSpecialOffer(offer);
+    if (body.roomIds !== undefined) await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
+    if (Object.keys(SPECIAL_OFFER_COLUMNS).some(key => body[key] !== undefined)) {
+      const { sets, values } = patchSet(body, SPECIAL_OFFER_COLUMNS);
+      await client.query(`UPDATE special_offers SET ${sets} WHERE id = $1`, [id, ...values]);
+    }
+    const after = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "special_offer.updated", "special_offer", id, { before, after });
+    return after;
+  });
+  res.json(row);
+}));
+
+adminRouter.delete("/api/admin/special-offers/:id", ...managers, h(async (req, res) => {
+  const id = uuidParam(req);
+  await withTransaction(async client => {
+    const owner = await ownedSpecialOfferForWrite(client, req, id);
+    const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    await client.query("DELETE FROM special_offers WHERE id = $1", [id]);
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "special_offer.deleted", "special_offer", id, { before });
+  });
+  res.json({ ok: true, id });
+}));
+
 // Daily net price and allotment for one or more inclusive date ranges (bulk upsert).
 adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req, res) => {
   const id = uuidParam(req), { dateFrom, dateTo, price, allotment } = req.body || {};
@@ -329,6 +456,19 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req,
   if (typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1e9 || !hasAtMostDecimals(price, digits))
     throw httpError(400, "INVALID_PRICE", { maxDecimals: digits });
   const storedPrice = formatMinor(parseMinor(price, digits), digits);
+
+  // Optional bulk recompute (P5-G3): every occupancy key becomes base × coefficient on the same write.
+  const recompute = req.body?.recomputeCombinations;
+  let coefficients: Record<string, number> | null = null;
+  if (recompute !== undefined && recompute !== null) {
+    const keys = typeof recompute === "object" && !Array.isArray(recompute) ? Object.keys(recompute) : null;
+    if (!keys || keys.length === 0 || keys.length > 50) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
+    for (const v of Object.values(recompute))
+      if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1000) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
+    coefficients = recompute as Record<string, number>;
+  }
+  const combinations = coefficients ? combinationPrices(parseMinor(price, digits), coefficients, digits) : null;
+  if (combinations?.unknown.length) throw httpError(400, "UNKNOWN_OCCUPANCY", { keys: combinations.unknown });
 
   const ranges: { dateFrom: string; dateTo: string }[] = [{ dateFrom, dateTo }];
   for (const e of extra) {
@@ -359,17 +499,29 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req,
     const before = await auditRows();
 
     // Dates are generated inside SQL; the union of ranges is expanded and de-duplicated there.
-    await client.query(
-      `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
-       SELECT $1, d::date, $4::numeric, $5
-         FROM unnest($2::date[], $3::date[]) AS r(f, t)
-         CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-       ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment`,
-      [id, starts, ends, storedPrice, allotment]);
+    const written = await client.query(
+      combinations
+        ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices)
+           SELECT $1, d::date, $4::numeric, $5, $6::jsonb
+             FROM unnest($2::date[], $3::date[]) AS r(f, t)
+           CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
+           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment,
+             occupancy_prices = EXCLUDED.occupancy_prices
+           RETURNING stay_date`
+        : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
+           SELECT $1, d::date, $4::numeric, $5
+             FROM unnest($2::date[], $3::date[]) AS r(f, t)
+           CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
+           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment
+           RETURNING stay_date`,
+      combinations ? [id, starts, ends, storedPrice, allotment, JSON.stringify(combinations.prices)] : [id, starts, ends, storedPrice, allotment]);
 
-    await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id,
-      { before, after: await auditRows() });
-    return { ratePlanId: id, ranges, days: totalDays, price: storedPrice, allotment };
+    // A bulk recompute audits its shape once (cell count + coefficients), not every generated amount.
+    const combinations_summary = { cells: written.rowCount ?? 0, coefficients: coefficients ?? {} };
+    if (combinations) await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { after: { combinations: combinations_summary } });
+    else await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { before, after: await auditRows() });
+    return { ratePlanId: id, ranges, days: totalDays, price: storedPrice, allotment,
+      ...(combinations ? { combinations: combinations_summary } : {}) };
   });
   res.json(result);
 }));
@@ -496,6 +648,7 @@ async function publicationHierarchy(ratePlanId: string, targetAgencyId: string, 
 adminRouter.get("/api/admin/agencies", ...supportManagers, h(async (req, res) => {
   const result = await pool.query(
     `SELECT a.id, a.name, a.type, a.active, a.parent_agency_id, p.name AS parent_agency_name,
+           a.suspension_reason, a.suspended_at,
            CASE WHEN $1::boolean OR a.id = $2 THEN a.marketplace_markup_percent::text ELSE NULL END AS marketplace_markup_percent,
            CASE WHEN $1::boolean OR a.id = $2 THEN a.platform_fee_percent::text ELSE NULL END AS platform_fee_percent
        FROM agencies a LEFT JOIN agencies p ON p.id = a.parent_agency_id
@@ -655,6 +808,51 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
        b.documentLanguage ?? null])).rows[0];
     await audit(client, req.auth!.sub, id, "agency.updated", "agency", id,
       { targetAgencyId: id, before, after: await rowJson(client, "agencies", id) });
+    return result;
+  });
+  res.json(row);
+}));
+
+// O5 (S1-046): one-click suspension of a DMC. `active` stays the single state flag; `suspension_reason`
+// and `suspended_at` are the audit-facing detail, cleared on resume. Platform operators only: a master
+// DMC must not suspend itself or a peer, and a sub-agency never suspends anything.
+adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_admin", "back_office"), h(async (req, res) => {
+  const id = uuidParam(req);
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+  if (!reason || reason.length > 500) throw httpError(400, "SUSPENSION_REASON_REQUIRED");
+  const row = await withTransaction(async client => {
+    const before = await rowJson(client, "agencies", id);
+    if (!before) throw httpError(404, "NOT_FOUND");
+    const result = (await client.query(
+      `UPDATE agencies SET active=false, suspension_reason=$2, suspended_at=now()
+        WHERE id=$1 RETURNING id, name, type, active, suspension_reason, suspended_at`,
+      [id, reason])).rows[0];
+    // S1-046 G6: a suspended DMC closes with its children. Bumping token_version revokes every live
+    // session of the DMC's own users and of its sub-agencies' users in the same transaction.
+    const revoked = (await client.query(
+      `UPDATE users SET token_version = token_version + 1
+        WHERE agency_id = $1 OR agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $1)`, [id])).rowCount;
+    await audit(client, req.auth!.sub, id, "agency.suspended", "agency", id,
+      { targetAgencyId: id, before, after: { ...before, active: false, reason, suspended_at: result.suspended_at, revokedSessions: revoked } });
+    return result;
+  });
+  res.json(row);
+}));
+
+adminRouter.post("/api/admin/agencies/:id/resume", authenticate, roles("system_admin", "back_office"), h(async (req, res) => {
+  const id = uuidParam(req);
+  const row = await withTransaction(async client => {
+    const before = await rowJson(client, "agencies", id);
+    if (!before) throw httpError(404, "NOT_FOUND");
+    // Resuming only clears the suspension. It never touches dmc_onboarding.panel_open, so a panel that
+    // was closed before the suspension stays closed (the DB gate constraint still applies).
+    const result = (await client.query(
+      `UPDATE agencies SET active=true, suspension_reason=NULL, suspended_at=NULL
+        WHERE id=$1 RETURNING id, name, type, active, suspension_reason, suspended_at`,
+      [id])).rows[0];
+    if (before.active === false)
+      await audit(client, req.auth!.sub, id, "agency.resumed", "agency", id,
+        { targetAgencyId: id, before, after: { ...before, active: true, suspension_reason: null, suspended_at: null } });
     return result;
   });
   res.json(row);
