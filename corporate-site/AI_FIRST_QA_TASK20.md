@@ -34,3 +34,9 @@ No merge or deployment. Task 20 remains **OPEN** until browser/device tests and 
 - [ ] **Execution evidence is still required**: the test file was committed but has not been executed in GitHub Actions or a verified local checkout during this turn. Do not treat its presence as a passing test.
 - [ ] Full Playwright/browser and visual QA remains blocking. No completed CI/browser run is claimed.
 
+
+## 2026-11-21 — GitHub-source validation executed
+- **43 PASS / 0 FAIL** in a read-only JavaScript assertion run against freshly fetched GitHub branch content: product count/IDs, five-category distribution, all 15 EN/TR content pairs, all 15 SVGs with title/description, original logo and wave references, navigation, hash routing, active-product-only rendering and preview wording.
+- This run used the available JavaScript orchestration environment to execute equivalent assertions on GitHub-fetched sources. It was **not** the Node CLI test file running in CI; no CI status or browser result is implied.
+- Local Git clone attempt was blocked by unavailable GitHub DNS/network in the execution container.
+- Remaining: execute committed Node test in CI or checkout, actual browser/mobile visual/accessibility/performance/regression checks and factual approval. Task 20 stays OPEN.
