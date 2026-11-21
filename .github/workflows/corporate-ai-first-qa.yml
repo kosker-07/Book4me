@@ -57,6 +57,14 @@ jobs:
         run: |
           echo '## Corporate AI-First browser QA' >> "$GITHUB_STEP_SUMMARY"
           echo 'Playwright desktop and mobile Chromium test execution attempted; check job conclusion and uploaded artifacts.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corporate-ai-first-visual-evidence
+          path: corporate-site/visual-evidence/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Upload browser report on failure
         if: failure()
         uses: actions/upload-artifact@v4
