@@ -71,7 +71,21 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - name: Install dependencies (npm ci, retried on ETXTBSY)
+        shell: bash
+        # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
+        # installer validates it. Clear the partial install and retry instead of failing the whole shard.
+        run: |
+          for attempt in 1 2 3; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "::warning::npm ci failed (attempt $attempt); clearing node_modules and retrying"
+            rm -rf node_modules
+            sleep 5
+          done
+          echo "::error::npm ci failed after 3 attempts"
+          exit 1
       - name: Install PDF text parser (npm only, pinned, retried)
         shell: bash
         # EINTEGRITY means a corrupt tarball in the npm cache: clear it and retry instead of failing the job
@@ -193,7 +207,21 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - name: Install dependencies (npm ci, retried on ETXTBSY)
+        shell: bash
+        # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
+        # installer validates it. Clear the partial install and retry instead of failing the whole shard.
+        run: |
+          for attempt in 1 2 3; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "::warning::npm ci failed (attempt $attempt); clearing node_modules and retrying"
+            rm -rf node_modules
+            sleep 5
+          done
+          echo "::error::npm ci failed after 3 attempts"
+          exit 1
       - name: J6 100-concurrent search and booking p95 gate (PostgreSQL 16)
         run: |
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
@@ -285,7 +313,21 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - name: Install dependencies (npm ci, retried on ETXTBSY)
+        shell: bash
+        # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
+        # installer validates it. Clear the partial install and retry instead of failing the whole shard.
+        run: |
+          for attempt in 1 2 3; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "::warning::npm ci failed (attempt $attempt); clearing node_modules and retrying"
+            rm -rf node_modules
+            sleep 5
+          done
+          echo "::error::npm ci failed after 3 attempts"
+          exit 1
       - name: Install PDF text parser (npm only, pinned, retried)
         shell: bash
         # EINTEGRITY means a corrupt tarball in the npm cache: clear it and retry instead of failing the job
