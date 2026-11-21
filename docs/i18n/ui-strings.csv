@@ -3,7 +3,7 @@ role.system_admin,Sistem yöneticisi,System administrator,مدير النظام,
 role.back_office,Operasyon,Operations,العمليات,Операции,role name
 role.master_agency,Ana acente,Master agency,الوكالة الرئيسية,Головное агентство,role name
 role.sub_agency,Acente,Agency,الوكالة,Агентство,role name
-nav.search,Otel arama,Hotel search,بحث عن الفندق,Поиск отелей,navigation
+nav.search,Otel arama,Hotel search,البحث عن فنادق,Поиск отелей,navigation
 nav.bookings,Rezervasyonlar,Reservations,الحجوزات,Бронирования,navigation
 nav.hotels,Oteller,Hotels,الفنادق,Отели,navigation
 nav.finance,Cari,Finance,المالية,Финансы,"navigation / finance | FLAG: source TR ""Cari"" = current account; EN ""Finance"" chosen to match nav section. Confirm."
@@ -37,25 +37,25 @@ dist.passive,Pasif,Passive,خامل,Неактивно,distribution
 dist.note,Not,Note,ملاحظة,Примечание,distribution
 dist.save,Kuralı kaydet,Save rule,حفظ القاعدة,Сохранить правило,distribution form
 dist.empty,Henüz dağıtım kuralı yok. Kural eklenene kadar DMC'lerin otelleri yalnızca kendi alt acentelerine ve elle açılan yayınlara görünür.,"No distribution rules yet. Until a rule is added, DMC hotels are visible only to their own sub-agencies and to manually opened publications.",لا توجد قواعد توزيع بعد. إلى أن تُضاف قاعدة، تظهر فنادق DMC فقط لوكالاتها الفرعية وللمنشورات المفتوحة يدوياً.,Правил дистрибуции пока нет. До добавления правила отели DMC видны только своим суб-агентствам и вручную открытым публикациям.,distribution empty
-finance.ledger,Ledger,Ledger,دفتر الأستاذ,Главная книга,"finance (already EN) | FLAG: source has no TR string (web/finance.js is EN-only); TR/AR/RU translated from EN ""Ledger"". Confirm."
-finance.from,From,From,من,С,"finance filter | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.to,To,To,إلى,По,"finance filter | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.filter,Filter,Filter,تصفية,Фильтр,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.balances,Balances,Balances,الأرصدة,Балансы,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.ledger_entries,Ledger entries,Ledger entries,قيود الدفتر,Проводки,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.party,Party,Party,الطرف,Контрагент,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.currency,Currency,Currency,العملة,Валюта,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.debit,Debit,Debit,مدين,Дебет,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.credit,Credit,Credit,دائن,Кредит,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.balance,Balance,Balance,الرصيد,Баланс,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.operator_ledger,BED4BOOK operator ledger,BED4BOOK operator ledger,دفتر أستاذ مشغل BED4BOOK,Главная книга оператора BED4BOOK,"finance select | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.my_dmc_ledger,My DMC ledger,My DMC ledger,دفتر أستاذي DMC,Моя главная книга DMC,"finance select | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.no_balances,No balances,No balances,لا توجد أرصدة,Нет балансов,"finance empty | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.no_entries,No ledger entries,No ledger entries,لا توجد قيود دفتر,Нет проводок,"finance empty | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.unable_load,Unable to load finance data,Unable to load finance data,تعذر تحميل بيانات المالية,Не удалось загрузить финансовые данные,"finance error | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.date,Date,Date,التاريخ,Дата,"finance table | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.booking,Booking,Booking,الحجز,Бронирование,"finance table | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
-finance.description,Description,Description,الوصف,Описание,"finance table | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.ledger,Defter,Ledger,دفتر الأستاذ,Главная книга,"finance (already EN) | FLAG: source has no TR string (web/finance.js is EN-only); TR/AR/RU translated from EN ""Ledger"". Confirm."
+finance.from,Başlangıç,From,من,С,"finance filter | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.to,Bitiş,To,إلى,По,"finance filter | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.filter,Filtrele,Filter,تصفية,Фильтр,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.balances,Bakiyeler,Balances,الأرصدة,Балансы,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.ledger_entries,Defter kayıtları,Ledger entries,قيود الدفتر,Проводки,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.party,Taraf,Party,الطرف,Контрагент,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.currency,Para birimi,Currency,العملة,Валюта,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.debit,Borç,Debit,مدين,Дебет,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.credit,Alacak,Credit,دائن,Кредит,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.balance,Bakiye,Balance,الرصيد,Баланс,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.operator_ledger,BED4BOOK operatör defteri,BED4BOOK operator ledger,دفتر أستاذ مشغل BED4BOOK,Главная книга оператора BED4BOOK,"finance select | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.my_dmc_ledger,DMC defterim,My DMC ledger,دفتر أستاذي DMC,Моя главная книга DMC,"finance select | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.no_balances,Bakiye yok,No balances,لا توجد أرصدة,Нет балансов,"finance empty | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.no_entries,Defter kaydı yok,No ledger entries,لا توجد قيود دفتر,Нет проводок,"finance empty | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.unable_load,Finans verileri yüklenemedi,Unable to load finance data,تعذر تحميل بيانات المالية,Не удалось загрузить финансовые данные,"finance error | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.date,Tarih,Date,التاريخ,Дата,"finance table | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.booking,Rezervasyon,Booking,الحجز,Бронирование,"finance table | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.description,Açıklama,Description,الوصف,Описание,"finance table | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
 dmc.sub.add,Alt acente ekle,Add sub-agency,إضافة وكالة فرعية,Добавить суб-агентство,dmc panel
 dmc.sub.name,Alt acente adı,Sub-agency name,اسم الوكالة الفرعية,Название суб-агентства,dmc form
 dmc.sub.new,Yeni alt acente,New sub-agency,وكالة فرعية جديدة,Новое суб-агентство,dmc card
