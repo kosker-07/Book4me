@@ -16,6 +16,8 @@ permissions:
 jobs:
   source:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +28,8 @@ jobs:
         run: node corporate-site/tests/ai-first-source.test.cjs
   browser:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 25
     defaults:
       run:
