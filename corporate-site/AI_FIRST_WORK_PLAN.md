@@ -22,7 +22,7 @@ Status: Draft for owner review. Branch: website/ai-first-commercial-preview. No 
 - [x] 10. Tours & Activities: EN/TR editorial draft and original workflow SVG created (products/08-tours-activities.md, products/tours-activities-ai-flow.svg); verify capabilities and integrate into website during tasks 18–20.
 - [x] 11. Static Packaging: bilingual editorial draft and dedicated SVG concept created (products/09-static-packaging.md, products/static-packaging-ai-flow.svg); existing operator/DMC-owned inventory and proposed AI features explicitly separated. Feature verification and website integration remain tasks 18–20.
 - [x] 12. Dynamic Packaging: EN/TR editorial draft and conceptual workflow SVG created (products/10-dynamic-packaging.md, products/dynamic-packaging-ai-flow.svg); AI and live supplier capabilities explicitly unverified. Feature verification and site integration remain tasks 18–20.
-- [ ] 13. AI & Automation: cross-platform layer, human approvals, scope and roadmap transparency.
+- [x] 13. AI & Automation: bilingual cross-platform operating-layer editorial draft and custom SVG created (products/11-ai-automation.md, products/ai-automation-operating-layer.svg); human approvals, permissions and per-workflow capability status defined. Verify actual AI features and integrate website under tasks 18–20.
 - [ ] 14. Technology Solutions: technology architecture benefits at commercial level, no sensitive internals.
 - [ ] 15. BED4BOOK Vision: AI-first, all-in-one positioning.
 - [ ] 16. Technology Licensing: explicitly future strategic opportunity, not a launched offering.
