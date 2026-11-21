@@ -11,7 +11,7 @@ import {
 import { t, setLanguage, getLanguage } from "./i18n.js";
 import { contractImport } from "./contract-import.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
-import { reports, integrations } from "./reports.js";
+import { reports, integrations, labelled, input } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
@@ -868,6 +868,23 @@ async function account() {
 async function dashboard() {
   const data = await api("/api/backoffice/bookings");
   bookingRows = Array.isArray(data.items) ? data.items : [];
+  const from = input("from", "date");
+  const to = input("to", "date");
+  const period = el("div", { cls: "fields" }, [
+    labelled(t("dashboard.checkInFrom"), from),
+    labelled(t("dashboard.checkInTo"), to),
+  ]);
+  const exportCsv = btn(t("dashboard.csv"), async () => {
+    const params = new URLSearchParams();
+    if (from.value) params.set("from", from.value);
+    if (to.value) params.set("to", to.value);
+    const query = params.size ? "?" + params.toString() : "";
+    try {
+      await download("/api/reports/sales.csv" + query, "bed4book-sales.csv");
+    } catch (err) {
+      message(errText(err));
+    }
+  }, false, "dashboard-csv");
   const statuses = [...new Set(bookingRows.map((b) => b.status))];
   const grid = el("div", { cls: "grid" }, [
     metric("Listelenen rezervasyon", bookingRows.length),
@@ -879,6 +896,8 @@ async function dashboard() {
     card(
       "Gerçek rezervasyon verileri",
       wrap(
+        period,
+        el("div", { cls: "actions" }, [exportCsv]),
         grid,
         node(
           "p",
