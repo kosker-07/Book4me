@@ -19,6 +19,7 @@ for(const language of ['en','tr']){
     await expect.poll(async()=>page.locator('.solution img').evaluate(el=>el.complete&&el.naturalWidth>0)).toBe(true);
     await expect(page.getByRole('link',{name:/B2B Login|B2B Giriş/}).first()).toHaveAttribute('href','https://agent.bed4book.com/app/');
     await expect(page.locator('header .brand img')).toBeVisible();
+    await expect.poll(async()=>page.locator('header .brand img').evaluate(el=>el.complete&&el.naturalWidth>0)).toBe(true);
     expect(errors).toEqual([]);
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
     expect(overflow).toBe(false);
@@ -38,4 +39,22 @@ test('category navigation, language and back link',async({page})=>{
 test('existing homepage still links to AI-first solutions',async({page})=>{
  await page.goto('/index.html');
  await expect(page.locator('a[href="./ai-first-solutions.html"]')).toHaveCount(1);
+});
+
+test('keyboard navigation exposes all product routes',async({page})=>{
+ await page.goto('/ai-first-solutions.html');
+ const first=page.locator('#nav a').first();
+ await first.focus();
+ await expect(first).toBeFocused();
+ await page.keyboard.press('Enter');
+ await expect(page.locator('.solution')).toHaveCount(1);
+ await expect(first).toHaveAttribute('aria-current','page');
+});
+test('language preference persists after navigation',async({page})=>{
+ await page.goto('/ai-first-solutions.html');
+ await page.getByRole('button',{name:'TR',exact:true}).click();
+ await page.reload();
+ await expect(page.locator('html')).toHaveAttribute('lang','tr');
+ await page.locator('#nav a').last().click();
+ await expect(page.locator('.solution')).toHaveCount(1);
 });
