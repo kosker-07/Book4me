@@ -52,3 +52,6 @@ No merge or deployment. Task 20 remains **OPEN** until browser/device tests and 
 - [x] Added Playwright assertions for semantic main/navigation landmarks, skip-to-content target, image alternative text, HTTP 4xx/5xx local asset failures, and successful SVG decoding.
 - [x] Added responsive overflow checks at widths 320, 375, 430, 580, 768, 900, 1024 and 1440 px, in addition to desktop/mobile browser projects.
 - [ ] These new browser assertions are committed but **not verified as passing**. CI workflow status remains unavailable from the current connector; owner approval, browser execution evidence, performance and screen-reader review remain pending.
+
+## Owner-authorized full QA trigger — 2026-11-21
+Owner explicitly requested all tests to start. This commit triggers the preview-branch push workflow (source + desktop/mobile Chromium Playwright). Results must be verified from Actions; a successful GitHub commit does not prove job execution. No merge or production deployment authorized.
