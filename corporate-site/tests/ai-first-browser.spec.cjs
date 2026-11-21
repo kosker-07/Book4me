@@ -83,19 +83,39 @@ test('mobile and desktop viewport layouts avoid horizontal overflow',async({page
  }
 });
 
-test('capture visual review evidence for all product routes',async({page},testInfo)=>{
- const out=path.resolve(__dirname,'../visual-evidence',testInfo.project.name);
+// Each screenshot is an independent test: one slow mobile render cannot consume
+// the timeout budget for all fifteen products or discard the other evidence.
+const evidenceDir=(testInfo)=>path.resolve(__dirname,'../visual-evidence',testInfo.project.name);
+async function captureEvidence(page,testInfo,url,filename,heading){
+ const out=evidenceDir(testInfo);
  fs.mkdirSync(out,{recursive:true});
- await page.goto('/index.html');
- await page.screenshot({path:path.join(out,'00-homepage.png'),fullPage:true,animations:'disabled'});
+ await page.goto(url);
+ if(heading){
+  await expect(page.locator('.solution h2')).toHaveText(heading);
+  const image=page.locator('.solution img');
+  await expect(image).toBeVisible();
+  await expect.poll(async()=>image.evaluate(el=>el.complete&&el.naturalWidth>0)).toBe(true);
+  // A decoded image is required, not merely a loaded HTML element.
+  await image.evaluate(el=>el.decode());
+ }
+ await page.screenshot({path:path.join(out,filename),fullPage:true,animations:'disabled',timeout:45000});
+}
+test('capture homepage visual evidence',async({page},testInfo)=>{
+ test.setTimeout(60000);
+ await captureEvidence(page,testInfo,'/index.html','00-homepage.png');
+});
+test('capture solutions overview visual evidence',async({page},testInfo)=>{
+ test.setTimeout(60000);
  await page.goto('/ai-first-solutions.html');
  await page.getByRole('button',{name:'EN',exact:true}).click();
- await page.screenshot({path:path.join(out,'01-solutions-overview.png'),fullPage:true,animations:'disabled'});
- for(let i=0;i<products.length;i++){
-  const p=products[i];
-  await page.goto('/ai-first-solutions.html#'+p.id);
-  await expect(page.locator('.solution h2')).toHaveText(p.en);
-  await page.locator('.solution img').evaluate(el=>el.decode());
-  await page.screenshot({path:path.join(out,String(i+2).padStart(2,'0')+'-'+p.id+'.png'),fullPage:true,animations:'disabled'});
- }
+ const out=evidenceDir(testInfo);
+ fs.mkdirSync(out,{recursive:true});
+ await page.screenshot({path:path.join(out,'01-solutions-overview.png'),fullPage:true,animations:'disabled',timeout:45000});
 });
+for(let i=0;i<products.length;i++){
+ const p=products[i];
+ test('capture visual evidence: '+p.id,async({page},testInfo)=>{
+  test.setTimeout(60000);
+  await captureEvidence(page,testInfo,'/ai-first-solutions.html#'+p.id,String(i+2).padStart(2,'0')+'-'+p.id+'.png',p.en);
+ });
+}
