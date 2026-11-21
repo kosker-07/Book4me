@@ -119,3 +119,40 @@ for(let i=0;i<products.length;i++){
   await captureEvidence(page,testInfo,'/ai-first-solutions.html#'+p.id,String(i+2).padStart(2,'0')+'-'+p.id+'.png',p.en);
  });
 }
+
+// Diagnostic performance evidence, not an artificial pass/fail performance budget.
+for(const target of [
+ {name:'homepage',url:'/index.html'},
+ {name:'solutions-overview',url:'/ai-first-solutions.html'},
+ {name:'hotel-wholesale',url:'/ai-first-solutions.html#hotel-wholesale'}
+]){
+ test('measure representative page performance: '+target.name,async({page},testInfo)=>{
+  test.setTimeout(60000);
+  await page.addInitScript(()=>{
+   window.__b4bVitals={lcp:null,cls:0};
+   try{new PerformanceObserver(list=>{for(const e of list.getEntries())window.__b4bVitals.lcp=e.startTime}).observe({type:'largest-contentful-paint',buffered:true})}catch(_){}
+   try{new PerformanceObserver(list=>{for(const e of list.getEntries())if(!e.hadRecentInput)window.__b4bVitals.cls+=e.value}).observe({type:'layout-shift',buffered:true})}catch(_){}
+  });
+  await page.goto(target.url,{waitUntil:'load'});
+  await page.waitForTimeout(2500);
+  const metrics=await page.evaluate(()=>{
+   const nav=performance.getEntriesByType('navigation')[0];
+   const resources=performance.getEntriesByType('resource');
+   return {
+    url:location.pathname+location.hash,
+    navigationDurationMs:nav?Math.round(nav.duration):null,
+    domContentLoadedMs:nav?Math.round(nav.domContentLoadedEventEnd):null,
+    lcpMs:window.__b4bVitals?.lcp??null,
+    cls:window.__b4bVitals?.cls??null,
+    resourceCount:resources.length,
+    transferBytesReported:resources.reduce((sum,e)=>sum+(e.transferSize||0),0),
+    note:'Chromium lab measurement; not a field Core Web Vitals assessment. transferSize can omit cached or cross-origin bytes.'
+   };
+  });
+  const out=path.resolve(__dirname,'../performance-evidence',testInfo.project.name);
+  fs.mkdirSync(out,{recursive:true});
+  fs.writeFileSync(path.join(out,target.name+'.json'),JSON.stringify(metrics,null,2)+'\\n');
+  console.log('B4B_PERF '+testInfo.project.name+' '+target.name+' '+JSON.stringify(metrics));
+  expect(metrics.resourceCount).toBeGreaterThan(0);
+ });
+}
