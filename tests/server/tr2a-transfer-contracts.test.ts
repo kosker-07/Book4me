@@ -226,6 +226,21 @@ test("S1-200 e product validity windows must be real dates and never end before 
   assert.ok(dateErrors["products[0].validFrom"], "2027-02-30 is not a calendar date");
 });
 
+test("S1-200 e a missing product validity date is an error; no product is dropped", () => {
+  for (const field of ["validFrom", "validTo"] as const) {
+    const body = validBody() as any;
+    delete body.products[0][field];
+    const errors: Record<string, string> = {};
+    assert.equal(validateTransferContract(body, errors, ["EUR"]), null, field + " missing");
+    assert.equal(errors["products[0]." + field], "REQUIRED_VALID_DATE", field + " is required");
+  }
+  const all = validBody();
+  all.products = all.products.map(({ validFrom, validTo, ...rest }) => rest) as any;
+  const errors: Record<string, string> = {};
+  assert.equal(validateTransferContract(all, errors, ["EUR"]), null, "no product may be silently removed");
+  assert.equal(errors["products[1].validFrom"], "REQUIRED_VALID_DATE");
+});
+
 test("S1-200 f the contract envelope follows the same validity rule", () => {
   const errors: Record<string, string> = {};
   assert.equal(validateTransferContract({ ...validBody(), validFrom: "2027-12-31", validTo: "2027-01-01" }, errors, ["EUR"]), null);

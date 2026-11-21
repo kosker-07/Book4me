@@ -170,6 +170,10 @@ export function validateTransferContract(
     if (!isCalendarDate(value)) { errors[field] = "REQUIRED_VALID_DATE"; return null; }
     return value;
   };
+  const requiredDate = (value: unknown, field: string) => {
+    if (!isCalendarDate(value)) { errors[field] = "REQUIRED_VALID_DATE"; return null; }
+    return value;
+  };
 
   if (!text(body?.code, 40)) errors.code = "REQUIRED";
   else if (!/^[A-Z0-9_-]{1,40}$/.test(body.code)) errors.code = "A_Z_0_9_DASH_UNDERSCORE";
@@ -207,8 +211,8 @@ export function validateTransferContract(
     if (!vehicleType) errors[at("vehicleType")] = "REQUIRED";
     if (!isInt(p?.capacity, 1, 100)) errors[at("capacity")] = "INTEGER_1_TO_100";
     if (!isInt(p?.priceMinor, 0, Number.MAX_SAFE_INTEGER)) errors[at("priceMinor")] = "INTEGER_AT_LEAST_0";
-    const pFrom = dateError(p?.validFrom, at("validFrom"));
-    const pTo = dateError(p?.validTo, at("validTo"));
+    const pFrom = requiredDate(p?.validFrom, at("validFrom"));
+    const pTo = requiredDate(p?.validTo, at("validTo"));
     if (pFrom && pTo && pTo < pFrom) errors[at("validTo")] = "MUST_NOT_BE_BEFORE_VALID_FROM";
     if (pFrom && pTo) products.push({ from, to, vehicleType, capacity: p.capacity, priceMinor: p.priceMinor,
       priceBasis: "per_vehicle", validFrom: pFrom, validTo: pTo });
