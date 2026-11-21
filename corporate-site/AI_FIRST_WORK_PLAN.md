@@ -24,7 +24,7 @@ Status: Draft for owner review. Branch: website/ai-first-commercial-preview. No 
 - [x] 12. Dynamic Packaging: EN/TR editorial draft and conceptual workflow SVG created (products/10-dynamic-packaging.md, products/dynamic-packaging-ai-flow.svg); AI and live supplier capabilities explicitly unverified. Feature verification and site integration remain tasks 18–20.
 - [x] 13. AI & Automation: bilingual cross-platform operating-layer editorial draft and custom SVG created (products/11-ai-automation.md, products/ai-automation-operating-layer.svg); human approvals, permissions and per-workflow capability status defined. Verify actual AI features and integrate website under tasks 18–20.
 - [x] 14. Technology Solutions: bilingual editorial draft and original SVG concept added (products/12-technology-solutions.md, products/technology-solutions-ai-flow.svg); commercial benefits without sensitive architecture details. Capability verification and website integration remain tasks 18–20.
-- [ ] 15. BED4BOOK Vision: AI-first, all-in-one positioning.
+- [x] 15. BED4BOOK Vision: EN/TR editorial draft and original five-pillar SVG concept added (products/13-bed4book-vision.md, products/bed4book-vision-pillars.svg); owner brand review and website integration remain tasks 18–20.
 - [ ] 16. Technology Licensing: explicitly future strategic opportunity, not a launched offering.
 - [ ] 17. Strategic Partnerships: audience-specific opportunities and contact CTA.
 - [ ] 18. Implement five-category navigation, 15 accessible detail pages, EN/TR switch, B2B Login and Contact Us.
