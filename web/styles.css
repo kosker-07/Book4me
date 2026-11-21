@@ -69,26 +69,14 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 .b4b-nav-link{border:0;background:none;color:#f2f2f2;font:500 14px system-ui,-apple-system,Segoe UI,sans-serif;padding:6px 0;text-shadow:0 1px 4px #09090c}
 .b4b-nav-link:hover,.b4b-nav-link[aria-current="page"]{color:#ff4953}
 .icon-btn{width:44px;height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.17);background:rgba(29,31,40,.68);color:#f2f2f2;display:inline-flex;align-items:center;justify-content:center;padding:0}
-.ai-assist{display:inline-flex;align-items:center;gap:8px;height:46px;padding:0 16px 0 6px;border-radius:10px;border:1px solid #ed101d;background:#ed101d;color:#fff;font:700 14px system-ui,sans-serif}
-.ai-assist img,.ai-panel-card h2 img{width:32px;height:32px;flex:none;display:block}
-.ai-assist .ai-short{display:none}
-.ai-panel-card h2{display:flex;align-items:center;gap:8px}
+.ai-assist{display:inline-flex;align-items:center}
 .header-pop{position:absolute;top:calc(100% + 8px);right:0;width:min(320px,70vw);padding:14px;border-radius:14px;background:#12141a;border:1px solid rgba(255,255,255,.17);box-shadow:0 18px 45px rgba(0,0,0,.35);z-index:30}
 .header-pop p{margin:8px 0 0}
-.ai-panel{position:fixed;inset-block:160px 16px;inset-inline-end:16px;width:min(380px,calc(100vw - 32px));z-index:35}
-.ai-panel-context{font-weight:700}
-.ai-panel-card{height:100%;overflow:auto;background:#12141a;border:1px solid #ed101d;border-radius:16px;padding:18px;box-shadow:0 18px 45px rgba(0,0,0,.4)}
-.ai-panel-card h2{margin:0;font-size:18px}
 @media(max-width:850px){
   .b4b-nav-link{display:none}
   .b4b-nav{padding:6px;gap:8px}
-  .ai-assist{height:44px;width:auto;padding:0 10px 0 4px}
-  .ai-assist .ai-long{display:none}
-  .ai-assist .ai-short{display:inline}
-  .ai-panel{inset:0;width:auto}
-  .ai-panel-card{border-radius:0}
 }
-@media(prefers-reduced-motion:reduce){.b4b-siri-wave{display:none}.ai-assist img,.ai-panel-card img{animation:none}}
+@media(prefers-reduced-motion:reduce){.b4b-siri-wave{display:none}}
 
 .lang-switch{display:flex;gap:6px;padding:0 8px 12px}
 .lang-btn{border:1px solid #2a2d36;background:#12141a;color:#f2f2f2;border-radius:10px;min-width:40px;padding:6px 8px;font-size:12px;font-weight:700}
@@ -123,21 +111,18 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   .topright{gap:4px;flex-shrink:1;min-width:0}
   .b4b-nav{gap:4px;padding:4px}
   .icon-btn{width:36px;height:36px}
-  .ai-assist{height:36px;padding:0 8px 0 2px;font-size:12px}
-  .ai-assist img{width:24px;height:24px}
   .theme-picker select{max-width:80px;font-size:10px;padding:4px 6px}
   #userBadge{display:none}
 }
 
-/* Owner-approved AI asset, integrated without a second icon frame. */
+/* The header uses the same framed agent artwork as the AI Center. */
 #aiAssistBtn.ai-assist{width:72px;height:72px;min-width:72px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;justify-content:center;flex:none}
-#aiAssistBtn.ai-assist img{display:block;width:72px;height:72px;object-fit:contain;max-width:none}
 #aiAssistBtn.ai-assist:hover{filter:brightness(1.12)}
 #aiAssistBtn.ai-assist:focus-visible{outline:2px solid #ff5966;outline-offset:2px}
 .b4b-nav:has(#aiAssistBtn){background:transparent}
 body.department-session .b4b-nav-link{display:none}
-@media(max-width:600px){#aiAssistBtn.ai-assist{width:54px;height:54px;min-width:54px}#aiAssistBtn.ai-assist img{width:54px;height:54px}}
-@media(max-width:400px){#aiAssistBtn.ai-assist{width:48px;height:48px;min-width:48px}#aiAssistBtn.ai-assist img{width:48px;height:48px}}
+@media(max-width:600px){#aiAssistBtn.ai-assist{width:54px;height:54px;min-width:54px}}
+@media(max-width:400px){#aiAssistBtn.ai-assist{width:48px;height:48px;min-width:48px}}
 
 /* The approved artwork uses an alpha channel. Motion runs only during interaction. */
 #aiAssistBtn.ai-assist{
@@ -150,7 +135,7 @@ body.department-session .b4b-nav-link{display:none}
   border-radius:50%;background:radial-gradient(circle,rgba(239,21,35,.35),transparent 72%);
   opacity:0;transform:scale(.8);transition:opacity .3s ease,transform .4s ease;
 }
-#aiAssistBtn.ai-assist img{
+#aiAssistBtn.ai-assist .ai-agent-icon{
   transform:translateZ(0);
   transition:transform .38s cubic-bezier(.2,.8,.2,1),filter .38s ease;
 }
@@ -163,9 +148,8 @@ body.department-session .b4b-nav-link{display:none}
   filter:drop-shadow(0 0 7px rgba(255,65,72,.8));
 }
 #aiAssistBtn.ai-assist:active img{transform:rotateY(9deg) scale(.95)}
-#aiAssistBtn.ai-assist[aria-expanded="true"]::before{opacity:1;transform:scale(1.12)}
 @media(prefers-reduced-motion:reduce){
-  #aiAssistBtn.ai-assist,#aiAssistBtn.ai-assist::before,#aiAssistBtn.ai-assist img{
+  #aiAssistBtn.ai-assist,#aiAssistBtn.ai-assist::before,#aiAssistBtn.ai-assist .ai-agent-icon{
     transition:none!important;transform:none!important;animation:none!important;
   }
 }
@@ -208,6 +192,9 @@ body.department-session .b4b-nav-link{display:none}
 #product-hotels .card{padding:12px}
 @media(max-width:1000px){.compact-product-row{grid-template-columns:1fr}}
 @media(max-width:650px){#product-hotels .fields{grid-template-columns:1fr 1fr}.compact-product-form label{flex-basis:45%}}
+
+.hotelbeds-test-toggle{display:inline-flex;flex-direction:row;align-items:center;gap:8px;cursor:pointer}
+.hotelbeds-test-toggle input{width:1rem;height:1rem;min-height:0;margin:0;accent-color:var(--red)}
 
 /* #243 Hotel search: full search fields visible, details only for variable room inputs */
 .hotel-compact-form{margin:0}
@@ -342,6 +329,8 @@ body.department-session .b4b-nav-link{display:none}
   background: transparent;
 }
 .ai-agent-card .ghost { position: relative; }
+#aiAssistBtn .ai-agent-icon { width: 80%; }
+
 .ai-chat-drawer {
   position: fixed;
   inset: 0 0 0 auto;
@@ -352,11 +341,47 @@ body.department-session .b4b-nav-link{display:none}
   margin: 0;
   padding: 20px;
   overflow-y: auto;
-  background: var(--bg);
+  color-scheme: dark;
+  --body-text: #fff;
+  --muted: #f0edf2;
+  --field-bg: #171820;
+  --field-text: #fff;
+  --field-border: #a1a1ab;
+  --focus: #ff8b95;
+  background: #101014;
   color: var(--body-text);
   border: 0;
-  border-left: 1px solid var(--line);
-  box-shadow: -12px 0 32px #0004;
+  border-left: 1px solid #ffe0e3;
+  box-shadow: -1px 0 12px #ff596666, -12px 0 32px #0004;
+}
+@supports ((backdrop-filter: blur(18px)) or (-webkit-backdrop-filter: blur(18px))) {
+  .ai-chat-drawer {
+    background: rgba(10, 10, 12, .55);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ai-chat-drawer {
+    background: #101014;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.ai-chat-drawer header,
+.ai-chat-drawer > p,
+.ai-chat-drawer .card {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(15, 15, 20, .9);
+  color: var(--body-text);
+}
+.ai-chat-drawer .ghost { color: var(--body-text); background: #272832; }
+.ai-chat-drawer .ai-chat-answer:not(:empty) {
+  padding: 12px;
+  border-radius: 8px;
+  background: #272832;
+  color: var(--body-text);
 }
 .ai-chat-drawer.expanded { width: min(680px, 100%); }
 .ai-chat-drawer::backdrop { background: #0002; }
@@ -370,3 +395,19 @@ body.department-session .b4b-nav-link{display:none}
 .compact-room-details .room-row label{min-width:0}
 .hotel-search-toolbar .compact-room-details .room-row input{width:5rem}
 @media(max-width:650px){.hotel-search-toolbar .b4b-date-anchor,.pkg-search-row .b4b-date-anchor{grid-column:1/-1}.b4b-calendar{width:100%}}
+
+.pagehead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.department-agent {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  width: 54px; height: 54px; padding: 4px; border: 0; background: transparent;
+}
+.department-agent[hidden] { display: none; }
+.department-agent .ai-agent-icon { width: 100%; height: 100%; }
+.department-agent:is(:hover,:focus-visible) { filter: brightness(1.15); }
+.department-agent:focus-visible { outline: 2px solid #ff5966; outline-offset: 2px; }
+.ai-chat-drawer .ai-prompt-chips { flex-wrap: wrap; margin-bottom: 8px; }
+.ai-chat-drawer .ai-prompt-chips button { white-space: normal; }
+
+.query-log-checkbox{flex-direction:row;align-items:center}
+.query-log-checkbox input{width:1rem;min-height:1rem;accent-color:var(--red)}
+.query-log-table th,.query-log-table td{text-align:start;white-space:nowrap}

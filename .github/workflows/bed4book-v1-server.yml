@@ -71,7 +71,21 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - name: Install dependencies (npm ci, retried on ETXTBSY)
+        shell: bash
+        # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
+        # installer validates it. Clear the partial install and retry instead of failing the whole shard.
+        run: |
+          for attempt in 1 2 3; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "::warning::npm ci failed (attempt $attempt); clearing node_modules and retrying"
+            rm -rf node_modules
+            sleep 5
+          done
+          echo "::error::npm ci failed after 3 attempts"
+          exit 1
       - name: Install PDF text parser (npm only, pinned, retried)
         shell: bash
         # EINTEGRITY means a corrupt tarball in the npm cache: clear it and retry instead of failing the job
@@ -193,7 +207,21 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - name: Install dependencies (npm ci, retried on ETXTBSY)
+        shell: bash
+        # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
+        # installer validates it. Clear the partial install and retry instead of failing the whole shard.
+        run: |
+          for attempt in 1 2 3; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "::warning::npm ci failed (attempt $attempt); clearing node_modules and retrying"
+            rm -rf node_modules
+            sleep 5
+          done
+          echo "::error::npm ci failed after 3 attempts"
+          exit 1
       - name: J6 100-concurrent search and booking p95 gate (PostgreSQL 16)
         run: |
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
@@ -223,13 +251,14 @@ jobs:
       - name: CI-5 shard packing contract (CI5-T1..T4, no database)
         run: node --test --test-reporter=spec tests/ci/ci5-shard-plan.test.mjs
       - id: plan
-        name: Select affected mutations and pack shards (max 6 IDs each)
+        name: Select affected mutations and pack shards (max 3 IDs each)
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          # CI-5: at most 6 mutation IDs per shard so every shard fits the 45-min cap. Selection is unchanged:
+          # CI-5: at most 3 mutation IDs per shard so every shard fits the 45-min cap (measured ~10.6 min per
+          # mutation while the shards share the runners; 6 IDs overran the cap on 21 Nov). Selection is unchanged:
           # the planner still asks mutation-check.mjs --list-json (with --affected on PRs).
           ARGS=()
           if [ "$EVENT" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then ARGS+=(--affected "$PR_BASE_SHA"); fi
@@ -241,10 +270,11 @@ jobs:
           ' "$(cat /tmp/shard-plan.json)"
 
   mutation:
-    timeout-minutes: 45
+    # 3 IDs x up to ~20 min when other workers' runs share the laptop, plus the install step.
+    timeout-minutes: 75
     # Pushes to base run the server job only; the full sweep runs weekly (schedule) or on demand (owner order 18 Nov).
     # CI-4 (owner order 18 Nov 23:06): mutation is too heavy for every push/PR (a full sweep locks the self-hosted runners).
-    # CI-5: shard count is now ceil(affected/6), so each shard finishes inside the 45-min cap.
+    # CI-5: shard count is now ceil(affected/3), so each shard finishes inside the 45-min cap.
     # It now runs nightly (schedule), on manual dispatch, or on a PR that carries the label `mutation`.
     if: always() && needs.mutation-plan.outputs.count != '0' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation')))
     needs: [server, mutation-plan]
@@ -285,7 +315,21 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - name: Install dependencies (npm ci, retried on ETXTBSY)
+        shell: bash
+        # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
+        # installer validates it. Clear the partial install and retry instead of failing the whole shard.
+        run: |
+          for attempt in 1 2 3; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "::warning::npm ci failed (attempt $attempt); clearing node_modules and retrying"
+            rm -rf node_modules
+            sleep 5
+          done
+          echo "::error::npm ci failed after 3 attempts"
+          exit 1
       - name: Install PDF text parser (npm only, pinned, retried)
         shell: bash
         # EINTEGRITY means a corrupt tarball in the npm cache: clear it and retry instead of failing the job

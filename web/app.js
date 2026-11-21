@@ -8,11 +8,13 @@ import {
   resetSession,
   errText,
 } from "./service.js";
-import { t, setLanguage } from "./i18n.js";
+import { t, setLanguage, getLanguage } from "./i18n.js";
 import { contractImport } from "./contract-import.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations } from "./reports.js";
-import { aiCenter } from "./ai-center.js";
+import { aiCenter, createAgentDrawer } from "./ai-center.js";
+import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
+import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
 const applyLoginTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
@@ -413,6 +415,89 @@ function fail(e) {
   }
   message(errText(e));
 }
+const atlas = aiAgents.find(agent => agent.id === "owner-assistant");
+const atlasTrigger = $("aiAssistBtn");
+const departmentTrigger = $("departmentAgentBtn");
+const screenAgents = new Map([
+  ["bookings", "DESK"], ["booking-detail", "DESK"],
+  ["finance", "LEDGER"], ["soon-balance", "LEDGER"],
+  ["distribution", "YIELD"], ["hotels", "YIELD"], ["hotel-detail", "YIELD"],
+  ["integrations", "LINK"], ["search", "SCOUT"],
+  ["contract-detail", "GUARD"], ["dmc-approvals", "GUARD"],
+]);
+atlasTrigger.innerHTML = agentIcon(atlas, undefined, "header-atlas-frame");
+let atlasDrawer;
+let departmentDrawer;
+let capabilityCheck = 0;
+let enabledAgents = new Set();
+
+function setAgentVisible(trigger, visible) {
+  trigger.hidden = !visible;
+  trigger.classList.toggle("hidden", !visible);
+}
+
+function departmentAgent(screenId) {
+  if (screenId === "search" && !isOperator()) return;
+  return aiAgents.find(agent => agent.name === screenAgents.get(screenId));
+}
+
+function renderAgentTriggers() {
+  const showAtlas = session.user?.role === "system_admin" && enabledAgents.has(atlas.id);
+  setAgentVisible(atlasTrigger, showAtlas);
+  if (!showAtlas) atlasDrawer?.close();
+
+  const agent = departmentAgent($("pageTitle").dataset.screenId);
+  const visible = Boolean(agent && enabledAgents.has(agent.id));
+  setAgentVisible(departmentTrigger, visible);
+  if (!visible) {
+    departmentDrawer?.close();
+    return;
+  }
+  departmentTrigger.setAttribute("aria-label", "4" + agent.name);
+  departmentTrigger.innerHTML = agentIcon(agent, undefined, "department-agent-frame");
+}
+
+async function refreshAgentCapabilities() {
+  const check = ++capabilityCheck;
+  const user = session.user;
+  const data = await api("/api/ai/agents").catch(() => null);
+  if (check !== capabilityCheck || session.user !== user) return;
+  enabledAgents = new Set(data?.configured === true
+    ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)
+    : []);
+  renderAgentTriggers();
+}
+
+function assistantContext() {
+  const { screenId, recordId } = $("pageTitle").dataset;
+  if (!screenId) return;
+  const context = { screenId };
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recordId)) {
+    context.recordId = recordId;
+  }
+  return context;
+}
+
+atlasTrigger.addEventListener("click", () => {
+  const context = assistantContext();
+  if (atlasTrigger.hidden || !context) return;
+  atlasDrawer ??= createAgentDrawer({
+    parent: document.body, id: "header-atlas-drawer", api, message, errText,
+  });
+  atlasDrawer.open(atlas, atlasTrigger, { context, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts"] });
+});
+
+departmentTrigger.addEventListener("click", () => {
+  const context = assistantContext();
+  if (departmentTrigger.hidden || !context) return;
+  const agent = departmentAgent(context.screenId);
+  if (!agent || !enabledAgents.has(agent.id)) return;
+  departmentDrawer ??= createAgentDrawer({
+    parent: document.body, id: "department-agent-drawer", api, message, errText,
+  });
+  departmentDrawer.open(agent, departmentTrigger, { context, prompts: ["ai.prompt." + agent.name] });
+});
+
 async function showAuthenticatedApp() {
   dmcModules = {};
   canLoadProducts = false;
@@ -439,6 +524,7 @@ async function showAuthenticatedApp() {
     }
   }
   setAuth(true);
+  void refreshAgentCapabilities();
   return openLocation();
 }
 function setAuth(ok) {
@@ -452,12 +538,22 @@ function setAuth(ok) {
     ? roleNames[session.user.role] || session.user.role
     : "";
   if (ok) nav();
+  else {
+    capabilityCheck++;
+    enabledAgents.clear();
+    renderAgentTriggers();
+  }
 }
 const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
 const isDmc = () => session.user?.role === "master_agency";
 const departments = () => {
-  if (isOperator()) return operatorDepartments;
+  if (isOperator()) {
+    if (session.user.role !== "system_admin") return operatorDepartments;
+    return operatorDepartments.map((department) =>
+      department[0] === "reports" ? [...department, ["reports", "query-log"]] : department,
+    );
+  }
   if (isAgency()) {
     return navAgency.filter(([id]) => id !== "soon-my-products" || canLoadProducts);
   }
@@ -478,6 +574,7 @@ function adminNav() {
   if (session.user?.role === "system_admin")
     extra.push(
       ["platform-settings", "Şirket bilgileri"],
+      ["query-log", "Sorgu kayıtları"],
       ["integrations", "Entegrasyonlar"],
     );
   if (isOperator())
@@ -599,7 +696,9 @@ async function go(route, historyMethod = "pushState", recordId = null) {
   const title = department
     ? navLabel("department." + id, department)
     : navLabel(id, fallbackTitle);
+  departmentDrawer?.close();
   setAssistantContext(route, record);
+  renderAgentTriggers();
   titleElement.textContent = title;
   const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
   document.querySelectorAll("[data-go]").forEach((el) => {
@@ -611,7 +710,7 @@ async function go(route, historyMethod = "pushState", recordId = null) {
     if (id === "finance")
       return await finance({ view, api, session, message, errText });
     if (id === "ai-center")
-      return await aiCenter({ view, api, message, session, errText });
+      return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities });
     if (id === "reports")
       return await reports({
         view,
@@ -622,6 +721,8 @@ async function go(route, historyMethod = "pushState", recordId = null) {
         errText,
         download,
       });
+    if (id === "query-log" && session.user?.role === "system_admin")
+      return await renderQueryLog({ root: view(), el, node, btn, api });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
     if (id === "dmc-subagencies")
@@ -880,9 +981,122 @@ async function bookings() {
     ),
   );
 }
-function bookingDetail(id) {
+export function bookingDetail(id) {
   return go("booking-detail", "pushState", id);
 }
+function bookingNotesCard(booking, id) {
+  const note = booking.operation_note || "";
+  const content = wrap();
+  const showNote = () => {
+    const text = node("p", note || t("booking.notes.empty"));
+    text.style.whiteSpace = "pre-wrap";
+    content.replaceChildren(text);
+    if (isOperator()) {
+      content.append(btn(t("booking.notes.edit"), editNote));
+    }
+  };
+  const editNote = () => {
+    const maxLength = 2000;
+    const input = el("textarea", {
+      value: note,
+      placeholder: t("booking.notes.placeholder"),
+      rows: 4,
+    });
+    const count = node("output");
+    const error = node("p", "");
+    error.setAttribute("role", "alert");
+    const cancel = btn(t("booking.notes.cancel"), showNote);
+    const save = btn(t("booking.notes.save"), async () => {
+      save.disabled = cancel.disabled = input.disabled = true;
+      error.textContent = "";
+      try {
+        await api("/api/backoffice/bookings/" + encodeURIComponent(id) + "/note", {
+          method: "PATCH",
+          body: { note: input.value },
+        });
+        if (content.isConnected) await bookingDetail(id);
+      } catch (e) {
+        if (e.status === 401) fail(e);
+        else error.textContent = errText(e);
+      } finally {
+        cancel.disabled = input.disabled = false;
+        updateCount();
+      }
+    }, true);
+    const updateCount = () => {
+      const length = [...input.value.trim()].length;
+      count.textContent = length + " / " + maxLength;
+      save.disabled = length > maxLength;
+    };
+    input.addEventListener("input", updateCount);
+    updateCount();
+    content.replaceChildren(
+      el("label", {}, [node("span", t("booking.notes.label")), input]),
+      count,
+      error,
+      el("div", { cls: "actions" }, [save, cancel]),
+    );
+    input.focus();
+  };
+  showNote();
+  return card(t("booking.notes.title"), content);
+}
+function bookingEventTime(date) {
+  const formatter = new Intl.DateTimeFormat(getLanguage(), { dateStyle: "medium", timeStyle: "short" });
+  return el("time", { dateTime: date, text: formatter.format(new Date(date)) });
+}
+
+function bookingHistory(history = []) {
+  const events = history.map((event) => {
+    const label = event.kind === "status"
+      ? [event.from_status, event.to_status].filter(Boolean).map((status) => t("booking.status." + status)).join(" → ")
+      : t(event.action === "booking.note_updated" ? "booking.notes.updated" : event.action);
+    return el("li", {}, [
+      node("strong", label),
+      node("span", " · "),
+      bookingEventTime(event.created_at),
+    ]);
+  });
+  return el("section", { testid: "booking-history" }, [
+    node("h3", t("booking.history")),
+    events.length ? el("ol", {}, events) : node("p", t("booking.historyEmpty"), "muted"),
+  ]);
+}
+
+function bookingPayments(payments = []) {
+  const section = el("section", { testid: "booking-payments" }, [node("h3", t("booking.payments"))]);
+  if (!payments.length) {
+    section.append(el("p", { cls: "muted", text: t("booking.paymentsEmpty"), testid: "booking-payments-empty" }));
+    return section;
+  }
+
+  const formatMinor = (amount, currency) => {
+    const format = new Intl.NumberFormat(getLanguage(), { style: "currency", currency });
+    return format.format(amount / 10 ** format.resolvedOptions().maximumFractionDigits);
+  };
+  const balances = new Map();
+  const rows = payments.map(({ date, amountMinor, currency, reversal }) => {
+    balances.set(currency, (balances.get(currency) ?? 0) + amountMinor);
+    return el("tr", {}, [
+      el("td", {}, [bookingEventTime(date)]),
+      node("td", t(reversal ? "booking.reversal" : "booking.charge")),
+      node("td", formatMinor(amountMinor, currency)),
+    ]);
+  });
+  const heading = ["booking.date", "booking.paymentType", "booking.amount"]
+    .map((key) => el("th", { text: t(key), scope: "col" }));
+  section.append(
+    el("div", { cls: "scroll" }, [
+      el("table", { cls: "list" }, [el("thead", {}, [el("tr", {}, heading)]), el("tbody", {}, rows)]),
+    ]),
+    el("p", { testid: "booking-payment-balance" }, [
+      node("strong", t("booking.balance")),
+      node("span", " · " + Array.from(balances, ([currency, amount]) => formatMinor(amount, currency)).join(" · ")),
+    ]),
+  );
+  return section;
+}
+
 async function renderBookingDetail(id) {
   const b = await api(bookingBase() + "/" + encodeURIComponent(id));
   selectedBooking = b;
@@ -1012,10 +1226,13 @@ async function renderBookingDetail(id) {
       "Rezervasyon detayı",
       wrap(
         d,
+        bookingHistory(b.history),
+        bookingPayments(b.payments),
         acts,
         btn("Listeye dön", () => go("bookings")),
       ),
     ),
+    bookingNotesCard(b, id),
   );
 }
 async function pdf(id, type) {
@@ -1669,6 +1886,13 @@ function search() {
   });
   form.classList.add("hotel-compact-form");
   form.append(el("div", { cls: "hotel-search-toolbar" }, [fields, roomDetails, natDetails, submit]));
+  const canSearchHotelbeds = session.user?.role === "system_admin";
+  if (canSearchHotelbeds) {
+    form.append(el("label", { cls: "hotelbeds-test-toggle" }, [
+      el("input", { type: "checkbox", name: "supplier_test", value: "hotelbeds" }),
+      node("span", t("hotelbeds.searchToggle")),
+    ]));
+  }
   form.onsubmit = async (e) => {
     e.preventDefault();
     message("");
@@ -1715,6 +1939,9 @@ function search() {
         .slice(0, 100),
       limit: 50,
       page: 1,
+      ...(canSearchHotelbeds && f.get("supplier_test") === "hotelbeds"
+        ? { supplier_test: "hotelbeds" }
+        : {}),
     };
     const result = $("searchResults");
     result.replaceChildren(
@@ -1919,6 +2146,9 @@ if (searchPagination?.hasMore)
         node("p", "İptal koşulu: " + policy(o.cancellationPolicy)),
         node("p", "Ödeme koşulu: " + policy(o.paymentTerms)),
       ]);
+      if (searchRequest.supplier_test === "hotelbeds" && o.source === "supplier") {
+        details.prepend(node("span", "TEST", "chip"));
+      }
       const price = el("div", {}, [
         node("div", money(o.total, o.currency), "price"),
         node(
