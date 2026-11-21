@@ -10,6 +10,9 @@ import type { Server } from "node:http";
 
 const DB_URL = process.env.DATABASE_URL;
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || "integration-test-secret-at-least-32-chars";
+// server/fx.ts caches rates for 60 s unless CI=true or NODE_ENV=test. Tests insert fx_rates mid-suite (15b),
+// so a plain local run must disable the cache exactly like CI does.
+process.env.NODE_ENV = "test";
 if (!DB_URL && process.env.CI) throw new Error("DATABASE_URL is required for integration tests in CI.");
 const skip = DB_URL ? false : "DATABASE_URL not set; integration tests skipped locally";
 
