@@ -37,6 +37,17 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Start local static preview
         run: python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/b4b-corporate-http.log 2>&1 &
+      - name: Wait for local preview server
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:8765/ai-first-solutions.html; then
+              echo 'Preview server ready'
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/b4b-corporate-http.log
+          exit 1
       - name: Run bilingual browser tests
         env:
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:8765
