@@ -43,7 +43,7 @@ import { renderVoucher } from "./voucher";
 import { renderProforma } from "./proforma";
 import { docLangOf } from "./documents-i18n";
 import { LOGIN_WINDOW_MINUTES, loginThrottled, parseTrustProxy } from "./login-guard";
-import { requestContext } from "./context";
+import { currentContext, requestContext } from "./context";
 import { supportRouter, trackSupportRequest } from "./support-mode";
 import { INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
@@ -1007,7 +1007,7 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
     `SELECT stay_date::text AS date, sum(rooms)::int AS rooms, (sum(sell_price * rooms) / sum(rooms))::numeric(14,2)::text AS sell_price,
             sum(sell_price * rooms)::numeric(14,2)::text AS night_total, currency
        FROM booking_nights WHERE booking_id=$1 GROUP BY stay_date, currency ORDER BY stay_date`, [bookingId])).rows;
-  // S1-112: one timeline — status changes from booking_status_history plus the audited interventions.
+  // S1-112: one timeline — status changes from booking_status_history plus audited booking changes.
   // Both sources key on the same booking, so the union is per-booking and never spans tenants.
   const history = (await pool.query(
     `SELECT 'status'::text AS kind, h.from_status, h.to_status, h.actor_id, h.note,
@@ -1018,7 +1018,7 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
             l.action, l.before, l.after, l.created_at
        FROM audit_logs l
       WHERE l.entity_type = 'booking' AND l.entity_id = $1::text
-        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived', 'booking.supplier_changed')
+        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived', 'booking.supplier_changed', 'booking.note_updated')
       ORDER BY created_at, kind DESC`, [bookingId])).rows;
   const guests = (await pool.query(
     `SELECT guest_index AS index, first_name, last_name, guest_type AS type, age, nationality, is_lead
@@ -1199,6 +1199,56 @@ app.patch("/api/backoffice/bookings/:id/status", ...backoffice, async (req: Auth
       throw httpError(409, "INVALID_STATUS_TRANSITION", { status: visible.rows[0].status });
     });
     res.json(result);
+  } catch (error) { next(error); }
+});
+
+app.patch("/api/backoffice/bookings/:id/note", ...backoffice, async (req: AuthedRequest, res, next) => {
+  try {
+    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND");
+    const scope = backofficeScope(req);
+    const input = req.body?.note;
+    const note = typeof input === "string" ? input.trim() : null;
+    const noteError = note === null ? "INVALID_NOTE" : [...note].length > 2000 ? "NOTE_TOO_LONG" : null;
+    if (!isPlatformWide(req.auth!.role) || noteError) {
+      const visible = await pool.query(
+        `SELECT 1 FROM bookings b WHERE b.id = $1 AND ${withParamIndex(scope.sql, 2)}`,
+        [bookingId, ...scope.params]);
+      if (!visible.rowCount) throw httpError(404, "BOOKING_NOT_FOUND");
+      if (!isPlatformWide(req.auth!.role)) throw httpError(403, "FORBIDDEN");
+      throw httpError(400, noteError!);
+    }
+
+    const ctx = currentContext();
+    // A concurrent update can invalidate the previous note in this statement's snapshot.
+    // Retry with a fresh snapshot so the audit entry always records the actual previous note.
+    for (;;) {
+      const { rows: [result] } = await pool.query(
+        `WITH previous AS MATERIALIZED (
+           SELECT b.operation_note FROM bookings b WHERE b.id = $1
+         ), changed AS (
+           UPDATE bookings b SET operation_note = $2, updated_at = now()
+           FROM previous
+           WHERE b.id = $1
+             AND b.operation_note IS NOT DISTINCT FROM previous.operation_note
+             AND b.operation_note IS DISTINCT FROM $2
+           RETURNING b.id, b.agency_id, previous.operation_note AS before_note, b.operation_note
+         ), history AS (
+           INSERT INTO audit_logs
+             (actor_id, agency_id, action, entity_type, entity_id, target_agency_id, before, after, ip, user_agent, request_id)
+           SELECT $3, CASE WHEN $4::uuid IS NULL THEN agency_id END, 'booking.note_updated', 'booking', id, $4,
+                  jsonb_build_object('operation_note', before_note),
+                  jsonb_build_object('operation_note', operation_note), $5, $6, $7
+           FROM changed
+         )
+         SELECT previous.operation_note IS NOT DISTINCT FROM $2 AS unchanged,
+                EXISTS (SELECT 1 FROM changed) AS applied
+         FROM previous`,
+        [bookingId, note, req.auth!.sub, ctx?.supportTenantId ?? null,
+          ctx?.ip ?? null, ctx?.userAgent ?? null, ctx?.requestId ?? null]);
+      if (!result) throw httpError(404, "BOOKING_NOT_FOUND");
+      if (result.applied || result.unchanged) break;
+    }
+    res.json({ id: bookingId, operation_note: note });
   } catch (error) { next(error); }
 });
 
