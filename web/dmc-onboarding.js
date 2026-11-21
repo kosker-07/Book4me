@@ -1,11 +1,9 @@
-import { dictionaries, getLanguage, languageLabels, t } from "./i18n.js";
-
-export const currentDmcContractPath = "/api/dmc/contracts/current";
+import { getLanguage, languageLabels, t } from "./i18n.js";
 
 const onboardingPath = "/api/operator/dmcs";
 
 function showError(element, key, error) {
-  element.textContent = [t(key), error.code].filter(Boolean).join(" ");
+  element.textContent = [t(key), error.message || error.code].filter(Boolean).join(" ");
 }
 
 export async function openDmcForm({ api, el, node, card, view, field, go }) {
@@ -69,8 +67,8 @@ export async function dmcOnboardingDetail({ id, api, el, node, card, view, btn, 
   view().append(content);
   const path = onboardingPath + "/" + encodeURIComponent(id);
   try {
-    const [dmc, contracts, signatures] = await Promise.all([
-      api(path), api(path + "/contracts"), api(path + "/signatures"),
+    const [dmc, contracts, signatures, documents] = await Promise.all([
+      api(path), api(path + "/contracts"), api(path + "/signatures"), api(path + "/documents"),
     ]);
     const steps = [
       ["created", true],
@@ -107,6 +105,7 @@ export async function dmcOnboardingDetail({ id, api, el, node, card, view, btn, 
     content.append(
       operatorContracts(ui, { path, api, contracts, signatures, refresh }),
       signatureList(ui, signatures),
+      operatorDocuments(ui, { path, api, documents, dmc, refresh }),
     );
   } catch (failure) {
     const error = el("p", { role: "alert" });
@@ -142,7 +141,7 @@ function signatureList({ el, node, card }, signatures) {
   return card(contractLabel("signatures"), signatures.length ? list : node("p", contractLabel("unsigned")));
 }
 
-function submitAction(form, submit, error, action, refresh, canSubmit = () => true) {
+function submitAction(form, submit, error, action, refresh, canSubmit = () => true, errorKey = "dmc.contract.saveError") {
   let pending = false;
   form.addEventListener("input", () => { submit.disabled = pending || !canSubmit(); });
   form.addEventListener("submit", async (event) => {
@@ -156,13 +155,66 @@ function submitAction(form, submit, error, action, refresh, canSubmit = () => tr
       if (form.isConnected) await refresh();
     } catch (failure) {
       const fields = Object.entries(failure.fields || {}).map(([key, code]) => contractLabel(key) + " (" + code + ")");
-      showError(error, "dmc.contract.saveError", failure);
+      showError(error, errorKey, failure);
       if (fields.length) error.append(" " + fields.join(", "));
     } finally {
       pending = false;
       submit.disabled = !canSubmit();
     }
   });
+}
+
+const documentTypes = ["signed_contract", "company_info", "tax_certificate", "bank_info"];
+
+function operatorDocuments({ el, node, card, field }, { path, api, documents, dmc, refresh }) {
+  const label = (key) => t("dmc.document." + key);
+  const documentsPath = path + "/documents";
+  const post = (path, body) => api(path, { method: "POST", body });
+  const formFor = (key, inputs, action, canSubmit = () => true) => {
+    const submit = el("button", { type: "submit", cls: "primary", text: label(key), disabled: !canSubmit() });
+    const error = el("p", { role: "alert" });
+    const form = el("form", {}, [...inputs, submit, error]);
+    submitAction(form, submit, error, action, refresh, canSubmit, "dmc.document.saveError");
+    return form;
+  };
+
+  const slots = documentTypes.map((type) => {
+    const document = documents.find((entry) => entry.type === type);
+    const slot = el("fieldset", { style: "min-inline-size: 0; overflow-wrap: anywhere" }, [
+      node("legend", label(type)),
+      node("p", label(document?.status || "missing")),
+    ]);
+    if (document?.fileRef) slot.append(el("p", { dir: "auto", text: document.fileRef }));
+    if (document?.reason) slot.append(el("p", { dir: "auto", text: document.reason }));
+
+    if (!dmc.panel_open && (!document || document.status === "rejected")) {
+      const reference = field(label("fileRef"), "fileRef");
+      const input = reference.querySelector("input");
+      input.maxLength = 500;
+      slot.append(formFor("saveReference", [reference], (data) =>
+        post(documentsPath, { type, fileRef: data.get("fileRef").trim() }), () => Boolean(input.value.trim())));
+    }
+    if (!dmc.panel_open && document?.status === "pending") {
+      const decisionPath = documentsPath + "/" + encodeURIComponent(document.id);
+      const reason = field(label("reason"), "reason");
+      const input = reason.querySelector("input");
+      input.maxLength = 1000;
+      slot.append(
+        formFor("approve", [], () => post(decisionPath + "/approve")),
+        formFor("reject", [reason], (data) =>
+          post(decisionPath + "/reject", { reason: data.get("reason").trim() }), () => Boolean(input.value.trim())),
+      );
+    }
+    return slot;
+  });
+
+  const gatesComplete = dmc.contract_signed_bed4book && dmc.contract_signed_dmc
+    && Number(dmc.documents_approved) === documentTypes.length
+    && documentTypes.every((type) => documents.some((entry) => entry.type === type && entry.status === "approved"));
+  if (!dmc.panel_open) {
+    slots.push(formFor("activate", [], () => post(path + "/approve"), () => gatesComplete));
+  }
+  return card(label("title"), el("div", { cls: "grid" }, slots));
 }
 
 function operatorContracts(ui, { path, api, contracts, signatures, refresh }) {
@@ -221,59 +273,4 @@ function operatorContracts(ui, { path, api, contracts, signatures, refresh }) {
     ...(versions.length ? versions : [node("p", contractLabel("empty"))]),
     form,
   ]));
-}
-
-export async function dmcCurrentContract({ api, el, node, card, view, go }) {
-  const ui = { el, node, card };
-  const content = node("div");
-  view().append(content);
-  try {
-    const { contract, signatures, languages } = await api(currentDmcContractPath);
-    if (!contract) {
-      content.append(card(t("dmc.contract"), node("p", contractLabel("empty"))));
-      return;
-    }
-
-    const terms = el("div", {}, [contractTerms(ui, contract)]);
-    const review = el("div", {}, [terms]);
-    const { bed4book, dmc } = signatures;
-    if (!bed4book) {
-      review.append(node("p", contractLabel("waiting")));
-    } else if (!dmc) {
-      const language = el("select", { name: "language", required: true }, languages.map((value) =>
-        el("option", { value, text: languageLabels[value] || value })));
-      if (languages.includes(getLanguage())) language.value = getLanguage();
-      const accept = el("input", { type: "checkbox", required: true });
-      const acceptanceText = node("span");
-      const acceptance = el("label", {}, [accept, " ", acceptanceText]);
-      const submit = el("button", { cls: "primary", type: "submit", disabled: true, text: contractLabel("sign") });
-      const error = el("p", { role: "alert" });
-      const form = el("form", { cls: "grid" }, [
-        el("label", {}, [node("span", contractLabel("language")), language]),
-        acceptance,
-        el("div", {}, [submit, error]),
-      ]);
-      function renderSigningLanguage() {
-        const code = language.value;
-        const label = (key) => dictionaries[code]?.["dmc.contract." + key] ?? contractLabel(key);
-        for (const element of [terms, acceptance]) {
-          element.lang = code;
-          element.dir = code === "ar" ? "rtl" : "ltr";
-        }
-        terms.replaceChildren(contractTerms(ui, contract, label));
-        acceptanceText.textContent = label("accept");
-      }
-      language.addEventListener("change", renderSigningLanguage);
-      renderSigningLanguage();
-      submitAction(form, submit, error, (data) => api("/api/dmc/contracts/" + contract.version + "/sign", {
-        method: "POST", body: { accept: true, language: data.get("language") },
-      }), () => go("dmc-contract", "replaceState"), () => accept.checked);
-      review.append(form);
-    }
-    content.append(card(versionLabel(contract.version), review), signatureList(ui, [bed4book, dmc].filter(Boolean)));
-  } catch (failure) {
-    const error = el("p", { role: "alert" });
-    showError(error, "dmc.loadError", failure);
-    content.append(error);
-  }
 }

@@ -32,6 +32,7 @@ test("operator opens a closed DMC and can reload its onboarding detail", async (
       } });
       if (path === detailPath + "/contracts") return route.fulfill({ json: [] });
       if (path === detailPath + "/signatures") return route.fulfill({ json: [] });
+      if (path === detailPath + "/documents") return route.fulfill({ json: [] });
       return route.fulfill({ json: {} });
     });
 
@@ -100,6 +101,7 @@ test("operator creates a contract version, reviews its terms and signs it", asyn
         return route.fulfill({ status: 201, json: signature });
       }
       if (path === detailPath + "/signatures") return route.fulfill({ json: signature ? [signature] : [] });
+      if (path === detailPath + "/documents") return route.fulfill({ json: [] });
       return route.fulfill({ json: {} });
     });
 
@@ -120,45 +122,115 @@ test("operator creates a contract version, reviews its terms and signs it", asyn
   }
 });
 
-test("DMC reviews its current contract and must accept before signing in its chosen language", async () => {
+test("operator records and reviews four documents before activating", async () => {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ locale: "en-US" });
-    const profile = { userId: dmcId, role: "master_agency", language: "en" };
-    let signed;
-    let operatorRequest = false;
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const detailPath = "/api/operator/dmcs/" + dmcId;
+    const types = ["signed_contract", "company_info", "tax_certificate", "bank_info"];
+    const documents = new Map();
+    let active = false;
+    let attempts = 0;
     await page.route("**/api/**", (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      if (path.startsWith("/api/operator/")) operatorRequest = true;
-      if (path === "/api/auth/session" || path === "/api/me") {
-        return route.fulfill({ json: { ...profile, authenticated: true } });
+      if (["/api/auth/session", "/api/me"].includes(path)) {
+        return route.fulfill({ json: { userId: dmcId, role: "system_admin", language: "en", authenticated: true } });
       }
-      if (path === "/api/dmc/contracts/current") return route.fulfill({ json: {
-        contract, signatures: { bed4book: bed4bookSignature, dmc: signed ?
-          { ...bed4bookSignature, id: "signature-2", side: "dmc", signerUserId: "dmc-officer", language: signed.language } :
-          null }, languages: ["en", "tr", "ar", "ru"],
+      if (path === detailPath) return route.fulfill({ json: {
+        id: dmcId, name: "Acme Travel", contract_signed_bed4book: true, contract_signed_dmc: true,
+        documents_approved: [...documents.values()].filter((doc) => doc.status === "approved").length,
+        admin_approved: active, panel_open: active,
       } });
-      if (path === "/api/dmc/contracts/1/sign") {
-        assert.equal(request.method(), "POST");
-        signed = request.postDataJSON();
-        return route.fulfill({ status: 201, json: { ...bed4bookSignature, side: "dmc" } });
+      if (path === detailPath + "/contracts") return route.fulfill({ json: [contract] });
+      if (path === detailPath + "/signatures") return route.fulfill({ json: [bed4bookSignature] });
+      if (path === detailPath + "/approve") {
+        if (++attempts === 1) return route.fulfill({ status: 409, json: { error: "ONBOARDING_GATES_INCOMPLETE" } });
+        active = true;
+        return route.fulfill({ json: { approved: true } });
+      }
+      if (path === detailPath + "/documents") {
+        if (request.method() === "GET") return route.fulfill({ json: [...documents.values()] });
+        const { type, fileRef } = request.postDataJSON();
+        assert.ok(types.includes(type));
+        assert.equal(fileRef, type + ".pdf");
+        const document = { id: type, type, fileRef, status: "pending" };
+        documents.set(type, document);
+        return route.fulfill({ status: 201, json: document });
+      }
+      if (path.startsWith(detailPath + "/documents/")) {
+        const [id, action] = path.split("/").slice(-2);
+        const document = documents.get(id);
+        document.status = action === "approve" ? "approved" : "rejected";
+        if (action === "reject") {
+          document.reason = request.postDataJSON().reason;
+          assert.equal(document.reason, "Wrong date");
+        }
+        return route.fulfill({ json: document });
       }
       return route.fulfill({ json: {} });
     });
 
-    await page.goto(new URL("?page=dmc-contract", base).href);
-    await page.getByText("Net 30", { exact: true }).waitFor({ timeout: 5000 });
-    const sign = page.getByRole("button", { name: "Sign contract" });
-    assert.equal(await sign.isDisabled(), true);
-    await page.getByLabel("Signing language").selectOption("tr");
-    await page.getByText("Ödeme koşulları", { exact: true }).waitFor();
-    await page.getByLabel("Bu sözleşmeyi kabul ediyorum").check();
-    await sign.click();
-    await page.getByText("dmc-officer", { exact: true }).waitFor();
-    assert.deepEqual(signed, { accept: true, language: "tr" });
-    assert.equal(operatorRequest, false);
+    await page.goto(new URL("?page=dmc-detail&id=" + dmcId, base).href);
+    const activate = page.getByRole("button", { name: "Approve & activate" });
+    await activate.waitFor({ timeout: 5000 });
+    assert.equal(await activate.isDisabled(), true);
+    for (const [index, label] of ["Signed contract", "Company information", "Tax certificate", "Bank information"].entries()) {
+      const slot = page.getByRole("group", { name: label, exact: true });
+      const save = () => slot.getByRole("button", { name: "Save file reference" }).click();
+      await slot.getByLabel("File reference").fill(types[index] + ".pdf");
+      await save();
+      if (index === 0) {
+        const reject = slot.getByRole("button", { name: "Reject" });
+        await reject.waitFor();
+        assert.equal(await reject.isDisabled(), true);
+        await slot.getByLabel("Rejection reason").fill("Wrong date");
+        await reject.click();
+        await slot.getByText("Wrong date", { exact: true }).waitFor();
+        await slot.getByLabel("File reference").fill(types[index] + ".pdf");
+        await save();
+      }
+      await slot.getByRole("button", { name: "Approve", exact: true }).click();
+      await slot.getByText("Approved", { exact: true }).waitFor();
+    }
+    if (process.env.ONBOARDING_SHOTS) {
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.screenshot({ path: process.env.ONBOARDING_SHOTS + "/dmc-onboarding-" + width + ".png", fullPage: true });
+      }
+    }
+    assert.equal(await activate.isEnabled(), true);
+    await activate.click();
+    await page.getByText(/ONBOARDING_GATES_INCOMPLETE/).waitFor();
+    await activate.click();
+    await page.locator('[aria-current="step"]').getByText("Active").waitFor();
+    assert.equal(await activate.count(), 0);
   } finally {
     await browser.close();
   }
 });
+
+for (const role of ["master_agency", "sub_agency"]) {
+  test(role + " cannot open operator onboarding by direct link", async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      const operatorRequests = [];
+      await page.route("**/api/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path.startsWith("/api/operator/dmcs")) operatorRequests.push(path);
+        if (["/api/auth/session", "/api/me"].includes(path)) {
+          return route.fulfill({ json: { userId: dmcId, role, language: "en", authenticated: true } });
+        }
+        return route.fulfill({ status: 403, json: { error: "FORBIDDEN" } });
+      });
+      await page.goto(new URL("?page=dmc-detail&id=" + dmcId, base).href);
+      await page.waitForURL((url) => url.searchParams.get("page") !== "dmc-detail", { timeout: 5000 });
+      assert.equal(await page.getByTestId("nav-dmcs").count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Approve & activate" }).count(), 0);
+      assert.deepEqual(operatorRequests, []);
+    } finally {
+      await browser.close();
+    }
+  });
+}
