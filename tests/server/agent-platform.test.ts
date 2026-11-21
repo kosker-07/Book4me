@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PLATFORM_AGENTS, TOOL_RISKS, makePlatformAgent, agentSystemPrompt } from "../../server/ai/agents/registry";
+import { GUARD_TOOL_RISKS } from "../../server/ai/tools/guard";
 import { platformTools } from "../../server/ai/tools/platform";
 import { runAgent } from "../../server/ai/runtime";
 import type { ModelClient } from "../../server/ai/model";
@@ -9,11 +10,12 @@ import type { RunStore } from "../../server/ai/runtime";
 const id = "11111111-1111-4111-8111-111111111111";
 const ctx = { tenantId: null, agentId: "reservations", runId: id };
 
-test("AG1: all eight platform agents exist and tool risks are declared", () => {
-  assert.equal(PLATFORM_AGENTS.length, 8);
-  assert.equal(new Set(PLATFORM_AGENTS.map(a => a.id)).size, 8);
+test("AG1: all nine platform agents exist and tool risks are declared", () => {
+  assert.equal(PLATFORM_AGENTS.length, 9);
+  assert.equal(new Set(PLATFORM_AGENTS.map(a => a.id)).size, 9);
   const tools = platformTools({ query: async () => ({ rows: [] }) });
-  assert.deepEqual(new Set(tools.map(t => t.name)), new Set(Object.keys(TOOL_RISKS)));
+  const guardOnly = new Set(Object.keys(GUARD_TOOL_RISKS));
+  assert.deepEqual(new Set(tools.map(t => t.name)), new Set(Object.keys(TOOL_RISKS).filter(n => !guardOnly.has(n))));
   for (const t of tools) assert.equal(t.risk, TOOL_RISKS[t.name as keyof typeof TOOL_RISKS]);
   for (const name of ["requestRefund","changeBookingStatus"]) assert.equal(TOOL_RISKS[name as keyof typeof TOOL_RISKS], "high");
   assert.throws(() => makePlatformAgent("owner-assistant", { enabled: false, model: "m", dailyTokenBudget: 200000 }, tools), /OWNER_READ_ONLY/);
@@ -56,7 +58,7 @@ test("AG3: high-risk actions never execute before approval", async () => {
 // Agent AG9: prompt never leaks confidential commercial data fields to the model (BED4BOOK contract).
 // Policy language about NOT changing margins is allowed; actual data field names are not.
 test("AG9 agent system prompt exposes no net cost, margin, supplier identity or sell price fields", () => {
-  for (const id of ["reservations","accounting","pricing","operations","contracts","support","integrations","owner-assistant"]) {
+  for (const id of ["reservations","accounting","pricing","operations","contracts","support","integrations","owner-assistant","4guard"]) {
     const prompt = agentSystemPrompt(id);
     // Confidential data field names must never appear in the agent prompt.
     for (const forbidden of ["netcost","net_cost","netprice","net_price","marginpercent","platformmargin","platform_fee","sellprice","sell_price","supplierid","supplier_name","buyercost","buyercost","buyermargin"]) {

@@ -36,6 +36,7 @@ const validate = (name: keyof typeof TOOL_RISKS, input: unknown): void => {
     flagBooking: ["bookingId","reason"],
     requestRefund: ["bookingId","amount","currency","reason"],
     changeBookingStatus: ["bookingId","status","reason"],
+    listGuardBreaches: [], proposeStopSale: ["ratePlanId","from","to","reason"], proposeCreditHold: ["agencyId","reason"],
   };
   if (Object.keys(v).some(k => !allowed[name].includes(k))) throw new Error("INVALID_INPUT");
   const required: Partial<Record<keyof typeof TOOL_RISKS, string[]>> = {
