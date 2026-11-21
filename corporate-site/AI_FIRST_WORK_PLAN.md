@@ -17,7 +17,7 @@ Status: Draft for owner review. Branch: website/ai-first-commercial-preview. No 
 - [x] 05. DMC Management: EN/TR editorial draft and custom AI workflow SVG created (products/03-dmc-management.md and products/dmc-management-ai-flow.svg); live feature verification and site integration remain tasks 18–20.
 - [x] 06. B2B Marketplace: bilingual copy and original workflow SVG drafted (products/04-b2b-marketplace.md, products/b2b-marketplace-ai-flow.svg); capability verification and website integration remain tasks 18–20.
 - [x] 07. Global Distribution: EN/TR editorial draft and original conceptual SVG added (products/05-global-distribution.md, products/global-distribution-ai-flow.svg); geographic and feature verification and website integration remain pending under tasks 18–20.
-- [ ] 08. Flight & Charter: same structure.
+- [x] 08. Flight & Charter: bilingual editorial draft and original workflow SVG added (products/06-flight-charter.md, products/flight-charter-ai-flow.svg); current flight capabilities and site integration still require verification in tasks 18–20.
 - [ ] 09. Transfer Services: same structure.
 - [ ] 10. Tours & Activities: same structure.
 - [ ] 11. Static Packaging: existing operator/DMC-owned flight, hotel and transfer inventory; AI opportunities separately labelled.
