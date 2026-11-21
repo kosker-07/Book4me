@@ -1,6 +1,45 @@
 // J20: default English, then browser language; persisted profile language wins after login.
+const auditEnglish = {
+  "nav.audit": "Audit log",
+  "nav.dmc-users": "Users",
+  "audit.to": "To",
+  "audit.actor": "Actor ID",
+  "audit.action": "Action",
+  "audit.entity": "Entity",
+  "audit.apply": "Apply filters",
+  "audit.previous": "Previous page",
+  "audit.next": "Next page",
+  "audit.time": "Time (UTC)",
+  "audit.changes": "Changes",
+  "audit.diff": "View before and after",
+  "audit.before": "Before",
+  "audit.after": "After",
+  "audit.loading": "Loading audit log…",
+  "audit.empty": "No audit records match these filters.",
+  "audit.invalid": "Invalid filters. Check the dates and try again.",
+  "audit.failed": "Could not load the audit log.",
+  "managedUsers.reset": "Reset password",
+  "managedUsers.cancel": "Cancel",
+  "managedUsers.close": "Close",
+  "managedUsers.confirm": "Reset the password and revoke active sessions for this user?",
+  "managedUsers.temporary": "Temporary password",
+  "managedUsers.once": "Share this password securely. It will disappear when you close this dialog.",
+  "managedUsers.forbidden": "You do not have permission to reset this password.",
+  "managedUsers.resetFailed": "Could not complete the password reset.",
+  "managedUsers.email": "Email",
+  "managedUsers.name": "Name",
+  "managedUsers.agency": "Agency",
+  "managedUsers.actions": "Actions",
+  "managedUsers.loading": "Loading users…",
+  "managedUsers.empty": "No eligible users found.",
+  "managedUsers.usersForbidden": "You do not have permission to view these users.",
+  "managedUsers.loadFailed": "Could not load users.",
+  "audit.from": "From",
+};
+
 export const dictionaries = {
   en: {
+    ...auditEnglish,
     "booking.history": "Booking history",
     "booking.historyEmpty": "No history recorded",
     "booking.payments": "Payments",
@@ -152,6 +191,7 @@ export const dictionaries = {
     "top.appearance": "Appearance", "top.system": "System", "top.day": "Day", "top.night": "Night"
   },
   tr: {
+    ...auditEnglish,
     "booking.history": "Rezervasyon geçmişi",
     "booking.historyEmpty": "Geçmiş kaydı yok",
     "booking.payments": "Ödemeler",
@@ -303,6 +343,7 @@ export const dictionaries = {
     "top.appearance": "Görünüm", "top.system": "Sistemle Aynı", "top.day": "Gündüz", "top.night": "Gece"
   },
   ar: {
+    ...auditEnglish,
     "booking.history": "سجل الحجز",
     "booking.historyEmpty": "لا يوجد سجل للحجز",
     "booking.payments": "المدفوعات",
@@ -481,6 +522,7 @@ export const dictionaries = {
     "top.night": "ليلي"
   },
   ru: {
+    ...auditEnglish,
     "booking.history": "История бронирования",
     "booking.historyEmpty": "История отсутствует",
     "booking.payments": "Платежи",

@@ -408,3 +408,11 @@ body.department-session .b4b-nav-link{display:none}
 .query-log-checkbox{flex-direction:row;align-items:center}
 .query-log-checkbox input{width:1rem;min-height:1rem;accent-color:var(--red)}
 .query-log-table th,.query-log-table td{text-align:start;white-space:nowrap}
+
+.audit-table th,.audit-table td{text-align:start;vertical-align:top}
+.audit-table details{min-inline-size:10rem}
+.audit-table summary{cursor:pointer}
+.audit-table pre{max-inline-size:45ch;white-space:pre-wrap;overflow-wrap:anywhere}
+.audit-reset-dialog{inline-size:min(32rem,calc(100% - 2rem));max-block-size:calc(100% - 2rem);margin:auto;color:inherit}
+.audit-reset-dialog::backdrop{background:#0009}
+.audit-reset-dialog code{color:var(--metric-text);overflow-wrap:anywhere;unicode-bidi:isolate}
