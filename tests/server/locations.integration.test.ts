@@ -153,3 +153,16 @@ test("LOC1-06: unauthenticated is 401 and a DMC is 403", async () => {
   assert.equal(dmc.status, 403);
   assert.equal(dmc.body.error, "FORBIDDEN");
 });
+
+test("LOC1-07: dotless ı folds, so kadikoy finds Kadıköy", async () => {
+  if (skip) return;
+  const hotel = randomUUID();
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'Moda Konak','Kadıköy','active')",
+    [hotel, ids.dmcA]);
+  for (const term of ["kadikoy", "KADIKÖY", "kadıköy"]) {
+    const r = await q(term, tokens["admin@loc.local"]);
+    assert.equal(r.status, 200, `q=${term}`);
+    const city = r.body.items.find((i: any) => i.type === "city" && i.label === "Kadıköy");
+    assert.ok(city, `q=${term} -> ${JSON.stringify(r.body.items.map((i: any) => i.label))}`);
+  }
+});

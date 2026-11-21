@@ -10,8 +10,8 @@ export interface LocationItem { type: LocationType; id: string; label: string; p
 export const LOCATION_LIMIT = 20;
 export const LOCATION_MIN_QUERY = 2;
 
-/** Lower case without diacritics, so "İstanbul", "ISTANBUL" and "istanbul" all meet. */
-export const foldLocationText = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+/** Lower case without diacritics, folding the Turkish dotless ı too: "Kadıköy" meets "kadikoy". */
+export const foldLocationText = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/ı/g, "i");
 
 /** Trimmed query, or null when it is shorter than LOCATION_MIN_QUERY characters. */
 export function normalizeLocationQuery(raw: unknown): string | null {
