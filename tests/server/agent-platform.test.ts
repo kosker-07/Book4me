@@ -16,7 +16,12 @@ test("AG1: all eight platform agents exist and tool risks are declared", () => {
   assert.deepEqual(new Set(tools.map(t => t.name)), new Set(Object.keys(TOOL_RISKS)));
   for (const t of tools) assert.equal(t.risk, TOOL_RISKS[t.name as keyof typeof TOOL_RISKS]);
   for (const name of ["requestRefund","changeBookingStatus"]) assert.equal(TOOL_RISKS[name as keyof typeof TOOL_RISKS], "high");
-  assert.throws(() => makePlatformAgent("owner-assistant", { enabled: false, model: "m", dailyTokenBudget: 200000 }, tools), /OWNER_READ_ONLY/);
+  // The owner assistant gets the whole tool set but keeps only the read tools: mutation tools are dropped.
+  const owner = makePlatformAgent("owner-assistant", { enabled: false, model: "m", dailyTokenBudget: 200000 }, tools);
+  assert.ok(owner.tools.every(t => t.risk === "low"));
+  assert.deepEqual(new Set(owner.tools.map(t => t.name)), new Set(tools.filter(t => t.risk === "low").map(t => t.name)));
+  // A tool whose declared risk disagrees with TOOL_RISKS is never accepted.
+  assert.throws(() => makePlatformAgent("reservations", { enabled: false, model: "m", dailyTokenBudget: 200000 }, [{ ...tools[0]!, name: "requestRefund", risk: "low" }]), /INVALID_TOOL_RISK/);
 });
 
 test("AG2: DMC-private inbox is never returned; non-platform context is rejected", async () => {

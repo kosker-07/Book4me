@@ -2,16 +2,28 @@
 // once, after the last required approval, through a registered handler. One rejection closes the item.
 import type { Db } from "./store";
 
-export interface Approval { id: string; agent_id: string; tenant_id: string | null; action: string; payload: any; risk: "medium" | "high"; required_approvals: number; state: string }
+export interface Approval { id: string; agent_id: string; tenant_id: string | null; action: string; payload: any; risk: "medium" | "high"; required_approvals: number; owner_only?: boolean; state: string }
 export type ApprovalHandler = (db: Db, approval: Approval, approverId: string) => Promise<string | void>;
 const handlers = new Map<string, ApprovalHandler>();
 export const registerApprovalHandler = (action: string, handler: ApprovalHandler) => { handlers.set(action, handler); };
 
 export interface Decision { state: "pending" | "approved" | "rejected" | "expired"; approvals: number; required: number }
+export interface DecideOptions { role?: string; decidedBy?: string; now?: Date }
 
-export async function decideApproval(db: Db, id: string, userId: string, decision: "approve" | "reject", now: Date = new Date()): Promise<Decision | null> {
-  const a = (await db.query("SELECT id, agent_id, tenant_id, action, payload, risk, required_approvals, state, expires_at FROM approval_queue WHERE id = $1", [id])).rows[0] as (Approval & { expires_at: Date }) | undefined;
+/** Owner-only actions (money out, loss-making) are decided by the system administrator alone. */
+export const OWNER_ROLES = ["system_admin"] as const;
+export function approverAllowed(approval: { owner_only?: boolean | null }, role: string | undefined): boolean {
+  if (!approval.owner_only) return true;
+  return role !== undefined && (OWNER_ROLES as readonly string[]).includes(role);
+}
+
+export async function decideApproval(db: Db, id: string, userId: string, decision: "approve" | "reject", when: Date | DecideOptions = new Date()): Promise<Decision | null> {
+  const opts: DecideOptions = when instanceof Date ? { now: when } : when;
+  const now = opts.now ?? new Date();
+  const voter = opts.decidedBy ?? userId;
+  const a = (await db.query("SELECT id, agent_id, tenant_id, action, payload, risk, required_approvals, owner_only, state, expires_at FROM approval_queue WHERE id = $1", [id])).rows[0] as (Approval & { expires_at: Date }) | undefined;
   if (!a) return null;
+  if (decision === "approve" && !approverAllowed(a, opts.role)) throw new Error("NOT_OWNER");
   const required = a.required_approvals;
   const count = async () => Number((await db.query("SELECT count(*) AS n FROM approval_votes WHERE approval_id = $1 AND decision = 'approve'", [id])).rows[0].n);
   if (a.state !== "pending") return { state: a.state as Decision["state"], approvals: await count(), required };
@@ -21,7 +33,7 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
   }
   const handler = handlers.get(a.action);
   if (decision === "approve" && !handler) throw new Error("NO_HANDLER_FOR_ACTION");
-  await db.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING", [id, userId, decision]);
+  await db.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING", [id, voter, decision]);
   if (decision === "reject") {
     await db.query("UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
     return { state: "rejected", approvals: await count(), required };
