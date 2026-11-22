@@ -317,7 +317,12 @@ test("D2 logout, user deactivation and agency deactivation revoke existing sessi
 test("D3 security headers and readiness endpoint", { skip }, async () => {
   const r = await fetch(base + "/ready");
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true, database: "up" });
+  const body = await r.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.database, "up");
+  assert.equal(body.migrations.pending, 0);
+  assert.deepEqual(body.migrations.missing, []);
+  assert.equal(body.env.ok, true);
   assert.equal(r.headers.get("x-content-type-options"), "nosniff");
   assert.equal(r.headers.get("x-frame-options"), "DENY");
   assert.equal(r.headers.get("x-powered-by"), null);
