@@ -181,6 +181,37 @@ test("S4-012 an unconfirmed supplier hotel is not in search and cannot be sold; 
   await M.assertHotelSellable(pool, h);
 });
 
+test("S4-012 a re-sync never overrides an operator decision", { skip }, async () => {
+  const w = await world();
+  const h = await hotel(w.a, "Rixos Premium Belek", "Belek", 100);
+  const M = await import("../../server/mapping/service");
+  const input = (code: string) => supplier({ supplierHotelCode: code, name: "Rixos Premium Palace Belek" });
+
+  const approvedCode = randomUUID().slice(0, 8);
+  const first = await M.matchSupplierHotel(pool, input(approvedCode));
+  const approved = await request("POST", `/api/operator/mappings/${first.id}/approve`, w.token, {});
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+
+  const resynced = await M.matchSupplierHotel(pool, input(approvedCode));
+  assert.equal(resynced.status, "matched", "a re-sync keeps the approved decision");
+  assert.equal(resynced.hotelId, h);
+  const kept = (await pool.query("SELECT status, hotel_id FROM supplier_hotels WHERE id = $1", [first.id])).rows[0];
+  assert.deepEqual(kept, { status: "matched", hotel_id: h });
+
+  const rejectedCode = randomUUID().slice(0, 8);
+  const second = await M.matchSupplierHotel(pool, input(rejectedCode));
+  const rejected = await request("POST", `/api/operator/mappings/${second.id}/reject`, w.token, { note: "wrong hotel" });
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+
+  const again = await M.matchSupplierHotel(pool, input(rejectedCode));
+  assert.equal(again.status, "rejected", "a re-sync keeps the rejection");
+  assert.equal(again.hotelId, null);
+  const stillRejected = (await pool.query("SELECT status, hotel_id FROM supplier_hotels WHERE id = $1", [second.id])).rows[0];
+  assert.deepEqual(stillRejected, { status: "rejected", hotel_id: null });
+  assert.deepEqual(await M.runMappingNoticeJob(pool, new Date("2026-03-10T06:00:00Z")), { created: 0, urgent: 0 },
+    "a rejected match does not re-enter the notice queue");
+});
+
 test("S4-013 daily notice per pending match, urgent when overdue, stops after reject", { skip }, async () => {
   const w = await world();
   await hotel(w.a, "Rixos Premium Belek", "Belek", 100);

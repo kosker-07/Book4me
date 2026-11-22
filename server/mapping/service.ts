@@ -85,21 +85,29 @@ const candidates = async (db: Queryable, input: SupplierHotelInput): Promise<Hot
 };
 
 const save = async (db: Queryable, input: SupplierHotelInput, result: MatchResult): Promise<MatchResult> => {
-  const { rows } = await db.query<{ id: string }>(
+  // A row the operator already reviewed keeps its decision on re-sync; only the supplier's
+  // descriptive fields (name, location, codes) refresh. Unreviewed rows re-match as before.
+  const { rows } = await db.query<{ id: string; status: MatchResult["status"]; hotel_id: string | null; match_score: string | number | null; match_method: MatchResult["method"] }>(
     `INSERT INTO supplier_hotels(supplier_code, supplier_hotel_code, name, location, country_code, giata_code, jp_code,
                                  hotel_id, status, match_score, match_method)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
      ON CONFLICT (supplier_code, supplier_hotel_code) DO UPDATE SET
        name = EXCLUDED.name, location = EXCLUDED.location, country_code = EXCLUDED.country_code,
-       giata_code = EXCLUDED.giata_code, jp_code = EXCLUDED.jp_code, hotel_id = EXCLUDED.hotel_id,
-       status = EXCLUDED.status, match_score = EXCLUDED.match_score, match_method = EXCLUDED.match_method,
+       giata_code = EXCLUDED.giata_code, jp_code = EXCLUDED.jp_code,
+       hotel_id = CASE WHEN supplier_hotels.reviewed_at IS NOT NULL THEN supplier_hotels.hotel_id ELSE EXCLUDED.hotel_id END,
+       status = CASE WHEN supplier_hotels.reviewed_at IS NOT NULL THEN supplier_hotels.status ELSE EXCLUDED.status END,
+       match_score = CASE WHEN supplier_hotels.reviewed_at IS NOT NULL THEN supplier_hotels.match_score ELSE EXCLUDED.match_score END,
+       match_method = CASE WHEN supplier_hotels.reviewed_at IS NOT NULL THEN supplier_hotels.match_method ELSE EXCLUDED.match_method END,
        updated_at = now()
-     RETURNING id`,
+     RETURNING id, status, hotel_id, match_score, match_method`,
     [input.supplierId, input.supplierHotelCode, input.name, input.location, input.countryCode ?? null,
      input.giataCode ?? null, input.jpCode ?? null, result.hotelId, result.status, result.score, result.method]);
   const row = rows[0];
   if (!row) throw new Error("supplier_hotels upsert returned no row");
-  return { ...result, id: row.id };
+  return {
+    id: row.id, status: row.status, hotelId: row.hotel_id,
+    score: row.match_score === null ? null : Number(row.match_score), method: row.match_method
+  };
 };
 
 export async function matchSupplierHotel(db: Queryable, input: SupplierHotelInput): Promise<MatchResult> {
