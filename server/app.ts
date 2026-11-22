@@ -997,6 +997,8 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
             b.hotel_id, b.rate_plan_id, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency,
             b.guest_first_name, b.guest_last_name, b.guest_email, b.guest_phone, b.guest_nationality,
             b.adults, b.children, b.child_ages, b.room_occupancies, b.operation_note, b.created_at, b.updated_at,
+            (SELECT sb.client_reference FROM supplier_bookings sb WHERE sb.booking_id = b.id ORDER BY sb.created_at LIMIT 1) AS client_reference,
+            (SELECT sb.customer_ref FROM supplier_bookings sb WHERE sb.booking_id = b.id ORDER BY sb.created_at LIMIT 1) AS customer_ref,
             h.name AS hotel_name, h.location AS hotel_location, r.name AS room_name, rp.board_name, rp.cancellation_policy, rp.payment_terms,
             h.owner_agency_id AS hotel_owner_agency_id, a.parent_agency_id AS agency_parent_id
        FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
@@ -1335,6 +1337,7 @@ async function sendVoucher(req: AuthedRequest, res: Response, scopeSql: string, 
     cancellationPolicy: b.cancellation_policy, paymentTerms: b.payment_terms,
     guestName: `${b.guest_first_name} ${b.guest_last_name}`, adults: b.adults, children: b.children, childAges: b.child_ages,
     nationality: b.guest_nationality, operationNote: b.operation_note, agencyName: (await visibleBooking(b, req)).agency_name,
+    clientReference: b.client_reference, customerReference: b.customer_ref,
     issuedAt: new Date(), docLang: b.document_language
   });
   const sha256 = createHash("sha256").update(pdf).digest("hex");

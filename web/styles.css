@@ -193,6 +193,9 @@ body.department-session .b4b-nav-link{display:none}
 @media(max-width:1000px){.compact-product-row{grid-template-columns:1fr}}
 @media(max-width:650px){#product-hotels .fields{grid-template-columns:1fr 1fr}.compact-product-form label{flex-basis:45%}}
 
+.hotelbeds-test-toggle{display:inline-flex;flex-direction:row;align-items:center;gap:8px;cursor:pointer}
+.hotelbeds-test-toggle input{width:1rem;height:1rem;min-height:0;margin:0;accent-color:var(--red)}
+
 /* #243 Hotel search: full search fields visible, details only for variable room inputs */
 .hotel-compact-form{margin:0}
 .hotel-search-toolbar{display:grid;grid-template-columns:minmax(0,4fr) minmax(145px,1.15fr) minmax(110px,.9fr) auto;gap:8px;align-items:center}
