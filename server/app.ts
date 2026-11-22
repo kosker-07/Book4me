@@ -43,6 +43,8 @@ import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-r
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
+import { registerApprovalHandler, registerApprovalRejectHandler } from "./ai/approvals";
+import { pgRunStore } from "./ai/store";
 import { markRead, startReminderWorker } from "./booking-reminders";
 import { renderVoucher } from "./voucher";
 import { renderProforma } from "./proforma";
@@ -180,8 +182,21 @@ app.post("/api/v1/bookings", outboundApiAuth, async (req: Request, res: Response
       await writeSnapshot(client, bookingId, sale, q.ratePlanId, nationalities, eligibility, q.totalMinor, fx, q.paymentAmountMinor);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,NULL,$2,NULL,$3)",
         [bookingId, status, `system: outbound API booking (${key.key_id})`]);
+      // No parent DMC exists for an API customer, so the operator's approval queue is the human decision point.
+      let approval: { id: string; state: "pending" } | null = null;
+      if (awaitingApproval) {
+        const amountEur = Math.round(Number(formatMinor(q.paymentAmountMinor, q.paymentMinorUnits)) * Number(fx.payment.eurPerUnit) * 100) / 100;
+        const approvalId = await pgRunStore(client).enqueueApproval({
+          runId: null, agentId: "4desk", tenantId: null, action: CREDIT_APPROVAL_ACTION,
+          payload: { bookingId, agencyId },
+          summary: `Credit limit exceeded: booking ${bookingNo} waits for approval (EUR ${amountEur.toFixed(2)})`,
+          risk: "high", amountEur
+        });
+        approval = { id: approvalId, state: "pending" };
+      }
       const response = { id: bookingId, bookingNo, status, total: quotedTotal, currency: q.currency,
-                         payment: { currency: q.paymentCurrency, total: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits) } };
+                         payment: { currency: q.paymentCurrency, total: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits) },
+                         ...(approval ? { approval } : {}) };
       await client.query("UPDATE idempotency_keys SET response=$3::jsonb WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey, JSON.stringify(response)]);
       return { status: 201, body: response };
     }, agencyId);
@@ -1021,6 +1036,58 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
 // ---------------------------------------------------------------------------------------------
 const OWN_SUB = "b.agency_id IN (SELECT id FROM agencies WHERE type = 'sub' AND parent_agency_id = $X)";
 
+const CREDIT_APPROVAL_ACTION = "creditBookingApproval";
+
+/**
+ * A human credit approval releases a waiting booking: re-validate exactly like a draft submission, then take stock.
+ * scopeSql starts at $2 (booking id is $1) so the DMC route and the approval-queue handler share this one path.
+ */
+async function takeCreditApprovedStock(client: PoolClient, bookingId: string, scopeSql: string, scopeParams: unknown[], actorId: string, note: string) {
+  const b = (await client.query(
+    `UPDATE bookings b SET status = 'pending', submitted_at = now(), updated_at = now()
+      WHERE b.id = $1 AND b.status = 'awaiting_credit_approval' AND ${scopeSql}
+    RETURNING b.agency_id, b.rate_plan_id, b.check_in::text AS check_in, b.check_out::text AS check_out, b.room_count,
+              b.quoted_total::text AS quoted_total, b.currency, b.adults, b.children, b.room_occupancies`, [bookingId, ...scopeParams])).rows[0];
+  if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
+  const snap = (await client.query(
+    `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id
+       FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
+  if (!snap) throw httpError(409, "DRAFT_REQUIRES_NEW_QUOTE");
+  const sale = await publishedSale(client, b.agency_id, b.rate_plan_id);
+  if (sale.currency !== String(b.currency).trim()) throw httpError(409, "PRICE_CHANGED");
+  if (Array.isArray(b.room_occupancies) && b.room_occupancies.length === b.room_count) {
+    if (!b.room_occupancies.every((room: { adults: number; children: number }) => room.adults <= sale.maxAdults && room.children <= sale.maxChildren))
+      throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
+  }
+  await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
+  await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
+                     String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
+  await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
+  await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'awaiting_credit_approval','pending',$2,$3)",
+    [bookingId, actorId, note]);
+  await audit(client, actorId, b.agency_id, "booking.credit_approved", "booking", bookingId,
+    { targetAgencyId: b.agency_id, before: { status: "awaiting_credit_approval" }, after: { status: "pending" } });
+  return b;
+}
+
+// An API customer has no parent DMC, so an over-limit booking waits in the operator's approval queue (MA1 store).
+registerApprovalHandler(CREDIT_APPROVAL_ACTION, async (db, approval, approverId) => {
+  const payload = approval.payload && typeof approval.payload === "object" ? approval.payload as Record<string, unknown> : {};
+  if (typeof payload.bookingId !== "string" || !UUID_RE.test(payload.bookingId) || typeof payload.agencyId !== "string" || !UUID_RE.test(payload.agencyId))
+    throw new Error("INVALID_INPUT");
+  await takeCreditApprovedStock(db as PoolClient, payload.bookingId, "b.agency_id = $2", [payload.agencyId], approverId, "Credit approved via approval queue");
+  return payload.bookingId;
+});
+
+registerApprovalRejectHandler(CREDIT_APPROVAL_ACTION, async (db, approval, approverId) => {
+  const payload = approval.payload && typeof approval.payload === "object" ? approval.payload as Record<string, unknown> : {};
+  if (typeof payload.bookingId !== "string" || !UUID_RE.test(payload.bookingId) || typeof payload.agencyId !== "string" || !UUID_RE.test(payload.agencyId))
+    throw new Error("INVALID_INPUT");
+  const from = await transition(db as PoolClient, { bookingId: payload.bookingId, to: "rejected", from: ["awaiting_credit_approval"],
+    scopeSql: "b.agency_id = $4", scopeParams: [payload.agencyId], actorId: approverId, note: "Credit rejected via approval queue" });
+  if (!from) throw new Error("BOOKING_NOT_FOUND");
+});
+
 app.get("/api/dmc/credit-approvals", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
     const result = await pool.query(
@@ -1036,30 +1103,7 @@ app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_ag
   try {
     const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = req.auth!.agencyId!;
     const result = await withTransaction(async client => {
-      const b = (await client.query(
-        `UPDATE bookings b SET status = 'pending', submitted_at = now(), updated_at = now()
-          WHERE b.id = $1 AND b.status = 'awaiting_credit_approval' AND ${OWN_SUB.replace("$X", "$2")}
-        RETURNING b.agency_id, b.rate_plan_id, b.check_in::text AS check_in, b.check_out::text AS check_out, b.room_count,
-                  b.quoted_total::text AS quoted_total, b.currency, b.adults, b.children, b.room_occupancies`, [bookingId, dmcId])).rows[0];
-      if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
-      const snap = (await client.query(
-        `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id
-           FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
-      if (!snap) throw httpError(409, "DRAFT_REQUIRES_NEW_QUOTE");
-      const sale = await publishedSale(client, b.agency_id, b.rate_plan_id);
-      if (sale.currency !== String(b.currency).trim()) throw httpError(409, "PRICE_CHANGED");
-      if (Array.isArray(b.room_occupancies) && b.room_occupancies.length === b.room_count) {
-        if (!b.room_occupancies.every((room: { adults: number; children: number }) => room.adults <= sale.maxAdults && room.children <= sale.maxChildren))
-          throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
-      }
-      await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
-      await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
-                         String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
-      await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
-      await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'awaiting_credit_approval','pending',$2,'Credit approved by DMC')",
-        [bookingId, req.auth!.sub]);
-      await audit(client, req.auth!.sub, b.agency_id, "booking.credit_approved", "booking", bookingId,
-        { targetAgencyId: b.agency_id, before: { status: "awaiting_credit_approval" }, after: { status: "pending" } });
+      await takeCreditApprovedStock(client, bookingId, OWN_SUB.replace("$X", "$2"), [dmcId], req.auth!.sub, "Credit approved by DMC");
       return { id: bookingId, status: "pending" };
     }, dmcId);
     res.json(result);

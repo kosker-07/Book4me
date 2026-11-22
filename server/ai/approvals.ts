@@ -6,6 +6,9 @@ export interface Approval { id: string; agent_id: string; tenant_id: string | nu
 export type ApprovalHandler = (db: Db, approval: Approval, approverId: string) => Promise<string | void>;
 const handlers = new Map<string, ApprovalHandler>();
 export const registerApprovalHandler = (action: string, handler: ApprovalHandler) => { handlers.set(action, handler); };
+// Some approving actions undo work when the human rejects them (e.g. an approval that parked a booking).
+const rejectHandlers = new Map<string, ApprovalHandler>();
+export const registerApprovalRejectHandler = (action: string, handler: ApprovalHandler) => { rejectHandlers.set(action, handler); };
 
 export interface Decision { state: "pending" | "approved" | "rejected" | "expired"; approvals: number; required: number }
 export interface DecideOptions { role?: string; decidedBy?: string; now?: Date }
@@ -33,11 +36,15 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
   }
   const handler = handlers.get(a.action);
   if (decision === "approve" && !handler) throw new Error("NO_HANDLER_FOR_ACTION");
-  await db.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING", [id, voter, decision]);
   if (decision === "reject") {
+    // A reject handler runs before the vote: if it throws, the item stays pending and retryable.
+    const rejectHandler = rejectHandlers.get(a.action);
+    if (rejectHandler) await rejectHandler(db, a, userId);
+    await db.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING", [id, voter, decision]);
     await db.query("UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
     return { state: "rejected", approvals: await count(), required };
   }
+  await db.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING", [id, voter, decision]);
   const approvals = await count();
   if (approvals < required) return { state: "pending", approvals, required };
   // The claim is one statement: it only succeeds while the item is pending AND nobody has voted to reject, so a

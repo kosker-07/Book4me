@@ -176,3 +176,67 @@ test("S4-009b an API customer within its credit limit books normally", { skip },
   assert.equal(res.body.status, "pending", res.raw);
   assert.equal(await count("SELECT count(*) n FROM bookings WHERE agency_id=$1 AND status='pending'", [w.buyer]), 1);
 });
+
+// ---------------------------------------------------------------- S4-009c
+// The over-limit booking waits in the MA1 approval queue (approval_queue, tenant NULL = operator inbox);
+// the operator's approval takes the stock and moves the booking to pending.
+test("S4-009c an over-limit booking waits in the approval queue and approval releases it", { skip }, async () => {
+  const w = await seedWorld(1);
+  const c = await addCustomer(w);
+  const quoteId = await freshQuote(c.token);
+
+  const res = await book(c.token, quoteId, "idem-" + randomUUID());
+  assert.equal(res.status, 201, res.raw);
+  assert.equal(res.body.status, "awaiting_credit_approval", res.raw);
+  assert.equal(typeof res.body.approval?.id, "string", "the response must name the queued approval");
+
+  const approval = (await pool.query(
+    "SELECT id, action, state, tenant_id, amount_eur FROM approval_queue WHERE id=$1", [res.body.approval.id])).rows[0];
+  assert.equal(approval.action, "creditBookingApproval");
+  assert.equal(approval.state, "pending");
+  assert.equal(approval.tenant_id, null, "operator inbox: no tenant");
+  assert.equal(Number(approval.amount_eur), 200);
+  assert.equal(await count("SELECT count(*) n FROM booking_nights WHERE booking_id=$1", [res.body.id]), 0, "no stock before approval");
+
+  const admin = randomUUID();
+  await pool.query("INSERT INTO users(id,email,password_hash,role) VALUES ($1,$2,'x','system_admin')", [admin, `approve-${admin}@test.local`]);
+  const { decideApproval } = await import("../../server/ai/approvals");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const decision = await decideApproval(client, approval.id, admin, "approve", { role: "system_admin", decidedBy: admin });
+    await client.query("COMMIT");
+    assert.equal(decision?.state, "approved");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+
+  assert.equal((await pool.query("SELECT status FROM bookings WHERE id=$1", [res.body.id])).rows[0].status, "pending");
+  assert.equal(await count("SELECT count(*) n FROM booking_nights WHERE booking_id=$1", [res.body.id]), 2, "approval takes the stock");
+});
+
+// ---------------------------------------------------------------- S4-009d
+test("S4-009d rejecting the queued credit approval rejects the booking and takes no stock", { skip }, async () => {
+  const w = await seedWorld(1);
+  const c = await addCustomer(w);
+  const quoteId = await freshQuote(c.token);
+
+  const res = await book(c.token, quoteId, "idem-" + randomUUID());
+  assert.equal(res.status, 201, res.raw);
+  const approvalId = res.body.approval?.id;
+  assert.equal(typeof approvalId, "string", res.raw);
+
+  const admin = randomUUID();
+  await pool.query("INSERT INTO users(id,email,password_hash,role) VALUES ($1,$2,'x','system_admin')", [admin, `reject-${admin}@test.local`]);
+  const { decideApproval } = await import("../../server/ai/approvals");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const decision = await decideApproval(client, approvalId, admin, "reject", { role: "system_admin", decidedBy: admin });
+    await client.query("COMMIT");
+    assert.equal(decision?.state, "rejected");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+
+  assert.equal((await pool.query("SELECT status FROM bookings WHERE id=$1", [res.body.id])).rows[0].status, "rejected");
+  assert.equal(await count("SELECT count(*) n FROM booking_nights WHERE booking_id=$1", [res.body.id]), 0);
+  assert.equal(await count(
+    "SELECT count(*) n FROM ledger_entries l JOIN ledger_lines ll ON ll.entry_id=l.id WHERE l.booking_id=$1", [res.body.id]), 0);
+});
