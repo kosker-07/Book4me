@@ -202,7 +202,9 @@ test("S1-180 a DMC listing shows only its own sub-agencies", { skip }, async () 
 
   const all = await json(await get("/api/crm/customers", operatorToken));
   assert.equal(all.status, 200);
-  assert.equal(all.body.customers.length, 3);
+  const allIds: string[] = all.body.customers.map((c: { agencyId: string }) => c.agencyId);
+  for (const id of [ids.subA1, ids.subA2, ids.subB1]) assert.ok(allIds.includes(id), `${id} missing`);
+  assert.ok(!allIds.includes(ids.dmcB), "a DMC is not a customer");
 });
 
 test("S1-181 a sales/search drop raises exactly one churn-risk alert", { skip }, async () => {
