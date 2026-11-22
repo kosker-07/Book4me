@@ -336,27 +336,43 @@ test("N11 missing or stale FX rate excludes the offer (not treated as rate 1)", 
   assert.deepEqual(ai((await search(["GB"])).body.results).map((w: any) => w.currency), ["EUR"]);
 });
 
-test("N12 FX rate changed between quote and booking → 409 PRICE_CHANGED (FX_RATE_CHANGED), nothing reserved", { skip }, async () => {
+test("N12 an FX rate move inside quote validity keeps the quoted price; a new quote re-prices (S4-023)", { skip }, async () => {
   const bookQuote = (quoteId: string, nat: string) => call("POST", "/api/agency/bookings", {
     quoteId, guest: { firstName: "L", lastName: "G", adults: 2, children: 0, childAges: [], email: "l@example.com", phone: "+90 555 000 11 22", nationality: nat },
     otherGuests: [{ firstName: "X", lastName: "G", type: "adult", nationality: nat }], operationNote: "n"
   }, tok.a, { "Idempotency-Key": randomUUID() });
-  const expectFxChanged = async (r: any, label: string) =>
-    assert.deepEqual([r.status, r.body.error, r.body.reason], [409, "PRICE_CHANGED", "FX_RATE_CHANGED"], label);
-  // (a) contract currency GBP, paid in GBP
+  const bookAtQuotedPrice = async (w: any, nat: string, label: string) => {
+    const r = await bookQuote(w.quoteId, nat);
+    assert.equal(r.status, 201, `${label}: ${r.raw}`);
+    assert.deepEqual([r.body.total, r.body.currency, r.body.payment.total], [w.total, w.currency, w.payment.total], label);
+    return r;
+  };
+  // (a) contract currency GBP, paid in GBP: a GBP move must not re-price the quote
   const a = ai((await search(["GB"])).body.results)[0];
-  // (b) contract currency GBP, paid in EUR: only the contract-currency rate can detect the change
+  // (b) contract currency GBP, paid in EUR: only the contract-currency rate is involved
   const b = ai((await search(["GB"], { paymentCurrency: "EUR" })).body.results)[0];
   await pool.query("UPDATE fx_rates SET eur_per_unit=1.21, valid_at=now() WHERE currency='GBP'");
-  await expectFxChanged(await bookQuote(a.quoteId, "GB"), "GBP paid in GBP");
-  await expectFxChanged(await bookQuote(b.quoteId, "GB"), "GBP paid in EUR (contract-currency rate changed)");
-  assert.deepEqual(await reserved(RP_UK), [0, 0]);
-  // (c) contract currency EUR, paid in USD: only the payment-currency rate can detect the change
+  const ra = await bookAtQuotedPrice(a, "GB", "GBP paid in GBP after the GBP rate moved");
+  await bookAtQuotedPrice(b, "GB", "GBP paid in EUR after the GBP rate moved");
+  const snapA = (await pool.query("SELECT eur_per_unit::text AS rate FROM booking_price_snapshots WHERE booking_id=$1", [ra.body.id])).rows[0];
+  assert.equal(snapA.rate, "1.20000000", "the snapshot must keep the quoted GBP rate");
+  // (c) contract currency EUR, paid in USD: only the payment-currency rate is involved
   const c = ai((await search(["TR"], { paymentCurrency: "USD" })).body.results)[0];
+  assert.equal(c.payment.total, "200.00");
   await pool.query("UPDATE fx_rates SET eur_per_unit=0.91, valid_at=now() WHERE currency='USD'");
-  await expectFxChanged(await bookQuote(c.quoteId, "TR"), "EUR paid in USD (payment-currency rate changed)");
-  assert.deepEqual(await reserved(RP_TR), [0, 0]);
-  assert.equal(await count("SELECT count(*)::int AS c FROM bookings"), 0);
+  const rc = await bookAtQuotedPrice(c, "TR", "EUR paid in USD after the USD rate moved");
+  const snapC = (await pool.query("SELECT payment_eur_per_unit::text AS rate FROM booking_price_snapshots WHERE booking_id=$1", [rc.body.id])).rows[0];
+  assert.equal(snapC.rate, "0.90000000", "the snapshot must keep the quoted USD rate");
+  // A new quote after the move does re-price at the new rate.
+  const fresh = ai((await search(["TR"], { paymentCurrency: "USD" })).body.results)[0];
+  assert.equal(fresh.payment.total, "197.80");
+  // A real inventory change is still refused, and nothing is reserved.
+  const d = ai((await search(["TR"], { paymentCurrency: "USD" })).body.results)[0];
+  const before = await reserved(RP_TR);
+  await pool.query("UPDATE inventory_daily SET price=999 WHERE rate_plan_id=$1", [RP_TR]);
+  const refused = await bookQuote(d.quoteId, "TR");
+  assert.deepEqual([refused.status, refused.body.error], [409, "PRICE_CHANGED"]);
+  assert.deepEqual(await reserved(RP_TR), before, "a refused price change must not reserve stock");
 });
 
 test("N13 payment currency conversion and the immutable snapshot (contract, nationalities, FX)", { skip }, async () => {
