@@ -39,7 +39,9 @@ after(async () => { if (!skip) { server.close(); await pool.end(); } });
 
 beforeEach(async () => {
   if (skip) return;
-  await pool.query(`TRUNCATE ledger_lines, ledger_entries, agencies, users, ai_agents, ai_runs, ai_audit,
+  // ai_agents is NOT truncated: migration 033 seeds the platform agents other suites rely on
+  // (ai_jobs has an FK to them); only our own run rows are cleared.
+  await pool.query(`TRUNCATE ledger_lines, ledger_entries, agencies, users, ai_runs, ai_audit,
     approval_queue, notify_rules, idempotency_keys, login_attempts, owner_notifications CASCADE`);
   await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'AIC1 DMC A','master',NULL),($2,'AIC1 Sub A','sub',$1)",
     [ids.dmcA, ids.subA]);
@@ -48,7 +50,9 @@ beforeEach(async () => {
     await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,$5)",
       [ids[key as "admin" | "master" | "sub"], `aic1-${key}@test.local`, hashPassword(PW), role, agencyId]);
   }
-  await pool.query("INSERT INTO ai_agents(id,name,function_name,model,enabled,daily_token_budget) VALUES ('reservations','Reservations','reservations','claude-sonnet-5-5',true,200000)");
+  await pool.query(`INSERT INTO ai_agents(id,name,function_name,model,enabled,daily_token_budget)
+    VALUES ('reservations','Reservations','reservations','claude-sonnet-5-5',true,200000)
+    ON CONFLICT (id) DO UPDATE SET enabled=true`);
 });
 
 const tokens = { admin: "", master: "", sub: "" };
