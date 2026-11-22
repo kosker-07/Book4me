@@ -48,9 +48,29 @@ function totals(rows: any[]) {
   return { bookings: rows.length, countedBookings: counted.length, totalEur: (eur / 100).toFixed(2), missingRate: counted.filter(r => r.total_eur === null).length };
 }
 
+/** Equal-length window immediately before [from, to], both dates inclusive. */
+function previousPeriod(f: Filters) {
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const from = new Date(f.from! + "T00:00:00Z"), to = new Date(f.to! + "T00:00:00Z");
+  const days = Math.round((to.getTime() - from.getTime()) / 86400000) + 1;
+  const prevTo = new Date(from.getTime() - 86400000);
+  return { from: iso(new Date(prevTo.getTime() - (days - 1) * 86400000)), to: iso(prevTo) };
+}
+
+function delta(current: any[], previous: any[]) {
+  const c = totals(current), p = totals(previous);
+  const eur = Math.round(Number(c.totalEur) * 100) - Math.round(Number(p.totalEur) * 100);
+  return { bookings: c.bookings - p.bookings, countedBookings: c.countedBookings - p.countedBookings, totalEur: (eur / 100).toFixed(2) };
+}
+
 reportRouter.get("/api/reports/sales", ...supportManagers, h(async (req, res) => {
-  const rows = await salesRows(req, filters(req.query as Record<string, unknown>));
-  res.json({ items: rows, totals: totals(rows) });
+  const q = req.query as Record<string, unknown>;
+  const f = filters(q), compare = String(q.compare ?? "") === "1";
+  if (compare && (!f.from || !f.to)) throw httpError(400, "INVALID_REPORT_FILTER");
+  const rows = await salesRows(req, f);
+  if (!compare) return res.json({ items: rows, totals: totals(rows) });
+  const previous = await salesRows(req, { ...f, ...previousPeriod(f) });
+  res.json({ current: { items: rows, totals: totals(rows) }, previous: { items: previous, totals: totals(previous) }, delta: delta(rows, previous) });
 }));
 
 const csvCell = (v: unknown) => {
