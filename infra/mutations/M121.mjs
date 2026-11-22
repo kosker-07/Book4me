@@ -1,6 +1,6 @@
-// Mutation M119 — FX2 (#467, annex S1.9): a manually pinned rate is ignored, so the automatic rate always wins.
+// Mutation M121 — FX2 (#467, annex S1.9): a manually pinned rate is ignored, so the automatic rate always wins.
 export default {
-  "id": "M119",
+  "id": "M121",
   "what": "Manual FX pin ignored: search and pricing keep using the automatic rate while a pin is active",
   "expect": [
     "S1-098a",

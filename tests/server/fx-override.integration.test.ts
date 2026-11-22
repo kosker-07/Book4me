@@ -13,7 +13,7 @@ import type { Server } from "node:http";
 const DB_URL = process.env.DATABASE_URL;
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || "integration-test-secret-at-least-32-chars";
 // S1-097 needs the process-local FX cache: it is bypassed when CI/NODE_ENV=test.
-process.env.CI = "false";
+delete process.env.CI;
 process.env.NODE_ENV = "development";
 if (!DB_URL && process.env.CI) throw new Error("DATABASE_URL is required for integration tests in CI.");
 const skip = DB_URL ? false : "DATABASE_URL not set; integration tests skipped locally";
