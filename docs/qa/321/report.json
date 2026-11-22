@@ -1,0 +1,233 @@
+[
+  {
+    "lang": "en",
+    "vpName": "desktop",
+    "url": "",
+    "htmlLang": "en",
+    "htmlDir": "ltr",
+    "bodyDir": "ltr",
+    "sidebarDir": "ltr",
+    "navLabels": [
+      "Dashboard",
+      "Management",
+      "Reservations",
+      "Product & Contracts",
+      "Distribution & Pricing",
+      "Finance",
+      "Commercial",
+      "Operations",
+      "Flight",
+      "Integrations",
+      "Reports",
+      "HR"
+    ],
+    "turkishLeaks": [
+      "Görünüm",
+      "Sistem yöneticisi",
+      "Çıkış",
+      "Şirket bilgileri",
+      "Platform markası · Yakında",
+      "Pazar yeri dağıtımı",
+      "Transfer · Yakında",
+      "Tur · Yakında"
+    ],
+    "sidebarOverflow": {
+      "sidebarScroll": 243,
+      "sidebarClient": 243,
+      "items": []
+    },
+    "navOverlap": [],
+    "ok": true
+  },
+  {
+    "lang": "en",
+    "vpName": "mobile",
+    "url": "",
+    "htmlLang": "en",
+    "htmlDir": "ltr",
+    "bodyDir": "ltr",
+    "sidebarDir": "ltr",
+    "navLabels": [],
+    "turkishLeaks": [
+      "Çıkış"
+    ],
+    "sidebarOverflow": {
+      "sidebarScroll": 0,
+      "sidebarClient": 0,
+      "items": []
+    },
+    "navOverlap": [],
+    "sidebarShotError": "TimeoutError: locator.screenshot: Timeout 29994.955ms exceeded.\nCall log:\n\u001b[2m  - taking element scr",
+    "ok": true
+  },
+  {
+    "lang": "tr",
+    "vpName": "desktop",
+    "url": "",
+    "htmlLang": "tr",
+    "htmlDir": "ltr",
+    "bodyDir": "ltr",
+    "sidebarDir": "ltr",
+    "navLabels": [
+      "Panel",
+      "Management",
+      "Reservations",
+      "Product & Contracts",
+      "Distribution & Pricing",
+      "Finance",
+      "Commercial",
+      "Operations",
+      "Flight",
+      "Integrations",
+      "Reports",
+      "HR"
+    ],
+    "sidebarOverflow": {
+      "sidebarScroll": 243,
+      "sidebarClient": 243,
+      "items": []
+    },
+    "navOverlap": [],
+    "ok": true
+  },
+  {
+    "lang": "tr",
+    "vpName": "mobile",
+    "url": "",
+    "htmlLang": "tr",
+    "htmlDir": "ltr",
+    "bodyDir": "ltr",
+    "sidebarDir": "ltr",
+    "navLabels": [],
+    "sidebarOverflow": {
+      "sidebarScroll": 0,
+      "sidebarClient": 0,
+      "items": []
+    },
+    "navOverlap": [],
+    "sidebarShotError": "TimeoutError: locator.screenshot: Timeout 29994.868000000002ms exceeded.\nCall log:\n\u001b[2m  - taking el",
+    "ok": true
+  },
+  {
+    "lang": "ar",
+    "vpName": "desktop",
+    "url": "",
+    "htmlLang": "ar",
+    "htmlDir": "rtl",
+    "bodyDir": "rtl",
+    "sidebarDir": "rtl",
+    "navLabels": [
+      "لوحة التحكم",
+      "Management",
+      "Reservations",
+      "Product & Contracts",
+      "Distribution & Pricing",
+      "Finance",
+      "Commercial",
+      "Operations",
+      "Flight",
+      "Integrations",
+      "Reports",
+      "HR"
+    ],
+    "turkishLeaks": [
+      "Görünüm",
+      "Sistem yöneticisi",
+      "Çıkış",
+      "Şirket bilgileri",
+      "Platform markası · Yakında",
+      "Pazar yeri dağıtımı",
+      "Transfer · Yakında",
+      "Tur · Yakında"
+    ],
+    "sidebarOverflow": {
+      "sidebarScroll": 243,
+      "sidebarClient": 243,
+      "items": []
+    },
+    "navOverlap": [],
+    "ok": true
+  },
+  {
+    "lang": "ar",
+    "vpName": "mobile",
+    "url": "",
+    "htmlLang": "ar",
+    "htmlDir": "rtl",
+    "bodyDir": "rtl",
+    "sidebarDir": "rtl",
+    "navLabels": [],
+    "turkishLeaks": [
+      "Çıkış"
+    ],
+    "sidebarOverflow": {
+      "sidebarScroll": 0,
+      "sidebarClient": 0,
+      "items": []
+    },
+    "navOverlap": [],
+    "sidebarShotError": "TimeoutError: locator.screenshot: Timeout 29994.48999999999ms exceeded.\nCall log:\n\u001b[2m  - taking ele",
+    "ok": true
+  },
+  {
+    "lang": "ru",
+    "vpName": "desktop",
+    "url": "",
+    "htmlLang": "ru",
+    "htmlDir": "ltr",
+    "bodyDir": "ltr",
+    "sidebarDir": "ltr",
+    "navLabels": [
+      "Панель управления",
+      "Management",
+      "Reservations",
+      "Product & Contracts",
+      "Distribution & Pricing",
+      "Finance",
+      "Commercial",
+      "Operations",
+      "Flight",
+      "Integrations",
+      "Reports",
+      "HR"
+    ],
+    "turkishLeaks": [
+      "Görünüm",
+      "Sistem yöneticisi",
+      "Çıkış",
+      "Şirket bilgileri",
+      "Platform markası · Yakında",
+      "Pazar yeri dağıtımı",
+      "Transfer · Yakında",
+      "Tur · Yakında"
+    ],
+    "sidebarOverflow": {
+      "sidebarScroll": 243,
+      "sidebarClient": 243,
+      "items": []
+    },
+    "navOverlap": [],
+    "ok": true
+  },
+  {
+    "lang": "ru",
+    "vpName": "mobile",
+    "url": "",
+    "htmlLang": "ru",
+    "htmlDir": "ltr",
+    "bodyDir": "ltr",
+    "sidebarDir": "ltr",
+    "navLabels": [],
+    "turkishLeaks": [
+      "Çıkış"
+    ],
+    "sidebarOverflow": {
+      "sidebarScroll": 0,
+      "sidebarClient": 0,
+      "items": []
+    },
+    "navOverlap": [],
+    "sidebarShotError": "TimeoutError: locator.screenshot: Timeout 29995.79800000001ms exceeded.\nCall log:\n\u001b[2m  - taking ele",
+    "ok": true
+  }
+]
