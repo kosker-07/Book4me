@@ -22,6 +22,8 @@ import { contractRouter } from "./contract-routes";
 import { contractImportRouter } from "./contract-import-routes";
 import { distributionRouter } from "./distribution-routes";
 import { dmcRouter } from "./dmc-routes";
+import { crmRouter } from "./crm-routes";
+import { startCrmReminderWorker } from "./crm/reminders";
 import { financeRouter } from "./finance-routes";
 import { aiCenterRouter } from "./ai/center-routes";
 import { reportRouter } from "./report-routes";
@@ -200,6 +202,7 @@ app.use(contractRouter);
 app.use(contractImportRouter);
 app.use(distributionRouter);
 app.use(dmcRouter);
+app.use(crmRouter);
 app.use(financeRouter);
 app.use(aiCenterRouter);
 app.use(workspaceRouter);
@@ -1575,6 +1578,7 @@ if (require.main === module) {
     startOwnerDigestWorker();
     startAiWorker();
     startReminderWorker(pool);
+    startCrmReminderWorker(pool);
     startHotelbedsTestBookingWorker();
   });
 }
