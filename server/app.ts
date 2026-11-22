@@ -15,6 +15,7 @@ import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
+import { outboundApiRouter } from "./outbound-api";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
 import { auditReadRouter } from "./audit-read-routes";
@@ -102,6 +103,9 @@ app.get("/ready", async (_req, res) => {
   try { await pool.query("SELECT 1"); res.json({ ok: true, database: "up" }); }
   catch { res.status(503).json({ ok: false, database: "down" }); }
 });
+
+// OUT1a: outbound API v1 for customer integrations. Authenticates every request with its own API key.
+app.use(outboundApiRouter);
 
 // ---------------------------------------------------------------------------------------------
 // Authentication. Failed attempts are throttled per account+IP, per IP and per account (see login-guard.ts);
