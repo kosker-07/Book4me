@@ -30,7 +30,8 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
     event.preventDefault();send.disabled=true;
     try{
       const body = { question: question.value };
-      if (context) body.context = context;
+      const currentContext = typeof context === 'function' ? context() : context;
+      if (currentContext) body.context = currentContext;
       const data=await api('/api/ai/assistant/ask',{method:'POST',body});
       answer.textContent=data.answer||(data.status==='disabled'?'Assistant disabled':data.status==='failed'?'AI not configured':'No response');
     }catch(e){message(errText(e))}

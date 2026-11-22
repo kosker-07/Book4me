@@ -207,6 +207,50 @@ try {
   }
   assert.deepEqual(styleErrors, []);
   assert.deepEqual(failures, []);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(async () => {
+    const { createAgentDrawer } = await import('/ai-center.js');
+    const { setLanguage } = await import('/i18n.js');
+    setLanguage('en');
+    document.querySelector('#grid').replaceChildren();
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Open floating chat';
+    const background = document.createElement('button');
+    background.textContent = 'Background action';
+    background.onclick = () => { background.textContent = 'Background clicked'; };
+    document.querySelector('#grid').append(trigger, background);
+    const drawer = createAgentDrawer({
+      parent: document.body, id: 'header-atlas-drawer', floating: true,
+      api: async () => ({}), message: () => {}, errText: String,
+    });
+    const open = restore => drawer.open({ name: 'ATLAS' }, trigger, { storageKey: 'atlas-test-user', restore });
+    trigger.onclick = () => open(false);
+    window.restoreAtlas = () => {
+      drawer.close({ preserve: true });
+      open(true);
+    };
+  });
+  const floatingTrigger = page.getByRole('button', { name: 'Open floating chat' });
+  const floating = page.getByTestId('header-atlas-drawer');
+  await floatingTrigger.click();
+  const compact = await floating.boundingBox();
+  assert.ok(compact.width <= 360 && compact.height <= 480, JSON.stringify(compact));
+  assert.equal(await floating.evaluate(el => el.matches(':modal')), false);
+  await page.getByRole('button', { name: 'Background action' }).click();
+  assert.ok(await page.getByRole('button', { name: 'Background clicked' }).isVisible());
+  await floating.getByRole('button', { name: 'Expand' }).click();
+  assert.ok((await floating.boundingBox()).width > compact.width);
+  assert.equal(await page.evaluate(() => localStorage.getItem('atlas-test-user')), 'expanded');
+  await page.evaluate(() => window.restoreAtlas());
+  assert.ok((await floating.boundingBox()).width > compact.width);
+  await floating.getByRole('button', { name: 'Collapse' }).focus();
+  await page.keyboard.press('Escape');
+  assert.ok(await floating.isHidden());
+  assert.equal(await page.evaluate(() => localStorage.getItem('atlas-test-user')), 'closed');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await floatingTrigger.click();
+  const mobile = await floating.boundingBox();
+  assert.ok(mobile.x >= 0 && mobile.x + mobile.width <= 390);
   console.log('AI Center grid and drawer passed');
 } finally {
   await browser?.close();

@@ -115,18 +115,18 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   #userBadge{display:none}
 }
 
-/* The header uses the same framed agent artwork as the AI Center. */
+/* The floating launcher uses the same framed artwork as the AI Center. */
 #aiAssistBtn.ai-assist{width:72px;height:72px;min-width:72px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;justify-content:center;flex:none}
 #aiAssistBtn.ai-assist:hover{filter:brightness(1.12)}
 #aiAssistBtn.ai-assist:focus-visible{outline:2px solid #ff5966;outline-offset:2px}
-.b4b-nav:has(#aiAssistBtn){background:transparent}
 body.department-session .b4b-nav-link{display:none}
 @media(max-width:600px){#aiAssistBtn.ai-assist{width:54px;height:54px;min-width:54px}}
 @media(max-width:400px){#aiAssistBtn.ai-assist{width:48px;height:48px;min-width:48px}}
 
 /* The approved artwork uses an alpha channel. Motion runs only during interaction. */
 #aiAssistBtn.ai-assist{
-  position:relative;isolation:isolate;perspective:550px;overflow:visible;
+  position:fixed;right:max(12px, env(safe-area-inset-right));bottom:max(12px, env(safe-area-inset-bottom));
+  z-index:40;isolation:isolate;perspective:550px;overflow:visible;
   transform:translateZ(0);transition:transform .32s cubic-bezier(.2,.8,.2,1),filter .32s ease;
   will-change:auto;
 }
@@ -401,6 +401,36 @@ body.department-session .b4b-nav-link{display:none}
 @media (max-width: 400px) {
   .ai-chat-expand { display: none; }
 }
+
+#aiAssistBtn.ai-chat-open { display: none; }
+.atlas-pending-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 2px 6px;
+  border-radius: 12px;
+  background: #fcd46a;
+  color: #241400;
+  font-size: .75rem;
+  font-weight: 700;
+}
+.atlas-pending-badge.critical { background: #b50924; color: white; }
+.ai-chat-drawer.ai-chat-floating {
+  inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) auto;
+  z-index: 40;
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 24px));
+  height: min(480px, calc(100dvh - 24px));
+  padding: 12px;
+  border: 1px solid #ffe0e3;
+  border-radius: 16px;
+}
+.ai-chat-drawer.ai-chat-floating.expanded {
+  width: min(640px, calc(100% - 24px));
+  height: min(680px, calc(100dvh - 24px));
+}
+.ai-chat-floating .ai-chat-expand { display: inline-block; }
+.ai-chat-floating header { flex-wrap: wrap; }
 
 .compact-room-details .room-row{flex-wrap:wrap}
 .compact-room-details .room-row label{min-width:0}

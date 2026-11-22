@@ -10,39 +10,76 @@ function agentState(isDmc, details) {
   return details?.enabled ? 'on' : 'off';
 }
 
-export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat-drawer' }) {
+export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat-drawer', floating = false }) {
   const drawer = add(parent, 'dialog');
   drawer.className = 'ai-chat-drawer';
   drawer.id = id;
   drawer.dataset.testid = id;
   drawer.setAttribute('aria-labelledby', id + '-heading');
   let opener;
-  drawer.addEventListener('close', () => opener?.focus());
+  let storageKey;
+  if (floating) drawer.classList.add('ai-chat-floating');
+  function remember(state) {
+    if (!storageKey) return;
+    try { localStorage.setItem(storageKey, state); } catch {}
+  }
+  function close({ preserve = false } = {}) {
+    if (!drawer.open) return;
+    if (!preserve) remember('closed');
+    drawer.close();
+    if (floating) {
+      opener?.setAttribute('aria-expanded', 'false');
+      opener?.classList.remove('ai-chat-open');
+    }
+  }
+  drawer.addEventListener('close', () => {
+    if (!drawer.open && (!floating || drawer.contains(document.activeElement) ||
+        document.activeElement === document.body)) opener?.focus();
+  });
+  drawer.addEventListener('keydown', event => {
+    if (floating && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+  });
 
-  function open(agent, trigger, { note, context, prompts } = {}) {
+  function open(agent, trigger, { note, context, prompts, storageKey: key, restore = false } = {}) {
+    if (drawer.open) return;
     opener = trigger;
+    storageKey = floating ? key : undefined;
+    let saved;
+    try { if (storageKey) saved = localStorage.getItem(storageKey); } catch {}
+    if (restore && saved !== 'compact' && saved !== 'expanded') return;
     drawer.replaceChildren();
-    drawer.classList.remove('expanded');
     const header = add(drawer, 'header');
     header.className = 'row between';
     add(header, 'h2', '4' + agent.name).id = id + '-heading';
     const controls = add(header, 'div');
     controls.className = 'row';
-    const expand = button(controls, t('ai.expand'), () => {
-      const expanded = drawer.classList.toggle('expanded');
+    function setExpanded(expanded) {
+      drawer.classList.toggle('expanded', expanded);
       expand.setAttribute('aria-expanded', String(expanded));
       expand.textContent = t(expanded ? 'ai.collapse' : 'ai.expand');
-    });
+      remember(expanded ? 'expanded' : 'compact');
+    }
+    const expand = button(controls, '', () => setExpanded(!drawer.classList.contains('expanded')));
     expand.className = 'ghost ai-chat-expand';
-    expand.setAttribute('aria-expanded', 'false');
-    const close = button(controls, t('ai.close'), () => drawer.close());
-    close.className = 'ghost';
-    close.autofocus = true;
+    setExpanded(saved === 'expanded');
+    const closeButton = button(controls, t('ai.close'), () => close());
+    closeButton.className = 'ghost';
+    closeButton.autofocus = true;
     if (note) add(drawer, 'p', t(note));
     else ownerAssistantWidget({ parent: drawer, api, message, errText, context, prompts, title: prompts && "4" + agent.name });
-    drawer.showModal();
+    if (floating) {
+      const previousFocus = document.activeElement;
+      drawer.show();
+      opener?.setAttribute('aria-expanded', 'true');
+      opener?.classList.add('ai-chat-open');
+      if (restore) previousFocus?.focus({ preventScroll: true });
+    } else drawer.showModal();
   }
-  return { id, open, close: () => drawer.close() };
+  return { id, open, close };
 }
 
 export async function aiCenter({view,api,message,session,errText,onAgentChange}) {
