@@ -220,6 +220,9 @@ const login = async (email: string) => {
 const hotels = (token: string) => req("/api/agency/hotels", token);
 
 test("S1-046c suspending a DMC revokes the sessions of its own and its child users", { skip }, async () => {
+  // S1-044 G4: the child needs an open parent panel.
+  await completeGates();
+  await db.query("UPDATE dmc_onboarding SET admin_approved=true, panel_open=true WHERE agency_id=$1", [agencyId]);
   const child = await addSub(agencyId);
   assert.equal((await hotels(child.token)).status, 200, "the child token works before the suspend");
   assert.equal((await login(child.email)).status, 200);
@@ -246,6 +249,9 @@ test("S1-046c suspending a DMC revokes the sessions of its own and its child use
 });
 
 test("S1-046d a sub-agency reparented away keeps its sessions through a suspend", { skip }, async () => {
+  // S1-044 G4: the child needs an open parent panel.
+  await db.query(`UPDATE dmc_onboarding SET contract_signed_bed4book=true, contract_signed_dmc=true,
+          documents_approved=4, admin_approved=true, panel_open=true WHERE agency_id=$1`, [peerId]);
   const moved = await addSub(peerId);
   assert.equal((await req(`/api/admin/agencies/${agencyId}/suspend`, backOffice, "POST", { reason: "fraud review" })).status, 200);
 
