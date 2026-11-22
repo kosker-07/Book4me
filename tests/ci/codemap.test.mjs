@@ -23,12 +23,22 @@ function walk(dir, pred) {
   return out;
 }
 
-function section(doc, heading) {
+function section(doc, heading, parent) {
   const lines = doc.split("\n");
-  const idx = lines.findIndex((l) => l === `### ${heading}` || l.startsWith(`### ${heading} (`));
+  let start = 0, end = lines.length;
+  if (parent) {
+    start = lines.findIndex((l) => l === parent);
+    if (start < 0) return null;
+    end = lines.findIndex((l, i) => i > start && /^## /.test(l));
+    if (end < 0) end = lines.length;
+  }
+  let idx = -1;
+  for (let i = start; i < end; i++) {
+    if (lines[i] === `### ${heading}` || lines[i].startsWith(`### ${heading} (`)) { idx = i; break; }
+  }
   if (idx < 0) return null;
   const body = [];
-  for (let j = idx + 1; j < lines.length; j++) {
+  for (let j = idx + 1; j < end; j++) {
     if (/^#{2,3} /.test(lines[j])) break;
     body.push(lines[j]);
   }
@@ -111,7 +121,7 @@ test("CODEMAP-5: routes and server modules survive, web/src lists are capped", (
 
   // Every server module stays listed with all of its exports at path:line.
   for (const file of serverFiles) {
-    const sec = section(doc, file);
+    const sec = section(doc, file, "## Server modules");
     assert.ok(sec, `server module missing from codemap: ${file}`);
     readFileSync(file, "utf8").split(/\r?\n/).forEach((line, i) => {
       const m = EXPORT_RE.exec(line) || ABSTRACT_RE.exec(line);
@@ -124,7 +134,8 @@ test("CODEMAP-5: routes and server modules survive, web/src lists are capped", (
   // web/ and src/ files list at most DECL_CAP entries and state the real count.
   for (const dir of ["web", "src"]) {
     for (const file of walk(dir, (n) => n.endsWith(".js") || n.endsWith(".mjs"))) {
-      const sec = section(doc, file);
+      const parent = dir === "web" ? "## Web UI (web/)" : "## Demo app (src/)";
+      const sec = section(doc, file, parent);
       assert.ok(sec, `${dir} file missing from codemap: ${file}`);
       const total = declCount(file);
       const suffix = sec.heading.slice(`### ${file}`.length).trim();
