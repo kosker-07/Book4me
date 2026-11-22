@@ -19,6 +19,25 @@ export interface SupplierHotelInput {
   countryCode?: string | null;
   giataCode?: string | null;
   jpCode?: string | null;
+  /** Supplier quote for this hotel, when the sync already knows it. */
+  quotedPrice?: number | null;
+  quotedCurrency?: string | null;
+}
+
+export interface SupplierQuote {
+  supplierId: string;
+  supplierHotelCode: string;
+  quotedPrice: number;
+  quotedCurrency: string;
+}
+
+/** A quote needs both an amount and a currency; a half quote must not overwrite a stored one. */
+export function normalizeQuote(price: number | null | undefined, currency: string | null | undefined):
+  { price: number | null; currency: string | null } {
+  const amount = Number(price);
+  const code = (currency ?? "").trim().toUpperCase();
+  if (!(amount > 0) || code === "") return { price: null, currency: null };
+  return { price: amount, currency: code };
 }
 
 export interface MatchResult {
@@ -87,10 +106,11 @@ const candidates = async (db: Queryable, input: SupplierHotelInput): Promise<Hot
 const save = async (db: Queryable, input: SupplierHotelInput, result: MatchResult): Promise<MatchResult> => {
   // A row the operator already reviewed keeps its decision on re-sync; only the supplier's
   // descriptive fields (name, location, codes) refresh. Unreviewed rows re-match as before.
+  const quote = normalizeQuote(input.quotedPrice, input.quotedCurrency);
   const { rows } = await db.query<{ id: string; status: MatchResult["status"]; hotel_id: string | null; match_score: string | number | null; match_method: MatchResult["method"] }>(
     `INSERT INTO supplier_hotels(supplier_code, supplier_hotel_code, name, location, country_code, giata_code, jp_code,
-                                 hotel_id, status, match_score, match_method)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+                                 hotel_id, status, match_score, match_method, quoted_price, quoted_currency)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
      ON CONFLICT (supplier_code, supplier_hotel_code) DO UPDATE SET
        name = EXCLUDED.name, location = EXCLUDED.location, country_code = EXCLUDED.country_code,
        giata_code = EXCLUDED.giata_code, jp_code = EXCLUDED.jp_code,
@@ -98,10 +118,13 @@ const save = async (db: Queryable, input: SupplierHotelInput, result: MatchResul
        status = CASE WHEN supplier_hotels.reviewed_at IS NOT NULL THEN supplier_hotels.status ELSE EXCLUDED.status END,
        match_score = CASE WHEN supplier_hotels.reviewed_at IS NOT NULL THEN supplier_hotels.match_score ELSE EXCLUDED.match_score END,
        match_method = CASE WHEN supplier_hotels.reviewed_at IS NOT NULL THEN supplier_hotels.match_method ELSE EXCLUDED.match_method END,
+       quoted_price = COALESCE(EXCLUDED.quoted_price, supplier_hotels.quoted_price),
+       quoted_currency = COALESCE(EXCLUDED.quoted_currency, supplier_hotels.quoted_currency),
        updated_at = now()
      RETURNING id, status, hotel_id, match_score, match_method`,
     [input.supplierId, input.supplierHotelCode, input.name, input.location, input.countryCode ?? null,
-     input.giataCode ?? null, input.jpCode ?? null, result.hotelId, result.status, result.score, result.method]);
+     input.giataCode ?? null, input.jpCode ?? null, result.hotelId, result.status, result.score, result.method,
+     quote.price, quote.currency]);
   const row = rows[0];
   if (!row) throw new Error("supplier_hotels upsert returned no row");
   return {
@@ -156,6 +179,17 @@ const transition = async (db: Queryable, id: string, status: "matched" | "reject
     score: row.match_score === null ? null : Number(row.match_score), method: row.match_method
   };
 };
+
+/** Store the quote that arrived for an already-seen supplier hotel; false when the row is unknown. */
+export async function recordSupplierQuote(db: Queryable, quote: SupplierQuote): Promise<boolean> {
+  const { price, currency } = normalizeQuote(quote.quotedPrice, quote.quotedCurrency);
+  if (price === null || currency === null) return false;
+  const { rows } = await db.query<{ id: string }>(
+    `UPDATE supplier_hotels SET quoted_price = $3, quoted_currency = $4, updated_at = now()
+     WHERE supplier_code = $1 AND supplier_hotel_code = $2 RETURNING id`,
+    [quote.supplierId, quote.supplierHotelCode, price, currency]);
+  return rows.length > 0;
+}
 
 export const approveMapping = (db: Queryable, id: string, actorId: string) =>
   transition(db, id, "matched", actorId, null);
