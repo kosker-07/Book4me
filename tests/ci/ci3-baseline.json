@@ -1505,5 +1505,24 @@
    "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
   ]
  ]
+},
+{
+ "id": "M115",
+ "what": "Platform budget gate ignored: a run past the token ceiling or EUR cap still calls the model",
+ "expect": [
+  "GL5-1",
+  "GL5-1b",
+  "GL5-5"
+ ],
+ "tests": [
+  "tests/server/gl5-ai-budget-caps.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/runner.ts",
+   "  if (budget.halted) {",
+   "  if (false && budget.halted) {"
+  ]
+ ]
 }
 ]
