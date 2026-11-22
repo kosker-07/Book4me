@@ -5,7 +5,7 @@ import { pool, withTransaction } from "../db";
 import { audit, authenticate, httpError, type AuthedRequest } from "../http";
 import { h } from "../admin-routes";
 import { approveMapping, listPendingMappings, rejectMapping } from "./service";
-import { detectSuspiciousMappings, listAlerts } from "./suspicious-service";
+import { detectSuspiciousMappings, freezeMapping, listAlerts } from "./suspicious-service";
 
 export const mappingRouter = Router();
 
@@ -42,6 +42,20 @@ mappingRouter.post("/api/operator/mappings/:id/reject", authenticate, h(async (r
   const actorId = operatorOnly(req);
   const note = typeof req.body?.note === "string" ? req.body.note.slice(0, 500) : null;
   res.json(await decide(String(req.params.id), actorId, "rejected", note));
+}));
+
+// S4-015: freeze pulls the offers from sale, returns the affected bookings, and writes the audit row.
+mappingRouter.post("/api/operator/mappings/:id/freeze", authenticate, h(async (req, res) => {
+  const actorId = operatorOnly(req);
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.slice(0, 500) : null;
+  const result = await withTransaction(async (db) => {
+    const frozen = await freezeMapping(db, String(req.params.id), actorId, reason);
+    if (!frozen) throw httpError(409, "MAPPING_NOT_FREEZABLE");
+    await audit(db, actorId, null, "mapping.frozen", "supplier_hotel", String(req.params.id),
+      { after: { reason, hotelId: frozen.hotelId, affectedBookings: frozen.affectedBookings } });
+    return frozen;
+  });
+  res.json(result);
 }));
 
 const decide = async (id: string, actorId: string, status: "matched" | "rejected", note: string | null) =>

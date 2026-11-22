@@ -286,7 +286,7 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
        JOIN inventory_daily d ON d.rate_plan_id = rp.id
             AND d.stay_date >= $2::date AND d.stay_date < $3::date AND d.allotment - d.reserved >= $4
       WHERE s.agency_id = $1 AND s.active
-        AND NOT EXISTS (SELECT 1 FROM supplier_hotels sh WHERE sh.hotel_id = h.id AND sh.status = 'pending')
+        AND NOT EXISTS (SELECT 1 FROM supplier_hotels sh WHERE sh.hotel_id = h.id AND sh.status IN ('pending', 'frozen'))
       GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
      HAVING count(*) = $5`;
 

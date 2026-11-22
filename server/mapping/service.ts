@@ -47,10 +47,10 @@ export interface PendingMapping {
 /** Overdue after three days without an operator decision; the daily notice turns urgent. */
 export const NOTICE_OVERDUE_DAYS = 3;
 
-/** Raised when a hotel with an unconfirmed supplier match is about to be sold (S4-012). */
+/** Raised when a hotel with an unconfirmed or frozen supplier match is about to be sold (S4-012, S4-015). */
 export class MappingSaleGateError extends Error {
-  readonly code = "MAPPING_NOT_CONFIRMED";
-  constructor(readonly hotelId: string) {
+  constructor(readonly hotelId: string,
+              readonly code: "MAPPING_NOT_CONFIRMED" | "MAPPING_FROZEN" = "MAPPING_NOT_CONFIRMED") {
     super(`hotel ${hotelId} has an unconfirmed supplier mapping`);
     this.name = "MappingSaleGateError";
   }
@@ -172,9 +172,11 @@ export async function runMappingNoticeJob(db: Queryable, now: Date = new Date())
   return { created: rows.length, urgent: rows.filter(row => row.urgent === true || row.urgent === "true").length };
 }
 
-/** Sale gate (S4-012): a pending supplier match blocks the hotel until an operator decides. */
+/** Sale gate (S4-012, S4-015): a pending or frozen supplier match blocks the hotel until an operator decides. */
 export async function assertHotelSellable(db: Queryable, hotelId: string): Promise<void> {
-  const { rows } = await db.query(
-    "SELECT 1 FROM supplier_hotels WHERE hotel_id = $1 AND status = 'pending' LIMIT 1", [hotelId]);
-  if (rows.length > 0) throw new MappingSaleGateError(hotelId);
+  const { rows } = await db.query<{ status: string }>(
+    "SELECT status FROM supplier_hotels WHERE hotel_id = $1 AND status IN ('pending', 'frozen') ORDER BY status LIMIT 1",
+    [hotelId]);
+  const blocked = rows[0];
+  if (blocked) throw new MappingSaleGateError(hotelId, blocked.status === "frozen" ? "MAPPING_FROZEN" : "MAPPING_NOT_CONFIRMED");
 }

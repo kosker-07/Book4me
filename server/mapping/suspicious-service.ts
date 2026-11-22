@@ -63,6 +63,47 @@ export async function detectSuspiciousMappings(db: Queryable): Promise<DetectRun
   return { code, price };
 }
 
+export interface AffectedBooking {
+  id: string;
+  bookingNo: string;
+  status: string;
+  checkIn: string;
+  checkOut: string;
+}
+
+export interface FreezeResult {
+  id: string;
+  status: "frozen";
+  hotelId: string | null;
+  affectedBookings: AffectedBooking[];
+}
+
+/** Bookings that still need attention once the hotel leaves sale; cancelled rows are not affected. */
+export async function listAffectedBookings(db: Queryable, hotelId: string | null): Promise<AffectedBooking[]> {
+  if (!hotelId) return [];
+  const { rows } = await db.query<any>(
+    `SELECT id, booking_no, status, check_in, check_out FROM bookings
+     WHERE hotel_id = $1 AND status NOT IN ('cancelled', 'expired', 'rejected')
+     ORDER BY check_in, booking_no`, [hotelId]);
+  return rows.map(row => ({
+    id: row.id, bookingNo: row.booking_no, status: row.status,
+    checkIn: row.check_in, checkOut: row.check_out
+  }));
+}
+
+/**
+ * S4-015: freeze a matched/pending mapping. The hotel link stays so the affected bookings can be
+ * listed; the sale gate and the search filter treat 'frozen' like an unconfirmed match.
+ */
+export async function freezeMapping(db: Queryable, id: string, actorId: string, reason: string | null): Promise<FreezeResult | null> {
+  const { rows: [row] } = await db.query<any>(
+    `UPDATE supplier_hotels SET status = 'frozen', frozen_at = now(), frozen_by = $2, frozen_reason = $3, updated_at = now()
+     WHERE id = $1 AND status IN ('matched', 'pending')
+     RETURNING id, hotel_id`, [id, actorId, reason]);
+  if (!row) return null;
+  return { id: row.id, status: "frozen", hotelId: row.hotel_id, affectedBookings: await listAffectedBookings(db, row.hotel_id) };
+}
+
 export async function listAlerts(db: Queryable, limit = 100): Promise<MappingAlert[]> {
   const { rows } = await db.query<any>(
     `SELECT a.id, a.kind, a.supplier_hotel_id, sh.supplier_hotel_code, a.hotel_id, h.name AS hotel_name,
