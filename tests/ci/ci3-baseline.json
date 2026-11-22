@@ -1607,6 +1607,40 @@
   ]
  },
  {
+  "id": "M137",
+  "what": "The sale gate ignores a frozen match: a hotel whose supplier mapping is frozen stays sellable",
+  "expect": [
+   "S4-015a"
+  ],
+  "tests": [
+   "tests/server/map2-suspicious.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/mapping/service.ts",
+    "    \"SELECT status FROM supplier_hotels WHERE hotel_id = $1 AND status IN ('pending', 'frozen') ORDER BY status LIMIT 1\",\n",
+    "    \"SELECT status FROM supplier_hotels WHERE hotel_id = $1 AND status IN ('pending') ORDER BY status LIMIT 1\",\n"
+   ]
+  ]
+ },
+ {
+  "id": "M138",
+  "what": "The freeze fix is not audited: the mapping.frozen audit row is never written",
+  "expect": [
+   "S4-015c"
+  ],
+  "tests": [
+   "tests/server/map2-suspicious.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/mapping/routes.ts",
+    "    await audit(db, actorId, null, \"mapping.frozen\", \"supplier_hotel\", String(req.params.id),\n      { after: { reason, hotelId: frozen.hotelId, affectedBookings: frozen.affectedBookings } });\n",
+    ""
+   ]
+  ]
+ },
+ {
   "id": "M139",
   "what": "A re-sync overwrites an operator decision: an approved or rejected supplier match drops back to the re-match result",
   "expect": [
