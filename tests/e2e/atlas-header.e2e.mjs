@@ -20,6 +20,7 @@ const atlas = { id: 'owner-assistant', enabled: true };
 const configured = { configured: true, items: [atlas] };
 const recordId = '00112233-4455-4677-8899-aabbccddeeff';
 const requests = [];
+const agentUpdates = [];
 let browser;
 try {
   browser = await chromium.launch();
@@ -29,6 +30,13 @@ try {
   await page.route('**/api/**', async route => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/api/me') return route.fulfill({ json: { language } });
+    if (pathname === '/api/ai/agents/owner-assistant' && route.request().method() === 'PATCH') {
+      const update = route.request().postDataJSON();
+      agentUpdates.push(update);
+      const item = { ...atlas, ...update };
+      agents = { ...agents, items: [item] };
+      return route.fulfill({ json: item });
+    }
     if (pathname === '/api/ai/agents') return route.fulfill({ status, json: agents });
     if (pathname === '/api/auth/session') return route.fulfill({ json: { authenticated: true, role } });
     if (pathname === '/api/auth/logout') return route.fulfill({ json: {} });
@@ -43,6 +51,31 @@ try {
     return route.fulfill({ json: { items: [], modules: {} } });
   });
 
+  const card = page.getByTestId('ai-agent-card').filter({ hasText: '4ATLAS' });
+  const toggle = card.getByRole('switch', { name: '4ATLAS' });
+  agents = { configured: true, items: [{ ...atlas, enabled: false }] };
+  await page.goto(base + '/?page=ai-center');
+  await card.getByText('This agent is disabled.').waitFor();
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  await toggle.click();
+  await card.locator('[role="switch"][aria-checked="true"]').waitFor();
+  await page.locator('#aiAssistBtn').waitFor();
+  await toggle.click();
+  await card.locator('[role="switch"][aria-checked="false"]').waitFor();
+  await page.locator('#aiAssistBtn').waitFor({ state: 'hidden' });
+  assert.deepEqual(agentUpdates, [{ enabled: true }, { enabled: false }]);
+  assert.equal(await card.locator('.ai-agent-role').evaluate(el => getComputedStyle(el).whiteSpace), 'normal');
+
+  agents = { ...agents, configured: false };
+  await page.reload();
+  await card.getByText('AI provider key is missing.').waitFor();
+  role = 'back_office';
+  await page.reload();
+  await card.waitFor();
+  assert.equal(await card.getByRole('switch').count(), 0);
+  role = 'system_admin';
+  agents = configured;
+
   const screenshotDir = process.env.ATLAS_SCREENSHOTS;
   const baseline = process.env.ATLAS_BASELINE === '1';
   if (screenshotDir) {
@@ -52,6 +85,8 @@ try {
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(base + '/?page=ai-center');
+        await card.waitFor();
+        await page.screenshot({ path: join(screenshotDir, `cards-${theme}-${width}.png`), animations: 'disabled' });
         await page.getByTestId('ai-agent-card').filter({ hasText: '4ATLAS' })
           .getByRole('button', { name: '4ATLAS' }).click();
         const drawer = page.getByRole('dialog');

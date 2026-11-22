@@ -310,11 +310,10 @@ body.department-session .b4b-nav-link{display:none}
 @keyframes ai-agent-glow { from { opacity: 0; } to { opacity: .56; } }
 .ai-agent-role {
   width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
+.ai-agent-reason { font-size: .8rem; }
 .ai-agent-state {
   padding: 2px 8px;
   border: 1px solid var(--line);
@@ -339,7 +338,7 @@ body.department-session .b4b-nav-link{display:none}
   border-radius: inherit;
   background: transparent;
 }
-.ai-agent-card .ghost { position: relative; }
+.ai-agent-card .ghost { position: relative; z-index: 1; }
 #aiAssistBtn .ai-agent-icon { width: 80%; }
 
 .ai-chat-drawer {
