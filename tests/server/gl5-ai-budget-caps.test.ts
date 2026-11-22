@@ -91,7 +91,7 @@ beforeEach(async () => {
 
 // ---------------------------------------------------------------- GL5-1. Platform-wide caps gate every run
 
-test("GL5-1: a run stops with the platform halt reason once the daily token ceiling or EUR cap is reached", { skip }, async () => {
+test("GL5-1 a run stops with the platform halt reason once the daily token ceiling or EUR cap is reached", { skip }, async () => {
   await req("/api/ai/budget", "PUT", { daily_token_ceiling: 2000, daily_eur_cap: 100 }, admins.system_admin);
   // 1500 of 2000 tokens already used today: under the ceiling, the run may start.
   const seed = id();
@@ -107,7 +107,7 @@ test("GL5-1: a run stops with the platform halt reason once the daily token ceil
   assert.equal(modelCalls, 0, "no model call may happen once the platform cap is exhausted");
 });
 
-test("GL5-1b: the EUR cap halts runs even when plenty of tokens remain", { skip }, async () => {
+test("GL5-1b the EUR cap halts runs even when plenty of tokens remain", { skip }, async () => {
   await req("/api/ai/budget", "PUT", { daily_token_ceiling: 1_000_000, daily_eur_cap: 1 }, admins.system_admin);
   const seed = id();
   // 2 EUR of spend already booked today (deepseek-chat prices: 0.25 in / 1 out per million tokens).
@@ -119,7 +119,7 @@ test("GL5-1b: the EUR cap halts runs even when plenty of tokens remain", { skip 
   assert.equal(check.reason, PLATFORM_HALT_REASON);
 });
 
-test("GL5-1c: no caps configured means no platform halt (per-agent budgets still apply)", { skip }, async () => {
+test("GL5-1c no caps configured means no platform halt (per-agent budgets still apply)", { skip }, async () => {
   const check = await checkPlatformBudget(db);
   assert.equal(check.halted, false);
   const run = await runPlatformAgent(db, "support", { trigger: "gl5", prompt: "Review" }, { model: fakeModel() });
@@ -128,7 +128,7 @@ test("GL5-1c: no caps configured means no platform halt (per-agent budgets still
 
 // ---------------------------------------------------------------- GL5-2. Owner alerts at 70/90/100%
 
-test("GL5-2: crossing 70%, 90% and 100% of the platform caps records one owner alert each", { skip }, async () => {
+test("GL5-2 crossing 70%, 90% and 100% of the platform caps records one owner alert each", { skip }, async () => {
   await req("/api/ai/budget", "PUT", { daily_token_ceiling: 1000, daily_eur_cap: 100 }, admins.system_admin);
   const run1 = id(), run2 = id(), run3 = id();
   // 650 = 65%, 900 = 90%, 1050 = 105% of the 1000-token ceiling; EUR stays far under its cap.
@@ -148,7 +148,7 @@ test("GL5-2: crossing 70%, 90% and 100% of the platform caps records one owner a
   assert.deepEqual(events.filter(l => l === "100").length, 1);
 });
 
-test("GL5-2b: caps cannot be set to zero or negative, and a DMC never sees the AI budget", { skip }, async () => {
+test("GL5-2b caps cannot be set to zero or negative, and a DMC never sees the AI budget", { skip }, async () => {
   const bad = await req("/api/ai/budget", "PUT", { daily_token_ceiling: 0, daily_eur_cap: 100 }, admins.system_admin);
   assert.equal(bad.status, 400);
   const bad2 = await req("/api/ai/budget", "PUT", { daily_token_ceiling: 100, daily_eur_cap: -5 }, admins.system_admin);
@@ -166,7 +166,7 @@ test("GL5-2b: caps cannot be set to zero or negative, and a DMC never sees the A
 
 // ---------------------------------------------------------------- GL5-3. Missing key = degraded, core flows live
 
-test("GL5-3: with no provider key a run fails cleanly, no approval or mutation happens, and core search/booking still work", { skip }, async () => {
+test("GL5-3 with no provider key a run fails cleanly, no approval or mutation happens, and core search/booking still work", { skip }, async () => {
   // AI: enabled agent, no key anywhere.
   await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000, model='claude-sonnet-5-5' WHERE id='support'");
   const ai = await runPlatformAgent(db, "support", { trigger: "gl5", prompt: "Review" });
@@ -194,14 +194,14 @@ test("GL5-3: with no provider key a run fails cleanly, no approval or mutation h
   assert.equal((await db.query("SELECT reserved FROM inventory_daily WHERE rate_plan_id IS NOT NULL ORDER BY stay_date LIMIT 1")).rows[0].reserved, 1);
 });
 
-test("GL5-3b: createModelClient with no key exists and refuses cleanly (unit)", async () => {
+test("GL5-3b createModelClient with no key exists and refuses cleanly (unit)", async () => {
   const client = createModelClient({}, (async () => { throw new Error("NO_FETCH_ALLOWED"); }) as unknown as typeof fetch);
   await assert.rejects(client.complete({ model: "m", system: "s", messages: [{ role: "user", content: "hi" }], tools: [], maxTokens: 10 }), /AI_NOT_CONFIGURED/);
 });
 
 // ---------------------------------------------------------------- GL5-4. Per-run budget from agent config
 
-test("GL5-4: an agent with daily_token_budget 0 makes no model call", async () => {
+test("GL5-4 an agent with daily_token_budget 0 makes no model call", async () => {
   const agent: Agent = { id: "support", model: "fake", system: "s", enabled: true, dailyTokenBudget: 0, tools: [] };
   let modelCalls = 0;
   const model: ModelClient = { complete: async () => { modelCalls++; return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", inputTokens: 1, outputTokens: 1 }; } };
@@ -210,7 +210,7 @@ test("GL5-4: an agent with daily_token_budget 0 makes no model call", async () =
   assert.equal(modelCalls, 0);
 });
 
-test("GL5-4b: tokens accrued mid-run stop the run before further model calls", async () => {
+test("GL5-4b tokens accrued mid-run stop the run before further model calls", async () => {
   let modelCalls = 0;
   let tokens = 0;
   const store: RunStore = {
@@ -228,7 +228,7 @@ test("GL5-4b: tokens accrued mid-run stop the run before further model calls", a
 
 // ---------------------------------------------------------------- GL5-5. DeepSeek interim provider under the caps
 
-test("GL5-5: a deepseek model run is halted by the platform caps and costed at DeepSeek prices", { skip }, async () => {
+test("GL5-5 a deepseek model run is halted by the platform caps and costed at DeepSeek prices", { skip }, async () => {
   await req("/api/ai/budget", "PUT", { daily_token_ceiling: 1500, daily_eur_cap: 100 }, admins.system_admin);
   await db.query("UPDATE ai_agents SET model='deepseek-chat' WHERE id='support'");
   const seed = id();
@@ -242,7 +242,7 @@ test("GL5-5: a deepseek model run is halted by the platform caps and costed at D
 
 // ---------------------------------------------------------------- GL5-6. Audit
 
-test("GL5-6: every budget change is audited with the actor", { skip }, async () => {
+test("GL5-6 every budget change is audited with the actor", { skip }, async () => {
   await req("/api/ai/budget", "PUT", { daily_token_ceiling: 5000, daily_eur_cap: 50 }, admins.system_admin);
   const rows = (await db.query("SELECT entity_type, action, actor_id FROM audit_logs WHERE entity_type='ai_budget' ORDER BY created_at")).rows;
   assert.ok(rows.length >= 1, "no audit row for the budget change");
