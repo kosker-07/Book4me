@@ -456,4 +456,9 @@ body.department-session .b4b-nav-link{display:none}
 .card,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.theme-picker select{background:var(--glass-bg),var(--glass);border:1px solid var(--glass-border);box-shadow:inset 0 1px rgba(255,255,255,.10),var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);backdrop-filter:blur(var(--glass-blur)) saturate(150%);transition:border-color .25s ease,box-shadow .25s ease}
 .card:hover,.pkg-card:hover{border-color:rgba(239,35,60,.45)}
 .notice,.toast{background:var(--glass-bg),var(--glass);box-shadow:inset 0 1px rgba(255,255,255,.10),var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);backdrop-filter:blur(var(--glass-blur)) saturate(150%)}
+/* GL10 step 4 — late overrides: keep the icon button dark on the always-dark header, and let the language button and tabs follow the glass tokens in both themes. */
+.icon-btn{background:linear-gradient(135deg,rgba(255,255,255,.095),rgba(255,255,255,.018) 60%),rgba(29,31,40,.68);border-color:rgba(255,255,255,.17)}
+.lang-btn{background:var(--glass-bg),var(--glass);border-color:var(--glass-line);color:var(--body-text);-webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%)}
+.product-tabs [role="tab"]{border-color:var(--glass-line);background:var(--glass-bg),var(--glass);color:var(--body-text)}
+.product-tabs [role="tab"][aria-selected="true"]{border-color:#ed101d;background:#ed101d;color:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card,.ghost,.icon-btn,.lang-btn,.theme-picker select,.product-tabs [role="tab"],.v2-glass,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.notice,.toast{background:var(--card)}}
