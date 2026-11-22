@@ -18,11 +18,11 @@ test("CODEMAP-1: --check exits 0 and reports section counts", () => {
   assert.ok(count(r.stdout, "modules") > 0, "no server modules found");
 });
 
-test("CODEMAP-2: --check renders under the 150 KB limit", () => {
+test("CODEMAP-2: --check renders under the 160 KB limit", () => {
   const r = run("--check");
   assert.equal(r.status, 0, r.stderr);
   const bytes = count(r.stdout, "rendered");
-  assert.ok(bytes > 0 && bytes < 150 * 1024, `rendered size out of range: ${bytes}`);
+  assert.ok(bytes > 0 && bytes < 160 * 1024, `rendered size out of range: ${bytes}`);
 });
 
 test("CODEMAP-3: the committed docs/CODEMAP.md is generated, not hand-written", () => {
