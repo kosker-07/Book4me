@@ -2406,6 +2406,33 @@ function editor(
   };
   return card(title, form);
 }
+function interventionRightsEditor(path, rights) {
+  const form = el("form");
+  const toggles = ["takeover", "price_correction", "penalty_waiver", "supplier_change"].map(action => {
+    const input = el("input", { type: "checkbox", name: action, checked: rights[action] });
+    form.append(el("label", { cls: "intervention-right" }, [input, node("span", t("intervention." + action))]));
+    return input;
+  });
+  const save = el("button", { text: t("intervention.save"), type: "submit", cls: "primary" });
+  form.append(save);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    save.disabled = true;
+    try {
+      await api(path, {
+        method: "PUT",
+        body: Object.fromEntries(toggles.map(input => [input.name, input.checked])),
+      });
+      if (form.isConnected) message(t("intervention.saved"));
+    } catch (error) {
+      if (form.isConnected) fail(error);
+    } finally {
+      save.disabled = false;
+    }
+  };
+  return card(t("intervention.title"), form);
+}
+
 const numKeys =
   (...keys) =>
   (raw) => {
@@ -3391,7 +3418,7 @@ async function agencies() {
       tr.append(node("td", x));
     tr.append(
       el("td", {}, [
-        btn("Düzenle", () => {
+        btn("Düzenle", async () => {
           clear();
           view().append(
             editor(
@@ -3413,6 +3440,17 @@ async function agencies() {
               (raw) => ({ active: raw.active === "true" }),
             ),
           );
+          if (session.user.role === "system_admin" &&
+              ["system_admin", "back_office"].includes(u.role)) {
+            const detail = view().firstElementChild;
+            const path = "/api/operator/users/" + encodeURIComponent(u.id) + "/intervention-rights";
+            try {
+              const rights = await api(path);
+              if (detail.isConnected) view().append(interventionRightsEditor(path, rights));
+            } catch (error) {
+              if (detail.isConnected) fail(error);
+            }
+          }
         }),
       ]),
     );
