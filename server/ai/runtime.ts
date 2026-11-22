@@ -16,7 +16,7 @@ export interface RunStore {
   audit(entry: { runId: string; agentId: string; tenantId: string | null; action: string; detail: Record<string, unknown> }): Promise<void>;
   enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
 }
-export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit";
+export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded";
 export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[] }
 
 export const MAX_STEPS = 8;
@@ -42,9 +42,10 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
       // Re-read today's total (it includes other runs of this agent) and stop before any tool runs once it is spent.
       used = await store.tokensUsedToday(agent.id);
       text = reply.content.filter((b): b is Extract<Block, { type: "text" }> => b.type === "text").map(b => b.text).join("\n");
+      // The spend this call accrued can exhaust the budget; stop before reporting a clean finish.
+      if (used >= agent.dailyTokenBudget) return end("budget_exceeded", text);
       const calls = reply.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
       if (!calls.length) return end("done", text);
-      if (used >= agent.dailyTokenBudget) return end("budget_exceeded", text);
       messages.push({ role: "assistant", content: reply.content });
       const results: Block[] = [];
       for (const call of calls) {

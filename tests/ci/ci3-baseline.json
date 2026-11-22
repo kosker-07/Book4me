@@ -1439,6 +1439,23 @@
  ]
 },
 {
+ "id": "M94",
+ "what": "The cancel-quote scope drops the agency filter for a sub agency: a foreign tenant reads another agency's cancellation fee instead of 404",
+ "expect": [
+  "S4.10 cancel-quote is tenant scoped: another agency gets 404, never the fee"
+ ],
+ "tests": [
+  "tests/server/cancel-penalty.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/cancel-penalty-routes.ts",
+   "return { sql: \"b.agency_id = $2\", params: [auth.agencyId] as unknown[] };",
+   "return { sql: \"true\", params: [auth.agencyId] as unknown[] };"
+  ]
+ ]
+},
+{
  "id": "M95",
  "what": "Query-log read loses its operator-only guard: a DMC or sub-agency token reads the system-wide search log",
  "expect": [
@@ -1538,6 +1555,25 @@
    "server/suppliers/circuit-breaker.ts",
    "    if (failures >= failureThreshold) {",
    "    if (failures >= failureThreshold && false) {"
+  ]
+ ]
+},
+{
+ "id": "M115",
+ "what": "Platform budget gate ignored: a run past the token ceiling or EUR cap still calls the model",
+ "expect": [
+  "GL5-1",
+  "GL5-1b",
+  "GL5-5"
+ ],
+ "tests": [
+  "tests/server/gl5-ai-budget-caps.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/runner.ts",
+   "  if (budget.halted) {",
+   "  if (false && budget.halted) {"
   ]
  ]
 }
