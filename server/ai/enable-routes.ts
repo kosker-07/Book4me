@@ -16,6 +16,16 @@ const h = (work: (req: AuthedRequest, res: any) => Promise<unknown>) =>
     try { await work(req, res); } catch (error) { next(error); }
   };
 
+// Cross-tenant callers get 404 (they must not learn that a platform user exists); a platform
+// non-admin gets 403. S1-172: only the operator admin enables the assistant.
+const platformOnly = (req: AuthedRequest, res: any, next: any) => {
+  if (!req.auth) return res.status(403).json({ error: "FORBIDDEN" });
+  if (req.auth.role === "system_admin") return next();
+  if (req.auth.role === "master_agency" || req.auth.role === "sub_agency")
+    return res.status(404).json({ error: "NOT_FOUND" });
+  return res.status(403).json({ error: "FORBIDDEN" });
+};
+
 const badInput = (fields?: Record<string, string>) =>
   Object.assign(new Error("INVALID_INPUT"), { status: 400, extra: fields ? { fields } : undefined });
 
@@ -79,25 +89,25 @@ const dmcSettingsBody = (body: any): DmcAssistantPatch => {
 };
 
 // ---- operator ---------------------------------------------------------------------------------
-assistantEnableRouter.get("/api/ai/assistant/users", authenticate, roles("system_admin"), h(async (_req, res) => {
+assistantEnableRouter.get("/api/ai/assistant/users", authenticate, platformOnly, h(async (_req, res) => {
   res.json({ items: await listPlatformAssistantUsers(pool) });
 }));
 
-assistantEnableRouter.put("/api/ai/assistant/users/:id", authenticate, roles("system_admin"), h(async (req, res) => {
+assistantEnableRouter.put("/api/ai/assistant/users/:id", authenticate, platformOnly, h(async (req, res) => {
   const userId = uuidOr404(req);
   const input = enableBody(req.body);
   const row = await setPlatformUserAssistant(userId, input, req.auth!.sub);
   res.json({ id: row.user_id, enabled: row.enabled, scope: row.scope });
 }));
 
-assistantEnableRouter.get("/api/ai/agencies/:id/assistant", authenticate, roles("system_admin"), h(async (req, res) => {
+assistantEnableRouter.get("/api/ai/agencies/:id/assistant", authenticate, platformOnly, h(async (req, res) => {
   const agencyId = uuidOr404(req);
   const agency = (await pool.query("SELECT 1 FROM agencies WHERE id = $1 AND type = 'master'", [agencyId])).rows[0];
   if (!agency) throw Object.assign(new Error("NOT_FOUND"), { status: 404 });
   res.json(await loadDmcAssistantSettings(pool, agencyId));
 }));
 
-assistantEnableRouter.put("/api/ai/agencies/:id/assistant", authenticate, roles("system_admin"), h(async (req, res) => {
+assistantEnableRouter.put("/api/ai/agencies/:id/assistant", authenticate, platformOnly, h(async (req, res) => {
   const agencyId = uuidOr404(req);
   res.json(await setDmcAssistantSettings(agencyId, dmcSettingsBody(req.body), req.auth!.sub));
 }));
