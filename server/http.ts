@@ -70,7 +70,8 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
     return { status: 403, error: "CSRF_CHECK_FAILED" };
   const result = await pool.query(
     `SELECT u.id, u.role, u.agency_id, u.active, u.token_version, u.force_password_change,
-            a.active AS agency_active, a.type AS agency_type, o.panel_open AS onboarding_panel_open,
+            a.active AS agency_active, a.type AS agency_type, a.suspended_at AS agency_suspended_at,
+            o.panel_open AS onboarding_panel_open,
             p.active AS parent_agency_active, po.panel_open AS parent_panel_open,
             ctr.in_term AS contract_in_term
        FROM users u LEFT JOIN agencies a ON a.id = u.agency_id
@@ -82,14 +83,17 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
       WHERE u.id = $1`, [claims.sub]);
   const user = result.rows[0];
   // A suspended DMC answers SUSPENDED before the token check: the suspend route bumps token_version, and
-  // the user must learn why the session ended (S1-046). A deactivated user stays a generic revocation.
+  // the user must learn why the session ended (S1-046). Only the explicit suspend flag on the user's own
+  // agency says SUSPENDED; a plain deactivation stays a generic revocation (D2). A child of a suspended
+  // parent is gated by the parent's active flag (S1-044 G4), since that gate is read-side only.
   if (user && user.active && user.role === claims.role && user.agency_id === claims.agencyId
-      && ((user.agency_id && !user.agency_active) || (user.agency_type === "sub" && user.parent_agency_active === false))) {
+      && ((user.agency_id && user.agency_suspended_at != null)
+        || (user.agency_type === "sub" && user.parent_agency_active === false))) {
     if (!bearer) clearSessionCookie(req, res);
     return { status: 403, error: "SUSPENDED" };
   }
   if (!user || !user.active || user.role !== claims.role || user.agency_id !== claims.agencyId
-      || user.token_version !== (claims.ver ?? 0)) {
+      || (user.agency_id && !user.agency_active) || user.token_version !== (claims.ver ?? 0)) {
     if (!bearer) clearSessionCookie(req, res);
     return { status: 401, error: "SESSION_REVOKED" };
   }
