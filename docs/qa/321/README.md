@@ -33,12 +33,14 @@ Role parity was checked with seeded `system_admin`, `master_agency` (DMC, full p
 | 5 | AR mobile drawer side | FAIL (polish) — opens from the LEFT under `dir=rtl` |
 | 6 | Sidebar overflow / overlap | PASS — `scrollWidth == clientWidth`, zero overlapping items |
 | 7 | Accessibility labels | FAIL — hardcoded Turkish `aria-label`s in `web/index.html` |
-| 8 | Hotelbeds test toggle for DMC | FAIL — `canSearchHotelbeds` is `system_admin` only (`web/app.js:1962`) |
-| 9 | Hotelbeds test toggle for back_office | FAIL — same gate |
-| 10 | DMC vs operator menu parity | PARTIAL — DMC 8 groups vs operator 12; 6 overlap |
-| 11 | Integrations / test-booking entry | FAIL — operator `back_office` gets no Integrations item; DMC cannot reach it |
-| 12 | Dead links | PASS — no dead links observed |
-| 13 | TEST badge visible where exposed | PASS for `system_admin` — "Show Hotelbeds test results" + "TEST ENVIRONMENT" |
+| 8 | DMC / sub-agency must NOT see Hotelbeds (S4.14: operator-only) | PASS — `canSearchHotelbeds` is `system_admin` only (`web/app.js:1962`); DMC sees no toggle and no Integrations entry. Correct for DMC. |
+| 9 | Hotelbeds entry for the back_office operator | FAIL — same `system_admin` gate hides the test toggle, and `navAdmin()` gives `back_office` no Integrations item. The operator role cannot reach S4.14 at all. |
+| 10 | DMC vs operator menu parity | INFO — DMC 8 groups vs operator 12; 6 overlap. Differences follow the S1.2 tables (DMC: My Products, My Sub-agencies; operator: Distribution & Pricing, Commercial, Flight, Integrations, HR). |
+| 11 | Operator Integrations surface (system_admin) | PASS — "Add Hotelbeds", "Open Hotelbeds test bookings", "Make test booking", "TEST ENVIRONMENT" all render |
+| 12 | Hotelbeds result texts in 4 languages | PASS (static) — `hotelbeds.*` has 47 keys in all four dictionaries; `equalKeys() === true`; 0 missing, 0 identical-to-EN in TR/AR/RU |
+| 13 | Live connection test + test booking + cancel | **BLOCKED** — needs Hotelbeds TEST credentials; none available in this environment |
+| 14 | Dead links | PASS — no dead links observed |
+| 15 | TEST badge visible where exposed | PASS for `system_admin` — "Show Hotelbeds test results" + "TEST ENVIRONMENT" |
 
 Turkish leaks: `Görünüm`, `Sistem yöneticisi`, `Çıkış`, `Şirket bilgileri`,
 `Platform markası · Yakında`, `Pazar yeri dağıtımı`, `Transfer · Yakında`, `Tur · Yakında`.
@@ -57,6 +59,7 @@ Root cause for rows 2-3: `web/i18n.js` defines `nav.*` keys but no `department.*
 | `screens/ru-desktop-sidebar.png` | RU: only first label localized |
 | `screens/*-mobile-drawer.png` | Mobile drawer per locale; AR opens left |
 | `screens/en-desktop-search-hotelbeds.png` | system_admin sees the Hotelbeds test toggle |
+| `screens/en-desktop-integrations.png` | operator Integrations page: Add Hotelbeds, Make test booking, TEST ENVIRONMENT |
 | `screens/dmc-search.png`, `dmc-search2.png` | DMC search page: no test toggle |
 | `screens/backoffice-search.png` | back_office: no test toggle |
 | `screens/sub-search.png` | sub_agency search page |
@@ -70,8 +73,8 @@ Root cause for rows 2-3: `web/i18n.js` defines `nav.*` keys but no `department.*
 2. Replace hardcoded `adminNav()` labels with `nav.<route>` keys; add the missing
    `nav.platform-settings`, `nav.query-log`, `nav.distribution`, `nav.dmc-subagencies`,
    `nav.dmc-approvals`, `nav.ai-center`.
-3. Widen `canSearchHotelbeds` to `["system_admin","back_office","master_agency"]` or a
-   permission flag; keep the TEST badge mandatory.
+3. Widen `canSearchHotelbeds` to include `back_office` (keep `master_agency` excluded — S4.14 is
+   operator-only); keep the TEST badge mandatory.
 4. Add Integrations to `back_office` navigation.
 5. Localize static `aria-label`s in `web/index.html`; add a regression test that no
    `[çğıöşüÇĞİÖŞÜ]` appears in EN/AR/RU DOM text.
