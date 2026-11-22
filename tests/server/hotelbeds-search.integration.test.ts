@@ -517,3 +517,33 @@ test("S4-016-23 rooms > 1: guests are sent per room from roomOccupancies, never 
   assert.deepEqual((occupancies[1].paxes ?? []).filter((pax: any) => pax.type === "CH"), [{ type: "CH", age: 4 }],
     "the second room keeps its child and age: " + JSON.stringify(occupancies[1]));
 });
+
+// S4-002 (#319): the breaker is per process, so this case resets it before and after itself.
+test("S4-002 an open circuit skips the supplier instantly: own results stay 200, Hotelbeds is not called", { skip }, async () => {
+  const { hotelbedsBreaker } = await import("../../server/suppliers/hotelbeds/search") as any;
+  hotelbedsBreaker.reset();
+  const calls = installMock(async () => { throw new HotelbedsError("UNAVAILABLE", "availability", "HTTP 503"); });
+  try {
+    const baseline = await request("POST", PATH, operator, searchBody({ agencyId: scopeId() }));
+    assert.equal(baseline.status, 200, baseline.raw);
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const failed = await request("POST", PATH, operator, searchBody({ agencyId: scopeId(), supplier_test: "hotelbeds" }));
+      assert.equal(failed.status, 200, failed.raw);
+    }
+    assert.equal(calls.length, 5, "the default threshold is five supplier attempts");
+    assert.equal(hotelbedsBreaker.state(), "open", "five consecutive failures open the breaker");
+
+    const started = Date.now();
+    const r = await request("POST", PATH, operator, searchBody({ agencyId: scopeId(), supplier_test: "hotelbeds" }));
+    const elapsed = Date.now() - started;
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(calls.length, 5, "an open breaker never calls the supplier");
+    assert.ok(elapsed < 1_500, "an open circuit answers instantly, took " + elapsed + " ms");
+    assert.deepEqual(bareResults(r.body), bareResults(baseline.body), "own results are unchanged while the supplier is open");
+    assert.equal(supplierOffers(r.body).length, 0, "the skipped supplier adds no rows");
+    assert.ok(!/hotelbeds|HTTP 503|UNAVAILABLE/i.test(r.raw), "no supplier internals leak into the answer");
+  } finally {
+    hotelbedsBreaker.reset();
+  }
+});
