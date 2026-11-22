@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/app.ts",
-      "\n        AND NOT EXISTS (SELECT 1 FROM supplier_hotels sh WHERE sh.hotel_id = h.id AND sh.status = 'pending')",
+      "\n        AND NOT EXISTS (SELECT 1 FROM supplier_hotels sh WHERE sh.hotel_id = h.id AND sh.status IN ('pending', 'frozen'))",
       ""
     ]
   ]
