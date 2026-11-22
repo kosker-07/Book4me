@@ -10,7 +10,7 @@ import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword
 import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
-import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
+import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateResidenceCountry, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
@@ -416,8 +416,9 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const errors: FieldErrors = {};
     const stay = validateStay(req.body, errors);
     const nat = validateNationalities(req.body?.nationalities, stay ? stay.adults + stay.children : 0, errors);
+    validateResidenceCountry(req.body?.residenceCountry, errors);
     if (nat.missing) return res.status(400).json({ error: "NATIONALITY_REQUIRED" });
-    if (!stay || !nat.nationalities) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
+    if (!stay || !nat.nationalities || errors.residenceCountry) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
     const nationalities = nat.nationalities;
     // S4-016: only the platform operator may search someone else's inventory and add supplier TEST offers.
     const operator = req.auth!.role === "system_admin";
@@ -775,6 +776,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   const guest = validateGuest(req.body, errors);
   const occupancy = validateOccupancy(req.body?.guest, errors, "guest.");
   const otherGuests = occupancy ? validateOtherGuests(req.body?.otherGuests, occupancy, errors) : null;
+  const residenceCountry = validateResidenceCountry(req.body?.residenceCountry, errors);
   if (!req.body?.quoteId) errors.quoteId = "REQUIRED";
   if (req.body?.draft !== undefined && typeof req.body.draft !== "boolean") errors.draft = "BOOLEAN";
   if (!guest || !occupancy || !otherGuests || Object.keys(errors).length) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
@@ -799,7 +801,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   if (nationalities.join(",") !== [...q.nationalities].sort().join(","))
     return res.status(409).json({ error: "QUOTE_NATIONALITY_MISMATCH" });
 
-  const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft })).digest("hex");
+  const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft, residenceCountry })).digest("hex");
   try {
     const result = await withTransaction(async client => {
       // Claim the idempotency key first. A concurrent request with the same key waits on the unique
@@ -846,10 +848,10 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       const quotedTotal = formatMinor(q.totalMinor, q.minorUnits);
       await client.query(
         `INSERT INTO bookings(id, booking_no, agency_id, hotel_id, rate_plan_id, check_in, check_out, room_count, total, quoted_total, currency, status,
-                              submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, guest_nationality, adults, children, child_ages, operation_note, room_occupancies)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb)`,
+                              submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, guest_nationality, adults, children, child_ages, operation_note, room_occupancies, residence_country)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22)`,
         [bookingId, bookingNo, agencyId, sale.hotelId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, quotedTotal, q.currency, status,
-         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies)]);
+         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies), residenceCountry]);
       if (!asDraft && !awaitingApproval) await reserveNights(client, bookingId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.totalMinor, q.roomOccupancies);
       else if ((await currentTotalMinor(client, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.roomOccupancies)) !== q.totalMinor) throw httpError(409, "PRICE_CHANGED");
       const guests = [{ firstName: guest.firstName, lastName: guest.lastName, type: "adult", age: null as number | null, nationality: guest.nationality, isLead: true },
@@ -1001,7 +1003,7 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
   const b = (await pool.query(
     `SELECT b.id, b.booking_no, b.status, b.agency_id, a.name AS agency_name, a.document_language AS document_language,
             b.hotel_id, b.rate_plan_id, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency,
-            b.guest_first_name, b.guest_last_name, b.guest_email, b.guest_phone, b.guest_nationality,
+            b.guest_first_name, b.guest_last_name, b.guest_email, b.guest_phone, b.guest_nationality, b.residence_country,
             b.adults, b.children, b.child_ages, b.room_occupancies, b.operation_note, b.created_at, b.updated_at,
             (SELECT sb.client_reference FROM supplier_bookings sb WHERE sb.booking_id = b.id ORDER BY sb.created_at LIMIT 1) AS client_reference,
             (SELECT sb.customer_ref FROM supplier_bookings sb WHERE sb.booking_id = b.id ORDER BY sb.created_at LIMIT 1) AS customer_ref,

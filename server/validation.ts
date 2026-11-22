@@ -110,6 +110,15 @@ export function validateNationalities(value: unknown, _guests: number, errors: F
   return { nationalities: [code], missing: false };
 }
 
+/** S1-210 residence country (ISO 3166-1 alpha-2), optional and never used for pricing eligibility.
+ *  Returns the normalised code, or null when absent or invalid (invalid sets the field error). */
+export function validateResidenceCountry(value: unknown, errors: FieldErrors): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  const code = typeof value === "string" ? value.trim().toUpperCase() : "";
+  if (!isCountryCode(code)) { errors.residenceCountry = "INVALID_COUNTRY_CODE"; return null; }
+  return code;
+}
+
 export interface OtherGuest { firstName: string; lastName: string; type: "adult" | "child"; age: number | null; nationality: string }
 
 /** All guests except the lead guest: (adults - 1) adults and one child per age in childAges, each with a name
