@@ -12,8 +12,8 @@ export default {
   "edits": [
     [
       "server/fx.ts",
-      "  for (const r of overrides) {",
-      "  for (const r of [] as typeof overrides) {"
+      "       FROM fx_rate_overrides WHERE valid_until > now()",
+      "       FROM fx_rate_overrides WHERE false"
     ]
   ]
 };
