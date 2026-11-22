@@ -46,24 +46,25 @@ export async function loadCachedFreshRates(db: { query: PoolClient["query"] }): 
 }
 
 export async function loadFreshRates(db: { query: PoolClient["query"] }): Promise<Map<string, FxRate>> {
+  // Automatic and pinned rates come back in one round trip: a search refresh must stay a single query.
   const rows = (await db.query(
-    `SELECT currency, eur_per_unit::text AS eur_per_unit, history_id, source, valid_at
-       FROM fx_rates WHERE valid_at > now() - make_interval(hours => $1::int) AND valid_at <= now() + interval '5 minutes'`,
+    `SELECT currency, eur_per_unit::text AS eur_per_unit, history_id, source, valid_at, override_until FROM (
+       SELECT currency, eur_per_unit, history_id, source, valid_at, NULL::timestamptz AS override_until
+         FROM fx_rates WHERE valid_at > now() - make_interval(hours => $1::int) AND valid_at <= now() + interval '5 minutes'
+       UNION ALL
+       -- A pin wins over the automatic rate while it is unexpired, even if the automatic rate is stale or missing.
+       -- It references no fx_rate_history row, so a quote priced by a pin carries historyId null.
+       SELECT currency, eur_per_unit, NULL::bigint, 'manual_override', valid_until, valid_until
+         FROM fx_rate_overrides WHERE valid_until > now()
+     ) AS r ORDER BY override_until NULLS FIRST`,
     [Math.ceil(fxMaxAgeHours())])).rows;
   const m = new Map<string, FxRate>([["EUR", EUR_RATE]]);
   for (const r of rows) {
-    const code = String(r.currency).trim();
-    m.set(code, { currency: code, eurPerUnit: r.eur_per_unit, historyId: r.history_id === null ? null : Number(r.history_id),
-                  source: r.source, validAt: new Date(r.valid_at).toISOString() });
-  }
-  // A pin wins over the automatic rate while it is unexpired, even if the automatic rate is stale or missing.
-  // It references no fx_rate_history row, so a quote priced by a pin carries historyId null.
-  const overrides = (await db.query(
-    `SELECT currency, eur_per_unit::text AS eur_per_unit, valid_until FROM fx_rate_overrides WHERE valid_until > now()`)).rows;
-  for (const r of overrides) {
-    const code = String(r.currency).trim(), until = new Date(r.valid_until).toISOString();
-    m.set(code, { currency: code, eurPerUnit: r.eur_per_unit, historyId: null, source: "manual_override",
-                  validAt: until, overrideUntil: until });
+    const code = String(r.currency).trim(), until = r.override_until ? new Date(r.override_until).toISOString() : null;
+    m.set(code, until
+      ? { currency: code, eurPerUnit: r.eur_per_unit, historyId: null, source: r.source, validAt: until, overrideUntil: until }
+      : { currency: code, eurPerUnit: r.eur_per_unit, historyId: r.history_id === null ? null : Number(r.history_id),
+          source: r.source, validAt: new Date(r.valid_at).toISOString() });
   }
   return m;
 }
