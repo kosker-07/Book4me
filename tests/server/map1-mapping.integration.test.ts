@@ -60,7 +60,8 @@ async function world() {
     [uid, "map1-admin@test.local", hashPassword("integration-password-1")]);
   const token = issueSession({ sub: uid, role: "system_admin", agencyId: null, ver: 0 }, process.env.SESSION_SECRET!);
   const r = await request("POST", "/api/admin/distribution-rules", token,
-    { sellerAgencyId: a, buyerAgencyId: sub, effect: "allow", platformMarginPercent: 0 });
+    // Distribution rules target master DMCs; the sub agency inherits its parent's rules.
+    { sellerAgencyId: a, buyerAgencyId: b, effect: "allow", platformMarginPercent: 0 });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   return { a, sub, token };
 }

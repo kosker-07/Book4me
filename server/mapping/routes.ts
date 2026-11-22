@@ -1,0 +1,44 @@
+// S4-011c/S4-013: operator review queue for supplier hotel mappings.
+// Non-operators get the same 404 as an unknown URL: these endpoints do not exist for them.
+import { Router } from "express";
+import { pool, withTransaction } from "../db";
+import { audit, authenticate, httpError, type AuthedRequest } from "../http";
+import { h } from "../admin-routes";
+import { approveMapping, listPendingMappings, rejectMapping } from "./service";
+
+export const mappingRouter = Router();
+
+const operatorOnly = (req: unknown): string => {
+  const auth = (req as AuthedRequest).auth!;
+  if (auth.role !== "system_admin") throw httpError(404, "NOT_FOUND");
+  return auth.sub;
+};
+
+mappingRouter.get("/api/operator/mappings/pending", authenticate, h(async (req, res) => {
+  operatorOnly(req);
+  const limit = Number(req.query.limit ?? 100);
+  res.json({ items: await listPendingMappings(pool, Number.isFinite(limit) ? limit : 100) });
+}));
+
+mappingRouter.post("/api/operator/mappings/:id/approve", authenticate, h(async (req, res) => {
+  const actorId = operatorOnly(req);
+  res.json(await decide(String(req.params.id), actorId, "matched", null));
+}));
+
+mappingRouter.post("/api/operator/mappings/:id/reject", authenticate, h(async (req, res) => {
+  const actorId = operatorOnly(req);
+  const note = typeof req.body?.note === "string" ? req.body.note.slice(0, 500) : null;
+  res.json(await decide(String(req.params.id), actorId, "rejected", note));
+}));
+
+const decide = async (id: string, actorId: string, status: "matched" | "rejected", note: string | null) =>
+  withTransaction(async (db) => {
+    const result = status === "matched"
+      ? await approveMapping(db, id, actorId)
+      : await rejectMapping(db, id, actorId, note);
+    // Unknown id and already-decided rows both look the same to the caller.
+    if (!result) throw httpError(409, "MAPPING_NOT_PENDING");
+    await audit(db, actorId, null, `mapping.${status === "matched" ? "approved" : "rejected"}`,
+      "supplier_hotel", id, { after: result });
+    return result;
+  });
