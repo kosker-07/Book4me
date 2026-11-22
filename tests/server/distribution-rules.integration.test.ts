@@ -284,7 +284,7 @@ test("D7 an inactive buyer DMC or seller DMC gets nothing through a rule", { ski
   await pool.query("UPDATE agencies SET active = false WHERE id = $1", [w.dmc.c]);
   // S1-044 G4: a suspended parent refuses its child outright instead of returning an empty result.
   const suspendedParent = await search(w.t.subC);
-  assert.deepEqual([suspendedParent.status, suspendedParent.body.error], [403, "PARENT_SUSPENDED"], "sub-agency of an inactive DMC");
+  assert.deepEqual([suspendedParent.status, suspendedParent.body.error], [403, "SUSPENDED"], "sub-agency of an inactive DMC");
   assert.equal((await hotelsSeen(w.t.subB)).size, 2);
   await pool.query("UPDATE agencies SET active = false WHERE id = $1", [w.dmc.a]);
   assert.equal((await hotelsSeen(w.t.subB)).size, 0, "inactive seller DMC");

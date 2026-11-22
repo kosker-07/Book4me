@@ -109,11 +109,11 @@ test("S1-044e a suspended parent refuses the child's live session and its login"
 
   const live = await req("/api/agency/hotels", childUser);
   assert.equal(live.status, 403);
-  assert.equal(live.body.error, "PARENT_SUSPENDED");
+  assert.equal(live.body.error, "SUSPENDED");
 
   const blocked = await login(childEmail);
-  assert.equal(blocked.status, 401, JSON.stringify(blocked.body));
-  assert.equal(blocked.body.error, "INVALID_CREDENTIALS");
+  assert.equal(blocked.status, 403, JSON.stringify(blocked.body));
+  assert.equal(blocked.body.error, "SUSPENDED");
 });
 
 test("S1-044f a reparented child follows the new parent's gates", { skip }, async () => {

@@ -81,8 +81,15 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
                             FROM dmc_contracts c WHERE c.agency_id = u.agency_id) ctr ON true
       WHERE u.id = $1`, [claims.sub]);
   const user = result.rows[0];
+  // A suspended DMC answers SUSPENDED before the token check: the suspend route bumps token_version, and
+  // the user must learn why the session ended (S1-046). A deactivated user stays a generic revocation.
+  if (user && user.active && user.role === claims.role && user.agency_id === claims.agencyId
+      && ((user.agency_id && !user.agency_active) || (user.agency_type === "sub" && user.parent_agency_active === false))) {
+    if (!bearer) clearSessionCookie(req, res);
+    return { status: 403, error: "SUSPENDED" };
+  }
   if (!user || !user.active || user.role !== claims.role || user.agency_id !== claims.agencyId
-      || (user.agency_id && !user.agency_active) || user.token_version !== (claims.ver ?? 0)) {
+      || user.token_version !== (claims.ver ?? 0)) {
     if (!bearer) clearSessionCookie(req, res);
     return { status: 401, error: "SESSION_REVOKED" };
   }
@@ -121,7 +128,7 @@ export const authenticate = async (req: AuthedRequest, res: Response, next: Next
     // logout stay reachable, exactly as for a closed own panel.
     const gateExempt = !req.auth!.agencyId || req.auth!.role === "system_admin"
       || req.path.startsWith("/api/operator/") || req.path === "/api/auth/change-password" || req.path === "/api/auth/logout";
-    if (!gateExempt && session.parentSuspended) return res.status(403).json({ error: "PARENT_SUSPENDED" });
+    if (!gateExempt && session.parentSuspended) return res.status(403).json({ error: "SUSPENDED" });
     // S1-044 / G3: once a DMC has a contract, today must fall inside one of its windows. The window wins
     // over the version, so an expired v1 does not close a DMC whose v2 covers today (or vice versa).
     const ownOnboarding = !!req.auth!.agencyId

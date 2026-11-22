@@ -4,6 +4,7 @@
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import http from "node:http";
 import { Pool } from "pg";
 import { issueSession, hashPassword } from "../../server/security";
 
@@ -16,7 +17,7 @@ process.env.MAIL_WORKER = "off";
 
 const PASSWORD = "suspended-dmc-secret-1";
 
-let db: Pool, server: any, base: string, enqueueMail: any;
+let db: Pool, server: any, base: string, enqueueMail: any, processOutbox: any;
 let admin: string, dmc: string, sub: string;
 let dmcId: string, subId: string, dmcEmail: string, subEmail: string;
 
@@ -46,13 +47,22 @@ const openPanel = async (id: string) =>
 
 const suspend = (reason = "unpaid invoice") => call(`/api/admin/agencies/${dmcId}/suspend`, admin, "POST", { reason });
 const resume = () => call(`/api/admin/agencies/${dmcId}/resume`, admin, "POST");
-const page = (host: string, path = "/app/") => call(path, null, "GET", undefined, { host });
+// fetch/undici overwrites the Host header, so drive the tenant-host cases over raw http.
+const page = (host: string, path = "/app/") => new Promise<any>((resolve, reject) => {
+  const u = new URL(base + path);
+  const req = http.request({ host: u.hostname, port: Number(u.port), path, method: "GET", headers: { host } }, (res) => {
+    let raw = ""; res.setEncoding("utf8");
+    res.on("data", (d) => { raw += d; });
+    res.on("end", () => resolve({ status: res.statusCode, type: String(res.headers["content-type"] || ""), body: raw, raw }));
+  });
+  req.on("error", reject); req.end();
+});
 const mail = { subject: "s", html: "<p>h</p>", text: "t" };
 
 before(async () => {
   if (skip) return;
   db = new Pool({ connectionString: url });
-  ({ enqueueMail } = await import("../../server/mail/outbox"));
+  ({ enqueueMail, processOutbox } = await import("../../server/mail/outbox"));
   const { default: app } = await import("../../server/app");
   server = app.listen(0);
   base = "http://127.0.0.1:" + server.address().port;
@@ -142,6 +152,9 @@ test("S1-064b outgoing mail from a suspended DMC stops and resumes with the DMC"
     apiKey: "re_dmc_secret_key", fromAddress: "res@acme.example", fromName: "Acme", verifiedDomain: "acme.example", active: true,
   });
   assert.equal(settings.status, 200, JSON.stringify(settings.body));
+  let sent = 0;
+  const deps = { db, providerFor: () => ({ send: async () => { sent++; return { id: "provider-" + sent }; } }) };
+
   const before = await enqueueMail(db, { tenantId: dmcId, kind: "booking", to: "g@x.co", mail });
   assert.equal(before.status, "queued");
 
@@ -151,9 +164,16 @@ test("S1-064b outgoing mail from a suspended DMC stops and resumes with the DMC"
   assert.equal(blocked.status, "failed");
   assert.equal((await db.query("SELECT last_error FROM email_outbox WHERE id=$1", [blocked.id])).rows[0].last_error, "TENANT_SUSPENDED");
 
+  // Mail queued before the suspension waits; the worker does not deliver it while the DMC is suspended.
+  assert.equal((await processOutbox(deps, 10)).sent, 0);
+  assert.equal(sent, 0);
+  assert.equal((await db.query("SELECT status FROM email_outbox WHERE id=$1", [before.id])).rows[0].status, "queued");
+
   assert.equal((await resume()).status, 200);
   const after = await enqueueMail(db, { tenantId: dmcId, kind: "booking", to: "g@x.co", mail });
   assert.equal(after.status, "queued");
+  assert.equal((await processOutbox(deps, 10)).sent, 2);
+  assert.equal(sent, 2);
 });
 
 test("S1-046g suspend and resume are operator-only and leave one audit row each", { skip }, async () => {
