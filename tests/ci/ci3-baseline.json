@@ -1524,6 +1524,24 @@
  ]
 },
 {
+ "id": "M92",
+ "what": "The supplier circuit breaker never opens: consecutive failures keep calling Hotelbeds and the search pays the supplier timeout every time",
+ "expect": [
+  "S4-002"
+ ],
+ "tests": [
+  "tests/server/supplier-circuit-breaker.test.ts",
+  "tests/server/hotelbeds-search.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/suppliers/circuit-breaker.ts",
+   "    if (failures >= failureThreshold) {",
+   "    if (failures >= failureThreshold && false) {"
+  ]
+ ]
+},
+{
  "id": "M115",
  "what": "Platform budget gate ignored: a run past the token ceiling or EUR cap still calls the model",
  "expect": [
