@@ -12,8 +12,8 @@ export default {
   "edits": [
     [
       "server/pricing.ts",
-      "  return nightlySellMinor(netMinor, { type: \"percent\", value: String(milli / 1000) }, digits) - netMinor;",
-      "  return nightlySellMinor(netMinor, { type: \"percent\", value: \"2\" }, digits) - netMinor;"
+      "export function platformFeeMinor(netMinor: number, percent: string | number, digits = 2): number {",
+      "export function platformFeeMinor(netMinor: number, percent: string | number, digits = 2): number {\n  percent = \"2\";"
     ]
   ]
 };

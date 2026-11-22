@@ -10,7 +10,7 @@
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
-import { authenticate, roles, httpError, audit } from "./http";
+import { authenticate, roles, httpError, audit, uuidParam } from "./http";
 import { h, rowJson } from "./admin-routes";
 import { hashPassword } from "./security";
 import { UUID_RE } from "./validation";
@@ -219,13 +219,18 @@ const signatureJson = (r: any) => ({
 // Concurrent saves both compute "next version" from the same rows and one loses on
 // dmc_contracts_version_unique. The codebase resolves this optimistically rather than by locking rows
 // (tests/server/rules.test.ts forbids them), so re-run the transaction: the loser now sees the
-// winner's version and takes the next one.
-async function retryOnVersionConflict<T>(work: () => Promise<T>, attempts = 5): Promise<T> {
+// winner's version and takes the next one. Retrying in lockstep makes the losers collide again, so
+// each wait is jittered; a burst of N saves may need up to N-1 retries, hence the headroom. Only the
+// unique-version race is retried — every other 409 (e.g. ALREADY_SIGNED) still surfaces at once.
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+async function retryOnVersionConflict<T>(work: () => Promise<T>, attempts = 16): Promise<T> {
   for (let i = 1; ; i++) {
     try { return await work(); }
     catch (error: any) {
-      if (error?.code === "23505" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;
-      throw error;
+      const versionRace = error?.code === "23505" && /dmc_contracts_version_unique/.test(String(error?.constraint));
+      if (!versionRace || i >= attempts) throw error;
+      await sleep(Math.random() * Math.min(40, 4 * i));
     }
   }
 }
@@ -338,6 +343,29 @@ onboardingRouter.post("/api/dmc/contracts/:version/sign", authenticate, roles("m
   }));
 
   res.status(201).json(signed);
+}));
+
+// S1.5 step 3 / S1-042g,h: the officer must be able to READ what they sign, in a language of their
+// choosing, while the panel is still closed. Scoped to the caller's own agency (never a param) and
+// read-only: reading opens nothing. A new version starts with both slots empty.
+onboardingRouter.get("/api/dmc/contracts/current", authenticate, roles("master_agency"), h(async (req, res) => {
+  const agencyId = req.auth!.agencyId;
+  if (!agencyId) throw httpError(403, "AGENCY_CONTEXT_REQUIRED");
+  const dmc = await pool.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+  if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+
+  const contractRow = (await pool.query(
+    "SELECT * FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC LIMIT 1", [agencyId])).rows[0] || null;
+  const signatures: { bed4book: Record<string, unknown> | null; dmc: Record<string, unknown> | null } =
+    { bed4book: null, dmc: null };
+  if (contractRow) {
+    const rows = (await pool.query("SELECT * FROM dmc_signatures WHERE contract_id=$1", [contractRow.id])).rows;
+    for (const row of rows) {
+      const slot: "bed4book" | "dmc" | null = row.side === "bed4book" || row.side === "dmc" ? row.side : null;
+      if (slot) signatures[slot] = { ...signatureJson(row), version: contractRow.version };
+    }
+  }
+  res.json({ contract: contractRow ? contractJson(contractRow) : null, signatures, languages: [...LANGS] });
 }));
 
 onboardingRouter.get("/api/operator/dmcs/:id/signatures", authenticate, roles("system_admin"), h(async (req, res) => {
@@ -455,6 +483,48 @@ const decideDocument = (action: "approve" | "reject") => h(async (req, res) => {
 
 onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/approve", authenticate, roles("system_admin"), decideDocument("approve"));
 onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/reject", authenticate, roles("system_admin"), decideDocument("reject"));
+
+// O5 (S1-044): the operator's admin approval is the last gate. This route is the ONLY writer of
+// `admin_approved` and `panel_open`; the panel opens only when the two signatures and the four approved
+// documents are already in place, so approving never substitutes for a missing gate.
+const gateSnapshot = (row: any) => ({
+  contract_signed_bed4book: row.contract_signed_bed4book,
+  contract_signed_dmc: row.contract_signed_dmc,
+  documents_approved: Number(row.documents_approved),
+  admin_approved: row.admin_approved,
+  panel_open: row.panel_open
+});
+
+onboardingRouter.post("/api/operator/dmcs/:id/approve", authenticate, roles("system_admin"), h(async (req, res) => {
+  const id = uuidParam(req);
+  const decision = await withTransaction(async client => {
+    const row = (await client.query(
+      "SELECT * FROM dmc_onboarding WHERE agency_id=$1", [id])).rows[0];
+    if (!row) throw httpError(404, "NOT_FOUND");
+
+    const before = gateSnapshot(row);
+    const gatesComplete = row.contract_signed_bed4book && row.contract_signed_dmc
+      && Number(row.documents_approved) === 4;
+    // The refusal is a decision too: it is audited in its own committed transaction so the record
+    // survives the 409 the caller receives.
+    if (!gatesComplete) {
+      await audit(client, req.auth!.sub, id, "dmc_onboarding.approval_refused", "agency", id,
+        { targetAgencyId: id, before, after: before });
+      return { approved: false };
+    }
+
+    // One UPDATE so `dmc_onboarding_panel_open_gate` is satisfied by the end of the statement.
+    const updated = (await client.query(
+      `UPDATE dmc_onboarding SET admin_approved=true, panel_open=true WHERE agency_id=$1 RETURNING *`, [id])).rows[0];
+    const after = gateSnapshot(updated);
+    await audit(client, req.auth!.sub, id, "dmc_onboarding.admin_approved", "agency", id,
+      { targetAgencyId: id, before, after });
+    return { approved: true, ...after, agencyId: id };
+  });
+
+  if (!decision.approved) throw httpError(409, "ONBOARDING_GATES_INCOMPLETE");
+  res.json(decision);
+}));
 
 // Read-only view of the four slots for the operator onboarding screen (U5a, S1-043r).
 // Types without a row are simply absent; the UI renders them as not uploaded.

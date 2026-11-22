@@ -6,6 +6,15 @@ export interface Message { role: "user" | "assistant"; content: string | Block[]
 export interface ModelReply { content: Block[]; stopReason: string; inputTokens: number; outputTokens: number }
 export interface ModelClient { complete(req: { model: string; system: string; messages: Message[]; tools: ToolSpec[]; maxTokens: number }): Promise<ModelReply> }
 
+/** Safe fallback when neither the operator (AI_MODEL) nor the agent row names a model. */
+export const DEFAULT_MODEL = "claude-sonnet-5-5";
+
+/** AI_MODEL from the environment wins; a blank or missing value keeps the safe default. */
+export function resolveModelId(env: Record<string, string | undefined> = process.env): string {
+  const value = typeof env.AI_MODEL === "string" ? env.AI_MODEL.trim() : "";
+  return value || DEFAULT_MODEL;
+}
+
 export class AnthropicClient implements ModelClient {
   private readonly apiKey: string;
   private readonly fetchImpl: typeof fetch;
@@ -23,4 +32,106 @@ export class AnthropicClient implements ModelClient {
     const body = await res.json() as any;
     return { content: Array.isArray(body.content) ? body.content : [], stopReason: String(body.stop_reason ?? ""), inputTokens: Number(body.usage?.input_tokens ?? 0), outputTokens: Number(body.usage?.output_tokens ?? 0) };
   }
+}
+
+// --- Provider switch ------------------------------------------------------------------------------------
+// The owner may run the assistant on Anthropic or, while the Anthropic key is pending, on DeepSeek. Both sit
+// behind ModelClient, so approvals, audit, budgets and the cost line do not care which one is active.
+export type ProviderId = "anthropic" | "deepseek";
+
+export const DEFAULT_MODELS: Record<ProviderId, string> = {
+  anthropic: DEFAULT_MODEL,
+  deepseek: "deepseek-chat",
+};
+
+export interface AiConfig { provider: ProviderId | null; apiKey: string; model: string; configured: boolean }
+
+const keyFor = (env: Record<string, string | undefined>, provider: ProviderId): string =>
+  String((provider === "anthropic" ? env.ANTHROPIC_API_KEY : env.DEEPSEEK_API_KEY) ?? "").trim();
+
+/** AI_PROVIDER pins the provider; otherwise the key that exists wins (Anthropic first); otherwise none. */
+export function aiConfig(env: Record<string, string | undefined> = process.env): AiConfig {
+  const requested = String(env.AI_PROVIDER ?? "").trim().toLowerCase();
+  let provider: ProviderId | null = null;
+  if (requested === "anthropic" || requested === "deepseek") provider = requested;
+  else if (keyFor(env, "anthropic")) provider = "anthropic";
+  else if (keyFor(env, "deepseek")) provider = "deepseek";
+  const apiKey = provider ? keyFor(env, provider) : "";
+  const model = String(env.AI_MODEL ?? "").trim() || DEFAULT_MODELS[provider ?? "anthropic"];
+  return { provider, apiKey, model, configured: provider !== null && apiKey !== "" };
+}
+
+export const isAiConfigured = (env: Record<string, string | undefined> = process.env): boolean => aiConfig(env).configured;
+
+/** No key yet: the runtime still runs, every model call fails cleanly so the UI can say "AI not configured". */
+const notConfiguredClient: ModelClient = { complete: async () => { throw new Error("AI_NOT_CONFIGURED"); } };
+
+export class DeepSeekClient implements ModelClient {
+  private readonly apiKey: string;
+  private readonly fetchImpl: typeof fetch;
+  constructor(options: { apiKey: string; fetchImpl?: typeof fetch }) {
+    if (!options.apiKey) throw new Error("AI_NOT_CONFIGURED");
+    this.apiKey = options.apiKey;
+    this.fetchImpl = options.fetchImpl ?? fetch;
+  }
+
+  async complete(req: { model: string; system: string; messages: Message[]; tools: ToolSpec[]; maxTokens: number }): Promise<ModelReply> {
+    const body: Record<string, unknown> = {
+      model: req.model,
+      max_tokens: req.maxTokens,
+      messages: [{ role: "system", content: req.system }, ...req.messages.flatMap(toOpenAiMessages)],
+    };
+    if (req.tools.length) {
+      body.tools = req.tools.map(t => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+    }
+    const res = await this.fetchImpl("https://api.deepseek.com/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`AI_PROVIDER_${res.status}`);
+    const json = await res.json() as any;
+    const choice = json?.choices?.[0] ?? {};
+    const message = choice.message ?? {};
+    const content: Block[] = [];
+    if (typeof message.content === "string" && message.content) content.push({ type: "text", text: message.content });
+    for (const call of Array.isArray(message.tool_calls) ? message.tool_calls : []) {
+      let input: any = {};
+      try { input = JSON.parse(call?.function?.arguments ?? "{}"); } catch { input = {}; }
+      content.push({ type: "tool_use", id: String(call?.id ?? ""), name: String(call?.function?.name ?? ""), input });
+    }
+    return {
+      content,
+      stopReason: choice.finish_reason === "tool_calls" ? "tool_use" : String(choice.finish_reason ?? ""),
+      inputTokens: Number(json?.usage?.prompt_tokens ?? 0),
+      outputTokens: Number(json?.usage?.completion_tokens ?? 0),
+    };
+  }
+}
+
+/** Our tool_use/tool_result blocks become OpenAI tool_calls and role:'tool' messages. */
+function toOpenAiMessages(message: Message): any[] {
+  if (typeof message.content === "string") return [{ role: message.role, content: message.content }];
+  const blocks = message.content;
+  if (message.role === "assistant") {
+    const text = blocks.filter(b => b.type === "text").map(b => (b as any).text).join("\n");
+    const calls = blocks.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use")
+      .map(b => ({ id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } }));
+    return [{
+      role: "assistant",
+      content: text || null,
+      ...(calls.length ? { tool_calls: calls } : {}),
+    }];
+  }
+  return blocks.map(b => b.type === "tool_result"
+    ? { role: "tool", tool_call_id: b.tool_use_id, content: b.content }
+    : { role: "user", content: (b as any).text ?? "" });
+}
+
+/** Builds the active provider's client from the environment; never throws when the key is missing. */
+export function createModelClient(env: Record<string, string | undefined> = process.env, fetchImpl: typeof fetch = fetch): ModelClient {
+  const config = aiConfig(env);
+  if (!config.configured) return notConfiguredClient;
+  if (config.provider === "deepseek") return new DeepSeekClient({ apiKey: config.apiKey, fetchImpl });
+  return new AnthropicClient(config.apiKey, fetchImpl);
 }
