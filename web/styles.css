@@ -29,6 +29,11 @@ input,select,textarea{background:var(--field-bg);color:var(--field-text);border-
 .icon-btn:active,.lang-btn:active{transform:translateY(0) scale(.97)}
 .product-tabs [role="tab"]{border:1px solid var(--glass-line);background:var(--glass-bg),var(--glass);-webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%);transition:border-color .18s ease,transform .18s ease}
 .product-tabs [role="tab"]:hover{border-color:rgba(239,35,60,.65);transform:translateY(-1px)}
+
+/* GL10 step 2 — reference glass surface utility and effects on B2B panels. */
+.v2-glass{position:relative;border:1px solid var(--glass-border);background:var(--glass-bg),var(--glass);box-shadow:inset 0 1px rgba(255,255,255,.12),var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);backdrop-filter:blur(var(--glass-blur)) saturate(150%);transition:transform .35s,border-color .35s}
+.v2-glass:hover{transform:translateY(-6px);border-color:rgba(239,35,60,.65)}
+
 .chip{background:var(--chip-bg);border-color:var(--chip-border);color:var(--chip-text)}
 .room{border-color:var(--line)}
 .list th,.list td{border-bottom-color:var(--line)}
@@ -62,7 +67,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 @media(max-width:850px){.theme-picker-label{display:none}.topright{max-width:none}.theme-picker select{max-width:120px}}
 @media(max-width:480px){.topbar{gap:5px}.theme-picker select{max-width:104px;font-size:11px}.topright{gap:5px}#userBadge{display:none}}
 @media(prefers-reduced-motion:reduce){.sidebar button,.primary,.ghost,.icon-btn,.lang-btn,.product-tabs [role="tab"],.topbar{transition:none!important}.primary:hover,.ghost:hover,.icon-btn:hover,.lang-btn:hover,.product-tabs [role="tab"]:hover{transform:none}}
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card,.ghost,.icon-btn,.lang-btn,.theme-picker select,.product-tabs [role="tab"]{background:var(--card)}}
+
 
 /* Semantic accents */
 :root[data-theme="light"],html[data-theme="light"],body[data-theme="light"],[data-theme="light"]{--danger-text:#b00020;--metric-text:#a0001d;--price-text:#a0001d}
@@ -437,3 +442,11 @@ body.department-session .b4b-nav-link{display:none}
 .dash-tile { text-align: start; }
 .dash-tile > span { display: block; }
 .dash-tile:hover { border-color: var(--focus); }
+@media (prefers-reduced-transparency: reduce){.v2-glass,.card,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.notice,.toast,.ghost,.icon-btn,.lang-btn{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(prefers-reduced-motion:reduce){.v2-glass{transition:none}.v2-glass:hover{transform:none}}
+
+/* GL10 step 2 — glass effects, kept last so component rules above do not override them. */
+.card,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.theme-picker select{background:var(--glass-bg),var(--glass);border:1px solid var(--glass-border);box-shadow:inset 0 1px rgba(255,255,255,.10),var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);backdrop-filter:blur(var(--glass-blur)) saturate(150%);transition:border-color .25s ease,box-shadow .25s ease}
+.card:hover,.pkg-card:hover{border-color:rgba(239,35,60,.45)}
+.notice,.toast{background:var(--glass-bg),var(--glass);box-shadow:inset 0 1px rgba(255,255,255,.10),var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);backdrop-filter:blur(var(--glass-blur)) saturate(150%)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card,.ghost,.icon-btn,.lang-btn,.theme-picker select,.product-tabs [role="tab"],.v2-glass,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.notice,.toast{background:var(--card)}}
