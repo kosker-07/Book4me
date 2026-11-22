@@ -158,7 +158,7 @@ export interface AuditDetail { targetAgencyId?: string | null; before?: unknown;
 
 /** Appends an audit record. IP, user-agent and request id come from the current request context;
  *  before/after hold the changed values for management changes (A7). audit_logs is append-only. */
-export const audit = async (client: { query: (...a: any[]) => Promise<any> }, actorId: string, agencyId: string | null,
+export const audit = async (client: { query: (...a: any[]) => Promise<any> }, actorId: string | null, agencyId: string | null,
                             action: string, entityType: string, entityId: string, detail: AuditDetail = {}) => {
   const ctx = currentContext();
   // Support writes keep their audit details on the operator side, outside the tenant audit scope.
