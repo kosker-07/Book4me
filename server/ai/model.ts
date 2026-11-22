@@ -63,6 +63,21 @@ export function aiConfig(env: Record<string, string | undefined> = process.env):
 
 export const isAiConfigured = (env: Record<string, string | undefined> = process.env): boolean => aiConfig(env).configured;
 
+/**
+ * The model id a call may use: the agent row's model only when it belongs to the active provider
+ * (`claude-*` → anthropic, `deepseek-*` → deepseek). A foreign id, or a blank one, falls back to
+ * `AI_MODEL` / the provider default, so an Anthropic id never reaches api.deepseek.com.
+ * With no provider configured (`provider === null`) there is nothing to contradict, so the row is kept.
+ */
+export function resolveModel(rowModel: string | null | undefined, env: Record<string, string | undefined> = process.env): string {
+  const config = aiConfig(env);
+  const row = typeof rowModel === "string" ? rowModel.trim() : "";
+  if (!row) return config.model;
+  if (config.provider === null) return row;
+  const prefix = config.provider === "anthropic" ? "claude-" : "deepseek-";
+  return row.startsWith(prefix) ? row : config.model;
+}
+
 /** No key yet: the runtime still runs, every model call fails cleanly so the UI can say "AI not configured". */
 const notConfiguredClient: ModelClient = { complete: async () => { throw new Error("AI_NOT_CONFIGURED"); } };
 
