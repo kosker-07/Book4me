@@ -130,6 +130,35 @@ test("S4-018-2 add-on on: a DMC sees only its own rows, never another DMC's or t
   // The admin endpoints stay operator-only.
   const admin = await request("GET", `/api/admin/query-analytics/demand?from=${DAY}&to=${DAY}`, tokenA);
   assert.equal(admin.status, 403);
+
+  // Defect 1: a search made by DMC A's own sub-agency belongs to A's channel and is never hidden.
+  const subA = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,$2,'sub',$3)", [subA, "Sub A", dmcA]);
+  await seedSearch({ actorKind: "sub_agency", agencyId: subA, hotelId: hotelA, regionId: "R1", checkIn: DAY, resultCount: 2 });
+  const demandSub = await request("GET", `/api/dmc/query-analytics/demand?from=${DAY}&to=${DAY}`, tokenA);
+  assert.equal(demandSub.status, 200);
+  assert.equal(demandSub.body.items.find((row: any) => row.hotelId === hotelA).searches, 3);
+  const lostSub = await request("GET", `/api/dmc/query-analytics/lost-demand?from=${DAY}&to=${DAY}`, tokenA);
+  assert.equal(lostSub.status, 200);
+  assert.equal(lostSub.body.items.find((row: any) => row.regionId === "R1").searches, 3);
+
+  // A hotel owned by DMC A is also A's product, even when another DMC searched it.
+  const owned = randomUUID();
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location) VALUES($1,$2,'Owned hotel','Test')", [owned, dmcA]);
+  const dmcC = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'DMC C','master')", [dmcC]);
+  await seedSearch({ actorKind: "dmc", agencyId: dmcC, hotelId: owned, regionId: "R3", checkIn: DAY, resultCount: 2 });
+  const demandOwned = await request("GET", `/api/dmc/query-analytics/demand?from=${DAY}&to=${DAY}`, tokenA);
+  assert.equal(demandOwned.status, 200);
+  assert.equal(demandOwned.body.items.find((row: any) => row.hotelId === owned)?.searches, 1);
+
+  // B, with its add-on on, still sees only B's channel: none of A's, its sub-agency's or C's rows.
+  await setAddon(dmcB, true);
+  const bAfter = await request("GET", `/api/dmc/query-analytics/demand?from=${DAY}&to=${DAY}`, tokenB);
+  assert.equal(bAfter.status, 200);
+  assert.deepEqual(bAfter.body.items.map((row: any) => row.hotelId), [hotelB]);
+  assert.ok(!JSON.stringify(bAfter.body).includes(subA));
+  assert.ok(!JSON.stringify(bAfter.body).includes(owned));
 });
 
 test("S4-018-3 operator sees every agency's demand, lost demand and look-to-book", { skip }, async () => {
@@ -210,4 +239,49 @@ test("S4-018-6 daily maintenance keeps permanent summaries and purges raw rows o
   assert.equal((await pool.query(
     "SELECT count(*)::int AS n FROM query_daily_summary WHERE day=$1::date AND agency_id=$2 AND hotel_id=$3",
     [OLD_DAY, dmcA, hotelA])).rows[0].n, 1);
+
+  // Defect 3: after the raw rows are purged the reports still read the permanent summary.
+  const demandOld = await request("GET", `/api/admin/query-analytics/demand?from=${OLD_DAY}&to=${OLD_DAY}`, tokenOperator);
+  assert.equal(demandOld.status, 200);
+  assert.deepEqual(demandOld.body.items, [{ date: OLD_DAY, hotelId: hotelA, searches: 1, rooms: 1 }]);
+  const lostOld = await request("GET", `/api/admin/query-analytics/lost-demand?from=${OLD_DAY}&to=${OLD_DAY}`, tokenOperator);
+  assert.equal(lostOld.status, 200);
+  assert.deepEqual(lostOld.body.items, [{ date: OLD_DAY, regionId: "R1", searches: 1, zeroResultSearches: 0 }]);
+  const ltbOld = await request("GET", `/api/admin/query-analytics/look-to-book?from=${OLD_DAY}&to=${OLD_DAY}`, tokenOperator);
+  assert.equal(ltbOld.status, 200);
+  assert.deepEqual(ltbOld.body.items,
+    [{ agencyId: dmcA, actorKind: "dmc", searches: 1, bookings: 0, lookToBook: null }]);
+});
+
+test("S4-018-7 a search is summarized before its raw row is purged, even when the stay is still in the future", { skip }, async () => {
+  // Defect 2: the raw row is 100 days old but its stay is 30 days ahead. Purging by stay date would
+  // delete it before any summary held it, and the future stay would vanish from the reports.
+  const createdDay = "2026-08-13";
+  const futureStay = "2026-12-21";
+  const id = randomUUID();
+  await pool.query(
+    `INSERT INTO query_log(id, created_at, actor_kind, agency_id, region_id, hotel_id, check_in, check_out, rooms,
+                           adults, children, result_count, zero_result, booked_booking_id)
+     VALUES($1,$2::date + INTERVAL '12 hours','dmc',$3,'R1',$4,$5::date,$5::date + INTERVAL '2 days',1,2,0,3,false,NULL)`,
+    [id, createdDay, dmcA, hotelA, futureStay]);
+  const { runQueryAnalyticsMaintenance } = await import("../../server/query-analytics");
+
+  const run = await runQueryAnalyticsMaintenance({ now: NOW, retentionDays: 90 });
+  assert.ok(run.purged >= 1);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM query_log WHERE id=$1", [id])).rows[0].n, 0,
+    "the old raw row is purged");
+
+  // The future stay was folded into the summary of the search day, not lost.
+  const summary = await pool.query(
+    `SELECT coalesce(sum(searches), 0)::int AS searches, min(check_in::text) AS check_in
+       FROM query_daily_summary WHERE day=$1::date AND agency_id=$2 AND hotel_id=$3`,
+    [createdDay, dmcA, hotelA]);
+  assert.equal(summary.rows[0].searches, 1);
+  assert.equal(summary.rows[0].check_in, futureStay);
+
+  // And the demand report reads it back for the future stay date.
+  const demand = await request("GET", `/api/admin/query-analytics/demand?from=${futureStay}&to=${futureStay}`, tokenOperator);
+  assert.equal(demand.status, 200);
+  assert.deepEqual(demand.body.items.map((row: any) => ({ hotelId: row.hotelId, searches: row.searches })),
+    [{ hotelId: hotelA, searches: 1 }]);
 });

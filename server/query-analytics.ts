@@ -1,8 +1,9 @@
 // LOG1b query analytics (S4.6, S4-018). Reads the query_log written by LOG1a (093).
-// Operator: demand, lost demand and look-to-book over every agency. DMC: the same for its own
-// agency, behind the paid query_analytics_addon flag (403 ADDON_REQUIRED when it is off).
-// Raw rows live 90 days (retentionDays); the daily job copies each completed day into
-// query_daily_summary first, so the aggregate survives the purge permanently.
+// Operator: demand, lost demand and look-to-book over every agency. DMC: the same for its own channel,
+// behind the paid query_analytics_addon flag (403 ADDON_REQUIRED when it is off).
+// Raw rows live 90 days (retentionDays). A daily job folds each completed *search* day into
+// query_daily_summary before that day's raw rows may be purged, and every report reads raw + summary,
+// so the aggregates stay complete permanently.
 import { NextFunction, Response, Router } from "express";
 import { pool } from "./db";
 import { AuthedRequest, authenticate, httpError, roles } from "./http";
@@ -10,6 +11,8 @@ import { AuthedRequest, authenticate, httpError, roles } from "./http";
 export const QUERY_LOG_RETENTION_DAYS = 90;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DEFAULT_RANGE_DAYS = 30;
+const SENTINEL_UUID = "00000000-0000-0000-0000-000000000000";
+const NO_CHECK_IN = "0001-01-01";
 
 export type Range = { from: string; to: string };
 
@@ -17,6 +20,9 @@ const h = (fn: (req: AuthedRequest, res: Response) => Promise<void>) =>
   (req: AuthedRequest, res: Response, next: NextFunction) => fn(req, res).catch(next);
 
 const dayString = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Search day in UTC; a timestamptz cast to date would follow the session time zone instead. */
+const UTC_DAY = (alias = "created_at") => `(${alias} AT TIME ZONE 'UTC')::date`;
 
 function parseDay(value: unknown): string {
   if (typeof value !== "string" || !DATE_RE.test(value) || Number.isNaN(Date.parse(value)))
@@ -39,35 +45,63 @@ export function parseRange(query: Record<string, unknown>, now = new Date()): Ra
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Demand per stay date and hotel. `agencyId` narrows to one tenant; null means every agency. */
+// Raw rows of a summarized day are already in the summary, so they are read through the summary only.
+// The summary normalizes its sentinel ids/dates back to NULL so both sources share one shape.
+const FACTS = `facts AS (
+  SELECT check_in, agency_id, actor_kind, COALESCE(region_id, '') AS region_id, hotel_id,
+         1 AS searches, CASE WHEN zero_result THEN 1 ELSE 0 END AS zero_result_searches,
+         COALESCE(rooms, 0) AS rooms, CASE WHEN booked_booking_id IS NOT NULL THEN 1 ELSE 0 END AS bookings
+    FROM query_log
+   WHERE ${UTC_DAY()} NOT IN (SELECT day FROM query_summary_days)
+  UNION ALL
+  SELECT NULLIF(check_in, DATE '${NO_CHECK_IN}'), NULLIF(agency_id, '${SENTINEL_UUID}'::uuid), actor_kind,
+         region_id, NULLIF(hotel_id, '${SENTINEL_UUID}'::uuid),
+         searches, zero_result_searches, rooms, bookings
+    FROM query_daily_summary
+   WHERE day <= $2::date
+)`;
+
+// $3 narrows to one DMC channel: rows of the DMC and its sub-agencies, plus demand for the hotels it
+// owns. It never restricts to the searching agency alone, because that hides a DMC's own channel.
+const DMC_SCOPE = `($3::uuid IS NULL
+   OR facts.agency_id = $3::uuid
+   OR facts.agency_id IN (SELECT sa.id FROM agencies sa WHERE sa.parent_agency_id = $3::uuid)
+   OR facts.hotel_id IN (SELECT oh.id FROM hotels oh WHERE oh.owner_agency_id = $3::uuid))`;
+
+/** Demand per stay date and hotel. `agencyId` narrows to one tenant channel; null means every agency. */
 export async function demandByHotel(agencyId: string | null, { from, to }: Range) {
   const r = await pool.query(
-    `SELECT check_in::text AS "date", hotel_id AS "hotelId", count(*)::int AS searches,
-            COALESCE(sum(rooms), 0)::int AS rooms
-       FROM query_log
-      WHERE check_in BETWEEN $1::date AND $2::date AND ($3::uuid IS NULL OR agency_id = $3::uuid)
+    `WITH ${FACTS}
+     SELECT check_in::text AS "date", hotel_id AS "hotelId",
+            COALESCE(sum(searches), 0)::int AS searches, COALESCE(sum(rooms), 0)::int AS rooms
+       FROM facts
+      WHERE check_in BETWEEN $1::date AND $2::date AND ${DMC_SCOPE}
       GROUP BY check_in, hotel_id ORDER BY check_in, hotel_id`, [from, to, agencyId]);
   return { items: r.rows };
 }
 
-/** Searches that returned nothing for the requested stay date, per region. */
+/** Searches for the requested stay date, per region, including those that returned nothing. */
 export async function lostDemand(agencyId: string | null, { from, to }: Range) {
   const r = await pool.query(
-    `SELECT check_in::text AS "date", COALESCE(region_id, '') AS "regionId", count(*)::int AS searches,
-            count(*) FILTER (WHERE zero_result)::int AS "zeroResultSearches"
-       FROM query_log
-      WHERE check_in BETWEEN $1::date AND $2::date AND ($3::uuid IS NULL OR agency_id = $3::uuid)
-      GROUP BY check_in, COALESCE(region_id, '') ORDER BY check_in, 2`, [from, to, agencyId]);
+    `WITH ${FACTS}
+     SELECT check_in::text AS "date", region_id AS "regionId",
+            COALESCE(sum(searches), 0)::int AS searches,
+            COALESCE(sum(zero_result_searches), 0)::int AS "zeroResultSearches"
+       FROM facts
+      WHERE check_in BETWEEN $1::date AND $2::date AND ${DMC_SCOPE}
+      GROUP BY check_in, region_id ORDER BY check_in, region_id`, [from, to, agencyId]);
   return { items: r.rows };
 }
 
 /** Look-to-book: searches divided by bookings that carry a booked_booking_id, per agency and actor kind. */
 export async function lookToBook(agencyId: string | null, { from, to }: Range) {
   const r = await pool.query(
-    `SELECT agency_id AS "agencyId", actor_kind AS "actorKind", count(*)::int AS searches,
-            count(*) FILTER (WHERE booked_booking_id IS NOT NULL)::int AS bookings
-       FROM query_log
-      WHERE check_in BETWEEN $1::date AND $2::date AND ($3::uuid IS NULL OR agency_id = $3::uuid)
+    `WITH ${FACTS}
+     SELECT agency_id AS "agencyId", actor_kind AS "actorKind",
+            COALESCE(sum(searches), 0)::int AS searches,
+            COALESCE(sum(bookings), 0)::int AS bookings
+       FROM facts
+      WHERE check_in BETWEEN $1::date AND $2::date AND ${DMC_SCOPE}
       GROUP BY agency_id, actor_kind ORDER BY agency_id NULLS FIRST, actor_kind`, [from, to, agencyId]);
   return {
     items: r.rows.map((row: any) => ({
@@ -77,28 +111,33 @@ export async function lookToBook(agencyId: string | null, { from, to }: Range) {
   };
 }
 
-/** Copies every completed day that is not summarized yet into query_daily_summary, then purges raw
- *  rows older than retentionDays. Both halves are idempotent. */
+/** Folds every completed, unsummarized search day into query_daily_summary, then purges raw rows older
+ *  than retentionDays whose search day is already summarized. Both halves are idempotent. */
 export async function runQueryAnalyticsMaintenance(
   { now = new Date(), retentionDays = QUERY_LOG_RETENTION_DAYS }: { now?: Date; retentionDays?: number } = {}
 ) {
   const days = await pool.query(
-    `SELECT DISTINCT check_in::text AS day FROM query_log
-      WHERE check_in IS NOT NULL AND check_in < $1::date
-        AND NOT EXISTS (SELECT 1 FROM query_summary_days s WHERE s.day = check_in)`, [dayString(now)]);
+    `SELECT DISTINCT ${UTC_DAY("ql.created_at")}::text AS day
+       FROM query_log ql
+      WHERE ${UTC_DAY("ql.created_at")} < $1::date
+        AND NOT EXISTS (SELECT 1 FROM query_summary_days s
+                         WHERE s.day = ${UTC_DAY("ql.created_at")})
+      ORDER BY 1`, [dayString(now)]);
   let summarized = 0;
   for (const { day } of days.rows) {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
       await client.query(
-        `INSERT INTO query_daily_summary(day, agency_id, actor_kind, region_id, hotel_id, searches, zero_result_searches, rooms, bookings)
-         SELECT check_in, COALESCE(agency_id, '00000000-0000-0000-0000-000000000000'), COALESCE(actor_kind, 'agency'),
-                COALESCE(region_id, ''), COALESCE(hotel_id, '00000000-0000-0000-0000-000000000000'),
+        `INSERT INTO query_daily_summary(day, check_in, agency_id, actor_kind, region_id, hotel_id,
+                                         searches, zero_result_searches, rooms, bookings)
+         SELECT ${UTC_DAY()}, COALESCE(check_in, DATE '${NO_CHECK_IN}'),
+                COALESCE(agency_id, '${SENTINEL_UUID}'), COALESCE(actor_kind, 'agency'),
+                COALESCE(region_id, ''), COALESCE(hotel_id, '${SENTINEL_UUID}'),
                 count(*)::int, count(*) FILTER (WHERE zero_result)::int,
                 COALESCE(sum(rooms), 0)::int, count(*) FILTER (WHERE booked_booking_id IS NOT NULL)::int
-           FROM query_log WHERE check_in = $1::date
-          GROUP BY 1, 2, 3, 4, 5
+           FROM query_log WHERE ${UTC_DAY()} = $1::date
+          GROUP BY 1, 2, 3, 4, 5, 6
          ON CONFLICT DO NOTHING`, [day]);
       await client.query("INSERT INTO query_summary_days(day) VALUES($1) ON CONFLICT DO NOTHING", [day]);
       await client.query("COMMIT");
@@ -111,7 +150,9 @@ export async function runQueryAnalyticsMaintenance(
     }
   }
   const cutoff = new Date(now.getTime() - retentionDays * 86_400_000);
-  const purged = await pool.query("DELETE FROM query_log WHERE created_at < $1", [cutoff]);
+  const purged = await pool.query(
+    `DELETE FROM query_log
+      WHERE created_at < $1 AND ${UTC_DAY()} IN (SELECT day FROM query_summary_days)`, [cutoff]);
   return { summarized, purged: purged.rowCount ?? 0 };
 }
 
