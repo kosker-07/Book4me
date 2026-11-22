@@ -1,0 +1,90 @@
+key,tr,en,ar,ru,context
+role.system_admin,Sistem yöneticisi,System administrator,مدير النظام,Системный администратор,role name
+role.back_office,Operasyon,Operations,العمليات,Операции,role name
+role.master_agency,Ana acente,Master agency,الوكالة الرئيسية,Головное агентство,role name
+role.sub_agency,Acente,Agency,الوكالة,Агентство,role name
+nav.search,Otel arama,Hotel search,البحث عن فنادق,Поиск отелей,navigation
+nav.bookings,Rezervasyonlar,Reservations,الحجوزات,Бронирования,navigation
+nav.hotels,Oteller,Hotels,الفنادق,Отели,navigation
+nav.finance,Cari,Finance,المالية,Финансы,"navigation / finance | FLAG: source TR ""Cari"" = current account; EN ""Finance"" chosen to match nav section. Confirm."
+nav.contract_import,Sözleşme yükle,Import contract,تحميل العقد,Загрузить контракт,navigation
+nav.markets,Pazarlar,Markets,الأسواق,Рынки,navigation
+nav.agencies,Acenteler ve kullanıcılar,Agencies and users,الوكالات والمستخدمون,Агентства и пользователи,navigation
+nav.currencies,Para birimleri ve kurlar,Currencies and rates,العملات والأسعار,Валюты и курсы,navigation
+nav.account,Hesabım,My account,حسابي,Мой аккаунт,navigation
+nav.reports,Raporlar,Reports,التقارير,Отчёты,navigation
+nav.soon_transfer,Transfer · Yakında,Transfer · Coming soon,تحويل · قريباً,Трансфер · Скоро,navigation
+nav.soon_tour,Tur · Yakında,Tour · Coming soon,جولة · قريباً,Тур · Скоро,navigation
+nav.soon_flight,Uçak · Yakında,Flight · Coming soon,طيران · قريباً,Авиабилет · Скоро,navigation
+nav.soon_rebooking,Rebooking · Yakında,Rebooking · Coming soon,إعادة الحجز · قريباً,Перебронирование · Скоро,navigation
+nav.soon_h2h,Entegrasyonlar / H2H · Yakında,Integrations / H2H · Coming soon,التكاملات / H2H · قريباً,Интеграции / H2H · Скоро,navigation
+nav.soon_brand,Platform markası · Yakında,Platform brand · Coming soon,علامة المنصة · قريباً,Бренд платформы · Скоро,navigation
+dist.rules,Dağıtım kuralları,Distribution rules,قواعد التوزيع,Правила дистрибуции,distribution
+dist.how_it_works,Nasıl çalışır?,How it works?,كيف يعمل؟,Как это работает?,distribution
+dist.help_rule,"Bir kural, satıcı DMC'nin otellerini başka bir DMC'nin alt acentelerine açar ya da kapatır. Kapalı kuralı her zaman açık kuralından üstündür.",A rule opens or closes the seller DMC's hotels to another DMC's sub-agencies. A closed rule always overrides an open rule.,يفتح القاعدة أو يغلق فنادق DMC البائع أمام الوكالات الفرعية لـ DMC أخرى. القاعدة المغلقة تتغلب دائماً على القاعدة المفتوحة.,Правило открывает или закрывает отели DMC-продавца для суб-агентств другой DMC. Закрывающее правило всегда важнее открывающего.,distribution help
+dist.help_manual,Bir alt acenteye elle açılmış ya da kapatılmış yayın varsa o yayın geçerlidir; kural onu değiştirmez. Kuralla açılan satışlarda platform kârı ve alıcı DMC kârı uygulanır. Hizmet bedeli satış fiyatını değiştirmez.,"If a publication was opened or closed manually for a sub-agency, that publication applies; the rule does not override it. On rule-based sales, platform margin and buyer DMC margin apply. The service fee does not change the selling price.",إذا فُتح منشور أو أُغلق يدوياً لوكالة فرعية فإن ذلك المنشور هو المعتمد؛ ولا تلغيه القاعدة. في المبيعات المنفذة عبر القاعدة تُطبق هوامش المنصة وهوامش DMC المشتري. لا تغيّر رسوم الخدمة سعر البيع.,"Если публикация открыта или закрыта вручную для суб-агентства, действует она; правило её не отменяет. При продажах по правилу применяются маржа платформы и маржа DMC-покупателя. Сервисный сбор не меняет цену продажи.",distribution help
+dist.seller,Satıcı DMC,Seller DMC,DMC البائع,DMC-продавец,distribution rules
+dist.buyer,Alıcı,Buyer,المشتري,Покупатель,distribution
+dist.hotel,Otel,Hotel,الفندق,Отель,distribution
+dist.effect,Karar,Decision,القرار,Решение,distribution
+dist.allow,Açık,Open,مفتوح,Открыто,distribution effect
+dist.deny,Kapalı,Closed,مغلق,Закрыто,distribution effect
+dist.allow_desc,Açık (satışa aç),Open (enable sales),مفتوح (تفعيل البيع),Открыто (разрешить продажи),distribution effect option
+dist.deny_desc,Kapalı (satışa kapat),Closed (stop sales),مغلق (إيقاف البيع),Закрыто (остановить продажи),distribution effect option
+dist.platform_margin,Platform kârı %,Platform margin %,هامش المنصة %,Маржа платформы %,"distribution | FLAG: ""kâr"" can mean profit or margin; EN uses margin to match API field platform_margin_percent."
+dist.active,Aktif,Active,نشط,Активно,distribution
+dist.passive,Pasif,Passive,خامل,Неактивно,distribution
+dist.note,Not,Note,ملاحظة,Примечание,distribution
+dist.save,Kuralı kaydet,Save rule,حفظ القاعدة,Сохранить правило,distribution form
+dist.empty,Henüz dağıtım kuralı yok. Kural eklenene kadar DMC'lerin otelleri yalnızca kendi alt acentelerine ve elle açılan yayınlara görünür.,"No distribution rules yet. Until a rule is added, DMC hotels are visible only to their own sub-agencies and to manually opened publications.",لا توجد قواعد توزيع بعد. إلى أن تُضاف قاعدة، تظهر فنادق DMC فقط لوكالاتها الفرعية وللمنشورات المفتوحة يدوياً.,Правил дистрибуции пока нет. До добавления правила отели DMC видны только своим суб-агентствам и вручную открытым публикациям.,distribution empty
+finance.ledger,Defter,Ledger,دفتر الأستاذ,Главная книга,"finance (already EN) | FLAG: source has no TR string (web/finance.js is EN-only); TR/AR/RU translated from EN ""Ledger"". Confirm."
+finance.from,Başlangıç,From,من,С,"finance filter | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.to,Bitiş,To,إلى,По,"finance filter | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.filter,Filtrele,Filter,تصفية,Фильтр,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.balances,Bakiyeler,Balances,الأرصدة,Балансы,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.ledger_entries,Defter kayıtları,Ledger entries,قيود الدفتر,Проводки,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.party,Taraf,Party,الطرف,Контрагент,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.currency,Para birimi,Currency,العملة,Валюта,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.debit,Borç,Debit,مدين,Дебет,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.credit,Alacak,Credit,دائن,Кредит,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.balance,Bakiye,Balance,الرصيد,Баланс,"finance | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.operator_ledger,BED4BOOK operatör defteri,BED4BOOK operator ledger,دفتر أستاذ مشغل BED4BOOK,Главная книга оператора BED4BOOK,"finance select | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.my_dmc_ledger,DMC defterim,My DMC ledger,دفتر أستاذي DMC,Моя главная книга DMC,"finance select | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.no_balances,Bakiye yok,No balances,لا توجد أرصدة,Нет балансов,"finance empty | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.no_entries,Defter kaydı yok,No ledger entries,لا توجد قيود دفتر,Нет проводок,"finance empty | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.unable_load,Finans verileri yüklenemedi,Unable to load finance data,تعذر تحميل بيانات المالية,Не удалось загрузить финансовые данные,"finance error | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.date,Tarih,Date,التاريخ,Дата,"finance table | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.booking,Rezervasyon,Booking,الحجز,Бронирование,"finance table | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+finance.description,Açıklama,Description,الوصف,Описание,"finance table | FLAG: web/finance.js is EN-only; TR/AR/RU translated from EN, confirm wording."
+dmc.sub.add,Alt acente ekle,Add sub-agency,إضافة وكالة فرعية,Добавить суб-агентство,dmc panel
+dmc.sub.name,Alt acente adı,Sub-agency name,اسم الوكالة الفرعية,Название суб-агентства,dmc form
+dmc.sub.new,Yeni alt acente,New sub-agency,وكالة فرعية جديدة,Новое суб-агентство,dmc card
+dmc.sub.mine,Alt acentelerim,My sub-agencies,وكالاتي الفرعية,Мои суб-агентства,dmc card
+dmc.sub.empty,Henüz alt acente yok.,No sub-agencies yet.,لا توجد وكالات فرعية بعد.,Суб-агентств пока нет.,dmc empty
+dmc.sub.col.name,Alt acente,Sub-agency,الوكالة الفرعية,Суб-агентство,dmc table
+dmc.sub.col.status,Durum,Status,الحالة,Статус,dmc table
+dmc.sub.col.limit,Kredi limiti (EUR),Credit limit (EUR),حد الائتمان (يورو),Кредитный лимит (EUR),dmc table
+dmc.sub.col.markup,Kâr oranı (%),Markup rate (%),نسبة الهامش (%),Наценка (%),dmc table
+dmc.sub.activate,Aktif · pasife al,Active · deactivate,نشط · إلغاء التفعيل,Активно · деактивировать,dmc action
+dmc.sub.deactivate,Pasif · aktifleştir,Passive · activate,خامل · تفعيل,Неактивно · активировать,dmc action
+dmc.sub.save,Kaydet,Save,حفظ,Сохранить,dmc action
+dmc.sub.publish_all,Tüm otellerimi aç,Publish all my hotels,نشر جميع فنادقي,Опубликовать все мои отели,dmc checkbox
+dmc.approvals.title,Kredi onayı bekleyen rezervasyonlar,Reservations awaiting credit approval,حجوزات بانتظار موافقة الائتمان,"Бронирования, ожидающие кредитного одобрения",dmc card
+dmc.approvals.empty,Onay bekleyen rezervasyon yok.,No reservations awaiting approval.,لا توجد حجوزات بانتظار الموافقة.,"Нет бронирований, ожидающих одобрения.",dmc empty
+dmc.approvals.col.booking,Rezervasyon,Reservation,الحجز,Бронирование,dmc table
+dmc.approvals.col.sub,Alt acente,Sub-agency,الوكالة الفرعية,Суб-агентство,dmc table
+dmc.approvals.col.hotel,Otel,Hotel,الفندق,Отель,dmc table
+dmc.approvals.col.date,Tarih,Date,التاريخ,Дата,dmc table
+dmc.approvals.col.amount,Tutar,Amount,المبلغ,Сумма,dmc table
+dmc.approvals.approve,Onayla,Approve,موافقة,Одобрить,dmc action
+dmc.approvals.reject,Reddet,Reject,رفض,Отклонить,dmc action
+dmc.note.markup,"Kâr oranı, bu alt acenteye açık olan tüm otellerinizin yayınlarına birlikte uygulanır; mevcut rezervasyonların fiyatı değişmez. Kredi limiti boş = limitsiz.",Markup rate is applied together to all your hotels open to this sub-agency; existing reservation prices do not change. Empty credit limit = unlimited.,يُطبق معدل الهامش معاً على جميع فنادقك المفتوحة لهذه الوكالة الفرعية؛ لا تتغير أسعار الحجوزات الحالية. حد الائتمان الفارغ = غير محدود.,"Наценка применяется ко всем вашим отелям, открытым для этого суб-агентства; цены существующих бронирований не меняются. Пустой кредитный лимит = без ограничений.",dmc note
+dmc.note.approvals,Onay bekleyen rezervasyon stok tutmaz; onayda fiyat ve kontenjan yeniden kontrol edilir.,A reservation awaiting approval does not hold stock; price and allotment are re-checked on approval.,الحجز المنتظر للموافقة لا يحجز مخزوناً؛ يُعاد فحص السعر والحصة عند الموافقة.,"Бронирование, ожидающее одобрения, не резервирует номерной фонд; при одобрении цена и квота (allotment) проверяются заново.",dmc note
+common.save,Kaydet,Save,حفظ,Сохранить,common action
+common.cancel,İptal et,Cancel,إلغاء,Отмена,common action
+common.edit,Düzenle,Edit,تعديل,Редактировать,common action
+common.delete,Sil,Delete,حذف,Удалить,common action
+common.back_to_list,Listeye dön,Back to list,العودة إلى القائمة,Вернуться к списку,common action
+common.select,Seçin,Select,اختر,Выберите,common form
+common.load_error,Veri yüklenemedi.,Unable to load data.,تعذر تحميل البيانات.,Не удалось загрузить данные.,common error
+common.session_expired,Oturum sona erdi. Yeniden giriş yapın.,Session expired. Sign in again.,انتهت الجلسة. سجّل الدخول مجدداً.,Сессия истекла. Войдите снова.,common error

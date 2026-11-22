@@ -49,7 +49,8 @@ function sessionCookie(req: Request): string | null {
   return null;
 }
 
-type SessionResult = { claims: SessionClaims; onboardingPanelClosed?: boolean; forcePasswordChange: boolean } | { status: number; error: string };
+type SessionResult = { claims: SessionClaims; onboardingPanelClosed?: boolean; parentPanelClosed?: boolean;
+  parentSuspended?: boolean; contractOutOfTerm?: boolean; forcePasswordChange: boolean } | { status: number; error: string };
 
 /** Verifies the session and re-checks the user: active user, active agency, unchanged role/agency and
  *  unchanged token_version (logout and deactivation revoke sessions).
@@ -69,9 +70,16 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
     return { status: 403, error: "CSRF_CHECK_FAILED" };
   const result = await pool.query(
     `SELECT u.id, u.role, u.agency_id, u.active, u.token_version, u.force_password_change,
-            a.active AS agency_active, o.panel_open AS onboarding_panel_open
+            a.active AS agency_active, a.type AS agency_type, o.panel_open AS onboarding_panel_open,
+            p.active AS parent_agency_active, po.panel_open AS parent_panel_open,
+            ctr.in_term AS contract_in_term
        FROM users u LEFT JOIN agencies a ON a.id = u.agency_id
-       LEFT JOIN dmc_onboarding o ON o.agency_id = u.agency_id WHERE u.id = $1`, [claims.sub]);
+       LEFT JOIN dmc_onboarding o ON o.agency_id = u.agency_id
+       LEFT JOIN agencies p ON p.id = a.parent_agency_id
+       LEFT JOIN dmc_onboarding po ON po.agency_id = p.id
+       LEFT JOIN LATERAL (SELECT bool_or(c.starts_on <= CURRENT_DATE AND c.ends_on >= CURRENT_DATE) AS in_term
+                            FROM dmc_contracts c WHERE c.agency_id = u.agency_id) ctr ON true
+      WHERE u.id = $1`, [claims.sub]);
   const user = result.rows[0];
   if (!user || !user.active || user.role !== claims.role || user.agency_id !== claims.agencyId
       || (user.agency_id && !user.agency_active) || user.token_version !== (claims.ver ?? 0)) {
@@ -86,12 +94,20 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
       setSessionCookie(req, res, issueSession(rest, sessionSecret()));
     }
   }
-  return { claims, onboardingPanelClosed: user.onboarding_panel_open === false, forcePasswordChange: user.force_password_change === true };
+  const sub = user.agency_type === "sub";
+  return { claims, onboardingPanelClosed: user.onboarding_panel_open === false,
+    parentPanelClosed: sub && user.parent_panel_open === false,
+    parentSuspended: sub && user.parent_agency_active === false,
+    contractOutOfTerm: user.contract_in_term === false,
+    forcePasswordChange: user.force_password_change === true };
 }
 
 // Endpoints a DMC must reach while its panel is still closed, because they ARE the onboarding gates
 // (S1.5 steps 3-5). Everything else stays behind the closed-panel gate.
 const ONBOARDING_REACHABLE = /^\/api\/dmc\/contracts\/\d+\/sign$/;
+// S1-042g/h: the DMC officer must read what they sign, also while the panel is closed or the contract
+// is out of term. GET only — the method check stays explicit, so nothing else becomes reachable.
+const DMC_CONTRACT_READ = /^\/api\/dmc\/contracts\/current$/;
 
 export const authenticate = async (req: AuthedRequest, res: Response, next: NextFunction) => {
   try {
@@ -102,15 +118,27 @@ export const authenticate = async (req: AuthedRequest, res: Response, next: Next
     // force_password_change comes from the resolveSession SELECT: no second users round-trip.
     const forced = session.forcePasswordChange;
     if (forced && req.path!=="/api/auth/change-password" && req.path!=="/api/auth/logout") return res.status(403).json({error:"PASSWORD_CHANGE_REQUIRED"});
+    // S1-044 / G4: a sub-agency is gated by its parent DMC. A suspended parent answers 403 even for a
+    // live session; a closed parent panel reuses DMC_PANEL_CLOSED. The operator, password change and
+    // logout stay reachable, exactly as for a closed own panel.
+    const gateExempt = !req.auth!.agencyId || req.auth!.role === "system_admin"
+      || req.path.startsWith("/api/operator/") || req.path === "/api/auth/change-password" || req.path === "/api/auth/logout";
+    if (!gateExempt && session.parentSuspended) return res.status(403).json({ error: "PARENT_SUSPENDED" });
+    // S1-044 / G3: once a DMC has a contract, today must fall inside one of its windows. The window wins
+    // over the version, so an expired v1 does not close a DMC whose v2 covers today (or vice versa).
+    const ownOnboarding = !!req.auth!.agencyId
+      && (ONBOARDING_REACHABLE.test(req.path) || (req.method === "GET" && DMC_CONTRACT_READ.test(req.path)));
+    if (!gateExempt && !ownOnboarding && session.contractOutOfTerm)
+      return res.status(403).json({ error: "DMC_CONTRACT_OUT_OF_TERM" });
     // S1.5 step 5: signing the contract is itself part of onboarding — the panel opens only AFTER the
     // two signatures, four documents and the admin approval. If the closed-panel gate covered signing,
     // the DMC could never satisfy it. Only the acceptance endpoint of the DMC's own agency is exempt.
-    if (session.onboardingPanelClosed && ONBOARDING_REACHABLE.test(req.path) && req.auth!.agencyId) return next();
+    const panelClosed = session.onboardingPanelClosed || session.parentPanelClosed;
+    if (panelClosed && ownOnboarding) return next();
     // S1.5 step 5 / S1-040: a DMC whose onboarding gates are not all satisfied has a CLOSED panel.
     // Creating the account must never grant access; the operator-side onboarding APIs stay reachable so
     // the remaining gates can be completed, and so the platform operator can still administer the DMC.
-    if (session.onboardingPanelClosed && req.auth!.agencyId && req.auth!.role !== "system_admin"
-        && !req.path.startsWith("/api/operator/") && req.path !== "/api/auth/change-password" && req.path !== "/api/auth/logout")
+    if (panelClosed && !gateExempt)
       return res.status(403).json({ error: "DMC_PANEL_CLOSED" });
     next();
   } catch (error) { next(error); }
