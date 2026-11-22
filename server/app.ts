@@ -9,7 +9,7 @@ import { bootstrapAdmin } from "./bootstrap-admin";
 import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword } from "./security";
 import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
-import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
+import { comparisonRates, EUR_RATE, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
@@ -652,16 +652,25 @@ async function revalidateContract(client: PoolClient, sale: Sale, quotedContract
 
 interface FrozenFx { contract: FxRate; payment: FxRate; paymentMinorUnits: number }
 
-/** The FX rates the quote was priced with must still be the current fresh rates; otherwise PRICE_CHANGED. */
+/** S4-023: the FX rates a quote was priced with stay frozen for its validity. Booking uses the quoted
+ *  fx_rate_history rows even after fx_rates moves; a missing row is still a price change. */
 async function revalidateFx(client: PoolClient, contractCurrency: string, fxRateId: number | null,
                             paymentCurrency: string, paymentFxRateId: number | null): Promise<FrozenFx> {
-  const fx = await loadFreshRates(client);
-  const contract = fx.get(contractCurrency), payment = fx.get(paymentCurrency);
-  if (!contract || contract.historyId !== fxRateId) throw httpError(409, "PRICE_CHANGED", { reason: "FX_RATE_CHANGED" });
-  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, "PRICE_CHANGED", { reason: "FX_RATE_CHANGED" });
+  const contract = await quotedRate(client, contractCurrency, fxRateId);
+  const payment = await quotedRate(client, paymentCurrency, paymentFxRateId);
   const cur = await activeCurrency(client, paymentCurrency);
   if (!cur) throw httpError(409, "PAYMENT_CURRENCY_NOT_SUPPORTED");
   return { contract, payment, paymentMinorUnits: cur.minorUnits };
+}
+
+/** One frozen rate row referenced by a quote. EUR is 1 by definition and references no history row. */
+async function quotedRate(client: PoolClient, currency: string, historyId: number | null): Promise<FxRate> {
+  if (currency === "EUR") return EUR_RATE;
+  const row = historyId === null ? undefined : (await client.query(
+    `SELECT currency, eur_per_unit::text AS eur_per_unit, id, source, valid_at FROM fx_rate_history WHERE id = $1`,
+    [historyId])).rows[0];
+  if (!row || String(row.currency).trim() !== currency) throw httpError(409, "PRICE_CHANGED", { reason: "FX_RATE_CHANGED" });
+  return { currency, eurPerUnit: row.eur_per_unit, historyId: Number(row.id), source: row.source, validAt: new Date(row.valid_at).toISOString() };
 }
 
 /** Shared pricing for both booking and draft paths; publications retain their original markup. */

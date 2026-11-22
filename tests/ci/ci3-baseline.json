@@ -425,36 +425,38 @@
   ]
  },
  {
-  "id": "M23",
-  "what": "Rezervasyonda kontrat para birimi kur değişimini kontrol etme",
+  "id": "M142",
+  "what": "Rezervasyonda kontrat para biriminin teklif anındaki (dondurulmuş) kuru yerine canlı kuru kullan",
   "expect": [
    "N12"
   ],
   "tests": [
-   "tests/server/nationality.integration.test.ts"
+   "tests/server/nationality.integration.test.ts",
+   "tests/server/cache1b-quote-lock.integration.test.ts"
   ],
   "edits": [
    [
     "server/app.ts",
-    "  if (!contract || contract.historyId !== fxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });",
-    ""
+    "  const contract = await quotedRate(client, contractCurrency, fxRateId);",
+    "  const contract = (await loadFreshRates(client)).get(contractCurrency)!;"
    ]
   ]
  },
  {
-  "id": "M24",
-  "what": "Rezervasyonda ödeme para birimi kur değişimini kontrol etme",
+  "id": "M143",
+  "what": "Rezervasyonda ödeme para biriminin teklif anındaki (dondurulmuş) kuru yerine canlı kuru kullan",
   "expect": [
    "N12"
   ],
   "tests": [
-   "tests/server/nationality.integration.test.ts"
+   "tests/server/nationality.integration.test.ts",
+   "tests/server/cache1b-quote-lock.integration.test.ts"
   ],
   "edits": [
    [
     "server/app.ts",
-    "  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });",
-    ""
+    "  const payment = await quotedRate(client, paymentCurrency, paymentFxRateId);",
+    "  const payment = (await loadFreshRates(client)).get(paymentCurrency)!;"
    ]
   ]
  },

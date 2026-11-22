@@ -145,7 +145,7 @@ test("S4-023a a rate move inside quote validity keeps the quoted rate and price"
   assert.equal(r.body.payment.total, "300.00", "the booking must use the quoted rate, not the new one");
 
   const snap = (await pool.query(
-    `SELECT payment_eur_per_unit::text AS rate, payment_fx_rate_history_id AS fx_id, payment_amount::text AS amount
+    `SELECT payment_eur_per_unit::text AS rate, payment_fx_rate_history_id::int AS fx_id, payment_amount::text AS amount
        FROM booking_price_snapshots WHERE booking_id = $1`, [r.body.id])).rows[0];
   assert.deepEqual(snap, { rate: "1.10000000", fx_id: quotedFxId, amount: "300.00" });
 });
