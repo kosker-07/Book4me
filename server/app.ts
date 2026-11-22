@@ -39,6 +39,7 @@ import { onboardingRouter } from "./onboarding-routes";
 import { currentHotelbedsClient, hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
 import { mappingRouter } from "./mapping/routes";
 import { assertHotelSellable, MappingSaleGateError } from "./mapping/service";
+import { startMappingNoticeWorker } from "./mapping/notice-worker";
 import { HOTELBEDS_SEARCH_TIMEOUT_MS, searchHotelbedsOffers, type SupplierOfferView } from "./suppliers/hotelbeds/search";
 import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
@@ -1594,6 +1595,7 @@ if (require.main === module) {
     startCrmReminderWorker(pool);
     startHotelbedsTestBookingWorker();
     startCrmStallWorker(pool);
+    startMappingNoticeWorker(pool);
   });
 }
 export default app;

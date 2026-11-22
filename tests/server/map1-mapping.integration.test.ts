@@ -42,7 +42,7 @@ before(async () => {
 after(async () => { if (!skip) { server.close(); await pool.end(); } });
 beforeEach(async () => {
   if (skip) return;
-  await pool.query(`TRUNCATE mapping_notices, supplier_hotels, agencies, users, hotels, rooms, rate_plans, inventory_daily,
+  await pool.query(`TRUNCATE email_outbox, mapping_notices, supplier_hotels, agencies, users, hotels, rooms, rate_plans, inventory_daily,
     agency_hotel_sales, bookings, booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates,
     login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
 });
@@ -201,4 +201,25 @@ test("S4-013 daily notice per pending match, urgent when overdue, stops after re
   assert.equal(rejected.body.status, "rejected");
   assert.deepEqual(await M.runMappingNoticeJob(pool, new Date("2026-03-12T06:00:00Z")), { created: 0, urgent: 0 },
     "a rejected match stops notifying");
+});
+
+test("S4-013 an operator digest mail is queued once per day with the urgent count", { skip }, async () => {
+  const w = await world();
+  await hotel(w.a, "Rixos Premium Belek", "Belek", 100);
+  const M = await import("../../server/mapping/service");
+  const N = await import("../../server/mapping/notice-worker");
+  const old = process.env.OWNER_EMAIL;
+  process.env.OWNER_EMAIL = "map1-owner@test.local";
+  try {
+    const pending = await M.matchSupplierHotel(pool, supplier({ name: "Rixos Premium Palace Belek" }));
+    await pool.query("UPDATE supplier_hotels SET created_at = '2026-03-01T06:00:00Z' WHERE id = $1", [pending.id]);
+    assert.deepEqual(await N.runMappingNoticeDigest(pool, new Date("2026-03-10T06:05:00Z")), { sent: true, pending: 1, urgent: 1 });
+    assert.deepEqual(await N.runMappingNoticeDigest(pool, new Date("2026-03-10T18:05:00Z")), { sent: false, pending: 1, urgent: 1 },
+      "one digest per day");
+    const mail = await pool.query("SELECT subject, text_body FROM email_outbox WHERE kind = 'mapping_notice'");
+    assert.equal(mail.rowCount, 1, "single digest mail queued");
+    assert.match(mail.rows[0].subject, /eşleşme/i);
+  } finally {
+    if (old === undefined) delete process.env.OWNER_EMAIL; else process.env.OWNER_EMAIL = old;
+  }
 });

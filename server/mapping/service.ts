@@ -40,6 +40,8 @@ export interface PendingMapping {
   hotelId: string | null;
   hotelName: string | null;
   createdAt: Date;
+  daysWaiting: number;
+  urgent: boolean;
 }
 
 /** Overdue after three days without an operator decision; the daily notice turns urgent. */
@@ -119,15 +121,17 @@ export async function matchSupplierHotel(db: Queryable, input: SupplierHotelInpu
 
 export async function listPendingMappings(db: Queryable, limit = 100): Promise<PendingMapping[]> {
   const { rows } = await db.query<any>(
-    `SELECT sh.id, sh.supplier_code, sh.name, sh.location, sh.match_score,
-            sh.status, sh.hotel_id, h.name AS hotel_name, sh.created_at
+    `SELECT sh.id, sh.supplier_code, sh.supplier_hotel_code, sh.name, sh.location, sh.match_score,
+            sh.status, sh.hotel_id, h.name AS hotel_name, sh.created_at,
+            GREATEST(0, floor(EXTRACT(EPOCH FROM (now() - sh.created_at)) / 86400))::int AS days_waiting
      FROM supplier_hotels sh LEFT JOIN hotels h ON h.id = sh.hotel_id
      WHERE sh.status = 'pending'
      ORDER BY sh.created_at, sh.id LIMIT $1`, [Math.min(Math.max(limit, 1), 500)]);
   return rows.map(row => ({
     id: row.id, supplierId: row.supplier_code, supplierHotelCode: row.supplier_hotel_code,
     name: row.name, location: row.location, score: row.match_score === null ? null : Number(row.match_score),
-    status: row.status, hotelId: row.hotel_id, hotelName: row.hotel_name, createdAt: row.created_at
+    status: row.status, hotelId: row.hotel_id, hotelName: row.hotel_name, createdAt: row.created_at,
+    daysWaiting: Number(row.days_waiting ?? 0), urgent: Number(row.days_waiting ?? 0) >= NOTICE_OVERDUE_DAYS
   }));
 }
 
