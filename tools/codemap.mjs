@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "docs", "CODEMAP.md");
-const SIZE_LIMIT = 150 * 1024;
+const SIZE_LIMIT = 160 * 1024;
 const EXPORT_CAP = 50;
 
 const rel = (p) => relative(ROOT, p).split("\\").join("/");
