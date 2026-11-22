@@ -73,7 +73,7 @@ const plan = { id: randomUUID() };
 
 before(async () => {
   if (skip) return;
-  process.env.SESSION_SECRET ||= "crm-360-fixture-session-secret";
+  process.env.SESSION_SECRET ||= "crm-360-fixture-session-secret-0123456789";
   const db = await import("../../server/db");
   const app = (await import("../../server/app")).default;
   const { hashPassword } = await import("../../server/security");
