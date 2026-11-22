@@ -218,11 +218,11 @@ test("S1-042c a new contract version needs its own signatures; old ones stay on 
   const session = await dmcSessionOf(agencyId);
   assert.equal((await req(`/api/dmc/contracts/1/sign`, session, "POST", { accept: true, language: "ar" })).status, 201);
 
-  // Only the platform operator signs the BED4BOOK side (S1.5 step 3).
+  // Only the platform operator, or the target's parent DMC, signs the BED4BOOK side (S1.5 step 3, S1-047).
   const byDmc = await req(`/api/operator/dmcs/${agencyId}/contracts/1/sign`, session, "POST", {});
   assert.equal(byDmc.status, 403);
   const foreign = await req(`/api/operator/dmcs/${agencyId}/contracts/1/sign`, dmc, "POST", {});
-  assert.equal(foreign.status, 403);
+  assert.equal(foreign.status, 404, "a peer DMC cannot see the DMC it targets");
   assert.equal((await db.query("SELECT count(*)::int AS n FROM dmc_signatures WHERE side='bed4book'")).rows[0].n, 1,
     "a refused signature adds nothing");
 
