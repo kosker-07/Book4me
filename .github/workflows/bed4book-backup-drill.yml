@@ -1,0 +1,143 @@
+name: BED4BOOK weekly backup restore drill
+
+# PRODUCTION_READINESS §3.3 (S1-125): a disposable-database restore drill every week, against the
+# latest backup, with a dated artifact, drill metadata and a red alert when it fails.
+# The drill never touches production: it needs an explicit SOURCE and ADMIN connection from secrets.
+# Until the owner sets BACKUP_SOURCE_URL / BACKUP_ADMIN_URL the job shows a notice and does no I/O.
+# Point those secrets at staging or a replica; production needs explicit owner approval (§3.1).
+
+on:
+  schedule:
+    - cron: '0 3 * * 1' # weekly, Monday 03:00 UTC (06:00 TRT)
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  TZ: UTC
+
+jobs:
+  drill:
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check drill configuration
+        id: config
+        env:
+          SOURCE: ${{ secrets.BACKUP_SOURCE_URL }}
+          ADMIN: ${{ secrets.BACKUP_ADMIN_URL }}
+        run: |
+          if [[ -n "$SOURCE" && -n "$ADMIN" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Backup drill not configured::Set the BACKUP_SOURCE_URL and BACKUP_ADMIN_URL secrets (staging or a replica, never production before owner approval). No drill ran."
+          fi
+      - name: Start PostgreSQL 16 client container
+        id: pg16
+        if: steps.config.outputs.configured == 'true'
+        run: |
+          docker rm -f pg16-drill >/dev/null 2>&1 || true
+          docker run -d --name pg16-drill postgres:16-alpine sleep 3600 >/dev/null
+          echo "id=$(docker inspect -f '{{.Id}}' pg16-drill)" >> "$GITHUB_OUTPUT"
+      - name: Provide psql client
+        if: steps.config.outputs.configured == 'true'
+        shell: bash
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/bin"
+            cat > "$RUNNER_TEMP/bin/psql" <<'SH'
+          #!/usr/bin/env bash
+          exec docker run --rm -i --network host -v "$PWD:$PWD" -w "$PWD" postgres:16-alpine psql "$@"
+          SH
+            chmod +x "$RUNNER_TEMP/bin/psql"
+            echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Weekly restore drill
+        if: steps.config.outputs.configured == 'true'
+        env:
+          SOURCE_URL: ${{ secrets.BACKUP_SOURCE_URL }}
+          ADMIN_URL: ${{ secrets.BACKUP_ADMIN_URL }}
+          RESTORE_DB: bed4book_restore_weekly
+          BACKUP_ARCHIVE_DIR: ${{ runner.temp }}/backup-archive
+          BACKUP_RETENTION_DAYS: "30"
+          PG16_CONTAINER: ${{ steps.pg16.outputs.id }}
+        run: |
+          mkdir -p "$BACKUP_ARCHIVE_DIR"
+          infra/scripts/backup-restore-drill.sh 2>&1 | tee "$RUNNER_TEMP/restore-drill.log"
+      - name: Drill summary
+        if: always() && steps.config.outputs.configured == 'true'
+        env:
+          BACKUP_ARCHIVE_DIR: ${{ runner.temp }}/backup-archive
+        run: |
+          {
+            echo "## Weekly restore drill"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            node --input-type=module -e '
+              import { readdirSync, readFileSync } from "node:fs";
+              const dir = process.env.BACKUP_ARCHIVE_DIR;
+              const files = readdirSync(dir).filter(name => name.endsWith(".json")).sort();
+              if (!files.length) { console.log("| drill | no metadata was written |"); process.exit(0); }
+              const meta = JSON.parse(readFileSync(dir + "/" + files.at(-1), "utf8"));
+              const rows = [["Drill date", meta.timestamp], ["Backup file", meta.file], ["Backup size (bytes)", meta.bytes], ["Backup sha256", meta.sha256], ["PostgreSQL version", meta.postgresVersion], ["Drill result", meta.result]];
+              for (const [key, value] of rows) console.log("| " + key + " | " + value + " |");
+            '
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload drill artifact
+        if: always() && steps.config.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-restore-drill
+          retention-days: 90
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/restore-drill.log
+            ${{ runner.temp }}/backup-archive/
+      - name: Alert on a red drill
+        if: failure() && steps.config.outputs.configured == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const title = "WEEKLY BACKUP RED — restore drill";
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const body = [
+              `The weekly restore drill failed. Run: ${run}`,
+              "",
+              "Check the drill artifact for the restore log and backup metadata.",
+              "No production restore or connection change was made by this job.",
+            ].join("\n");
+            const open = await github.rest.issues.listForRepo({ owner, repo, state: "open", per_page: 100 });
+            const existing = open.data.find(issue => issue.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body });
+            } else {
+              await github.rest.issues.create({ owner, repo, title, body });
+            }
+      - name: Close the recovered drill issue
+        if: success() && steps.config.outputs.configured == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const title = "WEEKLY BACKUP RED — restore drill";
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const open = await github.rest.issues.listForRepo({ owner, repo, state: "open", per_page: 100 });
+            for (const issue of open.data.filter(item => item.title === title)) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: `A later weekly drill passed: ${run}` });
+              await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "closed" });
+            }
+      - name: Stop PostgreSQL client container
+        if: always()
+        run: docker rm -f pg16-drill >/dev/null 2>&1 || true

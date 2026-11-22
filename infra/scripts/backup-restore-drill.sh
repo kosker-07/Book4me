@@ -8,6 +8,9 @@
 set -euo pipefail
 : "${SOURCE_URL:?SOURCE_URL is required}" "${ADMIN_URL:?ADMIN_URL is required}" "${RESTORE_DB:?RESTORE_DB is required}"
 [[ "$RESTORE_DB" =~ ^[a-z0-9_]+$ ]] || { echo "RESTORE_DB must be [a-z0-9_]+"; exit 2; }
+# The drill must never restore over the database it dumped (PRODUCTION_READINESS §9.2).
+SOURCE_DB="${SOURCE_URL%%\?*}"; SOURCE_DB="${SOURCE_DB##*/}"
+[[ "$RESTORE_DB" != "$SOURCE_DB" ]] || { echo "RESTORE_DB ($RESTORE_DB) must differ from the source database"; exit 3; }
 DUMP="$(mktemp -d)/bed4book.dump"
 # Same server as ADMIN_URL, database name replaced (query string such as ?host=... is preserved).
 ADMIN_BASE="${ADMIN_URL%%\?*}"; ADMIN_QUERY=""; [[ "$ADMIN_URL" == *\?* ]] && ADMIN_QUERY="?${ADMIN_URL#*\?}"
@@ -35,9 +38,33 @@ else
 fi
 echo "pg_dump --version: $(pg16 pg_dump --version)"
 echo "pg_restore --version: $(pg16 pg_restore --version)"
-echo "server version: $(psql "$SOURCE_URL" -v ON_ERROR_STOP=1 -Atqc 'SHOW server_version')"
+SERVER_VERSION="$(psql "$SOURCE_URL" -v ON_ERROR_STOP=1 -Atqc 'SHOW server_version')"
+echo "server version: $SERVER_VERSION"
 pg16 pg_dump --format=custom --no-owner "$PG16_SOURCE_URL" > "$DUMP"
 echo "dump written: $(du -h "$DUMP" | cut -f1) sha256=$(sha256sum "$DUMP" | cut -d' ' -f1)"
+
+# Optional archive (PRODUCTION_READINESS §3.2): keep the dump, its sha256 sidecar and a JSON record.
+BACKUP_ARCHIVE_DIR="${BACKUP_ARCHIVE_DIR:-}"
+if [[ -n "$BACKUP_ARCHIVE_DIR" ]]; then
+  mkdir -p "$BACKUP_ARCHIVE_DIR"
+  BACKUP_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  ARCHIVE_DUMP="$BACKUP_ARCHIVE_DIR/bed4book-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  install -m 600 "$DUMP" "$ARCHIVE_DUMP"
+fi
+record_archive() {
+  [[ -n "$BACKUP_ARCHIVE_DIR" ]] || return 0
+  local result="$1" script_dir
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if command -v node >/dev/null 2>&1; then
+    node "$script_dir/backup-metadata.mjs" record "$BACKUP_ARCHIVE_DIR" "$ARCHIVE_DUMP" \
+      --timestamp "$BACKUP_TIMESTAMP" --server-version "$SERVER_VERSION" --result "$result" \
+      || echo "WARN: backup metadata record failed"
+    node "$script_dir/backup-metadata.mjs" prune "$BACKUP_ARCHIVE_DIR" --keep "${BACKUP_RETENTION_DAYS:-30}" \
+      || echo "WARN: backup retention prune failed"
+  else
+    sha256sum "$ARCHIVE_DUMP" > "$ARCHIVE_DUMP.sha256" || echo "WARN: sha256 sidecar failed"
+  fi
+}
 
 psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -qc "DROP DATABASE IF EXISTS ${RESTORE_DB}" -c "CREATE DATABASE ${RESTORE_DB}"
 pg16 pg_restore --no-owner --exit-on-error --dbname="$PG16_RESTORE_URL" < "$DUMP"
@@ -60,4 +87,11 @@ if [[ -n "${DRILL_TAMPER_SQL:-}" ]]; then psql "$RESTORE_URL" -v ON_ERROR_STOP=1
 SRC="$(fingerprint "$SOURCE_URL")"; DST="$(fingerprint "$RESTORE_URL")"
 echo "source : $SRC" | tr '\n' ' '; echo
 echo "restore: $DST" | tr '\n' ' '; echo
-if [[ "$SRC" == "$DST" ]]; then echo "RESTORE DRILL PASSED"; else echo "RESTORE DRILL FAILED: restored copy differs"; exit 1; fi
+RESULT=failed
+if [[ "$SRC" == "$DST" ]]; then
+  RESULT=passed; echo "RESTORE DRILL PASSED"
+else
+  echo "RESTORE DRILL FAILED: restored copy differs"
+fi
+record_archive "$RESULT"
+[[ "$RESULT" == passed ]] || exit 1

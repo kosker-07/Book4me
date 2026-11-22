@@ -32,7 +32,9 @@ RESTORE_DB="bed4book_restore_drill" \
 infra/scripts/backup-restore-drill.sh
 ```
 
-Tatbikat **asla üretim veritabanının üzerine** geri yükleme yapmaz; her zaman ayrı bir veritabanı kullanır. Tatbikattan sonra `DROP DATABASE bed4book_restore_drill;` ile silinir.
+Tatbikat **asla üretim veritabanının üzerine** geri yükleme yapmaz; her zaman ayrı bir veritabanı kullanır. `RESTORE_DB`, kaynak veritabanının adıyla aynıysa script hiçbir bağlantı açmadan **exit 3** ile durur. Tatbikattan sonra `DROP DATABASE bed4book_restore_drill;` ile silinir.
+
+`BACKUP_ARCHIVE_DIR` verilirse yedek dosyası arşive kopyalanır; `backup-metadata.mjs` SHA-256, boyut, sunucu sürümü, tarih ve tatbikat sonucunu içeren bir `.json` kaydı yazar. `BACKUP_RETENTION_DAYS` (varsayılan 30) en eski yedekleri ve yan dosyalarını siler.
 
 Karşılaştırmanın farkı gerçekten yakaladığını kanıtlamak için öz-test: `DRILL_TAMPER_SQL` geri yüklenen kopyada çalıştırılır ve script'in **başarısız** olması beklenir:
 
@@ -55,6 +57,8 @@ Her tatbikatın tarihi, yedek dosyasının SHA-256'sı, süre ve sonuç kayıt a
 | Adım | Durum |
 |---|---|
 | Tatbikat script'i | Var; CI'de her çalıştırmada eski veri + v1 verisi içeren veritabanında koşar ve öz-testi yapılır |
+| Haftalık otomatik tatbikat | Var: `.github/workflows/bed4book-backup-drill.yml` (Pazartesi 03:00 UTC + elle tetikleme). `BACKUP_SOURCE_URL` / `BACKUP_ADMIN_URL` secret'ları yoksa yalnız uyarı gösterir |
+| Tatbikat kaydı | Var: `restore-drill.log` + SHA-256/boyut/sürüm/sonuç JSON metadata, 90 gün artifact; kırmızı çalıştırma `WEEKLY BACKUP RED — restore drill` açar |
 | Üretimde günlük yedek | Hosting kararı bekliyor (yol haritası §13, karar 9) |
 | Yedeklerin nesne depolamaya yüklenmesi | Hosting kararı bekliyor |
 | Üretim ortamında tatbikat | Henüz yapılmadı (üretim ortamı yok) |
