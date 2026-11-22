@@ -3400,6 +3400,10 @@ Each test file → repository files it imports or names.
 
 - references: tools/load.js
 
+### tests/ci/ci10-backup-drill-schedule.test.mjs
+
+- references: infra/scripts/backup-metadata.mjs, infra/scripts/backup-restore-drill.sh, tests/ci/workflow-model.mjs
+
 ### tests/ci/ci3-loader.test.mjs
 
 - references: infra/scripts/mutation-check.mjs, server/http.ts, tests/ci/ci3-baseline.json, tests/server/dmc-onboarding.integration.test.ts
@@ -4015,6 +4019,17 @@ Each test file → repository files it imports or names.
 ## Workflows (.github/workflows)
 
 Name, triggers and what each runs.
+
+### .github/workflows/bed4book-backup-drill.yml
+
+- name: BED4BOOK weekly backup restore drill
+- triggers: schedule, workflow_dispatch
+- actions: actions/checkout@v4, actions/github-script@v7, actions/upload-artifact@v4
+- runs: if [[ -n "$SOURCE" && -n "$ADMIN" ]]; then
+- runs: docker rm -f pg16-drill >/dev/null 2>&1 || true
+- runs: if ! command -v psql >/dev/null 2>&1; then
+- runs: mkdir -p "$BACKUP_ARCHIVE_DIR"
+- runs: {
 
 ### .github/workflows/bed4book-check.yml
 
