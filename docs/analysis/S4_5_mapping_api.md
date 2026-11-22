@@ -37,16 +37,18 @@ not tenant work. There is no `requireAgency` and no tenant scope.
 
 ### 0.3 Roles and masking
 
-Every route uses:
+The draft gives every route:
 
 ```ts
 authenticate, roles("system_admin", "back_office")
 ```
 
-`roles(...)` answers `403 {"error":"FORBIDDEN"}` for every other role, including
-`master_agency` and `sub_agency`. The supplier code and supplier hotel code are visible to
-the operator only. A sub-agency never sees them (S1.10; `supplierOfferJson` already strips
-supplier identity from search results).
+`back_office` access is Q1. If the owner wants decisions to stay operator-only, drop it
+from the decision routes (or from all routes) and keep `system_admin`. `roles(...)` answers
+`403 {"error":"FORBIDDEN"}` for every other role, including `master_agency` and
+`sub_agency`. The supplier code and supplier hotel code are visible to the operator only. A
+sub-agency never sees them (S1.10; `supplierOfferJson` already strips supplier identity from
+search results).
 
 ### 0.4 Error envelope
 
@@ -151,6 +153,8 @@ affected bookings".
 | 13 | `PUT /api/operator/mapping/maps/:id/rooms/:supplierRoomCode` | set or clear one room map | `system_admin`, `back_office` | `mapping.room_mapped` | 1 |
 | 14 | `GET /api/operator/mapping/maps/:id/boards` | supplier board codes with our board mapping | `system_admin`, `back_office` | none | 1 |
 | 15 | `PUT /api/operator/mapping/maps/:id/boards/:supplierBoardCode` | set or clear one board map | `system_admin`, `back_office` | `mapping.board_mapped` | 1 |
+
+`back_office` on every row follows Q1 (§0.3).
 
 ## 2. Endpoint details
 
