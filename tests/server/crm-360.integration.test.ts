@@ -8,11 +8,15 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
+import { VALID_TERMS } from "./fixtures/rate-plan-terms";
 
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
 
 const password = "crm-360-fixture-password";
+// Unique per run: the scratch DB is persistent, and users.email is UNIQUE.
+const run = randomUUID().slice(0, 8);
+const email = (who: string) => `crm-${who}-${run}@example.test`;
 
 // Named windows used by the churn rule (server/crm-360.ts). Bookings and searches are
 // seeded relative to these so the rule never depends on wall-clock drift.
@@ -70,9 +74,9 @@ const plan = { id: randomUUID() };
 before(async () => {
   if (skip) return;
   process.env.SESSION_SECRET ||= "crm-360-fixture-session-secret";
-  const db = await import("../../../server/db");
-  const app = (await import("../../../server/app")).default;
-  const { hashPassword } = await import("../../../server/security");
+  const db = await import("../../server/db");
+  const app = (await import("../../server/app")).default;
+  const { hashPassword } = await import("../../server/security");
   pool = db.pool;
 
   const packageId = randomUUID();
@@ -91,14 +95,15 @@ before(async () => {
   await pool.query(
     `INSERT INTO users(id,email,password_hash,role,agency_id,language)
      VALUES ($1,$2,$3,'system_admin',NULL,'tr'),($4,$5,$3,'master_agency',$6,'tr'),($7,$8,$3,'master_agency',$9,'tr')`,
-    [randomUUID(), "crm-op@example.test", hash, randomUUID(), "crm-a@example.test", ids.dmcA,
-     randomUUID(), "crm-b@example.test", ids.dmcB]);
+    [randomUUID(), email("op"), hash, randomUUID(), email("a"), ids.dmcA,
+     randomUUID(), email("b"), ids.dmcB]);
 
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'CRM Hotel','Antalya','active')", [hotel.id, ids.dmcA]);
   await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES ($1,$2,'Standard',2,0)", [randomUUID(), hotel.id]);
   await pool.query(
-    "INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES ($1,$2,'BB','EUR','free','net')",
-    [plan.id, (await pool.query("SELECT id FROM rooms WHERE hotel_id = $1", [hotel.id])).rows[0].id]);
+    "INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES ($1,$2,'BB','EUR',$3,$4)",
+    [plan.id, (await pool.query("SELECT id FROM rooms WHERE hotel_id = $1", [hotel.id])).rows[0].id,
+     VALID_TERMS.cancellationPolicy, VALID_TERMS.paymentTerms]);
 
   // subA1 current period: 2 approved bookings (1000.00 + 500.00 EUR) and 4 searches,
   // one of them converted. Previous period: 4 approved bookings (4 x 1000.00) and 20
@@ -128,9 +133,9 @@ before(async () => {
   server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
-  operatorToken = await login("crm-op@example.test");
-  dmcAToken = await login("crm-a@example.test");
-  dmcBToken = await login("crm-b@example.test");
+  operatorToken = await login(email("op"));
+  dmcAToken = await login(email("a"));
+  dmcBToken = await login(email("b"));
 });
 
 after(async () => {
@@ -224,7 +229,7 @@ test("S1-181 rerunning the scan for the same window stays idempotent", { skip },
 });
 
 test("S1-181 the churn thresholds are named constants, not magic numbers", { skip }, async () => {
-  const crm = await import("../../../server/crm-360");
+  const crm = await import("../../server/crm-360");
   assert.equal(crm.CRM_CHURN_WINDOW_DAYS, CURRENT_DAYS);
   assert.equal(crm.CRM_CHURN_MIN_DROP_PERCENT, MIN_DROP_PERCENT);
 });
