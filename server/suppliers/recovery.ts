@@ -110,10 +110,22 @@ export async function recoverSupplierBookings(db: SupplierDb, opts: {
       );
       await q.query("UPDATE supplier_bookings SET last_polled_at = $2 WHERE id = $1", [row.id, now]);
       const rejected = await q.query(
-        "UPDATE bookings SET status = 'rejected', updated_at = now() WHERE id = $1 AND status IN ('pending','approved') RETURNING id",
+        `WITH prev AS (
+           SELECT id, status FROM bookings WHERE id = $1 AND status IN ('pending','approved') FOR UPDATE
+         )
+         UPDATE bookings b SET status = 'rejected', updated_at = now()
+           FROM prev WHERE b.id = prev.id
+         RETURNING b.id, prev.status AS previous_status`,
         [row.booking_id]
       );
-      if ((rejected.rowCount ?? 0) === 1) await releaseInventory(q as any, row.booking_id);
+      if ((rejected.rowCount ?? 0) === 1) {
+        await q.query(
+          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)
+           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`,
+          [row.booking_id, rejected.rows[0].previous_status]
+        );
+        await releaseInventory(q as any, row.booking_id);
+      }
       return true;
     });
     if (failed) result.failed += 1;
