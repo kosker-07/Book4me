@@ -239,6 +239,64 @@ test("S1-182: each change appends one audit row with before and after", { skip }
   assert.equal(rows[0].before.stage, "lead");
 });
 
+test("S1-182: the owner must be a user of the caller's DMC, and owner defaults to the caller", { skip }, async () => {
+  const token = await login("crm-admin-a@test.local");
+  const mark = await auditMark();
+  const foreignOwner = await userId("crm-admin-b@test.local");
+  const refused = await create(token, { ownerId: foreignOwner });
+  assert.equal(refused.status, 404, JSON.stringify(refused.body));
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM crm_opportunities")).rows[0].n, 0,
+    "an owner from another DMC writes nothing");
+  assert.deepEqual(await auditsSince(mark), [], "a refused create writes no audit row");
+
+  const created = await create(token, { ownerId: undefined });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const row = (await pool.query("SELECT owner_id FROM crm_opportunities WHERE id=$1", [created.body.id])).rows[0];
+  assert.equal(row.owner_id, await userId("crm-admin-a@test.local"), "the owner defaults to the caller (S1-183 needs one)");
+});
+
+test("S1-182: lost is refused from a terminal stage", { skip }, async () => {
+  const token = await login("crm-admin-a@test.local");
+  const created = await create(token);
+  const id = created.body.id;
+  for (const stage of ["meeting", "offer", "agreement", "active_customer"])
+    assert.equal((await call("PATCH", `/api/crm/opportunities/${id}`, { stage }, token)).status, 200, stage);
+  const lost = await call("PATCH", `/api/crm/opportunities/${id}`, { stage: "lost", lostReason: "price" }, token);
+  assert.equal(lost.status, 400, JSON.stringify(lost.body));
+  assert.equal(lost.body.error, "INVALID_TRANSITION");
+  assert.equal((await pool.query("SELECT stage FROM crm_opportunities WHERE id=$1", [id])).rows[0].stage, "active_customer",
+    "a won deal is terminal");
+});
+
+test("S1-182: lostReason/lostNote without stage:'lost', and a no-op stage, are refused without an audit row", { skip }, async () => {
+  const token = await login("crm-admin-a@test.local");
+  const created = await create(token);
+  const id = created.body.id;
+  const mark = await auditMark();
+  for (const body of [{ lostReason: "price" }, { lostNote: "note" }, { nextStep: "x", lostReason: "price" }, { stage: "lead" }]) {
+    const r = await call("PATCH", `/api/crm/opportunities/${id}`, body, token);
+    assert.equal(r.status, 400, JSON.stringify(body) + " -> " + JSON.stringify(r.body));
+  }
+  const row = (await pool.query("SELECT stage, next_step, lost_reason FROM crm_opportunities WHERE id=$1", [id])).rows[0];
+  assert.deepEqual(row, { stage: "lead", next_step: "Send price list", lost_reason: null });
+  assert.deepEqual(await auditsSince(mark), [], "refused no-op patches write no audit rows");
+  const ok = await call("PATCH", `/api/crm/opportunities/${id}`, { nextStep: "Call the sub-agency" }, token);
+  assert.equal(ok.status, 200, "a real partial update still works");
+});
+
+test("S1-182: closing the CRM module also blocks single-opportunity reads", { skip }, async () => {
+  const token = await login("crm-admin-a@test.local");
+  const created = await create(token);
+  assert.equal(created.status, 201);
+  await pool.query("UPDATE agency_module_toggles SET enabled=false WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+  const read = await call("GET", `/api/crm/opportunities/${created.body.id}`, undefined, token);
+  assert.equal(read.status, 403, JSON.stringify(read.body));
+  assert.equal(read.body.error, "CRM_NOT_ENABLED");
+  await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+  assert.equal((await call("GET", `/api/crm/opportunities/${created.body.id}`, undefined, token)).status, 200,
+    "opening the toggle reopens reads");
+});
+
 async function auditMark() {
   return Number((await pool.query("SELECT coalesce(max(id),0) AS m FROM audit_logs")).rows[0].m);
 }

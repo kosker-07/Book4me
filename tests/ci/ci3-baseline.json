@@ -803,12 +803,13 @@
   ],
   "tests": [
    "tests/server/f5-password-reset.integration.test.ts",
-   "tests/server/finance-ledger.integration.test.ts"
+   "tests/server/finance-ledger.integration.test.ts",
+   "tests/server/f5b-dmc-user-list.integration.test.ts"
   ],
   "edits": [
    [
     "server/password-reset-routes.ts",
-    "AND (u.agency_id=$2 OR (a.type='sub' AND a.parent_agency_id=$2))",
+    "AND (u.agency_id=$1 OR (a.type='sub' AND a.parent_agency_id=$1))",
     "AND (u.agency_id IS NOT NULL)"
    ]
   ]
@@ -1500,8 +1501,25 @@
  "edits": [
   [
    "server/crm/pipeline.ts",
-   "  if (stageChanged && b.stage === \"lost\") {\n    if (b.lostReason === undefined) throw httpError(400, \"LOST_REASON_REQUIRED\");\n    if (b.lostReason === \"other\" && !(typeof b.lostNote === \"string\" && b.lostNote.trim()))\n      throw httpError(400, \"LOST_NOTE_REQUIRED\");\n  } else if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, \"INVALID_TRANSITION\");",
+   "  if (stageChanged && b.stage === \"lost\") {\n    // lost is reachable only from an open stage; a won deal and a lost deal are both terminal.\n    if (!(OPEN_STAGES as readonly string[]).includes(current.stage)) throw httpError(400, \"INVALID_TRANSITION\");\n    if (b.lostReason === undefined) throw httpError(400, \"LOST_REASON_REQUIRED\");\n    if (b.lostReason === \"other\" && !(typeof b.lostNote === \"string\" && b.lostNote.trim()))\n      throw httpError(400, \"LOST_NOTE_REQUIRED\");\n  } else if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, \"INVALID_TRANSITION\");",
    "  if (stageChanged && NEXT_STAGE[current.stage] !== b.stage && b.stage !== \"lost\") throw httpError(400, \"INVALID_TRANSITION\");"
+  ]
+ ]
+},
+{
+ "id": "M113",
+ "what": "Supplier recovery rejects the booking without writing its system booking status history row",
+ "expect": [
+  "S48B-01"
+ ],
+ "tests": [
+  "tests/server/supplier-booking-state.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/suppliers/recovery.ts",
+   "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`",
+   "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
   ]
  ]
 }

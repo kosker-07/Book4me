@@ -106,6 +106,8 @@ crmRouter.get("/api/crm/opportunities", ...readAccess, h(async (req, res) => {
 
 crmRouter.get("/api/crm/opportunities/:id", ...readAccess, h(async (req, res) => {
   const row = await visibleOpportunity(pool, req, uuidParam(req));
+  if (!isPlatformWide(req.auth!.role) && !(await crmAllowed(row.agency_id, req.auth!.role, req.auth!.sub)))
+    throw httpError(403, "CRM_NOT_ENABLED");
   res.json(publicItem(row, await stallDaysOf(row.agency_id)));
 }));
 
@@ -124,11 +126,17 @@ crmRouter.post("/api/crm/opportunities", ...dmcAccess, h(async (req, res) => {
   const account = await accountBook(b.accountAgencyId);
   if (!account || account.book !== agencyId) throw httpError(404, "NOT_FOUND");
 
+  // S1-183: the owner must be a user of the caller's DMC book, so the stall job never escalates to a
+  // foreign user (or their manager); default to the caller when omitted so there is someone to escalate to.
+  const ownerId = b.ownerId ?? req.auth!.sub;
+  if (!(await pool.query("SELECT 1 FROM users WHERE id = $1 AND agency_id = $2", [ownerId, agencyId])).rows[0])
+    throw httpError(404, "NOT_FOUND");
+
   const row = await withTransaction(async client => {
     const inserted = (await client.query(
       `INSERT INTO crm_opportunities(agency_id, account_agency_id, name, stage, owner_id, next_step, created_by)
        VALUES ($1,$2,$3,'lead',$4,$5,$6) RETURNING *`,
-      [agencyId, b.accountAgencyId, b.name.trim(), b.ownerId ?? null, b.nextStep?.trim() || null, req.auth!.sub])).rows[0];
+      [agencyId, b.accountAgencyId, b.name.trim(), ownerId, b.nextStep?.trim() || null, req.auth!.sub])).rows[0];
     await audit(client as PoolClient, req.auth!.sub, agencyId, "crm.opportunity_created", "crm_opportunity", inserted.id,
       { after: snapshot(inserted) });
     return inserted;
@@ -147,10 +155,18 @@ crmRouter.patch("/api/crm/opportunities/:id", ...dmcAccess, h(async (req, res) =
   if (b.lostReason !== undefined && !isLostReason(b.lostReason)) throw httpError(400, "INVALID_OPPORTUNITY");
   if (b.lostNote !== undefined && (typeof b.lostNote !== "string" || b.lostNote.length > 2000))
     throw httpError(400, "INVALID_OPPORTUNITY");
-  if (b.stage === undefined && b.nextStep === undefined && b.lostReason === undefined) throw httpError(400, "INVALID_OPPORTUNITY");
+  // A lost reason/note only means something with stage:"lost"; without it the row would not change.
+  if ((b.lostReason !== undefined || b.lostNote !== undefined) && b.stage !== "lost")
+    throw httpError(400, "INVALID_OPPORTUNITY");
+  // An empty body, or one that only repeats the current stage, would just bump updated_at and write a no-op audit row.
+  if (b.stage === undefined && b.nextStep === undefined) throw httpError(400, "INVALID_OPPORTUNITY");
+  if (b.stage !== undefined && b.stage === current.stage && b.nextStep === undefined)
+    throw httpError(400, "INVALID_OPPORTUNITY");
 
   const stageChanged = b.stage !== undefined && b.stage !== current.stage;
   if (stageChanged && b.stage === "lost") {
+    // lost is reachable only from an open stage; a won deal and a lost deal are both terminal.
+    if (!(OPEN_STAGES as readonly string[]).includes(current.stage)) throw httpError(400, "INVALID_TRANSITION");
     if (b.lostReason === undefined) throw httpError(400, "LOST_REASON_REQUIRED");
     if (b.lostReason === "other" && !(typeof b.lostNote === "string" && b.lostNote.trim()))
       throw httpError(400, "LOST_NOTE_REQUIRED");
@@ -167,8 +183,13 @@ crmRouter.patch("/api/crm/opportunities/:id", ...dmcAccess, h(async (req, res) =
     }
     sets.push("updated_at = now()");
     values.push(current.id);
+    // Guard a stage move against the stage this request validated: a concurrent update must not let a
+    // stale request (e.g. "lost" from "agreement") overwrite a newer terminal stage.
+    const guard = stageChanged ? ` AND stage = $${values.length + 1}` : "";
     const updated = (await client.query(
-      `UPDATE crm_opportunities SET ${sets.join(", ")} WHERE id = $${values.length} RETURNING *`, values)).rows[0];
+      `UPDATE crm_opportunities SET ${sets.join(", ")} WHERE id = $${values.length}${guard} RETURNING *`,
+      stageChanged ? [...values, current.stage] : values)).rows[0];
+    if (!updated) throw httpError(stageChanged ? 409 : 404, stageChanged ? "STAGE_CHANGED" : "NOT_FOUND");
     await audit(client as PoolClient, req.auth!.sub, agencyId, "crm.opportunity_updated", "crm_opportunity", updated.id,
       { before: snapshot(current), after: snapshot(updated) });
     return updated;

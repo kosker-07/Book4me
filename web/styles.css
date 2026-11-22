@@ -422,3 +422,7 @@ body.department-session .b4b-nav-link{display:none}
 .query-log-checkbox{flex-direction:row;align-items:center}
 .query-log-checkbox input{width:1rem;min-height:1rem;accent-color:var(--red)}
 .query-log-table th,.query-log-table td{text-align:start;white-space:nowrap}
+
+.dash-tile { text-align: start; }
+.dash-tile > span { display: block; }
+.dash-tile:hover { border-color: var(--focus); }
