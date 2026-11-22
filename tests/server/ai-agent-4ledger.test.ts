@@ -48,7 +48,7 @@ before(async () => {
   await pool.query("INSERT INTO package_modules(package_id,module,enabled) VALUES($1,'agent',false)", [gatedPkg]);
   await pool.query(
     `INSERT INTO agencies(id,name,type,parent_agency_id,package_id) VALUES
-       ($1,$6,'master',NULL,$8),($2,$7,'master',NULL,$9),($3,$10,'sub',$1,NULL),($4,$11,'sub',$2,NULL),($5,$12,'master',NULL,$9)`,
+       ($1,$6,'master',NULL,$8),($2,$7,'master',NULL,$8),($3,$10,'sub',$1,NULL),($4,$11,'sub',$2,NULL),($5,$12,'master',NULL,$9)`,
     [seller, buyer, subSeller, subBuyer, gated,
       `Ledger seller ${tag}`, `Ledger buyer ${tag}`, pkg, gatedPkg,
       `Ledger sub-seller ${tag}`, `Ledger sub-buyer ${tag}`, `Ledger gated ${tag}`]);
