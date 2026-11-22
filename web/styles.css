@@ -212,6 +212,8 @@ body.department-session .b4b-nav-link{display:none}
 @media(max-width:1100px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-column:1/-1}}
 @media(max-width:650px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields label:first-child{grid-column:1/-1}}
 
+.intervention-right{flex-direction:row;align-items:center;gap:10px;min-height:28px;cursor:pointer}
+.intervention-right input{width:18px;height:18px;min-height:0;margin:0;flex:none}
 
 /* Shared package-style search controls: preserve BED4BOOK dark/red identity. */
 .compact-trip-options{flex:1 1 100%;display:flex;gap:16px;border:0;margin:0;padding:0}

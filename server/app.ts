@@ -45,7 +45,7 @@ import { docLangOf } from "./documents-i18n";
 import { LOGIN_WINDOW_MINUTES, loginThrottled, parseTrustProxy } from "./login-guard";
 import { currentContext, requestContext } from "./context";
 import { supportRouter, trackSupportRequest } from "./support-mode";
-import { INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
+import { INTERVENTION_ACTIONS, INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
 registerPlatformApprovalHandlers();
 const app = express();
@@ -1274,11 +1274,78 @@ app.patch("/api/backoffice/bookings/:id/note", ...backoffice, async (req: Authed
 // is audited with the actor and before/after, and the internal columns (supplier, takeover, waiver) never
 // reach a DMC — see visibleBooking().
 // ---------------------------------------------------------------------------------------------
-const interventionGrants = async (userId: string): Promise<Record<string, boolean>> => {
-  const grants: Record<string, boolean> = {};
-  for (const row of (await pool.query(INTERVENTION_SQL, [userId])).rows) grants[row.action] = row.granted;
+const interventionGrants = async (userId: string, db: Pick<typeof pool, "query"> = pool) => {
+  const grants: Record<string, boolean> = Object.fromEntries(INTERVENTION_ACTIONS.map(action => [action, false]));
+  for (const row of (await db.query(INTERVENTION_SQL, [userId])).rows) grants[row.action] = row.granted;
   return grants;
 };
+
+const interventionRightsPath = "/api/operator/users/:id/intervention-rights";
+const operatorAdmin = (req: AuthedRequest, res: Response, next: NextFunction) => {
+  if (req.auth?.role !== "system_admin") return res.status(404).json({ error: "NOT_FOUND" });
+  next();
+};
+
+app.get(interventionRightsPath, authenticate, operatorAdmin, async (req: AuthedRequest, res, next) => {
+  try {
+    const id = uuidParam(req);
+    const user = await pool.query("SELECT id FROM users WHERE id = $1 AND role IN ('system_admin', 'back_office')", [id]);
+    if (!user.rows.length) throw httpError(404, "NOT_FOUND");
+    res.json(await interventionGrants(id));
+  } catch (error) { next(error); }
+});
+
+app.put(interventionRightsPath, authenticate, operatorAdmin, async (req: AuthedRequest, res, next) => {
+  try {
+    const id = uuidParam(req);
+    const body = req.body ?? {};
+    if (Object.keys(body).length !== INTERVENTION_ACTIONS.length ||
+        INTERVENTION_ACTIONS.some(action => typeof body[action] !== "boolean"))
+      throw httpError(400, "INVALID_INTERVENTION_RIGHTS");
+    const after = Object.fromEntries(INTERVENTION_ACTIONS.map(action => [action, body[action]]));
+    const context = currentContext();
+    // Retry conflicting edits so each audit entry reflects the permissions immediately before its update.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await withTransaction(async client => {
+          await client.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+          const result = await client.query(
+            `WITH target AS (
+               SELECT id FROM users WHERE id = $1 AND role IN ('system_admin', 'back_office')
+             ), requested AS (
+               SELECT target.id, rights.key AS action, rights.value::boolean AS granted,
+                      COALESCE(previous.granted, false) AS was_granted
+               FROM target
+               CROSS JOIN jsonb_each_text($2::jsonb) AS rights
+               LEFT JOIN user_intervention_permissions previous
+                 ON previous.user_id = target.id AND previous.action = rights.key
+             ), changed AS (
+               INSERT INTO user_intervention_permissions (user_id, action, granted)
+               SELECT id, action, granted FROM requested WHERE granted <> was_granted ORDER BY action
+               ON CONFLICT (user_id, action) DO UPDATE SET granted = EXCLUDED.granted, granted_at = now()
+               RETURNING action
+             ), logged AS (
+               INSERT INTO audit_logs (
+                 actor_id, action, entity_type, entity_id, target_agency_id, before, after, ip, user_agent, request_id
+               )
+               SELECT $3, 'user.intervention_rights_updated', 'user', target.id, $4,
+                      (SELECT jsonb_object_agg(action, was_granted) FROM requested),
+                      $2::jsonb, $5, $6, $7
+               FROM target WHERE EXISTS (SELECT 1 FROM changed)
+             )
+             SELECT id FROM target`,
+            [id, after, req.auth!.sub, context?.supportTenantId ?? null, context?.ip ?? null,
+              context?.userAgent ?? null, context?.requestId ?? null]);
+          if (!result.rows.length) throw httpError(404, "NOT_FOUND");
+        });
+        break;
+      } catch (error) {
+        if ((error as { code?: string }).code !== "40001" || attempt >= 2) throw error;
+      }
+    }
+    res.json(after);
+  } catch (error) { next(error); }
+});
 
 const MONEY_RE = /^\d{1,12}(?:\.\d{1,2})?$/;
 
@@ -1296,8 +1363,6 @@ app.post("/api/backoffice/bookings/:id/interventions", ...backoffice, async (req
     const bookingId = uuidParam(req, "BOOKING_NOT_FOUND");
     const action = String(req.body?.action || "");
     if (!isInterventionAction(action)) return res.status(400).json({ error: "INVALID_INTERVENTION_ACTION" });
-    if (!canIntervene({ role: req.auth!.role, action, grants: await interventionGrants(req.auth!.sub) }))
-      return res.status(403).json({ error: "INTERVENTION_PERMISSION_REQUIRED", action });
     const scope = backofficeScope(req);
     const result = await withTransaction(async client => {
       const current = (await client.query(
@@ -1305,6 +1370,8 @@ app.post("/api/backoffice/bookings/:id/interventions", ...backoffice, async (req
            FROM bookings b WHERE b.id = $1 AND ${withParamIndex(scope.sql, 2)}`, [bookingId, ...scope.params])).rows[0];
       if (!current) throw httpError(404, "BOOKING_NOT_FOUND");
       const actorId = req.auth!.sub;
+      if (!canIntervene({ role: req.auth!.role, action, grants: await interventionGrants(actorId, client) }))
+        throw httpError(403, "INTERVENTION_PERMISSION_REQUIRED", { action });
       // The audit row always names the changed column and the value that was really there before,
       // including when that value is null — an empty `before` would hide the previous holder.
       const write = async (before: Record<string, unknown>, after: Record<string, unknown>, auditAction: string) => {
