@@ -34,6 +34,12 @@ Source scan of `server/` (including AI, mail, CLI) identified the following dire
 | `OWNER_EMAIL` | Owner notification destination | Added by PR #52; required for owner notifications after J9, no default |
 | `AI_CENTER_URL` | Owner-facing AI Center URL | Added by PR #52; required for owner notifications after J9, no default |
 | `SEARCH_PROFILE` | Search profiling diagnostics | Added by PR #65; debug only, **must remain unset in production** |
+| `PROFORMA_ISSUER_LEGAL_NAME` | Proforma issuer registered company name | GL4 bootstrap value; platform settings win once saved |
+| `PROFORMA_ISSUER_ADDRESS` | Proforma issuer registered address | GL4 bootstrap value; platform settings win once saved |
+| `PROFORMA_ISSUER_TAX_OFFICE` | Proforma issuer tax office | GL4 bootstrap value; platform settings win once saved |
+| `PROFORMA_ISSUER_TAX_NUMBER` | Proforma issuer tax number | GL4 bootstrap value; platform settings win once saved |
+| `PROFORMA_ISSUER_PHONE` | Proforma issuer contact phone | Optional; printed when set |
+| `PROFORMA_ISSUER_EMAIL` | Proforma issuer contact email | Optional; printed when set |
 
 **Version-aware inventory:** The current base uses `DB_POOL_MAX`; PR #65 changes the effective name to `PGPOOL_MAX` (default 20) and introduces `SEARCH_PROFILE`. PR #52 introduces `OWNER_EMAIL` and `AI_CENTER_URL` for owner notifications. These names are documented as pending PR changes, not claims that they already exist in the current base. **Re-scan `process.env` after every merge that touches `server/`.** Review indirect environment readers and deployment configuration before declaring the inventory exhaustive.
 
@@ -68,7 +74,13 @@ Source scan of `server/` (including AI, mail, CLI) identified the following dire
 - [ ] Separate production DB, outbound email configuration, AI budget, health checks and domain ownership approved.
 
 ## 7. Proforma issuer identity
-Proforma must show the authorized **BED4BOOK issuing legal entity** (registered company name, registered address, tax office, tax number and any required contact fields), never the hidden supplier DMC. Review existing proforma generator (`server/proforma.ts`), issuance routes (`server/app.ts`) and underlying settings/configuration to identify the **actual entry point** before go-live. **Do not assume a settings UI exists.** If issuer data is missing, block release of legally incomplete proformas until a verified issuer configuration and validation flow exist. Check actual current fallback behavior in a disposable test environment; this is an open verification item, not a claim that the system currently blocks generation.
+Proforma must show the authorized **BED4BOOK issuing legal entity** (registered company name, registered address, tax office, tax number and any required contact fields), never the hidden supplier DMC.
+
+Verified entry points (GL4, `server/proforma-issuer.ts`):
+1. **Platform settings** — `PUT /api/admin/platform-settings` (`system_admin`), read back with `GET /api/admin/platform-settings`. This is the runtime entry point; the web back office exposes the same fields.
+2. **Deployment environment** — `PROFORMA_ISSUER_LEGAL_NAME`, `PROFORMA_ISSUER_ADDRESS`, `PROFORMA_ISSUER_TAX_OFFICE`, `PROFORMA_ISSUER_TAX_NUMBER`, `PROFORMA_ISSUER_PHONE`, `PROFORMA_ISSUER_EMAIL` provide the bootstrap identity until an admin saves the settings row. The database wins field by field; blank or whitespace-only values count as unset.
+
+`issueProforma()` (`server/app.ts`) resolves the identity before allocating a number. If any of `legal_name`, `address`, `tax_office`, `tax_number` is missing it returns `409 PROFORMA_ISSUER_INCOMPLETE` with a `missing[]` list and writes no proforma row, so a refused issue consumes no number. The stored PDF is immutable: an already-issued proforma stays downloadable after a later settings change. Tests: `tests/server/j24-proforma-issuer.integration.test.ts` and `tests/server/gl4-proforma-issuer-config.integration.test.ts`.
 
 ## 8. Current staging evidence (read-only snapshot, 14 Nov 2026)
 Railway project `BED4BOOK`, staging services `bed4book-api` and `Postgres`. PG volume `postgres-volume`: provisioned 5,000 MB; sampled disk usage ~0.180 GB. Staging API variable inventory lacks `ANTHROPIC_API_KEY`, `AI_WORKER`, `MAIL_WORKER`, `RESEND_WEBHOOK_SECRET`, `MAIL_FROM_ADDRESS`, `PUBLIC_BASE_URL`, `REMINDER_WORKER`, `PGPOOL_MAX` (after #65; current base still uses `DB_POOL_MAX`; defaults may apply). These are observations, **not instructions to set variables**. Backup enablement remains unverified and is a pre-live blocker; the staging Postgres image is version 16. The proforma issuer-data entry point is also unverified and a pre-live blocker.
