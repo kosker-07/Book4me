@@ -432,8 +432,9 @@ async function syncDocumentGate(client: { query: (q: string, p?: any[]) => Promi
 }
 
 // The DMC uploads into its own onboarding file; the parent DMC uploads into its child's file (S1-047);
-// the operator uploads on any DMC's behalf. Any other DMC gets the same 404 as an unknown id.
-onboardingRouter.post("/api/operator/dmcs/:id/documents", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
+// the child uploads into its own file; the operator uploads on any DMC's behalf. Any other DMC gets
+// the same 404 as an unknown id.
+onboardingRouter.post("/api/operator/dmcs/:id/documents", authenticate, roles("system_admin", "master_agency", "sub_agency"), h(async (req, res) => {
   const agencyId = uuidParam(req);
   await requireVisibleDmc(req, agencyId, true);
 

@@ -200,6 +200,35 @@ test("S1-047a3c the child cannot sign before the parent", { skip }, async () => 
   assert.deepEqual(early.body, { error: "BED4BOOK_SIGNATURE_REQUIRED" });
 });
 
+// --- S1-047a6: the child uploads its own four documents --------------------------------------
+
+test("S1-047a6 the child uploads its own four documents and the parent still decides", { skip }, async () => {
+  const id = await createSub();
+  const token = await createSubUser(id);
+
+  for (const type of DOCUMENT_TYPES) {
+    const uploaded = await req("/api/operator/dmcs/" + id + "/documents", token, "POST", { type, fileRef: type + ".pdf" });
+    assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+    assert.equal(uploaded.body.agencyId, id);
+    assert.equal(uploaded.body.type, type);
+    assert.equal(uploaded.body.status, "pending");
+  }
+  assert.equal(Number((await onboarding(id)).documents_approved), 0);
+
+  const docs = (await db.query("SELECT id FROM dmc_documents WHERE agency_id=$1", [id])).rows;
+  assert.equal(docs.length, 4);
+  for (const doc of docs) {
+    const approved = await req("/api/operator/dmcs/" + id + "/documents/" + doc.id + "/approve", parentToken, "POST");
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  }
+  assert.equal(Number((await onboarding(id)).documents_approved), 4);
+
+  // The child never uploads into another file: its parent is the same 404 as a missing id.
+  const toParent = await req("/api/operator/dmcs/" + parentId + "/documents", token, "POST", { type: "company_info" });
+  assert.equal(toParent.status, 404);
+  assert.deepEqual(toParent.body, { error: "NOT_FOUND" });
+});
+
 // --- S1-047a4: tenant isolation on every parent-side child route ------------------------------
 
 test("S1-047a4 another DMC gets the same 404 on every child onboarding route", { skip }, async () => {
