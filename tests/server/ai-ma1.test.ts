@@ -259,3 +259,25 @@ test("MA1-J: M93 guards the owner-only approval check", async () => {
   const baseline = JSON.parse(readFileSync("tests/ci/ci3-baseline.json", "utf8"));
   assert.ok(baseline.some((m: { id: string }) => m.id === "M93"), "M93 must be frozen in the CI-3 baseline");
 });
+
+test("S1-204 only the owner may approve a money-out action: a back-office approver is refused and writes no vote", async () => {
+  const { approverAllowed, decideApproval } = await import("../../server/ai/approvals");
+  assert.equal(approverAllowed({ owner_only: true }, "system_admin"), true);
+  assert.equal(approverAllowed({ owner_only: true }, "back_office"), false, "a back-office approver must not pass an owner-only check");
+  assert.equal(approverAllowed({ owner_only: true }, undefined), false, "a missing role is not the owner");
+  assert.equal(approverAllowed({ owner_only: false }, "back_office"), true, "shared approvals stay open to the back office");
+
+  const calls: Call[] = [];
+  const approval = {
+    id, agent_id: "owner-assistant", tenant_id: null, action: "margin.change", payload: {},
+    risk: "high", required_approvals: 1, owner_only: true, state: "pending",
+    expires_at: new Date(Date.now() + 3_600_000),
+  };
+  const db = fakeDb(calls, [approval]);
+  await assert.rejects(
+    () => decideApproval(db, id, "back-office-user", "approve", { role: "back_office" }),
+    /NOT_OWNER/,
+    "a back-office approver must not approve an owner-only action",
+  );
+  assert.equal(calls.filter(c => /INSERT INTO approval_votes/.test(c.sql)).length, 0, "a refused vote writes nothing");
+});
