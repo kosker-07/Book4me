@@ -83,7 +83,7 @@ after(async () => { if (pool) await pool.end(); });
 
 beforeEach(async () => {
   if (skip) return;
-  await pool.query("TRUNCATE supplier_hotels, supplier_codes");
+  await pool.query("TRUNCATE mapping_notices, supplier_hotels, supplier_codes");
 });
 
 test("S4.5-1 content pages are 1000 hotels wide and every page is stored", { skip }, async () => {
