@@ -1,6 +1,7 @@
 // Agent runtime. Our own layer owns the rules: daily token budget, tenant scope, audit of every step, and the
 // approval gate. Low-risk tools run directly; medium/high-risk tools are never executed by the agent, they are
 // queued for a human and the agent is told so. The model loop itself sits behind ModelClient.
+import { resolveModel } from "./model";
 import type { Block, Message, ModelClient, ToolSpec } from "./model";
 
 export type Risk = "low" | "medium" | "high";
@@ -34,11 +35,13 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
 
   const specs: ToolSpec[] = agent.tools.map(t => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
   const messages: Message[] = [{ role: "user", content: input.prompt }];
+  // One id for both the request and the usage row, so the price always matches the model actually sent.
+  const modelId = resolveModel(agent.model);
   let text = "";
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
-      const reply = await model.complete({ model: agent.model, system: agent.system, messages, tools: specs, maxTokens: 2000 });
-      await store.addUsage(runId, reply.inputTokens, reply.outputTokens, agent.model);
+      const reply = await model.complete({ model: modelId, system: agent.system, messages, tools: specs, maxTokens: 2000 });
+      await store.addUsage(runId, reply.inputTokens, reply.outputTokens, modelId);
       // Re-read today's total (it includes other runs of this agent) and stop before any tool runs once it is spent.
       used = await store.tokensUsedToday(agent.id);
       text = reply.content.filter((b): b is Extract<Block, { type: "text" }> => b.type === "text").map(b => b.text).join("\n");
