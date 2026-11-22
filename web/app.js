@@ -16,9 +16,11 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
-const applyLoginTranslations = () => {
+const applyShellTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
+  for (const e of document.querySelectorAll("[data-i18n-aria-label]"))
+    e.setAttribute("aria-label", t(e.dataset.i18nAriaLabel));
 };
 setLanguage();
 const $ = (id) => document.getElementById(id),
@@ -527,7 +529,13 @@ async function showAuthenticatedApp() {
   void refreshAgentCapabilities();
   return openLocation();
 }
+function shellRoleLabel(role) {
+  const key = "top.role." + role;
+  const label = t(key);
+  return label === key ? role : label;
+}
 function setAuth(ok) {
+  applyShellTranslations();
   document.body.classList.toggle("department-session", !!ok && departments().length > 0);
   show("login", !ok);
   show("app", ok);
@@ -535,7 +543,7 @@ function setAuth(ok) {
   show("headerNav", ok);
   $("menuToggle").classList.toggle("hidden", !ok);
   $("userBadge").textContent = ok
-    ? roleNames[session.user.role] || session.user.role
+    ? shellRoleLabel(session.user.role)
     : "";
   if (ok) nav();
   else {
@@ -817,7 +825,6 @@ $("menuToggle").onclick = () => {
   const open = $("sidebar").classList.toggle("open");
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
-applyLoginTranslations();
 document.getElementById("headerNav")?.addEventListener("click", (event) => {
   const trigger = event.target.closest("[data-go]");
   if (!trigger || !session.user) return;
