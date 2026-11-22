@@ -2,6 +2,7 @@ import {Router} from "express";
 import {pool} from "../db";
 import {authenticate,type AuthedRequest} from "../http";
 import {runPlatformAgent} from "./agents/runner";
+import {recordConversationTurn} from "./conversations";
 export const ownerAssistantRouter=Router();
 ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedRequest,res,next)=>{
   try{
@@ -13,6 +14,9 @@ ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedR
     if(typeof question!=="string"||!question.trim()||question.length>4000)
       return res.status(400).json({error:"INVALID_QUESTION"});
     const result=await runPlatformAgent(pool,"owner-assistant",{trigger:"owner_question",prompt:question.trim()});
+    if(result.runId)
+      await recordConversationTurn(pool,{agentId:"owner-assistant",tenantId:null,actor:req.auth.sub,
+        channel:"chat",runId:result.runId,text:question.trim()});
     res.json({runId:result.runId,status:result.status,answer:result.text});
   }catch(e){next(e)}
 });
