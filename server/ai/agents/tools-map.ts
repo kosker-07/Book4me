@@ -3,6 +3,8 @@ import type { AgentTool } from "../runtime";
 import type { PlatformAgentId } from "./registry";
 import { platformTools } from "../tools/platform";
 import { yieldTools } from "../tools/yield";
+import { userTools } from "../tools/user";
+import { filterToolsForUser, type AssistantScope } from "../assistant-scope";
 
 /** Explicit allowlist: never expose mutation tools to the owner assistant. */
 const READ = ["getBooking","listBookings","getAgencySummary","getInboxEmail","listOpenApprovals","getDailyStats",
@@ -23,4 +25,14 @@ export function toolsForAgent(id: PlatformAgentId, db: Db): AgentTool[] {
   const names = TOOL_MAP[id];
   if (!names) throw new Error("UNKNOWN_AGENT");
   return platformTools(db).filter(tool => names.includes(tool.name));
+}
+
+/** S1.20/AI1: the tools a user's own assistant may use — only modules the user holds, only the
+ *  risk levels the assistant scope allows, and tenant tools bound to the user's own agency. */
+export function toolsForUser(
+  db: Db,
+  input: { modules: readonly string[]; scope: AssistantScope; tenantId: string | null },
+): AgentTool[] {
+  const base = input.tenantId === null ? platformTools(db) : userTools(db);
+  return filterToolsForUser(base, { modules: input.modules, scope: input.scope });
 }

@@ -52,17 +52,17 @@ const names = (tools: Array<{ name: string }>) => tools.map(t => t.name);
 
 test("S1-171a: a read-only assistant cannot write", { skip }, async () => {
   const { toolsForUser } = await toolsMap();
-  const read = names(toolsForUser(db, { modules: ["hotel", "transfer", "flight", "tour", "finance", "reservations", "reports", "agent", "crm"], scope: "read", tenantId: agencyA }));
+  const read = names(toolsForUser(db, { modules: ["hotel", "transfer", "flight", "tour", "finance", "reservations", "reports", "agent", "crm"], scope: "read", tenantId: null }));
   assert.ok(read.includes("getBooking"));
   assert.ok(!read.includes("draftReply"), "read scope must not offer draftReply");
   assert.ok(!read.includes("flagBooking"));
   assert.ok(!read.includes("changeBookingStatus"));
 
-  const draft = names(toolsForUser(db, { modules: ["hotel", "transfer", "flight", "tour", "finance", "reservations", "reports", "agent", "crm"], scope: "read_draft", tenantId: agencyA }));
+  const draft = names(toolsForUser(db, { modules: ["hotel", "transfer", "flight", "tour", "finance", "reservations", "reports", "agent", "crm"], scope: "read_draft", tenantId: null }));
   assert.ok(draft.includes("draftReply"), "read_draft may prepare a draft");
   assert.ok(!draft.includes("changeBookingStatus"), "read_draft still cannot execute");
 
-  const action = names(toolsForUser(db, { modules: ["hotel", "transfer", "flight", "tour", "finance", "reservations", "reports", "agent", "crm"], scope: "read_action", tenantId: agencyA }));
+  const action = names(toolsForUser(db, { modules: ["hotel", "transfer", "flight", "tour", "finance", "reservations", "reports", "agent", "crm"], scope: "read_action", tenantId: null }));
   assert.ok(action.includes("changeBookingStatus"), "read_action may offer an approved action");
 });
 
@@ -83,7 +83,7 @@ test("S1-171b: the assistant scope is a subset of the user's, never wider", { sk
 
 test("S1-170a: a screen outside the user's effective modules is not offered", { skip }, async () => {
   const { toolsForUser } = await toolsMap();
-  const tools = names(toolsForUser(db, { modules: ["reservations"], scope: "read", tenantId: agencyA }));
+  const tools = names(toolsForUser(db, { modules: ["reservations"], scope: "read", tenantId: null }));
   assert.ok(tools.includes("getBooking"), "reservations module keeps booking reads");
   assert.ok(!tools.includes("getFinanceSummary"), "finance screen must be denied without the finance module");
   assert.ok(!tools.includes("listDmcCredit"), "finance screen must be denied without the finance module");
