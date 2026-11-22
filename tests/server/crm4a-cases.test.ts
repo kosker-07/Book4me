@@ -70,8 +70,8 @@ async function world() {
       [uid, email, hashPassword("integration-password-1"), role, agencyId, managerId]);
     return { id: uid, email, token: issueSession({ sub: uid, role, agencyId, ver: 0 }, process.env.SESSION_SECRET!) };
   };
-  const aAdmin = await mkUser("master_agency", dmcA, "a-admin");
   const aOwner = await mkUser("master_agency", dmcA, "a-owner");
+  const aAdmin = await mkUser("master_agency", dmcA, "a-admin", aOwner.id);
   const aAgent = await mkUser("sub_agency", subA, "a-agent", aAdmin.id);
   return {
     dmcA, dmcB, dmcC, subA, subB,
@@ -91,7 +91,7 @@ async function booking(buyerDmc: string, sellerDmc: string, checkInDays: number)
   await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,payment_terms) VALUES ($1,$2,'BB','EUR','{}'::jsonb)", [p, r]);
   await pool.query(
     `INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name)
-     VALUES ($1,$2,$3,$4,$5,$6::date,($6::date + 2),1,100,'EUR','confirmed','Ada','Yilmaz')`,
+     VALUES ($1,$2,$3,$4,$5,$6::date,($6::date + 2),1,100,'EUR','approved','Ada','Yilmaz')`,
     [b, "B-" + b.slice(0, 8), subAgency, h, p, day(checkInDays)]);
   return b;
 }
