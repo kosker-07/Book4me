@@ -1540,5 +1540,22 @@
    "    if (failures >= failureThreshold && false) {"
   ]
  ]
+},
+{
+ "id": "M118",
+ "what": "The 15:00 check-in comparison is gone: an arrival at 15:00 or later is still reported as early",
+ "expect": [
+  "S1-212"
+ ],
+ "tests": [
+  "tests/server/check-in-time.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/validation.ts",
+   "  if (!arrivalTime || arrivalTime >= HOTEL_CHECK_IN_TIME) return null;",
+   "  if (!arrivalTime) return null;"
+  ]
+ ]
 }
 ]
