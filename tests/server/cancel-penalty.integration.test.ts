@@ -15,7 +15,7 @@ if (!DB_URL && process.env.CI) throw new Error("DATABASE_URL is required for int
 const skip = DB_URL ? false : "DATABASE_URL not set; cancel-penalty test skipped locally";
 
 const id = (prefix: string, n: number) => `${prefix}0000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const M1 = id("a", 1), M2 = id("a", 2), SA = id("a", 3), SB = id("a", 4);
+const M1 = id("a", 1), M2 = id("a", 2), SA = id("a", 3), SB = id("a", 4), SC = id("a", 5);
 const H1 = id("c", 1), R1 = id("d", 1), RP1 = id("b", 1);
 
 const POLICY = { freeUntilDays: 7, penaltyType: "percent", penaltyValue: 50, noShowPenaltyType: "nights", noShowPenaltyValue: 1 };
@@ -36,13 +36,13 @@ async function call(method: string, path: string, body?: unknown, token?: string
   return { status: res.status, body: json, raw };
 }
 
-/** Books one night for SA on H1 and returns the approved booking id. checkIn is a YYYY-MM-DD date. */
-async function approvedBooking(checkIn: string) {
+/** Books one night on H1 with the given token and returns the approved booking id. checkIn is YYYY-MM-DD. */
+async function approvedBooking(checkIn: string, token = tok.a) {
   const checkOut = new Date(Date.parse(checkIn) + 86400000).toISOString().slice(0, 10);
   await pool.query("DELETE FROM inventory_daily WHERE rate_plan_id=$1", [RP1]);
   await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES ($1,$2,100,5)", [RP1, checkIn]);
   const search = await call("POST", "/api/agency/searches",
-    { checkIn, checkOut, rooms: 1, adults: 2, children: 0, childAges: [], roomOccupancies: [{ adults: 2, children: 0, childAges: [] }], nationalities: ["TR"] }, tok.a);
+    { checkIn, checkOut, rooms: 1, adults: 2, children: 0, childAges: [], roomOccupancies: [{ adults: 2, children: 0, childAges: [] }], nationalities: ["TR"] }, token);
   assert.equal(search.status, 200, search.raw);
   const hit = search.body.results.find((r: any) => r.hotel.id === H1 && r.board === "AI");
   assert.ok(hit, "search returns the hotel");
@@ -51,7 +51,7 @@ async function approvedBooking(checkIn: string) {
     guest: { firstName: "Ali", lastName: "Veli", adults: 2, children: 0, childAges: [], email: "ali@example.com", phone: "+90 555 111 22 33", nationality: "TR" },
     otherGuests: [{ firstName: "Ayşe", lastName: "Veli", type: "adult", nationality: "TR" }],
     operationNote: "S4.10 lateness test"
-  }, tok.a, { "Idempotency-Key": randomUUID() });
+  }, token, { "Idempotency-Key": randomUUID() });
   assert.equal(created.status, 201, created.raw);
   const bookingId = created.body.id;
   const approve = await call("PATCH", `/api/backoffice/bookings/${bookingId}/status`, { status: "approved" }, tok.admin);
@@ -62,7 +62,7 @@ async function approvedBooking(checkIn: string) {
 /** Ledger view of one booking: entries with their lines. */
 async function ledger(bookingId: string) {
   const entries = (await pool.query(
-    `SELECT id, kind, reverses_id, description, currency FROM ledger_entries WHERE booking_id=$1 ORDER BY posted_at, id`,
+    `SELECT id, kind, reverses_id, book_owner_id, description, currency FROM ledger_entries WHERE booking_id=$1 ORDER BY posted_at, id`,
     [bookingId])).rows;
   const lines = (await pool.query(
     `SELECT l.entry_id, l.party_kind, l.party_agency_id, l.debit::text, l.credit::text
@@ -110,18 +110,22 @@ beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups,
-    fx_rate_history, proforma_counters, ledger_entries, ledger_lines CASCADE`);
-  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'Master One','master',NULL),($2,'Master Two','master',NULL),($3,'Sub A','sub',$1),($4,'Sub B','sub',$1)",
-    [M1, M2, SA, SB]);
+    fx_rate_history, proforma_counters, ledger_entries, ledger_lines, marketplace_distribution_rules CASCADE`);
+  await pool.query(`INSERT INTO agencies(id,name,type,parent_agency_id) VALUES
+    ($1,'Master One','master',NULL),($2,'Master Two','master',NULL),($3,'Sub A','sub',$1),($4,'Sub B','sub',$1),($5,'Sub C','sub',$2)`,
+    [M1, M2, SA, SB, SC]);
+  await pool.query("UPDATE agencies SET marketplace_markup_percent = 20 WHERE id = $1", [M2]);
   const pw = hashPassword("integration-password-1");
-  for (const [name, role, agency] of [["admin", "system_admin", null], ["a", "sub_agency", SA], ["b", "sub_agency", SB]] as const)
+  for (const [name, role, agency] of [["admin", "system_admin", null], ["a", "sub_agency", SA], ["b", "sub_agency", SB], ["c", "sub_agency", SC]] as const)
     await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4)", [`${name}@test.local`, pw, role, agency]);
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Hotel One','Antalya','active')", [H1, M1]);
   await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES ($1,$2,'Double',2,2)", [R1, H1]);
   await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES ($1,$2,'AI','EUR',$3::jsonb,$4::jsonb)",
     [RP1, R1, JSON.stringify(POLICY), JSON.stringify(TERMS)]);
   await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value) VALUES ($1,$2,$3,'percent',10)", [SA, H1, RP1]);
-  for (const name of ["admin", "a", "b"]) {
+  // M2's sub-agencies buy M1's hotel through the marketplace (operator book + M2's own book).
+  await pool.query("INSERT INTO marketplace_distribution_rules(seller_agency_id,buyer_agency_id,effect,active,platform_margin_percent) VALUES ($1,$2,'allow',true,10)", [M1, M2]);
+  for (const name of ["admin", "a", "b", "c"]) {
     const r = await call("POST", "/api/auth/login", { email: `${name}@test.local`, password: "integration-password-1" });
     assert.equal(r.status, 200, `login ${name}: ${r.raw}`);
     tok[name] = r.body.token;
@@ -157,11 +161,55 @@ test("S4.10 cancel inside the penalty window: full reversal plus a separate pena
   const charged = penaltyLines.reduce((s, l) => s + Number(l.debit), 0);
   assert.ok(Math.abs(charged - fee) < 0.01, `penalty debit ${charged} should be the 50% fee ${fee}`);
 
+  // the fee belongs to the seller side of the sale: own sale -> SA (sub) pays M1 (seller DMC)
+  assert.deepEqual(penaltyLines.map((l: any) => [l.party_kind, l.party_agency_id, Number(l.debit), Number(l.credit)]),
+    [["sub", SA, fee, 0], ["dmc", M1, 0, fee]], "own sale: sub-agency debit / seller DMC credit");
+  assert.equal(penalties[0].book_owner_id, M1, "own-sale penalty is posted in the seller DMC's own book");
+
   // net effect of the whole journal = the penalty, not zero
   const net = netPerParty(after.lines);
   const totalNet = [...net.values()].reduce((a, b) => a + b, 0);
   assert.ok(Math.abs(totalNet) < 0.01, `a journal nets to zero overall (debits = credits): ${totalNet}`);
-  assert.ok([...net.values()].some(v => Math.abs(Math.abs(v) - fee) < 0.01), `one party carries the ${fee} penalty: ${JSON.stringify([...net])}`);
+  assert.ok(Math.abs((net.get(`sub:${SA}`) ?? 0) - fee) < 0.01, `the sub-agency carries the ${fee} penalty: ${JSON.stringify([...net])}`);
+  assert.ok(Math.abs((net.get(`dmc:${M1}`) ?? 0) + fee) < 0.01, `the seller DMC receives the ${fee}: ${JSON.stringify([...net])}`);
+  assert.ok(Math.abs(net.get("platform_revenue:platform") ?? 0) < 0.01, `no fee reaches platform revenue: ${JSON.stringify([...net])}`);
+  assertBalanced(after.entries, after.lines);
+});
+
+// ------------------------------------------------------------------ 1b. marketplace cancellation
+test("S4.10 marketplace cancel: operator book buyer DMC debit / seller DMC credit, plus the buyer DMC's own book", { skip }, async () => {
+  const bookingId = await approvedBooking(day(3), tok.c); // SC (M2's sub) buys M1's hotel through the marketplace
+  const posted = await ledger(bookingId);
+  assert.ok(posted.entries.length > 0);
+  const market = (await pool.query(
+    `SELECT bool_or(marketplace_buyer_cost IS NOT NULL) AS m FROM booking_nights WHERE booking_id=$1`, [bookingId])).rows[0].m;
+  assert.equal(market, true, "the booking is a marketplace sale");
+
+  const cancel = await call("PATCH", `/api/backoffice/bookings/${bookingId}/status`, { status: "cancelled" }, tok.admin);
+  assert.equal(cancel.status, 200, cancel.raw);
+
+  const after = await ledger(bookingId);
+  const penalty = after.entries.filter(e => e.kind === "booking_cancel_penalty");
+  assert.equal(penalty.length, 2, "operator book penalty plus the buyer DMC's own-book penalty");
+
+  const sell = (await pool.query(
+    `SELECT coalesce(sum(sell_price * rooms),0)::numeric AS s FROM booking_nights WHERE booking_id=$1`, [bookingId])).rows[0].s;
+  const fee = Number(sell) * 0.5;
+  const operator = penalty.find(e => e.book_owner_id === null);
+  const ownBook = penalty.find(e => e.book_owner_id === M2);
+  assert.ok(operator && ownBook, "one penalty in the operator book, one in M2's own book");
+  const linesOf = (entryId: string) => after.lines.filter(l => l.entry_id === entryId)
+    .map((l: any) => [l.party_kind, l.party_agency_id, Number(l.debit), Number(l.credit)]);
+  assert.deepEqual(linesOf(operator.id), [["dmc", M2, fee, 0], ["dmc", M1, 0, fee]],
+    "operator book: buyer DMC debit / seller DMC credit");
+  assert.deepEqual(linesOf(ownBook.id), [["sub", SC, fee, 0], ["dmc", M2, 0, fee]],
+    "buyer DMC's own book: sub-agency debit / DMC credit");
+
+  const net = netPerParty(after.lines);
+  assert.ok(Math.abs((net.get(`sub:${SC}`) ?? 0) - fee) < 0.01, `the sub-agency carries the ${fee} penalty`);
+  assert.ok(Math.abs((net.get(`dmc:${M1}`) ?? 0) + fee) < 0.01, `the seller DMC receives the ${fee}`);
+  assert.ok(Math.abs((net.get(`dmc:${M2}`) ?? 0)) < 0.01, "the buyer DMC nets zero (owes seller, is owed by its sub)");
+  assert.ok(Math.abs(net.get("platform_revenue:platform") ?? 0) < 0.01, `no fee reaches platform revenue: ${JSON.stringify([...net])}`);
   assertBalanced(after.entries, after.lines);
 });
 
@@ -200,7 +248,7 @@ test("S4.10 the free-cancel deadline is local midnight in the hotel time zone, n
   assert.equal(atUtcMidnight.body.deadline, "2026-12-13T00:00:00+03:00", "the quote reports the local deadline");
 });
 
-// ------------------------------------------------------------------ 4. tenant scope
+// ------------------------------------------------------------------ 5. tenant scope
 test("S4.10 cancel-quote is tenant scoped: another agency gets 404, never the fee", { skip }, async () => {
   const bookingId = await approvedBooking(day(3));
   const mine = await call("GET", `/api/bookings/${bookingId}/cancel-quote`, undefined, tok.a);
@@ -208,4 +256,25 @@ test("S4.10 cancel-quote is tenant scoped: another agency gets 404, never the fe
   const other = await call("GET", `/api/bookings/${bookingId}/cancel-quote`, undefined, tok.b);
   assert.equal(other.status, 404, other.raw);
   assert.equal(other.body?.fee, undefined, "no fee leaks to a foreign tenant");
+});
+
+// ------------------------------------------------------------------ 6. earlier kinds survive 092
+test("S4.10 migration 092 keeps the earlier ledger kinds: an ai_cost entry still posts", { skip }, async () => {
+  // 091 (ACCEPTED, merges first) added 'ai_cost'. 092 must not drop it from the kind constraint.
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const e = (await client.query(
+      "INSERT INTO ledger_entries(kind, currency, description) VALUES ('ai_cost','EUR','AI spend after 092') RETURNING id")).rows[0].id;
+    await client.query("INSERT INTO ledger_lines(entry_id, party_kind, debit) VALUES ($1,'expense',1.25)", [e]);
+    await client.query("INSERT INTO ledger_lines(entry_id, party_kind, credit) VALUES ($1,'ai_provider_payable',1.25)", [e]);
+    await client.query("COMMIT");
+  } finally { await client.query("ROLLBACK").catch(() => {}); client.release(); }
+  const kinds = (await pool.query(
+    `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+      WHERE conrelid = 'public.ledger_entries'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%kind%'
+        AND pg_get_constraintdef(oid) NOT LIKE '%reverses_id%'`)).rows;
+  assert.equal(kinds.length, 1, "exactly one kind check remains");
+  for (const kind of ["booking", "reversal", "ai_cost", "booking_cancel_penalty"])
+    assert.ok(kinds[0].def.includes(`'${kind}'`), `kind check keeps '${kind}': ${kinds[0].def}`);
 });
