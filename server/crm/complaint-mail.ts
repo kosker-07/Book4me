@@ -75,7 +75,9 @@ export async function routeComplaintMail(db: Db, inboxId: string): Promise<Route
       [from, mail.received_at, STAY_WINDOW_BEFORE_DAYS, STAY_WINDOW_AFTER_DAYS])).rows.map((r: { id: string }) => r.id);
     if (candidates.length === 0) return triage(db, inboxId, "unmatched", []);
     if (candidates.length > 1) return triage(db, inboxId, "ambiguous", candidates);
-    match = { bookingId: candidates[0], kind: "sender_dates" };
+    const [candidate] = candidates;
+    if (!candidate) return triage(db, inboxId, "unmatched", []);
+    match = { bookingId: candidate, kind: "sender_dates" };
   }
 
   const booking = (await db.query(
