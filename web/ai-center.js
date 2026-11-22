@@ -14,6 +14,7 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
   const drawer = add(parent, 'dialog');
   drawer.className = 'ai-chat-drawer';
   drawer.id = id;
+  drawer.dataset.testid = id;
   drawer.setAttribute('aria-labelledby', id + '-heading');
   let opener;
   drawer.addEventListener('close', () => opener?.focus());
@@ -83,11 +84,13 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
       const card = add(grid, 'section');
       card.className = 'card ai-agent-card';
       card.dataset.testid = 'ai-agent-card';
-      const title = add(card, 'h3', '4' + agent.name);
+      const art = add(card, 'div');
+      art.className = 'ai-agent-art';
+      art.innerHTML = agentIcon(agent, undefined, undefined, { showName: false });
+      const title = add(art, 'h3', '4' + agent.name);
       title.className = 'ai-agent-title';
-      const icon = add(card, 'div');
-      icon.className = 'ai-agent-art';
-      icon.innerHTML = agentIcon(agent);
+      title.dataset.testid = 'ai-agent-name';
+      title.dir = 'ltr';
       const role = add(card, 'p', t('ai.role.' + agent.name));
       role.className = 'ai-agent-role';
       role.title = role.textContent;

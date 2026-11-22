@@ -111,3 +111,109 @@ test("I4 integrations: only system_admin manages them", { skip }, async () => {
   }
   assert.equal((await request("PATCH", `/api/integrations/${randomUUID()}`, w.t.admin!, { status: "active" })).status, 404);
 });
+
+// --- S1-114 dashboard drill-down filters and period comparison -------------------------------
+async function withQueryLog<T>(fn: () => Promise<T>): Promise<{ value: T; queries: string[] }> {
+  const original = pool.query.bind(pool);
+  const queries: string[] = [];
+  (pool as any).query = (...args: any[]) => { if (typeof args[0] === "string") queries.push(args[0]); return original(...args); };
+  try { return { value: await fn(), queries }; } finally { (pool as any).query = original; }
+}
+async function moveBooking(agencyName: string, from: string, to: string) {
+  const r = await pool.query("UPDATE bookings b SET check_in = $2::date, check_out = $3::date FROM agencies a WHERE a.id = b.agency_id AND a.name = $1", [agencyName, from, to]);
+  assert.equal(r.rowCount, 1, agencyName);
+}
+const bookingNos = async (w: any) => ({
+  alpha: (await pool.query("SELECT b.booking_no FROM bookings b JOIN agencies a ON a.id = b.agency_id WHERE a.name = 'Alpha Sub'")).rows[0].booking_no as string,
+  bravo: (await pool.query("SELECT b.booking_no FROM bookings b JOIN agencies a ON a.id = b.agency_id WHERE a.name = 'Bravo Sub'")).rows[0].booking_no as string,
+});
+
+test("S1-114-D1 dashboard booking list: status and check-in filters stay inside the caller's scope", { skip }, async () => {
+  const w = await world();
+  const all = (await request("GET", "/api/backoffice/bookings", w.t.masterA!)).body.items;
+  assert.equal(all.length, 2);
+  const approvedNo = all[0].booking_no;
+  await pool.query("UPDATE bookings SET status = 'approved' WHERE booking_no = $1", [approvedNo]);
+
+  const approved = await request("GET", "/api/backoffice/bookings?status=approved", w.t.masterA!);
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.deepEqual(approved.body.items.map((x: any) => x.booking_no), [approvedNo]);
+  assert.ok(approved.body.items.every((x: any) => x.status === "approved"));
+
+  const platform = await request("GET", "/api/backoffice/bookings?status=approved", w.t.admin!);
+  assert.deepEqual(platform.body.items.map((x: any) => x.booking_no), [approvedNo], "platform sees the same scoped row");
+
+  const outside = await request("GET", "/api/backoffice/bookings?status=approved", w.t.masterB!);
+  assert.equal(outside.status, 200);
+  assert.deepEqual(outside.body.items, [], "another DMC's hotel rows are not in scope");
+
+  const inWindow = await request("GET", `/api/backoffice/bookings?from=${day(39)}&to=${day(45)}`, w.t.masterA!);
+  assert.equal(inWindow.body.items.length, 2, "both bookings check in inside the window");
+  const before = await request("GET", `/api/backoffice/bookings?from=${day(0)}&to=${day(10)}`, w.t.masterA!);
+  assert.deepEqual(before.body.items, [], "no booking checks in before the window");
+});
+
+test("S1-114-D2 sub-agency cannot read the dashboard booking list", { skip }, async () => {
+  const w = await world();
+  assert.equal((await request("GET", "/api/backoffice/bookings?status=approved", w.t.subA!)).status, 403);
+  assert.equal((await request("GET", "/api/backoffice/bookings", w.t.subB!)).status, 403);
+});
+
+test("S1-114-D3 invalid status or check-in date is 400 INVALID_FILTER before any query", { skip }, async () => {
+  const w = await world();
+  for (const q of ["status=nope", "from=2026-13-45", "from=2027-02-10&to=2027-02-01"]) {
+    const { value: r, queries } = await withQueryLog(() => request("GET", `/api/backoffice/bookings?${q}`, w.t.masterA!));
+    assert.equal(r.status, 400, q);
+    assert.equal(r.body.error, "INVALID_FILTER", q);
+    assert.equal(queries.filter((s: string) => s.includes("FROM bookings b JOIN hotels h")).length, 0, `${q}: no booking query`);
+  }
+});
+
+test("S1-114-P1 sales period comparison: current, previous and delta over equal-length windows", { skip }, async () => {
+  const w = await world();
+  await moveBooking("Alpha Sub", "2027-02-05", "2027-02-07");
+  await moveBooking("Bravo Sub", "2027-02-06", "2027-02-08");
+  const { alpha, bravo } = await bookingNos(w);
+
+  const flatCurrent = await request("GET", "/api/reports/sales?from=2027-02-01&to=2027-02-10", w.t.admin!);
+  assert.equal(flatCurrent.status, 200);
+  assert.equal(flatCurrent.body.current, undefined, "flat response unchanged without compare");
+  assert.equal(flatCurrent.body.items.length, 2);
+  assert.deepEqual(flatCurrent.body.items.map((x: any) => x.booking_no).sort(), [alpha, bravo].sort());
+
+  const r = await request("GET", "/api/reports/sales?from=2027-02-01&to=2027-02-10&compare=1", w.t.admin!);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.current, flatCurrent.body, "current period is exactly the flat report for the window");
+  assert.equal(r.body.previous.items.length, 0, "no booking falls in 2027-01-22..2027-01-31");
+  assert.equal(r.body.previous.totals.totalEur, "0.00");
+  assert.deepEqual(r.body.delta, {
+    bookings: 2,
+    countedBookings: 2,
+    totalEur: flatCurrent.body.totals.totalEur,
+  });
+});
+
+test("S1-114-P2 comparison keeps foreign DMC bookings out of both periods", { skip }, async () => {
+  const w = await world();
+  await moveBooking("Alpha Sub", "2027-02-05", "2027-02-07");
+  await moveBooking("Bravo Sub", "2027-01-25", "2027-01-27");
+  const { alpha, bravo } = await bookingNos(w);
+
+  const r = await request("GET", "/api/reports/sales?from=2027-02-01&to=2027-02-10&compare=1", w.t.masterB!);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const current = r.body.current.items.map((x: any) => x.booking_no);
+  const previous = r.body.previous.items.map((x: any) => x.booking_no);
+  assert.ok(!current.includes(alpha), "foreign seller booking absent from the current period");
+  assert.ok(!previous.includes(alpha), "foreign seller booking absent from the previous period");
+  assert.ok(!JSON.stringify(r.body).includes(alpha), "no trace of the foreign booking anywhere");
+  assert.deepEqual(current, [], "Bravo DMC has no current-period booking");
+  assert.deepEqual(previous, [bravo], "Bravo DMC sees its own sub-agency purchase in the previous period");
+});
+
+test("S1-114-P3 compare needs a valid period: to < from is 400 with no report query", { skip }, async () => {
+  const w = await world();
+  const { value: r, queries } = await withQueryLog(() => request("GET", "/api/reports/sales?from=2027-02-10&to=2027-02-01&compare=1", w.t.admin!));
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, "INVALID_REPORT_FILTER");
+  assert.equal(queries.filter((s: string) => s.includes("FROM bookings b JOIN hotels h")).length, 0, "filters() rejects before salesRows");
+});

@@ -1,6 +1,7 @@
 import type { AgentTool, ToolContext } from "../runtime";
 import type { Db } from "../store";
 import { TOOL_RISKS } from "../agents/registry";
+import { requiresApproval, approverFor } from "../../crm-approval";
 
 const uuid = (value: unknown): string => {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) throw new Error("INVALID_UUID");
@@ -172,8 +173,8 @@ export function platformTools(db: Db): AgentTool[] {
       async () => { throw new Error("APPROVAL_REQUIRED"); },
       input => `Request refund for booking ${uuid(object(input).bookingId)}`,
       input => { const amount = object(input).amount; if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) throw new Error("INVALID_AMOUNT"); return amount; },
-      // Money out is loss-making: the owner decides alone, the back office may not approve it.
-      input => Number(object(input).amount) > 0),
+      // S1-189: money out needs approval; on the operator book the owner is that approver.
+      () => requiresApproval("refund", "operator") && approverFor("operator") === "owner"),
     build("changeBookingStatus", schema({ bookingId: idField, status: { type: "string", enum: ["approved","rejected","cancelled"] }, reason: textField }, ["bookingId","status","reason"]),
       async () => { throw new Error("APPROVAL_REQUIRED"); },
       input => `Change booking ${uuid(object(input).bookingId)} status`),
