@@ -236,6 +236,24 @@ try {
   const compact = await floating.boundingBox();
   assert.ok(compact.width <= 360 && compact.height <= 480, JSON.stringify(compact));
   assert.equal(await floating.evaluate(el => el.matches(':modal')), false);
+  const glassStyle = () => floating.evaluate(el => {
+    const style = getComputedStyle(el);
+    return [style.backgroundColor, style.backdropFilter, style.colorScheme];
+  });
+  for (const [theme, background, opaque] of [
+    ['light', 'rgba(255, 255, 255, 0.84)', 'rgb(255, 255, 255)'],
+    ['dark', 'rgba(28, 31, 40, 0.76)', 'rgb(23, 25, 31)'],
+  ]) {
+    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    assert.deepEqual(await glassStyle(), [background, 'blur(18px)', theme]);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+    });
+    assert.deepEqual(await glassStyle(), [opaque, 'none', theme]);
+    await cdp.send('Emulation.setEmulatedMedia', { features: [] });
+    await cdp.detach();
+  }
   await page.getByRole('button', { name: 'Background action' }).click();
   assert.ok(await page.getByRole('button', { name: 'Background clicked' }).isVisible());
   await floating.getByRole('button', { name: 'Expand' }).click();
