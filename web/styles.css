@@ -212,6 +212,8 @@ body.department-session .b4b-nav-link{display:none}
 @media(max-width:1100px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-column:1/-1}}
 @media(max-width:650px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields label:first-child{grid-column:1/-1}}
 
+.intervention-right{flex-direction:row;align-items:center;gap:10px;min-height:28px;cursor:pointer}
+.intervention-right input{width:18px;height:18px;min-height:0;margin:0;flex:none}
 
 /* Shared package-style search controls: preserve BED4BOOK dark/red identity. */
 .compact-trip-options{flex:1 1 100%;display:flex;gap:16px;border:0;margin:0;padding:0}
@@ -277,6 +279,7 @@ body.department-session .b4b-nav-link{display:none}
   justify-content: center;
   gap: 6px;
   aspect-ratio: 1;
+  background: transparent;
   min-inline-size: 0;
   margin: 0;
   text-align: center;
@@ -285,17 +288,25 @@ body.department-session .b4b-nav-link{display:none}
 .ai-agent-card .ghost { padding: 5px 10px; }
 .ai-agent-title {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+  top: 58%;
+  left: 71%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  color: #fff;
+  font: bold 7cqi/1 Arial, sans-serif;
   white-space: nowrap;
 }
-.ai-agent-art { width: clamp(52px, 40%, 124px); }
+.ai-agent-art {
+  position: relative;
+  container-type: inline-size;
+  width: clamp(52px, 40%, 124px);
+}
 .ai-agent-icon { display: block; width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
+  .ai-agent-art { animation: ai-agent-float 4s ease-in-out infinite alternate; }
   .ai-agent-glass { animation: ai-agent-glow 4s ease-in-out infinite alternate; }
 }
+@keyframes ai-agent-float { from { transform: translateY(0); } to { transform: translateY(-3px); } }
 @keyframes ai-agent-glow { from { opacity: 0; } to { opacity: .56; } }
 .ai-agent-role {
   width: 100%;
@@ -411,3 +422,7 @@ body.department-session .b4b-nav-link{display:none}
 .query-log-checkbox{flex-direction:row;align-items:center}
 .query-log-checkbox input{width:1rem;min-height:1rem;accent-color:var(--red)}
 .query-log-table th,.query-log-table td{text-align:start;white-space:nowrap}
+
+.dash-tile { text-align: start; }
+.dash-tile > span { display: block; }
+.dash-tile:hover { border-color: var(--focus); }
