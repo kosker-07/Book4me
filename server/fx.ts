@@ -3,7 +3,11 @@
 // evaluated. Each rate carries the fx_rate_history id that quotes and booking snapshots reference.
 import type { PoolClient } from "pg";
 
-export interface FxRate { currency: string; eurPerUnit: string; historyId: number | null; source: string; validAt: string }
+export interface FxRate {
+  currency: string; eurPerUnit: string; historyId: number | null; source: string; validAt: string;
+  /** Set on a manually pinned rate: the moment the pin stops applying (annex S1.9). */
+  overrideUntil?: string;
+}
 
 /** Default 96 h: the ECB publishes no rates on weekends and TARGET holidays (e.g. Good Friday + Easter Monday),
  *  so a shorter window would exclude every non-EUR offer on those days. Configurable via FX_MAX_AGE_HOURS. */
@@ -23,10 +27,14 @@ export async function loadCachedFreshRates(db: { query: PoolClient["query"] }): 
   // Integration tests mutate fx_rates directly between cases; never cache their shared DB state.
   if (process.env.CI === "true" || process.env.NODE_ENV === "test") return loadFreshRates(db);
   const now = Date.now(), age = fxMaxAgeHours();
-  if (cachedRates && cachedRates.expiresAt > now && cachedRates.maxAgeHours === age) {
+  // A pin that expires during the cache lifetime must stop applying at once; reload instead of serving it.
+  const expiredPin = cachedRates && [...cachedRates.rates.values()].some(r => r.overrideUntil && Date.parse(r.overrideUntil) <= now);
+  if (cachedRates && cachedRates.expiresAt > now && cachedRates.maxAgeHours === age && !expiredPin) {
     // Preserve the freshness cutoff even if it is crossed during the cache lifetime.
     const cutoff = now - age * 3600000;
-    return new Map([...cachedRates.rates].filter(([code, rate]) => code === "EUR" || (Date.parse(rate.validAt) > cutoff && Date.parse(rate.validAt) <= now + 300000)));
+    return new Map([...cachedRates.rates].filter(([code, rate]) => code === "EUR" || (rate.overrideUntil
+      ? Date.parse(rate.overrideUntil) > now
+      : Date.parse(rate.validAt) > cutoff && Date.parse(rate.validAt) <= now + 300000)));
   }
   if (inflightRates) return inflightRates;
   const pending = loadFreshRates(db).then(rates => {
@@ -47,6 +55,15 @@ export async function loadFreshRates(db: { query: PoolClient["query"] }): Promis
     const code = String(r.currency).trim();
     m.set(code, { currency: code, eurPerUnit: r.eur_per_unit, historyId: r.history_id === null ? null : Number(r.history_id),
                   source: r.source, validAt: new Date(r.valid_at).toISOString() });
+  }
+  // A pin wins over the automatic rate while it is unexpired, even if the automatic rate is stale or missing.
+  // It references no fx_rate_history row, so a quote priced by a pin carries historyId null.
+  const overrides = (await db.query(
+    `SELECT currency, eur_per_unit::text AS eur_per_unit, valid_until FROM fx_rate_overrides WHERE valid_until > now()`)).rows;
+  for (const r of overrides) {
+    const code = String(r.currency).trim(), until = new Date(r.valid_until).toISOString();
+    m.set(code, { currency: code, eurPerUnit: r.eur_per_unit, historyId: null, source: "manual_override",
+                  validAt: until, overrideUntil: until });
   }
   return m;
 }
