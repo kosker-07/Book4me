@@ -85,7 +85,7 @@ beforeEach(async () => {
   sub = token(childId, "sub_agency", childId);
 });
 
-test("S1-175a: an assistant action is audited with the assistant and the acting user", { skip }, async () => {
+test("S1-175a an assistant action is audited with the assistant and the acting user", { skip }, async () => {
   const result = await runAgent(
     { store: pgRunStore(db), model: model(1000, 500) },
     agent(),
@@ -121,7 +121,7 @@ test("S1-175a: an assistant action is audited with the assistant and the acting 
   }
 });
 
-test("S1-175b: AI cost is metered per acting user and only the operator can read it", { skip }, async () => {
+test("S1-175b AI cost is metered per acting user and only the operator can read it", { skip }, async () => {
   const first = await runAgent({ store: pgRunStore(db), model: model(1_000_000, 0) }, agent(),
     { tenantId: null, trigger: "owner_question", prompt: "a", actorUserId: adminId });
   const second = await runAgent({ store: pgRunStore(db), model: model(500_000, 0) }, agent(),

@@ -97,11 +97,28 @@ aiCenterRouter.get("/api/ai/runs", wrap(async (req: any,res: any) => {
     ORDER BY started_at DESC LIMIT $2`,[agent,limit]);
   res.json({items:r.rows});
 }));
+// S1-175: per-user AI spend. The /api/ai gate above already answers 404 to DMC and sub-agency roles,
+// so cost stays operator-only and a DMC never sees what the assistant costs.
+aiCenterRouter.get("/api/ai/costs/users", wrap(async (_req: any,res: any) => {
+  const r = await pool.query(`SELECT r.actor_user_id AS user_id, u.email,
+    count(*)::int AS runs, COALESCE(SUM(r.input_tokens + r.output_tokens),0)::bigint AS tokens,
+    COALESCE(SUM(r.cost_eur),0)::text AS cost_eur
+    FROM ai_runs r LEFT JOIN users u ON u.id = r.actor_user_id
+    WHERE r.tenant_id IS NULL AND r.actor_user_id IS NOT NULL
+    GROUP BY r.actor_user_id, u.email
+    ORDER BY SUM(r.cost_eur) DESC, r.actor_user_id`);
+  const total = r.rows.reduce((sum,row)=>sum+Number(row.cost_eur ?? 0),0);
+  res.json({items:r.rows,totalEur:total.toFixed(6)});
+}));
 aiCenterRouter.get("/api/ai/runs/:id", wrap(async (req: any,res: any) => {
   if (!idOK(req.params.id)) return missing(res);
-  const r = await pool.query("SELECT * FROM ai_runs WHERE id=$1 AND tenant_id IS NULL",[req.params.id]);
+  // The run and every step name both the assistant (agent_id) and the acting user (actor_email).
+  const r = await pool.query(`SELECT r.*, u.email AS actor_email FROM ai_runs r
+    LEFT JOIN users u ON u.id = r.actor_user_id WHERE r.id=$1 AND r.tenant_id IS NULL`,[req.params.id]);
   if (!r.rows[0]) return missing(res);
-  const audit = await pool.query("SELECT id,action,detail,created_at FROM ai_audit WHERE run_id=$1 ORDER BY id",[req.params.id]);
+  const audit = await pool.query(`SELECT a.id,a.action,a.detail,a.actor_user_id,u.email AS actor_email,a.created_at
+    FROM ai_audit a LEFT JOIN users u ON u.id = a.actor_user_id
+    WHERE a.run_id=$1 ORDER BY a.id`,[req.params.id]);
   res.json({run:r.rows[0],steps:audit.rows});
 }));
 const KINDS = ["function","from_domain","risk","amount_over"];

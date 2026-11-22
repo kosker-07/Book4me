@@ -9,11 +9,11 @@ export interface AgentTool extends ToolSpec { risk: Risk; validate?: (input: any
 export interface Agent { id: string; model: string; system: string; enabled: boolean; dailyTokenBudget: number; tools: AgentTool[] }
 export interface RunStore {
   tokensUsedToday(agentId: string): Promise<number>;
-  startRun(agentId: string, tenantId: string | null, trigger: string): Promise<string>;
+  startRun(agentId: string, tenantId: string | null, trigger: string, actorUserId?: string | null): Promise<string>;
   // The model is the one this call actually used: the price depends on it, not on a global default.
   addUsage(runId: string, input: number, output: number, model?: string): Promise<void>;
   finishRun(runId: string, status: RunStatus, error?: string): Promise<void>;
-  audit(entry: { runId: string; agentId: string; tenantId: string | null; action: string; detail: Record<string, unknown> }): Promise<void>;
+  audit(entry: { runId: string; agentId: string; tenantId: string | null; actorUserId?: string | null; action: string; detail: Record<string, unknown> }): Promise<void>;
   enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
 }
 export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded";
@@ -21,13 +21,18 @@ export interface RunResult { runId: string | null; status: RunStatus | "disabled
 
 export const MAX_STEPS = 8;
 
-export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
+export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string; actorUserId?: string | null }): Promise<RunResult> {
   if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
   const { store, model } = deps;
   let used = await store.tokensUsedToday(agent.id);
-  const runId = await store.startRun(agent.id, input.tenantId, input.trigger);
+  const actorUserId = input.actorUserId ?? null;
+  const runId = await store.startRun(agent.id, input.tenantId, input.trigger, actorUserId);
   const ctx: ToolContext = { tenantId: input.tenantId, runId, agentId: agent.id };
-  const log = (action: string, detail: Record<string, unknown>) => store.audit({ runId, agentId: agent.id, tenantId: input.tenantId, action, detail });
+  // Every step names the assistant and the acting user, so the log reads "via assistant, on behalf of user X".
+  const log = (action: string, detail: Record<string, unknown>) => store.audit({
+    runId, agentId: agent.id, tenantId: input.tenantId, actorUserId, action,
+    detail: actorUserId ? { ...detail, via: "assistant", on_behalf_of: actorUserId } : detail,
+  });
   const approvals: string[] = [];
   const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); return { runId, status, text, approvals }; };
   if (used >= agent.dailyTokenBudget) return end("budget_exceeded", "");

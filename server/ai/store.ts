@@ -17,8 +17,8 @@ export const pgRunStore = (db: Db): RunStore => ({
   async tokensUsedToday(agentId) {
     return Number((await db.query("SELECT COALESCE(SUM(input_tokens + output_tokens), 0) AS n FROM ai_runs WHERE agent_id = $1 AND started_at >= date_trunc('day', now())", [agentId])).rows[0]?.n ?? 0);
   },
-  async startRun(agentId, tenantId, trigger) {
-    return (await db.query("INSERT INTO ai_runs(agent_id, tenant_id, trigger) VALUES ($1,$2,$3) RETURNING id", [agentId, tenantId, trigger])).rows[0].id;
+  async startRun(agentId, tenantId, trigger, actorUserId) {
+    return (await db.query("INSERT INTO ai_runs(agent_id, tenant_id, trigger, actor_user_id) VALUES ($1,$2,$3,$4) RETURNING id", [agentId, tenantId, trigger, actorUserId ?? null])).rows[0].id;
   },
   async addUsage(runId, input, output, calledModel) {
     // Price with the model this call used and the provider the operator runs on; AI_MODEL is only a fallback.
@@ -26,7 +26,7 @@ export const pgRunStore = (db: Db): RunStore => ({
     const provider = aiConfig().provider ?? providerOfModel(model);
     const cost = aiCostEur(model, input, output, provider);
     const insert = (q: Db["query"]) => async () => {
-      await q("UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1", [runId, input, output]);
+      await q("UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3, cost_eur = cost_eur + $4 WHERE id = $1", [runId, input, output, cost]);
       if (!(cost > 0)) return;
       const entry = (await q(
         `INSERT INTO ledger_entries(book_owner_id, kind, currency, description) VALUES ($1, $2, 'EUR', $3) RETURNING id`,
@@ -55,7 +55,7 @@ export const pgRunStore = (db: Db): RunStore => ({
     await db.query("UPDATE ai_runs SET status = $2, error = $3, finished_at = now() WHERE id = $1", [runId, status, error ?? null]);
   },
   async audit(e) {
-    await db.query("INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,$4,$5)", [e.runId, e.agentId, e.tenantId, e.action, JSON.stringify(e.detail)]);
+    await db.query("INSERT INTO ai_audit(run_id, agent_id, tenant_id, actor_user_id, action, detail) VALUES ($1,$2,$3,$4,$5,$6)", [e.runId, e.agentId, e.tenantId, e.actorUserId ?? null, e.action, JSON.stringify(e.detail)]);
   },
   async enqueueApproval(a) {
     const id = (await db.query(

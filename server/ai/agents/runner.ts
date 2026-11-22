@@ -27,7 +27,7 @@ export async function loadAgent(db: Db, id: PlatformAgentId) {
 export async function runPlatformAgent(
   db: Db,
   id: PlatformAgentId,
-  input: { trigger: string; prompt: string },
+  input: { trigger: string; prompt: string; actorUserId?: string | null },
   options: { apiKey?: string; model?: ModelClient } = {},
 ): Promise<RunResult> {
   const agent = await loadAgent(db, id);
@@ -36,13 +36,13 @@ export async function runPlatformAgent(
   const budget = await checkPlatformBudget(db);
   if (budget.halted) {
     const store = pgRunStore(db);
-    const runId = await store.startRun(id, null, input.trigger);
+    const runId = await store.startRun(id, null, input.trigger, input.actorUserId ?? null);
     await store.finishRun(runId, "platform_budget_exceeded", budget.reason ?? undefined);
     return { runId, status: "platform_budget_exceeded", text: "", approvals: [] };
   }
   const model: ModelClient = options.model
     ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
   return runAgent({ store: pgRunStore(db), model }, agent, {
-    tenantId: null, trigger: input.trigger, prompt: input.prompt,
+    tenantId: null, trigger: input.trigger, prompt: input.prompt, actorUserId: input.actorUserId ?? null,
   });
 }
