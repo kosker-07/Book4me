@@ -117,7 +117,8 @@ before(async () => {
   await booking(ids.subA1, 1000, "EUR", "approved", daysAgo(CURRENT_DAYS + 6));
   await booking(ids.subA1, 1000, "EUR", "approved", daysAgo(CURRENT_DAYS + 8));
   await booking(ids.subA1, 1000, "EUR", "approved", daysAgo(CURRENT_DAYS + 10));
-  for (let i = 0; i < 20; i++) await search(ids.subA1, daysAgo(CURRENT_DAYS + 1 + (i % 29)), i === 0 ? prev1 : null);
+  for (let i = 0; i < 20; i++)
+    await search(ids.subA1, daysAgo(CURRENT_DAYS + 1 + (i < 11 ? i : CURRENT_DAYS + i - 10)), i === 0 ? prev1 : null);
   // 11 searches land inside the previous window (days CURRENT_DAYS..2*CURRENT_DAYS).
   await search(ids.subA1, daysAgo(CURRENT_DAYS + 30), null);
 
@@ -205,7 +206,7 @@ test("S1-180 a DMC listing shows only its own sub-agencies", { skip }, async () 
 });
 
 test("S1-181 a sales/search drop raises exactly one churn-risk alert", { skip }, async () => {
-  const scan = await json(await post("/api/crm/churn/scan", operatorToken));
+  const scan = await post("/api/crm/churn/scan", operatorToken);
   assert.equal(scan.status, 200);
   assert.deepEqual(scan.body.alerted.sort(), [ids.subA1]);
 
