@@ -116,7 +116,7 @@ function roomNets(occ: OccupancyPrices | null, rooms: { adults: number; children
 
 export const outboundApiRouter = Router();
 
-outboundApiRouter.use(async (req: Request, res: Response, next: NextFunction) => {
+outboundApiRouter.use("/api/v1", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const match = /^ApiKey\s+([^:\s]+):(\S+)$/.exec(req.header("authorization") || "");
     if (!match) return fail(res, 401, "INVALID_API_KEY", "A valid API key is required.");
@@ -148,11 +148,14 @@ outboundApiRouter.post("/api/v1/search", async (req: Request, res: Response, nex
     const stay = validateStay(body, errors);
     const { nationalities } = validateNationalities(body.nationalities, 0, errors);
     const page = body.page ?? 1, limit = body.limit ?? 50;
-    if (!Number.isInteger(page) || page < 1) errors.page = "INTEGER_MIN_1";
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) errors.limit = "INTEGER_1_TO_100";
+    const paginationErrors: FieldErrors = {};
+    if (!Number.isInteger(page) || page < 1) paginationErrors.page = "INTEGER_MIN_1";
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) paginationErrors.limit = "INTEGER_1_TO_100";
     const requestedPayment = body.paymentCurrency;
     if (requestedPayment !== undefined && (typeof requestedPayment !== "string" || !/^[A-Z]{3}$/.test(requestedPayment)))
       errors.paymentCurrency = "ISO_4217_CODE_REQUIRED";
+    if (Object.keys(paginationErrors).length)
+      return fail(res, 400, "INVALID_PAGINATION", "The pagination request is invalid.", false, { fields: paginationErrors });
     if (!stay || !nationalities || Object.keys(errors).length)
       return fail(res, 400, "VALIDATION_FAILED", "The search request is invalid.", false, { fields: errors });
 
@@ -163,7 +166,9 @@ outboundApiRouter.post("/api/v1/search", async (req: Request, res: Response, nex
     let pay: { code: string; minorUnits: number } | null = null;
     if (typeof requestedPayment === "string") {
       const currency = await pool.query("SELECT code, minor_units FROM currencies WHERE code = $1 AND active", [requestedPayment]);
-      if (!currency.rows[0]) return fail(res, 409, "FX_RATE_UNAVAILABLE", "The payment currency is not available.");
+      if (!currency.rows[0])
+        return fail(res, 400, "VALIDATION_FAILED", "The payment currency is not available.", false,
+          { fields: { paymentCurrency: "UNSUPPORTED_CURRENCY" } });
       pay = { code: currency.rows[0].code, minorUnits: Number(currency.rows[0].minor_units) };
     }
 
@@ -186,7 +191,7 @@ outboundApiRouter.post("/api/v1/search", async (req: Request, res: Response, nex
         salesConditions: row.sales_conditions,
         ...(row.hotel_group_key ? { hotelGroupKey: row.hotel_group_key } : {}),
         ...(row.room_key ? { roomKey: row.room_key } : {}),
-        currency: row.currency.trim(), minorUnits: digits,
+        currency: row.currency.trim().toUpperCase(), minorUnits: digits,
         markup: { type: "percent", value: row.markup_percent },
         nights: row.nights.map((n, i) => ({
           date: n.date, netPrice: n.price,
