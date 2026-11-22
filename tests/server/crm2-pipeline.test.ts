@@ -212,6 +212,19 @@ test("S1-182: another DMC's opportunity answers 404 for read and write, the oper
   assert.ok(all.body.items.some((o: any) => o.id === id), "the operator sees every DMC's book");
 });
 
+test("S1-182: the CRM module stays closed until the operator opens it for the DMC", { skip }, async () => {
+  const token = await login("crm-admin-a@test.local");
+  await pool.query("UPDATE agency_module_toggles SET enabled=false WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+  const list = await call("GET", "/api/crm/opportunities", undefined, token);
+  assert.equal(list.status, 403, JSON.stringify(list.body));
+  assert.equal(list.body.error, "CRM_NOT_ENABLED");
+  const write = await create(token);
+  assert.equal(write.status, 403, JSON.stringify(write.body));
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM crm_opportunities")).rows[0].n, 0, "a closed module writes nothing");
+  await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+  assert.equal((await create(token)).status, 201, "opening the toggle opens the module");
+});
+
 test("S1-182: each change appends one audit row with before and after", { skip }, async () => {
   const token = await login("crm-admin-a@test.local");
   const created = await create(token);
