@@ -1,0 +1,119 @@
+// S1-186 (DMC_Panel_Departmanlar): route an inbound complaint e-mail to the right booking.
+//
+// Matching is deliberately conservative and runs in two passes:
+//   1. a booking number found in the subject or body,
+//   2. the sender address plus the stay dates (a unique booking).
+// The reference pass also checks that the sender is entitled to the booking: the guest, or a user of the
+// DMC book that sold it. Anything else — no match, more than one candidate, or an unauthorized reference —
+// goes to crm_mail_triage with the reason and the candidates, so an operator decides. No case is ever opened
+// on a guessed booking. origin_inbox_id is unique: a re-delivered mail returns the same case.
+
+import type { Db } from "../mail/outbox";
+
+const BOOKING_NO_RE = /\bB-[A-Za-z0-9]{4,20}\b/i;
+const URGENT_RE = /\b(urgent|urgently|asap|immediate(ly)?|acil|derhal)\b/i;
+const STAY_WINDOW_BEFORE_DAYS = 90;
+const STAY_WINDOW_AFTER_DAYS = 30;
+
+export type TriageReason = "unmatched" | "ambiguous" | "reference_not_authorized" | "sla_not_configured";
+export type RouteResult =
+  | { status: "case_created"; caseId: string; matchKind: "reference" | "sender_dates" }
+  | { status: "case_exists"; caseId: string }
+  | { status: "triage"; reason: TriageReason; candidates: string[] }
+  | { status: "ignored" };
+
+interface MailRow {
+  id: string; from_address: string; subject: string; text_body: string | null; received_at: Date;
+}
+
+const normalize = (s: string) => s.trim().toLowerCase();
+
+/** Buyer book of a booking: a sub-agency's parent DMC, or the DMC itself. */
+const buyerOf = (row: { agency_id: string; agency_type: string; parent_agency_id: string | null }) =>
+  row.agency_type === "sub" ? row.parent_agency_id : row.agency_id;
+
+export async function routeComplaintMail(db: Db, inboxId: string): Promise<RouteResult> {
+  const mail: MailRow | undefined = (await db.query(
+    `SELECT id, from_address, subject, COALESCE(text_body, '') AS text_body, received_at
+       FROM email_inbox WHERE id = $1`, [inboxId])).rows[0];
+  if (!mail) return { status: "ignored" };
+
+  const existing = (await db.query("SELECT id FROM crm_cases WHERE origin_inbox_id = $1", [inboxId])).rows[0];
+  if (existing) return { status: "case_exists", caseId: existing.id };
+
+  const from = normalize(mail.from_address);
+  const haystack = `${mail.subject}\n${mail.text_body ?? ""}`;
+  const reference = BOOKING_NO_RE.exec(haystack)?.[0];
+
+  let match: { bookingId: string; kind: "reference" | "sender_dates" } | null = null;
+
+  if (reference) {
+    const booking = (await db.query(
+      `SELECT b.id, b.booking_no, b.agency_id, b.guest_email, a.type AS agency_type, a.parent_agency_id
+         FROM bookings b JOIN agencies a ON a.id = b.agency_id
+        WHERE upper(b.booking_no) = upper($1)`, [reference])).rows[0];
+    if (booking) {
+      const buyer = buyerOf(booking);
+      const entitled = booking.guest_email && normalize(booking.guest_email) === from
+        ? true
+        : !!(await db.query(
+            `SELECT 1 FROM users u
+              WHERE lower(u.email) = $1
+                AND (u.agency_id = $2 OR u.agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $2))`,
+            [from, buyer])).rows[0];
+      if (!entitled) return triage(db, inboxId, "reference_not_authorized", [booking.id]);
+      match = { bookingId: booking.id, kind: "reference" };
+    }
+  }
+
+  if (!match) {
+    const candidates = (await db.query(
+      `SELECT id FROM bookings
+        WHERE lower(guest_email) = $1
+          AND check_in BETWEEN $2::date - $3::int AND $2::date + $4::int
+        ORDER BY check_in DESC`,
+      [from, mail.received_at, STAY_WINDOW_BEFORE_DAYS, STAY_WINDOW_AFTER_DAYS])).rows.map((r: { id: string }) => r.id);
+    if (candidates.length === 0) return triage(db, inboxId, "unmatched", []);
+    if (candidates.length > 1) return triage(db, inboxId, "ambiguous", candidates);
+    match = { bookingId: candidates[0], kind: "sender_dates" };
+  }
+
+  const booking = (await db.query(
+    `SELECT b.id, b.agency_id, b.guest_email, a.type AS agency_type, a.parent_agency_id, h.owner_agency_id
+       FROM bookings b JOIN agencies a ON a.id = b.agency_id JOIN hotels h ON h.id = b.hotel_id
+      WHERE b.id = $1`, [match.bookingId])).rows[0];
+  const buyer = buyerOf(booking);
+  const priority = URGENT_RE.test(haystack) ? "high" : "normal";
+  const sla = (await db.query(
+    `SELECT hours FROM crm_case_sla WHERE priority = $1 AND (agency_id = $2 OR agency_id IS NULL)
+      ORDER BY agency_id NULLS LAST LIMIT 1`, [priority, buyer])).rows[0];
+  if (!sla) return triage(db, inboxId, "sla_not_configured", [booking.id]);
+
+  const subject = (mail.subject.trim() || "Customer complaint").slice(0, 200);
+  const description = (mail.text_body ?? "").trim().slice(0, 4000) || null;
+  const hours = Number(sla.hours);
+  const inserted = (await db.query(
+    `INSERT INTO crm_cases(agency_id, counterpart_agency_id, booking_id, subject, description, priority,
+                           sla_hours, due_at, origin_inbox_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7, now() + ($7::int * interval '1 hour'), $8)
+     ON CONFLICT (origin_inbox_id) WHERE origin_inbox_id IS NOT NULL DO NOTHING
+     RETURNING *`,
+    [buyer, booking.owner_agency_id, booking.id, subject, description, priority, hours, inboxId])).rows[0];
+
+  if (!inserted) {
+    const raced = (await db.query("SELECT id FROM crm_cases WHERE origin_inbox_id = $1", [inboxId])).rows[0];
+    return { status: "case_exists", caseId: raced.id };
+  }
+  await db.query(
+    "INSERT INTO crm_case_events(case_id, actor_id, kind, to_stage) VALUES ($1,NULL,'created',$2)",
+    [inserted.id, inserted.stage]);
+  return { status: "case_created", caseId: inserted.id, matchKind: match.kind };
+}
+
+async function triage(db: Db, inboxId: string, reason: TriageReason, candidates: string[]): Promise<RouteResult> {
+  await db.query(
+    `INSERT INTO crm_mail_triage(inbox_id, reason, candidates) VALUES ($1,$2,$3::jsonb)
+     ON CONFLICT (inbox_id) DO NOTHING`,
+    [inboxId, reason, JSON.stringify(candidates)]);
+  return { status: "triage", reason, candidates };
+}
