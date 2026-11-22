@@ -49,19 +49,24 @@ function signature(side, signerUserId, language, signedAt) {
   return { side, signerUserId, language, signedAt, agencyId, contractId: contract.id, version: 2, accepted: true };
 }
 
-async function open(t, { role = "master_agency", latest = contract, gate = closed } = {}) {
-  const page = await browser.newPage({ locale: "en-US" });
+async function open(t, { role = "master_agency", latest = contract, gate = closed, viewport, login = false } = {}) {
+  const page = await browser.newPage({ locale: "en-US", viewport });
   t.after(() => page.close());
   page.setDefaultTimeout(3500);
   const calls = [];
   const submissions = [];
   const bed4book = latest ? signature("bed4book", "bed4book-officer", null, "2026-11-20T09:00:00.000Z") : null;
   let dmc = null;
+  let authenticated = !login;
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
-    if (path === "/api/auth/session") return route.fulfill({ json: { authenticated: true, userId, role, agencyId } });
+    if (path === "/api/auth/session") return route.fulfill({ json: { authenticated, userId, role, agencyId } });
+    if (path === "/api/auth/login") {
+      authenticated = true;
+      return route.fulfill({ json: { user: { id: userId, role, agencyId } } });
+    }
     if (path.startsWith("/api/dmc/")) calls.push({ method, path });
     if (role === "master_agency" && method === "GET" && path === current) {
       return route.fulfill({ json: { contract: latest, signatures: { bed4book, dmc }, languages: ["en", "tr", "ar", "ru"] } });
@@ -75,13 +80,18 @@ async function open(t, { role = "master_agency", latest = contract, gate = close
     return route.fulfill({ status: 403, json: { error: gate } });
   });
   await page.goto(base);
+  if (login) {
+    await page.getByTestId("login-email").fill("dmc@example.test");
+    await page.getByTestId("login-password").fill("fixture-password");
+    await page.getByTestId("login-submit").click();
+  }
   return { page, calls, submissions };
 }
 
 test("S1-042g-UI-a shows the latest terms and both signature slots in the chosen reading language", async (t) => {
   const { page, calls } = await open(t);
   const screen = page.getByTestId("dmc-contract-sign");
-  await screen.waitFor();
+  await screen.getByRole("combobox").waitFor();
   for (const text of ["2", "Hotel", "Transfer", "EUR", "TRY", contract.extraTerms, contract.paymentTerms]) {
     assert.ok((await screen.innerText()).includes(text), text);
   }
@@ -132,3 +142,23 @@ test("S1-042h-UI-d keeps contract review and signing out of sub-agency sessions"
   assert.equal(await page.getByTestId("dmc-contract-sign").count(), 0);
   assert.deepEqual(calls, []);
 });
+
+for (const width of [1440, 390]) {
+  test(`closed-panel login lands on the responsive contract screen at ${width}px`, async (t) => {
+    const { page, calls } = await open(t, { login: true, viewport: { width, height: 900 } });
+    const screen = page.getByTestId("dmc-contract-sign");
+    const language = screen.getByRole("combobox");
+    await language.waitFor();
+    if (width === 390) await language.selectOption("ar");
+    assert.equal(await page.locator("#headerNav").isVisible(), false);
+    assert.equal(await page.locator("#menuToggle").isVisible(), false);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(calls, [{ method: "GET", path: current }]);
+    if (process.env.CAPTURE_DMC_CONTRACT_SCREENSHOTS === "1") {
+      await page.screenshot({
+        path: `tests/e2e/screenshots/dmc-contract-sign/contract-${width}.png`,
+        fullPage: true,
+      });
+    }
+  });
+}

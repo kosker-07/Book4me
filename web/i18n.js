@@ -1,6 +1,23 @@
 // J20: default English, then browser language; persisted profile language wins after login.
 export const dictionaries = {
   en: {
+    "dmcContract.title": "DMC contract",
+    "dmcContract.language": "Reading language",
+    "dmcContract.loading": "Loading contract…",
+    "dmcContract.empty": "No contract is available.",
+    "dmcContract.loadError": "Could not load the contract.",
+    "dmcContract.retry": "Try again",
+    "dmcContract.version": "Version",
+    "dmcContract.starts": "Start date",
+    "dmcContract.ends": "End date",
+    "dmcContract.services": "Services",
+    "dmcContract.currencies": "Currencies",
+    "dmcContract.payment": "Payment terms",
+    "dmcContract.extra": "Additional terms",
+    "dmcContract.pending": "Not signed",
+    "dmcContract.accept": "I have read and accept this contract.",
+    "dmcContract.sign": "Sign contract",
+    "dmcContract.signError": "Could not sign the contract. Try again.",
     "intervention.title": "Booking intervention rights",
     "intervention.takeover": "Take over booking",
     "intervention.price_correction": "Manual price correction",
@@ -194,6 +211,23 @@ export const dictionaries = {
     "top.appearance": "Appearance", "top.system": "System", "top.day": "Day", "top.night": "Night"
   },
   tr: {
+    "dmcContract.title": "DMC sözleşmesi",
+    "dmcContract.language": "Okuma dili",
+    "dmcContract.loading": "Sözleşme yükleniyor…",
+    "dmcContract.empty": "Henüz sözleşme yok.",
+    "dmcContract.loadError": "Sözleşme yüklenemedi.",
+    "dmcContract.retry": "Tekrar dene",
+    "dmcContract.version": "Sürüm",
+    "dmcContract.starts": "Başlangıç tarihi",
+    "dmcContract.ends": "Bitiş tarihi",
+    "dmcContract.services": "Hizmetler",
+    "dmcContract.currencies": "Para birimleri",
+    "dmcContract.payment": "Ödeme koşulları",
+    "dmcContract.extra": "Ek koşullar",
+    "dmcContract.pending": "İmzalanmadı",
+    "dmcContract.accept": "Bu sözleşmeyi okudum ve kabul ediyorum.",
+    "dmcContract.sign": "Sözleşmeyi imzala",
+    "dmcContract.signError": "Sözleşme imzalanamadı. Tekrar deneyin.",
     "intervention.title": "Rezervasyon müdahale yetkileri",
     "intervention.takeover": "Rezervasyonu devralma",
     "intervention.price_correction": "Manuel fiyat düzeltme",
@@ -387,6 +421,23 @@ export const dictionaries = {
     "top.appearance": "Görünüm", "top.system": "Sistemle Aynı", "top.day": "Gündüz", "top.night": "Gece"
   },
   ar: {
+    "dmcContract.title": "عقد شركة إدارة الوجهات",
+    "dmcContract.language": "لغة القراءة",
+    "dmcContract.loading": "جارٍ تحميل العقد…",
+    "dmcContract.empty": "لا يوجد عقد متاح.",
+    "dmcContract.loadError": "تعذر تحميل العقد.",
+    "dmcContract.retry": "حاول مجددًا",
+    "dmcContract.version": "الإصدار",
+    "dmcContract.starts": "تاريخ البدء",
+    "dmcContract.ends": "تاريخ الانتهاء",
+    "dmcContract.services": "الخدمات",
+    "dmcContract.currencies": "العملات",
+    "dmcContract.payment": "شروط الدفع",
+    "dmcContract.extra": "الشروط الإضافية",
+    "dmcContract.pending": "لم يُوقَّع",
+    "dmcContract.accept": "قرأت هذا العقد وأوافق عليه.",
+    "dmcContract.sign": "وقّع العقد",
+    "dmcContract.signError": "تعذر توقيع العقد. حاول مجددًا.",
     "intervention.title": "صلاحيات التدخل في الحجوزات",
     "intervention.takeover": "تولي إدارة الحجز",
     "intervention.price_correction": "تصحيح السعر يدويًا",
@@ -607,6 +658,23 @@ export const dictionaries = {
     "top.night": "ليلي"
   },
   ru: {
+    "dmcContract.title": "Договор DMC",
+    "dmcContract.language": "Язык чтения",
+    "dmcContract.loading": "Загрузка договора…",
+    "dmcContract.empty": "Договор пока недоступен.",
+    "dmcContract.loadError": "Не удалось загрузить договор.",
+    "dmcContract.retry": "Повторить",
+    "dmcContract.version": "Версия",
+    "dmcContract.starts": "Дата начала",
+    "dmcContract.ends": "Дата окончания",
+    "dmcContract.services": "Услуги",
+    "dmcContract.currencies": "Валюты",
+    "dmcContract.payment": "Условия оплаты",
+    "dmcContract.extra": "Дополнительные условия",
+    "dmcContract.pending": "Не подписано",
+    "dmcContract.accept": "Я прочитал(а) и принимаю этот договор.",
+    "dmcContract.sign": "Подписать договор",
+    "dmcContract.signError": "Не удалось подписать договор. Попробуйте ещё раз.",
     "intervention.title": "Права на изменение бронирований",
     "intervention.takeover": "Взять бронирование в работу",
     "intervention.price_correction": "Ручная корректировка цены",
@@ -869,5 +937,5 @@ export function createLanguageSelector({ onChange, value = getLanguage() } = {})
   });
   return select;
 }
-export function t(key) { return dictionaries[language][key] ?? dictionaries.en[key] ?? key; }
+export function t(key, locale = language) { return dictionaries[locale]?.[key] ?? dictionaries.en[key] ?? key; }
 export function equalKeys() { const keys = Object.keys(dictionaries.en).sort().join("|"); return supportedLanguages.every(code => Object.keys(dictionaries[code]).sort().join("|") === keys); }
