@@ -6,7 +6,7 @@ import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { issueSession } from "../../server/security";
+import { hashPassword, issueSession } from "../../server/security";
 import type { ModelClient, ModelReply } from "../../server/ai/model";
 import { createModelClient } from "../../server/ai/model";
 import { aiCostEur } from "../../server/ai/cost";
@@ -24,10 +24,10 @@ let db: Pool, server: any, base: string;
 const id = () => randomUUID();
 const admins: Record<string, string> = {};
 
-async function req(path: string, method = "GET", body?: unknown, token?: string) {
+async function req(path: string, method = "GET", body?: unknown, token?: string, extra: Record<string, string> = {}) {
   const res = await fetch(base + path, {
     method,
-    headers: { "content-type": "application/json", "x-requested-with": "bed4book", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: { "content-type": "application/json", "x-requested-with": "bed4book", ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const raw = await res.text();
@@ -60,10 +60,16 @@ beforeEach(async () => {
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, market_groups,
     fx_rate_history, proforma_counters, ai_runs, ai_audit, ai_jobs, approval_queue, approval_votes, ai_reply_drafts,
     owner_notifications, owner_notification_deliveries, email_inbox, email_outbox, ai_budget_events, notify_rules CASCADE`);
+  // Each case seeds its own caps and expects an enabled support agent; reset both so no case leaks state.
+  await db.query("UPDATE platform_settings SET ai_daily_token_ceiling=NULL, ai_daily_eur_cap=NULL WHERE id=1");
+  await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000, model='claude-sonnet-5-5' WHERE id='support'");
   const sub = id(), admin = id(), bo = id(), dmc = id();
-  await db.query("INSERT INTO agencies(id,name,type) VALUES($1,'Master','master'),($2,'Sub','sub',$1)", [dmc, sub]);
+  await db.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'Master','master',NULL),($2,'Sub','sub',$1)", [dmc, sub]);
+  const SUB_PASSWORD = "gl5-test-pass-1";
   for (const [uid, role, agency] of [[admin, "system_admin", null], [bo, "back_office", null], [dmc, "master_agency", dmc], [sub, "sub_agency", sub]] as const) {
-    await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x',$3,$4)", [uid, uid + "@test.local", role, agency]);
+    const email = uid === sub ? "sub@sub.test.local" : uid + "@test.local";
+    const hash = uid === sub ? hashPassword(SUB_PASSWORD) : "x";
+    await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,$4,$5)", [uid, email, hash, role, agency]);
   }
   admins.system_admin = issueSession({ sub: admin, role: "system_admin", agencyId: null, ver: 0 }, process.env.SESSION_SECRET!);
   admins.back_office = issueSession({ sub: bo, role: "back_office", agencyId: null, ver: 0 }, process.env.SESSION_SECRET!);
@@ -162,14 +168,14 @@ test("GL5-2b: caps cannot be set to zero or negative, and a DMC never sees the A
 
 test("GL5-3: with no provider key a run fails cleanly, no approval or mutation happens, and core search/booking still work", { skip }, async () => {
   // AI: enabled agent, no key anywhere.
-  await db.query("UPDATE ai_agents SET enabled=true WHERE id='support'");
+  await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000, model='claude-sonnet-5-5' WHERE id='support'");
   const ai = await runPlatformAgent(db, "support", { trigger: "gl5", prompt: "Review" });
   assert.equal(ai.status, "failed");
   assert.equal((await db.query("SELECT error FROM ai_runs WHERE id=$1", [ai.runId])).rows[0].error, "AI_NOT_CONFIGURED");
   assert.equal((await db.query("SELECT count(*)::int AS n FROM approval_queue")).rows[0].n, 0, "missing key must never silently approve anything");
   assert.equal((await db.query("SELECT count(*)::int AS n FROM ledger_entries WHERE kind='ai_cost'")).rows[0].n, 0);
   // Core flow 1: agency search returns results with no AI key configured.
-  const login = await req("/api/auth/login", "POST", { email: "sub@sub.test.local", password: "x" });
+  const login = await req("/api/auth/login", "POST", { email: "sub@sub.test.local", password: "gl5-test-pass-1" });
   const token = login.body.token;
   const search = await req("/api/agency/searches", "POST", {
     checkIn: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
@@ -180,9 +186,10 @@ test("GL5-3: with no provider key a run fails cleanly, no approval or mutation h
   assert.ok(search.body.results.length > 0, "search must keep working when the AI key is missing");
   // Core flow 2: booking from that quote succeeds and reserves inventory.
   const booking = await req("/api/agency/bookings", "POST", {
-    quoteId: search.body.results[0].quoteId, guest: { firstName: "Ali", lastName: "Veli", email: "a@b.c", phone: "+90", nationality: "TR", adults: 2, children: 0, childAges: [] },
-    otherGuests: [], operationNote: ""
-  }, token);
+    quoteId: search.body.results[0].quoteId,
+    guest: { firstName: "Ali", lastName: "Veli", adults: 2, children: 0, childAges: [], email: "ali@example.com", phone: "+90 555 111 22 33", nationality: "TR" },
+    otherGuests: [{ firstName: "Ayşe", lastName: "Veli", type: "adult", nationality: "TR" }], operationNote: "GL5 core flow"
+  }, token, { "Idempotency-Key": randomUUID() });
   assert.equal(booking.status, 201, JSON.stringify(booking.body));
   assert.equal((await db.query("SELECT reserved FROM inventory_daily WHERE rate_plan_id IS NOT NULL ORDER BY stay_date LIMIT 1")).rows[0].reserved, 1);
 });
