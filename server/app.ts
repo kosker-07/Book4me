@@ -45,6 +45,7 @@ import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
 import { renderVoucher } from "./voucher";
 import { renderProforma } from "./proforma";
+import { resolveIssuerIdentity } from "./proforma-issuer";
 import { docLangOf } from "./documents-i18n";
 import { LOGIN_WINDOW_MINUTES, loginThrottled, parseTrustProxy } from "./login-guard";
 import { currentContext, requestContext } from "./context";
@@ -1472,12 +1473,13 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
   const contractCurrency = String(snap.contract_currency).trim(), paymentCurrency = String(snap.payment_currency).trim();
   try {
     return await withTransaction(async client => {
-      const settings = (await client.query("SELECT legal_name,address,tax_office,tax_number,phone,email FROM platform_settings WHERE id=1")).rows[0] || {};
-      // J24 (PRODUCTION_READINESS §7, S1-071): a legally incomplete proforma must never be issued. Checked before the
+      const settings = (await client.query("SELECT legal_name,address,tax_office,tax_number,phone,email FROM platform_settings WHERE id=1")).rows[0];
+      // J24/GL4 (PRODUCTION_READINESS §7): a legally incomplete proforma must never be issued. The issuer is the
+      // platform_settings row, with PROFORMA_ISSUER_* env values as the bootstrap fallback. Checked before the
       // counter upsert so a blocked attempt does not consume a number.
-      const missing = ["legal_name", "address", "tax_office", "tax_number"].filter(k => !String(settings[k] ?? "").trim());
+      const { identity: issuer, missing } = resolveIssuerIdentity(settings);
       if (missing.length) throw httpError(409, "PROFORMA_ISSUER_INCOMPLETE", { missing });
-      const platformSeller = settings.legal_name;
+      const platformSeller = issuer.legal_name!;
       const year = new Date().getUTCFullYear();
       // Atomic per-year counter: one conditional upsert, no explicit lock; concurrent issues get distinct numbers.
       const seq = (await client.query(
@@ -1486,8 +1488,8 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
       const number = `PF-${year}-${String(seq).padStart(6, "0")}`, version = latest ? latest.version + 1 : 1, issuedAt = new Date();
       const pdf = await renderProforma({
         number, version, supersedesNumber: latest?.number ?? null, issuedAt, sellerLegalName: platformSeller,
-        sellerAddress: settings.address, sellerTaxOffice: settings.tax_office, sellerTaxNumber: settings.tax_number,
-        sellerPhone: settings.phone, sellerEmail: settings.email,
+        sellerAddress: issuer.address ?? undefined, sellerTaxOffice: issuer.tax_office ?? undefined, sellerTaxNumber: issuer.tax_number ?? undefined,
+        sellerPhone: issuer.phone ?? undefined, sellerEmail: issuer.email ?? undefined,
         bookingNo: b.booking_no, bookingStatus: b.status, agencyName: role === "master_agency" && (await pool.query("SELECT parent_agency_id FROM agencies WHERE id=$1", [b.agency_id])).rows[0]?.parent_agency_id !== agencyId ? "BED4BOOK" : b.agency_name, hotelName: b.hotel_name, hotelLocation: b.hotel_location,
         checkIn: b.check_in, checkOut: b.check_out, nights: nightsBetween(b.check_in, b.check_out).length,
         roomName: b.room_name, board: b.board_name, rooms: b.room_count, roomOccupancies: b.room_occupancies,
@@ -1505,7 +1507,7 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
                                contract_currency, contract_amount, seller_legal_name, issued_by, issued_at, pdf, sha256, seller_settings)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb)`,
         [id, bookingId, number, year, seq, version, latest?.id ?? null, reason ?? "", b.status, paymentCurrency, snap.payment_amount,
-         contractCurrency, snap.total, platformSeller, actorId, issuedAt.toISOString(), pdf, sha256, JSON.stringify({legal_name:platformSeller,address:settings.address??null,tax_office:settings.tax_office??null,tax_number:settings.tax_number??null,phone:settings.phone??null,email:settings.email??null})]);
+         contractCurrency, snap.total, platformSeller, actorId, issuedAt.toISOString(), pdf, sha256, JSON.stringify({legal_name:platformSeller,address:issuer.address,tax_office:issuer.tax_office,tax_number:issuer.tax_number,phone:issuer.phone,email:issuer.email})]);
       await audit(client, actorId, b.agency_id, version === 1 ? "proforma.issued" : "proforma.reissued", "booking", bookingId,
         { targetAgencyId: b.agency_id, after: { number, version, supersedes: latest?.number ?? null, reason, paymentCurrency, paymentAmount: snap.payment_amount, sha256 } });
       return { pdf, sha256, number, created: true };
