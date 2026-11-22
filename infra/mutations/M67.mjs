@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/onboarding-routes.ts",
-      "if (error?.code === \"23505\" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;",
-      "if (false) continue;"
+      "      if (!versionRace || i >= attempts) throw error;",
+      "      throw error;"
     ]
   ]
 };
