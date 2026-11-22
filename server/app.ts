@@ -38,6 +38,7 @@ import { ownerAssistantRouter } from "./ai/owner-routes";
 import { onboardingRouter } from "./onboarding-routes";
 import { currentHotelbedsClient, hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
 import { mappingRouter } from "./mapping/routes";
+import { assertHotelSellable, MappingSaleGateError } from "./mapping/service";
 import { HOTELBEDS_SEARCH_TIMEOUT_MS, searchHotelbedsOffers, type SupplierOfferView } from "./suppliers/hotelbeds/search";
 import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
@@ -284,6 +285,7 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
        JOIN inventory_daily d ON d.rate_plan_id = rp.id
             AND d.stay_date >= $2::date AND d.stay_date < $3::date AND d.allotment - d.reserved >= $4
       WHERE s.agency_id = $1 AND s.active
+        AND NOT EXISTS (SELECT 1 FROM supplier_hotels sh WHERE sh.hotel_id = h.id AND sh.status = 'pending')
       GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
      HAVING count(*) = $5`;
 
@@ -836,6 +838,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       }
 
       const sale = await publishedSale(client, agencyId, q.ratePlanId); // re-check only the quoted winner
+      await assertHotelSellable(client, sale.hotelId);
       if (sale.currency !== q.currency || sale.minorUnits !== q.minorUnits) throw httpError(409, "PRICE_CHANGED");
       if (!q.roomOccupancies.every(room => room.adults <= sale.maxAdults && room.children <= sale.maxChildren)) throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
       const eligibility = await revalidateContract(client, sale, q.contractId, q.checkIn, q.checkOut, nationalities);
@@ -1567,6 +1570,7 @@ app.get("/api/backoffice/bookings/:id/proformas", ...backoffice, async (req: Aut
 // ---------------------------------------------------------------------------------------------
 app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
   if (error?.type === "entity.parse.failed") return res.status(400).json({ error: "INVALID_JSON" });
+  if (error instanceof MappingSaleGateError) return res.status(409).json({ error: error.code });
   const pgClient: Record<string, number> = { "22P02": 400, "22007": 400, "22008": 400, "23503": 400, "23505": 409, "23514": 409 };
   const status = Number(error?.status) || pgClient[error?.code] || 500;
   if (status >= 500) console.error("BED4BOOK API error", error);
