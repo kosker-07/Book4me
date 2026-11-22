@@ -116,7 +116,8 @@ function roomNets(occ: OccupancyPrices | null, rooms: { adults: number; children
 
 export const outboundApiRouter = Router();
 
-outboundApiRouter.use("/api/v1", async (req: Request, res: Response, next: NextFunction) => {
+/** Authenticates an outbound API request and stores the resolved key record in res.locals.apiKey. */
+export const outboundApiAuth = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const match = /^ApiKey\s+([^:\s]+):(\S+)$/.exec(req.header("authorization") || "");
     if (!match) return fail(res, 401, "INVALID_API_KEY", "A valid API key is required.");
@@ -138,7 +139,9 @@ outboundApiRouter.use("/api/v1", async (req: Request, res: Response, next: NextF
     (res.locals as { apiKey: ApiKeyRecord }).apiKey = record;
     next();
   } catch (err) { next(err); }
-});
+};
+
+outboundApiRouter.use("/api/v1", outboundApiAuth);
 
 outboundApiRouter.post("/api/v1/search", async (req: Request, res: Response, next: NextFunction) => {
   try {

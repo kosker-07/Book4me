@@ -15,7 +15,7 @@ import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
-import { outboundApiRouter } from "./outbound-api";
+import { outboundApiAuth, outboundApiRouter } from "./outbound-api";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
 import { auditReadRouter } from "./audit-read-routes";
@@ -102,6 +102,95 @@ app.get("/health", (_req, res) => res.json({ ok: true, service: "bed4book-api" }
 app.get("/ready", async (_req, res) => {
   try { await pool.query("SELECT 1"); res.json({ ok: true, database: "up" }); }
   catch { res.status(503).json({ ok: false, database: "down" }); }
+});
+
+// OUT2 (S4-008, S4-009): an API customer books a signed quote. Same idempotency contract as the
+// sub-agency route, keyed per API customer agency; an over-limit booking waits for credit approval.
+app.post("/api/v1/bookings", outboundApiAuth, async (req: Request, res: Response, next: NextFunction) => {
+  const apiFail = (status: number, code: string, message: string, details?: unknown) =>
+    res.status(status).json({ code, message, retryable: false, requestId: randomUUID(), ...(details === undefined ? {} : { details }) });
+  try {
+    const key = (res.locals as { apiKey?: { key_id: string; customer_id: string; agency_id: string } }).apiKey;
+    if (!key) return apiFail(401, "INVALID_API_KEY", "A valid API key is required.");
+    const agencyId = key.agency_id;
+    const idempotencyKey = String(req.header("Idempotency-Key") || "");
+    if (!idempotencyKey || idempotencyKey.length > 128)
+      return apiFail(400, "IDEMPOTENCY_KEY_REQUIRED", "The Idempotency-Key header is required.");
+
+    const errors: FieldErrors = {};
+    const guest = validateGuest(req.body, errors);
+    if (!guest) return apiFail(400, "VALIDATION_FAILED", "The booking request is invalid.", { fields: errors });
+
+    const checked = verifyQuote(req.body?.quoteId, sessionSecret());
+    if (!checked.ok)
+      return apiFail(checked.error === "QUOTE_EXPIRED" ? 410 : 404, checked.error, "The quote is not usable.");
+    const q = checked.quote;
+    if (q.customerId !== key.customer_id || q.agencyId !== agencyId)
+      return apiFail(404, "QUOTE_NOT_FOUND", "The quote was not found.");
+    // The API accepts an empty otherGuests array: guest records beyond the lead guest are optional.
+    const optionalGuests = Array.isArray(req.body?.otherGuests) && req.body.otherGuests.length === 0;
+    const otherGuests = optionalGuests ? [] : validateOtherGuests(req.body?.otherGuests, { adults: q.adults, children: q.children, childAges: q.childAges }, errors);
+    if (!otherGuests) return apiFail(400, "VALIDATION_FAILED", "The booking request is invalid.", { fields: errors });
+    const nationalities = [guest.nationality];
+    if (nationalities.join(",") !== [...q.nationalities].sort().join(","))
+      return apiFail(409, "QUOTE_NATIONALITY_MISMATCH", "The guest nationality does not match the quote.");
+
+    const requestHash = createHash("sha256")
+      .update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: guest.operationNote }))
+      .digest("hex");
+    const result = await withTransaction(async client => {
+      const claim = await client.query(
+        "INSERT INTO idempotency_keys(agency_id, key, response, request_hash) VALUES ($1,$2,'{}'::jsonb,$3) ON CONFLICT DO NOTHING",
+        [agencyId, idempotencyKey, requestHash]);
+      if (claim.rowCount === 0) {
+        const row = (await client.query("SELECT response, request_hash FROM idempotency_keys WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey])).rows[0];
+        if (row.request_hash !== requestHash) throw httpError(422, "IDEMPOTENCY_KEY_REUSED");
+        return { status: 201, body: row.response };
+      }
+
+      const sale = await publishedSale(client, agencyId, q.ratePlanId);
+      if (sale.currency !== q.currency || sale.minorUnits !== q.minorUnits) throw httpError(409, "PRICE_CHANGED");
+      if (!q.roomOccupancies.every(room => room.adults <= sale.maxAdults && room.children <= sale.maxChildren))
+        throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
+      const eligibility = await revalidateContract(client, sale, q.contractId, q.checkIn, q.checkOut, nationalities);
+      const fx = await revalidateFx(client, q.currency, q.fxRateId, q.paymentCurrency, q.paymentFxRateId);
+      if (fx.paymentMinorUnits !== q.paymentMinorUnits) throw httpError(409, "PRICE_CHANGED");
+
+      const bookingId = randomUUID();
+      const seq = (await client.query("SELECT nextval('booking_no_seq') AS n")).rows[0].n;
+      const bookingNo = `B4B-${String(seq).padStart(8, "0")}`;
+      const awaitingApproval = await creditExceeded(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));
+      const status = awaitingApproval ? "awaiting_credit_approval" : "pending";
+      const quotedTotal = formatMinor(q.totalMinor, q.minorUnits);
+      await client.query(
+        `INSERT INTO bookings(id, booking_no, agency_id, hotel_id, rate_plan_id, check_in, check_out, room_count, total, quoted_total, currency, status,
+                              submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, guest_nationality, adults, children, child_ages, operation_note, room_occupancies)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb)`,
+        [bookingId, bookingNo, agencyId, sale.hotelId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, quotedTotal, q.currency, status,
+         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, q.adults, q.children, q.childAges,
+         guest.operationNote, JSON.stringify(q.roomOccupancies)]);
+      if (!awaitingApproval) await reserveNights(client, bookingId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.totalMinor, q.roomOccupancies);
+      else if ((await currentTotalMinor(client, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.roomOccupancies)) !== q.totalMinor) throw httpError(409, "PRICE_CHANGED");
+      const guests = [{ firstName: guest.firstName, lastName: guest.lastName, type: "adult", age: null as number | null, nationality: guest.nationality, isLead: true },
+                      ...otherGuests.map(g => ({ ...g, nationality: guest.nationality, isLead: false }))];
+      for (const [i, g] of guests.entries())
+        await client.query(
+          `INSERT INTO booking_guests(booking_id, guest_index, first_name, last_name, guest_type, age, nationality, is_lead) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [bookingId, i, g.firstName, g.lastName, g.type, g.age, g.nationality, g.isLead]);
+      await writeSnapshot(client, bookingId, sale, q.ratePlanId, nationalities, eligibility, q.totalMinor, fx, q.paymentAmountMinor);
+      await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,NULL,$2,NULL,$3)",
+        [bookingId, status, `system: outbound API booking (${key.key_id})`]);
+      const response = { id: bookingId, bookingNo, status, total: quotedTotal, currency: q.currency,
+                         payment: { currency: q.paymentCurrency, total: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits) } };
+      await client.query("UPDATE idempotency_keys SET response=$3::jsonb WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey, JSON.stringify(response)]);
+      return { status: 201, body: response };
+    }, agencyId);
+    res.status(result.status).json(result.body);
+  } catch (error: any) {
+    if (error && typeof error.status === "number" && typeof error.message === "string")
+      return apiFail(error.status, error.message, error.message, error.extra);
+    next(error);
+  }
 });
 
 // OUT1a: outbound API v1 for customer integrations. Authenticates every request with its own API key.

@@ -161,7 +161,7 @@ test("S4-009a an API customer over its credit limit gets an awaiting-approval bo
   assert.equal(await count("SELECT count(*) n FROM bookings WHERE agency_id=$1 AND status='approved'", [w.buyer]), 0,
     "an over-limit booking must never be auto-approved");
   assert.equal(await count(
-    "SELECT count(*) n FROM ledger_entries l JOIN ledger_lines ll ON ll.entry_id=l.id WHERE ll.booking_id=$1", [res.body.id]), 0,
+    "SELECT count(*) n FROM ledger_entries l JOIN ledger_lines ll ON ll.entry_id=l.id WHERE l.booking_id=$1", [res.body.id]), 0,
     "no ledger row before approval");
 });
 
