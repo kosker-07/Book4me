@@ -88,6 +88,14 @@ for (const decision of ["approve","reject"] as const) {
     res.json(result);
   }));
 }
+// AI cost (Giderler view): part of the operator's book only. The /api/ai gate above already keeps
+// DMC and sub-agency roles out (404), and listAiCosts itself refuses any tenant scope.
+aiCenterRouter.get("/api/ai/costs", wrap(async (req: any, res: any) => {
+  const date = (v: unknown) => v === undefined || (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v));
+  if (!date(req.query.from) || !date(req.query.to)) return res.status(400).json({ error: "INVALID_INPUT" });
+  const { listAiCosts } = await import("./cost");
+  res.json(await listAiCosts(pool, { tenantId: null, from: req.query.from, to: req.query.to }));
+}));
 aiCenterRouter.get("/api/ai/runs", wrap(async (req: any,res: any) => {
   const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) return res.status(400).json({error:"INVALID_LIMIT"});
