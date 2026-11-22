@@ -66,3 +66,13 @@ Owner explicitly requested all tests to start. This commit triggers the preview-
 - [x] Audited all 15 EN/TR product positioning statements against project/technical specs, S1, S2, S4, RateRelay, search-engine spec and master work plan. See `AI_FIRST_COMMERCIAL_CLAIMS_AUDIT.md`.
 - [x] Recorded each product as IN SCOPE, PLANNED, CONDITIONAL or FUTURE; explicit no-live-guarantee publication restrictions.
 - [ ] Still required for any stronger 'live now' marketing claim: production/runtime acceptance proof, contracted supplier coverage, and owner approval. Spec consistency does not certify feature deployment.
+
+## 2026-11-22 — Exact-HEAD CI acceptance reconciliation
+
+- Verified PR #374 HEAD before this documentation update: `d5aed8ad9312b98be2bf4b9b6c5b811109bc07d0`.
+- GitHub Actions run [#41](https://github.com/kosker-07/Book4me/actions/runs/44954254803) completed SUCCESS: source SUCCESS; browser SUCCESS; desktop Chromium 59/59 and mobile Chromium 59/59, **118/118 browser tests passing**. No test scope reduction.
+- Artifact evidence: [34 screenshots](https://github.com/kosker-07/Book4me/actions/runs/44954254803/artifacts/14730043635), [6 lab performance JSONs](https://github.com/kosker-07/Book4me/actions/runs/44954254803/artifacts/14730621699), [6 axe accessibility JSONs](https://github.com/kosker-07/Book4me/actions/runs/44954254803/artifacts/14729739704).
+- Automated keyboard-route, image decoding, broken-asset, responsive-overflow and axe WCAG 2.1 A/AA checks passed. These are **not** evidence of an actual NVDA/VoiceOver manual session; do not label them as such.
+- Commercial audit: `AI_FIRST_COMMERCIAL_CLAIMS_AUDIT.md` maps 15 EN/TR products to specifications; **PASS WITH RESTRICTIONS** for preview/conditional wording, not a live-feature certificate.
+- **Unclosed release gates:** human inspection of screenshot pixels for clipping/overlap/brand quality; actual keyboard + NVDA/VoiceOver reading order, names, state announcements and focus behavior; runtime proof of any advertised live integration, partner coverage or transactional workflow. Track those as unverified rather than silently accepting them.
+- Owner authorized continued QA and release preparation. No merge, production deployment or environment modification was performed. This documentation-only change requires its **own new HEAD CI result** before claiming green.
