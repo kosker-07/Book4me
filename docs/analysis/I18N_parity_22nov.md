@@ -8,7 +8,7 @@ This document is a patch list only. **No file under `web/` is changed by this PR
 ## Method
 
 1. Parsed the four dictionaries in `web/i18n.js` (lines 3-826) and compared key sets.
-2. Enumerated every route id in `navAdmin` / `navAgency` (`web/app.js:101-124`), every
+2. Enumerated every route id in `navAdmin` / `navAgency` (`web/app.js:100-124`), every
    group id in `operatorDepartments` / `dmcDepartments` (`web/app.js:126-155`), and the
    extra operator items in `adminNav()` (`web/app.js:572-590`).
 3. Checked each id against the dictionary keys (`nav.<id>`, `department.<id>`).
@@ -220,7 +220,7 @@ untranslated AI Center string is the sidebar entry `AI Center`, covered by
 
 ## Patch list for the Codex-L follow-up
 
-Two files, in this order. Do not reorder the dictionary insert order: AR/RU blocks are
+Four files, in this order. Do not reorder the dictionary insert order: AR/RU blocks are
 one key per line, and inserting at the end of each block keeps diffs small.
 
 1. `web/i18n.js` — add the 4 `role.*` keys, 14 `department.*`, 14 `nav.*`, 31 `dmc.*`,
