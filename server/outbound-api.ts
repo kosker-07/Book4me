@@ -10,6 +10,7 @@ import { sessionSecret } from "./http";
 import { priceForOccupancy, type OccupancyPrices } from "./occupancy-pricing";
 import { chooseWinners, convertMinor, formatMinor, priceCandidate, type Candidate, type PricedOffer } from "./pricing";
 import { QUOTE_TTL_SECONDS, signQuote, verifyQuote } from "./quotes";
+import { checkCustomerMappings, type CustomerMapping } from "./outbound/mapping-check";
 import { FieldErrors, nightsBetween, validateNationalities, validateStay } from "./validation";
 
 const WINDOW_MS = 60_000;
@@ -276,4 +277,38 @@ outboundApiRouter.get("/api/v1/quotes/:quoteId", (req: Request, res: Response) =
       payment: { currency: quote.paymentCurrency, total: formatMinor(quote.paymentAmountMinor, quote.paymentMinorUnits) }
     }
   });
+});
+
+// MAP3 (S4-016) — read-only check of the customer's own hotel-code mapping. Stateless: no schema,
+// no supplier call, and the product list is the only catalogue, so nothing else can leak.
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+outboundApiRouter.post("/api/v1/mapping-check", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const key = apiKeyOf(res);
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+    const raw = (body as { mappings?: unknown }).mappings;
+    const errors: FieldErrors = {};
+    const mappings: CustomerMapping[] = [];
+    if (!Array.isArray(raw)) errors.mappings = "ARRAY_REQUIRED";
+    else raw.forEach((entry, index) => {
+      const item = entry && typeof entry === "object" ? entry as { hotelId?: unknown; customerHotelCode?: unknown } : {};
+      const hotelId = typeof item.hotelId === "string" ? item.hotelId.trim() : "";
+      const customerHotelCode = typeof item.customerHotelCode === "string" ? item.customerHotelCode.trim() : "";
+      if (!UUID_PATTERN.test(hotelId)) errors[`mappings[${index}].hotelId`] = "UUID_REQUIRED";
+      if (!customerHotelCode) errors[`mappings[${index}].customerHotelCode`] = "REQUIRED";
+      if (UUID_PATTERN.test(hotelId) && customerHotelCode) mappings.push({ hotelId: hotelId.toLowerCase(), customerHotelCode });
+    });
+    if (Object.keys(errors).length)
+      return fail(res, 400, "VALIDATION_FAILED", "The mapping-check request is invalid.", false, { fields: errors });
+
+    const { rows } = await pool.query<{ id: string; name: string }>(
+      `SELECT h.id, h.name
+         FROM api_customer_products p
+         JOIN hotels h ON h.id = p.hotel_id
+        WHERE p.customer_id = $1 AND h.status = 'active'`,
+      [key.customer_id]
+    );
+    res.json(checkCustomerMappings(rows, mappings));
+  } catch (err) { next(err); }
 });

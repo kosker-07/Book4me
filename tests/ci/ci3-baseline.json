@@ -1607,5 +1607,23 @@
     "      const awaitingApproval = false && await creditExceeded(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));"
    ]
   ]
+ },
+ {
+  "id": "M137",
+  "what": "Unmapped filter inverted: products without a customer code are not reported",
+  "expect": [
+   "S4-016a",
+   "S4-016e"
+  ],
+  "tests": [
+   "tests/server/map3-customer-mapping-check.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/outbound/mapping-check.ts",
+    "    .filter(product => !codesByHotel.has(product.id))",
+    "    .filter(product => codesByHotel.has(product.id))"
+   ]
+  ]
  }
 ]
