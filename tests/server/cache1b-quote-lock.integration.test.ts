@@ -47,8 +47,9 @@ async function call(method: string, path: string, body?: unknown, token?: string
 }
 
 const search = (extra: object = {}) => call("POST", "/api/agency/searches", stay(extra), subToken);
+const OTHER = [{ firstName: "Ayse", lastName: "Veli", type: "adult", nationality: "TR" }];
 const book = (quoteId: string) => call("POST", "/api/agency/bookings",
-  { quoteId, guest: GUEST, otherGuests: [], operationNote: "CACHE1b check" }, subToken, { "Idempotency-Key": randomUUID() });
+  { quoteId, guest: GUEST, otherGuests: OTHER, operationNote: "CACHE1b check" }, subToken, { "Idempotency-Key": randomUUID() });
 const onlyOffer = (r: any) => {
   assert.equal(r.status, 200, r.raw);
   assert.equal(r.body.results.length, 1, `expected one offer, got: ${r.raw}`);
@@ -78,7 +79,11 @@ beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_guests, booking_nights, booking_price_snapshots, audit_logs, idempotency_keys,
-    fx_rates, fx_rate_history, fx_rate_overrides, login_attempts CASCADE`);
+    fx_rates, fx_rate_history, login_attempts CASCADE`);
+  // FX2 (migration 115) may not be on this branch yet; clear manual pins only when the table exists.
+  await pool.query(`DO $$ BEGIN
+    IF to_regclass('public.fx_rate_overrides') IS NOT NULL THEN TRUNCATE fx_rate_overrides CASCADE; END IF;
+  END $$`);
   await pool.query("UPDATE currencies SET active = true WHERE code = 'USD'");
   await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'CACHE1b Master','master',NULL),($2,'CACHE1b Sub','sub',$1)", [MASTER, SUB]);
   await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES ($1,$2,'sub_agency',$3)", [SUB_EMAIL, hashPassword(PW), SUB]);
