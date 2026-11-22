@@ -6,6 +6,7 @@ import { priceForOccupancy, OccupancyPrices } from "./occupancy-pricing";
 import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { bootstrapAdmin } from "./bootstrap-admin";
+import { assertStartupEnvironment, buildReadiness, checkEnvironment, checkMigrations } from "./readiness";
 import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword } from "./security";
 import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
@@ -96,8 +97,13 @@ app.get("/r/:token", async (req, res, next) => {
 
 app.get("/health", (_req, res) => res.json({ ok: true, service: "bed4book-api" }));
 app.get("/ready", async (_req, res) => {
-  try { await pool.query("SELECT 1"); res.json({ ok: true, database: "up" }); }
-  catch { res.status(503).json({ ok: false, database: "down" }); }
+  const env = checkEnvironment(process.env);
+  let database: "up" | "down" = "up";
+  let migrations = { applied: 0, pending: 0, missing: [] as string[] };
+  try { migrations = await checkMigrations(pool); }
+  catch { database = "down"; }
+  const readiness = buildReadiness({ env, database, migrations });
+  res.status(readiness.status).json(readiness.body);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1569,7 +1575,7 @@ app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
 const port = Number(process.env.PORT || 3000);
 
 if (require.main === module) {
-  if (!process.env.DATABASE_URL || sessionSecret().length < 32) throw new Error("DATABASE_URL and SESSION_SECRET (32+ chars) are required.");
+  assertStartupEnvironment(process.env);
   // A failed admin bootstrap must never keep the API down: log the reason (never the password) and start anyway.
   bootstrapAdmin().catch((error: any) => {
     console.error(`Yönetici başlangıç adımı başarısız: ${error?.message || "bilinmeyen hata"}`);
