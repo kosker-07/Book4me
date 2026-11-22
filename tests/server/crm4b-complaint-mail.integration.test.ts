@@ -1,0 +1,167 @@
+// S1-186 (DMC_Panel_Departmanlar): an inbound complaint e-mail becomes a case on the right booking.
+//
+// Matching is conservative. A booking reference (booking_no) in the subject or body wins. Without one the
+// sender address plus the stay dates must point at exactly one booking. Anything else goes to a triage
+// list with the reason and the candidate ids; mail is never attached to a guessed booking. A reference to
+// a booking the sender has nothing to do with is not a match either (mutation M130: wrong-booking link).
+// Reprocessing the same inbox row returns the same case, never a second one.
+import test, { before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID, randomBytes } from "node:crypto";
+
+const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
+if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
+process.env.SESSION_SECRET ||= "crm4b-complaint-mail-integration-secret-32";
+process.env.MAIL_SECRET_KEY ||= randomBytes(32).toString("base64");
+process.env.MAIL_WORKER = "off";
+process.env.CRM_STALL_WORKER = "off";
+process.env.CRM_CASE_WORKER = "off";
+
+let pool: any;
+let routeComplaintMail: (db: any, inboxId: string) => Promise<any>;
+
+before(async () => {
+  if (skip) return;
+  ({ pool } = await import("../../server/db"));
+  ({ routeComplaintMail } = await import("../../server/crm/complaint-mail"));
+});
+after(async () => { if (!skip) await pool.end(); });
+beforeEach(async () => {
+  if (skip) return;
+  await pool.query(`TRUNCATE crm_mail_triage, crm_case_escalations, crm_case_events, crm_cases, crm_case_sla,
+    email_inbox, bookings, rate_plans, rooms, hotels, audit_logs, agencies, users CASCADE`);
+});
+
+const dayDate = (n: number) => new Date(Date.now() + n * 86400000);
+const day = (n: number) => dayDate(n).toISOString().slice(0, 10);
+
+async function world() {
+  const id = () => randomUUID();
+  const dmcA = id(), dmcB = id(), subA = id();
+  await pool.query(
+    `INSERT INTO agencies(id,name,type,parent_agency_id) VALUES
+       ($1,'DMC Alpha','master',NULL),($2,'DMC Beta','master',NULL),($3,'Sub Alpha','sub',$1)`,
+    [dmcA, dmcB, subA]);
+  const user = id();
+  await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,'sub_agency',$4)",
+    [user, "agent@alpha.crm4b.test", "x", subA]);
+  await pool.query("INSERT INTO crm_case_sla(agency_id, priority, hours) VALUES (NULL,'normal',24),(NULL,'high',4)");
+  return { dmcA, dmcB, subA };
+}
+
+async function booking(o: {
+  dmcA: string; dmcB: string; checkInDays: number; guestEmail: string; bookingNo?: string;
+}) {
+  const h = randomUUID(), r = randomUUID(), p = randomUUID(), b = randomUUID();
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Beta Bay Hotel','Antalya','active')", [h, o.dmcB]);
+  await pool.query("INSERT INTO rooms(id,hotel_id,name) VALUES ($1,$2,'Double')", [r, h]);
+  await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,payment_terms) VALUES ($1,$2,'BB','EUR','{}'::jsonb)", [p, r]);
+  const bookingNo = o.bookingNo ?? "B-" + b.slice(0, 8);
+  await pool.query(
+    `INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name,guest_email)
+     VALUES ($1,$2,$3,$4,$5,$6::date,($6::date + 2),1,100,'EUR','approved','Ada','Yilmaz',$7)`,
+    [b, bookingNo, o.dmcA, h, p, day(o.checkInDays), o.guestEmail]);
+  return { id: b, bookingNo };
+}
+
+async function inbox(o: { from: string; subject: string; body: string; daysAgo?: number }) {
+  const id = randomUUID();
+  await pool.query(
+    `INSERT INTO email_inbox(id,tenant_id,provider_email_id,to_address,from_address,subject,text_body,body_status,received_at)
+     VALUES ($1,NULL,$2,'support@bed4book.test',$3,$4,$5,'fetched', now() - ($6::int * interval '1 day'))`,
+    [id, "prov-" + id, o.from, o.subject, o.body, o.daysAgo ?? 0]);
+  return id;
+}
+
+const caseRows = () => pool.query("SELECT * FROM crm_cases").then((r: any) => r.rows);
+const triageRows = () => pool.query("SELECT * FROM crm_mail_triage").then((r: any) => r.rows);
+
+test("S1-186a booking reference in the subject opens a case on that booking", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const mail = await inbox({
+    from: "ada@guest.test",
+    subject: `Complaint about stay ${b.bookingNo}`,
+    body: "The room was not clean on arrival."
+  });
+  const result = await routeComplaintMail(pool, mail);
+  assert.equal(result.status, "case_created", JSON.stringify(result));
+  assert.equal(result.matchKind, "reference");
+  const cases = await caseRows();
+  assert.equal(cases.length, 1);
+  assert.equal(cases[0].booking_id, b.id, "case is linked to the referenced booking");
+  assert.equal(cases[0].agency_id, w.dmcA, "the buyer DMC's book owns the case");
+  assert.equal(cases[0].counterpart_agency_id, w.dmcB, "the hotel owner is the seller");
+  assert.equal(cases[0].origin_inbox_id, mail);
+  assert.match(cases[0].subject, /Complaint about stay/);
+  assert.equal((await triageRows()).length, 0);
+});
+
+test("S1-186b booking reference in the body is matched too", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -5, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "ada@guest.test", subject: "Re: our holiday", body: `Booking ${b.bookingNo} — the pool was closed.` });
+  const result = await routeComplaintMail(pool, mail);
+  assert.equal(result.status, "case_created", JSON.stringify(result));
+  assert.equal((await caseRows())[0].booking_id, b.id);
+});
+
+test("S1-186c no reference: sender address plus stay dates match one booking", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -10, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "Ada@Guest.Test", subject: "Complaint", body: "Air conditioning did not work." });
+  const result = await routeComplaintMail(pool, mail);
+  assert.equal(result.status, "case_created", JSON.stringify(result));
+  assert.equal(result.matchKind, "sender_dates");
+  assert.equal((await caseRows())[0].booking_id, b.id);
+});
+
+test("S1-186d unmatched mail goes to triage and opens no case", { skip }, async () => {
+  const w = await world();
+  await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "stranger@elsewhere.test", subject: "Complaint", body: "Something went wrong." });
+  const result = await routeComplaintMail(pool, mail);
+  assert.equal(result.status, "triage", JSON.stringify(result));
+  assert.equal(result.reason, "unmatched");
+  const triage = await triageRows();
+  assert.equal(triage.length, 1);
+  assert.equal(triage[0].inbox_id, mail);
+  assert.equal(triage[0].reason, "unmatched");
+  assert.equal((await caseRows()).length, 0);
+});
+
+test("S1-186e two possible bookings for the same sender and dates go to triage", { skip }, async () => {
+  const w = await world();
+  await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -10, guestEmail: "ada@guest.test" });
+  await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 20, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "ada@guest.test", subject: "Complaint", body: "The transfer was late." });
+  const result = await routeComplaintMail(pool, mail);
+  assert.equal(result.status, "triage", JSON.stringify(result));
+  assert.equal(result.reason, "ambiguous");
+  assert.equal((await caseRows()).length, 0);
+  const [row] = await triageRows();
+  assert.equal(row.reason, "ambiguous");
+  assert.equal(row.candidates.length, 2, "both candidate bookings are recorded for the operator");
+});
+
+test("S1-186f M130: a reference the sender is not entitled to is never linked", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "stranger@elsewhere.test", subject: `About ${b.bookingNo}`, body: "Refund please." });
+  const result = await routeComplaintMail(pool, mail);
+  assert.equal(result.status, "triage", JSON.stringify(result));
+  assert.equal(result.reason, "reference_not_authorized");
+  assert.equal((await caseRows()).length, 0, "mail is never linked to a booking the sender cannot see");
+});
+
+test("S1-186g the same mail is processed once and returns the same case", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "ada@guest.test", subject: b.bookingNo, body: "Late check-in." });
+  const first = await routeComplaintMail(pool, mail);
+  const second = await routeComplaintMail(pool, mail);
+  assert.equal(first.status, "case_created");
+  assert.equal(second.status, "case_exists", JSON.stringify(second));
+  assert.equal(second.caseId, first.caseId);
+  assert.equal((await caseRows()).length, 1);
+});
