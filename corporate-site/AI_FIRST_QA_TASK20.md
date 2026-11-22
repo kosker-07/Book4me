@@ -76,3 +76,10 @@ Owner explicitly requested all tests to start. This commit triggers the preview-
 - Commercial audit: `AI_FIRST_COMMERCIAL_CLAIMS_AUDIT.md` maps 15 EN/TR products to specifications; **PASS WITH RESTRICTIONS** for preview/conditional wording, not a live-feature certificate.
 - **Unclosed release gates:** human inspection of screenshot pixels for clipping/overlap/brand quality; actual keyboard + NVDA/VoiceOver reading order, names, state announcements and focus behavior; runtime proof of any advertised live integration, partner coverage or transactional workflow. Track those as unverified rather than silently accepting them.
 - Owner authorized continued QA and release preparation. No merge, production deployment or environment modification was performed. This documentation-only change requires its **own new HEAD CI result** before claiming green.
+
+## 2026-11-22 — Post-documentation HEAD CI verification
+
+- Exact PR HEAD `a64e0d8caed8ed74de3f19ce4f8753b5c973f3ca` verified against [GitHub Actions run #43](https://github.com/kosker-07/Book4me/actions/runs/44966159918): `source=success`, `browser=success`; desktop 59/59 and mobile 59/59, total **118/118 PASS, 0 FAIL**. Browser job log inspected, no failure lines.
+- Latest run has visual, performance and accessibility artifacts (34 expected screenshots, 6 lab performance records, 6 axe reports; artifact ZIPs present and unexpired). Artifact existence and automated assertions do not replace manual image inspection or actual assistive-technology use.
+- Release status remains **PREVIEW QA AUTOMATED PASS / MANUAL AND LIVE CAPABILITY ACCEPTANCE OPEN**. Commercial claims audit remains **PASS WITH RESTRICTIONS**. No merge/deploy/environment changes.
+- This report-only commit changes the exact HEAD; CI on the resulting SHA must again be checked before claiming that SHA green.
