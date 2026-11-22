@@ -31,9 +31,10 @@ One router, `mappingRouter`, mounted from `server/app.ts` next to the other oper
 routers (`hotelbedsSmokeRouter`, `hotelbedsTestBookingRouter`). All paths start with
 `/api/operator/mapping`.
 
-The existing `authenticate` gate already exempts `/api/operator/*` from the DMC and
-sub-agency panel gates (`server/http.ts`). That is correct: mapping is platform-wide work,
-not tenant work. There is no `requireAgency` and no tenant scope.
+The existing `authenticate` gate keeps `/api/operator/*` reachable when a parent DMC is
+suspended or a DMC contract is out of term (`server/http.ts:123`). That is correct: mapping
+is platform-wide work, not tenant work. There is no `requireAgency` and no tenant scope. The
+temporary-password rule still applies to operator routes.
 
 ### 0.3 Roles and masking
 
