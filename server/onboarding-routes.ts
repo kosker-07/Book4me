@@ -345,6 +345,29 @@ onboardingRouter.post("/api/dmc/contracts/:version/sign", authenticate, roles("m
   res.status(201).json(signed);
 }));
 
+// S1.5 step 3 / S1-042g,h: the officer must be able to READ what they sign, in a language of their
+// choosing, while the panel is still closed. Scoped to the caller's own agency (never a param) and
+// read-only: reading opens nothing. A new version starts with both slots empty.
+onboardingRouter.get("/api/dmc/contracts/current", authenticate, roles("master_agency"), h(async (req, res) => {
+  const agencyId = req.auth!.agencyId;
+  if (!agencyId) throw httpError(403, "AGENCY_CONTEXT_REQUIRED");
+  const dmc = await pool.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+  if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+
+  const contractRow = (await pool.query(
+    "SELECT * FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC LIMIT 1", [agencyId])).rows[0] || null;
+  const signatures: { bed4book: Record<string, unknown> | null; dmc: Record<string, unknown> | null } =
+    { bed4book: null, dmc: null };
+  if (contractRow) {
+    const rows = (await pool.query("SELECT * FROM dmc_signatures WHERE contract_id=$1", [contractRow.id])).rows;
+    for (const row of rows) {
+      const slot: "bed4book" | "dmc" | null = row.side === "bed4book" || row.side === "dmc" ? row.side : null;
+      if (slot) signatures[slot] = { ...signatureJson(row), version: contractRow.version };
+    }
+  }
+  res.json({ contract: contractRow ? contractJson(contractRow) : null, signatures, languages: [...LANGS] });
+}));
+
 onboardingRouter.get("/api/operator/dmcs/:id/signatures", authenticate, roles("system_admin"), h(async (req, res) => {
   if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
   const dmc = await pool.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [req.params.id]);
