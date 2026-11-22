@@ -24,7 +24,7 @@ let hashPassword: (s: string) => string, issueSession: (p: any, s: string) => st
 async function request(method: string, p: string, token: string, body?: unknown) {
   const r = await fetch(base + p, {
     method,
-    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    headers: { authorization: "Bearer " + token, "content-type": "application/json", "Idempotency-Key": randomUUID() },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const raw = await r.text();
@@ -179,6 +179,41 @@ test("S4-012 an unconfirmed supplier hotel is not in search and cannot be sold; 
   assert.equal(list.length, 1, JSON.stringify(list.map((o: any) => o.hotel.name)));
   assert.equal(list[0].hotel.id, h);
   await M.assertHotelSellable(pool, h);
+});
+
+test("S4-012 a direct booking of an unconfirmed-mapped hotel is refused by the sale gate", { skip }, async () => {
+  const w = await world();
+  const h = await hotel(w.a, "Rixos Premium Belek", "Belek", 100);
+  const token = await buyerToken(w.sub);
+  const M = await import("../../server/mapping/service");
+  const book = (quoteId: string) => request("POST", "/api/agency/bookings", token, {
+    quoteId,
+    guest: { firstName: "Test", lastName: "Guest", adults: 2, children: 0, childAges: [], email: "map1-buyer@test.local", phone: "+905551112233", nationality: "TR" },
+    otherGuests: [{ firstName: "Second", lastName: "Guest", type: "adult", nationality: "TR" }],
+    operationNote: "Direct booking"
+  });
+
+  // Quote while the hotel is still sellable, then make the mapping pending: the quote stays signed but the
+  // booking path must re-check the sale gate for a direct booking that never went through search.
+  const [quoted] = await offers(token);
+  assert.ok(quoted, "a sellable hotel issues a quote before the mapping is pending");
+  const pending = await M.matchSupplierHotel(pool, supplier({ name: "Rixos Premium Palace Belek" }));
+  assert.equal(pending.status, "pending");
+  assert.equal(pending.hotelId, h);
+
+  const refused = await book(quoted.quoteId);
+  assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  assert.equal((refused.body as any).error, "MAPPING_NOT_CONFIRMED", "the booking path enforces the sale gate");
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM bookings")).rows[0].n, 0, "no booking row is written");
+
+  const approved = await request("POST", `/api/operator/mappings/${pending.id}/approve`, w.token, {});
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+
+  const [confirmed] = await offers(token);
+  assert.ok(confirmed, "approving the mapping makes the hotel sellable again");
+  const booked = await book(confirmed.quoteId);
+  assert.equal(booked.status, 201, JSON.stringify(booked.body));
+  assert.equal(booked.body.status, "pending");
 });
 
 test("S4-012 a re-sync never overrides an operator decision", { skip }, async () => {
