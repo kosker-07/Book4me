@@ -11,7 +11,7 @@ import {
 import { t, setLanguage, getLanguage } from "./i18n.js";
 import { contractImport } from "./contract-import.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
-import { reports, integrations } from "./reports.js";
+import { reports, integrations, labelled, input } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderCrmReminders } from "./crm-reminders.js";
@@ -621,7 +621,8 @@ function openLocation() {
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
-  return go(requested, "replaceState", recordId);
+  return go(requested, "replaceState", recordId,
+    route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
 }
 function navLabel(id, fallback) {
   const key = "nav." + id;
@@ -673,17 +674,19 @@ function setAssistantContext(screenId, recordId) {
   if (recordId == null) delete context.recordId;
   else context.recordId = recordId;
 }
-async function go(route, historyMethod = "pushState", recordId = null) {
+async function go(route, historyMethod = "pushState", recordId = null, filters) {
   const detail = detailRoutes.get(route);
   const id = detail?.parent ?? route;
   const url = new URL(location.href);
   const record = recordId == null ? null : String(recordId);
-  if (url.searchParams.get("page") !== route || url.searchParams.get("id") !== record) {
-    url.searchParams.set("page", route);
-    if (record === null) url.searchParams.delete("id");
-    else url.searchParams.set("id", record);
-    history[historyMethod](null, "", url);
+  url.searchParams.set("page", route);
+  if (record === null) url.searchParams.delete("id");
+  else url.searchParams.set("id", record);
+  for (const key of ["status", "from", "to"]) {
+    if (filters?.has(key)) url.searchParams.set(key, filters.get(key));
+    else url.searchParams.delete(key);
   }
+  if (url.href !== location.href) history[historyMethod](null, "", url);
   page = id;
   $("sidebar").classList.remove("open");
   $("menuToggle").setAttribute("aria-expanded", "false");
@@ -739,7 +742,7 @@ async function go(route, historyMethod = "pushState", recordId = null) {
     if (id.startsWith("soon-")) return soon(title);
     if (id === "account") return account();
     if (id === "search") return search();
-    if (id === "bookings") return await bookings();
+    if (id === "bookings") return await bookings(filters);
     if (id === "dashboard") return await dashboard();
     if (id === "hotels") return await hotels();
     if (id === "contract-import")
@@ -872,35 +875,102 @@ async function account() {
   };
   view().append(card("Hesap güvenliği", form));
 }
-async function dashboard() {
-  const data = await api("/api/backoffice/bookings");
-  bookingRows = Array.isArray(data.items) ? data.items : [];
-  const statuses = [...new Set(bookingRows.map((b) => b.status))];
-  const grid = el("div", { cls: "grid" }, [
-    metric("Listelenen rezervasyon", bookingRows.length),
-    ...statuses.map((s) =>
-      metric(s, bookingRows.filter((b) => b.status === s).length),
-    ),
-  ]);
-  view().append(
-    card(
-      "Gerçek rezervasyon verileri",
-      wrap(
-        grid,
-        node(
-          "p",
-          "Sayılar API tarafından döndürülen en fazla 500 rezervasyona aittir.",
-          "muted small",
-        ),
-      ),
-    ),
-  );
+function bookingFilters(source) {
+  const filters = new URLSearchParams();
+  for (const key of ["status", "from", "to"]) {
+    const value = source.get(key);
+    if (value) filters.set(key, value);
+  }
+  return filters;
 }
-function metric(label, value) {
-  return el("div", { cls: "card" }, [
-    node("div", label, "eyebrow"),
-    node("div", value, "metric"),
+
+const withFilters = (path, filters) => filters?.size ? path + "?" + filters : path;
+
+async function dashboard() {
+  const from = input("from", "date");
+  const to = input("to", "date");
+  const period = el("div", { cls: "fields" }, [
+    labelled(t("dashboard.checkInFrom"), from),
+    labelled(t("dashboard.checkInTo"), to),
   ]);
+  const periodFilters = () => {
+    const filters = new URLSearchParams();
+    if (from.value) filters.set("from", from.value);
+    if (to.value) filters.set("to", to.value);
+    return filters;
+  };
+  const exportCsv = btn(t("dashboard.csv"), async () => {
+    if (!validPeriod()) return;
+    try {
+      await download(withFilters("/api/reports/sales.csv", periodFilters()), "bed4book-sales.csv");
+    } catch (err) {
+      message(errText(err));
+    }
+  }, false, "dashboard-csv");
+  const validPeriod = () => {
+    const valid = !from.value || !to.value || from.value <= to.value;
+    to.setCustomValidity(valid ? "" : t("dashboard.invalidPeriod"));
+    return to.reportValidity();
+  };
+  const grid = el("div", { cls: "grid" });
+  const statuses = new Set();
+  let revision = 0;
+
+  async function refresh() {
+    const current = ++revision;
+    grid.replaceChildren();
+    if (!validPeriod()) return;
+    const filters = periodFilters();
+    try {
+      const data = await api(withFilters(bookingBase(), filters));
+      if (!grid.isConnected || current !== revision) return;
+      const rows = Array.isArray(data.items) ? data.items : [];
+      for (const row of rows) statuses.add(row.status);
+      const makeTile = (status, label, count) => {
+        const scoped = new URLSearchParams(filters);
+        if (status) scoped.set("status", status);
+        const delta = node("span", "", "dash-delta small");
+        const tile = el("button", {
+          cls: "card dash-tile", type: "button", testid: "dash-metric-" + (status || "all"),
+          onClick: () => go("bookings", "pushState", null, scoped),
+        }, [node("span", label, "eyebrow"), node("span", count, "metric"), delta]);
+        if (filters.has("from") && filters.has("to")) {
+          const comparison = new URLSearchParams(scoped);
+          comparison.set("compare", "1");
+          api(withFilters("/api/reports/sales", comparison)).then((report) => {
+            const change = report.delta?.bookings;
+            if (Number.isFinite(change)) {
+              delta.textContent = t("dashboard.previousPeriod") + ": " + (change > 0 ? "+" : "") + change;
+              delta.classList.toggle("danger", change < 0);
+            }
+          }).catch((err) => {
+            if (tile.isConnected && current === revision) message(errText(err));
+          });
+        }
+        return tile;
+      };
+      grid.replaceChildren(
+        makeTile(null, t("dashboard.listed"), rows.length),
+        ...Array.from(statuses, (status) =>
+          makeTile(status, t("booking.status." + status), rows.filter((row) => row.status === status).length)),
+      );
+    } catch (err) {
+      if (grid.isConnected && current === revision) {
+        grid.replaceChildren();
+        message(errText(err));
+      }
+    }
+  }
+
+  from.addEventListener("change", refresh);
+  to.addEventListener("change", refresh);
+  view().append(card(t("dashboard.title"), wrap(
+    period,
+    el("div", { cls: "actions" }, [exportCsv]),
+    grid,
+    node("p", t("dashboard.listLimit"), "muted small"),
+  )));
+  await refresh();
 }
 function columnPicker(list, table, columns) {
   const user = session.user;
@@ -951,8 +1021,8 @@ function columnPicker(list, table, columns) {
   return picker;
 }
 
-async function bookings() {
-  const data = await api(bookingBase());
+async function bookings(filters) {
+  const data = await api(withFilters(bookingBase(), filters));
   bookingRows = Array.isArray(data.items) ? data.items : [];
   const list = el("div", { cls: "scroll" }),
     table = el("table", { cls: "list" }),
@@ -988,8 +1058,67 @@ async function bookings() {
     ),
   );
 }
-function bookingDetail(id) {
-  return go("booking-detail", "pushState", id);
+export function bookingDetail(id) {
+  const params = new URLSearchParams(location.search);
+  const filters = !isAgency() && page === "bookings" ? bookingFilters(params) : undefined;
+  return go("booking-detail", "pushState", id, filters);
+}
+function bookingNotesCard(booking, id) {
+  const note = booking.operation_note || "";
+  const content = wrap();
+  const showNote = () => {
+    const text = node("p", note || t("booking.notes.empty"));
+    text.style.whiteSpace = "pre-wrap";
+    content.replaceChildren(text);
+    if (isOperator()) {
+      content.append(btn(t("booking.notes.edit"), editNote));
+    }
+  };
+  const editNote = () => {
+    const maxLength = 2000;
+    const input = el("textarea", {
+      value: note,
+      placeholder: t("booking.notes.placeholder"),
+      rows: 4,
+    });
+    const count = node("output");
+    const error = node("p", "");
+    error.setAttribute("role", "alert");
+    const cancel = btn(t("booking.notes.cancel"), showNote);
+    const save = btn(t("booking.notes.save"), async () => {
+      save.disabled = cancel.disabled = input.disabled = true;
+      error.textContent = "";
+      try {
+        await api("/api/backoffice/bookings/" + encodeURIComponent(id) + "/note", {
+          method: "PATCH",
+          body: { note: input.value },
+        });
+        if (content.isConnected) await bookingDetail(id);
+      } catch (e) {
+        if (e.status === 401) fail(e);
+        else error.textContent = errText(e);
+      } finally {
+        cancel.disabled = input.disabled = false;
+        updateCount();
+      }
+    }, true);
+    const updateCount = () => {
+      const length = [...input.value.trim()].length;
+      count.textContent = length + " / " + maxLength;
+      save.disabled = length > maxLength;
+    };
+    input.addEventListener("input", updateCount);
+    updateCount();
+    content.replaceChildren(
+      el("label", {}, [node("span", t("booking.notes.label")), input]),
+      count,
+      error,
+      el("div", { cls: "actions" }, [save, cancel]),
+    );
+    input.focus();
+  };
+  showNote();
+  return card(t("booking.notes.title"), content);
 }
 function bookingEventTime(date) {
   const formatter = new Intl.DateTimeFormat(getLanguage(), { dateStyle: "medium", timeStyle: "short" });
@@ -1000,7 +1129,7 @@ function bookingHistory(history = []) {
   const events = history.map((event) => {
     const label = event.kind === "status"
       ? [event.from_status, event.to_status].filter(Boolean).map((status) => t("booking.status." + status)).join(" → ")
-      : t(event.action);
+      : t(event.action === "booking.note_updated" ? "booking.notes.updated" : event.action);
     return el("li", {}, [
       node("strong", label),
       node("span", " · "),
@@ -1179,9 +1308,11 @@ async function renderBookingDetail(id) {
         bookingHistory(b.history),
         bookingPayments(b.payments),
         acts,
-        btn("Listeye dön", () => go("bookings")),
+        btn("Listeye dön", () => go("bookings", "pushState", null,
+          isAgency() ? undefined : bookingFilters(new URLSearchParams(location.search)))),
       ),
     ),
+    bookingNotesCard(b, id),
   );
 }
 async function pdf(id, type) {
@@ -1835,6 +1966,13 @@ function search() {
   });
   form.classList.add("hotel-compact-form");
   form.append(el("div", { cls: "hotel-search-toolbar" }, [fields, roomDetails, natDetails, submit]));
+  const canSearchHotelbeds = session.user?.role === "system_admin";
+  if (canSearchHotelbeds) {
+    form.append(el("label", { cls: "hotelbeds-test-toggle" }, [
+      el("input", { type: "checkbox", name: "supplier_test", value: "hotelbeds" }),
+      node("span", t("hotelbeds.searchToggle")),
+    ]));
+  }
   form.onsubmit = async (e) => {
     e.preventDefault();
     message("");
@@ -1881,6 +2019,9 @@ function search() {
         .slice(0, 100),
       limit: 50,
       page: 1,
+      ...(canSearchHotelbeds && f.get("supplier_test") === "hotelbeds"
+        ? { supplier_test: "hotelbeds" }
+        : {}),
     };
     const result = $("searchResults");
     result.replaceChildren(
@@ -2085,6 +2226,9 @@ if (searchPagination?.hasMore)
         node("p", "İptal koşulu: " + policy(o.cancellationPolicy)),
         node("p", "Ödeme koşulu: " + policy(o.paymentTerms)),
       ]);
+      if (searchRequest.supplier_test === "hotelbeds" && o.source === "supplier") {
+        details.prepend(node("span", "TEST", "chip"));
+      }
       const price = el("div", {}, [
         node("div", money(o.total, o.currency), "price"),
         node(
@@ -2342,6 +2486,33 @@ function editor(
   };
   return card(title, form);
 }
+function interventionRightsEditor(path, rights) {
+  const form = el("form");
+  const toggles = ["takeover", "price_correction", "penalty_waiver", "supplier_change"].map(action => {
+    const input = el("input", { type: "checkbox", name: action, checked: rights[action] });
+    form.append(el("label", { cls: "intervention-right" }, [input, node("span", t("intervention." + action))]));
+    return input;
+  });
+  const save = el("button", { text: t("intervention.save"), type: "submit", cls: "primary" });
+  form.append(save);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    save.disabled = true;
+    try {
+      await api(path, {
+        method: "PUT",
+        body: Object.fromEntries(toggles.map(input => [input.name, input.checked])),
+      });
+      if (form.isConnected) message(t("intervention.saved"));
+    } catch (error) {
+      if (form.isConnected) fail(error);
+    } finally {
+      save.disabled = false;
+    }
+  };
+  return card(t("intervention.title"), form);
+}
+
 const numKeys =
   (...keys) =>
   (raw) => {
@@ -3327,7 +3498,7 @@ async function agencies() {
       tr.append(node("td", x));
     tr.append(
       el("td", {}, [
-        btn("Düzenle", () => {
+        btn("Düzenle", async () => {
           clear();
           view().append(
             editor(
@@ -3349,6 +3520,17 @@ async function agencies() {
               (raw) => ({ active: raw.active === "true" }),
             ),
           );
+          if (session.user.role === "system_admin" &&
+              ["system_admin", "back_office"].includes(u.role)) {
+            const detail = view().firstElementChild;
+            const path = "/api/operator/users/" + encodeURIComponent(u.id) + "/intervention-rights";
+            try {
+              const rights = await api(path);
+              if (detail.isConnected) view().append(interventionRightsEditor(path, rights));
+            } catch (error) {
+              if (detail.isConnected) fail(error);
+            }
+          }
         }),
       ]),
     );
