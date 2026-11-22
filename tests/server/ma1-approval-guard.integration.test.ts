@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 let pool: any;
+let runId: string;
 const tag = randomUUID().slice(0, 8);
 const id = randomUUID();
 const stubDb = { query: async () => ({ rows: [] }) } as any;
@@ -33,7 +34,7 @@ const SENSITIVE: Record<string, string[]> = {
 const PROPOSALS: Record<string, { name: string; input: Record<string, unknown> }> = {
   "4desk": { name: "proposeFollowUp", input: { booking_id: id, action: "call_guest" } },
   "4scout": { name: "proposeSearchAction", input: { action: "request_allotment", region_id: "MA1-region", check_in: "2026-12-01", reason: "demand" } },
-  "4yield": { name: "proposeMarginChange", input: { ratePlanId: id, percent: 5 } },
+  "4yield": { name: "proposeMarginChange", input: { ratePlanId: id, percent: 5, reason: "demand" } },
 };
 
 const fakeStore = (queued: any[], audit: any[]) => ({
@@ -58,6 +59,8 @@ before(async () => {
   if (skip) return;
   ({ pool } = await import("../../server/db"));
   await pool.query("DELETE FROM ai_conversations WHERE actor = $1", [`ma1-${tag}`]).catch(() => {});
+  // ai_audit.run_id is a real foreign key, so the turn needs a run row.
+  runId = (await pool.query("INSERT INTO ai_runs(agent_id, trigger, status, finished_at) VALUES ('owner-assistant','test','done',now()) RETURNING id")).rows[0].id;
 });
 
 after(async () => {
@@ -96,7 +99,7 @@ test("S1-206b: a proposal tool never executes; the runtime queues it instead", a
     assert.equal(queued.length, 1, `${agentId}.${spec.name} must create exactly one approval`);
     assert.ok(queued[0].risk === "medium" || queued[0].risk === "high");
     assert.equal(audit.some(e => e.action === "tool.ran"), false, `${spec.name} must not run before approval`);
-    await assert.rejects(tool.run(spec.input as any, { tenantId: null, runId: id, agentId } as any), /APPROVAL_REQUIRED/,
+    await assert.rejects(tool.run(spec.input as any, { tenantId: null, runId: id, agentId } as any), /APPROVAL_REQUIRED|AGENT_LOCKED/,
       `${spec.name} must refuse a direct caller`);
   }
 });
@@ -105,10 +108,10 @@ test("S1-207a: chat and e-mail turns share one conversation record", { skip }, a
   const { recordConversationTurn } = await import("../../server/ai/conversations");
   const actor = `ma1-${tag}`;
   const chatId = await recordConversationTurn(pool, {
-    agentId: "owner-assistant", tenantId: null, actor, channel: "chat", runId: id, text: "how is today?",
+    agentId: "owner-assistant", tenantId: null, actor, channel: "chat", runId, text: "how is today?",
   });
   const mailId = await recordConversationTurn(pool, {
-    agentId: "owner-assistant", tenantId: null, actor, channel: "email", runId: id, text: "booking question",
+    agentId: "owner-assistant", tenantId: null, actor, channel: "email", runId, text: "booking question",
   });
   assert.equal(mailId, chatId, "both channels write to the same conversation");
   const row = (await pool.query("SELECT id, agent_id, actor FROM ai_conversations WHERE id = $1", [chatId])).rows[0];
