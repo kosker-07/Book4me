@@ -11,11 +11,11 @@
 // Every write appends one audit row. A DMC sees only its own book; another DMC's row answers 404.
 import { Router } from "express";
 import type { PoolClient } from "pg";
-import { pool, withTransaction } from "./db";
-import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
-import { h } from "./admin-routes";
-import { fromRow, PERMISSION_SQL } from "./permissions";
-import { UUID_RE } from "./validation";
+import { pool, withTransaction } from "../db";
+import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "../http";
+import { h } from "../admin-routes";
+import { fromRow, PERMISSION_SQL } from "../permissions";
+import { UUID_RE } from "../validation";
 
 export const crmRouter = Router();
 
@@ -150,12 +150,11 @@ crmRouter.patch("/api/crm/opportunities/:id", ...dmcAccess, h(async (req, res) =
   if (b.stage === undefined && b.nextStep === undefined && b.lostReason === undefined) throw httpError(400, "INVALID_OPPORTUNITY");
 
   const stageChanged = b.stage !== undefined && b.stage !== current.stage;
-  if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, "INVALID_TRANSITION");
   if (stageChanged && b.stage === "lost") {
     if (b.lostReason === undefined) throw httpError(400, "LOST_REASON_REQUIRED");
     if (b.lostReason === "other" && !(typeof b.lostNote === "string" && b.lostNote.trim()))
       throw httpError(400, "LOST_NOTE_REQUIRED");
-  }
+  } else if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, "INVALID_TRANSITION");
 
   const row = await withTransaction(async client => {
     const sets: string[] = [], values: unknown[] = [];
