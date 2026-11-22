@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { aiConfig, createModelClient, isAiConfigured, DeepSeekClient, AnthropicClient } from "../../server/ai/model";
+import { aiConfig, createModelClient, isAiConfigured, resolveModel, DeepSeekClient, AnthropicClient } from "../../server/ai/model";
 import type { ModelClient } from "../../server/ai/model";
 import { aiCostEur } from "../../server/ai/cost";
 import { runAgent } from "../../server/ai/runtime";
@@ -195,4 +195,89 @@ test("P9: the AI cost line is priced per provider and never free", () => {
   assert.equal(aiCostEur("deepseek-chat", 1000, 0), aiCostEur("deepseek-chat", 1000, 0, "deepseek"),
     "the provider is inferred from the model id when it is not passed");
   assert.ok(aiCostEur("unknown-deepseek-model", 1000, 1000, "deepseek") > 0, "unknown models fall back to a provider default");
+});
+
+// --- AI-MP: the model sent must belong to the active provider (owner decision #322) ---------------------
+
+const deepseekEnv = () => ({ AI_PROVIDER: "deepseek", DEEPSEEK_API_KEY: DEEPSEEK_KEY });
+const anthropicEnv = () => ({ AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: ANTHROPIC_KEY });
+
+test("AI-MP1: a DeepSeek provider never resolves to an Anthropic model id", () => {
+  assert.equal(resolveModel("claude-sonnet-5-5", deepseekEnv()), "deepseek-chat", "the row id belongs to another provider, so the DeepSeek default applies");
+  assert.equal(resolveModel(null, deepseekEnv()), "deepseek-chat");
+  assert.equal(resolveModel("  ", deepseekEnv()), "deepseek-chat");
+  assert.equal(resolveModel("deepseek-reasoner", deepseekEnv()), "deepseek-reasoner", "a row that belongs to the active provider is kept");
+});
+
+test("AI-MP1b: the runtime posts the resolved model to the DeepSeek endpoint", async () => {
+  const calls: Call[] = [];
+  const env = { ...deepseekEnv() } as Record<string, string>;
+  const saved = { AI_PROVIDER: process.env.AI_PROVIDER, AI_MODEL: process.env.AI_MODEL, DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY, ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY };
+  Object.assign(process.env, env);
+  delete process.env.AI_MODEL;
+  delete process.env.ANTHROPIC_API_KEY;
+  const used: string[] = [];
+  const store: RunStore = {
+    tokensUsedToday: async () => 0,
+    startRun: async () => id,
+    addUsage: async (_runId, _input, _output, model) => { used.push(String(model)); },
+    finishRun: async () => {},
+    audit: async () => {},
+    enqueueApproval: async () => id,
+  };
+  const reply = { choices: [{ finish_reason: "stop", message: { content: "Tamam" } }], usage: { prompt_tokens: 7, completion_tokens: 3 } };
+  const client = createModelClient(process.env, fakeFetch(200, reply, calls));
+  const agent = makePlatformAgent("accounting", { enabled: true, model: "claude-sonnet-5-5", dailyTokenBudget: 1000 }, []);
+  try {
+    const result = await runAgent({ store, model: client }, agent, { tenantId: null, trigger: "test", prompt: "durum" });
+    assert.equal(result.status, "done");
+  } finally {
+    for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  }
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://api.deepseek.com/chat/completions");
+  assert.equal(calls[0].body.model, "deepseek-chat", "api.deepseek.com rejects an Anthropic id");
+  assert.deepEqual(used, ["deepseek-chat"], "usage is priced on the model actually sent");
+});
+
+test("AI-MP2: AI_MODEL wins over the provider default when the row id belongs to another provider", () => {
+  assert.equal(resolveModel("claude-sonnet-5-5", { ...deepseekEnv(), AI_MODEL: "deepseek-reasoner" }), "deepseek-reasoner");
+  assert.equal(resolveModel("claude-sonnet-5-5", { ...deepseekEnv(), AI_MODEL: "  " }), "deepseek-chat");
+});
+
+test("AI-MP3: an Anthropic provider keeps the row model and falls back only for a foreign id", () => {
+  assert.equal(resolveModel("claude-opus-4-1", { ...anthropicEnv(), AI_MODEL: "claude-haiku-4-5" }), "claude-opus-4-1");
+  assert.equal(resolveModel("claude-sonnet-5-5", anthropicEnv()), "claude-sonnet-5-5");
+  assert.equal(resolveModel("deepseek-chat", anthropicEnv()), "claude-sonnet-5-5", "a DeepSeek row id must not reach api.anthropic.com");
+  assert.equal(resolveModel("deepseek-chat", { ...anthropicEnv(), AI_MODEL: "claude-haiku-4-5" }), "claude-haiku-4-5");
+});
+
+test("AI-MP4: the usage row records the model that was actually sent, not the row default", async () => {
+  const used: { model?: string; input: number; output: number }[] = [];
+  const store: RunStore = {
+    tokensUsedToday: async () => 0,
+    startRun: async () => id,
+    addUsage: async (_runId, input, output, model) => { used.push({ model, input, output }); },
+    finishRun: async () => {},
+    audit: async () => {},
+    enqueueApproval: async () => id,
+  };
+  const model: ModelClient = {
+    complete: async req => {
+      assert.equal(req.model, "deepseek-chat");
+      return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", inputTokens: 11, outputTokens: 4 };
+    },
+  };
+  const saved = { AI_PROVIDER: process.env.AI_PROVIDER, AI_MODEL: process.env.AI_MODEL, DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY, ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY };
+  Object.assign(process.env, deepseekEnv());
+  delete process.env.AI_MODEL;
+  delete process.env.ANTHROPIC_API_KEY;
+  const agent = makePlatformAgent("accounting", { enabled: true, model: "claude-sonnet-5-5", dailyTokenBudget: 1000 }, []);
+  try {
+    const result = await runAgent({ store, model }, agent, { tenantId: null, trigger: "test", prompt: "durum" });
+    assert.equal(result.status, "done");
+  } finally {
+    for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  }
+  assert.deepEqual(used, [{ model: "deepseek-chat", input: 11, output: 4 }]);
 });

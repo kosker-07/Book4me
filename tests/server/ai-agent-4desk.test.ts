@@ -333,8 +333,8 @@ test("DS8: 4DESK follows the configured provider: with only DeepSeek the run rea
     assert.equal(calls.length, 1, "the run must make exactly one model call");
     assert.equal(calls[0].url, "https://api.deepseek.com/chat/completions", "the run must reach the DeepSeek client, not a hard-wired Anthropic one");
     assert.equal(calls[0].auth, "Bearer sk-desk-deepseek", "the run must use the DeepSeek key");
-    // The model id still follows the ai_agents row, exactly as 4scout/registry do after #322; the provider picks the client.
-    assert.equal(calls[0].model, "claude-sonnet-5-5");
+    // The model id must belong to the active provider (AI-MP, #409): an Anthropic row id is not sent to DeepSeek.
+    assert.equal(calls[0].model, "deepseek-chat");
   } finally {
     globalThis.fetch = realFetch;
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
