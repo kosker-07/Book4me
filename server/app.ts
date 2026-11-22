@@ -1015,11 +1015,12 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
   // S1-112: one timeline — status changes from booking_status_history plus audited booking changes.
   // Both sources key on the same booking, so the union is per-booking and never spans tenants.
   const history = (await pool.query(
-    `SELECT 'status'::text AS kind, h.from_status, h.to_status, h.actor_id, h.note,
+    `SELECT 'status'::text AS kind, h.from_status, h.to_status, h.actor_id,
+            CASE WHEN h.actor_id IS NULL THEN 'system' ELSE NULL END AS actor, h.note,
             NULL::text AS action, NULL::jsonb AS before, NULL::jsonb AS after, h.created_at
        FROM booking_status_history h WHERE h.booking_id = $1
      UNION ALL
-     SELECT 'audit'::text AS kind, NULL::text, NULL::text, l.actor_id, NULL::text,
+     SELECT 'audit'::text AS kind, NULL::text, NULL::text, l.actor_id, NULL::text, NULL::text,
             l.action, l.before, l.after, l.created_at
        FROM audit_logs l
       WHERE l.entity_type = 'booking' AND l.entity_id = $1::text
