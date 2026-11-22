@@ -104,6 +104,9 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
 // Endpoints a DMC must reach while its panel is still closed, because they ARE the onboarding gates
 // (S1.5 steps 3-5). Everything else stays behind the closed-panel gate.
 const ONBOARDING_REACHABLE = /^\/api\/dmc\/contracts\/\d+\/sign$/;
+// S1-042g/h: the DMC officer must read what they sign, also while the panel is closed or the contract
+// is out of term. GET only — the method check stays explicit, so nothing else becomes reachable.
+const DMC_CONTRACT_READ = /^\/api\/dmc\/contracts\/current$/;
 
 export const authenticate = async (req: AuthedRequest, res: Response, next: NextFunction) => {
   try {
@@ -121,14 +124,15 @@ export const authenticate = async (req: AuthedRequest, res: Response, next: Next
     if (!gateExempt && session.parentSuspended) return res.status(403).json({ error: "PARENT_SUSPENDED" });
     // S1-044 / G3: once a DMC has a contract, today must fall inside one of its windows. The window wins
     // over the version, so an expired v1 does not close a DMC whose v2 covers today (or vice versa).
-    const ownSigning = ONBOARDING_REACHABLE.test(req.path) && !!req.auth!.agencyId;
-    if (!gateExempt && !ownSigning && session.contractOutOfTerm)
+    const ownOnboarding = !!req.auth!.agencyId
+      && (ONBOARDING_REACHABLE.test(req.path) || (req.method === "GET" && DMC_CONTRACT_READ.test(req.path)));
+    if (!gateExempt && !ownOnboarding && session.contractOutOfTerm)
       return res.status(403).json({ error: "DMC_CONTRACT_OUT_OF_TERM" });
     // S1.5 step 5: signing the contract is itself part of onboarding — the panel opens only AFTER the
     // two signatures, four documents and the admin approval. If the closed-panel gate covered signing,
     // the DMC could never satisfy it. Only the acceptance endpoint of the DMC's own agency is exempt.
     const panelClosed = session.onboardingPanelClosed || session.parentPanelClosed;
-    if (panelClosed && ownSigning) return next();
+    if (panelClosed && ownOnboarding) return next();
     // S1.5 step 5 / S1-040: a DMC whose onboarding gates are not all satisfied has a CLOSED panel.
     // Creating the account must never grant access; the operator-side onboarding APIs stay reachable so
     // the remaining gates can be completed, and so the platform operator can still administer the DMC.

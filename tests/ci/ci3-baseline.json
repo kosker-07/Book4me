@@ -803,12 +803,13 @@
   ],
   "tests": [
    "tests/server/f5-password-reset.integration.test.ts",
-   "tests/server/finance-ledger.integration.test.ts"
+   "tests/server/finance-ledger.integration.test.ts",
+   "tests/server/f5b-dmc-user-list.integration.test.ts"
   ],
   "edits": [
    [
     "server/password-reset-routes.ts",
-    "AND (u.agency_id=$2 OR (a.type='sub' AND a.parent_agency_id=$2))",
+    "AND (u.agency_id=$1 OR (a.type='sub' AND a.parent_agency_id=$1))",
     "AND (u.agency_id IS NOT NULL)"
    ]
   ]
@@ -1455,7 +1456,24 @@
  ]
 },
 {
- "id": "M105",
+ "id": "M104",
+ "what": "CRM reminder mail falls back to platform mail instead of the DMC transport: enqueueMail gets no tenant",
+ "expect": [
+  "S1-184c"
+ ],
+ "tests": [
+  "tests/server/crm3-reminders.test.ts"
+ ],
+ "edits": [
+  [
+   "server/crm/reminders.ts",
+   "        await enqueueMail(db, { tenantId: tenant, kind: rendered.kind, to: u.email, mail: rendered.mail,",
+   "        await enqueueMail(db, { tenantId: null, kind: rendered.kind, to: u.email, mail: rendered.mail,"
+  ]
+ ]
+},
+{
+"id": "M105",
  "what": "Contract maximum-stay override ignored: every contract falls back to the 21-night default",
  "expect": [
   "X13"
@@ -1468,6 +1486,23 @@
    "server/app.ts",
    "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
    "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
+  ]
+ ]
+},
+{
+ "id": "M113",
+ "what": "Supplier recovery rejects the booking without writing its system booking status history row",
+ "expect": [
+  "S48B-01"
+ ],
+ "tests": [
+  "tests/server/supplier-booking-state.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/suppliers/recovery.ts",
+   "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`",
+   "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
   ]
  ]
 }
