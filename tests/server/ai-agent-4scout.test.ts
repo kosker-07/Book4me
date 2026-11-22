@@ -69,6 +69,9 @@ before(async () => {
 
 after(async () => {
   if (skip) return;
+  // Provider tests (SC8-SC10) insert real ai_runs rows for the fixture agencies; drop them first.
+  await pool.query("DELETE FROM ai_audit WHERE run_id IN (SELECT id FROM ai_runs WHERE tenant_id = ANY($1))", [[dmc, sub, otherDmc, operatorless]]);
+  await pool.query("DELETE FROM ai_runs WHERE tenant_id = ANY($1)", [[dmc, sub, otherDmc, operatorless]]);
   await pool.query("DELETE FROM query_log WHERE region_id LIKE $1", [`SC-%-${tag}`]);
   await pool.query("DELETE FROM hotels WHERE name LIKE $1", [`Scout Hotel % ${tag}`]);
   await pool.query("DELETE FROM agencies WHERE id = ANY($1)", [[dmc, sub, otherDmc, operatorless]]);
@@ -249,4 +252,102 @@ test("SC7: every analytics tool is read-only", { skip }, async () => {
     assert.ok(tool, `${name} tool is missing`);
     assert.equal(tool.risk, "low", `${name} must be read-only`);
   }
+});
+
+// SC8-SC10 (#401): 4SCOUT must build its model client like runner.ts — createModelClient, provider-aware.
+// Until then only ANTHROPIC_API_KEY counts as "configured" and a DeepSeek-only deployment fails AI_NOT_CONFIGURED.
+type ProviderCall = { url: string; auth: string | undefined; body: any };
+
+function providerFetch(reply: unknown, calls: ProviderCall[]): typeof fetch {
+  return (async (url: any, init: any) => {
+    calls.push({ url: String(url), auth: init?.headers?.authorization ?? init?.headers?.["x-api-key"], body: JSON.parse(init.body) });
+    return { ok: true, status: 200, json: async () => reply } as any;
+  }) as unknown as typeof fetch;
+}
+
+const deepseekReply = () => ({
+  choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Search report ready" } }],
+  usage: { prompt_tokens: 10, completion_tokens: 5 },
+});
+const anthropicReply = () => ({ content: [{ type: "text", text: "Search report ready" }], usage: { input_tokens: 10, output_tokens: 5 } });
+
+async function withEnv(env: Record<string, string | undefined>, fn: () => Promise<void>) {
+  const saved = { ...process.env };
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  try { return await fn(); } finally {
+    for (const key of Object.keys(env)) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
+}
+
+async function withFetch(fake: typeof fetch, fn: () => Promise<void>) {
+  const saved = globalThis.fetch;
+  globalThis.fetch = fake;
+  try { return await fn(); } finally { globalThis.fetch = saved; }
+}
+
+const runError = async (runId: string | null): Promise<string> =>
+  String(runId ? (await pool.query("SELECT error FROM ai_runs WHERE id=$1", [runId])).rows[0]?.error ?? "" : "");
+
+test("SC8: with AI_PROVIDER=deepseek and only DEEPSEEK_API_KEY, a 4SCOUT run reaches the DeepSeek client", { skip }, async () => {
+  const { runScoutAgent } = await load();
+  await pool.query("UPDATE ai_agents SET enabled=true WHERE id='4scout'");
+
+  const calls: ProviderCall[] = [];
+  const result = await withEnv(
+    { AI_PROVIDER: "deepseek", DEEPSEEK_API_KEY: "sk-deepseek-test-SECRET", ANTHROPIC_API_KEY: undefined, AI_MODEL: undefined },
+    () => withFetch(providerFetch(deepseekReply(), calls),
+      () => runScoutAgent(pool, dmc, { trigger: "test", prompt: "Weekly search report" })),
+  );
+
+  assert.notEqual(result.status, "disabled", "the agent must run, not come back disabled");
+  assert.equal(result.status, "done", `run must finish done, got ${result.status}`);
+  assert.ok(/DeepSeek|search report/i.test(result.text), "the model's answer must come back");
+  assert.equal(calls.length, 1, "exactly one provider call must happen");
+  assert.equal(calls[0].url, "https://api.deepseek.com/chat/completions", "the DeepSeek endpoint must be hit");
+  assert.equal(calls[0].auth, "Bearer sk-deepseek-test-SECRET", "the DeepSeek key must be used");
+  assert.equal(calls[0].body.model, "test-model", "the agent row's model must be sent");
+});
+
+test("SC9: options.apiKey still pins the Anthropic key and options.model still wins (existing behaviour)", { skip }, async () => {
+  const { runScoutAgent } = await load();
+  await pool.query("UPDATE ai_agents SET enabled=true WHERE id='4scout'");
+
+  await withEnv({ AI_PROVIDER: undefined, ANTHROPIC_API_KEY: undefined, DEEPSEEK_API_KEY: "sk-deepseek-test-SECRET", AI_MODEL: undefined }, async () => {
+    // options.apiKey must keep working exactly as before: it pins the Anthropic key.
+    const calls: ProviderCall[] = [];
+    const r = await withFetch(providerFetch(anthropicReply(), calls),
+      () => runScoutAgent(pool, dmc, { trigger: "test", prompt: "Weekly search report" }, { apiKey: "sk-ant-test-SECRET" }));
+    assert.equal(r.status, "done");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://api.anthropic.com/v1/messages", "options.apiKey means the Anthropic client");
+    assert.equal(calls[0].auth, "sk-ant-test-SECRET");
+
+    // options.model still short-circuits provider selection entirely.
+    let modelCalls = 0;
+    const r2 = await runScoutAgent(pool, dmc, { trigger: "test", prompt: "Weekly search report" }, {
+      model: { complete: async () => { modelCalls++; throw new Error("SC9_MOCK_RAN"); } },
+    });
+    assert.equal(modelCalls, 1, "the injected model must be used");
+    assert.equal(r2.status, "failed");
+    assert.match(await runError(r2.runId), /SC9_MOCK_RAN/, "the mock failure must surface in the run error");
+  });
+});
+
+test("SC10: with no key at all the run fails as AI_NOT_CONFIGURED, not AI_PROVIDER_", { skip }, async () => {
+  const { runScoutAgent } = await load();
+  await pool.query("UPDATE ai_agents SET enabled=true WHERE id='4scout'");
+
+  const result = await withEnv(
+    { AI_PROVIDER: undefined, ANTHROPIC_API_KEY: undefined, DEEPSEEK_API_KEY: undefined, AI_MODEL: undefined },
+    () => runScoutAgent(pool, dmc, { trigger: "test", prompt: "Weekly search report" }),
+  );
+  assert.notEqual(result.status, "disabled");
+  assert.equal(result.status, "failed", `run must fail, got ${result.status}`);
+  assert.match(await runError(result.runId), /AI_NOT_CONFIGURED/, "the failure must be AI_NOT_CONFIGURED");
 });
