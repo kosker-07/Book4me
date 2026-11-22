@@ -32,6 +32,9 @@ export interface VoucherData {
   nationality: string | null;
   operationNote: string | null;
   agencyName: string;
+  /** Ours (B4B-...) and the buyer's own reference. The supplier's reference never reaches this PDF. */
+  clientReference?: string | null;
+  customerReference?: string | null;
   issuedAt: Date;
   /** Document language (en/tr/ar/ru). Defaults to "en". */
   docLang?: string;
@@ -98,6 +101,8 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
       [L("agency"), v.agencyName],
       [L("operationNote"), v.operationNote || "—"]
     ];
+    if (v.clientReference) rows.splice(1, 0, [L("clientReference"), v.clientReference]);
+    if (v.customerReference) rows.splice(v.clientReference ? 2 : 1, 0, [L("customerReference"), v.customerReference]);
     for (const [label, value] of rows) {
       const y = doc.y;
       doc.font("bold").fontSize(10).text(label, 50, y, { width: 190 });

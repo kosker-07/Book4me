@@ -107,8 +107,8 @@
   "edits": [
    [
     "server/app.ts",
-    "    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
-    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
+    "    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
+    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
    ]
   ]
  },
@@ -1034,7 +1034,7 @@
   "edits": [
    [
     "server/http.ts",
-    "    if (session.onboardingPanelClosed && req.auth!.agencyId && req.auth!.role !== \"system_admin\"\n        && !req.path.startsWith(\"/api/operator/\") && req.path !== \"/api/auth/change-password\" && req.path !== \"/api/auth/logout\")\n      return res.status(403).json({ error: \"DMC_PANEL_CLOSED\" });",
+    "    if (panelClosed && !gateExempt)\n      return res.status(403).json({ error: \"DMC_PANEL_CLOSED\" });",
     "    /* gate removed */"
    ]
   ]
@@ -1257,8 +1257,8 @@
   "edits": [
    [
     "server/onboarding-routes.ts",
-    "if (error?.code === \"23505\" && /dmc_contracts_version_unique/.test(String(error?.constraint)) && i < attempts) continue;",
-    "if (false) continue;"
+    "      if (!versionRace || i >= attempts) throw error;",
+    "      throw error;"
    ]
   ]
  },
@@ -1332,6 +1332,23 @@
   ]
  },
  {
+  "id": "M86",
+  "what": "Special-offer input validation accepts 101 percent",
+  "expect": [
+   "S1-021-SPO1"
+  ],
+  "tests": [
+   "tests/server/special-offers.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "const MAX_SPECIAL_OFFER_PERCENT = 100;",
+    "const MAX_SPECIAL_OFFER_PERCENT = 101;"
+   ]
+  ]
+ },
+ {
   "id": "M87",
   "what": "Content sync drops the incremental lastUpdateTime cursor: every run asks for the full catalogue, so the second run no longer requests only updates",
   "expect": [
@@ -1363,9 +1380,63 @@
     "server/suppliers/hotelbeds/test-bookings.ts",
     "const MAX_AGE_MS = 24 * 60 * 60 * 1000;",
     "const MAX_AGE_MS = 48 * 60 * 60 * 1000;"
+
    ]
   ]
  },
+ {
+  "id": "M90",
+  "what": "Recovery settles a timed-out supplier booking before the 15 minute window: the first not-found lookup fails the booking, rejects it and releases its allotment",
+  "expect": [
+   "recovery that finds nothing after the 15 minute window fails the booking once: exception row, no ledger entry, allotment and credit released"
+  ],
+  "tests": [
+   "tests/server/supplier-booking-state.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/recovery.ts",
+    "    if (now.getTime() - new Date(row.created_at).getTime() < windowMs) {",
+    "      if (now.getTime() - new Date(row.created_at).getTime() < 0) {"
+
+   ]
+  ]
+ }
+,
+ {
+  "id": "M89",
+  "what": "The S4-016 operator gate disappears: a sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
+  "expect": [
+   "S4-016-8"
+  ],
+  "tests": [
+   "tests/server/hotelbeds-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "const supplierAsked = operator && req.body?.supplier_test === \"hotelbeds\";",
+    "const supplierAsked = req.body?.supplier_test === \"hotelbeds\";"
+   ]
+  ]
+ },
+{
+ "id": "M93",
+ "what": "The owner-only approval check always passes: a back-office user can approve a loss-making action",
+ "expect": [
+  "S1-204"
+ ],
+ "tests": [
+  "tests/server/ai-ma1.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/approvals.ts",
+   "  if (!approval.owner_only) return true;",
+   "  if (true) return true; // (mutant) M93: owner-only guard removed"
+  ]
+ ]
+},
 {
  "id": "M95",
  "what": "Query-log read loses its operator-only guard: a DMC or sub-agency token reads the system-wide search log",
@@ -1380,6 +1451,23 @@
    "server/query-log.ts",
    "queryLogRouter.get(\"/api/admin/query-log\", authenticate, roles(\"system_admin\"), h(async (req, res) => {",
    "queryLogRouter.get(\"/api/admin/query-log\", authenticate, h(async (req, res) => {"
+  ]
+ ]
+},
+{
+ "id": "M105",
+ "what": "Contract maximum-stay override ignored: every contract falls back to the 21-night default",
+ "expect": [
+  "X13"
+ ],
+ "tests": [
+  "tests/server/occupancy-booking.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
+   "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
   ]
  ]
 }
