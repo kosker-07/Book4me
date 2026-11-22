@@ -5,6 +5,7 @@ import { pool, withTransaction } from "../db";
 import { audit, authenticate, httpError, type AuthedRequest } from "../http";
 import { h } from "../admin-routes";
 import { approveMapping, listPendingMappings, rejectMapping } from "./service";
+import { detectSuspiciousMappings, listAlerts } from "./suspicious-service";
 
 export const mappingRouter = Router();
 
@@ -18,6 +19,18 @@ mappingRouter.get("/api/operator/mappings/pending", authenticate, h(async (req, 
   operatorOnly(req);
   const limit = Number(req.query.limit ?? 100);
   res.json({ items: await listPendingMappings(pool, Number.isFinite(limit) ? limit : 100) });
+}));
+
+mappingRouter.get("/api/operator/mappings/alerts", authenticate, h(async (req, res) => {
+  operatorOnly(req);
+  const limit = Number(req.query.limit ?? 100);
+  res.json({ items: await listAlerts(pool, Number.isFinite(limit) ? limit : 100) });
+}));
+
+// S4-014: re-run detection by hand; the daily job calls the same service.
+mappingRouter.post("/api/operator/mappings/detect", authenticate, h(async (req, res) => {
+  operatorOnly(req);
+  res.json(await detectSuspiciousMappings(pool));
 }));
 
 mappingRouter.post("/api/operator/mappings/:id/approve", authenticate, h(async (req, res) => {
