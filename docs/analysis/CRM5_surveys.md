@@ -56,9 +56,9 @@ Test IDs below are the proposal for #381. They are stable names for
 | S1-188-02 | The invitation is sent on `check_out + 1` day (default offset 1), and not before, and not for cancelled/rejected bookings. | `send_on`, `state`, `skip_reason` |
 | S1-188-03 | The B2B mail is queued once per active buyer user, with `idempotency_key`; a retry sends nothing twice. | `email_outbox` rows |
 | S1-188-04 | A DMC seller without verified mail settings gets no mail and the invitation is `failed`/`NO_DMC_MAIL_SETTINGS`; platform mail is never used. | `email_outbox.status`, invitation state |
-| S1-188-05 | The guest mail is enqueued only when the seller enabled guest surveys **and** the booking carries guest consent; otherwise it is skipped with a reason. | invitation `guest_state`, reason |
+| S1-188-05 | The guest mail is enqueued only when the seller enabled guest surveys **and** the booking carries guest consent; otherwise the `audience='guest'` invitation is skipped with a reason. | guest invitation `state`/`skip_reason` |
 | S1-188-06 | Submitting `/s/:token` stores one response; a second submit returns 409 and does not change the row. | response UNIQUE(invitation_id) |
-| S1-188-07 | A response creates one score event per existing subject: hotel always; supplier only when `supplier_bookings` has a row; DMC when the hotel is DMC-owned; agency for the buyer. | `crm_score_events` rows |
+| S1-188-07 | A response creates one score event per existing subject: hotel always (text key); supplier only when `supplier_bookings` has a row; DMC when the hotel is DMC-owned; agency for the buyer. | `crm_score_events` rows |
 | S1-188-08 | Score aggregates return the same average as a hand-computed mean over the 90-day window, per subject. | `GET /api/crm/scores` |
 | S1-188-09 | A score at or below the threshold raises exactly one alert per subject per UTC day; a repeat response on the same day adds none. | alert table `UNIQUE(event_key)` |
 | S1-188-10 | "Persistently low" needs the configured rule (default: period average ≤ 6 with ≥ 3 responses in two consecutive months); one bad response alone does not alert the operator. | alert rows for hotel/supplier |
@@ -198,15 +198,21 @@ CREATE TABLE crm_score_periods (
 
 | Subject | `subject_id` | Seller (`seller_agency_id`) | Rated by |
 | --- | --- | --- | --- |
-| Hotel | `hotels.id` | `hotels.owner_agency_id` | buyer user, guest |
+| Hotel | `hotels.id`, or `supplier_code:supplier_hotel_code` for a supplier hotel | `hotels.owner_agency_id` (operator-sold for a supplier hotel) | buyer user, guest |
 | Supplier | `supplier_bookings.supplier_code` | `NULL` (operator-sold product) | buyer user, guest |
 | DMC | selling DMC `agencies.id` (`type='master'`) | the same DMC | sub-agency user (buyer inside the DMC) |
 | Agency | buying sub-agency `agencies.id` | parent DMC | derived, not a question (see below) |
 
+**Supplier hotels have no `hotels` row at this base.** `server/suppliers/hotelbeds/content-sync.ts`
+stores them supplier-only ("no mapping to our hotels"), so the hotel subject key for a
+supplier stay is `supplier_code:supplier_hotel_code`, and its seller is the operator. Using a
+shadow `hotels.id` instead would need a migration when S4-9 maps them; the text key avoids
+that rewrite. The key is opaque to the API caller: a DMC never receives it.
+
 **Agency score is derived.** No question asks a buyer to rate itself. The agency score is
 the mean hotel score of the bookings that agency made, which is exactly what "acente
 bazında toplanır" means operationally: the agency's customers' satisfaction. This keeps the
-survey to three questions. Confirm with the owner (Q4 in §12).
+survey to three questions. Confirm with the owner (Q2 in §13).
 
 **One score, not four questions.** The survey is one 0-10 question plus an optional
 comment, matching "kısa memnuniyet anketi". The single score fans out to every subject the
@@ -409,6 +415,9 @@ on B: alerting can be tested with rows inserted directly by the test.
    is read by the search query in any slice.
 6. **Supplier score frequency.** Supplier products are operator-sold; is a guest B2C survey
    allowed for them at all, or only the buyer-agency B2B survey?
+7. **Supplier hotel key before S4-9.** `bookings.hotel_id` is NOT NULL, but supplier hotels are
+   not mapped into `hotels` yet. Approve the `supplier_code:supplier_hotel_code` key so the
+   hotel score survives the later mapping, or accept a one-time key rewrite when S4-9 lands.
 
 ## 14. Risks and compatibility notes
 
@@ -420,6 +429,9 @@ on B: alerting can be tested with rows inserted directly by the test.
   the 90-day window will flake at a month boundary.
 - The 6-month purge job and the monthly aggregation job must run in that order; a shared
   worker tick with two steps is enough, no new scheduler.
+- `supplier_hotels` is supplier-only content (no `hotels` row), so a supplier stay's hotel
+  subject is `supplier_code:supplier_hotel_code`. When S4-9 maps supplier hotels into
+  `hotels`, add a mapping table from subject key to `hotels.id`; never rewrite the key.
 - No table here stores supplier credentials, supplier refs or guest identity beyond the
   optional `respondent_user_id`; the existing `raw_digest` rule for supplier responses
   (migration 089) is respected.
