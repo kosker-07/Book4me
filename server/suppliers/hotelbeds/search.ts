@@ -2,6 +2,7 @@
 // The adapter owns the 3 s cap so a supplier that never answers cannot stall our own results.
 // Sell prices only: the raw net and the raw rateKey stay in the signed quote (S4-027).
 import { audit } from "../../http";
+import { parseMinor, priceMarketplaceChain } from "../../pricing";
 import { CircuitOpenError, createBreaker } from "../circuit-breaker";
 import type { HotelbedsClient } from "./client";
 import { isRefundable as refundableClass } from "./smoke-routes";
@@ -61,9 +62,10 @@ const stayDates = (checkIn: string, checkOut: string): string[] => {
   return dates;
 };
 
-/** Net plus the platform markup, split evenly over the nights; the last night takes the remainder. */
+/** S4-004: the net goes through the exact margin chain (no buyer markup on the supplier test flow),
+ *  then the sale is split evenly over the nights; the last night takes the remainder. */
 const priceNights = (net: number, markupPercent: number, nights: number) => {
-  const totalMinor = Math.round(net * (1 + markupPercent / 100) * 100);
+  const totalMinor = priceMarketplaceChain(parseMinor(net, 2), markupPercent, 0).saleMinor;
   const base = Math.floor(totalMinor / nights);
   const prices = Array.from({ length: nights }, (_value, index) => index === nights - 1 ? totalMinor - base * (nights - 1) : base);
   return { totalMinor, prices };
