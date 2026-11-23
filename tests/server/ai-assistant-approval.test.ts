@@ -71,7 +71,7 @@ beforeEach(async () => {
   registerAssistantActionHandlers();
 });
 
-test("S1-174a: a proposed status change only lands in the approval queue, never in bookings", async () => {
+test("S1-174a a proposed status change only lands in the approval queue, never in bookings", async () => {
   const { proposeAssistantAction } = await actions();
   const { approvalId } = await proposeAssistantAction(db, propose({}) as any);
   const row = (await db.query("SELECT action,tenant_id,state,risk,owner_only,payload FROM approval_queue WHERE id=$1", [approvalId])).rows[0];
@@ -84,7 +84,7 @@ test("S1-174a: a proposed status change only lands in the approval queue, never 
   assert.equal((await db.query("SELECT status FROM bookings WHERE id=$1", [bookingA])).rows[0].status, "approved");
 });
 
-test("S1-174b: approving applies the change once and audits 'via assistant on behalf of' the user", async () => {
+test("S1-174b approving applies the change once and audits 'via assistant on behalf of' the user", async () => {
   const { proposeAssistantAction, decideAssistantAction } = await actions();
   const { approvalId } = await proposeAssistantAction(db, propose({}) as any);
   const first = await decideAssistantAction(db, { approvalId, userId: userA1, tenantId: agencyA, role: "master_agency", decision: "approve" });
@@ -100,7 +100,7 @@ test("S1-174b: approving applies the change once and audits 'via assistant on be
   assert.equal(Number((await db.query("SELECT count(*) AS n FROM audit_logs WHERE entity_id=$1 AND action='assistant:booking_status'", [bookingA])).rows[0].n), 1);
 });
 
-test("S1-174c: rejecting an assistant proposal never applies it", async () => {
+test("S1-174c rejecting an assistant proposal never applies it", async () => {
   const { proposeAssistantAction, decideAssistantAction } = await actions();
   const { approvalId } = await proposeAssistantAction(db, propose({}) as any);
   const res = await decideAssistantAction(db, { approvalId, userId: userA1, tenantId: agencyA, role: "master_agency", decision: "reject" });
@@ -109,7 +109,7 @@ test("S1-174c: rejecting an assistant proposal never applies it", async () => {
   assert.equal(Number((await db.query("SELECT count(*) AS n FROM audit_logs WHERE entity_id=$1 AND action LIKE 'assistant:%'", [bookingA])).rows[0].n), 0);
 });
 
-test("S1-174d: a loss-making proposal is owner_only and a DMC admin cannot approve it", async () => {
+test("S1-174d a loss-making proposal is owner_only and a DMC admin cannot approve it", async () => {
   const { proposeAssistantAction, decideAssistantAction } = await actions();
   const { approvalId } = await proposeAssistantAction(db, propose({ kind: "booking_price", value: 80, lossMaking: true }) as any);
   assert.equal((await db.query("SELECT owner_only FROM approval_queue WHERE id=$1", [approvalId])).rows[0].owner_only, true);
@@ -122,7 +122,7 @@ test("S1-174d: a loss-making proposal is owner_only and a DMC admin cannot appro
   assert.equal((await db.query("SELECT total::float AS t FROM bookings WHERE id=$1", [bookingA])).rows[0].t, 80);
 });
 
-test("S1-174e: a read-only assistant cannot even propose a write", async () => {
+test("S1-174e a read-only assistant cannot even propose a write", async () => {
   const { proposeAssistantAction } = await actions();
   const { toolsForUser } = await import("../../server/ai/agents/tools-map");
   const readTools = toolsForUser(db, { modules: ["reservations"], scope: "read", tenantId: agencyA });
@@ -133,7 +133,7 @@ test("S1-174e: a read-only assistant cannot even propose a write", async () => {
   assert.equal(Number((await db.query("SELECT count(*) AS n FROM approval_queue WHERE tenant_id=$1", [agencyA])).rows[0].n), 0);
 });
 
-test("S1-174f: another user or tenant cannot approve the proposal (404)", async () => {
+test("S1-174f another user or tenant cannot approve the proposal (404)", async () => {
   const { proposeAssistantAction, decideAssistantAction } = await actions();
   const { approvalId } = await proposeAssistantAction(db, propose({}) as any);
   assert.equal(await decideAssistantAction(db, { approvalId, userId: userB1, tenantId: agencyB, role: "master_agency", decision: "approve" }), null);
