@@ -382,3 +382,72 @@ test("C9: the package gate hides and locks the agent; a locked agent never calls
     await pool.query("UPDATE package_modules SET enabled=true WHERE package_id=$1 AND module='agent'", [pkg]);
   }
 });
+
+// Step 2 mutation guards. Each test changes one fixture and restores it, so a mutated threshold,
+// boundary or lookup fails here even when the happy-path contract tests above still pass.
+
+test("C10: churn threshold is a 25 % drop, with the boundary included", { skip }, async () => {
+  const { careTools } = await load();
+  const tools = careTools(pool);
+  const now = new Date().toISOString();
+  try {
+    // 24 % sales drop (1 000 -> 760) stays below the threshold.
+    await pool.query("UPDATE bookings SET total=760 WHERE id=$1", [ids.steadyBooking]);
+    let rows = await call(tools, "churnRiskAccounts", { now }, dmc);
+    assert.ok(!rows.some((r: any) => r.account_id === sub2), "a 24 % drop is not churn risk");
+    // Exactly 25 % (1 000 -> 750) is a churn risk: the comparison is >=.
+    await pool.query("UPDATE bookings SET total=750 WHERE id=$1", [ids.steadyBooking]);
+    rows = await call(tools, "churnRiskAccounts", { now }, dmc);
+    const row = rows.find((r: any) => r.account_id === sub2);
+    assert.ok(row, "a 25 % drop is churn risk");
+    assert.ok(row.reasons.includes("sales_drop"));
+  } finally {
+    await pool.query("UPDATE bookings SET total=1000 WHERE id=$1", [ids.steadyBooking]);
+  }
+});
+
+test("C11: stall_days comes from crm_settings, not a fixed number", { skip }, async () => {
+  const { careTools } = await load();
+  const tools = careTools(pool);
+  const now = new Date().toISOString();
+  try {
+    await pool.query("UPDATE crm_settings SET stall_days=45 WHERE agency_id=$1", [dmc]);
+    let rows = await call(tools, "stalledOpportunities", { now }, dmc);
+    assert.ok(!idsOf(rows).includes(ids.stalledOpportunity), "a 30-day deal is not stalled at 45 days");
+    await pool.query("UPDATE crm_settings SET stall_days=30 WHERE agency_id=$1", [dmc]);
+    rows = await call(tools, "stalledOpportunities", { now }, dmc);
+    assert.ok(idsOf(rows).includes(ids.stalledOpportunity), "a deal at the stall boundary is stalled (>=)");
+  } finally {
+    await pool.query("UPDATE crm_settings SET stall_days=14 WHERE agency_id=$1", [dmc]);
+  }
+});
+
+test("C12: a reminder due today is overdue at day 0", { skip }, async () => {
+  const { careTools } = await load();
+  const tools = careTools(pool);
+  const now = new Date().toISOString();
+  try {
+    await pool.query("UPDATE crm_reminders SET send_on=current_date WHERE id=$1", [ids.overdueReminder]);
+    const rows = await call(tools, "overdueReminders", { now }, dmc);
+    const row = rows.find((r: any) => r.reminder_id === ids.overdueReminder);
+    assert.ok(row, "send_on <= today is due");
+    assert.equal(row.days_overdue, 0);
+  } finally {
+    await pool.query("UPDATE crm_reminders SET send_on=$2::date WHERE id=$1",
+      [ids.overdueReminder, dateOnly(daysAgo(2))]);
+  }
+});
+
+test("C13: near SLA means 75 % of 24 hours, not half of it", { skip }, async () => {
+  const { careTools } = await load();
+  const tools = careTools(pool);
+  const now = new Date().toISOString();
+  try {
+    await pool.query("UPDATE supplier_exceptions SET created_at=$2 WHERE id=$1", [ids.freshException, hoursAgo(15)]);
+    const rows = await call(tools, "supportItemsNearSla", { now }, dmc);
+    assert.ok(!idsOf(rows).includes(ids.freshException), "15 hours is below 75 % of the 24-hour SLA");
+    for (const r of rows) assert.ok(Number(r.hours_open) >= 18, "every listed case passed 75 % of SLA");
+  } finally {
+    await pool.query("UPDATE supplier_exceptions SET created_at=$2 WHERE id=$1", [ids.freshException, hoursAgo(2)]);
+  }
+});

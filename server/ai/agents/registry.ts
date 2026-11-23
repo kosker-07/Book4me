@@ -15,6 +15,15 @@ export const PLATFORM_AGENTS = [
 ] as const;
 
 export type PlatformAgentId = typeof PLATFORM_AGENTS[number]["id"];
+
+// DMC-scoped agents own their tool set and package gate (see server/ai/agents/4care.ts). They are
+// catalogued here for the AI Center, but they are not platform agents: PLATFORM_AGENTS stays the
+// nine platform-only definitions above.
+export const DMC_AGENTS = [
+  { id: "4care", name: "4CARE — CRM Brief & Proposals", functionName: "crm", module: "agent" },
+] as const;
+export type DmcAgentId = typeof DMC_AGENTS[number]["id"];
+
 export const TOOL_RISKS = {
   getBooking: "low",
   listBookings: "low",
