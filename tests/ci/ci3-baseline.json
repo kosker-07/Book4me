@@ -1593,5 +1593,22 @@
    "          AND ($2::uuid IS NULL OR a.id IS NOT NULL)"
   ]
  ]
+},
+{
+ "id": "M150",
+ "what": "Card gate dropped: the run route serves a locked or switched-off 4CARE card",
+ "expect": [
+  "K3: S1-176 the run route serves only an on card and binds the tenant from the session"
+ ],
+ "tests": [
+  "tests/server/ag8-4care-center.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/center-routes.ts",
+   "  if (await careCardState(pool, agencyId) !== \"on\") return res.status(404).json({ error: \"NOT_FOUND\" });",
+   "  if (false) return res.status(404).json({ error: \"NOT_FOUND\" });"
+  ]
+ ]
 }
 ]
