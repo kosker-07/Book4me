@@ -283,7 +283,11 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     strategy:
       fail-fast: false
-      max-parallel: 10 # CI-9: preserve every shard; avoid saturating self-hosted runners
+      # CI-13 (issue #598): base run 45186726981 cancelled shards 1-20 ten at a time at the 75-min cap, so 10
+      # parallel shards is above the real capacity of the shared laptops. Wave 1 runs 3 shards; raise this
+      # only when the run summary shows a shard finishing well under the cap (3 -> 5 -> ...). CI-9 stays: every
+      # shard is preserved, none is dropped.
+      max-parallel: 3
       matrix:
         shard: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
     services:
@@ -352,13 +356,30 @@ jobs:
           MUTATION_ONLY: ${{ matrix.shard.only }}
           MUTATION_BASELINE_PASSED: "true"
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SHARD_INDEX: ${{ matrix.shard.index }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
         run: |
           export ADMIN_URL="postgres://bed4book:bed4book@localhost:${PGPORT}/postgres"
+          # CI-13: measure the shard before picking a wave size. The summary line carries the numbers the
+          # next max-parallel is chosen from (shard, IDs, duration, cap), so no shard size is a guess.
+          started=$(date -u +%s)
+          {
+            echo "### Mutation shard ${SHARD_INDEX}/${SHARD_TOTAL}: ${MUTATION_ONLY}"
+            echo "- started: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          status=0
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            node infra/scripts/mutation-check.mjs --only "$MUTATION_ONLY" --affected "$PR_BASE_SHA" --skip-final
+            node infra/scripts/mutation-check.mjs --only "$MUTATION_ONLY" --affected "$PR_BASE_SHA" --skip-final || status=$?
           else
-            node infra/scripts/mutation-check.mjs --only "$MUTATION_ONLY" --skip-final
+            node infra/scripts/mutation-check.mjs --only "$MUTATION_ONLY" --skip-final || status=$?
           fi
+          minutes=$(( ($(date -u +%s) - started + 59) / 60 ))
+          {
+            echo "- duration: ${minutes} min (cap 75 min)"
+            echo "- result: $([ "$status" -eq 0 ] && echo green || echo red)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "CI-13 shard ${SHARD_INDEX}/${SHARD_TOTAL} ${MUTATION_ONLY}: ${minutes} min, exit ${status}"
+          exit "$status"
 
   mutation-final:
     timeout-minutes: 35
