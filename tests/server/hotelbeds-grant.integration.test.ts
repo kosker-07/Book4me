@@ -112,9 +112,12 @@ const bareResults = (body: any) => ({
   pagination: body.pagination,
 });
 
-const grant = (extra: Record<string, unknown>) => request("POST", RULES, operator, {
-  supplier: "hotelbeds", effect: "allow", platformMarginPercent: 0, ...extra,
-});
+const grant = (extra: Record<string, unknown>) => {
+  const effect = (extra.effect as string | undefined) ?? "allow";
+  return request("POST", RULES, operator, {
+    supplier: "hotelbeds", effect, ...(effect === "allow" ? { platformMarginPercent: 0 } : {}), ...extra,
+  });
+};
 
 before(async () => {
   if (skip) return;

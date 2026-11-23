@@ -38,6 +38,7 @@ import { ownerAssistantRouter } from "./ai/owner-routes";
 import { onboardingRouter } from "./onboarding-routes";
 import { currentHotelbedsClient, hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
 import { HOTELBEDS_SEARCH_TIMEOUT_MS, searchHotelbedsOffers, type SupplierOfferView } from "./suppliers/hotelbeds/search";
+import { supplierVisibleTo } from "./suppliers/visibility";
 import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
@@ -439,8 +440,13 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const profile = process.env.SEARCH_PROFILE === "1";
     const timings: Record<string, number> = {};
     const profileStart = performance.now();
+    // HB-GRANT (#527): the supplier product is closed for every agency by default; the operator opens it
+    // per DMC/sub-agency through the marketplace distribution rules. A closed scope gets no call and no hint.
+    // A granted DMC/sub-agency sees the supplier product in its own search; the operator always sees it.
+    const supplierRequested = req.body?.supplier_test === "hotelbeds";
+    const supplierAsked = supplierRequested
+      && (agencyId === null ? operator : await supplierVisibleTo(pool, "hotelbeds", agencyId));
     // Started before the inventory query so a slow supplier never delays our own results (S4-016).
-    const supplierAsked = operator && req.body?.supplier_test === "hotelbeds";
     const supplierSearch = supplierAsked
       ? searchHotelbedsOffers({
           client: currentHotelbedsClient(),
