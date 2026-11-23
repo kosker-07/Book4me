@@ -1487,5 +1487,39 @@
    "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
   ]
  ]
-}
+},
+ {
+  "id": "M152",
+  "what": "Supplier credentials are stored in the clear: the encrypted value is replaced by the plaintext JSON",
+  "expect": [
+   "S4-010a-1"
+  ],
+  "tests": [
+   "tests/server/supplier-credentials.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/credentials.ts",
+    "    credentials_enc: encryptCredentials(input),",
+    "    credentials_enc: JSON.stringify(input),"
+   ]
+  ]
+ },
+ {
+  "id": "M153",
+  "what": "A failed supplier call is logged as ok instead of error, so the call log loses the error outcome",
+  "expect": [
+   "S4-010b-2"
+  ],
+  "tests": [
+   "tests/server/supplier-call-log-wiring.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/hotelbeds/client.ts",
+    "      durationMs: Date.now() - startedAt, outcome: res.ok ? \"ok\" : \"error\",",
+    "      durationMs: Date.now() - startedAt, outcome: \"ok\","
+   ]
+  ]
+ }
 ]
