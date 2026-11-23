@@ -3,7 +3,7 @@
 Spec: `docs/BED4BOOK_Rebooking_RateRelay_Teknik_Sartname.md` (RR-S1-01..10) and
 `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` § S1.13 (S1-130..S1-138).
 Plan slot: `docs/BED4BOOK_IS_PLANI.md` Phase 10 (benchmark = later phase).
-Base measured: `claude/clever-thompson-awnwcc` @ `3a67a56`, 23 Nov 2026.
+Base measured: `claude/clever-thompson-awnwcc` @ `db58425`, 23 Nov 2026.
 
 Lane: analysis only. No `server/` or `web/` change comes from this document.
 Every "code" claim below was checked against the tree at that base, plus the open
