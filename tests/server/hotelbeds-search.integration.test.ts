@@ -66,7 +66,7 @@ let HotelbedsError: any;
 let verifyQuote: (token: unknown, secret: string) => any;
 
 let operator: string, subUser: string, otherSubUser: string, office: string;
-let agency: string, otherAgency: string, subAgency: string, hotel: string, plan: string;
+let agency: string, otherAgency: string, subAgency: string, grantedSub: string, hotel: string, plan: string;
 
 const request = async (method: string, path: string, token: string, body?: unknown) => {
   const r = await fetch(base + path, {
@@ -167,7 +167,7 @@ beforeEach(async () => {
   if (skip) return;
   setHotelbedsClientForTests(null);
   await db.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales,
-    bookings, booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates,
+    marketplace_distribution_rules, bookings, booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates,
     login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
   await db.query(`INSERT INTO platform_settings(id,legal_name,address,tax_office,tax_number)
     VALUES (1,'BED4BOOK Turizm A.Ş.','Antalya, TR','Antalya Kurumlar','1234567890')
@@ -183,8 +183,14 @@ beforeEach(async () => {
   await db.query("INSERT INTO agencies(id,name,type) VALUES ($1,'Search DMC','master'),($2,'Other DMC','master')", [agency, otherAgency]);
   subAgency = randomUUID();
   const otherSub = randomUUID();
-  await db.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'Search Sub','sub',$3),($2,'Other Sub','sub',$4)",
-    [subAgency, otherSub, agency, otherAgency]);
+  grantedSub = randomUUID();
+  await db.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'Search Sub','sub',$4),($2,'Other Sub','sub',$5),($3,'Granted Sub','sub',$4)",
+    [subAgency, otherSub, grantedSub, agency, otherAgency]);
+  // S4.14 owner decision: supplier inventory is closed for agencies by default. These cases cover the
+  // adapter and the pricing chain, so open Hotelbeds for the scope the operator tests use. The insert is
+  // a no-op until the supplier column exists (while closed the route ignores the flag, which is the red state).
+  await db.query("INSERT INTO marketplace_distribution_rules(supplier, buyer_agency_id, effect, active, platform_margin_percent) VALUES ('hotelbeds',$1,'allow',true,0)", [grantedSub])
+    .catch(() => undefined);
 
   const users: [string, string, string | null][] = [
     ["system_admin", "operator", null],
@@ -211,11 +217,12 @@ beforeEach(async () => {
     [plan, room, JSON.stringify(VALID_TERMS.cancellationPolicy), JSON.stringify(VALID_TERMS.paymentTerms)]);
   await db.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES($1,$2,100,5),($1,$3,100,5)",
     [plan, stay.checkIn, day(41)]);
-  await db.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value,active) VALUES($1,$2,$3,'percent',0,true)",
-    [subAgency, hotel, plan]);
+  await db.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value,active) VALUES($1,$2,$3,'percent',0,true),($4,$2,$3,'percent',0,true)",
+    [subAgency, hotel, plan, grantedSub]);
 });
 
-const scopeId = () => subAgency;
+// The operator's scoped searches use the granted sub-agency; subUser stays ungranted (S4-016-8).
+const scopeId = () => grantedSub;
 
 test("S4-016-1 operator toggle: one availability call, supplier offers after own results, stamped source=supplier", { skip }, async () => {
   const calls = installMock(async () => availabilityPayload([supplierRate()]));
