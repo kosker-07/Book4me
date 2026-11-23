@@ -686,7 +686,7 @@ function nav() {
 
   for (const [id, label, routes] of groups) {
     if (!routes) {
-      const labelKey = id === "dashboard" && isOperator() ? id : "department." + id;
+      const labelKey = isAgency() || (id === "dashboard" && isOperator()) ? id : "department." + id;
       root.append(navButton(id, navLabel(labelKey, label)));
       continue;
     }
@@ -737,7 +737,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     { voucher: "Voucher ve proforma", support: "Destek" }[id] ||
     id;
   const department = departments().find(([route]) => route === id)?.[1];
-  const title = department
+  const title = department && !isAgency()
     ? navLabel("department." + id, department)
     : navLabel(id, fallbackTitle);
   departmentDrawer?.close();
@@ -746,6 +746,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   titleElement.textContent = title;
   const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
   document.querySelectorAll("[data-go]").forEach((el) => {
+    if (isAgency() && el.dataset.go === "bookings") el.textContent = t("nav.bookings");
     if (el.dataset.go === headerKey) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   });
@@ -1061,6 +1062,12 @@ function columnPicker(list, table, columns) {
   return picker;
 }
 
+function bookingStatus(status) {
+  const key = "booking.status." + status;
+  const label = t(key);
+  return label === key ? status : label;
+}
+
 async function bookings(filters) {
   const data = await api(withFilters(bookingBase(), filters));
   bookingRows = Array.isArray(data.items) ? data.items : [];
@@ -1069,7 +1076,7 @@ async function bookings(filters) {
     head = el("tr");
   const columns = ["booking", "hotel", "date", "status", "total", "actions"];
   for (const key of columns)
-    head.append(node("th", key === "actions" ? "" : t("columns." + key)));
+    head.append(el("th", { text: t("columns." + key), scope: "col" }));
   table.append(head);
   for (const b of bookingRows) {
     const tr = el("tr", { testid: "booking-row" });
@@ -1077,13 +1084,13 @@ async function bookings(filters) {
       b.booking_no,
       b.hotel_name,
       dateTR(b.check_in),
-      statusTR[b.status] || b.status,
+      bookingStatus(b.status),
       money(b.total, b.currency),
     ])
       tr.append(node("td", x));
     tr.append(
       el("td", {}, [
-        btn("Detay", () => bookingDetail(b.id), false, "booking-detail"),
+        btn(t("bookingView.details"), () => bookingDetail(b.id), false, "booking-detail"),
       ]),
     );
     table.append(tr);
@@ -1091,10 +1098,10 @@ async function bookings(filters) {
   list.append(table);
   view().append(
     card(
-      "Rezervasyon kayıtları",
+      t("bookingView.records"),
       bookingRows.length
         ? wrap(columnPicker("bookings", table, columns), list)
-        : node("div", "Henüz rezervasyon yok.", "empty"),
+        : node("div", t("bookingView.empty"), "empty"),
     ),
   );
 }
@@ -1221,41 +1228,37 @@ async function renderBookingDetail(id) {
   selectedBooking = b;
   clear();
   const d = el("div", {}, [
-    node("p", "Rezervasyon: " + String(b.booking_no || b.id)),
-    node("p", "Otel: " + String(b.hotel_name || "")),
-    node("p", "Durum: " + (statusTR[b.status] || b.status)),
-    node("p", "Konaklama: " + dateTR(b.check_in) + " – " + dateTR(b.check_out)),
-    node("p", "Toplam: " + money(b.total, b.currency)),
+    node("p", t("columns.booking") + ": " + String(b.booking_no || b.id)),
+    node("p", t("columns.hotel") + ": " + String(b.hotel_name || "")),
+    node("p", t("columns.status") + ": " + bookingStatus(b.status)),
+    node("p", t("bookingView.stay") + ": " + dateTR(b.check_in) + " – " + dateTR(b.check_out)),
+    node("p", t("columns.total") + ": " + money(b.total, b.currency)),
   ]);
   if (Array.isArray(b.nights))
     for (const n of b.nights)
       d.append(
         node("p", dateTR(n.date) + " · " + money(n.sell_price, n.currency)),
       );
-  if (Array.isArray(b.room_occupancies))
-    b.room_occupancies.forEach((room, i) =>
-      d.append(
-        node(
-          "p",
-          "Oda " +
-            (i + 1) +
-            ": " +
-            room.adults +
-            " yetişkin, " +
-            room.children +
-            " çocuk" +
-            (room.childAges?.length
-              ? " (" + room.childAges.join(", ") + " yaş)"
-              : ""),
-        ),
-      ),
-    );
+  if (Array.isArray(b.room_occupancies)) {
+    const number = new Intl.NumberFormat(getLanguage());
+    const list = new Intl.ListFormat(getLanguage());
+    b.room_occupancies.forEach((room, index) => {
+      const occupancy = t("bookingView.occupancy")
+        .replace("{room}", number.format(index + 1))
+        .replace("{adults}", number.format(room.adults))
+        .replace("{children}", number.format(room.children));
+      const ages = room.childAges?.length
+        ? " · " + t("bookingView.ages").replace("{ages}", list.format(room.childAges.map(age => number.format(age))))
+        : "";
+      d.append(node("p", occupancy + ages));
+    });
+  }
   if (Array.isArray(b.guests))
     b.guests.forEach((g) =>
       d.append(
         node(
           "p",
-          "Misafir: " +
+          t("bookingView.guest") + ": " +
             g.first_name +
             " " +
             g.last_name +
@@ -1268,11 +1271,11 @@ async function renderBookingDetail(id) {
     d.append(
       node(
         "p",
-        "Kontrat: " +
+        t("bookingView.contract") + ": " +
           (b.priceSnapshot.contract_name ||
             b.priceSnapshot.contract_code ||
             "") +
-          " · Ödeme: " +
+          " · " + t("hotelOffer.payment") + ": " +
           money(
             b.priceSnapshot.payment_amount,
             b.priceSnapshot.payment_currency,
@@ -1281,14 +1284,14 @@ async function renderBookingDetail(id) {
     );
   const acts = el("div", { cls: "actions" });
   acts.append(
-    btn("Voucher PDF", () => pdf(id, "voucher"), false, "voucher-button"),
-    btn("Proforma PDF", () => pdf(id, "proforma"), false, "proforma-button"),
+    btn(t("bookingView.voucher"), () => pdf(id, "voucher"), false, "voucher-button"),
+    btn(t("bookingView.proforma"), () => pdf(id, "proforma"), false, "proforma-button"),
   );
   if (isAgency()) {
     if (b.status === "draft")
       acts.append(
         btn(
-          "Taslağı gönder",
+          t("bookingView.submit"),
           () => submitDraft(id),
           true,
           "submit-draft-button",
@@ -1296,7 +1299,7 @@ async function renderBookingDetail(id) {
       );
     if (["draft", "pending"].includes(b.status))
       acts.append(
-        btn("İptal et", () => cancelBooking(id), false, "cancel-button"),
+        btn(t("bookingView.cancel"), () => cancelBooking(id), false, "cancel-button"),
       );
   } else {
     if (["pending", "draft", "approved"].includes(b.status)) {
@@ -1342,13 +1345,13 @@ async function renderBookingDetail(id) {
   }
   view().append(
     card(
-      "Rezervasyon detayı",
+      t("bookingView.title"),
       wrap(
         d,
         bookingHistory(b.history),
         bookingPayments(b.payments),
         acts,
-        btn("Listeye dön", () => go("bookings", "pushState", null,
+        btn(t("bookingView.back"), () => go("bookings", "pushState", null,
           isAgency() ? undefined : bookingFilters(new URLSearchParams(location.search)))),
       ),
     ),
@@ -1377,23 +1380,13 @@ async function submitDraft(id) {
   }
 }
 async function cancelBooking(id) {
-  askInline("Bu rezervasyon iptal edilsin mi?", async () => {
+  askInline(t("bookingView.cancelPrompt"), async () => {
     await api("/api/agency/bookings/" + id + "/cancel", {
       method: "POST",
       body: {},
     });
     await bookingDetail(id);
-  });
-  return;
-  try {
-    await api("/api/agency/bookings/" + id + "/cancel", {
-      method: "POST",
-      body: {},
-    });
-    bookingDetail(id);
-  } catch (e) {
-    fail(e);
-  }
+  }, t("bookingView.confirm"), t("bookingView.dismiss"));
 }
 function selectBox(labelText, testid, placeholder = t("product.choose")) {
   const label = document.createElement("label");
@@ -2561,11 +2554,11 @@ const choice = (label, name, rows, selected = "") => [
   "select",
   { options: rows, selected },
 ];
-const askInline = (title, action) => {
+const askInline = (title, action, confirmLabel = "Onayla", dismissLabel = "Vazgeç") => {
   const root = el("div", { cls: "notice" }, [node("p", title)]);
   const controls = el("div", { cls: "actions" }, [
     btn(
-      "Onayla",
+      confirmLabel,
       async () => {
         try {
           await action();
@@ -2576,7 +2569,7 @@ const askInline = (title, action) => {
       },
       true,
     ),
-    btn("Vazgeç", () => root.remove()),
+    btn(dismissLabel, () => root.remove()),
   ]);
   root.append(controls);
   view().prepend(root);

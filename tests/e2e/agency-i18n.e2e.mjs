@@ -25,6 +25,18 @@ const bookingCopy = {
   ru: ['Детали предложения', 'Перейти к бронированию', 'Данные бронирования', 'Имя', 'Создать бронирование'],
 };
 
+const recordsCopy = {
+  en: ['Bookings', 'Booking records', 'Details', 'Booking details', 'Draft', 'Cancel booking', 'Cancel this booking?'],
+  tr: ['Rezervasyonlar', 'Rezervasyon kayıtları', 'Detay', 'Rezervasyon detayı', 'Taslak', 'İptal et', 'Bu rezervasyon iptal edilsin mi?'],
+  ar: ['الحجوزات', 'سجلات الحجوزات', 'التفاصيل', 'تفاصيل الحجز', 'مسودة', 'إلغاء الحجز', 'هل تريد إلغاء هذا الحجز؟'],
+  ru: ['Бронирования', 'Список бронирований', 'Подробнее', 'Детали бронирования', 'Черновик', 'Отменить бронирование', 'Отменить это бронирование?'],
+};
+
+const booking = {
+  id: 'sample-booking', booking_no: 'B4B-SAMPLE', hotel_name: 'Sample Hotel', status: 'draft',
+  check_in: '2027-01-12', check_out: '2027-01-14', total: 100, currency: 'EUR',
+};
+
 let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
@@ -48,6 +60,8 @@ for (const [language, [submit, calendarName, nextMonth]] of Object.entries(copy)
               rooms: 1, total: 100, currency: 'EUR',
             }] } });
           }
+          if (pathname === '/api/agency/bookings') return route.fulfill({ json: { items: [booking] } });
+          if (pathname === '/api/agency/bookings/sample-booking') return route.fulfill({ json: booking });
           if (pathname.startsWith('/api/')) return route.fulfill({ json: { items: [] } });
           const file = pathname === '/app/' ? 'index.html' : pathname.slice('/app/'.length);
           try {
@@ -107,6 +121,20 @@ for (const [language, [submit, calendarName, nextMonth]] of Object.entries(copy)
         assert.equal(await page.getByRole('button', { name: createBooking, exact: true }).isVisible(), true);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth
           <= document.documentElement.clientWidth + 1), 'booking form should fit within the viewport');
+        const [bookings, records, detail, heading, status, cancel, confirm] = recordsCopy[language];
+        await page.goto(origin + '/app/?page=bookings');
+        await page.getByRole('heading', { name: bookings, exact: true }).waitFor({ timeout: 3000 });
+        await page.getByRole('heading', { name: records, exact: true }).waitFor({ timeout: 3000 });
+        const row = page.getByTestId('booking-row');
+        assert.equal(await row.getByRole('cell', { name: status, exact: true }).count(), 1);
+        const cells = row.getByRole('cell');
+        const bookingNumber = await cells.nth(0).boundingBox();
+        const hotelName = await cells.nth(1).boundingBox();
+        assert.ok(language === 'ar' ? bookingNumber.x > hotelName.x : bookingNumber.x < hotelName.x);
+        await row.getByRole('button', { name: detail, exact: true }).click({ timeout: 3000 });
+        await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 3000 });
+        await page.getByRole('button', { name: cancel, exact: true }).click({ timeout: 3000 });
+        assert.equal(await page.getByText(confirm, { exact: true }).isVisible(), true);
       } finally {
         await page.close();
       }
