@@ -67,6 +67,7 @@ const wrap = (...children) => el("div", {}, children);
 const show = (id, yes) => $(id).classList.toggle("hidden", !yes);
 const view = () => $("view");
 let searchExpiryTimer;
+let currentOfferSelection;
 const clear = () => {
   clearTimeout(searchExpiryTimer);
   view().replaceChildren();
@@ -170,8 +171,6 @@ let page = "",
   bookingRows = [],
   offers = [],
   searchRequest = null,
-  quote = null,
-  bookingKey = null,
   selectedBooking = null;
 const isAgency = () => session.user?.role === "sub_agency";
 const bookingBase = () =>
@@ -563,6 +562,7 @@ async function showAuthenticatedApp() {
   return openLocation();
 }
 function setAuth(ok) {
+  if (!ok) currentOfferSelection = undefined;
   document.body.classList.toggle("department-session", !!ok && departments().length > 0);
   show("login", !ok);
   show("app", ok);
@@ -638,6 +638,8 @@ function navigation() {
   return { items, groups };
 }
 const detailRoutes = new Map([
+  ["offer-detail", { parent: "search", render: id => renderSelectedOffer(id, false) }],
+  ["booking-form", { parent: "search", render: id => renderSelectedOffer(id, true) }],
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
@@ -663,7 +665,8 @@ function openLocation() {
   const start = isAgency() ? "search" : "dashboard";
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
   return go(requested, "replaceState", recordId,
-    route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
+    route === "bookings" && !isAgency() ? bookingFilters(params) : undefined,
+    requested === "search" ? params.get("product") : null);
 }
 function navLabel(id, fallback) {
   const key = "nav." + id;
@@ -714,12 +717,15 @@ function setAssistantContext(screenId, recordId) {
   if (recordId == null) delete context.recordId;
   else context.recordId = recordId;
 }
-async function go(route, historyMethod = "pushState", recordId = null, filters) {
+async function go(route, historyMethod = "pushState", recordId = null, filters, product = null) {
   const detail = detailRoutes.get(route);
   const id = detail?.parent ?? route;
   const url = new URL(location.href);
   const record = recordId == null ? null : String(recordId);
   url.searchParams.set("page", route);
+  if (route === "search" && ["packages", "transfer", "tours", "flights"].includes(product))
+    url.searchParams.set("product", product);
+  else url.searchParams.delete("product");
   if (record === null) url.searchParams.delete("id");
   else url.searchParams.set("id", record);
   for (const key of ["status", "from", "to"]) {
@@ -1948,6 +1954,7 @@ function productTabs(hotelPanel) {
     ["tours", "Turlar", compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
     ["flights", "Uçuşlar", compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
   ];
+  const active = new URLSearchParams(location.search).get("product") || "hotels";
   const built = items.map(([id, label, panel]) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -1970,13 +1977,17 @@ function productTabs(hotelPanel) {
       })();
     body.setAttribute("role", "tabpanel");
     body.setAttribute("aria-labelledby", button.id);
-    if (id !== "hotels") body.classList.add("hidden");
-    button.setAttribute("aria-selected", id === "hotels" ? "true" : "false");
+    body.classList.toggle("hidden", id !== active);
+    button.setAttribute("aria-selected", String(id === active));
     button.addEventListener("click", () => {
+      if (button.getAttribute("aria-selected") === "true") return;
+      const url = new URL(location.href);
+      if (id === "hotels") url.searchParams.delete("product");
+      else url.searchParams.set("product", id);
+      history.pushState(null, "", url);
       for (const item of built) {
-        const on = item.id === id;
-        item.button.setAttribute("aria-selected", on ? "true" : "false");
-        item.body.classList.toggle("hidden", !on);
+        item.button.setAttribute("aria-selected", String(item.id === id));
+        item.body.classList.toggle("hidden", item.id !== id);
       }
     });
     tabs.append(button);
@@ -2165,7 +2176,8 @@ async function runHotelSearch(request) {
     if (!root.isConnected || key !== searchStateKey()) return;
     searchedAt = Date.now();
     searchQuotesRejected = false;
-    saveSearchState(key, { searchedAt });
+    currentOfferSelection = undefined;
+    saveSearchState(key, { searchedAt, selections: {}, quotesRejected: false });
     offers = Array.isArray(data.results) ? data.results : [];
     searchPagination = data.pagination || null;
     renderOffers(request.location);
@@ -2382,11 +2394,11 @@ if (searchPagination?.hasMore)
       ]);
       const detail = btn(
         "Teklif detayı",
-        () => offerDetail(o),
+        () => openOfferScreen("offer-detail", o),
         false,
         "result-detail",
       );
-      const book = btn("Rezervasyon", () => bookingForm(o), true, "book-button");
+      const book = btn("Rezervasyon", () => openOfferScreen("booking-form", o), true, "book-button");
       book.disabled = searchPricesStale();
       price.append(detail, book);
       list.append(
@@ -2424,8 +2436,31 @@ function policy(x) {
       ? "Belirtilmemiş"
       : JSON.stringify(x);
 }
-function offerDetail(o) {
-  clear();
+function openOfferScreen(route, offer) {
+  const id = crypto.randomUUID();
+  const key = searchStateKey();
+  const { selections } = readSearchState(key);
+  const selection = { offer, request: searchRequest, searchedAt, rejected: searchPricesStale() };
+  currentOfferSelection = { key, id, selection };
+  saveSearchState(key, { selections: { ...selections, [id]: selection } });
+  return go(route, "pushState", id);
+}
+
+function renderSelectedOffer(id, booking) {
+  const key = searchStateKey();
+  const state = readSearchState(key);
+  const inMemory = currentOfferSelection?.key === key && currentOfferSelection.id === id
+    ? currentOfferSelection.selection
+    : undefined;
+  const selection = state.selections?.[id] || inMemory;
+  if (!selection?.offer) return go("search", "replaceState");
+  searchRequest = selection.request;
+  searchedAt = selection.searchedAt;
+  searchQuotesRejected = state.quotesRejected === true || selection.rejected || inMemory?.rejected;
+  return booking ? bookingForm(selection, id) : offerDetail(selection.offer, id);
+}
+
+function offerDetail(o, id) {
   const box = el("div", {}, [
     node("h2", o.hotel?.name || "Otel"),
     node(
@@ -2451,17 +2486,15 @@ function offerDetail(o) {
     );
   if (o.fx) box.append(node("p", "Kur: " + policy(o.fx)));
   box.append(
-    btn("Rezervasyona geç", () => bookingForm(o), true, "book-button"),
+    btn("Rezervasyona geç", () => go("booking-form", "pushState", id), true, "book-button"),
     btn("Aramaya dön", () => go("search")),
   );
   showSearchExpiry(box, searchRequest, () => box.querySelectorAll('[data-testid="book-button"]'));
   view().append(card("Teklif ayrıntıları", box));
 }
-function bookingForm(o) {
-  if (searchPricesStale()) return;
-  quote = o;
-  bookingKey = crypto.randomUUID();
-  clear();
+function bookingForm(selection, bookingKey) {
+  const { offer: o, request } = selection;
+  const key = searchStateKey();
   const form = el("form", {}),
     guestFields = el("div", { cls: "fields" });
   for (const [label, key, type] of [
@@ -2476,15 +2509,15 @@ function bookingForm(o) {
         label,
         key,
         type,
-        key === "nationality" ? searchRequest.nationalities[0] : "",
+        key === "nationality" ? request.nationalities[0] : "",
         "guest-" + key,
       ),
     );
   const extras = el("div", { cls: "grid" });
   const other = [];
-  for (let i = 1; i < searchRequest.adults; i++)
+  for (let i = 1; i < request.adults; i++)
     other.push({ type: "adult", age: null });
-  for (const age of searchRequest.childAges) other.push({ type: "child", age });
+  for (const age of request.childAges) other.push({ type: "child", age });
   other.forEach((g, i) => {
     const section = el("div", { cls: "room" }, [
       node("h3", (g.type === "adult" ? "Yetişkin " : "Çocuk ") + (i + 1)),
@@ -2524,7 +2557,7 @@ function bookingForm(o) {
     note,
     el("div", { cls: "actions" }, [submit, draft]),
   );
-  const markStale = showSearchExpiry(form, searchRequest, () => [submit, draft]);
+  const markStale = showSearchExpiry(form, request, () => [submit, draft]);
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (searchPricesStale()) {
@@ -2540,9 +2573,9 @@ function bookingForm(o) {
         email: f.get("email"),
         phone: f.get("phone"),
         nationality: String(f.get("nationality") || "").toUpperCase(),
-        adults: searchRequest.adults,
-        children: searchRequest.children,
-        childAges: searchRequest.childAges,
+        adults: request.adults,
+        children: request.children,
+        childAges: request.childAges,
       },
       otherGuests = [...extras.children].map((section, i) => {
         const inputs = section.querySelectorAll("input");
@@ -2555,7 +2588,7 @@ function bookingForm(o) {
       });
     if (
       !/^[A-Z]{2}$/.test(lead.nationality) ||
-      lead.nationality !== searchRequest.nationalities[0]
+      lead.nationality !== request.nationalities[0]
     )
       return message("Aile milliyeti aramada seçilen milliyetle aynı olmalı.");
     submit.disabled = true;
@@ -2572,12 +2605,13 @@ function bookingForm(o) {
         },
       });
       message("Rezervasyon isteği alındı.");
-      bookingKey = null;
       go("bookings");
     } catch (err) {
       if (err.code === "QUOTE_EXPIRED" || err.code === "INVALID_QUOTE") {
         if (form.isConnected) {
           searchQuotesRejected = true;
+          if (currentOfferSelection?.id === bookingKey) currentOfferSelection.selection.rejected = true;
+          saveSearchState(key, { quotesRejected: true });
           markStale();
         }
         return;

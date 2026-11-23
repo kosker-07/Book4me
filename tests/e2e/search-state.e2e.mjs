@@ -127,6 +127,36 @@ try {
   await expect(page.getByTestId("booking-submit")).toHaveCount(0);
   expect(queries.at(-1)).toEqual(originalQuery);
   console.log("ok - UI-5b expired quotes require repeating the same search and manual offer selection");
+  await page.getByRole("tab", { name: "Paketler" }).click();
+  await expect(page).toHaveURL(/page=search&product=packages$/);
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Paketler" })).toHaveAttribute("aria-selected", "true");
+  await page.goBack();
+  await expect(page.getByRole("tab", { name: "Oteller" })).toHaveAttribute("aria-selected", "true");
+  await page.getByTestId("search-submit").click();
+  await page.getByTestId("result-detail").click();
+  await expect(page).toHaveURL(/page=offer-detail&id=[\w-]+$/);
+  const offerUrl = page.url();
+  expect(offerUrl).not.toContain("quote-");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Fixture Hotel" })).toBeVisible();
+  await book.click();
+  await expect(page).toHaveURL(/page=booking-form&id=[\w-]+$/);
+  await page.reload();
+  await expect(page.getByTestId("booking-submit")).toBeEnabled();
+  await page.goBack();
+  await expect(page).toHaveURL(offerUrl);
+  await expect(page.getByRole("heading", { name: "Fixture Hotel" })).toBeVisible();
+  await page.clock.fastForward(15 * 60 * 1000);
+  await page.goForward();
+  await expect(warning).toBeVisible();
+  await expect(page.getByTestId("booking-submit")).toBeDisabled();
+  userId = "search-user-2";
+  await page.goto(offerUrl);
+  await expect(page).toHaveURL(search);
+  await expect(page.getByRole("heading", { name: "Fixture Hotel" })).toHaveCount(0);
+  console.log("ok - UI-5c product search, offer details and booking form have navigable URLs");
+
 } finally {
   await browser?.close();
   server.close();
