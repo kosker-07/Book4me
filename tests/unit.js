@@ -205,6 +205,42 @@ test("AGDEL1 adım 2: onay arşivler, erişimi kapatır, kişisel veriyi anoniml
   ok(!B.auth.login("info@arsivlenecek.example", "book4me").ok, "kapalı firma kullanıcısı giriş yapabildi");
   eq(n(), before, "silme kayıt sildi"); ok(B.db.find("audit", y => y.action == "agency.delete.archived"), "arşiv denetim kaydı yok");
 });
+test("AGDEL1 adım 3: DMC silme talebi alt hesapları adıyla listeler, engelleri kapsar", () => {
+  const B = load(), owner = B.db.find("users", u => u.email == "admin@book4me-ai.com");
+  B.auth.start(owner);
+  const d = B.parties.newDMC("Şube Ağı Turizm", "info@subeagi.example").d;
+  B.parties.activeAll("s", d.id, "Şube Ağı Turizm", null, ["EUR"], ["h", "t", "f", "u"], B.util.addD(B.util.today(), 365), "");
+  const s1 = B.parties.addSub(d.id, "Şube Bir", "sub1@subeagi.example").id, s2 = B.parties.addSub(d.id, "Şube İki", "sub2@subeagi.example").id;
+  const g = B.parties.delScope("s", d.id);
+  eq(g.subs.map(x => x.id), [s1, s2], "alt hesaplar kapsamda değil");
+  const r = B.parties.reqDel("s", d.id, "şube ağı kapanıyor"); ok(r.ok, r.msg);
+  ok(/Şube Bir/.test(r.a.preview) && /Şube İki/.test(r.a.preview), "onay talebi alt hesapları adıyla listelemiyor");
+  eq(r.a.subs, [s1, s2], "talep alt hesap kimliklerini taşımıyor");
+  const acc = B.db.add("accounts", { name: "Şube Alıcı", email: "alici@subeagi.example", buyer: s1, tid: d.id });
+  B.db.add("topups", { ag: acc.id, cur: "EUR", amt: 40, m: "Havale/EFT", at: B.util.now(), state: "Onay bekliyor", tid: d.id });
+  ok(!B.parties.delBlocks("s", d.id).ok, "alt hesaptaki bekleyen bakiye engel sayılmadı");
+});
+test("AGDEL1 adım 3: sahip onayı ana DMC ile tüm alt hesapları birlikte kapatır", () => {
+  const B = load(), owner = B.db.find("users", u => u.email == "admin@book4me-ai.com");
+  B.auth.start(owner);
+  const d = B.parties.newDMC("Birlikte Kapanacak Turizm", "info@birlikte.example").d;
+  B.parties.activeAll("s", d.id, "Birlikte Kapanacak Turizm", null, ["EUR"], ["h", "t", "f", "u"], B.util.addD(B.util.today(), 365), "");
+  const s1 = B.parties.addSub(d.id, "Birlikte Bir", "birlikte1@birlikte.example").id, s2 = B.parties.addSub(d.id, "Birlikte İki", "birlikte2@birlikte.example").id;
+  const us = [d.id, s1, s2].map(id => B.db.find("users", u => u.org == "s" && u.oid == id));
+  const nb = B.db.all("bookings").length, a = B.parties.reqDel("s", d.id, "grup kapanışı").a;
+  const r = B.agents.decide(a.id, true, "", true); ok(r.ok, r.msg);
+  [d.id, s1, s2].forEach(id => {
+    const x = B.db.get("dmcs", id);
+    ok(x && x.del && x.del.state == "Onaylandı" && x.del.by, "firma kapatıldı işaretlenmedi: " + id);
+    eq(x.email, ""); ok(!x.active, "firma erişimi kapanmadı: " + id);
+    ok(!B.parties.activeC("s", id), "kapatılan firmanın aktif sözleşmesi kaldı: " + id);
+  });
+  eq(B.lic.of(d.id).status, "Askıda", "lisans askıya alınmadı");
+  eq(B.db.get("dmcs", d.id).del.subs, [s1, s2], "arşiv kaydı alt hesapları adlandırmıyor");
+  us.forEach(u => { ok(!u.active && u.email == "" && !u.pw, "alt hesap kullanıcısı kapatılmadı"); });
+  ok(!B.auth.login("birlikte1@birlikte.example", "book4me").ok, "kapalı alt hesap kullanıcısı giriş yapabildi");
+  eq(B.db.all("bookings").length, nb, "silme rezervasyon kaydı sildi");
+});
 test("API Out: kapalıyken 503, anahtarsız 401, istek sınırı 429, test anahtarı rezervasyon oluşturmaz", () => {
   const B = load(); eq(B.int.call("x", "search.hotels", {}).status, 503); B.int.toggle("P", "apiout"); B.int.save("P", "apiout", { limit: "3" });
   eq(B.int.call("yok", "search.hotels", {}).status, 401); const k = B.int.keyNew(11, "Test").x.key; const o0 = B.db.all("orders").length;

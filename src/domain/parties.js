@@ -189,7 +189,7 @@ P.reqDel = (p, id, why) => {
   const subs = g.subs.map(y => y.name);
   const a = B4M.agents.propose("P", "kontrat", { key: "del:" + p + ":" + id, title: "{t} için silme talebi", tp: { t: x.name }, why: "Firma kapatma talebi; yalnızca platform sahibi onayıyla yürür. Gerekçe: {r}", wp: { r: String(why).trim() }, risk: "Yüksek", test: "Onaydan önce hiçbir kayıt silinmez; arşiv ve erişim kapatma onaydan sonra çalışır.", preview: subs.length ? t("Alt hesaplar: {n}", { n: subs.join(", ") }) : "", act: { fn: "delAgency", args: { p, id } } });
   if (!a) return no("Bu firma için bekleyen bir silme talebi var.");
-  Object.assign(a, { kind: "delAgency", ref: p + ":" + id, ownerOnly: true, req: { by: u.name, uid: u.id, at: now(), why: String(why).trim() } });
+  Object.assign(a, { kind: "delAgency", ref: p + ":" + id, ownerOnly: true, subs: g.subs.map(y => y.id), req: { by: u.name, uid: u.id, at: now(), why: String(why).trim() } });
   B4M.audit.log("agency.delete.requested", a.ref, u.name);
   return ok("Silme talebi açıldı. Firma yalnızca platform sahibi onayından sonra kapanır.", null, { a });
 };
@@ -205,15 +205,17 @@ P.delAgency = (p, id) => {
     u.active = false; u.arc = { name: u.name, email: u.email, at }; u.name = "Kapatılmış firma kullanıcısı"; u.email = ""; u.salt = ""; u.pw = "";
   });
   /* alan adları, gönderen adresi ve iletişim e-postası kaldırılır; arşiv kopyası saklanır */
-  g.sids.forEach(sid => {
+  if (p == "s") g.sids.forEach(sid => {
     const y = db().get("dmcs", sid); if (!y) return;
     y.arc = { ...(y.arc || {}), name: y.name, email: y.email || "", domain: (y.brand || {}).domain || null, sender: (y.brand || {}).sender || "", at };
     y.email = ""; y.active = false;
     if (y.brand) { y.brand.domain = null; y.brand.sender = ""; }
+    /* DMC silinirse alt hesaplar da aynı onayla kapanır */
+    if (sid != id) y.del = { at, by, state: "Onaylandı", parent: id };
     const l = B4M.lic.of(sid); if (l) { l.status = "Askıda"; l.log.push({ at, txt: "Firma kapatıldı (AGDEL1)" }); }
   });
   g.aids.forEach(aid => { const a = db().get("accounts", aid); if (!a) return; a.arc = { ...(a.arc || {}), name: a.name, email: a.email || "", at }; a.email = ""; a.active = false; });
-  x.del = { at, by, state: "Onaylandı" };
+  x.del = { at, by, state: "Onaylandı", ...(p == "s" ? { subs: g.subs.map(y => y.id) } : {}) };
   B4M.audit.log("agency.delete.archived", p + ":" + id, x.name);
   B4M.events.emit("agency.deleted", id, 0, "TRY", p == "s" ? id : "P");
   return ok("Firma arşivlendi: erişimler kapatıldı, kişisel veriler anonimleştirildi. Rezervasyon, fatura ve cari kayıtları korunuyor.");
