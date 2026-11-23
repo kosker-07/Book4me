@@ -97,7 +97,7 @@ test("S1-174b: approving applies the change once and audits 'via assistant on be
   // A second approve is a no-op: the queue item is already approved and the handler must not run again.
   const second = await decideAssistantAction(db, { approvalId, userId: userA1, tenantId: agencyA, role: "master_agency", decision: "approve" });
   assert.equal(second?.state, "approved");
-  assert.equal((await db.query("SELECT count(*) AS n FROM audit_logs WHERE entity_id=$1 AND action='assistant:booking_status'", [bookingA])).rows[0].n, 1);
+  assert.equal(Number((await db.query("SELECT count(*) AS n FROM audit_logs WHERE entity_id=$1 AND action='assistant:booking_status'", [bookingA])).rows[0].n), 1);
 });
 
 test("S1-174c: rejecting an assistant proposal never applies it", async () => {
@@ -106,7 +106,7 @@ test("S1-174c: rejecting an assistant proposal never applies it", async () => {
   const res = await decideAssistantAction(db, { approvalId, userId: userA1, tenantId: agencyA, role: "master_agency", decision: "reject" });
   assert.equal(res?.state, "rejected");
   assert.equal((await db.query("SELECT status FROM bookings WHERE id=$1", [bookingA])).rows[0].status, "approved");
-  assert.equal((await db.query("SELECT count(*) AS n FROM audit_logs WHERE entity_id=$1 AND action LIKE 'assistant:%'", [bookingA])).rows[0].n, 0);
+  assert.equal(Number((await db.query("SELECT count(*) AS n FROM audit_logs WHERE entity_id=$1 AND action LIKE 'assistant:%'", [bookingA])).rows[0].n), 0);
 });
 
 test("S1-174d: a loss-making proposal is owner_only and a DMC admin cannot approve it", async () => {
@@ -114,7 +114,7 @@ test("S1-174d: a loss-making proposal is owner_only and a DMC admin cannot appro
   const { approvalId } = await proposeAssistantAction(db, propose({ kind: "booking_price", value: 80, lossMaking: true }) as any);
   assert.equal((await db.query("SELECT owner_only FROM approval_queue WHERE id=$1", [approvalId])).rows[0].owner_only, true);
   await assert.rejects(
-    () => decideAssistantAction(db, { approvalId, userId: userB1, tenantId: agencyA, role: "master_agency", decision: "approve" }),
+    () => decideAssistantAction(db, { approvalId, userId: userA1, tenantId: agencyA, role: "master_agency", decision: "approve" }),
     /NOT_OWNER/);
   assert.equal((await db.query("SELECT total::float AS t FROM bookings WHERE id=$1", [bookingA])).rows[0].t, 120);
   const owner = await decideAssistantAction(db, { approvalId, userId: userA1, tenantId: agencyA, role: "system_admin", decision: "approve" });
@@ -130,7 +130,7 @@ test("S1-174e: a read-only assistant cannot even propose a write", async () => {
   const actionTools = toolsForUser(db, { modules: ["reservations"], scope: "read_action", tenantId: agencyA });
   assert.equal(actionTools.some((t: any) => t.name === "proposeBookingChange"), true);
   await assert.rejects(() => proposeAssistantAction(db, propose({ scope: "read" }) as any), /SCOPE_FORBIDDEN/);
-  assert.equal((await db.query("SELECT count(*) AS n FROM approval_queue WHERE tenant_id=$1", [agencyA])).rows[0].n, 0);
+  assert.equal(Number((await db.query("SELECT count(*) AS n FROM approval_queue WHERE tenant_id=$1", [agencyA])).rows[0].n), 0);
 });
 
 test("S1-174f: another user or tenant cannot approve the proposal (404)", async () => {

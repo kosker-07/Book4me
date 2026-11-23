@@ -26,6 +26,7 @@ export const TOOL_MODULES: Readonly<Record<string, readonly Module[]>> = {
   listBookings: ["reservations"],
   listTodayBookings: ["reservations"],
   changeBookingStatus: ["reservations"],
+  proposeBookingChange: ["reservations"],
   flagBooking: ["reservations"],
   getAgencySummary: ["crm"],
   getFinanceSummary: ["finance"],

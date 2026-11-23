@@ -3,6 +3,7 @@
 import type { AgentTool, ToolContext } from "../runtime";
 import type { Db } from "../store";
 import { TOOL_RISKS } from "../agents/registry";
+import { proposeAssistantAction } from "../assistant-actions";
 
 const uuid = (value: unknown): string => {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) throw new Error("INVALID_UUID");
@@ -52,6 +53,30 @@ export function userTools(db: Db): AgentTool[] {
             AND ($3::date IS NULL OR b.check_in >= $3::date) AND ($4::date IS NULL OR b.check_out <= $4::date)
           ORDER BY b.created_at DESC LIMIT $5`, [tenant(ctx), status, from, to, limit])).rows;
         return json(rows);
+      },
+    },
+    {
+      name: "proposeBookingChange",
+      description: "Propose a booking status or price change. A human must approve it before it is applied",
+      input_schema: schema({
+        bookingId: { type: "string", format: "uuid" },
+        kind: { type: "string", enum: ["booking_status", "booking_price"] },
+        value: { type: ["string", "number"] },
+        lossMaking: { type: "boolean" },
+        reason: { type: "string", maxLength: 300 },
+      }, ["bookingId", "kind", "value"]),
+      risk: TOOL_RISKS.proposeBookingChange,
+      validate: input => { uuid((input as Record<string, unknown>)?.bookingId) },
+      run: async (input, ctx) => {
+        const v = input as Record<string, unknown>;
+        if (!ctx.actorId) throw new Error("ACTOR_REQUIRED");
+        const { approvalId } = await proposeAssistantAction(db, {
+          actorId: ctx.actorId, tenantId: tenant(ctx), scope: "read_action",
+          kind: v.kind as "booking_status" | "booking_price", bookingId: uuid(v.bookingId),
+          value: v.value as string | number, lossMaking: v.lossMaking === true,
+          reason: typeof v.reason === "string" ? v.reason : undefined,
+        });
+        return json({ approvalId, state: "pending" });
       },
     },
   ];
