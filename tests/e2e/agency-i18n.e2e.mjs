@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { after, before, test } from 'node:test';
+import { chromium } from 'playwright';
+
+const origin = 'http://agency-i18n.test';
+const copy = {
+  en: ['Search hotels', 'Check-in and check-out dates', 'Next month'],
+  tr: ['Otelleri ara', 'Giriş ve çıkış tarihleri', 'Sonraki ay'],
+  ar: ['البحث عن الفنادق', 'تاريخا الوصول والمغادرة', 'الشهر التالي'],
+  ru: ['Найти отели', 'Даты заезда и выезда', 'Следующий месяц'],
+};
+
+let browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { await browser?.close(); });
+
+for (const [language, [submit, calendarName, nextMonth]] of Object.entries(copy)) {
+  for (const width of [390, 1440]) {
+    test(`agency hotel search in ${language} at ${width}px`, async () => {
+      const page = await browser.newPage({ locale: 'en', viewport: { width, height: 900 } });
+      try {
+        await page.route(origin + '/**', async (route) => {
+          const { pathname } = new URL(route.request().url());
+          if (pathname === '/api/auth/session') {
+            return route.fulfill({ json: { authenticated: true, userId: 'agent', role: 'sub_agency' } });
+          }
+          if (pathname === '/api/me') return route.fulfill({ json: { language } });
+          if (pathname.startsWith('/api/')) return route.fulfill({ json: { items: [] } });
+          const file = pathname === '/app/' ? 'index.html' : pathname.slice('/app/'.length);
+          try {
+            return await route.fulfill({ path: fileURLToPath(new URL('../../web/' + file, import.meta.url)) });
+          } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+            return route.fulfill({ status: 404 });
+          }
+        });
+        await page.goto(origin + '/app/');
+        const form = page.locator('#searchForm');
+        await form.waitFor({ timeout: 5000 });
+        assert.equal(await form.getByTestId('search-submit').innerText(), submit);
+        await form.getByTestId('search-dates').click();
+        const calendar = form.getByRole('group', { name: calendarName, exact: true });
+        assert.equal(await calendar.count(), 1, 'calendar should have a localized accessible name');
+        assert.equal(await calendar.getByRole('button', { name: nextMonth, exact: true }).count(), 1);
+        assert.equal(await page.locator('html').getAttribute('dir'), language === 'ar' ? 'rtl' : 'ltr');
+
+        const day = calendar.locator('.b4b-calendar-grid button').first();
+        const date = new Date();
+        date.setDate(1);
+        assert.equal(await day.getAttribute('aria-label'),
+          date.toLocaleDateString(language, { day: 'numeric', month: 'long', year: 'numeric' }));
+        const firstWeek = calendar.locator('.b4b-calendar-grid').first().locator('span');
+        const first = await firstWeek.first().boundingBox();
+        const second = await firstWeek.nth(1).boundingBox();
+        assert.ok(language === 'ar' ? first.x > second.x : first.x < second.x);
+        const bounds = await calendar.boundingBox();
+        assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1,
+          'calendar should fit within the viewport');
+      } finally {
+        await page.close();
+      }
+    });
+  }
+}

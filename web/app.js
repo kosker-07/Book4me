@@ -1490,15 +1490,20 @@ function packageResults() {
 }
 // Shared date-range picker: two months, keyboard-accessible native buttons, no fabricated availability.
 function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
+  const locale = getLanguage();
+  const weekday = new Intl.DateTimeFormat(locale, { weekday: "short" });
+  const daysOfWeek = Array.from({ length: 7 }, (_, index) =>
+    weekday.format(new Date(2024, 0, 1 + index)),
+  );
   input.readOnly = true;
-  input.placeholder = "Giriş – Çıkış seçin";
+  input.placeholder = t("search.datePlaceholder");
   const host = input.closest("label");
   host.classList.add("b4b-date-host");
   const popup = document.createElement("div");
   popup.className = "b4b-calendar";
   popup.hidden = true;
   popup.setAttribute("role", "group");
-  popup.setAttribute("aria-label", "Giriş ve çıkış tarihleri");
+  popup.setAttribute("aria-label", t("search.calendar"));
   // Calendar day selection re-renders buttons; prevent the detached click target
   // from reaching the document outside-click handler and closing the popup.
   popup.addEventListener("click", event => event.stopPropagation());
@@ -1507,12 +1512,13 @@ function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
   const todayDate = new Date();
   todayDate.setHours(0, 0, 0, 0);
   const iso = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
-  const fmt = date => date.toLocaleDateString("tr-TR", {day:"numeric",month:"short"});
+  const fmt = date => date.toLocaleDateString(locale, {day:"numeric",month:"short"});
   const setRange = (from, to) => {
     input.dataset.checkin = iso(from);
     input.dataset.checkout = iso(to);
     input.value = fmt(from) + " – " + fmt(to) + " · " +
-      nights(input.dataset.checkin, input.dataset.checkout) + " gece";
+      t("search.stayNights").replace("{count}",
+        nights(input.dataset.checkin, input.dataset.checkout).toLocaleString(locale));
   };
   if (checkIn && checkOut) {
     setRange(new Date(checkIn + "T00:00:00"), new Date(checkOut + "T00:00:00"));
@@ -1525,29 +1531,29 @@ function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
     const header = document.createElement("div");
     header.className = "b4b-calendar-nav";
     const prev = document.createElement("button");
-    prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label","Önceki ay");
+    prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label",t("search.previousMonth"));
     prev.disabled = offset === 0;
     prev.onclick = () => { offset = Math.max(0,offset-1); render(); };
     const next = document.createElement("button");
-    next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label","Sonraki ay");
+    next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label",t("search.nextMonth"));
     next.onclick = () => { offset++; render(); };
-    header.append(prev,node("strong",start ? "Çıkış tarihini seçin" : "Giriş tarihini seçin"),next);
+    header.append(prev,node("strong",start ? t("search.chooseCheckout") : t("search.chooseCheckin")),next);
     popup.append(header);
     const months = document.createElement("div"); months.className = "b4b-calendar-months";
     for(let m=0;m<2;m++){
       const monthDate = new Date(todayDate.getFullYear(),todayDate.getMonth()+offset+m,1);
       const group = document.createElement("div"); group.className = "b4b-calendar-month";
-      group.append(node("strong",monthDate.toLocaleDateString("tr-TR",{month:"long",year:"numeric"})));
+      group.append(node("strong",monthDate.toLocaleDateString(locale,{month:"long",year:"numeric"})));
       const grid = document.createElement("div");grid.className="b4b-calendar-grid";
-      for(const day of ["Pt","Sa","Ça","Pe","Cu","Ct","Pz"])grid.append(node("span",day));
+      for(const day of daysOfWeek)grid.append(node("span",day));
       const first = (monthDate.getDay()+6)%7;
       for(let blank=0;blank<first;blank++)grid.append(node("span",""));
       const days = new Date(monthDate.getFullYear(),monthDate.getMonth()+1,0).getDate();
       for(let d=1;d<=days;d++){
         const date = new Date(monthDate.getFullYear(),monthDate.getMonth(),d);
-        const button=document.createElement("button");button.type="button";button.textContent=String(d);
+        const button=document.createElement("button");button.type="button";button.textContent=d.toLocaleString(locale);
         button.disabled=date<todayDate;
-        button.setAttribute("aria-label",date.toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric"}));
+        button.setAttribute("aria-label",date.toLocaleDateString(locale,{day:"numeric",month:"long",year:"numeric"}));
         if(start&&date.getTime()===start.getTime())button.classList.add("selected");
         button.onclick=()=>{
           if(!start||date<=start){start=date;render();return;}
@@ -1589,7 +1595,7 @@ function attachSearchSuggestions(input, category) {
   const box = document.createElement("div");
   box.className = "b4b-suggestions";
   box.setAttribute("role", "listbox");
-  box.setAttribute("aria-label", "Önceki aramalar");
+  box.setAttribute("aria-label", t("search.previousSearches"));
   box.hidden = true;
   const key = String(category || "destination");
   const saved = () => searchSuggestionHistory.get(key) || [];
@@ -1598,8 +1604,8 @@ function attachSearchSuggestions(input, category) {
     // Suggestions can be cleared from focus/blur handlers while Chromium
     // dispatches a click. Avoid replaceChildren reentrancy on this subtree.
     box.textContent = "";
-    const q = input.value.trim().toLocaleLowerCase("tr-TR");
-    const matches = saved().filter(x => x.toLocaleLowerCase("tr-TR").includes(q) && x !== input.value).slice(0, 6);
+    const q = input.value.trim().toLocaleLowerCase(getLanguage());
+    const matches = saved().filter(x => x.toLocaleLowerCase(getLanguage()).includes(q) && x !== input.value).slice(0, 6);
     for (const value of matches) {
       const option = document.createElement("button");
       option.type = "button";
@@ -1634,13 +1640,13 @@ function attachSearchSuggestions(input, category) {
 }
 
 function residenceCountryField(testid) {
-  const label = field("İkamet ülkesi", "residenceCountry", "text", "", testid);
+  const label = field(t("search.residence"), "residenceCountry", "text", "", testid);
   const input = label.querySelector("input");
   input.required = false;
   input.maxLength = 2;
   input.pattern = "[A-Za-z]{2}";
   input.autocomplete = "country";
-  input.title = "İki harfli ISO ülke kodu";
+  input.title = t("search.countryCode");
   return label;
 }
 
@@ -1648,13 +1654,13 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
   const guests = document.createElement("details");
   guests.open = expanded;
   const guestLabel = document.createElement("summary");
-  guestLabel.textContent = "Misafirler & Oda";
+  guestLabel.textContent = t("search.guestPicker");
   const list = document.createElement("div");
   const add = document.createElement("button");
   add.type = "button";
   add.className = "ghost";
   add.dataset.testid = prefix === "pkg" ? "add-room" : "search-rooms";
-  add.textContent = "Oda ekle";
+  add.textContent = t("search.addRoom");
   const note = document.createElement("p");
   note.className = "small";
   function renderRooms() {
@@ -1668,7 +1674,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
       const row = document.createElement("div");
       row.className = "room-row";
       row.dataset.testid = "room-row";
-      row.append(node("span", "Oda " + (index + 1)));
+      row.append(node("span", t("search.roomNumber").replace("{number}", index + 1)));
       const numberField = (caption, value, min, max, kind, callback) => {
         const wrapper = document.createElement("label");
         wrapper.textContent = caption;
@@ -1684,19 +1690,19 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
         wrapper.append(input);
         return wrapper;
       };
-      row.append(numberField("Yetişkin", room.adults, 1, 10, "adults", n => {room.adults=n; updateSummary();}));
-      row.append(numberField("Çocuk", room.ages.length, 0, 9, "children", n => {
+      row.append(numberField(t("search.adults"), room.adults, 1, 10, "adults", n => {room.adults=n; updateSummary();}));
+      row.append(numberField(t("search.children"), room.ages.length, 0, 9, "children", n => {
         room.ages = Array.from({length:n},(_,i)=>room.ages[i] ?? null);
         renderRooms();
       }));
       room.ages.forEach((age,i)=>{
         const wrapper=document.createElement("label");
-        wrapper.textContent="Çocuk "+(i+1)+" yaşı";
+        wrapper.textContent=t("search.childAge").replace("{number}", i + 1);
         const select=document.createElement("select");
         select.name = prefix + "-room-" + index + "-age-" + i;
         if (prefix === "search") select.dataset.testid = "search-child-age-" + index + "-" + i;
         select.required=true;
-        select.append(new Option("Yaş seçin",""));
+        select.append(new Option(t("search.chooseAge"),""));
         for(let n=0;n<=17;n++)select.append(new Option(String(n),String(n)));
         select.value=age===null?"":String(age);
         select.addEventListener("change",()=>{room.ages[i]=select.value===""?null:Number(select.value);});
@@ -1706,7 +1712,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "ghost";
-        remove.textContent = "Kaldır";
+        remove.textContent = t("search.removeRoom");
         remove.addEventListener("click", () => {
           rooms.splice(index, 1);
           renderRooms();
@@ -1722,8 +1728,11 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
     add.disabled = maxed;
     const adults=rooms.reduce((sum,r)=>sum+r.adults,0);
     const children=rooms.reduce((sum,r)=>sum+r.ages.length,0);
-    guestLabel.textContent = "Misafirler & Oda";
-    note.textContent = rooms.length+" oda · "+adults+" yetişkin · "+children+" çocuk"+(maxed ? " · En fazla 5 oda." : "");
+    note.textContent = t("search.roomSummary")
+      .replace("{rooms}", rooms.length)
+      .replace("{adults}", adults)
+      .replace("{children}", children);
+    if (maxed) note.textContent += " · " + t("search.roomLimit");
   }
   add.addEventListener("click", () => {
     if (rooms.length >= 5) return;
@@ -1979,13 +1988,13 @@ function search() {
   const form = el("form", { id: "searchForm" }),
     fields = el("div", { cls: "fields" });
   const loc = field(
-      "Lokasyon / otel adı (sonuçlarda filtrelenir)",
+      t("search.locationFilter"),
       "location",
       "search",
       "",
       "search-location",
     ),
-    dates = field("Giriş – Çıkış", "stay", "text", "", "search-dates");
+    dates = field(t("search.dateRange"), "stay", "text", "", "search-dates");
   const stay = dates.querySelector("input");
   fields.append(loc, dates, residenceCountryField("search-residence"));
   attachSearchSuggestions(loc.querySelector("input"), "destination");
@@ -1999,7 +2008,7 @@ function search() {
     natSummary.textContent = "Milliyet: " + (event.target.value.trim().toUpperCase() || "TR");
   });
   const submit = el("button", {
-    text: "Otelleri ara",
+    text: t("search.submit"),
     cls: "primary",
     type: "submit",
     testid: "search-submit",
@@ -2086,7 +2095,7 @@ function search() {
   view().append(
     productTabs(
       el("div", { id: "product-hotels" }, [
-        card("Otel arama", form),
+        card(t("search.hotelTitle"), form),
         el("section", { id: "searchResults" }),
       ]),
     ),
