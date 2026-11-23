@@ -1420,6 +1420,11 @@ async function sendVoucher(req: AuthedRequest, res: Response, scopeSql: string, 
   const b = await bookingDetail(bookingId, scopeSql, scopeParams);
   if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
   if (b.status !== "approved") throw httpError(409, "VOUCHER_REQUIRES_APPROVED_BOOKING", { status: b.status });
+  // S4.14: name the supplier only when the operator switched its per-supplier voucher line on (white-label
+  // permission tied to the supplier contract). Read on every generation so a change takes effect immediately.
+  const supplier = (await pool.query(
+    `SELECT sc.name FROM supplier_bookings sb JOIN supplier_connections sc ON lower(btrim(sc.code)) = lower(btrim(sb.supplier_code))
+      WHERE sb.booking_id = $1 AND sc.voucher_supplier_line ORDER BY sb.created_at, sc.name LIMIT 1`, [bookingId])).rows[0];
   const pdf = await renderVoucher({
     bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_name, hotelLocation: b.hotel_location,
     checkIn: b.check_in, checkOut: b.check_out, nights: nightsBetween(b.check_in, b.check_out).length,
@@ -1427,6 +1432,7 @@ async function sendVoucher(req: AuthedRequest, res: Response, scopeSql: string, 
     cancellationPolicy: b.cancellation_policy, paymentTerms: b.payment_terms,
     guestName: `${b.guest_first_name} ${b.guest_last_name}`, adults: b.adults, children: b.children, childAges: b.child_ages,
     nationality: b.guest_nationality, operationNote: b.operation_note, agencyName: (await visibleBooking(b, req)).agency_name,
+    supplierName: supplier?.name ?? null,
     clientReference: b.client_reference, customerReference: b.customer_ref,
     issuedAt: new Date(), docLang: b.document_language
   });

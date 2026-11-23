@@ -89,7 +89,7 @@ reportRouter.get("/api/reports/sales.csv", ...supportManagers, h(async (req, res
 // ---------------------------------------------------------------- integrations (system_admin only)
 const adminOnly = [authenticate, roles("system_admin")] as const;
 const KINDS = ["hotel_api", "channel_manager", "flight", "transfer", "payment", "other"];
-const CONN_COLS = "id, kind, name, status, last_error, last_run_at, created_at, updated_at";
+const CONN_COLS = "id, kind, code, name, status, voucher_supplier_line, last_error, last_run_at, created_at, updated_at";
 
 reportRouter.get("/api/integrations", ...adminOnly, h(async (_req, res) => {
   res.json({ items: (await pool.query(`SELECT ${CONN_COLS} FROM supplier_connections ORDER BY name, id`)).rows });
@@ -97,10 +97,13 @@ reportRouter.get("/api/integrations", ...adminOnly, h(async (_req, res) => {
 
 reportRouter.post("/api/integrations", ...adminOnly, h(async (req, res) => {
   const b = req.body || {};
-  if (Object.keys(b).some(k => k !== "kind" && k !== "name") || !KINDS.includes(b.kind) || typeof b.name !== "string" || !b.name.trim() || b.name.length > 200)
+  if (Object.keys(b).some(k => k !== "kind" && k !== "name" && k !== "code") || !KINDS.includes(b.kind) || typeof b.name !== "string" || !b.name.trim() || b.name.length > 200
+    || (b.code !== undefined && (typeof b.code !== "string" || !b.code.trim() || b.code.trim().length > 80)))
     throw httpError(400, "INVALID_INTEGRATION");
   const row = await withTransaction(async client => {
-    const r = (await client.query(`INSERT INTO supplier_connections(kind, name) VALUES ($1,$2) RETURNING ${CONN_COLS}`, [b.kind, b.name.trim()])).rows[0];
+    // S4.14: the supplier code links a connection to supplier_bookings.supplier_code, the key the voucher uses.
+    const r = (await client.query(`INSERT INTO supplier_connections(kind, name, code) VALUES ($1,$2,$3) RETURNING ${CONN_COLS}`,
+      [b.kind, b.name.trim(), (b.code ?? b.name).trim().toLowerCase()])).rows[0];
     await audit(client, req.auth!.sub, null, "integration.created", "supplier_connection", r.id, { after: r });
     return r;
   });
@@ -108,13 +111,17 @@ reportRouter.post("/api/integrations", ...adminOnly, h(async (req, res) => {
 }));
 
 reportRouter.patch("/api/integrations/:id", ...adminOnly, h(async (req, res) => {
-  const id = uuidParam(req), b = req.body || {};
-  if (Object.keys(b).length !== 1 || !["disabled", "active"].includes(b.status)) throw httpError(400, "INVALID_INTEGRATION");
+  const id = uuidParam(req), b = req.body || {}, keys = Object.keys(b);
+  const statusChange = keys.length === 1 && keys[0] === "status" && ["disabled", "active"].includes(b.status);
+  const lineChange = keys.length === 1 && keys[0] === "voucherSupplierLine" && typeof b.voucherSupplierLine === "boolean";
+  if (!statusChange && !lineChange) throw httpError(400, "INVALID_INTEGRATION");
   const row = await withTransaction(async client => {
     const before = (await client.query(`SELECT ${CONN_COLS} FROM supplier_connections WHERE id = $1`, [id])).rows[0];
     if (!before) throw httpError(404, "NOT_FOUND");
-    const r = (await client.query(`UPDATE supplier_connections SET status = $2, updated_at = now() WHERE id = $1 RETURNING ${CONN_COLS}`, [id, b.status])).rows[0];
-    await audit(client, req.auth!.sub, null, "integration.updated", "supplier_connection", id, { before, after: r });
+    const r = lineChange
+      ? (await client.query(`UPDATE supplier_connections SET voucher_supplier_line = $2, updated_at = now() WHERE id = $1 RETURNING ${CONN_COLS}`, [id, b.voucherSupplierLine])).rows[0]
+      : (await client.query(`UPDATE supplier_connections SET status = $2, updated_at = now() WHERE id = $1 RETURNING ${CONN_COLS}`, [id, b.status])).rows[0];
+    await audit(client, req.auth!.sub, null, lineChange ? "integration.voucher_line_updated" : "integration.updated", "supplier_connection", id, { before, after: r });
     return r;
   });
   res.json(row);

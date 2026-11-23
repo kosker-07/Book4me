@@ -32,6 +32,11 @@ export interface VoucherData {
   nationality: string | null;
   operationNote: string | null;
   agencyName: string;
+  /**
+   * S4.14: the supplier line is a per-supplier setting. Present only when the operator gave that supplier the
+   * white-label permission; otherwise the voucher must not name the supplier at all.
+   */
+  supplierName?: string | null;
   /** Ours (B4B-...) and the buyer's own reference. The supplier's reference never reaches this PDF. */
   clientReference?: string | null;
   customerReference?: string | null;
@@ -99,6 +104,7 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
       }).join("\n") || "Eski rezervasyon / Legacy booking"],
       [L("nationality"), v.nationality || "—"],
       [L("agency"), v.agencyName],
+      ...(v.supplierName ? [[L("supplier"), v.supplierName] as [string, string]] : []),
       [L("operationNote"), v.operationNote || "—"]
     ];
     if (v.clientReference) rows.splice(1, 0, [L("clientReference"), v.clientReference]);
