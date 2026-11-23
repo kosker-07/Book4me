@@ -10,6 +10,7 @@ import {
 } from "./service.js";
 import { t, setLanguage, getLanguage, hydrateLanguage } from "./i18n.js";
 import { contractImport } from "./contract-import.js";
+import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations, labelled, input } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
@@ -521,8 +522,13 @@ departmentTrigger.addEventListener("click", () => {
   departmentDrawer.open(agent, departmentTrigger, { context, prompts: ["ai.prompt." + agent.name] });
 });
 
+let dmcContractLanding = false;
+const isDmcContractGate = (error) =>
+  error.status === 403 && ["DMC_PANEL_CLOSED", "DMC_CONTRACT_OUT_OF_TERM"].includes(error.code);
+
 async function showAuthenticatedApp() {
   dmcModules = {};
+  dmcContractLanding = false;
   canLoadProducts = false;
   hydrateLanguage();
   try {
@@ -537,17 +543,19 @@ async function showAuthenticatedApp() {
   }
   if (isDmc()) {
     try {
+      await api("/api/me");
       const permissions = await api("/api/dmc/permissions");
       dmcModules = permissions.modules || {};
     } catch (error) {
-      if (error.status === 401) {
+      if (isDmcContractGate(error)) dmcContractLanding = true;
+      else if (error.status === 401) {
         fail(error);
         return;
       }
     }
   }
   setAuth(true);
-  void refreshAgentCapabilities();
+  if (!dmcContractLanding) void refreshAgentCapabilities();
   return openLocation();
 }
 function setAuth(ok) {
@@ -555,12 +563,12 @@ function setAuth(ok) {
   show("login", !ok);
   show("app", ok);
   show("logout", ok);
-  show("headerNav", ok);
-  $("menuToggle").classList.toggle("hidden", !ok);
+  show("headerNav", ok && !dmcContractLanding);
+  $("menuToggle").classList.toggle("hidden", !ok || dmcContractLanding);
   $("userBadge").textContent = ok
     ? roleNames[session.user.role] || session.user.role
     : "";
-  if (ok) nav();
+  if (ok && !dmcContractLanding) nav();
   else {
     capabilityCheck++;
     enabledAgents.clear();
@@ -631,6 +639,14 @@ const detailRoutes = new Map([
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
 function openLocation() {
+  if (dmcContractLanding) {
+    const title = $("pageTitle");
+    title.textContent = "";
+    delete title.dataset.screenId;
+    delete title.dataset.recordId;
+    clear();
+    return renderDmcContractSign({ view: view(), api, el, fail });
+  }
   const params = new URLSearchParams(location.search);
   const requested = params.get("page");
   const detail = detailRoutes.get(requested);
@@ -860,6 +876,12 @@ $("loginForm").onsubmit = async (e) => {
     form.reset();
     await showAuthenticatedApp();
   } catch (err) {
+    // Sign-in verifies the user via /api/me, which is itself gated during onboarding.
+    if (isDmcContractGate(err) && await restoreSession() && isDmc()) {
+      form.reset();
+      await showAuthenticatedApp();
+      return;
+    }
     message(errText(err));
   }
 };
