@@ -20,13 +20,23 @@ const atlas = { id: 'owner-assistant', enabled: true };
 const configured = { configured: true, items: [atlas] };
 const recordId = '00112233-4455-4677-8899-aabbccddeeff';
 const requests = [];
+const agentUpdates = [];
 let browser;
 try {
   browser = await chromium.launch();
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: 'en-US' });
   let role = 'system_admin', agents = configured, status = 200;
+  let language;
   await page.route('**/api/**', async route => {
     const { pathname } = new URL(route.request().url());
+    if (pathname === '/api/me') return route.fulfill({ json: { language } });
+    if (pathname === '/api/ai/agents/owner-assistant' && route.request().method() === 'PATCH') {
+      const update = route.request().postDataJSON();
+      agentUpdates.push(update);
+      const item = { ...atlas, ...update };
+      agents = { ...agents, items: [item] };
+      return route.fulfill({ json: item });
+    }
     if (pathname === '/api/ai/agents') return route.fulfill({ status, json: agents });
     if (pathname === '/api/auth/session') return route.fulfill({ json: { authenticated: true, role } });
     if (pathname === '/api/auth/logout') return route.fulfill({ json: {} });
@@ -41,6 +51,31 @@ try {
     return route.fulfill({ json: { items: [], modules: {} } });
   });
 
+  const card = page.getByTestId('ai-agent-card').filter({ hasText: '4ATLAS' });
+  const toggle = card.getByRole('switch', { name: '4ATLAS' });
+  agents = { configured: true, items: [{ ...atlas, enabled: false }] };
+  await page.goto(base + '/?page=ai-center');
+  await card.getByText('This agent is disabled.').waitFor();
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  await toggle.click();
+  await card.locator('[role="switch"][aria-checked="true"]').waitFor();
+  await page.locator('#aiAssistBtn').waitFor();
+  await toggle.click();
+  await card.locator('[role="switch"][aria-checked="false"]').waitFor();
+  await page.locator('#aiAssistBtn').waitFor({ state: 'hidden' });
+  assert.deepEqual(agentUpdates, [{ enabled: true }, { enabled: false }]);
+  assert.equal(await card.locator('.ai-agent-role').evaluate(el => getComputedStyle(el).whiteSpace), 'normal');
+
+  agents = { ...agents, configured: false };
+  await page.reload();
+  await card.getByText('AI provider key is missing.').waitFor();
+  role = 'back_office';
+  await page.reload();
+  await card.waitFor();
+  assert.equal(await card.getByRole('switch').count(), 0);
+  role = 'system_admin';
+  agents = configured;
+
   const screenshotDir = process.env.ATLAS_SCREENSHOTS;
   const baseline = process.env.ATLAS_BASELINE === '1';
   if (screenshotDir) {
@@ -50,6 +85,8 @@ try {
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(base + '/?page=ai-center');
+        await card.waitFor();
+        await page.screenshot({ path: join(screenshotDir, `cards-${theme}-${width}.png`), animations: 'disabled' });
         await page.getByTestId('ai-agent-card').filter({ hasText: '4ATLAS' })
           .getByRole('button', { name: '4ATLAS' }).click();
         const drawer = page.getByRole('dialog');
@@ -65,6 +102,7 @@ try {
   }
 
   if (!baseline) {
+    await page.addInitScript(() => localStorage.setItem('b4b-theme', 'dark'));
     await page.setViewportSize({ width: 1440, height: 900 });
     const trigger = page.locator('#aiAssistBtn');
     const drawer = page.getByRole('dialog', { name: '4ATLAS' });
@@ -75,10 +113,33 @@ try {
       await drawer.getByText('Atlas reply').waitFor();
       assert.deepEqual(requests.at(-1), { question, context });
       assert.equal(await drawer.evaluate(el => getComputedStyle(el).backdropFilter), 'blur(18px)');
+      await drawer.getByRole('textbox').focus();
       await page.keyboard.press('Escape');
       await drawer.waitFor({ state: 'hidden' });
-      assert.ok(await trigger.evaluate(el => el === document.activeElement));
+      await page.locator('#aiAssistBtn:focus').waitFor();
     }
+    for (const [code, title, placeholder, submit] of [
+      ['en', 'Owner Assistant', 'Ask about BED4BOOK operations', 'Ask'],
+      ['tr', 'İşletme Sahibi Asistanı', 'BED4BOOK operasyonları hakkında soru sorun', 'Sor'],
+      ['ar', 'مساعد المالك', 'اسأل عن عمليات BED4BOOK', 'اسأل'],
+      ['ru', 'Помощник владельца', 'Спросите об операциях BED4BOOK', 'Спросить'],
+    ]) {
+      language = code;
+      await page.goto(base + '/?page=ai-center');
+      await trigger.click();
+      assert.equal(await page.locator('html').getAttribute('lang'), code);
+      assert.equal(await drawer.getByRole('textbox').getAttribute('placeholder'), placeholder);
+      assert.equal(await drawer.getByRole('button', { name: submit, exact: true }).count(), 1);
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'hidden' });
+      await page.getByTestId('ai-agent-card').filter({ hasText: '4ATLAS' })
+        .getByRole('button', { name: '4ATLAS' }).click();
+      assert.equal(await drawer.locator('form h2').textContent(), title);
+      assert.equal(await drawer.getByRole('textbox', { name: placeholder }).getAttribute('placeholder'), placeholder);
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'hidden' });
+    }
+    language = undefined;
     await page.goto(base + '/?page=booking-detail&id=' + recordId);
     await trigger.waitFor();
     assert.equal(await trigger.getAttribute('aria-label'), '4ATLAS');
@@ -103,21 +164,26 @@ try {
     await drawer.getByText('Atlas reply').waitFor();
     const mobile = await drawer.boundingBox();
     assert.ok(mobile.x >= 0 && mobile.x + mobile.width <= 390);
-    const surfaces = await drawer.evaluate(el => {
+    const [panel, ...surfaces] = await drawer.evaluate(el => {
       const styles = selector => getComputedStyle(el.querySelector(selector));
-      return ['header', '.card', 'textarea', 'header .ghost', '.ai-chat-answer'].map(selector => {
-        const style = styles(selector);
-        return [style.color, style.backgroundColor];
-      });
+      return [getComputedStyle(el).backgroundColor, ...
+        ['header', '.card', 'textarea', 'header .ghost', '.ai-chat-answer'].map(selector => {
+          const style = styles(selector);
+          return [style.color, style.backgroundColor];
+        })];
     });
     const luminance = channels => channels.map(value => value / 255)
       .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
       .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
     const channels = css => css.match(/[0-9.]+/g).map(Number);
-    for (const [text, background] of surfaces) {
+    function composite(background, backdrop) {
       const [r, g, b, alpha = 1] = channels(background);
-      const overWhite = [r, g, b].map(value => value * alpha + 255 * (1 - alpha));
-      assert.ok((luminance(channels(text)) + 0.05) / (luminance(overWhite) + 0.05) >= 4.5);
+      return [r, g, b].map((value, index) => value * alpha + backdrop[index] * (1 - alpha));
+    }
+    const panelOnWhite = composite(panel, [255, 255, 255]);
+    for (const [text, background] of surfaces) {
+      const surface = composite(background, panelOnWhite);
+      assert.ok((luminance(channels(text)) + 0.05) / (luminance(surface) + 0.05) >= 4.5);
     }
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setEmulatedMedia', {
@@ -126,7 +192,7 @@ try {
     assert.deepEqual(await drawer.evaluate(el => {
       const style = getComputedStyle(el);
       return [style.backdropFilter, style.backgroundColor];
-    }), ['none', 'rgb(16, 16, 20)']);
+    }), ['none', 'rgb(23, 25, 31)']);
     await page.keyboard.press('Escape');
     await page.getByTestId('logout-button').click();
     await trigger.waitFor({ state: 'hidden' });
