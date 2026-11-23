@@ -7,9 +7,9 @@
 import { NextFunction, Response, Router } from "express";
 import { pool } from "./db";
 import { AuthedRequest, authenticate, httpError, roles } from "./http";
+import { isCalendarDate } from "./validation";
 
 export const QUERY_LOG_RETENTION_DAYS = 90;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DEFAULT_RANGE_DAYS = 30;
 const SENTINEL_UUID = "00000000-0000-0000-0000-000000000000";
 const NO_CHECK_IN = "0001-01-01";
@@ -25,8 +25,7 @@ const dayString = (d: Date) => d.toISOString().slice(0, 10);
 const UTC_DAY = (alias = "created_at") => `(${alias} AT TIME ZONE 'UTC')::date`;
 
 function parseDay(value: unknown): string {
-  if (typeof value !== "string" || !DATE_RE.test(value) || Number.isNaN(Date.parse(value)))
-    throw httpError(400, "INVALID_DATE_RANGE");
+  if (!isCalendarDate(value)) throw httpError(400, "INVALID_DATE_RANGE");
   return value;
 }
 
@@ -45,8 +44,9 @@ export function parseRange(query: Record<string, unknown>, now = new Date()): Ra
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-// Raw rows of a summarized day are already in the summary, so they are read through the summary only.
-// The summary normalizes its sentinel ids/dates back to NULL so both sources share one shape.
+// Raw rows are read directly until their search day is retired, so a booking linked to them later
+// still counts. A summarized day is read through the summary only; the summary normalizes its
+// sentinel ids/dates back to NULL so both sources share one shape.
 const FACTS = `facts AS (
   SELECT check_in, agency_id, actor_kind, COALESCE(region_id, '') AS region_id, hotel_id,
          1 AS searches, CASE WHEN zero_result THEN 1 ELSE 0 END AS zero_result_searches,
@@ -58,15 +58,18 @@ const FACTS = `facts AS (
          region_id, NULLIF(hotel_id, '${SENTINEL_UUID}'::uuid),
          searches, zero_result_searches, rooms, bookings
     FROM query_daily_summary
-   WHERE day <= $2::date
 )`;
 
-// $3 narrows to one DMC channel: rows of the DMC and its sub-agencies, plus demand for the hotels it
-// owns. It never restricts to the searching agency alone, because that hides a DMC's own channel.
+// $3 narrows the operator-wide view to one DMC. A DMC's channel is the DMC and its sub-agencies;
+// demand for a hotel the DMC owns is its product too. Operator rows are never part of a DMC channel.
+const DMC_CHANNEL = `(facts.agency_id = $3::uuid
+   OR facts.agency_id IN (SELECT sa.id FROM agencies sa WHERE sa.parent_agency_id = $3::uuid))`;
 const DMC_SCOPE = `($3::uuid IS NULL
-   OR facts.agency_id = $3::uuid
-   OR facts.agency_id IN (SELECT sa.id FROM agencies sa WHERE sa.parent_agency_id = $3::uuid)
-   OR facts.hotel_id IN (SELECT oh.id FROM hotels oh WHERE oh.owner_agency_id = $3::uuid))`;
+   OR (facts.actor_kind <> 'operator'
+       AND (${DMC_CHANNEL}
+            OR facts.hotel_id IN (SELECT oh.id FROM hotels oh WHERE oh.owner_agency_id = $3::uuid))))`;
+/** Look-to-book is a channel metric: the DMC and its sub-agencies, never another agency's rows. */
+const DMC_LOOK_TO_BOOK_SCOPE = `($3::uuid IS NULL OR (facts.actor_kind <> 'operator' AND ${DMC_CHANNEL}))`;
 
 /** Demand per stay date and hotel. `agencyId` narrows to one tenant channel; null means every agency. */
 export async function demandByHotel(agencyId: string | null, { from, to }: Range) {
@@ -101,7 +104,7 @@ export async function lookToBook(agencyId: string | null, { from, to }: Range) {
             COALESCE(sum(searches), 0)::int AS searches,
             COALESCE(sum(bookings), 0)::int AS bookings
        FROM facts
-      WHERE check_in BETWEEN $1::date AND $2::date AND ${DMC_SCOPE}
+      WHERE check_in BETWEEN $1::date AND $2::date AND ${DMC_LOOK_TO_BOOK_SCOPE}
       GROUP BY agency_id, actor_kind ORDER BY agency_id NULLS FIRST, actor_kind`, [from, to, agencyId]);
   return {
     items: r.rows.map((row: any) => ({
@@ -111,18 +114,21 @@ export async function lookToBook(agencyId: string | null, { from, to }: Range) {
   };
 }
 
-/** Folds every completed, unsummarized search day into query_daily_summary, then purges raw rows older
- *  than retentionDays whose search day is already summarized. Both halves are idempotent. */
+/** Folds every search day that is about to lose its raw rows into query_daily_summary, then purges
+ *  raw rows older than retentionDays whose search day is already summarized. Both halves are idempotent.
+ *  A day is summarized late, at purge time, so bookings linked to its rows during the 90-day window
+ *  are still counted. */
 export async function runQueryAnalyticsMaintenance(
   { now = new Date(), retentionDays = QUERY_LOG_RETENTION_DAYS }: { now?: Date; retentionDays?: number } = {}
 ) {
+  const cutoff = new Date(now.getTime() - retentionDays * 86_400_000);
   const days = await pool.query(
     `SELECT DISTINCT ${UTC_DAY("ql.created_at")}::text AS day
        FROM query_log ql
-      WHERE ${UTC_DAY("ql.created_at")} < $1::date
+      WHERE ql.created_at < $1
         AND NOT EXISTS (SELECT 1 FROM query_summary_days s
                          WHERE s.day = ${UTC_DAY("ql.created_at")})
-      ORDER BY 1`, [dayString(now)]);
+      ORDER BY 1`, [cutoff]);
   let summarized = 0;
   for (const { day } of days.rows) {
     const client = await pool.connect();
@@ -149,7 +155,6 @@ export async function runQueryAnalyticsMaintenance(
       client.release();
     }
   }
-  const cutoff = new Date(now.getTime() - retentionDays * 86_400_000);
   const purged = await pool.query(
     `DELETE FROM query_log
       WHERE created_at < $1 AND ${UTC_DAY()} IN (SELECT day FROM query_summary_days)`, [cutoff]);

@@ -148,9 +148,19 @@ test("S4-018-2 add-on on: a DMC sees only its own rows, never another DMC's or t
   const dmcC = randomUUID();
   await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'DMC C','master')", [dmcC]);
   await seedSearch({ actorKind: "dmc", agencyId: dmcC, hotelId: owned, regionId: "R3", checkIn: DAY, resultCount: 2 });
+  // An operator search of the same hotel is not part of A's channel: demand for A's product never shows it.
+  await seedSearch({ actorKind: "operator", agencyId: null, hotelId: owned, regionId: "R3", checkIn: DAY, resultCount: 4 });
   const demandOwned = await request("GET", `/api/dmc/query-analytics/demand?from=${DAY}&to=${DAY}`, tokenA);
   assert.equal(demandOwned.status, 200);
   assert.equal(demandOwned.body.items.find((row: any) => row.hotelId === owned)?.searches, 1);
+
+  // Look-to-book is channel-only: C's search of A's hotel must not expose C's agency id or ratio.
+  const ltbOwned = await request("GET", `/api/dmc/query-analytics/look-to-book?from=${DAY}&to=${DAY}`, tokenA);
+  assert.equal(ltbOwned.status, 200);
+  const ltbAgencies = ltbOwned.body.items.map((row: any) => row.agencyId);
+  assert.ok(!ltbAgencies.includes(dmcC) && !ltbAgencies.includes(dmcB));
+  assert.equal(ltbOwned.body.items.find((row: any) => row.agencyId === dmcA).searches, 2);
+  assert.equal(ltbOwned.body.items.find((row: any) => row.agencyId === subA).searches, 1);
 
   // B, with its add-on on, still sees only B's channel: none of A's, its sub-agency's or C's rows.
   await setAddon(dmcB, true);
@@ -213,6 +223,13 @@ test("S4-018-5 date filters and bad input are rejected the same way as the query
   const reversed = await request("GET", `/api/dmc/query-analytics/demand?from=${DAY}&to=2026-09-01`, tokenA);
   assert.equal(reversed.status, 400);
   assert.deepEqual(reversed.body, { error: "INVALID_DATE_RANGE" });
+
+  // Impossible calendar dates are rejected before they reach a SQL cast.
+  for (const q of ["from=2026-02-30&to=2026-03-01", "from=2026-02-01&to=2026-02-30"]) {
+    const impossible = await request("GET", `/api/dmc/query-analytics/demand?${q}`, tokenA);
+    assert.equal(impossible.status, 400, q);
+    assert.deepEqual(impossible.body, { error: "INVALID_DATE_RANGE" }, q);
+  }
 });
 
 test("S4-018-6 daily maintenance keeps permanent summaries and purges raw rows older than 90 days", { skip }, async () => {
@@ -284,4 +301,59 @@ test("S4-018-7 a search is summarized before its raw row is purged, even when th
   assert.equal(demand.status, 200);
   assert.deepEqual(demand.body.items.map((row: any) => ({ hotelId: row.hotelId, searches: row.searches })),
     [{ hotelId: hotelA, searches: 1 }]);
+});
+
+test("S4-018-8 a booking linked after a maintenance run still counts in look-to-book", { skip }, async () => {
+  // The raw row is 11 days old, so it is inside the 90-day window and must not be summarized yet.
+  // Summarizing it early would freeze bookings at zero and hide every booking linked later.
+  const searchDay = "2026-11-10";
+  const id = randomUUID();
+  await pool.query(
+    `INSERT INTO query_log(id, created_at, actor_kind, agency_id, region_id, hotel_id, check_in, check_out, rooms,
+                           adults, children, result_count, zero_result, booked_booking_id)
+     VALUES($1,$2::date + INTERVAL '9 hours','dmc',$3,'R1',$4,$5::date,$5::date + INTERVAL '2 days',1,2,0,3,false,NULL)`,
+    [id, searchDay, dmcA, hotelA, DAY]);
+  const { runQueryAnalyticsMaintenance } = await import("../../server/query-analytics");
+
+  const first = await runQueryAnalyticsMaintenance({ now: NOW, retentionDays: 90 });
+  assert.equal(first.purged, 0);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM query_summary_days WHERE day=$1::date", [searchDay])).rows[0].n, 0,
+    "a day inside the retention window is not summarized");
+
+  // The booking is linked to the still-raw search after that run.
+  await pool.query("UPDATE query_log SET booked_booking_id=$2 WHERE id=$1", [id, randomUUID()]);
+
+  const admin = await request("GET", `/api/admin/query-analytics/look-to-book?from=${DAY}&to=${DAY}`, tokenOperator);
+  assert.equal(admin.status, 200);
+  // dmcA: the two seeded searches plus this one, two of them booked.
+  const row = admin.body.items.find((item: any) => item.agencyId === dmcA);
+  assert.equal(row.searches, 3);
+  assert.equal(row.bookings, 2);
+  assert.equal(row.lookToBook, 1.5);
+
+  // At purge time the day is summarized with the booking, so the report keeps it permanently.
+  const laterNow = new Date(Date.parse(NOW) + 100 * 86_400_000);
+  assert.ok((await runQueryAnalyticsMaintenance({ now: laterNow, retentionDays: 90 })).purged >= 1);
+  const kept = await request("GET", `/api/admin/query-analytics/look-to-book?from=${DAY}&to=${DAY}`, tokenOperator);
+  assert.equal(kept.status, 200);
+  assert.deepEqual(kept.body.items.find((item: any) => item.agencyId === dmcA),
+    { agencyId: dmcA, actorKind: "dmc", searches: 3, bookings: 2, lookToBook: 1.5 });
+});
+
+test("S4-018-9 DMC look-to-book stays in its channel even when other agencies search its hotels", { skip }, async () => {
+  await setAddon(dmcA, true);
+  await pool.query("INSERT INTO hotels(id, owner_agency_id, name, location) VALUES($1,$2,'Owned hotel','Antalya')",
+    [hotelA, dmcA]);
+  // Another DMC searches the hotel dmcA owns. Its demand belongs to dmcA's product view, but its
+  // look-to-book row (agency id, searches, bookings) must never reach dmcA.
+  await seedSearch({ actorKind: "dmc", agencyId: dmcB, hotelId: hotelA, regionId: "R1", checkIn: DAY, resultCount: 2, booked: true });
+
+  const demand = await request("GET", `/api/dmc/query-analytics/demand?from=${DAY}&to=${DAY}`, tokenA);
+  assert.equal(demand.status, 200);
+  assert.deepEqual(demand.body.items.map((row: any) => ({ hotelId: row.hotelId, searches: row.searches })),
+    [{ hotelId: hotelA, searches: 3 }]);
+
+  const ltb = await request("GET", `/api/dmc/query-analytics/look-to-book?from=${DAY}&to=${DAY}`, tokenA);
+  assert.equal(ltb.status, 200);
+  assert.deepEqual(ltb.body.items, [{ agencyId: dmcA, actorKind: "dmc", searches: 2, bookings: 1, lookToBook: 2 }]);
 });
