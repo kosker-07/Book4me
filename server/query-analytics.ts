@@ -114,20 +114,26 @@ export async function lookToBook(agencyId: string | null, { from, to }: Range) {
   };
 }
 
-/** Folds every search day that is about to lose its raw rows into query_daily_summary, then purges
- *  raw rows older than retentionDays whose search day is already summarized. Both halves are idempotent.
+/** Folds every fully expired search day into query_daily_summary, then purges raw rows older than
+ *  retentionDays whose search day is already summarized. Both halves are idempotent.
  *  A day is summarized late, at purge time, so bookings linked to its rows during the 90-day window
- *  are still counted. */
+ *  are still counted. Only a day whose newest row is past the cutoff qualifies: while any row of a
+ *  day is retained, the day stays out of query_summary_days, because reports read a summarized day
+ *  through the summary only and would stop seeing its remaining raw rows. */
 export async function runQueryAnalyticsMaintenance(
   { now = new Date(), retentionDays = QUERY_LOG_RETENTION_DAYS }: { now?: Date; retentionDays?: number } = {}
 ) {
   const cutoff = new Date(now.getTime() - retentionDays * 86_400_000);
   const days = await pool.query(
-    `SELECT DISTINCT ${UTC_DAY("ql.created_at")}::text AS day
-       FROM query_log ql
-      WHERE ql.created_at < $1
-        AND NOT EXISTS (SELECT 1 FROM query_summary_days s
-                         WHERE s.day = ${UTC_DAY("ql.created_at")})
+    `WITH day_bounds AS (
+       SELECT ${UTC_DAY("ql.created_at")} AS day, max(ql.created_at) AS newest
+         FROM query_log ql
+        GROUP BY 1
+     )
+     SELECT day::text AS day
+       FROM day_bounds b
+      WHERE b.newest < $1
+        AND NOT EXISTS (SELECT 1 FROM query_summary_days s WHERE s.day = b.day)
       ORDER BY 1`, [cutoff]);
   let summarized = 0;
   for (const { day } of days.rows) {
