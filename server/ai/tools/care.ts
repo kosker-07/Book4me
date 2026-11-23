@@ -14,6 +14,7 @@ export const CARE_TOOL_RISKS = {
   supportItemsNearSla: "low",
   accountBrief: "low",
   proposeCrmAction: "medium",
+  draftCrmFollowUp: "medium",
 } as const;
 
 const WINDOW_DAYS = 30;
@@ -320,6 +321,39 @@ export function careTools(db: Db): AgentTool[] {
       input => {
         const v = object(input);
         return `CRM change ${String(v.action)} for opportunity ${String(v.opportunity_id)}`;
+      },
+    ),
+
+    build(
+      "draftCrmFollowUp",
+      "Draft a personal follow-up (reminder or follow-up) to one account's contacts. Queued for human approval; the agent never sends it.",
+      schema({
+        account_id: idField,
+        subject: { type: "string", maxLength: 200 },
+        body: { type: "string", maxLength: 4000 },
+      }, ["account_id", "subject", "body"]),
+      input => {
+        const v = object(input);
+        if (Object.keys(v).some(k => !["account_id", "subject", "body"].includes(k))) throw new Error("INVALID_INPUT");
+        uuid(v.account_id);
+        string(v.subject, 200);
+        string(v.body, 4000);
+      },
+      async (input, ctx) => {
+        const v = object(input);
+        const accountId = uuid(v.account_id);
+        const account = (await db.query(
+          `SELECT a.id FROM agencies a
+            WHERE a.id = $1
+              AND ($2::uuid IS NULL OR a.id = $2::uuid OR a.parent_agency_id = $2::uuid)`,
+          [accountId, ctx.tenantId],
+        )).rows[0];
+        if (!account) throw new Error("NOT_FOUND");
+        throw new Error("APPROVAL_REQUIRED");
+      },
+      input => {
+        const v = object(input);
+        return `Follow-up draft "${String(v.subject).slice(0, 80)}" to account ${String(v.account_id)}`;
       },
     ),
   ];

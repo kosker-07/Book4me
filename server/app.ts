@@ -42,6 +42,7 @@ import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-r
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
+import { registerCareApprovalHandlers } from "./ai/tools/care-handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
 import { renderVoucher } from "./voucher";
 import { renderProforma } from "./proforma";
@@ -53,6 +54,7 @@ import { supportRouter, trackSupportRequest } from "./support-mode";
 import { INTERVENTION_ACTIONS, INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
 registerPlatformApprovalHandlers();
+registerCareApprovalHandlers();
 const app = express();
 app.disable("x-powered-by");
 // Reverse-proxy trust is explicit (B4B-02): by default X-Forwarded-For is ignored and req.ip is the TCP peer.
