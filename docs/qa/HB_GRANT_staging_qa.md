@@ -193,6 +193,34 @@ and mark d5 `NOT RUN (no UI)`.
 
 ## 6. Results table (fill in step 2)
 
+### 6.0 Local pre-verification against the PR #539 head (2026-11-23 04:40Z)
+
+Before staging is available I ran the branch's own grant integration suite against a fresh
+database built from that branch, so every case below has machine evidence already. This is not
+a substitute for the staging run: it proves the rule logic, not the deployed environment.
+
+```
+branch   origin/feature/hb-grant-visibility (PR #539, head 7b04c46)
+database bed4book_qa542 on localhost:55432, migrated from zero
+         -> last migration applied: 126_supplier_distribution_grants.sql
+command  CI=true npx tsx --test --test-concurrency=1 tests/server/hotelbeds-grant.integration.test.ts
+result   8 pass / 0 fail / 0 skipped, twice in a row (36 s)
+```
+
+| Case | Covering test | Local result |
+|---|---|---|
+| (a) default closed | HB-GRANT-1 | PASS |
+| (b) operator grants one DMC | HB-GRANT-2, HB-GRANT-3 | PASS |
+| (b') buyer cannot self-open | HB-GRANT-4 | PASS |
+| (c) operator closes again | HB-GRANT-5 (deny beats allow, immediate) | PASS |
+| (c') grant and revoke audited | HB-GRANT-6 | PASS |
+| (d) no supplier / no net leak | HB-GRANT-8 | PASS |
+| extra: inactive buyer gets nothing | HB-GRANT-7 | PASS |
+
+Still open on staging: D7 for a real suspended agency, the operator-search
+(`agencyId` absent) path, UI case d5 after #546, and the deployed migration 126.
+
+
 | Case | When (UTC) | Environment / sha | Result | Evidence |
 |---|---|---|---|---|
 | (a) default closed | | | NOT RUN | |
