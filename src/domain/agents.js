@@ -49,6 +49,8 @@ AG.decide = (id, yes, reason, sure) => {
     if (x.ownerOnly && !B4M.auth.isOwner(B4M.app.user())) return no("Bu silme talebini yalnızca platform sahibi onaylayabilir.");
     if (x.risk == "Yüksek" && !sure) return { ok: false, confirm: true, msg: "Emin misiniz? Bu iş yüksek riskli (ödeme, şifre veya veri silme)." };
     const f = AG.ACT[x.act.fn]; const r = f ? f(x.act.args || {}) : no("");
+    /* iş kuralları onayı reddederse (ör. silme engeli) talep onaylanmış sayılmaz ve hiçbir şey değişmez */
+    if (r && r.ok === false) { x.note = r.msg || ""; x.try = now(); return r; }
     x.state = "Onaylandı"; x.done = now(); x.by = B4M.app.user().name; x.result = r.msg ? t(r.msg, r.p) : "";
     B4M.audit.log("agent.approved", x.agent + ":" + x.id, x.result, x.tid); return ok("Okeylendi; iş canlıya geçti. {r}", { r: x.result });
   }

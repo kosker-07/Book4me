@@ -164,6 +164,47 @@ test("AGDEL1: sahip onayı kaydı düşer, kayıt silinmez; DMC yöneticisi tale
   B.auth.start(B.db.find("users", u => u.email == "operasyon@maviseyahat.example"));
   ok(!B.parties.reqDel("s", 4, "kendini").ok, "DMC yöneticisi kendini silebildi"); ok(!B.parties.reqDel("s", 5, "başkası").ok, "DMC yöneticisi başka firmayı silebildi");
 });
+test("AGDEL1 adım 2: açık rezervasyon, ödenmemiş bakiye ve bekleyen yükleme silmeyi engeller, listeler", () => {
+  const B = load(), owner = B.db.find("users", u => u.email == "admin@book4me-ai.com");
+  B.auth.start(owner);
+  const d = B.parties.newDMC("Kapanacak Turizm", "info@kapanacak.example").d;
+  eq(B.parties.delBlocks("s", d.id).blocks.length, 0, "temiz firmada engel var");
+  const acc = B.db.add("accounts", { name: "Kapanacak Alıcı", email: "alici@kapanacak.example", buyer: d.id, tid: d.id });
+  const bk = B.db.add("bookings", { sup: d.id, ag: acc.id, sellerT: d.id, buyerT: d.id, status: "Onaylı", total: 100, comm: 0, cur: "EUR", a: B.util.addD(B.util.today(), 10), b: B.util.addD(B.util.today(), 13), desc: "Test otel" });
+  B.db.add("orders", { no: "B4M-T-1", ag: acc.id, cur: "EUR", items: [bk.id], total: 100, paid: 0, pay: null, auto: false, at: B.util.now(), tid: d.id });
+  B.db.add("topups", { ag: acc.id, cur: "EUR", amt: 50, m: "Havale/EFT", at: B.util.now(), state: "Onay bekliyor", tid: d.id });
+  const sig = () => JSON.stringify([B.db.all("dmcs"), B.db.all("users"), B.db.all("bookings"), B.db.all("orders")]), before = sig();
+  const g = B.parties.delBlocks("s", d.id); ok(!g.ok, "engeller görülmedi"); eq(g.blocks.map(x => x.k), ["open", "due", "credit"]);
+  ok(g.blocks.find(x => x.k == "due").items[0].includes("B4M-T-1"), "ödenmemiş rezervasyon listede yok");
+  const r0 = B.parties.reqDel("s", d.id, "deneme"); ok(!r0.ok, "engelli firma için talep açıldı"); ok(/B4M-T-1/.test(r0.msg), "talep reddi engelleri listelemiyor");
+  eq(sig(), before, "engel kontrolü veriyi değiştirdi");
+});
+test("AGDEL1 adım 2: talep açıldıktan sonra doğan engel onayı durdurur, hiçbir şey değişmez", () => {
+  const B = load(), owner = B.db.find("users", u => u.email == "admin@book4me-ai.com");
+  B.auth.start(owner);
+  const d = B.parties.newDMC("Sonradan Engel Turizm", "info@sonradan.example").d, a = B.parties.reqDel("s", d.id, "deneme").a;
+  const acc = B.db.add("accounts", { name: "Sonradan Alıcı", email: "alici@sonradan.example", buyer: d.id, tid: d.id });
+  B.db.add("topups", { ag: acc.id, cur: "EUR", amt: 25, m: "Kredi kartı", at: B.util.now(), state: "Onay bekliyor", tid: d.id });
+  const u = B.db.find("users", x => x.org == "s" && x.oid == d.id), r = B.agents.decide(a.id, true, "", true);
+  ok(!r.ok, "engel varken silme onaylandı"); ok(/bakiye|ödeme/i.test(r.msg), "engel gerekçesi yok");
+  eq(B.db.get("approvals", a.id).state, "Bekliyor"); ok(!B.db.get("dmcs", d.id).del, "firma arşivlendi"); ok(u.active, "kullanıcı kapatıldı"); eq(B.db.get("dmcs", d.id).email, "info@sonradan.example");
+});
+test("AGDEL1 adım 2: onay arşivler, erişimi kapatır, kişisel veriyi anonimleştirir; kayıtlar kalır", () => {
+  const B = load(), owner = B.db.find("users", u => u.email == "admin@book4me-ai.com");
+  B.auth.start(owner);
+  const d = B.parties.newDMC("Arşivlenecek Turizm", "info@arsivlenecek.example").d;
+  const u = B.db.find("users", x => x.org == "s" && x.oid == d.id);
+  B.db.get("dmcs", d.id).brand = { title: "Arşivlenecek", domain: { name: "arsivlenecek.example", status: "Doğrulandı", mail: true }, sender: "info@arsivlenecek.example", accent: "#0B2A5B" };
+  const n = () => [B.db.all("dmcs").length, B.db.all("bookings").length, B.db.all("orders").length, B.db.all("ledger").length], before = n();
+  const a = B.parties.reqDel("s", d.id, "sözleşme yok").a, r = B.agents.decide(a.id, true, "", true);
+  ok(r.ok, r.msg); const x = B.db.get("dmcs", d.id);
+  ok(x && x.del && x.del.state == "Onaylandı", "arşiv işareti yok"); eq(x.email, ""); eq(x.arc.email, "info@arsivlenecek.example");
+  ok(!u.active && u.email == "" && !u.pw && /Kapatılmış/.test(u.name), "kullanıcı erişimi kapanmadı veya ad/e-posta anonim değil");
+  eq(B.lic.of(d.id).status, "Askıda"); ok(B.brand.addresses(B.db.get("dmcs", d.id)).every(x => !x.ok), "adresler açık kaldı");
+  ok(!x.brand.domain && !x.brand.sender, "alan adı ve gönderen adresi kaldı"); eq(x.brand.title, "Arşivlenecek");
+  ok(!B.auth.login("info@arsivlenecek.example", "book4me").ok, "kapalı firma kullanıcısı giriş yapabildi");
+  eq(n(), before, "silme kayıt sildi"); ok(B.db.find("audit", y => y.action == "agency.delete.archived"), "arşiv denetim kaydı yok");
+});
 test("API Out: kapalıyken 503, anahtarsız 401, istek sınırı 429, test anahtarı rezervasyon oluşturmaz", () => {
   const B = load(); eq(B.int.call("x", "search.hotels", {}).status, 503); B.int.toggle("P", "apiout"); B.int.save("P", "apiout", { limit: "3" });
   eq(B.int.call("yok", "search.hotels", {}).status, 401); const k = B.int.keyNew(11, "Test").x.key; const o0 = B.db.all("orders").length;

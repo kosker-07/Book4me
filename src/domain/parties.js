@@ -23,7 +23,7 @@ P.licOK = p => { if (!p) return true; const L = B4M.lic && B4M.lic.of(p); return
 P.activeC = (p, id) => {
   const c = db().where("contracts", c => c.p == p && c.pid == id && P.kSt(c) == "Aktif").sort((a, b) => b.start.localeCompare(a.start))[0];
   if (!c) return undefined;
-  const x = P.get(p, id); if (x && x.parent && !P.activeC(p, x.parent)) return undefined;
+  const x = P.get(p, id); if (x && x.del) return undefined; if (x && x.parent && !P.activeC(p, x.parent)) return undefined;
   if (p == "s" && !P.licOK(B4M.app.tidOf(id))) return undefined;
   if (p == "a" && x && (x.owner || x.buyer) && !P.licOK(B4M.app.tidOf(x.owner || x.buyer))) return undefined;
   return c;
@@ -154,6 +154,28 @@ P.addOwnAg = (dmc, name, email, mk) => {
 P.togOwnAg = id => { const k = P.subK("a", id); if (!k) return no("Sözleşme yok."); k.susp = !k.susp; return ok(k.susp ? "Acentenin satışı kapatıldı." : "Acente yeniden açıldı."); };
 /* ---- firma silme (AGDEL1): talep açar, yalnızca platform sahibi onayıyla yürür; hard delete yok ---- */
 P.delPending = (p, id) => db().find("approvals", x => x.kind == "delAgency" && x.ref == p + ":" + id && x.state == "Bekliyor");
+/* silme kapsamı: firma, alt hesapları ve ona bağlı satış hesapları */
+P.delScope = (p, id) => {
+  const subs = p == "s" ? P.list("s").filter(y => y.parent == id) : [];
+  const sids = [id, ...subs.map(y => y.id)];
+  const accs = P.list("a").filter(a => p == "a" ? a.id == id : sids.includes(a.owner) || sids.includes(a.buyer) || sids.includes(P.rootOf("a", a.id)));
+  return { subs, sids, accs, aids: accs.map(a => a.id) };
+};
+/* silme engelleri: açık rezervasyon, ödenmemiş bakiye, bekleyen bakiye/ödeme onayı — hepsi listelenir */
+P.delBlocks = (p, id) => {
+  const S = P.delScope(p, id), L = [], BK = B4M.book;
+  const open = db().where("bookings", b => (S.sids.includes(b.sup) || S.aids.includes(b.ag)) && b.status == "Onaylı" && String(b.b || b.a || "") >= today());
+  if (open.length) L.push({ k: "open", msg: t("Açık rezervasyon: {n}", { n: open.length }), items: open.map(b => `${b.no || "#" + b.id} ${b.desc || ""} ${b.b || b.a || ""}`.trim()) });
+  const due = db().where("orders", o => S.aids.includes(o.ag) && !o.auto && BK.oDue(o) > 0);
+  if (due.length) L.push({ k: "due", msg: t("Ödenmemiş bakiye: {n}", { n: due.length }), items: due.map(o => `${o.no} · ${I.fm(BK.oDue(o), o.cur)}`) });
+  const pend = [
+    ...db().where("topups", x => S.aids.includes(x.ag) && x.state == "Onay bekliyor").map(x => `${x.m} · ${I.fm(x.amt, x.cur)}`),
+    ...db().where("orders", o => S.aids.includes(o.ag) && o.pay && o.pay.state == "Onay bekliyor").map(o => `${o.no} · ${I.fm(o.pay.amt, o.cur)}`)
+  ];
+  if (pend.length) L.push({ k: "credit", msg: t("Bekleyen bakiye/ödeme onayı: {n}", { n: pend.length }), items: pend });
+  return { ok: !L.length, blocks: L, ...S };
+};
+P.delBlockTxt = g => g.blocks.map(b => `${b.msg} — ${b.items.join(", ")}`).join("; ");
 P.reqDel = (p, id, why) => {
   const u = B4M.app.user(), AU = B4M.auth;
   if (!u || u.org != "h") return no("Silme talebi yalnızca platform Back Office tarafından açılır; DMC yöneticileri kendini veya başka firmayı silemez.");
@@ -162,20 +184,39 @@ P.reqDel = (p, id, why) => {
   if (x.del) return no("Bu firma zaten kapatılmış.");
   if (!String(why || "").trim()) return no("Silme gerekçesini yazın.");
   if (P.delPending(p, id)) return no("Bu firma için bekleyen bir silme talebi var.");
-  const subs = P.list(p).filter(y => y.parent == id).map(y => y.name);
+  const g = P.delBlocks(p, id);
+  if (!g.ok) return no(t("Silme engellendi: {l}. Önce bunları kapatın; hiçbir kayıt silinmedi.", { l: P.delBlockTxt(g) }));
+  const subs = g.subs.map(y => y.name);
   const a = B4M.agents.propose("P", "kontrat", { key: "del:" + p + ":" + id, title: "{t} için silme talebi", tp: { t: x.name }, why: "Firma kapatma talebi; yalnızca platform sahibi onayıyla yürür. Gerekçe: {r}", wp: { r: String(why).trim() }, risk: "Yüksek", test: "Onaydan önce hiçbir kayıt silinmez; arşiv ve erişim kapatma onaydan sonra çalışır.", preview: subs.length ? t("Alt hesaplar: {n}", { n: subs.join(", ") }) : "", act: { fn: "delAgency", args: { p, id } } });
   if (!a) return no("Bu firma için bekleyen bir silme talebi var.");
   Object.assign(a, { kind: "delAgency", ref: p + ":" + id, ownerOnly: true, req: { by: u.name, uid: u.id, at: now(), why: String(why).trim() } });
   B4M.audit.log("agency.delete.requested", a.ref, u.name);
   return ok("Silme talebi açıldı. Firma yalnızca platform sahibi onayından sonra kapanır.", null, { a });
 };
-/* sahip onayından sonra çalışır: kayıt silinmez, arşiv işareti düşer (erişim kapatma adım 2) */
+/* sahip onayından sonra çalışır: arşivle, erişimi kapat, kişisel veriyi anonimleştir; ledger, rezervasyon ve fatura kalır */
 P.delAgency = (p, id) => {
   const x = P.get(p, id); if (!x) return no("Firma bulunamadı.");
   if (x.del) return no("Bu firma zaten kapatılmış.");
-  x.del = { at: now(), by: (B4M.app.user() || {}).name || "", state: "Onaylandı" };
-  B4M.audit.log("agency.delete.approved", p + ":" + id, x.name);
-  return ok("Silme onayı kaydedildi; arşiv ve erişim kapatma işlemi çalıştırılacak.");
+  const g = P.delBlocks(p, id);
+  if (!g.ok) return no(t("Silme engellendi: {l}. Önce bunları kapatın; hiçbir kayıt silinmedi.", { l: P.delBlockTxt(g) }));
+  const at = now(), by = (B4M.app.user() || {}).name || "";
+  /* erişim: kullanıcılar kapanır; ad ve e-posta anonimleştirilir, şifre sıfırlanır */
+  db().where("users", u => (g.sids.includes(u.oid) || g.aids.includes(u.oid)) && u.active !== false).forEach(u => {
+    u.active = false; u.arc = { name: u.name, email: u.email, at }; u.name = "Kapatılmış firma kullanıcısı"; u.email = ""; u.salt = ""; u.pw = "";
+  });
+  /* alan adları, gönderen adresi ve iletişim e-postası kaldırılır; arşiv kopyası saklanır */
+  g.sids.forEach(sid => {
+    const y = db().get("dmcs", sid); if (!y) return;
+    y.arc = { ...(y.arc || {}), name: y.name, email: y.email || "", domain: (y.brand || {}).domain || null, sender: (y.brand || {}).sender || "", at };
+    y.email = ""; y.active = false;
+    if (y.brand) { y.brand.domain = null; y.brand.sender = ""; }
+    const l = B4M.lic.of(sid); if (l) { l.status = "Askıda"; l.log.push({ at, txt: "Firma kapatıldı (AGDEL1)" }); }
+  });
+  g.aids.forEach(aid => { const a = db().get("accounts", aid); if (!a) return; a.arc = { ...(a.arc || {}), name: a.name, email: a.email || "", at }; a.email = ""; a.active = false; });
+  x.del = { at, by, state: "Onaylandı" };
+  B4M.audit.log("agency.delete.archived", p + ":" + id, x.name);
+  B4M.events.emit("agency.deleted", id, 0, "TRY", p == "s" ? id : "P");
+  return ok("Firma arşivlendi: erişimler kapatıldı, kişisel veriler anonimleştirildi. Rezervasyon, fatura ve cari kayıtları korunuyor.");
 };
 /* DMC'nin platform alıcı hesabı (satış ekranı bu hesapla çalışır); yoksa otomatik açılır */
 P.buyerOf = dmc => {

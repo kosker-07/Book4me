@@ -2580,5 +2580,10 @@
 "Firma silme talebi onay kuyruğuna düşer; yalnızca platform sahibi onayladıktan sonra kapanır. Gerekçe:",
 "Firma kapatma talebi; yalnızca platform sahibi onayıyla yürür. Gerekçe: {r}",
 "Onaydan önce hiçbir kayıt silinmez; arşiv ve erişim kapatma onaydan sonra çalışır.",
-"{t} için silme talebi"
+"{t} için silme talebi",
+"Açık rezervasyon: {n}",
+"Ödenmemiş bakiye: {n}",
+"Bekleyen bakiye/ödeme onayı: {n}",
+"Silme engellendi: {l}. Önce bunları kapatın; hiçbir kayıt silinmedi.",
+"Firma arşivlendi: erişimler kapatıldı, kişisel veriler anonimleştirildi. Rezervasyon, fatura ve cari kayıtları korunuyor."
 ]
