@@ -357,3 +357,52 @@ test("S4-018-9 DMC look-to-book stays in its channel even when other agencies se
   assert.equal(ltb.status, 200);
   assert.deepEqual(ltb.body.items, [{ agencyId: dmcA, actorKind: "dmc", searches: 2, bookings: 1, lookToBook: 2 }]);
 });
+
+test("S4-018-10 only a fully expired UTC day is summarized, so late bookings on a retained day survive", { skip }, async () => {
+  // Graphify P2 on PR #346: the day scan selected every day holding at least one row past the
+  // cutoff, then folded the WHOLE day into the summary. Rows of that same day which were still
+  // inside the retention window stayed raw but became invisible to the reports (FACTS skips a
+  // summarized day), so a booking linked to one of them later never reached look-to-book.
+  // The cutoff is NOW - 90 days = 2026-08-23T00:05Z, which splits this day: 00:00 has expired,
+  // 23:00 is still inside the retention window.
+  const splitDay = "2026-08-23";
+  const seedAt = async (createdAt: string) => {
+    const id = randomUUID();
+    await pool.query(
+      `INSERT INTO query_log(id, created_at, actor_kind, agency_id, region_id, hotel_id, check_in, check_out, rooms,
+                             adults, children, result_count, zero_result, booked_booking_id)
+       VALUES($1,$2::timestamptz,'dmc',$3,'R1',$4,$5::date,$5::date + INTERVAL '2 days',1,2,0,3,false,NULL)`,
+      [id, createdAt, dmcA, hotelA, DAY]);
+    return id;
+  };
+  const expired = await seedAt(`${splitDay}T00:00:00Z`);
+  const retained = await seedAt(`${splitDay}T23:00:00Z`);
+  const { runQueryAnalyticsMaintenance } = await import("../../server/query-analytics");
+
+  await runQueryAnalyticsMaintenance({ now: NOW, retentionDays: 90 });
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM query_summary_days WHERE day=$1::date", [splitDay])).rows[0].n, 0,
+    "a day that still holds retained rows must not be marked summarized");
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM query_log WHERE id=$1", [retained])).rows[0].n, 1,
+    "the retained row of that day keeps its raw rows");
+
+  // A booking is linked to the retained row while it is still raw.
+  await pool.query("UPDATE query_log SET booked_booking_id=$2 WHERE id=$1", [retained, randomUUID()]);
+
+  const before = await request("GET", `/api/admin/query-analytics/look-to-book?from=${DAY}&to=${DAY}`, tokenOperator);
+  assert.equal(before.status, 200);
+  const live = before.body.items.find((item: any) => item.agencyId === dmcA);
+  assert.deepEqual({ searches: live.searches, bookings: live.bookings }, { searches: 4, bookings: 2 });
+
+  // Once the whole day has expired the summary must carry the expired row and the booked row.
+  const laterNow = new Date(Date.parse(NOW) + 100 * 86_400_000);
+  const run = await runQueryAnalyticsMaintenance({ now: laterNow, retentionDays: 90 });
+  assert.ok(run.purged >= 1);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM query_log WHERE id=$1", [expired])).rows[0].n, 0);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM query_log WHERE id=$1", [retained])).rows[0].n, 0);
+
+  const after = await request("GET", `/api/admin/query-analytics/look-to-book?from=${DAY}&to=${DAY}`, tokenOperator);
+  assert.equal(after.status, 200);
+  const kept = after.body.items.find((item: any) => item.agencyId === dmcA);
+  assert.deepEqual({ searches: kept.searches, bookings: kept.bookings }, { searches: 4, bookings: 2 },
+    "the summary keeps both searches and the booking linked after the first run");
+});
