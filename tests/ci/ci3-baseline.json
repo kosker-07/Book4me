@@ -1607,5 +1607,22 @@
     "      const awaitingApproval = false && await creditExceeded(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));"
    ]
   ]
+ },
+ {
+  "id": "M151",
+  "what": "Sandbox API key takes real stock: the sandbox guard is bypassed, so the booking reserves inventory and blocks a live key",
+  "expect": [
+   "S4-008d"
+  ],
+  "tests": [
+   "tests/server/out2b-sandbox-key.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "      if (!sandbox) {",
+    "      if (true) {"
+   ]
+  ]
  }
 ]

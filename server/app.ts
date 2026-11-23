@@ -112,9 +112,12 @@ app.post("/api/v1/bookings", outboundApiAuth, async (req: Request, res: Response
   const apiFail = (status: number, code: string, message: string, details?: unknown) =>
     res.status(status).json({ code, message, retryable: false, requestId: randomUUID(), ...(details === undefined ? {} : { details }) });
   try {
-    const key = (res.locals as { apiKey?: { key_id: string; customer_id: string; agency_id: string } }).apiKey;
+    const key = (res.locals as { apiKey?: { key_id: string; customer_id: string; agency_id: string; sandbox?: boolean } }).apiKey;
     if (!key) return apiFail(401, "INVALID_API_KEY", "A valid API key is required.");
     const agencyId = key.agency_id;
+    // S4.3: a sandbox key returns the normal response but must not take real stock (no inventory, no
+    // booking nights, no credit approval, no ledger). It is marked by a status-history note only.
+    const sandbox = key.sandbox === true;
     const idempotencyKey = String(req.header("Idempotency-Key") || "");
     if (!idempotencyKey || idempotencyKey.length > 128)
       return apiFail(400, "IDEMPOTENCY_KEY_REQUIRED", "The Idempotency-Key header is required.");
@@ -162,7 +165,7 @@ app.post("/api/v1/bookings", outboundApiAuth, async (req: Request, res: Response
       const seq = (await client.query("SELECT nextval('booking_no_seq') AS n")).rows[0].n;
       const bookingNo = `B4B-${String(seq).padStart(8, "0")}`;
       const awaitingApproval = await creditExceeded(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));
-      const status = awaitingApproval ? "awaiting_credit_approval" : "pending";
+      const status = awaitingApproval && !sandbox ? "awaiting_credit_approval" : "pending";
       const quotedTotal = formatMinor(q.totalMinor, q.minorUnits);
       await client.query(
         `INSERT INTO bookings(id, booking_no, agency_id, hotel_id, rate_plan_id, check_in, check_out, room_count, total, quoted_total, currency, status,
@@ -171,8 +174,10 @@ app.post("/api/v1/bookings", outboundApiAuth, async (req: Request, res: Response
         [bookingId, bookingNo, agencyId, sale.hotelId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, quotedTotal, q.currency, status,
          guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, q.adults, q.children, q.childAges,
          guest.operationNote, JSON.stringify(q.roomOccupancies)]);
-      if (!awaitingApproval) await reserveNights(client, bookingId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.totalMinor, q.roomOccupancies);
-      else if ((await currentTotalMinor(client, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.roomOccupancies)) !== q.totalMinor) throw httpError(409, "PRICE_CHANGED");
+      if (!sandbox) {
+        if (!awaitingApproval) await reserveNights(client, bookingId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.totalMinor, q.roomOccupancies);
+        else if ((await currentTotalMinor(client, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.roomOccupancies)) !== q.totalMinor) throw httpError(409, "PRICE_CHANGED");
+      }
       const guests = [{ firstName: guest.firstName, lastName: guest.lastName, type: "adult", age: null as number | null, nationality: guest.nationality, isLead: true },
                       ...otherGuests.map(g => ({ ...g, nationality: guest.nationality, isLead: false }))];
       for (const [i, g] of guests.entries())
@@ -181,10 +186,10 @@ app.post("/api/v1/bookings", outboundApiAuth, async (req: Request, res: Response
           [bookingId, i, g.firstName, g.lastName, g.type, g.age, g.nationality, g.isLead]);
       await writeSnapshot(client, bookingId, sale, q.ratePlanId, nationalities, eligibility, q.totalMinor, fx, q.paymentAmountMinor);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,NULL,$2,NULL,$3)",
-        [bookingId, status, `system: outbound API booking (${key.key_id})`]);
+        [bookingId, status, `system: outbound API booking (${key.key_id})${sandbox ? " [sandbox]" : ""}`]);
       // No parent DMC exists for an API customer, so the operator's approval queue is the human decision point.
       let approval: { id: string; state: "pending" } | null = null;
-      if (awaitingApproval) {
+      if (awaitingApproval && !sandbox) {
         const amountEur = Math.round(Number(formatMinor(q.paymentAmountMinor, q.paymentMinorUnits)) * Number(fx.payment.eurPerUnit) * 100) / 100;
         const approvalId = await pgRunStore(client).enqueueApproval({
           runId: null, agentId: "4desk", tenantId: null, action: CREDIT_APPROVAL_ACTION,
@@ -1286,6 +1291,7 @@ app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, re
               h.name AS hotel_name, CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
         WHERE ${withParamIndex(scope.sql, 3)}
+          AND NOT EXISTS (SELECT 1 FROM booking_status_history sh WHERE sh.booking_id = b.id AND sh.note LIKE '%[sandbox]%')
           AND ($${base}::text IS NULL OR b.status = $${base})
           AND ($${base + 1}::date IS NULL OR b.check_in >= $${base + 1}::date)
           AND ($${base + 2}::date IS NULL OR b.check_in <= $${base + 2}::date)
