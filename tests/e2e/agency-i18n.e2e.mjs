@@ -32,6 +32,13 @@ const recordsCopy = {
   ru: ['Бронирования', 'Список бронирований', 'Подробнее', 'Детали бронирования', 'Черновик', 'Отменить бронирование', 'Отменить это бронирование?'],
 };
 
+const accountCopy = {
+  en: ['Appearance', 'Global search', 'Account security', 'Current password', 'Change password', 'Open menu', 'Notifications'],
+  tr: ['Görünüm', 'Global arama', 'Hesap güvenliği', 'Mevcut şifre', 'Şifreyi değiştir', 'Menüyü aç', 'Bildirimler'],
+  ar: ['المظهر', 'البحث الشامل', 'أمان الحساب', 'كلمة المرور الحالية', 'تغيير كلمة المرور', 'فتح القائمة', 'الإشعارات'],
+  ru: ['Оформление', 'Глобальный поиск', 'Безопасность аккаунта', 'Текущий пароль', 'Изменить пароль', 'Открыть меню', 'Уведомления'],
+};
+
 const booking = {
   id: 'sample-booking', booking_no: 'B4B-SAMPLE', hotel_name: 'Sample Hotel', status: 'draft',
   check_in: '2027-01-12', check_out: '2027-01-14', total: 100, currency: 'EUR',
@@ -135,6 +142,37 @@ for (const [language, [submit, calendarName, nextMonth]] of Object.entries(copy)
         await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 3000 });
         await page.getByRole('button', { name: cancel, exact: true }).click({ timeout: 3000 });
         assert.equal(await page.getByText(confirm, { exact: true }).isVisible(), true);
+
+        await page.goto(origin + '/app/?page=account');
+        const [appearance, globalSearch, security, password, changePassword, menu, notifications] = accountCopy[language];
+        await page.getByRole('heading', { name: security, exact: true }).waitFor({ timeout: 3000 });
+        assert.ok(await page.getByLabel(password, { exact: true }).isVisible());
+        assert.ok(await page.getByRole('button', { name: changePassword, exact: true }).isVisible());
+        assert.ok(await page.getByRole('combobox', { name: appearance, exact: true }).isVisible());
+        const searchButton = page.getByRole('button', { name: globalSearch, exact: true });
+        await searchButton.click({ timeout: 3000 });
+        const searchPanel = page.getByRole('search', { name: globalSearch, exact: true });
+        const searchField = searchPanel.getByRole('searchbox');
+        assert.ok(await searchField.evaluate((input) => document.activeElement === input));
+        const box = await searchPanel.boundingBox();
+        assert.ok(box.x >= 0 && box.x + box.width <= width + 1);
+        await searchField.press('Escape');
+        assert.equal(await searchButton.getAttribute('aria-expanded'), 'false');
+        assert.ok(await searchButton.evaluate((button) => document.activeElement === button));
+        const bell = page.getByRole('button', { name: notifications, exact: true });
+        await bell.click();
+        assert.ok(await page.getByRole('region', { name: notifications, exact: true }).isVisible());
+        await bell.press('Escape');
+        assert.equal(await bell.getAttribute('aria-expanded'), 'false');
+        if (width === 390) {
+          const toggle = page.getByRole('button', { name: menu, exact: true });
+          await toggle.click();
+          const sidebar = page.locator('#sidebar');
+          assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+          const bounds = await sidebar.boundingBox();
+          assert.equal(Math.round(language === 'ar' ? bounds.x + bounds.width : bounds.x),
+            language === 'ar' ? width : 0);
+        }
       } finally {
         await page.close();
       }

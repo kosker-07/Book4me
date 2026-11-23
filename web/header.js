@@ -235,6 +235,16 @@ import { bookingDetail } from "./app.js";
     setOpen(bellBtn, bellPanel, open);
     setOpen(searchBtn, searchBox, false);
   });
+  for (const [button, panel] of [[searchBtn, searchBox], [bellBtn, bellPanel]]) {
+    const closeOnEscape = (event) => {
+      if (event.key !== "Escape" || panel.hidden) return;
+      event.preventDefault();
+      setOpen(button, panel, false);
+      button.focus();
+    };
+    button?.addEventListener("keydown", closeOnEscape);
+    panel?.addEventListener("keydown", closeOnEscape);
+  }
   aiBtn?.addEventListener("click", () => {
     setOpen(searchBtn, searchBox, false);
     setOpen(bellBtn, bellPanel, false);

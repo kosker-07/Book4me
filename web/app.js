@@ -17,9 +17,12 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
-const applyLoginTranslations = () => {
+const applyStaticTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
+  for (const attr of ["aria-label", "title"])
+    for (const e of document.querySelectorAll(`[data-i18n-${attr}]`))
+      e.setAttribute(attr, t(e.getAttribute(`data-i18n-${attr}`)));
 };
 setLanguage();
 const $ = (id) => document.getElementById(id),
@@ -554,6 +557,7 @@ async function showAuthenticatedApp() {
       }
     }
   }
+  applyStaticTranslations();
   setAuth(true);
   if (!dmcContractLanding) void refreshAgentCapabilities();
   return openLocation();
@@ -566,7 +570,7 @@ function setAuth(ok) {
   show("headerNav", ok && !dmcContractLanding);
   $("menuToggle").classList.toggle("hidden", !ok || dmcContractLanding);
   $("userBadge").textContent = ok
-    ? roleNames[session.user.role] || session.user.role
+    ? (isAgency() ? t("role." + session.user.role) : roleNames[session.user.role]) || session.user.role
     : "";
   if (ok && !dmcContractLanding) nav();
   else {
@@ -746,7 +750,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   titleElement.textContent = title;
   const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
   document.querySelectorAll("[data-go]").forEach((el) => {
-    if (isAgency() && el.dataset.go === "bookings") el.textContent = t("nav.bookings");
+    if (el.dataset.go === "bookings") el.textContent = t(isAgency() ? "nav.bookings" : "top.bookings");
     if (el.dataset.go === headerKey) el.setAttribute("aria-current", "page");
     else el.removeAttribute("aria-current");
   });
@@ -848,9 +852,9 @@ function soon(name) {
       wrap(
         node(
           "p",
-          "Bu modül için kullanılabilir API veya tamamlanmış arayüz henüz bulunmuyor.",
+          t("soon.unavailable"),
         ),
-        node("span", "Yakında", "chip"),
+        node("span", t("soon.badge"), "chip"),
       ),
     ),
   );
@@ -859,7 +863,7 @@ $("menuToggle").onclick = () => {
   const open = $("sidebar").classList.toggle("open");
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
-applyLoginTranslations();
+applyStaticTranslations();
 document.getElementById("headerNav")?.addEventListener("click", (event) => {
   const trigger = event.target.closest("[data-go]");
   if (!trigger || !session.user) return;
@@ -893,15 +897,15 @@ $("logout").onclick = async () => {
 };
 async function account() {
   const form = el("form", {}, [
-    field("Mevcut şifre", "currentPassword", "password"),
-    field("Yeni şifre (en az 12 karakter)", "newPassword", "password"),
-    el("button", { text: "Şifreyi değiştir", cls: "primary", type: "submit" }),
+    field(t("account.currentPassword"), "currentPassword", "password"),
+    field(t("account.newPassword"), "newPassword", "password"),
+    el("button", { text: t("account.changePassword"), cls: "primary", type: "submit" }),
   ]);
   form.onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(form);
     if (String(f.get("newPassword")).length < 12)
-      return message("Yeni şifre en az 12 karakter olmalı.");
+      return message(t("account.passwordMinimum"));
     try {
       await api("/api/auth/change-password", {
         method: "POST",
@@ -909,12 +913,12 @@ async function account() {
       });
       await signOut();
       setAuth(false);
-      message("Şifre değiştirildi. Yeniden giriş yapın.");
+      message(t("account.passwordChanged"));
     } catch (err) {
       fail(err);
     }
   };
-  view().append(card("Hesap güvenliği", form));
+  view().append(card(t("account.security"), form));
 }
 function bookingFilters(source) {
   const filters = new URLSearchParams();
