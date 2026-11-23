@@ -26,7 +26,8 @@ try {
   browser = await chromium.launch();
   const page = await browser.newPage({ locale: 'en-US' });
   let role = 'system_admin', agents = configured, status = 200;
-  let language;
+  let language, assistantFailure;
+  let approvals = [];
   await page.route('**/api/**', async route => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/api/me') return route.fulfill({ json: { language } });
@@ -37,11 +38,13 @@ try {
       agents = { ...agents, items: [item] };
       return route.fulfill({ json: item });
     }
+    if (pathname === '/api/ai/approvals') return route.fulfill({ json: { items: approvals } });
     if (pathname === '/api/ai/agents') return route.fulfill({ status, json: agents });
     if (pathname === '/api/auth/session') return route.fulfill({ json: { authenticated: true, role } });
     if (pathname === '/api/auth/logout') return route.fulfill({ json: {} });
     if (pathname === '/api/ai/assistant/ask') {
       requests.push(route.request().postDataJSON());
+      if (assistantFailure) return route.fulfill(assistantFailure);
       return route.fulfill({ json: { answer: 'Atlas reply' } });
     }
     if (pathname.endsWith('/' + recordId)) return route.fulfill({ json: {
@@ -82,9 +85,11 @@ try {
     await mkdir(screenshotDir, { recursive: true });
     for (const theme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: theme });
-      for (const width of [1440, 390]) {
-        await page.setViewportSize({ width, height: 900 });
+      for (const [width, height] of [[1440, 900], [1024, 768]]) {
+        await page.setViewportSize({ width, height });
         await page.goto(base + '/?page=ai-center');
+        await page.evaluate(value => localStorage.setItem('b4b-theme', value), theme);
+        await page.reload();
         await card.waitFor();
         await page.screenshot({ path: join(screenshotDir, `cards-${theme}-${width}.png`), animations: 'disabled' });
         await page.getByTestId('ai-agent-card').filter({ hasText: '4ATLAS' })
@@ -267,7 +272,55 @@ try {
       await visit('bookings');
       assert.ok(await departmentTrigger.isHidden());
     }
-    console.log('4ATLAS header visibility and request context passed');
+    role = 'system_admin';
+    agents = configured;
+    status = 200;
+    language = 'tr';
+    approvals = [{ risk: 'high' }, { risk: 'low' }];
+    const floatingIcon = page.locator('body > #aiAssistBtn');
+    const headerIcon = page.locator('#headerAiAssistBtn');
+    for (const [width, height] of [[1440, 900], [1024, 768]]) {
+      await page.setViewportSize({ width, height });
+      await visit('bookings');
+      await floatingIcon.waitFor();
+      await headerIcon.getByText('2', { exact: true }).waitFor();
+      assert.equal(await floatingIcon.evaluate(el => {
+        const button = el.cloneNode(true);
+        button.querySelector('.ai-agent-icon').remove();
+        button.querySelectorAll('[hidden]').forEach(child => child.remove());
+        return button.textContent.trim();
+      }), '');
+      assert.equal(await floatingIcon.evaluate(el => getComputedStyle(el).position), 'fixed');
+      assert.equal(await drawer.count(), 0);
+      const pageTitle = page.locator('#pageTitle');
+      const layout = await pageTitle.boundingBox();
+      await floatingIcon.click();
+      const compact = await drawer.boundingBox();
+      assert.ok(compact);
+      assert.ok(Math.abs(compact.width - 360) <= 16 && Math.abs(compact.height - 480) <= 16);
+      assert.ok(width - compact.x - compact.width <= 24 && height - compact.y - compact.height <= 24);
+      assert.deepEqual(await pageTitle.boundingBox(), layout);
+      await drawer.getByRole('button', { name: 'Genişlet', exact: true }).click();
+      const expanded = await drawer.boundingBox();
+      assert.ok(expanded.width > compact.width && expanded.height > compact.height);
+      assistantFailure = {
+        status: 503,
+        json: { error: 'AI_NOT_CONFIGURED', message: 'Yapay zekâ yapılandırılmamış' },
+      };
+      await drawer.getByRole('textbox').fill('Günlük özet');
+      await drawer.getByRole('button', { name: 'Sor', exact: true }).click();
+      await drawer.getByText('Yapay zekâ yapılandırılmamış', { exact: true }).waitFor({ timeout: 5000 });
+      assistantFailure = undefined;
+      await drawer.getByRole('button', { name: 'Kapat', exact: true }).click();
+      assert.notEqual(await headerIcon.evaluate(el => getComputedStyle(el).position), 'fixed');
+      await headerIcon.click({ timeout: 5000 });
+      await drawer.waitFor();
+      assert.equal(await page.locator('dialog[open]').count(), 1);
+      assert.equal((await drawer.boundingBox()).width, compact.width);
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'hidden' });
+    }
+    console.log('4ATLAS launcher, compact chat, and request context passed');
   }
 } finally {
   await browser?.close();

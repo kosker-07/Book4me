@@ -132,12 +132,12 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 }
 
 /* The floating launcher uses the same framed artwork as the AI Center. */
-#aiAssistBtn.ai-assist{width:72px;height:72px;min-width:72px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;justify-content:center;flex:none}
+:is(#aiAssistBtn, #headerAiAssistBtn).ai-assist{width:72px;height:72px;min-width:72px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;justify-content:center;flex:none}
 #aiAssistBtn.ai-assist:hover{filter:brightness(1.12)}
-#aiAssistBtn.ai-assist:focus-visible{outline:2px solid #ff5966;outline-offset:2px}
+:is(#aiAssistBtn, #headerAiAssistBtn).ai-assist:focus-visible{outline:2px solid #ff5966;outline-offset:2px}
 body.department-session .b4b-nav-link{display:none}
-@media(max-width:600px){#aiAssistBtn.ai-assist{width:54px;height:54px;min-width:54px}}
-@media(max-width:400px){#aiAssistBtn.ai-assist{width:48px;height:48px;min-width:48px}}
+@media(max-width:600px){:is(#aiAssistBtn, #headerAiAssistBtn).ai-assist{width:54px;height:54px;min-width:54px}}
+@media(max-width:400px){:is(#aiAssistBtn, #headerAiAssistBtn).ai-assist{width:48px;height:48px;min-width:48px}}
 
 /* The approved artwork uses an alpha channel. Motion runs only during interaction. */
 #aiAssistBtn.ai-assist{
@@ -355,7 +355,8 @@ body.department-session .b4b-nav-link{display:none}
   background: transparent;
 }
 .ai-agent-card .ghost { position: relative; z-index: 1; }
-#aiAssistBtn .ai-agent-icon { width: 80%; }
+#headerAiAssistBtn.ai-assist { position: relative; }
+:is(#aiAssistBtn, #headerAiAssistBtn) .ai-agent-icon { width: 80%; }
 
 .ai-chat-drawer {
   position: fixed;
@@ -428,7 +429,7 @@ body.department-session .b4b-nav-link{display:none}
   .ai-chat-expand { display: none; }
 }
 
-#aiAssistBtn.ai-chat-open { display: none; }
+body:has(#header-atlas-drawer[open]) #aiAssistBtn { display: none; }
 .atlas-pending-badge {
   position: absolute;
   top: 0;

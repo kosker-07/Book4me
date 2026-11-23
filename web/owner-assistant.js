@@ -1,7 +1,7 @@
 import { t } from './i18n.js';
 
 // Standalone owner assistant widget; embed in AI Center when PR-D is merged.
-export function ownerAssistantWidget({parent,api,message,errText,context,prompts,title:heading}) {
+export function ownerAssistantWidget({parent,api,errText,context,prompts,title:heading}) {
   const form=document.createElement('form');form.className='card';
   const title=document.createElement('h2');title.textContent=t('ai.assistant.title');
   if (!heading) form.append(title);
@@ -35,7 +35,11 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
       const data=await api('/api/ai/assistant/ask',{method:'POST',body});
       answer.textContent=data.answer || t(data.status === 'disabled' ? 'ai.assistant.disabled' :
         data.status === 'failed' ? 'ai.assistant.notConfigured' : 'ai.assistant.noResponse');
-    }catch(e){message(errText(e))}
+    } catch (error) {
+      answer.textContent = error.code === 'AI_NOT_CONFIGURED'
+        ? t('ai.assistant.notConfigured')
+        : errText(error);
+    }
     finally{send.disabled=false}
   });
   parent.append(form);
