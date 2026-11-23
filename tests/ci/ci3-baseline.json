@@ -1406,7 +1406,7 @@
 ,
  {
   "id": "M89",
-  "what": "The S4-016 operator gate disappears: a sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
+  "what": "The S4-016 visibility gate disappears: any sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
   "expect": [
    "S4-016-8"
   ],
@@ -1416,8 +1416,8 @@
   "edits": [
    [
     "server/app.ts",
-    "const supplierAsked = operator && req.body?.supplier_test === \"hotelbeds\";",
-    "const supplierAsked = req.body?.supplier_test === \"hotelbeds\";"
+    "    const supplierRequested = req.body?.supplier_test === \"hotelbeds\";\n    const supplierAsked = supplierRequested\n      && (agencyId === null ? operator : await supplierVisibleTo(pool, \"hotelbeds\", agencyId));",
+    "    const supplierRequested = req.body?.supplier_test === \"hotelbeds\";\n    const supplierAsked = supplierRequested;"
    ]
   ]
  },
@@ -1574,6 +1574,25 @@
    "server/ai/agents/runner.ts",
    "  if (budget.halted) {",
    "  if (false && budget.halted) {"
+  ]
+ ]
+},
+{
+ "id": "M145",
+ "what": "Supplier visibility gate treats every buyer as granted when no rule exists (default open instead of closed)",
+ "expect": [
+  "HB-GRANT-1",
+  "HB-GRANT-3",
+  "HB-GRANT-5"
+ ],
+ "tests": [
+  "tests/server/hotelbeds-grant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/suppliers/visibility.ts",
+   "  return Boolean(row.allowed) && !row.denied;",
+   "  return !row.denied;"
   ]
  ]
 }

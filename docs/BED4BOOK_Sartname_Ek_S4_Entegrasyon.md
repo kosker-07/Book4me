@@ -108,8 +108,11 @@
 - İmza: `X-Signature` = SHA-256 hex (apiKey + secret + Unix saniye), `Api-key` başlığıyla birlikte.
 - Akış Hotelbeds best practice'e uyar: tek arama → yalnız `rateType = RECHECK` ise tek CheckRate (bir rateKey) → tek rezervasyon. rateKey ayrıştırılmaz, alındığı gibi saklanır.
 - Rezervasyon bekleme süresi tedarikçiye karşı en az 60 sn; müşteriye 15 sn içinde "onaylandı" veya "işleniyor + takip no" döner. Zaman aşımında rezervasyon tekrar gönderilmez; `clientReference` ile sorgulanır.
-- Sonuçlar yalnız operatöre görünür; acentelere satışa açılmaz. Her test rezervasyonu iptal edilir. Test ortamında otel eşleştirmesi yapılmaz.
-- Voucher'da tedarikçi satırı tedarikçi bazında bir ayardır (white-label izni sözleşmeye bağlı).
+- **Varsayılan olarak kapalıdır:** sonuçlar yalnız operatöre görünür. Operatör istediği DMC'ye veya alt acenteye açar, istediğinde tekrar kapatır (owner kararı 23 Kasım 2026). Açma/kapama yeni bir mekanizma değildir: pazarlama aşama 1 dağıtım kurallarının aynısı kullanılır (satıcı = platform; kural satırında `supplier` dolu, `seller_agency_id` boş). Kural yoksa kapsam kapalıdır; deny allow'u yener; DMC kendisi için açamaz. Kural değişikliği en geç 1 saat içinde etkili olur (önbellek yok).
+- Açık kapsamdaki alıcı, tedarikçiye ait olduğuna dair hiçbir ipucu görmez (tedarikçi adı, tedarikçi referansı ve net fiyat yok); kapalı kapsamdaki alıcının araması tedarikçi çağrısı yapmaz ve düz aramayla aynı yanıtı verir. Her açma ve kapatma audit'e yazılır.
+- Fiyat zinciri her üründe olduğu gibidir: net + platform satış markajı alıcıya gösterilen fiyattır; net alıcıya gösterilmez.
+- Her test rezervasyonu iptal edilir. Test ortamında otel eşleştirmesi yapılmaz.
+- Voucher'da tedarikçi satırı tedarikçi bazında bir ayardır (white-label izni sözleşmeye bağlı); tedarikçi referansı voucher'a hiçbir zaman basılmaz.
 - mTLS sertifikası ayrı adımdır (anahtar sertifikaya bağlanınca 14 gün sonra zorunlu olur).
 
 ### Kabul testleri (S4.14)
@@ -119,4 +122,5 @@
 - **S4-028** rezervasyonda zaman aşımı → `SUPPLIER_UNKNOWN`, tekrar gönderim yok; `clientReference` sorgusu bulursa `CONFIRMED`.
 - **S4-029** sorgu bulamazsa `FAILED` + operatör kuyruğu; defter kaydı açılmaz.
 - **S4-048** test ortamında uçtan uca: status → arama → (gerekirse) CheckRate → rezervasyon → iptal başarılı; çağrılar loglanır.
+- **S4-049** tedarikçi ürünü varsayılan kapalıdır; operatör bir DMC'ye veya alt acenteye açar/kapatır, DMC kendisi için açamaz, deny allow'u yener, kural yoksa alıcı tedarikçi çağrısı görmez ve tedarikçiye dair ipucu almaz; açık kapsamda fiyat zinciri operatörle aynıdır ve net fiyat gösterilmez.
 

@@ -339,3 +339,35 @@ test("HB-GRANT-7 an inactive buyer DMC or sub gets nothing (D7), and reactivatio
   const subOwn = await request("POST", PATH, subA1User, searchBody({ supplier_test: "hotelbeds" }));
   assert.deepEqual([subOwn.status, subOwn.body?.error], [403, "PARENT_SUSPENDED"]);
 });
+
+// S4-049 / step 3: the supplier product follows the normal sell-price chain (net + platform sell markup)
+// for the operator and for a granted buyer alike, and the buyer never sees the supplier name or the net.
+test("HB-GRANT-8 the price chain applies as for any other product and the buyer sees no supplier or net", { skip }, async () => {
+  const created = await grant({ buyerAgencyId: dmcA });
+  assert.equal(created.status, 201, created.raw);
+  await db.query("UPDATE platform_settings SET supplier_test_markup_percent = 25 WHERE id = 1");
+  installMock();
+
+  const asOperator = await request("POST", PATH, operator, searchBody({ agencyId: subA1, supplier_test: "hotelbeds" }));
+  const asBuyer = await request("POST", PATH, subA1User, searchBody({ supplier_test: "hotelbeds" }));
+  for (const [who, res] of [["operator", asOperator], ["buyer", asBuyer]] as const) {
+    assert.equal(res.status, 200, `${who}: ${res.raw}`);
+    const offers = supplierOffers(res.body);
+    assert.equal(offers.length, 1, who);
+    const offer = offers[0];
+    // Mock net is 200.00 EUR for two nights; the platform sell markup of 25% makes the shown total 250.00.
+    assert.equal(offer.total, "250.00", `${who}: net + markup is the shown price`);
+    assert.equal(offer.currency, "EUR");
+    assert.equal(offer.nights.length, 2);
+    const nightsMinor = offer.nights.reduce((sum: number, n: any) => sum + Math.round(Number(n.price) * 100), 0);
+    assert.equal(nightsMinor, 25000, `${who}: the nightly split adds up to the total`);
+    // Same offer shape as any marketplace result: no supplier field, no net, no rateKey.
+    assert.deepEqual(Object.keys(offer).sort(), ["adults", "board", "cancellationPolicy", "checkIn", "checkOut",
+      "children", "currency", "hotel", "nights", "quoteId", "recheck", "room", "rooms", "source", "total"], who);
+    assert.ok(!res.raw.toLowerCase().includes("hotelbeds"), `${who}: the supplier name never reaches a search response`);
+    assert.ok(!res.raw.includes("\"net\"") && !res.raw.includes("rateKey"), `${who}: net and rateKey stay in the signed quote`);
+  }
+  assert.equal(asBuyer.body.results.find((item: any) => item.source === "supplier").total,
+    asOperator.body.results.find((item: any) => item.source === "supplier").total, "the chain is the same for both");
+});
+
