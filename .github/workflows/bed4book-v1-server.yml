@@ -283,7 +283,7 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     strategy:
       fail-fast: false
-      max-parallel: 4 # CI-9: preserve every shard; avoid saturating self-hosted runners
+      max-parallel: 10 # CI-9: preserve every shard; avoid saturating self-hosted runners
       matrix:
         shard: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
     services:
