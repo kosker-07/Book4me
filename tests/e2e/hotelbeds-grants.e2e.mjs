@@ -46,11 +46,15 @@ async function withPage({ language, width, role = "system_admin" }, run) {
       const body = request.postDataJSON();
       writes.push({ method, body });
       if (method === "POST") {
+        if (typeof body.platformMarginPercent !== "number") {
+          return route.fulfill({ status: 400, json: { error: "PLATFORM_MARGIN_REQUIRED" } });
+        }
         const buyer = [dmc, subAgency].find((agency) => agency.id === body.buyerAgencyId);
         const row = {
           id: "00000000-0000-4000-8000-000000000005", supplier: body.supplier,
           seller_agency_id: null, hotel_id: null, buyer_agency_id: buyer?.id ?? null, buyer_name: buyer?.name ?? null,
           effect: body.effect, active: body.active ?? true, note: body.note,
+          platform_margin_percent: String(body.platformMarginPercent),
         };
         rows.push(row);
         return route.fulfill({ status: 201, json: row });
@@ -62,7 +66,11 @@ async function withPage({ language, width, role = "system_admin" }, run) {
         return route.fulfill({ status: 204 });
       }
       if (method !== "PATCH") return route.fulfill({ status: 405, json: { error: "METHOD_NOT_ALLOWED" } });
-      Object.assign(rows[index], body);
+      if (rows[index].effect === "deny" && body.effect === "allow" && typeof body.platformMarginPercent !== "number") {
+        return route.fulfill({ status: 400, json: { error: "PLATFORM_MARGIN_REQUIRED" } });
+      }
+      Object.assign(rows[index], { effect: body.effect, active: body.active });
+      if (body.platformMarginPercent !== undefined) rows[index].platform_margin_percent = String(body.platformMarginPercent);
       return route.fulfill({ json: rows[index] });
     });
     await page.goto(new URL("?page=integrations", base).href);
@@ -123,3 +131,30 @@ for (const [language, labels] of Object.entries(languages)) {
     }
   }
 }
+
+test("S4.14 confirms before granting access to every agency", async () => {
+  await withPage({ language: "en", width: 390 }, async ({ page, writes }) => {
+    const panel = page.getByTestId("hotelbeds-grants");
+    const buyer = panel.getByTestId("hotelbeds-grant-buyer");
+    const add = panel.getByTestId("hotelbeds-grant-add");
+    await buyer.selectOption({ label: "Every agency" });
+
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await add.click();
+    assert.equal(writes.length, 0);
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await add.click();
+    const row = panel.getByRole("row").filter({ hasText: "Every agency" });
+    await expect(row.getByText("Allowed", { exact: true })).toBeVisible();
+    assert.equal(writes.length, 1);
+    assert.equal(Object.hasOwn(writes[0].body, "buyerAgencyId"), false);
+
+    await row.getByTestId("hotelbeds-grant-close").click();
+    await expect(row.getByText("Denied", { exact: true })).toBeVisible();
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await row.getByTestId("hotelbeds-grant-reopen").click();
+    assert.equal(writes.length, 2);
+    await expect(row.getByText("Denied", { exact: true })).toBeVisible();
+  });
+});

@@ -34,6 +34,171 @@ function render(root,r){
   w.append(tb);root.append(w);
 }
 
+function hotelbedsGrants({ card, btn, api, errText }) {
+  const path = '/api/admin/distribution-rules';
+  const label = key => t('hotelbeds.grants.' + key);
+  const status = node('p');
+  status.setAttribute('role', 'status');
+  status.hidden = true;
+
+  const buyer = node('select');
+  buyer.required = true;
+  buyer.dataset.testid = 'hotelbeds-grant-buyer';
+  const note = input('note', 'text');
+  note.maxLength = 500;
+  note.dataset.testid = 'hotelbeds-grant-note';
+  const fields = node('div', undefined, 'fields');
+  fields.append(labelled(label('agency'), buyer), labelled(label('note'), note));
+  const add = node('button', label('add'), 'primary');
+  add.type = 'submit';
+  add.dataset.testid = 'hotelbeds-grant-add';
+  const form = node('form');
+  form.append(fields, add);
+  form.hidden = true;
+
+  const results = node('div', undefined, 'scroll');
+  const content = node('div');
+  content.append(status, results, form);
+  const panel = card(label('title'), content);
+  panel.dataset.testid = 'hotelbeds-grants';
+  panel.hidden = true;
+  let rows = [];
+  let agencies = [];
+  let busy = false;
+  let loaded = false;
+  const all = '*';
+
+  function render() {
+    const occupied = new Set(rows.map(row => row.buyer_agency_id ?? all));
+    buyer.replaceChildren();
+    for (const [id, name] of [['', label('select')], [all, label('every')],
+      ...agencies.map(agency => [agency.id, agency.name])]) {
+      const option = node('option', name);
+      option.value = id;
+      option.disabled = occupied.has(id);
+      buyer.append(option);
+    }
+    results.replaceChildren();
+    if (!rows.length) {
+      results.append(node('p', label('empty'), 'empty'));
+      return;
+    }
+    const table = node('table', undefined, 'list integration-list');
+    table.setAttribute('role', 'table');
+    const headings = ['agency', 'access', 'active', 'note'].map(label);
+    const head = table.createTHead().insertRow();
+    head.setAttribute('role', 'row');
+    for (const title of [...headings, t('integrations.actions')]) {
+      const cell = node('th', title);
+      cell.scope = 'col';
+      cell.setAttribute('role', 'columnheader');
+      head.append(cell);
+    }
+    const body = table.createTBody();
+    for (const rule of rows) {
+      const row = body.insertRow();
+      row.setAttribute('role', 'row');
+      const everyone = rule.buyer_agency_id == null;
+      const closing = rule.active && rule.effect === 'allow';
+      const toggle = closing ? 'close' : 'reopen';
+      const endpoint = path + '/' + encodeURIComponent(rule.id);
+      const values = [
+        everyone ? label('every') : (rule.buyer_name || rule.buyer_agency_id),
+        label(rule.effect), label(rule.active ? 'active' : 'inactive'), rule.note || '—',
+      ];
+      for (const [index, value] of values.entries()) {
+        const cell = row.insertCell();
+        cell.setAttribute('role', 'cell');
+        cell.dataset.label = headings[index];
+        cell.textContent = value;
+      }
+      const actions = node('div', undefined, 'actions');
+      actions.append(
+        btn(label(toggle), () => {
+          if (everyone && !closing && !window.confirm(label('confirmAll'))) return;
+          return mutate(async () => {
+            const body = { effect: closing ? 'deny' : 'allow', active: true };
+            if (rule.effect === 'deny') body.platformMarginPercent = Number(rule.platform_margin_percent ?? 0);
+            const updated = await api(endpoint, { method: 'PATCH', body });
+            rows = rows.map(item => item.id === rule.id ? updated : item);
+          });
+        }, false, 'hotelbeds-grant-' + toggle),
+        btn(label('remove'), () => {
+          if (everyone && rule.active && rule.effect === 'deny' &&
+              !window.confirm(label('confirmRemoveDeny'))) return;
+          return mutate(async () => {
+            await api(endpoint, { method: 'DELETE' });
+            rows = rows.filter(item => item.id !== rule.id);
+          });
+        }, false, 'hotelbeds-grant-remove'),
+      );
+      const cell = row.insertCell();
+      cell.setAttribute('role', 'cell');
+      cell.append(actions);
+    }
+    results.append(table);
+  }
+
+  function showError(error) {
+    status.textContent = errText(error);
+    status.hidden = false;
+  }
+
+  async function mutate(run) {
+    if (busy) return;
+    busy = true;
+    status.hidden = true;
+    const controls = [...content.querySelectorAll('button, input, select')];
+    for (const control of controls) control.disabled = true;
+    try {
+      await run();
+      render();
+    } catch (error) {
+      showError(error);
+    } finally {
+      for (const control of controls) control.disabled = false;
+      busy = false;
+    }
+  }
+
+  form.onsubmit = event => {
+    event.preventDefault();
+    const scope = buyer.value;
+    if (!scope || (scope === all && !window.confirm(label('confirmAll')))) return;
+    return mutate(async () => {
+      const body = {
+        supplier: 'hotelbeds', effect: 'allow', platformMarginPercent: 0, note: note.value.trim(),
+      };
+      if (scope !== all) body.buyerAgencyId = scope;
+      rows.push(await api(path, { method: 'POST', body }));
+      note.value = '';
+    });
+  };
+
+  return {
+    panel,
+    async show(visible) {
+      panel.hidden = !visible;
+      if (!visible || loaded || busy) return;
+      busy = true;
+      status.hidden = true;
+      try {
+        const [rules, buyers] = await Promise.all([api(path), api('/api/admin/agencies')]);
+        rows = rules.items.filter(rule =>
+          rule.supplier === 'hotelbeds' && rule.seller_agency_id == null && rule.hotel_id == null);
+        agencies = buyers.items.filter(agency => agency.type === 'master' || agency.type === 'sub');
+        render();
+        form.hidden = false;
+        loaded = true;
+      } catch (error) {
+        showError(error);
+      } finally {
+        busy = false;
+      }
+    },
+  };
+}
+
 export async function integrations(ctx){
   const {view,card,btn,api,message,errText}=ctx;
   const label=key=>t('integrations.'+key);
@@ -54,7 +219,8 @@ export async function integrations(ctx){
   let smokeControls=[];
   const formWrap=node('div');
   formWrap.append(form);
-  view().append(card(label('details'),formWrap),card(label('connections'),list),result);
+  const grants=hotelbedsGrants(ctx);
+  view().append(card(label('details'),formWrap),card(label('connections'),list),grants.panel,result);
 
 
   const testBookingsPath='/api/operator/suppliers/hotelbeds/test-bookings';
@@ -188,6 +354,7 @@ export async function integrations(ctx){
     const items=(await api('/api/integrations')).items||[];
     const hotelbeds=items.filter(isHotelbeds).sort((a,b)=>
       (a.created_at??'').localeCompare(b.created_at??'')||a.id.localeCompare(b.id))[0];
+    void grants.show(Boolean(hotelbeds));
     list.replaceChildren();
     smokeControls=[];
     if(!hotelbeds){

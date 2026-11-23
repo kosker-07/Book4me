@@ -42,6 +42,9 @@ async function withIntegrations(run, { role = "system_admin", initialStatus = "a
         case "/api/integrations/" + connectionId:
           connection.status = request.postDataJSON().status;
           return route.fulfill({ json: connection });
+        case "/api/admin/distribution-rules":
+        case "/api/admin/agencies":
+          return route.fulfill({ json: { items: [] } });
         case smokePath:
           smokeRequests.push(request.postDataJSON());
           return route.fulfill(await new Promise((resolve) => { respond = resolve; }));
@@ -84,8 +87,7 @@ test("S4-048g other roles cannot open Integrations", async () => {
     await withIntegrations(async ({ page }) => {
       await expect(page.getByTestId("nav-integrations")).toHaveCount(0);
       await expect(page.getByRole("heading", { name: "Entegrasyonlar" })).toHaveCount(0);
-      const url = new URL(page.url());
-      assert.notEqual(url.searchParams.get("page"), "integrations");
+      await expect.poll(() => new URL(page.url()).searchParams.get("page")).not.toBe("integrations");
     }, { role });
   }
 });
