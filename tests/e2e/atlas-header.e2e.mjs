@@ -123,11 +123,11 @@ try {
       await drawer.waitFor({ state: 'hidden' });
       await page.locator('#aiAssistBtn:focus').waitFor();
     }
-    for (const [code, title, placeholder, submit] of [
-      ['en', 'Owner Assistant', 'Ask about BED4BOOK operations', 'Ask'],
-      ['tr', 'İşletme Sahibi Asistanı', 'BED4BOOK operasyonları hakkında soru sorun', 'Sor'],
-      ['ar', 'مساعد المالك', 'اسأل عن عمليات BED4BOOK', 'اسأل'],
-      ['ru', 'Помощник владельца', 'Спросите об операциях BED4BOOK', 'Спросить'],
+    for (const [code, scope, placeholder, submit] of [
+      ['en', 'Daily brief, loss alerts and approvals', 'Ask about BED4BOOK operations', 'Ask'],
+      ['tr', 'Günlük özet, zarar uyarıları ve onaylar', 'BED4BOOK operasyonları hakkında soru sorun', 'Sor'],
+      ['ar', 'موجز يومي وتنبيهات الخسائر والموافقات', 'اسأل عن عمليات BED4BOOK', 'اسأل'],
+      ['ru', 'Сводка дня, предупреждения об убытках и согласования', 'Спросите об операциях BED4BOOK', 'Спросить'],
     ]) {
       language = code;
       await page.goto(base + '/?page=ai-center');
@@ -137,12 +137,20 @@ try {
       assert.equal(await drawer.getByRole('button', { name: submit, exact: true }).count(), 1);
       await page.keyboard.press('Escape');
       await drawer.waitFor({ state: 'hidden' });
-      await page.getByTestId('ai-agent-card').filter({ hasText: '4ATLAS' })
-        .getByRole('button', { name: '4ATLAS' }).click();
-      assert.equal(await drawer.locator('form h2').textContent(), title);
-      assert.equal(await drawer.getByRole('textbox', { name: placeholder }).getAttribute('placeholder'), placeholder);
+      const cardTrigger = card.getByRole('button', { name: '4ATLAS' });
+      await cardTrigger.click();
+      assert.equal(await drawer.getAttribute('id'), 'header-atlas-drawer');
+      assert.equal(await page.locator('dialog[open]').count(), 1);
+      assert.equal(await drawer.locator('.ai-chat-scope').textContent(), scope);
+      assert.equal(await drawer.getByRole('textbox').getAttribute('placeholder'), placeholder);
+      await drawer.getByRole('textbox').fill('Daily brief');
+      await drawer.getByRole('button', { name: submit, exact: true }).click();
+      await drawer.getByText('Atlas reply').waitFor();
+      assert.deepEqual(requests.at(-1), { question: 'Daily brief', context: { screenId: 'ai-center' } });
+      await drawer.getByRole('textbox').focus();
       await page.keyboard.press('Escape');
       await drawer.waitFor({ state: 'hidden' });
+      await cardTrigger.and(page.locator(':focus')).waitFor();
     }
     language = undefined;
     await page.goto(base + '/?page=booking-detail&id=' + recordId);

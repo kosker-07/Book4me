@@ -504,15 +504,16 @@ function assistantContext() {
   return context;
 }
 
-function openAtlas(restore = false, trigger = atlasTrigger) {
-  if (atlasTrigger.hidden || !assistantContext()) return;
+function openAtlas(restore = false, trigger = atlasTrigger, { fromCard = false, note } = {}) {
+  if ((!fromCard && atlasTrigger.hidden) || !assistantContext()) return;
   const user = session.user;
-  const storageKey = user?.id ? "bed4book.atlas." + JSON.stringify([user.agencyId, user.id]) : undefined;
+  const storageKey = !note && user?.id ? "bed4book.atlas." + JSON.stringify([user.agencyId, user.id]) : undefined;
   atlasDrawer ??= createAgentDrawer({
     parent: document.body, id: "header-atlas-drawer", api, message, errText, floating: true,
   });
   atlasDrawer.open(atlas, trigger, {
-    context: assistantContext, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts"], storageKey, restore,
+    context: assistantContext, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts"],
+    scope: note ? undefined : "ai.assistant.scope", note, storageKey, restore,
   });
 }
 atlasTrigger.setAttribute("aria-expanded", "false");
@@ -763,7 +764,10 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "finance")
       return await finance({ view, api, session, message, errText });
     if (id === "ai-center")
-      return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities });
+      return await aiCenter({
+        view, api, message, session, errText, onAgentChange: refreshAgentCapabilities,
+        onOpenAtlas: (trigger, note) => openAtlas(false, trigger, { fromCard: true, note }),
+      });
     if (id === "reports")
       return await reports({
         view,

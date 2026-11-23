@@ -458,7 +458,8 @@ body:has(#header-atlas-drawer[open]) #aiAssistBtn { display: none; }
   height: min(680px, calc(100dvh - 24px));
 }
 .ai-chat-floating .ai-chat-expand { display: inline-block; }
-.ai-chat-floating header { flex-wrap: wrap; }
+.ai-chat-floating header { flex-wrap: wrap; margin-bottom: 0; }
+.ai-chat-floating > .ai-chat-scope { margin: 0; padding-block: 4px; font-size: .875rem; }
 .ai-chat-floating .card { background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 
 .compact-room-details .room-row{flex-wrap:wrap}
