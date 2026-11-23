@@ -6,6 +6,7 @@ import {
   restoreSession,
   session,
   resetSession,
+  searchStateKey,
   errText,
 } from "./service.js";
 import { t, setLanguage, getLanguage, hydrateLanguage } from "./i18n.js";
@@ -165,7 +166,6 @@ let page = "",
   bookingRows = [],
   offers = [],
   searchRequest = null,
-  searchRooms = [{ adults: 2, ages: [] }],
   quote = null,
   bookingKey = null,
   selectedBooking = null;
@@ -1644,7 +1644,7 @@ function residenceCountryField(testid) {
   return label;
 }
 
-function stayRoomPicker(rooms, prefix, expanded = false) {
+function stayRoomPicker(rooms, prefix, expanded = false, onChange = () => {}) {
   const guests = document.createElement("details");
   guests.open = expanded;
   const guestLabel = document.createElement("summary");
@@ -1680,6 +1680,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
           const n = Number(input.value);
           if (!Number.isInteger(n) || n < min || n > max) return;
           callback(n);
+          onChange();
         });
         wrapper.append(input);
         return wrapper;
@@ -1699,7 +1700,10 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
         select.append(new Option("Yaş seçin",""));
         for(let n=0;n<=17;n++)select.append(new Option(String(n),String(n)));
         select.value=age===null?"":String(age);
-        select.addEventListener("change",()=>{room.ages[i]=select.value===""?null:Number(select.value);});
+        select.addEventListener("change", () => {
+          room.ages[i] = select.value === "" ? null : Number(select.value);
+          onChange();
+        });
         wrapper.append(select);row.append(wrapper);
       });
       if (rooms.length > 1) {
@@ -1710,6 +1714,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
         remove.addEventListener("click", () => {
           rooms.splice(index, 1);
           renderRooms();
+          onChange();
         });
         row.append(remove);
       }
@@ -1729,6 +1734,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
     if (rooms.length >= 5) return;
     rooms.push({ adults: 2, ages: [] });
     renderRooms();
+    onChange();
   });
   guests.append(guestLabel, list, add, note);
   guests.className = "compact-room-details";
@@ -1975,25 +1981,53 @@ function productTabs(hotelPanel) {
   });
   return el("div", {}, [tabs, panels]);
 }
+function readSearchState(key) {
+  try {
+    return key ? JSON.parse(sessionStorage.getItem(key)) || {} : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSearchState(key, changes) {
+  if (!key || key !== searchStateKey()) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ ...readSearchState(key), ...changes }));
+  } catch {
+    // Search remains available if browser storage is disabled or full.
+  }
+}
+
 function search() {
+  const key = searchStateKey();
+  const saved = readSearchState(key).form || {};
+  const searchRooms = saved.rooms || [{ adults: 2, ages: [] }];
   const form = el("form", { id: "searchForm" }),
     fields = el("div", { cls: "fields" });
   const loc = field(
       "Lokasyon / otel adı (sonuçlarda filtrelenir)",
       "location",
       "search",
-      "",
+      saved.location || "",
       "search-location",
     ),
     dates = field("Giriş – Çıkış", "stay", "text", "", "search-dates");
   const stay = dates.querySelector("input");
-  fields.append(loc, dates, residenceCountryField("search-residence"));
+  const residenceField = residenceCountryField("search-residence");
+  const residence = residenceField.querySelector("input");
+  if (saved.residence !== undefined) residence.value = saved.residence;
+  fields.append(loc, dates, residenceField);
   attachSearchSuggestions(loc.querySelector("input"), "destination");
-  bed4bookDateRange(stay, { checkIn: plus(today(), 1), checkOut: plus(today(), 4) });
-  const roomDetails = stayRoomPicker(searchRooms, "search");
+  bed4bookDateRange(stay, {
+    checkIn: saved.checkIn || plus(today(), 1),
+    checkOut: saved.checkOut || plus(today(), 4),
+  });
+  const roomDetails = stayRoomPicker(searchRooms, "search", false, saveForm);
   const natRoot = el("div", { id: "natRoot" });
   renderNats(natRoot);
-  const natSummary = node("summary", "Milliyet: TR");
+  const nationality = natRoot.querySelector("input");
+  if (saved.nationality !== undefined) nationality.value = saved.nationality;
+  const natSummary = node("summary", "Milliyet: " + (nationality.value.trim().toUpperCase() || "TR"));
   const natDetails = el("details", { cls: "compact-nationality-details" }, [natSummary, natRoot]);
   natRoot.addEventListener("input", (event) => {
     natSummary.textContent = "Milliyet: " + (event.target.value.trim().toUpperCase() || "TR");
@@ -2013,6 +2047,21 @@ function search() {
       node("span", t("hotelbeds.searchToggle")),
     ]));
   }
+  const supplierTest = form.querySelector('[name="supplier_test"]');
+  if (supplierTest) supplierTest.checked = saved.supplierTest === true;
+  function saveForm() {
+    saveSearchState(key, { form: {
+      location: loc.querySelector("input").value,
+      residence: residence.value,
+      checkIn: stay.dataset.checkin,
+      checkOut: stay.dataset.checkout,
+      nationality: nationality.value,
+      rooms: searchRooms,
+      supplierTest: supplierTest?.checked === true,
+    } });
+  }
+  form.addEventListener("input", saveForm);
+  form.addEventListener("change", saveForm);
   form.onsubmit = async (e) => {
     e.preventDefault();
     message("");
@@ -2073,6 +2122,7 @@ function search() {
         method: "POST",
         body: searchRequest,
       });
+      if (!form.isConnected || key !== searchStateKey()) return;
       offers = Array.isArray(data.results) ? data.results : [];
       searchPagination = data.pagination || null;
       renderOffers(String(f.get("location") || ""));
@@ -2114,10 +2164,14 @@ let searchPagination = null;
 async function loadMoreOffers() {
   if (!searchPagination?.hasMore) return;
   const next = searchPagination.page + 1;
+  const request = searchRequest;
+  const root = $("searchResults");
+  const key = searchStateKey();
   const data = await api("/api/agency/searches", {
     method: "POST",
-    body: { ...searchRequest, page: next },
+    body: { ...request, page: next },
   });
+  if (!root?.isConnected || request !== searchRequest || key !== searchStateKey()) return;
   const seen = new Set(offers.map((o) => o.quoteId));
   for (const offer of data.results || [])
     if (!seen.has(offer.quoteId)) {
@@ -2125,10 +2179,12 @@ async function loadMoreOffers() {
       seen.add(offer.quoteId);
     }
   searchPagination = data.pagination || null;
-  renderOffers("");
+  renderOffers(searchRequest.location);
 }
 
 function renderOffers(initial = "") {
+  const key = searchStateKey();
+  const saved = readSearchState(key).filters || {};
   const root = $("searchResults");
   root.replaceChildren();
   const filters = el("div", { cls: "card filters" }),
@@ -2137,7 +2193,7 @@ function renderOffers(initial = "") {
     "Otel / lokasyon",
     "location",
     "search",
-    initial,
+    saved.location ?? initial,
     "filter-location",
   );
   controls.append(location);
@@ -2297,8 +2353,19 @@ if (searchPagination?.hasMore)
       );
     }
   }
-  for (const inp of controls.querySelectorAll("input,select"))
-    inp.addEventListener("input", paint);
+  const filterInputs = { location: location.querySelector("input"), sort, category, board, maxPrice };
+  for (const [name, input] of Object.entries(filterInputs)) {
+    if (!input) continue;
+    if (saved[name] !== undefined &&
+        (input.tagName !== "SELECT" || [...input.options].some(option => option.value === saved[name]))) {
+      input.value = saved[name];
+    }
+    input.addEventListener("input", () => {
+      saved[name] = input.value;
+      saveSearchState(key, { filters: saved });
+      paint();
+    });
+  }
   paint();
 }
 function policy(x) {

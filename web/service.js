@@ -55,7 +55,16 @@ export function errText(e) {
       "İşlem başarısız: " + String(e.code || "Bilinmeyen hata")) + detail
   );
 }
+export function searchStateKey() {
+  return session.user?.id ? "b4b:hotel-search:" + session.user.id : null;
+}
 export function resetSession() {
+  const key = searchStateKey();
+  try {
+    if (key) sessionStorage.removeItem(key);
+  } catch {
+    // Browsers can disable storage.
+  }
   session.user = null;
 }
 export async function api(
