@@ -2,7 +2,18 @@ import type { Db } from "./store";
 import { randomUUID } from "node:crypto";
 import { runPlatformAgent } from "./agents/runner";
 import type { PlatformAgentId } from "./agents/registry";
+import { runCareAgent } from "./agents/4care";
+import type { RunResult } from "./runtime";
 import { pool } from "../db";
+
+const istanbul = (now: Date) => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Istanbul", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(now);
+  const get = (name: string) => parts.find(p => p.type === name)?.value ?? "";
+  return { day: `${get("year")}-${get("month")}-${get("day")}`, clock: `${get("hour")}:${get("minute")}` };
+};
 
 /** Defense in depth: prevent known DMC names and sensitive pricing terms entering prompts. */
 export function redactInboundPrompt(value: string, dmcNames: string[]): string {
@@ -16,6 +27,25 @@ export function redactInboundPrompt(value: string, dmcNames: string[]): string {
 export const MAIL_AGENTS: Record<string, PlatformAgentId> = {
   reservations: "reservations", accounting: "accounting", contracts: "contracts", support: "support"
 };
+
+export const CARE_BRIEF_PROMPT =
+  "Bugünün CRM özetini hazırla: risk altındaki hesaplar, durmuş fırsatlar, geciken hatırlatmalar ve SLA'ya yakın destek kayıtları.";
+
+/** Queues one 4CARE daily brief per eligible DMC per Istanbul day. The day lives in the job kind, and
+ *  ai_jobs(kind, ref_id) is unique, so a second sweep inserts nothing. A switched-off platform agent
+ *  queues nothing at all. Both checks run before any model call (S1-219). */
+export async function queueCareDailyBriefs(db: Db, now = new Date()): Promise<number> {
+  const { day, clock } = istanbul(now);
+  if (clock < "06:00") return 0;
+  const agent = (await db.query("SELECT enabled FROM ai_agents WHERE id='4care'")).rows[0];
+  if (!agent || agent.enabled !== true) return 0;
+  const r = await db.query(`INSERT INTO ai_jobs(agent_id,kind,ref_id)
+    SELECT '4care',$1,a.id FROM agencies a
+    JOIN package_modules pm ON pm.package_id=a.package_id AND pm.module='agent' AND pm.enabled
+    WHERE a.type='master'
+    ON CONFLICT(kind,ref_id) DO NOTHING RETURNING id`, [`care_brief:${day}`]);
+  return r.rows.length;
+}
 
 /** Queues platform mail only. A duplicate webhook never creates a duplicate job. */
 export async function queuePlatformInbox(db: Db, inboxId: string): Promise<boolean> {
@@ -84,18 +114,24 @@ export async function processNextAiJob(db: Db, execute: typeof runPlatformAgent 
   },60000);
   heartbeat.unref();
   try{
-    const email=(await db.query(`SELECT id,subject,from_address,to_address,text_body
-      FROM email_inbox WHERE id=$1 AND tenant_id IS NULL`,[claimed.ref_id])).rows[0];
-    if(!email)throw new Error("INBOX_NOT_FOUND");
-    const attachments=(await db.query(`SELECT filename,content_type,size_bytes FROM inbound_attachments
-      WHERE inbox_id=$1 ORDER BY id`,[claimed.ref_id])).rows;
-    // Never pass attachment contents, storage references, or DMC-private messages to the model.
-    const names=(await db.query("SELECT name FROM agencies WHERE type='master'")).rows.map(r=>String(r.name));
-    const prompt=redactInboundPrompt(JSON.stringify({email:{id:email.id,from:email.from_address,to:email.to_address,
-      subject:email.subject,text:email.text_body},attachments:attachments.map(a=>({
-        name:a.filename,type:a.content_type,size:a.size_bytes
-      }))}),names);
-    const result=await execute(db,claimed.agent_id as PlatformAgentId,{trigger:"inbound_email",prompt});
+    let result: RunResult;
+    if(String(claimed.kind).startsWith("care_brief:")){
+      // Daily briefs carry the DMC id in ref_id; the tenant is server-side, never model-supplied.
+      result=await runCareAgent(db,claimed.ref_id as string,{trigger:"daily_brief",prompt:CARE_BRIEF_PROMPT});
+    }else{
+      const email=(await db.query(`SELECT id,subject,from_address,to_address,text_body
+        FROM email_inbox WHERE id=$1 AND tenant_id IS NULL`,[claimed.ref_id])).rows[0];
+      if(!email)throw new Error("INBOX_NOT_FOUND");
+      const attachments=(await db.query(`SELECT filename,content_type,size_bytes FROM inbound_attachments
+        WHERE inbox_id=$1 ORDER BY id`,[claimed.ref_id])).rows;
+      // Never pass attachment contents, storage references, or DMC-private messages to the model.
+      const names=(await db.query("SELECT name FROM agencies WHERE type='master'")).rows.map(r=>String(r.name));
+      const prompt=redactInboundPrompt(JSON.stringify({email:{id:email.id,from:email.from_address,to:email.to_address,
+        subject:email.subject,text:email.text_body},attachments:attachments.map(a=>({
+          name:a.filename,type:a.content_type,size:a.size_bytes
+        }))}),names);
+      result=await execute(db,claimed.agent_id as PlatformAgentId,{trigger:"inbound_email",prompt});
+    }
     if(!leaseHealthy)throw new Error("AI_JOB_LEASE_LOST");
     if(result.status==="disabled"){
       // The agent was switched off between claim and run: give the attempt back and wait.
@@ -128,6 +164,16 @@ async function finishFailed(db: Db, claimed: { id: string; attempts: number }, t
   }
   await db.query(`UPDATE ai_jobs SET state='failed',run_id=COALESCE($4,run_id),last_error=$3,lease_token=NULL,lease_expires_at=NULL
     WHERE id=$1 AND lease_token=$2`,[claimed.id,token,error.slice(0,500),runId]);
+}
+
+let careTimer: NodeJS.Timeout|null=null;
+/** Sweeps for due 4CARE daily briefs. The queue itself is idempotent per DMC per day. */
+export function startCareBriefWorker(intervalMs=15*60*1000){
+  if(careTimer||process.env.AI_WORKER==="off")return;
+  const tick=()=>{ void queueCareDailyBriefs(pool).catch(e=>console.error("4CARE brief scheduler",e)); };
+  tick();
+  careTimer=setInterval(tick,intervalMs);
+  careTimer.unref();
 }
 
 let timer: NodeJS.Timeout|null=null;

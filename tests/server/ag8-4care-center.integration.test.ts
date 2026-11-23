@@ -66,8 +66,10 @@ before(async () => {
        ($1,$4,'master',NULL,$6),($2,$5,'sub',$1,$6),($3,$7,'master',NULL,$8)`,
     [dmc, sub, dmcNoModule, `Care center DMC ${tag}`, `Care center sub ${tag}`,
       pkg, `Care center bare DMC ${tag}`, barePkg]);
-  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,$2,'master',NULL)",
-    [otherDmc, `Care center other ${tag}`]);
+  // A second package DMC: K4 needs a tenant that the package gate lets through, so the run is
+  // attributable to the caller and not to the first DMC in the table.
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id,package_id) VALUES($1,$2,'master',NULL,$3)",
+    [otherDmc, `Care center other ${tag}`, pkg]);
 
   adminToken = await addUser("system_admin", null);
   dmcToken = await addUser("master_agency", dmc);
@@ -85,7 +87,17 @@ before(async () => {
 
 after(async () => {
   if (skip) return;
-  if (createdRuns.length) await pool.query("DELETE FROM ai_runs WHERE id = ANY($1)", [createdRuns]);
+  if (createdRuns.length) {
+    // ai_audit is append-only by trigger, so the trigger is paused only to drop this suite's rows.
+    await pool.query("ALTER TABLE ai_audit DISABLE TRIGGER ai_audit_no_change");
+    try {
+      await pool.query("DELETE FROM ai_audit WHERE run_id = ANY($1)", [createdRuns]);
+    } finally {
+      await pool.query("ALTER TABLE ai_audit ENABLE TRIGGER ai_audit_no_change");
+    }
+    await pool.query("DELETE FROM approval_queue WHERE run_id = ANY($1)", [createdRuns]);
+    await pool.query("DELETE FROM ai_runs WHERE id = ANY($1)", [createdRuns]);
+  }
   await pool.query("DELETE FROM ai_jobs WHERE agent_id='4care' AND ref_id = ANY($1)",
     [[dmc, dmcNoModule, sub, otherDmc]]);
   if (carePrev) {

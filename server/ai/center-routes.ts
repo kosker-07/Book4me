@@ -4,6 +4,8 @@ import { audit, authenticate, type AuthedRequest } from "../http";
 import { decideApproval } from "./approvals";
 import { UUID_RE } from "../validation";
 import { aiConfig } from "./model";
+import { careCardState, runCareAgent } from "./agents/4care";
+import { DMC_AGENTS } from "./agents/registry";
 
 export const aiCenterRouter = Router();
 aiCenterRouter.use("/api/ai", authenticate, (req: AuthedRequest, res, next) => {
@@ -28,6 +30,7 @@ const fields = (value: unknown): value is Record<string, unknown> =>
 
 aiCenterRouter.get("/api/ai/agents", wrap(async (_req: AuthedRequest, res: any) => {
   const { rows } = await pool.query(`SELECT a.id, a.name, a.function_name, a.enabled, a.model,
+    CASE WHEN a.enabled THEN 'on' ELSE 'off' END AS state,
     a.daily_token_budget, COALESCE(t.used,0)::bigint AS tokens_today,
     latest.id AS last_run_id, latest.status AS last_run_status, latest.started_at AS last_run_at
     FROM ai_agents a LEFT JOIN LATERAL
@@ -183,4 +186,50 @@ aiCenterRouter.put("/api/ai/budget", ownerOnly, wrap(async (req: AuthedRequest, 
      RETURNING ai_daily_token_ceiling, ai_daily_eur_cap`, params)).rows[0] ?? {};
   await audit(pool, req.auth!.sub, null, "update", "ai_budget", "platform", { before: budgetView(before), after: budgetView(after) });
   res.json(budgetView(after));
+}));
+
+// ---------------------------------------------------------------------------------------------
+// DMC-scoped AI cards (S1.21 §7). A DMC sees only the agents its operator-granted package carries;
+// the operator's fields (model, token budget, spend) never appear here. A sub-agency always sees the
+// upgrade lock. The run route takes the tenant from the session, never from the body (S1-176).
+// ---------------------------------------------------------------------------------------------
+export const agencyAiRouter = Router();
+agencyAiRouter.use("/api/agency/ai", authenticate, (req: AuthedRequest, res, next) => {
+  if (req.auth?.role !== "master_agency" && req.auth?.role !== "sub_agency")
+    return res.status(404).json({ error: "NOT_FOUND" });
+  next();
+});
+
+agencyAiRouter.get("/api/agency/ai/agents", wrap(async (req: AuthedRequest, res: any) => {
+  if (!req.auth?.agencyId) return res.status(404).json({ error: "NOT_FOUND" });
+  const items = [];
+  for (const definition of DMC_AGENTS) {
+    const row = (await pool.query("SELECT name FROM ai_agents WHERE id=$1", [definition.id])).rows[0];
+    items.push({
+      id: definition.id,
+      name: row?.name ?? definition.name,
+      state: await careCardState(pool, req.auth.agencyId),
+    });
+  }
+  res.json({ items });
+}));
+
+const RUN_BODY_KEYS = ["prompt", "trigger"];
+agencyAiRouter.post("/api/agency/ai/agents/:id/run", wrap(async (req: AuthedRequest, res: any) => {
+  const id = String(req.params.id);
+  if (req.auth?.role !== "master_agency" || !DMC_AGENTS.some(a => a.id === id)) return res.status(404).json({ error: "NOT_FOUND" });
+  const agencyId = req.auth.agencyId;
+  if (!agencyId) return res.status(404).json({ error: "NOT_FOUND" });
+  const b = req.body;
+  // tenantId in the body is a cross-tenant attempt, never a selector: reject it before the card check.
+  if (!fields(b) || Object.keys(b).some(k => !RUN_BODY_KEYS.includes(k))
+      || (b.prompt !== undefined && (typeof b.prompt !== "string" || b.prompt.length < 1 || b.prompt.length > 2000)))
+    return res.status(400).json({ error: "INVALID_INPUT" });
+  // A locked, off or package-missing card is indistinguishable from a missing agent.
+  if (await careCardState(pool, agencyId) !== "on") return res.status(404).json({ error: "NOT_FOUND" });
+  const result = await runCareAgent(pool, agencyId, {
+    trigger: typeof b.trigger === "string" ? b.trigger : "manual",
+    prompt: b.prompt ?? "Bugünün CRM özetini hazırla.",
+  });
+  res.json({ runId: result.runId, status: result.status, text: result.text });
 }));
