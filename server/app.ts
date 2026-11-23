@@ -33,8 +33,10 @@ import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
 import { onboardingRouter } from "./onboarding-routes";
 import { currentHotelbedsClient, hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
+import { setDefaultSupplierCallSink } from "./suppliers/hotelbeds/client";
 import { HOTELBEDS_SEARCH_TIMEOUT_MS, searchHotelbedsOffers, type SupplierOfferView } from "./suppliers/hotelbeds/search";
-import { readSupplierCallReport } from "./suppliers/call-log";
+import { createSupplierCallSink, readSupplierCallReport } from "./suppliers/call-log";
+import { supplierCredentialRouter } from "./suppliers/credential-routes";
 import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
@@ -49,6 +51,8 @@ import { supportRouter, trackSupportRequest } from "./support-mode";
 import { INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
 registerPlatformApprovalHandlers();
+// S4-010b: every Hotelbeds client without an explicit sink writes the supplier call log.
+setDefaultSupplierCallSink(createSupplierCallSink(pool));
 const app = express();
 app.disable("x-powered-by");
 // Reverse-proxy trust is explicit (B4B-02): by default X-Forwarded-For is ignored and req.ip is the TCP peer.
@@ -210,6 +214,7 @@ app.use(ownerAssistantRouter);
 app.use(onboardingRouter);
 app.use(hotelbedsSmokeRouter);
 app.use(hotelbedsTestBookingRouter);
+app.use(supplierCredentialRouter);
 app.use(languageRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
