@@ -34,13 +34,15 @@ function deepseekFetch(calls: Call[] = []) {
   }) as unknown as typeof fetch;
 }
 
-function memoryStore(): RunStore & { statuses: Array<{ status: string; error?: string }> } {
+function memoryStore(): RunStore & { statuses: Array<{ status: string; error?: string }>; usageModels: Array<string | undefined> } {
   const statuses: Array<{ status: string; error?: string }> = [];
+  const usageModels: Array<string | undefined> = [];
   return {
     statuses,
+    usageModels,
     tokensUsedToday: async () => 0,
     startRun: async () => "11111111-1111-4111-8111-111111111111",
-    addUsage: async () => {},
+    addUsage: async (_id, _input, _output, model) => { usageModels.push(model); },
     finishRun: async (_id, status, error) => { statuses.push({ status, error }); },
     audit: async () => {},
     enqueueApproval: async () => "22222222-2222-4222-8222-222222222222",
@@ -69,6 +71,20 @@ test("AIC-1: with only DEEPSEEK_API_KEY set the owner chat answers and the reque
   assert.equal(result.status, "done");
   assert.match(result.text, /Buradayım/);
   assert.deepEqual(store.statuses, [{ status: "done", error: undefined }]);
+  assert.deepEqual(store.usageModels, ["deepseek-chat"], "the run row records the model really used");
+});
+
+test("AIC-4: a provider rejection reports its real reason instead of silence", async () => {
+  const store = memoryStore();
+  const always400 = (async () => new Response("bad model", { status: 400 })) as unknown as typeof fetch;
+  const result = await runAgent(
+    { store, model: createModelClient({ DEEPSEEK_API_KEY: DEEPSEEK_KEY }, always400) },
+    ownerAgent("claude-sonnet-5-5"),
+    { tenantId: null, trigger: "owner_question", prompt: "Merhaba" },
+  );
+  assert.equal(result.status, "failed");
+  assert.equal(result.error, "AI_PROVIDER_400");
+  assert.deepEqual(store.statuses, [{ status: "failed", error: "AI_PROVIDER_400" }]);
 });
 
 test("AIC-2: a key with surrounding whitespace or a trailing newline still configures the provider", async () => {
