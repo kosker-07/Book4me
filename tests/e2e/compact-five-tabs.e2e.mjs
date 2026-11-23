@@ -7,6 +7,12 @@ const browser = await chromium.launch();
 try {
  for (const width of [1440, 390]) {
   const page = await browser.newPage({viewport:{width,height:844}});
+  // These assertions use Turkish UI copy. Keep the test independent of the account preference.
+  await page.route("**/api/me", async route => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    return route.fulfill({ response, json: { ...await response.json(), language: "tr" } });
+  });
   const errors=[];
   page.on("pageerror",e=>errors.push(e.stack || e.message));
   await page.goto(base+"/app/");

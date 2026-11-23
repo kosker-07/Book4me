@@ -11,13 +11,20 @@ const copy = {
   ru: ['Найти отели', 'Даты заезда и выезда', 'Следующий месяц'],
 };
 
+const productCopy = {
+  en: ['Packages', 'Transfers', 'Tours', 'Flights', 'Flight search', 'One way'],
+  tr: ['Paketler', 'Transfer', 'Turlar', 'Uçuşlar', 'Uçuş arama', 'Tek yön'],
+  ar: ['الباقات', 'النقل', 'الجولات', 'الرحلات الجوية', 'البحث عن الرحلات الجوية', 'ذهاب فقط'],
+  ru: ['Пакеты', 'Трансферы', 'Туры', 'Авиарейсы', 'Поиск авиарейсов', 'В одну сторону'],
+};
+
 let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
 for (const [language, [submit, calendarName, nextMonth]] of Object.entries(copy)) {
   for (const width of [390, 1440]) {
-    test(`agency hotel search in ${language} at ${width}px`, async () => {
+    test(`agency search controls and product tabs in ${language} at ${width}px`, async () => {
       const page = await browser.newPage({ locale: 'en', viewport: { width, height: 900 } });
       try {
         await page.route(origin + '/**', async (route) => {
@@ -57,6 +64,21 @@ for (const [language, [submit, calendarName, nextMonth]] of Object.entries(copy)
         const bounds = await calendar.boundingBox();
         assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1,
           'calendar should fit within the viewport');
+        await form.getByTestId('search-dates').press('Escape');
+        const [packages, transfers, tours, flights, flightSearch, oneWay] = productCopy[language];
+        for (const name of [packages, transfers, tours, flights]) {
+          const tab = page.getByRole('tab', { name, exact: true });
+          await tab.click({ timeout: 3000 });
+          assert.equal(await tab.getAttribute('aria-selected'), 'true');
+          const panel = page.getByRole('tabpanel', { name, exact: true });
+          assert.equal(await panel.isVisible(), true);
+          assert.equal(await tab.getAttribute('aria-controls'), await panel.getAttribute('id'));
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth
+            <= document.documentElement.clientWidth + 1), name + ' should fit within the viewport');
+        }
+        const flightForm = page.getByRole('form', { name: flightSearch, exact: true });
+        await flightForm.getByRole('radio', { name: oneWay, exact: true }).check();
+        assert.equal(await flightForm.locator('[name="flights-return"]').isDisabled(), true);
       } finally {
         await page.close();
       }
