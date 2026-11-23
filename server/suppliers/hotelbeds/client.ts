@@ -100,6 +100,23 @@ export interface CallLog {
   outcome: CallOutcome;
 }
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+export type CallSink = (entry: CallLog) => void | Promise<void>;
+
+// S4-010b: the process-wide sink that server/app.ts installs at startup, so a client built without an
+// explicit onCall still writes the supplier call log.
+let defaultCallSink: CallSink | null = null;
+export const setDefaultSupplierCallSink = (sink: CallSink | null): void => { defaultCallSink = sink; };
+
+/** The call log must never break a supplier call: a failing sink is swallowed here. */
+const emitCall = (sink: CallSink | null | undefined, entry: CallLog) => {
+  if (!sink) return;
+  try {
+    const result = sink(entry);
+    if (result && typeof (result as Promise<void>).catch === "function") (result as Promise<void>).catch(() => {});
+  } catch {
+    // Fire-and-forget, by design.
+  }
+};
 
 export interface ClientOptions {
   apiKey: string;
@@ -107,7 +124,7 @@ export interface ClientOptions {
   fetch?: FetchLike;
   now?: () => number;
   baseUrl?: string;
-  onCall?: (entry: CallLog) => void;
+  onCall?: CallSink;
 }
 
 // S4-024: search 3 s, CheckRate 10 s, booking 60 s, cancel 30 s.
@@ -171,14 +188,14 @@ export function createHotelbedsClient(options: ClientOptions) {
       });
     } catch (err) {
       // S4-019: a transport timeout reaches the call log as its own outcome, so the report can count it.
-      options.onCall?.({
+      emitCall(options.onCall ?? defaultCallSink, {
         supplier: "hotelbeds", operation, method, path, status: null,
         durationMs: Date.now() - startedAt, outcome: timedOut(err) ? "timeout" : "error",
       });
       const failure = transportFailure(err);
       throw new HotelbedsError(failure.code, operation, failure.message);
     }
-    options.onCall?.({
+    emitCall(options.onCall ?? defaultCallSink, {
       supplier: "hotelbeds", operation, method, path, status: res.status,
       durationMs: Date.now() - startedAt, outcome: res.ok ? "ok" : "error",
     });
