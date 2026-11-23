@@ -90,6 +90,14 @@ for (const [language, [contractTitle, signButton]] of Object.entries(contractCop
       }, async (page) => {
         assert.equal(await page.getByTestId('dmc-sub-table').count(), 1);
         assert.equal(await page.getByTestId('dmc-approvals').count(), 1);
+        if (language === 'ar') {
+          for (const testId of ['dmc-sub-table', 'dmc-approvals']) {
+            const headers = page.getByTestId(testId).locator('th');
+            const first = await headers.first().boundingBox();
+            const second = await headers.nth(1).boundingBox();
+            assert.ok(first && second && first.x > second.x, testId + ' columns should run right to left');
+          }
+        }
         const panel = page.locator('main');
         const fieldCopy = await panel.locator('input').evaluateAll((inputs) =>
           inputs.flatMap((input) => [input.placeholder, input.getAttribute('aria-label')]).join('\n'));
