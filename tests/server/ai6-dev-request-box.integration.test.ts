@@ -57,14 +57,16 @@ beforeEach(async () => {
   await db.query("TRUNCATE ai_dev_requests, ai_dev_request_events, ai_runs, ai_audit, approval_queue, agencies, users CASCADE");
   agencyA = randomUUID();
   agencyB = randomUUID();
+  const subAgency = randomUUID();
   const adminId = randomUUID(), boId = randomUUID(), dmcAId = randomUUID(), dmcBId = randomUUID(), subAId = randomUUID();
-  await db.query("INSERT INTO agencies(id,name,type) VALUES($1,'DMC A','master'),($2,'DMC B','master')", [agencyA, agencyB]);
+  await db.query("INSERT INTO agencies(id,name,type) VALUES($1,'DMC A','master'),($2,'DMC B','master'),($3,'A sub','sub')", [agencyA, agencyB, subAgency]);
+  await db.query("UPDATE agencies SET parent_agency_id=$1 WHERE id=$2", [agencyA, subAgency]);
   for (const [id, role, agency] of [
     [adminId, "system_admin", null],
     [boId, "back_office", null],
     [dmcAId, "master_agency", agencyA],
     [dmcBId, "master_agency", agencyB],
-    [subAId, "sub_agency", agencyA],
+    [subAId, "sub_agency", subAgency],
   ] as [string, string, string | null][]) {
     await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x',$3,$4)", [id, id + "@test.local", role, agency]);
   }
@@ -74,7 +76,7 @@ beforeEach(async () => {
   bo = token(boId, "back_office", null);
   dmcA = token(dmcAId, "master_agency", agencyA);
   dmcB = token(dmcBId, "master_agency", agencyB);
-  subA = token(subAId, "sub_agency", agencyA);
+  subA = token(subAId, "sub_agency", subAgency);
 });
 
 test("S1-177a: assistant opens a development request and performs no action", { skip }, async () => {
@@ -108,7 +110,8 @@ test("S1-177b: a request is tenant-isolated; another DMC sees nothing (404)", { 
   assert.equal((await req("/api/ai/dev-requests", dmcB)).body.items.length, 0);
   assert.equal((await req("/api/ai/dev-requests/" + created.body.id, dmcB)).status, 404);
   // Sub-agency belongs to the same DMC: it sees the parent tenant's requests.
-  assert.equal((await req("/api/ai/dev-requests/" + created.body.id, subA)).status, 200);
+  const subResp = await req("/api/ai/dev-requests/" + created.body.id, subA);
+  assert.equal(subResp.status, 200, JSON.stringify(subResp.body));
 });
 
 test("S1-177c: only the operator decides; DMC and the requester cannot", { skip }, async () => {
