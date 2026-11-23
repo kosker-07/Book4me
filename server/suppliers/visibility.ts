@@ -1,5 +1,5 @@
 // Supplier product visibility (HB-GRANT #527). A supplier product is sold by the platform, so the
-// operator opens it through the marketplace distribution rules (migration 125): a rule row with
+// operator opens it through the marketplace distribution rules (migration 126): a rule row with
 // supplier set and no seller agency. Precedence is the stage-1 one: deny beats allow, a row with
 // buyer_agency_id NULL applies to every buyer, and a granted DMC covers its sub-agencies.
 import type { PoolClient } from "pg";
