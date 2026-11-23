@@ -22,6 +22,9 @@ try {
   browser = await chromium.launch();
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
+  const queries = [];
+  const bookings = [];
+  let includeOffers = false;
   let userId = "search-user-1";
   const profile = () => ({ userId, id: userId, role: "sub_agency", agencyId: "agency-1" });
   await page.route("**/api/**", route => {
@@ -32,8 +35,24 @@ try {
         return route.fulfill({ json: { user: profile() } });
       case "/api/me":
         return route.fulfill({ json: profile() });
-      case "/api/agency/searches":
-        return route.fulfill({ json: { results: [] } });
+      case "/api/agency/searches": {
+        const query = route.request().postDataJSON();
+        queries.push(query);
+        const offer = {
+          quoteId: "quote-" + queries.length,
+          hotel: { name: "Fixture Hotel", location: "Antalya" },
+          room: { name: "Standard" },
+          checkIn: query.checkIn,
+          checkOut: query.checkOut,
+          rooms: query.rooms,
+          total: 100,
+          currency: "EUR",
+        };
+        return route.fulfill({ json: { results: includeOffers ? [offer] : [] } });
+      }
+      case "/api/agency/bookings":
+        bookings.push(route.request().postDataJSON());
+        return route.fulfill({ status: 409, json: { error: "QUOTE_EXPIRED" } });
       default:
         return route.fulfill({ json: {} });
     }
@@ -75,6 +94,39 @@ try {
   await page.getByTestId("login-submit").click();
   await expect(location).toHaveValue("");
   console.log("ok - UI-5a search form, filters and sort are scoped to the user and cleared on logout");
+
+  includeOffers = true;
+  await page.clock.install();
+  await location.fill("Antalya");
+  await page.getByTestId("search-submit").click();
+  const book = page.getByTestId("book-button");
+  const warning = page.getByTestId("search-stale");
+  await expect(book).toBeEnabled();
+  const originalQuery = queries.at(-1);
+  await book.click();
+  await expect(warning).toBeHidden();
+  await page.clock.fastForward(15 * 60 * 1000);
+  await expect(warning).toBeVisible();
+  await expect(page.getByTestId("booking-submit")).toBeDisabled();
+  await page.getByTestId("booking-submit").evaluate(button => {
+    button.form.dispatchEvent(new Event("submit", { cancelable: true }));
+  });
+  await page.getByTestId("search-again").click();
+  await expect(book).toBeEnabled();
+  expect(bookings).toHaveLength(0);
+  expect(queries.at(-1)).toEqual(originalQuery);
+
+  await book.click();
+  await page.getByTestId("booking-submit").evaluate(button => {
+    button.form.dispatchEvent(new Event("submit", { cancelable: true }));
+  });
+  await expect(warning).toBeVisible();
+  expect(bookings.map(booking => booking.quoteId)).toEqual(["quote-" + queries.length]);
+  await page.getByTestId("search-again").click();
+  await expect(book).toBeEnabled();
+  await expect(page.getByTestId("booking-submit")).toHaveCount(0);
+  expect(queries.at(-1)).toEqual(originalQuery);
+  console.log("ok - UI-5b expired quotes require repeating the same search and manual offer selection");
 } finally {
   await browser?.close();
   server.close();

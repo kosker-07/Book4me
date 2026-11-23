@@ -66,7 +66,11 @@ const card = (title, content) =>
 const wrap = (...children) => el("div", {}, children);
 const show = (id, yes) => $(id).classList.toggle("hidden", !yes);
 const view = () => $("view");
-const clear = () => view().replaceChildren();
+let searchExpiryTimer;
+const clear = () => {
+  clearTimeout(searchExpiryTimer);
+  view().replaceChildren();
+};
 const message = (s) => {
   const t = $("toast");
   t.textContent = s;
@@ -2090,7 +2094,7 @@ function search() {
       );
     if (nats.length !== 1 || !/^[A-Z]{2}$/.test(nats[0]))
       return message("Ailenin tamamı için iki harfli tek milliyet kodu girin.");
-    searchRequest = {
+    const request = {
       checkIn,
       checkOut,
       rooms: searchRooms.length,
@@ -2112,26 +2116,7 @@ function search() {
         ? { supplier_test: "hotelbeds" }
         : {}),
     };
-    const result = $("searchResults");
-    result.replaceChildren(
-      node("div", "Gerçek müsaitlik sorgulanıyor…", "card"),
-    );
-    submit.disabled = true;
-    try {
-      const data = await api("/api/agency/searches", {
-        method: "POST",
-        body: searchRequest,
-      });
-      if (!form.isConnected || key !== searchStateKey()) return;
-      offers = Array.isArray(data.results) ? data.results : [];
-      searchPagination = data.pagination || null;
-      renderOffers(String(f.get("location") || ""));
-    } catch (err) {
-      result.replaceChildren(node("div", "Arama başarısız.", "card"));
-      fail(err);
-    } finally {
-      submit.disabled = false;
-    }
+    await runHotelSearch(request);
   };
   view().append(
     productTabs(
@@ -2160,9 +2145,68 @@ function renderNats(root) {
   root.append(grid);
 }
 
+// UI spec §3 caps quote use at 15 minutes. The API handles supplier expiry.
+const SEARCH_PRICE_VALIDITY_MS = 15 * 60 * 1000;
+let searchedAt = 0;
+let searchQuotesRejected = false;
 let searchPagination = null;
+
+async function runHotelSearch(request) {
+  const root = $("searchResults");
+  const submit = $("searchForm")?.querySelector('[data-testid="search-submit"]');
+  if (!root || !submit || submit.disabled) return;
+  const key = searchStateKey();
+  clearTimeout(searchExpiryTimer);
+  searchRequest = request;
+  root.replaceChildren(node("div", "Gerçek müsaitlik sorgulanıyor…", "card"));
+  submit.disabled = true;
+  try {
+    const data = await api("/api/agency/searches", { method: "POST", body: request });
+    if (!root.isConnected || key !== searchStateKey()) return;
+    searchedAt = Date.now();
+    searchQuotesRejected = false;
+    saveSearchState(key, { searchedAt });
+    offers = Array.isArray(data.results) ? data.results : [];
+    searchPagination = data.pagination || null;
+    renderOffers(request.location);
+  } catch (err) {
+    if (!root.isConnected || key !== searchStateKey()) return;
+    root.replaceChildren(node("div", "Arama başarısız.", "card"));
+    fail(err);
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+function searchPricesStale() {
+  return searchQuotesRejected || Date.now() - searchedAt >= SEARCH_PRICE_VALIDITY_MS;
+}
+
+function showSearchExpiry(container, request, controls) {
+  const warning = el("div", {
+    cls: "card hidden",
+    role: "status",
+    testid: "search-stale",
+  }, [
+    node("p", t("search.pricesChanged")),
+    btn(t("search.again"), async () => {
+      if (!$("searchResults")) await go("search");
+      await runHotelSearch(request);
+    }, false, "search-again"),
+  ]);
+  container.prepend(warning);
+  const markStale = () => {
+    warning.classList.remove("hidden");
+    controls().forEach(button => { button.disabled = true; });
+  };
+  clearTimeout(searchExpiryTimer);
+  if (searchPricesStale()) markStale();
+  else searchExpiryTimer = setTimeout(markStale, searchedAt + SEARCH_PRICE_VALIDITY_MS - Date.now());
+  return markStale;
+}
+
 async function loadMoreOffers() {
-  if (!searchPagination?.hasMore) return;
+  if (!searchPagination?.hasMore || searchPricesStale()) return;
   const next = searchPagination.page + 1;
   const request = searchRequest;
   const root = $("searchResults");
@@ -2171,7 +2215,8 @@ async function loadMoreOffers() {
     method: "POST",
     body: { ...request, page: next },
   });
-  if (!root?.isConnected || request !== searchRequest || key !== searchStateKey()) return;
+  if (!root?.isConnected || request !== searchRequest ||
+      key !== searchStateKey() || searchPricesStale()) return;
   const seen = new Set(offers.map((o) => o.quoteId));
   for (const offer of data.results || [])
     if (!seen.has(offer.quoteId)) {
@@ -2341,10 +2386,9 @@ if (searchPagination?.hasMore)
         false,
         "result-detail",
       );
-      price.append(
-        detail,
-        btn("Rezervasyon", () => bookingForm(o), true, "book-button"),
-      );
+      const book = btn("Rezervasyon", () => bookingForm(o), true, "book-button");
+      book.disabled = searchPricesStale();
+      price.append(detail, book);
       list.append(
         el("article", { cls: "card offer result", testid: "result-card" }, [
           details,
@@ -2367,6 +2411,11 @@ if (searchPagination?.hasMore)
     });
   }
   paint();
+  if (offers.length || searchPagination?.hasMore) {
+    showSearchExpiry(root, searchRequest, () =>
+      root.querySelectorAll('[data-testid="book-button"], [data-testid="search-load-more"]'),
+    );
+  }
 }
 function policy(x) {
   return typeof x === "string"
@@ -2405,9 +2454,11 @@ function offerDetail(o) {
     btn("Rezervasyona geç", () => bookingForm(o), true, "book-button"),
     btn("Aramaya dön", () => go("search")),
   );
+  showSearchExpiry(box, searchRequest, () => box.querySelectorAll('[data-testid="book-button"]'));
   view().append(card("Teklif ayrıntıları", box));
 }
 function bookingForm(o) {
+  if (searchPricesStale()) return;
   quote = o;
   bookingKey = crypto.randomUUID();
   clear();
@@ -2473,8 +2524,15 @@ function bookingForm(o) {
     note,
     el("div", { cls: "actions" }, [submit, draft]),
   );
+  const markStale = showSearchExpiry(form, searchRequest, () => [submit, draft]);
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (searchPricesStale()) {
+      markStale();
+      delete form.dataset.draft;
+      return;
+    }
+    if (submit.disabled) return;
     const f = new FormData(form),
       lead = {
         firstName: f.get("firstName"),
@@ -2517,15 +2575,22 @@ function bookingForm(o) {
       bookingKey = null;
       go("bookings");
     } catch (err) {
+      if (err.code === "QUOTE_EXPIRED" || err.code === "INVALID_QUOTE") {
+        if (form.isConnected) {
+          searchQuotesRejected = true;
+          markStale();
+        }
+        return;
+      }
       fail(err);
       if (
-        ["PRICE_CHANGED", "ALLOTMENT_UNAVAILABLE", "QUOTE_EXPIRED"].includes(
+        ["PRICE_CHANGED", "ALLOTMENT_UNAVAILABLE"].includes(
           err.code,
         )
       )
         message("Fiyat veya kontenjan değişti. Lütfen yeniden arama yapın.");
     } finally {
-      submit.disabled = false;
+      submit.disabled = searchPricesStale();
       delete form.dataset.draft;
     }
   };
