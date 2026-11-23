@@ -241,6 +241,38 @@ test("AGDEL1 adım 3: sahip onayı ana DMC ile tüm alt hesapları birlikte kapa
   ok(!B.auth.login("birlikte1@birlikte.example", "book4me").ok, "kapalı alt hesap kullanıcısı giriş yapabildi");
   eq(B.db.all("bookings").length, nb, "silme rezervasyon kaydı sildi");
 });
+test("AGDEL1 adım 4: talep denetim kaydına kim/ne zaman/gerekçe yazılır; sahibe panel ve e-posta bildirimi gider", () => {
+  const B = load(), owner = B.db.find("users", u => u.email == "admin@book4me-ai.com");
+  B.auth.start(owner);
+  const d = B.parties.newDMC("Bildirim Turizm", "info@bildirim.example").d;
+  const r = B.parties.reqDel("s", d.id, "sözleşme bitti"); ok(r.ok, r.msg);
+  const au = B.parties.delAudit("s:" + d.id);
+  eq(au.length, 1, "tek talep denetim kaydı yok"); eq(au[0].action, "agency.delete.requested");
+  eq(au[0].who, owner.name); ok(au[0].at, "zaman yok"); eq(au[0].tid, "P");
+  ok(/sözleşme bitti/.test(au[0].detail), "gerekçe denetim kaydında yok"); ok(/Bildirim Turizm/.test(au[0].detail), "kapsam denetim kaydında yok");
+  const m = B.db.find("mail", x => /Bildirim Turizm/.test(x.subj || "")); ok(m, "sahibe e-posta gitmedi");
+  eq(m.to, "admin@book4me-ai.com"); eq(m.tid, "P"); ok(/sözleşme bitti/.test(m.body) && m.body.includes(owner.name), "e-posta talep eden ve gerekçeyi taşımıyor");
+  const q = B.parties.delOwnerQ(); eq(q.length, 1, "sahip paneli talebi göstermiyor");
+  eq(q[0].name, "Bildirim Turizm"); eq(q[0].by, owner.name); eq(q[0].why, "sözleşme bitti");
+  ok(r.a.notif && r.a.notif.to.includes(owner.name) && r.a.notif.mail, "panel bildirimi işareti yok");
+});
+test("AGDEL1 adım 4: onay denetim kaydı talep edeni, onaylayanı, zamanı ve arşivlenenleri yazar", () => {
+  const B = load(), owner = B.db.find("users", u => u.email == "admin@book4me-ai.com");
+  B.auth.start(owner);
+  const d = B.parties.newDMC("Denetim Turizm", "info@denetim.example").d;
+  B.parties.activeAll("s", d.id, "Denetim Turizm", null, ["EUR"], ["h", "t", "f", "u"], B.util.addD(B.util.today(), 365), "");
+  const s1 = B.parties.addSub(d.id, "Denetim Bir", "denetim1@denetim.example").id;
+  const nu = B.db.where("users", u => [d.id, s1].includes(u.oid)).length;
+  const a = B.parties.reqDel("s", d.id, "kapanış").a, r = B.agents.decide(a.id, true, "", true); ok(r.ok, r.msg);
+  const au = B.parties.delAudit("s:" + d.id);
+  eq(au.map(x => x.action), ["agency.delete.requested", "agency.delete.archived"], "denetim zinciri eksik");
+  const ar = au[1];
+  eq(ar.who, owner.name); ok(ar.at, "arşiv zamanı yok"); eq(ar.tid, "P");
+  ok(/Denetim Turizm/.test(ar.detail) && /Denetim Bir/.test(ar.detail), "arşivlenen firmalar denetim kaydında yok");
+  ok(ar.detail.includes(owner.name), "talep eden arşiv denetim kaydında yok");
+  ok(ar.detail.includes("Kullanıcı: " + nu), "arşivlenen kullanıcı sayısı denetim kaydında yok");
+  eq(B.parties.delOwnerQ().length, 0, "onaydan sonra talep panelde kaldı");
+});
 test("API Out: kapalıyken 503, anahtarsız 401, istek sınırı 429, test anahtarı rezervasyon oluşturmaz", () => {
   const B = load(); eq(B.int.call("x", "search.hotels", {}).status, 503); B.int.toggle("P", "apiout"); B.int.save("P", "apiout", { limit: "3" });
   eq(B.int.call("yok", "search.hotels", {}).status, 401); const k = B.int.keyNew(11, "Test").x.key; const o0 = B.db.all("orders").length;

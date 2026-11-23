@@ -2585,5 +2585,14 @@
 "Ödenmemiş bakiye: {n}",
 "Bekleyen bakiye/ödeme onayı: {n}",
 "Silme engellendi: {l}. Önce bunları kapatın; hiçbir kayıt silinmedi.",
-"Firma arşivlendi: erişimler kapatıldı, kişisel veriler anonimleştirildi. Rezervasyon, fatura ve cari kayıtları korunuyor."
+"Firma arşivlendi: erişimler kapatıldı, kişisel veriler anonimleştirildi. Rezervasyon, fatura ve cari kayıtları korunuyor.",
+"Silme talebi: {t}",
+"Talep eden: {u}",
+"Gerekçe: {r}",
+"Kapsam: {l}. Etkilenecek kullanıcı: {c}, satış hesabı: {a}.",
+"Onay panelde bekliyor. Onaylanınca firma arşivlenir ve erişim kapatılır; hiçbir kayıt silinmez.",
+"Sahibe panel ve e-posta bildirimi gönderildi.",
+"Silme talepleri (sahip onayı): {n}",
+"Talep eden: {q} · Gerekçe: {r} · Kapsam: {l} · Kullanıcı: {c} · Satış hesabı: {a}",
+"Talep eden: {q} · Arşivlenen: {l} · Kullanıcı: {c} · Satış hesabı: {a}"
 ]

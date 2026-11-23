@@ -154,6 +154,15 @@ P.addOwnAg = (dmc, name, email, mk) => {
 P.togOwnAg = id => { const k = P.subK("a", id); if (!k) return no("Sözleşme yok."); k.susp = !k.susp; return ok(k.susp ? "Acentenin satışı kapatıldı." : "Acente yeniden açıldı."); };
 /* ---- firma silme (AGDEL1): talep açar, yalnızca platform sahibi onayıyla yürür; hard delete yok ---- */
 P.delPending = (p, id) => db().find("approvals", x => x.kind == "delAgency" && x.ref == p + ":" + id && x.state == "Bekliyor");
+/* platform sahibi: silme talebini yalnızca o onaylar; panel bildirimi ona gider */
+P.delOwners = () => db().where("users", u => u.org == "h" && u.owner && u.active !== false);
+/* sahip paneli: onay bekleyen silme talepleri (firma, talep eden, gerekçe) */
+P.delOwnerQ = () => db().where("approvals", x => x.kind == "delAgency" && x.state == "Bekliyor").map(x => {
+  const r = x.req || {};
+  return { id: x.id, ref: x.ref, name: (x.tp || {}).t || "", by: r.by || "", at: r.at || x.at, why: r.why || "" };
+});
+/* işlem kaydı: bir firmaya ait silme zinciri (talep → arşiv) */
+P.delAudit = ref => db().where("audit", a => a.ref == String(ref) && /^agency\.delete\./.test(a.action));
 /* silme kapsamı: firma, alt hesapları ve ona bağlı satış hesapları */
 P.delScope = (p, id) => {
   const subs = p == "s" ? P.list("s").filter(y => y.parent == id) : [];
@@ -190,15 +199,22 @@ P.reqDel = (p, id, why) => {
   const a = B4M.agents.propose("P", "kontrat", { key: "del:" + p + ":" + id, title: "{t} için silme talebi", tp: { t: x.name }, why: "Firma kapatma talebi; yalnızca platform sahibi onayıyla yürür. Gerekçe: {r}", wp: { r: String(why).trim() }, risk: "Yüksek", test: "Onaydan önce hiçbir kayıt silinmez; arşiv ve erişim kapatma onaydan sonra çalışır.", preview: subs.length ? t("Alt hesaplar: {n}", { n: subs.join(", ") }) : "", act: { fn: "delAgency", args: { p, id } } });
   if (!a) return no("Bu firma için bekleyen bir silme talebi var.");
   Object.assign(a, { kind: "delAgency", ref: p + ":" + id, ownerOnly: true, subs: g.subs.map(y => y.id), req: { by: u.name, uid: u.id, at: now(), why: String(why).trim() } });
-  B4M.audit.log("agency.delete.requested", a.ref, u.name);
+  /* işlem kaydı: kim istedi, ne zaman, hangi gerekçeyle, kapsam ne */
+  const names = [x.name, ...subs], us = db().where("users", v => (g.sids.includes(v.oid) || g.aids.includes(v.oid)) && v.active !== false).length, why2 = a.req.why;
+  B4M.audit.log("agency.delete.requested", a.ref, t("Talep eden: {q} · Gerekçe: {r} · Kapsam: {l} · Kullanıcı: {c} · Satış hesabı: {a}", { q: u.name, r: why2, l: names.join(", "), c: us, a: g.aids.length }), "P");
+  /* sahip bildirimi: panel kaydı + e-posta (yalnızca platform sahibi onaylar) */
+  const own = P.delOwners(), body = `${t("Talep eden: {u}", { u: u.name })}\n${t("Gerekçe: {r}", { r: why2 })}\n${t("Kapsam: {l}. Etkilenecek kullanıcı: {c}, satış hesabı: {a}.", { l: names.join(", "), c: us, a: g.aids.length })}\n${t("Onay panelde bekliyor. Onaylanınca firma arşivlenir ve erişim kapatılır; hiçbir kayıt silinmez.")}`;
+  const mails = own.map(o => B4M.mail.send({ to: o.email || "", subj: t("Silme talebi: {t}", { t: x.name }), body, tid: "P" }));
+  a.notif = { at: now(), to: own.map(o => o.name), mail: mails.map(m => m.state).join(" / ") };
   return ok("Silme talebi açıldı. Firma yalnızca platform sahibi onayından sonra kapanır.", null, { a });
 };
 /* sahip onayından sonra çalışır: arşivle, erişimi kapat, kişisel veriyi anonimleştir; ledger, rezervasyon ve fatura kalır */
-P.delAgency = (p, id) => {
+P.delAgency = (p, id, ap) => {
   const x = P.get(p, id); if (!x) return no("Firma bulunamadı.");
   if (x.del) return no("Bu firma zaten kapatılmış.");
   const g = P.delBlocks(p, id);
   if (!g.ok) return no(t("Silme engellendi: {l}. Önce bunları kapatın; hiçbir kayıt silinmedi.", { l: P.delBlockTxt(g) }));
+  const rq = (ap && ap.req) || {}, arcNames = [x.name, ...g.subs.map(y => y.name)], arcN = db().where("users", u => g.sids.includes(u.oid) || g.aids.includes(u.oid)).length;
   const at = now(), by = (B4M.app.user() || {}).name || "";
   /* erişim: kullanıcılar kapanır; ad ve e-posta anonimleştirilir, şifre sıfırlanır */
   db().where("users", u => (g.sids.includes(u.oid) || g.aids.includes(u.oid)) && u.active !== false).forEach(u => {
@@ -216,7 +232,8 @@ P.delAgency = (p, id) => {
   });
   g.aids.forEach(aid => { const a = db().get("accounts", aid); if (!a) return; a.arc = { ...(a.arc || {}), name: a.name, email: a.email || "", at }; a.email = ""; a.active = false; });
   x.del = { at, by, state: "Onaylandı", ...(p == "s" ? { subs: g.subs.map(y => y.id) } : {}) };
-  B4M.audit.log("agency.delete.archived", p + ":" + id, x.name);
+  /* işlem kaydı: talep eden, onaylayan (kaydın who alanı) ve arşivlenen kapsam */
+  B4M.audit.log("agency.delete.archived", p + ":" + id, t("Talep eden: {q} · Arşivlenen: {l} · Kullanıcı: {c} · Satış hesabı: {a}", { q: rq.by || "—", l: arcNames.join(", "), c: arcN, a: g.aids.length }), "P");
   B4M.events.emit("agency.deleted", id, 0, "TRY", p == "s" ? id : "P");
   return ok("Firma arşivlendi: erişimler kapatıldı, kişisel veriler anonimleştirildi. Rezervasyon, fatura ve cari kayıtları korunuyor.");
 };
