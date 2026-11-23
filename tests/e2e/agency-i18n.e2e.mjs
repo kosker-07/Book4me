@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright';
 
-const origin = 'http://agency-i18n.test';
+const origin = 'http://localhost';
 const copy = {
   en: ['Search hotels', 'Check-in and check-out dates', 'Next month'],
   tr: ['Otelleri ara', 'Giriş ve çıkış tarihleri', 'Sonraki ay'],
@@ -18,13 +18,20 @@ const productCopy = {
   ru: ['Пакеты', 'Трансферы', 'Туры', 'Авиарейсы', 'Поиск авиарейсов', 'В одну сторону'],
 };
 
+const bookingCopy = {
+  en: ['Offer details', 'Continue to booking', 'Booking information', 'First name', 'Create booking'],
+  tr: ['Teklif detayı', 'Rezervasyona geç', 'Rezervasyon bilgileri', 'Ad', 'Rezervasyonu oluştur'],
+  ar: ['تفاصيل العرض', 'متابعة الحجز', 'معلومات الحجز', 'الاسم الأول', 'إنشاء الحجز'],
+  ru: ['Детали предложения', 'Перейти к бронированию', 'Данные бронирования', 'Имя', 'Создать бронирование'],
+};
+
 let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
 for (const [language, [submit, calendarName, nextMonth]] of Object.entries(copy)) {
   for (const width of [390, 1440]) {
-    test(`agency search controls and product tabs in ${language} at ${width}px`, async () => {
+    test(`agency search, product tabs and hotel booking form in ${language} at ${width}px`, async () => {
       const page = await browser.newPage({ locale: 'en', viewport: { width, height: 900 } });
       try {
         await page.route(origin + '/**', async (route) => {
@@ -33,6 +40,14 @@ for (const [language, [submit, calendarName, nextMonth]] of Object.entries(copy)
             return route.fulfill({ json: { authenticated: true, userId: 'agent', role: 'sub_agency' } });
           }
           if (pathname === '/api/me') return route.fulfill({ json: { language } });
+          if (pathname === '/api/agency/searches') {
+            const { checkIn, checkOut } = route.request().postDataJSON();
+            return route.fulfill({ json: { results: [{
+              quoteId: 'sample-quote', hotel: { name: 'Sample Hotel', category: 4 },
+              room: { name: 'Standard' }, board: 'RO', checkIn, checkOut,
+              rooms: 1, total: 100, currency: 'EUR',
+            }] } });
+          }
           if (pathname.startsWith('/api/')) return route.fulfill({ json: { items: [] } });
           const file = pathname === '/app/' ? 'index.html' : pathname.slice('/app/'.length);
           try {
@@ -65,6 +80,7 @@ for (const [language, [submit, calendarName, nextMonth]] of Object.entries(copy)
         assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1,
           'calendar should fit within the viewport');
         await form.getByTestId('search-dates').press('Escape');
+        const hotels = await page.getByRole('tab', { selected: true }).innerText();
         const [packages, transfers, tours, flights, flightSearch, oneWay] = productCopy[language];
         for (const name of [packages, transfers, tours, flights]) {
           const tab = page.getByRole('tab', { name, exact: true });
@@ -79,6 +95,18 @@ for (const [language, [submit, calendarName, nextMonth]] of Object.entries(copy)
         const flightForm = page.getByRole('form', { name: flightSearch, exact: true });
         await flightForm.getByRole('radio', { name: oneWay, exact: true }).check();
         assert.equal(await flightForm.locator('[name="flights-return"]').isDisabled(), true);
+        await page.getByRole('tab', { name: hotels, exact: true }).click();
+        await form.getByTestId('search-submit').click();
+        const [details, continueBooking, bookingTitle, firstName, createBooking] = bookingCopy[language];
+        const result = page.getByTestId('result-card');
+        await result.getByRole('button', { name: details, exact: true }).click({ timeout: 3000 });
+        await page.getByRole('button', { name: continueBooking, exact: true }).click({ timeout: 3000 });
+        assert.equal(await page.getByRole('heading', { name: bookingTitle, exact: true }).count(), 1);
+        assert.equal(await page.getByTestId('guest-firstName').getAttribute('name'), 'firstName');
+        assert.equal(await page.getByRole('textbox', { name: firstName, exact: true }).first().isVisible(), true);
+        assert.equal(await page.getByRole('button', { name: createBooking, exact: true }).isVisible(), true);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth
+          <= document.documentElement.clientWidth + 1), 'booking form should fit within the viewport');
       } finally {
         await page.close();
       }
