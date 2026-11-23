@@ -34,17 +34,24 @@ await new Promise((resolve, reject) => {
 let browser;
 try {
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1024, height: 768 }, locale: "tr-TR" });
   const profile = {
     id: "header-user",
     userId: "header-user",
     role: "sub_agency",
     agencyId: "fixture-agency",
   };
+  let signedIn = true;
   await page.route("**/api/**", route => {
     switch (new URL(route.request().url()).pathname) {
       case "/api/auth/session":
-        return route.fulfill({ json: { ...profile, authenticated: true } });
+        return route.fulfill({ json: { ...profile, authenticated: signedIn } });
+      case "/api/auth/logout":
+        signedIn = false;
+        return route.fulfill({ json: {} });
+      case "/api/me/language":
+        profile.language = route.request().postDataJSON().language;
+        return route.fulfill({ json: { language: profile.language } });
       case "/api/me":
         return route.fulfill({ json: profile });
       default:
@@ -74,6 +81,32 @@ try {
   await expect(header.locator("#themeMode")).toBeVisible();
   await expect(header.locator("#themeMode option")).toHaveCount(3);
   await expect(header.getByTestId("logout-button")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "tr");
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(header.getByTestId("lang-en")).toBeFocused();
+  await header.getByTestId("lang-ar").click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ar");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(header.getByTestId("lang-ar")).toHaveAttribute("aria-pressed", "true");
+  const panel = header.locator("#userMenuPanel");
+  const box = await panel.boundingBox();
+  expect(box.x, "UI-1b Arabic menu stays in the tablet viewport").toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(1024);
+  await page.reload();
+  await expect(toggle).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ar");
+  await toggle.click();
+  await header.locator("#themeMode").selectOption("dark");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await header.getByTestId("logout-button").click();
+  await expect(page.getByTestId("login-submit")).toBeVisible();
+  await expect(toggle).toBeHidden();
+  await expect(page.locator("html")).toHaveAttribute("lang", "tr");
+  console.log("ok - UI-1b keyboard and RTL profile language; UI-1c theme and logout");
   console.log("ok - UI-1a language, theme and logout are in the header user menu");
 } finally {
   await browser?.close();

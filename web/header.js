@@ -241,13 +241,27 @@ import { bookingDetail } from "./app.js";
   });
 })();
 
-(function () {
-  document.querySelectorAll("[data-testid^='lang-']").forEach((button) => {
-    button.addEventListener("click", () => {
-      const code = button.getAttribute("data-testid").slice(5);
-      document.documentElement.lang = code;
-      document.documentElement.dir = code === "ar" ? "rtl" : "ltr";
-    });
+(() => {
+  const menu = document.getElementById("userMenu");
+  const toggle = document.getElementById("userMenuToggle");
+  const panel = document.getElementById("userMenuPanel");
+
+  function setOpen(open) {
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+  }
+
+  toggle.addEventListener("click", () => setOpen(panel.hidden));
+  menu.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || panel.hidden || event.defaultPrevented) return;
+    event.preventDefault();
+    setOpen(false);
+    toggle.focus();
+  });
+  menu.addEventListener("focusout", (event) => {
+    if (event.relatedTarget && !menu.contains(event.relatedTarget)) setOpen(false);
+  });
+  document.addEventListener("click", (event) => {
+    if (!menu.contains(event.target)) setOpen(false);
   });
 })();
-
