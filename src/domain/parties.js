@@ -152,6 +152,31 @@ P.addOwnAg = (dmc, name, email, mk) => {
   return ok("{n} alt hesabınız olarak açıldı; DMC paneline kendi kullanıcısıyla girip sizin ürünlerinizi satar.", { n: name });
 };
 P.togOwnAg = id => { const k = P.subK("a", id); if (!k) return no("Sözleşme yok."); k.susp = !k.susp; return ok(k.susp ? "Acentenin satışı kapatıldı." : "Acente yeniden açıldı."); };
+/* ---- firma silme (AGDEL1): talep açar, yalnızca platform sahibi onayıyla yürür; hard delete yok ---- */
+P.delPending = (p, id) => db().find("approvals", x => x.kind == "delAgency" && x.ref == p + ":" + id && x.state == "Bekliyor");
+P.reqDel = (p, id, why) => {
+  const u = B4M.app.user(), AU = B4M.auth;
+  if (!u || u.org != "h") return no("Silme talebi yalnızca platform Back Office tarafından açılır; DMC yöneticileri kendini veya başka firmayı silemez.");
+  if (!AU.can(p == "s" ? "s" : "a", u)) return no("Silme talebi için yetkiniz yok.");
+  const x = P.get(p, id); if (!x) return no("Firma bulunamadı.");
+  if (x.del) return no("Bu firma zaten kapatılmış.");
+  if (!String(why || "").trim()) return no("Silme gerekçesini yazın.");
+  if (P.delPending(p, id)) return no("Bu firma için bekleyen bir silme talebi var.");
+  const subs = P.list(p).filter(y => y.parent == id).map(y => y.name);
+  const a = B4M.agents.propose("P", "kontrat", { key: "del:" + p + ":" + id, title: "{t} için silme talebi", tp: { t: x.name }, why: "Firma kapatma talebi; yalnızca platform sahibi onayıyla yürür. Gerekçe: {r}", wp: { r: String(why).trim() }, risk: "Yüksek", test: "Onaydan önce hiçbir kayıt silinmez; arşiv ve erişim kapatma onaydan sonra çalışır.", preview: subs.length ? t("Alt hesaplar: {n}", { n: subs.join(", ") }) : "", act: { fn: "delAgency", args: { p, id } } });
+  if (!a) return no("Bu firma için bekleyen bir silme talebi var.");
+  Object.assign(a, { kind: "delAgency", ref: p + ":" + id, ownerOnly: true, req: { by: u.name, uid: u.id, at: now(), why: String(why).trim() } });
+  B4M.audit.log("agency.delete.requested", a.ref, u.name);
+  return ok("Silme talebi açıldı. Firma yalnızca platform sahibi onayından sonra kapanır.", null, { a });
+};
+/* sahip onayından sonra çalışır: kayıt silinmez, arşiv işareti düşer (erişim kapatma adım 2) */
+P.delAgency = (p, id) => {
+  const x = P.get(p, id); if (!x) return no("Firma bulunamadı.");
+  if (x.del) return no("Bu firma zaten kapatılmış.");
+  x.del = { at: now(), by: (B4M.app.user() || {}).name || "", state: "Onaylandı" };
+  B4M.audit.log("agency.delete.approved", p + ":" + id, x.name);
+  return ok("Silme onayı kaydedildi; arşiv ve erişim kapatma işlemi çalıştırılacak.");
+};
 /* DMC'nin platform alıcı hesabı (satış ekranı bu hesapla çalışır); yoksa otomatik açılır */
 P.buyerOf = dmc => {
   const c = P.activeC("s", dmc); if (!c) return null;

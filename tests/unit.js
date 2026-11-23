@@ -136,6 +136,34 @@ test("Agent çalıştırma: açılan agent yalnızca onay kuyruğuna iş bırak�
   const B = load(); B.auth.start(B.db.find("users", u => u.email == "admin@book4me-ai.com")); const before = JSON.stringify(B.db.all("hotels"));
   B.agents.DEF.forEach(a => B.agents.toggle("P", a.k)); const r = B.agents.run("P"); ok(r.ok); eq(JSON.stringify(B.db.all("hotels")), before, "otel verisi değişti"); ok(B.agents.pending("P").length > 0, "iş yok");
 });
+/* ---------- AGDEL1: firma silme yalnızca platform sahibi onayıyla ---------- */
+test("AGDEL1: Sil talebi onay kuyruğuna düşer; sahip onaylamadan hiçbir şey değişmez", () => {
+  const B = load(), owner = B.db.find("users", u => u.email == "admin@book4me-ai.com");
+  B.auth.start(owner);
+  const before = JSON.stringify([B.db.all("dmcs"), B.db.all("users"), B.db.all("contracts")]);
+  const r = B.parties.reqDel("s", 5, "Sözleşme yenilenmedi"); ok(r.ok, r.msg);
+  eq(r.a.state, "Bekliyor"); eq(r.a.kind, "delAgency"); ok(r.a.ownerOnly, "sahip onayı işaretli değil");
+  eq(B.agents.pending("P").filter(x => x.kind == "delAgency").length, 1);
+  eq(JSON.stringify([B.db.all("dmcs"), B.db.all("users"), B.db.all("contracts")]), before, "talep veriyi değiştirdi");
+  ok(!B.parties.reqDel("s", 5, "tekrar").ok, "aynı firmaya ikinci talep açıldı");
+});
+test("AGDEL1: operatör onaylayamaz; reddedilen talep hiçbir şeyi değiştirmez", () => {
+  const B = load(), owner = B.db.find("users", u => u.email == "admin@book4me-ai.com"), op = B.db.find("users", u => u.email == "muhasebe@book4me-ai.com");
+  ok(B.auth.isOwner(owner), "seed sahibi tanımlı değil"); ok(!B.auth.isOwner(op), "operatör sahip sayıldı");
+  B.auth.start(owner); const a = B.parties.reqDel("s", 5, "deneme").a;
+  const before = JSON.stringify([B.db.all("dmcs"), B.db.all("users")]);
+  B.auth.start(op); const r1 = B.agents.decide(a.id, true, "", true); ok(!r1.ok, "operatör silmeyi onayladı"); eq(B.db.get("approvals", a.id).state, "Bekliyor");
+  B.auth.start(owner); const r2 = B.agents.decide(a.id, false, "gerekçe"); ok(r2.ok); eq(B.db.get("approvals", a.id).state, "Reddedildi");
+  ok(!r2.z, "reddedilen silme talebi yeniden açıldı"); eq(JSON.stringify([B.db.all("dmcs"), B.db.all("users")]), before, "ret veriyi değiştirdi");
+});
+test("AGDEL1: sahip onayı kaydı düşer, kayıt silinmez; DMC yöneticisi talep açamaz", () => {
+  const B = load(), owner = B.db.find("users", u => u.email == "admin@book4me-ai.com");
+  B.auth.start(owner); const a = B.parties.reqDel("s", 5, "deneme").a;
+  const r = B.agents.decide(a.id, true, "", true); ok(r.ok, r.msg); eq(B.db.get("approvals", a.id).state, "Onaylandı");
+  ok(B.db.get("dmcs", 5), "kayıt hard-delete edildi"); ok(B.db.get("dmcs", 5).del, "arşiv işareti yok");
+  B.auth.start(B.db.find("users", u => u.email == "operasyon@maviseyahat.example"));
+  ok(!B.parties.reqDel("s", 4, "kendini").ok, "DMC yöneticisi kendini silebildi"); ok(!B.parties.reqDel("s", 5, "başkası").ok, "DMC yöneticisi başka firmayı silebildi");
+});
 test("API Out: kapalıyken 503, anahtarsız 401, istek sınırı 429, test anahtarı rezervasyon oluşturmaz", () => {
   const B = load(); eq(B.int.call("x", "search.hotels", {}).status, 503); B.int.toggle("P", "apiout"); B.int.save("P", "apiout", { limit: "3" });
   eq(B.int.call("yok", "search.hotels", {}).status, 401); const k = B.int.keyNew(11, "Test").x.key; const o0 = B.db.all("orders").length;

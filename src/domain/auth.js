@@ -18,6 +18,8 @@ AU.DEMO_PW = "book4me";
 AU.setPw = (u, pw) => { u.salt = U.hsh(u.id + "|" + (u.email || "") + "|" + Math.random()); u.pw = U.pwHash(pw, u.salt); };
 AU.addUserRaw = o => { const u = db().add("users", { role: "user", dept: "", perms: [], unit: "", active: true, mgr: false, ...o, pw: undefined }); AU.setPw(u, o.pw || AU.DEMO_PW); return u; };
 AU.can = (k, u) => { u = u || B4M.app.user(); return u.role == "admin" || (u.perms || []).includes(k); };
+/* platform sahibi: firma silme gibi geri alınamaz işlemleri yalnızca bu hesap onaylar */
+AU.isOwner = u => !!(u && u.org == "h" && u.owner && u.active !== false);
 AU.roleTxt = u => u.role == "admin" ? "yönetici" : (u.dept || "kullanıcı");
 /* giriş: e-posta + şifre. tenantSlug verilirse (white-label adres) yalnızca o DMC'nin kullanıcıları girebilir */
 AU.login = (email, pw, tenantSlug) => {

@@ -1,0 +1,16 @@
+2566|Delete requests can only be opened by platform Back Office; DMC managers cannot delete themselves or another company.|يمكن فتح طلبات الحذف من مكتب الخلفية للمنصة فقط؛ لا يمكن لمديري DMC حذف أنفسهم أو شركة أخرى.|Запросы на удаление может создавать только бэк-офис платформы; менеджеры DMC не могут удалить себя или другую компанию.
+2567|You are not authorized to request deletion.|ليس لديك إذن لطلب الحذف.|У вас нет прав на запрос удаления.
+2568|This company is already closed.|هذه الشركة مغلقة بالفعل.|Эта компания уже закрыта.
+2569|Write the deletion reason.|اكتب سبب الحذف.|Укажите причину удаления.
+2570|A deletion request for this company is already pending.|يوجد طلب حذف معلق لهذه الشركة.|Для этой компании уже есть ожидающий запрос на удаление.
+2571|Sub-accounts: {n}|الحسابات الفرعية: {n}|Дочерние аккаунты: {n}
+2572|Deletion request opened. The company closes only after the platform owner approves.|تم فتح طلب الحذف. تُغلق الشركة فقط بعد موافقة مالك المنصة.|Запрос на удаление создан. Компания закроется только после одобрения владельца платформы.
+2573|Deletion approval recorded; archive and access closure will run.|تم تسجيل موافقة الحذف؛ ستُنفَّذ الأرشفة وإغلاق الوصول.|Одобрение удаления записано; будут выполнены архивирование и закрытие доступа.
+2574|Only the platform owner can approve this deletion request.|يمكن لمالك المنصة فقط الموافقة على طلب الحذف هذا.|Одобрить этот запрос на удаление может только владелец платформы.
+2575|Deletion request rejected; the company and its data are unchanged.|تم رفض طلب الحذف؛ الشركة وبياناتها لم تتغير.|Запрос на удаление отклонён; компания и её данные не изменены.
+2576|Closed {d}|مغلقة {d}|Закрыта {d}
+2577|Deletion request awaiting owner approval|طلب الحذف بانتظار موافقة المالك|Запрос на удаление ждёт одобрения владельца
+2578|The company deletion request goes to the approval queue; it closes only after the platform owner approves. Reason:|يُرسَل طلب حذف الشركة إلى قائمة الموافقات؛ لا تُغلق إلا بعد موافقة مالك المنصة. السبب:|Запрос на удаление компании попадает в очередь одобрения; закрытие — только после одобрения владельца платформы. Причина:
+2579|Company closure request; runs only with platform owner approval. Reason: {r}|طلب إغلاق الشركة؛ يُنفَّذ فقط بموافقة مالك المنصة. السبب: {r}|Запрос на закрытие компании; выполняется только с одобрения владельца платформы. Причина: {r}
+2580|No record is deleted before approval; archive and access closure run after approval.|لا يُحذف أي سجل قبل الموافقة؛ تُنفَّذ الأرشفة وإغلاق الوصول بعد الموافقة.|До одобрения ни одна запись не удаляется; архивирование и закрытие доступа выполняются после одобрения.
+2581|Deletion request for {t}|طلب حذف {t}|Запрос на удаление {t}

@@ -296,6 +296,7 @@ Object.assign(B4M.i18n.dicts.en, {"\"Kontrol gerekli\" satırlar":"\"Check requi
 "Alt hesap yalnızca sizin sözleşmenizde olan hizmet ve para birimlerini kullanabilir.":"A sub-account can only use the services and currencies in your contract.",
 "Alt hesap yöneticisi giriş yapıp şartları okuyarak imzalamalı ve dört belgeyi ayrı ayrı yüklemeli.":"The sub-account administrator must log in, read and sign the terms and upload the four documents separately.",
 "Alt hesaplar":"Sub-accounts",
+"Alt hesaplar: {n}":"Sub-accounts: {n}",
 "Alıcı":"Recipient",
 "Alıcı fiyatı":"Buyer price",
 "Alıcı hesabı":"Buyer account",
@@ -567,6 +568,8 @@ Object.assign(B4M.i18n.dicts.en, {"\"Kontrol gerekli\" satırlar":"\"Check requi
 "Bu filtrede otel yok.":"No hotels in this filter.",
 "Bu filtrede rezervasyon yok.":"No bookings in this filter.",
 "Bu filtrede satış yok.":"No sales in this filter.",
+"Bu firma için bekleyen bir silme talebi var.":"A deletion request for this company is already pending.",
+"Bu firma zaten kapatılmış.":"This company is already closed.",
 "Bu hareket eşleşmedi.":"This transaction did not match.",
 "Bu hizmette yüklenmiş ürün yok.":"No products uploaded for this service.",
 "Bu iş artık beklemiyor.":"This job is no longer waiting.",
@@ -592,6 +595,7 @@ Object.assign(B4M.i18n.dicts.en, {"\"Kontrol gerekli\" satırlar":"\"Check requi
 "Bu rezervasyonu üstlenme yetkiniz yok.":"You are not allowed to take over this booking.",
 "Bu rota ve tarih için API'den uygun uçuş dönmedi. Tarihi veya rotayı değiştir.":"The API returned no suitable flight for this route and date. Change the date or route.",
 "Bu sezona henüz periyot eklenmedi.":"No periods have been added to this season yet.",
+"Bu silme talebini yalnızca platform sahibi onaylayabilir.":"Only the platform owner can approve this deletion request.",
 "Bu sözleşmeyi {n} {d} tarihinde imzaladı.":"{n} signed this contract on {d}.",
 "Bu talebi yalnızca çalışanın yöneticisi onaylar.":"Only the employee's manager can approve this request.",
 "Bu tarih ve {n} katılımcı için müsait tur yok. Tarihi veya aramayı değiştir.":"No tour available for this date and {n} participants. Change the date or search.",
@@ -888,6 +892,8 @@ Object.assign(B4M.i18n.dicts.en, {"\"Kontrol gerekli\" satırlar":"\"Check requi
 "Firma adını girin.":"Enter the company name.",
 "Firma bulunamadı.":"Company not found.",
 "Firma girişi":"Company login",
+"Firma kapatma talebi; yalnızca platform sahibi onayıyla yürür. Gerekçe: {r}":"Company closure request; runs only with platform owner approval. Reason: {r}",
+"Firma silme talebi onay kuyruğuna düşer; yalnızca platform sahibi onayladıktan sonra kapanır. Gerekçe:":"The company deletion request goes to the approval queue; it closes only after the platform owner approves. Reason:",
 "Firma, sözleşme no, rezervasyon no, misafir, otel, fatura veya voucher no":"Company, contract no., booking no., guest, hotel, invoice or voucher no.",
 "Firmalar kendi adreslerinden de girebilir, ör. {h}":"Companies can also log in from their own addresses, e.g. {h}",
 "Firmalar ve risk":"Companies and risk",
@@ -1185,6 +1191,7 @@ Object.assign(B4M.i18n.dicts.en, {"\"Kontrol gerekli\" satırlar":"\"Check requi
 "Kapasite":"Capacity",
 "Kapat":"Close",
 "Kapat ayarlar":"Close settings",
+"Kapatıldı {d}":"Closed {d}",
 "Kapsam":"Scope",
 "Kapsanan rezervasyonlar":"Covered bookings",
 "Karadağ":"Montenegro",
@@ -1561,6 +1568,7 @@ Object.assign(B4M.i18n.dicts.en, {"\"Kontrol gerekli\" satırlar":"\"Check requi
 "Onay sonrası platform güncellemeleri":"Platform updates after approval",
 "Onay tamamlanmadan şartları değiştirmek imzaları ve imzalı sözleşme belgesini sıfırlar.":"Changing the terms before approval is complete resets the signatures and the signed contract document.",
 "Onaya git":"Go to approval",
+"Onaydan önce hiçbir kayıt silinmez; arşiv ve erişim kapatma onaydan sonra çalışır.":"No record is deleted before approval; archive and access closure run after approval.",
 "Onayla":"Approve",
 "Onayla ve paneli aç":"Approve and open panel",
 "Onayla ve tedarikçiye gönder":"Approve and send to supplier",
@@ -2050,6 +2058,13 @@ Object.assign(B4M.i18n.dicts.en, {"\"Kontrol gerekli\" satırlar":"\"Check requi
 "Sigorta":"Insurance",
 "Sil":"Delete",
 "Silindi.":"Deleted.",
+"Silme gerekçesini yazın.":"Write the deletion reason.",
+"Silme onayı kaydedildi; arşiv ve erişim kapatma işlemi çalıştırılacak.":"Deletion approval recorded; archive and access closure will run.",
+"Silme talebi açıldı. Firma yalnızca platform sahibi onayından sonra kapanır.":"Deletion request opened. The company closes only after the platform owner approves.",
+"Silme talebi için yetkiniz yok.":"You are not authorized to request deletion.",
+"Silme talebi okeylenmedi; firma ve veriler değişmedi.":"Deletion request rejected; the company and its data are unchanged.",
+"Silme talebi sahip onayında":"Deletion request awaiting owner approval",
+"Silme talebi yalnızca platform Back Office tarafından açılır; DMC yöneticileri kendini veya başka firmayı silemez.":"Delete requests can only be opened by platform Back Office; DMC managers cannot delete themselves or another company.",
 "Simülasyon":"Simulation",
 "Simülasyon testi geçti. Canlı bağlantı için eksik alanlar: {f}":"Simulation test passed. Fields missing for a live connection: {f}",
 "Simülasyon testi geçti; canlı için eksik alanlar":"Simulation test passed; fields missing for live",
@@ -2941,6 +2956,7 @@ Object.assign(B4M.i18n.dicts.en, {"\"Kontrol gerekli\" satırlar":"\"Check requi
 "{s}: pazar ve ülke tanımı otellere not olarak eklendi.":"{s}: market and country definition added to the hotels as a note.",
 "{s}: {n} erken rezervasyon dönemi okundu; kaydederken otellere SPO olarak eklenir.":"{s}: {n} early booking periods read; they are added to the hotels as SPOs on save.",
 "{s}: {n} ülke {m} pazara ayrıldı; fiyat listeleri yalnızca kendi pazarlarındaki milliyetlere satılır.":"{s}: {n} countries assigned to {m} markets; price lists are sold only to nationalities in their own market.",
+"{t} için silme talebi":"Deletion request for {t}",
 "{t} transfer fiyatı":"{t} transfer price",
 "{y} sezonuna taşı":"Move to {y} season",
 "{z} bölgesi için {n} kişilik araç fiyatı tanımlı değil.":"No vehicle price for {n} people is defined for the {z} zone.",
@@ -3387,6 +3403,7 @@ Object.assign(B4M.i18n.dicts.ar, {"\"Kontrol gerekli\" satırlar":"صفوف \"ت
 "Alt hesap yalnızca sizin sözleşmenizde olan hizmet ve para birimlerini kullanabilir.":"يمكن للحساب الفرعي استخدام الخدمات والعملات الواردة في عقدك فقط.",
 "Alt hesap yöneticisi giriş yapıp şartları okuyarak imzalamalı ve dört belgeyi ayrı ayrı yüklemeli.":"يجب على مسؤول الحساب الفرعي تسجيل الدخول وقراءة الشروط وتوقيعها ورفع المستندات الأربعة كلٌّ على حدة.",
 "Alt hesaplar":"الحسابات الفرعية",
+"Alt hesaplar: {n}":"الحسابات الفرعية: {n}",
 "Alıcı":"المستلم",
 "Alıcı fiyatı":"سعر المشتري",
 "Alıcı hesabı":"حساب المشتري",
@@ -3658,6 +3675,8 @@ Object.assign(B4M.i18n.dicts.ar, {"\"Kontrol gerekli\" satırlar":"صفوف \"ت
 "Bu filtrede otel yok.":"لا توجد فنادق في هذا التصفية.",
 "Bu filtrede rezervasyon yok.":"لا توجد حجوزات في هذا التصفية.",
 "Bu filtrede satış yok.":"لا توجد مبيعات في هذا التصفية.",
+"Bu firma için bekleyen bir silme talebi var.":"يوجد طلب حذف معلق لهذه الشركة.",
+"Bu firma zaten kapatılmış.":"هذه الشركة مغلقة بالفعل.",
 "Bu hareket eşleşmedi.":"لم تتطابق هذه الحركة.",
 "Bu hizmette yüklenmiş ürün yok.":"لا توجد منتجات مرفوعة لهذه الخدمة.",
 "Bu iş artık beklemiyor.":"لم تعد هذه المهمة بانتظار القرار.",
@@ -3683,6 +3702,7 @@ Object.assign(B4M.i18n.dicts.ar, {"\"Kontrol gerekli\" satırlar":"صفوف \"ت
 "Bu rezervasyonu üstlenme yetkiniz yok.":"ليست لديك صلاحية تولي هذا الحجز.",
 "Bu rota ve tarih için API'den uygun uçuş dönmedi. Tarihi veya rotayı değiştir.":"لم يُرجع API رحلة مناسبة لهذا المسار والتاريخ. غيّر التاريخ أو المسار.",
 "Bu sezona henüz periyot eklenmedi.":"لم تُضف فترات لهذا الموسم بعد.",
+"Bu silme talebini yalnızca platform sahibi onaylayabilir.":"يمكن لمالك المنصة فقط الموافقة على طلب الحذف هذا.",
 "Bu sözleşmeyi {n} {d} tarihinde imzaladı.":"وقّع {n} هذا العقد بتاريخ {d}.",
 "Bu talebi yalnızca çalışanın yöneticisi onaylar.":"لا يوافق على هذا الطلب إلا مدير الموظف.",
 "Bu tarih ve {n} katılımcı için müsait tur yok. Tarihi veya aramayı değiştir.":"لا توجد جولة متاحة لهذا التاريخ ولـ{n} مشاركين. غيّر التاريخ أو البحث.",
@@ -3979,6 +3999,8 @@ Object.assign(B4M.i18n.dicts.ar, {"\"Kontrol gerekli\" satırlar":"صفوف \"ت
 "Firma adını girin.":"أدخل اسم الشركة.",
 "Firma bulunamadı.":"لم يُعثر على الشركة.",
 "Firma girişi":"دخول الشركة",
+"Firma kapatma talebi; yalnızca platform sahibi onayıyla yürür. Gerekçe: {r}":"طلب إغلاق الشركة؛ يُنفَّذ فقط بموافقة مالك المنصة. السبب: {r}",
+"Firma silme talebi onay kuyruğuna düşer; yalnızca platform sahibi onayladıktan sonra kapanır. Gerekçe:":"يُرسَل طلب حذف الشركة إلى قائمة الموافقات؛ لا تُغلق إلا بعد موافقة مالك المنصة. السبب:",
 "Firma, sözleşme no, rezervasyon no, misafir, otel, fatura veya voucher no":"الشركة، رقم العقد، رقم الحجز، الضيف، الفندق، رقم الفاتورة أو القسيمة",
 "Firmalar kendi adreslerinden de girebilir, ör. {h}":"يمكن للشركات الدخول من عناوينها الخاصة أيضًا، مثل {h}",
 "Firmalar ve risk":"الشركات والمخاطر",
@@ -4276,6 +4298,7 @@ Object.assign(B4M.i18n.dicts.ar, {"\"Kontrol gerekli\" satırlar":"صفوف \"ت
 "Kapasite":"السعة",
 "Kapat":"إغلاق",
 "Kapat ayarlar":"إغلاق الإعدادات",
+"Kapatıldı {d}":"مغلقة {d}",
 "Kapsam":"النطاق",
 "Kapsanan rezervasyonlar":"الحجوزات المشمولة",
 "Karadağ":"الجبل الأسود",
@@ -4652,6 +4675,7 @@ Object.assign(B4M.i18n.dicts.ar, {"\"Kontrol gerekli\" satırlar":"صفوف \"ت
 "Onay sonrası platform güncellemeleri":"تحديثات المنصة بعد الموافقة",
 "Onay tamamlanmadan şartları değiştirmek imzaları ve imzalı sözleşme belgesini sıfırlar.":"تغيير الشروط قبل اكتمال الموافقة يعيد تعيين التوقيعات ومستند العقد الموقّع.",
 "Onaya git":"الانتقال إلى الموافقة",
+"Onaydan önce hiçbir kayıt silinmez; arşiv ve erişim kapatma onaydan sonra çalışır.":"لا يُحذف أي سجل قبل الموافقة؛ تُنفَّذ الأرشفة وإغلاق الوصول بعد الموافقة.",
 "Onayla":"موافقة",
 "Onayla ve paneli aç":"الموافقة وفتح اللوحة",
 "Onayla ve tedarikçiye gönder":"الموافقة والإرسال إلى المورّد",
@@ -5141,6 +5165,13 @@ Object.assign(B4M.i18n.dicts.ar, {"\"Kontrol gerekli\" satırlar":"صفوف \"ت
 "Sigorta":"التأمين",
 "Sil":"حذف",
 "Silindi.":"تم الحذف.",
+"Silme gerekçesini yazın.":"اكتب سبب الحذف.",
+"Silme onayı kaydedildi; arşiv ve erişim kapatma işlemi çalıştırılacak.":"تم تسجيل موافقة الحذف؛ ستُنفَّذ الأرشفة وإغلاق الوصول.",
+"Silme talebi açıldı. Firma yalnızca platform sahibi onayından sonra kapanır.":"تم فتح طلب الحذف. تُغلق الشركة فقط بعد موافقة مالك المنصة.",
+"Silme talebi için yetkiniz yok.":"ليس لديك إذن لطلب الحذف.",
+"Silme talebi okeylenmedi; firma ve veriler değişmedi.":"تم رفض طلب الحذف؛ الشركة وبياناتها لم تتغير.",
+"Silme talebi sahip onayında":"طلب الحذف بانتظار موافقة المالك",
+"Silme talebi yalnızca platform Back Office tarafından açılır; DMC yöneticileri kendini veya başka firmayı silemez.":"يمكن فتح طلبات الحذف من مكتب الخلفية للمنصة فقط؛ لا يمكن لمديري DMC حذف أنفسهم أو شركة أخرى.",
 "Simülasyon":"محاكاة",
 "Simülasyon testi geçti. Canlı bağlantı için eksik alanlar: {f}":"نجح اختبار المحاكاة. الحقول الناقصة للاتصال الحي: {f}",
 "Simülasyon testi geçti; canlı için eksik alanlar":"نجح اختبار المحاكاة؛ الحقول الناقصة للتشغيل الحي",
@@ -6032,6 +6063,7 @@ Object.assign(B4M.i18n.dicts.ar, {"\"Kontrol gerekli\" satırlar":"صفوف \"ت
 "{s}: pazar ve ülke tanımı otellere not olarak eklendi.":"{s}: أُضيف تعريف السوق والدول إلى الفنادق كملاحظة.",
 "{s}: {n} erken rezervasyon dönemi okundu; kaydederken otellere SPO olarak eklenir.":"{s}: تمت قراءة {n} فترات حجز مبكر؛ تُضاف إلى الفنادق كعروض خاصة عند الحفظ.",
 "{s}: {n} ülke {m} pazara ayrıldı; fiyat listeleri yalnızca kendi pazarlarındaki milliyetlere satılır.":"{s}: وُزعت {n} دولة على {m} سوقًا؛ تُباع قوائم الأسعار للجنسيات في سوقها فقط.",
+"{t} için silme talebi":"طلب حذف {t}",
 "{t} transfer fiyatı":"سعر النقل {t}",
 "{y} sezonuna taşı":"نقل إلى موسم {y}",
 "{z} bölgesi için {n} kişilik araç fiyatı tanımlı değil.":"لا يوجد سعر مركبة لـ{n} أشخاص في منطقة {z}.",
@@ -6478,6 +6510,7 @@ Object.assign(B4M.i18n.dicts.ru, {"\"Kontrol gerekli\" satırlar":"Строки 
 "Alt hesap yalnızca sizin sözleşmenizde olan hizmet ve para birimlerini kullanabilir.":"Субсчёт может использовать только услуги и валюты из вашего договора.",
 "Alt hesap yöneticisi giriş yapıp şartları okuyarak imzalamalı ve dört belgeyi ayrı ayrı yüklemeli.":"Администратор субсчёта должен войти, прочитать и подписать условия и загрузить четыре документа по отдельности.",
 "Alt hesaplar":"Субсчета",
+"Alt hesaplar: {n}":"Дочерние аккаунты: {n}",
 "Alıcı":"Получатель",
 "Alıcı fiyatı":"Цена покупателя",
 "Alıcı hesabı":"Счёт покупателя",
@@ -6749,6 +6782,8 @@ Object.assign(B4M.i18n.dicts.ru, {"\"Kontrol gerekli\" satırlar":"Строки 
 "Bu filtrede otel yok.":"Нет отелей по этому фильтру.",
 "Bu filtrede rezervasyon yok.":"Нет бронирований по этому фильтру.",
 "Bu filtrede satış yok.":"Нет продаж по этому фильтру.",
+"Bu firma için bekleyen bir silme talebi var.":"Для этой компании уже есть ожидающий запрос на удаление.",
+"Bu firma zaten kapatılmış.":"Эта компания уже закрыта.",
 "Bu hareket eşleşmedi.":"Эта операция не сопоставлена.",
 "Bu hizmette yüklenmiş ürün yok.":"Для этой услуги продукты не загружены.",
 "Bu iş artık beklemiyor.":"Эта задача больше не ожидает.",
@@ -6774,6 +6809,7 @@ Object.assign(B4M.i18n.dicts.ru, {"\"Kontrol gerekli\" satırlar":"Строки 
 "Bu rezervasyonu üstlenme yetkiniz yok.":"У вас нет прав взять на себя это бронирование.",
 "Bu rota ve tarih için API'den uygun uçuş dönmedi. Tarihi veya rotayı değiştir.":"API не вернул подходящих рейсов на этот маршрут и дату. Измените дату или маршрут.",
 "Bu sezona henüz periyot eklenmedi.":"В этот сезон ещё не добавлены периоды.",
+"Bu silme talebini yalnızca platform sahibi onaylayabilir.":"Одобрить этот запрос на удаление может только владелец платформы.",
 "Bu sözleşmeyi {n} {d} tarihinde imzaladı.":"{n} подписал(а) этот договор {d}.",
 "Bu talebi yalnızca çalışanın yöneticisi onaylar.":"Этот запрос может одобрить только руководитель сотрудника.",
 "Bu tarih ve {n} katılımcı için müsait tur yok. Tarihi veya aramayı değiştir.":"Нет доступных туров на эту дату для {n} участников. Измените дату или поиск.",
@@ -7070,6 +7106,8 @@ Object.assign(B4M.i18n.dicts.ru, {"\"Kontrol gerekli\" satırlar":"Строки 
 "Firma adını girin.":"Введите название компании.",
 "Firma bulunamadı.":"Компания не найдена.",
 "Firma girişi":"Вход компании",
+"Firma kapatma talebi; yalnızca platform sahibi onayıyla yürür. Gerekçe: {r}":"Запрос на закрытие компании; выполняется только с одобрения владельца платформы. Причина: {r}",
+"Firma silme talebi onay kuyruğuna düşer; yalnızca platform sahibi onayladıktan sonra kapanır. Gerekçe:":"Запрос на удаление компании попадает в очередь одобрения; закрытие — только после одобрения владельца платформы. Причина:",
 "Firma, sözleşme no, rezervasyon no, misafir, otel, fatura veya voucher no":"Компания, № договора, № брони, гость, отель, № счёта или ваучера",
 "Firmalar kendi adreslerinden de girebilir, ör. {h}":"Компании могут входить и со своих адресов, напр. {h}",
 "Firmalar ve risk":"Компании и риски",
@@ -7367,6 +7405,7 @@ Object.assign(B4M.i18n.dicts.ru, {"\"Kontrol gerekli\" satırlar":"Строки 
 "Kapasite":"Вместимость",
 "Kapat":"Закрыть",
 "Kapat ayarlar":"Закрыть настройки",
+"Kapatıldı {d}":"Закрыта {d}",
 "Kapsam":"Охват",
 "Kapsanan rezervasyonlar":"Охваченные бронирования",
 "Karadağ":"Черногория",
@@ -7743,6 +7782,7 @@ Object.assign(B4M.i18n.dicts.ru, {"\"Kontrol gerekli\" satırlar":"Строки 
 "Onay sonrası platform güncellemeleri":"Обновления платформы после одобрения",
 "Onay tamamlanmadan şartları değiştirmek imzaları ve imzalı sözleşme belgesini sıfırlar.":"Изменение условий до завершения одобрения сбрасывает подписи и подписанный документ договора.",
 "Onaya git":"К подтверждению",
+"Onaydan önce hiçbir kayıt silinmez; arşiv ve erişim kapatma onaydan sonra çalışır.":"До одобрения ни одна запись не удаляется; архивирование и закрытие доступа выполняются после одобрения.",
 "Onayla":"Подтвердить",
 "Onayla ve paneli aç":"Одобрить и открыть панель",
 "Onayla ve tedarikçiye gönder":"Одобрить и отправить поставщику",
@@ -8232,6 +8272,13 @@ Object.assign(B4M.i18n.dicts.ru, {"\"Kontrol gerekli\" satırlar":"Строки 
 "Sigorta":"Страхование",
 "Sil":"Удалить",
 "Silindi.":"Удалено.",
+"Silme gerekçesini yazın.":"Укажите причину удаления.",
+"Silme onayı kaydedildi; arşiv ve erişim kapatma işlemi çalıştırılacak.":"Одобрение удаления записано; будут выполнены архивирование и закрытие доступа.",
+"Silme talebi açıldı. Firma yalnızca platform sahibi onayından sonra kapanır.":"Запрос на удаление создан. Компания закроется только после одобрения владельца платформы.",
+"Silme talebi için yetkiniz yok.":"У вас нет прав на запрос удаления.",
+"Silme talebi okeylenmedi; firma ve veriler değişmedi.":"Запрос на удаление отклонён; компания и её данные не изменены.",
+"Silme talebi sahip onayında":"Запрос на удаление ждёт одобрения владельца",
+"Silme talebi yalnızca platform Back Office tarafından açılır; DMC yöneticileri kendini veya başka firmayı silemez.":"Запросы на удаление может создавать только бэк-офис платформы; менеджеры DMC не могут удалить себя или другую компанию.",
 "Simülasyon":"Симуляция",
 "Simülasyon testi geçti. Canlı bağlantı için eksik alanlar: {f}":"Тест симуляции пройден. Для боевого подключения не хватает полей: {f}",
 "Simülasyon testi geçti; canlı için eksik alanlar":"Тест симуляции пройден; для боевого режима не хватает полей",
@@ -9123,6 +9170,7 @@ Object.assign(B4M.i18n.dicts.ru, {"\"Kontrol gerekli\" satırlar":"Строки 
 "{s}: pazar ve ülke tanımı otellere not olarak eklendi.":"{s}: определение рынков и стран добавлено к отелям как заметка.",
 "{s}: {n} erken rezervasyon dönemi okundu; kaydederken otellere SPO olarak eklenir.":"{s}: прочитано периодов раннего бронирования: {n}; при сохранении они добавляются к отелям как SPO.",
 "{s}: {n} ülke {m} pazara ayrıldı; fiyat listeleri yalnızca kendi pazarlarındaki milliyetlere satılır.":"{s}: стран {n} распределено по рынкам ({m}); прайс-листы продаются только гражданствам своего рынка.",
+"{t} için silme talebi":"Запрос на удаление {t}",
 "{t} transfer fiyatı":"Цена трансфера {t}",
 "{y} sezonuna taşı":"Перенести на сезон {y}",
 "{z} bölgesi için {n} kişilik araç fiyatı tanımlı değil.":"Для зоны {z} не задана цена автомобиля на {n} человек.",
@@ -9725,6 +9773,31 @@ P.addOwnAg = (dmc, name, email, mk) => {
   return ok("{n} alt hesabınız olarak açıldı; DMC paneline kendi kullanıcısıyla girip sizin ürünlerinizi satar.", { n: name });
 };
 P.togOwnAg = id => { const k = P.subK("a", id); if (!k) return no("Sözleşme yok."); k.susp = !k.susp; return ok(k.susp ? "Acentenin satışı kapatıldı." : "Acente yeniden açıldı."); };
+/* ---- firma silme (AGDEL1): talep açar, yalnızca platform sahibi onayıyla yürür; hard delete yok ---- */
+P.delPending = (p, id) => db().find("approvals", x => x.kind == "delAgency" && x.ref == p + ":" + id && x.state == "Bekliyor");
+P.reqDel = (p, id, why) => {
+  const u = B4M.app.user(), AU = B4M.auth;
+  if (!u || u.org != "h") return no("Silme talebi yalnızca platform Back Office tarafından açılır; DMC yöneticileri kendini veya başka firmayı silemez.");
+  if (!AU.can(p == "s" ? "s" : "a", u)) return no("Silme talebi için yetkiniz yok.");
+  const x = P.get(p, id); if (!x) return no("Firma bulunamadı.");
+  if (x.del) return no("Bu firma zaten kapatılmış.");
+  if (!String(why || "").trim()) return no("Silme gerekçesini yazın.");
+  if (P.delPending(p, id)) return no("Bu firma için bekleyen bir silme talebi var.");
+  const subs = P.list(p).filter(y => y.parent == id).map(y => y.name);
+  const a = B4M.agents.propose("P", "kontrat", { key: "del:" + p + ":" + id, title: "{t} için silme talebi", tp: { t: x.name }, why: "Firma kapatma talebi; yalnızca platform sahibi onayıyla yürür. Gerekçe: {r}", wp: { r: String(why).trim() }, risk: "Yüksek", test: "Onaydan önce hiçbir kayıt silinmez; arşiv ve erişim kapatma onaydan sonra çalışır.", preview: subs.length ? t("Alt hesaplar: {n}", { n: subs.join(", ") }) : "", act: { fn: "delAgency", args: { p, id } } });
+  if (!a) return no("Bu firma için bekleyen bir silme talebi var.");
+  Object.assign(a, { kind: "delAgency", ref: p + ":" + id, ownerOnly: true, req: { by: u.name, uid: u.id, at: now(), why: String(why).trim() } });
+  B4M.audit.log("agency.delete.requested", a.ref, u.name);
+  return ok("Silme talebi açıldı. Firma yalnızca platform sahibi onayından sonra kapanır.", null, { a });
+};
+/* sahip onayından sonra çalışır: kayıt silinmez, arşiv işareti düşer (erişim kapatma adım 2) */
+P.delAgency = (p, id) => {
+  const x = P.get(p, id); if (!x) return no("Firma bulunamadı.");
+  if (x.del) return no("Bu firma zaten kapatılmış.");
+  x.del = { at: now(), by: (B4M.app.user() || {}).name || "", state: "Onaylandı" };
+  B4M.audit.log("agency.delete.approved", p + ":" + id, x.name);
+  return ok("Silme onayı kaydedildi; arşiv ve erişim kapatma işlemi çalıştırılacak.");
+};
 /* DMC'nin platform alıcı hesabı (satış ekranı bu hesapla çalışır); yoksa otomatik açılır */
 P.buyerOf = dmc => {
   const c = P.activeC("s", dmc); if (!c) return null;
@@ -9757,6 +9830,8 @@ AU.DEMO_PW = "book4me";
 AU.setPw = (u, pw) => { u.salt = U.hsh(u.id + "|" + (u.email || "") + "|" + Math.random()); u.pw = U.pwHash(pw, u.salt); };
 AU.addUserRaw = o => { const u = db().add("users", { role: "user", dept: "", perms: [], unit: "", active: true, mgr: false, ...o, pw: undefined }); AU.setPw(u, o.pw || AU.DEMO_PW); return u; };
 AU.can = (k, u) => { u = u || B4M.app.user(); return u.role == "admin" || (u.perms || []).includes(k); };
+/* platform sahibi: firma silme gibi geri alınamaz işlemleri yalnızca bu hesap onaylar */
+AU.isOwner = u => !!(u && u.org == "h" && u.owner && u.active !== false);
 AU.roleTxt = u => u.role == "admin" ? "yönetici" : (u.dept || "kullanıcı");
 /* giriş: e-posta + şifre. tenantSlug verilirse (white-label adres) yalnızca o DMC'nin kullanıcıları girebilir */
 AU.login = (email, pw, tenantSlug) => {
@@ -10752,11 +10827,13 @@ AG.ACT = {
   retry: ({ tid }) => IN.deliver(tid),
   intOff: ({ tid, k }) => IN.toggle(tid, k),
   release: ({ ver }) => { db().cfg("release", { ver, at: now() }); return ok("Yayın kaydı oluşturuldu: {v}", { v: ver }); },
-  answer: ({ q, a }) => ok("Yanıt gönderildi.")
+  answer: ({ q, a }) => ok("Yanıt gönderildi."),
+  delAgency: ({ p, id }) => P.delAgency(p, id)
 };
 AG.decide = (id, yes, reason, sure) => {
   const x = db().get("approvals", id); if (!x || x.state != "Bekliyor") return no("Bu iş artık beklemiyor.");
   if (yes) {
+    if (x.ownerOnly && !B4M.auth.isOwner(B4M.app.user())) return no("Bu silme talebini yalnızca platform sahibi onaylayabilir.");
     if (x.risk == "Yüksek" && !sure) return { ok: false, confirm: true, msg: "Emin misiniz? Bu iş yüksek riskli (ödeme, şifre veya veri silme)." };
     const f = AG.ACT[x.act.fn]; const r = f ? f(x.act.args || {}) : no("");
     x.state = "Onaylandı"; x.done = now(); x.by = B4M.app.user().name; x.result = r.msg ? t(r.msg, r.p) : "";
@@ -10764,6 +10841,8 @@ AG.decide = (id, yes, reason, sure) => {
   }
   if (!String(reason || "").trim()) return { ok: false, ask: true, msg: "Neden okeylemiyorsunuz? (agent düzeltip yeniden gönderir)" };
   x.state = "Reddedildi"; x.done = now(); x.reason = reason; x.by = B4M.app.user().name; B4M.audit.log("agent.rejected", x.agent + ":" + x.id, reason, x.tid);
+  /* silme talebi reddedilince hiçbir şey değişmez: düzeltilmiş sürüm otomatik açılmaz */
+  if (x.kind == "delAgency") return ok("Silme talebi okeylenmedi; firma ve veriler değişmedi.");
   /* agent gerekçeyi kaydeder: aynı öneriyi 7 gün tekrarlamaz; düzeltilmiş ön kontrollü yeni sürümü gönderir */
   const r = AG.rec(x.tid, x.agent); if (x.key) r.skip[x.key] = U.addD(today(), 7);
   const y = { ...U.clone(x), key: "", state: "Bekliyor", at: now(), hist: [...(x.hist || []), { at: now(), reason }], rev: (x.rev || 0) + 1, risk: x.risk == "Düşük" ? "Düşük" : "Orta", test: t("Gerekçeye göre yeniden kontrol edildi") + ": " + reason };
@@ -11317,7 +11396,7 @@ SD.run = db => {
   db.all("contracts").forEach(c => { if (c.ver && !c.ver.code) c.ver.code = P.kCode(c); });
   /* kullanıcılar */
   const u = (org, oid, name, email, dept, x) => AU.addUserRaw({ org, oid, name, email, role: dept ? "user" : "admin", dept: dept || "", perms: dept ? [...AU.TPL[org][dept]] : [], unit: "", tid: org == "h" ? "P" : org == "s" ? B4M.app.tidOf(oid) : P.tidFor("a", oid), ...(x || {}) });
-  u("h", 0, "Back Office Yöneticisi", "admin@book4me-ai.com");
+  u("h", 0, "Back Office Yöneticisi", "admin@book4me-ai.com", "", { owner: true });
   u("h", 0, "Selin Demir", "muhasebe@book4me-ai.com", "Muhasebe", { mgr: true }); u("h", 0, "Burak Şahin", "satis@book4me-ai.com", "Satış");
   u("h", 0, "Elif Arslan", "kontrat@book4me-ai.com", "Kontrat", { perms: [...AU.TPL.h.Kontrat, "dbf"] }); u("h", 0, "Kerem Aydın", "dmc@book4me-ai.com", "DMC"); u("h", 0, "Elif Demir", "operasyon@book4me-ai.com", "Operasyon");
   [[1, "Akdeniz Turizm", "rezervasyon@akdeniz-turizm.example"], [2, "Boğaz Otelcilik", "operasyon@bogaz-otelcilik.example"], [3, "Sahil Tedarik", "booking@sahil-tedarik.example"], [4, "Mavi Seyahat", "operasyon@maviseyahat.example"], [5, "Rota Tur", "info@rotatur.example"], [6, "Kemer Otelcilik", "rezervasyon@kemerotelcilik.example"], [7, "Mavi Ankara Turizm", "ankara@maviseyahat.example"], [8, "Kemer Holiday Travel", "info@kemerholiday.example"]].forEach(([id, n, e]) => u("s", id, n + " Yöneticisi", e));
@@ -12335,10 +12414,11 @@ VH.parties = p => { if (S.hc && S.hc.p == p) return VH.partyDet(p, S.hc.id); con
   return VC.fIn("hp" + p, "Firma adı veya e-posta ara") + (p == "s" ? UI.box(t("Yeni DMC"), `<p class="mu" style="margin:0">${t("Yeni DMC'ler Müşteriler ve lisanslar sekmesinden paketiyle birlikte açılır.")} ${UI.btn(t("Müşteriler ve lisanslar"), "hTab", "lic")}</p>`) : UI.box(t("Yeni satış hesabı"), `<div class="row">${UI.fld(t("Firma adı"), UI.in("np_n", ""))}${UI.fld(t("Bildirim e-postası"), UI.in("np_e", "", "", "email"))}${UI.btn(t("Hesap aç"), "newAcc", null, "b")}</div><p class="mu" style="margin:0">${t("Panel; sözleşme imzalanıp istenen dört belge yüklenene ve onaylanana kadar kapalı kalır.")}</p>`)) +
   UI.box("", UI.tbl([t("Firma"), t("Sözleşme"), t(p == "s" ? "Envanter" : "Bağlı DMC"), [t("Rezervasyon"), "num"], ""], P.list(p).filter(x => !x.parent && !(p == "a" && x.owner) && U.mt(S.fq["hp" + p], [x.name, x.email, ...P.list(p).filter(y => y.parent == x.id).map(y => y.name)].join(" "))).map(x => { const c = P.activeC(p, x.id), last = P.subK(p, x.id); return `<tr><td><button class="lnk" ${UI.a("hc", { p, id: x.id })}>${U.esc(x.name)}</button><div class="mu">${U.esc(x.email || t("e-posta yok"))} · ${I.tn(AU.orgUsers(p, x.id).length, "kullanıcı")}</div></td><td class="${c ? "ok" : "bad"}">${c ? `${t("Aktif")} · ${U.esc(c.no)}` : last ? t(P.kSt(last)) : t("Sözleşme yok")}</td><td class="mu">${p == "s" ? inv(x.id) : x.buyer ? U.esc(P.dmcName(x.buyer)) : "—"}</td><td class="num">${db().where("bookings", b => (p == "s" ? b.sup : b.ag) == x.id).length}</td><td>${UI.btn(t("Detay"), "hc", { p, id: x.id })} ${last ? UI.btn(t("Sözleşmeyi aç"), "goK", last.id) : UI.btn(t("Sözleşme oluştur"), "newK", [p, x.id], "b")}</td></tr>`; }))); };
 A.hc = x => { S.hc = x && x.id ? x : null; };
+A.delAg = ([p, id]) => { UI.ask("Firma silme talebi onay kuyruğuna düşer; yalnızca platform sahibi onayladıktan sonra kapanır. Gerekçe:", v => P.reqDel(p, id, v), { input: true, yes: "Silme talebi aç", danger: true, ph: "Ör. sözleşme yenilenmedi" }); return false; };
 A.newAcc = () => P.newAccount(UI.val("np_n").trim(), UI.val("np_e").trim());
 A.newK = ([p, id]) => { const r = P.newK(p, id); S.tab = "k"; S.hk = r.c.id; return r; };
 VH.partyDet = (p, id) => { const x = P.get(p, id); if (!x) { S.hc = null; return VH.parties(p); } const c = P.subK(p, id), subs = P.list(p).filter(y => y.parent == id), Us = AU.orgUsers(p, id), B = db().where("bookings", b => (p == "s" ? b.sup : b.ag) == id), T = PR.table(), k = p == "s" ? "sup" : "ag", o = T[k][id] || {};
-  return UI.box("", `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${UI.btn("‹ " + (x.parent ? U.esc(P.name(p, x.parent)) : t(p == "s" ? "DMC'ler" : "Satış hesapları")), "hc", x.parent ? { p, id: x.parent } : null)}<b>${U.esc(x.name)}</b><span class="mu">${U.esc(x.email || "")} · ${x.parent ? t("alt hesap, üst: {n}", { n: U.esc(P.name(p, x.parent)) }) : t(P.PN[p])}</span></div>`) +
+  return UI.box("", `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${UI.btn("‹ " + (x.parent ? U.esc(P.name(p, x.parent)) : t(p == "s" ? "DMC'ler" : "Satış hesapları")), "hc", x.parent ? { p, id: x.parent } : null)}<b>${U.esc(x.name)}</b><span class="mu">${U.esc(x.email || "")} · ${x.parent ? t("alt hesap, üst: {n}", { n: U.esc(P.name(p, x.parent)) }) : t(P.PN[p])}</span>${x.del ? `<span class="bad">${t("Kapatıldı {d}", { d: I.fd(x.del.at) })}</span>` : P.delPending(p, id) ? `<span class="mu">${t("Silme talebi sahip onayında")}</span>` : B4M.app.user().org == "h" && AU.can(p == "s" ? "s" : "a") ? UI.btn(t("Sil"), "delAg", [p, id], "g") : ""}</div>`) +
   UI.cards([UI.card(t("Sözleşme"), c ? `<span class="${VC.kCls(c)}">${t(P.kSt(c))}</span>` : t("Yok"), c ? `${U.esc(c.no)} · ${I.fdr(c.start, c.end)} ${UI.btn(t("aç"), "goK", c.id, "lnk")}` : ""), UI.card(t("Kullanıcı"), Us.length, t("{n} yönetici", { n: Us.filter(u => u.role == "admin").length })), UI.card(t("Rezervasyon"), B.length, t("{n} onaylı", { n: B.filter(b => b.status == "Onaylı").length })), p == "a" ? UI.card(t("Cari hesap"), UI.sumC(BK.agBals(id))) : UI.card(t("Envanter"), VC.inv(id))]) +
   (x.parent ? UI.box(t("Profit"), `<p class="mu" style="margin:0">${t("Bu alt hesabın profitini {n} belirler ({pp}).", { n: U.esc(P.name(p, x.parent)), pp: VC.ppTxt(x) })}</p>`) : UI.box(t("Platform markup oranları"), `<div class="row">${U.SV.map(sv => UI.fld(t(U.SVN[sv]) + " %", `<input type="number" step="0.5" value="${o[sv] ?? ""}" placeholder="${t("varsayılan %{v}", { v: T.def[p][sv] })}" ${UI.c("setMk", [k, id, sv])}>`, 140)).join("")}</div><p class="mu" style="margin:0">${t(p == "a" ? "Alıcı tarafı markup: bu hesabın platform ürünlerini alırken ödediği oran. Varsayılan %5." : "Satıcı tarafı markup (varsayılan %0).")}</p>`) + (subs.length ? UI.box(t("Alt hesaplar"), UI.tbl([t("Firma"), t("Sözleşme"), t("Profit"), [t("Kullanıcı"), "num"], [t("Rezervasyon"), "num"]], subs.map(y => { const sk = P.subK(p, y.id); return `<tr><td><button class="lnk" ${UI.a("hc", { p, id: y.id })}>${U.esc(y.name)}</button></td><td class="${sk && P.kSt(sk) == "Aktif" ? "ok" : "bad"}">${sk ? t(P.kSt(sk)) : "—"}</td><td class="mu">${VC.ppTxt(y)}</td><td class="num">${AU.orgUsers(p, y.id).length}</td><td class="num">${db().where("bookings", b => (p == "s" ? b.sup : b.ag) == y.id).length}</td></tr>`; }))) : "")) +
   (p == "a" && !x.parent && !x.owner ? VH.preBox(id) : "") + UI.box(t("Kullanıcılar"), UI.tbl([t("Kullanıcı"), t("Rol"), t("Birim"), t("Durum")], Us.map(u => `<tr><td>${U.esc(u.name)}<div class="mu">${U.esc(u.email || "")}</div></td><td>${u.role == "admin" ? t("Yönetici") : U.esc(t(u.dept || "Kullanıcı"))}</td><td>${U.esc(u.unit || "—")}</td><td>${UI.st(u.active ? "Aktif" : "Pasif", u.active)}</td></tr>`))) + UI.box(t("Son rezervasyonlar"), B.length ? B4M.vBook.table(B.slice().reverse().slice(0, 10), { sh: p == "s", sp: p == "s" }) : `<span class="mu">${t("Henüz rezervasyon yok.")}</span>`); };
@@ -12458,7 +12538,7 @@ A.agTog = ([tid, k]) => AG.toggle(tid, k);
 A.agRun = tid => { const r = AG.run(tid); S.agt = "q"; return r; };
 A.agRun1 = ([tid, k]) => { const r = AG.run(tid, k); S.agt = "q"; return r; };
 const agN = k => t((AG.DEF.find(a => a.k == k) || { n: k }).n);
-VI.agQueue = (tid, L, can) => UI.box(t("Onay kuyruğu"), L.length ? L.map(x => `<div class="apr"><div class="row" style="align-items:center;margin:0;justify-content:space-between"><div><b>${U.esc(t(x.title, x.tp))}</b>${x.rev ? ` <span class="chip">${t("düzeltilmiş sürüm {n}", { n: x.rev })}</span>` : ""}<div class="mu">${agN(x.agent)} · ${U.esc(x.at)} · ${t("risk")}: <span class="${x.risk == "Yüksek" ? "bad" : ""}">${t(x.risk)}</span>${x.rem ? " · " + t("hatırlatıldı") : ""}</div></div>${can ? `<div class="row" style="margin:0">${UI.btn(t("Okeyle"), "agYes", x.id, "b")}${UI.btn(t("Okeyleme"), "agNo", x.id)}</div>` : ""}</div><p style="margin:6px 0 2px">${U.esc(t(x.why, x.wp))}</p><p class="mu" style="margin:0">${t("Ön kontrol")}: ${U.esc(t(x.test))}</p>${x.preview ? `<pre class="pre">${U.esc(x.preview)}</pre>` : ""}${(x.hist || []).length ? `<ul class="log">${x.hist.map(h => `<li>${U.esc(h.at)} · ${t("okeylenmedi")}: ${U.esc(h.reason)}</li>`).join("")}</ul>` : ""}</div>`).join("") : `<p class="mu" style="margin:0">${t("Onay bekleyen iş yok.")}</p>`);
+VI.agQueue = (tid, L, can) => UI.box(t("Onay kuyruğu"), L.length ? L.map(x => `<div class="apr"><div class="row" style="align-items:center;margin:0;justify-content:space-between"><div><b>${U.esc(t(x.title, x.tp))}</b>${x.rev ? ` <span class="chip">${t("düzeltilmiş sürüm {n}", { n: x.rev })}</span>` : ""}<div class="mu">${agN(x.agent)} · ${U.esc(x.at)} · ${t("risk")}: <span class="${x.risk == "Yüksek" ? "bad" : ""}">${t(x.risk)}</span>${x.rem ? " · " + t("hatırlatıldı") : ""}</div></div>${can && (!x.ownerOnly || B4M.auth.isOwner(B4M.app.user())) ? `<div class="row" style="margin:0">${UI.btn(t("Okeyle"), "agYes", x.id, "b")}${UI.btn(t("Okeyleme"), "agNo", x.id)}</div>` : x.ownerOnly ? `<span class="mu">${t("Bu silme talebini yalnızca platform sahibi onaylayabilir.")}</span>` : ""}</div><p style="margin:6px 0 2px">${U.esc(t(x.why, x.wp))}</p><p class="mu" style="margin:0">${t("Ön kontrol")}: ${U.esc(t(x.test))}</p>${x.preview ? `<pre class="pre">${U.esc(x.preview)}</pre>` : ""}${(x.hist || []).length ? `<ul class="log">${x.hist.map(h => `<li>${U.esc(h.at)} · ${t("okeylenmedi")}: ${U.esc(h.reason)}</li>`).join("")}</ul>` : ""}</div>`).join("") : `<p class="mu" style="margin:0">${t("Onay bekleyen iş yok.")}</p>`);
 A.agYes = id => { const r = AG.decide(id, true); if (r.confirm) { UI.ask(r.msg, () => AG.decide(id, true, "", true), { yes: "Okeyle", danger: true }); return false; } return r; };
 A.agNo = id => { UI.ask("Neden okeylemiyorsunuz? (agent düzeltip yeniden gönderir)", v => { if (!String(v || "").trim()) return B4M.res.no("Gerekçe yazmalısınız."); return AG.decide(id, false, v); }, { input: true, yes: "Okeyleme", ph: "Gerekçe" }); return false; };
 VI.agHist = Q => UI.box(t("Geçmiş"), UI.tbl([t("Zaman"), t("Agent"), t("İş"), t("Karar"), t("Kim"), t("Sonuç / gerekçe")], Q.filter(x => x.state != "Bekliyor").map(x => `<tr><td>${U.esc(x.done || "")}</td><td>${agN(x.agent)}</td><td>${U.esc(t(x.title, x.tp))}</td><td class="${x.state == "Onaylandı" ? "ok" : "bad"}">${t(x.state == "Onaylandı" ? "Okeylendi" : "Okeylenmedi")}</td><td>${U.esc(x.by || "")}</td><td class="mu">${U.esc(x.state == "Onaylandı" ? x.result || "" : x.reason || "")}</td></tr>`), t("Henüz karar verilmiş iş yok.")));

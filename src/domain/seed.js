@@ -41,7 +41,7 @@ SD.run = db => {
   db.all("contracts").forEach(c => { if (c.ver && !c.ver.code) c.ver.code = P.kCode(c); });
   /* kullanıcılar */
   const u = (org, oid, name, email, dept, x) => AU.addUserRaw({ org, oid, name, email, role: dept ? "user" : "admin", dept: dept || "", perms: dept ? [...AU.TPL[org][dept]] : [], unit: "", tid: org == "h" ? "P" : org == "s" ? B4M.app.tidOf(oid) : P.tidFor("a", oid), ...(x || {}) });
-  u("h", 0, "Back Office Yöneticisi", "admin@book4me-ai.com");
+  u("h", 0, "Back Office Yöneticisi", "admin@book4me-ai.com", "", { owner: true });
   u("h", 0, "Selin Demir", "muhasebe@book4me-ai.com", "Muhasebe", { mgr: true }); u("h", 0, "Burak Şahin", "satis@book4me-ai.com", "Satış");
   u("h", 0, "Elif Arslan", "kontrat@book4me-ai.com", "Kontrat", { perms: [...AU.TPL.h.Kontrat, "dbf"] }); u("h", 0, "Kerem Aydın", "dmc@book4me-ai.com", "DMC"); u("h", 0, "Elif Demir", "operasyon@book4me-ai.com", "Operasyon");
   [[1, "Akdeniz Turizm", "rezervasyon@akdeniz-turizm.example"], [2, "Boğaz Otelcilik", "operasyon@bogaz-otelcilik.example"], [3, "Sahil Tedarik", "booking@sahil-tedarik.example"], [4, "Mavi Seyahat", "operasyon@maviseyahat.example"], [5, "Rota Tur", "info@rotatur.example"], [6, "Kemer Otelcilik", "rezervasyon@kemerotelcilik.example"], [7, "Mavi Ankara Turizm", "ankara@maviseyahat.example"], [8, "Kemer Holiday Travel", "info@kemerholiday.example"]].forEach(([id, n, e]) => u("s", id, n + " Yöneticisi", e));

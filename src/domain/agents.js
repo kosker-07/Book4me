@@ -40,11 +40,13 @@ AG.ACT = {
   retry: ({ tid }) => IN.deliver(tid),
   intOff: ({ tid, k }) => IN.toggle(tid, k),
   release: ({ ver }) => { db().cfg("release", { ver, at: now() }); return ok("Yayın kaydı oluşturuldu: {v}", { v: ver }); },
-  answer: ({ q, a }) => ok("Yanıt gönderildi.")
+  answer: ({ q, a }) => ok("Yanıt gönderildi."),
+  delAgency: ({ p, id }) => P.delAgency(p, id)
 };
 AG.decide = (id, yes, reason, sure) => {
   const x = db().get("approvals", id); if (!x || x.state != "Bekliyor") return no("Bu iş artık beklemiyor.");
   if (yes) {
+    if (x.ownerOnly && !B4M.auth.isOwner(B4M.app.user())) return no("Bu silme talebini yalnızca platform sahibi onaylayabilir.");
     if (x.risk == "Yüksek" && !sure) return { ok: false, confirm: true, msg: "Emin misiniz? Bu iş yüksek riskli (ödeme, şifre veya veri silme)." };
     const f = AG.ACT[x.act.fn]; const r = f ? f(x.act.args || {}) : no("");
     x.state = "Onaylandı"; x.done = now(); x.by = B4M.app.user().name; x.result = r.msg ? t(r.msg, r.p) : "";
@@ -52,6 +54,8 @@ AG.decide = (id, yes, reason, sure) => {
   }
   if (!String(reason || "").trim()) return { ok: false, ask: true, msg: "Neden okeylemiyorsunuz? (agent düzeltip yeniden gönderir)" };
   x.state = "Reddedildi"; x.done = now(); x.reason = reason; x.by = B4M.app.user().name; B4M.audit.log("agent.rejected", x.agent + ":" + x.id, reason, x.tid);
+  /* silme talebi reddedilince hiçbir şey değişmez: düzeltilmiş sürüm otomatik açılmaz */
+  if (x.kind == "delAgency") return ok("Silme talebi okeylenmedi; firma ve veriler değişmedi.");
   /* agent gerekçeyi kaydeder: aynı öneriyi 7 gün tekrarlamaz; düzeltilmiş ön kontrollü yeni sürümü gönderir */
   const r = AG.rec(x.tid, x.agent); if (x.key) r.skip[x.key] = U.addD(today(), 7);
   const y = { ...U.clone(x), key: "", state: "Bekliyor", at: now(), hist: [...(x.hist || []), { at: now(), reason }], rev: (x.rev || 0) + 1, risk: x.risk == "Düşük" ? "Düşük" : "Orta", test: t("Gerekçeye göre yeniden kontrol edildi") + ": " + reason };
