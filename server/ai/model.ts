@@ -18,13 +18,22 @@ export function resolveModelId(env: Record<string, string | undefined> = process
 /** DeepSeek model ids all start with "deepseek"; Anthropic ids do not. */
 const isDeepSeekModel = (model: string): boolean => model.trim().toLowerCase().startsWith("deepseek");
 
+const FAMILY_DEFAULTS = { anthropic: DEFAULT_MODEL, deepseek: "deepseek-chat" } as const;
+
+/** A provider never receives another provider's model id (DeepSeek answers 400 to those). */
+function modelForProvider(provider: "anthropic" | "deepseek", requested: string): string {
+  const wanted = requested.trim();
+  const foreign = wanted !== "" && (provider === "deepseek" ? !isDeepSeekModel(wanted) : isDeepSeekModel(wanted));
+  return foreign || wanted === "" ? FAMILY_DEFAULTS[provider] : wanted;
+}
+
 export class AnthropicClient implements ModelClient {
   private readonly apiKey: string;
   private readonly fetchImpl: typeof fetch;
   private readonly defaultModel: string;
   constructor(apiKey: string, fetchImpl: typeof fetch = fetch, defaultModel: string = DEFAULT_MODEL) {
     if (!apiKey) throw new Error("AI_NOT_CONFIGURED");
-    this.apiKey = apiKey; this.fetchImpl = fetchImpl; this.defaultModel = defaultModel.trim() || DEFAULT_MODEL;
+    this.apiKey = apiKey; this.fetchImpl = fetchImpl; this.defaultModel = modelForProvider("anthropic", defaultModel);
   }
   async complete(req: { model: string; system: string; messages: Message[]; tools: ToolSpec[]; maxTokens: number }): Promise<ModelReply> {
     // The provider never receives another provider's model id; a seeded "deepseek-chat" falls back to ours.
@@ -45,10 +54,7 @@ export class AnthropicClient implements ModelClient {
 // behind ModelClient, so approvals, audit, budgets and the cost line do not care which one is active.
 export type ProviderId = "anthropic" | "deepseek";
 
-export const DEFAULT_MODELS: Record<ProviderId, string> = {
-  anthropic: DEFAULT_MODEL,
-  deepseek: "deepseek-chat",
-};
+export const DEFAULT_MODELS: Record<ProviderId, string> = FAMILY_DEFAULTS;
 
 export interface AiConfig { provider: ProviderId | null; apiKey: string; model: string; configured: boolean }
 
@@ -80,7 +86,7 @@ export class DeepSeekClient implements ModelClient {
     if (!options.apiKey) throw new Error("AI_NOT_CONFIGURED");
     this.apiKey = options.apiKey;
     this.fetchImpl = options.fetchImpl ?? fetch;
-    this.defaultModel = String(options.defaultModel ?? "").trim() || DEFAULT_MODELS.deepseek;
+    this.defaultModel = modelForProvider("deepseek", String(options.defaultModel ?? ""));
   }
 
   async complete(req: { model: string; system: string; messages: Message[]; tools: ToolSpec[]; maxTokens: number }): Promise<ModelReply> {

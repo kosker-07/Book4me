@@ -110,3 +110,20 @@ test("AIC-3: AI_PROVIDER=deepseek without its key is not configured and makes no
     /AI_NOT_CONFIGURED/);
   assert.equal(calls.length, 0, "no HTTP call without a key");
 });
+
+test("AIC-5: a stale AI_MODEL from the other provider never becomes the default model", async () => {
+  // AI_PROVIDER=deepseek plus a leftover AI_MODEL=claude-... must not resend the Anthropic id.
+  const calls: Call[] = [];
+  const deepseek = createModelClient({ AI_PROVIDER: "deepseek", AI_MODEL: "claude-sonnet-5-5", DEEPSEEK_API_KEY: DEEPSEEK_KEY }, deepseekFetch(calls));
+  await deepseek.complete({ model: "claude-sonnet-5-5", system: "s", messages: [{ role: "user", content: "hi" }], tools: [], maxTokens: 10 });
+  assert.equal(calls[0].body.model, "deepseek-chat", "the DeepSeek call uses a DeepSeek id");
+
+  const anthropicCalls: Call[] = [];
+  const anthropicFetch = (async (url: string, init: any) => {
+    anthropicCalls.push({ url: String(url), body: JSON.parse(init.body), headers: init.headers });
+    return { ok: true, status: 200, json: async () => ({ content: [], stop_reason: "end_turn", usage: {} }) } as any;
+  }) as unknown as typeof fetch;
+  const anthropic = createModelClient({ AI_PROVIDER: "anthropic", AI_MODEL: "deepseek-chat", ANTHROPIC_API_KEY: ANTHROPIC_KEY }, anthropicFetch);
+  await anthropic.complete({ model: "deepseek-chat", system: "s", messages: [{ role: "user", content: "hi" }], tools: [], maxTokens: 10 });
+  assert.equal(anthropicCalls[0].body.model, "claude-sonnet-5-5", "the Anthropic call falls back to a Claude id");
+});
