@@ -644,10 +644,32 @@ const detailRoutes = new Map([
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
+function openCurrentScreenInNewWindow() {
+  // A same-origin blank window starts with a copy of sessionStorage.
+  // Disconnect the opener before loading the app in the new window.
+  const copy = window.open("about:blank", "_blank", "popup");
+  if (!copy) {
+    message(t("navigation.popupBlocked"));
+    return;
+  }
+  copy.opener = null;
+  copy.location.replace(location.href);
+}
+
+function renderNewWindowButton(title, visible) {
+  document.getElementById("openScreenInNewWindow")?.remove();
+  if (!visible) return;
+  const button = btn(t("navigation.openInNewWindow"), openCurrentScreenInNewWindow,
+    false, "open-in-new-window");
+  button.id = "openScreenInNewWindow";
+  title.after(button);
+}
+
 function openLocation() {
   if (dmcContractLanding) {
     const title = $("pageTitle");
     title.textContent = "";
+    renderNewWindowButton(title, false);
     delete title.dataset.screenId;
     delete title.dataset.recordId;
     clear();
@@ -754,6 +776,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters, 
   setAssistantContext(route, record);
   renderAgentTriggers();
   titleElement.textContent = title;
+  renderNewWindowButton(titleElement, id === "search" || id === "bookings");
   const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
   document.querySelectorAll("[data-go]").forEach((el) => {
     if (el.dataset.go === headerKey) el.setAttribute("aria-current", "page");

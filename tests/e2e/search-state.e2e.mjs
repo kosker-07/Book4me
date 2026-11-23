@@ -27,7 +27,7 @@ try {
   let includeOffers = false;
   let userId = "search-user-1";
   const profile = () => ({ userId, id: userId, role: "sub_agency", agencyId: "agency-1" });
-  await page.route("**/api/**", route => {
+  await page.context().route("**/api/**", route => {
     switch (new URL(route.request().url()).pathname) {
       case "/api/auth/session":
         return route.fulfill({ json: { ...profile(), authenticated: true } });
@@ -50,7 +50,14 @@ try {
         };
         return route.fulfill({ json: { results: includeOffers ? [offer] : [] } });
       }
+      case "/api/agency/bookings/fixture-booking":
+        return route.fulfill({ json: {
+          id: "fixture-booking", booking_no: "B4B-FIXTURE", hotel_name: "Fixture Hotel",
+          status: "approved", check_in: "2026-12-01", check_out: "2026-12-04",
+          total: 100, currency: "EUR",
+        } });
       case "/api/agency/bookings":
+        if (route.request().method() === "GET") return route.fulfill({ json: { bookings: [] } });
         bookings.push(route.request().postDataJSON());
         return route.fulfill({ status: 409, json: { error: "QUOTE_EXPIRED" } });
       default:
@@ -156,6 +163,51 @@ try {
   await expect(page).toHaveURL(search);
   await expect(page.getByRole("heading", { name: "Fixture Hotel" })).toHaveCount(0);
   console.log("ok - UI-5c product search, offer details and booking form have navigable URLs");
+
+  userId = "search-user-1";
+  await page.goto(search);
+  await location.fill("Antalya");
+  async function openCopy(source) {
+    const [copy] = await Promise.all([
+      source.waitForEvent("popup"),
+      source.getByTestId("open-in-new-window").click(),
+    ]);
+    await expect(copy).toHaveURL(source.url());
+    expect(await copy.evaluate(() => window.opener === null)).toBe(true);
+    return copy;
+  }
+
+  const searchCopy = await openCopy(page);
+  const copyLocation = searchCopy.getByTestId("search-location");
+  await expect(copyLocation).toHaveValue("Antalya");
+  await copyLocation.fill("Lara");
+  await searchCopy.reload();
+  await expect(copyLocation).toHaveValue("Lara");
+  await page.reload();
+  await expect(location).toHaveValue("Antalya");
+  await searchCopy.close();
+
+  await page.getByTestId("search-submit").click();
+  await page.getByTestId("result-detail").click();
+  const offerCopy = await openCopy(page);
+  await expect(offerCopy.getByRole("heading", { name: "Fixture Hotel" })).toBeVisible();
+  await offerCopy.close();
+
+  await book.click();
+  await page.getByTestId("guest-firstName").fill("Original");
+  const bookingCopy = await openCopy(page);
+  const copyGuest = bookingCopy.getByTestId("guest-firstName");
+  await expect(copyGuest).toHaveValue("");
+  await copyGuest.fill("Separate");
+  await expect(page.getByTestId("guest-firstName")).toHaveValue("Original");
+  await bookingCopy.close();
+  await page.goto(new URL("?page=bookings", search).href);
+  await (await openCopy(page)).close();
+  await page.goto(new URL("?page=booking-detail&id=fixture-booking", search).href);
+  const bookingDetailCopy = await openCopy(page);
+  await expect(bookingDetailCopy.getByText("Rezervasyon: B4B-FIXTURE")).toBeVisible();
+  await bookingDetailCopy.close();
+  console.log("ok - UI-5d opens search and booking screens with independent window state");
 
 } finally {
   await browser?.close();
