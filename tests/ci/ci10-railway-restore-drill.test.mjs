@@ -37,7 +37,7 @@ const stubBin = dir => {
     esac`);
   stub("pg_dump", `echo "fake dump"; exit 0`);
   stub("pg_restore", `if [[ -n "$FAIL_RESTORE" ]]; then echo "pg_restore: error" >&2; exit 1; fi; exit 0`);
-  stub("df", `echo "Filesystem 1024-blocks Used Available Capacity Mounted"; echo "stub-fs ${FREE_KB} 1 ${FREE_KB} 1% ${STATE_DIR}"`);
+  stub("df", `echo "Filesystem 1024-blocks Used Available Capacity Mounted"; echo "stub-fs \${FREE_KB} 1 \${FREE_KB} 1% \${STATE_DIR}"`);
   return bin;
 };
 

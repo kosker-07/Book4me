@@ -57,8 +57,8 @@ Her tatbikatın tarihi, yedek dosyasının SHA-256'sı, süre ve sonuç kayıt a
 | Adım | Durum |
 |---|---|
 | Tatbikat script'i | Var; CI'de her çalıştırmada eski veri + v1 verisi içeren veritabanında koşar ve öz-testi yapılır |
-| Haftalık otomatik tatbikat | Var: `.github/workflows/bed4book-backup-drill.yml` (Pazartesi 03:00 UTC + elle tetikleme). `BACKUP_SOURCE_URL` / `BACKUP_ADMIN_URL` secret'ları yoksa yalnız uyarı gösterir |
-| Tatbikat kaydı | Var: `restore-drill.log` + SHA-256/boyut/sürüm/sonuç JSON metadata, 90 gün artifact; kırmızı çalıştırma `WEEKLY BACKUP RED — restore drill` açar |
+| Haftalık otomatik tatbikat | Var: Railway cron servisi (`infra/backup/railway.json`, Pazartesi 03:00 UTC) — staging Postgres'te TCP proxy yok ve olmayacak, bu yüzden tatbikat Railway içinde özel ağdan koşar. Sahip onayı bekliyor; ayrıntı `docs/RESTORE_DRILL.md` |
+| Tatbikat kaydı | Var: `restore-drill.json` (sonuç, boyut, SHA-256, sunucu sürümü) + 90 günlük çalıştırma logları; kırmızı çalıştırma `WEEKLY BACKUP RED — restore drill` açar |
 | Üretimde günlük yedek | Hosting kararı bekliyor (yol haritası §13, karar 9) |
 | Yedeklerin nesne depolamaya yüklenmesi | Hosting kararı bekliyor |
 | Üretim ortamında tatbikat | Henüz yapılmadı (üretim ortamı yok) |
