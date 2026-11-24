@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { createHotelbedsClient, hotelbedsSignature, HotelbedsError } from "../../server/suppliers/hotelbeds/client";
+import { createHotelbedsClient, hotelbedsSignature, HotelbedsError, HOTELBEDS_TEST_BASE_URL, TIMEOUT_MS } from "../../server/suppliers/hotelbeds/client";
 
 const KEY = "test-key", SECRET = "test-secret", NOW = 1_700_000_000;
 type Call = { url: string; init: RequestInit };
@@ -15,6 +15,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 // The injected clock is milliseconds; NOW is the expected unix-seconds value.
 const client = (fetch: any) => createHotelbedsClient({ apiKey: KEY, secret: SECRET, fetch, now: () => NOW * 1000 });
 const holder = { name: "P", surname: "Q" }, guest = { name: "R", surname: "S" };
+const clientAt = (fetch: any, baseUrl: string) => createHotelbedsClient({ apiKey: KEY, secret: SECRET, fetch, now: () => NOW * 1000, baseUrl });
 
 test("S4-024 signature is sha256 hex of key+secret+unix seconds at a fixed clock", async () => {
   assert.equal(hotelbedsSignature(KEY, SECRET, NOW), createHash("sha256").update(KEY + SECRET + NOW).digest("hex"));
@@ -126,4 +127,51 @@ test("S4-024 transport errors map to typed codes without retries", async () => {
   await assert.rejects(client(down.fetch).status(), (e: any) => e instanceof HotelbedsError && e.code === "UNAVAILABLE" && down.calls.length === 1);
   const slow = recorder(() => { throw Object.assign(new Error("timed out"), { name: "TimeoutError" }); });
   await assert.rejects(client(slow.fetch).status(), (e: any) => e instanceof HotelbedsError && e.code === "UNKNOWN" && slow.calls.length === 1);
+});
+
+// HB-CERT G-02 (#499): the host guard is an allowlist. Hotelbeds SANDBOX only is an owner rule, so a
+// typo or an injected baseUrl must never put our signature headers on a host we did not allow.
+test("HB-CERT G-02 the default base URL is the allowed test host", () => {
+  assert.equal(HOTELBEDS_TEST_BASE_URL, "https://api.test.hotelbeds.com");
+});
+
+for (const base of ["https://api.test.hotelbeds.com", "https://api-mtls.test.hotelbeds.com"]) {
+  test(`HB-CERT G-02 the sandbox host ${base} is allowed`, async () => {
+    const { calls, fetch } = recorder(() => json({ audits: [] }));
+    await clientAt(fetch, base).status();
+    assert.ok(calls[0]!.url.startsWith(`${base}/`), calls[0]!.url);
+  });
+}
+
+for (const base of [
+  "https://api.hotelbeds.com",                    // production
+  "https://api-mtls.hotelbeds.com",               // production mTLS
+  "https://api-secure.hotelbeds.com",             // production payments
+  "https://api.test.hotelbeds.com.attacker.example", // suffix trick on an allowed host
+  "https://attacker.example/?to=https://api.test.hotelbeds.com",
+  "http://api.test.hotelbeds.com",                // plaintext must not pass either
+]) {
+  test(`HB-CERT G-02 the host in ${base} is refused before any request`, async () => {
+    const { calls, fetch } = recorder(() => json({ audits: [] }));
+    assert.throws(() => clientAt(fetch, base), (e: any) => /not an allowed Hotelbeds test host/.test(String(e.message)));
+    assert.equal(calls.length, 0, "the guard must fire at construction, not on the first call");
+  });
+}
+
+test("HB-CERT G-02 only a local test server bypasses the allowlist", async () => {
+  const { calls, fetch } = recorder(() => json({ audits: [] }));
+  await clientAt(fetch, "http://127.0.0.1:5599").status();
+  assert.equal(calls.length, 1);
+  assert.throws(() => clientAt(fetch, "http://localhost.attacker.example"), /not an allowed Hotelbeds test host/);
+});
+
+// HB-CERT G-03 (#499): owner decision 24 Nov — the booking call keeps 60 s (Hotelbeds cert item 3.11),
+// which overrides the 15 s rule for this one call only. These pins stop the budget from drifting.
+test("HB-CERT G-03 the booking timeout stays 60 s and no other call inherits it", () => {
+  assert.equal(TIMEOUT_MS.book, 60_000);
+  assert.equal(TIMEOUT_MS.availability, 3_000);
+  assert.equal(TIMEOUT_MS.checkRate, 10_000);
+  assert.equal(TIMEOUT_MS.status, 10_000);
+  assert.equal(TIMEOUT_MS.lookup, 10_000);
+  assert.equal(TIMEOUT_MS.cancel, 30_000);
 });

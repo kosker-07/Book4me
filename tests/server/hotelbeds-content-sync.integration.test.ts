@@ -162,3 +162,28 @@ test("S4.5-4 missing credentials disable the job instead of retrying forever", {
   assert.equal(calls.length, 0, "a disabled job must not call the supplier");
   assert.equal(await countRows("SELECT 1 FROM supplier_hotels"), 0);
 });
+
+// HB-CERT G-02 (#499): the content sync shares the client host allowlist, so the production hosts
+// and any unrelated host must be refused at construction, before a request can carry our key.
+for (const base of [
+  "https://api.hotelbeds.com",
+  "https://api-mtls.hotelbeds.com",
+  "https://api-secure.hotelbeds.com",
+  "https://api.test.hotelbeds.com.attacker.example",
+]) {
+  test(`HB-CERT G-02 content sync refuses ${base}`, { skip }, async () => {
+    const { calls, fetch } = recorder(twoPageHandler());
+    assert.throws(() => syncWith(fetch, { baseUrl: base }), (e: any) => /not an allowed Hotelbeds test host/.test(String(e.message)));
+    assert.equal(calls.length, 0);
+    assert.equal(await countRows("SELECT 1 FROM supplier_hotels"), 0);
+  });
+}
+
+test("HB-CERT G-02 content sync allows the sandbox hosts", { skip }, async () => {
+  for (const base of ["https://api.test.hotelbeds.com", "https://api-mtls.test.hotelbeds.com"]) {
+    const { calls, fetch } = recorder(() => ({ hotels: [hotel(4242)], categories: [], boards: [], destinations: [] }));
+    assert.doesNotThrow(() => syncWith(fetch, { baseUrl: base }));
+    await syncWith(fetch, { baseUrl: base }).run();
+    assert.ok(calls[0]!.url.startsWith(`${base}/`), calls[0]!.url);
+  }
+});

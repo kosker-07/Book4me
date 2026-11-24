@@ -3,12 +3,11 @@
 // supplier_hotels.last_update already stored. Storage is supplier-only: no mapping to our hotels (the
 // Hotelbeds test environment forbids mapping). Missing credentials disable the job instead of retrying.
 import { gunzipSync } from "node:zlib";
-import { HotelbedsError, HOTELBEDS_TEST_BASE_URL, hotelbedsSignature, type FetchLike } from "./client";
+import { HotelbedsError, hotelbedsAllowedBaseUrl, hotelbedsSignature, type FetchLike } from "./client";
 
 const SUPPLIER = "hotelbeds";
 const PAGE_SIZE = 1000;
 const CONTENT_ROOT = "/hotel-content-api/1.0";
-const PRODUCTION_HOST = "api.hotelbeds.com";
 const TIMEOUT_MS = 60_000;
 const DEFAULT_DESTINATIONS = ["PMI", "AYT"];
 const UPSERT_CHUNK = 200;
@@ -86,10 +85,7 @@ const toHotel = (raw: any): SupplierHotel => ({
 });
 
 export function createHotelbedsContentSync(options: ContentSyncOptions) {
-  const baseUrl = (options.baseUrl ?? HOTELBEDS_TEST_BASE_URL).replace(/\/+$/, "");
-  if (baseUrl.includes(PRODUCTION_HOST)) {
-    throw new Error("Hotelbeds content sync: the production URL is not allowed, use the test environment");
-  }
+  const baseUrl = hotelbedsAllowedBaseUrl(options.baseUrl, "Hotelbeds content sync");
   const now = options.now ?? Date.now;
   const destinations = options.destinations ?? DEFAULT_DESTINATIONS;
 

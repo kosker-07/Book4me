@@ -5,7 +5,33 @@ import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
 export const HOTELBEDS_TEST_BASE_URL = "https://api.test.hotelbeds.com";
-const PRODUCTION_HOST = "api.hotelbeds.com";
+
+// HB-CERT G-02 (#499): allowlist, not denylist. Owner rule is Hotelbeds SANDBOX only, so a typo or an
+// injected baseUrl may never put the Api-key / X-Signature headers on a host we did not allow. Only the
+// TEST hosts pass; api.hotelbeds.com, api-mtls.hotelbeds.com and api-secure.hotelbeds.com stay refused
+// until Hotelbeds grants production and the owner approves (G-01 uses api-mtls.test.hotelbeds.com).
+const ALLOWED_HOSTS = new Set(["api.test.hotelbeds.com", "api-mtls.test.hotelbeds.com"]);
+
+/**
+ * HB-CERT G-02: resolve a Hotelbeds base URL against the sandbox allowlist.
+ * A loopback URL is accepted too — that is how the local fake-API tests inject their server;
+ * any other host must appear on the allowlist verbatim. Throws before a request can be made.
+ */
+export function hotelbedsAllowedBaseUrl(baseUrl: string | undefined, label: string): string {
+  const trimmed = (baseUrl ?? HOTELBEDS_TEST_BASE_URL).replace(/\/+$/, "");
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`${label}: "${trimmed}" is not an allowed Hotelbeds test host`);
+  }
+  const isLoopback = ["127.0.0.1", "[::1]", "localhost"].includes(parsed.hostname);
+  const isAllowedHost = parsed.protocol === "https:" && ALLOWED_HOSTS.has(parsed.hostname);
+  if (!isAllowedHost && !isLoopback) {
+    throw new Error(`${label}: "${parsed.hostname}" is not an allowed Hotelbeds test host, use the test environment`);
+  }
+  return trimmed;
+}
 
 export type HotelbedsErrorCode = "REQUEST" | "UNAVAILABLE" | "UNKNOWN";
 export type BookingStatus = "CONFIRMED" | "CANCELLED" | "ON_REQUEST" | "FAILED" | "SUPPLIER_UNKNOWN";
@@ -108,7 +134,11 @@ export interface ClientOptions {
 }
 
 // S4-024: search 3 s, CheckRate 10 s, booking 60 s, cancel 30 s.
-const TIMEOUT_MS = {
+// HB-CERT G-03 (#499): the 60 s booking budget is an owner decision of 24 Nov — Hotelbeds certification
+// item 3.11 requires >= 60 s on the booking call and overrides our 15 s rule for this call only.
+// Booking is operator-only and runs in the background, so no user ever blocks on it. Pinned by
+// hotelbeds-client.test.ts; do not shorten it and do not extend it to other calls or suppliers.
+export const TIMEOUT_MS = {
   status: 10_000,
   availability: 3_000,
   checkRate: 10_000,
@@ -134,8 +164,7 @@ const transportFailure = (err: unknown): HotelbedsError => {
 };
 
 export function createHotelbedsClient(options: ClientOptions) {
-  const baseUrl = (options.baseUrl ?? HOTELBEDS_TEST_BASE_URL).replace(/\/+$/, "");
-  if (baseUrl.includes(PRODUCTION_HOST)) throw new Error("Hotelbeds client: the production URL is not allowed, use the test environment");
+  const baseUrl = hotelbedsAllowedBaseUrl(options.baseUrl, "Hotelbeds client");
   const fetchImpl: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
   const now = options.now ?? Date.now;
 
