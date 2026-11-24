@@ -55,7 +55,9 @@ jobs:
           POSTGRES_DB: bed4book_e2e
         ports:
           - 5432
+        # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
+          --tmpfs /var/lib/postgresql/data
           --health-cmd "pg_isready -U bed4book -d bed4book_e2e"
           --health-interval 5s
           --health-timeout 5s
