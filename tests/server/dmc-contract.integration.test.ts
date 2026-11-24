@@ -154,3 +154,38 @@ test("S1-041d saving again creates v2 and v1 stays readable, so a signature can 
   assert.equal(audit.rows[1].before.version, 1, "the second save records what it replaced");
   assert.equal(audit.rows[1].after.version, 2);
 });
+
+// S1-062: the contract the DMC reads must state the credit chain it signs (operator -> DMC, DMC -> its own
+// sub-agencies) and must keep the wording of the version that was signed. A blanket "no credit" clause
+// contradicts S1.4 and must not be what the panel shows.
+test("S1-062b credit-chain payment terms round-trip verbatim and v1 keeps its own terms after v2", { skip }, async () => {
+  const agencyId = await openDmc("Credit-chain DMC", "admin@creditchain.example");
+  const path = `/api/operator/dmcs/${agencyId}/contracts`;
+  const chain = [
+    "BED4BOOK grants this DMC credit of EUR 5000.00, 30 days net.",
+    "The DMC may extend credit to its own sub-agencies up to EUR 2000.00 each; the DMC carries that risk.",
+    "BED4BOOK does not grant credit to sub-agencies."
+  ].join(" ");
+
+  const v1 = await req(path, admin, "POST", { ...validContract, paymentTerms: chain });
+  assert.equal(v1.status, 201);
+  assert.equal(v1.body.paymentTerms, chain, "the operator's wording is stored verbatim");
+
+  // What the DMC reads before signing is the same wording, not a summary.
+  const officerId = (await db.query("SELECT id FROM users WHERE agency_id=$1 AND role='master_agency'", [agencyId])).rows[0].id;
+  await db.query("UPDATE users SET force_password_change=false WHERE id=$1", [officerId]);
+  const officer = await issueSession({ sub: officerId, role: "master_agency", agencyId, ver: 0 }, process.env.SESSION_SECRET!);
+  const dmcRead = await req("/api/dmc/contracts/current", officer);
+  assert.equal(dmcRead.status, 200);
+  assert.equal(dmcRead.body.contract.version, 1);
+  assert.equal(dmcRead.body.contract.paymentTerms, chain);
+
+  const v2terms = "BED4BOOK grants this DMC credit of EUR 8000.00, 45 days net. Sub-agency credit is at the DMC's discretion.";
+  const v2 = await req(path, admin, "POST", { ...validContract, paymentTerms: v2terms });
+  assert.equal(v2.status, 201);
+  assert.equal(v2.body.version, 2);
+
+  const v1again = await req(`/api/operator/dmcs/${agencyId}/contracts/1`, admin);
+  assert.equal(v1again.body.paymentTerms, chain, "v1 keeps the terms that were signed, v2 cannot rewrite them");
+  assert.equal((await req("/api/dmc/contracts/current", officer)).body.contract.paymentTerms, v2terms, "the DMC reads the current version");
+});

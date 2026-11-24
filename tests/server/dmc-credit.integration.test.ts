@@ -145,6 +145,32 @@ test("C3 approval takes stock after re-validation; rejection takes none", { skip
   assert.equal((await request("GET", "/api/dmc/credit-approvals", w.t.masterA)).body.items.length, 0);
 });
 
+test("S1-062a credit is released when a request ends: cancelling an open booking frees the sub-agency's exposure again", { skip }, async () => {
+  const w = await seed();
+  await openDirect(w);
+  assert.equal((await setLimit(w, 460)).status, 200);
+  const first = await bookOnce(w), second = await bookOnce(w);
+  assert.equal(first.status, "pending");
+  assert.equal(second.status, "pending");
+  const waiting = await bookOnce(w);
+  assert.equal(waiting.status, "awaiting_credit_approval", "3 x 230 exceeds 460");
+
+  // An awaiting-credit booking holds no stock and leaves the parent's approval queue when the sub cancels it.
+  const dropped = await request("POST", `/api/agency/bookings/${waiting.id}/cancel`, w.t.subA, { note: "Guest cancelled" });
+  assert.equal(dropped.status, 200, JSON.stringify(dropped.body));
+  assert.equal(dropped.body.status, "cancelled");
+  assert.equal(await reserved(w), 4, "it never held stock");
+  assert.equal((await request("GET", "/api/dmc/credit-approvals", w.t.masterA)).body.items.length, 0);
+  assert.equal((await bookOnce(w)).status, "awaiting_credit_approval", "460 still open, so the next one waits");
+
+  // Cancelling a pending booking releases its stock and its exposure: 230 open, so the next one fits again.
+  const cancelled = await request("POST", `/api/agency/bookings/${first.id}/cancel`, w.t.subA, { note: "Guest cancelled" });
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  assert.equal(cancelled.body.status, "cancelled");
+  assert.equal(await reserved(w), 2, "the cancelled booking released its stock");
+  assert.equal((await bookOnce(w)).status, "pending", "230 open + 230 new does not exceed the 460 limit");
+});
+
 test("C4 another DMC cannot see or decide the booking and gets the same answer as for a missing one", { skip }, async () => {
   const w = await seed();
   await openDirect(w);

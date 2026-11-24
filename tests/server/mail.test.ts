@@ -96,7 +96,10 @@ function fakeDb(rows: any[], settings: any = null) {
         for (const r of rows) if (r.status === "queued" && r.next_attempt_at <= now) { r.status = "sending"; r.attempts += 1; out.push({ ...r }); }
         return { rows: out };
       }
-      if (sql.includes("FROM tenant_mail_settings")) return { rows: settings && p[0] === settings.tenant_id ? [settings] : [] };
+      if (sql.includes("FROM tenant_mail_settings")) {
+        const all = settings ? (Array.isArray(settings) ? settings : [settings]) : [];
+        return { rows: all.filter(s => p[0] === s.tenant_id) };
+      }
       const r = rows.find(x => x.id === p[0]);
       if (sql.includes("SET status = 'sent'")) Object.assign(r, { status: "sent", sent_at: p[1], provider_message_id: p[2] });
       else if (sql.includes("SET status = 'failed'")) Object.assign(r, { status: "failed", last_error: p[1] });
@@ -144,3 +147,43 @@ test("outbox: a DMC sends with its own decrypted key and its own sender, not pla
   const r = await processOutbox({ db, platformApiKey: "platform-key", providerFor: k => { key = k; return { send: async m => { from = m.from.address; return { id: "z" }; } }; } });
   assert.equal(r.sent, 1); assert.equal(key, "dmc_key"); assert.equal(from, "res@hotelco.com");
 });
+
+// S1-061: a DMC's mail always leaves with that DMC's own settings. One delivery batch may hold several
+// DMCs and platform mail at once, so the binding is per row and never per batch.
+const tenant = (id: string, apiKey: string, from: string) =>
+  ({ tenant_id: id, credentials_enc: encryptSecret(JSON.stringify({ apiKey })), from_address: from, from_name: id, reply_to: null });
+
+test("S1-061a one batch: every row is sent with its own tenant key and sender; no key crosses tenants", async () => {
+  const settings = [tenant("dmc-a", "key_a", "res@dmca.com"), tenant("dmc-b", "key_b", "res@dmcb.com")];
+  const db = fakeDb([
+    row({ id: "ra", tenant_id: "dmc-a", function_name: null }),
+    row({ id: "rb", tenant_id: "dmc-b", function_name: null }),
+    row({ id: "rp", tenant_id: null, function_name: "support" })
+  ], settings);
+  const sent: Array<{ key: string; from: string; id: string }> = [];
+  const r = await processOutbox({ db, platformApiKey: "platform_key", providerFor: k => ({ send: async (m, id) => { sent.push({ key: k, from: m.from.address, id }); return { id: "p_" + id }; } }) });
+  assert.deepEqual(r, { sent: 3, retried: 0, failed: 0 });
+  assert.deepEqual(sent, [
+    { key: "key_a", from: "res@dmca.com", id: "ra" },
+    { key: "key_b", from: "res@dmcb.com", id: "rb" },
+    { key: "platform_key", from: "support@bed4book.com", id: "rp" }
+  ]);
+  assert.ok(!sent.some(s => s.key === "key_a" && s.from === "res@dmcb.com"), "A's key never sends B's mail");
+  assert.ok(!sent.some(s => s.key === "platform_key" && s.id !== "rp"), "platform key sends platform mail only");
+});
+
+test("S1-061b one batch: a tenant with no active settings fails MAIL_NOT_CONFIGURED and borrows no other tenant's or the platform's credentials", async () => {
+  const settings = [tenant("dmc-a", "key_a", "res@dmca.com")];
+  const db = fakeDb([
+    row({ id: "ra", tenant_id: "dmc-a", function_name: null }),
+    row({ id: "rb", tenant_id: "dmc-b", function_name: null })
+  ], settings);
+  const used: Array<{ key: string; from: string }> = [];
+  const r = await processOutbox({ db, platformApiKey: "platform_key", providerFor: k => ({ send: async m => { used.push({ key: k, from: m.from.address }); return { id: "x" }; } }) });
+  assert.deepEqual(r, { sent: 1, retried: 0, failed: 1 });
+  assert.deepEqual(used, [{ key: "key_a", from: "res@dmca.com" }]);
+  const b = db.rows.find((x: any) => x.id === "rb");
+  assert.equal(b.status, "failed");
+  assert.equal(b.last_error, "MAIL_NOT_CONFIGURED");
+});
+
