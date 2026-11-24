@@ -5,7 +5,8 @@
 // write its own duration to the job summary so the next wave size is picked from data, not a guess.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readWorkflow } from "./workflow-model.mjs";
+import { readFileSync } from "node:fs";
+import { readWorkflow, evaluateIf, eventContext } from "./workflow-model.mjs";
 
 const WORKFLOW = ".github/workflows/bed4book-v1-server.yml";
 const job = () => {
@@ -33,4 +34,46 @@ test("CI13-T2: each shard records its own duration in the job summary and keeps 
   assert.match(shard, /SHARD_INDEX/, "the summary must name the shard index");
   // The wrapper must not swallow a red shard: mutation-check's exit status becomes the step status.
   assert.match(shard, /status=\$\?[\s\S]*exit "\$status"/, "the step must exit with mutation-check's own status");
+});
+
+test("CI13-T7: no shard starts unless the server job is green", () => {
+  const condition = job().if;
+  assert.ok(condition, "the mutation job must keep an explicit if");
+  const runs = (name, results, count) => evaluateIf(condition, eventContext(name, { results, count }));
+  // Run 45106266596 spent ~3.5 h of shards behind a cancelled baseline: a red, cancelled or
+  // skipped server job must start no shard at all, on every event that can trigger the sweep.
+  for (const event of ["schedule", "workflow_dispatch", "pull_request"]) {
+    const labels = event === "pull_request" ? ["mutation"] : [];
+    const at = (results, count) => evaluateIf(condition, eventContext(event, { labels, results, count }));
+    assert.equal(at({ server: { result: "failure" } }), false, `${event}: a failed server job must run no shard`);
+    assert.equal(at({ server: { result: "cancelled" } }), false, `${event}: a cancelled server job must run no shard`);
+    assert.equal(at({ server: { result: "skipped" } }), false, `${event}: a skipped server job must run no shard`);
+  }
+  assert.equal(runs("schedule", { server: { result: "success" } }), true, "a green server job runs the sweep");
+  assert.equal(runs("workflow_dispatch", { server: { result: "success" } }), true, "a green server job runs the sweep");
+  assert.equal(runs("schedule", { server: { result: "success" } }, "0"), false, "0 selected mutations runs no shard");
+
+  // The gate must not weaken T1: mutation-final still refuses a red server job, so a skipped
+  // sweep behind a red baseline fails the run instead of passing by omission.
+  const finalCondition = readWorkflow(WORKFLOW).jobs["mutation-final"].if;
+  assert.equal(evaluateIf(finalCondition, eventContext("schedule")), true,
+    "mutation-final must still run when the sweep is skipped so the gate reports red");
+  const finalRun = (readWorkflow(WORKFLOW).jobs["mutation-final"].steps ?? []).map(step => step.run ?? "").join("\n");
+  assert.match(finalRun, /test "\$\{\{ needs\.server\.result \}\}" = "success"/,
+    "mutation-final must fail when the server job did not succeed");
+});
+
+test("CI13-T8: the mutation comments state the real cap and cause, not a stale 45-min cap", () => {
+  const source = readFileSync(WORKFLOW, "utf8");
+  const start = source.indexOf("\n  mutation:\n");
+  const end = source.indexOf("\n  mutation-final:\n");
+  assert.ok(start > 0 && end > start, "the mutation job block must be locatable");
+  const block = source.slice(start, end);
+  assert.equal((block.match(/timeout-minutes:\s*(\d+)/) ?? [])[1], "75", "the shard cap is 75 minutes");
+  assert.doesNotMatch(block, /45-min|45 min/, "the stale 45-min cap claim must go: the cap is 75 minutes");
+  assert.match(block, /75\s*min/, "the comment must name the 75-min cap");
+  // The real cause, not "shards were cancelled": 3 mutants x one full suite each must fit the cap,
+  // and host speed decides how long one suite takes.
+  assert.match(block, /full (\w+ )?suite/i, "the comment must name the full suite per mutant");
+  assert.match(block, /host/i, "the comment must name host speed as the other limit");
 });
