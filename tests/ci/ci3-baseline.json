@@ -1576,5 +1576,28 @@
    "  if (false && budget.halted) {"
   ]
  ]
+},
+{
+ "id": "M153",
+ "what": "Supplier adapter contract guards dropped: a price moved after search is reported UNCHANGED and one client reference books twice",
+ "expect": [
+  "S4-001b",
+  "S4-001c"
+ ],
+ "tests": [
+  "tests/server/supplier-adapter-contract.test.ts"
+ ],
+ "edits": [
+  [
+   "server/suppliers/mock/index.ts",
+   "      if (offer.priceMinor !== input.expectedPriceMinor) {",
+   "      if (false && offer.priceMinor !== input.expectedPriceMinor) {"
+  ],
+  [
+   "server/suppliers/mock/index.ts",
+   "      if (existing) return { supplierRef: existing.supplierRef };",
+   "      if (false && existing) return { supplierRef: existing.supplierRef };"
+  ]
+ ]
 }
 ]
