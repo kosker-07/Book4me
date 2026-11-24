@@ -128,6 +128,7 @@ await run("S1-160d language order and RTL", { viewport: { width: 1440, height: 9
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
   // Language switcher order EN/TR/AR/RU
+  await page.getByTestId("user-menu-toggle").click();
   const langs = page.locator("[data-testid^=lang-]");
   const order = await langs.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-testid") || n.textContent));
   assert.deepEqual(order.slice(0, 4), ["lang-en", "lang-tr", "lang-ar", "lang-ru"]);
