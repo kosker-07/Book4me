@@ -99,3 +99,31 @@ test("CI13-T9: a RUNNER_ERROR prints the child tail (40 lines) plus its exit cod
   assert.match(script, /RUNNER_ERROR[\s\S]{0,200}runnerErrorDetail\(r\)/, "the RUNNER_ERROR throw must use the detail");
   assert.match(script, /baseline is not green[\s\S]{0,200}runnerErrorDetail\(base\)/, "a dead baseline must print the same detail");
 });
+
+test("CI13-T10: server, perf and each mutation shard snapshot the host at start and end (read-only)", () => {
+  const wf = readWorkflow(WORKFLOW);
+  for (const name of ["server", "perf", "mutation"]) {
+    const steps = wf.jobs?.[name]?.steps ?? [];
+    const snaps = steps.filter(s => s.uses === "./.github/actions/host-snapshot");
+    assert.deepEqual(snaps.map(s => s.with?.phase), ["start", "end"], `${name} needs exactly one start and one end snapshot`);
+    for (const s of snaps) {
+      assert.equal(String(s["continue-on-error"]).trim(), "true", "a missing tool must never fail the job");
+      assert.equal(String(s.if).trim(), "always()", "a failed step before it must not skip the snapshot");
+    }
+    const ci = steps.findIndex(s => /^actions\/checkout@/.test(s.uses ?? ""));
+    assert.ok(ci >= 0, `${name} checks out`);
+    assert.equal(steps[ci + 1].uses, "./.github/actions/host-snapshot", "the start snapshot goes before any install");
+  }
+  const shard = wf.jobs.mutation.steps.findIndex(s => /Mutation shard/.test(s.name ?? ""));
+  assert.ok(shard >= 0, "the mutation shard step is found");
+  assert.equal(wf.jobs.mutation.steps.at(-1).name, "Host snapshot (end)", "the end snapshot closes the shard");
+  assert.ok(wf.jobs.mutation.steps.at(-1).uses && shard < wf.jobs.mutation.steps.length - 1);
+  assert.equal(wf.jobs.server.steps.at(-1).name, "Host snapshot (end)", "the end snapshot closes the server job");
+
+  const action = readFileSync(".github/actions/host-snapshot/action.yml", "utf8");
+  for (const probe of ["uptime", "free -m", "df -h", "docker system df", "iostat -x"])
+    assert.ok(action.includes(probe), `the snapshot must report ${probe}`);
+  assert.match(action, /GITHUB_STEP_SUMMARY/, "the snapshot lands in the job summary next to the shard timing");
+  assert.match(action, /hostname|date -u/, "the snapshot says which host and when");
+  assert.doesNotMatch(action, /prune|rm -rf|docker restart|kill /, "the snapshot is read-only");
+});
