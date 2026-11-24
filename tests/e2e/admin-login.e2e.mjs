@@ -86,7 +86,13 @@ await run("desktop admin login and pages", { viewport: { width: 1366, height: 90
   assert.equal(await page.getByTestId("nav-dashboard").isVisible(), true);
 
   for (const id of ADMIN_PAGES) {
-    await openAdminPage(page, id);
+    if (id === "reports") {
+      await page.goto(BASE + "/app/?page=reports");
+      await page.getByTestId("report-run").waitFor({ state: "visible" });
+      assert.equal(await page.getByTestId("nav-reports").count(), 0, "Reports is absent from the sidebar");
+    } else {
+      await openAdminPage(page, id);
+    }
     await page.waitForLoadState("networkidle");
     const toast = await toastText(page);
     assert.ok(!/İşlem başarısız|Yetkiniz yok|Bağlantı hatası/.test(toast), `${id}: error toast "${toast}"`);
