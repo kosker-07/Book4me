@@ -92,6 +92,12 @@ test("RR-S1-10 (c) neither spec reopens a closed decision", () => {
   }
 });
 
+test("S1-142 the register reads documentation only, never product code or a database", () => {
+  const own = readFileSync("tests/server/rr9-decision-register.test.ts", "utf8");
+  const bare = [...own.matchAll(/^import\s[^;]*?from\s+"([^"]+)"/gm)].map(m => m[1]).filter(s => !s.startsWith("node:"));
+  assert.deepEqual(bare, [], "RR-S1-10 must import node builtins only");
+});
+
 test("RR-S1-10 (d) the RR gap register lists the same closed set when present", () => {
   if (!existsSync(RR_GAP)) return;
   const row = readFileSync(RR_GAP, "utf8").split("\n").find(l => l.trimStart().startsWith("| RR-S1-10"));
