@@ -166,3 +166,14 @@ esac
     `the helper must remove the container with -v on exit; calls: ${calls.join(" | ")}`,
   );
 });
+
+test("CI14-T10: the cleanup page prunes dangling volumes only and warns away from --all", () => {
+  const doc = readFileSync("docs/CI_DOCKER_VOLUME_HYGIENE.md", "utf8");
+  assert.match(doc, /docker volume ls -q --filter dangling=true \| xargs -r docker volume rm/);
+  for (const line of doc.split("\n")) {
+    if (line.includes("docker volume prune")) {
+      assert.match(line, /never/i, `only a warning may mention volume prune: ${line}`);
+    }
+  }
+  assert.doesNotMatch(doc, /^docker system prune/m);
+});
