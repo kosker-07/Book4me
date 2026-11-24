@@ -101,6 +101,7 @@ try {
   await checkUi3('UI-3a', async () => {
     const tabs = page.getByRole('tab');
     const english = await tabs.allTextContents();
+    assert.equal(await page.locator('.tabs button').filter({ hasText: /^Approvals$/ }).count(), 1);
     assert.equal(english.length, 5, 'AI Center exposes five tabs');
     assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
     assert.match(await tabs.first().evaluate(tab => getComputedStyle(tab).backdropFilter), /blur/);

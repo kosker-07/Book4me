@@ -85,7 +85,7 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
   const canWrite=session.user?.role==='system_admin';
   // S1 / D1: back_office may approve AI actions even though it may not write agent configuration.
   const canApprove=['system_admin','back_office'].includes(session.user?.role);
-  const tabs=add(root,'div');tabs.className='ai-center-tabs';
+  const tabs=add(root,'div');tabs.className='tabs ai-center-tabs';
   tabs.setAttribute('role', 'tablist');
   const body=add(root,'div');
   const error=e=>message(errText(e));
