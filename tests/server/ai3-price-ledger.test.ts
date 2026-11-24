@@ -147,3 +147,12 @@ test("S1-174k a ledger failure rolls the price back and reopens the approval", a
   assert.equal(queue.state, "pending", "the item reopens so the next approval retries it");
   assert.match(queue.result, /^FAILED: ledger unavailable/);
 });
+
+test("S1-174l migration 129 keeps the ledger kinds added earlier (ai_cost, booking_cancel_penalty)", async () => {
+  const def = (await db.query(
+    `SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint
+      WHERE conname='ledger_entries_kind_check' AND conrelid='ledger_entries'::regclass`)).rows[0]?.d ?? "";
+  for (const kind of ["booking", "reversal", "ai_cost", "booking_cancel_penalty", "booking_price_adjust"]) {
+    assert.match(def, new RegExp(`'${kind}'`), `kind ${kind} must stay allowed`);
+  }
+});

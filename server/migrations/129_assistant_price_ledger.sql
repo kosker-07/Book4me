@@ -7,9 +7,10 @@
 -- The amount comes from the posted sale lines, not from bookings.total, so an earlier drift is corrected too.
 -- No row is locked: the caller's conditional UPDATE on the price it read is the guard.
 
+-- Add the new kind; every kind earlier migrations allow must keep working.
 ALTER TABLE public.ledger_entries DROP CONSTRAINT IF EXISTS ledger_entries_kind_check;
 ALTER TABLE public.ledger_entries ADD CONSTRAINT ledger_entries_kind_check
-  CHECK (kind IN ('booking','reversal','booking_price_adjust'));
+  CHECK (kind IN ('booking','reversal','ai_cost','booking_cancel_penalty','booking_price_adjust'));
 
 CREATE OR REPLACE FUNCTION public.ledger_post_price_adjust(p_booking uuid, p_new_total numeric) RETURNS uuid LANGUAGE plpgsql AS $$
 DECLARE
