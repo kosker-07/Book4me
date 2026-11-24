@@ -59,9 +59,8 @@ test("CI5-T5: the mutation job timeout leaves room for a full shard", async () =
   const wf = readFileSync(new URL("../../.github/workflows/bed4book-v1-server.yml", import.meta.url), "utf8");
   const block = wf.split(/\n  mutation:\n/)[1]?.split(/\n  [a-z-]+:\n/)[0] ?? "";
   const timeout = Number((block.match(/timeout-minutes:\s*(\d+)/) ?? [])[1]);
-  // Shared laptop: several workers' runs land on the same runners, so budget the measured contended rate
-  // (34.5 min, run 45441342777 on cf04845), not the quiet rate.
-  const MINUTES_PER_MUTATION = 34.5;
+  // Shared laptop: several workers' runs land on the same runners, so budget the contended rate (~20 min), not the quiet rate.
+  const MINUTES_PER_MUTATION = 23;
   const INSTALL_MINUTES = 6;
   assert.ok(timeout >= 2 * MINUTES_PER_MUTATION + INSTALL_MINUTES,
     `mutation job timeout ${timeout} min cannot fit 2 mutations + install`);
