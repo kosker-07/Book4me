@@ -297,6 +297,8 @@ jobs:
           # host: every shard hit its 75-min cap while max-parallel was 10. Selection is unchanged:
           # the planner still asks mutation-check.mjs --list-json (with --affected on PRs).
           # CI-13: a cancelled shard can be re-run alone through workflow_dispatch input `shards` (empty = all).
+          # A dispatch still runs the server baseline first (the mutation gate below), so a shard re-run costs
+          # the baseline plus the selected shards; it never starts shards behind a red or cancelled baseline.
           # The filter fails on an unknown or duplicate index, so a typo cannot drop a mutant.
           ARGS=()
           if [ "$EVENT" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then ARGS+=(--affected "$PR_BASE_SHA"); fi
@@ -316,8 +318,11 @@ jobs:
     # Pushes to base run the server job only; the full sweep runs weekly (schedule) or on demand (owner order 18 Nov).
     # CI-4 (owner order 18 Nov 23:06): mutation is too heavy for every push/PR (a full sweep locks the self-hosted runners).
     # CI-5: shard count is ceil(affected/3). CI-13 (issue #598) is why the cap is 75 and not less: full sweeps
-    # 45106266596 and 45186726981 lost every shard to this cap while 10 shards shared the laptops, so the wave
+    # 45106266596 and 45186726981 lost every shard to this cap while 10 shards shared the pool, so the wave
     # is 3 and the shard duration is measured (see strategy below), never guessed.
+    # CI-13: the self-hosted pool is shared with every other worker lane, so the registered runner count is not
+    # the free capacity (20 runners registered, 13 busy at 2026-11-24 04:31Z). Only the shard durations in the
+    # run summary say what fits; the wave is never raised from a runner count.
     # It now runs nightly (schedule), on manual dispatch, or on a PR that carries the label `mutation`.
     # CI-13: no shard starts unless the server job is green — 45106266596 spent ~3.5 h of shards behind a
     # cancelled baseline. mutation-final still fails on a red server job, so a skipped sweep cannot pass.
@@ -327,9 +332,9 @@ jobs:
     strategy:
       fail-fast: false
       # CI-13 (issue #598): base run 45186726981 cancelled shards 1-20 ten at a time at the 75-min cap, so 10
-      # parallel shards is above the real capacity of the shared laptops. Wave 1 runs 3 shards; raise this
-      # only when the run summary shows a shard finishing well under the cap (3 -> 5 -> ...). CI-9 stays: every
-      # shard is preserved, none is dropped.
+      # parallel shards is above the real free capacity of the shared self-hosted pool. Wave 1 runs 3 shards;
+      # raise this only when the run summary shows a shard finishing well under the cap (3 -> 5 -> ...).
+      # CI-9 stays: every shard is preserved, none is dropped.
       max-parallel: 3
       matrix:
         shard: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}

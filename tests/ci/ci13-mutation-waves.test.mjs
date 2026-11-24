@@ -77,6 +77,10 @@ test("CI13-T8: the mutation comments state the real cap and cause, not a stale 4
   // and host speed decides how long one suite takes.
   assert.match(block, /full (\w+ )?suite/i, "the comment must name the full suite per mutant");
   assert.match(block, /host/i, "the comment must name host speed as the other limit");
+  // CI-13: the wave size was once justified from a fixed runner count ("3 laptops"). The pool is shared with
+  // every other worker lane, so the comment must say that and must not justify the wave from a laptop count.
+  assert.match(block, /shared/i, "the comment must say the self-hosted pool is shared with other lanes");
+  assert.doesNotMatch(block, /shared laptops|3 laptops/, "the wave must not be justified from a stale runner count");
 });
 
 test("CI13-T9: a RUNNER_ERROR prints the child tail (40 lines) plus its exit code or signal", () => {
