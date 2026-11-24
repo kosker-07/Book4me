@@ -57,11 +57,11 @@ export async function runScoutAgent(
   input: { trigger: string; prompt: string },
   options: { apiKey?: string; model?: ModelClient } = {},
 ): Promise<RunResult> {
-  if (await scoutCardState(db, tenantId) !== "on") return { runId: null, status: "disabled", text: "", approvals: [] };
+  if (await scoutCardState(db, tenantId) !== "on") return { runId: null, status: "disabled", text: "", approvals: [], sources: [] };
   const row = (await db.query(
     "SELECT enabled, model, daily_token_budget FROM ai_agents WHERE id = $1", [SCOUT_AGENT_ID],
   )).rows[0];
-  if (!row || row.enabled !== true) return { runId: null, status: "disabled", text: "", approvals: [] };
+  if (!row || row.enabled !== true) return { runId: null, status: "disabled", text: "", approvals: [], sources: [] };
   const agent = makeScoutAgent({
     enabled: true,
     model: String(row.model),

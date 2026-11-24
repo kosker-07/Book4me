@@ -63,10 +63,10 @@ export async function runDeskAgent(
 ): Promise<RunResult> {
   // The package gate runs before any model call: a locked or switched-off card never spends tokens.
   if (await deskCardState(db, tenantId) !== "on")
-    return { runId: null, status: "disabled", text: "", approvals: [] };
+    return { runId: null, status: "disabled", text: "", approvals: [], sources: [] };
   const row = (await db.query(
     "SELECT enabled, model, daily_token_budget FROM ai_agents WHERE id=$1", [DESK_AGENT_ID])).rows[0];
-  if (!row) return { runId: null, status: "disabled", text: "", approvals: [] };
+  if (!row) return { runId: null, status: "disabled", text: "", approvals: [], sources: [] };
   const agent = makeDeskAgent({
     enabled: row.enabled === true,
     model: String(row.model),

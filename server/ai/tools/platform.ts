@@ -1,4 +1,4 @@
-import type { AgentTool, ToolContext } from "../runtime";
+import type { AgentTool, SourceRef, ToolContext } from "../runtime";
 import type { Db } from "../store";
 import { TOOL_RISKS } from "../agents/registry";
 import { requiresApproval, approverFor } from "../../crm-approval";
@@ -57,6 +57,15 @@ const validate = (name: keyof typeof TOOL_RISKS, input: unknown): void => {
 };
 const build = (name: keyof typeof TOOL_RISKS, input_schema: Record<string, unknown>, run: AgentTool["run"], summarize?: AgentTool["summarize"], amountEur?: AgentTool["amountEur"], ownerOnly?: AgentTool["ownerOnly"]): AgentTool =>
   ({ name, description: name, input_schema, risk: TOOL_RISKS[name], validate: input => validate(name,input), run, ...(summarize ? { summarize } : {}), ...(amountEur ? { amountEur } : {}), ...(ownerOnly ? { ownerOnly } : {}) });
+const withSources = (tool: AgentTool, sources: NonNullable<AgentTool["sources"]>): AgentTool => ({ ...tool, sources });
+/** Link only the booking rows the tool really returned; a not-found or failed read yields no link. */
+const bookingSources = (_input: unknown, output: string): SourceRef[] => {
+  try {
+    const value = JSON.parse(output);
+    const rows = Array.isArray(value) ? value : value?.bookings ?? (value?.id ? [value] : []);
+    return rows.filter((row: any) => typeof row?.id === "string").map((row: any) => ({ type: "booking", id: row.id }));
+  } catch { return []; }
+};
 
 /** The platform operator may read every BED4BOOK booking, but never DMC-private mail or credentials. */
 export function platformTools(db: Db): AgentTool[] {
@@ -66,14 +75,14 @@ export function platformTools(db: Db): AgentTool[] {
     JOIN agencies a ON a.id=b.agency_id JOIN rate_plans rp ON rp.id=b.rate_plan_id
     JOIN rooms r ON r.id=rp.room_id`;
   return [
-    build("getBooking", schema({ bookingId: idField }, ["bookingId"]), async (input, ctx) => {
+    withSources(build("getBooking", schema({ bookingId: idField }, ["bookingId"]), async (input, ctx) => {
       platform(ctx); const id = uuid(object(input).bookingId);
       const rows = (await db.query(`SELECT ${bookingColumns} ${bookingJoin} WHERE b.id=$1`, [id])).rows;
       if (!rows.length) return json({ error: "NOT_FOUND" });
       const history = (await db.query("SELECT from_status,to_status,created_at FROM booking_status_history WHERE booking_id=$1 ORDER BY id DESC LIMIT 5", [id])).rows;
       return json({ ...bookingSafe(rows[0] as Record<string, unknown>), history });
-    }),
-    build("listBookings", schema({ status: { type: "string", maxLength: 40 }, from: { type: "string", format: "date" }, to: { type: "string", format: "date" }, limit: { type: "integer", minimum: 1, maximum: 50 } }), async (input, ctx) => {
+    }), bookingSources),
+    withSources(build("listBookings", schema({ status: { type: "string", maxLength: 40 }, from: { type: "string", format: "date" }, to: { type: "string", format: "date" }, limit: { type: "integer", minimum: 1, maximum: 50 } }), async (input, ctx) => {
       platform(ctx); const v = object(input);
       const limit = v.limit === undefined ? 20 : v.limit;
       if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("INVALID_LIMIT");
@@ -88,7 +97,7 @@ export function platformTools(db: Db): AgentTool[] {
         WHERE ($1::text IS NULL OR b.status=$1) AND ($2::date IS NULL OR b.check_in >= $2::date)
           AND ($3::date IS NULL OR b.check_out <= $3::date)
         ORDER BY b.created_at DESC LIMIT $4`, [status, from, to, limit])).rows.map(r => bookingSafe(r as Record<string, unknown>)));
-    }),
+    }), bookingSources),
     build("getAgencySummary", schema({ agencyId: idField }, ["agencyId"]), async (input, ctx) => {
       platform(ctx); const id = uuid(object(input).agencyId);
       const rows = (await db.query(`SELECT a.id,a.name,a.active,COUNT(b.id)::int AS booking_count,
@@ -113,13 +122,13 @@ export function platformTools(db: Db): AgentTool[] {
       return json((await db.query(`SELECT id,agent_id,action,summary,risk,amount_eur,created_at
         FROM approval_queue WHERE tenant_id IS NULL AND state='pending' ORDER BY created_at DESC LIMIT $1`, [limit])).rows);
     }),
-    build("listTodayBookings", schema({}), async (input, ctx) => {
+    withSources(build("listTodayBookings", schema({}), async (input, ctx) => {
       platform(ctx); object(input);
       const rows = (await db.query(`SELECT ${bookingColumns} ${bookingJoin}
         WHERE b.check_in = CURRENT_DATE OR b.check_out = CURRENT_DATE
         ORDER BY b.check_in, b.booking_no LIMIT 100`)).rows;
       return json({ bookings: rows.map(r => bookingSafe(r as Record<string, unknown>)) });
-    }),
+    }), bookingSources),
     build("listDmcCredit", schema({}), async (input, ctx) => {
       platform(ctx); object(input);
       const rows = (await db.query(`SELECT d.id AS dmc_id, d.name,
