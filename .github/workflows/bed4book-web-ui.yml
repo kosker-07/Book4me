@@ -57,7 +57,7 @@ jobs:
           - 5432
         # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
-          --tmpfs /var/lib/postgresql/data
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd "pg_isready -U bed4book -d bed4book_e2e"
           --health-interval 5s
           --health-timeout 5s
@@ -89,6 +89,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # CI-15: the e2e Postgres is a throwaway container; drop durability so the laptop disk is not
+      # pinned at 100% by small fsync writes. The script refuses any non-local host.
+      - name: Turn fsync off on the local CI Postgres (CI-15)
+        run: bash scripts/ci-pg-tune.sh "$DATABASE_URL"
       - name: Parse every browser module (web/*.js)
         run: |
           mkdir -p /tmp/webcheck
