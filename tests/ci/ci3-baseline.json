@@ -1421,6 +1421,23 @@
    ]
   ]
  },
+ {
+  "id": "M91",
+  "what": "A timed-out supplier call is logged as error instead of timeout, so S4-019 and the S4-020 timeout rate no longer see it",
+  "expect": [
+   "S4-019"
+  ],
+  "tests": [
+   "tests/server/supplier-call-log.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/hotelbeds/client.ts",
+    "outcome: timedOut(err) ? \"timeout\" : \"error\",",
+    "outcome: \"error\","
+   ]
+  ]
+ },
 {
  "id": "M93",
  "what": "The owner-only approval check always passes: a back-office user can approve a loss-making action",
@@ -1577,4 +1594,39 @@
   ]
  ]
 }
+,
+ {
+  "id": "M152",
+  "what": "Supplier credentials are stored in the clear: the encrypted value is replaced by the plaintext JSON",
+  "expect": [
+   "S4-010a-1"
+  ],
+  "tests": [
+   "tests/server/supplier-credentials.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/credentials.ts",
+    "    credentials_enc: encryptCredentials(input),",
+    "    credentials_enc: JSON.stringify(input),"
+   ]
+  ]
+ },
+ {
+  "id": "M153",
+  "what": "A failed supplier call is logged as ok instead of error, so the call log loses the error outcome",
+  "expect": [
+   "S4-010b-2"
+  ],
+  "tests": [
+   "tests/server/supplier-call-log-wiring.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/hotelbeds/client.ts",
+    "      durationMs: Date.now() - startedAt, outcome: res.ok ? \"ok\" : \"error\",",
+    "      durationMs: Date.now() - startedAt, outcome: \"ok\","
+   ]
+  ]
+ }
 ]

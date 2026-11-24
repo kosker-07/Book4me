@@ -89,14 +89,34 @@ export interface AvailabilityInput {
   hotelCodes?: string[];
   destinationCode?: string;
 }
+export type CallOutcome = "ok" | "error" | "timeout";
 export interface CallLog {
+  supplier: string;
   operation: string;
   method: string;
   path: string;
   status: number | null;
   durationMs: number;
+  outcome: CallOutcome;
 }
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+export type CallSink = (entry: CallLog) => void | Promise<void>;
+
+// S4-010b: the process-wide sink that server/app.ts installs at startup, so a client built without an
+// explicit onCall still writes the supplier call log.
+let defaultCallSink: CallSink | null = null;
+export const setDefaultSupplierCallSink = (sink: CallSink | null): void => { defaultCallSink = sink; };
+
+/** The call log must never break a supplier call: a failing sink is swallowed here. */
+const emitCall = (sink: CallSink | null | undefined, entry: CallLog) => {
+  if (!sink) return;
+  try {
+    const result = sink(entry);
+    if (result && typeof (result as Promise<void>).catch === "function") (result as Promise<void>).catch(() => {});
+  } catch {
+    // Fire-and-forget, by design.
+  }
+};
 
 export interface ClientOptions {
   apiKey: string;
@@ -104,7 +124,7 @@ export interface ClientOptions {
   fetch?: FetchLike;
   now?: () => number;
   baseUrl?: string;
-  onCall?: (entry: CallLog) => void;
+  onCall?: CallSink;
 }
 
 // S4-024: search 3 s, CheckRate 10 s, booking 60 s, cancel 30 s.
@@ -127,11 +147,13 @@ const mapStatus = (value: unknown): BookingStatus => {
   }
 };
 
-const transportFailure = (err: unknown): HotelbedsError => {
+const timedOut = (err: unknown): boolean => {
   const name = (err as { name?: string } | null)?.name;
-  const timedOut = name === "TimeoutError" || name === "AbortError";
-  return new HotelbedsError("UNKNOWN", "transport", timedOut ? "request timed out" : "network failure");
+  return name === "TimeoutError" || name === "AbortError";
 };
+
+const transportFailure = (err: unknown): HotelbedsError =>
+  new HotelbedsError("UNKNOWN", "transport", timedOut(err) ? "request timed out" : "network failure");
 
 export function createHotelbedsClient(options: ClientOptions) {
   const baseUrl = (options.baseUrl ?? HOTELBEDS_TEST_BASE_URL).replace(/\/+$/, "");
@@ -165,11 +187,18 @@ export function createHotelbedsClient(options: ClientOptions) {
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
-      options.onCall?.({ operation, method, path, status: null, durationMs: Date.now() - startedAt });
+      // S4-019: a transport timeout reaches the call log as its own outcome, so the report can count it.
+      emitCall(options.onCall ?? defaultCallSink, {
+        supplier: "hotelbeds", operation, method, path, status: null,
+        durationMs: Date.now() - startedAt, outcome: timedOut(err) ? "timeout" : "error",
+      });
       const failure = transportFailure(err);
       throw new HotelbedsError(failure.code, operation, failure.message);
     }
-    options.onCall?.({ operation, method, path, status: res.status, durationMs: Date.now() - startedAt });
+    emitCall(options.onCall ?? defaultCallSink, {
+      supplier: "hotelbeds", operation, method, path, status: res.status,
+      durationMs: Date.now() - startedAt, outcome: res.ok ? "ok" : "error",
+    });
     if (!res.ok) {
       // 400-class: our request was rejected. 500-class: supplier is down. Neither is retried.
       const code: HotelbedsErrorCode = res.status >= 500 ? "UNAVAILABLE" : "REQUEST";

@@ -37,7 +37,10 @@ import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
 import { onboardingRouter } from "./onboarding-routes";
 import { currentHotelbedsClient, hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
+import { setDefaultSupplierCallSink } from "./suppliers/hotelbeds/client";
 import { HOTELBEDS_SEARCH_TIMEOUT_MS, searchHotelbedsOffers, type SupplierOfferView } from "./suppliers/hotelbeds/search";
+import { createSupplierCallSink, readSupplierCallReport } from "./suppliers/call-log";
+import { supplierCredentialRouter } from "./suppliers/credential-routes";
 import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
@@ -53,6 +56,8 @@ import { supportRouter, trackSupportRequest } from "./support-mode";
 import { INTERVENTION_ACTIONS, INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
 registerPlatformApprovalHandlers();
+// S4-010b: every Hotelbeds client without an explicit sink writes the supplier call log.
+setDefaultSupplierCallSink(createSupplierCallSink(pool));
 const app = express();
 app.disable("x-powered-by");
 // Reverse-proxy trust is explicit (B4B-02): by default X-Forwarded-For is ignored and req.ip is the TCP peer.
@@ -216,6 +221,7 @@ app.use(ownerAssistantRouter);
 app.use(onboardingRouter);
 app.use(hotelbedsSmokeRouter);
 app.use(hotelbedsTestBookingRouter);
+app.use(supplierCredentialRouter);
 app.use(languageRouter);
 app.use(crmPipelineRouter);
 
@@ -580,6 +586,26 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     });
     next(error);
   }
+});
+
+// S4-020: supplier performance report. Operator-only: every other role sees an unknown URL (404).
+app.get("/api/operator/suppliers/report", authenticate, async (req: AuthedRequest, res, next) => {
+  try {
+    if (req.auth!.role !== "system_admin") return res.status(404).json({ error: "NOT_FOUND" });
+    const parseDate = (value: unknown): Date | null => {
+      if (typeof value !== "string" || !value) return null;
+      const parsed = new Date(value);
+      return Number.isNaN(parsed.getTime()) ? null : parsed;
+    };
+    const to = parseDate(req.query.to) ?? new Date();
+    const from = parseDate(req.query.from) ?? new Date(to.getTime() - 86_400_000);
+    if (req.query.to !== undefined && !parseDate(req.query.to))
+      return res.status(400).json({ error: "VALIDATION_FAILED", fields: { to: "INVALID_DATE" } });
+    if (req.query.from !== undefined && !parseDate(req.query.from))
+      return res.status(400).json({ error: "VALIDATION_FAILED", fields: { from: "INVALID_DATE" } });
+    if (from > to) return res.status(400).json({ error: "VALIDATION_FAILED", fields: { from: "AFTER_TO" } });
+    res.json(await readSupplierCallReport(pool, { from, to }));
+  } catch (error) { next(error); }
 });
 
 // ---------------------------------------------------------------------------------------------
