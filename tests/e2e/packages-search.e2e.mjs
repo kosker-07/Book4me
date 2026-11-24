@@ -133,6 +133,7 @@ await run("S1-160d language order and RTL", { viewport: { width: 1440, height: 9
   const order = await langs.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-testid") || n.textContent));
   assert.deepEqual(order.slice(0, 4), ["lang-en", "lang-tr", "lang-ar", "lang-ru"]);
   await page.getByTestId("lang-ar").click();
+  await page.locator("html[dir=rtl]").waitFor();
   assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
 });
 
