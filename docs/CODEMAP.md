@@ -135,10 +135,10 @@
 
 ### server/crm-routes.ts
 
-- DELETE /api/crm/reminder-rules/:id → server/crm-routes.ts:81
-- GET /api/crm/reminder-rules → server/crm-routes.ts:23
-- POST /api/crm/reminder-rules → server/crm-routes.ts:30
-- PUT /api/crm/reminder-rules/:id → server/crm-routes.ts:52
+- DELETE /api/crm/reminder-rules/:id → server/crm-routes.ts:94
+- GET /api/crm/reminder-rules → server/crm-routes.ts:36
+- POST /api/crm/reminder-rules → server/crm-routes.ts:43
+- PUT /api/crm/reminder-rules/:id → server/crm-routes.ts:65
 
 ### server/crm/pipeline.ts
 
@@ -528,7 +528,7 @@ Exported functions, consts, classes, types and interfaces.
 
 ### server/crm-routes.ts (1)
 
-- `crmRouter` — server/crm-routes.ts:11
+- `crmRouter` — server/crm-routes.ts:12
 
 ### server/crm/pipeline.ts (9)
 
