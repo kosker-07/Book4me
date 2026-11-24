@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readWorkflow, evaluateIf, eventContext } from "./workflow-model.mjs";
+import { childTail, runnerErrorDetail } from "../../infra/scripts/mutation-diagnostics.mjs";
 
 const WORKFLOW = ".github/workflows/bed4book-v1-server.yml";
 const job = () => {
@@ -76,4 +77,25 @@ test("CI13-T8: the mutation comments state the real cap and cause, not a stale 4
   // and host speed decides how long one suite takes.
   assert.match(block, /full (\w+ )?suite/i, "the comment must name the full suite per mutant");
   assert.match(block, /host/i, "the comment must name host speed as the other limit");
+});
+
+test("CI13-T9: a RUNNER_ERROR prints the child tail (40 lines) plus its exit code or signal", () => {
+  const lines = Array.from({ length: 100 }, (_, i) => `line ${i + 1}`);
+  const detail = runnerErrorDetail({ code: 137, signal: null, total: 0, elapsedMs: 12, out: `${lines.join("\n")}\n` });
+  assert.match(detail, /child exit 137/, "the exit code must be printed");
+  assert.match(detail, /last 40 lines/, "the bounded tail size must be stated");
+  const tail = detail.split("\n").slice(1);
+  assert.equal(tail.length, 40, "exactly the last 40 lines must be printed");
+  assert.equal(tail[0], "line 61");
+  assert.equal(tail[39], "line 100");
+
+  const killed = runnerErrorDetail({ code: null, signal: "SIGKILL", total: 0, elapsedMs: 3, out: "" });
+  assert.match(killed, /child signal SIGKILL/, "a killed child has no exit code, so the signal must be printed");
+  assert.match(killed, /\(no output\)/, "empty output must be visible, not a blank block");
+
+  assert.match(childTail("a\r\nb\r\n\r\n"), /^a\nb$/, "CRLF is normalised and trailing blank lines dropped");
+
+  const script = readFileSync("infra/scripts/mutation-check.mjs", "utf8");
+  assert.match(script, /RUNNER_ERROR[\s\S]{0,200}runnerErrorDetail\(r\)/, "the RUNNER_ERROR throw must use the detail");
+  assert.match(script, /baseline is not green[\s\S]{0,200}runnerErrorDetail\(base\)/, "a dead baseline must print the same detail");
 });
