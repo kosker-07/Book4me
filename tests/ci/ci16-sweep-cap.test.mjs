@@ -19,8 +19,10 @@ const PER_MUTANT_MINUTES = 23;
 const INSTALL_MINUTES = 6;
 const MIN_HEADROOM = 0.2;
 const SWEEP_BUDGET_MINUTES = 6 * 60;
-// 20 runners are registered and 13 were busy at 2026-11-24 04:31Z; the wave must fit the free capacity.
-const FREE_RUNNERS = 13;
+// 20 runners are registered, 13 were busy at 2026-11-24 04:31Z, so the wave must stay small: the wave that
+// failed (10 shards x 3 mutants = 30 concurrent suites) is the ceiling, never the target.
+const FAILED_WAVE_SUITES = 30;
+const MEASURED_BAD_WAVE = 10;
 
 const plan = () => {
   const r = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8" });
@@ -41,7 +43,6 @@ const fill = (expr, event) => {
   return evaluateIf(String(expr), context);
 };
 const unbrace = expr => String(expr).replace(/\$\{\{/g, "").replace(/\}\}/g, "").trim();
-const resolve = (text, event) => String(text).replace(/\$\{\{([\s\S]*?)\}\}/g, (_, expr) => String(fill(expr.trim(), event)));
 
 test("CI16-T1: one shard fits the mutation cap with >= 20% headroom at the measured cost", () => {
   const cap = Number(mutation()["timeout-minutes"]);
@@ -59,9 +60,11 @@ test("CI16-T2: the full sweep ends under 6 h on the free runner capacity", () =>
   const parallel = Number(job.strategy?.["max-parallel"]);
   assert.ok(Number.isInteger(parallel) && parallel >= 1,
     `max-parallel must be a number, got ${job.strategy?.["max-parallel"]}`);
-  assert.ok(parallel <= FREE_RUNNERS,
-    `max-parallel ${parallel} is above the measured free capacity of ${FREE_RUNNERS} runners`);
+  assert.ok(parallel <= MEASURED_BAD_WAVE,
+    `max-parallel ${parallel} is above the ${MEASURED_BAD_WAVE}-shard wave that already failed`);
   const sweep = plan();
+  assert.ok(parallel * sweep.chunk < FAILED_WAVE_SUITES,
+    `${parallel} shards x ${sweep.chunk} mutants = ${parallel * sweep.chunk} concurrent suites, at the ${FAILED_WAVE_SUITES} that failed`);
   const waves = Math.ceil(sweep.shards.length / parallel);
   const total = waves * shardMinutes(sweep.chunk);
   assert.ok(total <= SWEEP_BUDGET_MINUTES,
@@ -80,9 +83,9 @@ test("CI16-T3: a push cannot cancel a running schedule or dispatch sweep, push/P
   }
   assert.match(String(concurrency.group), /github\.event_name/,
     "the group must include the event, so a push never lands in a sweep's group");
-  const groups = ["schedule", "workflow_dispatch", "push", "pull_request"].map(event => resolve(concurrency.group, event));
-  assert.notEqual(groups[0], groups[2], "schedule and push must not share a concurrency group");
-  assert.notEqual(groups[1], groups[2], "dispatch and push must not share a concurrency group");
+  const groupFor = event => String(concurrency.group).replace(/\$\{\{\s*github\.event_name\s*\}\}/g, event);
+  assert.notEqual(groupFor("schedule"), groupFor("push"), "schedule and push must not share a concurrency group");
+  assert.notEqual(groupFor("workflow_dispatch"), groupFor("push"), "dispatch and push must not share a concurrency group");
 });
 
 test("CI16-T4: the smaller shard drops no mutant and keeps every ID exactly once", () => {
