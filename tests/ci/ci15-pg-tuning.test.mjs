@@ -186,5 +186,8 @@ test("CI15-T4: no job, step, mutation shard or if-gate was removed or weakened",
   assert.match(String(workflow.jobs.mutation.if ?? ""), /contains\(github\.event\.pull_request\.labels\.\*\.name, 'mutation'\)/, "the mutation label gate must stay");
   const strategy = workflow.jobs.mutation.strategy ?? {};
   assert.match(String(strategy.matrix?.shard ?? ""), /fromJSON/, "the mutation shard matrix must stay dynamic");
-  assert.equal(Number(strategy["max-parallel"]), 10, "CI-9 caps parallel mutation shards at 10");
+  // CI-9 set the hard ceiling (10). CI-13 (issue #598) tightened the live value to waves of 3; that
+  // rule lives in tests/ci/ci13-mutation-waves.test.mjs, so here only the ceiling and the floor hold.
+  const parallel = Number(strategy["max-parallel"]);
+  assert.ok(Number.isInteger(parallel) && parallel >= 1 && parallel <= 10, `max-parallel must stay an integer in [1, 10] (CI-9 ceiling; CI-13 pins the live wave), got ${strategy["max-parallel"]}`);
 });
