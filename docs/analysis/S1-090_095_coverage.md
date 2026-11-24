@@ -56,6 +56,24 @@ Red baseline on `8d86084`: 3 geçti / 8 kaldı. The five S1-090 cases and three
 S1-095 country cases failed for the right reason (missing time fields, missing
 country plan, global-only rates).
 
-Mutation step 4 is open: `infra/mutations/*.mjs` patches a source file and runs
-`npm run test:server`, so it cannot reach the demo lane under `src/`. See the
-question on issue #655.
+## Mutation (step 4)
+
+Six defects were injected one at a time into `src/` and the suite was re-run.
+Every one of them turned the expected test red (local, 2026-11-25):
+
+| Geçici hata | Dosya | Kırmızı test |
+|---|---|---|
+| `addTf` transfer satırına dep/arr yazmaz | `src/domain/product.js` | 090-a, 090-b |
+| `PD.tfOK` her değeri kabul eder | `src/domain/product.js` | 090-c |
+| `PD.tfTimeText` her zaman "—" | `src/domain/product.js` | 090-d |
+| `Y1.countryPlan` ülke planını yok sayar | `src/updates/u002b-core.js` | 095-d |
+| `Y1.countryRate` ülke oranını yok sayar | `src/updates/u002b-core.js` | 095-e |
+| `Y1.country` varsayılanı TR değil | `src/updates/u002b-core.js` | 095-f |
+
+Open question (issue #655): the CI-3 harness (`infra/scripts/mutation-check.mjs`)
+loads `infra/mutations/M<nn>.mjs` and always runs `npm run test:server`. Demo-lane
+files under `src/` are only covered by `tests/*.js` (`node tests/s1-090-095.js`),
+which no workflow runs. Registering these six defects as M164–M169 would therefore
+report KAÇTI in the nightly sweep, and extending the harness changes a
+full-sweep trigger. The defects are verified locally and listed here until the
+owner decides how demo-lane mutations are verified.
