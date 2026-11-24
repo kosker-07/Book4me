@@ -58,7 +58,9 @@ jobs:
           POSTGRES_DB: bed4book_test
         ports:
           - 5432
+        # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
+          --tmpfs /var/lib/postgresql/data
           --health-cmd "pg_isready -U bed4book -d bed4book_test"
           --health-interval 5s
           --health-timeout 5s
@@ -209,7 +211,9 @@ jobs:
           POSTGRES_DB: bed4book_test
         ports:
           - 5432
+        # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
+          --tmpfs /var/lib/postgresql/data
           --health-cmd "pg_isready -U bed4book -d bed4book_test"
           --health-interval 5s
           --health-timeout 5s
@@ -349,7 +353,9 @@ jobs:
           POSTGRES_DB: postgres
         ports:
           - 5432
+        # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
+          --tmpfs /var/lib/postgresql/data
           --health-cmd "pg_isready -U bed4book -d postgres"
           --health-interval 5s
           --health-timeout 5s
@@ -465,6 +471,21 @@ jobs:
             echo "Every selected mutation shard succeeded"
           fi
           echo "mutation-final PASS (no redundant full test suite)"
+
+  docker-volume-guard:
+    # CI-14: one Postgres per job and per shard. A leak shows up as dangling anonymous volumes a few
+    # runs later, so the guard runs with the nightly burst and never on a PR.
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    needs: [mutation-final]
+    timeout-minutes: 5
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dangling Docker volume guard (CI-14, read-only)
+        shell: bash
+        env:
+          DOCKER_VOLUME_LIMIT: ${{ vars.DOCKER_VOLUME_LIMIT || 50 }}
+        run: bash scripts/check-docker-volume-leak.sh
 
   nightly-alert:
     # CI-6 (owner order v2 §6): a red nightly is seen by nobody today. This job opens or updates ONE
