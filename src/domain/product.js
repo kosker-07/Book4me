@@ -119,13 +119,23 @@ PD.stayT = (h, r, ns, rt, q, o) => {
   const sp = PD.spoFor(h, r, q); return U.r2(tt * (1 + (((h.mk || {}).adj || {})[q.nat] || 0) / 100) * (1 - (sp ? sp.pct : 0) / 100) * PR.pf(q.ag, h.sup, "h"));
 };
 /* ---- transfer ---- */
-PD.addTf = (dmc, from, to, prices, cur, cx) => {
+PD.tfOK = v => !v || /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+PD.addTf = (dmc, from, to, prices, cur, cx, tm) => {
   if (!from || !to) return no("Nereden ve nereye noktalarını listeden seç."); const f = from.z || from.il, tt = to.t == "il" ? `${to.il} (tüm il)` : to.z; if (f == tt) return no("Kalkış ve varış farklı olmalı.");
-  let n = 0; Object.keys(U.VEH).forEach(v => { const p = +prices[v]; if (!(p > 0)) return; let x = db().find("transfers", y => y.sup == dmc && y.from == f && y.to == tt && y.veh == v); if (!x) x = db().add("transfers", { sup: dmc, tid: B4M.app.tidOf(dmc), from: f, to: tt, veh: v }); Object.assign(x, { price: p, cur, cxd: +cx, toIl: to.il, allIl: to.t == "il" ? to.il : null, country: to.c }); n++; });
+  const dep = ((tm || {}).dep || "").trim(), arr = ((tm || {}).arr || "").trim();
+  if (!PD.tfOK(dep) || !PD.tfOK(arr)) return no("Uçuş saati biçimi SS:DD olmalı (örn. 08:15).");
+  let n = 0; Object.keys(U.VEH).forEach(v => { const p = +prices[v]; if (!(p > 0)) return; let x = db().find("transfers", y => y.sup == dmc && y.from == f && y.to == tt && y.veh == v); if (!x) x = db().add("transfers", { sup: dmc, tid: B4M.app.tidOf(dmc), from: f, to: tt, veh: v }); Object.assign(x, { price: p, cur, cxd: +cx, toIl: to.il, allIl: to.t == "il" ? to.il : null, country: to.c, dep, arr }); n++; });
   if (!n) return no("En az bir araç için fiyat gir."); [f, tt].forEach(PD.addZone); B4M.events.emit("transfer.prices.saved", f + "→" + tt, 0, cur, dmc);
   return ok("{n} araç fiyatı kaydedildi: {f} → {t}", { n, f, t: tt });
 };
 PD.setTfP = (id, v) => { db().get("transfers", id).price = Math.max(0, +v || 0); return ok("Fiyat güncellendi."); };
+PD.setTfTimes = (id, dep, arr) => {
+  const x = db().get("transfers", id); if (!x) return no("Transfer kaydı bulunamadı.");
+  dep = String(dep ?? "").trim(); arr = String(arr ?? "").trim();
+  if (!PD.tfOK(dep) || !PD.tfOK(arr)) return no("Uçuş saati biçimi SS:DD olmalı (örn. 08:15).");
+  x.dep = dep; x.arr = arr; B4M.events.emit("transfer.times.saved", id, 0, x.cur, x.sup); return ok("Uçuş saatleri kaydedildi.");
+};
+PD.tfTimeText = x => x && (x.dep || x.arr) ? `${x.dep || "—"} → ${x.arr || "—"}` : "—";
 PD.delTf = id => { db().del("transfers", id); return ok("Silindi."); };
 PD.setCx = (k, id, v) => { const o = db().get(k == "u" ? "tours" : "transfers", id); o.cxd = +v; B4M.events.emit("cancel.policy.updated", k + id, 0, "TRY", o.sup); return ok("İptal şartı kaydedildi."); };
 /* ---- tur ---- */
