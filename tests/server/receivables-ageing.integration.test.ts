@@ -71,10 +71,12 @@ const TERMS = {
  *  Operator book: Bravo owes 220.00 (net 200 + margin 20). Bravo's book: its sub-agency owes 264.00. */
 async function world() {
   const id = () => randomUUID();
-  const a = id(), b = id(), subB = id(), h = id(), r = id(), p = id();
-  for (const [agencyId, name, type, parent] of [[a, "Alpha DMC", "master", null], [b, "Bravo DMC", "master", null], [subB, "Bravo Sub", "sub", b]] as const)
+  const a = id(), b = id(), subA = id(), subB = id(), h = id(), r = id(), p = id();
+  for (const [agencyId, name, type, parent] of [[a, "Alpha DMC", "master", null], [b, "Bravo DMC", "master", null],
+    [subA, "Alpha Sub", "sub", a], [subB, "Bravo Sub", "sub", b]] as const)
     await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,$2,$3,$4)", [agencyId, name, type, parent]);
   await pool.query("UPDATE agencies SET marketplace_markup_percent = 20 WHERE id = $1", [b]);
+  await pool.query("UPDATE agencies SET platform_fee_percent = 5 WHERE id = $1", [a]);
   const t: Record<string, string> = {};
   for (const [key, role, agencyId, email] of [["admin", "system_admin", null, "age-admin@test.local"], ["masterA", "master_agency", a, "age-a@test.local"],
     ["masterB", "master_agency", b, "age-b@test.local"], ["subB", "sub_agency", subB, "age-subb@test.local"]] as const) {
@@ -87,7 +89,7 @@ async function world() {
   await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES ($1,$2,'BB','EUR',$3::jsonb,$4::jsonb)",
     [p, r, JSON.stringify(TERMS.cancellationPolicy), JSON.stringify(TERMS.paymentTerms)]);
   await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES ($1,$2,100,9),($1,$3,100,9)", [p, checkIn, mid]);
-  assert.equal((await request("POST", "/api/admin/publications", t.admin!, { ratePlanId: p, agencyId: subB, markupType: "percent", markupValue: 20 })).status, 201);
+  assert.equal((await request("POST", "/api/admin/publications", t.admin!, { ratePlanId: p, agencyId: subA, markupType: "percent", markupValue: 10 })).status, 201);
   assert.equal((await request("POST", "/api/admin/distribution-rules", t.admin!, { sellerAgencyId: a, buyerAgencyId: b, effect: "allow", platformMarginPercent: 10 })).status, 201);
   return { a, b, subB, t };
 }

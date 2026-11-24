@@ -43,6 +43,7 @@ import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-book
 import { startAiWorker } from "./ai/jobs";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
+import { startAgeingWorker } from "./finance-ageing";
 import { renderVoucher } from "./voucher";
 import { renderProforma } from "./proforma";
 import { resolveIssuerIdentity } from "./proforma-issuer";
@@ -1588,6 +1589,7 @@ if (require.main === module) {
     startCrmReminderWorker(pool);
     startHotelbedsTestBookingWorker();
     startCrmStallWorker(pool);
+    startAgeingWorker(pool);
   });
 }
 export default app;

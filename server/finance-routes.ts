@@ -6,6 +6,7 @@ import { pool } from "./db";
 import { AuthedRequest, httpError, isPlatformWide } from "./http";
 import { h, managers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
+import { report } from "./finance-ageing";
 
 export const financeRouter = Router();
 
@@ -60,4 +61,13 @@ financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
       WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND ($2::uuid IS NULL OR l.party_agency_id = $2)
       GROUP BY l.party_kind, l.party_agency_id, pa.name, e.currency, cur.minor_units ORDER BY party_name, e.currency`, [s.book, s.onlyParty])).rows;
   res.json({ book: s.book ?? "operator", items: rows.map(r => ({ ...r, currency: String(r.currency).trim() })) });
+}));
+
+// Receivables ageing (S1-094): read-only over the ledger; the buckets come from the booking due date.
+financeRouter.get("/api/finance/ageing", ...managers, h(async (req, res) => {
+  const s = await scopeOf(req);
+  const asOf = typeof req.query.asOf === "string" && req.query.asOf ? req.query.asOf : new Date().toISOString().slice(0, 10);
+  if (!isCalendarDate(asOf)) throw httpError(400, "INVALID_DATE");
+  const aged = await report(pool, { book: s.book, asOf, onlyParty: s.onlyParty });
+  res.json({ ...aged, book: aged.book ?? "operator" });
 }));
