@@ -1,7 +1,18 @@
 
+## AI chat "AI_NOT_CONFIGURED" on staging (#567, 2026-11-23)
+
+- Seeded owner assistant rows carry an Anthropic model (`033_ai_agents.sql`); with
+  `AI_PROVIDER=deepseek` that id went to `api.deepseek.com` and got 400. A leftover
+  `AI_MODEL` did the same through the client default. `server/ai/model.ts` now has
+  `modelForProvider()` and both the per-call id and the configured default pass it.
+- `req.model` reaching the client is already `AI_MODEL || DEFAULT_MODEL` (Anthropic
+  default), so "the agent's model wins" is not true once `AI_MODEL` is set.
+- Full suite on a fresh isolated DB at `b9b61f2`: 701 tests, 0 fail, 0 skips in ~12 min
+  while CI used the shared DB. AI tests must run with `DATABASE_URL` set or they skip.
+
 ## HB-GRANT (#527) supplier visibility reuses distribution rules (2026-11-23 01:26 UTC)
 
-- Branch `feature/hb-grant-visibility` @ `b160e01`. Migration 125 turns `marketplace_distribution_rules`
+- Branch `feature/hb-grant-visibility` @ `b160e01`. Migration 126 turns `marketplace_distribution_rules`
   into the grant table for both products: `supplier` text, `seller_agency_id` nullable, CHECK that exactly
   one scope is set, unique key on `coalesce(supplier,'')`. The trigger still requires a master buyer for
   seller rows, but a supplier row may name a sub-agency directly (per-sub grant, HB-GRANT-3).
