@@ -4,7 +4,7 @@
 # The script needs a PostgreSQL client (pg_dump/pg_restore/psql) and bash; no Node, no app code.
 FROM postgres:16-alpine
 
-RUN apk add --no-cache bash coreutils findutils
+RUN apk add --no-cache bash coreutils findutils jq
 
 WORKDIR /drill
 COPY railway-restore-drill.sh /drill/railway-restore-drill.sh

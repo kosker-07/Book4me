@@ -97,12 +97,18 @@ else
   log "restore failed"
 fi
 
+# Same fingerprint as infra/scripts/backup-restore-drill.sh: row count of every public table plus md5
+# of the critical tables and the booking number sequence, so an in-place edit is detected.
 FINGERPRINT_SQL="
-SELECT 'tables=' || count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';
-SELECT 'users=' || count(*) FROM users;
-SELECT 'bookings=' || count(*) FROM bookings;
-SELECT 'inventory=' || count(*) FROM inventory_daily;
-SELECT 'nights=' || count(*) FROM booking_nights;"
+SELECT string_agg(t || '=' || n, ' ' ORDER BY t) FROM (
+  SELECT table_name AS t,
+         (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM public.%I', table_name), false, true, '')))[1]::text AS n
+    FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') x;
+SELECT 'bookings:' || md5(coalesce(string_agg(id::text || status || total::text, ',' ORDER BY id), '')) FROM bookings;
+SELECT 'inventory:' || md5(coalesce(string_agg(id::text || allotment || '/' || reserved || '/' || price::text, ',' ORDER BY id), '')) FROM inventory_daily;
+SELECT 'nights:' || md5(coalesce(string_agg(booking_id::text || stay_date || sell_price::text, ',' ORDER BY booking_id, stay_date), '')) FROM booking_nights;
+SELECT 'users:' || md5(coalesce(string_agg(id::text || email || role || coalesce(agency_id::text, '-'), ',' ORDER BY id), '')) FROM users;
+SELECT 'booking_no_seq:' || last_value FROM booking_no_seq;"
 if [[ "$RESULT" == "passed" ]]; then
   if [[ -n "${DRILL_TAMPER_SQL:-}" ]]; then
     psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -qc "$DRILL_TAMPER_SQL"
@@ -162,19 +168,23 @@ notify_github() {
   [[ -n "${GITHUB_TOKEN:-}" && -n "${GITHUB_REPOSITORY:-}" ]] || return 0
   local api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
   local title="WEEKLY BACKUP RED — restore drill" auth="Authorization: Bearer ${GITHUB_TOKEN}"
-  local number body
-  number="$(curl -sS -H "$auth" -H 'Accept: application/vnd.github+json' "${api}/issues?state=open&per_page=100" \
-    | tr -d ' \n' | grep -o "\"title\":\"${title}\"[^}]*\"number\":[0-9]*" | grep -o '[0-9]*$' | head -1)"
-  body="{\"body\":\"Weekly restore drill ${RESULT} at ${TS} (dump ${DUMP_BYTES} bytes, sha256 ${DUMP_SHA}).\"}"
+  local listing number body payload
+  listing="$(curl -sS -H "$auth" -H 'Accept: application/vnd.github+json' "${api}/issues?state=open&per_page=100" || echo '[]')"
+  number="$(jq -r --arg t "$title" \
+    '[.[] | select((.title == $t) and (has("pull_request") | not))][0].number // empty' <<<"$listing" 2>/dev/null || true)"
+  body="Weekly restore drill ${RESULT} at ${TS} (dump ${DUMP_BYTES} bytes, sha256 ${DUMP_SHA})."
   if [[ -n "$number" ]]; then
     if [[ "$RESULT" == "passed" ]]; then
-      curl -sS -o /dev/null -X POST -H "$auth" "${api}/issues/${number}/comments" -d "{\"body\":\"A later weekly drill passed (${TS}).\"}"
+      payload="$(jq -nc --arg b "A later weekly drill passed (${TS})." '{body:$b}')"
+      curl -sS -o /dev/null -X POST -H "$auth" "${api}/issues/${number}/comments" -d "$payload"
       curl -sS -o /dev/null -X PATCH -H "$auth" "${api}/issues/${number}" -d '{"state":"closed"}'
     else
-      curl -sS -o /dev/null -X POST -H "$auth" "${api}/issues/${number}/comments" -d "$body"
+      payload="$(jq -nc --arg b "$body" '{body:$b}')"
+      curl -sS -o /dev/null -X POST -H "$auth" "${api}/issues/${number}/comments" -d "$payload"
     fi
   elif [[ "$RESULT" != "passed" ]]; then
-    curl -sS -o /dev/null -X POST -H "$auth" "${api}/issues" -d "{\"title\":\"${title}\",\"body\":\"${body}\"}"
+    payload="$(jq -nc --arg t "$title" --arg b "$body" '{title:$t, body:$b}')"
+    curl -sS -o /dev/null -X POST -H "$auth" "${api}/issues" -d "$payload"
   fi
 }
 notify_github || log "WARN: alert notification failed"

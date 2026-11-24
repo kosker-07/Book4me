@@ -18,12 +18,14 @@ no database URL is stored in GitHub.
 3. `DROP DATABASE IF EXISTS bed4book_restore_weekly` and `CREATE DATABASE bed4book_restore_weekly` on the
    same server. This is the only database the drill ever writes to.
 4. `pg_restore --exit-on-error` the dump into that database.
-5. Compare table counts and content checksums between source and restored copy.
+5. Compare per-table row counts and content checksums (md5 of bookings, inventory_daily,
+   booking_nights, users and `booking_no_seq`) between source and restored copy.
 6. Write `restore-drill.json` (result, dump size, sha256, server version, timestamp) to the state volume.
 7. Prune drill logs older than 90 days. When `BACKUP_ARCHIVE_DIR` is set, keep 30 daily and 12 monthly
    dumps, with their `.sha256` and `.json` sidecars.
 8. On failure, open (or comment on) one GitHub issue titled `WEEKLY BACKUP RED — restore drill`. A later
-   green run closes it.
+   green run comments on it and closes it. The search matches the exact title with `jq`, so a red week
+   never opens a duplicate.
 
 Exit codes: `0` passed · `1` restore or comparison failed · `2` bad target name · `3` source equals
 target · `4` cannot read size or disk · `5` not enough free disk.
@@ -43,14 +45,15 @@ change the schedule. The service is not long-running: Railway starts it for the 
 | `BACKUP_ARCHIVE_DIR` | optional dump archive; retention 30 daily + 12 monthly |
 | `GITHUB_TOKEN` | token that may open issues on `GITHUB_REPOSITORY` |
 | `GITHUB_REPOSITORY` | `kosker-07/Book4me` |
-| `DRY_RUN` | `1` validates config and prints the plan, touches no database |
+| `DRY_RUN` | `1` validates config and prints the plan, reads the source size, writes nothing |
 
 `RESTORE_DB` is fixed to `bed4book_restore_weekly`. A different value is refused.
 
 ## Dry run
 
-`DRY_RUN=1` prints the plan and exits 0. Use it to confirm the variables and the free-disk check after a
-variable change, before the next cron tick.
+`DRY_RUN=1` prints the plan and exits 0. It runs two read-only `psql` queries on the source (database
+size, server version) and writes nothing: no dump, no drop, no restore. Use it to confirm the variables
+and the free-disk check after a variable change, before the next cron tick.
 
 ## Self-test
 
