@@ -38,7 +38,7 @@ attach a client `https.Agent` to the fetch dispatcher, switch the host.
 **Blocked on an owner action:** the certificate is created in the portal and the private key is
 never shared with HBX, so nobody on this lane can create it.
 
-### G-02 Production host guard is a denylist, not an allowlist — **HIGH, cheap fix**
+### G-02 Production host guard is a denylist, not an allowlist — **FIXED (step 3, this branch)**
 `client.ts:138` and `content-sync.ts:90-92` only reject a URL containing `api.hotelbeds.com`.
 Verified at runtime against `createHotelbedsClient` (2026-11-23, this branch):
 
@@ -50,19 +50,39 @@ ALLOWED  https://api-mtls.hotelbeds.com     <-- production
 ALLOWED  https://api-secure.hotelbeds.com   <-- production
 ```
 
-The two production mTLS/secure hosts pass the guard. There is no assertion that the host contains
+The two production mTLS/secure hosts passed the guard, with no assertion that the host contains
 `test` and no sandbox-only flag. Owner approval covers TEST only, so this is the guard that has to
 hold — and the mTLS work in G-01 will push us onto exactly those unguarded hostnames.
-Work: allowlist a TEST host (or assert `/.test.hotelbeds.com$/`) plus a `HOTELBEDS_SANDBOX` gate.
-Tests first.
 
-### G-03 Booking timeout conflicts with the owner's 15 s rule (3.11) — **DECISION NEEDED**
+**FIXED on this branch, step 3.** `client.ts` now keeps `ALLOWED_HOSTS`
+(`api.test.hotelbeds.com`, `api-mtls.test.hotelbeds.com`) and exports `hotelbedsAllowedBaseUrl`,
+which parses the base URL, requires `https:`, and compares the parsed hostname against the allowlist —
+so the suffix tricks that beat an `includes("test")` check are refused (`api.test.hotelbeds.com.attacker.example`,
+an embedded-URL query, plain `http:`). A loopback host stays allowed: that is how the local fake-API
+tests and the staging run inject their server. `content-sync.ts` dropped its duplicate copy of the
+guard and calls `hotelbedsAllowedBaseUrl` with its own label, so one rule now covers both entry
+points and it still fires at construction, before any fetch can carry the Api-key. Tests first: 10
+G-02 cases in `hotelbeds-client.test.ts` (the default base URL is a test host; both test hosts are
+allowed; `api.`, `api-mtls.`, `api-secure.` production hosts, the attacker suffix, the embedded URL
+and plain http are each refused with zero fetches; only loopback bypasses the rule), and 5 in
+`hotelbeds-content-sync.integration.test.ts` (the four refused hosts throw before any fetch and
+before any SQL, the two sandbox hosts are accepted and their requests go to the requested host).
+`search.ts` needed no change: it builds no URL and goes through the client.
+
+### G-03 Booking timeout conflicts with the owner's 15 s rule (3.11) — **DECIDED (owner, 2026-11-23)**
 `TIMEOUT_MS.book = 60_000` (`client.ts:111-118`). Hotelbeds 3.11 asks for ≥ 60 s on our side, which
 we meet. The task text carries the owner rule "our booking timeout max 15 s". The two cannot both
 hold. Today nobody is blocked, because `search.ts:9` caps supplier search at 3 s and booking runs
 operator-only in the background.
-Work: owner picks one — document the 60 s exception, or move the booking out of the request path
-and keep a 15 s user-facing budget. Not code until the decision lands.
+
+**DECIDED**: keep the 60 s timeout on the Hotelbeds booking call only; do not extend it to other
+calls or suppliers. No code change follows from the decision — the 60 s value already complies with
+3.11. It is now pinned by a test (`hotelbeds-client.test.ts`, "G-03 the booking timeout stays 60 s
+and no other call inherits it"), which asserts `TIMEOUT_MS.book` is 60 000 and every other budget
+stays where it is (availability 3 s, CheckRate 10 s, status and lookup 10 s, cancel 30 s). The 15 s
+owner rule therefore stays intact everywhere outside that one call.
+Open question for Hotelbeds (Q-7): a booking answered between 40 s and 60 s must still be accepted
+by the supplier, since the decision depends on it.
 
 ### G-04 No voucher for supplier bookings (§4) — **BLOCKER for certification**
 `server/suppliers/` contains no voucher code at all. The agency voucher (`server/voucher.ts:14-39`)
@@ -109,8 +129,11 @@ checklist ("only if implemented"), so several may be answered "not implemented" 
 - Q-2 §3.5/3.6/3.12: may we declare opaque rates, `sourceMarket` and `sellingRate` out of scope?
 - Q-3 §3.7: which filters do we actually ship? Only implemented filters get certified.
 - Q-4 §0: which URL do we certify, and which commercial exclusions do we declare?
-- Q-5 G-03: 60 s exception or a 15 s budget with the booking out of the request path?
+- Q-5 G-03: 60 s exception or a 15 s budget with the booking out of the request path? — **ANSWERED
+  (owner, 2026-11-23): 60 s exception, booking call only.** See G-03.
 - Q-6 G-01: who creates the portal certificate, and where do the key and cert live?
+- Q-7 G-03: does the supplier still accept a booking answered between 40 s and 60 s? The 60 s
+  decision assumes yes; the best-practices page implies the request is considered failed at 40 s.
 
 ## Step 4 status — BLOCKED
 Step 4 runs the scenarios against the Hotelbeds TEST account through the operator buttons. This
