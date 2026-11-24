@@ -222,7 +222,47 @@ tracked epic, not eight agent tasks.
 
 ---
 
-## 6. What this document does not claim
+---
+
+## 6. Requirement IDs per agent
+
+Every agent shares the same S2 requirement set. The per-agent difference is only the tool allowlist
+and the data it reads, so this is one mapping, not eight.
+
+| Req id | Applies to | Where it is met |
+|---|---|---|
+| `S2-A1-AC01..04` (enable/disable, quota, tier, price, no BYOK) | all AG1..AG8 | **missing** — no `ai` module row (`server/permissions.ts:7`) |
+| `S2-A2-AC01..04` (metering, idempotency, 80/100 alerts, cost privacy) | all | **partial** — `ai_runs` + `091_ai_cost_line.sql`; alerts are 70/90/100 platform-wide (`budget.ts:8`) |
+| `S2-A3-AC01..04` (tenant isolation, approval gate, redaction, reuse runtime) | all | **base** — `AG9..AG12`, `AP1..AP8`, `GL5-3`, `M29/M30/M93` |
+| `S2-A4-AC01..05` (single router, escalation, tier ceiling, fail-closed) | all | **missing** — `server/ai/model.ts` reads env keys |
+| `S2-A*-T01..T09`, `S2-A*-M01/M02` | all | **missing** as named ids; behaviour covered under `AG*`/`GL5-*`/`MA1-*` |
+
+Agent-specific gates beyond S2: AG1 `owner_only` approval (`091`), AG2 critical thresholds →
+panel + e-mail (`036_owner_notifications.sql`), AG3 problem-booking list, AG5 needs
+`supplier_call_log` (absent), AG6 needs `query_log` (`093_query_log.sql`, present), AG7
+`ai_agent_grants` (`096`), AG8 depends on Phase 8c CRM1–CRM5.
+
+## 7. Open spec questions for the owner (max 5)
+
+1. **`ai` module row or a separate AI toggle?** S2 A1 says AI is a row in the F2 package × module
+   matrix. `server/permissions.ts:7` has nine modules and no `ai`. Confirm the row is added to
+   `MODULES` (visible to DMC admins) and not kept as an operator-only setting.
+2. **Quota unit: tokens, EUR, or both?** A2 says "monthly quota" without a unit. Today
+   `ai_agents.daily_token_budget` is tokens per agent and `112` adds platform EUR caps. A per-DMC
+   monthly quota needs one unit; token quota and EUR cap behave differently under escalation.
+3. **Alert thresholds 80/100 or 70/90/100?** A2 fixes 80 % and 100 %. `budget.ts:8` alerts at
+   70/90/100. Should the existing platform alerts stay at 70/90/100 and only the new per-DMC ones
+   use 80/100, or move both to 80/100?
+4. **Knowledge base and feedback log: still in scope?** Phase 8a+ names both; neither has a table.
+   If they are still required, they need an owner decision on retention and on whether feedback is
+   per DMC or platform-wide.
+5. **Model Router ownership.** A4 is a platform service that no agent task owns. Should the eight
+   agent cards wait for A4, or ship on the current two-provider switch (DeepSeek now, Anthropic
+   later per #322/#382) and adopt the router afterwards?
+
+---
+
+## 8. What this document does not claim
 
 - It does not claim PR #350 or PR #445 are correct; it records that the files exist on those heads.
 - It does not re-verify CI on those PRs beyond the `gh pr checks` sample for #350 (Graphify pass,
@@ -231,7 +271,7 @@ tracked epic, not eight agent tasks.
   PR #350 holds `094_ai_4guard.sql`. Numbers must be picked at rebase time, as the FL-GAP doc also notes.
 - Counts for the S2 test-id coverage are grep-level, on base `a2b742e`.
 
-## 7. Evidence commands
+## 9. Evidence commands
 
 ```bash
 # agent registry and dispatch surface
