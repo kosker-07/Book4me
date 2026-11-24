@@ -5,44 +5,76 @@ const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)
 const add=(parent,tag,text)=>{const e=node(tag,text);parent.append(e);return e};
 const button=(parent,text,fn)=>{const e=add(parent,'button',text);e.type='button';e.addEventListener('click',fn);return e};
 
-function agentState(isDmc, details) {
-  if (isDmc) return 'locked';
-  return details?.enabled ? 'on' : 'off';
-}
-
-export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat-drawer' }) {
+export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat-drawer', floating = false }) {
   const drawer = add(parent, 'dialog');
   drawer.className = 'ai-chat-drawer';
   drawer.id = id;
   drawer.dataset.testid = id;
   drawer.setAttribute('aria-labelledby', id + '-heading');
   let opener;
-  drawer.addEventListener('close', () => opener?.focus());
+  let storageKey;
+  if (floating) drawer.classList.add('ai-chat-floating');
+  function remember(state) {
+    if (!storageKey) return;
+    try { localStorage.setItem(storageKey, state); } catch {}
+  }
+  function close({ preserve = false } = {}) {
+    if (!drawer.open) return;
+    if (!preserve) remember('closed');
+    drawer.close();
+    if (floating) {
+      opener?.setAttribute('aria-expanded', 'false');
+      opener?.classList.remove('ai-chat-open');
+    }
+  }
+  drawer.addEventListener('close', () => {
+    if (!drawer.open && (!floating || drawer.contains(document.activeElement) ||
+        document.activeElement === document.body)) opener?.focus();
+  });
+  drawer.addEventListener('keydown', event => {
+    if (floating && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+  });
 
-  function open(agent, trigger, { note, context, prompts } = {}) {
+  function open(agent, trigger, { note, context, prompts, storageKey: key, restore = false } = {}) {
+    if (drawer.open) return;
     opener = trigger;
+    storageKey = floating ? key : undefined;
+    let saved;
+    try { if (storageKey) saved = localStorage.getItem(storageKey); } catch {}
+    if (restore && saved !== 'compact' && saved !== 'expanded') return;
     drawer.replaceChildren();
-    drawer.classList.remove('expanded');
     const header = add(drawer, 'header');
     header.className = 'row between';
     add(header, 'h2', '4' + agent.name).id = id + '-heading';
     const controls = add(header, 'div');
     controls.className = 'row';
-    const expand = button(controls, t('ai.expand'), () => {
-      const expanded = drawer.classList.toggle('expanded');
+    function setExpanded(expanded) {
+      drawer.classList.toggle('expanded', expanded);
       expand.setAttribute('aria-expanded', String(expanded));
       expand.textContent = t(expanded ? 'ai.collapse' : 'ai.expand');
-    });
+      remember(expanded ? 'expanded' : 'compact');
+    }
+    const expand = button(controls, '', () => setExpanded(!drawer.classList.contains('expanded')));
     expand.className = 'ghost ai-chat-expand';
-    expand.setAttribute('aria-expanded', 'false');
-    const close = button(controls, t('ai.close'), () => drawer.close());
-    close.className = 'ghost';
-    close.autofocus = true;
+    setExpanded(saved === 'expanded');
+    const closeButton = button(controls, t('ai.close'), () => close());
+    closeButton.className = 'ghost';
+    closeButton.autofocus = true;
     if (note) add(drawer, 'p', t(note));
     else ownerAssistantWidget({ parent: drawer, api, message, errText, context, prompts, title: prompts && "4" + agent.name });
-    drawer.showModal();
+    if (floating) {
+      const previousFocus = document.activeElement;
+      drawer.show();
+      opener?.setAttribute('aria-expanded', 'true');
+      opener?.classList.add('ai-chat-open');
+      if (restore) previousFocus?.focus({ preventScroll: true });
+    } else drawer.showModal();
   }
-  return { id, open, close: () => drawer.close() };
+  return { id, open, close };
 }
 
 export async function aiCenter({view,api,message,session,errText,onAgentChange}) {
@@ -68,7 +100,8 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
       let note;
       if (state === 'locked') note = 'ai.upgradeNote';
       else if (agent.id !== 'owner-assistant' || !canWrite) note = 'ai.comingSoon';
-      else if (!data.configured) note = 'ai.unconfigured';
+      else if (!data.configured) note = 'ai.missingKey';
+      else if (state === 'off') note = 'ai.agentDisabled';
       drawer.open(agent, trigger, { note });
     }
 
@@ -80,7 +113,8 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
     const tokens = new Intl.NumberFormat(language);
     for (const agent of agentList) {
       const details = data.items.find(item => item.id === agent.id);
-      const state = agentState(isDmc, details);
+      let enabled = details?.enabled === true;
+      const currentState = () => isDmc ? 'locked' : enabled && data.configured ? 'on' : 'off';
       const card = add(grid, 'section');
       card.className = 'card ai-agent-card';
       card.dataset.testid = 'ai-agent-card';
@@ -93,10 +127,10 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
       title.dir = 'ltr';
       const role = add(card, 'p', t('ai.role.' + agent.name));
       role.className = 'ai-agent-role';
-      role.title = role.textContent;
-      const badge = add(card, 'span', t('ai.state.' + state));
+      const badge = add(card, 'span');
       badge.className = 'ai-agent-state';
-      badge.dataset.state = state;
+      const reason = add(card, 'p');
+      reason.className = 'ai-agent-reason';
       const activity = details?.last_run_at ? new Date(details.last_run_at) : null;
       const pending = details
         ? approvals.items.filter(item => item.agent_id === details.id).length
@@ -110,13 +144,49 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
         add(metadata, 'p', t('ai.tokens') + ' · ' + (usage == null ? '—' : tokens.format(usage))).dataset.testid = 'ai-agent-tokens';
         add(metadata, 'p', t('ai.cost') + ' · —').dataset.testid = 'ai-agent-cost';
       }
-      const open = button(card, '', () => openDrawer(agent, state, open));
+      const open = button(card, '', () => openDrawer(agent, currentState(), open));
       open.className = 'ai-agent-open';
       open.setAttribute('aria-label', '4' + agent.name);
       open.setAttribute('aria-haspopup', 'dialog');
       open.setAttribute('aria-controls', drawer.id);
-      if (state === 'locked') {
-        const upgrade = button(card, t('ai.upgrade'), () => openDrawer(agent, state, upgrade));
+      let toggle;
+      if (canWrite && details) {
+        toggle = button(card, '', async () => {
+          toggle.disabled = true;
+          try {
+            const saved = await api('/api/ai/agents/' + encodeURIComponent(details.id), {
+              method: 'PATCH', body: { enabled: !enabled },
+            });
+            enabled = saved.enabled;
+            renderState();
+            onAgentChange?.();
+          } catch (e) {
+            error(e);
+          } finally {
+            toggle.disabled = false;
+          }
+        });
+        toggle.className = 'ghost';
+        toggle.setAttribute('role', 'switch');
+        toggle.setAttribute('aria-label', '4' + agent.name);
+      }
+      function renderState() {
+        const state = currentState();
+        badge.textContent = t('ai.state.' + state);
+        badge.dataset.state = state;
+        reason.hidden = state !== 'off';
+        if (state === 'off') {
+          reason.textContent = t(!details ? 'ai.agentUnavailable' :
+            !data.configured ? 'ai.missingKey' : 'ai.agentDisabled');
+        }
+        if (toggle) {
+          toggle.textContent = t(enabled ? 'ai.disableAgent' : 'ai.enableAgent');
+          toggle.setAttribute('aria-checked', String(enabled));
+        }
+      }
+      renderState();
+      if (isDmc) {
+        const upgrade = button(card, t('ai.upgrade'), () => openDrawer(agent, 'locked', upgrade));
         upgrade.className = 'ghost';
         upgrade.setAttribute('aria-haspopup', 'dialog');
         upgrade.setAttribute('aria-controls', drawer.id);
