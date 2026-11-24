@@ -39,17 +39,25 @@ const applyStatus = async (db: Db, approval: Approval, approverId: string) => {
   return `status ${from} -> ${approval.payload.value}`;
 };
 
+const PRICE = /^\d{1,12}(\.\d{1,2})?$/;
+
+/** Normalises an assistant price to the exact decimal the ledger uses; null = not a valid amount. */
+export const priceValue = (value: unknown): string | null => {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 && PRICE.test(value.toFixed(2)) ? value.toFixed(2) : null;
+  return typeof value === "string" && PRICE.test(value) ? value : null;
+};
+
 const applyPrice = async (db: Db, approval: Approval, approverId: string) => {
   const tenantId = approval.tenant_id;
-  const total = Number(approval.payload.value);
-  if (!tenantId || !Number.isFinite(total) || total < 0) throw new Error("INVALID_PRICE");
-  const row = (await db.query(
-    `WITH prev AS (SELECT total FROM bookings WHERE id = $2 AND agency_id = $3 FOR UPDATE)
-     UPDATE bookings SET total = $1, updated_at = now() WHERE id = $2 AND agency_id = $3
-     RETURNING (SELECT total FROM prev) AS before_total`, [total, approval.payload.bookingId, tenantId])).rows[0];
-  if (!row) throw new Error("NOT_FOUND");
-  await auditAssistant(db, approval, "booking_price", approverId, { from: Number(row.before_total), total });
-  return `total ${row.before_total} -> ${total}`;
+  const total = priceValue(approval.payload.value);
+  if (!tenantId || total === null) throw new Error("INVALID_PRICE");
+  // The database writes the price and its compensating ledger entry in one statement: a concurrent price
+  // change aborts with PRICE_CHANGED and a ledger failure rolls the write back (migration 129).
+  const row = (await db.query("SELECT assistant_apply_price_change($1,$2,$3::numeric) AS before_total",
+    [approval.payload.bookingId, tenantId, total])).rows[0];
+  const before = Number(row.before_total);
+  await auditAssistant(db, approval, "booking_price", approverId, { from: before, total: Number(total) });
+  return `total ${before} -> ${Number(total)}`;
 };
 
 const apply = (db: Db, approval: Approval, approverId: string) =>
@@ -66,6 +74,7 @@ export function registerAssistantActionHandlers() {
 export async function proposeAssistantAction(db: Db, input: ProposeInput): Promise<{ approvalId: string }> {
   if (!scopeAllowsRisk(input.scope, "high")) throw new Error("SCOPE_FORBIDDEN");
   if (!KINDS.includes(input.kind)) throw new Error("INVALID_KIND");
+  if (input.kind === "booking_price" && priceValue(input.value) === null) throw new Error("INVALID_PRICE");
   if (!input.actorId) throw new Error("ACTOR_REQUIRED");
   if (!input.tenantId) throw new Error("TENANT_REQUIRED");
   const booking = (await db.query("SELECT id FROM bookings WHERE id = $1 AND agency_id = $2", [input.bookingId, input.tenantId])).rows[0];
