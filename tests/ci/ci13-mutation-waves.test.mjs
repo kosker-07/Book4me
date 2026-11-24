@@ -131,3 +131,13 @@ test("CI13-T10: server, perf and each mutation shard snapshot the host at start 
   assert.match(action, /hostname|date -u/, "the snapshot says which host and when");
   assert.doesNotMatch(action, /prune|rm -rf|docker restart|kill /, "the snapshot is read-only");
 });
+
+test("CI13-T11: the server job gets a 60-min cap while the shard cap stays 75", () => {
+  // Runs 45326944152 and 45323500055: `test:server` was cancelled by the 35-min cap at 33.5 / 30 min,
+  // while #608 run 45315445913 passed in 31.1 min. The slowness is pool load (#607 P-3), not the job.
+  const wf = readWorkflow(WORKFLOW);
+  const server = Number(wf.jobs.server?.["timeout-minutes"]);
+  assert.ok(Number.isFinite(server) && server >= 60, `server timeout-minutes must be >= 60, got ${wf.jobs.server?.["timeout-minutes"]}`);
+  const shard = Number(wf.jobs.mutation?.["timeout-minutes"]);
+  assert.equal(shard, 75, `the mutation shard cap must stay 75, got ${wf.jobs.mutation?.["timeout-minutes"]}`);
+});
