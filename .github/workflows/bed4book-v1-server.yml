@@ -342,7 +342,7 @@ jobs:
       # CI-13 (issue #598): base run 45186726981 cancelled shards 1-20 ten at a time at the 75-min cap, so 10
       # parallel shards of 3 is above the real free capacity of the shared self-hosted pool.
       # CI-16 (issue #639): 2-ID shards at wave 8 = 16 concurrent suites, half of the 30 that failed, and
-      # ceil(88/2)/8 = 6 waves x ~52 min = ~5.2 h, inside the 6-h sweep budget. Raise the wave only when the
+      # ceil(87/2)=44 shards / 8 = 6 waves x ~52 min = ~5.2 h, inside the 6-h sweep budget. Raise the wave only when the
       # run summary shows shards finishing well under the 120-min cap.
       # CI-9 stays: every shard is preserved, none is dropped.
       max-parallel: 8
