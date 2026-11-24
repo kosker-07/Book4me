@@ -16,7 +16,13 @@ on:
       - ".github/workflows/bed4book-v1-server.yml"
   schedule:
     - cron: '0 23 * * *' # nightly full sweep + perf, 02:00 TRT, on the owner's self-hosted runner (18 Nov)
-  workflow_dispatch: {} # manual full sweep (CI-3)
+  workflow_dispatch: # manual full sweep (CI-3)
+    inputs:
+      shards:
+        description: "Comma list of planned shard indexes to run (e.g. 3,7,12); empty = all shards (CI-13)"
+        required: false
+        default: ""
+        type: string
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -253,23 +259,28 @@ jobs:
       - name: CI-5 shard packing contract (CI5-T1..T4, no database)
         run: node --test --test-reporter=spec tests/ci/ci5-shard-plan.test.mjs
       - id: plan
-        name: Select affected mutations and pack shards (max 3 IDs each)
+        name: Select affected mutations, pack shards (max 3 IDs), apply the shard re-run filter
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SHARDS_INPUT: ${{ inputs.shards }}
         run: |
           # CI-5: at most 3 mutation IDs per shard so every shard fits the 45-min cap (measured ~10.6 min per
           # mutation while the shards share the runners; 6 IDs overran the cap on 21 Nov). Selection is unchanged:
           # the planner still asks mutation-check.mjs --list-json (with --affected on PRs).
+          # CI-13: a cancelled shard can be re-run alone through workflow_dispatch input `shards` (empty = all).
+          # The filter fails on an unknown or duplicate index, so a typo cannot drop a mutant.
           ARGS=()
           if [ "$EVENT" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then ARGS+=(--affected "$PR_BASE_SHA"); fi
-          node infra/scripts/mutation-shard-plan.mjs "${ARGS[@]}" | tee /tmp/shard-plan.json
+          GITHUB_OUTPUT= node infra/scripts/mutation-shard-plan.mjs "${ARGS[@]}" > /tmp/shard-plan.json
+          node infra/scripts/mutation-select-shards.mjs --plan /tmp/shard-plan.json --shards "$SHARDS_INPUT" \
+            | tee /tmp/shard-selection.json
           node --input-type=module -e '
             const {count, shards, reason} = JSON.parse(process.argv[1]);
             console.log("SELECTION reason=" + reason + " ids=" + count + " shards=" + shards.length);
             for (const shard of shards) console.log("shard " + shard.index + ": " + shard.only);
-          ' "$(cat /tmp/shard-plan.json)"
+          ' "$(cat /tmp/shard-selection.json)"
 
   mutation:
     # 3 IDs x up to ~20 min when other workers' runs share the laptop, plus the install step.
@@ -387,16 +398,19 @@ jobs:
     needs: [server, mutation-plan, mutation]
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     steps:
-      - name: Reuse server baseline and successful mutation shards
+      - name: Reuse server baseline and require every selected mutation shard green
         run: |
           echo "Baseline reused from server job: ${{ needs.server.result }}"
           echo "Selection: reason=${{ needs.mutation-plan.outputs.reason }} count=${{ needs.mutation-plan.outputs.count }}"
           echo "Mutation shards: ${{ needs.mutation.result }}"
           test "${{ needs.server.result }}" = "success"
           if [ "${{ needs.mutation-plan.outputs.count }}" = "0" ]; then
-            echo "0 affected — PASS (no mutation shard needed)"
+            echo "0 mutations selected — PASS (no mutation shard needed)"
           else
+            # CI-13: a cancelled, skipped or failed shard leaves the matrix result below success, so a
+            # shard that never ran (a typo in the `shards` re-run input included) cannot pass by omission.
             test "${{ needs.mutation.result }}" = "success"
+            echo "Every selected mutation shard succeeded"
           fi
           echo "mutation-final PASS (no redundant full test suite)"
 
