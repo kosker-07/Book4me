@@ -10,21 +10,21 @@ process.env.MAIL_SECRET_KEY ||= randomBytes(32).toString("base64");
 let money: (cents: bigint, minorUnits: number) => string;
 before(async () => { ({ money } = await import("../../server/finance-ageing")); });
 
-test("S1-094 money: two-decimal currency keeps both places", () => {
+test("S1-094a money: two-decimal currency keeps both places", () => {
   assert.equal(money(22000n, 2), "220.00");
   assert.equal(money(5n, 2), "0.05");
   assert.equal(money(0n, 2), "0.00");
   assert.equal(money(-12345n, 2), "-123.45");
 });
 
-test("S1-094 money: zero-decimal currency has no fractional part (JPY)", () => {
+test("S1-094b money: zero-decimal currency has no fractional part (JPY)", () => {
   assert.equal(money(220n, 0), "220");
   assert.equal(money(1500n, 0), "1500");
   assert.equal(money(0n, 0), "0");
   assert.equal(money(-220n, 0), "-220");
 });
 
-test("S1-094 money: three-decimal currency pads to three places (KWD)", () => {
+test("S1-094c money: three-decimal currency pads to three places (KWD)", () => {
   assert.equal(money(1n, 3), "0.001");
   assert.equal(money(1234567n, 3), "1234.567");
 });

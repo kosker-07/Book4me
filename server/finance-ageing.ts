@@ -29,10 +29,12 @@ export interface AgeingRow { partyId: string; party: string; currency: string; n
 export interface AgeingReport { book: string | null; asOf: string; rows: AgeingRow[] }
 export interface ReportOptions { book: string | null; asOf: Date | string; onlyParty?: string | null }
 
-const money = (cents: bigint, minorUnits: number) => {
+/** Integer minor units -> decimal string. A zero-decimal currency (JPY) has no fractional part. */
+export const money = (cents: bigint, minorUnits: number) => {
   const neg = cents < 0n; const v = neg ? -cents : cents;
   const unit = 10n ** BigInt(minorUnits);
-  const s = `${v / unit}.${(v % unit).toString().padStart(minorUnits, "0")}`;
+  const whole = (v / unit).toString();
+  const s = minorUnits > 0 ? `${whole}.${(v % unit).toString().padStart(minorUnits, "0")}` : whole;
   return neg && v !== 0n ? `-${s}` : s;
 };
 
