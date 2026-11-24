@@ -26,6 +26,11 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
   form.append(question);
   const send=document.createElement('button');send.type='submit';send.textContent=t('ai.assistant.ask');form.append(send);
   const answer=document.createElement('p');answer.className='ai-chat-answer';answer.setAttribute('aria-live','polite');form.append(answer);
+  question.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    if (!send.disabled && question.value.trim()) form.requestSubmit();
+  });
   form.addEventListener('submit',async event=>{
     event.preventDefault();send.disabled=true;
     try{

@@ -25,12 +25,19 @@ try {
   browser = await chromium.launch();
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1366, height: 768 }, { width: 390, height: 844 }]) {
     const page = await browser.newPage({ locale: 'en-US', viewport });
-    await page.route('**/api/**', route => {
+    let askCount = 0;
+    let finishSecondAsk;
+    const secondAskPending = new Promise(resolve => { finishSecondAsk = resolve; });
+    await page.route('**/api/**', async route => {
       const { pathname } = new URL(route.request().url());
       if (pathname === '/api/me') return route.fulfill({ json: {} });
       if (pathname === '/api/auth/session') return route.fulfill({ json: { authenticated: true, role: 'system_admin' } });
       if (pathname === '/api/ai/agents') return route.fulfill({ json: { configured: true, items: [{ id: 'owner-assistant', enabled: true }] } });
-      if (pathname === '/api/ai/assistant/ask') return route.fulfill({ json: { status: 'done', answer: longAnswer } });
+      if (pathname === '/api/ai/assistant/ask') {
+        askCount += 1;
+        if (askCount === 2) await secondAskPending;
+        return route.fulfill({ json: { status: 'done', answer: longAnswer } });
+      }
       return route.fulfill({ json: { items: [], modules: {} } });
     });
     await page.goto(base + '/?page=ai-center');
@@ -74,10 +81,32 @@ try {
       });
       assert.ok(scrolled, `scrolling the answer leaves the dialog fixed at ${at}`);
       assert.ok(await box.isVisible() && await ask.isVisible(), `question box still visible after scrolling at ${at}`);
+      const askRequests = [];
+      page.on('request', request => {
+        if (new URL(request.url()).pathname === '/api/ai/assistant/ask') {
+          askRequests.push(request.postDataJSON().question);
+        }
+      });
+      await box.fill('   ');
+      await box.press('Enter');
       await box.fill('Second question');
+      await box.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+      await box.press('Shift+Enter');
+      assert.equal(await box.inputValue(), 'Second question\n', `Shift+Enter inserts a newline at ${at}`);
+      assert.deepEqual(askRequests, [], `empty, composing, and Shift+Enter send nothing at ${at}`);
+
+      const enterRequest = page.waitForRequest('**/api/ai/assistant/ask', { timeout: 3000 });
+      await Promise.all([enterRequest, box.press('Enter')]);
+      assert.equal(await ask.isDisabled(), true, `Ask is disabled during the request at ${at}`);
+      await box.press('Enter');
+      assert.deepEqual(askRequests, ['Second question\n'], `Enter sends exactly once at ${at}`);
+      finishSecondAsk();
+      await drawer.locator('button[type=submit]:enabled').waitFor();
+
     } catch (error) {
       failures.push(error.message);
     } finally {
+      finishSecondAsk();
       await page.close();
     }
   }
