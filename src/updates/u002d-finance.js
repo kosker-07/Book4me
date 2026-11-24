@@ -17,22 +17,24 @@ FN.CATS = [["sys", "Sistem ve yazılım (sunucu, lisans, API)", "770"], ["sal", 
   ["rent", "Kira ve ofis", "770"], ["prof", "Muhasebe, hukuk, danışmanlık", "770"], ["opx", "Operasyon maliyeti (araç, rehber, transfer)", "622"], ["bank", "Banka, POS ve kur farkı", "780"], ["tax", "Vergi, harç ve aidat", "770"], ["oth", "Diğer", "770"]];
 FN.cat = k => FN.CATS.find(c => c[0] == k) || FN.CATS[FN.CATS.length - 1];
 FN.deptCode = d => /Operasyon|Rehber/.test(d || "") ? "622" : /Commercial|Satış|Pazarlama/.test(d || "") ? "760" : "770";
+/* hesap kodu şirketin ülkesindeki plana göre; ülke planı tanımsızsa gider türünün varsayılanı */
+FN.codeFor = (tid, cat) => Y1.countryPlan(Y1.country(tid))[cat] || FN.cat(cat)[2];
 FN.tidOf = u => NT.tidOfUser(u);
 FN.myTid = () => B4M.ctx.org == "h" ? "P" : B4M.app.tidOf(B4M.ctx.dmc);
 /* ---- giderler ---- */
 FN.addExp = (tid, o) => { if (!mine(tid)) return no("Bu şirketin kayıtlarına erişiminiz yok."); if (!can("exp")) return no("Gider girmek için yetkiniz yok."); const amt = +o.amt; if (!(amt > 0)) return no("Tutarı girin."); if (!/^\d{4}-\d{2}-\d{2}$/.test(o.d || "")) return no("Tarihi girin.");
-  const c = FN.cat(o.cat), x = db().add("expenses", { tid, cat: c[0], code: o.code && FN.GRP[o.code] ? o.code : c[2], dept: o.dept || "", amt: U.r2(amt), cur: o.cur || "EUR", d: o.d, desc: String(o.desc || "").trim() || t(c[1]), rec: !!o.rec, end: o.end || "", by: B4M.app.user().name, at: U.now() });
+  const c = FN.cat(o.cat), x = db().add("expenses", { tid, cat: c[0], code: o.code && FN.GRP[o.code] ? o.code : FN.codeFor(tid, c[0]), dept: o.dept || "", amt: U.r2(amt), cur: o.cur || "EUR", d: o.d, desc: String(o.desc || "").trim() || t(c[1]), rec: !!o.rec, end: o.end || "", by: B4M.app.user().name, at: U.now() });
   B4M.audit.log("expense.created", x.id, x.desc, tid); return ok(x.rec ? "Tekrarlayan gider kaydedildi; her ay otomatik eklenir." : "Gider kaydedildi.", {}, { x }); };
 FN.delExp = id => { if (!can("exp")) return no("Gider silmek için yetkiniz yok."); const x = db().get("expenses", id); if (!x || !mine(x.tid)) return no(""); if (x.rec && ym(x.d) < thisM()) { x.end = FN.addM(thisM(), -1); return ok("Tekrarlayan gider bu aydan itibaren durduruldu; geçmiş aylar korunur."); } db().del("expenses", id); return ok("Gider silindi."); };
 /* bir aydaki giderler: tek seferlikler + tekrarlayanlar (başlangıç ayından bitişe kadar) */
 FN.expOf = (tid, m) => db().where("expenses", x => x.tid == tid && (x.rec ? ym(x.d) <= m && (!x.end || m <= x.end) : ym(x.d) == m)).map(x => ({ ...x, e: U.r2(E(x.amt, x.cur)) }));
 /* ---- maaşlar (işveren maliyeti) ---- */
-FN.erRate = () => 1 + (Y1.prm("sgkEr") + Y1.prm("unempEr")) / 100;
+FN.erRate = tid => { const cc = Y1.country(tid); return 1 + (Y1.countryRate(cc, "sgkEr") + Y1.countryRate(cc, "unempEr")) / 100; };
 FN.setSal = (tid, o) => { if (!mine(tid)) return no("Bu şirketin kayıtlarına erişiminiz yok."); if (!can("sal")) return no("Maaş kaydı için yetkiniz yok."); const g = +o.gross; if (!(g > 0)) return no("Brüt maaşı girin."); const from = o.from || thisM(); if (from < thisM()) return no("Maaş değişikliği geçmiş aya uygulanamaz.");
   const u = o.uid ? db().get("users", +o.uid) : null, name = u ? u.name : String(o.name || "").trim(); if (!name) return no("Çalışanı seçin.");
   const x = db().add("salaries", { tid, uid: u ? u.id : 0, name, dept: u ? u.dept : o.dept || "", gross: U.r2(g), cur: o.cur || "TRY", from, to: o.to || "", by: B4M.app.user().name, at: U.now() }); B4M.audit.log("salary.set", x.id, name, tid); return ok("Maaş kaydedildi; {m} ayından itibaren gidere işlenir.", { m: from }, { x }); };
 FN.salOf = (tid, m) => { const by = {}; db().where("salaries", s => s.tid == tid && s.from <= m && (!s.to || m <= s.to)).sort((a, b) => a.from.localeCompare(b.from) || a.id - b.id).forEach(s => by[s.uid || "n:" + s.name] = s);
-  return Object.values(by).map(s => ({ ...s, cost: U.r2(s.gross * FN.erRate()), e: U.r2(E(s.gross * FN.erRate(), s.cur)), code: FN.deptCode(s.dept) })); };
+  return Object.values(by).map(s => ({ ...s, cost: U.r2(s.gross * FN.erRate(tid)), e: U.r2(E(s.gross * FN.erRate(tid), s.cur)), code: FN.deptCode(s.dept) })); };
 /* maaş talepleri: çalışan ister, yetkili onaylar; onay sonraki aydan geçerli olur */
 FN.reqSal = (o) => { const u = B4M.app.user(); if (!u.id) return no(""); const amt = +o.amt; if (!(amt > 0)) return no("Talep edilen tutarı girin.");
   const x = db().add("salReq", { tid: FN.tidOf(u), uid: u.id, name: u.name, dept: u.dept, amt: U.r2(amt), cur: o.cur || "TRY", note: String(o.note || "").trim(), st: "Bekliyor", at: U.now() });

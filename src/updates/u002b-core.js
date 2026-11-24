@@ -26,6 +26,17 @@ if (B4M.rep && B4M.rep.DBSEC) { const H = B4M.rep.DBSEC.h; H.Commercial = U.uniq
 Y1.DEF = { sgkEr: 21.75, unempEr: 2, rbPenalty: 10, rbMinPct: 2, rbMinEur: 10, rbA: 80, rbB: 50, rbNewScore: 65, turizmPayi: 0.075 };
 Y1.prm = k => { const p = db().cfg("y1prm") || {}; return p[k] ?? Y1.DEF[k]; };
 Y1.setPrm = (k, v) => { const p = { ...(db().cfg("y1prm") || {}) }; if (v === "" || v == null || isNaN(+v)) return no("Geçerli bir değer girin."); p[k] = +v; db().cfg("y1prm", p); B4M.audit.log("param.updated", k, String(v), "P"); return ok("Kaydedildi."); };
+/* ---- ülke parametreleri: hesap planı ve vergi/sosyal güvenlik oranları ülkeye göre; Türkiye varsayılan ---- */
+Y1.CTRY = () => db().cfg("y1ctry") || {};
+Y1.country = tid => { if (tid == null || tid === "" || tid === "P") return "TR"; const d = db().get("dmcs", +tid); return (d && d.country) || "TR"; };
+Y1.countryPlan = cc => { const C = Y1.CTRY(), base = {}; (B4M.fin && B4M.fin.CATS || []).forEach(c => base[c[0]] = c[2]);
+  return { ...base, ...((C.TR && C.TR.plan) || {}), ...((C[cc || "TR"] && C[cc].plan) || {}) }; };
+Y1.countryRate = (cc, k) => { const C = Y1.CTRY(), co = C[cc || "TR"] || {}; return co[k] ?? (C.TR || {})[k] ?? Y1.prm(k); };
+Y1.setCountry = (cc, o) => { cc = String(cc || "").toUpperCase(); if (!/^[A-Z]{2}$/.test(cc)) return no("İki harfli ülke kodu girin.");
+  const C = { ...Y1.CTRY() }, cur = { ...(C[cc] || {}) }, pl = o.plan && { ...(cur.plan || {}) };
+  if (o.plan) for (const [k, v] of Object.entries(o.plan)) { if (!B4M.fin.GRP[v]) return no("Geçersiz hesap kodu: " + v); pl[k] = v; }
+  for (const k of ["sgkEr", "unempEr"]) if (o[k] != null) { if (isNaN(+o[k]) || +o[k] < 0) return no("Geçerli bir oran girin."); cur[k] = +o[k]; }
+  if (o.plan) cur.plan = pl; C[cc] = cur; db().cfg("y1ctry", C); B4M.audit.log("country.updated", cc, JSON.stringify(o), "P"); return ok("Ülke parametreleri kaydedildi."); };
 /* ---- açılış kancası: veri taşıma (her açılışta, tekrar edilebilir) ve bir kez örnek veri ---- */
 Y1.migrate = () => {
   const d = db(); d.where("users", u => u.org == "h" && Y1.OLD_H.includes(u.dept)).forEach(u => { u.dept = "Commercial"; u.perms = U.uniq([...(u.perms || []), "cs", "kt"]); });
