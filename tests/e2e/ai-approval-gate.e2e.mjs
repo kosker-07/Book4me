@@ -70,7 +70,7 @@ try {
       await management.locator("summary").click();
       await management.getByTestId("nav-ai-center").click();
       await page.waitForLoadState("networkidle");
-      await page.locator(".tabs button", { hasText: "Approvals" }).click();
+      await page.locator("#ai-center-tab-approvals").click();
       await page.getByText("E2E approval").waitFor({ state: "visible" });
       assert.deepEqual(errors, [], `${name}: browser errors`);
       return page;
@@ -89,7 +89,7 @@ try {
   await boPage.locator(".tabs button", { hasText: "Agents" }).click();
   await boPage.waitForLoadState("networkidle");
   assert.equal(await boPage.getByTestId("ai-agent-save").count(), 0, "back_office must not see agent Save on the Agents tab");
-  await boPage.locator(".tabs button", { hasText: "Approvals" }).click();
+  await boPage.locator("#ai-center-tab-approvals").click();
   await boPage.getByText("E2E approval").waitFor({ state: "visible" });
   await boPage.getByTestId("ai-reject").click();
   await boPage.getByText("No pending approvals").waitFor({ state: "visible" });
