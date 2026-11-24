@@ -2,7 +2,7 @@
 // The guard is read-only: it counts dangling volumes and fails over a budget. It never deletes anything.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -176,4 +176,18 @@ test("CI14-T10: the cleanup page prunes dangling volumes only and warns away fro
     }
   }
   assert.doesNotMatch(doc, /^docker system prune/m);
+});
+
+test("CI14-T11: every workflow postgres service mounts tmpfs on the data dir", () => {
+  const dir = ".github/workflows";
+  const offenders = [];
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"))) {
+    const lines = readFileSync(`${dir}/${file}`, "utf8").split("\n");
+    lines.forEach((line, i) => {
+      if (!/^\s*image:\s*postgres/.test(line)) return;
+      const block = lines.slice(i, i + 20).join("\n");
+      if (!block.includes("--tmpfs /var/lib/postgresql/data")) offenders.push(`${file}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(offenders, [], `postgres services without a tmpfs data dir: ${offenders.join(", ")}`);
 });
