@@ -36,24 +36,26 @@ bazında açar, DMC yalnız kendi şirketini görür."
 
 | Clause | Implementation | Test |
 |---|---|---|
-| 090-a | **MISSING.** `transfers` rows are `from,to,veh,price,cur,cxd,toIl,allIl,country` — `src/domain/product.js:124` (`PD.saveTf`), `src/domain/seed.js:66` (`T(...)`). No time field. | none |
-| 090-b | **MISSING.** Same record serves routes; no route entity and no time field. | none |
-| 090-c | **MISSING.** The transfer form has from/to/vehicle/currency/cancellation only — `src/ui/v-ops.js:7`. | none |
-| 090-d | **PLACEHOLDER ONLY.** `xtr` scaffold "Transferler ve uçuş takibi" describes flight-time planning — `src/updates/u010b-showcase-v2-ui.js:67` — but has no data behind it. | none |
-| 095-a | IMPLEMENTED. Expense groups `src/updates/u002d-finance.js:15-17`; salaries and employer cost `:30-35`; SGK screen `src/updates/u016-hr-ui.js:15-33`. | partial: `tests/u002-yama1.js:43-46` (employer cost follows the parameter) |
-| 095-b | IMPLEMENTED. Module key `hr`, gate `msl/mbn/xsg/xprs` — `u010b:52-55`, `u016:66-70`; default only DMC 1 open. | none |
-| 095-c | IMPLEMENTED. Tenant guard `FN.mine` (`u002d-finance.js:9`), `FN.staff(tid)` `:78`; HR screen gate uses `B4M.ctx.dmc`. | none |
-| 095-d | **MISSING.** Fixed Turkish Tekdüzen groups `622/760/770/780` for every company — `u002d-finance.js:15-17`. No country dimension. | none |
-| 095-e | **PARTIAL / GLOBAL.** One global rate set `sgkEr=21.75`, `unempEr=2` — `src/updates/u002b-core.js:26-27`. Applies to all countries. No per-country set. | `tests/u002-yama1.js:43-46` pins the global parameter only |
-| 095-f | **IMPLICIT ONLY.** No country field on parameters; Turkish rates are the only set. No default-country code or test. | none |
+| 090-a | IMPLEMENTED. `PD.addTf` stores `dep`/`arr` (`SS:DD`) on every transfer row, `src/domain/product.js`; seeded rows carry times in `src/domain/seed.js`. | `tests/s1-090-095.js` 090-a |
+| 090-b | IMPLEMENTED. `allIl` route rows go through the same `PD.addTf(..., tm)` path. | `tests/s1-090-095.js` 090-b |
+| 090-c | IMPLEMENTED. `PD.setTfTimes(id, dep, arr)` validates `SS:DD` and rejects a bad pair without writing; ops form has dep/arr inputs (`src/ui/v-ops.js`). | `tests/s1-090-095.js` 090-c |
+| 090-d | IMPLEMENTED. `PD.tfTimeText(x)` renders `dep–arr` and the transfer table shows it. | `tests/s1-090-095.js` 090-d |
+| 095-a | IMPLEMENTED. Expense groups `src/updates/u002d-finance.js:15-17`; salaries and employer cost `:30-35`; SGK screen `src/updates/u016-hr-ui.js:15-33`. | `tests/s1-090-095.js` 095-a, `tests/u002-yama1.js:43-46` |
+| 095-b | IMPLEMENTED. Module key `hr`, gate `msl/mbn/xsg/xprs` — `u010b:52-55`, `u016:66-70`; default only DMC 1 open. | `tests/s1-090-095.js` 095-b |
+| 095-c | IMPLEMENTED. Tenant guard `FN.mine` (`u002d-finance.js:9`), `FN.staff(tid)` `:78`; HR screen gate uses `B4M.ctx.dmc`. | `tests/s1-090-095.js` 095-c |
+| 095-d | IMPLEMENTED. `Y1.countryPlan(cc)` supplies per-country account codes; `FN.codeFor(tid, cat)` reads the company's country. | `tests/s1-090-095.js` 095-d |
+| 095-e | IMPLEMENTED. `Y1.countryRate(cc, key)` merges base ← TR ← country; `FN.erRate(tid)` drives employer cost. TR still falls back to the global `Y1.setPrm` values. | `tests/s1-090-095.js` 095-e, `tests/u002-yama1.js:43-46` |
+| 095-f | IMPLEMENTED. `Y1.country(tid)` defaults to `TR`; `Y1.setCountry(cc, o)` validates a 2-letter code and plan codes. | `tests/s1-090-095.js` 095-f |
 
-## Gap summary
+## Status
 
-- S1-090 has no implementation and no test. Only a scaffold card mentions it.
-- S1-095 HR part is implemented; only employer-cost-from-parameter is tested.
-  The HR gate, the default-off rule and the own-company rule have no test.
-- S1-095 country part (per-country chart of accounts, per-country tax/social
-  rates, TR default) has no implementation and no test.
+All ten clauses are implemented and pinned by `tests/s1-090-095.js`
+(11 assertions, 5 S1-090 + 6 S1-095, 0 remaining).
 
-Next step (step 2): red tests for every uncovered clause, test IDs S1-090 and
-S1-095, run on the base branch and shown failing for the right reason.
+Red baseline on `8d86084`: 3 geçti / 8 kaldı. The five S1-090 cases and three
+S1-095 country cases failed for the right reason (missing time fields, missing
+country plan, global-only rates).
+
+Mutation step 4 is open: `infra/mutations/*.mjs` patches a source file and runs
+`npm run test:server`, so it cannot reach the demo lane under `src/`. See the
+question on issue #655.
