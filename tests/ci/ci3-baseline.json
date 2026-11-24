@@ -1576,5 +1576,24 @@
    "  if (false && budget.halted) {"
   ]
  ]
+},
+{
+ "id": "M158",
+ "what": "Buyer continuity guard removed: a rebooking may change the sale price, the booking number or the voucher",
+ "expect": [
+  "RR-S1-07b",
+  "RR-S1-07c",
+  "RR-S1-07d"
+ ],
+ "tests": [
+  "tests/server/rr8-buyer-continuity.test.ts"
+ ],
+ "edits": [
+  [
+   "server/rateRelay/continuity.ts",
+   "  const breach = breachOf(before, after);\n  if (breach) fail(breach.field, breach.detail);",
+   ""
+  ]
+ ]
 }
 ]
