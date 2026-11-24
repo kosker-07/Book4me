@@ -86,7 +86,7 @@ try {
   assert.equal(await boPage.getByTestId("ai-approve").count(), 1, "back_office must see Approve");
   assert.equal(await boPage.getByTestId("ai-reject").count(), 1, "back_office must see Reject");
   assert.equal(await boPage.getByTestId("ai-agent-save").count(), 0, "back_office must not see the agent Save button");
-  await boPage.locator(".tabs button", { hasText: "Agents" }).click();
+  await boPage.locator("#ai-center-tab-agents").click();
   await boPage.waitForLoadState("networkidle");
   assert.equal(await boPage.getByTestId("ai-agent-save").count(), 0, "back_office must not see agent Save on the Agents tab");
   await boPage.locator("#ai-center-tab-approvals").click();
