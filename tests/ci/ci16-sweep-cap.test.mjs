@@ -13,12 +13,13 @@ import { readWorkflow, evaluateIf, eventContext } from "./workflow-model.mjs";
 const WORKFLOW = ".github/workflows/bed4book-v1-server.yml";
 const SCRIPT = "infra/scripts/mutation-shard-plan.mjs";
 
-// Measured cost on the shared self-hosted pool: one mutation is one full server suite (~23 min at the
-// contended rate that cancelled run 45343283773), plus the install step every shard pays once.
-const PER_MUTANT_MINUTES = 23;
+// Measured cost on the shared self-hosted pool: one mutation is one full server suite, plus the install
+// step every shard pays once. Run 45441342777 (2-mutant shards on cf04845) measured ~75 min per shard,
+// i.e. ~34.5 min per mutant at the contended rate. The sweep budget is 9 h (540 min), owner-approved.
+const PER_MUTANT_MINUTES = 34.5;
 const INSTALL_MINUTES = 6;
 const MIN_HEADROOM = 0.2;
-const SWEEP_BUDGET_MINUTES = 6 * 60;
+const SWEEP_BUDGET_MINUTES = 540;
 // 20 runners are registered, 13 were busy at 2026-11-24 04:31Z, so the wave must stay small: the wave that
 // failed (10 shards x 3 mutants = 30 concurrent suites) is the ceiling, never the target.
 const FAILED_WAVE_SUITES = 30;
@@ -55,7 +56,7 @@ test("CI16-T1: one shard fits the mutation cap with >= 20% headroom at the measu
     `a ${chunk}-mutant shard needs ${used} min, above ${(1 - MIN_HEADROOM) * 100}% of the ${cap}-min cap`);
 });
 
-test("CI16-T2: the full sweep ends under 6 h on the free runner capacity", () => {
+test("CI16-T2: the full sweep ends under the 9-h (540-min) budget on the free runner capacity", () => {
   const job = mutation();
   const parallel = Number(job.strategy?.["max-parallel"]);
   assert.ok(Number.isInteger(parallel) && parallel >= 1,
