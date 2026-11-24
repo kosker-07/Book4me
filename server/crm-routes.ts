@@ -1,16 +1,29 @@
 // CRM3 (S1-184): rule CRUD for follow-up / reminder e-mails.
 // Scope comes from the caller, never from the body: operator roles manage the platform CRM (owner NULL),
 // a DMC manages its own CRM (owner = its agency). A sub-agency has no access. Another tenant's rule is 404.
-// The CRM module permission matrix arrives with CRM2 (#361); this slice gates on role and tenant only.
-import { Router } from "express";
+// S1-190 (S1.2): the CRM API is closed whenever the module matrix says so, not just in the menu.
+import { NextFunction, Response, Router } from "express";
 import { pool, withTransaction } from "./db";
-import { audit, authenticate, httpError, isPlatformWide, Role, roles, uuidParam } from "./http";
+import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles, uuidParam } from "./http";
 import { h } from "./admin-routes";
+import { fromRow, MODULES, PERMISSION_SQL } from "./permissions";
 import { MAX_DAYS, MIN_DAYS, TRIGGERS, Trigger } from "./crm/reminders";
 
 export const crmRouter = Router();
 
-const access = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
+/** Contract ∩ package ∩ role template ∩ per-user grant ∩ operator toggle, resolved fresh per request. */
+const requireCrm = async (req: AuthedRequest, res: Response, next: NextFunction) => {
+  try {
+    const auth = req.auth!;
+    if (isPlatformWide(auth.role)) return next();
+    const rows = (await pool.query(PERMISSION_SQL, [auth.agencyId, auth.role, auth.sub, MODULES])).rows;
+    const crm = rows.find((row: { module: string }) => row.module === "crm");
+    if (!crm || !fromRow(crm)) return res.status(403).json({ error: "CRM_NOT_ENABLED" });
+    next();
+  } catch (error) { next(error); }
+};
+
+const access = [authenticate, roles("system_admin", "back_office", "master_agency"), requireCrm] as const;
 const RULE_COLUMNS = 'id, trigger, days_before AS "daysBefore", active, created_at';
 const scopeOf = (auth: { role: Role; agencyId: string | null }) => isPlatformWide(auth.role) ? null : auth.agencyId;
 
