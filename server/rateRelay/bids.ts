@@ -114,16 +114,29 @@ export async function appendBid(
   });
 }
 
-/** Locks the buyer record to a winning eligible bid. Buyer-facing values cannot change afterwards (S1-134). */
-export async function lockBuyer(requestId: string, bidId: string): Promise<{ status: "locked" | "already_locked" | "not_found" | "invalid_bid" }> {
+export type LockStatus = "locked" | "already_locked" | "not_found" | "invalid_bid" | "not_lowest";
+
+/** Locks the buyer record to the lowest eligible bid (spec: lowest comparable valid total cost, S1-134).
+ *  A higher eligible bid is refused with NOT_LOWEST so the source agency cannot pick an arbitrary winner. */
+export async function lockBuyer(requestId: string, bidId: string, fx: BidFx): Promise<{ status: LockStatus }> {
   return withTransaction(async (client) => {
     const request = (await client.query(
       "SELECT status FROM rate_relay_requests WHERE id = $1 FOR UPDATE", [requestId])).rows[0];
     if (!request) return { status: "not_found" as const };
     if (request.status === "locked") return { status: "already_locked" as const };
     const bid = (await client.query(
-      "SELECT id FROM rate_relay_bids WHERE id = $1 AND request_id = $2 AND eligible", [bidId, requestId])).rows[0];
+      "SELECT id, amount_minor, currency, digits FROM rate_relay_bids WHERE id = $1 AND request_id = $2 AND eligible",
+      [bidId, requestId])).rows[0];
     if (!bid) return { status: "invalid_bid" as const };
+
+    const eligible = (await client.query(
+      "SELECT amount_minor, currency, digits FROM rate_relay_bids WHERE request_id = $1 AND eligible", [requestId])).rows;
+    const lowest = lowestOf(eligible.map(asBidAmount), fx);
+    const chosen = asBidAmount(bid);
+    const chosenEur = eurMinor(chosen, fx), lowestEur = lowest ? eurMinor(lowest, fx) : null;
+    if (chosenEur === null || lowestEur === null) return { status: "invalid_bid" as const };
+    if (chosenEur !== lowestEur) return { status: "not_lowest" as const };
+
     await client.query(
       "UPDATE rate_relay_requests SET status = 'locked', winner_bid_id = $2, locked_at = now() WHERE id = $1",
       [requestId, bidId]);

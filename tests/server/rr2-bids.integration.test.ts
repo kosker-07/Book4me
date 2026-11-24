@@ -208,3 +208,66 @@ test("RR-S1-05b the pool is tenant-scoped: another DMC sees an open request, the
   const theirs = await call("GET", "/api/rate-relay/requests", undefined, bidder);
   assert.equal((theirs.body as any).items.length, 1);
 });
+
+test("RR-S1-02b a booking total with cents opens at the exact minor amount (no float drift)", { skip }, async () => {
+  const source = await login("rr-source@test.local");
+  // 1.15 * 100 = 114.99999999999999 and 4.35 * 100 = 434.99999999999994 in floating point, so a float
+  // conversion would fail Number.isSafeInteger and return 422 INVALID_CURRENT_COST.
+  for (const [total, expectedMinor] of [["1.15", 115], ["4.35", 435]] as const) {
+    await pool.query("UPDATE bookings SET total = $1 WHERE id = $2", [total, ids.booking]);
+    const r = await call("POST", "/api/rate-relay/requests", { bookingId: ids.booking }, source);
+    assert.equal(r.status, 201, `${total}: ${JSON.stringify(r.body)}`);
+    const row = (await pool.query(
+      "SELECT current_cost_minor FROM rate_relay_requests WHERE id = $1", [(r.body as any).id])).rows[0];
+    assert.equal(Number(row.current_cost_minor), expectedMinor, `${total} must store ${expectedMinor} minor units`);
+    await pool.query("DELETE FROM rate_relay_requests WHERE id = $1", [(r.body as any).id]);
+  }
+});
+
+test("RR-S1-07b the lock takes only the lowest eligible bid; a higher bid is refused", { skip }, async () => {
+  const source = await login("rr-source@test.local");
+  const bidder = await login("rr-bidder@test.local");
+  const requestId = await openRequest(source);
+  // 200.00 EUR current cost, USD 10 advantage = 9.00 EUR: 180.00 is eligible, then 170.00 is 10.00 below it.
+  const higher = await call("POST", `/api/rate-relay/requests/${requestId}/bids`, { amountMinor: 18000, currency: "EUR" }, bidder);
+  assert.equal((higher.body as any).eligible, true, JSON.stringify(higher.body));
+  const lower = await call("POST", `/api/rate-relay/requests/${requestId}/bids`, { amountMinor: 17000, currency: "EUR" }, bidder);
+  assert.equal((lower.body as any).eligible, true, JSON.stringify(lower.body));
+
+  // Locking the higher eligible bid is refused: the spec wants the lowest comparable valid total cost.
+  const wrong = await call("POST", `/api/rate-relay/requests/${requestId}/lock`, { bidId: (higher.body as any).id }, source);
+  assert.equal(wrong.status, 409, JSON.stringify(wrong.body));
+  assert.equal((wrong.body as any).error, "NOT_LOWEST");
+
+  const row = (await pool.query("SELECT status, winner_bid_id FROM rate_relay_requests WHERE id = $1", [requestId])).rows[0];
+  assert.equal(row.status, "open", "a refused lock leaves the request open");
+  assert.equal(row.winner_bid_id, null);
+
+  const right = await call("POST", `/api/rate-relay/requests/${requestId}/lock`, { bidId: (lower.body as any).id }, source);
+  assert.equal(right.status, 200, JSON.stringify(right.body));
+  const locked = (await pool.query("SELECT status, winner_bid_id FROM rate_relay_requests WHERE id = $1", [requestId])).rows[0];
+  assert.equal(locked.status, "locked");
+  assert.equal(locked.winner_bid_id, (lower.body as any).id, "the lowest eligible bid wins");
+});
+
+test("RR-S1-02c a bid precision that differs from the currency's canonical digits is rejected", { skip }, async () => {
+  const source = await login("rr-source@test.local");
+  const bidder = await login("rr-bidder@test.local");
+  const requestId = await openRequest(source);
+
+  // EUR has 2 minor units; claiming 3 would inflate the converted value and skew eligibility.
+  const bad = await call("POST", `/api/rate-relay/requests/${requestId}/bids`,
+    { amountMinor: 190000, currency: "EUR", digits: 3 }, bidder);
+  assert.equal(bad.status, 400, JSON.stringify(bad.body));
+  assert.equal((bad.body as any).error, "INVALID_BID_AMOUNT");
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM rate_relay_bids WHERE request_id = $1", [requestId])).rows[0].n, 0);
+
+  // The canonical precision (explicit or omitted) is accepted.
+  const explicit = await call("POST", `/api/rate-relay/requests/${requestId}/bids`,
+    { amountMinor: 19000, currency: "EUR", digits: 2 }, bidder);
+  assert.equal(explicit.status, 201, JSON.stringify(explicit.body));
+  assert.equal((explicit.body as any).eligible, true);
+  const implicit = await call("POST", `/api/rate-relay/requests/${requestId}/bids`,
+    { amountMinor: 18000, currency: "EUR" }, bidder);
+  assert.equal(implicit.status, 201, JSON.stringify(implicit.body));
+});

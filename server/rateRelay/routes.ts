@@ -6,6 +6,8 @@ import { Router } from "express";
 import { pool } from "../db";
 import { authenticate, httpError, requireAgency, roles, uuidParam, type AuthedRequest } from "../http";
 import { h } from "../admin-routes";
+import { parseMinor } from "../pricing";
+import { CURRENCIES } from "../reference";
 import {
   anonymise, appendBid, bidsForRequest, createRequest, freshFx, lockBuyer, openPool, ownerOfRequest
 } from "./bids";
@@ -20,9 +22,11 @@ const money = (v: unknown) => {
   const body = v as Record<string, unknown>;
   if (!Number.isSafeInteger(body.amountMinor) || (body.amountMinor as number) <= 0) return null;
   if (typeof body.currency !== "string" || !/^[A-Z]{3}$/.test(body.currency)) return null;
-  const digits = body.digits === undefined ? 2 : body.digits;
-  if (!Number.isInteger(digits) || (digits as number) < 0 || (digits as number) > 4) return null;
-  return { amountMinor: body.amountMinor as number, currency: body.currency, digits: digits as number };
+  // A bidder cannot pick its own precision: digits must equal the currency's ISO 4217 minor units (Graphify P2).
+  const canonical = CURRENCIES[body.currency]?.minorUnits;
+  if (canonical === undefined) return null;
+  if (body.digits !== undefined && body.digits !== canonical) return null;
+  return { amountMinor: body.amountMinor as number, currency: body.currency, digits: canonical };
 };
 
 /** The source DMC offers one of its own reservations to the anonymous pool. */
@@ -34,7 +38,12 @@ rateRelayRouter.post("/api/rate-relay/requests", ...anyAgency, h(async (req: Aut
     `SELECT id, agency_id, hotel_id, booking_no, total, currency FROM bookings WHERE id = $1 AND agency_id = $2`,
     [bookingId, req.auth!.agencyId])).rows[0];
   if (!booking) throw httpError(404, "BOOKING_NOT_FOUND");
-  const cost = money({ amountMinor: Number(booking.total) * 100, currency: String(booking.currency).trim(), digits: 2 });
+  // bookings.total is numeric(14,2); parse the decimal text exactly, never via float (1.15 * 100 is not 115).
+  // The current cost uses the booking currency's canonical minor units, so JPY/KWD are not scaled as cents.
+  const costDigits = CURRENCIES[String(booking.currency).trim()]?.minorUnits;
+  const cost = costDigits === undefined ? null : money({
+    amountMinor: parseMinor(booking.total, costDigits), currency: String(booking.currency).trim(), digits: costDigits
+  });
   if (!cost) throw httpError(422, "INVALID_CURRENT_COST");
   const created = await createRequest({
     bookingId: booking.id, agencyId: booking.agency_id, hotelId: booking.hotel_id, bookingNo: booking.booking_no,
@@ -78,9 +87,10 @@ rateRelayRouter.post("/api/rate-relay/requests/:id/lock", ...anyAgency, h(async 
   if (owner !== req.auth!.agencyId) throw httpError(404, "REQUEST_NOT_FOUND");
   const bidId = typeof req.body?.bidId === "string" ? req.body.bidId : "";
   if (!bidId) throw httpError(400, "BID_REQUIRED");
-  const result = await lockBuyer(requestId, bidId);
+  const result = await lockBuyer(requestId, bidId, await freshFx());
   if (result.status === "not_found") throw httpError(404, "REQUEST_NOT_FOUND");
   if (result.status === "already_locked") throw httpError(409, "ALREADY_LOCKED");
   if (result.status === "invalid_bid") throw httpError(409, "BID_NOT_ELIGIBLE");
+  if (result.status === "not_lowest") throw httpError(409, "NOT_LOWEST");
   res.json({ status: "locked" });
 }));

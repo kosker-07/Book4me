@@ -1610,5 +1610,39 @@
    "  res.json({ items: rows.map((row) => ({ ...anonymise(row), bidderAgencyId: row.bidder_agency_id })) });"
   ]
  ]
+},
+{
+ "id": "M158",
+ "what": "Current cost is scaled with a float multiply instead of parseMinor, so cents drift and valid bookings are refused",
+ "expect": [
+  "RR-S1-02b"
+ ],
+ "tests": [
+  "tests/server/rr2-bids.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/rateRelay/routes.ts",
+   "    amountMinor: parseMinor(booking.total, costDigits), currency: String(booking.currency).trim(), digits: costDigits",
+   "    amountMinor: Number(booking.total) * 100, currency: String(booking.currency).trim(), digits: costDigits"
+  ]
+ ]
+},
+{
+ "id": "M159",
+ "what": "The lock accepts any eligible bid instead of only the lowest comparable valid one",
+ "expect": [
+  "RR-S1-07b"
+ ],
+ "tests": [
+  "tests/server/rr2-bids.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/rateRelay/bids.ts",
+   "    if (chosenEur !== lowestEur) return { status: \"not_lowest\" as const };",
+   "    if (false && chosenEur !== lowestEur) return { status: \"not_lowest\" as const };"
+  ]
+ ]
 }
 ]
