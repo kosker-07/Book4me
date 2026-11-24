@@ -91,7 +91,7 @@ export async function appendBid(
       `SELECT status, agency_id, current_cost_minor, current_cost_currency, current_cost_digits
          FROM rate_relay_requests WHERE id = $1 FOR UPDATE`, [requestId])).rows[0];
     if (!request) return { status: "not_found" as const };
-    if (request.status === "locked") return { status: "closed" as const };
+    if (request.status === "awarded") return { status: "closed" as const };
     // The source agency cannot bid on its own reservation (no hold/match right).
     if (request.agency_id === bidderAgencyId) return { status: "own_request" as const };
 
@@ -123,7 +123,7 @@ export async function lockBuyer(requestId: string, bidId: string, fx: BidFx): Pr
     const request = (await client.query(
       "SELECT status FROM rate_relay_requests WHERE id = $1 FOR UPDATE", [requestId])).rows[0];
     if (!request) return { status: "not_found" as const };
-    if (request.status === "locked") return { status: "already_locked" as const };
+    if (request.status === "awarded") return { status: "already_locked" as const };
     const bid = (await client.query(
       "SELECT id, amount_minor, currency, digits FROM rate_relay_bids WHERE id = $1 AND request_id = $2 AND eligible",
       [bidId, requestId])).rows[0];
@@ -138,7 +138,7 @@ export async function lockBuyer(requestId: string, bidId: string, fx: BidFx): Pr
     if (chosenEur !== lowestEur) return { status: "not_lowest" as const };
 
     await client.query(
-      "UPDATE rate_relay_requests SET status = 'locked', winner_bid_id = $2, locked_at = now() WHERE id = $1",
+      "UPDATE rate_relay_requests SET status = 'awarded', winner_bid_id = $2, locked_at = now() WHERE id = $1",
       [requestId, bidId]);
     return { status: "locked" as const };
   });

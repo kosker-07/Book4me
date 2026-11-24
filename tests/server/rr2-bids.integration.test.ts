@@ -246,7 +246,7 @@ test("RR-S1-07b the lock takes only the lowest eligible bid; a higher bid is ref
   const right = await call("POST", `/api/rate-relay/requests/${requestId}/lock`, { bidId: (lower.body as any).id }, source);
   assert.equal(right.status, 200, JSON.stringify(right.body));
   const locked = (await pool.query("SELECT status, winner_bid_id FROM rate_relay_requests WHERE id = $1", [requestId])).rows[0];
-  assert.equal(locked.status, "locked");
+  assert.equal(locked.status, "awarded");
   assert.equal(locked.winner_bid_id, (lower.body as any).id, "the lowest eligible bid wins");
 });
 

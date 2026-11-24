@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS rate_relay_requests (
   current_cost_minor bigint NOT NULL CHECK (current_cost_minor > 0),
   current_cost_currency char(3) NOT NULL,
   current_cost_digits smallint NOT NULL DEFAULT 2 CHECK (current_cost_digits >= 0 AND current_cost_digits <= 4),
-  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','locked')),
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','awarded')),
   winner_bid_id uuid,
   locked_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
@@ -48,7 +48,7 @@ CREATE TRIGGER rate_relay_bids_append_only
 CREATE OR REPLACE FUNCTION rate_relay_requests_buyer_lock() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF OLD.status = 'locked' AND (NEW.buyer_total <> OLD.buyer_total OR NEW.booking_no <> OLD.booking_no
+  IF OLD.status = 'awarded' AND (NEW.buyer_total <> OLD.buyer_total OR NEW.booking_no <> OLD.booking_no
                                 OR NEW.buyer_currency <> OLD.buyer_currency OR NEW.booking_id <> OLD.booking_id) THEN
     RAISE EXCEPTION 'rate_relay_requests buyer record is locked (% refused)', TG_OP USING ERRCODE = '42501';
   END IF;
