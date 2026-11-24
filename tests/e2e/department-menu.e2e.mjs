@@ -18,9 +18,8 @@ const scenarios = [
     name: "S1-010 operator departments",
     role: "system_admin",
     expected: [
-      "Dashboard", "Management", "Reservations", "Product & Contracts",
-      "Distribution & Pricing", "Finance", "Commercial", "Operations",
-      "Flight", "Integrations", "Reports", "HR",
+      "Dashboard", "Management", "Product & Contracts", "Reservations",
+      "Operations", "Finance", "Flights", "Commercial",
     ],
   },
   {

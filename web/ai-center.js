@@ -200,23 +200,23 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
     for(const a of data.items){
       const section=add(body,'section');section.className='card';
       add(section,'h3',a.name||a.id);
-      add(section,'p','Today: '+a.tokens_today+' tokens · Last run: '+(a.last_run_status||'—'));
+      add(section,'p',t('ai.center.usage').replace('{tokens}', () => a.tokens_today).replace('{status}', () => a.last_run_status || '—'));
       const enabled=add(section,'input');enabled.type='checkbox';enabled.checked=a.enabled;enabled.disabled=!canWrite;
-      const model=add(section,'input');model.value=a.model;model.disabled=!canWrite;model.setAttribute('aria-label','Model');
-      const budget=add(section,'input');budget.type='number';budget.min='0';budget.max='5000000';budget.value=a.daily_token_budget;budget.disabled=!canWrite;budget.setAttribute('aria-label','Daily token budget');
-      if(canWrite)button(section,'Save',async()=>{try{await api('/api/ai/agents/'+encodeURIComponent(a.id),{method:'PATCH',body:{enabled:enabled.checked,model:model.value,daily_token_budget:Number(budget.value)}});message('Saved');onAgentChange?.();await agents();}catch(e){error(e)}}).dataset.testid='ai-agent-save';
+      const model=add(section,'input');model.value=a.model;model.disabled=!canWrite;model.setAttribute('aria-label',t('ai.center.model'));
+      const budget=add(section,'input');budget.type='number';budget.min='0';budget.max='5000000';budget.value=a.daily_token_budget;budget.disabled=!canWrite;budget.setAttribute('aria-label',t('ai.center.dailyBudget'));
+      if(canWrite)button(section,t('ai.center.save'),async()=>{try{await api('/api/ai/agents/'+encodeURIComponent(a.id),{method:'PATCH',body:{enabled:enabled.checked,model:model.value,daily_token_budget:Number(budget.value)}});message(t('ai.center.saved'));onAgentChange?.();await agents();}catch(e){error(e)}}).dataset.testid='ai-agent-save';
     }
   }
   async function approvals(){
     body.replaceChildren();
     const data=await pendingApprovals();
-    if(!data.items.length)add(body,'p','No pending approvals');
+    if(!data.items.length)add(body,'p',t('ai.approvals.empty'));
     for(const a of data.items){
       const section=add(body,'section');section.className='card';
       const heading=add(section,'h3',a.agent_id+' · '+a.risk.toUpperCase());heading.className=a.risk==='high'?'ai-risk-high':'ai-risk-medium';
       add(section,'p',a.summary);
-      add(section,'p','Amount: '+(a.amount_eur??'—')+' EUR · '+a.created_at);
-      if(canApprove)for(const decision of ['approve','reject']){const b=button(section,decision==='approve'?'Approve':'Reject',async()=>{
+      add(section,'p',t('ai.center.amount')+' '+(a.amount_eur??'—')+' EUR · '+a.created_at);
+      if(canApprove)for(const decision of ['approve','reject']){const b=button(section,decision==='approve'?t('ai.center.approve'):t('ai.center.reject'),async()=>{
         try{await api('/api/ai/approvals/'+a.id+'/'+decision,{method:'POST',body:{}});await approvals()}catch(e){error(e)}
       });b.dataset.testid='ai-'+decision}
     }
@@ -238,14 +238,14 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
       const section=add(body,'section');section.className='card';
       add(section,'p',r.match_kind+' · '+r.match_value+' → '+r.channel);
       if(canWrite){
-        button(section,r.active?'Disable':'Enable',async()=>{try{await api('/api/ai/notify-rules/'+r.id,{method:'PATCH',body:{active:!r.active}});await rules()}catch(e){error(e)}});
-        button(section,'Edit',async()=>{
-          const value=prompt('Match value',r.match_value);
+        button(section,r.active?t('ai.center.disable'):t('ai.center.enable'),async()=>{try{await api('/api/ai/notify-rules/'+r.id,{method:'PATCH',body:{active:!r.active}});await rules()}catch(e){error(e)}});
+        button(section,t('ai.center.edit'),async()=>{
+          const value=prompt(t('ai.center.matchValue'),r.match_value);
           if(value===null)return;
           try{await api('/api/ai/notify-rules/'+r.id,{method:'PATCH',body:{match_value:value}});await rules()}catch(e){error(e)}
         });
-        button(section,'Delete',async()=>{
-          if(!confirm('Delete this notification rule?'))return;
+        button(section,t('ai.center.delete'),async()=>{
+          if(!confirm(t('ai.center.confirmDelete')))return;
           try{await api('/api/ai/notify-rules/'+r.id,{method:'DELETE'});await rules()}catch(e){error(e)}
         });
       }
@@ -253,15 +253,20 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
     if(canWrite){
       const form=add(body,'form');form.className='card';
       const kind=add(form,'select');for(const v of ['function','from_domain','risk','amount_over']){const o=add(kind,'option',v);o.value=v}
-      const value=add(form,'input');value.placeholder='Match value';value.required=true;
+      const value=add(form,'input');value.placeholder=t('ai.center.matchValue');value.required=true;
       const channel=add(form,'select');for(const v of ['instant','digest','count_only','never']){const o=add(channel,'option',v);o.value=v}
       const position=add(form,'input');position.type='number';position.value='0';position.min='0';
-      const submit=add(form,'button','Add rule');submit.type='submit';
+      const submit=add(form,'button',t('ai.center.addRule'));submit.type='submit';
       form.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/ai/notify-rules',{method:'POST',body:{match_kind:kind.value,match_value:value.value,channel:channel.value,position:Number(position.value),active:true}});await rules()}catch(err){error(err)}});
     }
   }
   if (!isDmc) {
-    const views = [['Agents', agents], ['Approvals', approvals], ['Runs', runs], ['Notify rules', rules]];
+    const views = [
+      [t('ai.tabs.agents'), agents],
+      [t('ai.tabs.approvals'), approvals],
+      [t('ai.tabs.runs'), runs],
+      [t('ai.tabs.rules'), rules],
+    ];
     if (canWrite) views.push([t('ai.settings'), settings]);
     for (const [name, fn] of views) button(tabs, name, () => fn().catch(error));
   } else {
