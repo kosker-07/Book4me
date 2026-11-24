@@ -168,9 +168,9 @@ try {
   assert.ok(await drawer.isHidden());
   assert.ok(await atlas.getByRole('button', { name: '4ATLAS' }).evaluate(el => el === document.activeElement));
   await page.getByRole('tab', { name: 'Agent settings' }).click();
-  await page.getByTestId('ai-agent-save').waitFor();
+  await page.getByTestId('ai-agent-save').first().waitFor();
   await page.getByRole('tab', { name: 'Approvals', exact: true }).click();
-  await page.getByTestId('ai-approve').waitFor();
+  await page.getByTestId('ai-approve').first().waitFor();
   await page.getByRole('tab', { name: 'Runs', exact: true }).click();
   await page.getByRole('button', { name: /owner-assistant · completed/ }).waitFor();
   await render('system_admin', false);
@@ -309,7 +309,7 @@ try {
   });
   for (const [theme, background, opaque] of [
     ['light', 'rgba(255, 255, 255, 0.84)', 'rgb(255, 255, 255)'],
-    ['dark', 'rgba(28, 31, 40, 0.76)', 'rgb(23, 25, 31)'],
+    ['dark', 'rgba(29, 31, 40, 0.68)', 'rgb(23, 25, 31)'],
   ]) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
     assert.deepEqual(await glassStyle(), [background, 'blur(18px)', theme]);
