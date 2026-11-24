@@ -70,10 +70,11 @@ Every one of them turned the expected test red (local, 2026-11-25):
 | `Y1.countryRate` ülke oranını yok sayar | `src/updates/u002b-core.js` | 095-e |
 | `Y1.country` varsayılanı TR değil | `src/updates/u002b-core.js` | 095-f |
 
-Open question (issue #655): the CI-3 harness (`infra/scripts/mutation-check.mjs`)
-loads `infra/mutations/M<nn>.mjs` and always runs `npm run test:server`. Demo-lane
-files under `src/` are only covered by `tests/*.js` (`node tests/s1-090-095.js`),
-which no workflow runs. Registering these six defects as M164–M169 would therefore
-report KAÇTI in the nightly sweep, and extending the harness changes a
-full-sweep trigger. The defects are verified locally and listed here until the
-owner decides how demo-lane mutations are verified.
+No M-ID is registered for these six defects (decision, issue #655, 2026-11-24T22:27Z).
+The CI-3 harness (`infra/scripts/mutation-check.mjs`) loads `infra/mutations/M<nn>.mjs`
+and always runs `npm run test:server`. Demo-lane files under `src/` are only covered
+by `tests/*.js` (`node tests/s1-090-095.js`), which no workflow runs, so registering
+them would report KAÇTI and turn the nightly sweep red. The harness is not extended
+in this task either (T4: no further relaxation without the owner). `M164`–`M169`
+stay unused; a separate follow-up is needed for a demo-lane mutation job if the
+owner wants one.
