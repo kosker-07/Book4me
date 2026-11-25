@@ -1,24 +1,26 @@
 
-## Code search: use Graphify first (owner order, 2026-11-25)
+## Code map in every task: Claude uses Graphify, workers do not (owner order, 2026-11-25)
 
-The repo has a Graphify code graph (`https://api.graphify.com/mcp`, repository
-`kosker-07/Book4me`). It is rebuilt after every merge to base. If your agent has the
-Graphify tools, use them **before** you grep or open whole files:
+Claude (tech lead) queries the Graphify code graph for every task, so workers do not
+spend tokens exploring the repo. Workers do **not** need Graphify tools.
 
-- **Where is X defined:** `graphify_find`.
-- **Who calls X:** `graphify_callers`.
-- **What breaks if I change X:** `graphify_impact`.
-- **Which tests cover X:** `graphify_tests_for`.
-- **How does feature Y work:** `query_graph`.
+Every task issue has a **"## Code map (Graphify @ <commit>)"** section:
 
-Open a file only for the lines you will change. Do not read whole files to find
-something the graph can answer: it costs tokens and time. Each graph result carries
-the commit it was built from (`commitSha`). Files changed after that commit must be
-read directly.
+- **Change here:** files and line ranges, with the symbols to edit.
+- **Keep working:** callers of those symbols that must not break.
+- **Tests:** the existing tests that cover them, and where new tests go.
+- **Do not touch:** neighbouring code outside the task.
 
-Graphify also reviews every PR automatically. Before you post DONE, read that review
-(`review_status` with your PR number). Fix every **blocking** finding. Say in the PR
-body why each advisory finding on the code you touched was left as it is.
+Rules for workers:
+
+1. Open only the files and line ranges in the code map. Do not grep the whole repo or
+   read whole files. Anything outside the map waits for Claude's answer.
+2. If the map is wrong or missing something (the file moved, the symbol was renamed,
+   or a caller is missing), stop and post `MAP?` on the coordination issue with the
+   exact question. Claude answers from the graph. Do not explore to find it yourself.
+3. Before you post DONE, read the **Graphify review comment** on your PR (posted
+   automatically by `graphify-labs[bot]`). Fix every blocking finding. In the PR body,
+   explain any advisory finding on lines you changed that you left as it is.
 
 ## AI chat "AI_NOT_CONFIGURED" on staging (#567, 2026-11-23)
 
