@@ -63,9 +63,12 @@ financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
   res.json({ book: s.book ?? "operator", items: rows.map(r => ({ ...r, currency: String(r.currency).trim() })) });
 }));
 
-// S1-102: what the operator owes each seller DMC and when. Due date defaults to the first Friday on/after
-// check-out +14 days; the per-contract override is #PAYSCHED-2. Scopes match the ledger: platform roles read
-// every seller (?book=<dmcId> narrows), a DMC reads only payables owed to it, sub-agencies get 403.
+// S1-102: what the operator owes each seller DMC and when. A payable exists only for a marketplace sale: the
+// operator book holds a debit on a buyer DMC that is neither the seller nor one of its sub-agencies, so money
+// enters from outside the seller's group. A DMC's own sale, and its sale to its own sub-agency, debit the seller
+// itself there and leave the operator owing nothing. Due date defaults to the first Friday on/after check-out +14
+// days; the per-contract override is #PAYSCHED-2. Scopes match the ledger: platform roles read every seller
+// (?book=<dmcId> narrows), a DMC reads only payables owed to it, sub-agencies get 403.
 financeRouter.get("/api/finance/payment-schedule", ...managers, h(async (req, res) => {
   const s = await scopeOf(req), d = dates(req);
   const seller = s.onlyParty ?? s.book;
@@ -76,6 +79,12 @@ financeRouter.get("/api/finance/payment-schedule", ...managers, h(async (req, re
        JOIN currencies cur ON cur.code = b.currency LEFT JOIN booking_nights bn ON bn.booking_id = b.id
       WHERE b.status = 'approved' AND ($1::uuid IS NULL OR h.owner_agency_id = $1)
         AND ($2::date IS NULL OR b.check_out >= $2::date - 20) AND ($3::date IS NULL OR b.check_out <= $3::date - 14)
+        AND EXISTS (SELECT 1 FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+                     WHERE e.booking_id = b.id AND e.book_owner_id IS NULL AND e.kind = 'booking'
+                       AND l.party_kind = 'dmc' AND l.debit > 0 AND l.party_agency_id <> h.owner_agency_id
+                       AND NOT EXISTS (SELECT 1 FROM agencies ba WHERE ba.id = l.party_agency_id
+                                        AND ba.parent_agency_id = h.owner_agency_id)
+                       AND NOT EXISTS (SELECT 1 FROM ledger_entries r WHERE r.reverses_id = e.id))
       GROUP BY b.id, b.booking_no, b.check_out, b.currency, h.owner_agency_id, a.name, cur.minor_units
       ORDER BY b.check_out, b.booking_no LIMIT 5000`, [seller, d.from, d.to])).rows;
   const items = rows.map(r => ({

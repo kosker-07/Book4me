@@ -55,8 +55,8 @@ async function world() {
   return { a, b, c, subA, subB, t, hotelA, hotelB };
 }
 
-/** Insert a booking for `seller`'s hotel, then flip it to `status`. Booking nights freeze the
- *  operator's net owed to the seller; an operator-book marketplace entry posts on approval. */
+/** Insert a booking for `seller`'s hotel as pending, then flip it to `status` so the approval trigger runs.
+ *  Booking nights freeze the operator's net owed to the seller; an operator-book marketplace entry posts on approval. */
 async function booking(w: Awaited<ReturnType<typeof world>>, opts: {
 hotelId: string; ratePlanId: string; buyer: string; checkOut: string; net: number; rooms: number;
   margin?: number; buyerCost?: number; status?: string; total?: number;
@@ -64,8 +64,8 @@ hotelId: string; ratePlanId: string; buyer: string; checkOut: string; net: numbe
   const bookingId = randomUUID(), stayDate = "2027-03-09";
   const checkIn = "2027-03-08";
   await pool.query(`INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'EUR',$10,'Test','Guest')`,
-    [bookingId, "PS-" + bookingId.slice(0, 8), opts.buyer, opts.hotelId, opts.ratePlanId, checkIn, opts.checkOut, opts.rooms, opts.total ?? 0, opts.status ?? "pending"]);
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'EUR','pending','Test','Guest')`,
+    [bookingId, "PS-" + bookingId.slice(0, 8), opts.buyer, opts.hotelId, opts.ratePlanId, checkIn, opts.checkOut, opts.rooms, opts.total ?? 0]);
   await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES ($1,$2,$3,9) ON CONFLICT (rate_plan_id,stay_date) DO NOTHING", [opts.ratePlanId, stayDate, opts.net]);
   const inv = (await pool.query("SELECT id FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [opts.ratePlanId, stayDate])).rows[0].id;
   await pool.query(`INSERT INTO booking_nights(booking_id,stay_date,inventory_id,rooms,net_price,markup_type,markup_value,sell_price,currency,
@@ -136,6 +136,19 @@ test("M221: the range is applied in SQL, so the 5000-row limit cannot hide later
   await pool.query(`INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name)
     SELECT gen_random_uuid(), 'PS-BULK-' || i, $1, $2, $3, DATE '2026-12-01' + (i % 5), DATE '2027-01-01' + (i % 5), 1, 0, 'EUR', 'approved', 'Bulk', 'Guest'
       FROM generate_series(1, 5005) AS i`, [w.subB, w.hotelA.h, w.hotelA.p]);
+  // Bulk rows skip the approval trigger, so seed the operator-book marketplace entry the schedule requires.
+  const seed = await pool.connect();
+  try {
+    await seed.query("BEGIN");
+    await seed.query(`INSERT INTO ledger_entries(id, book_owner_id, booking_id, kind, currency, description)
+      SELECT md5(booking_no)::uuid, NULL, id, 'booking', 'EUR', 'Marketplace sale ' || booking_no
+        FROM bookings WHERE booking_no LIKE 'PS-BULK-%'`);
+    await seed.query(`INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit)
+      SELECT md5(booking_no)::uuid, 'dmc', $1, 100, 0 FROM bookings WHERE booking_no LIKE 'PS-BULK-%'`, [w.subB]);
+    await seed.query(`INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit)
+      SELECT md5(booking_no)::uuid, 'dmc', $1, 0, 100 FROM bookings WHERE booking_no LIKE 'PS-BULK-%'`, [w.a]);
+    await seed.query("COMMIT");
+  } finally { seed.release(); }
   await booking(w, { hotelId: w.hotelA.h, ratePlanId: w.hotelA.p, buyer: w.subB,
     checkOut: "2027-06-11", net: 100, rooms: 1, margin: 10, buyerCost: 110, status: "approved" });
   const capped = await get("/api/finance/payment-schedule", w.t.admin!);
@@ -174,4 +187,31 @@ test("M222: a DMC sees only its own payables; another DMC's book 404s like the l
 
   assert.equal((await get("/api/finance/payment-schedule", w.t.subA!)).status, 403);
   assert.equal((await get("/api/finance/payment-schedule", w.t.masterC!)).body.items.length, 0);
+});
+
+test("M229 only a marketplace sale is a payable; a DMC's own and own sub-agency sale are not", { skip }, async () => {
+  const w = await world();
+  // A's own direct sale: no marketplace columns, so the operator book posts nothing for it.
+  await booking(w, { hotelId: w.hotelA.h, ratePlanId: w.hotelA.p, buyer: w.a,
+    checkOut: "2027-03-10", net: 100, rooms: 1, status: "approved" });
+  // A's own sub-agency sale through the marketplace chain: the operator book does credit A, but A is the buyer's parent.
+  const ownSub = await booking(w, { hotelId: w.hotelA.h, ratePlanId: w.hotelA.p, buyer: w.subA,
+    checkOut: "2027-03-11", net: 80, rooms: 1, margin: 8, buyerCost: 88, status: "approved" });
+  // A marketplace sale: Bravo's sub-agency buys A's hotel.
+  const market = await booking(w, { hotelId: w.hotelA.h, ratePlanId: w.hotelA.p, buyer: w.subB,
+    checkOut: "2027-03-12", net: 60, rooms: 2, margin: 6, buyerCost: 66, status: "approved" });
+
+  assert.equal(await sellerCredit(ownSub, w.a), "80.00", "the own sub-agency sale still posts a seller credit");
+
+  const res = await get("/api/finance/payment-schedule", w.t.admin!);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.items.map((x: any) => x.checkOut), ["2027-03-12"],
+    "only the marketplace sale is a payable: no own sale, no own sub-agency sale");
+  const item = res.body.items[0];
+  assert.equal(item.dmcId, w.a);
+  assert.equal(item.amount, "120.00", "2 rooms x net 60");
+  assert.equal(item.amount, await sellerCredit(market, w.a), "amount equals the ledger's seller credit");
+
+  const aOwn = await get("/api/finance/payment-schedule", w.t.masterA!);
+  assert.deepEqual(aOwn.body.items.map((x: any) => x.checkOut), ["2027-03-12"], "the seller DMC sees the same single payable");
 });
