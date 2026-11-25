@@ -7,8 +7,10 @@ Schema numbers were measured at `99d9e34`; `server/` is unchanged through `867d7
 Format follows `docs/analysis/O5_admin_gate.md` and `docs/analysis/FL_GAP.md`.
 
 Spec target: `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md`, § S1.1/S1.2 permissions area.
-The new section is written as § **S1.2a** so no existing section is renumbered, and it is marked
-**PROPOSAL** because the spec is an R1 binding document and only the owner can promote it.
+The proposed section number is § **S1.2a**, so no existing section is renumbered. It is marked
+**PROPOSAL**: the spec is an R1 binding document and only the owner can promote it. Owner order
+25 Nov 2026: spec text is written by the tech lead, so this PR carries analysis only - the S1.2a
+lines were removed from the spec file and the tech lead writes them from the #722 comment.
 
 ## 1. Scope
 
@@ -189,7 +191,7 @@ change first. Two options, both owner decisions:
    replaced by an anonymised placeholder, delete only its config rows. No constraint change, but the
    agency row is not actually gone, which is weaker than rule 3 promises.
 
-Option 1 is what the spec text now says (S1-227 covers it). Do not write "the column is nullable, so
+Option 1 is what the proposed S1.2a text says (S1-227 covers it). Do not write "the column is nullable, so
 detach works": the column is nullable, the constraint is not.
 
 **F2 — `dmc_contracts` cascades, but rule 2 says contracts block.** `dmc_contracts.agency_id` is

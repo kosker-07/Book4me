@@ -42,54 +42,6 @@ Menü ve departman yapısı 18 Kasım 2026'da güncellenmiştir; gerekçe ve do�
 **Kabul kriterleri:** Departmanlar ve bağımsız Reports/Management menüleri doğru; role göre ekran/eylem koruması; tur voucher satış anahtarı; Flight varsayılan kapalı ve DMC bazında açılabilir.
 **Test ID:** S1-010 departman navigasyonu; S1-011 rol izinleri; S1-012 rehber ataması ve voucher satış kapısı; S1-013 Flight varsayılan/tek DMC aç-kapat.
 
-## S1.2a Silme yetkisi — acente ve kullanıcı (ÖNERİ)
-
-**Durum:** ÖNERİ. Bu bölüm henüz bağlayıcı değildir; owner onayından sonra R1 metnine işlenir ve o
-zaman numaralandırma S1.3 ve sonrasına dokunmadan korunur. Gerekçe, veri envanteri ve açık sorular:
-`docs/analysis/SPEC-DEL.md`.
-
-25 Kasım 2026 owner kararı: Acenteler ve kullanıcılar ekranı bir **Silme** eylemi alır. Silme hakkı
-kullanıcı bazında verilebilir ve **varsayılan olarak kapalıdır**. Mevcut korumalı otel silme davranışı
-(`server/admin-routes.ts:176` içindeki `HOTEL_NOT_EMPTY` akışı) örnek alınır.
-
-1. **İzin modeli:** `agency.delete` ve `user.delete` adlarında iki eylem izni tanımlanır. Bu izinler
-   hiçbir rolde varsayılan olarak açık değildir; yalnız açık bir kullanıcı grantı ile çalışır.
-   Operatör yöneticisi her kullanıcıya, DMC yöneticisi yalnız kendi alt acenteleri ve kendi
-   kullanıcıları için verebilir. İzin her istekte yeniden okunur; açık oturumda kaldırılan izin bir
-   sonraki istekte etkisizdir (S1-011, S1-053).
-2. **Geçmişi olan acente silinmez:** Rezervasyonu, ledger kaydı, sözleşmesi, kredi limiti, otel
-   kaydı, yayın kaydı veya alt acentesi bulunan acente silinemez. API **409** döner ve gerekçe
-   listesini tablo bazında taşır; ekran bunun yerine **Pasifleştir** (mevcut `active=false` /
-   suspend akışı) eylemini önerir. Finansal ve denetim geçmişi hiçbir koşulda silinmez.
-3. **Geçmişi olmayan acente tek işlemde silinir:** Acente satırı ve o acentenin kullanıcıları tek
-   transaction içinde ele alınır; kullanıcı satırları denetim izini korumak için **silinmez**,
-   acenteden ayrılır (`agency_id = NULL`), kapatılır ve anonimleştirilir (kural 4). Bugünkü şemada
-   `users_role_agency_scope` CHECK kısıtı (`002_v1_product_rules.sql`) master_agency/sub_agency için
-   `agency_id IS NOT NULL` ister, bu yüzden uygulama migration'ı kısıtı yalnız **kapalı ve
-   anonimleştirilmiş** kullanıcı için `agency_id IS NULL`'a izin verecek biçimde gevşetir; aktif
-   kullanıcı için tenant zorunluluğu aynen korunur (S1-227). Tek bir `agency.deleted` denetim kaydı
-   aktör, tenant ve silinen ad ile yazılır. İşlem yarıda kalırsa hiçbir satır değişmez.
-4. **Referans verilen kullanıcı fiziksel silinmez:** Denetim veya rezervasyon kaydı kullanıcıya atıf
-   yapıyorsa hesap kapatılır ve geri döndürülemez biçimde anonimleştirilir (S1-120); e-posta artık
-   çözülemez, denetim izi referansını korur. Kullanıcı kendini silemez; bir acentenin son yöneticisi
-   silinemez.
-5. **Tenant izolasyonu:** Yabancı bir acente veya kullanıcı kimliği için API, kayıt hiç yokmuş gibi
-   **404** döner; gövde ve davranış mevcut tenant-404 kuralıyla aynıdır.
-
-**Kabul kriterleri (öneri):** Silme izni varsayılan kapalıdır ve yalnız açık grant ile çalışır;
-geçmişi olan acente 409 ve gerekçe listesi alır, hiçbir satır değişmez; geçmişi olmayan acente tek
-transaction'da silinir ve tek denetim kaydı yazılır; referans verilen kullanıcı anonimleştirilir,
-satırı ve denetim referansı korunur; ayrılan kullanıcıdan sonra da tenant zorunluluğu yalnız aktif
-kullanıcılar için geçerlidir; yabancı kimlik 404 verir.
-
-**Test ID (öneri):** S1-220 silme izni varsayılan kapalı ve grant yolu; S1-221 geçmişi olan acente 409
-ve gerekçe listesi, satır değişmez; S1-222 geçmişi olmayan acente tek transaction silme ve tek denetim
-kaydı, hata halinde kısmi durum yok; S1-223 referanslı kullanıcı anonimleştirme, denetim referansı
-korunur; S1-224 kendini silme ve son yönetici reddi; S1-225 yabancı acente/kullanıcı 404; S1-226 DMC
-yöneticisinin yalnız kendi hiyerarşisinde silmesi, master DMC için operatör rolü şartı; S1-227
-ayrılmış anonim kullanıcı `agency_id IS NULL` ile saklanırken aktif kullanıcıda tenant zorunluluğunun
-korunması.
-
 ## S1.3 DMC paneli
 DMC ana menüsü:
 - **Dashboard:** Kendi KPI'ları ve drill-down.
