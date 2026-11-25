@@ -41,10 +41,10 @@ Count: **8 open P0 issues**, 6 of them with a named slice of gate 1. Any issue a
 ## 3. What changed in the evidence since the 2026-11-22 stamp
 
 1. **The nightly mutation evidence is stale and the newest nightly is red for an infrastructure reason.**
-   - Run [45551937842](https://github.com/kosker-07/Book4me/actions/runs/45551937842) (2026-11-25T05:12Z, head `baa88f1`): `mutation-plan` **success**, `server` **success**, and **all 28 mutation shards failed**.
+   - Run [45551937842](https://github.com/kosker-07/Book4me/actions/runs/45551937842) (2026-11-25T05:12Z, head `baa88f1`): `mutation-plan` **success**, `server` **success**, and **all 44 mutation shards failed**.
    - Root cause is not a mutation result. Each shard aborts in `scripts/ci-pg-tune.sh`:
      `psql: error: connection to server at localhost, port 35115 failed: FATAL: database "bed4book_test" does not exist` (shard 18 = M37, M38, job 138998862162, `##[error]Process completed with exit code 2`). The service Postgres came up without the database.
-     Recount: `actions/runs/45551937842/jobs` holds 28 jobs named `mutation (...)` and all 28 end `failure`; the shard numbering runs 1-28. Shard 18 is the one quoted above.
+     Recount: `actions/runs/45551937842/jobs?per_page=100&filter=latest` holds **44** jobs named `mutation (...)` and all 44 end `failure`; the shard numbering runs 1-44 (last `mutation (44, M115)`). Shard 18 is the one quoted above. Count with pagination: `gh api --paginate "repos/<repo>/actions/runs/45551937842/jobs?per_page=100&filter=latest" --jq '[.jobs[]|select(.name|startswith("mutation ("))]|length'` — the unpaginated call caps at 30.
    - Run 45106266596 (2026-11-23, head `f45aae9`): `perf` failed, `server` and all mutation shards cancelled.
    - Run 44977752372 (2026-11-22): cancelled.
    - Run 44862581994 (2026-11-21): failed only in shard 9 `npm ci` (`esbuild` `ETXTBSY`), a dependency-install race.
@@ -80,7 +80,8 @@ git ls-tree --name-only origin/claude/clever-thompson-awnwcc infra/mutations | g
 
 # nightly: shard-level result and the failing step
 gh run list --workflow 410298730 --event schedule --limit 5
-gh api repos/kosker-07/Book4me/actions/runs/<run>/jobs --jq '.jobs[]|"\(.name) \(.conclusion)"'
+gh api --paginate "repos/kosker-07/Book4me/actions/runs/<run>/jobs?per_page=100&filter=latest" \
+  --jq '.jobs[]|"\(.name) \(.conclusion)"'   # paginate: the default page holds 30 jobs, and 45551937842 has 44 mutation shards
 
 # G5/G6/G7 PR state
 gh pr view 423 --json isDraft,mergeable,state
