@@ -65,6 +65,7 @@ beforeEach(async () => {
     [ids.sub, "Intervention Sub", "sub", ids.dmc]
   ] as const) await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,$2,$3,$4)", [id, name, type, parent]);
   for (const [email, role, agency] of [
+    ["admin@test.local", "system_admin", null],
     ["bo-no-grant@test.local", "back_office", null],
     ["bo-price@test.local", "back_office", null],
     ["dmc-admin@test.local", "master_agency", ids.dmc],
@@ -262,4 +263,51 @@ test("S1-113c DMC booking detail exposes no hidden supplier identity", { skip },
     assert.ok(!serialized.includes(ids.otherDmc), `${who} detail must not carry the supplier agency id`);
     assert.ok(!/seller_legal_name/.test(serialized), `${who} detail must not carry the seller legal name`);
   }
+});
+
+test("S1-113b–d operator admin can grant and revoke an individual right with an audit trail", { skip }, async () => {
+  const users = (await pool.query(
+    "SELECT id, email FROM users WHERE email IN ('admin@test.local', 'bo-no-grant@test.local')",
+  )).rows;
+  const adminId = users.find((user: { email: string }) => user.email === "admin@test.local").id;
+  const targetId = users.find((user: { email: string }) => user.email === "bo-no-grant@test.local").id;
+  const admin = await login("admin@test.local");
+  const target = await login("bo-no-grant@test.local");
+  const dmc = await login("dmc-admin@test.local");
+  const rightsPath = `/api/operator/users/${targetId}/intervention-rights`;
+  const bookingPath = `/api/backoffice/bookings/${ids.booking}/interventions`;
+  const denied = { takeover: false, price_correction: false, penalty_waiver: false, supplier_change: false };
+  const granted = { ...denied, price_correction: true };
+
+  for (const token of [target, dmc]) {
+    assert.equal((await call("GET", rightsPath, undefined, token)).status, 404);
+    assert.equal((await call("PUT", rightsPath, granted, token)).status, 404);
+  }
+  assert.equal((await call("GET", rightsPath, undefined, admin)).status, 200);
+  let mark = await auditMark();
+  const grant = await call("PUT", rightsPath, granted, admin);
+  assert.equal(grant.status, 200, JSON.stringify(grant.body));
+  const grantAudit = await auditSince(mark);
+  assert.equal(grantAudit.length, 1);
+  assert.equal(grantAudit[0].actor_id, adminId);
+  assert.equal(grantAudit[0].entity_id, targetId);
+
+  assert.equal((await call("POST", bookingPath, { action: "price_correction", total: "175.50" }, target)).status, 200);
+  for (const action of ["takeover", "penalty_waiver", "supplier_change"]) {
+    const response = await call("POST", bookingPath, { action }, target);
+    assert.equal(response.status, 403);
+    assert.equal((response.body as { error: string }).error, "INTERVENTION_PERMISSION_REQUIRED");
+  }
+
+  mark = await auditMark();
+  const revoke = await call("PUT", rightsPath, denied, admin);
+  assert.equal(revoke.status, 200, JSON.stringify(revoke.body));
+  const revokeAudit = await auditSince(mark);
+  assert.equal(revokeAudit.length, 1);
+  assert.equal(revokeAudit[0].actor_id, adminId);
+  assert.equal(revokeAudit[0].entity_id, targetId);
+  const response = await call("POST", bookingPath, { action: "price_correction", total: "185.50" }, target);
+  assert.equal(response.status, 403);
+  assert.equal((response.body as { error: string }).error, "INTERVENTION_PERMISSION_REQUIRED");
+  assert.equal(await bookingMinor(), 17550);
 });

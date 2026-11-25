@@ -59,7 +59,8 @@ const reserved = async (ratePlanId: string) =>
   (await pool.query("SELECT stay_date::text AS d, reserved FROM inventory_daily WHERE rate_plan_id=$1 ORDER BY stay_date", [ratePlanId])).rows.map((r: any) => r.reserved);
 const count = async (table: string) => (await pool.query(`SELECT count(*)::int AS c FROM ${table}`)).rows[0].c;
 async function tableSnapshot() {
-  const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1")).rows.map((r: any) => r.tablename);
+  // query_log is append-only telemetry (LOG1a): a search writes there by design; domain state must not change.
+  const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1")).rows.map((r: any) => r.tablename).filter((t: string) => t !== "query_log");
   const counts: Record<string, number> = {};
   for (const t of tables) counts[t] = await count(t);
   const inventory = (await pool.query("SELECT id, rate_plan_id, stay_date::text, price::text, allotment, reserved FROM inventory_daily ORDER BY id")).rows;
@@ -446,6 +447,36 @@ test("M2 search rejects per-room over-capacity even when aggregate fits", { skip
   const s = await call("POST", "/api/agency/searches", stay, tok.a);
   assert.equal(s.status, 200, s.raw);
   assert.equal(s.body.results.length, 0, "per-room over-capacity must return no results even when aggregate fits");
+});
+
+test("M3 five rooms are accepted and a sixth is rejected by validation before candidate lookup (S1-211)", { skip }, async () => {
+  const five = Array.from({ length: 5 }, () => ({ adults: 2, children: 0, childAges: [] }));
+  const stay5 = { ...STAY, rooms: 5, adults: 10, children: 0, childAges: [], roomOccupancies: five };
+  const ok = await call("POST", "/api/agency/searches", stay5, tok.a);
+  assert.equal(ok.status, 200, ok.raw);
+  const hits = findResult(ok.body.results, H1, "AI");
+  assert.equal(hits.length, 1, "five rooms are sold on the winning AI offer");
+  assert.equal(hits[0].rooms, 5);
+  assert.equal(hits[0].total, "1100.00", "5 rooms x 2 nights x 110");
+
+  // The sixth room is refused by request validation: nothing reaches candidate lookup or the query log.
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const logged = await count("query_log");
+  const six = Array.from({ length: 6 }, () => ({ adults: 1, children: 0, childAges: [] }));
+  const tooMany = await call("POST", "/api/agency/searches",
+    { ...STAY, rooms: 6, adults: 6, children: 0, childAges: [], roomOccupancies: six }, tok.a);
+  assert.equal(tooMany.status, 400, tooMany.raw);
+  assert.equal(tooMany.body.error, "VALIDATION_FAILED");
+  assert.equal(tooMany.body.fields.rooms, "INTEGER_1_TO_5");
+  assert.equal(await count("query_log"), logged, "validation runs before candidate lookup");
+
+  // Room-level and aggregate guest counts must still agree at five rooms.
+  const fourRooms = await call("POST", "/api/agency/searches", { ...stay5, roomOccupancies: five.slice(0, 4) }, tok.a);
+  assert.equal(fourRooms.status, 400, fourRooms.raw);
+  assert.equal(fourRooms.body.fields.roomOccupancies, "ONE_OCCUPANCY_PER_ROOM");
+  const mismatched = await call("POST", "/api/agency/searches", { ...stay5, adults: 9 }, tok.a);
+  assert.equal(mismatched.status, 400, mismatched.raw);
+  assert.equal(mismatched.body.fields["roomOccupancies.adults"], "MUST_MATCH_TOTAL_ADULTS");
 });
 
 

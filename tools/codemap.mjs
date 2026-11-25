@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "docs", "CODEMAP.md");
 const SIZE_LIMIT = 150 * 1024;
-const EXPORT_CAP = 50;
+const EXPORT_CAP = 45;
 
 const rel = (p) => relative(ROOT, p).split("\\").join("/");
 
@@ -381,7 +381,7 @@ try {
     out = build({ compact: true });
     out.body = out.body.replace(
       "Every entry is `path:line`.",
-      "Every entry is `path:line`. Function lists for files with more than 50 exports are capped (first 10 shown)."
+      "Every entry is `path:line`. Function lists for files with more than " + EXPORT_CAP + " exports are capped (first 10 shown)."
     );
   }
   if (mode === "check") {
