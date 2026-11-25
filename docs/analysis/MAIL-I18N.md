@@ -131,7 +131,7 @@ lands. In the meantime nothing in the repo depends on either reading: no mail re
 2. No IP detection, at any step (S1.8, S1-072).
 3. One mail, one language: subject, heading, every body line and the link label come from the same locale.
    Mixed output is the defect this task exists to prevent.
-4. A dictionary module `server/mail/i18n.ts` mirrors `server/documents-i18n.ts`: one map per locale, keys per
+4. A dictionary module `server/mail/i18n.ts` (new file; it does not exist at base) mirrors `server/documents-i18n.ts`: one map per locale, keys per
    string, the template functions take a `lang` argument. No string concatenation across languages.
 5. Placeholders keep the code's own names (`${reference}`, `${amountDue}`, `${currency}`, `${dueDate}`,
    `${contractNumber}`, `${endDate}`, `${readUrl}`); a locale may reorder them but never rename or drop one.
