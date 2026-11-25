@@ -9,3 +9,17 @@
   default), so "the agent's model wins" is not true once `AI_MODEL` is set.
 - Full suite on a fresh isolated DB at `b9b61f2`: 701 tests, 0 fail, 0 skips in ~12 min
   while CI used the shared DB. AI tests must run with `DATABASE_URL` set or they skip.
+
+## Offline demo `src/updates/` — pure rules must not be `-ui` (#693, 2026-11-25)
+
+- `tools/load.js` bundles only updates whose filename has no `-ui`, so `tests/unit.js`
+  can only reach rules that live in a plain module. `src/updates/u010b-showcase-v2-ui.js`
+  is UI-only and never loads in the Node suite.
+- Put shared demo rules in their own `src/updates/uNNNa-<name>.js` and call them from the
+  `-ui` file (example: `u018a-package-placement.js`, `B4M.pk.match` for S1-163).
+- `dist/index.html` is tracked; rebuild it with `node tools/build.js` in the same commit.
+- On the WSL laptop `node tests/unit.js` has 4 pre-existing failures: the sample-data
+  folder `../../paket/book4me-ai-devir-paketi/ornek-veriler` is not checked out here
+  (3 reader tests + OCR). Compare counts, not just the exit code.
+- Lane rule for JARVIS-L2: `server/` and `web/` are read-only. A clause that says
+  "server-side" needs a tech-lead lane decision before any code is written there.
