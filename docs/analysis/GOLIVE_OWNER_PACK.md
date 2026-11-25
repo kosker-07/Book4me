@@ -2,12 +2,14 @@
 
 **Durum:** Analiz dokümanı. **Bu doküman hiçbir ortam, DNS, env veya deploy işlemini yetkilendirmez.** Yalnızca sahibin karar vermesi gereken maddeleri ve cutover gününün sırasını tek yerde toplar.
 **Kaynak:** `docs/PRODUCTION_READINESS.md` §1, §5, §6; canlı staging gözlemi 23 Kasım 2026.
-**Spec:** J24 §1/§5/§6, GL11 (#526). **Test ID:** yok (kod değişikliği yok).
+**Spec:** J24 §1/§5/§6, GL11 (#526). **Test ID:** Bu doküman kod değiştirmediği için yeni test eklemez; dayandığı mevcut kabul kanıtları şunlardır: `tests/ci/gl6-readiness-gates.test.mjs` (§6 durum jetonları ve tarih damgası sözleşmesi), `tests/ci/ci7-restore-drill.test.mjs` (yedek → geri yükleme provası), `tests/server/phase1-api.integration.test.ts` (J11a), `tests/server/tenant-404-sweep.integration.test.ts` + `tenant-404-booking.integration.test.ts` + `tenant-404-admin-j16c.integration.test.ts` (J16), `tests/server/finance-tenant.integration.test.ts` (J8a), `tests/server/j24-proforma-issuer.integration.test.ts` + `tests/server/gl4-proforma-issuer-config.integration.test.ts` (GL4 / J24) ve `tests/ci/ci3-baseline.json` içindeki M37/M38/M40 mutation kayıtları.
 **Kural hatırlatması:** R2 (spec + test ID), R10 (tek run = tek görev), R12 (döngü), F1–F5 (PR akışı). Production, env, DB ve DNS değişikliği **yalnız sahip onayıyla** yapılır. Sır değerleri bu dokümanda **sadece ad olarak** geçer.
 
 ---
 
 ## 0. Bugünkü gerçek durum (23 Kas 2026, salt okunur)
+
+> **Zaman damgası notu:** Bu bölümdeki gözlemler 23 Kasım 2026'da yapılmış **anlık (point-in-time)** salt okunur kontrollerdir. Güncel deployment'ın doğrulaması değildir; her satır yayın gününde yeniden ölçülmelidir (özellikle `/ready`, DNS/TLS, açık P0 sayısı ve migration sayısı).
 
 | Öğe | Durum | Kanıt |
 |---|---|---|
