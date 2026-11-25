@@ -125,6 +125,24 @@ test("M221: ?from&to filters on the computed due date and rejects an inverted ra
   const inverted = await get("/api/finance/payment-schedule?from=2027-04-01&to=2027-03-01", w.t.admin!);
   assert.equal(inverted.status, 400);
   assert.equal(inverted.body.error, "INVALID_DATE_RANGE");
+  const laterOnly = await get("/api/finance/payment-schedule?from=2027-04-01", w.t.admin!);
+  assert.equal(laterOnly.status, 200);
+  assert.deepEqual(laterOnly.body.items.map((x: any) => x.checkOut), ["2027-04-09"],
+    "a from past the earlier booking's due date still returns the later one");
+});
+
+test("M221: the range is applied in SQL, so the 5000-row limit cannot hide later bookings", { skip }, async () => {
+  const w = await world();
+  await pool.query(`INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name)
+    SELECT gen_random_uuid(), 'PS-BULK-' || i, $1, $2, $3, DATE '2026-12-01' + (i % 5), DATE '2027-01-01' + (i % 5), 1, 0, 'EUR', 'approved', 'Bulk', 'Guest'
+      FROM generate_series(1, 5005) AS i`, [w.subB, w.hotelA.h, w.hotelA.p]);
+  await booking(w, { hotelId: w.hotelA.h, ratePlanId: w.hotelA.p, buyer: w.subB,
+    checkOut: "2027-06-11", net: 100, rooms: 1, margin: 10, buyerCost: 110, status: "approved" });
+  const capped = await get("/api/finance/payment-schedule", w.t.admin!);
+  assert.equal(capped.body.items.length, 5000, "the unfiltered list keeps its 5000-row cap");
+  const filtered = await get("/api/finance/payment-schedule?from=2027-06-01", w.t.admin!);
+  assert.equal(filtered.status, 200);
+  assert.deepEqual(filtered.body.items.map((x: any) => x.checkOut), ["2027-06-11"]);
 });
 
 test("M222: a DMC sees only its own payables; another DMC's book 404s like the ledger; sub-agency 403; operator sees both", { skip }, async () => {

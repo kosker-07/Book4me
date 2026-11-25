@@ -75,8 +75,9 @@ financeRouter.get("/api/finance/payment-schedule", ...managers, h(async (req, re
        FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = h.owner_agency_id
        JOIN currencies cur ON cur.code = b.currency LEFT JOIN booking_nights bn ON bn.booking_id = b.id
       WHERE b.status = 'approved' AND ($1::uuid IS NULL OR h.owner_agency_id = $1)
+        AND ($2::date IS NULL OR b.check_out >= $2::date - 20) AND ($3::date IS NULL OR b.check_out <= $3::date - 14)
       GROUP BY b.id, b.booking_no, b.check_out, b.currency, h.owner_agency_id, a.name, cur.minor_units
-      ORDER BY b.check_out, b.booking_no LIMIT 5000`, [seller])).rows;
+      ORDER BY b.check_out, b.booking_no LIMIT 5000`, [seller, d.from, d.to])).rows;
   const items = rows.map(r => ({
     bookingNo: r.booking_no, checkOut: r.check_out, dmcId: r.dmc_id, dmcName: r.dmc_name,
     currency: String(r.currency).trim(), amount: r.amount, dueDate: firstFridayTwoWeeksAfter(r.check_out)
