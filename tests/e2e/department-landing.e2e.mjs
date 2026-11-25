@@ -91,6 +91,16 @@ try {
     }
     await page.close();
   }
+  // phone: tapping a department keeps the drawer open and shows its modules; choosing one closes the drawer (regression found by admin-login in CI)
+  page = await open({ width: 390 });
+  await page.locator("#menuToggle").click();
+  await page.getByTestId("nav-department-product-contracts").locator("summary").click();
+  await expect(page.locator("#sidebar")).toHaveClass(/open/);
+  await expect(page.getByTestId("nav-hotels")).toBeVisible();
+  await page.getByTestId("nav-hotels").click();
+  await expect(page.locator("#pageTitle")).toHaveText("Hotels");
+  await expect(page.locator("#sidebar")).not.toHaveClass(/open/);
+  await page.close();
   page = await open({ width: 390, page: "department-commercial" });
   await expect(page.getByTestId("department-landing")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll at 390px").toBe(true);
