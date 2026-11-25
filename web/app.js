@@ -9,6 +9,7 @@ import {
   errText,
 } from "./service.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
+import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute } from "./departments.js";
 import { contractImport } from "./contract-import.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
@@ -143,8 +144,8 @@ const operatorDepartments = [
   ["commercial", "Commercial", [], "soon"],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["soon-flight", "Flight", [], "soon"],
-  ["integrations", "Integrations"],
-  ["reports", "Reports"],
+  ["integrations", "Integrations", ["integrations", "query-log"]],
+  ["reports", "Reports", ["reports"]],
   ["soon-hr", "HR", [], "soon"],
 ];
 const dmcDepartments = [
@@ -596,12 +597,7 @@ const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
 const isDmc = () => session.user?.role === "master_agency";
 const departments = () => {
-  if (isOperator()) {
-    if (session.user.role !== "system_admin") return operatorDepartments;
-    return operatorDepartments.map((department) =>
-      department[0] === "reports" ? [...department, ["reports", "query-log"]] : department,
-    );
-  }
+  if (isOperator()) return operatorDepartments;
   if (isAgency()) {
     return navAgency.filter(([id]) => id !== "soon-my-products" || canLoadProducts);
   }
@@ -676,6 +672,7 @@ function openLocation() {
   const { items, groups } = navigation();
   const allowed = groups.length
     ? groups.some(([id, , routes]) => routes ? routes.includes(route) : id === route)
+      || (isOperator() && isDepartmentRoute(route) && groups.some(([id]) => id === departmentOfRoute(route)))
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
@@ -732,6 +729,16 @@ function navButton(id, label, testid = "nav-" + id) {
   if (id === page) button.setAttribute("aria-current", "page");
   return button;
 }
+function departmentScreen(department) {
+  const { items } = navigation();
+  renderDepartmentLanding({
+    view,
+    department,
+    available: (route) => items.has(route),
+    open: (route) => go(route),
+    isSystemAdmin: session.user?.role === "system_admin",
+  });
+}
 function nav() {
   const root = $("navItems");
   const expanded = new Set(
@@ -745,6 +752,17 @@ function nav() {
   }
 
   for (const [id, label, routes, soon] of groups) {
+    if (soon && isOperator()) {
+      // operator: a department without a built screen still has its landing page (the list of its modules)
+      const landing = "department-" + id;
+      const row = btn("", () => go(landing), false, "nav-department-" + id);
+      row.classList.add("nav-department-link");
+      row.replaceChildren(navIcon(id), node("span", navLabel("department." + id, label), "nav-label"));
+      row.classList.toggle("active", page === landing);
+      if (page === landing) row.setAttribute("aria-current", "page");
+      root.append(row);
+      continue;
+    }
     if (soon) {
       const row = el("div", { cls: "nav-department nav-soon-dept", testid: "nav-department-" + id });
       row.setAttribute("aria-disabled", "true");
@@ -766,9 +784,18 @@ function nav() {
     const groupLabel = navLabel("department." + id, label);
     summary.append(navIcon(id), node("span", groupLabel, "nav-label"));
     summary.title = groupLabel;
-    const active = routes.includes(page);
+    const landing = "department-" + id;
+    const active = routes.includes(page) || page === landing;
     summary.classList.toggle("active", active);
     group.open = active || expanded.has(testid) || document.body.classList.contains("sidebar-rail");
+    if (isOperator()) {
+      // operator: the department row opens its landing page; on the landing page itself it folds / unfolds the group
+      summary.addEventListener("click", (event) => {
+        event.preventDefault();
+        if (page === landing) group.open = !group.open;
+        else go(landing);
+      });
+    }
     group.append(summary);
     for (const route of routes) {
       const testid = id === "commercial" ? "nav-commercial-" + route : undefined;
@@ -810,9 +837,12 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     { voucher: "Voucher ve proforma", support: "Destek" }[id] ||
     id;
   const department = departments().find(([route]) => route === id)?.[1];
-  const title = department
-    ? navLabel("department." + id, department)
-    : navLabel(id, fallbackTitle);
+  const landing = isDepartmentRoute(id) ? departmentOfRoute(id) : null;
+  const title = landing
+    ? navLabel("department." + landing, departments().find(([route]) => route === landing)?.[1] ?? landing)
+    : department
+      ? navLabel("department." + id, department)
+      : navLabel(id, fallbackTitle);
   departmentDrawer?.close();
   setAssistantContext(route, record);
   renderAgentTriggers();
@@ -841,6 +871,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
       return await dmcSubagencies({ view, card, btn, api, message, errText });
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
+    if (isDepartmentRoute(id) && isOperator()) return departmentScreen(departmentOfRoute(id));
     if (id.startsWith("soon-")) return soon(title);
     if (id === "account") return account();
     if (id === "search") return search();
