@@ -14,14 +14,14 @@ const access=[authenticateSupport,roles("master_agency")] as const;
 dmcRouter.get("/api/dmc/subagencies",...access,h(async(req,res)=>{
  const search=typeof req.query.search==="string"?req.query.search.trim():"";
  const result=await pool.query(
-  "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE type='sub' AND parent_agency_id=$1 AND ($2::text = '' OR name ILIKE '%' || $2 || '%') ORDER BY name,id",
+  "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur,payment_terms_days FROM agencies WHERE type='sub' AND parent_agency_id=$1 AND ($2::text = '' OR name ILIKE '%' || $2 || '%') ORDER BY name,id",
   [req.auth!.agencyId,search]);
  res.json({items:result.rows});
 }));
 
 dmcRouter.get("/api/dmc/subagencies/:id",...access,h(async(req,res)=>{
  const id=uuidParam(req);
- const result=await pool.query("SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2",[id,req.auth!.agencyId]);
+ const result=await pool.query("SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur,payment_terms_days FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2",[id,req.auth!.agencyId]);
  if(!result.rows[0])throw httpError(404,"NOT_FOUND");
  res.json(result.rows[0]);
 }));
@@ -66,10 +66,15 @@ dmcRouter.patch("/api/dmc/subagencies/:id",...access,h(async(req,res)=>{
  const hasActive=Object.prototype.hasOwnProperty.call(body,"active"),hasLimit=Object.prototype.hasOwnProperty.call(body,"creditLimitEur"),hasLang=Object.prototype.hasOwnProperty.call(body,"documentLanguage");
  // F3 (S1.3, S1-022): the parent decides whether its alt acente may load products itself.
  const hasLoad=Object.prototype.hasOwnProperty.call(body,"canLoadProducts");
- if(!keys.length||keys.some(k=>k!=="active"&&k!=="creditLimitEur"&&k!=="documentLanguage"&&k!=="canLoadProducts")
+ const hasTerms=Object.prototype.hasOwnProperty.call(body,"paymentTermsDays");
+ if(!keys.length||keys.some(k=>k!=="active"&&k!=="creditLimitEur"&&k!=="documentLanguage"&&k!=="canLoadProducts"&&k!=="paymentTermsDays")
     ||(hasActive&&typeof body.active!=="boolean")||(hasLoad&&typeof body.canLoadProducts!=="boolean"))
   throw httpError(400,"INVALID_SUBAGENCY");
  if(hasLang&&!["en","tr","ar","ru"].includes(body.documentLanguage))throw httpError(400,"INVALID_DOCUMENT_LANGUAGE");
+ // S1-031: the DMC sets how many days its sub-agency has to pay (null clears it).
+ if(hasTerms&&body.paymentTermsDays!==null
+    &&(typeof body.paymentTermsDays!=="number"||!Number.isInteger(body.paymentTermsDays)||body.paymentTermsDays<0||body.paymentTermsDays>365))
+  throw httpError(400,"INVALID_PAYMENT_TERMS");
  let limit:string|null|undefined;
  if(hasLimit){
   const v=body.creditLimitEur;
@@ -81,8 +86,8 @@ dmcRouter.patch("/api/dmc/subagencies/:id",...access,h(async(req,res)=>{
   const before=(await client.query("SELECT * FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2",[id,req.auth!.agencyId])).rows[0];
   if(!before)throw httpError(404,"NOT_FOUND");
   const updated=(await client.query(
-   "UPDATE agencies SET active=CASE WHEN $3::boolean IS NULL THEN active ELSE $3 END, credit_limit_eur=CASE WHEN $4::boolean THEN $5::numeric ELSE credit_limit_eur END, can_load_products=CASE WHEN $6::boolean IS NULL THEN can_load_products ELSE $6 END, document_language=COALESCE($7, document_language) WHERE id=$1 AND parent_agency_id=$2 RETURNING id,name,active,credit_limit_eur::text AS credit_limit_eur, can_load_products, document_language",
-   [id,req.auth!.agencyId,hasActive?body.active:null,hasLimit,limit??null,hasLoad?body.canLoadProducts:null,body.documentLanguage??null])).rows[0];
+   "UPDATE agencies SET active=CASE WHEN $3::boolean IS NULL THEN active ELSE $3 END, credit_limit_eur=CASE WHEN $4::boolean THEN $5::numeric ELSE credit_limit_eur END, can_load_products=CASE WHEN $6::boolean IS NULL THEN can_load_products ELSE $6 END, document_language=COALESCE($7, document_language), payment_terms_days=CASE WHEN $8::boolean THEN $9::smallint ELSE payment_terms_days END WHERE id=$1 AND parent_agency_id=$2 RETURNING id,name,active,credit_limit_eur::text AS credit_limit_eur, can_load_products, document_language, payment_terms_days",
+   [id,req.auth!.agencyId,hasActive?body.active:null,hasLimit,limit??null,hasLoad?body.canLoadProducts:null,body.documentLanguage??null,hasTerms,hasTerms?body.paymentTermsDays:null])).rows[0];
   await audit(client,req.auth!.sub,id,"agency.updated","agency",id,{targetAgencyId:id,before,after:await rowJson(client,"agencies",id)});
   return updated;
  });

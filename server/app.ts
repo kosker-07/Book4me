@@ -754,16 +754,26 @@ async function writeSnapshot(client: PoolClient, bookingId: string, sale: Sale, 
      formatMinor(paymentAmountMinor, fx.paymentMinorUnits)]);
 }
 
-/** True when a configured credit limit (EUR) would be exceeded by adding this booking to the sub-agency's open
- *  exposure (pending + approved bookings, valued at their frozen payment amount and EUR rate). No limit: false. */
-async function creditExceeded(client: PoolClient, agencyId: string, paymentAmount: string, paymentEurPerUnit: string) {
+/** The credit line a new booking would cross, and who decides it. A sub-agency's own limit belongs to its DMC;
+ *  the DMC's operator-set limit covers the DMC plus every sub-agency below it (total open exposure) and belongs
+ *  to the operator. Both compare the frozen payment amount at its frozen EUR rate. No line crossed: null. */
+async function creditGate(client: PoolClient, agencyId: string, paymentAmount: string, paymentEurPerUnit: string) {
   const r = await client.query(
-    `SELECT coalesce((SELECT sum(s.payment_amount * s.payment_eur_per_unit)
-                        FROM bookings b JOIN booking_price_snapshots s ON s.booking_id = b.id
-                       WHERE b.agency_id = a.id AND b.status IN ('pending', 'approved')), 0)
-            + ($2::numeric * $3::numeric) > a.credit_limit_eur AS over
-       FROM agencies a WHERE a.id = $1`, [agencyId, paymentAmount, paymentEurPerUnit]);
-  return r.rows[0]?.over === true;
+    `SELECT a.credit_limit_eur IS NOT NULL AND own.v + $2::numeric * $3::numeric > a.credit_limit_eur AS own_over,
+            p.credit_limit_eur IS NOT NULL AND grp.v + $2::numeric * $3::numeric > p.credit_limit_eur AS dmc_over
+       FROM agencies a
+       LEFT JOIN agencies p ON p.id = a.parent_agency_id
+       CROSS JOIN LATERAL (SELECT coalesce(sum(s.payment_amount * s.payment_eur_per_unit), 0) AS v
+                             FROM bookings b JOIN booking_price_snapshots s ON s.booking_id = b.id
+                            WHERE b.agency_id = a.id AND b.status IN ('pending', 'approved')) own
+       CROSS JOIN LATERAL (SELECT coalesce(sum(s.payment_amount * s.payment_eur_per_unit), 0) AS v
+                             FROM bookings b JOIN booking_price_snapshots s ON s.booking_id = b.id
+                            WHERE b.status IN ('pending', 'approved')
+                              AND (b.agency_id = coalesce(a.parent_agency_id, a.id)
+                                   OR b.agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = coalesce(a.parent_agency_id, a.id)))) grp
+      WHERE a.id = $1`, [agencyId, paymentAmount, paymentEurPerUnit]);
+  const row = r.rows[0];
+  return (row?.own_over === true ? "sub" : row?.dmc_over === true ? "dmc" : null) as "sub" | "dmc" | null;
 }
 
 app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
@@ -803,7 +813,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
 
   const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft })).digest("hex");
   try {
-    const result = await withTransaction(async client => {
+    const create = () => withTransaction(async client => {
       // Claim the idempotency key first. A concurrent request with the same key waits on the unique
       // index and then replays the committed response instead of creating a second booking.
       const claim = await client.query(
@@ -843,15 +853,16 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       const bookingId = randomUUID();
       const seq = (await client.query("SELECT nextval('booking_no_seq') AS n")).rows[0].n;
       const bookingNo = `B4B-${String(seq).padStart(8, "0")}`;
-      const awaitingApproval = !asDraft && await creditExceeded(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));
+      const scope = asDraft ? null : await creditGate(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));
+      const awaitingApproval = scope !== null;
       const status = asDraft ? "draft" : awaitingApproval ? "awaiting_credit_approval" : "pending";
       const quotedTotal = formatMinor(q.totalMinor, q.minorUnits);
       await client.query(
-        `INSERT INTO bookings(id, booking_no, agency_id, hotel_id, rate_plan_id, check_in, check_out, room_count, total, quoted_total, currency, status,
+        `INSERT INTO bookings(id, booking_no, agency_id, hotel_id, rate_plan_id, check_in, check_out, room_count, total, quoted_total, currency, status, credit_approval_scope,
                               submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, guest_nationality, adults, children, child_ages, operation_note, room_occupancies)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11,$22, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb)`,
         [bookingId, bookingNo, agencyId, sale.hotelId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, quotedTotal, q.currency, status,
-         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies)]);
+         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies), scope]);
       if (!asDraft && !awaitingApproval) await reserveNights(client, bookingId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.totalMinor, q.roomOccupancies);
       else if ((await currentTotalMinor(client, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.roomOccupancies)) !== q.totalMinor) throw httpError(409, "PRICE_CHANGED");
       const guests = [{ firstName: guest.firstName, lastName: guest.lastName, type: "adult", age: null as number | null, nationality: guest.nationality, isLead: true },
@@ -872,7 +883,19 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
                          payment: { currency: q.paymentCurrency, total: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits) } };
       await client.query("UPDATE idempotency_keys SET response=$3::jsonb WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey, JSON.stringify(response)]);
       return { status: 201, body: response };
-    }, agencyId);
+    }, agencyId, "SERIALIZABLE");
+    // S1-035: two concurrent bookings must not both pass a one-slot limit. Serializable isolation turns the
+    // race into a 40001 serialization failure, so the retry re-reads the exposure the winner committed. The
+    // jittered backoff keeps a burst of contenders (allotment races) from colliding again on every attempt.
+    const result = await (async () => {
+      for (let attempt = 0; ; attempt++) {
+        try { return await create(); }
+        catch (error) {
+          if ((error as { code?: string }).code !== "40001" || attempt >= 7) throw error;
+          await new Promise(r => setTimeout(r, 5 + Math.floor(Math.random() * 15) * (attempt + 1)));
+        }
+      }
+    })();
     res.status(result.status).json(result.body);
     if (q.searchId) linkQueryLogBooking(q.searchId, result.body.id);
   } catch (error) { next(error); }
@@ -923,65 +946,99 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
 });
 
 // ---------------------------------------------------------------------------------------------
-// Credit approval: only the sub-agency's own parent DMC. A foreign or missing booking answers 404 identically.
-// Approval re-validates exactly like a draft submission and only then takes stock.
+// Credit approval: a sub-agency's own limit belongs to its parent DMC; the DMC's operator-set limit (which
+// covers the DMC and every sub below it) belongs to the operator. A foreign, already-decided or wrong-queue
+// booking answers 404 identically. Approval re-validates exactly like a draft submission, then takes stock.
 // ---------------------------------------------------------------------------------------------
+const operatorAdmin = (req: AuthedRequest, res: Response, next: NextFunction) => {
+  if (req.auth?.role !== "system_admin") return res.status(404).json({ error: "NOT_FOUND" });
+  next();
+};
+
 const OWN_SUB = "b.agency_id IN (SELECT id FROM agencies WHERE type = 'sub' AND parent_agency_id = $X)";
+// A booking queued before migration 135 has no scope; the DMC always decided those, so NULL reads as 'sub'.
+const SUB_CREDIT_SCOPE = (agencyParam: string) => `coalesce(b.credit_approval_scope, 'sub') = 'sub' AND ${OWN_SUB.replace("$X", agencyParam)}`;
+const DMC_CREDIT_SCOPE = "b.credit_approval_scope = 'dmc'";
 
 app.get("/api/dmc/credit-approvals", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
     const result = await pool.query(
       `SELECT b.id, b.booking_no, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at, h.name AS hotel_name, a.name AS agency_name
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
-        WHERE b.status = 'awaiting_credit_approval' AND ${OWN_SUB.replace("$X", "$1")}
+        WHERE b.status = 'awaiting_credit_approval' AND ${SUB_CREDIT_SCOPE("$1")}
         ORDER BY b.created_at, b.id`, [req.auth!.agencyId]);
     res.json({ items: result.rows });
   } catch (error) { next(error); }
 });
 
+app.get("/api/operator/credit-approvals", authenticate, operatorAdmin, async (req: AuthedRequest, res, next) => {
+  try {
+    const result = await pool.query(
+      `SELECT b.id, b.booking_no, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at,
+              h.name AS hotel_name, a.name AS agency_name, p.name AS dmc_name
+         FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
+         LEFT JOIN agencies p ON p.id = a.parent_agency_id
+        WHERE b.status = 'awaiting_credit_approval' AND ${DMC_CREDIT_SCOPE}
+        ORDER BY b.created_at, b.id`);
+    res.json({ items: result.rows });
+  } catch (error) { next(error); }
+});
+
+/** Approval shared by the two queues: the scope column in scopeSql decides whose request is being decided. */
+async function approveCreditBooking(bookingId: string, actorId: string, note: string, scopeSql: string, scopeParams: unknown[], txAgencyId: string | null) {
+  return withTransaction(async client => {
+    const b = (await client.query(
+      `UPDATE bookings b SET status = 'pending', submitted_at = now(), updated_at = now()
+        WHERE b.id = $1 AND b.status = 'awaiting_credit_approval' AND ${scopeSql}
+      RETURNING b.agency_id, b.rate_plan_id, b.check_in::text AS check_in, b.check_out::text AS check_out, b.room_count,
+                b.quoted_total::text AS quoted_total, b.currency, b.adults, b.children, b.room_occupancies`, [bookingId, ...scopeParams])).rows[0];
+    if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
+    const snap = (await client.query(
+      `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id,
+              payment_eur_per_unit::text AS payment_eur_per_unit
+         FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
+    if (!snap) throw httpError(409, "DRAFT_REQUIRES_NEW_QUOTE");
+    const sale = await publishedSale(client, b.agency_id, b.rate_plan_id);
+    if (sale.currency !== String(b.currency).trim()) throw httpError(409, "PRICE_CHANGED");
+    if (Array.isArray(b.room_occupancies) && b.room_occupancies.length === b.room_count) {
+      if (!b.room_occupancies.every((room: { adults: number; children: number }) => room.adults <= sale.maxAdults && room.children <= sale.maxChildren))
+        throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
+    }
+    await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
+    await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
+                       String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
+    await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
+    // S1-035: keep the limit, the exposure and the frozen rate (with its valid time) that the decision was made on.
+    const credit = (await client.query(
+      `SELECT a.credit_limit_eur::text AS limit_eur, h.valid_at AS fx_valid_at,
+              (SELECT coalesce(sum(s2.payment_amount * s2.payment_eur_per_unit), 0)
+                 FROM bookings b2 JOIN booking_price_snapshots s2 ON s2.booking_id = b2.id
+                WHERE b2.agency_id = a.id AND b2.status IN ('pending', 'approved'))::text AS exposure_eur
+         FROM agencies a LEFT JOIN fx_rate_history h ON h.id = $2
+        WHERE a.id = $1`, [b.agency_id, snap.payment_fx_rate_history_id])).rows[0];
+    await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'awaiting_credit_approval','pending',$2,$3)",
+      [bookingId, actorId, note]);
+    await audit(client, actorId, b.agency_id, "booking.credit_approved", "booking", bookingId,
+      { targetAgencyId: b.agency_id, before: { status: "awaiting_credit_approval" },
+        after: { status: "pending", creditLimitEur: credit.limit_eur, exposureEur: credit.exposure_eur,
+                 fxRate: snap.payment_eur_per_unit, fxValidAt: credit.fx_valid_at,
+                 fxRateHistoryId: snap.payment_fx_rate_history_id } });
+    return { id: bookingId, status: "pending" };
+  }, txAgencyId);
+}
+
 app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
-    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = req.auth!.agencyId!;
-    const result = await withTransaction(async client => {
-      const b = (await client.query(
-        `UPDATE bookings b SET status = 'pending', submitted_at = now(), updated_at = now()
-          WHERE b.id = $1 AND b.status = 'awaiting_credit_approval' AND ${OWN_SUB.replace("$X", "$2")}
-        RETURNING b.agency_id, b.rate_plan_id, b.check_in::text AS check_in, b.check_out::text AS check_out, b.room_count,
-                  b.quoted_total::text AS quoted_total, b.currency, b.adults, b.children, b.room_occupancies`, [bookingId, dmcId])).rows[0];
-      if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
-      const snap = (await client.query(
-        `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id,
-                payment_eur_per_unit::text AS payment_eur_per_unit
-           FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
-      if (!snap) throw httpError(409, "DRAFT_REQUIRES_NEW_QUOTE");
-      const sale = await publishedSale(client, b.agency_id, b.rate_plan_id);
-      if (sale.currency !== String(b.currency).trim()) throw httpError(409, "PRICE_CHANGED");
-      if (Array.isArray(b.room_occupancies) && b.room_occupancies.length === b.room_count) {
-        if (!b.room_occupancies.every((room: { adults: number; children: number }) => room.adults <= sale.maxAdults && room.children <= sale.maxChildren))
-          throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
-      }
-      await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
-      await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
-                         String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
-      await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
-      // S1-035: keep the limit, the exposure and the frozen rate (with its valid time) that the decision was made on.
-      const credit = (await client.query(
-        `SELECT a.credit_limit_eur::text AS limit_eur, h.valid_at AS fx_valid_at,
-                (SELECT coalesce(sum(s2.payment_amount * s2.payment_eur_per_unit), 0)
-                   FROM bookings b2 JOIN booking_price_snapshots s2 ON s2.booking_id = b2.id
-                  WHERE b2.agency_id = a.id AND b2.status IN ('pending', 'approved'))::text AS exposure_eur
-           FROM agencies a LEFT JOIN fx_rate_history h ON h.id = $2
-          WHERE a.id = $1`, [b.agency_id, snap.payment_fx_rate_history_id])).rows[0];
-      await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'awaiting_credit_approval','pending',$2,'Credit approved by DMC')",
-        [bookingId, req.auth!.sub]);
-      await audit(client, req.auth!.sub, b.agency_id, "booking.credit_approved", "booking", bookingId,
-        { targetAgencyId: b.agency_id, before: { status: "awaiting_credit_approval" },
-          after: { status: "pending", creditLimitEur: credit.limit_eur, exposureEur: credit.exposure_eur,
-                   fxRate: snap.payment_eur_per_unit, fxValidAt: credit.fx_valid_at,
-                   fxRateHistoryId: snap.payment_fx_rate_history_id } });
-      return { id: bookingId, status: "pending" };
-    }, dmcId);
-    res.json(result);
+    const dmcId = req.auth!.agencyId!;
+    res.json(await approveCreditBooking(uuidParam(req, "BOOKING_NOT_FOUND"), req.auth!.sub,
+      "Credit approved by DMC", SUB_CREDIT_SCOPE("$2"), [dmcId], dmcId));
+  } catch (error) { next(error); }
+});
+
+app.post("/api/operator/credit-approvals/:id/approve", authenticate, operatorAdmin, async (req: AuthedRequest, res, next) => {
+  try {
+    res.json(await approveCreditBooking(uuidParam(req, "BOOKING_NOT_FOUND"), req.auth!.sub,
+      "Credit approved by operator", DMC_CREDIT_SCOPE, [], null));
   } catch (error) { next(error); }
 });
 
@@ -990,12 +1047,27 @@ app.post("/api/dmc/credit-approvals/:id/reject", authenticate, roles("master_age
     const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = req.auth!.agencyId!;
     const result = await withTransaction(async client => {
       const from = await transition(client, {
-        bookingId, to: "rejected", from: ["awaiting_credit_approval"], scopeSql: OWN_SUB.replace("$X", "$4"), scopeParams: [dmcId],
+        bookingId, to: "rejected", from: ["awaiting_credit_approval"], scopeSql: SUB_CREDIT_SCOPE("$4"), scopeParams: [dmcId],
         actorId: req.auth!.sub, note: "Credit rejected by DMC"
       });
       if (!from) throw httpError(404, "BOOKING_NOT_FOUND");
       return { id: bookingId, status: "rejected" };
     }, dmcId);
+    res.json(result);
+  } catch (error) { next(error); }
+});
+
+app.post("/api/operator/credit-approvals/:id/reject", authenticate, operatorAdmin, async (req: AuthedRequest, res, next) => {
+  try {
+    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND");
+    const result = await withTransaction(async client => {
+      const from = await transition(client, {
+        bookingId, to: "rejected", from: ["awaiting_credit_approval"], scopeSql: DMC_CREDIT_SCOPE, scopeParams: [],
+        actorId: req.auth!.sub, note: "Credit rejected by operator"
+      });
+      if (!from) throw httpError(404, "BOOKING_NOT_FOUND");
+      return { id: bookingId, status: "rejected" };
+    });
     res.json(result);
   } catch (error) { next(error); }
 });
@@ -1302,10 +1374,6 @@ const interventionGrants = async (userId: string, db: Pick<typeof pool, "query">
 };
 
 const interventionRightsPath = "/api/operator/users/:id/intervention-rights";
-const operatorAdmin = (req: AuthedRequest, res: Response, next: NextFunction) => {
-  if (req.auth?.role !== "system_admin") return res.status(404).json({ error: "NOT_FOUND" });
-  next();
-};
 
 app.get(interventionRightsPath, authenticate, operatorAdmin, async (req: AuthedRequest, res, next) => {
   try {

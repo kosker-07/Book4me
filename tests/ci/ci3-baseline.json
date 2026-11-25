@@ -1576,5 +1576,39 @@
    "  if (false && budget.halted) {"
   ]
  ]
+},
+{
+ "id": "M176",
+ "what": "Operator (DMC) credit line ignored: only the sub-agency's own limit is compared",
+ "expect": [
+  "S1-032b"
+ ],
+ "tests": [
+  "tests/server/credit-chain-s1-030-035.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "  return (row?.own_over === true ? \"sub\" : row?.dmc_over === true ? \"dmc\" : null) as \"sub\" | \"dmc\" | null;",
+   "  return (row?.own_over === true ? \"sub\" : null) as \"sub\" | \"dmc\" | null;"
+  ]
+ ]
+},
+{
+ "id": "M177",
+ "what": "Credit limit not serialized: concurrent bookings both pass the same limit (no SERIALIZABLE, no retry)",
+ "expect": [
+  "S1-035b"
+ ],
+ "tests": [
+  "tests/server/credit-chain-s1-030-035.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "    }, agencyId, \"SERIALIZABLE\");",
+   "    }, agencyId);"
+  ]
+ ]
 }
 ]

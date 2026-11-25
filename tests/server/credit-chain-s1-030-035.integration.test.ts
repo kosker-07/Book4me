@@ -219,5 +219,10 @@ test("S1-035b two concurrent bookings cannot both pass a limit that only fits on
   assert.deepEqual(both.map(b => b.status).sort(), ["awaiting_credit_approval", "pending"],
     "one fits, the other waits: " + JSON.stringify(both.map(b => b.status)));
   assert.ok(await openExposureEur(w.sub.a) <= 300, "committed open exposure never exceeds the limit");
+  const waiting = both.find(b => b.status === "awaiting_credit_approval")!;
+  assert.equal((await request("POST", `/api/operator/credit-approvals/${waiting.id}/approve`, w.t.admin)).status, 404,
+    "a sub-agency line is the DMC's decision, not the operator's");
+  assert.deepEqual((await request("GET", "/api/operator/credit-approvals", w.t.admin)).body.items.map((x: any) => x.id), [],
+    "the operator queue holds only over-limit DMC requests");
   assert.equal(await reserved(w), 2, "only the accepted booking holds stock");
 });
