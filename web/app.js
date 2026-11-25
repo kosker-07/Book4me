@@ -137,14 +137,15 @@ const operatorDepartments = [
   ["dashboard", "Panel"],
   ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search"]],
-  ["product-contracts", "Product & Contracts", ["hotels", "contract-import"]],
-  ["distribution-pricing", "Distribution & Pricing", ["distribution", "markets"]],
+  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
+  ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "currencies"]],
+  ["commercial", "Commercial", [], "soon"],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
-  ["soon-flight", "Flight"],
+  ["soon-flight", "Flight", [], "soon"],
   ["integrations", "Integrations"],
   ["reports", "Reports"],
-  ["soon-hr", "HR"],
+  ["soon-hr", "HR", [], "soon"],
 ];
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
@@ -610,7 +611,7 @@ const departments = () => {
       return !module || dmcModules[module] === true;
     };
     return dmcDepartments
-      .map(([id, label, routes]) => [id, label, routes?.filter(enabled)])
+      .map(([id, label, routes, soon]) => [id, label, routes?.filter(enabled), soon])
       .filter(([id, , routes]) => routes ? routes.length > 0 : enabled(id));
   }
   return [];
@@ -641,14 +642,16 @@ const placeholder = (items, id) => /Yakında/.test(items.get(id) ?? "");
 function navigation() {
   const all = new Map(isAgency() ? navAgency : adminNav());
   const items = new Map([...all].filter(([id]) => !placeholder(all, id)));
+  // Departments the specification defines (S1.2) stay in the menu even when none of their screens is built yet:
+  // they are shown muted and not clickable ("soon"); no dead placeholder screens are reachable.
   const groups = departments()
-    .filter(([id, , routes]) => !placeholder(all, id) && (routes || items.has(id)))
-    .map(([id, label, routes]) => [
-      id,
-      label,
-      routes?.filter((route) => items.has(route)),
-    ])
-    .filter(([, , routes]) => !routes || routes.length > 0);
+    .filter(([id, , routes, soon]) => soon || (!placeholder(all, id) && (routes || items.has(id))))
+    .map(([id, label, routes, soon]) => {
+      const kept = routes?.filter((route) => items.has(route));
+      const onlyPlaceholders = Boolean(routes?.length) && !kept.length && routes.every((route) => placeholder(all, route));
+      return [id, label, kept, soon || onlyPlaceholders ? "soon" : undefined];
+    })
+    .filter(([, , routes, soon]) => soon || !routes || routes.length > 0);
   return { items, groups };
 }
 const detailRoutes = new Map([
@@ -738,7 +741,16 @@ function nav() {
     return;
   }
 
-  for (const [id, label, routes] of groups) {
+  for (const [id, label, routes, soon] of groups) {
+    if (soon) {
+      const row = el("div", { cls: "nav-department nav-soon-dept", testid: "nav-department-" + id });
+      row.setAttribute("aria-disabled", "true");
+      const rowLabel = navLabel("department." + id, label);
+      row.title = t("nav.notConnected");
+      row.append(navIcon(id), node("span", rowLabel, "nav-label"));
+      root.append(row);
+      continue;
+    }
     if (!routes) {
       const labelKey = id === "dashboard" && isOperator() ? id : "department." + id;
       root.append(navButton(id, navLabel(labelKey, label)));

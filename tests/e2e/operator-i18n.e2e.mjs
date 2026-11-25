@@ -43,8 +43,8 @@ const copy = {
     dmc: ['Панель управления', 'Мои продукты', 'Мои субагентства', 'Кредитные одобрения'],
   },
 };
-// #716: placeholders ("Coming soon") and the duplicate Commercial group are hidden; only these indexes are rendered.
-const visibleDepartments = [0, 1, 2, 3, 4, 8, 9];
+// S1.2: every department stays in the menu (unbuilt ones muted); placeholder screens (routes) are hidden, only these route indexes render.
+const visibleDepartments = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const visibleRoutes = [0, 1, 3, 4];
 const operatorDepartments = ['management', 'reservations', 'product-contracts',
   'distribution-pricing', 'finance', 'commercial', 'operations', 'soon-flight',
@@ -121,7 +121,7 @@ for (const [language, expected] of Object.entries(copy)) {
               '#themeMode option[value="light"]', '#themeMode option[value="dark"]']),
           ],
           departments: await navCopy(page, visibleDepartments.map((i) => operatorDepartments[i]).map((id) =>
-            `[data-testid="nav-department-${id}"] summary, [data-testid="nav-${id}"]:not(details *)`)),
+            `[data-testid="nav-department-${id}"] summary, [data-testid="nav-department-${id}"].nav-soon-dept, [data-testid="nav-${id}"]:not(details *)`)),
           routes: await navCopy(page, visibleRoutes.map((i) => operatorRoutes[i]).map((id) => `[data-testid="nav-${id}"]`)),
         };
         assert.deepEqual(actual, {
