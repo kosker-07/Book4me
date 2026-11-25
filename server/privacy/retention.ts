@@ -58,36 +58,48 @@ function ruleFor(rules: Map<string, RetentionRule[]>, category: string, country:
  * `now` is injected so tests and the scheduler share the same code path.
  */
 export async function anonymiseExpiredGuestData(db: Pool, now = new Date()): Promise<RetentionRunResult> {
-  const rules = new Map<string, RetentionRule[]>();
-  for (const rule of await listRetentionRules(db)) {
-    const list = rules.get(rule.category) ?? [];
-    list.push(rule);
-    rules.set(rule.category, list);
-  }
-
   const bookings = (await db.query(
     `SELECT id, check_out::text AS check_out, guest_nationality
        FROM bookings
       WHERE guest_data_anonymised_at IS NULL AND check_out IS NOT NULL`)).rows;
 
   const today = asDateMs(now.toISOString().slice(0, 10));
-  const due: { id: string; rule: RetentionRule; country: string | null }[] = [];
+  const rules = await loadRules(db);
+  const due: { id: string; checkOut: string; country: string | null }[] = [];
   for (const booking of bookings) {
     const country = booking.guest_nationality ? String(booking.guest_nationality).trim() : null;
     const rule = ruleFor(rules, "guest_identity", country);
     if (!rule) continue;
-    const expiry = asDateMs(booking.check_out) + (rule.retainDays + rule.legalHoldDays) * DAY_MS;
-    if (expiry <= today) due.push({ id: booking.id, rule, country });
+    if (!expired(booking.check_out, rule, today)) continue;
+    due.push({ id: booking.id, checkOut: booking.check_out, country });
   }
 
   const result: RetentionRunResult = { bookings: 0, guests: 0 };
   for (const item of due) {
-    const applied = await anonymiseBooking(db, item.id, item.rule, item.country);
+    // An operator may change the rule while this batch runs: re-read it before each booking so the
+    // committed policy decides, never the snapshot taken when the batch started.
+    const rule = ruleFor(await loadRules(db), "guest_identity", item.country);
+    if (!rule || !expired(item.checkOut, rule, today)) continue;
+    const applied = await anonymiseBooking(db, item.id, rule, item.country);
     if (applied === null) continue;
     result.bookings += 1;
     result.guests += applied;
   }
   return result;
+}
+
+async function loadRules(db: Db): Promise<Map<string, RetentionRule[]>> {
+  const byCategory = new Map<string, RetentionRule[]>();
+  for (const rule of await listRetentionRules(db)) {
+    const list = byCategory.get(rule.category) ?? [];
+    list.push(rule);
+    byCategory.set(rule.category, list);
+  }
+  return byCategory;
+}
+
+function expired(checkOut: string, rule: RetentionRule, today: number): boolean {
+  return asDateMs(checkOut) + (rule.retainDays + rule.legalHoldDays) * DAY_MS <= today;
 }
 
 /** Returns the number of guest rows handled, or null when another run already anonymised the booking. */

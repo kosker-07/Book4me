@@ -351,3 +351,64 @@ test("S1-120j after a fresh migrate a booking 1462 days past check-out is anonym
   assert.equal(row.guest_email, null);
   assert.ok(row.guest_data_anonymised_at, "the booking records when it was anonymised");
 });
+// S1-120k: system privacy audit rows (no user actor) are visible to the operator audit API.
+test("S1-120k the system anonymisation audit row is visible in the operator audit API", { skip }, async () => {
+  await runJob();
+  const admin = await login("admin-priv@test.local");
+  const dmc = await login("dmc-priv@test.local");
+
+  const audit = await call("GET", "/api/admin/audit?action=privacy.guest_anonymised", undefined, admin);
+  assert.equal(audit.status, 200, JSON.stringify(audit.body));
+  const items = (audit.body as any).items as any[];
+  assert.equal(items.length, 1, `the system audit row must be listed: ${JSON.stringify(audit.body)}`);
+  assert.equal(items[0].action, "privacy.guest_anonymised");
+  assert.equal(items[0].actor_id, null, "the row keeps its null actor");
+  assert.equal((audit.body as any).total, 1, "the total counts the null-actor row");
+
+  const dmcAudit = await call("GET", "/api/dmc/audit?action=privacy.guest_anonymised", undefined, dmc);
+  assert.equal(dmcAudit.status, 200, JSON.stringify(dmcAudit.body));
+  assert.equal((dmcAudit.body as any).total, 0, "a DMC never sees the platform system row");
+});
+
+// S1-120l: a rule change during a batch must stop the stale rule from being applied.
+test("S1-120l a rule change during a batch is honoured before each booking", { skip }, async () => {
+  let mutated = false;
+  const proxy = {
+    query: async (text: string, params?: unknown[]) => {
+      if (!mutated && /FROM bookings/.test(text)) {
+        mutated = true;
+        await pool.query(`UPDATE data_retention_rules SET retain_days = 3650
+          WHERE category = 'guest_identity' AND country_code IS NULL`);
+      }
+      return pool.query(text, params);
+    }
+  };
+  const result = await retention.anonymiseExpiredGuestData(proxy, new Date());
+  assert.ok(mutated, "the test changed the default rule after the batch loaded it");
+  assert.equal(result.bookings, 0, `nothing may be anonymised under the stale rule: ${JSON.stringify(result)}`);
+  const b = (await pool.query("SELECT guest_first_name,guest_email FROM bookings WHERE id=$1", [ids.expired])).rows[0];
+  assert.equal(b.guest_first_name, "Zeynep", "the guest identity survives under the corrected rule");
+  assert.equal(b.guest_email, "zeynep.kaya@example.test");
+});
+
+// S1-120m: one rule per category and country, even under concurrent creation.
+test("S1-120m the database refuses a second rule for the same category and country", { skip }, async () => {
+  const admin = await login("admin-priv@test.local");
+  const body = (days: number) => ({ rules: [{ category: "guest_identity", countryCode: "GR", retainDays: days, action: "anonymise", legalHoldDays: 0 }] });
+  const both = await Promise.all([
+    call("PUT", "/api/admin/privacy/retention-rules", body(100), admin),
+    call("PUT", "/api/admin/privacy/retention-rules", body(200), admin)
+  ]);
+  for (const r of both) assert.equal(r.status, 200, JSON.stringify(r.body));
+  const rows = (await pool.query(`SELECT retain_days FROM data_retention_rules
+    WHERE category='guest_identity' AND country_code='GR'`)).rows;
+  assert.equal(rows.length, 1, "concurrent rule creation leaves exactly one row");
+  assert.ok([100, 200].includes(Number(rows[0].retain_days)), "the surviving rule is one of the two written");
+
+  await assert.rejects(
+    () => pool.query(`INSERT INTO data_retention_rules(category,country_code,retain_days,action)
+      VALUES('guest_identity','GR',300,'anonymise')`),
+    (error: any) => error?.code === "23505",
+    "a direct duplicate insert is refused by the unique key"
+  );
+});

@@ -45,20 +45,15 @@ privacyRouter.put("/api/admin/privacy/retention-rules", authenticate, roles("sys
   const rules = parseRules(req.body);
   await withTransaction(async client => {
     for (const rule of rules) {
-      const existing = (await client.query(
-        `SELECT id FROM data_retention_rules
-          WHERE category = $1 AND country_code IS NOT DISTINCT FROM $2
-          ORDER BY id DESC LIMIT 1 FOR UPDATE`, [rule.category, rule.countryCode])).rows[0];
-      if (existing) {
-        await client.query(
-          `UPDATE data_retention_rules
-              SET retain_days = $2, action = $3, legal_hold_days = $4, updated_at = now()
-            WHERE id = $1`, [existing.id, rule.retainDays, rule.action, rule.legalHoldDays]);
-      } else {
-        await client.query(
-          `INSERT INTO data_retention_rules(category, country_code, retain_days, action, legal_hold_days)
-           VALUES ($1,$2,$3,$4,$5)`, [rule.category, rule.countryCode, rule.retainDays, rule.action, rule.legalHoldDays]);
-      }
+      // One row per category and country (115 unique key): a concurrent first-time write becomes an
+      // update of the committed rule instead of a second competing policy.
+      await client.query(
+        `INSERT INTO data_retention_rules(category, country_code, retain_days, action, legal_hold_days)
+         VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (category, coalesce(country_code, '')) DO UPDATE
+           SET retain_days = EXCLUDED.retain_days, action = EXCLUDED.action,
+               legal_hold_days = EXCLUDED.legal_hold_days, updated_at = now()`,
+        [rule.category, rule.countryCode, rule.retainDays, rule.action, rule.legalHoldDays]);
     }
     await audit(client, req.auth!.sub, null, "privacy.retention_rules_updated", "data_retention_rules",
       "retention-rules", { after: { rules } });
