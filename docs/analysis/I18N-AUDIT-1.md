@@ -18,10 +18,10 @@ this PR.
 | --- | --- | --- | --- |
 | 1 | Dictionary parity is clean today | 283 keys × 4 languages, `equalKeys()` = true | keep the guard in CI (§6) |
 | 2 | Two open docs PRs propose **two different key families for the same screen** | `filters.*` (26) vs `filter.*` (25), 12 concepts collide | pick one before any implementer starts (§2) |
-| 3 | Hard-coded UI text | **311 occurrences on 282 lines** (`app.js` 276, `service.js` 35) | 46 are already covered; **236 need a new key** (§3) |
+| 3 | Hard-coded UI text | **311 occurrences on 282 lines** (`app.js` 276, `service.js` 35) | 61 are already covered; **250 need a new key** (§3) |
 | 4 | Error text from the API is Turkish in every language | 35 messages in `web/service.js` | new `err.*` keys (§3.3) |
 | 5 | Sidebar group titles never translate | `navLabel()` builds `nav.department.<id>`, which does not exist | 1-line code fix, no key needed (§3.4) |
-| 6 | RTL is a `dir` attribute and nothing else | 5 physical CSS rules, 2 arrow literals, letter-spacing on Arabic | CSS + one formatting pass (§4) |
+| 6 | RTL is a `dir` attribute and nothing else | 8 physical CSS declarations on 5 lines, 2 arrow literals, letter-spacing on Arabic | CSS + one formatting pass (§4) |
 | 7 | `tr-TR` and `en-US` hard-coded in 5 formatters | calendar and finance screens | use `getLanguage()` (§5) |
 
 The headline: **translation drift is not the problem. Missing keys are.** The
@@ -110,9 +110,9 @@ superseded; do not merge both and reconcile later.
 | `web/service.js` | 35 |
 | Top-level units touched | 40 |
 | `t("…")` call sites in `web/app.js` | 138 |
-| Already keyed verbatim in the TR dictionary | 26 |
-| Covered by an R1/R2 proposal | 25 (23 R1, 2 R2) |
-| **Rows that need a new key** | **236** |
+| Already keyed verbatim in the TR dictionary | 40 rows, 25 distinct literals |
+| Covered by an R1/R2 proposal | 28 rows, 22 distinct literals (25 R1, 3 R2) |
+| **Rows that need a new key** | **250 (221 distinct literals)** |
 
 Method: quoted strings of 3+ characters that contain a Turkish-specific letter,
 excluding `t("…")` arguments, class names, test ids, API paths and CSS values. The
@@ -139,8 +139,11 @@ literals**, and `distribution` is the DMC rules screen that the pilot demo uses.
 
 ### 3.2 Reuse before you add
 
-26 literals are already in the TR dictionary word for word. 22 of them should just
-call `t()` with that key:
+25 distinct literals are already in the TR dictionary word for word (40 occurrences).
+Most of them should just call `t()` with that key; the three `nav.*` entries
+(`nav.contract-import`, `nav.agencies`, `nav.account`) are fixed by the §3.4 sidebar
+change instead, because they sit in the nav tables that `navLabel()` re-prefixes. The
+rest, key first and then every line that repeats the literal:
 
 `nav.contract-import` (:113), `nav.agencies` (:115, :604), `nav.account` (:117),
 `columns.actions` (:220, :3418, :3527), `hotel.activate` (:271, :3343, :3500),
@@ -184,21 +187,25 @@ message, and fall back to `err.generic` for unknown codes.
 `navLabel(id, fallback)` (`web/app.js:664`) does `const key = "nav." + id;`.
 Callers already pass a qualified key:
 
-- `web/app.js:675` → `navLabel("department." + id, label)` → lookups `nav.department.hotel`
-- `web/app.js:695` → `navLabel(labelKey, label)` where `labelKey = "department." + id`
+- `web/app.js:690` → `navLabel(labelKey, label)` where `labelKey = "department." + id`
+  (`:689`), so the lookup becomes `nav.department.<id>`
+- `web/app.js:695` → `navLabel("department." + id, label)`, same double prefix
 
 Neither exists in the dictionary, so the fallback (the hard-coded Turkish label from
 `navigation()`) is painted in all four languages. Group titles are worse: there is
 **no `department.*` key at all** (0 in the dictionary), so every DMC and operator
 group header is Turkish even in EN.
 
-Flat items are only half covered. The three nav arrays (`navAgency` `:101`,
-`operatorDepartments` `:127`, `dmcDepartments` `:141`) hold **31 distinct ids**;
-11 have a `nav.*` key, **20 have none**: `ai-center`, `commercial`, `distribution`,
-`distribution-pricing`, `dmc-approvals`, `dmc-subagencies`, `finance`, `management`,
-`my-products`, `operations`, `platform-settings`, `product-contracts`,
-`reservations`, `soon-balance`, `soon-brand`, `soon-flight`, `soon-hr`,
-`soon-my-products`, `soon-tour`, `soon-transfer`.
+Flat items are only half covered. The four nav arrays (`navAgency` `:101`,
+`navAdmin` `:108`, `operatorDepartments` `:127`, `dmcDepartments` `:141`) hold
+**30 route ids** in the `["id", label]` position; 11 have a `nav.*` key, **19 have
+none**: `commercial`, `distribution`, `distribution-pricing`, `dmc-subagencies`,
+`finance`, `management`, `my-products`, `operations`, `product-contracts`,
+`reservations`, `soon-balance`, `soon-brand`, `soon-flight`, `soon-h2h`, `soon-hr`,
+`soon-my-products`, `soon-rebooking`, `soon-tour`, `soon-transfer`. Three more ids
+appear only as bare child entries (`ai-center` `:129`, `dmc-approvals` `:146`,
+`platform-settings` `:129`), which brings it to 33 ids and 22 without a key. Either
+number supports the same fix.
 
 Two separate fixes, both small:
 
@@ -278,9 +285,14 @@ Two literals also carry direction:
 | `web/finance.js:22` | `toLocaleString('en-US', …) + ' ' + currency` | English number grouping and a non-breaking space missing |
 | `web/finance.js:57` | `toLocaleDateString('en-GB')` | English date format in every language |
 
+Two further `"tr-TR"` uses (`web/app.js:1601`, `:1602`) are `toLocaleLowerCase`
+calls for the saved-search matcher. They are not display formatters, but they do
+case-fold with Turkish rules (`I` ↔ `ı`), so a saved query typed in Latin case stops
+matching for an EN user. Lower priority than the five above.
+
 Interpolation: the dictionary has exactly **one** key with a placeholder —
 `hotelbeds.confirmCancellation` (`{fee}`), replaced manually by the caller. `t()`
-does no substitution, so any of the 133 proposed keys that carry `{n}`,
+does no substitution, so any of the 221 new keys from Appendix A that carry `{n}`,
 `{shown}`/`{total}` or `{x}` will render the braces literally unless the caller
 replaces them. R2 §4 already asks for `fmt(key, vars)`; this audit confirms it is a
 prerequisite, not a nicety.
@@ -316,16 +328,16 @@ every `web/**` change.
 
 | Priority | Slice | Skill | Why first |
 | --- | --- | --- | --- |
-| P1 | Add `common.*`, `err.*` (35) and the 236 missing keys from Appendix A; call `t()` at each site | mechanical, high volume | the pilot UI is read in EN/AR/RU by people who do not read Turkish |
-| P1 | `navLabel` dot fix (`web/app.js:664`) + 20 route keys + `department.*` group keys | 2 lines + keys | group titles are the first thing on screen and are 100% Turkish today |
+| P1 | Add `common.*`, `err.*` (35) and the 221 distinct missing keys from Appendix A; call `t()` at each site | mechanical, high volume | the pilot UI is read in EN/AR/RU by people who do not read Turkish |
+| P1 | `navLabel` dot fix (`web/app.js:664`) + 22 route keys + `department.*` group keys | 2 lines + keys | group titles are the first thing on screen and are 100% Turkish today |
 | P2 | `fmt(key, vars)` + plural rule (one/other; ar dual; ru three) | small module | every count label depends on it |
 | P2 | Replace `tr-TR`/`en-US`/`en-GB` with `getLanguage()` in 5 places | 5 edits | calendar and finance are wrong in 3 of 4 languages |
 | P3 | RTL: logical properties in `styles.css`, mirrored arrow, mirrored header art | CSS | AR is unreadable on tables and the drawer; pilot needs AR screenshots |
 | P3 | Wire `equalKeys()` into CI | 1 workflow line | prevents the whole class from returning |
 
-Do **not** renumber or rename existing keys in the same pass: the 12 `nav.*` and 26
-reused keys are already correct and a rename breaks `web/` call sites silently
-(`t()` falls back to the key name).
+Do **not** renumber or rename existing keys in the same pass: the 12 `nav.*` keys and
+the 25 reused literals are already correct and a rename breaks `web/` call sites
+silently (`t()` falls back to the key name).
 
 ## 8. Spec and test mapping
 
@@ -354,28 +366,42 @@ Gaps with no test at base: key value quality (empty or English copy in `ar`/`ru`
 export PATH=/home/kosker/r2/externals/node24/bin:$PATH
 node -e 'import("./web/i18n.js").then(m=>console.log(m.equalKeys()))'
 
-# hard-coded literals (same filter as Appendix A)
+# hard-coded literals (same filter as Appendix A -> 311 rows, 282 lines)
 python3 - <<'PY'
 import re
-tr = re.compile(r'[çğıöşüÇĞİÖŞÜ]')
+TR = set('çğıöşüÇĞİÖŞÜ')
+rows = 0
+lines = set()
 for f in ("web/app.js", "web/service.js"):
     for i, line in enumerate(open(f, encoding="utf-8"), 1):
-        for s in re.findall(r'["\']([^"\'\n]{3,})["\']', line):
-            if tr.search(s) and not s.startswith(("/api", "nav-", "on")):
-                print(f, i, s)
+        line = re.sub(r'\bt\(\s*"[^"]*"\s*\)', "", line)   # skip t() arguments
+        for m in re.finditer(r'"([^"\n\\]{2,120})"', line):
+            s = m.group(1)
+            if not any(c in TR for c in s):
+                continue
+            if re.fullmatch(r"[a-z0-9_.\-/{}]+", s):        # keys, classes, ids
+                continue
+            if s.startswith("http") or ("/" in s and " " not in s):
+                continue
+            rows += 1
+            lines.add((f, i))
+print(rows, len(lines))
 PY
 ```
 
 Appendix A is generated by that scan, then annotated with the enclosing top-level
-function and any existing dictionary key.
+function and any existing dictionary key. The snippet prints `311 282`, which is the
+count quoted in §1 and §3.
 
 ## Appendix A — hard-coded literal inventory (311 rows)
 
 Columns: `file:line`, the literal, the enclosing unit, the key whose TR value is
 **exactly** this string, and the R1/R2 proposal that covers it. `—` in the key column
-means a new key is needed (236 rows, after removing the 26 reusable ones and the 25
-already proposed). Rows are occurrences, not lines: a line that repeats a literal
-(e.g. `web/app.js:1939`) appears once per occurrence.
+means the literal has no dictionary key yet (271 rows); 250 of those also have no
+R1/R2 proposal, so they need a new key. Of the rest, 40 rows reuse an existing key and
+28 rows are already covered by a proposal (7 rows qualify as both). Rows are
+occurrences, not lines: a line that repeats a literal (e.g. `web/app.js:1939`)
+appears once per occurrence.
 
 | file:line | literal | unit | existing key | R1/R2 |
 | --- | --- | --- | --- | --- |
