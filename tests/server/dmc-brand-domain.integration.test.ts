@@ -176,18 +176,22 @@ test("S1-064a suspend closes the DMC's own address for its live session and its 
   assert.equal(done.status, 200, JSON.stringify(done.body));
   assert.equal(done.body.active, false);
 
+  // S1-046: the suspension check runs before the token-version check, so the closed address answers
+  // SUSPENDED (403) rather than a generic SESSION_REVOKED. The user must learn why the session ended.
   const own = await req("/api/dmc/subagencies", dmcToken);
-  assert.equal(own.status, 401, "the closed address must not serve data, got " + own.status);
-  assert.equal(own.body.error, "SESSION_REVOKED");
+  assert.equal(own.status, 403, "the closed address must not serve data, got " + own.status);
+  assert.equal(own.body.error, "SUSPENDED");
 
   // Even a session minted at the CURRENT token version is refused: the closure comes from the inactive
   // agency itself, not only from the revocation the suspend performs.
   const fresh = await req("/api/dmc/subagencies", await freshToken(dmcUserId));
-  assert.equal(fresh.status, 401, JSON.stringify(fresh.body));
-  assert.equal(fresh.body.error, "SESSION_REVOKED");
+  assert.equal(fresh.status, 403, JSON.stringify(fresh.body));
+  assert.equal(fresh.body.error, "SUSPENDED");
 
   const dmcEmail = (await db.query("SELECT email FROM users WHERE agency_id=$1 LIMIT 1", [dmcId])).rows[0].email;
-  assert.equal((await login(dmcEmail, "unused-password-1")).status, 401, "the closed address must not accept a new sign-in");
+  const relogin = await login(dmcEmail, "unused-password-1");
+  assert.equal(relogin.status, 403, "the closed address must not accept a new sign-in");
+  assert.equal(relogin.body.error, "SUSPENDED");
 });
 
 test("S1-064b one suspend closes every child address of the DMC", { skip }, async () => {
@@ -203,17 +207,18 @@ test("S1-064b one suspend closes every child address of the DMC", { skip }, asyn
 
   await suspend(dmcId);
 
-  assert.equal((await req("/api/agency/hotels", childToken)).status, 401, "the suspend revokes the child's live session");
+  // S1-046 unified the suspend code: the live child session and a fresh one both answer SUSPENDED.
+  assert.equal((await req("/api/agency/hotels", childToken)).status, 403, "the suspend revokes the child's live session");
   const gated = await req("/api/agency/hotels", await freshToken(childUserId));
   assert.equal(gated.status, 403, JSON.stringify(gated.body));
-  assert.equal(gated.body.error, "PARENT_SUSPENDED", "a freshly signed-in child of a suspended DMC is still closed");
-  assert.equal((await login(childEmail)).status, 401, "a child of a suspended DMC cannot sign in");
+  assert.equal(gated.body.error, "SUSPENDED", "a freshly signed-in child of a suspended DMC is still closed");
+  assert.equal((await login(childEmail)).status, 403, "a child of a suspended DMC cannot sign in");
 
   const late = await req("/api/agency/hotels", secondUser.token);
-  assert.equal(late.status, 401, JSON.stringify(late.body));
+  assert.equal(late.status, 403, JSON.stringify(late.body));
   assert.equal((await req("/api/agency/hotels", await freshToken(secondUser.id))).body.error,
-    "PARENT_SUSPENDED", "a child address never outlives its suspended parent");
-  assert.equal((await login(secondUser.email)).status, 401);
+    "SUSPENDED", "a child address never outlives its suspended parent");
+  assert.equal((await login(secondUser.email)).status, 403);
 });
 
 test("S1-064c resume re-opens the addresses but not a closed panel", { skip }, async () => {
