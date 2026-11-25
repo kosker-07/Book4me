@@ -210,7 +210,7 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
   async function approvals(){
     body.replaceChildren();
     const data=await pendingApprovals();
-    if(!data.items.length)add(body,'p',t('ai.approvals.empty'));
+    if(!data.items.length)add(body,'p',t('ai.approvals.empty')).dataset.testid='ai-approvals-empty';
     for(const a of data.items){
       const section=add(body,'section');section.className='card';
       const heading=add(section,'h3',a.agent_id+' · '+a.risk.toUpperCase());heading.className=a.risk==='high'?'ai-risk-high':'ai-risk-medium';
@@ -262,13 +262,15 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
   }
   if (!isDmc) {
     const views = [
-      [t('ai.tabs.agents'), agents],
-      [t('ai.tabs.approvals'), approvals],
-      [t('ai.tabs.runs'), runs],
-      [t('ai.tabs.rules'), rules],
+      ['agents', t('ai.tabs.agents'), agents],
+      ['approvals', t('ai.tabs.approvals'), approvals],
+      ['runs', t('ai.tabs.runs'), runs],
+      ['rules', t('ai.tabs.rules'), rules],
     ];
-    if (canWrite) views.push([t('ai.settings'), settings]);
-    for (const [name, fn] of views) button(tabs, name, () => fn().catch(error));
+    if (canWrite) views.push(['settings', t('ai.settings'), settings]);
+    for (const [id, name, fn] of views) {
+      button(tabs, name, () => fn().catch(error)).dataset.testid = `ai-tab-${id}`;
+    }
   } else {
     tabs.hidden = true;
   }
