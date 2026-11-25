@@ -86,9 +86,13 @@ app.use(async (req, res, next) => {
   try {
     const subdomain = tenantLabel(String(req.headers.host || ""));
     if (!subdomain || req.path === "/health" || req.path === "/ready") return next();
+    // S1-046: a child agency's host is closed by its parent DMC's suspension, not only by its own flag.
     const row = (await pool.query(
-      "SELECT a.active FROM dmc_onboarding o JOIN agencies a ON a.id = o.agency_id WHERE o.subdomain = $1", [subdomain])).rows[0];
-    if (!row || row.active) return next();
+      `SELECT a.active, p.active AS parent_active
+         FROM dmc_onboarding o JOIN agencies a ON a.id = o.agency_id
+         LEFT JOIN agencies p ON p.id = a.parent_agency_id
+        WHERE o.subdomain = $1`, [subdomain])).rows[0];
+    if (!row || (row.active && row.parent_active !== false)) return next();
     res.setHeader("Retry-After", "3600");
     res.status(503).type("html").send(SUSPENDED_PAGE);
   } catch (error) { next(error); }

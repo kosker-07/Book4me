@@ -33,10 +33,10 @@ const call = async (path: string, token: string | null, method = "GET", body?: u
   return { status: r.status, type: r.headers.get("content-type") || "", body: parsed, raw };
 };
 
-const login = async (email: string) => {
+const login = async (email: string, password = PASSWORD) => {
   const r = await fetch(base + "/api/auth/login", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, password: PASSWORD }),
+    body: JSON.stringify({ email, password }),
   });
   return { status: r.status, body: await r.json().catch(() => null) };
 };
@@ -78,11 +78,14 @@ beforeEach(async () => {
   await db.query("INSERT INTO agencies(id,name,type) VALUES($1,'Acme','master')", [dmcId]);
   await db.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'Acme Child','sub',$2)", [subId, dmcId]);
   await db.query("INSERT INTO dmc_onboarding(agency_id,admin_email,subdomain) VALUES($1,'a@acme.example','acme')", [dmcId]);
+  await db.query("INSERT INTO dmc_onboarding(agency_id,admin_email,subdomain) VALUES($1,'c@acme.example','acme-child')", [subId]);
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','system_admin',NULL)", [adminId, adminId + "@test.local"]);
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'master_agency',$4)", [randomUUID(), dmcEmail, hashPassword(PASSWORD), dmcId]);
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'sub_agency',$4)", [randomUUID(), subEmail, hashPassword(PASSWORD), subId]);
-  // A sub-agency login is gated by an open parent panel (S1-044 G4).
+  // A sub-agency login is gated by an open parent panel (S1-044 G4); its own panel is opened too so the
+  // child host resolves past the panel gate.
   await openPanel(dmcId);
+  await openPanel(subId);
   admin = issueSession({ sub: adminId, role: "system_admin", agencyId: null, ver: 0 }, process.env.SESSION_SECRET!);
   dmc = "";
   sub = "";
@@ -144,12 +147,49 @@ test("S1-064a the DMC's own domains answer the suspended page while the DMC is s
     assert.match(res.raw, /This BED4BOOK account is suspended/, host);
   }
 
+  // S1-046: the child agency's host is closed by its parent's suspension, even though the child itself
+  // stays active.
+  const child = await page("acme-child.bed4book.com");
+  assert.equal(child.status, 503, "child host: " + child.status);
+  assert.match(String(child.raw).toLowerCase(), /suspended/, "child host: " + child.raw);
+
   // Another DMC's host is unaffected.
   assert.notEqual((await page("other.bed4book.com")).status, 503);
 
   assert.equal((await resume()).status, 200);
-  const back = await page("acme.bed4book.com");
-  assert.notEqual(back.status, 503);
+  for (const host of ["acme.bed4book.com", "acme-child.bed4book.com"]) {
+    const back = await page(host);
+    assert.notEqual(back.status, 503, host + " after resume: " + back.status);
+  }
+});
+
+test("S1-046h a child session can still log out and change its password while its parent is inactive", { skip }, async () => {
+  const subLogin = await login(subEmail), subSecond = await login(subEmail);
+  // A plain deactivation leaves the child's token_version alone, so the live child session is trapped by
+  // the parent gate unless the two exit routes are exempt (S1-044 G4). The suspend route itself revokes
+  // every child session, so this state is reached by deactivation, not by suspension.
+  await db.query("UPDATE agencies SET active=false WHERE id=$1", [dmcId]);
+  assert.equal((await call("/api/me", subLogin.body.token)).body.error, "SUSPENDED");
+
+  const changed = await call("/api/auth/change-password", subLogin.body.token, "POST",
+    { currentPassword: PASSWORD, newPassword: PASSWORD + "-new" });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  // The password change still revokes every other session of that user; the parent gate keeps answering
+  // SUSPENDED on application routes, so the revocation only shows on the exempt exit routes.
+  assert.equal((await call("/api/me", subSecond.body.token)).body.error, "SUSPENDED");
+
+  // A fresh session with the new password can also sign out while the parent stays inactive.
+  await db.query("UPDATE agencies SET active=true WHERE id=$1", [dmcId]);
+  const fresh = await login(subEmail, PASSWORD + "-new");
+  assert.equal(fresh.status, 200, JSON.stringify(fresh.body));
+  await db.query("UPDATE agencies SET active=false WHERE id=$1", [dmcId]);
+  const out = await call("/api/auth/logout", fresh.body.token, "POST", {});
+  assert.equal(out.status, 200, JSON.stringify(out.body));
+  assert.equal(out.body.ok, true);
+
+  await db.query("UPDATE agencies SET active=true WHERE id=$1", [dmcId]);
+  assert.equal((await login(subEmail, PASSWORD)).status, 401);
+  assert.equal((await login(subEmail, PASSWORD + "-new")).status, 200);
 });
 
 test("S1-064b outgoing mail from a suspended DMC stops and resumes with the DMC", { skip }, async () => {

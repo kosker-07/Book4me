@@ -88,7 +88,8 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
   // parent is gated by the parent's active flag (S1-044 G4), since that gate is read-side only.
   if (user && user.active && user.role === claims.role && user.agency_id === claims.agencyId
       && ((user.agency_id && user.agency_suspended_at != null)
-        || (user.agency_type === "sub" && user.parent_agency_active === false))) {
+        || (user.agency_type === "sub" && user.parent_agency_active === false))
+      && !SESSION_EXIT_REACHABLE.test(req.path)) {
     if (!bearer) clearSessionCookie(req, res);
     return { status: 403, error: "SUSPENDED" };
   }
@@ -164,6 +165,10 @@ export const uuidParam = (req: Request, notFound = "NOT_FOUND") => {
   if (!UUID_RE.test(id)) throw httpError(404, notFound);
   return id;
 };
+
+// S1-046: a suspended session must still be able to sign out or change its password, exactly as a
+// closed-panel session can. These two paths fall through to the authenticate() exemptions.
+const SESSION_EXIT_REACHABLE = /^\/api\/auth\/(logout|change-password)$/;
 
 export interface AuditDetail { targetAgencyId?: string | null; before?: unknown; after?: unknown }
 
