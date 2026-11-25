@@ -1,6 +1,8 @@
 # S1-SEC-GAP — tenant isolation and security clauses (S1-001..005, S1-120..126)
 
-Analysis only. Base `claude/clever-thompson-awnwcc` @ `642b4dd`, read 25 Nov 2026.
+Analysis only. Base `claude/clever-thompson-awnwcc` @ `642b4dd`, read 25 Nov 2026. Header note added
+25 Nov 2026 on base `86db134`: the owner set the S1-120 default duration (48 months); see the decision
+note under §2. No other row changed, so the original `file:line` evidence still holds.
 
 Source: `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` §S1.1 (line 14) and §S1.12 (line 139).
 Both line references in task #706 are correct; the ID ranges match the spec. This is the first gap table
@@ -30,13 +32,22 @@ clauses to IDs; it is the natural place to finish that mapping.
 
 | ID | Clause (short) | State | Evidence at base | Open PR / issue | Proposed next task |
 | --- | --- | --- | --- | --- | --- |
-| S1-120 | Guest data retention per category/country, delete or irreversible anonymisation at expiry | MISSING | No retention, TTL or anonymisation code: `grep -rn -e retention -e anonymi server/` returns nothing; no migration adds retention columns | PR #436 `feature/priv1-guest-retention` (open, mergeability UNKNOWN at query time) | Merge #436, then add the named `S1-120` test from #678's pattern. Owner must fix the retention defaults per data category |
+| S1-120 | Guest data retention per category/country, delete or irreversible anonymisation at expiry | MISSING | No retention, TTL or anonymisation code: `grep -rn -e retention -e anonymi server/` returns nothing; no migration adds retention columns | PR #436 `feature/priv1-guest-retention` (open, mergeability UNKNOWN at query time) | Merge #436, then add the named `S1-120` test from #678's pattern. The default duration is now set: 48 months after check-out (see the decision note below the table) |
 | S1-121 | Field-level masking in lists and exports | MISSING | `grep -rn "mask" server/` returns nothing; exports emit raw rows | PR #469 `feature/sec1-field-masking` (open, CONFLICTING) | Rebase #469 onto `642b4dd` first; the branch conflicts before it can merge. Pair with #436 because both touch guest PII |
 | S1-122 | TOTP 2FA mandatory for operator and DMC admins | PARTIAL | `server/totp-routes.ts:8` requires `system_admin`, `back_office`, `master_agency`; AES-256-GCM secret at `:9`; hashed recovery codes; `server/app.ts:141` returns `twoFactorRequired` + `enrolRequired`; `tests/server/f4-totp.integration.test.ts` | PR #419 `feature/codex-l-f4-2fa-ui` (open, not draft) | Server enforcement is done. Residue is the UI: no enrolment or challenge screen on base. Merge #419, then verify a `master_agency` user cannot reach `/api/*` without a TOTP challenge |
 | S1-123 | Password reset only through the hierarchical admin | DONE | `server/password-reset-routes.ts:43` operator → any user; `:44` DMC admin (`master_agency`) → own users only; no e-mail reset route exists; covered by `tests/server/f5b-dmc-user-list.integration.test.ts` and `tenant-404-sweep` | — | Rename or annotate a test with `S1-123` (cheap, #678 pattern) |
 | S1-124 | Each panel sees its own audit scope; support sessions only in operator audit | DONE | `server/audit-read-routes.ts:1-27`: three endpoints (`/api/admin/audit`, `/api/dmc/audit`, `/api/agency/audit`), scope fixed in SQL before pagination, DMC query excludes platform/support actors; `authenticateSupport` used only on the DMC route; `tests/server/f6-audit.integration.test.ts`, `audit-coverage.integration.test.ts` | — | Add `S1-124` to the f6 test name |
 | S1-125 | PITR plus daily/weekly backup with a verified restore | PARTIAL | `infra/runbooks/backup-restore.md` documents provider PITR, `pg_dump --format=custom` and a restore drill; nothing in the repo proves the provider setting is on | PR #422 `feature/l2-gl2-backup-drill-schedule` (draft) | Keep the claim as "runbook only, not verified" until #422 lands and one drill has a dated artifact. Do not mark DONE from a doc |
 | S1-126 | Session ends after 1 hour idle; refresh does not log out an active user | DONE | `server/security.ts:5` `IDLE_TTL_SECONDS = 60 * 60`; `server/http.ts:39` cookie `Max-Age`; `:44` `exp = min(now+IDLE, claims.max)`; `:91` renewal; `tests/server/session-idle.test.ts` SI1 (renew after 5 min) and SI2 (reload keeps session); `session-cookie.integration.test.ts` | — | Rename SI1/SI2 with `S1-126` (#678 pattern) |
+
+**Owner decision on S1-120, 25 Nov 2026 22:10 TRT (48 months).** The default guest identity
+retention is **48 months after check-out (1461 days)**. At expiry the guest identity fields are
+anonymised irreversibly; a country-specific rule may replace the default; ledger and proforma
+records are not affected. Acceptance: on day 1460 the data is still present, on day 1462 it is
+anonymised. This answers open question 3 below. The decision is recorded in the spec, §S1.12, by
+PR #797 (`docs/spec-retention-48m`, open at the time of writing); the code half stays with
+PR #436 (`feature/priv1-guest-retention`). The S1-120 row above stays **MISSING** until #436
+lands, because no retention or anonymisation code exists at base.
 
 ## 3. Summary
 
@@ -82,8 +93,10 @@ visible to any gate that greps for spec IDs.
    dated restore artifact in the repo?
 2. S1-002: does "same observable behaviour" extend to response timing? Today the sweep only asserts
    status and body. Timing equality is much harder and probably not intended.
-3. S1-120: the spec says retention per data category and country, but names no durations. Someone has to
-   set the matrix before the code can be tested.
+3. ~~S1-120: the spec says retention per data category and country, but names no durations.~~ **Answered
+   25 Nov 2026:** default 48 months (1461 days) after check-out, then irreversible anonymisation;
+   a country rule may override; ledger and proforma untouched (spec §S1.12 via PR #797). What is
+   still open is the *per-category* matrix beyond the guest identity default.
 
 ## 7. Evidence method
 
