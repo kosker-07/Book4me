@@ -6,7 +6,8 @@ assert.ok(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD);
 const browser = await chromium.launch();
 try {
  for (const width of [1440, 390]) {
-  const page = await browser.newPage({viewport:{width,height:844}});
+  // tab labels are translated now (hs.tab.*): the assertions below are Turkish, so run in tr-TR like admin-login (J20)
+  const page = await browser.newPage({viewport:{width,height:844},locale:"tr-TR"});
   const errors=[];
   page.on("pageerror",e=>errors.push(e.stack || e.message));
   await page.goto(base+"/app/");
