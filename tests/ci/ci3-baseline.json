@@ -1,7 +1,7 @@
 [
  {
   "id": "M1",
-  "what": "\u0130ptal/ret stok iadesini kald\u0131r",
+  "what": "İptal/ret stok iadesini kaldır",
   "expect": [
    "11",
    "12"
@@ -19,7 +19,7 @@
  },
  {
   "id": "M2",
-  "what": "En y\u00fcksek fiyat\u0131 kazand\u0131r",
+  "what": "En yüksek fiyatı kazandır",
   "expect": [
    "13"
   ],
@@ -61,7 +61,7 @@
  },
  {
   "id": "M4",
-  "what": "Ana acente iptal engelini kald\u0131r",
+  "what": "Ana acente iptal engelini kaldır",
   "expect": [
    "08"
   ],
@@ -78,7 +78,7 @@
  },
  {
   "id": "M5",
-  "what": "Back Office'i platform rol\u00fcnden \u00e7\u0131kar",
+  "what": "Back Office'i platform rolünden çıkar",
   "expect": [
    "09",
    "11",
@@ -114,7 +114,7 @@
  },
  {
   "id": "M7",
-  "what": "Stok g\u00fcncellemesi ba\u015far\u0131s\u0131zsa ba\u015fka fiyat plan\u0131na ge\u00e7",
+  "what": "Stok güncellemesi başarısızsa başka fiyat planına geç",
   "expect": [
    "14"
   ],
@@ -156,7 +156,7 @@
  },
  {
   "id": "M9",
-  "what": "Alt acenteye onayl\u0131 rezervasyon iptali a\u00e7",
+  "what": "Alt acenteye onaylı rezervasyon iptali aç",
   "expect": [
    "11b"
   ],
@@ -173,7 +173,7 @@
  },
  {
   "id": "M10",
-  "what": "Telefon do\u011frulamas\u0131n\u0131 kald\u0131r",
+  "what": "Telefon doğrulamasını kaldır",
   "expect": [
    "17"
   ],
@@ -199,7 +199,7 @@
  },
  {
   "id": "M11",
-  "what": "Draft s\u0131ras\u0131nda stok d\u00fc\u015f",
+  "what": "Draft sırasında stok düş",
   "expect": [
    "B1",
    "B2"
@@ -236,7 +236,7 @@
  },
  {
   "id": "M13",
-  "what": "Onays\u0131z rezervasyona voucher \u00fcret",
+  "what": "Onaysız rezervasyona voucher üret",
   "expect": [
    "A2",
    "A3"
@@ -256,7 +256,7 @@
  },
  {
   "id": "M14",
-  "what": "Ana acenteye ba\u015fka otel y\u00f6netimi a\u00e7",
+  "what": "Ana acenteye başka otel yönetimi aç",
   "expect": [
    "C1"
   ],
@@ -275,7 +275,7 @@
  },
  {
   "id": "M15",
-  "what": "Giri\u015f kilidini kald\u0131r",
+  "what": "Giriş kilidini kaldır",
   "expect": [
    "D1"
   ],
@@ -295,7 +295,7 @@
  },
  {
   "id": "M16",
-  "what": "token_version kontrol\u00fcn\u00fc kald\u0131r",
+  "what": "token_version kontrolünü kaldır",
   "expect": [
    "D2"
   ],
@@ -315,7 +315,7 @@
  },
  {
   "id": "M17",
-  "what": "Yay\u0131n hedefi alt acente \u015fart\u0131n\u0131 kald\u0131r",
+  "what": "Yayın hedefi alt acente şartını kaldır",
   "expect": [
    "C2"
   ],
@@ -334,7 +334,7 @@
  },
  {
   "id": "M18",
-  "what": "Voucher otel ad\u0131n\u0131 konumla de\u011fi\u015ftir",
+  "what": "Voucher otel adını konumla değiştir",
   "expect": [
    "A2"
   ],
@@ -353,7 +353,7 @@
  },
  {
   "id": "M19",
-  "what": "Uyruk hari\u00e7 tutma kural\u0131n\u0131 yok say",
+  "what": "Uyruk hariç tutma kuralını yok say",
   "expect": [
    "N04"
   ],
@@ -374,7 +374,7 @@
  },
  {
   "id": "M20",
-  "what": "Uygun olmayan kontrat aramada yar\u0131\u015fs\u0131n (ba\u015fka pazar\u0131n fiyat\u0131na d\u00fc\u015f\u00fc\u015f)",
+  "what": "Uygun olmayan kontrat aramada yarışsın (başka pazarın fiyatına düşüş)",
   "expect": [
    "N05"
   ],
@@ -391,7 +391,7 @@
  },
  {
   "id": "M21",
-  "what": "Rezervasyonda uyruk uygunlu\u011funu yeniden kontrol etme",
+  "what": "Rezervasyonda uyruk uygunluğunu yeniden kontrol etme",
   "expect": [
    "N09",
    "N16"
@@ -409,7 +409,7 @@
  },
  {
   "id": "M22",
-  "what": "Proforma g\u00fcncel kurla yeniden \u00e7evirsin",
+  "what": "Proforma güncel kurla yeniden çevirsin",
   "expect": [
    "N17"
   ],
@@ -426,7 +426,7 @@
  },
  {
   "id": "M23",
-  "what": "Rezervasyonda kontrat para birimi kur de\u011fi\u015fimini kontrol etme",
+  "what": "Rezervasyonda kontrat para birimi kur değişimini kontrol etme",
   "expect": [
    "N12"
   ],
@@ -443,7 +443,7 @@
  },
  {
   "id": "M24",
-  "what": "Rezervasyonda \u00f6deme para birimi kur de\u011fi\u015fimini kontrol etme",
+  "what": "Rezervasyonda ödeme para birimi kur değişimini kontrol etme",
   "expect": [
    "N12"
   ],
@@ -460,7 +460,7 @@
  },
  {
   "id": "M25",
-  "what": "Kredi onay\u0131 beklerken stok d\u00fc\u015f",
+  "what": "Kredi onayı beklerken stok düş",
   "expect": [
    "C1"
   ],
@@ -479,7 +479,7 @@
  },
  {
   "id": "M26",
-  "what": "Otel silme korumas\u0131n\u0131 kald\u0131r (bo\u015f olmayan otel silinir)",
+  "what": "Otel silme korumasını kaldır (boş olmayan otel silinir)",
   "expect": [
    "T13"
   ],
@@ -497,7 +497,7 @@
  },
  {
   "id": "M27",
-  "what": "extra_range toplam g\u00fcn s\u0131n\u0131r\u0131n\u0131 kald\u0131r",
+  "what": "extra_range toplam gün sınırını kaldır",
   "expect": [
    "T05b"
   ],
@@ -1530,7 +1530,7 @@
   "edits": [
    [
     "server/suppliers/recovery.ts",
-    "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery \u2014 client reference not found')`",
+    "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`",
     "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
    ]
   ]
@@ -1569,6 +1569,43 @@
     "server/ai/agents/runner.ts",
     "  if (budget.halted) {",
     "  if (false && budget.halted) {"
+   ]
+  ]
+ },
+ {
+  "id": "M182",
+  "what": "Hatırlatma kuralı uçlarındaki modül kapısını kaldır: kapalı CRM yeniden rol + tenant ile açılır",
+  "expect": [
+   "S1-011c: a closed CRM module closes the reminder rules for that DMC, read and write",
+   "S1-013c: a module the package switched off is closed for its agencies, including open sessions",
+   "S1-013c: the operator toggle is per agency - closing CRM for DMC A leaves DMC B open",
+   "S1-011c: a contract without CRM closes the module even when package and toggle are open"
+  ],
+  "tests": [
+   "tests/server/s1-011-013-module-gate.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm-routes.ts",
+    "  if (!(await crmAllowed(req.auth!.agencyId, req.auth!.role, req.auth!.sub)))\n    throw httpError(403, \"CRM_NOT_ENABLED\");\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M183",
+  "what": "Operatör de DMC sözleşmesine sokulur: platform kuralları modül kapısına takılır",
+  "expect": [
+   "S1-011c: the operator is not inside a DMC contract and keeps the platform rules"
+  ],
+  "tests": [
+   "tests/server/s1-011-013-module-gate.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm-routes.ts",
+    "  if (isPlatformWide(req.auth!.role)) return;",
+    "  if (isPlatformWide(req.auth!.role) && req.auth!.agencyId) return;"
    ]
   ]
  },
