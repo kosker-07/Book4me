@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UI-0 · Arama ve ana ekranlar — referans mockup seti</title>
+<!-- Reference mockups for issue #576 (UI-0) against spec #572 §8 and §9.
+     Static HTML/CSS only: no web/ import, no build step. -->
+<style>
+:root{
+  font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  color:#f6f6f8;background:#0b0d12;
+  --bg:#0b0d12;--card:#17191f;--card2:#1b1d24;--line:#35333a;--muted:#adb0ba;
+  --red:#e30613;--red-dim:#3c101a;--text:#f6f6f8;
+}
+*{box-sizing:border-box}
+body{margin:0;padding:32px;background:radial-gradient(ellipse at 100% 0,#44020d 0,transparent 40%),var(--bg)}
+main{max-width:1180px;margin:0 auto}
+h1{font-size:30px;letter-spacing:-.6px;margin:0 0 6px}
+h2{font-size:19px;margin:34px 0 12px}
+p{color:var(--muted);line-height:1.55}
+code{background:#0e1016;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:12.5px;color:#ffb9c1}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);font-size:13.5px;vertical-align:top}
+th{color:#a9aab4;font-size:11px;letter-spacing:1.6px;text-transform:uppercase;font-weight:700}
+tr:last-child td{border-bottom:0}
+a{color:#ff7782}
+.badge{display:inline-block;font-size:11px;font-weight:700;border-radius:20px;padding:3px 9px;border:1px solid #72313c;background:#3a1620;color:#ffb9c1}
+.tag-keep{background:#132a1c;border-color:#2e6b3f;color:#8fe0a8}
+.tag-improve{background:#2b2210;border-color:#7a5c1d;color:#f2ce7a}
+.tag-drop{background:#2a1318;border-color:#7a2833;color:#ff9aa6}
+</style>
+</head>
+<body>
+<main>
+  <p class="badge">UI-0 · PROPOSAL · not product code</p>
+  <h1>Arama motoru ve ana ekranlar — referans mockupları</h1>
+  <p>
+    Issue <a href="https://github.com/kosker-07/Book4me/issues/576">#576</a>, spec
+    <a href="https://github.com/kosker-07/Book4me/issues/572">#572</a> §8–§9.
+    Teklif belgesi: <code>docs/analysis/UI_SEARCH_REDESIGN.md</code>.
+    Bu dosyalar <b>referans görseldir</b>: <code>web/</code> kodu değil, derleme adımı yok, tarayıcıda doğrudan açılır.
+  </p>
+  <p>
+    Ekran başına <b>tek dil</b> kuralı (§2) uygulanmıştır. Marka jetonları
+    <code>web/styles.css</code> içindeki gerçek değerlerdir (<code>--bg</code>, <code>--card</code>,
+    <code>--red</code>, <code>--line</code>, <code>--muted</code>); logo çizilmemiştir.
+  </p>
+
+  <h2>Ekranlar</h2>
+  <table>
+    <thead><tr><th>Dosya</th><th>Ekran</th><th>Dil</th><th>Neyi gösterir</th><th>Spec</th></tr></thead>
+    <tbody>
+      <tr><td><a href="search-form.html">search-form.html</a></td><td>Arama formu</td><td>TR</td>
+          <td>Ayrı milliyet ve ikamet alanı, 15:00 notu, Paketler sekmesi, oda seçici</td><td>§8 Search form</td></tr>
+      <tr><td><a href="search-form-ar.html">search-form-ar.html</a></td><td>Arama formu (RTL)</td><td>AR</td>
+          <td>Aynı form, <code>dir="rtl"</code>, aynalanmış ikonlar, mantıksal kenar boşlukları</td><td>§2 RTL</td></tr>
+      <tr><td><a href="results-list.html">results-list.html</a></td><td>Sonuç listesi</td><td>TR</td>
+          <td>Otel başına tek kart, içinde açılan teklifler, iptal rozeti, iskelet satır, TEST bandı</td><td>§8 Results</td></tr>
+      <tr><td><a href="hotel-detail.html">hotel-detail.html</a></td><td>Otel detayı</td><td>EN</td>
+          <td>Oda grupları, teklif tabloları, iptal + ödeme sütunları, bayat fiyat rozeti</td><td>§8 Results</td></tr>
+      <tr><td><a href="booking.html">booking.html</a></td><td>Rezervasyon</td><td>TR</td>
+          <td>Kilitli buton, 15 sn zaman aşımı, eski → yeni onay paneli</td><td>§8 Booking</td></tr>
+      <tr><td><a href="ai-center.html">ai-center.html</a></td><td>AI Center</td><td>EN</td>
+          <td>Kompakt kart ızgarası, ikon içinde <code>4*</code> adları, varsayılan sekme yok, badge</td><td>§4</td></tr>
+      <tr><td><a href="header-sidebar.html">header-sidebar.html</a></td><td>Sidebar + header</td><td>TR</td>
+          <td>Departman sırası, dil/tema/çıkış kullanıcı menüsünde, tablet rayı</td><td>§2, §3</td></tr>
+      <tr><td><a href="tablet-rail.html">tablet-rail.html</a></td><td>Tablet 1024×768</td><td>EN</td>
+          <td>Daraltılmış ikon rayı, 40 px hedefler, taşma yok</td><td>§3, §5</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Nasıl okunur</h2>
+  <p>
+    Her ekranın başında spec bölümünü söyleyen bir HTML yorumu var. KEEP / DROP / IMPROVE kararları
+    belgede §3 tablosunda; mockup sadece <b>IMPROVE</b> ve <b>KEEP</b> satırlarının nasıl görüneceğini
+    gösterir. Açık kararlar §6'daki Q1–Q8 sorularıdır ve mockup onları <b>kesinleştirmez</b>.
+  </p>
+</main>
+</body>
+</html>
