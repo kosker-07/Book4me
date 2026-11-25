@@ -60,7 +60,7 @@ jobs:
           - 5432
         # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
-          --tmpfs /var/lib/postgresql/data
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd "pg_isready -U bed4book -d bed4book_test"
           --health-interval 5s
           --health-timeout 5s
@@ -87,6 +87,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # CI-15: this Postgres is a throwaway container, so it drops durability to stop the laptop disk
+      # saturation (100% busy, thousands of small fsync writes from TRUNCATE). The script refuses any
+      # non-local host, so it can never reach staging or production.
+      - name: Turn fsync off on the local CI Postgres (CI-15)
+        run: bash scripts/ci-pg-tune.sh "$DATABASE_URL"
+
       - name: Install dependencies (npm ci, retried on ETXTBSY)
         shell: bash
         # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
@@ -213,7 +219,7 @@ jobs:
           - 5432
         # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
-          --tmpfs /var/lib/postgresql/data
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd "pg_isready -U bed4book -d bed4book_test"
           --health-interval 5s
           --health-timeout 5s
@@ -240,6 +246,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # CI-15: perf stays durable on purpose. The p95 gate must keep the fsync cost that production
+      # pays; with fsync=off the numbers would only get better, which would quietly weaken the gate.
       - name: Install dependencies (npm ci, retried on ETXTBSY)
         shell: bash
         # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
@@ -355,7 +363,7 @@ jobs:
           - 5432
         # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
-          --tmpfs /var/lib/postgresql/data
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd "pg_isready -U bed4book -d postgres"
           --health-interval 5s
           --health-timeout 5s
@@ -384,6 +392,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # CI-15: this Postgres is a throwaway container, so it drops durability to stop the laptop disk
+      # saturation (100% busy, thousands of small fsync writes from TRUNCATE). The script refuses any
+      # non-local host, so it can never reach staging or production.
+      - name: Turn fsync off on the local CI Postgres (CI-15)
+        run: bash scripts/ci-pg-tune.sh "$DATABASE_URL"
+
       - name: Install dependencies (npm ci, retried on ETXTBSY)
         shell: bash
         # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
