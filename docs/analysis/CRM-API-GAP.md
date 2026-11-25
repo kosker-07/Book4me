@@ -17,7 +17,7 @@
 | S1.21 test IDs in scope (S1-180 … S1-189) | 10 |
 | Plus S1-190 (§S1.22, asked by #859 step 5) | 1 |
 | **On base, usable by the UI now** | **4** (S1-182, S1-183, S1-184, S1-190) — two of them partial |
-| **On an open PR, not on base** | **6** (S1-180, S1-181, S1-185, S1-186, S1-187, S1-188) — every one blocked: 4 conflicting, 1 wrong base, 1 mergeable but unreviewed |
+| **On an open PR, not on base** | **6** (S1-180, S1-181, S1-185, S1-186, S1-187, S1-188) — 5 sit on CONFLICTING PRs (#424 x2, #465 x2, #492), 1 (#671, S1-188) is MERGEABLE but unreviewed; the test PR #698 for S1-185/S1-187 also sits on a draft base |
 | **Missing everywhere** | **1** (S1-189 decision surface) |
 | `/api/crm/*` routes on base | **9** |
 | CRM tables on base | **5** (`crm_reminder_rules`, `crm_reminders`, `crm_opportunities`, `crm_settings`, `crm_stall_escalations`) |
