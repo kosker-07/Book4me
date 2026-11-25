@@ -2,7 +2,7 @@
 
 **Durum:** BAĞLAYICI ŞARTNAME EKİ — Claude tarafından kabul edilmiştir; uygulama ancak bu ek birleştirildikten ve Phase 1 F1/F2 tamamlandıktan sonra başlar.  
 **Kaynak:** Issue #60, [CLAUDE][TECH LEAD] “OWNER DECISIONS — AI service, FINAL”, 15.11.2026 04:47 TRT (04:42 kararının yerine geçer).  
-**Kapsam:** A1–A4; mevcut dört ana şartnameyi değiştirmez. **R1 değişiklik listesine kayıt:** S2 — AI Hizmeti ve Model Router, docs/BED4BOOK_Sartname_Ek_S2_AI_Hizmeti.md (A1–A4), Phase 1 F1/F2 sonrası uygulama.  
+**Kapsam:** A1–A4; mevcut dört ana şartnameyi değiştirmez. **R1 değişiklik listesine kayıt:** S2 — AI Hizmeti ve Model Router, docs/BED4BOOK_Sartname_Ek_S2_AI_Hizmeti.md (A1–A4; A5–A9 taslak), Phase 1 F1/F2 sonrası uygulama.  
 **Ek A5–A9 (TASLAK, 25.11.2026):** Ürün sahibinin 25 Kasım 2026 yönlendirmesiyle eklenmiştir; ürün sahibi onayı ve merge öncesinde bağlayıcı değildir ve uygulanmaz. Onaylandığında Genel ilke 5 ile A3'teki "bütün yazma işlemleri onay kuyruğundan geçer" kuralını A5'te tanımlanan **politika onayı** ile genişletir; başka hiçbir kuralı gevşetmez.  
 **Uygulama ön koşulu:** Bu ek merge edilecek; Phase 1 F1/F2 tamamlanacak; ardından bağımsız, küçük uygulama PR'ları açılacak.
 
@@ -199,6 +199,7 @@
 3. Varsayılan sınırlar: K3 için en çok %15 fiyat değişimi; K2 için aksiyon başına en çok 20 oda; günlük en çok 50 aksiyon (A5). Kiracı bu değerleri operatör tavanı içinde değiştirir.
 4. Geri alma penceresi: 24 saat (A5).
 5. Operatörün DMC'ye tanıyabileceği en yüksek tavan: K1, K2 ve K3 OTOMATİK (A5).
+6. Ürün seviyesi test kimlikleri: **S1-228..S1-239** (ayrıntı: `docs/analysis/SPEC-AI-AUTO.md` §9). #722 merge olursa `S1-220..S1-227`'yi o kullanır; çakışma olmasın diye A5–A9 bu aralığı rezerve eder.
 
 **Yapım sırası** (her dilim ayrı, küçük PR; bir önceki dilim canlı kullanımda ölçülmeden sonraki açılmaz):
 1. A5 ayarları, aksiyon kataloğu, politika onayı ve acil durdurma; bütün seviyeler ÖNERİ.
