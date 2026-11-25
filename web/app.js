@@ -60,6 +60,8 @@ const field = (label, name, type = "text", value = "", testid) =>
       required: !["search", "number"].includes(type),
     }),
   ]);
+const tf = (key, vars = {}) =>
+  t(key).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
 const card = (title, content) =>
   el("section", { cls: "card" }, [node("h2", title), content]);
 const wrap = (...children) => el("div", {}, children);
@@ -1979,27 +1981,28 @@ function search() {
   const form = el("form", { id: "searchForm" }),
     fields = el("div", { cls: "fields" });
   const loc = field(
-      "Lokasyon / otel adı (sonuçlarda filtrelenir)",
+      t("hs.location"),
       "location",
       "search",
       "",
       "search-location",
     ),
-    dates = field("Giriş – Çıkış", "stay", "text", "", "search-dates");
+    dates = field(t("hs.dates"), "stay", "text", "", "search-dates");
   const stay = dates.querySelector("input");
   fields.append(loc, dates, residenceCountryField("search-residence"));
+  loc.querySelector("input").placeholder = t("hs.locationHint");
   attachSearchSuggestions(loc.querySelector("input"), "destination");
   bed4bookDateRange(stay, { checkIn: plus(today(), 1), checkOut: plus(today(), 4) });
   const roomDetails = stayRoomPicker(searchRooms, "search");
   const natRoot = el("div", { id: "natRoot" });
   renderNats(natRoot);
-  const natSummary = node("summary", "Milliyet: TR");
+  const natSummary = node("summary", t("hs.nationality") + ": TR");
   const natDetails = el("details", { cls: "compact-nationality-details" }, [natSummary, natRoot]);
   natRoot.addEventListener("input", (event) => {
-    natSummary.textContent = "Milliyet: " + (event.target.value.trim().toUpperCase() || "TR");
+    natSummary.textContent = t("hs.nationality") + ": " + (event.target.value.trim().toUpperCase() || "TR");
   });
   const submit = el("button", {
-    text: "Otelleri ara",
+    text: t("hs.search"),
     cls: "primary",
     type: "submit",
     testid: "search-submit",
@@ -2026,7 +2029,7 @@ function search() {
         x.value.trim().toUpperCase(),
       );
     if (checkIn < today() || !Number.isInteger(num) || num < 1 || num > 60)
-      return message("Konaklama 1–60 gece olmalı; tarih geçmişte olamaz.");
+      return message(t("hs.err.stay"));
     if (
       searchRooms.some(
         (r) =>
@@ -2036,11 +2039,9 @@ function search() {
           r.ages.some((a) => !Number.isInteger(a) || a < 0 || a > 17),
       )
     )
-      return message(
-        "Her odada en az bir yetişkin olmalı; oda kapasitesi ve çocuk yaşlarını kontrol edin.",
-      );
+      return message(t("hs.err.rooms"));
     if (nats.length !== 1 || !/^[A-Z]{2}$/.test(nats[0]))
-      return message("Ailenin tamamı için iki harfli tek milliyet kodu girin.");
+      return message(t("hs.err.nat"));
     searchRequest = {
       checkIn,
       checkOut,
@@ -2065,7 +2066,7 @@ function search() {
     };
     const result = $("searchResults");
     result.replaceChildren(
-      node("div", "Gerçek müsaitlik sorgulanıyor…", "card"),
+      node("div", t("hs.searching"), "card"),
     );
     submit.disabled = true;
     try {
@@ -2077,7 +2078,7 @@ function search() {
       searchPagination = data.pagination || null;
       renderOffers(String(f.get("location") || ""));
     } catch (err) {
-      result.replaceChildren(node("div", "Arama başarısız.", "card"));
+      result.replaceChildren(node("div", t("hs.failed"), "card"));
       fail(err);
     } finally {
       submit.disabled = false;
@@ -2086,7 +2087,7 @@ function search() {
   view().append(
     productTabs(
       el("div", { id: "product-hotels" }, [
-        card("Otel arama", form),
+        card(t("hs.title"), form),
         el("section", { id: "searchResults" }),
       ]),
     ),
@@ -2097,7 +2098,7 @@ function renderNats(root) {
   root.replaceChildren();
   const grid = el("div", { cls: "fields" });
   const f = field(
-    "Ailenin milliyeti (ISO ülke kodu)",
+    t("hs.natLabel"),
     "nationality",
     "text",
     old,
@@ -2131,24 +2132,26 @@ async function loadMoreOffers() {
 function renderOffers(initial = "") {
   const root = $("searchResults");
   root.replaceChildren();
-  const filters = el("div", { cls: "card filters" }),
-    controls = el("div", { cls: "fields" });
+  const bar = el("div", { cls: "filters-bar" });
+  const count = el("div", { cls: "count" });
+  count.setAttribute("role", "status");
+  bar.append(count);
   const location = field(
-    "Otel / lokasyon",
+    t("hs.filter.location"),
     "location",
     "search",
     initial,
     "filter-location",
   );
-  controls.append(location);
+  bar.append(location);
   const sort = el("select", { testid: "sort-select" });
-  for (const [v, t] of [
-    ["low", "Fiyat artan"],
-    ["high", "Fiyat azalan"],
-    ["name", "Otel adı"],
+  for (const [v, key] of [
+    ["low", "hs.sort.low"],
+    ["high", "hs.sort.high"],
+    ["name", "hs.sort.name"],
   ])
-    sort.append(el("option", { value: v, text: t }));
-  controls.append(el("label", {}, [node("span", "Sıralama"), sort]));
+    sort.append(el("option", { value: v, text: t(key) }));
+  bar.append(el("label", {}, [node("span", t("hs.sort")), sort]));
   const cats = [
       ...new Set(
         offers
@@ -2159,24 +2162,24 @@ function renderOffers(initial = "") {
     boards = [...new Set(offers.map((o) => o.board).filter(Boolean))];
   const makeSelect = (label, values, testid) => {
     const s = el("select", { testid });
-    s.append(el("option", { value: "", text: "Tümü" }));
+    s.append(el("option", { value: "", text: t("hs.all") }));
     for (const v of values)
       s.append(el("option", { value: String(v), text: String(v) }));
-    controls.append(el("label", {}, [node("span", label), s]));
+    bar.append(el("label", {}, [node("span", label), s]));
     return s;
   };
   const category = cats.length
-      ? makeSelect("Kategori", cats, "filter-category")
+      ? makeSelect(t("hs.category"), cats, "filter-category")
       : null,
     board = boards.length
-      ? makeSelect("Pansiyon", boards, "filter-board")
+      ? makeSelect(t("hs.board"), boards, "filter-board")
       : null;
   const amounts = offers.map((o) => Number(o.total)).filter(Number.isFinite);
   let maxPrice = null;
   const currencies = [...new Set(offers.map((o) => o.currency))];
   if (amounts.length && currencies.length === 1) {
     const f = field(
-      "Azami toplam fiyat (teklif para biriminde)",
+      t("hs.maxPrice") + " (" + currencies[0] + ")",
       "price",
       "number",
       "",
@@ -2184,15 +2187,14 @@ function renderOffers(initial = "") {
     );
     maxPrice = f.querySelector("input");
     maxPrice.min = 0;
-    controls.append(f);
+    bar.append(f);
   }
-  filters.append(controls);
   const list = el("div");
-  root.append(filters, list);
-if (searchPagination?.hasMore)
+  root.append(bar, list);
+  if (searchPagination?.hasMore)
     root.append(
       btn(
-        "Daha fazla göster",
+        t("hs.more"),
         async () => {
           try {
             await loadMoreOffers();
@@ -2204,6 +2206,18 @@ if (searchPagination?.hasMore)
         "search-load-more",
       ),
     );
+  const unspecified = (x) =>
+    x === null || x === undefined ? t("hs.unspecified") : policy(x);
+  const tag = (text, title) => {
+    const s = node("span", text, "tag");
+    s.title = title ?? text;
+    return s;
+  };
+  const stars = (c) => {
+    const n = Number(c);
+    return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0;
+  };
+  const part = (text) => node("bdi", text);
   function paint() {
     list.replaceChildren();
     const q = location
@@ -2231,73 +2245,81 @@ if (searchPagination?.hasMore)
           : (Number(a.total) - Number(b.total)) *
             (sort.value === "high" ? -1 : 1),
     );
+    count.textContent = tf("hs.count", { n: filtered.length });
     if (!filtered.length) {
-      list.append(node("div", "Bu koşullarda sonuç bulunamadı.", "card empty"));
+      list.append(node("div", t("hs.empty"), "card empty"));
       return;
     }
     for (const o of filtered) {
-      const details = el("div", {}, [
-        node("h2", o.hotel?.name || "Otel"),
-        node("p", String(o.hotel?.location || "Konum belirtilmemiş")),
-        node(
-          "p",
-          "Kategori: " +
-            String(o.hotel?.category ?? "Belirtilmemiş") +
-            " · Oda: " +
-            String(o.room?.name || "") +
-            " · Pansiyon: " +
-            String(o.board || ""),
-        ),
-        node(
-          "p",
-          dateTR(o.checkIn) +
-            " – " +
-            dateTR(o.checkOut) +
-            " · " +
-            nights(o.checkIn, o.checkOut) +
-            " gece · " +
-            o.rooms +
-            " oda · " +
-            searchRequest.adults +
-            " yetişkin · " +
-            searchRequest.children +
-            " çocuk",
-        ),
-        node("p", "İptal koşulu: " + policy(o.cancellationPolicy)),
-        node("p", "Ödeme koşulu: " + policy(o.paymentTerms)),
-      ]);
+      const n = nights(o.checkIn, o.checkOut);
+      const rating = stars(o.hotel?.category);
+      const head = el("div", { cls: "offer-head" });
       if (searchRequest.supplier_test === "hotelbeds" && o.source === "supplier") {
-        details.prepend(node("span", "TEST", "chip"));
+        head.append(node("span", "TEST", "chip"));
       }
-      const price = el("div", {}, [
-        node("div", money(o.total, o.currency), "price"),
+      head.append(node("h2", o.hotel?.name || t("hs.unknownHotel")));
+      if (rating) {
+        const s = node("span", "★".repeat(rating), "offer-stars");
+        s.setAttribute("role", "img");
+        s.setAttribute("aria-label", tf("hs.stars", { n: rating }));
+        head.append(s);
+      }
+      const chips = el("div", { cls: "offer-chips" });
+      if (o.board) chips.append(tag(String(o.board)));
+      if (!rating && o.hotel?.category !== null && o.hotel?.category !== undefined)
+        chips.append(tag(t("hs.category") + ": " + String(o.hotel.category)));
+      const cancel = unspecified(o.cancellationPolicy);
+      chips.append(tag(tf("hs.cancel", { x: cancel }), cancel));
+      const meta = el("p", { cls: "offer-meta" });
+      const bits = [
+        dateTR(o.checkIn) + " – " + dateTR(o.checkOut),
+        tf("hs.nightsN", { n }),
+        tf("hs.roomsN", { n: o.rooms }),
+        tf("hs.adultsN", { n: searchRequest.adults }),
+        tf("hs.childrenN", { n: searchRequest.children }),
+      ];
+      bits.forEach((b, i) => {
+        if (i) meta.append(" · ");
+        meta.append(part(b));
+      });
+      const main = el("div", { cls: "offer-main" }, [
+        head,
+        node("p", String(o.hotel?.location || t("hs.noLocation")), "offer-loc"),
+        node("p", String(o.room?.name || ""), "offer-room"),
+        chips,
+        meta,
         node(
           "p",
-          o.payment && o.payment.currency !== o.currency
-            ? "Ödeme: " + money(o.payment.total, o.payment.currency)
-            : "",
-          "small",
+          tf("hs.payment", { x: unspecified(o.paymentTerms) }),
+          "offer-pay",
         ),
       ]);
-      const detail = btn(
-        "Teklif detayı",
-        () => offerDetail(o),
-        false,
-        "result-detail",
-      );
+      const price = el("div", { cls: "offer-side" }, [
+        node("div", money(o.total, o.currency), "price"),
+      ]);
+      if (n > 0 && Number.isFinite(Number(o.total)))
+        price.append(
+          node("p", tf("hs.perNight", { x: money(Math.round((Number(o.total) / n) * 100) / 100, o.currency) }), "small muted"),
+        );
+      if (o.payment && o.payment.currency !== o.currency)
+        price.append(
+          node("p", tf("hs.payAmount", { x: money(o.payment.total, o.payment.currency) }), "small muted"),
+        );
       price.append(
-        detail,
-        btn("Rezervasyon", () => bookingForm(o), true, "book-button"),
+        el("div", { cls: "offer-actions" }, [
+          btn(t("hs.detail"), () => offerDetail(o), false, "result-detail"),
+          btn(t("hs.book"), () => bookingForm(o), true, "book-button"),
+        ]),
       );
       list.append(
         el("article", { cls: "card offer result", testid: "result-card" }, [
-          details,
+          main,
           price,
         ]),
       );
     }
   }
-  for (const inp of controls.querySelectorAll("input,select"))
+  for (const inp of bar.querySelectorAll("input,select"))
     inp.addEventListener("input", paint);
   paint();
 }
