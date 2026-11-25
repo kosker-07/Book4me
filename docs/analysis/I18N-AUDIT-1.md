@@ -282,7 +282,7 @@ Two literals also carry direction:
 1. `document.documentElement.dir === "rtl"` after `setLanguage("ar")` — cheap
    assertion, no browser needed.
 2. One screenshot per language of the sidebar and one data table, from
-   `tools/ui-shots.e2e.mjs`, which already loops over languages.
+   `tests/e2e/ui-shots.e2e.mjs`, which already loops over languages.
 3. A CSS assertion: no `border-left`/`border-right`/`text-align: left` in a new
    `[dir="rtl"]` block, i.e. migrate the rules in §4.2 to logical properties.
 
