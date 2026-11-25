@@ -374,7 +374,6 @@ export const dictionaries = {
     "role.back_office": "Operations",
     "role.master_agency": "Master agency",
     "role.sub_agency": "Agency",
-<<<<<<< HEAD
     "agencies.col.agency": "Agency",
     "agencies.col.type": "Type",
     "agencies.col.dmc": "Linked DMC",
@@ -395,9 +394,7 @@ export const dictionaries = {
     "action.delete": "Delete",
     "action.cancel": "Cancel",
     "agencies.confirmDelete": "Delete \"{name}\"? This cannot be undone.",
-=======
     "nav.notConnected": "Service not connected yet",
->>>>>>> origin/ui/claude-pc-r2-shell
     "aria.mainMenu": "Main menu",
     "aria.collapseMenu": "Collapse menu",
     "top.search": "Search",
@@ -780,7 +777,6 @@ export const dictionaries = {
     "role.back_office": "Operasyon",
     "role.master_agency": "Ana acente",
     "role.sub_agency": "Acente",
-<<<<<<< HEAD
     "agencies.col.agency": "Acente",
     "agencies.col.type": "Tür",
     "agencies.col.dmc": "Bağlı olduğu DMC",
@@ -801,9 +797,7 @@ export const dictionaries = {
     "action.delete": "Sil",
     "action.cancel": "Vazgeç",
     "agencies.confirmDelete": "\"{name}\" silinsin mi? Bu işlem geri alınamaz.",
-=======
     "nav.notConnected": "Hizmet henüz bağlı değil",
->>>>>>> origin/ui/claude-pc-r2-shell
     "aria.mainMenu": "Ana menü",
     "aria.collapseMenu": "Menüyü daralt",
     "top.search": "Arama",
@@ -1213,7 +1207,6 @@ export const dictionaries = {
     "role.back_office": "العمليات",
     "role.master_agency": "الوكالة الرئيسية",
     "role.sub_agency": "الوكالة",
-<<<<<<< HEAD
     "agencies.col.agency": "الوكالة",
     "agencies.col.type": "النوع",
     "agencies.col.dmc": "شركة DMC المرتبطة",
@@ -1234,9 +1227,7 @@ export const dictionaries = {
     "action.delete": "حذف",
     "action.cancel": "إلغاء",
     "agencies.confirmDelete": "هل تريد حذف \"{name}\"؟ لا يمكن التراجع عن هذا الإجراء.",
-=======
     "nav.notConnected": "الخدمة غير مرتبطة بعد",
->>>>>>> origin/ui/claude-pc-r2-shell
     "aria.mainMenu": "القائمة الرئيسية",
     "aria.collapseMenu": "طي القائمة",
     "top.search": "البحث",
@@ -1646,7 +1637,6 @@ export const dictionaries = {
     "role.back_office": "Операции",
     "role.master_agency": "Головное агентство",
     "role.sub_agency": "Агентство",
-<<<<<<< HEAD
     "agencies.col.agency": "Агентство",
     "agencies.col.type": "Тип",
     "agencies.col.dmc": "Связанный DMC",
@@ -1667,9 +1657,7 @@ export const dictionaries = {
     "action.delete": "Удалить",
     "action.cancel": "Отмена",
     "agencies.confirmDelete": "Удалить «{name}»? Это действие нельзя отменить.",
-=======
     "nav.notConnected": "Сервис ещё не подключён",
->>>>>>> origin/ui/claude-pc-r2-shell
     "aria.mainMenu": "Главное меню",
     "aria.collapseMenu": "Свернуть меню",
     "top.search": "Поиск",
