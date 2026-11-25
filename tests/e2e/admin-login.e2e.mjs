@@ -95,10 +95,7 @@ await run("desktop admin login and pages", { viewport: { width: 1366, height: 90
     }
     if (id === "integrations") {
       // The booking list loads after the integrations list. Wait for it before navigating to Reports.
-      await page.waitForFunction(() => {
-        const button = document.querySelector('[data-testid="hotelbeds-test-book"]');
-        return button && !button.disabled;
-      });
+      await page.locator('[data-testid="hotelbeds-test-book"]:enabled').waitFor({ state: "visible" });
     }
     await page.waitForLoadState("networkidle");
     const toast = await toastText(page);
