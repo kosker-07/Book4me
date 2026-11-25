@@ -3484,6 +3484,54 @@ async function currencies() {
     ),
   );
 }
+// List pages (#721): real thead/tbody grid, compact row buttons, status chips.
+const hasPermission = (name) => Array.isArray(session.user?.permissions) && session.user.permissions.includes(name);
+const rowBtn = (label, fn, kind = "") =>
+  el("button", { text: label, cls: ("ghost sm " + kind).trim(), type: "button", onClick: fn });
+const statusChip = (active) =>
+  el("span", { cls: "chip " + (active ? "chip-ok" : "chip-off"), text: t(active ? "status.active" : "status.passive") });
+// data-label lets the narrow layout (<=640px) stack each row as label/value pairs.
+function labelRow(tr, keys) {
+  [...tr.children].forEach((td, index) => { td.dataset.label = t(keys[index]); });
+}
+const AGENCY_COLS = ["agencies.col.agency", "agencies.col.type", "agencies.col.dmc", "agencies.col.status", "agencies.col.actions"];
+const USER_COLS = ["agencies.col.email", "agencies.col.role", "agencies.col.agencyOf", "agencies.col.status", "agencies.col.actions"];
+function tableHead(keys) {
+  const tr = el("tr");
+  for (const key of keys) {
+    const th = node("th", t(key));
+    th.scope = "col";
+    if (key === "agencies.col.actions") th.className = "col-actions";
+    tr.append(th);
+  }
+  return el("thead", {}, [tr]);
+}
+// "Sil" is rendered only when the API grants the permission (session.user.permissions). The server side does not exist
+// yet, so today this returns [] for everyone; nothing is faked.
+function deleteAction(permission, name, path) {
+  if (!hasPermission(permission)) return [];
+  return [rowBtn(t("action.delete"), () => {
+    const dialog = el("dialog", { cls: "confirm-dialog" }, [
+      node("p", t("agencies.confirmDelete").replace("{name}", name)),
+      el("div", { cls: "row-actions" }, [
+        rowBtn(t("action.cancel"), () => dialog.close()),
+        rowBtn(t("action.delete"), async () => {
+          try {
+            await api(path, { method: "DELETE" });
+            dialog.close();
+            await go("agencies");
+          } catch (e) {
+            dialog.close();
+            fail(e);
+          }
+        }, "danger"),
+      ]),
+    ]);
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+  }, "danger")];
+}
 async function agencies() {
   if (
     !["system_admin", "back_office", "master_agency"].includes(
@@ -3507,22 +3555,22 @@ async function agencies() {
   const agencyNames = new Map(agencyRows.map((a) => [a.id, a.name]));
   const agencyList = el("div", { cls: "scroll" }),
     agencyTable = el("table", { cls: "list" });
-  const agencyHead = el("tr");
-  for (const x of ["Acente", "Tür", "Bağlı olduğu DMC", "Durum", "İşlem"])
-    agencyHead.append(node("th", x));
-  agencyTable.append(agencyHead);
+  agencyTable.append(tableHead(AGENCY_COLS));
+  const agencyBody = el("tbody");
+  agencyTable.append(agencyBody);
   for (const a of agencyRows) {
     const tr = el("tr");
+    const typeKey = "agencies.type." + a.type;
     for (const x of [
       a.name,
-      a.type,
-      a.type === "sub" ? a.parent_agency_name || "DMC atanmamış" : "—",
-      a.active ? "Aktif" : "Pasif",
+      t(typeKey) === typeKey ? a.type : t(typeKey),
+      a.type === "sub" ? a.parent_agency_name || t("agencies.noDmc") : "—",
     ])
       tr.append(node("td", x));
+    tr.append(el("td", {}, [statusChip(a.active)]));
     tr.append(
-      el("td", {}, [
-        btn("Düzenle", () => {
+      el("td", { cls: "col-actions" }, [el("div", { cls: "row-actions" }, [
+        rowBtn(t("action.edit"), () => {
           clear();
           view().append(
             editor(
@@ -3590,7 +3638,7 @@ async function agencies() {
             ),
           );
         }),
-        btn(a.active ? "Pasifleştir" : "Etkinleştir", async () => {
+        rowBtn(t(a.active ? "action.deactivate" : "action.activate"), async () => {
           try {
             await api("/api/admin/agencies/" + encodeURIComponent(a.id), {
               method: "PATCH",
@@ -3600,10 +3648,12 @@ async function agencies() {
           } catch (e) {
             fail(e);
           }
-        }),
-      ]),
+        }, a.active ? "danger" : ""),
+        ...deleteAction("agencies.delete", a.name, "/api/admin/agencies/" + encodeURIComponent(a.id)),
+      ])]),
     );
-    agencyTable.append(tr);
+    labelRow(tr, AGENCY_COLS);
+    agencyBody.append(tr);
   }
   agencyList.append(agencyTable);
   view().append(
@@ -3615,23 +3665,22 @@ async function agencies() {
     ),
   );
   const userList = el("div", { cls: "scroll" }),
-    userTable = el("table", { cls: "list" }),
-    userHead = el("tr");
-  for (const x of ["E-posta", "Rol", "Acente", "Durum", "İşlem"])
-    userHead.append(node("th", x));
-  userTable.append(userHead);
+    userTable = el("table", { cls: "list" });
+  userTable.append(tableHead(USER_COLS));
+  const userBody = el("tbody");
+  userTable.append(userBody);
   for (const u of userRows) {
     const tr = el("tr");
     for (const x of [
       u.email,
       roleName(u.role),
-      agencyNames.get(u.agency_id) || "Platform",
-      u.active ? "Aktif" : "Pasif",
+      agencyNames.get(u.agency_id) || t("agencies.platform"),
     ])
       tr.append(node("td", x));
+    tr.append(el("td", {}, [statusChip(u.active)]));
     tr.append(
-      el("td", {}, [
-        btn("Düzenle", async () => {
+      el("td", { cls: "col-actions" }, [el("div", { cls: "row-actions" }, [
+        rowBtn(t("action.edit"), async () => {
           clear();
           view().append(
             editor(
@@ -3665,9 +3714,11 @@ async function agencies() {
             }
           }
         }),
-      ]),
+        ...deleteAction("users.delete", u.email, "/api/admin/users/" + encodeURIComponent(u.id)),
+      ])]),
     );
-    userTable.append(tr);
+    labelRow(tr, USER_COLS);
+    userBody.append(tr);
   }
   userList.append(userTable);
   view().append(
