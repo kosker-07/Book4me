@@ -1916,19 +1916,26 @@ function compactProductPanel(kind, label, fields) {
   panel.append(row, results);
   return panel;
 }
+// Flights is shown only where Flight is switched on: operators always, a DMC when its Flight module is on, a sub-agency when the API says so.
+function flightVisible() {
+  if (isOperator()) return true;
+  if (isDmc()) return dmcModules.flight === true;
+  return session.user?.modules?.flight === true;
+}
 function productTabs(hotelPanel) {
   const tabs = document.createElement("div");
   tabs.className = "product-tabs";
   tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "Ürün türü");
+  tabs.setAttribute("aria-label", t("hs.tab.aria"));
   const panels = document.createElement("div");
+  // Owner decision 26 Nov (replaces spec S1.16): Hotels | Flights | Packages | Transfer | Tours. Hotels stays the default.
   const items = [
-    ["hotels", "Oteller", hotelPanel],
-    ["packages", "Paketler", packagesPanel()],
-    ["transfer", "Transfer", compactProductPanel("transfer", "Transfer", [["Alış noktası", "pickup"], ["Bırakış noktası", "dropoff"], ["Tarih", "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
-    ["tours", "Turlar", compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
-    ["flights", "Uçuşlar", compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
-  ];
+    ["hotels", t("hs.tab.hotels"), hotelPanel],
+    ["flights", t("hs.tab.flights"), compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
+    ["packages", t("hs.tab.packages"), packagesPanel()],
+    ["transfer", t("hs.tab.transfer"), compactProductPanel("transfer", "Transfer", [["Alış noktası", "pickup"], ["Bırakış noktası", "dropoff"], ["Tarih", "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
+    ["tours", t("hs.tab.tours"), compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
+  ].filter(([id]) => id !== "flights" || flightVisible());
   const built = items.map(([id, label, panel]) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -1953,16 +1960,28 @@ function productTabs(hotelPanel) {
     body.setAttribute("aria-labelledby", button.id);
     if (id !== "hotels") body.classList.add("hidden");
     button.setAttribute("aria-selected", id === "hotels" ? "true" : "false");
+    button.tabIndex = id === "hotels" ? 0 : -1;
     button.addEventListener("click", () => {
       for (const item of built) {
         const on = item.id === id;
         item.button.setAttribute("aria-selected", on ? "true" : "false");
+        item.button.tabIndex = on ? 0 : -1;
         item.body.classList.toggle("hidden", !on);
       }
     });
     tabs.append(button);
     panels.append(body);
     return { id, button, body };
+  });
+  // keyboard order follows the visual order; the arrows mirror in right-to-left (ui-ux-pro-max: keep tab order aligned with visual order)
+  tabs.addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key] * (document.documentElement.dir === "rtl" ? -1 : 1);
+    const current = built.findIndex((item) => item.button === document.activeElement);
+    if (current < 0 || (!step && event.key !== "Home" && event.key !== "End")) return;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? built.length - 1 : (current + step + built.length) % built.length;
+    event.preventDefault();
+    built[next].button.focus();
+    built[next].button.click();
   });
   return el("div", {}, [tabs, panels]);
 }

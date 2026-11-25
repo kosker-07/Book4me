@@ -21,7 +21,9 @@ try {
   const dept=page.getByTestId("nav-department-reservations").locator("summary");
   if(await dept.isVisible()) await dept.click();
   await page.getByTestId("nav-search").click();
-  for(const [name,id] of [["Oteller","hotels"],["Paketler","packages"],["Transfer","transfer"],["Turlar","tours"],["Uçuşlar","flights"]]) {
+  // Owner decision 26 Nov (replaces spec S1.16): Hotels | Flights | Packages | Transfer | Tours; this is a spec change, not a weakened test.
+  assert.deepEqual(await page.getByRole("tab").allInnerTexts(),["Oteller","Uçuşlar","Paketler","Transfer","Turlar"],"product tab order");
+  for(const [name,id] of [["Oteller","hotels"],["Uçuşlar","flights"],["Paketler","packages"],["Transfer","transfer"],["Turlar","tours"]]) {
    await page.getByRole("tab",{name,exact:true}).click();
    const panel=page.locator("#product-"+id);
    assert.equal(await panel.isVisible(),true,name+" panel");
