@@ -11,14 +11,27 @@ import { isCalendarDate, UUID_RE } from "./validation";
 
 export const reportRouter = Router();
 const STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
+const SUPPLIER_STATES = ["CONFIRMED", "CANCELLED", "ON_REQUEST", "FAILED", "SUPPLIER_UNKNOWN"];
 const MAX_ROWS = 5000;
 
-export interface Filters { from: string | null; to: string | null; status: string | null; hotelId: string | null }
+// `status` accepts one status or a comma-separated list, so a dashboard count that spans several
+// statuses still opens the same list. `missingGuest` and `supplierState` mirror the dashboard filters.
+export interface Filters {
+  from: string | null; to: string | null; status: string | null; hotelId: string | null;
+  missingGuest: boolean; supplierState: string | null;
+}
 function filters(q: Record<string, unknown>): Filters {
   const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
-  const f = { from: str(q.from), to: str(q.to), status: str(q.status), hotelId: str(q.hotelId) };
+  const status = str(q.status), flag = str(q.missingGuest);
+  const statuses = status ? status.split(",").map(s => s.trim()) : null;
+  if (statuses && statuses.some(s => !STATUSES.includes(s))) throw httpError(400, "INVALID_REPORT_FILTER");
+  const f = {
+    from: str(q.from), to: str(q.to), status: statuses ? statuses.join(",") : null, hotelId: str(q.hotelId),
+    missingGuest: flag === "1" || flag === "true", supplierState: str(q.supplierState),
+  };
   if ((f.from && !isCalendarDate(f.from)) || (f.to && !isCalendarDate(f.to)) || (f.from && f.to && f.to < f.from)
-      || (f.status && !STATUSES.includes(f.status)) || (f.hotelId && !UUID_RE.test(f.hotelId))) throw httpError(400, "INVALID_REPORT_FILTER");
+      || (f.hotelId && !UUID_RE.test(f.hotelId))
+      || (f.supplierState && !SUPPLIER_STATES.includes(f.supplierState))) throw httpError(400, "INVALID_REPORT_FILTER");
   return f;
 }
 
@@ -35,9 +48,11 @@ export async function salesRows(req: AuthedRequest, f: Filters) {
       WHERE ($1::boolean OR h.owner_agency_id = $2 OR a.parent_agency_id = $2)
         AND ($1::boolean OR h.owner_agency_id <> $2 OR b.status <> 'awaiting_credit_approval' OR a.parent_agency_id = $2)
         AND ($3::date IS NULL OR b.check_in >= $3::date) AND ($4::date IS NULL OR b.check_in <= $4::date)
-        AND ($5::text IS NULL OR b.status = $5) AND ($6::uuid IS NULL OR b.hotel_id = $6)
+        AND ($5::text[] IS NULL OR b.status = ANY($5::text[])) AND ($6::uuid IS NULL OR b.hotel_id = $6)
+        AND (NOT $7::boolean OR btrim(COALESCE(b.guest_first_name, '')) = '' OR btrim(COALESCE(b.guest_last_name, '')) = '')
+        AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM supplier_bookings sb WHERE sb.booking_id = b.id AND sb.state = $8))
       ORDER BY b.check_in, b.booking_no LIMIT ${MAX_ROWS + 1}`,
-    [platform, dmc, f.from, f.to, f.status, f.hotelId])).rows;
+    [platform, dmc, f.from, f.to, f.status ? f.status.split(",") : null, f.hotelId, f.missingGuest, f.supplierState])).rows;
   if (rows.length > MAX_ROWS) throw httpError(413, "REPORT_TOO_LARGE");
   return rows;
 }

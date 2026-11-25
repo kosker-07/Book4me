@@ -19,8 +19,12 @@ const OPEN_STATUSES = ["pending", "approved", "awaiting_credit_approval"];
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const shift = (days: number) => iso(new Date(Date.now() + days * 86400000));
+// `cents`/`money` are for EUR figures only (2 decimals). Other currencies keep their own minor units
+// and are summed in SQL, as /api/finance/balances does.
 const cents = (v: unknown) => Math.round(Number(v ?? 0) * 100);
 const money = (c: number) => (c / 100).toFixed(2);
+/** A cancelled or rejected booking is not a sale: it never counts in a sales roll-up. */
+const counted = (rows: any[]) => rows.filter(r => r.status !== "cancelled" && r.status !== "rejected");
 
 /** The booking scope of one caller, as a SQL predicate over b (bookings), h (hotels) and a (buyers). */
 function scope(role: string, agencyId: string | null, first = 1): { sql: string; params: unknown[] } {
@@ -57,13 +61,16 @@ async function workAndArrivals(req: AuthedRequest, today: string) {
      LEFT JOIN supplier_bookings sb ON sb.booking_id = b.id
      WHERE b.status NOT IN ('cancelled', 'rejected') AND (${s.sql})`,
     [OPEN_STATUSES, today, ...s.params])).rows[0];
-  const base = `/api/reports/sales?from=${today}`;
+  // Each count opens the list it counted. A sub-agency cannot read /api/reports/sales, so it gets no link
+  // rather than a dead one. `pending_approval` and `credit_approval` have no date bound, like their counts.
+  const drill = (query: string) => req.auth!.role === "sub_agency" ? null : `/api/reports/sales?${query}`;
   const work = [
-    { code: "pending_approval", count: r.pending_approval, filter: `${base}&status=pending` },
-    { code: "credit_approval", count: r.credit_approval, filter: `${base}&status=awaiting_credit_approval` },
-    { code: "payment_due_soon", count: r.payment_due_soon, filter: `/api/reports/sales?from=${today}&to=${shift(2)}` },
-    { code: "missing_guest", count: r.missing_guest, filter: `${base}&missingGuest=1` },
-    { code: "supplier_unknown", count: r.supplier_unknown, filter: `${base}&supplierState=SUPPLIER_UNKNOWN` },
+    { code: "pending_approval", count: r.pending_approval, filter: drill("status=pending") },
+    { code: "credit_approval", count: r.credit_approval, filter: drill("status=awaiting_credit_approval") },
+    { code: "payment_due_soon", count: r.payment_due_soon,
+      filter: drill(`from=${today}&to=${shift(2)}&status=${OPEN_STATUSES.join(",")}`) },
+    { code: "missing_guest", count: r.missing_guest, filter: drill("missingGuest=1") },
+    { code: "supplier_unknown", count: r.supplier_unknown, filter: drill("supplierState=SUPPLIER_UNKNOWN") },
   ];
   return { work, arrivals: { today: r.arrivals_today, tomorrow: r.arrivals_tomorrow, next7Days: r.arrivals_next7 } };
 }
@@ -79,17 +86,19 @@ async function ownRows(agencyId: string, f: { from: string; to: string }) {
     [agencyId, f.from, f.to])).rows;
 }
 
-function byCurrency(rows: any[]) {
-  const map = new Map<string, { currency: string; bookings: number; cents: number }>();
-  for (const r of rows) {
-    const k = String(r.currency);
-    const row = map.get(k) ?? { currency: k, bookings: 0, cents: 0 };
-    row.bookings += 1;
-    row.cents += cents(r.total);
-    map.set(k, row);
-  }
-  return [...map.values()].sort((a, b) => a.currency.localeCompare(b.currency))
-    .map(c => ({ currency: c.currency, bookings: c.bookings, total: money(c.cents) }));
+/** Per-currency sales totals, summed in SQL with each currency's own minor units (JPY 0, KWD 3). */
+async function currencyTotals(req: AuthedRequest, f: { from: string; to: string }) {
+  const s = scope(req.auth!.role, req.auth!.agencyId ?? null, 3);
+  const rows = (await pool.query(
+    `SELECT trim(b.currency) AS currency, count(*)::int AS bookings,
+            round(sum(b.total), COALESCE(cur.minor_units, 2))::text AS total
+       FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
+       LEFT JOIN currencies cur ON cur.code = b.currency
+      WHERE b.check_in >= $1::date AND b.check_in <= $2::date
+        AND b.status NOT IN ('cancelled', 'rejected') AND (${s.sql})
+      GROUP BY b.currency, cur.minor_units ORDER BY 1`,
+    [f.from, f.to, ...s.params])).rows;
+  return rows.map(r => ({ currency: r.currency as string, bookings: r.bookings as number, total: r.total as string }));
 }
 
 function topHotels(rows: any[]) {
@@ -173,19 +182,21 @@ dashboardRouter.get("/api/dashboard/summary", authenticate, h(async (req, res) =
 
   const rows = auth.role === "sub_agency"
     ? await ownRows(agencyId!, f)
-    : await salesRows(req, { from: f.from, to: f.to, status: null, hotelId: null });
+    : await salesRows(req, { from: f.from, to: f.to, status: null, hotelId: null, missingGuest: false, supplierState: null });
   const previousRows = auth.role === "sub_agency"
     ? await ownRows(agencyId!, prev)
-    : await salesRows(req, { from: prev.from, to: prev.to, status: null, hotelId: null });
+    : await salesRows(req, { from: prev.from, to: prev.to, status: null, hotelId: null, missingGuest: false, supplierState: null });
+  const salesRowsNow = counted(rows), salesRowsBefore = counted(previousRows);
   const current = totals(rows), before = totals(previousRows);
+  const [currencies, previousCurrencies] = await Promise.all([currencyTotals(req, f), currencyTotals(req, prev)]);
   const sales: any = {
-    current: { bookings: rows.length, currencies: byCurrency(rows), totalEur: current.totalEur },
-    topHotels: topHotels(rows),
-    previous: { bookings: previousRows.length, currencies: byCurrency(previousRows), totalEur: before.totalEur },
-    delta: { bookings: rows.length - previousRows.length,
+    current: { bookings: salesRowsNow.length, currencies, totalEur: current.totalEur },
+    topHotels: topHotels(salesRowsNow),
+    previous: { bookings: salesRowsBefore.length, currencies: previousCurrencies, totalEur: before.totalEur },
+    delta: { bookings: salesRowsNow.length - salesRowsBefore.length,
              totalEur: money(cents(current.totalEur) - cents(before.totalEur)) },
   };
-  const children = await topChildAgencies(auth.role, agencyId, rows);
+  const children = await topChildAgencies(auth.role, agencyId, salesRowsNow);
   if (children) sales.topChildAgencies = children;
 
   const [{ work, arrivals }, credit, approvals] = await Promise.all([

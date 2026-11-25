@@ -199,6 +199,62 @@ test("DASH5 back office is platform-wide but never sees the owner-only operator 
   assert.equal(r.body.credit.agencies.length, 2);
 });
 
+/** The Alpha Hotel rate plan of the seed, for bookings inserted by a test. */
+async function alphaPlan() {
+  return (await pool.query(`SELECT rp.id FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id
+                              JOIN hotels h ON h.id = r.hotel_id WHERE h.name = 'Alpha Hotel' LIMIT 1`)).rows[0].id as string;
+}
+const extraBooking = (o: { no: string; agency: string; plan: string; total: string; currency: string; status: string }) =>
+  pool.query(`INSERT INTO bookings(booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name)
+               VALUES ($1,$2,(SELECT id FROM hotels WHERE name = 'Alpha Hotel'),$3,$4,$5,1,$6,$7,$8,'','')`,
+    [o.no, o.agency, o.plan, TODAY, day(2), o.total, o.currency, o.status]);
+
+test("DASH7 cancelled and rejected bookings never count, and every drill-down link reproduces its count", { skip }, async () => {
+  const w = await seed();
+  const plan = await alphaPlan();
+  for (const [no, status, total, currency] of [["DASH-X1", "cancelled", "999.00", "EUR"], ["DASH-X2", "rejected", "777.00", "USD"]] as const)
+    await extraBooking({ no, agency: w.subA, plan, total, currency, status });
+
+  const r = await summary(w.tokens.admin!);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.sales.current.bookings, 4, "a cancelled or rejected booking is not a sale");
+  assert.deepEqual(r.body.sales.current.currencies.map((c: any) => [c.currency, c.bookings, c.total]),
+    [["EUR", 3, "450.00"], ["USD", 1, "200.00"]]);
+  assert.deepEqual(r.body.sales.topHotels.map((h: any) => [h.name, h.bookings]), [["Alpha Hotel", 3], ["Bravo Hotel", 1]]);
+  assert.deepEqual(r.body.sales.topChildAgencies.map((a: any) => [a.name, a.bookings]).sort(), [["Alpha Sub", 2], ["Bravo Sub", 1]]);
+
+  for (const item of r.body.work.items) {
+    assert.equal(typeof item.filter, "string", item.code);
+    const rep = await request("GET", item.filter, w.tokens.admin!);
+    assert.equal(rep.status, 200, `${item.code}: ${JSON.stringify(rep.body)}`);
+    assert.equal(rep.body.totals.countedBookings, item.count, `${item.code} drill-down opens the counted list`);
+  }
+  const item = (code: string) => r.body.work.items.find((x: any) => x.code === code);
+  assert.ok(!item("pending_approval").filter.includes("from="), "the pending count has no date bound");
+  assert.ok(!item("credit_approval").filter.includes("from="), "the credit count has no date bound");
+  assert.ok(item("payment_due_soon").filter.includes("status=pending,approved,awaiting_credit_approval"),
+    "payment due soon uses the statuses its count uses");
+
+  const sub = await summary(w.tokens.subA!);
+  assert.ok(sub.body.work.items.every((x: any) => x.filter === null), "a sub-agency cannot open the sales report, so no dead link");
+  assert.equal(sub.body.sales.current.bookings, 2, "the sub-agency's own cancelled booking is not a sale");
+});
+
+test("DASH8 per-currency totals use the currency's own minor units (JPY 0, KWD 3)", { skip }, async () => {
+  const w = await seed();
+  const plan = await alphaPlan();
+  await extraBooking({ no: "DASH-J1", agency: w.subA, plan, total: "1000", currency: "JPY", status: "approved" });
+  await extraBooking({ no: "DASH-J2", agency: w.subA, plan, total: "1", currency: "JPY", status: "approved" });
+  await extraBooking({ no: "DASH-K1", agency: w.subA, plan, total: "0.500", currency: "KWD", status: "approved" });
+  await extraBooking({ no: "DASH-K2", agency: w.subA, plan, total: "1.250", currency: "KWD", status: "approved" });
+
+  const r = await summary(w.tokens.admin!);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const by = (code: string) => r.body.sales.current.currencies.find((c: any) => c.currency === code);
+  assert.deepEqual(by("JPY"), { currency: "JPY", bookings: 2, total: "1001" });
+  assert.deepEqual(by("KWD"), { currency: "KWD", bookings: 2, total: "1.750" });
+});
+
 test("DASH6 period guards: bad or missing dates are 400, no session is 401", { skip }, async () => {
   const w = await seed();
   for (const q of ["", `?from=${TODAY}`, `?to=${day(7)}`, `?from=2027-02-30&to=${day(7)}`, `?from=${day(7)}&to=${TODAY}`]) {
