@@ -70,20 +70,20 @@ beforeEach(async () => {
   otherDmcBooking = await booking(subB1, "PANEL-OTHER");
 });
 
-test("S1-191a: the panel answers on a record the user may see, with the open screen and record context", { skip }, async () => {
+test("S1-191a the panel answers on a record the user may see, with the open screen and record context", { skip }, async () => {
   const r = await req(a1, { question: "Bu rezervasyonun durumu nedir?", screen: "bookings.detail", recordId: ownBooking });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.recordId, ownBooking, "the answer is scoped to the open record");
   assert.equal(r.body.screen, "bookings.detail", "the answer echoes the screen that opened the panel");
 });
 
-test("S1-191b: an unknown screen name is refused, not silently passed to the model", { skip }, async () => {
+test("S1-191b an unknown screen name is refused, not silently passed to the model", { skip }, async () => {
   const r = await req(a1, { question: "Durum?", screen: "no.such.screen", recordId: ownBooking });
   assert.equal(r.status, 400, JSON.stringify(r.body));
   assert.equal(r.body.error, "INVALID_CONTEXT");
 });
 
-test("S1-192a: the same 404 for a record of another sub-agency, another DMC and a missing id", { skip }, async () => {
+test("S1-192a the same 404 for a record of another sub-agency, another DMC and a missing id", { skip }, async () => {
   const own = await req(a1, { question: "Durum?", screen: "bookings.detail", recordId: ownBooking });
   assert.equal(own.status, 200, "control: the user's own record answers");
   const foreign = await req(a1, { question: "Durum?", screen: "bookings.detail", recordId: siblingBooking });
@@ -95,7 +95,7 @@ test("S1-192a: the same 404 for a record of another sub-agency, another DMC and 
   assert.deepEqual(otherDmc.body, missing.body);
 });
 
-test("S1-193a: a record change asked from the panel never applies before an approval", { skip }, async () => {
+test("S1-193a a record change asked from the panel never applies before an approval", { skip }, async () => {
   const before = (await db.query("SELECT status FROM bookings WHERE id=$1", [ownBooking])).rows[0].status;
   const r = await req(a1, {
     question: "Rezervasyonu iptal et",
@@ -112,7 +112,7 @@ test("S1-193a: a record change asked from the panel never applies before an appr
   assert.equal(queued, 1);
 });
 
-test("S1-192b: an approval raised by another tenant cannot act on this tenant's booking", { skip }, async () => {
+test("S1-192b an approval raised by another tenant cannot act on this tenant's booking", { skip }, async () => {
   const operator = randomUUID();
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','system_admin',null)",
     [operator, operator + "@panel.local"]);
