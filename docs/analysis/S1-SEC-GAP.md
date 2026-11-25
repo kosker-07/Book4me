@@ -121,8 +121,10 @@ visible to any gate that greps for spec IDs.
    dated restore artifact in the repo?
 2. S1-002: does "same observable behaviour" extend to response timing? Today the sweep only asserts
    status and body. Timing equality is much harder and probably not intended.
-3. S1-120: the spec says retention per data category and country, but names no durations. Someone has to
-   set the matrix before the code can be tested.
+3. ~~S1-120: the spec says retention per data category and country, but names no durations.~~ **Answered
+   25 Nov 2026:** default 48 months (1461 days) after check-out, then irreversible anonymisation; a
+   country rule may override; ledger and proforma rows are untouched (owner decision, §2.1 here and
+   spec §S1.12 via PR #797). Still open: the *per-category* matrix beyond the guest identity default.
 
 ## 7. Evidence method
 
