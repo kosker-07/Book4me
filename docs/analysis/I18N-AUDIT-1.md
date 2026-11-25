@@ -187,9 +187,10 @@ message, and fall back to `err.generic` for unknown codes.
 `navLabel(id, fallback)` (`web/app.js:664`) does `const key = "nav." + id;`.
 Callers already pass a qualified key:
 
-- `web/app.js:690` → `navLabel(labelKey, label)` where `labelKey = "department." + id`
-  (`:689`), so the lookup becomes `nav.department.<id>`
-- `web/app.js:695` → `navLabel("department." + id, label)`, same double prefix
+- `web/app.js:689` → `navLabel(labelKey, label)` where `labelKey = "department." + id`
+  (`:688`), so the lookup becomes `nav.department.<id>`
+- `web/app.js:694` → `navLabel("department." + id, label)` in the `<summary>`, same
+  double prefix
 
 Neither exists in the dictionary, so the fallback (the hard-coded Turkish label from
 `navigation()`) is painted in all four languages. Group titles are worse: there is
