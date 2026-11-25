@@ -45,9 +45,11 @@ Ajan adları düz yazılır: ATLAS, 4DESK.
 
 ## 4. Limit üstü talebi onaylama
 
-1. Onay **DMC'nin** işidir: `POST /api/bookings/:id/credit/approve|reject`
-   (`server/app.ts:930-970`), durum `awaiting_credit_approval → pending`, not "Credit approved by DMC"
-   (`:966`), audit `booking.credit_*`.
+1. Onay **DMC'nin** işidir: `POST /api/dmc/credit-approvals/:id/approve` (`server/app.ts:942`) ve
+   `.../reject` (`:976`), ikisi de `roles("master_agency")` + `requireAgency`; operatör oturumu 403 alır.
+   Onayda durum `awaiting_credit_approval → pending`, not "Credit approved by DMC" (`:966`), audit
+   `booking.credit_approved` (`:968`); rette durum `→ rejected`, not "Credit rejected by DMC" (`:982`),
+   audit `booking.rejected` (`booking-transition.ts:41`).
 2. Operatörün kaldıracı onay düğmesi değil, **limitin kendisidir** (§3.2). Tekrarlayan limit üstü talepler
    limitin yanlış kurulduğunu gösterir; onaylamak yerine limiti düzeltin.
 3. Operatör görünümü: Rezervasyonlar listesinde `awaiting_credit_approval` satırları yaşlarıyla görünür.
@@ -148,8 +150,8 @@ Ajan adları düz yazılır: ATLAS, 4DESK.
 | Operatör menüsü departmanlı | `web/app.js` nav yapısı | `tests/e2e/department-menu.e2e.mjs` |
 | Acente açma / askıya alma | `server/admin-routes.ts:738,819,842` | `tests/server/agency-hierarchy.integration.test.ts` + `dmc-admin-gate.integration.test.ts` |
 | DMC panel kapısı | `server/http.ts:104-142` | `tests/server/dmc-gates.integration.test.ts` |
-| Kredi zinciri, durum kümesi | `server/app.ts:764,847`, `030_credit_limit_approval.sql:9` | `tests/server/dmc-credit.integration.test.ts` |
-| Limit üstü onay DMC'de | `server/app.ts:930-970` | aynı dosya |
+| Kredi zinciri, durum kümesi | `server/app.ts:759-765,846-847`, `030_credit_limit_approval.sql:9` | `tests/server/dmc-credit.integration.test.ts` |
+| Limit üstü onay DMC'de | `server/app.ts:942,976` | aynı dosya |
 | Stop-sale = rate_plan.active | `server/admin-routes.ts:319` | yok (elle) |
 | Allotment 400/reserved/1000 | `server/admin-routes.ts:465-533` | yok (elle) |
 | Audit kapsamı SQL'e gömülü | `server/audit-read-routes.ts:21-22,31` | `tests/server/f6-audit.integration.test.ts` |
@@ -175,8 +177,9 @@ Operator pilot guide, same 13 topics. Base `d7d9b233`.
 4. **Credit line (S1.7).** Three layers: platform → DMC → sub-agency. The DMC limit lives on the agency row
    (`credit_limit_eur`, `PATCH /api/admin/agencies/:id`). The sub-agency limit is the **DMC's** to set
    (`PATCH /api/dmc/subagencies/:id`, `dmc-routes.ts:63,84`) — the operator does not edit it there.
-5. **Approve an over-limit request.** The approval is the DMC's (`app.ts:930-970`). The operator's lever is the
-   credit ceiling, not the approve button. Repeated requests mean a wrong limit.
+5. **Approve an over-limit request.** The approval is the DMC's: `POST /api/dmc/credit-approvals/:id/approve`
+   (`app.ts:942`) and `/reject` (`:976`), both `master_agency`-only, so an operator session gets 403. The
+   operator's lever is the credit ceiling, not the approve button. Repeated requests mean a wrong limit.
 6. **Stop-sale.** No stop-sale table: `rate_plans.active = false` (`admin-routes.ts:319`). A missing hotel in
    search is usually a **passive currency**: the join needs `currencies.active` (`app.ts:275`).
 7. **Allotment.** `admin-routes.ts:465-533`: max 400 days per save (`DATE_RANGE_TOO_LONG`), never below `reserved`
