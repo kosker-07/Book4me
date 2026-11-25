@@ -4,7 +4,8 @@ Task: #583 (labels `task:serhat`, lane SERHAT = docs only).
 Spec: `docs/BED4BOOK_Sartname_Ek_S4_Entegrasyon.md` (§S4.1 general principles, S4.2 supplier
 inbound adapter, S4.3 outbound API, S4.5 hotel mapping, S4.6 query log, S4.7 speed/cache/reporting,
 §S4.14 Hotelbeds TEST connection + its acceptance list).
-Base checked: `claude/clever-thompson-awnwcc` @ `4eb3809` (2026-11-25).
+Base checked: `claude/clever-thompson-awnwcc` @ `d7d9b233` (2026-11-25; first pass was `4eb3809`; the only
+`server/`/`web/` changes in between are `4scout.ts`, `crm-routes.ts`, `crm/pipeline.ts`, none cited here).
 Scope of this document: **nothing is changed in `server/` or `web/`**. Every status below is
 derived from files on that base plus the open PRs listed in §3.
 
@@ -46,7 +47,7 @@ covers the real spec set (`S4-001..S4-024`, `S4-026..S4-029`, `S4-048`) so nothi
 | S4-015 | Crisis flow: freeze pulls offers from sale, lists affected bookings, writes audit | `PR #503` | Same PR. | merge #503 |
 | S4-016 | Customer-side mapping checked and mis-mappings reported | `PR #506` | `test(map3): red specs` — specs only, no implementation yet. | merge #506, then impl |
 | S4-017 | Every query logged without personal data; look-to-book and lost-demand consistent | `PARTIAL` | Logging done on base: `server/migrations/093_query_log.sql`, `server/query-log.ts`, `tests/server/query-log.test.ts` S4-017-1..5 (row per search, zero-result flag, no personal data, `booked_booking_id`, insert failure tolerated); operator screen from PR #344 (merged). **Gap:** the look-to-book / lost-demand *report* is #346. | merge #346 |
-| S4-018 | Analytics add-on gated: off ⇒ no report, on ⇒ own data only | `PR #346` | LOG1b: `094_query_analytics.sql`, `agencies.query_analytics_addon`, per-day summary. | merge #346 |
+| S4-018 | Analytics add-on gated: off ⇒ no report, on ⇒ own data only | `PR #346` | LOG1b: `097_query_analytics.sql` (the branch carried 094 before its last renumber), `agencies.query_analytics_addon`, per-day summary. | merge #346 |
 | S4-019 | Slow supplier does not delay own results; skipped and event recorded | `DONE` | `tests/server/hotelbeds-search.integration.test.ts:284` (S4-016-3: 3 s skip, own results untouched, S4-019 event) and `:261` (parallel). Event name `supplier.hotelbeds.search_timeout` in `server/suppliers/hotelbeds/search.ts`. Call-log row wiring is #339 (S4-010b). | — |
 | S4-020 | Supplier report: latency, timeout/error rate, lost searches; threshold alert | `PR #339` | PERF1: `090_supplier_call_log.sql`, `server/suppliers/call-log.ts`, `tests/server/supplier-call-log.integration.test.ts` (S4-020-1/1b/2), M91 mutant. | merge #339 |
 | S4-021 | Cache holds best price only for analysis-selected hotel-dates; others live | `PR #624` | CACHE2: `server/suppliers/search-cache.ts`, `tests/server/cache-selection.integration.test.ts` (selection driven by `query_log` + bookings). No cache module on base. | merge #624 |
