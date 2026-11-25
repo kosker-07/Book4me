@@ -3,6 +3,7 @@
 **Durum:** BAĞLAYICI ŞARTNAME EKİ — Claude tarafından kabul edilmiştir; uygulama ancak bu ek birleştirildikten ve Phase 1 F1/F2 tamamlandıktan sonra başlar.  
 **Kaynak:** Issue #60, [CLAUDE][TECH LEAD] “OWNER DECISIONS — AI service, FINAL”, 15.11.2026 04:47 TRT (04:42 kararının yerine geçer).  
 **Kapsam:** A1–A4; mevcut dört ana şartnameyi değiştirmez. **R1 değişiklik listesine kayıt:** S2 — AI Hizmeti ve Model Router, docs/BED4BOOK_Sartname_Ek_S2_AI_Hizmeti.md (A1–A4), Phase 1 F1/F2 sonrası uygulama.  
+**Ek A5–A9 (TASLAK, 25.11.2026):** Ürün sahibinin 25 Kasım 2026 yönlendirmesiyle eklenmiştir; ürün sahibi onayı ve merge öncesinde bağlayıcı değildir ve uygulanmaz. Onaylandığında Genel ilke 5 ile A3'teki "bütün yazma işlemleri onay kuyruğundan geçer" kuralını A5'te tanımlanan **politika onayı** ile genişletir; başka hiçbir kuralı gevşetmez.  
 **Uygulama ön koşulu:** Bu ek merge edilecek; Phase 1 F1/F2 tamamlanacak; ardından bağımsız, küçük uygulama PR'ları açılacak.
 
 ## Bağlayıcı genel ilkeler
@@ -81,6 +82,132 @@
 - **S2-A4-AC05:** Her eskalasyon A2 ledger ve kota kurallarına, A3 tenant/redaksiyon/onay kurallarına uyar.
 
 **Test kimlikleri:** `S2-A4-T01` ucuzdan pahalıya sıralama; `S2-A4-T02` hata/timeout eskalasyonu; `S2-A4-T03` validation/quality eskalasyonu; `S2-A4-T04` DMC maksimum kademe sınırı; `S2-A4-T05` guest-personal veri sınıfı sağlayıcı reddi; `S2-A4-T06` fail-closed queue + alert; `S2-A4-T07` görev bazlı yüksek başlangıç kademesi; `S2-A4-T08` provider etkinleştirme/sıralama ve ücretsiz/BYOK reddi; `S2-A4-T09` eskalasyon ledger/approval entegrasyonu; `S2-A4-M01` maksimum kademe kontrolünü kaldırma mutasyonu **YAKALANDI**; `S2-A4-M02` veri sınıfı kontrolünü kaldırma mutasyonu **YAKALANDI**.
+
+## A5 — Bölüm agent'ları, özerklik seviyeleri ve aksiyon kataloğu
+
+**Amaç:** BED4BOOK, bölüm agent'larının kendi bölümünde işlem yapabilmesini bir **hizmet olarak sunar**. Agent'ın ne kadar serbest çalışacağına platform sahibi değil, hizmeti kullanan kiracı (operatör yöneticisi veya DMC yöneticisi) karar verir.
+
+**Gereksinimler**
+- Her kiracı için, **agent × aksiyon türü** bazında üç özerklik seviyesi saklanır: **KAPALI** (agent bu aksiyonu önermez), **ÖNERİ** (agent hazırlar, yetkili kullanıcı onaylar; bugünkü davranış) ve **OTOMATİK** (agent hazırlar, kiracının önceden verdiği politika onayıyla uygulanır). Varsayılan her yerde **ÖNERİ**'dir.
+- Operatör yöneticisi operatör agent'larının seviyesini belirler. DMC yöneticisi kendi agent'larının seviyesini, operatörün o DMC için tanımladığı **tavan** içinde belirler (A1 kota/kademe ile aynı yetki şekli; S1-172, S1-173). Tavanın üstü seçilemez.
+- Agent yalnızca kendi bölümünün rolüyle ve yetki motoru üzerinden hareket eder (S1-011, S1-170, S1-171): ürün agent'ı otel, oda, fiyat planı, SPO, stop-sale, aksiyon/promosyon, kontenjan ve release işlemlerini; finans agent'ı finans işlemlerini yapar. Bölümler arası ve kiracılar arası işlem yoktur; kapalı modülün agent'ı çalışmaz (S1-190).
+- **Mimari değişmez:** agent veritabanına doğrudan yazmaz. Her aksiyon mevcut onay kuyruğuna bir kayıt olarak düşer ve deterministik servis tarafından uygulanır. OTOMATİK seviyede kayıt, kiracının ayarından doğan **politika onayı** ile onaylanır; kayıtta politikayı kimin, ne zaman açtığı görünür.
+- Aksiyonlar dört risk sınıfına ayrılır ve her aksiyon türü tek bir sınıfa aittir:
+  - **K1 — Satışı kısıtlayan:** stop-sale koyma, kontenjan azaltma, release gününü artırma.
+  - **K2 — Satışı açan:** stop-sale kaldırma, kontenjan artırma, release gününü azaltma.
+  - **K3 — Fiyatı etkileyen:** SPO, aksiyon/promosyon, erken rezervasyon, fiyat planı değişikliği.
+  - **K4 — Para çıkışı veya zarar:** ceza affı, iade, zarar doğuran manuel fiyat düzeltmesi, kredi limiti değişikliği.
+- K1, K2 ve K3 OTOMATİK'e alınabilir. **K4 hiçbir ayarda OTOMATİK olamaz**; S1-174 aynen geçerlidir (zarar doğuran işlem işletme sahibine gider).
+- OTOMATİK seviyedeki her aksiyon türü için kiracı **sınır** tanımlar; sınır dışındaki aksiyon ÖNERİ'ye düşer. Asgari sınır alanları: K3 için en büyük fiyat değişimi yüzdesi, K2 için aksiyon başına en çok oda, tarih penceresi (yalnız geçerli kontrat dönemi içinde), günlük aksiyon sayısı. Sınır tanımlanmamış aksiyon türü OTOMATİK'e alınamaz.
+- Her OTOMATİK aksiyon: audit kaydı ("agent X, kullanıcı Y'nin açtığı politika ile, kaynak Z"), sorumlu kullanıcıya bildirim, **geri alma** ve günlük özet üretir. Geri alma önceki durumu yeniden kurar; arada yapılmış rezervasyonlar bozulmaz ve geri alma kaydında listelenir.
+- Her kiracıda **acil durdurma** bulunur: tek işlemle o kiracının bütün agent'ları ÖNERİ'ye döner; operatör bunu herhangi bir DMC için de yapabilir.
+- AI kapalı, kota dolu veya sağlayıcı hatalıysa OTOMATİK aksiyon uygulanmaz, iş kuyrukta bekler (Genel ilke 6, A2, A4).
+
+**Kabul kriterleri**
+- **S2-A5-AC01:** Seviye agent × aksiyon türü bazında saklanır, varsayılan ÖNERİ'dir; DMC yöneticisi operatör tavanını aşamaz; değişiklikler audit edilir.
+- **S2-A5-AC02:** Agent kendi bölümü ve kendi kiracısı dışında aksiyon öneremez ve uygulayamaz.
+- **S2-A5-AC03:** OTOMATİK aksiyon onay kuyruğundan politika onayıyla geçer; agent için doğrudan yazma yolu yoktur.
+- **S2-A5-AC04:** K4 aksiyonları her ayarda yetkili insan onayı ister; sınır dışı veya sınırı tanımsız aksiyon ÖNERİ'ye düşer.
+- **S2-A5-AC05:** Her OTOMATİK aksiyon audit, bildirim ve geri alma üretir; acil durdurma sonrası hiçbir aksiyon otomatik uygulanmaz.
+
+**Test kimlikleri:** `S2-A5-T01` varsayılan ÖNERİ ve seviye kaydı; `S2-A5-T02` DMC tavan aşımı reddi; `S2-A5-T03` bölüm dışı aksiyon reddi; `S2-A5-T04` çapraz kiracı reddi; `S2-A5-T05` OTOMATİK aksiyon politika onayıyla kuyruktan geçer; `S2-A5-T06` K4 her ayarda insan onayı; `S2-A5-T07` sınır aşımı ÖNERİ'ye düşer; `S2-A5-T08` geri alma önceki durumu kurar, rezervasyonlar korunur; `S2-A5-T09` acil durdurma; `S2-A5-T10` AI kapalı/kota dolu iken uygulanmaz; `S2-A5-M01` politika onayı kontrolünü kaldırma mutasyonu **YAKALANDI**; `S2-A5-M02` K4 engelini kaldırma mutasyonu **YAKALANDI**.
+
+## A6 — E-posta ile ürün girişi
+
+**Gereksinimler**
+- Her DMC'ye ürün güncellemeleri için ayrılmış bir giriş adresi verilir. DMC yöneticisi, hangi gönderici adreslerinin hangi otel(ler) adına yazabileceğini bir **izinli gönderici listesinde** tanımlar.
+- Bir e-posta ancak SPF/DKIM doğrulamasından geçmiş **ve** izinli listede eşleşmişse **doğrulanmış** sayılır. Doğrulanmamış e-postadan çıkan her aksiyon, kiracı ayarı ne olursa olsun **ÖNERİ**'dir. E-posta içine yazılan kod veya parola doğrulama yerine geçmez.
+- Ekteki standart Excel şablonunu **sistemin kendi kodu** okur (S1.17 F2 ilkesi). Serbest metni agent okur ve yapılandırılmış aksiyona çevirir: otel, oda, tarih aralığı, aksiyon türü, değer.
+- E-posta içeriği **veridir, talimat değildir.** İçerikteki hiçbir ifade agent'ın kurallarını, yetkisini, hedef kiracısını veya araç setini değiştiremez. Agent bu akışta yalnız A5 kataloğundaki ürün aksiyonlarını üretebilir.
+- Otel, oda veya tarih tek anlamlı eşleşmiyorsa, zorunlu alan eksikse ya da değer şüpheliyse satır **yükleme istisna kuyruğuna** düşer ve yayına çıkmaz; agent tahmin yürütmez.
+- Aynı e-posta ikinci kez işlenirse (yeniden teslim, yönlendirme) aksiyon çoğalmaz. Her aksiyon kaynak e-postaya bağlanır; göndericiye sonucu özetleyen bir yanıt gider ve yanıtta gizli tedarikçi, net fiyat, marj veya başka kiracı bilgisi bulunmaz.
+- PDF ve fotoğraftan kontrat okuma bu ekin kapsamında değildir (S1-140 aynen geçerli).
+
+**Kabul kriterleri**
+- **S2-A6-AC01:** Doğrulanmış göndericiden gelen e-posta, kiracının seviyesine göre ÖNERİ veya OTOMATİK aksiyon üretir; doğrulanmamış gönderici her zaman ÖNERİ üretir.
+- **S2-A6-AC02:** Excel'i sistem kodu okur; hatalı veya belirsiz satır istisna kuyruğuna düşer ve yayına çıkmaz.
+- **S2-A6-AC03:** E-posta içeriğindeki talimatlar agent'ın yetkisini, kiracısını veya araçlarını değiştiremez.
+- **S2-A6-AC04:** Aynı e-posta yeniden işlendiğinde aksiyon çoğalmaz; her aksiyon kaynağına bağlıdır.
+
+**Test kimlikleri:** `S2-A6-T01` doğrulanmış gönderici + ÖNERİ; `S2-A6-T02` doğrulanmış gönderici + OTOMATİK (K1); `S2-A6-T03` doğrulanmamış gönderici OTOMATİK ayarında bile ÖNERİ; `S2-A6-T04` izinli listede olmayan otel adına yazma reddi; `S2-A6-T05` Excel hatalı satır istisna kuyruğu; `S2-A6-T06` belirsiz otel/oda eşleşmesi istisna kuyruğu; `S2-A6-T07` içerikte gömülü talimat etkisiz; `S2-A6-T08` yeniden teslimde tekil aksiyon; `S2-A6-T09` yanıt e-postasında gizli bilgi yok; `S2-A6-M01` gönderici doğrulamasını kaldırma mutasyonu **YAKALANDI**.
+
+## A7 — İnsan hatası denetimleri
+
+**Gereksinimler**
+- Bölüm agent'ı, kendi bölümünde **insanların girdiği** kayıtları da denetler ve bulgu üretir. Bulgu bir uyarıdır: ne bulundu, hangi kayıtlarda, neden şüpheli ve önerilen düzeltme.
+- Önerilen düzeltme A5 kurallarına tabidir: ait olduğu risk sınıfı ve kiracının seviyesi neyse o uygulanır. Bulgu kendi başına veri değiştirmez.
+- Denetimler deterministik kurallarla çalışır; agent açıklamayı ve düzeltme önerisini yazar. Eşikler kiracı bazında ayarlanabilir, varsayılanlar platform katmanından gelir (A9).
+- İlk denetim seti (ürün bölümü):
+  1. Fiyat, önceki sezonun aynı dönemine veya komşu tarihlere göre eşiğin üzerinde sapıyor.
+  2. Aynı oda ve tarihte çakışan veya çelişen stop-sale, SPO ya da aksiyon var.
+  3. Kontenjan, satılmış oda sayısının altında.
+  4. Çocuk politikası veya yaş bandı eksik ya da bantlar çakışıyor.
+  5. Fiyat planının para birimi sözleşmenin para birimiyle uyuşmuyor.
+  6. Fiyat, SPO veya kontenjan tarihleri kontrat geçerlilik döneminin dışında.
+  7. Release günü mantıksız (kalan günden büyük ya da aynı dönemin diğer kayıtlarından çok farklı).
+  8. Fiyat boş, sıfır veya zincir sonunda negatif marj doğuruyor.
+  9. Aynı oda ve dönem için mükerrer fiyat planı var.
+  10. İptal koşulu veya pansiyon bilgisi eksik ya da aynı tesisin diğer kayıtlarıyla tutarsız.
+- Bulgular kiracı ve rol kapsamındadır; kullanıcı bulguyu "hata değil" diye kapatabilir ve bu geri bildirim kiracı katmanına işlenir (A9).
+
+**Kabul kriterleri**
+- **S2-A7-AC01:** On denetimin her biri, koşul sağlandığında bulgu üretir; koşul yokken üretmez.
+- **S2-A7-AC02:** Bulgu veri değiştirmez; düzeltme A5 seviyesine ve risk sınıfına göre ilerler.
+- **S2-A7-AC03:** Bulgular kiracı ve rol kapsamı dışına çıkmaz; kapatma geri bildirimi kaydedilir.
+
+**Test kimlikleri:** `S2-A7-T01`–`S2-A7-T10` her denetim için pozitif ve negatif örnek; `S2-A7-T11` bulgu veri değiştirmez; `S2-A7-T12` düzeltme önerisi A5 seviyesine uyar; `S2-A7-T13` çapraz kiracı bulgu görünmez; `S2-A7-T14` "hata değil" geri bildirimi kaydı; `S2-A7-M01` kontenjan < satılmış oda denetimini kaldırma mutasyonu **YAKALANDI**.
+
+## A8 — Kazanılmış özerklik
+
+**Gereksinimler**
+- Sistem her kiracı için, agent × aksiyon türü bazında gerçek kullanımdan bir **karne** tutar: değiştirilmeden onaylanan, düzeltilerek onaylanan, reddedilen ve geri alınan aksiyon sayıları.
+- Bir aksiyon türü eşiği geçtiğinde sistem kiracı yöneticisine o türü OTOMATİK'e alma **önerisi** sunar. Önerilen eşik: son 90 gün içindeki son 50 karara bağlanmış öneride en az **%98 değiştirilmeden onay** ve **sıfır geri alma**.
+- Seviye değişikliğini sistem kendiliğinden yapmaz; kiracı yöneticisi onaylar ve A5 sınırlarını tanımlar. Operatör tavanı geçerlidir.
+- OTOMATİK'teki bir aksiyon türünde doğruluk kayan pencerede **%95'in altına** düşerse veya bir OTOMATİK aksiyon geri alınırsa, o tür kendiliğinden **ÖNERİ**'ye döner ve yöneticiye bildirilir. Yeniden OTOMATİK'e geçiş için eşik baştan sağlanmalıdır.
+- Karne ve geçmişi kiracı yöneticisine görünür; operatör bütün DMC'lerin karnesini görür. Karne yeni DMC'de sıfırdan başlar (A9).
+
+**Kabul kriterleri**
+- **S2-A8-AC01:** Karne dört sonucu aksiyon türü bazında doğru sayar.
+- **S2-A8-AC02:** Eşik sağlanınca yalnız öneri oluşur; yönetici onayı olmadan seviye değişmez.
+- **S2-A8-AC03:** Doğruluk düşüşü veya geri alma, aksiyon türünü ÖNERİ'ye döndürür ve bildirim üretir.
+
+**Test kimlikleri:** `S2-A8-T01` karne sayımı; `S2-A8-T02` eşik altında öneri yok; `S2-A8-T03` eşikte öneri var, seviye değişmez; `S2-A8-T04` yönetici onayıyla OTOMATİK; `S2-A8-T05` geri alma sonrası ÖNERİ'ye dönüş; `S2-A8-T06` doğruluk düşüşünde ÖNERİ'ye dönüş; `S2-A8-T07` karne kiracı izolasyonu; `S2-A8-M01` otomatik seviye yükseltmeyi mümkün kılan mutasyon **YAKALANDI**.
+
+## A9 — Öğrenme katmanları ve yeni DMC başlangıcı
+
+**Gereksinimler**
+- "Eğitim", mevcut agent runtime'ının bilgi bankası ve geri bildirim kaydıdır; model yeniden eğitimi (fine-tuning) kapsam dışıdır.
+- **Kiracı katmanı:** o kiracının kendi düzeltmeleri, e-posta ve Excel alışkanlıkları, otele özel kuralları ve denetim eşikleri. Kiracının dışına çıkmaz.
+- **Platform katmanı (ortak kılavuz):** yalnız genelleştirilmiş kalıplar: gönderici türüne göre e-posta ve Excel düzenleri, alan eşleştirmeleri, doğrulama kuralları, A7 denetimleri ve varsayılan eşikleri, TR/EN/AR/RU tipik talep ifadeleri.
+- **Kesin sınır:** bir kiracının fiyatı, kontenjanı, müşterisi, misafiri, tedarikçi kimliği, kontrat metni veya adı platform katmanına ya da başka bir kiracıya geçemez (S1-001..003, S1-070, S1-176; Genel ilke 5).
+- Bir kalıbın kiracı katmanından platform katmanına alınması **operatör işlemidir**: sistem kalıbı kiracı verisinden arındırır, arındırma denetimi kiracıya ait tanımlayıcı bulursa işlemi reddeder, operatör son hali görüp onaylar ve işlem audit edilir.
+- Yeni açılan DMC platform katmanıyla başlar; kiracı katmanı ve karnesi boştur. Özerklik seviyeleri varsayılan ÖNERİ'dir.
+- İyileşme ölçülür: her yeni DMC için ilk 30 gündeki istisna kuyruğu oranı, düzeltilerek onaylanan öneri oranı ve ilk OTOMATİK önerisine kadar geçen süre önceki DMC'lerle karşılaştırılır; rapor yalnız operatöre görünür.
+
+**Kabul kriterleri**
+- **S2-A9-AC01:** Kiracı katmanı başka kiracıdan okunamaz; agent yanıtları başka kiracının verisini içermez.
+- **S2-A9-AC02:** Platform katmanına alınan kalıpta kiracıya ait tanımlayıcı bulunmaz; bulunursa işlem reddedilir; operatör onayı ve audit zorunludur.
+- **S2-A9-AC03:** Yeni DMC platform katmanını kullanır; karnesi ve kiracı katmanı boş başlar.
+
+**Test kimlikleri:** `S2-A9-T01` kiracı katmanı izolasyonu; `S2-A9-T02` arındırma denetimi fiyat/isim/tedarikçi içeren kalıbı reddeder; `S2-A9-T03` operatör onayı olmadan platform katmanına yazılamaz; `S2-A9-T04` yeni DMC platform kalıbını kullanır; `S2-A9-T05` yeni DMC karnesi sıfır; `S2-A9-T06` karşılaştırma raporu yalnız operatöre; `S2-A9-M01` arındırma denetimini kaldırma mutasyonu **YAKALANDI**.
+
+## A5–A9 için ürün sahibi onayı bekleyen değerler ve yapım sırası
+
+**Onay bekleyen değerler** (onaylanana kadar öneridir):
+1. Karne eşiği: son 90 günde son 50 öneri, en az %98 değiştirilmeden onay, sıfır geri alma (A8).
+2. Geri düşme eşiği: %95 (A8).
+3. Varsayılan sınırlar: K3 için en çok %15 fiyat değişimi; K2 için aksiyon başına en çok 20 oda; günlük en çok 50 aksiyon (A5). Kiracı bu değerleri operatör tavanı içinde değiştirir.
+4. Geri alma penceresi: 24 saat (A5).
+5. Operatörün DMC'ye tanıyabileceği en yüksek tavan: K1, K2 ve K3 OTOMATİK (A5).
+
+**Yapım sırası** (her dilim ayrı, küçük PR; bir önceki dilim canlı kullanımda ölçülmeden sonraki açılmaz):
+1. A5 ayarları, aksiyon kataloğu, politika onayı ve acil durdurma; bütün seviyeler ÖNERİ.
+2. A6 e-posta girişi, yalnız ÖNERİ.
+3. A8 karne (ölçüm başlar).
+4. A5 OTOMATİK, yalnız K1.
+5. A7 insan hatası denetimleri.
+6. A9 katmanlar ve platform kılavuzu.
+7. A5 OTOMATİK, K2 ve K3.
 
 ## Uygulama sırası ve değişiklik kontrolü
 
