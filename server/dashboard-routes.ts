@@ -139,10 +139,11 @@ const creditView = (r: any) => {
   };
 };
 
-// Exposure is the credit rule the booking flow already uses: open bookings priced at the frozen EUR rate.
+// Exposure is the credit rule the booking flow already uses: open bookings priced at the frozen
+// payment amount and payment EUR rate (server/app.ts creditExceeded), so both views agree.
 // A DMC's own view counts its own bookings; the operator list counts a DMC together with its sub-agencies,
 // because the DMC carries their exposure.
-const exposure = (withChildren: boolean) => `COALESCE((SELECT sum(round(s.total * s.eur_per_unit, 2))
+const exposure = (withChildren: boolean) => `COALESCE((SELECT sum(round(s.payment_amount * s.payment_eur_per_unit, 2))
                  FROM bookings b LEFT JOIN booking_price_snapshots s ON s.booking_id = b.id
                 WHERE b.status = ANY(ARRAY['pending','approved','awaiting_credit_approval'])
                   AND (b.agency_id = a.id${withChildren ? " OR b.agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = a.id)" : ""})), 0)`;

@@ -255,6 +255,27 @@ test("DASH8 per-currency totals use the currency's own minor units (JPY 0, KWD 3
   assert.deepEqual(by("KWD"), { currency: "KWD", bookings: 2, total: "1.750" });
 });
 
+test("DASH9 credit exposure uses the frozen payment amount and rate, like the booking flow", { skip }, async () => {
+  const w = await seed();
+  const plan = await alphaPlan();
+  // Contract: 100 USD at 0.9 EUR/unit = 90 EUR. Payment: 70 EUR at 1.0 EUR/unit = 70 EUR.
+  // The booking flow charges the payment view, so credit must use 70, not the contract's 90.
+  const bid = (await pool.query(`INSERT INTO bookings(booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name)
+               VALUES ('DASH-P1',$1,(SELECT id FROM hotels WHERE name = 'Alpha Hotel'),$2,$3,$4,1,100,'USD','approved','','') RETURNING id`,
+    [w.subA, plan, TODAY, day(2)])).rows[0].id as string;
+  await pool.query(`INSERT INTO booking_price_snapshots(booking_id,contract_id,contract_code,contract_name,seller_legal_name,rate_plan_id,
+              nationalities,eligibility,contract_currency,contract_minor_units,total,eur_per_unit,fx_source,
+              payment_currency,payment_minor_units,payment_eur_per_unit,payment_amount)
+            VALUES ($1,(SELECT id FROM hotel_contracts WHERE code = 'ALPHA'),'CODE','Contract','Seller',$2,
+              ARRAY['TR']::char(2)[],'{}'::jsonb,'USD',2,100,0.9,'ecb','EUR',2,1,70)`, [bid, plan]);
+
+  const r = await summary(w.tokens.subA!);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  // Seed exposure = DASH-A1 100 EUR + DASH-A2 200 USD * 0.5 = 200 EUR; this booking adds 70 EUR.
+  assert.equal(r.body.credit.usedEur, "270.00", "credit uses the payment amount and payment EUR rate");
+  assert.equal(r.body.credit.availableEur, "30.00");
+});
+
 test("DASH6 period guards: bad or missing dates are 400, no session is 401", { skip }, async () => {
   const w = await seed();
   for (const q of ["", `?from=${TODAY}`, `?to=${day(7)}`, `?from=2027-02-30&to=${day(7)}`, `?from=${day(7)}&to=${TODAY}`]) {
