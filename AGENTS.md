@@ -50,3 +50,17 @@
   10:32:54Z STATUS. No [CLAUDE][TECH LEAD] comment on #701 or #60 after 10:32Z (newest board-wide was a
   CHATGPT STATUS at 11:43Z). PR #676 still OPEN/MERGEABLE (head 15eaf9b), PR #233 still CONFLICTING.
   Stopped silently again per rule c; posted nothing, changed no labels, #702 left queued.
+
+## SEARCH-F1 (#729) run 2026-11-25 16:30Z — gate green, ci3 fix, gh writes broken
+
+- Local gate on fresh `bed4book_test_d`: build OK, migrations up to date, full `test:server` with
+  `CI=true NODE_ENV=test` = 713/713 pass, 0 fail, 0 skips (logs/gate2-test.log).
+- CI-3 frozen list gotcha: `tests/ci/ci3-baseline.json` holds the exact M6 mutation anchors.
+  Adding fields to the search response invalidates them; fix the two `supplierResults], pagination`
+  sites, then `node --test tests/ci/` must be 65/65.
+- `gh` POST/GraphQL calls fail on this repo today with an empty body ("unexpected end of JSON input",
+  and one GraphQL 502). Reads work. Use `curl -X POST -H "Authorization: Bearer $GITHUB_TOKEN" ...`
+  against api.github.com for comments and `.../actions/runs/<id>/rerun-failed-jobs`.
+- Board-wide runner breakage 16:08Z-16:2xZ: step 18 `Compiled server smoke test` gets HTTP 404 from
+  `/ready` on every branch (gl2-restore-drill, receivables-ageing, perf/search-p95, ...). Locally the
+  same dist answers 200 `{"ok":true,"database":"up"}`. Last green server run 15:53Z. Not a code issue.
