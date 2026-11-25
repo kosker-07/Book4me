@@ -103,12 +103,13 @@ async function hotel(ownerAgencyId: string) {
  * the stay finished, and the money is not what is under test here. guest_survey_consent arrives with the
  * CRM5 migration; slice B reads it to decide whether a guest is asked at all.
  */
-async function stay(o: { buyer: string; hotel: string; ratePlan: string; checkOutOffset: number; status?: string; guestConsent?: boolean }) {
+async function stay(o: { buyer: string; hotel: string; ratePlan: string; checkOutOffset: number; status?: string; guestConsent?: boolean; guestEmail?: string | null }) {
   const b = randomUUID();
   await pool.query(
-    `INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name,adults,children,guest_survey_consent)
-     VALUES ($1,$2,$3,$4,$5,($6::date - 2),$6::date,1,100,'EUR',$7,'Guest','Test',2,0,$8)`,
-    [b, "B-" + b.slice(0, 8), o.buyer, o.hotel, o.ratePlan, day(o.checkOutOffset), o.status ?? "approved", o.guestConsent ?? false]);
+    `INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name,adults,children,guest_survey_consent,guest_email)
+     VALUES ($1,$2,$3,$4,$5,($6::date - 2),$6::date,1,100,'EUR',$7,'Guest','Test',2,0,$8,$9)`,
+    [b, "B-" + b.slice(0, 8), o.buyer, o.hotel, o.ratePlan, day(o.checkOutOffset), o.status ?? "approved", o.guestConsent ?? false,
+     o.guestEmail === undefined ? "guest@example.test" : o.guestEmail]);
   return b;
 }
 
@@ -324,7 +325,7 @@ test("S1-188-04 a seller DMC without verified mail settings gets no mail and pla
   assert.equal(await count("SELECT count(*) n FROM email_outbox"), 0, "no silent fallback to platform mail");
 });
 
-test("S1-188-05 the guest invitation exists only when the booking carries guest consent", { skip }, async () => {
+test("S1-188-05 the guest invitation exists only with consent and is addressed to the booking's guest", { skip }, async () => {
   const w = await world();
   await mailSettings(w.dmcA, "dmca.test");
   const prod = await hotel(w.dmcA);
@@ -332,9 +333,32 @@ test("S1-188-05 the guest invitation exists only when the booking carries guest 
   await surveys.planSurveyInvitations(pool, dayDate(0));
   assert.deepEqual((await invitations(silent)).rows.map((r: any) => r.audience), ["buyer"], "without consent no guest invitation is planned");
 
-  const consented = await stay({ buyer: w.subA, ...prod, checkOutOffset: -1, guestConsent: true });
+  const consented = await stay({ buyer: w.subA, ...prod, checkOutOffset: -1, guestConsent: true, guestEmail: "guest-marta@example.test" });
   await surveys.planSurveyInvitations(pool, dayDate(0));
   const rows = (await invitations(consented)).rows;
   assert.deepEqual(rows.map((r: any) => r.audience).sort(), ["buyer", "guest"], "consent opens the guest audience");
-  assert.equal(rows.find((r: any) => r.audience === "guest").state, "scheduled");
+  const guest = (await pool.query("SELECT state,recipient_email FROM survey_invitations WHERE booking_id=$1 AND audience='guest'", [consented])).rows[0];
+  assert.deepEqual({ state: guest.state, recipient: guest.recipient_email }, { state: "scheduled", recipient: "guest-marta@example.test" },
+    "the guest invitation carries bookings.guest_email, not a null address");
+
+  // Three invitations are due: the silent stay's buyer one, plus this stay's buyer and guest.
+  assert.deepEqual(await surveys.sendDueInvitations(pool, dayDate(0)), { sent: 3, skipped: 0 }, "buyer and guest both leave");
+  const mailed = (await pool.query("SELECT to_address FROM email_outbox ORDER BY to_address")).rows.map((r: any) => r.to_address);
+  assert.ok(mailed.includes("guest-marta@example.test"), "the guest mail goes to the guest, never NO_RECIPIENT");
+  const after = (await pool.query("SELECT state,skip_reason FROM survey_invitations WHERE booking_id=$1 AND audience='guest'", [consented])).rows[0];
+  assert.deepEqual({ state: after.state, skip: after.skip_reason }, { state: "sent", skip: null });
+});
+
+// S1-188-12 — the worker pass: one sweep plans and mails without a separate call. startSurveyWorker runs this
+// same function on its timer, so the tick is not a second code path.
+test("S1-188-12 a worker sweep plans and mails a finished stay in one pass", { skip }, async () => {
+  const w = await world();
+  await mailSettings(w.dmcA, "dmca.test");
+  const prod = await hotel(w.dmcA);
+  const b = await stay({ buyer: w.subA, ...prod, checkOutOffset: -1 });
+
+  assert.deepEqual(await surveys.runSurveySweep(pool, dayDate(0)), { planned: 1, sent: 1 });
+  const rows = (await invitations(b)).rows;
+  assert.deepEqual(rows.map((r: any) => [r.audience, r.state]), [["buyer", "sent"]]);
+  assert.deepEqual(await surveys.runSurveySweep(pool, dayDate(0)), { planned: 0, sent: 0 }, "a second tick changes nothing");
 });

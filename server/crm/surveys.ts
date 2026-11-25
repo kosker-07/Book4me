@@ -25,7 +25,7 @@ async function render(db: Db, audience: string, token: string): Promise<Rendered
   return { subject: String(t.subject), html: `<p>${body}</p>`, text: body };
 }
 
-/** A buyer invitation is addressed to a user of the buyer agency; the guest address is not on base yet. */
+/** A buyer invitation is addressed to a user of the buyer agency. */
 async function buyerRecipient(db: Db, agencyId: string): Promise<string | null> {
   const row = (await db.query(
     "SELECT email FROM users WHERE agency_id = $1 ORDER BY created_at, id LIMIT 1", [agencyId])).rows[0];
@@ -40,7 +40,7 @@ async function buyerRecipient(db: Db, agencyId: string): Promise<string | null> 
 export async function planSurveyInvitations(db: Db, now: Date = new Date()): Promise<{ planned: number; skipped: number }> {
   const today = day(now);
   const bookings = (await db.query(
-    `SELECT id, agency_id, guest_survey_consent, (check_out + 1)::text AS send_on
+    `SELECT id, agency_id, guest_survey_consent, guest_email, (check_out + 1)::text AS send_on
        FROM bookings
       WHERE status = 'approved' AND check_out + 1 <= $1::date
       ORDER BY check_out, id`, [today])).rows;
@@ -48,7 +48,7 @@ export async function planSurveyInvitations(db: Db, now: Date = new Date()): Pro
   for (const b of bookings) {
     const audiences = b.guest_survey_consent ? ["buyer", "guest"] : ["buyer"];
     for (const audience of audiences) {
-      const recipient = audience === "buyer" ? await buyerRecipient(db, b.agency_id) : null;
+      const recipient = audience === "buyer" ? await buyerRecipient(db, b.agency_id) : b.guest_email ?? null;
       const templateId = (await db.query(
         "SELECT id FROM survey_templates WHERE audience = $1 AND active", [audience])).rows[0]?.id ?? null;
       const inserted = (await db.query(
@@ -60,6 +60,25 @@ export async function planSurveyInvitations(db: Db, now: Date = new Date()): Pro
     }
   }
   return { planned, skipped };
+}
+
+/** One worker pass: plan the finished stays, then mail every invitation whose day has come. */
+export async function runSurveySweep(db: Db, now: Date = new Date()): Promise<{ planned: number; sent: number }> {
+  const planned = await planSurveyInvitations(db, now);
+  const mailed = await sendDueInvitations(db, now);
+  return { planned: planned.planned, sent: mailed.sent };
+}
+
+let timer: NodeJS.Timeout | null = null;
+
+/** Runs {@link runSurveySweep} on a timer. `CRM_SURVEY_WORKER=off` keeps the tick out of tests. */
+export function startSurveyWorker(db: Db, intervalMs = 15 * 60_000) {
+  if (timer || process.env.CRM_SURVEY_WORKER === "off") return;
+  const tick = () => {
+    runSurveySweep(db).catch(e => console.error("crm survey worker", e?.message || e));
+  };
+  timer = setInterval(tick, intervalMs);
+  timer.unref();
 }
 
 /**
