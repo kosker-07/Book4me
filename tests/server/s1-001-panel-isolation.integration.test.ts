@@ -46,7 +46,7 @@ const ROWS: Row[] = [
   { panel: "operator", route: "/api/admin/fx-rates", allowed: ["system_admin", "back_office", "master_agency"],
     gate: "server/contract-routes.ts:234 (managers, server/admin-routes.ts:21)",
     crossPanel: ["master_agency"],
-    crossPanelNote: "FEEDBACK #753: the gate admits master_agency to the operator FX read. Task #789 groups this route as operator-only; S1.2 puts FX in operator Finance. Read-only platform reference data, no tenant rows, so not changed here." },
+    crossPanelNote: "Accepted by tech lead, #753 21:00 UTC: the gate admits master_agency to the operator FX read. The read sits in contract-routes.ts for DMC contract loading in non-EUR currencies, reference data with no tenant rows, so the route is not changed here." },
   { panel: "operator", route: "/api/admin/audit", allowed: ["system_admin", "back_office"],
     gate: "server/audit-read-routes.ts:31" },
 
