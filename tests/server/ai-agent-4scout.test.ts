@@ -292,9 +292,9 @@ async function withFetch(fake: typeof fetch, fn: () => Promise<unknown>) {
 // A recording fake DB: every query gets the agent/agency row shape it needs, and run-finishing
 // UPDATEs against ai_runs are captured so no real ai_runs / ai_audit rows are written
 // (ai_audit is append-only, so leaked rows would break the fixture cleanup).
-function fakeScoutDb() {
+function fakeScoutDb(agentModel = "test-model") {
   const finishes: { status: string; error: string | null }[] = [];
-  const agentRow = { enabled: true, model: "test-model", daily_token_budget: 200000 };
+  const agentRow = { enabled: true, model: agentModel, daily_token_budget: 200000 };
   const agencyRow = { type: "master", package_id: "pkg", agent_enabled: true };
   const db = {
     async query(sql: string, params: any[]) {
@@ -329,7 +329,24 @@ test("SC8: with AI_PROVIDER=deepseek and only DEEPSEEK_API_KEY, a 4SCOUT run rea
   assert.equal(calls.length, 1, "exactly one provider call must happen");
   assert.equal(calls[0].url, "https://api.deepseek.com/chat/completions", "the DeepSeek endpoint must be hit");
   assert.equal(calls[0].auth, "Bearer sk-deepseek-test-SECRET", "the DeepSeek key must be used");
-  assert.equal(calls[0].body.model, "test-model", "the agent row's model must be sent");
+  // #567: a model id from another provider family never reaches the wire; the DeepSeek default does.
+  assert.equal(calls[0].body.model, "deepseek-chat", "a foreign agent-row model id is sanitized to the DeepSeek default");
+});
+
+test("SC8b: a DeepSeek-family agent-row model id is sent unchanged", { skip }, async () => {
+  const { runScoutAgent } = await load();
+  const { db } = fakeScoutDb("deepseek-reasoner");
+
+  const calls: ProviderCall[] = [];
+  const result = await withEnv(
+    { AI_PROVIDER: "deepseek", DEEPSEEK_API_KEY: "sk-deepseek-test-SECRET", ANTHROPIC_API_KEY: undefined, AI_MODEL: undefined },
+    () => withFetch(providerFetch(deepseekReply(), calls),
+      () => runScoutAgent(db, dmc, { trigger: "test", prompt: "Weekly search report" })),
+  );
+
+  assert.equal(result.status, "done");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.model, "deepseek-reasoner", "a same-family model id must pass through");
 });
 
 test("SC9: options.apiKey still pins the Anthropic key and options.model still wins (existing behaviour)", { skip }, async () => {
