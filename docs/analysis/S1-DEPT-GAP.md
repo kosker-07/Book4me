@@ -74,9 +74,9 @@ Reports, and `department-menu.e2e.mjs:30-33` asserts that order.
 
 | Section | Clauses | DONE | PARTIAL | MISSING |
 | --- | --- | --- | --- | --- |
-| S1.2 departments | 4 | 2 (S1-010, S1-011) | 1 (S1-013) | 1 (S1-012) |
+| S1.2 departments | 4 | 1 (S1-011) | 2 (S1-010, S1-013) | 1 (S1-012) |
 | S1.18 AI management | 4 | 0 | 3 (S1-204, S1-205, S1-206) | 1 (S1-207) |
-| **Total** | **8** | **2** | **4** | **2** |
+| **Total** | **8** | **1** | **5** | **2** |
 
 Two findings worth carrying forward:
 
