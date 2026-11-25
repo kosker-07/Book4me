@@ -27,6 +27,21 @@ test("O2 a room is priced only for an occupancy the contract prices; never a gue
   assert.equal(priceForOccupancy(null, 2, []), null);
 });
 
+test("S1-214 each hotel's own age bands price the child; band limits are inclusive", () => {
+  const hotelA = { dbl: 100, child_2_adl_1_chd_2_11_99: 100 };
+  const hotelB = { dbl: 100, child_2_adl_1_chd_00_05_99: 130, child_2_adl_1_chd_06_11_99: 170 };
+  assert.equal(priceForOccupancy(hotelA, 2, [5]), 100);
+  assert.equal(priceForOccupancy(hotelB, 2, [5]), 130, "same age, other hotel's band: other price");
+  assert.equal(priceForOccupancy(hotelB, 2, [6]), 170);
+  assert.equal(priceForOccupancy(hotelA, 2, [2]), 100, "band minimum is inclusive");
+  assert.equal(priceForOccupancy(hotelA, 2, [11]), 100, "band 11.99 upper edge is inclusive");
+  assert.equal(priceForOccupancy(hotelB, 2, [0]), 130);
+  assert.equal(priceForOccupancy(hotelB, 2, [11]), 170);
+  assert.equal(priceForOccupancy(hotelA, 2, [1]), null, "below hotel A's band: not sold, not adult-priced");
+  assert.equal(priceForOccupancy(hotelA, 2, [12]), null);
+  assert.equal(priceForOccupancy(hotelB, 2, [12]), null, "outside both of hotel B's bands");
+});
+
 test("O3 per-room nets: the night's sell price covers all rooms and is not multiplied again", () => {
   const base: any = { ratePlanId: "p", hotelId: "h", roomId: "r", board: "BB", currency: "EUR", markup: { type: "percent", value: "10" }, platformFeePercent: "0" };
   const o = { adults: 3, children: 0, childAges: [] };

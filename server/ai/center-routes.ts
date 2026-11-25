@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { pool, withTransaction } from "../db";
-import { authenticate, type AuthedRequest } from "../http";
+import { audit, authenticate, type AuthedRequest } from "../http";
 import { decideApproval } from "./approvals";
 import { UUID_RE } from "../validation";
 import { aiConfig } from "./model";
@@ -150,4 +150,45 @@ aiCenterRouter.delete("/api/ai/notify-rules/:id", write, wrap(async (req: any,re
   const r=await pool.query("DELETE FROM notify_rules WHERE id=$1 RETURNING id",[req.params.id]);
   if (!r.rows[0]) return missing(res);
   res.status(204).end();
+}));
+
+// Platform AI budget caps: the owner (system administrator) only. The /api/ai gate already answers 404 to
+// DMC and sub-agency roles; the back office may read the AI center but never the platform spend caps.
+const ownerOnly = (req: AuthedRequest, res: any, next: any) =>
+  req.auth?.role === "system_admin" ? next() : res.status(403).json({ error: "FORBIDDEN" });
+
+const budgetBody = (value: unknown): value is Record<string, unknown> =>
+  fields(value) && Object.keys(value).length > 0 &&
+  Object.keys(value).every(k => k === "daily_token_ceiling" || k === "daily_eur_cap");
+const validTokenCeiling = (v: unknown) => v === null || (typeof v === "number" && Number.isSafeInteger(v) && v > 0);
+const validEurCap = (v: unknown) => v === null || (typeof v === "number" && Number.isFinite(v) && v > 0);
+const budgetView = (row: Record<string, unknown>) => ({
+  daily_token_ceiling: row.ai_daily_token_ceiling === null || row.ai_daily_token_ceiling === undefined ? null : Number(row.ai_daily_token_ceiling),
+  daily_eur_cap: row.ai_daily_eur_cap === null || row.ai_daily_eur_cap === undefined ? null : Number(row.ai_daily_eur_cap),
+});
+
+aiCenterRouter.get("/api/ai/budget", ownerOnly, wrap(async (_req: AuthedRequest, res: any) => {
+  const row = (await pool.query("SELECT ai_daily_token_ceiling, ai_daily_eur_cap FROM platform_settings WHERE id=1")).rows[0] ?? {};
+  res.json(budgetView(row));
+}));
+
+aiCenterRouter.put("/api/ai/budget", ownerOnly, wrap(async (req: AuthedRequest, res: any) => {
+  const b = req.body;
+  if (!budgetBody(b)
+      || ("daily_token_ceiling" in b && !validTokenCeiling(b.daily_token_ceiling))
+      || ("daily_eur_cap" in b && !validEurCap(b.daily_eur_cap)))
+    return res.status(400).json({ error: "INVALID_INPUT" });
+  const before = (await pool.query("SELECT ai_daily_token_ceiling, ai_daily_eur_cap FROM platform_settings WHERE id=1")).rows[0] ?? {};
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  for (const key of ["daily_token_ceiling", "daily_eur_cap"] as const) {
+    if (!(key in b)) continue;
+    sets.push(`${key === "daily_token_ceiling" ? "ai_daily_token_ceiling" : "ai_daily_eur_cap"}=$${params.length + 1}`);
+    params.push(b[key]);
+  }
+  const after = (await pool.query(
+    `UPDATE platform_settings SET ${sets.join(", ")} WHERE id=1
+     RETURNING ai_daily_token_ceiling, ai_daily_eur_cap`, params)).rows[0] ?? {};
+  await audit(pool, req.auth!.sub, null, "update", "ai_budget", "platform", { before: budgetView(before), after: budgetView(after) });
+  res.json(budgetView(after));
 }));
