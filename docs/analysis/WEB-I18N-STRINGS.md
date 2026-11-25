@@ -17,7 +17,7 @@ At this base the dictionary holds **285 keys per language** (sets identical in E
 3. Drop literals that are already a value in `web/i18n.js` (those need wiring, not translation; they are marked `= <key>` below).
 4. Drop runtime-assembled fragments; they get one `concat` row for the whole template.
 
-Result: **405 rows** over 5 files, of which **361** need a new key and **44** already have one. The 361 rows cover **317 distinct new keys** (9 strings repeat at more than one call site). `web/index.html` contributes its 9 shell strings by visible text node.
+Result: **405 rows** over 5 files, of which **361** need a new key and **44** already have one. The 361 rows cover **322 distinct new keys** (39 rows repeat a string that also appears at another call site). `web/index.html` contributes its 9 shell strings by visible text node.
 
 ### Rules that constrain every row
 
@@ -31,11 +31,12 @@ Result: **405 rows** over 5 files, of which **361** need a new key and **44** al
 
 | File | Rows | New keys | Already keyed |
 |---|---|---|---|
-| `web/app.js` | 284 | 257 | 27 |
+| `web/app.js` | 290 | 263 | 27 |
 | `web/service.js` | 37 | 37 | 0 |
 | `web/reports.js` | 23 | 10 | 13 |
 | `web/contract-import.js` | 46 | 42 | 4 |
 | `web/index.html` | 9 | 9 | 0 |
+| **Total** | **405** | **361** | **44** |
 
 ## 3. `web/app.js`
 
