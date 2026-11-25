@@ -25,6 +25,7 @@ import { dmcRouter } from "./dmc-routes";
 import { crmRouter } from "./crm-routes";
 import { startCrmReminderWorker } from "./crm/reminders";
 import { financeRouter } from "./finance-routes";
+import { cancelPenaltyRouter } from "./cancel-penalty-routes";
 import { aiCenterRouter } from "./ai/center-routes";
 import { reportRouter } from "./report-routes";
 import { workspaceRouter } from "./workspace-routes";
@@ -32,6 +33,7 @@ import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
 import { privacyRouter } from "./privacy/routes";
 import { startPrivacyRetentionWorker } from "./privacy/retention";
+import { crmRouter as crmPipelineRouter, startCrmStallWorker } from "./crm/pipeline";
 import { startMailWorker } from "./mail/worker";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
@@ -207,6 +209,7 @@ app.use(distributionRouter);
 app.use(dmcRouter);
 app.use(crmRouter);
 app.use(financeRouter);
+app.use(cancelPenaltyRouter);
 app.use(aiCenterRouter);
 app.use(workspaceRouter);
 app.use(reportRouter);
@@ -217,6 +220,7 @@ app.use(hotelbedsSmokeRouter);
 app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
 app.use(privacyRouter);
+app.use(crmPipelineRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
 app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
@@ -1587,6 +1591,7 @@ if (require.main === module) {
     startCrmReminderWorker(pool);
     startHotelbedsTestBookingWorker();
     startPrivacyRetentionWorker(pool);
+    startCrmStallWorker(pool);
   });
 }
 export default app;
