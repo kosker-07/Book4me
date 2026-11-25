@@ -96,6 +96,14 @@ sub-keys, nested `filter.price.min/max`, `filter.distanceFrom`, `filter.more/les
 Drop `filters.*` entirely. Then one doc is amended and the other is closed as
 superseded; do not merge both and reconcile later.
 
+**Resolved (2026-11-25) — the recommendation above was not taken.** The decision
+task #783 picked the other way: `docs/analysis/I18N-KEYS-1.md` (PR #784) keeps
+**`filters.*` (27 keys)** and folds R2's extra *concepts* into it, and its §3 is the
+source of truth for the filter-panel key names. So this §2.2 recommendation is
+superseded on the prefix only — the collision table, the `sort.*` half and
+everything else in this audit stand. Recorded here so the two docs cannot be read
+as opposite instructions once both merge.
+
 `hs.*` (38, #714) and `dash.*` (32, #732) do not collide with anything.
 
 ## 3. Hard-coded text (part 2)
