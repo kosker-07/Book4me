@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/payment-schedule.ts",
-      "  const base = parseCheckOut(checkOut) + 14 * DAY_MS;",
-      "  const base = parseCheckOut(checkOut) + 13 * DAY_MS;"
+      "  const offset = offsetDays ?? 14;",
+      "  const offset = offsetDays ?? 13;"
     ]
   ]
 };
