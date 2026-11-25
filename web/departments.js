@@ -1,0 +1,180 @@
+// Operator departments (spec S1.2) as areas: every department has a landing page that lists ALL of its sub-modules.
+// A module with a route opens its screen; a module without one is listed as "not connected yet" (nothing is faked, no dead pages).
+// The module lists come from docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md S1.2 / S1.21 (not from other products).
+import { t } from "./i18n.js";
+
+// id: i18n key suffix (mod.<id>); route: existing screen or null; adminOnly: only for system_admin
+export const DEPARTMENT_MODULES = {
+  management: [
+    { id: "users", route: "agencies" },
+    { id: "permissions", route: null },
+    { id: "settings", route: "platform-settings", adminOnly: true },
+    { id: "brand", route: null },
+    { id: "aicenter", route: "ai-center" },
+    { id: "audit", route: null },
+    { id: "account", route: "account" },
+  ],
+  reservations: [
+    { id: "bookings", route: "bookings" },
+    { id: "search", route: "search" },
+    { id: "support", route: null },
+    { id: "voucher", route: null },
+    { id: "proforma", route: null },
+    { id: "rebooking", route: null },
+  ],
+  "product-contracts": [
+    { id: "hotels", route: "hotels" },
+    { id: "rooms", route: null },
+    { id: "rateplans", route: null },
+    { id: "contractimport", route: "contract-import" },
+    { id: "exceptions", route: null },
+    { id: "allotment", route: null },
+    { id: "contractmgmt", route: null },
+    { id: "markets", route: "markets" },
+  ],
+  "distribution-pricing": [
+    { id: "marketplace", route: "distribution" },
+    { id: "visibility", route: null },
+    { id: "margins", route: null },
+    { id: "pricechain", route: null },
+    { id: "benchmark", route: null },
+  ],
+  finance: [
+    { id: "ledger", route: "finance" },
+    { id: "fx", route: "currencies" },
+    { id: "credit", route: null },
+    { id: "invoices", route: null },
+    { id: "expenses", route: null },
+    { id: "refunds", route: null },
+  ],
+  commercial: [
+    { id: "dmcmgmt", route: null },
+    { id: "licenses", route: null },
+    { id: "legal", route: null },
+    { id: "crmpipeline", route: null },
+    { id: "crmreminders", route: null },
+    { id: "crm360", route: null },
+    { id: "marketing", route: null },
+    { id: "announcements", route: null },
+  ],
+  operations: [
+    { id: "transfers", route: null },
+    { id: "tours", route: null },
+    { id: "guiding", route: null },
+    { id: "guestlists", route: null },
+    { id: "suppliers", route: null },
+    { id: "reminders", route: null },
+  ],
+  "soon-flight": [
+    { id: "flightcontracts", route: null },
+    { id: "flightupload", route: null },
+    { id: "flightterms", route: null },
+    { id: "flightsales", route: null },
+    { id: "flighttrack", route: null },
+    { id: "flightanalytics", route: null },
+    { id: "flightcompetitor", route: null },
+  ],
+  "soon-hr": [
+    { id: "staff", route: null },
+    { id: "payroll", route: null },
+    { id: "socialsec", route: null },
+    { id: "bonus", route: null },
+  ],
+  integrations: [
+    { id: "suppliers-api", route: "integrations" },
+    { id: "apiclients", route: null },
+    { id: "hotelmatching", route: null },
+    { id: "connmonitor", route: null },
+    { id: "cacherules", route: null },
+    { id: "querylog", route: "query-log", adminOnly: true },
+    { id: "channelxml", route: null },
+  ],
+  reports: [
+    { id: "reports", route: "reports" },
+    { id: "salesprofit", route: null },
+    { id: "agencyprofit", route: null },
+    { id: "demand", route: null },
+    { id: "supplierperf", route: null },
+    { id: "servicereports", route: null },
+    { id: "aicost", route: null },
+  ],
+};
+
+
+// Suggestions found in the research (docs/design/shell-research.md). They are NOT in the specification: they are listed apart,
+// clearly marked, never counted, never clickable, so the owner and the tech lead can decide which ones go into the spec.
+export const PROPOSED_MODULES = {
+  management: ["branches"],
+  reservations: ["supplierorders"],
+  "product-contracts": ["pricelists", "scheduledprice"],
+  finance: ["partnerpayments", "agentrewards", "suppliersettle", "accountingint"],
+  integrations: ["paymentgateways"],
+  reports: ["reportwizard"],
+};
+
+export const isDepartmentRoute = (route) => typeof route === "string" && route.startsWith("department-");
+export const departmentOfRoute = (route) => route.slice("department-".length);
+
+const make = (tag, text, cls) => {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = String(text);
+  if (cls) node.className = cls;
+  return node;
+};
+const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ""));
+
+// Renders the landing page of one department. `available(route)` tells which routes the current role may open.
+export function renderDepartmentLanding({ view, department, available, open, isSystemAdmin }) {
+  const root = view();
+  const modules = (DEPARTMENT_MODULES[department] ?? []).filter((m) => !m.adminOnly || isSystemAdmin);
+  const connected = modules.filter((m) => m.route && available(m.route));
+  const pending = modules.filter((m) => !(m.route && available(m.route)));
+  const page = make("section", undefined, "dept-landing");
+  page.dataset.testid = "department-landing";
+  page.dataset.department = department;
+  // the one hard fact of the first screen: how many modules are connected
+  const fact = make("p", fill(t("dept.count"), { n: connected.length, total: modules.length }), "dept-fact");
+  fact.dataset.testid = "department-count";
+  page.append(fact);
+  const section = (headingKey, list, isOpen) => {
+    if (!list.length) return;
+    const block = make("section", undefined, "dept-block");
+    block.append(make("h2", t(headingKey)));
+    const grid = make("ul", undefined, "dept-grid");
+    for (const module of list) {
+      const item = make("li", undefined, "dept-card" + (isOpen ? "" : " is-pending"));
+      item.dataset.testid = "department-module-" + module.id;
+      item.append(make("h3", t("mod." + module.id)));
+      if (isOpen) {
+        const button = make("button", fill(t("dept.open"), { name: t("mod." + module.id) }));
+        button.type = "button";
+        button.className = "ghost";
+        button.addEventListener("click", () => open(module.route));
+        item.append(button);
+      } else {
+        item.append(make("p", t("dept.notConnected"), "dept-state"));
+      }
+      grid.append(item);
+    }
+    block.append(grid);
+    page.append(block);
+  };
+  section("dept.available", connected, true);
+  section("dept.pending", pending, false);
+  const proposals = PROPOSED_MODULES[department] ?? [];
+  if (proposals.length) {
+    const block = make("section", undefined, "dept-block dept-proposals");
+    block.dataset.testid = "department-proposals";
+    block.append(make("h2", t("dept.proposed")), make("p", t("dept.proposalNote"), "dept-state"));
+    const grid = make("ul", undefined, "dept-grid");
+    for (const id of proposals) {
+      const item = make("li", undefined, "dept-card is-pending is-proposal");
+      item.dataset.testid = "department-proposal-" + id;
+      item.append(make("h3", t("prop." + id)), make("p", t("dept.proposal"), "dept-state"));
+      grid.append(item);
+    }
+    block.append(grid);
+    page.append(block);
+  }
+  root.append(page);
+}

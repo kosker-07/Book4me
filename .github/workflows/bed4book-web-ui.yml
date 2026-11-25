@@ -127,6 +127,8 @@ jobs:
         run: node tests/e2e/admin-login.e2e.mjs
       - name: Header user menu (language, theme, logout) E2E
         run: node tests/e2e/header-user-menu.e2e.mjs
+      - name: Department landing pages E2E (#756 rebuild)
+        run: node tests/e2e/department-landing.e2e.mjs
       - name: Shell language switch E2E (#716)
         run: node tests/e2e/shell-language.e2e.mjs
       - name: Operator and DMC menu localization E2E
