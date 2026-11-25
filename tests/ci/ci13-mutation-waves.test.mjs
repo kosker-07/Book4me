@@ -23,9 +23,10 @@ test("CI13-T1: the sweep runs in a runner-sized wave and never fails fast", () =
   assert.equal(mutation.strategy["fail-fast"], "false", "fail-fast false keeps every shard running");
   const parallel = Number(mutation.strategy["max-parallel"]);
   assert.ok(Number.isInteger(parallel) && parallel >= 1, `max-parallel must be a number, got ${mutation.strategy["max-parallel"]}`);
-  // Run 45186726981 cancelled shards 1-20 (grouped 10 at a time) at the 75-min cap, so 10 is above the
-  // measured capacity. Wave 1 starts at 3; raise it only when the summary shows a shard well under the cap.
-  assert.ok(parallel <= 3, `max-parallel ${parallel} is above the measured wave of 3`);
+  // Run 45186726981 cancelled shards 1-20 (grouped 10 at a time) at the 75-min cap, so 10 shards of 3 is above
+  // the measured capacity. CI-16 sizes the wave from the 2-ID shard cost (8 shards x 2 = 16 concurrent suites,
+  // half of the 30 that failed). Raise it only when the summary shows shards well under the 120-min cap.
+  assert.ok(parallel <= 8, `max-parallel ${parallel} is above the CI-16 wave of 8`);
 });
 
 test("CI13-T2: each shard records its own duration in the job summary and keeps its exit status", () => {
@@ -70,9 +71,9 @@ test("CI13-T8: the mutation comments state the real cap and cause, not a stale 4
   const end = source.indexOf("\n  mutation-final:\n");
   assert.ok(start > 0 && end > start, "the mutation job block must be locatable");
   const block = source.slice(start, end);
-  assert.equal((block.match(/timeout-minutes:\s*(\d+)/) ?? [])[1], "75", "the shard cap is 75 minutes");
-  assert.doesNotMatch(block, /45-min|45 min/, "the stale 45-min cap claim must go: the cap is 75 minutes");
-  assert.match(block, /75\s*min/, "the comment must name the 75-min cap");
+  assert.equal((block.match(/timeout-minutes:\s*(\d+)/) ?? [])[1], "120", "the shard cap is 120 minutes");
+  assert.doesNotMatch(block, /45-min|45 min/, "the stale 45-min cap claim must go: the cap is 120 minutes");
+  assert.match(block, /120\s*min/, "the comment must name the 120-min cap");
   // The real cause, not "shards were cancelled": 3 mutants x one full suite each must fit the cap,
   // and host speed decides how long one suite takes.
   assert.match(block, /full (\w+ )?suite/i, "the comment must name the full suite per mutant");
@@ -132,12 +133,12 @@ test("CI13-T10: server, perf and each mutation shard snapshot the host at start 
   assert.doesNotMatch(action, /prune|rm -rf|docker restart|kill /, "the snapshot is read-only");
 });
 
-test("CI13-T11: the server job gets a 60-min cap while the shard cap stays 75", () => {
+test("CI13-T11: the server job gets a 60-min cap while the shard cap stays 120", () => {
   // Runs 45326944152 and 45323500055: `test:server` was cancelled by the 35-min cap at 33.5 / 30 min,
   // while #608 run 45315445913 passed in 31.1 min. The slowness is pool load (#607 P-3), not the job.
   const wf = readWorkflow(WORKFLOW);
   const server = Number(wf.jobs.server?.["timeout-minutes"]);
   assert.ok(Number.isFinite(server) && server >= 60, `server timeout-minutes must be >= 60, got ${wf.jobs.server?.["timeout-minutes"]}`);
   const shard = Number(wf.jobs.mutation?.["timeout-minutes"]);
-  assert.equal(shard, 75, `the mutation shard cap must stay 75, got ${wf.jobs.mutation?.["timeout-minutes"]}`);
+  assert.equal(shard, 120, `the mutation shard cap must stay 120, got ${wf.jobs.mutation?.["timeout-minutes"]}`);
 });
