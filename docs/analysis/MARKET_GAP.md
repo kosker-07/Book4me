@@ -221,6 +221,90 @@ the plan, because R1 explicitly defers OUT1, MAP1 and Flight until their gates.
 - It contains no recommendation to build anything. The answer to each question is the
   owner's, and a change to scope still needs a docs PR under R1 before any task opens.
 
+
+## 7. Requirement → test traceability (R2)
+
+This note adds nothing to scope, so the only executable requirement set is the one the
+spec already defines. This section maps each spec area to the existing test IDs that
+carry it, so a reviewer can check a comparison row without reading the whole repo.
+
+How the table was built, so the numbers can be reproduced. Source: `tests/server/` at
+`44f911d` — 103 test files, 665 `test()` blocks. IDs were read from the **test title**,
+not from a code comment, because a comment can name an ID that no test asserts. The spec
+side was read from the three specification files in `docs/`.
+
+- Spec side: 168 distinct acceptance IDs — `S1-` 139, `S4-` 29.
+- Test side: 147 distinct IDs appear in a title. 136 of them are spec IDs; the other 11
+  are the invented `S4-050-1` … `S4-050-11` labels described in §7.1.
+- Of the 168 spec IDs, **38 (23%) have a titled test today**. A sub-label counts for its
+  parent: `S1-044a` covers `S1-044`.
+
+| Spec area | Spec IDs | Tests that carry the ID | IDs covered |
+|---|---|---|---|
+| Panel scope / tenancy | S1-001..S1-005 | none | 0 / 5 |
+| Department navigation | S1-010..S1-013 | none | 0 / 4 |
+| DMC menu | S1-020..S1-024 | none | 0 / 5 |
+| Operator → DMC credit limit | S1-030..S1-035 | `dmc-credit` | 2 / 6 |
+| DMC onboarding and admin gate | S1-040..S1-047 | `dmc-admin-gate`, `dmc-contract`, `dmc-documents`, `dmc-gates`, `dmc-onboarding`, `dmc-signatures`, `subagency-onboarding` | 7 / 8 |
+| Permission matrix | S1-050..S1-053 | `f1-session-revocation` | 1 / 4 |
+| Brand, domain, mail isolation | S1-060..S1-064 | `f7-support-mode` | 1 / 5 |
+| Marketplace privacy | S1-070..S1-073 | `user-language` | 1 / 4 |
+| Documentation-only process | S1-080..S1-082 | none | 0 / 3 |
+| Transfer, tour, guiding, cash box | S1-090..S1-098 | none | 0 / 9 |
+| Commercial terms | S1-100..S1-103 | `commercial-terms`, `payment-schedule` | 3 / 4 |
+| Booking, search, intervention | S1-110..S1-114 | `booking-history`, `booking-intervention`, `booking-note`, `global-search`, `reports`, `tenant-404-booking` | 4 / 5 |
+| Retention and anonymisation | S1-120..S1-126 | `f5b-dmc-user-list` | 1 / 7 |
+| RateRelay bid rules | S1-130..S1-138 | none | 0 / 9 |
+| OCR scope, RateRelay spec | S1-140..S1-142 | none | 0 / 3 |
+| Flight contracts | S1-150..S1-163 | none | 0 / 14 |
+| AI assistant scope | S1-170..S1-177 | none | 0 / 8 |
+| CRM | S1-180..S1-197 | `crm-approval`, `crm2-pipeline`, `crm3-reminders` | 4 / 18 |
+| Transfer contracts and AI tools | S1-200..S1-207 | `ai-ma1` | 1 / 8 |
+| Search, occupancy, nationality | S1-210..S1-219 | `booking`, `child-age-bands`, `occupancy-booking`, `occupancy-pricing` | 3 / 10 |
+| Supplier adapter, API, mapping, query log, cache | S4-001..S4-024 | `hotelbeds-search`, `supplier-circuit-breaker`, `hotelbeds-quote-booking`, `query-log`, `hotelbeds-client` | 5 / 24 |
+| Hotelbeds signed client | S4-026..S4-029 | `hotelbeds-client`, `hotelbeds-search` | 4 / 4 |
+| Hotelbeds operator smoke | S4-048 | `hotelbeds-smoke` | 1 / 1 |
+
+Four verbatim titles, so the mapping can be spot-checked without opening the repo:
+
+- `S1-040 DMC is opened by the operator, starts closed, and its admin cannot reach the panel`
+  — `dmc-onboarding.integration.test.ts`
+- `S1-204 only the owner may approve a money-out action: a back-office approver is refused and writes no vote`
+  — `ai-ma1.test.ts`
+- `S4-024 signature is sha256 hex of key+secret+unix seconds at a fixed clock`
+  — `hotelbeds-client.test.ts`
+- `S4-048 the operator smoke run returns counts and timings, writes an audit row, and leaks no secrets`
+  — `hotelbeds-smoke.test.ts`
+
+### 7.1 Two ID problems a reviewer should know about
+
+Test-label defects, not scope changes. No `server/` or `web/` line is touched; they are
+recorded because a traceability table would mislead without them.
+
+1. **`S4-016` is stretched over a different requirement.** The spec defines `S4-016` as
+   "hotels that an API client did not map, or mapped wrongly, are reported"
+   (`docs/BED4BOOK_Sartname_Ek_S4_Entegrasyon.md:97`). But
+   `hotelbeds-search.integration.test.ts` and `hotelbeds-quote-booking.integration.test.ts`
+   use `S4-016-1` … `S4-016-24` as subtest numbers for the Hotelbeds-in-search work
+   (issue #290; see the file header at line 1). So `grep S4-016` returns 24 supplier-search
+   tests and no mapping test. The mapping requirement is effectively unlabelled.
+2. **`S4-050-1` … `S4-050-11` are not in the spec.** The highest S4 ID in the spec is
+   `S4-048`, so `S4-050` is undefined. `hotelbeds-test-bookings.integration.test.ts` uses
+   these labels for the Hotelbeds test-booking flow (#285). Nothing is shadowed, so this is
+   an invented namespace rather than a collision, but the IDs cannot be traced to the spec.
+
+A third pattern worth a glance: `S1-044` ("last admin gate",
+`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:87`) is the only ID used by both
+`dmc-admin-gate.integration.test.ts` (`S1-044a..c`) and `dmc-gates.integration.test.ts`
+(`S1-044d..k`). Both files test gates that the same requirement covers, so this is a wide
+label rather than a collision — unlike `S4-016`.
+
+Zero coverage is not the same as "unbuilt". Some blocks are unbuilt (Outbound API `/v1`,
+hotel mapping, flight contracts, RateRelay — see §5). Others have a route but no test that
+carries the spec ID (tenancy, menus, cache and FX pin). The table measures ID coverage,
+not feature completeness, and it is not a request to build anything.
+
+
 ## Source of record for competitor claims
 
 `docs/analysis/market-research-menus-flight-crm.md` (issue #199, 2026-11-20). Its
