@@ -88,7 +88,8 @@ try {
    } else {
     const form=panel.locator("form");
     assert.ok(await form.locator("input").count()>=3);
-    assert.ok(await panel.locator(".compact-product-filters select").count()>=2);
+    // #730: no hard-coded filter selects for products without a service behind them; only the honest "not connected" state.
+    assert.equal(await panel.locator(".compact-product-filters select").count(),0);
     // Exercise actual browser validation and a user click, not a synthetic submit event.
     const required=await form.locator("input[required]").count();
     assert.ok(required>=1,"required fields exist");
