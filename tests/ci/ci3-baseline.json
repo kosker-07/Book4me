@@ -1610,5 +1610,39 @@
     "  void fields;"
    ]
   ]
+ },
+ {
+  "id": "M172",
+  "what": "Flight import confirm loses its owner scope: a foreign import id confirms instead of answering 404",
+  "expect": [
+   "S1-151j"
+  ],
+  "tests": [
+   "tests/server/flight-import.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/flight-import-routes.ts",
+    "    `SELECT * FROM contract_imports WHERE id = $1 AND kind = 'flight' AND ${s.sql}`, [id, ...s.params])).rows[0];",
+    "    `SELECT * FROM contract_imports WHERE id = $1 AND kind = 'flight' AND ($2 = $2 OR true)`, [id, ...s.params])).rows[0];"
+   ]
+  ]
+ },
+ {
+  "id": "M173",
+  "what": "Charter booking does not persist the decrement: the departure keeps its old allotment after the sale",
+  "expect": [
+   "S1-152g"
+  ],
+  "tests": [
+   "tests/server/flight-block.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/flight-booking-routes.ts",
+    "UPDATE flight_departures SET allotment = allotment - $2, updated_at = now()",
+    "UPDATE flight_departures SET allotment = allotment, updated_at = now()"
+   ]
+  ]
  }
 ]
