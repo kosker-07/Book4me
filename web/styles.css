@@ -847,3 +847,7 @@ body.app-stage{--glass-blur:20px}
 .sidebar #navItems .nav-department-link{font-weight:600}
 .dept-card.is-proposal{border-style:dashed;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;opacity:.85}
 .dept-proposals>.dept-state{margin:0 0 var(--space-3)}
+.ai-answer-label{margin:0 0 var(--space-2,8px);color:var(--muted);font-size:var(--text-5,.8rem);font-weight:650;letter-spacing:.02em}
+.scroll table tbody tr:hover{background:var(--row-hover,rgba(255,255,255,.06))}
+@media(prefers-reduced-motion:no-preference){.scroll table tbody tr{transition:background-color .12s ease}}
+@media(max-width:640px){.scroll table.list.stacked{min-width:0}}

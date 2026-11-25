@@ -76,6 +76,7 @@ try {
     await drawer.getByRole("textbox").fill("Daily brief");
     await drawer.getByRole("button", { name: "Ask", exact: true }).click();
     const answer = drawer.locator(".ai-chat-answer");
+    await expect(answer.locator(".ai-answer-label"), "AI-generated content is labelled").toHaveText("AI-generated answer");
     await expect(answer.locator("table")).toHaveCount(1);
     await expect(answer.locator("table th")).toHaveText(["Gösterge", "Değer"]);
     await expect(answer.locator("table tbody tr")).toHaveCount(2);

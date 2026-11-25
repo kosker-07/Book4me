@@ -34,7 +34,10 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
       const currentContext = typeof context === 'function' ? context() : context;
       if (currentContext) body.context = currentContext;
       const data=await api('/api/ai/assistant/ask',{method:'POST',body});
-      answer.replaceChildren(renderMarkdown(data.answer || t(data.status === 'disabled' ? 'ai.assistant.disabled' :
+      answer.replaceChildren();
+      // AI-generated content is labelled (ui-ux-pro-max ai-chat-answer: "Clearly label AI generated content")
+      if (data.answer) { const label = document.createElement('p'); label.className = 'ai-answer-label'; label.textContent = t('ai.answer.label'); answer.append(label); }
+      answer.append(renderMarkdown(data.answer || t(data.status === 'disabled' ? 'ai.assistant.disabled' :
         data.status === 'failed' ? 'ai.assistant.notConfigured' : 'ai.assistant.noResponse')));
     }catch(e){message(errText(e))}
     finally{send.disabled=false}

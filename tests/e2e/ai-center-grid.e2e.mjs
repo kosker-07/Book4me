@@ -13,6 +13,7 @@ const server = createServer(async (req, res) => {
       '/i18n.js': 'i18n.js',
       '/styles.css': 'styles.css',
       '/owner-assistant.js': 'owner-assistant.js',
+      '/markdown-lite.js': 'markdown-lite.js',
       '/assets/bed4book-ai-icon.png': 'assets/bed4book-ai-icon.png',
     };
     if (path === '/') {

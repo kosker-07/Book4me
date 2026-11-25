@@ -23,7 +23,8 @@ export async function finance({view,api,session,message,errText}) {
   const cell=(tr,text,tag='td')=>make(tag,text,tr);
   const table=(parent,headings)=>{
     const wrap=make('div',undefined,parent);wrap.className='scroll';
-    const t=make('table',undefined,wrap);const h=make('thead',undefined,t);const row=make('tr',undefined,h);
+    const t=make('table',undefined,wrap);t.className='list'; /* same list look as the other screens (#721); labelled rows on a phone */
+    const h=make('thead',undefined,t);const row=make('tr',undefined,h);
     for(const name of headings)cell(row,name,'th');
     return make('tbody',undefined,t);
   };
