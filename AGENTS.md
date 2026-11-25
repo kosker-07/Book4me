@@ -9,3 +9,13 @@
   default), so "the agent's model wins" is not true once `AI_MODEL` is set.
 - Full suite on a fresh isolated DB at `b9b61f2`: 701 tests, 0 fail, 0 skips in ~12 min
   while CI used the shared DB. AI tests must run with `DATABASE_URL` set or they skip.
+
+## Local DB-backed test recipe (JARVIS-L2, WSL, 2026-11-25)
+
+- No system Postgres here; run a throwaway container:
+  `docker run -d --name jl2-<task>-pg -e POSTGRES_PASSWORD=pg -e POSTGRES_DB=bed4book -p 55XXX:5432 postgres:16`
+- Then `export DATABASE_URL="postgres://postgres:pg@127.0.0.1:55XXX/bed4book"` and `npm run db:migrate`
+  (applies `server/migrations` in order, currently through `112_*`).
+- Run one file with `npx tsx --test --test-concurrency=1 tests/server/<file>.test.ts`.
+- Always `docker stop` + `docker rm -v` the container afterwards; the CI docker-volume
+  guard fails at more than 50 dangling volumes.
