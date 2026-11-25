@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { invalidateFreshRatesCache, loadCachedFreshRates } from "../../server/fx";
 
-test("J13 FX cache invalidates after rate update", async () => {
+test("J13 / S1-097 FX cache: a repeated search reads rates from memory, a new rate invalidates it", async () => {
   const oldCi = process.env.CI, oldNodeEnv = process.env.NODE_ENV;
   delete process.env.CI;
   delete process.env.NODE_ENV;

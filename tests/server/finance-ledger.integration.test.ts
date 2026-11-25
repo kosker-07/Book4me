@@ -69,7 +69,7 @@ const lines = async (bookingId: string) => (await pool.query(
   `SELECT e.book_owner_id, e.kind, l.party_kind, l.party_agency_id, l.debit::numeric(14,2)::text AS debit, l.credit::numeric(14,2)::text AS credit
      FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id WHERE e.booking_id = $1 ORDER BY e.kind, (e.book_owner_id IS NOT NULL), l.id`, [bookingId])).rows;
 
-test("F1 marketplace sale: operator book B 220 / A 200 / revenue 20; B's book sub 264 / B 264; nothing before approval", { skip }, async () => {
+test("S1-094 / F1 marketplace sale: operator book B 220 / A 200 / revenue 20; B's book sub 264 / B 264; nothing before approval", { skip }, async () => {
   const w = await world();
   const bk = await book(w.t.subB!);
   assert.equal(bk.total, "264.00");
@@ -117,7 +117,7 @@ test("F3 the ledger is append-only and every entry must balance", { skip }, asyn
   } finally { await client.query("ROLLBACK").catch(() => {}); client.release(); }
 });
 
-test("F4 cancelling an approved booking posts mirror reversals; every balance returns to zero; no double reversal", { skip }, async () => {
+test("S1-094 / F4 cancelling an approved booking posts mirror reversals; every balance returns to zero; no double reversal", { skip }, async () => {
   const w = await world();
   const bk = await book(w.t.subB!); await setStatus(w, bk.id, "approved");
   assert.equal((await setStatus(w, bk.id, "cancelled")).status, 200);
