@@ -103,9 +103,9 @@ the spec (`S1-150a`, `S1-072a`, `S1-008a`), so no ID has to be renumbered:
 
 | Caller | Timeline scope | Source |
 | --- | --- | --- |
-| `system_admin`, `back_office` | any company | `readAccess`, `crm/pipeline.ts:21`; operator is platform-wide (`isPlatformWide`) |
+| `system_admin`, `back_office` | any company | `readAccess`, `crm/pipeline.ts:22`; operator is platform-wide (`isPlatformWide`) |
 | `master_agency` (DMC) | own `agency_id` plus its sub-agencies as accounts | `crm_opportunities.agency_id` / `account_agency_id`, `110:13-15` |
-| `sub_agency` | **no access** | not in `readAccess` (`pipeline.ts:21`), so CRM is closed to a sub-agency today |
+| `sub_agency` | **no access** | not in `readAccess` (`pipeline.ts:22`), so CRM is closed to a sub-agency today |
 
 The CRM module gate also applies: `requireCrmModule` answers `403 CRM_NOT_ENABLED`
 (`crm-routes.ts:20-24`), and on a fresh database that is the answer for every DMC, because no
@@ -130,8 +130,8 @@ interaction history would be wrong.
 
 | Claim | Code line | Test on base |
 | --- | --- | --- |
-| CRM reads are open to operator and DMC, not sub-agency | `server/crm/pipeline.ts:21` | `tests/server/crm2-pipeline.test.ts` |
-| CRM writes are DMC-only | `server/crm/pipeline.ts:22` | `tests/server/crm2-pipeline.test.ts` |
+| CRM reads are open to operator and DMC, not sub-agency | `server/crm/pipeline.ts:22` | `tests/server/crm2-pipeline.test.ts` |
+| CRM writes are DMC-only | `server/crm/pipeline.ts:23` | `tests/server/crm2-pipeline.test.ts` |
 | Foreign company id answers 404 | `server/crm/pipeline.ts:60`, `:126-127` | `tests/server/crm2-pipeline.test.ts:196-206` (S1-182) |
 | Booking events are already an actor-stamped log | `server/migrations/001_initial.sql:104-111` | `tests/server/booking.integration.test.ts` |
 | Ledger rows are book-scoped | `server/migrations/050_finance_ledger.sql:14-17` | `tests/server/finance-ledger.integration.test.ts` |
