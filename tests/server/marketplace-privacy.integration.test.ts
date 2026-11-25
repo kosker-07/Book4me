@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import { once } from "node:events";
 
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -27,7 +28,9 @@ before(async () => {
   ({ pool } = await import("../../server/db"));
   ({ hashPassword, issueSession } = await import("../../server/security"));
   const { default: app } = await import("../../server/app");
-  server = app.listen(0); base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  server = app.listen(0);
+  await once(server, "listening");
+  base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
 });
 after(async () => { if (!skip) { server.close(); await pool.end(); } });
 beforeEach(async () => {
