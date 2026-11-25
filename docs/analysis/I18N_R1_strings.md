@@ -71,7 +71,10 @@ data for it, so these labels are only painted when the group exists.
 **Extended (2026-11-25).** `docs/analysis/I18N-KEYS-1.md` (PR #784, the #783 decision task) adopts
 this `filters.*` family as the base and extends it by three keys — `filters.less`,
 `filters.emptyGroup`, `filters.close` — to **27 keys**. Its §3 is the source of truth for the final
-filter-panel names, so the table below is a subset of it.
+filter-panel names, so the table below is a subset of it. Two rows need attention when reading §3
+there: `filters.freeCancel` is renamed **`filters.freeCancellation`** (do not add `freeCancel` to
+`web/i18n.js`), and `filters.distance` keeps this table's short `Distance` label while R2's
+"distance from centre" wording folds into `filters.distanceFrom` (`Within {km} km of centre`).
 
 | key | EN | TR | AR | RU | review |
 | --- | --- | --- | --- | --- | --- |
