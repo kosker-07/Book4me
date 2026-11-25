@@ -804,8 +804,6 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft })).digest("hex");
   try {
     const result = await withTransaction(async client => {
-      // Serialise the credit check on the credit line. Two concurrent requests must not both fit the same slot.
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`credit-line:${agencyId}`]);
       // Claim the idempotency key first. A concurrent request with the same key waits on the unique
       // index and then replays the committed response instead of creating a second booking.
       const claim = await client.query(
