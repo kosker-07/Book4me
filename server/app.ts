@@ -612,10 +612,10 @@ interface Sale {
 }
 
 /** All offers of these hotels in one query, keyed by hotel id. */
-async function loadSpecialOffers(client: PoolClient, hotelIds: readonly string[]): Promise<Map<string, SpecialOffer[]>> {
+async function loadSpecialOffers(db: { query: PoolClient["query"] }, hotelIds: readonly string[]): Promise<Map<string, SpecialOffer[]>> {
   const byHotel = new Map<string, SpecialOffer[]>();
   if (!hotelIds.length) return byHotel;
-  const rows = (await client.query(
+  const rows = (await db.query(
     `SELECT s.id, s.hotel_id, s.type, s.pct::text AS pct, s.min_nights, s.stay_from::text AS stay_from, s.stay_to::text AS stay_to,
             s.sale_from::text AS sale_from, s.sale_to::text AS sale_to, s.active,
             ARRAY(SELECT r.room_id FROM special_offer_rooms r WHERE r.special_offer_id = s.id) AS room_ids
