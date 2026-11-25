@@ -177,7 +177,10 @@ test("S1-064b outgoing mail from a suspended DMC stops and resumes with the DMC"
   assert.equal((await resume()).status, 200);
   const after = await enqueueMail(db, { tenantId: dmcId, kind: "booking", to: "g@x.co", mail });
   assert.equal(after.status, "queued");
-  assert.equal((await processOutbox(deps, 10)).sent, 2);
+  // next_attempt_at comes from the database clock, so a tick taken a few microseconds after the insert
+  // can see the new row as not yet due. Allow one second of clock skew so the tick covers both rows.
+  const tick = new Date(Date.now() + 1000);
+  assert.equal((await processOutbox({ ...deps, now: () => tick }, 10)).sent, 2);
   assert.equal(sent, 2);
 });
 
