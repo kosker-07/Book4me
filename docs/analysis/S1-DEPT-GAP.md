@@ -1,6 +1,8 @@
 # S1-DEPT-GAP — departments, roles, guiding and the AI management assistant (S1-010..S1-013, S1-204..S1-207)
 
 Analysis only. Base `claude/clever-thompson-awnwcc` @ `99d9e34`, read 25 Nov 2026.
+Re-checked at `86bb4331` (25 Nov): `web/app.js`, `web/i18n.js`, `tests/e2e/department-menu.e2e.mjs`
+and `server/audit-read-routes.ts` are byte-identical to the stamp, so the line numbers below hold.
 
 Source: `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` §S1.2 (line 16, IDs at line 43) and §S1.18
 (line 195, IDs at line 203). Both line references in task #720 are correct on base, and both ID ranges exist
@@ -19,7 +21,7 @@ S1-204..S1-206. It was **CONFLICTING** at the time of writing, like most open AI
 
 | ID | Clause (short) | State | Evidence at base | Open PR / issue | Proposed next task |
 | --- | --- | --- | --- | --- | --- |
-| S1-010 | Department navigation: the 18 Nov menu, independent Reports/Management menus, correct per panel | DONE | `web/app.js:127` `operatorDepartments` (12 groups), `:141` `dmcDepartments` (8), `:585-598` panel selection by role, `:664` `navLabel`, `:676` `navItems`, `:695` group summaries. Test: `tests/e2e/department-menu.e2e.mjs:97` asserts the top-level labels in order for both panels, `:104-105` transfer visible / tour visible, `:109-119` DMC sidebar reaches sub-agencies and credit approvals | — | Nothing for navigation. The label literals are English-only, which is the i18n defect in #483 (`navLabel()` prepends `nav.` to keys that already carry a prefix); it belongs to the i18n lane, not here |
+| S1-010 | Department navigation: the 18 Nov menu, independent Reports/Management menus, correct per panel | PARTIAL | Groups exist: `web/app.js:127` `operatorDepartments` (12 groups), `:141` `dmcDepartments` (8), `:585-588` panel selection and the `query-log` append, `:626-632` group build, `:676` `navItems`, `:695` group summaries, `:768` the `query-log` guard. Test: `tests/e2e/department-menu.e2e.mjs:97` asserts the top-level labels in order, `:104-105` transfer visible / tour visible, `:109-119` DMC sidebar reaches sub-agencies and credit approvals. Three clause parts are missing at base, all in `web/` — see §1.1 | — | The menu order and the two screen placements are `web/` work (Claude-PC lane, issue #756); this doc records the gap only |
 | S1-011 | Role permissions: screen and action protection per role | DONE | `server/permissions.ts:7` `MODULES` (9), `:43` `TOGGLE_GATED`, `:55-63` fail-closed resolver (contract ∩ package ∩ role ∩ user ∩ toggle, `user_permission === false` wins at `:60`), `:71` `department_permissions` EXISTS check inside the SQL; `server/http.ts` `authenticate` / `roles` gate every router and re-check per request (no session cache, `permissions.ts:4-5`). Tests: `tests/server/f1-permissions.test.ts`, `tests/server/s1-011-013-module-gate.integration.test.ts` (`S1-011c` cases) | — | No gap. Note the module-gate test needs a database and skips without one (`{ skip }` at `:81`), so CI without PG does not run it |
 | S1-012 | Guiding: guide list, guide-to-tour assignment, guide tour sale via voucher, per-tour voucher sale switched on/off by Operations; a closed tour blocks new voucher sales but old records stay visible | MISSING | `grep -rln "guide\|rehber" server/ web/ --include=*.ts --include=*.js` and `tests/` return **zero** hits. No `guides` or `tours` table in `server/migrations/`. `tour` exists only as a module name (`server/permissions.ts:7`) and as menu text `soon-tour` (`web/app.js:136`, `:142`), with no route behind it | — | Build task, same shape as FL1a: `guides` + `tours` tables, assignment route, per-tour `voucher_sale_open` flag with an operator/Operations toggle, sale gate `409 TOUR_VOUCHER_CLOSED`. Do not count the booking voucher as this feature |
 | S1-013 | Flight default off, opened and closed for one DMC in a single action, activation cannot exceed the contract scope, one DMC never affects another | PARTIAL | Default off and per-agency toggle are real: `server/permissions.ts:43` `TOGGLE_GATED` includes `"flight"`, `:58` `agency_toggle ?? !TOGGLE_GATED.includes(module)`; `server/admin-routes.ts:697` `PUT /api/admin/agencies/:id/modules` (system_admin + back_office), audit `agency.modules_updated` at `:706`. Isolation test: `tests/server/s1-011-013-module-gate.integration.test.ts:112` (closing a module for DMC A leaves DMC B open) | #551 `feature/fl1a-flight-contracts` (OPEN, MERGEABLE) adds `requireFlight`; #668 stacks the S1-150..152 tests on it | The menu/API half needs a flight route to gate. At base `soon-flight` is only a label (`web/app.js:136`) and there is no `server/flight-*` file, so enforcement lands with #551. Mark this ID PARTIAL until #551 merges |
@@ -27,6 +29,37 @@ S1-204..S1-206. It was **CONFLICTING** at the time of writing, like most open AI
 The spec's "Operations / Guiding" is encoded as one `operations` department holding `soon-transfer` and
 `soon-tour`. There is no separate Guiding department, and the spec does not require one: the guiding
 *content* is S1-012, which is missing.
+
+### 1.1 Why S1-010 is PARTIAL at base
+
+**Order.** §S1.2 lists the operator departments as Product & Contracts, Distribution & Pricing,
+Reservations, Operations, Flight, Finance, Commercial, HR, Integrations, with Panel and Management as
+the independent top-level menus and Reports outside the table. Base `operatorDepartments`
+(`web/app.js:127-140`) renders Dashboard, Management, **Reservations, Product & Contracts,
+Distribution & Pricing, Finance, Commercial, Operations, Flight, Integrations, Reports, HR**. Three
+positions differ:
+
+| Position | §S1.2 | base `web/app.js:127-140` |
+| --- | --- | --- |
+| 3-4 | Product & Contracts, Distribution & Pricing | Reservations, Product & Contracts |
+| 6-7 | Operations, Flight | Finance, Commercial |
+| 11-12 | HR, Integrations | Reports, HR |
+
+`tests/e2e/department-menu.e2e.mjs:20-24` expects the base order, so the test locks the mismatch in.
+It has to change with `web/app.js`; per the standing rule an existing assertion is never edited
+silently, it needs Claude's approval with the change.
+
+**Query log.** The screen is appended to the **Reports** department (`web/app.js:585-588`,
+`system_admin` only). §S1.2 puts "sorgu kayıtları (S4.6)" under **Integrations**.
+
+**Audit log.** §S1.2 lists `audit log` under Management. `web/` has no audit screen at all
+(`grep -c audit web/app.js` = 0) while the read API exists (`server/audit-read-routes.ts:31`
+`GET /api/admin/audit`, `system_admin` + `back_office`). The Management → Audit log entry and its
+screen are missing.
+
+**Panel parity.** The DMC sidebar is fine for this clause: `dmcDepartments` (`web/app.js:141-150`)
+renders Dashboard, My Products, Reservations, Operations, Finance, My Sub-agencies, Management,
+Reports, and `department-menu.e2e.mjs:30-33` asserts that order.
 
 ## 2. S1.18 — AI management assistant
 
