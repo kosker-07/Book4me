@@ -1578,7 +1578,7 @@
  ]
 },
  {
-  "id": "M164",
+  "id": "M210",
   "what": "A GENIUS-style /api/agency/tours route is mounted although tours are not built",
   "expect": [
    "S1-091-1"
@@ -1595,7 +1595,7 @@
   ]
  },
  {
-  "id": "M165",
+  "id": "M211",
   "what": "The booking reminder goes out as supplier_payment_reminder, a supplier-addressed mail kind",
   "expect": [
    "S1-092-3"

@@ -1,6 +1,6 @@
-// Mutation M165 — a supplier mail kind starts flowing although supplier e-mail is not built (S1-092 scope pin).
+// Mutation M211 — a supplier mail kind starts flowing although supplier e-mail is not built (S1-092 scope pin).
 export default {
-  "id": "M165",
+  "id": "M211",
   "what": "The booking reminder goes out as supplier_payment_reminder, a supplier-addressed mail kind",
   "expect": [
     "S1-092-3"
