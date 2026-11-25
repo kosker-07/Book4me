@@ -114,32 +114,36 @@ Only two triggers exist on base (`reminders.ts:15`). Do not add menu text for co
 
 ## 6. Cases (S1-185/S1-187, PR #465, `server/migrations/100_crm_cases.sql`)
 
+Line numbers below are against PR #465 head `ce9b48f` (`feature/crm4a-booking-cases`).
+
 | key | TR | EN | AR | RU | source |
 |---|---|---|---|---|---|
-| `crm.case.stage.opened` | Açıldı | Opened | مفتوحة | Открыто | `100_crm_cases.sql:29` |
+| `crm.case.stage.opened` | Açıldı | Opened | مفتوحة | Открыто | `100_crm_cases.sql:33` |
 | `crm.case.stage.investigating` | İnceleniyor | Investigating | قيد المراجعة | На рассмотрении | same |
 | `crm.case.stage.supplier_informed` | Tedarikçiye iletildi | Supplier informed | تم إبلاغ المورد | Поставщик уведомлён | same |
 | `crm.case.stage.resolved` | Çözüldü | Resolved | تم الحل | Решено | same |
 | `crm.case.stage.closed` | Kapatıldı | Closed | مغلقة | Закрыто | same |
-| `crm.case.priority.low` | Düşük | Low | منخفضة | Низкий | `100_crm_cases.sql:8` |
+| `crm.case.priority.low` | Düşük | Low | منخفضة | Низкий | `100_crm_cases.sql:31` |
 | `crm.case.priority.normal` | Normal | Normal | عادية | Обычный | same |
 | `crm.case.priority.high` | Yüksek | High | عالية | Высокий | same |
-| `crm.case.escalation.authorised` | Yetkiliye iletildi | Escalated to the authorised manager | تم التصعيد إلى المسؤول المصرّح | Эскалировано уполномоченному | `100_crm_cases.sql:36` |
+| `crm.case.escalation.authorised` | Yetkiliye iletildi | Escalated to the authorised manager | تم التصعيد إلى المسؤول المصرّح | Эскалировано уполномоченному | `100_crm_cases.sql:37` |
 | `crm.case.escalation.owner` | DMC sahibine iletildi | Escalated to the DMC owner | تم التصعيد إلى مالك الوكالة | Эскалировано владельцу DMC | same |
-| `crm.case.field.subject` | Konu | Subject | الموضوع | Тема | `:28` |
-| `crm.case.field.priority` | Öncelik | Priority | الأولوية | Приоритет | `:27` |
+| `crm.case.field.subject` | Konu | Subject | الموضوع | Тема | `:29` |
+| `crm.case.field.priority` | Öncelik | Priority | الأولوية | Приоритет | `:31` |
 | `crm.case.field.slaDue` | SLA sonu | SLA due | نهاية SLA | Срок SLA | `:34-35` |
-| `crm.case.field.assignee` | Atanan | Assignee | المكلّف | Исполнитель | `:37` |
-| `crm.case.field.booking` | Rezervasyon | Booking | الحجز | Бронирование | `:26` |
+| `crm.case.field.assignee` | Atanan | Assignee | المكلّف | Исполнитель | `:36` |
+| `crm.case.field.booking` | Rezervasyon | Booking | الحجز | Бронирование | `:28` |
 | `crm.case.action.open` | Vaka aç | Open case | فتح حالة | Открыть обращение | #859 |
-| `crm.case.action.advance` | İlerlet | Advance | تقديم | Продвинуть | stage order `:8` |
+| `crm.case.action.advance` | İlerlet | Advance | تقديم | Продвинуть | stage order `:32-33` |
 | `crm.case.action.resolve` | Çöz | Resolve | حل | Решить | same |
 | `crm.case.action.close` | Kapat | Close | إغلاق | Закрыть | same |
 | `crm.case.badge.slaBreach` | SLA aşıldı | SLA breached | تم تجاوز SLA | SLA нарушен | `due_at` + escalation job |
 
-Stages move forward only (`100_crm_cases.sql:8`), so the UI needs no "go back" label. `escalation_level` also has a `none` value; there is nothing to show for it, so no key.
+Stages move forward only (`100_crm_cases.sql:4-5`), so the UI needs no "go back" label. `escalation_level` also has a `none` value; there is nothing to show for it, so no key.
 
 ## 7. Satisfaction (S1-188, PR #671, `server/crm/scores.ts`)
+
+Line numbers below are against PR #671 head `79264b8` (`feature/crm5-surveys`).
 
 | key | TR | EN | AR | RU | source |
 |---|---|---|---|---|---|
@@ -147,14 +151,14 @@ Stages move forward only (`100_crm_cases.sql:8`), so the UI needs no "go back" l
 | `crm.subject.supplier` | Tedarikçi | Supplier | المورد | Поставщик | same |
 | `crm.subject.dmc` | DMC | DMC | DMC | DMC | same (brand) |
 | `crm.subject.agency` | Acente | Agency | الوكالة | Агентство | same |
-| `crm.score.average` | Ortalama puan | Average score | متوسط الدرجة | Средняя оценка | 1-5 scale, `136_crm_surveys.sql:4` |
+| `crm.score.average` | Ortalama puan | Average score | متوسط الدرجة | Средняя оценка | 1-5 scale, `136_crm_surveys.sql:6` |
 | `crm.score.responses` | Yanıt sayısı | Responses | عدد الردود | Ответов | `scoreSummary()` |
 | `crm.score.period` | Dönem | Period | الفترة | Период | `windowDays` setting |
 | `crm.score.lowAlert` | Düşük puan uyarısı | Low-score alert | تنبيه انخفاض التقييم | Оповещение о низкой оценке | `persistent_low` alert |
 | `crm.audience.buyer` | Alıcı | Buyer | المشتري | Покупатель | `136_crm_surveys.sql:17` |
 | `crm.audience.guest` | Misafir | Guest | الضيف | Гость | same |
 
-The scale is **1-5**, not 0-10 (`136_crm_surveys.sql:4`, issue #381). The guest answer form has no page on the PR head — only `POST /s/:token/responses` (`scores.ts:153`) and the invitation mail body is template data, not a key. So the guest-facing labels (question, 1-5 radio, comment box, thank-you) are future work: keep them out of this pass, and let #859 build only the operator-facing satisfaction screen.
+The scale is **1-5**, not 0-10 (`136_crm_surveys.sql:6`, issue #381). The guest answer form has no page on the PR head — only `POST /s/:token/responses` (`scores.ts:153`) and the invitation mail body is template data, not a key. So the guest-facing labels (question, 1-5 radio, comment box, thank-you) are future work: keep them out of this pass, and let #859 build only the operator-facing satisfaction screen.
 
 ## 8. Customer 360 metrics (S1-180, panel exists only in PR #424)
 
@@ -179,8 +183,8 @@ The twelve figures come from spec line 250-253 (`cironun, kârın, rezervasyon s
 
 | key | TR | EN | AR | RU | source |
 |---|---|---|---|---|---|
-| `crm.error.moduleDisabled` | CRM modülü bu hesapta kapalı. | The CRM module is off for this account. | وحدة CRM مغلقة لهذا الحساب. | Модуль CRM отключён для этого аккаунта. | `crm-routes.ts:24` `CRM_NOT_ENABLED` |
-| `crm.error.noAccess` | Bu hesabın CRM erişimi yok. | This account has no CRM access. | لا يملك هذا الحساب وصولاً إلى CRM. | У этого аккаунта нет доступа к CRM. | sub-agency, `crm-routes.ts:19` |
+| `crm.error.moduleDisabled` | CRM modülü bu hesapta kapalı. | The CRM module is off for this account. | وحدة CRM مغلقة لهذا الحساب. | Модуль CRM отключён для этого аккаунта. | `crm-routes.ts:23` `CRM_NOT_ENABLED` |
+| `crm.error.noAccess` | Bu hesabın CRM erişimi yok. | This account has no CRM access. | لا يملك هذا الحساب وصولاً إلى CRM. | У этого аккаунта нет доступа к CRM. | permission engine, `server/crm/pipeline.ts:45` |
 | `crm.error.notFound` | Kayıt bulunamadı. | Record not found. | السجل غير موجود. | Запись не найдена. | `NOT_FOUND` (`:75`) |
 | `crm.value.soon` | Tutar (yakında) | Value (soon) | القيمة (قريبًا) | Сумма (скоро) | no value column — see below |
 | `crm.common.save` | Kaydet | Save | حفظ | Сохранить | shared |
