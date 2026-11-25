@@ -35,11 +35,15 @@ beforeEach(async () => {
   if (skip) return;
   const { stopFxRefreshWorker } = await import("../../server/fx-scheduler");
   stopFxRefreshWorker();
+  // A tick that was already in flight when the previous test stopped the worker can still
+  // write its rows after the next fixture reset. Under load that shows up as a duplicate
+  // fx_rates row, so let the straggler drain before the tables are truncated.
+  await new Promise(r => setTimeout(r, 100));
   await pool.query("TRUNCATE fx_rates, fx_rate_history CASCADE");
   await pool.query(`INSERT INTO currencies(code, name, minor_units, active) VALUES
       ('USD', 'US Dollar', 2, true), ('GBP', 'Pound', 2, true)
     ON CONFLICT (code) DO UPDATE SET active = true`);
-  await pool.query("INSERT INTO fx_rates(currency, eur_per_unit, source, valid_at) VALUES ('USD', '0.50000000', 'OLD SOURCE', now() - interval '2 days')");
+  await pool.query("INSERT INTO fx_rates(currency, eur_per_unit, source, valid_at) VALUES ('USD', '0.50000000', 'OLD SOURCE', now() - interval '2 days') ON CONFLICT (currency) DO UPDATE SET eur_per_unit = EXCLUDED.eur_per_unit, source = EXCLUDED.source, valid_at = EXCLUDED.valid_at");
 });
 /** The fixture insert above records one history row through the trigger. */
 const baselineHistory = async () => 1;
