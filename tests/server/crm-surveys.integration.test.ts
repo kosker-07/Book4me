@@ -21,7 +21,7 @@ process.env.CRM_REMINDER_WORKER = "off";
 process.env.CRM_SURVEY_WORKER = "off";
 
 const SURVEY_TABLES = `survey_templates, survey_invitations, survey_responses,
-  crm_score_events, crm_score_alerts, crm_score_settings`;
+  crm_score_events, crm_score_alerts`;
 
 let pool: any, server: Server, base: string;
 let hashPassword: (s: string) => string, issueSession: (p: any, s: string) => string;
@@ -150,7 +150,7 @@ test("S1-188-01 planning a finished stay queues exactly one buyer invitation and
   assert.deepEqual(await surveys.planSurveyInvitations(pool, dayDate(0)), { planned: 1, skipped: 0 });
   const rows = (await invitations(b)).rows;
   assert.equal(rows.length, 1, "one row per (booking, audience)");
-  assert.deepEqual({ audience: rows[0].audience, state: rows[0].state, send_on: rows[0].send_on.toISOString().slice(0, 10) },
+  assert.deepEqual({ audience: rows[0].audience, state: rows[0].state, send_on: String(rows[0].send_on).slice(0, 10) },
     { audience: "buyer", state: "scheduled", send_on: day(0) }, "sent on check_out + 1");
 
   assert.deepEqual(await surveys.planSurveyInvitations(pool, dayDate(0)), { planned: 0, skipped: 0 }, "a second run plans nothing");
@@ -237,7 +237,10 @@ test("S1-188-08 the hotel aggregate equals the hand-computed mean over the 90-da
 
   const old = await stay({ buyer: w.subA, ...prod, checkOutOffset: -200 });
   await answer(old, 1);
-  await pool.query("UPDATE crm_score_events SET occurred_at = occurred_at - interval '200 days'");
+  await pool.query(
+    `UPDATE crm_score_events e SET occurred_at = e.occurred_at - interval '200 days'
+       FROM survey_responses r JOIN survey_invitations i ON i.id = r.invitation_id
+      WHERE e.response_id = r.id AND i.booking_id = $1`, [old]);
 
   const again = await request("GET", `/api/crm/scores?subjectKind=hotel&subjectId=${prod.hotel}`, w.admin.token);
   assert.equal(again.status, 200);
@@ -316,7 +319,7 @@ test("S1-188-04 a seller DMC without verified mail settings gets no mail and pla
 
   assert.deepEqual(await surveys.sendDueInvitations(pool, dayDate(0)), { sent: 0, skipped: 1 });
   const row = (await invitations(b)).rows[0];
-  assert.deepEqual({ audience: row.audience, state: row.state, send_on: row.send_on.toISOString().slice(0, 10), skip_reason: row.skip_reason },
+  assert.deepEqual({ audience: row.audience, state: row.state, send_on: String(row.send_on).slice(0, 10), skip_reason: row.skip_reason },
     { audience: "buyer", state: "failed", send_on: day(0), skip_reason: "NO_SELLER_MAIL_SETTINGS" });
   assert.equal(await count("SELECT count(*) n FROM email_outbox"), 0, "no silent fallback to platform mail");
 });

@@ -1,0 +1,105 @@
+// CRM5 (S1-188, S1.21 §S1.21): the survey job. A stay that has ended is invited once, on check_out + 1,
+// and the guest is invited only when the booking carries guest consent. The invitation link is a single-use
+// token; the buyer answer goes to the buyer agency's users and the mail leaves with the seller DMC's own
+// settings, never platform mail (S1.21 forbids BED4BOOK mail on a DMC's behalf).
+// The scoring core and the answer route live in ./scores so the two modules can be read apart.
+import { enqueueMail, tenantOf } from "../mail/outbox";
+import type { Rendered } from "../mail/outbox";
+
+export interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[]; rowCount?: number | null }> }
+
+const day = (d: Date) => d.toISOString().slice(0, 10);
+const link = (token: string) =>
+  `${process.env.PUBLIC_BASE_URL ?? "https://app.bed4book.com"}/s/${token}`;
+
+const DEFAULT_MAIL: Record<string, { subject: string; body: string }> = {
+  buyer: { subject: "How was your stay?", body: "Thank you for booking with us. Tell us how it went: {{link}}" },
+  guest: { subject: "How was your stay?", body: "Thank you for staying with us. Tell us how it went: {{link}}" }
+};
+
+async function render(db: Db, audience: string, token: string): Promise<Rendered> {
+  const tpl = (await db.query(
+    "SELECT subject, body FROM survey_templates WHERE audience = $1 AND active", [audience])).rows[0];
+  const t = tpl ?? DEFAULT_MAIL[audience] ?? DEFAULT_MAIL.buyer;
+  const body = String(t.body).replace(/\{\{link\}\}/g, link(token));
+  return { subject: String(t.subject), html: `<p>${body}</p>`, text: body };
+}
+
+/** A buyer invitation is addressed to a user of the buyer agency; the guest address is not on base yet. */
+async function buyerRecipient(db: Db, agencyId: string): Promise<string | null> {
+  const row = (await db.query(
+    "SELECT email FROM users WHERE agency_id = $1 ORDER BY created_at, id LIMIT 1", [agencyId])).rows[0];
+  return row?.email ?? null;
+}
+
+/**
+ * Plans one invitation per finished stay per audience. The UNIQUE (booking_id, audience) is what makes a
+ * second run a no-op even when two workers race. The recipient is resolved here but the sender records the
+ * missing-address skip, so the invitation still exists (and is answerable by token).
+ */
+export async function planSurveyInvitations(db: Db, now: Date = new Date()): Promise<{ planned: number; skipped: number }> {
+  const today = day(now);
+  const bookings = (await db.query(
+    `SELECT id, agency_id, guest_survey_consent, (check_out + 1)::text AS send_on
+       FROM bookings
+      WHERE status = 'approved' AND check_out + 1 <= $1::date
+      ORDER BY check_out, id`, [today])).rows;
+  let planned = 0, skipped = 0;
+  for (const b of bookings) {
+    const audiences = b.guest_survey_consent ? ["buyer", "guest"] : ["buyer"];
+    for (const audience of audiences) {
+      const recipient = audience === "buyer" ? await buyerRecipient(db, b.agency_id) : null;
+      const templateId = (await db.query(
+        "SELECT id FROM survey_templates WHERE audience = $1 AND active", [audience])).rows[0]?.id ?? null;
+      const inserted = (await db.query(
+        `INSERT INTO survey_invitations(booking_id, audience, template_id, recipient_email, send_on)
+         VALUES ($1,$2,$3,$4,$5::date)
+         ON CONFLICT (booking_id, audience) DO NOTHING RETURNING id`,
+        [b.id, audience, templateId, recipient, b.send_on])).rows[0];
+      if (inserted) planned++;
+    }
+  }
+  return { planned, skipped };
+}
+
+/**
+ * Mails every scheduled invitation whose day has come, once. The outbox idempotency key carries the
+ * invitation id, so a retry cannot create a second row. A seller DMC without verified settings is a
+ * recorded skip, not a platform send.
+ */
+export async function sendDueInvitations(db: Db, now: Date = new Date()): Promise<{ sent: number; skipped: number }> {
+  const due = (await db.query(
+    `SELECT i.id, i.audience, i.recipient_email, i.token, h.owner_agency_id
+       FROM survey_invitations i
+       JOIN bookings b ON b.id = i.booking_id
+       JOIN hotels h ON h.id = b.hotel_id
+      WHERE i.state = 'scheduled' AND i.send_on <= $1::date
+      ORDER BY i.send_on, i.id`, [day(now)])).rows;
+  let sent = 0, skipped = 0;
+  for (const inv of due) {
+    const tenantId = await tenantOf(db, inv.owner_agency_id);
+    const configured = (await db.query(
+      "SELECT 1 FROM tenant_mail_settings WHERE tenant_id = $1 AND active AND verified_domain IS NOT NULL",
+      [tenantId])).rows[0];
+    if (!configured) {
+      await db.query("UPDATE survey_invitations SET state='failed', skip_reason='NO_SELLER_MAIL_SETTINGS' WHERE id=$1", [inv.id]);
+      skipped++; continue;
+    }
+    if (!inv.recipient_email) {
+      await db.query("UPDATE survey_invitations SET state='failed', skip_reason='NO_RECIPIENT' WHERE id=$1", [inv.id]);
+      skipped++; continue;
+    }
+    const queued = await enqueueMail(db as any, {
+      tenantId, kind: "crm_survey_invitation", to: inv.recipient_email,
+      mail: await render(db, inv.audience, inv.token),
+      idempotencyKey: `crm-survey:${inv.id}`
+    });
+    if (queued.status !== "queued") {
+      await db.query("UPDATE survey_invitations SET state='failed', skip_reason='MAIL_NOT_CONFIGURED' WHERE id=$1", [inv.id]);
+      skipped++; continue;
+    }
+    await db.query("UPDATE survey_invitations SET state='sent', sent_at=$2 WHERE id=$1", [inv.id, now]);
+    sent++;
+  }
+  return { sent, skipped };
+}

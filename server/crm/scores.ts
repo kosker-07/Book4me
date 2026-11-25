@@ -1,0 +1,162 @@
+// CRM5 (S1-188, S1.21 §S1.21): the scoring core behind a survey answer.
+// One accepted answer stores one score and fans out one score event per subject the booking really has, so
+// a direct stay writes no supplier row. Events aggregate over a rolling window, and a score at or below the
+// threshold raises one alert per subject per UTC day (event_key carries the day, so its UNIQUE index is the
+// whole dedupe rule). Supplier and DMC scores are operator-only (the S1-187 rule): a DMC asking for a
+// supplier score is 403, another DMC's score is 404, so the existence of another tenant's data is not leaked.
+// Scale is 1-5 per issue #381; docs/analysis/CRM5_surveys.md still says 0-10 NPS.
+import { Router } from "express";
+
+import { pool, withTransaction } from "../db";
+import { authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles } from "../http";
+import { h } from "../admin-routes";
+import { tenantOf } from "../mail/outbox";
+import { UUID_RE } from "../validation";
+
+export interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[]; rowCount?: number | null }> }
+
+export const SUBJECT_KINDS = ["hotel", "supplier", "dmc", "agency"] as const;
+export type SubjectKind = (typeof SUBJECT_KINDS)[number];
+
+const isKind = (v: unknown): v is SubjectKind => typeof v === "string" && (SUBJECT_KINDS as readonly string[]).includes(v);
+
+/** The thresholds are data, in the one seeded row; the operator can change them without a deploy. */
+export async function scoreSettings(db: Db): Promise<{ singleLow: number; windowDays: number; minResponsesPerPeriod: number }> {
+  const row = (await db.query("SELECT thresholds FROM crm_score_settings WHERE id = 1")).rows[0]?.thresholds ?? {};
+  const num = (v: unknown, fallback: number) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+  return { singleLow: num(row.singleLow, 3), windowDays: num(row.windowDays, 90), minResponsesPerPeriod: num(row.minResponsesPerPeriod, 3) };
+}
+
+/**
+ * The subjects this booking really involves. A subject only exists when the booking has it, so the supplier
+ * row appears exactly for a booking with a supplier_bookings row, the DMC subject is the seller DMC that
+ * owns the hotel (the performance being rated), and the agency subject is the buyer.
+ */
+async function subjectsFor(db: Db, bookingId: string): Promise<{ subject_kind: SubjectKind; subject_id: string }[]> {
+  return (await db.query(
+    `SELECT 'hotel' AS subject_kind, b.hotel_id::text AS subject_id
+       FROM bookings b WHERE b.id = $1 AND b.hotel_id IS NOT NULL
+     UNION ALL
+     SELECT 'agency', b.agency_id::text FROM bookings b WHERE b.id = $1 AND b.agency_id IS NOT NULL
+     UNION ALL
+     SELECT 'dmc', h.owner_agency_id::text
+       FROM bookings b JOIN hotels h ON h.id = b.hotel_id
+      WHERE b.id = $1 AND h.owner_agency_id IS NOT NULL
+     UNION ALL
+     SELECT DISTINCT 'supplier', s.supplier_code FROM supplier_bookings s WHERE s.booking_id = $1
+     ORDER BY 1, 2`, [bookingId])).rows;
+}
+
+/**
+ * One alert per subject per UTC day. event_key carries subject, rule and day, so the UNIQUE index decides
+ * the dedupe and a second low answer on the same day updates nothing.
+ */
+async function raiseLowScoreAlert(db: Db, e: { subject_kind: SubjectKind; subject_id: string; score: number },
+                                  now: Date): Promise<boolean> {
+  const { singleLow } = await scoreSettings(db);
+  if (e.score > singleLow) return false;
+  const periodKey = now.toISOString().slice(0, 10);
+  const inserted = (await db.query(
+    `INSERT INTO crm_score_alerts(subject_kind, subject_id, rule, score, responses, period_key, event_key)
+     VALUES ($1,$2,'single_low',$3,1,$4::date,$5)
+     ON CONFLICT (event_key) DO NOTHING RETURNING id`,
+    [e.subject_kind, e.subject_id, e.score, periodKey,
+     `${e.subject_kind}:${e.subject_id}:single_low:${periodKey}`])).rows[0];
+  return !!inserted;
+}
+
+/**
+ * Stores one answer for an invitation and its score events. A second answer for the same invitation is not
+ * stored and changes nothing, because the UNIQUE on invitation_id swallows it (the caller reports the 409).
+ */
+export async function recordResponse(db: Db, invitation: { id: string; booking_id: string },
+                                     input: { score: number; comment?: string | null; commentConsent?: boolean },
+                                     now: Date = new Date()): Promise<boolean> {
+  const stored = (await db.query(
+    `INSERT INTO survey_responses(invitation_id, score, comment, comment_consent)
+     VALUES ($1,$2,$3,$4) ON CONFLICT (invitation_id) DO NOTHING RETURNING id`,
+    [invitation.id, input.score, input.comment ?? null, input.commentConsent ?? false])).rows[0];
+  if (!stored) return false;
+  const subjects = await subjectsFor(db, invitation.booking_id);
+  for (const s of subjects)
+    await db.query(
+      `INSERT INTO crm_score_events(response_id, subject_kind, subject_id, score, occurred_at)
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (response_id, subject_kind, subject_id) DO NOTHING`,
+      [stored.id, s.subject_kind, s.subject_id, input.score, now]);
+  for (const s of subjects) await raiseLowScoreAlert(db, { ...s, score: input.score }, now);
+  return true;
+}
+
+/** Mean, count and low count over the rolling window; `responses: 0` means this subject has no score yet. */
+export async function scoreSummary(db: Db, kind: SubjectKind, subjectId: string, now: Date = new Date()) {
+  const { singleLow, windowDays } = await scoreSettings(db);
+  const row = (await db.query(
+    `SELECT count(*)::int AS responses, round(avg(score), 2)::text AS average,
+            count(*) FILTER (WHERE score <= $4)::int AS "lowResponses"
+       FROM crm_score_events
+      WHERE subject_kind = $1 AND subject_id = $2
+        AND occurred_at >= $3::timestamptz - ($5::int * interval '1 day')`,
+    [kind, subjectId, now, singleLow, windowDays])).rows[0];
+  return {
+    subjectKind: kind, subjectId, windowDays,
+    responses: row.responses, average: row.average === null ? null : Number(row.average),
+    lowResponses: row.lowResponses
+  };
+}
+
+/** S1-187 rule: supplier scores never leave the operator, and a DMC only ever sees its own DMC score. */
+async function assertCanRead(db: Db, auth: { role: Role; agencyId: string | null }, kind: SubjectKind, subjectId: string) {
+  if (isPlatformWide(auth.role)) return;
+  if (kind === "supplier") throw httpError(403, "OPERATOR_ONLY");
+  if (!auth.agencyId) throw httpError(403, "OPERATOR_ONLY");
+  const tenant = await tenantOf(db, auth.agencyId);
+  if (kind !== "dmc" || subjectId !== tenant) throw httpError(404, "SCORE_NOT_FOUND");
+}
+
+const validSubject = (kind: unknown, id: unknown): kind is SubjectKind =>
+  isKind(kind) && typeof id === "string" &&
+  (kind === "supplier" ? /^[A-Za-z0-9_-]{1,32}$/.test(id) : UUID_RE.test(id));
+
+export const scoresRouter = Router();
+const scoresAccess = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
+
+/** Guest / buyer answer link. The invitation token is the only credential, and one answer is final. */
+scoresRouter.post("/s/:token/responses", h(async (req: AuthedRequest, res) => {
+  const token = String(req.params.token ?? "");
+  if (!UUID_RE.test(token)) throw httpError(400, "INVALID_SURVEY_TOKEN");
+  const body = req.body || {};
+  if (!Number.isInteger(body.score) || body.score < 1 || body.score > 5
+      || (body.comment !== undefined && body.comment !== null && typeof body.comment !== "string")
+      || (body.commentConsent !== undefined && typeof body.commentConsent !== "boolean"))
+    throw httpError(400, "INVALID_SURVEY_RESPONSE");
+  const invitation = (await pool.query(
+    "SELECT id, booking_id FROM survey_invitations WHERE token = $1", [token])).rows[0];
+  if (!invitation) throw httpError(404, "SURVEY_NOT_FOUND");
+  const stored = await withTransaction(client => recordResponse(client as unknown as Db, invitation, body));
+  if (!stored) throw httpError(409, "SURVEY_ALREADY_ANSWERED");
+  res.status(201).json({ ok: true });
+}));
+
+/** Cross-tenant list: operator only. A DMC gets its own numbers from the subject form below. */
+scoresRouter.get("/api/crm/scores", ...scoresAccess, h(async (req: AuthedRequest, res) => {
+  const kind = typeof req.query.subjectKind === "string" ? req.query.subjectKind : "";
+  const subjectId = typeof req.query.subjectId === "string" ? req.query.subjectId : "";
+
+  if (!kind && !subjectId) {
+    if (!isPlatformWide(req.auth!.role)) throw httpError(403, "OPERATOR_ONLY");
+    const rows = (await pool.query(
+      `SELECT subject_kind, subject_id, count(*)::int AS responses, round(avg(score), 2)::text AS average
+         FROM crm_score_events GROUP BY 1, 2 ORDER BY 1, 2`)).rows;
+    res.json({ items: rows.map(r => ({
+      subjectKind: r.subject_kind, subjectId: r.subject_id,
+      responses: r.responses, average: r.average === null ? null : Number(r.average)
+    })) });
+    return;
+  }
+
+  if (!validSubject(kind, subjectId)) throw httpError(400, "INVALID_SCORE_SUBJECT");
+  await assertCanRead(pool as unknown as Db, { role: req.auth!.role, agencyId: req.auth!.agencyId ?? null }, kind, subjectId);
+  const summary = await scoreSummary(pool as unknown as Db, kind, subjectId);
+  if (!summary.responses) throw httpError(404, "SCORE_NOT_FOUND");
+  res.json(summary);
+}));
