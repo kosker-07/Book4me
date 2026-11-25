@@ -206,3 +206,57 @@ test("recovery that finds nothing after the 15 minute window fails the booking o
   assert.equal(await openExposure(sub), 0);
   assert.equal((await pool.query("SELECT state FROM supplier_bookings WHERE booking_id = $1", [bookingId])).rows[0].state, "FAILED");
 });
+
+const SYSTEM_NOTE = "system: supplier recovery — client reference not found";
+
+/** Runs one supplier submit that times out and one recovery past the window, so the booking is rejected. */
+async function rejectByRecovery() {
+  const { hotel, admin, buyer } = await world();
+  const bookingId = await book(buyer, hotel);
+  const { submitSupplierBooking } = await import("../../server/suppliers/booking-state");
+  const { recoverSupplierBookings } = await import("../../server/suppliers/recovery");
+  const pending = await submitSupplierBooking(pool, { bookingId, supplierCode: "mock", customerRef: "ACME-PO-79", adapter: mockAdapter(), timeoutMs: 30 });
+  assert.equal(pending.state, "SUPPLIER_UNKNOWN");
+  await recoverSupplierBookings(pool, { adapters: { mock: mockAdapter() }, now: new Date(Date.now() + 16 * 60_000) });
+  assert.equal((await pool.query("SELECT status FROM bookings WHERE id = $1", [bookingId])).rows[0].status, "rejected");
+  return { bookingId, admin, buyer };
+}
+
+test("S48B-01 a recovery FAILED writes exactly one system booking status history row", { skip }, async () => {
+  const { bookingId } = await rejectByRecovery();
+  const rows = (await pool.query(
+    `SELECT from_status, to_status, actor_id, note FROM booking_status_history
+      WHERE booking_id = $1 AND to_status = 'rejected'`, [bookingId])).rows;
+  assert.equal(rows.length, 1, "the rejection writes exactly one history row");
+  assert.equal(rows[0].from_status, "pending", "from is the status the booking held");
+  assert.equal(rows[0].actor_id, null, "a system transition has no user actor");
+  assert.equal(rows[0].note, SYSTEM_NOTE);
+});
+
+test("S48B-02 the booking history API labels the recovery row actor system and leaks no user data", { skip }, async () => {
+  const { bookingId, admin } = await rejectByRecovery();
+  const detail = await request("GET", "/api/backoffice/bookings/" + bookingId, admin);
+  assert.equal(detail.status, 200, JSON.stringify(detail.body));
+  const rows = (detail.body as any).history as any[];
+  const row = rows.find(h => h.kind === "status" && h.to_status === "rejected");
+  assert.ok(row, `history must contain the system rejection: ${JSON.stringify(rows)}`);
+  assert.equal(row.actor, "system", "a null actor is presented as the system");
+  assert.equal(row.actor_id, null, "the system row carries no user id");
+  assert.ok(!JSON.stringify(row).includes("@"), "the system history row carries no user data");
+  assert.ok(!JSON.stringify(detail.body).includes("supplier-admin@test.local"), "no user data anywhere in the detail");
+});
+
+test("S48B-03 a null actor needs a system note; user actions keep their actor", { skip }, async () => {
+  const { hotel, buyer } = await world();
+  const bookingId = await book(buyer, hotel);
+  await assert.rejects(
+    pool.query(
+      `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)
+       VALUES ($1, 'pending', 'approved', NULL, 'Approved by DMC')`, [bookingId]),
+    (error: any) => error.code === "23514",
+    "a NULL actor is refused unless the note is a system note");
+  const inserted = await pool.query(
+    `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)
+     VALUES ($1, 'pending', 'rejected', NULL, $2) RETURNING id`, [bookingId, SYSTEM_NOTE]);
+  assert.equal(inserted.rowCount, 1, "a system note may carry a NULL actor");
+});

@@ -2,10 +2,14 @@
 // The adapter owns the 3 s cap so a supplier that never answers cannot stall our own results.
 // Sell prices only: the raw net and the raw rateKey stay in the signed quote (S4-027).
 import { audit } from "../../http";
+import { CircuitOpenError, createBreaker } from "../circuit-breaker";
 import type { HotelbedsClient } from "./client";
 import { isRefundable as refundableClass } from "./smoke-routes";
 
 export const HOTELBEDS_SEARCH_TIMEOUT_MS = 3_000;
+
+/** S4-002: one breaker for the whole process; five consecutive failures skip Hotelbeds for 60 s. */
+export const hotelbedsBreaker = createBreaker();
 
 export type SupplierSearchInput = {
   checkIn: string;
@@ -123,27 +127,35 @@ export const searchHotelbedsOffers = async (
 ): Promise<SupplierSearchResult> => {
   if (!client) return { offers: [], skipped: true };
   const started = Date.now();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const cap = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(Object.assign(new Error("supplier search timed out"), { reason: "timeout" })), timeoutMs);
-  });
   try {
-    const data = await Promise.race([
-      client.availability({
-        checkIn: input.checkIn, checkOut: input.checkOut, rooms: input.rooms,
-        adults: input.adults, children: input.children, childAges: input.childAges,
-        occupancies: input.rooms > 1 ? input.roomOccupancies : undefined,
-        destinationCode: input.destinationCode,
-      }),
-      cap,
-    ]);
-    return { offers: offersFrom(data as Record<string, any>, input, markupPercent), skipped: false };
+    return await hotelbedsBreaker.run(async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const cap = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error("supplier search timed out"), { reason: "timeout" })), timeoutMs);
+      });
+      try {
+        const data = await Promise.race([
+          client.availability({
+            checkIn: input.checkIn, checkOut: input.checkOut, rooms: input.rooms,
+            adults: input.adults, children: input.children, childAges: input.childAges,
+            occupancies: input.rooms > 1 ? input.roomOccupancies : undefined,
+            destinationCode: input.destinationCode,
+          }),
+          cap,
+        ]);
+        return { offers: offersFrom(data as Record<string, any>, input, markupPercent), skipped: false };
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    });
   } catch (error) {
+    if (error instanceof CircuitOpenError) {
+      await recordSkip(trail, Date.now() - started, "circuit open");
+      return { offers: [], skipped: true };
+    }
     const err = error as { reason?: string; code?: string; operation?: string; message?: string };
     const reason = err?.reason === "timeout" ? "timeout" : [err?.code, err?.operation, err?.message].filter(Boolean).join(" ") || "supplier error";
     await recordSkip(trail, Date.now() - started, reason);
     return { offers: [], skipped: true };
-  } finally {
-    if (timer) clearTimeout(timer);
   }
 };
