@@ -13,6 +13,30 @@
   (CI6-T1..T4), details in `docs/analysis/CI6_nightly_mutation.md`.
 - **R5 — Roles:** Jarvis = implementation + all git work (sync, conflicts). ChatGPT = implementation via connector, tests, docs, i18n, CI watching, merge + staging deploy check. Claude = tasks + accept/reject only.
 
+### V1 — first commercial release: scope, order and calendar (owner-approved, 25 Nov 2026)
+
+This block has priority over the phase order below until V1 is live. Dates are targets; they are reviewed every Friday on Issue #60 and moved only with a written reason.
+
+**In V1:** hotel flow end to end on own contracts (contract and rate loading, allotment, SPO, stop-sale, search with filters, booking, voucher, cancellation) · DMC and sub-agency onboarding (contract, documents, approval, suspend) · credit chain, ledger, payment schedule, proforma · permission engine, tenant isolation, 2FA, audit · redesigned UI (search, filters, shell and languages, dashboard, lists, AI Center) · ATLAS in read and propose mode · corporate site landing page · the seven pre-live gates of docs/PRODUCTION_READINESS.md section 6.
+
+**After V1 (code may exist, it is not released and gets no new tasks until V1 is live):** flight package, transfer and tour sales · Rebooking and RateRelay · CRM · real external supplier connection and outbound API (Hotelbeds stays test-only) · agent autonomy (S2 A5–A9 draft).
+
+**Order and targets**
+| # | Milestone | Done when | Target |
+|---|---|---|---|
+| M1 | Merge backlog cleared | fewer than 30 open non-draft PRs; every V1 PR merged or rejected | Fri 4 Dec 2026 |
+| M2 | Hotel flow hardened | SEARCH-F1 (#729), DASH-1 (#731) and the top-10 list of SEARCH-GAP (#726) merged | Fri 18 Dec 2026 |
+| M3 | UI redesign approved by the owner | #709 + #730 by 30 Nov · #716 by 4 Dec · #732 by 9 Dec · #721 by 11 Dec · #723 by 15 Dec · #725 by 18 Dec | Fri 18 Dec 2026 |
+| M4a | Owner actions for production | separate production DB, DNS, outbound e-mail, AI budget (owner pack #526) | Wed 23 Dec 2026 |
+| M4 | All seven pre-live gates green | PRODUCTION_READINESS section 6, zero open P0 | Fri 8 Jan 2027 |
+| M5 | Pilot | one DMC and a few agencies on production | starts Mon 11 Jan 2027 |
+| M6 | General launch | pilot findings fixed, owner go | Mon 1 Feb 2027 |
+
+**Working rules until V1 is live**
+1. Assignment priority for every worker: (a) its own open PR returned by the merge train or rejected in review, (b) a V1 task, (c) nothing else. Tasks outside V1 stay parked.
+2. No new feature starts while a worker has an own PR that is not mergeable.
+3. The free Evren model of Jarvis-L ends on 1 Jan 2027; the owner decides its replacement before M4.
+
 ### Phase 0 — finish what is in flight (now)
 #65 sync → #48 sync → #75 (i18n, app.js) · #77 J22 · #52 · #69 · #80 J16b · #81 J23 · J16c · J24 proforma issuer check (409 if incomplete) · S1 follow-up: contract = reader's chosen language, document_language = voucher/proforma.
 
