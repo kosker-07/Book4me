@@ -4,7 +4,7 @@
 // Pure and fail-closed: any missing input means "no". Re-checked on every request (S1-053); nothing is
 // cached in the session, so switching a package module off closes already-open sessions.
 
-export const MODULES = ["hotel", "transfer", "flight", "tour", "finance", "reservations", "reports"] as const;
+export const MODULES = ["hotel", "transfer", "flight", "tour", "finance", "reservations", "reports", "agent", "crm"] as const;
 export type Module = (typeof MODULES)[number];
 
 export interface PermissionInputs {
@@ -40,7 +40,7 @@ export const canAccess = (module: string, i: PermissionInputs): boolean => effec
 
 /** Modules the operator opens per agency (S1-013: Flight defaults to off, as do HR and benchmark).
  *  Every other module is open unless a toggle row turns it off. */
-export const TOGGLE_GATED: readonly string[] = ["flight", "hr", "benchmark"];
+export const TOGGLE_GATED: readonly string[] = ["flight", "hr", "benchmark", "crm"];
 
 export interface PermissionRow {
   module: string;
