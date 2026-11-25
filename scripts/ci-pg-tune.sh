@@ -38,10 +38,20 @@ if ! command -v psql >/dev/null 2>&1; then
   fi
 fi
 
+# CI-18 (issue #679): ALTER SYSTEM is cluster-wide, so this only needs a database that always exists.
+# Each job exports its own database name in DATABASE_URL, but the mutation service starts with
+# POSTGRES_DB=postgres and its harness creates the databases it uses. Connecting to the job database
+# there failed with `FATAL: database "bed4book_test" does not exist` on every shard. The maintenance
+# database `postgres` is created by the image in every container, so the tune always has a target.
+TUNE_URL="${URL%/*}/postgres"
+if [ "${rest#*/}" = "$rest" ]; then
+  TUNE_URL="$URL/postgres" # a URL without a database path keeps its authority
+fi
+
 # ALTER SYSTEM writes postgresql.auto.conf; pg_reload_conf makes it live without a restart.
 # One -c per setting keeps each statement in the argv (and out of a stdin heredoc) so the contract
 # test can see exactly what was sent.
-"${psql_cmd[@]}" "$URL" -v ON_ERROR_STOP=1 -q \
+"${psql_cmd[@]}" "$TUNE_URL" -v ON_ERROR_STOP=1 -q \
   -c "ALTER SYSTEM SET fsync=off" \
   -c "ALTER SYSTEM SET synchronous_commit=off" \
   -c "ALTER SYSTEM SET full_page_writes=off" \
