@@ -504,3 +504,18 @@ body.department-session .b4b-nav-link{display:none}
 .product-tabs [role="tab"]{border-color:var(--glass-line);background:var(--glass-bg),var(--glass);color:var(--body-text)}
 .product-tabs [role="tab"][aria-selected="true"]{border-color:#ed101d;background:#ed101d;color:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card,.ghost,.icon-btn,.lang-btn,.theme-picker select,.product-tabs [role="tab"],.v2-glass,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.notice,.toast{background:var(--card)}}
+
+/* #830 STAGING-FIX-1 (ui-ux-pro-max: no horizontal page scroll, a wide table scrolls inside its card; answer text 65-75ch, >=16px on phones) */
+#view .card{min-width:0}
+.scroll{max-width:100%;overflow-x:auto}
+.scroll table{min-width:max-content}
+.ai-chat-answer{max-width:70ch;line-height:1.5;overflow-wrap:anywhere}
+.ai-chat-answer>*:first-child{margin-top:0}.ai-chat-answer>*:last-child{margin-bottom:0}
+.ai-chat-answer h3,.ai-chat-answer h4{margin:var(--space-3,12px) 0 var(--space-2,8px);font-size:1rem}
+.ai-chat-answer ul,.ai-chat-answer ol{margin:var(--space-2,8px) 0;padding-inline-start:1.25em}
+.ai-chat-answer code{padding:1px 5px;border-radius:5px;background:rgba(127,127,127,.2);font-size:.92em}
+.ai-chat-answer .md-table-wrap{max-width:100%;overflow-x:auto;margin:var(--space-2,8px) 0}
+.ai-chat-answer table{border-collapse:collapse;font-size:.92em}
+.ai-chat-answer th,.ai-chat-answer td{padding:6px 10px;border:1px solid var(--line,#35333a);text-align:start;white-space:nowrap}
+.ai-chat-answer th{font-weight:650}
+@media(max-width:850px){.ai-chat-answer{font-size:1rem}}

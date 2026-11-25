@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { renderMarkdown } from './markdown-lite.js';
 
 // Standalone owner assistant widget; embed in AI Center when PR-D is merged.
 export function ownerAssistantWidget({parent,api,message,errText,context,prompts,title:heading}) {
@@ -25,7 +26,7 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
   }
   form.append(question);
   const send=document.createElement('button');send.type='submit';send.textContent=t('ai.assistant.ask');form.append(send);
-  const answer=document.createElement('p');answer.className='ai-chat-answer';answer.setAttribute('aria-live','polite');form.append(answer);
+  const answer=document.createElement('div');answer.className='ai-chat-answer';answer.setAttribute('aria-live','polite');form.append(answer);
   form.addEventListener('submit',async event=>{
     event.preventDefault();send.disabled=true;
     try{
@@ -33,8 +34,8 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
       const currentContext = typeof context === 'function' ? context() : context;
       if (currentContext) body.context = currentContext;
       const data=await api('/api/ai/assistant/ask',{method:'POST',body});
-      answer.textContent=data.answer || t(data.status === 'disabled' ? 'ai.assistant.disabled' :
-        data.status === 'failed' ? 'ai.assistant.notConfigured' : 'ai.assistant.noResponse');
+      answer.replaceChildren(renderMarkdown(data.answer || t(data.status === 'disabled' ? 'ai.assistant.disabled' :
+        data.status === 'failed' ? 'ai.assistant.notConfigured' : 'ai.assistant.noResponse')));
     }catch(e){message(errText(e))}
     finally{send.disabled=false}
   });

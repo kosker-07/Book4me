@@ -22,7 +22,8 @@ export async function finance({view,api,session,message,errText}) {
   const amount=(value,currency)=>Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+currency;
   const cell=(tr,text,tag='td')=>make(tag,text,tr);
   const table=(parent,headings)=>{
-    const t=make('table',undefined,parent);const h=make('thead',undefined,t);const row=make('tr',undefined,h);
+    const wrap=make('div',undefined,parent);wrap.className='scroll';
+    const t=make('table',undefined,wrap);const h=make('thead',undefined,t);const row=make('tr',undefined,h);
     for(const name of headings)cell(row,name,'th');
     return make('tbody',undefined,t);
   };
