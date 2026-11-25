@@ -167,6 +167,7 @@ try {
       'Disabled assistant': 'Assistant disabled',
       'Successful answer': 'Atlas reply',
     });
+    await drawer.getByRole('textbox').focus();
     await page.keyboard.press('Escape');
     await drawer.waitFor({ state: 'hidden' });
     await ask('Check this booking', { screenId: 'booking-detail', recordId });
