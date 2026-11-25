@@ -70,6 +70,14 @@ the label of the control; these are the options). `shell.*` = header/sidebar/use
 
 37 new keys (20 `filter.*`, 5 `sort.*`, 12 `shell.*`) → dictionary goes 283 → 320 per language.
 
+**Partly superseded (2026-11-25).** `docs/analysis/I18N-KEYS-1.md` (PR #784, the #783
+decision task) resolves the `filter.*` / `filters.*` collision for this screen in favour
+of **`filters.*`, 27 keys**, and its §3 is the source of truth for the filter-panel key
+names. Read the 20 `filter.*` rows above as superseded as a set; the `sort.*` (5) and
+`shell.*` (12) rows stand as written. With the merged set the panel contributes 27 keys
+instead of 20, so the combined total is 283 → 327 if these 17 surviving rows land too,
+before the `sort.*` overlap with R1 (#742) is deduplicated.
+
 ## 3. Rules the values follow
 
 - **Counts and plurals.** `{n}`/`{shown}`/`{total}` are plain substitutions: `web/i18n.js` has no
