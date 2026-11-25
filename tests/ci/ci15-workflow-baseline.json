@@ -1,0 +1,120 @@
+{
+ "note": "CI-15 T4 baseline: job names, per-job step names and if-gate count frozen at the merge of CI-15 with base CI-13 (host snapshots, renamed plan/final steps). Only the owner may shrink this.",
+ "workflows": {
+  ".github/workflows/bed4book-v1-server.yml": {
+   "jobs": {
+    "server": {
+     "stepNames": [
+      "Configure ephemeral PostgreSQL host port",
+      "actions/checkout@v4",
+      "Host snapshot (start)",
+      "actions/setup-node@v4",
+      "Turn fsync off on the local CI Postgres (CI-15)",
+      "Install dependencies (npm ci, retried on ETXTBSY)",
+      "Install PDF text parser (npm only, pinned, retried)",
+      "CI policy contracts (tests/ci, no database)",
+      "Apply migrations to a clean database (migration runner)",
+      "Second runner pass must apply nothing",
+      "Provide PostgreSQL 16 psql client on self-hosted runner",
+      "Re-apply migrations after 001 by hand (files must stay re-runnable)",
+      "Upgrade a database that has only 001 and legacy data",
+      "Backup → restore drill (and self-test that a tampered restore fails)",
+      "<unnamed>",
+      "Compiled server smoke test (dist build, fonts bundled, /ready)",
+      "<unnamed>",
+      "Basic performance smoke test (search p95 must stay under 500 ms)",
+      "Host snapshot (end)"
+     ],
+     "ifCount": 2
+    },
+    "perf": {
+     "stepNames": [
+      "Configure ephemeral PostgreSQL host port",
+      "actions/checkout@v4",
+      "Host snapshot (start)",
+      "actions/setup-node@v4",
+      "Install dependencies (npm ci, retried on ETXTBSY)",
+      "J6 100-concurrent search and booking p95 gate (PostgreSQL 16)",
+      "Host snapshot (end)"
+     ],
+     "ifCount": 2
+    },
+    "mutation-plan": {
+     "stepNames": [
+      "actions/checkout@v4",
+      "actions/setup-node@v4",
+      "CI-3 loader contract (CI3-T4..T6, no database)",
+      "CI-5 shard packing contract (CI5-T1..T4, no database)",
+      "Select affected mutations, pack shards (max 3 IDs), apply the shard re-run filter"
+     ],
+     "ifCount": 0
+    },
+    "mutation": {
+     "stepNames": [
+      "Configure ephemeral PostgreSQL host port",
+      "actions/checkout@v4",
+      "Host snapshot (start)",
+      "actions/setup-node@v4",
+      "Turn fsync off on the local CI Postgres (CI-15)",
+      "Install dependencies (npm ci, retried on ETXTBSY)",
+      "Install PDF text parser (npm only, pinned, retried)",
+      "Mutation shard ${{ matrix.shard.index }} (baseline first, mutation table, no duplicate final run)",
+      "Host snapshot (end)"
+     ],
+     "ifCount": 2
+    },
+    "mutation-final": {
+     "stepNames": [
+      "Reuse server baseline and require every selected mutation shard green"
+     ],
+     "ifCount": 0
+    },
+    "docker-volume-guard": {
+     "stepNames": [
+      "actions/checkout@v4",
+      "Dangling Docker volume guard (CI-14, read-only)"
+     ],
+     "ifCount": 0
+    },
+    "nightly-alert": {
+     "stepNames": [
+      "Nightly red/green report (NIGHTLY RED issue +"
+     ],
+     "ifCount": 0
+    }
+   }
+  },
+  ".github/workflows/bed4book-web-ui.yml": {
+   "jobs": {
+    "web": {
+     "stepNames": [
+      "Pick a free local port for this job (R13)",
+      "Configure ephemeral PostgreSQL host port",
+      "actions/checkout@v4",
+      "actions/setup-node@v4",
+      "Turn fsync off on the local CI Postgres (CI-15)",
+      "Parse every browser module (web/*.js)",
+      "<unnamed>",
+      "Install Playwright with Chromium (not saved to package.json)",
+      "<unnamed>",
+      "<unnamed>",
+      "Start the compiled server (bootstraps the e2e admin)",
+      "Browser checks (login, admin pages, mobile menu)",
+      "P0 header scroll stability E2E (#188, desktop + mobile)",
+      "J23 mobile 375x812 audit (observational; failures expected)",
+      "Upload J23 screenshots and per-page report",
+      "S1.16 Packages search browser checks (S1-160a..d)",
+      "Five-tab compact search browser checks (#243 desktop/mobile)",
+      "Finance read-only browser checks",
+      "UI screenshot sheet (4 languages x desktop/mobile; observational)",
+      "Upload UI screenshot sheet",
+      "Link the screenshot sheet on the PR",
+      "Server log",
+      "Upload failure screenshots"
+     ],
+     "ifCount": 6
+    }
+   }
+  }
+ }
+}
