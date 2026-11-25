@@ -14,7 +14,12 @@ export interface FxRefreshOptions {
   now?: number;
   /** Defaults to console.warn: a failed source keeps the last rate and must not stop the worker. */
   warn?: (message: string) => void;
+  /** Bounds one run so a source that never settles cannot block every later tick. */
+  timeoutMs?: number;
 }
+
+/** The default fetch also carries an AbortSignal; this bound covers an injected fetch as well. */
+export const FX_REFRESH_TIMEOUT_MS = 30_000;
 
 let timer: NodeJS.Timeout | null = null;
 let inflight = false;
@@ -25,7 +30,14 @@ export const lastFxRefresh = (): EcbRefreshResult | null => last;
 
 export async function runFxRefresh(db: Db, opts: FxRefreshOptions = {}): Promise<EcbRefreshResult> {
   const warn = opts.warn ?? ((message: string) => console.warn(`fx refresh: ${message}`));
-  const result = await refreshEcbRates(db, { fetchXml: opts.fetchXml, now: opts.now });
+  const timeoutMs = opts.timeoutMs ?? FX_REFRESH_TIMEOUT_MS;
+  const timeout = (): EcbRefreshResult =>
+    ({ ok: false, date: null, imported: [], skipped: [], missing: [], warnings: [`ECB refresh timed out after ${timeoutMs} ms`] });
+  let timer: NodeJS.Timeout | undefined;
+  const result = await Promise.race([
+    refreshEcbRates(db, { fetchXml: opts.fetchXml, now: opts.now }),
+    new Promise<EcbRefreshResult>(resolve => { timer = setTimeout(() => resolve(timeout()), timeoutMs); }),
+  ]).finally(() => { if (timer) clearTimeout(timer); });
   last = result;
   for (const warning of result.warnings) warn(warning);
   return result;

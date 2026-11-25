@@ -106,3 +106,39 @@ test("S1-096 (d) FX_WORKER=off keeps the scheduler from starting", { skip }, asy
     if (old === undefined) delete process.env.FX_WORKER; else process.env.FX_WORKER = old;
   }
 });
+
+test("S1-096 (e) a refresh that writes rates drops the search cache", { skip }, async () => {
+  const { runFxRefresh } = await import("../../server/fx-scheduler");
+  const { loadCachedFreshRates, invalidateFreshRatesCache } = await import("../../server/fx");
+  // CI makes loadCachedFreshRates bypass its 60 s cache; turn that off for this case only.
+  const oldCi = process.env.CI, oldEnv = process.env.NODE_ENV;
+  delete process.env.CI; delete process.env.NODE_ENV;
+  try {
+    invalidateFreshRatesCache();
+    assert.equal((await loadCachedFreshRates(pool)).get("USD")!.eurPerUnit, "0.50000000", "the cache holds the old rate");
+    assert.equal((await runFxRefresh(pool, { fetchXml: async () => GOOD_XML, warn: () => {} })).ok, true);
+    assert.equal((await loadCachedFreshRates(pool)).get("USD")!.eurPerUnit, "0.80000000", "the write invalidated the cached rate");
+  } finally {
+    invalidateFreshRatesCache();
+    if (oldCi !== undefined) process.env.CI = oldCi;
+    if (oldEnv !== undefined) process.env.NODE_ENV = oldEnv;
+  }
+});
+
+test("S1-096 (f) a source that never settles times out, warns, and the next tick still runs", { skip }, async () => {
+  const { startFxRefreshWorker, stopFxRefreshWorker, lastFxRefresh } = await import("../../server/fx-scheduler");
+  const warnings: string[] = [];
+  let hang = true;
+  try {
+    startFxRefreshWorker(pool, 10, {
+      fetchXml: () => (hang ? new Promise<string>(() => {}) : Promise.resolve(GOOD_XML)),
+      warn: m => warnings.push(m),
+      timeoutMs: 30,
+    });
+    await until(() => warnings.some(w => /timed out/.test(w)), "the timeout warning");
+    hang = false;
+    await until(() => lastFxRefresh()?.ok === true, "a later tick after the timeout");
+    const rate = await usd();
+    assert.equal(rate.eur_per_unit, "0.80000000", "the later tick imported the rates");
+  } finally { stopFxRefreshWorker(); }
+});

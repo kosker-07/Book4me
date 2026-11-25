@@ -126,12 +126,16 @@ export async function refreshEcbRates(
     ({ ok: false, date: null, imported: [], skipped: [], missing: [], warnings });
   let xml: string;
   try {
-    xml = await (opts.fetchXml ?? (async () => (await fetch(ECB_DAILY_URL)).text()))();
+    xml = await (opts.fetchXml ?? (async () =>
+      (await fetch(ECB_DAILY_URL, { signal: AbortSignal.timeout(30_000) })).text()))();
   } catch (e) {
     return failed([`ECB fetch failed: ${e instanceof Error ? e.message : String(e)}`]);
   }
   try {
-    return await importEcbRates(db, xml, opts.now);
+    const result = await importEcbRates(db, xml, opts.now);
+    // A search may have cached the previous rate for up to 60 s; a write makes that cache stale.
+    if (result.imported.length) invalidateFreshRatesCache();
+    return result;
   } catch (e) {
     return failed([`ECB refresh failed: ${e instanceof Error ? e.message : String(e)}`]);
   }
