@@ -34,7 +34,7 @@ export const FLIGHT_SQL = "SELECT id AS flight_id, owner_agency_id FROM flight_c
 
 /** S1-153: Flight is toggle-gated, so a DMC without the effective module sees no flight route at all.
  *  Platform roles are platform-wide by role and pass without a matrix lookup. */
-async function requireFlight(db: Db, req: AuthedRequest) {
+export async function requireFlight(db: Db, req: AuthedRequest) {
   if (isPlatformWide(req.auth!.role)) return;
   if (req.auth!.role !== "master_agency" || !req.auth!.agencyId) throw httpError(403, "FORBIDDEN");
   const row = (await db.query(PERMISSION_SQL, [req.auth!.agencyId, req.auth!.role, req.auth!.sub, ["flight"]])).rows[0];

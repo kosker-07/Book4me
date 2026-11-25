@@ -1,11 +1,13 @@
 // CRM3 (S1-184): rule CRUD for follow-up / reminder e-mails.
 // Scope comes from the caller, never from the body: operator roles manage the platform CRM (owner NULL),
 // a DMC manages its own CRM (owner = its agency). A sub-agency has no access. Another tenant's rule is 404.
-// The CRM module permission matrix arrives with CRM2 (#361); this slice gates on role and tenant only.
+// S1-011/S1-013: the CRM module matrix is a request guard, not only a menu gate, so a closed module
+// answers 403 CRM_NOT_ENABLED on read and write and writes nothing.
 import { Router } from "express";
 import { pool, withTransaction } from "./db";
-import { audit, authenticate, httpError, isPlatformWide, Role, roles, uuidParam } from "./http";
+import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles, uuidParam } from "./http";
 import { h } from "./admin-routes";
+import { crmAllowed } from "./crm/pipeline";
 import { MAX_DAYS, MIN_DAYS, TRIGGERS, Trigger } from "./crm/reminders";
 
 export const crmRouter = Router();
@@ -14,6 +16,13 @@ const access = [authenticate, roles("system_admin", "back_office", "master_agenc
 const RULE_COLUMNS = 'id, trigger, days_before AS "daysBefore", active, created_at';
 const scopeOf = (auth: { role: Role; agencyId: string | null }) => isPlatformWide(auth.role) ? null : auth.agencyId;
 
+/** Re-resolves the module on every request (S1-053). Platform roles sit outside a DMC contract. */
+const requireCrmModule = async (req: AuthedRequest) => {
+  if (isPlatformWide(req.auth!.role)) return;
+  if (!(await crmAllowed(req.auth!.agencyId, req.auth!.role, req.auth!.sub)))
+    throw httpError(403, "CRM_NOT_ENABLED");
+};
+
 const validTrigger = (v: unknown): v is Trigger => typeof v === "string" && (TRIGGERS as readonly string[]).includes(v);
 const validDays = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= MIN_DAYS && (v as number) <= MAX_DAYS;
 
@@ -21,6 +30,7 @@ const scopedRule = async (client: { query: (...a: any[]) => Promise<any> }, id: 
   (await client.query(`SELECT ${RULE_COLUMNS} FROM crm_reminder_rules WHERE id = $1 AND owner_agency_id IS NOT DISTINCT FROM $2`, [id, owner])).rows[0];
 
 crmRouter.get("/api/crm/reminder-rules", ...access, h(async (req, res) => {
+  await requireCrmModule(req);
   const owner = scopeOf(req.auth!);
   const rows = (await pool.query(
     `SELECT ${RULE_COLUMNS} FROM crm_reminder_rules WHERE owner_agency_id IS NOT DISTINCT FROM $1 ORDER BY trigger`, [owner])).rows;
@@ -28,6 +38,7 @@ crmRouter.get("/api/crm/reminder-rules", ...access, h(async (req, res) => {
 }));
 
 crmRouter.post("/api/crm/reminder-rules", ...access, h(async (req, res) => {
+  await requireCrmModule(req);
   const body = req.body || {};
   if (!validTrigger(body.trigger) || !validDays(body.daysBefore)
       || Object.keys(body).some(k => k !== "trigger" && k !== "daysBefore"))
@@ -50,6 +61,7 @@ crmRouter.post("/api/crm/reminder-rules", ...access, h(async (req, res) => {
 }));
 
 crmRouter.put("/api/crm/reminder-rules/:id", ...access, h(async (req, res) => {
+  await requireCrmModule(req);
   const id = uuidParam(req, "NOT_FOUND");
   const body = req.body || {};
   if (Object.keys(body).some(k => !["trigger", "daysBefore", "active"].includes(k))
@@ -79,6 +91,7 @@ crmRouter.put("/api/crm/reminder-rules/:id", ...access, h(async (req, res) => {
 }));
 
 crmRouter.delete("/api/crm/reminder-rules/:id", ...access, h(async (req, res) => {
+  await requireCrmModule(req);
   const id = uuidParam(req, "NOT_FOUND");
   const owner = scopeOf(req.auth!);
   await withTransaction(async client => {
