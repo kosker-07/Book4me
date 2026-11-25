@@ -10,7 +10,7 @@ function norm(text: string): string {
     .toLowerCase().trim().replace(/\s+/g, " ").replace(/\s*&\s*/g, " and ");
 }
 
-const BOARD_ALIASES: Record<string, string> = {};
+const BOARD_ALIASES: Record<string, string> = Object.create(null);
 for (const [code, labels] of Object.entries({
   RO: ["ro", "room only", "sadece oda", "no meals", "only room"],
   BB: ["bb", "bed and breakfast", "bed & breakfast", "oda kahvalti", "breakfast included", "kahvalti dahil"],
@@ -20,7 +20,7 @@ for (const [code, labels] of Object.entries({
   UAI: ["uai", "ultra all inclusive", "ultra her sey dahil", "ultra her sey dahil (uai)"]
 })) for (const label of labels) BOARD_ALIASES[norm(label)] = code;
 
-const AMENITY_ALIASES: Record<string, string> = {};
+const AMENITY_ALIASES: Record<string, string> = Object.create(null);
 for (const [key, labels] of Object.entries({
   airconditioning: ["air conditioning", "air-conditioned", "klima", "klimali"],
   bar: ["bar", "lobby bar", "pool bar"],
@@ -43,7 +43,7 @@ export function boardCode(label: unknown): string | null {
 /** "5*", "4 yıldız", "5EST" → 5. Anything else is null: an unreadable category is not a guess. */
 export function starOf(category: unknown): number | null {
   if (typeof category !== "string") return null;
-  const m = /^\s*([1-5])(?=\s*(?:[*.]|yildiz|star|est\b)|$)/i.exec(category.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+  const m = /^\s*([1-5])(?=\s*(?:[*.]|yildiz|star|est\b)|$)/.exec(norm(category));
   return m ? Number(m[1]) : null;
 }
 
