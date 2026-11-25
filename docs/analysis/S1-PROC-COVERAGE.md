@@ -50,7 +50,7 @@ MISSING = no artefact, N/A = not applicable.
 | S1-141 | RateRelay spec conformance | PARTIAL | The conformance test exists only on `origin/test/rr9-decision-register@006dad1` (`tests/server/rr9-decision-register.test.ts`, PR #648, state CONFLICTING). Not on base. Its docs-parity half also needs `docs/analysis/RR_gap.md`, which exists only on `docs/rr-gap` (PR #557, OPEN). |
 | S1-142 | docs-only PR (no product code) | DONE | The same test pins the rule mechanically: `S1-142 the register reads documentation only, never product code or a database` asserts every non-`node:` import is empty. That is the only machine check in either group. |
 
-Net: 5 obligations, 2 DONE, 3 PARTIAL, 1 MISSING. One ID (S1-142) has an
+Net: 6 obligations, 2 DONE, 3 PARTIAL, 1 MISSING. One ID (S1-142) has an
 automated check. The rest rely on human review.
 
 ## 3. Why the process leaks
