@@ -15,6 +15,7 @@ import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
+import { outboundApiAuth, outboundApiRouter } from "./outbound-api";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
 import { auditReadRouter } from "./audit-read-routes";
@@ -42,6 +43,8 @@ import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-r
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
+import { registerApprovalHandler, registerApprovalRejectHandler } from "./ai/approvals";
+import { pgRunStore } from "./ai/store";
 import { markRead, startReminderWorker } from "./booking-reminders";
 import { renderVoucher } from "./voucher";
 import { renderProforma } from "./proforma";
@@ -102,6 +105,116 @@ app.get("/ready", async (_req, res) => {
   try { await pool.query("SELECT 1"); res.json({ ok: true, database: "up" }); }
   catch { res.status(503).json({ ok: false, database: "down" }); }
 });
+
+// OUT2 (S4-008, S4-009): an API customer books a signed quote. Same idempotency contract as the
+// sub-agency route, keyed per API customer agency; an over-limit booking waits for credit approval.
+app.post("/api/v1/bookings", outboundApiAuth, async (req: Request, res: Response, next: NextFunction) => {
+  const apiFail = (status: number, code: string, message: string, details?: unknown) =>
+    res.status(status).json({ code, message, retryable: false, requestId: randomUUID(), ...(details === undefined ? {} : { details }) });
+  try {
+    const key = (res.locals as { apiKey?: { key_id: string; customer_id: string; agency_id: string; sandbox?: boolean } }).apiKey;
+    if (!key) return apiFail(401, "INVALID_API_KEY", "A valid API key is required.");
+    const agencyId = key.agency_id;
+    // S4.3: a sandbox key returns the normal response but must not take real stock (no inventory, no
+    // booking nights, no credit approval, no ledger). It is marked by a status-history note only.
+    const sandbox = key.sandbox === true;
+    const idempotencyKey = String(req.header("Idempotency-Key") || "");
+    if (!idempotencyKey || idempotencyKey.length > 128)
+      return apiFail(400, "IDEMPOTENCY_KEY_REQUIRED", "The Idempotency-Key header is required.");
+
+    const errors: FieldErrors = {};
+    const guest = validateGuest(req.body, errors);
+    if (!guest) return apiFail(400, "VALIDATION_FAILED", "The booking request is invalid.", { fields: errors });
+
+    const checked = verifyQuote(req.body?.quoteId, sessionSecret());
+    if (!checked.ok)
+      return apiFail(checked.error === "QUOTE_EXPIRED" ? 410 : 404, checked.error, "The quote is not usable.");
+    const q = checked.quote;
+    if (q.customerId !== key.customer_id || q.agencyId !== agencyId)
+      return apiFail(404, "QUOTE_NOT_FOUND", "The quote was not found.");
+    // The API accepts an empty otherGuests array: guest records beyond the lead guest are optional.
+    const optionalGuests = Array.isArray(req.body?.otherGuests) && req.body.otherGuests.length === 0;
+    const otherGuests = optionalGuests ? [] : validateOtherGuests(req.body?.otherGuests, { adults: q.adults, children: q.children, childAges: q.childAges }, errors);
+    if (!otherGuests) return apiFail(400, "VALIDATION_FAILED", "The booking request is invalid.", { fields: errors });
+    const nationalities = [guest.nationality];
+    if (nationalities.join(",") !== [...q.nationalities].sort().join(","))
+      return apiFail(409, "QUOTE_NATIONALITY_MISMATCH", "The guest nationality does not match the quote.");
+
+    const requestHash = createHash("sha256")
+      .update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: guest.operationNote }))
+      .digest("hex");
+    const result = await withTransaction(async client => {
+      const claim = await client.query(
+        "INSERT INTO idempotency_keys(agency_id, key, response, request_hash) VALUES ($1,$2,'{}'::jsonb,$3) ON CONFLICT DO NOTHING",
+        [agencyId, idempotencyKey, requestHash]);
+      if (claim.rowCount === 0) {
+        const row = (await client.query("SELECT response, request_hash FROM idempotency_keys WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey])).rows[0];
+        if (row.request_hash !== requestHash) throw httpError(422, "IDEMPOTENCY_KEY_REUSED");
+        return { status: 201, body: row.response };
+      }
+
+      const sale = await publishedSale(client, agencyId, q.ratePlanId);
+      if (sale.currency !== q.currency || sale.minorUnits !== q.minorUnits) throw httpError(409, "PRICE_CHANGED");
+      if (!q.roomOccupancies.every(room => room.adults <= sale.maxAdults && room.children <= sale.maxChildren))
+        throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
+      const eligibility = await revalidateContract(client, sale, q.contractId, q.checkIn, q.checkOut, nationalities);
+      const fx = await revalidateFx(client, q.currency, q.fxRateId, q.paymentCurrency, q.paymentFxRateId);
+      if (fx.paymentMinorUnits !== q.paymentMinorUnits) throw httpError(409, "PRICE_CHANGED");
+
+      const bookingId = randomUUID();
+      const seq = (await client.query("SELECT nextval('booking_no_seq') AS n")).rows[0].n;
+      const bookingNo = `B4B-${String(seq).padStart(8, "0")}`;
+      const awaitingApproval = await creditExceeded(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));
+      const status = awaitingApproval && !sandbox ? "awaiting_credit_approval" : "pending";
+      const quotedTotal = formatMinor(q.totalMinor, q.minorUnits);
+      await client.query(
+        `INSERT INTO bookings(id, booking_no, agency_id, hotel_id, rate_plan_id, check_in, check_out, room_count, total, quoted_total, currency, status,
+                              submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, guest_nationality, adults, children, child_ages, operation_note, room_occupancies)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb)`,
+        [bookingId, bookingNo, agencyId, sale.hotelId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, quotedTotal, q.currency, status,
+         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, q.adults, q.children, q.childAges,
+         guest.operationNote, JSON.stringify(q.roomOccupancies)]);
+      if (!sandbox) {
+        if (!awaitingApproval) await reserveNights(client, bookingId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.totalMinor, q.roomOccupancies);
+        else if ((await currentTotalMinor(client, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.roomOccupancies)) !== q.totalMinor) throw httpError(409, "PRICE_CHANGED");
+      }
+      const guests = [{ firstName: guest.firstName, lastName: guest.lastName, type: "adult", age: null as number | null, nationality: guest.nationality, isLead: true },
+                      ...otherGuests.map(g => ({ ...g, nationality: guest.nationality, isLead: false }))];
+      for (const [i, g] of guests.entries())
+        await client.query(
+          `INSERT INTO booking_guests(booking_id, guest_index, first_name, last_name, guest_type, age, nationality, is_lead) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [bookingId, i, g.firstName, g.lastName, g.type, g.age, g.nationality, g.isLead]);
+      await writeSnapshot(client, bookingId, sale, q.ratePlanId, nationalities, eligibility, q.totalMinor, fx, q.paymentAmountMinor);
+      await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,NULL,$2,NULL,$3)",
+        [bookingId, status, `system: outbound API booking (${key.key_id})${sandbox ? " [sandbox]" : ""}`]);
+      // No parent DMC exists for an API customer, so the operator's approval queue is the human decision point.
+      let approval: { id: string; state: "pending" } | null = null;
+      if (awaitingApproval && !sandbox) {
+        const amountEur = Math.round(Number(formatMinor(q.paymentAmountMinor, q.paymentMinorUnits)) * Number(fx.payment.eurPerUnit) * 100) / 100;
+        const approvalId = await pgRunStore(client).enqueueApproval({
+          runId: null, agentId: "4desk", tenantId: null, action: CREDIT_APPROVAL_ACTION,
+          payload: { bookingId, agencyId },
+          summary: `Credit limit exceeded: booking ${bookingNo} waits for approval (EUR ${amountEur.toFixed(2)})`,
+          risk: "high", amountEur
+        });
+        approval = { id: approvalId, state: "pending" };
+      }
+      const response = { id: bookingId, bookingNo, status, total: quotedTotal, currency: q.currency,
+                         payment: { currency: q.paymentCurrency, total: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits) },
+                         ...(approval ? { approval } : {}) };
+      await client.query("UPDATE idempotency_keys SET response=$3::jsonb WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey, JSON.stringify(response)]);
+      return { status: 201, body: response };
+    }, agencyId);
+    res.status(result.status).json(result.body);
+  } catch (error: any) {
+    if (error && typeof error.status === "number" && typeof error.message === "string")
+      return apiFail(error.status, error.message, error.message, error.extra);
+    next(error);
+  }
+});
+
+// OUT1a: outbound API v1 for customer integrations. Authenticates every request with its own API key.
+app.use(outboundApiRouter);
 
 // ---------------------------------------------------------------------------------------------
 // Authentication. Failed attempts are throttled per account+IP, per IP and per account (see login-guard.ts);
@@ -928,6 +1041,58 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
 // ---------------------------------------------------------------------------------------------
 const OWN_SUB = "b.agency_id IN (SELECT id FROM agencies WHERE type = 'sub' AND parent_agency_id = $X)";
 
+const CREDIT_APPROVAL_ACTION = "creditBookingApproval";
+
+/**
+ * A human credit approval releases a waiting booking: re-validate exactly like a draft submission, then take stock.
+ * scopeSql starts at $2 (booking id is $1) so the DMC route and the approval-queue handler share this one path.
+ */
+async function takeCreditApprovedStock(client: PoolClient, bookingId: string, scopeSql: string, scopeParams: unknown[], actorId: string, note: string) {
+  const b = (await client.query(
+    `UPDATE bookings b SET status = 'pending', submitted_at = now(), updated_at = now()
+      WHERE b.id = $1 AND b.status = 'awaiting_credit_approval' AND ${scopeSql}
+    RETURNING b.agency_id, b.rate_plan_id, b.check_in::text AS check_in, b.check_out::text AS check_out, b.room_count,
+              b.quoted_total::text AS quoted_total, b.currency, b.adults, b.children, b.room_occupancies`, [bookingId, ...scopeParams])).rows[0];
+  if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
+  const snap = (await client.query(
+    `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id
+       FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
+  if (!snap) throw httpError(409, "DRAFT_REQUIRES_NEW_QUOTE");
+  const sale = await publishedSale(client, b.agency_id, b.rate_plan_id);
+  if (sale.currency !== String(b.currency).trim()) throw httpError(409, "PRICE_CHANGED");
+  if (Array.isArray(b.room_occupancies) && b.room_occupancies.length === b.room_count) {
+    if (!b.room_occupancies.every((room: { adults: number; children: number }) => room.adults <= sale.maxAdults && room.children <= sale.maxChildren))
+      throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
+  }
+  await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
+  await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
+                     String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
+  await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
+  await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'awaiting_credit_approval','pending',$2,$3)",
+    [bookingId, actorId, note]);
+  await audit(client, actorId, b.agency_id, "booking.credit_approved", "booking", bookingId,
+    { targetAgencyId: b.agency_id, before: { status: "awaiting_credit_approval" }, after: { status: "pending" } });
+  return b;
+}
+
+// An API customer has no parent DMC, so an over-limit booking waits in the operator's approval queue (MA1 store).
+registerApprovalHandler(CREDIT_APPROVAL_ACTION, async (db, approval, approverId) => {
+  const payload = approval.payload && typeof approval.payload === "object" ? approval.payload as Record<string, unknown> : {};
+  if (typeof payload.bookingId !== "string" || !UUID_RE.test(payload.bookingId) || typeof payload.agencyId !== "string" || !UUID_RE.test(payload.agencyId))
+    throw new Error("INVALID_INPUT");
+  await takeCreditApprovedStock(db as PoolClient, payload.bookingId, "b.agency_id = $2", [payload.agencyId], approverId, "Credit approved via approval queue");
+  return payload.bookingId;
+});
+
+registerApprovalRejectHandler(CREDIT_APPROVAL_ACTION, async (db, approval, approverId) => {
+  const payload = approval.payload && typeof approval.payload === "object" ? approval.payload as Record<string, unknown> : {};
+  if (typeof payload.bookingId !== "string" || !UUID_RE.test(payload.bookingId) || typeof payload.agencyId !== "string" || !UUID_RE.test(payload.agencyId))
+    throw new Error("INVALID_INPUT");
+  const from = await transition(db as PoolClient, { bookingId: payload.bookingId, to: "rejected", from: ["awaiting_credit_approval"],
+    scopeSql: "b.agency_id = $4", scopeParams: [payload.agencyId], actorId: approverId, note: "Credit rejected via approval queue" });
+  if (!from) throw new Error("BOOKING_NOT_FOUND");
+});
+
 app.get("/api/dmc/credit-approvals", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
     const result = await pool.query(
@@ -943,30 +1108,7 @@ app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_ag
   try {
     const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = req.auth!.agencyId!;
     const result = await withTransaction(async client => {
-      const b = (await client.query(
-        `UPDATE bookings b SET status = 'pending', submitted_at = now(), updated_at = now()
-          WHERE b.id = $1 AND b.status = 'awaiting_credit_approval' AND ${OWN_SUB.replace("$X", "$2")}
-        RETURNING b.agency_id, b.rate_plan_id, b.check_in::text AS check_in, b.check_out::text AS check_out, b.room_count,
-                  b.quoted_total::text AS quoted_total, b.currency, b.adults, b.children, b.room_occupancies`, [bookingId, dmcId])).rows[0];
-      if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
-      const snap = (await client.query(
-        `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id
-           FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
-      if (!snap) throw httpError(409, "DRAFT_REQUIRES_NEW_QUOTE");
-      const sale = await publishedSale(client, b.agency_id, b.rate_plan_id);
-      if (sale.currency !== String(b.currency).trim()) throw httpError(409, "PRICE_CHANGED");
-      if (Array.isArray(b.room_occupancies) && b.room_occupancies.length === b.room_count) {
-        if (!b.room_occupancies.every((room: { adults: number; children: number }) => room.adults <= sale.maxAdults && room.children <= sale.maxChildren))
-          throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
-      }
-      await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
-      await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
-                         String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
-      await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
-      await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'awaiting_credit_approval','pending',$2,'Credit approved by DMC')",
-        [bookingId, req.auth!.sub]);
-      await audit(client, req.auth!.sub, b.agency_id, "booking.credit_approved", "booking", bookingId,
-        { targetAgencyId: b.agency_id, before: { status: "awaiting_credit_approval" }, after: { status: "pending" } });
+      await takeCreditApprovedStock(client, bookingId, OWN_SUB.replace("$X", "$2"), [dmcId], req.auth!.sub, "Credit approved by DMC");
       return { id: bookingId, status: "pending" };
     }, dmcId);
     res.json(result);
@@ -1149,6 +1291,7 @@ app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, re
               h.name AS hotel_name, CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
         WHERE ${withParamIndex(scope.sql, 3)}
+          AND NOT EXISTS (SELECT 1 FROM booking_status_history sh WHERE sh.booking_id = b.id AND sh.note LIKE '%[sandbox]%')
           AND ($${base}::text IS NULL OR b.status = $${base})
           AND ($${base + 1}::date IS NULL OR b.check_in >= $${base + 1}::date)
           AND ($${base + 2}::date IS NULL OR b.check_in <= $${base + 2}::date)
