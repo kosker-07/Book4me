@@ -1,7 +1,7 @@
-// Mutation M116 — CRM5 (#381): the operator-only guard on supplier scores is removed, so a DMC asking for a
+// Mutation M202 — CRM5 (#381): the operator-only guard on supplier scores is removed, so a DMC asking for a
 // supplier score gets 404 (no such subject for it) instead of the intended 403.
 export default {
-  "id": "M116",
+  "id": "M202",
   "what": "Supplier score visibility: the operator-only check is bypassed",
   "expect": [
     "S1-188-11"
