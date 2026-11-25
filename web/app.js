@@ -10,6 +10,7 @@ import {
 } from "./service.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
 import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute } from "./departments.js";
+import { crmPipeline, crmReminders, crmCustomer360 } from "./crm.js";
 import { contractImport } from "./contract-import.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
@@ -141,7 +142,7 @@ const operatorDepartments = [
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "currencies"]],
-  ["commercial", "Commercial", [], "soon"],
+  ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["soon-flight", "Flight", [], "soon"],
   ["integrations", "Integrations", ["integrations", "query-log"]],
@@ -155,6 +156,7 @@ const dmcDepartments = [
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies"],
+  ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
   ["management", "Management", ["account", "ai-center"]],
   ["reports", "Reports"],
 ];
@@ -167,6 +169,9 @@ const dmcRouteModules = {
   "soon-tour": "tour",
   finance: "finance",
   "dmc-approvals": "finance",
+  "crm-pipeline": "crm",
+  "crm-reminders": "crm",
+  "crm-360": "crm",
   reports: "reports",
 };
 let dmcModules = {};
@@ -626,6 +631,9 @@ function adminNav() {
       ["distribution", "Pazar yeri dağıtımı"],
     );
   if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"]);
+  // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
+  if (isOperator() || (isDmc() && dmcModules.crm === true))
+    extra.push(["crm-pipeline", "Satış hattı"], ["crm-reminders", "Hatırlatma kuralları"], ["crm-360", "Müşteri 360"]);
   if (isDmc())
     extra.push(
       ["dmc-subagencies", "Alt acentelerim"],
@@ -685,6 +693,9 @@ function navLabel(id, fallback) {
   return label === key ? fallback : label;
 }
 const NAV_ICONS = {
+  "crm-pipeline": '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="6" rx="1.5"/>',
+  "crm-reminders": '<path d="M6 17h12l-1.5-2V11a4.5 4.5 0 0 0-9 0v4L6 17zM10 20a2 2 0 0 0 4 0"/>',
+  "crm-360": '<circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5"/>',
   commercial: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
   flight: '<path d="M2 16l20-6-20-6 3 6-3 6zM5 10h8"/>',
   hr: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17.5" cy="9" r="2.4"/><path d="M16.5 14.2c2.6.2 4.5 2.2 4.5 4.8"/>',
@@ -872,6 +883,9 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
     if (isDepartmentRoute(id) && isOperator()) return departmentScreen(departmentOfRoute(id));
+    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
+    if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
+    if (id === "crm-360") return crmCustomer360({ view });
     if (id.startsWith("soon-")) return soon(title);
     if (id === "account") return account();
     if (id === "search") return search();
