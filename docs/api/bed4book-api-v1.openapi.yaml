@@ -1,0 +1,857 @@
+openapi: 3.1.0
+info:
+  title: BED4BOOK Outbound API
+  version: 1.0.0-draft
+  summary: Machine-to-machine hotel distribution contract (v1, draft).
+  description: |
+    DRAFT — analysis artefact for issue #242 (S4.3 / S4.12 / G13–G15). It describes the
+    outbound (sell-side) API BED4BOOK offers to B2B customers: another operator, an OTA or a
+    corporate buyer. It is not implemented yet; `docs/analysis/API_OUT_v1.md` maps each
+    operation to the current code and lists the gaps.
+
+    ## Commercial shape
+    * Every API customer is an account with its own API key, rate limit, optional IP
+      allow-list and its own markup. The operator decides which products the customer sees
+      (S4.3).
+    * The API customer sits in the credit chain (S1.4). A booking over the credit limit goes
+      to operator approval; it is never approved automatically (S4-009).
+    * Sandbox and live keys are separate. Sandbox data never mixes with live data.
+
+    ## Identity rules (S4-007, G05-01)
+    * No DMC name, no supplier name, no contract id, no rate-plan id, no internal code is ever
+      returned. The product is sold under the BED4BOOK brand.
+    * Every response is scoped to the calling account. A product the customer may not sell is
+      `404 PRODUCT_NOT_FOUND`, not `403`, so the catalogue cannot be probed.
+
+    ## Price and quote rules (S4-023)
+    * Search returns a signed `quoteId` with an explicit `expiresAt`. The quote freezes the
+      price, the currency and the FX rate.
+    * Booking revalidates the quote price server-side. If the price changed the booking is
+      refused with `PRICE_CHANGED` and the customer must re-search or accept a new quote.
+    * No booking is ever created without an accepted, unexpired quote.
+
+    ## Booking result timing (S4.14, G07-03)
+    * `POST /bookings` answers within 15 s with either `201 confirmed` or
+      `202 processing` plus a booking id to poll.
+    * A supplier confirmation that has not arrived is `processing`, never `confirmed`. An
+      unresolved supplier submit settles later as `confirmed`, `failed` or `cancelled`.
+
+    ## Retry rules
+    * Every error body carries `retryable`. Only `retryable: true` errors may be retried with
+      the same `Idempotency-Key`.
+    * `POST /bookings` requires `Idempotency-Key`. Repeating the same key with the same body
+      returns the original booking; the same key with a different body is
+      `422 IDEMPOTENCY_KEY_REUSED`.
+  contact:
+    name: BED4BOOK integration team
+    url: https://bed4book.com
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://api.bed4book.com/v1
+    description: Live
+  - url: https://api.sandbox.bed4book.com/v1
+    description: Sandbox (separate keys, synthetic inventory)
+security:
+  - ApiKeyAuth: []
+tags:
+  - name: Content
+    description: Static hotel content the customer maps into its own catalogue.
+  - name: Search
+    description: Availability and price search.
+  - name: Quotes
+    description: Signed price quotes.
+  - name: Bookings
+    description: Booking creation, lookup and cancellation.
+paths:
+  /content/hotels:
+    get:
+      tags: [Content]
+      operationId: listContentHotels
+      summary: List sellable hotel content
+      description: |
+        Paged static content for the hotels this customer may sell. `updatedSince` supports
+        incremental pulls. Content changes whenever the operator changes the product; prices
+        are not part of content.
+      parameters:
+        - name: updatedSince
+          in: query
+          description: RFC 3339 timestamp. Return only records changed at or after it.
+          schema: { type: string, format: date-time }
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 512 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
+      responses:
+        "200":
+          description: One page of content.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContentPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /content/hotels/{hotelId}:
+    get:
+      tags: [Content]
+      operationId: getContentHotel
+      summary: Get one hotel's content
+      parameters:
+        - name: hotelId
+          in: path
+          required: true
+          schema: { type: string, maxLength: 64 }
+      responses:
+        "200":
+          description: Hotel content.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HotelContent" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        default: { $ref: "#/components/responses/Error" }
+  /search:
+    post:
+      tags: [Search]
+      operationId: searchAvailability
+      summary: Search availability and prices
+      description: |
+        Read-only. Writes no booking and holds no inventory. Returns one best offer per
+        equivalent product (same hotel, room, board and cancellation terms); losing offers are
+        not returned.
+
+        A zero-result answer is `200` with an empty `offers` array, not `404`.
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SearchRequest" }
+            examples:
+              basic:
+                summary: Two nights, one room, two adults
+                value:
+                  checkIn: "2027-03-12"
+                  checkOut: "2027-03-14"
+                  rooms: 1
+                  adults: 2
+                  children: 0
+                  childAges: []
+                  roomOccupancies:
+                    - { adults: 2, children: 0, childAges: [] }
+                  nationalities: ["DE"]
+                  paymentCurrency: EUR
+                  page: 1
+                  limit: 50
+      responses:
+        "200":
+          description: Matching offers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+  /quotes/{quoteId}:
+    get:
+      tags: [Quotes]
+      operationId: getQuote
+      summary: Re-check a signed quote
+      description: |
+        Price check for a quote issued by `/search`. Returns the current status and, while the
+        quote is still valid, the frozen price. After `expiresAt` the answer is
+        `410 QUOTE_EXPIRED` and the customer must search again.
+      parameters:
+        - $ref: "#/components/parameters/QuoteId"
+      responses:
+        "200":
+          description: The quote, still valid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Quote" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/QuoteExpired" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Quotes]
+      operationId: cancelQuote
+      summary: Cancel (release) a quote
+      description: |
+        Cancels a quote the customer no longer intends to book (cancel-quote). A quote holds no
+        inventory, so cancelling it frees nothing; it only makes later booking attempts fail
+        with `QUOTE_CANCELLED`. Idempotent: cancelling twice answers `204` both times.
+      parameters:
+        - $ref: "#/components/parameters/QuoteId"
+      responses:
+        "204": { description: Quote cancelled (or already cancelled). }
+        "404": { $ref: "#/components/responses/NotFound" }
+        default: { $ref: "#/components/responses/Error" }
+  /bookings:
+    post:
+      tags: [Bookings]
+      operationId: createBooking
+      summary: Create a booking from a quote
+      description: |
+        Creates a booking. Answers within 15 s with `201` (confirmed) or `202` (processing).
+        Never `201` while a supplier confirmation is still missing.
+
+        Requires `Idempotency-Key`. The `customerReference` is the customer's own reference;
+        it is stored unchanged, returned on every read and searchable with
+        `GET /bookings?customerReference=`. It is distinct from the BED4BOOK booking number.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/RequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BookingRequest" }
+            examples:
+              oneRoom:
+                summary: Book the quoted offer
+                value:
+                  quoteId: "q3.cc1i4Xk...lY2w"
+                  customerReference: "ACME-2027-000417"
+                  guest:
+                    firstName: Anna
+                    lastName: Weber
+                    email: anna.weber@example.com
+                    phone: "+493012345678"
+                    nationality: DE
+                  otherGuests:
+                    - { firstName: Tom, lastName: Weber }
+                  operationNote: Late arrival, around 22:00.
+      responses:
+        "201":
+          description: Booking confirmed.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "202":
+          description: |
+            Booking accepted and processing. Poll `Location` (or `GET /bookings/{bookingId}`)
+            until the status leaves `processing`. Do not submit the booking again.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+            Retry-After: { $ref: "#/components/headers/RetryAfter" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/QuoteExpired" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        default: { $ref: "#/components/responses/Error" }
+    get:
+      tags: [Bookings]
+      operationId: listBookings
+      summary: List bookings, or find one by customer reference
+      description: |
+        Without `customerReference` this lists the account's bookings, newest first, paged.
+        With `customerReference` it returns the bookings that carry exactly that reference.
+      parameters:
+        - name: customerReference
+          in: query
+          description: Exact match on the customer reference sent at booking time.
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/BookingStatus" }
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 512 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Matching bookings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookingPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        default: { $ref: "#/components/responses/Error" }
+  /bookings/{bookingId}:
+    get:
+      tags: [Bookings]
+      operationId: getBooking
+      summary: Get one booking's status
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+      responses:
+        "200":
+          description: Booking status and detail.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        default: { $ref: "#/components/responses/Error" }
+  /bookings/{bookingId}/cancel:
+    post:
+      tags: [Bookings]
+      operationId: cancelBooking
+      summary: Cancel a booking
+      description: |
+        Cancels a booking under the cancellation terms frozen in the quote. The penalty, if any,
+        is computed from those terms and returned in the cancellation result. Cancelling an
+        already cancelled booking answers `204`. If a supplier cancellation is unresolved the
+        answer is `202` with status `processing`.
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          description: Cancelled. Final status and penalty are returned.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CancellationResult" }
+        "202":
+          description: Cancellation accepted and processing. Poll the booking.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+            Retry-After: { $ref: "#/components/headers/RetryAfter" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CancellationResult" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: |
+        `Authorization: ApiKey <keyId>:<secret>`
+
+        `<keyId>` is the public key identifier (safe to log) and `<secret>` is the private
+        part (never logged). Sandbox and live keys are different values. A missing, malformed
+        or unknown key pair answers `401 INVALID_API_KEY`; a known key used from an address
+        outside its allow-list answers `401 IP_NOT_ALLOWED`. The key id is echoed in
+        `X-Api-Key-Id` on every response so a customer can confirm which key it used.
+  parameters:
+    QuoteId:
+      name: quoteId
+      in: path
+      required: true
+      description: Opaque signed quote identifier from `/search`. Not parseable by the client.
+      schema: { type: string, minLength: 16, maxLength: 4096 }
+    BookingId:
+      name: bookingId
+      in: path
+      required: true
+      schema: { type: string, maxLength: 64 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Customer-generated key, 1–128 printable ASCII characters. The first successful request
+        with a key stores its response; a repeat with the same key and the same body replays it.
+        A repeat with the same key and a different body is `422 IDEMPOTENCY_KEY_REUSED`.
+      schema: { type: string, minLength: 1, maxLength: 128 }
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Customer correlation id. Echoed as `requestId` in errors and in the response header.
+      schema: { type: string, maxLength: 128 }
+  headers:
+    Location:
+      description: Absolute or relative URL of the booking to poll.
+      schema: { type: string }
+    RetryAfter:
+      description: Seconds to wait before polling again.
+      schema: { type: integer, minimum: 1 }
+  responses:
+    BadRequest:
+      description: The request body or query is malformed.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing, invalid or IP-restricted API key.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: The resource does not exist for this account.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: The request conflicts with the current state (price, occupancy, credit).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    QuoteExpired:
+      description: The quote is past its expiry or was cancelled; re-search.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unprocessable:
+      description: The request is well formed but cannot be processed (e.g. key reuse).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Rate limit exceeded for this key.
+      headers:
+        Retry-After:
+          description: Seconds until the next request is accepted.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Error:
+      description: Any other error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    SearchRequest:
+      type: object
+      additionalProperties: false
+      required: [checkIn, checkOut, rooms, adults, children, childAges, roomOccupancies, nationalities]
+      properties:
+        checkIn:
+          type: string
+          format: date
+          description: First night. Not in the past, and at most 60 nights of stay.
+        checkOut:
+          type: string
+          format: date
+        rooms: { type: integer, minimum: 1, maximum: 5 }
+        adults: { type: integer, minimum: 1, maximum: 50 }
+        children: { type: integer, minimum: 0, maximum: 50 }
+        childAges:
+          type: array
+          description: One age per child, same length as `children`.
+          items: { type: integer, minimum: 0, maximum: 17 }
+        roomOccupancies:
+          type: array
+          description: One entry per room; sums must equal `adults` and `children`.
+          minItems: 1
+          maxItems: 5
+          items: { $ref: "#/components/schemas/Occupancy" }
+        nationalities:
+          type: array
+          description: |
+            Guest nationalities as ISO 3166-1 alpha-2 codes, one per adult plus child. Order is
+            irrelevant. The price depends on them.
+          minItems: 1
+          items: { type: string, pattern: "^[A-Z]{2}$" }
+        paymentCurrency:
+          type: string
+          description: Currency the customer wants to pay in. Defaults to the offer currency.
+          pattern: "^[A-Z]{3}$"
+        page: { type: integer, minimum: 1, default: 1 }
+        limit: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    Occupancy:
+      type: object
+      additionalProperties: false
+      required: [adults, children, childAges]
+      properties:
+        adults: { type: integer, minimum: 1, maximum: 10 }
+        children: { type: integer, minimum: 0, maximum: 10 }
+        childAges:
+          type: array
+          items: { type: integer, minimum: 0, maximum: 17 }
+    SearchResponse:
+      type: object
+      required: [offers, pagination]
+      properties:
+        offers:
+          type: array
+          items: { $ref: "#/components/schemas/Offer" }
+        pagination: { $ref: "#/components/schemas/Pagination" }
+    Pagination:
+      type: object
+      required: [page, limit, total, hasMore]
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        hasMore: { type: boolean }
+    Offer:
+      type: object
+      description: One sellable product for the searched stay, with a signed quote.
+      required: [quoteId, expiresAt, hotel, room, board, checkIn, checkOut, rooms, nights, total, currency, payment]
+      properties:
+        quoteId:
+          type: string
+          description: Signed and opaque. Use it at booking time.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Quote expiry. After this instant booking answers `410 QUOTE_EXPIRED`.
+        hotel: { $ref: "#/components/schemas/HotelSummary" }
+        room: { $ref: "#/components/schemas/RoomSummary" }
+        board:
+          type: string
+          description: Board name such as "Bed & Breakfast".
+        cancellationPolicy:
+          $ref: "#/components/schemas/CancellationPolicy"
+        paymentTerms:
+          description: Payment terms copied from the product (free form, may be null).
+          oneOf:
+            - { type: object }
+            - { type: array }
+            - { type: "null" }
+        checkIn: { type: string, format: date }
+        checkOut: { type: string, format: date }
+        rooms: { type: integer }
+        nationalities:
+          type: array
+          items: { type: string, pattern: "^[A-Z]{2}$" }
+        nights:
+          type: array
+          items:
+            type: object
+            required: [date, price]
+            properties:
+              date: { type: string, format: date }
+              price:
+                type: string
+                description: Sell price for the night, decimal string in `currency`.
+        total:
+          type: string
+          description: Total sell price for the stay, decimal string in `currency`.
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        payment:
+          type: object
+          required: [currency, total]
+          properties:
+            currency: { type: string, pattern: "^[A-Z]{3}$" }
+            total:
+              type: string
+              description: Amount the customer pays as a decimal string.
+        fx:
+          type: object
+          description: Present only when the payment currency differs from the offer currency.
+          properties:
+            from: { type: string }
+            to: { type: string }
+            fromEurPerUnit: { type: string }
+            toEurPerUnit: { type: string }
+            validAt:
+              type: array
+              items: { type: string, format: date-time }
+    Quote:
+      type: object
+      required: [quoteId, status, expiresAt, price]
+      properties:
+        quoteId: { type: string }
+        status:
+          type: string
+          enum: [valid, expired, cancelled, consumed]
+        expiresAt: { type: string, format: date-time }
+        price: { $ref: "#/components/schemas/Price" }
+    Price:
+      type: object
+      required: [total, currency]
+      properties:
+        total: { type: string }
+        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        payment:
+          type: object
+          required: [currency, total]
+          properties:
+            currency: { type: string, pattern: "^[A-Z]{3}$" }
+            total: { type: string }
+    HotelSummary:
+      type: object
+      required: [id, name, location]
+      description: Buyer-visible hotel identity. No owner, DMC or supplier field exists here.
+      properties:
+        id: { type: string }
+        name: { type: string }
+        location: { type: string }
+        category: { type: ["string", "null"], description: Star rating or category label. }
+    RoomSummary:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+    HotelContent:
+      type: object
+      required: [id, name, location, updatedAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        location: { type: string }
+        category: { type: ["string", "null"] }
+        description: { type: ["string", "null"] }
+        amenities:
+          type: array
+          items: { type: string }
+        images:
+          type: array
+          items: { type: string, format: uri }
+        rooms:
+          type: array
+          items: { $ref: "#/components/schemas/RoomSummary" }
+        updatedAt: { type: string, format: date-time }
+    ContentPage:
+      type: object
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/HotelContent" }
+        nextCursor: { type: ["string", "null"] }
+        hasMore: { type: boolean }
+    CancellationPolicy:
+      type: array
+      description: Ordered cancellation rules from the product. Free form in v1.
+      items: { type: object }
+    BookingRequest:
+      type: object
+      additionalProperties: false
+      required: [quoteId, guest]
+      properties:
+        quoteId: { type: string }
+        customerReference:
+          type: string
+          maxLength: 100
+          description: |
+            The customer's own booking reference. Stored unchanged, returned on every read and
+            searchable with `GET /bookings?customerReference=`. Never rewritten by BED4BOOK.
+        guest: { $ref: "#/components/schemas/Guest" }
+        otherGuests:
+          type: array
+          description: Every guest except the lead guest.
+          items:
+            type: object
+            additionalProperties: false
+            required: [firstName, lastName]
+            properties:
+              firstName: { type: string, maxLength: 100 }
+              lastName: { type: string, maxLength: 100 }
+        operationNote:
+          type: string
+          maxLength: 2000
+          description: Free note for the hotel operation (arrival time, special request).
+    Guest:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName, email, phone, nationality]
+      properties:
+        firstName: { type: string, maxLength: 100 }
+        lastName: { type: string, maxLength: 100 }
+        email: { type: string, format: email, maxLength: 254 }
+        phone: { type: string, maxLength: 40 }
+        nationality: { type: string, pattern: "^[A-Z]{2}$" }
+    Booking:
+      type: object
+      required: [bookingId, bookingNumber, status, customerReference, hotel, room, stay, price, createdAt, updatedAt]
+      properties:
+        bookingId: { type: string }
+        bookingNumber:
+          type: string
+          description: BED4BOOK booking number, e.g. `B4B-00000417`.
+        status: { $ref: "#/components/schemas/BookingStatus" }
+        customerReference: { type: ["string", "null"] }
+        hotel: { $ref: "#/components/schemas/HotelSummary" }
+        room: { $ref: "#/components/schemas/RoomSummary" }
+        board: { type: string }
+        stay:
+          type: object
+          required: [checkIn, checkOut, rooms, adults, children]
+          properties:
+            checkIn: { type: string, format: date }
+            checkOut: { type: string, format: date }
+            rooms: { type: integer }
+            adults: { type: integer }
+            children: { type: integer }
+        price: { $ref: "#/components/schemas/Price" }
+        cancellationPolicy: { $ref: "#/components/schemas/CancellationPolicy" }
+        cancellation:
+          type: ["object", "null"]
+          properties:
+            cancelledAt: { type: string, format: date-time }
+            penalty: { $ref: "#/components/schemas/Price" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BookingStatus:
+      type: string
+      description: |
+        * `processing` — accepted; the supplier confirmation is still pending. Poll.
+        * `confirmed`  — fully confirmed, safe to tell the guest.
+        * `cancelled`  — cancelled; `cancellation.penalty` is final.
+        * `failed`     — could not be confirmed; nothing was sold and nothing is charged.
+        A booking never reports `confirmed` before every underlying confirmation exists.
+      enum: [processing, confirmed, cancelled, failed]
+    BookingPage:
+      type: object
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Booking" }
+        nextCursor: { type: ["string", "null"] }
+        hasMore: { type: boolean }
+    CancellationResult:
+      type: object
+      required: [bookingId, status]
+      properties:
+        bookingId: { type: string }
+        status: { $ref: "#/components/schemas/BookingStatus" }
+        cancellation:
+          type: object
+          properties:
+            cancelledAt: { type: string, format: date-time }
+            penalty: { $ref: "#/components/schemas/Price" }
+    Error:
+      type: object
+      description: |
+        Uniform error body. `code` is stable and safe to switch on. `retryable` says whether the
+        same request (same `Idempotency-Key`) may be sent again. `details` is optional and
+        code-specific; it never contains DMC, supplier or contract identity.
+      required: [code, message, retryable, requestId]
+      properties:
+        code: { $ref: "#/components/schemas/ErrorCode" }
+        message:
+          type: string
+          description: Human-readable English text. Never contains a secret.
+        retryable: { type: boolean }
+        requestId: { type: string }
+        details:
+          type: object
+          additionalProperties: true
+          description: Field-level or code-specific context (see ErrorCode descriptions).
+    ErrorCode:
+      type: string
+      description: |
+        Stable codes. The HTTP status and `retryable` flag are fixed per code; the table below is
+        the contract. See also `x-error-catalogue` on the root object for machine consumption.
+
+        | code | HTTP | retryable | meaning |
+        | --- | --- | --- | --- |
+        | INVALID_API_KEY | 401 | false | Missing, malformed or unknown key pair. |
+        | IP_NOT_ALLOWED | 401 | false | Key used from outside its IP allow-list. |
+        | FORBIDDEN | 403 | false | Key is valid but the operation is not allowed. |
+        | RATE_LIMITED | 429 | true | Request rate over the key's limit; honour `Retry-After`. |
+        | VALIDATION_FAILED | 400 | false | Bad fields; `details.fields` maps field to reason. |
+        | INVALID_PAGINATION | 400 | false | `page` / `limit` out of range. |
+        | PRODUCT_NOT_FOUND | 404 | false | The product is not published to this account. |
+        | QUOTE_NOT_FOUND | 404 | false | Unknown quote id for this account. |
+        | QUOTE_EXPIRED | 410 | false | Quote past `expiresAt`; search again. |
+        | QUOTE_CANCELLED | 410 | false | Quote was cancelled; search again. |
+        | QUOTE_CONSUMED | 409 | false | Quote already used for a booking. |
+        | PRICE_CHANGED | 409 | false | Price or FX changed; re-search or accept a new quote. |
+        | OCCUPANCY_EXCEEDS_CAPACITY | 409 | false | Room cannot take this occupancy. |
+        | QUOTE_OCCUPANCY_MISMATCH | 409 | false | Booking occupancy differs from the quote. |
+        | QUOTE_NATIONALITY_MISMATCH | 409 | false | Guest nationality differs from the quote. |
+        | NOT_AVAILABLE | 409 | false | No allotment left for the stay; search again. |
+        | CREDIT_APPROVAL_REQUIRED | 409 | false | Over the credit limit; waits for operator approval. |
+        | IDEMPOTENCY_KEY_REUSED | 422 | false | Same key, different body. Use a new key. |
+        | IDEMPOTENCY_KEY_REQUIRED | 400 | false | `Idempotency-Key` missing or longer than 128 chars. |
+        | BOOKING_NOT_FOUND | 404 | false | Unknown booking for this account. |
+        | CANCEL_NOT_ALLOWED | 409 | false | The booking's status cannot be cancelled. |
+        | CANCELLATION_IN_PROGRESS | 409 | false | A cancel is already processing. |
+        | SUPPLIER_UNKNOWN | 503 | true | Upstream confirmation unresolved; poll the booking, do not resubmit. |
+        | UPSTREAM_UNAVAILABLE | 503 | true | A dependency is temporarily down; retry later. |
+        | INTERNAL_ERROR | 500 | true | Unexpected server error; quote `requestId`. |
+      enum:
+        - INVALID_API_KEY
+        - IP_NOT_ALLOWED
+        - FORBIDDEN
+        - RATE_LIMITED
+        - VALIDATION_FAILED
+        - INVALID_PAGINATION
+        - PRODUCT_NOT_FOUND
+        - QUOTE_NOT_FOUND
+        - QUOTE_EXPIRED
+        - QUOTE_CANCELLED
+        - QUOTE_CONSUMED
+        - PRICE_CHANGED
+        - OCCUPANCY_EXCEEDS_CAPACITY
+        - QUOTE_OCCUPANCY_MISMATCH
+        - QUOTE_NATIONALITY_MISMATCH
+        - NOT_AVAILABLE
+        - CREDIT_APPROVAL_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_KEY_REQUIRED
+        - BOOKING_NOT_FOUND
+        - CANCEL_NOT_ALLOWED
+        - CANCELLATION_IN_PROGRESS
+        - SUPPLIER_UNKNOWN
+        - UPSTREAM_UNAVAILABLE
+        - INTERNAL_ERROR
+x-error-catalogue:
+  INVALID_API_KEY: { http: 401, retryable: false }
+  IP_NOT_ALLOWED: { http: 401, retryable: false }
+  FORBIDDEN: { http: 403, retryable: false }
+  RATE_LIMITED: { http: 429, retryable: true }
+  VALIDATION_FAILED: { http: 400, retryable: false }
+  INVALID_PAGINATION: { http: 400, retryable: false }
+  PRODUCT_NOT_FOUND: { http: 404, retryable: false }
+  QUOTE_NOT_FOUND: { http: 404, retryable: false }
+  QUOTE_EXPIRED: { http: 410, retryable: false }
+  QUOTE_CANCELLED: { http: 410, retryable: false }
+  QUOTE_CONSUMED: { http: 409, retryable: false }
+  PRICE_CHANGED: { http: 409, retryable: false }
+  OCCUPANCY_EXCEEDS_CAPACITY: { http: 409, retryable: false }
+  QUOTE_OCCUPANCY_MISMATCH: { http: 409, retryable: false }
+  QUOTE_NATIONALITY_MISMATCH: { http: 409, retryable: false }
+  NOT_AVAILABLE: { http: 409, retryable: false }
+  CREDIT_APPROVAL_REQUIRED: { http: 409, retryable: false }
+  IDEMPOTENCY_KEY_REUSED: { http: 422, retryable: false }
+  IDEMPOTENCY_KEY_REQUIRED: { http: 400, retryable: false }
+  BOOKING_NOT_FOUND: { http: 404, retryable: false }
+  CANCEL_NOT_ALLOWED: { http: 409, retryable: false }
+  CANCELLATION_IN_PROGRESS: { http: 409, retryable: false }
+  SUPPLIER_UNKNOWN: { http: 503, retryable: true }
+  UPSTREAM_UNAVAILABLE: { http: 503, retryable: true }
+  INTERNAL_ERROR: { http: 500, retryable: true }
+x-identity-exclusions:
+  description: |
+    Fields that must never appear in any v1 response. Listed so a contract test can assert
+    their absence recursively.
+  forbiddenKeys:
+    - agencyId
+    - agency_id
+    - ownerAgencyId
+    - owner_agency_id
+    - parentAgencyId
+    - parent_agency_id
+    - contractId
+    - contract_id
+    - contractCode
+    - contract_code
+    - ratePlanId
+    - rate_plan_id
+    - sellerLegalName
+    - supplier
+    - supplierCode
+    - supplier_code
+    - supplierRef
+    - supplier_ref
+    - rateKey
+    - margin
+    - markup
