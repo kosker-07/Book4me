@@ -426,13 +426,17 @@ const screenAgents = new Map([
   ["integrations", "LINK"], ["search", "SCOUT"],
   ["contract-detail", "GUARD"], ["dmc-approvals", "GUARD"],
 ]);
-atlasTrigger.innerHTML = agentIcon(atlas, undefined, "header-atlas-frame");
+const headerAtlasTrigger = atlasTrigger.cloneNode(false);
+headerAtlasTrigger.id = "headerAiAssistBtn";
+headerAtlasTrigger.innerHTML = agentIcon(atlas, undefined, "header-atlas-frame");
+atlasTrigger.after(headerAtlasTrigger);
+atlasTrigger.innerHTML = agentIcon(atlas, undefined, "floating-atlas-frame");
 document.body.append(atlasTrigger);
 const atlasBadge = document.createElement("span");
 atlasBadge.className = "atlas-pending-badge";
 atlasBadge.hidden = true;
 atlasBadge.setAttribute("aria-hidden", "true");
-atlasTrigger.append(atlasBadge);
+headerAtlasTrigger.append(atlasBadge);
 let atlasDrawer;
 let departmentDrawer;
 let capabilityCheck = 0;
@@ -451,8 +455,11 @@ function departmentAgent(screenId) {
 function renderAgentTriggers() {
   const showAtlas = session.user?.role === "system_admin" && enabledAgents.has(atlas.id);
   setAgentVisible(atlasTrigger, showAtlas);
+  setAgentVisible(headerAtlasTrigger, showAtlas);
   if (!showAtlas) atlasDrawer?.close({ preserve: true });
-  else if (!atlasTrigger.classList.contains("ai-chat-open")) openAtlas(true);
+  else if (![atlasTrigger, headerAtlasTrigger].some(trigger => trigger.getAttribute("aria-expanded") === "true")) {
+    openAtlas(true);
+  }
 
   const agent = departmentAgent($("pageTitle").dataset.screenId);
   const visible = Boolean(agent && enabledAgents.has(agent.id));
@@ -475,7 +482,7 @@ async function refreshAgentCapabilities() {
     : []);
   renderAgentTriggers();
   atlasBadge.hidden = true;
-  atlasTrigger.setAttribute("aria-label", "4ATLAS");
+  headerAtlasTrigger.setAttribute("aria-label", "4ATLAS");
   if (user?.role !== "system_admin" || !enabledAgents.has(atlas.id)) return;
   const approvals = await api("/api/ai/approvals?state=pending").catch(() => null);
   if (check !== capabilityCheck || session.user !== user) return;
@@ -484,7 +491,7 @@ async function refreshAgentCapabilities() {
   atlasBadge.textContent = pending.length > 99 ? "99+" : String(pending.length);
   const critical = pending.some(item => item.risk === "high");
   atlasBadge.classList.toggle("critical", critical);
-  if (pending.length) atlasTrigger.setAttribute("aria-label", `4ATLAS · ${t("ai.pending")} · ${pending.length}`);
+  if (pending.length) headerAtlasTrigger.setAttribute("aria-label", `4ATLAS · ${t("ai.pending")} · ${pending.length}`);
 }
 
 function assistantContext() {
@@ -497,19 +504,22 @@ function assistantContext() {
   return context;
 }
 
-function openAtlas(restore = false) {
-  if (atlasTrigger.hidden || !assistantContext()) return;
+function openAtlas(restore = false, trigger = atlasTrigger, { fromCard = false, note } = {}) {
+  if ((!fromCard && atlasTrigger.hidden) || !assistantContext()) return;
   const user = session.user;
-  const storageKey = user?.id ? "bed4book.atlas." + JSON.stringify([user.agencyId, user.id]) : undefined;
+  const storageKey = !note && user?.id ? "bed4book.atlas." + JSON.stringify([user.agencyId, user.id]) : undefined;
   atlasDrawer ??= createAgentDrawer({
     parent: document.body, id: "header-atlas-drawer", api, message, errText, floating: true,
   });
-  atlasDrawer.open(atlas, atlasTrigger, {
-    context: assistantContext, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts"], storageKey, restore,
+  atlasDrawer.open(atlas, trigger, {
+    context: assistantContext, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts"],
+    scope: note ? undefined : "ai.assistant.scope", note, storageKey, restore,
   });
 }
 atlasTrigger.setAttribute("aria-expanded", "false");
 atlasTrigger.addEventListener("click", () => openAtlas());
+headerAtlasTrigger.setAttribute("aria-expanded", "false");
+headerAtlasTrigger.addEventListener("click", () => openAtlas(false, headerAtlasTrigger));
 
 departmentTrigger.addEventListener("click", () => {
   const context = assistantContext();
@@ -573,7 +583,7 @@ function setAuth(ok) {
     capabilityCheck++;
     enabledAgents.clear();
     atlasBadge.hidden = true;
-    atlasTrigger.setAttribute("aria-label", "4ATLAS");
+    headerAtlasTrigger.setAttribute("aria-label", "4ATLAS");
     renderAgentTriggers();
   }
 }
@@ -754,7 +764,10 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "finance")
       return await finance({ view, api, session, message, errText });
     if (id === "ai-center")
-      return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities });
+      return await aiCenter({
+        view, api, message, session, errText, onAgentChange: refreshAgentCapabilities,
+        onOpenAtlas: (trigger, note) => openAtlas(false, trigger, { fromCard: true, note }),
+      });
     if (id === "reports")
       return await reports({
         view,

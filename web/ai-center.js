@@ -39,7 +39,7 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
     }
   });
 
-  function open(agent, trigger, { note, context, prompts, storageKey: key, restore = false } = {}) {
+  function open(agent, trigger, { note, context, prompts, scope, storageKey: key, restore = false } = {}) {
     if (drawer.open) return;
     opener = trigger;
     storageKey = floating ? key : undefined;
@@ -64,6 +64,7 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
     const closeButton = button(controls, t('ai.close'), () => close());
     closeButton.className = 'ghost';
     closeButton.autofocus = true;
+    if (scope) add(drawer, 'p', t(scope)).className = 'ai-chat-scope';
     if (note) add(drawer, 'p', t(note));
     else ownerAssistantWidget({ parent: drawer, api, message, errText, context, prompts, title: prompts && "4" + agent.name });
     if (floating) {
@@ -77,7 +78,7 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
   return { id, open, close };
 }
 
-export async function aiCenter({view,api,message,session,errText,onAgentChange}) {
+export async function aiCenter({view,api,message,session,errText,onAgentChange,onOpenAtlas}) {
   const root=view();
   const isDmc=session.user?.role==='master_agency';
   const canWrite=session.user?.role==='system_admin';
@@ -96,13 +97,15 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
     body.replaceChildren();
     if (!data.configured) add(body, 'p', t('ai.unconfigured')).setAttribute('role', 'alert');
     const drawer = createAgentDrawer({ parent: body, api, message, errText });
+    const usesAtlasChat = agent => agent.id === 'owner-assistant' && onOpenAtlas;
     function openDrawer(agent, state, trigger) {
       let note;
       if (state === 'locked') note = 'ai.upgradeNote';
       else if (agent.id !== 'owner-assistant' || !canWrite) note = 'ai.comingSoon';
       else if (!data.configured) note = 'ai.missingKey';
       else if (state === 'off') note = 'ai.agentDisabled';
-      drawer.open(agent, trigger, { note });
+      if (usesAtlasChat(agent)) onOpenAtlas(trigger, note);
+      else drawer.open(agent, trigger, { note });
     }
 
     const grid = add(body, 'div');
@@ -148,7 +151,7 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
       open.className = 'ai-agent-open';
       open.setAttribute('aria-label', '4' + agent.name);
       open.setAttribute('aria-haspopup', 'dialog');
-      open.setAttribute('aria-controls', drawer.id);
+      open.setAttribute('aria-controls', usesAtlasChat(agent) ? 'header-atlas-drawer' : drawer.id);
       let toggle;
       if (canWrite && details) {
         toggle = button(card, '', async () => {
@@ -189,7 +192,7 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
         const upgrade = button(card, t('ai.upgrade'), () => openDrawer(agent, 'locked', upgrade));
         upgrade.className = 'ghost';
         upgrade.setAttribute('aria-haspopup', 'dialog');
-        upgrade.setAttribute('aria-controls', drawer.id);
+        upgrade.setAttribute('aria-controls', usesAtlasChat(agent) ? 'header-atlas-drawer' : drawer.id);
       }
     }
   }
