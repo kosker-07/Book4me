@@ -133,6 +133,10 @@ jobs:
         run: node tests/e2e/operator-i18n.e2e.mjs
       - name: List tables E2E (#721)
         run: node tests/e2e/list-tables.e2e.mjs
+      - name: AI Center grid and drawer E2E (GL8)
+        run: node tests/e2e/ai-center-grid.e2e.mjs
+      - name: AI Center tabs E2E (#723)
+        run: node tests/e2e/ai-center-tabs.e2e.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
         run: node tests/e2e/header-scroll-stability.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)

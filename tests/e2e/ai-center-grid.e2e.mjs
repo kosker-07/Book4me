@@ -79,9 +79,10 @@ try {
   assert.equal(await cards.count(), 8);
   const atlas = cards.filter({ hasText: '4ATLAS' });
   assert.match(await atlas.innerText(), /On\b/);
-  assert.match(await atlas.innerText(), /Pending approvals.*1/);
-  assert.match(await atlas.innerText(), /Tokens today · 1,234/);
-  assert.match(await atlas.innerText(), /Cost today · —/);
+  assert.match(await atlas.innerText(), /Pending approvals\s+1/);
+  assert.match(await atlas.innerText(), /Tokens today\s+1,234/);
+  // #723: the cost line is hidden until the API returns a value (operator-only, AIC1).
+  assert.equal(await atlas.getByTestId('ai-agent-cost').count(), 0);
   const drawer = page.getByRole('dialog');
   await atlas.getByRole('button', { name: '4ATLAS' }).click();
   assert.ok(await drawer.isVisible());
@@ -100,15 +101,16 @@ try {
   assert.ok(await drawer.getByText('Coming soon').isVisible());
   await drawer.getByRole('button', { name: 'Close', exact: true }).click();
   assert.ok(await drawer.isHidden());
-  await page.getByRole('button', { name: 'Agent settings' }).click();
+  await page.getByRole('tab', { name: 'Agent settings' }).click();
   await page.getByTestId('ai-agent-save').waitFor();
-  await page.getByRole('button', { name: 'Approvals', exact: true }).click();
+  await page.getByRole('tab', { name: 'Approvals', exact: true }).click();
   await page.getByTestId('ai-approve').waitFor();
-  await page.getByRole('button', { name: 'Runs', exact: true }).click();
-  await page.getByRole('button', { name: /owner-assistant · completed/ }).waitFor();
+  await page.getByRole('tab', { name: 'Runs', exact: true }).click();
+  await page.getByRole('button', { name: /4ATLAS · Completed/ }).waitFor();
   await render('system_admin', false);
   await atlas.getByRole('button', { name: '4ATLAS' }).click();
-  assert.ok(await drawer.getByText('AI not configured').isVisible());
+  // the drawer shows the missing-key note (ai.missingKey) when the AI provider is not configured
+  assert.ok(await drawer.getByText('AI provider key is missing.').isVisible());
   assert.equal(await drawer.getByRole('textbox').count(), 0);
   await drawer.getByRole('button', { name: 'Close', exact: true }).click();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -117,8 +119,9 @@ try {
     grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length,
   );
   assert.equal(await columns(), 4);
+  // #723: compact cards (no longer square): wider than tall, icon on the left.
   const desktopCard = await atlas.boundingBox();
-  assert.ok(Math.abs(desktopCard.width - desktopCard.height) < 1);
+  assert.ok(desktopCard.width > desktopCard.height, 'compact card is wider than tall');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await atlas.locator('.ai-agent-glass').evaluate(el => getComputedStyle(el).animationName), 'none');
   await page.setViewportSize({ width: 800, height: 900 });
@@ -167,20 +170,19 @@ try {
         const agent = await trigger.getAttribute('aria-label');
         const description = scenario + ' ' + agent;
         const bounds = await card.boundingBox();
-        check(bounds && Math.abs(bounds.width - bounds.height) <= 1, description + ' card is square');
+        check(bounds && bounds.width > bounds.height, description + ' card is compact (wider than tall)');
         check(await backgroundAlpha(card) < 1, description + ' card background is translucent');
         const art = card.locator('.ai-agent-art');
         const icon = art.locator('.ai-agent-icon');
-        const name = art.locator(':scope > [data-testid="ai-agent-name"]');
-        check(await name.count() === 1, description + ' name is a direct child of the art');
+        const name = card.locator('[data-testid="ai-agent-name"]');
+        check(await name.count() === 1, description + ' has exactly one name');
         if (await name.count() === 1) {
-          check((await name.textContent()).trim() === agent, description + ' icon shows the full name');
+          check((await name.textContent()).trim() === agent, description + ' shows the full name');
           const label = await name.boundingBox();
           const image = await icon.boundingBox();
-          check(label && image && label.x >= image.x - 1 && label.y >= image.y - 1
-            && label.x + label.width <= image.x + image.width + 1
-            && label.y + label.height <= image.y + image.height + 1,
-          description + ' name fits inside the icon');
+          // #723: the name sits beside the icon (not inside it) and never overlaps it
+          check(label && image && (label.x >= image.x + image.width - 1 || label.x + label.width <= image.x + 1),
+            description + ' name sits beside the icon');
         }
         check(await backgroundAlpha(art) === 0 && await backgroundAlpha(icon) === 0
           && await backgroundAlpha(icon.locator('image, img')) === 0,
@@ -242,7 +244,7 @@ try {
   });
   for (const [theme, background, opaque] of [
     ['light', 'rgba(255, 255, 255, 0.84)', 'rgb(255, 255, 255)'],
-    ['dark', 'rgba(28, 31, 40, 0.76)', 'rgb(23, 25, 31)'],
+    ['dark', 'rgba(29, 31, 40, 0.68)', 'rgb(23, 25, 31)'] // #714 liquid-glass token (owner asked for more visible glass),
   ]) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
     assert.deepEqual(await glassStyle(), [background, 'blur(18px)', theme]);

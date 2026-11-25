@@ -751,3 +751,55 @@ button.sm.danger:hover{background:rgba(227,6,19,.14)}
 table.list :is(th,td):first-child{padding-inline-start:0}
 table.list :is(th,td):last-child{padding-inline-end:0}
 @media(max-width:640px){table.list td:first-child,table.list td:last-child{padding-inline:4px}}
+
+/* UI-R4 (#723): AI Center. Glass tab container, compact agent cards with one switch, aligned lists, labelled settings. */
+.tabs[role="tablist"]{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;margin:0 0 var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:999px;background:var(--glass-fill,rgba(255,255,255,.06));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.tabs[role="tablist"] button[role="tab"]{min-height:36px;padding:0 16px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-size:var(--text-4);font-weight:600;box-shadow:none;text-shadow:none;transform:none;-webkit-backdrop-filter:none;backdrop-filter:none;cursor:pointer}
+.tabs[role="tablist"] button[role="tab"]:hover{color:var(--body-text);background:var(--row-hover)}
+.tabs[role="tablist"] button[role="tab"][aria-selected="true"]{color:#fff;background:linear-gradient(180deg,#e8212f,#b80b17);box-shadow:0 2px 10px rgba(227,6,19,.35)}
+@media(pointer:coarse){.tabs[role="tablist"] button[role="tab"]{min-height:44px}}
+.ai-agent-grid{gap:var(--space-3);align-items:stretch}
+.ai-agent-card.card{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:var(--space-3);aspect-ratio:auto;text-align:start;padding:var(--space-4);background:var(--glass-fill,rgba(255,255,255,.06));border:1px solid var(--glass-edge,var(--line));box-shadow:var(--glass-shadow,none);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.ai-agent-head{display:flex;align-items:center;gap:var(--space-3);min-width:0}
+.ai-agent-art{width:52px;flex:0 0 52px}
+.ai-agent-identity{min-width:0}
+.ai-agent-title{position:static;transform:none;margin:0;color:var(--body-text);font:700 var(--text-3)/1.2 system-ui,-apple-system,Segoe UI,Arial,sans-serif;white-space:normal;text-shadow:none}
+.ai-agent-role{margin:2px 0 0;color:var(--muted);font-weight:400;font-size:var(--text-5);line-height:1.35;white-space:normal;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
+.ai-agent-reason{color:var(--muted);font-size:var(--text-5)}
+.ai-agent-meta{display:grid;gap:4px;margin:0;font-size:var(--text-5)}
+.ai-agent-meta>div{display:flex;justify-content:space-between;gap:var(--space-3)}
+.ai-agent-meta dt{color:var(--muted)}
+.ai-agent-meta dd{margin:0;font-variant-numeric:tabular-nums;text-align:end}
+.ai-agent-state{align-self:flex-start}
+.ai-switch{position:relative;z-index:1;display:inline-flex;align-items:center;gap:var(--space-2);align-self:flex-start;min-height:32px;padding:0;border:0;background:transparent;color:var(--body-text);font-size:var(--text-5);font-weight:600;box-shadow:none;cursor:pointer}
+.ai-switch-track{position:relative;width:38px;height:22px;border-radius:999px;background:var(--chip-off-bg,rgba(255,255,255,.14));border:1px solid var(--glass-edge,var(--line))}
+.ai-switch-track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.ai-switch[data-state="on"] .ai-switch-track{background:#d4101d;border-color:#d4101d}
+.ai-switch[data-state="on"] .ai-switch-track::after{inset-inline-start:18px}
+.ai-switch:focus-visible{outline:2px solid var(--focus,#ff8b95);outline-offset:3px;border-radius:999px}
+@media(pointer:coarse){.ai-switch{min-height:44px}}
+.ai-panel{display:grid;gap:var(--space-3);max-width:900px}
+.ai-empty{margin:0;padding:var(--space-4);color:var(--muted)}
+.ai-item,.ai-rule-form,.ai-settings-group{display:grid;gap:var(--space-2);margin:0;padding:var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:var(--radius-5);background:var(--glass-fill,rgba(255,255,255,.06));box-shadow:var(--glass-shadow,none);text-shadow:none}
+.ai-item-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}
+.ai-item-text{margin:0}
+.ai-item-meta{margin:0;color:var(--muted);font-size:var(--text-5)}
+.ai-risk-chip.ai-risk-high{color:var(--danger-text);background:rgba(227,6,19,.14)}
+.ai-risk-chip.ai-risk-medium{color:var(--chip-off-fg);background:var(--chip-off-bg)}
+.ai-risk-chip.ai-risk-low{color:var(--chip-ok-fg);background:var(--chip-ok-bg)}
+.ai-run-toggle{width:100%;padding:0;border:0;background:transparent;color:inherit;font-size:var(--text-4);text-align:start;box-shadow:none;cursor:pointer}
+.ai-run-toggle[data-status="failed"]{color:var(--danger-text)}
+.ai-run-steps{margin:var(--space-2) 0 0;padding-inline-start:var(--space-5);color:var(--muted);font-size:var(--text-5)}
+.ai-field{display:grid;gap:4px;color:var(--muted);font-size:var(--text-5);font-weight:600}
+.ai-field input:not([type="checkbox"]),.ai-field select{width:100%;min-height:38px}
+.ai-settings-group .ai-field.ai-field-check{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:var(--space-2);color:var(--body-text)}
+.ai-settings-group .ai-field-check input[type="checkbox"]{width:20px;height:20px;min-height:0;margin:0;flex:0 0 auto}
+.ai-settings-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--space-3)}
+.ai-settings-group legend{padding:0 var(--space-2);font-weight:700;color:var(--body-text)}
+.ai-settings-sub{margin:0;color:var(--muted);font-size:var(--text-5)}
+.ai-settings-bar{position:sticky;bottom:0;display:flex;align-items:center;justify-content:flex-end;gap:var(--space-3);margin-top:var(--space-3);padding:var(--space-3) var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:var(--radius-5);background:var(--glass-fill,rgba(255,255,255,.06));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.ai-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--space-3)}
+.ai-rule-form h3{margin:0}
+.ai-rule-form button[type="submit"]{justify-self:start}
+.ai-inline-form{display:grid;gap:var(--space-2);padding-top:var(--space-2);border-top:1px solid var(--line)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.tabs[role="tablist"],.ai-agent-card.card,.ai-settings-bar{background:var(--glass-solid,#241a1d)}}
