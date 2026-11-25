@@ -22,18 +22,21 @@ flightBookingRouter.post("/api/flights/bookings", ...managers, h(async (req: Aut
 
   const result = await withTransaction(async (client) => {
     const row = (await client.query(
-      `SELECT d.id, d.allotment, c.owner_agency_id
+      `SELECT d.allotment, c.owner_agency_id
          FROM flight_departures d
          JOIN flight_fares f ON f.id = d.flight_fare_id
          JOIN flight_contracts c ON c.id = f.flight_contract_id
-        WHERE d.id = $1
-        FOR UPDATE OF d`, [departureId])).rows[0];
+        WHERE d.id = $1`, [departureId])).rows[0];
     if (!row) throw httpError(404, "NOT_FOUND");
     if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, "NOT_FOUND");
-    if (row.allotment === null || row.allotment < (seats as number)) throw httpError(409, "BLOCK_OVERRUN");
+    if (row.allotment === null) throw httpError(409, "BLOCK_OVERRUN");
 
-    const left = row.allotment - (seats as number);
-    await client.query("UPDATE flight_departures SET allotment = $2, updated_at = now() WHERE id = $1", [departureId, left]);
+    // Conditional UPDATE instead of a row lock: the block only moves when it still covers the sale.
+    const dec = await client.query(
+      `UPDATE flight_departures SET allotment = allotment - $2, updated_at = now()
+        WHERE id = $1 AND allotment >= $2 RETURNING allotment`, [departureId, seats]);
+    if (!dec.rowCount) throw httpError(409, "BLOCK_OVERRUN");
+    const left: number = dec.rows[0].allotment;
     const booking = (await client.query(
       `INSERT INTO flight_bookings(departure_id, agency_id, created_by, seats)
        VALUES($1,$2,$3,$4) RETURNING id`,

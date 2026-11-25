@@ -12,8 +12,8 @@ export default {
   "edits": [
     [
       "server/flight-booking-routes.ts",
-      "    await client.query(\"UPDATE flight_departures SET allotment = $2, updated_at = now() WHERE id = $1\", [departureId, left]);",
-      "    await client.query(\"UPDATE flight_departures SET allotment = $2, updated_at = now() WHERE id = $1\", [departureId, row.allotment]);"
+      "UPDATE flight_departures SET allotment = allotment - $2, updated_at = now()",
+      "UPDATE flight_departures SET allotment = allotment, updated_at = now()"
     ]
   ]
 };

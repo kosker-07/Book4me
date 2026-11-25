@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS flight_bookings (
   agency_id    uuid NOT NULL REFERENCES agencies(id) ON DELETE CASCADE,
   created_by   uuid REFERENCES users(id) ON DELETE SET NULL,
   seats        integer NOT NULL CHECK (seats BETWEEN 1 AND 900),
-  status       text NOT NULL DEFAULT 'held' CHECK (status IN ('held','cancelled')),
+  status       text NOT NULL DEFAULT 'booked' CHECK (status IN ('booked','cancelled')),
   created_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS flight_bookings_departure_idx ON flight_bookings(departure_id, created_at DESC);
