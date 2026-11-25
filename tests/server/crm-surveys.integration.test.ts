@@ -84,8 +84,12 @@ async function world(): Promise<World> {
   };
 }
 
-/** A hotel owned by a DMC; owner_agency_id NULL = a product the operator sells directly. */
-async function hotel(ownerAgencyId: string | null) {
+/**
+ * A hotel owned by a DMC. `hotels.owner_agency_id` is NOT NULL in this base, so every hotel has a seller DMC
+ * and a "product the operator sells directly" cannot be built here; the supplier subject therefore comes from
+ * `supplier_bookings`, never from the absence of an owning DMC. Question raised on #381.
+ */
+async function hotel(ownerAgencyId: string) {
   const h = randomUUID(), r = randomUUID(), p = randomUUID();
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'CRM5 Hotel','Antalya','active')",
     [h, ownerAgencyId]);
@@ -113,6 +117,16 @@ async function mailSettings(tenantId: string, domain: string) {
     `INSERT INTO tenant_mail_settings(tenant_id,credentials_enc,from_address,from_name,verified_domain,inbound_key,active)
      VALUES ($1,'enc',$2,'CRM5',$2,$3,true)`,
     [tenantId, `crm5@${domain}`, randomBytes(9).toString("hex")]);
+}
+
+/**
+ * Marks a booking as taken from a real supplier. `supplier_bookings.client_reference` must match 'B4B-%' and
+ * `state` is an uppercase enum whose CONFIRMED value requires a supplier_ref, so both are supplied here.
+ */
+async function supplierRow(bookingId: string, supplierCode: string) {
+  await pool.query(
+    "INSERT INTO supplier_bookings(booking_id,supplier_code,client_reference,supplier_ref,state) VALUES ($1,$2,$3,$4,'CONFIRMED')",
+    [bookingId, supplierCode, `B4B-${runId()}`, `SR-${runId()}`]);
 }
 
 const invitations = (bookingId: string) =>
@@ -179,11 +193,11 @@ test("S1-188-06 submitting the token stores one 1-5 score; a second submit is 40
 test("S1-188-07 one response writes a hotel event always, a supplier event only for a supplier booking, and one each for DMC and buyer", { skip }, async () => {
   const w = await world();
   const owned = await hotel(w.dmcA);
-  const operatorProduct = await hotel(null);
+  const otherDmc = await hotel(w.dmcB);
 
   const direct = await stay({ buyer: w.subB, ...owned, checkOutOffset: -1 });
-  const supplied = await stay({ buyer: w.subA, ...operatorProduct, checkOutOffset: -1 });
-  await pool.query("INSERT INTO supplier_bookings(booking_id,supplier_code,client_reference,state) VALUES ($1,'ATLAS','cr-1','confirmed')", [supplied]);
+  const supplied = await stay({ buyer: w.subA, ...otherDmc, checkOutOffset: -1 });
+  await supplierRow(supplied, 'ATLAS');
 
   await surveys.planSurveyInvitations(pool, dayDate(0));
   await surveys.sendDueInvitations(pool, dayDate(0));
@@ -203,9 +217,10 @@ test("S1-188-07 one response writes a hotel event always, a supplier event only 
   ], "a direct stay has no supplier subject");
   assert.deepEqual(await kinds(supplied), [
     { subject_kind: "agency", subject_id: w.subA },
-    { subject_kind: "hotel", subject_id: operatorProduct.hotel },
+    { subject_kind: "dmc", subject_id: w.dmcB },
+    { subject_kind: "hotel", subject_id: otherDmc.hotel },
     { subject_kind: "supplier", subject_id: "ATLAS" }
-  ], "an operator-sold supplier product has no DMC subject");
+  ], "a supplier subject only exists for a booking that really has a supplier_bookings row");
 });
 
 // S1-188-08 — the aggregate must equal a hand-computed mean over the window.
@@ -253,8 +268,8 @@ test("S1-188-09 a score at the threshold raises one alert per subject per day; o
 // S1-187 / S1-188-11 — who may read a score.
 test("S1-188-11 supplier scores are operator-only, a DMC sees its own DMC score and never another DMC's", { skip }, async () => {
   const w = await world();
-  const supplied = await stay({ buyer: w.subA, ...(await hotel(null)), checkOutOffset: -1 });
-  await pool.query("INSERT INTO supplier_bookings(booking_id,supplier_code,client_reference,state) VALUES ($1,'ATLAS','cr-2','confirmed')", [supplied]);
+  const supplied = await stay({ buyer: w.subA, ...(await hotel(w.dmcB)), checkOutOffset: -1 });
+  await supplierRow(supplied, 'ATLAS');
   await stay({ buyer: w.subA, ...(await hotel(w.dmcA)), checkOutOffset: -1 });
   await stay({ buyer: w.subA, ...(await hotel(w.dmcB)), checkOutOffset: -1 });
 
