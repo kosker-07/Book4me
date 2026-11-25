@@ -13,7 +13,7 @@ export const reportRouter = Router();
 const STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
 const MAX_ROWS = 5000;
 
-interface Filters { from: string | null; to: string | null; status: string | null; hotelId: string | null }
+export interface Filters { from: string | null; to: string | null; status: string | null; hotelId: string | null }
 function filters(q: Record<string, unknown>): Filters {
   const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
   const f = { from: str(q.from), to: str(q.to), status: str(q.status), hotelId: str(q.hotelId) };
@@ -22,7 +22,7 @@ function filters(q: Record<string, unknown>): Filters {
   return f;
 }
 
-async function salesRows(req: AuthedRequest, f: Filters) {
+export async function salesRows(req: AuthedRequest, f: Filters) {
   const platform = isPlatformWide(req.auth!.role), dmc = req.auth!.agencyId ?? null;
   const rows = (await pool.query(
     `SELECT b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.created_at,
@@ -42,14 +42,14 @@ async function salesRows(req: AuthedRequest, f: Filters) {
   return rows;
 }
 
-function totals(rows: any[]) {
+export function totals(rows: any[]) {
   const counted = rows.filter(r => r.status !== "cancelled" && r.status !== "rejected");
   const eur = counted.reduce((s, r) => s + (r.total_eur === null ? 0 : Math.round(Number(r.total_eur) * 100)), 0);
   return { bookings: rows.length, countedBookings: counted.length, totalEur: (eur / 100).toFixed(2), missingRate: counted.filter(r => r.total_eur === null).length };
 }
 
 /** Equal-length window immediately before [from, to], both dates inclusive. */
-function previousPeriod(f: Filters) {
+export function previousPeriod(f: Filters) {
   const iso = (d: Date) => d.toISOString().slice(0, 10);
   const from = new Date(f.from! + "T00:00:00Z"), to = new Date(f.to! + "T00:00:00Z");
   const days = Math.round((to.getTime() - from.getTime()) / 86400000) + 1;
