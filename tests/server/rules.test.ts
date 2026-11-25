@@ -168,7 +168,7 @@ test("ECB parser inverts 'units per EUR' into 'EUR per unit' and rejects malform
   assert.throws(() => parseEcbDailyXml("<Cube/>"));
 });
 
-test("equivalence uses the hotel group and room key when present", () => {
+test("S4-003c equivalence uses the hotel group and room key when present", () => {
   const base: any = { ratePlanId: "p1", hotelId: "h1", roomId: "r1", board: "AI", currency: "EUR", markup: { type: "percent", value: "0" }, nights: [] };
   const o = { adults: 2, children: 0, childAges: [] };
   const a = { ...base, hotelGroupKey: "rixos|belek", roomKey: "deluxe room" };

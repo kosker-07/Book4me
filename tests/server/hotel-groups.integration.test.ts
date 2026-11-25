@@ -64,7 +64,7 @@ async function offers(token: string) {
   return r.body.results as any[];
 }
 
-test("G1 the same hotel loaded by two DMCs is grouped automatically: one offer, the cheaper one", { skip }, async () => {
+test("S4-003a / G1 the same hotel loaded by two DMCs is grouped automatically: one offer, the cheaper one", { skip }, async () => {
   const w = await world();
   const ha = await hotel(w.a, "Rixos Premium Belek", "Belek", "Deluxe Room", "AI", 100);
   const hb = await hotel(w.b, "RİXOS PREMIUM BELEK HOTEL", "Belek, Antalya", "DELUXE  ROOM", "ai", 90);
@@ -76,7 +76,7 @@ test("G1 the same hotel loaded by two DMCs is grouped automatically: one offer, 
   assert.equal(list[0].total, "180.00");
 });
 
-test("G2 same name in another city, another room or another board stays a separate offer", { skip }, async () => {
+test("S4-003b / G2 same name in another city, another room or another board stays a separate offer", { skip }, async () => {
   const w = await world();
   await hotel(w.a, "Rixos Premium Belek", "Belek", "Deluxe Room", "AI", 100);
   await hotel(w.b, "Rixos Premium Belek", "Bodrum", "Deluxe Room", "AI", 90);
