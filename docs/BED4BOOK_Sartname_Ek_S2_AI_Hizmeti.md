@@ -102,6 +102,7 @@
 - Her OTOMATİK aksiyon: audit kaydı ("agent X, kullanıcı Y'nin açtığı politika ile, kaynak Z"), sorumlu kullanıcıya bildirim, **geri alma** ve günlük özet üretir. Geri alma önceki durumu yeniden kurar; arada yapılmış rezervasyonlar bozulmaz ve geri alma kaydında listelenir.
 - Her kiracıda **acil durdurma** bulunur: tek işlemle o kiracının bütün agent'ları ÖNERİ'ye döner; operatör bunu herhangi bir DMC için de yapabilir.
 - AI kapalı, kota dolu veya sağlayıcı hatalıysa OTOMATİK aksiyon uygulanmaz, iş kuyrukta bekler (Genel ilke 6, A2, A4).
+- OTOMATİK aksiyon da bir model çalıştırmasıdır: A2/AIC1 ile kiracı bazında ölçülür ve idempotent kayda yazılır (sahip kuralı 7, 25.11.2026). OTOMATİK açmak kotayı daha hızlı tüketebilir; DMC model maliyetini görmez, yalnız kendi kullanımını ve kotasını görür (A2).
 
 **Kabul kriterleri**
 - **S2-A5-AC01:** Seviye agent × aksiyon türü bazında saklanır, varsayılan ÖNERİ'dir; DMC yöneticisi operatör tavanını aşamaz; değişiklikler audit edilir.
@@ -148,6 +149,7 @@
   8. Fiyat boş, sıfır veya zincir sonunda negatif marj doğuruyor.
   9. Aynı oda ve dönem için mükerrer fiyat planı var.
   10. İptal koşulu veya pansiyon bilgisi eksik ya da aynı tesisin diğer kayıtlarıyla tutarsız.
+- On denetimin her biri için gereken veri ve bugünkü şema durumu `docs/analysis/SPEC-AI-AUTO.md` §6'dadır. 3. denetim (stop-sale) PR #292'ye, 5. denetim (kontenjan < satılan oda) tarih bazlı kontenjan kaydına bağlıdır; veri gelene kadar uygulanamaz.
 - Bulgular kiracı ve rol kapsamındadır; kullanıcı bulguyu "hata değil" diye kapatabilir ve bu geri bildirim kiracı katmanına işlenir (A9).
 
 **Kabul kriterleri**
