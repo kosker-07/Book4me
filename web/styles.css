@@ -566,22 +566,22 @@ body.department-session .b4b-nav-link{display:none}
    --glass-blur / --glass-shadow already exist for every .card; they are overridden only inside the search screen
    (#view.hs-stage) so other screens do not change. Moving the block to :root is a one-line change for the tech lead. */
 :root{
-  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.18),rgba(255,255,255,.04) 55%),rgba(20,3,7,.66);
+  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.18),rgba(255,255,255,.04) 55%),rgba(24,9,12,.62);
   --glass-edge:rgba(255,255,255,.30);
   --glass-solid:#1f0b10;
-  --stage-opacity:1;
+  --stage-bg:radial-gradient(70% 45% at 88% 92%,rgba(227,6,19,.30),transparent 70%),linear-gradient(135deg,#2b2a30 0%,#40292f 40%,#6b141c 78%,#85101a 100%);
 }
 html[data-theme="light"]{
   --glass-fill:linear-gradient(150deg,rgba(255,255,255,.80),rgba(255,255,255,.46) 62%),rgba(255,255,255,.22);
   --glass-edge:rgba(255,255,255,.92);
   --glass-solid:#f7eef0;
-  --stage-opacity:.42;
+  --stage-bg:radial-gradient(70% 45% at 88% 92%,rgba(227,6,19,.22),transparent 70%),linear-gradient(135deg,#eceef2 0%,#efe3e6 45%,#f3cfd3 100%);
 }
 @media(prefers-color-scheme:light){html:not([data-theme]),html[data-theme="auto"]{
   --glass-fill:linear-gradient(150deg,rgba(255,255,255,.80),rgba(255,255,255,.46) 62%),rgba(255,255,255,.22);
   --glass-edge:rgba(255,255,255,.92);
   --glass-solid:#f7eef0;
-  --stage-opacity:.42;
+  --stage-bg:radial-gradient(70% 45% at 88% 92%,rgba(227,6,19,.22),transparent 70%),linear-gradient(135deg,#eceef2 0%,#efe3e6 45%,#f3cfd3 100%);
 }}
 #view.hs-stage{
   --glass-blur:22px;
@@ -605,22 +605,15 @@ html[data-theme="light"] #view.hs-stage{--glass-shadow:inset 0 1px 0 var(--glass
 .sidebar .lang-switch .lang-btn:hover{color:var(--body-text);transform:none;border-color:transparent}
 html[lang="en"] .lang-switch [data-testid="lang-en"],html[lang="tr"] .lang-switch [data-testid="lang-tr"],html[lang="ar"] .lang-switch [data-testid="lang-ar"],html[lang="ru"] .lang-switch [data-testid="lang-ru"]{color:var(--body-text);box-shadow:inset 0 -2px 0 var(--red)}
 
-/* UI-R1c (#709): the owner concepts put dark glass over a full-bleed red-and-black stage. Desktop width only, search screen only
-   (body.hs-page is set by search() and removed by clear()). The stage is a small SVG in the brand red; the header artwork is untouched. */
+/* UI-R1c (#709): the owner concepts put dark glass over a full-bleed stage; the owner wants one colour that is a mix of anthracite grey and
+   the logo red (no ribbons). Search screen only (body.hs-page is set by search() and removed by clear()); the header artwork is untouched.
+   Desktop: behind sidebar and content. Mobile: behind the content only, so the sidebar drawer keeps its stacking. */
 @media(min-width:851px){
   body.hs-page .layout{position:relative;isolation:isolate}
-  body.hs-page .layout::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:#09090d url("./assets/stage-red.svg") center top/max(100%,1500px) auto repeat-y;opacity:var(--stage-opacity)}
-  html[data-theme="light"] body.hs-page .layout::before{background-color:transparent}
+  body.hs-page .layout::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--stage-bg)}
   body.hs-page .sidebar{background:var(--glass-fill);border-right:1px solid var(--glass-edge);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,22px)) saturate(1.6);backdrop-filter:blur(var(--glass-blur,22px)) saturate(1.6)}
   body.hs-page .sidebar button.active,body.hs-page .sidebar button:hover{background:rgba(255,255,255,.14);color:var(--body-text);border-left:3px solid var(--red)}
   html[data-theme="light"] body.hs-page .sidebar button.active,html[data-theme="light"] body.hs-page .sidebar button:hover{background:rgba(227,6,19,.10)}
 }
-@media(min-width:851px) and (prefers-color-scheme:light){html:not([data-theme]) body.hs-page .layout::before,html[data-theme="auto"] body.hs-page .layout::before{background-color:transparent}}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){body.hs-page .sidebar{background:var(--glass-solid)}}
-
-/* mobile: same stage on #view (no stacking-context change, so the sidebar drawer is untouched) */
-@media(max-width:850px){
-  #view.hs-stage{background:#09090d url("./assets/stage-red.svg") center top/max(100%,900px) auto repeat-y}
-  html[data-theme="light"] #view.hs-stage{background:url("./assets/stage-red-light.svg") center top/max(100%,900px) auto repeat-y}
-}
-@media(max-width:850px) and (prefers-color-scheme:light){html:not([data-theme]) #view.hs-stage,html[data-theme="auto"] #view.hs-stage{background:url("./assets/stage-red-light.svg") center top/max(100%,900px) auto repeat-y}}
+@media(max-width:850px){#view.hs-stage{background:var(--stage-bg)}}
