@@ -92,7 +92,7 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
       const items = page.locator("#navItems > :visible");
       await items.first().waitFor({ state: "visible" });
       const labels = await items.evaluateAll((entries) => entries.map((item) =>
-        (item.querySelector("summary") || item).innerText.trim(),
+        (item.querySelector("summary") || item.querySelector(".nav-label") || item).innerText.trim(),
       ));
 
       await t.test("visible top-level labels match the spec in order", () => assert.deepEqual(labels, expected));
