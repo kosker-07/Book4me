@@ -50,7 +50,7 @@ zaman numaralandırma S1.3 ve sonrasına dokunmadan korunur. Gerekçe, veri enva
 
 25 Kasım 2026 owner kararı: Acenteler ve kullanıcılar ekranı bir **Silme** eylemi alır. Silme hakkı
 kullanıcı bazında verilebilir ve **varsayılan olarak kapalıdır**. Mevcut korumalı otel silme davranışı
-(`admin-routes.ts` içindeki `HOTEL_NOT_EMPTY` akışı) örnek alınır.
+(`server/admin-routes.ts:176` içindeki `HOTEL_NOT_EMPTY` akışı) örnek alınır.
 
 1. **İzin modeli:** `agency.delete` ve `user.delete` adlarında iki eylem izni tanımlanır. Bu izinler
    hiçbir rolde varsayılan olarak açık değildir; yalnız açık bir kullanıcı grantı ile çalışır.
@@ -63,9 +63,12 @@ kullanıcı bazında verilebilir ve **varsayılan olarak kapalıdır**. Mevcut k
    suspend akışı) eylemini önerir. Finansal ve denetim geçmişi hiçbir koşulda silinmez.
 3. **Geçmişi olmayan acente tek işlemde silinir:** Acente satırı ve o acentenin kullanıcıları tek
    transaction içinde ele alınır; kullanıcı satırları denetim izini korumak için **silinmez**,
-   acenteden ayrılır (`agency_id = NULL`), kapatılır ve anonimleştirilir (kural 4). Tek bir
-   `agency.deleted` denetim kaydı aktör, tenant ve silinen ad ile yazılır. İşlem yarıda kalırsa
-   hiçbir satır değişmez.
+   acenteden ayrılır (`agency_id = NULL`), kapatılır ve anonimleştirilir (kural 4). Bugünkü şemada
+   `users_role_agency_scope` CHECK kısıtı (`002_v1_product_rules.sql`) master_agency/sub_agency için
+   `agency_id IS NOT NULL` ister, bu yüzden uygulama migration'ı kısıtı yalnız **kapalı ve
+   anonimleştirilmiş** kullanıcı için `agency_id IS NULL`'a izin verecek biçimde gevşetir; aktif
+   kullanıcı için tenant zorunluluğu aynen korunur (S1-227). Tek bir `agency.deleted` denetim kaydı
+   aktör, tenant ve silinen ad ile yazılır. İşlem yarıda kalırsa hiçbir satır değişmez.
 4. **Referans verilen kullanıcı fiziksel silinmez:** Denetim veya rezervasyon kaydı kullanıcıya atıf
    yapıyorsa hesap kapatılır ve geri döndürülemez biçimde anonimleştirilir (S1-120); e-posta artık
    çözülemez, denetim izi referansını korur. Kullanıcı kendini silemez; bir acentenin son yöneticisi
@@ -76,13 +79,16 @@ kullanıcı bazında verilebilir ve **varsayılan olarak kapalıdır**. Mevcut k
 **Kabul kriterleri (öneri):** Silme izni varsayılan kapalıdır ve yalnız açık grant ile çalışır;
 geçmişi olan acente 409 ve gerekçe listesi alır, hiçbir satır değişmez; geçmişi olmayan acente tek
 transaction'da silinir ve tek denetim kaydı yazılır; referans verilen kullanıcı anonimleştirilir,
-satırı ve denetim referansı korunur; yabancı kimlik 404 verir.
+satırı ve denetim referansı korunur; ayrılan kullanıcıdan sonra da tenant zorunluluğu yalnız aktif
+kullanıcılar için geçerlidir; yabancı kimlik 404 verir.
 
 **Test ID (öneri):** S1-220 silme izni varsayılan kapalı ve grant yolu; S1-221 geçmişi olan acente 409
 ve gerekçe listesi, satır değişmez; S1-222 geçmişi olmayan acente tek transaction silme ve tek denetim
 kaydı, hata halinde kısmi durum yok; S1-223 referanslı kullanıcı anonimleştirme, denetim referansı
 korunur; S1-224 kendini silme ve son yönetici reddi; S1-225 yabancı acente/kullanıcı 404; S1-226 DMC
-yöneticisinin yalnız kendi hiyerarşisinde silmesi, master DMC için operatör rolü şartı.
+yöneticisinin yalnız kendi hiyerarşisinde silmesi, master DMC için operatör rolü şartı; S1-227
+ayrılmış anonim kullanıcı `agency_id IS NULL` ile saklanırken aktif kullanıcıda tenant zorunluluğunun
+korunması.
 
 ## S1.3 DMC paneli
 DMC ana menüsü:

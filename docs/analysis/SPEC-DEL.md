@@ -2,7 +2,8 @@
 
 Analysis and proposed spec text only. No product code.
 Source: owner decision 25 Nov 2026, issue #722. Base measured:
-`claude/clever-thompson-awnwcc` @ `99d9e34`, 25 Nov 2026. Branch: `docs/spec-del`.
+`claude/clever-thompson-awnwcc` @ `867d71c`, 25 Nov 2026. Branch: `docs/spec-del`.
+Schema numbers were measured at `99d9e34`; `server/` is unchanged through `867d71c`.
 Format follows `docs/analysis/O5_admin_gate.md` and `docs/analysis/FL_GAP.md`.
 
 Spec target: `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md`, § S1.1/S1.2 permissions area.
@@ -20,7 +21,7 @@ This document does three things:
 3. Marks the places where the draft rules collide with the real schema, so the owner can decide
    before anyone writes code.
 
-## 2. Current state at base `99d9e34`
+## 2. Current state at base `867d71c`
 
 ### 2.1 No delete route exists
 
@@ -80,7 +81,7 @@ Read on every request, like `INTERVENTION_SQL`, never cached in the session (S1-
 
 ## 3. Reference inventory (authoritative)
 
-Method: fresh database `bed4book_specdel`, `server/migrate.ts` from zero at `99d9e34`, then
+Method: fresh database `bed4book_specdel`, `server/migrate.ts` from zero at `99d9e34` (same schema as `867d71c`), then
 `pg_constraint` with `confrelid IN (agencies, users)`. Do not trust grepping the migration files:
 an inline-row parser found 29 of the agency references and missed `ledger_entries.book_owner_id`,
 `ledger_lines.party_agency_id` and `crm_opportunities.agency_id`.
@@ -104,7 +105,7 @@ Counts at base: **32 foreign keys point at `agencies`, 27 at `users`.**
 | `contract_imports` | `owner_agency_id` | NO ACTION | blocks: upload history |
 | `audit_logs` | `agency_id` | NO ACTION | blocks: audit history |
 | `audit_logs` | `target_agency_id` | NO ACTION | blocks: audit history |
-| `users` | `agency_id` | NO ACTION | blocks: user rows (nullable, see F1) |
+| `users` | `agency_id` | NO ACTION | blocks: user rows (column nullable, but `users_role_agency_scope` CHECK, see F1/F1a) |
 | `idempotency_keys` | `agency_id` | NO ACTION | operational; purge or block |
 | `email_inbox` | `tenant_id` | NO ACTION | operational mail history |
 | `email_outbox` | `tenant_id` | NO ACTION | operational mail history |
@@ -161,9 +162,35 @@ and `audit_logs.actor_id` is `REFERENCES users(id)` with NO ACTION. Therefore **
 ever logged in has an audit row and is not hard-deletable**. Rule 3's "an empty agency is deleted
 with its users" is unreachable in practice, because any real agency's users have logged in.
 The rule has to read: the agency row is deleted, each user row is **detached and anonymised**, and
-the user rows stay so the audit trail keeps its reference. `users.agency_id` is nullable, so
-`UPDATE users SET agency_id = NULL` is available. This is the most important correction in the
-document.
+the user rows stay so the audit trail keeps its reference.
+
+**F1a — the detach is blocked by a table CHECK, not by the FK.** `users.agency_id` is nullable in
+`001_initial.sql:13`, and the constraint that survives at base is `users_role_agency_scope` from
+`002_v1_product_rules.sql:27` (it drops the original `001` check and replaces it):
+
+```sql
+ALTER TABLE users ADD CONSTRAINT users_role_agency_scope CHECK (
+  (role IN ('system_admin', 'back_office') AND agency_id IS NULL) OR
+  (role IN ('master_agency', 'sub_agency') AND agency_id IS NOT NULL)
+);
+```
+
+so `UPDATE users SET agency_id = NULL` **aborts** for every `master_agency` / `sub_agency` row with
+`23514 users_role_agency_scope`. Detaching the users of a deleted agency therefore needs a schema
+change first. Two options, both owner decisions:
+
+1. *Relax the CHECK for closed rows only* (recommended): allow `agency_id IS NULL` for a tenant role
+   only when the row is closed and anonymised, e.g. add
+   `OR (role IN ('master_agency','sub_agency') AND agency_id IS NULL AND NOT active AND email LIKE 'deleted+%@invalid')`.
+   The original intent (no tenant-less active tenant user) survives; the trigger
+   `users_role_matches_agency_type()` already returns early on `NEW.agency_id IS NULL`, so it does not
+   need a change.
+2. *Keep a tombstone agency row*: leave `agencies` in place with `active = false` and the name
+   replaced by an anonymised placeholder, delete only its config rows. No constraint change, but the
+   agency row is not actually gone, which is weaker than rule 3 promises.
+
+Option 1 is what the spec text now says (S1-227 covers it). Do not write "the column is nullable, so
+detach works": the column is nullable, the constraint is not.
 
 **F2 — `dmc_contracts` cascades, but rule 2 says contracts block.** `dmc_contracts.agency_id` is
 `ON DELETE CASCADE`, and `dmc_documents` and `dmc_signatures` cascade from it in turn. A bare
@@ -194,7 +221,7 @@ therefore means `credit_limit_eur IS NOT NULL`, and ledger rows already block se
 `083_dmc_credit_line.sql` exists only on an unmerged branch, not at base.
 
 **F7 — `PRIV1` is not on base.** The brief cites "PRIV1 rules" for user anonymisation. No document,
-issue or branch by that name exists at `99d9e34`. The binding privacy anchor that does exist is
+issue or branch by that name exists at `867d71c`. The binding privacy anchor that does exist is
 **S1-120** (retention / irreversible anonymisation, spec S1.12, lines 136 and 139), with S1-121 for
 field masking. Rule 4 should cite S1-120, not PRIV1.
 
@@ -228,6 +255,8 @@ DELETE FROM agencies a
 `409 AGENCY_NOT_DELETABLE { blockers: [{ table, count }, ...], alternatives: ["suspend","deactivate"] }`.
 Then `UPDATE users SET ... , agency_id = NULL, active = false, token_version = token_version + 1`
 for the agency's users, and one `audit(..., "agency.deleted", "agency", id, { targetAgencyId: id, before })`.
+That `agency_id = NULL` write only works after the F1a CHECK relaxation; on today's schema it fails
+with `23514 users_role_agency_scope`.
 
 For a user delete: `409 USER_NOT_DELETABLE` when any of the blocking user tables has a row, plus the
 two rule-4 refusals (`self`, `last admin of the agency`). Anonymisation keeps `id`, `role`,
@@ -237,7 +266,7 @@ two rule-4 refusals (`self`, `last admin of the agency`). Anonymisation keeps `i
 
 ## 6. Proposed test IDs
 
-The highest IDs in the spec at `99d9e34` are S1-219 (§ S1.24). S1-220..S1-226 are unused anywhere in
+The highest IDs in the spec at `867d71c` are S1-219 (§ S1.24). S1-220..S1-227 are unused anywhere in
 the repository and in open issue bodies at the time of writing.
 
 | ID | One line |
@@ -249,6 +278,7 @@ the repository and in open issue bodies at the time of writing.
 | S1-224 | A user cannot delete itself and the last admin of an agency cannot be deleted (403/409 as specified) |
 | S1-225 | A foreign agency or user ID returns the same 404 body and behaviour as a missing ID |
 | S1-226 | A DMC admin can delete only inside its own hierarchy; a peer DMC or a parent is 404, and the operator role is required for a master DMC |
+| S1-227 | A detached anonymised user is stored with `agency_id IS NULL`, while an active tenant user without an agency is still rejected by `users_role_agency_scope` |
 
 ## 7. Open questions for the owner
 
@@ -260,6 +290,10 @@ the repository and in open issue bodies at the time of writing.
 3. **Where does the grant live?** New `user_action_permissions` table (recommended, keeps booking
    intervention separate) or extend `user_intervention_permissions` with two more actions and relax
    its operator-only role check?
+4. **Does the CHECK get relaxed, or does a tombstone row stay?** Detaching the users of a deleted
+   agency needs `users_role_agency_scope` to allow `agency_id IS NULL` for closed anonymised rows
+   (F1a). Option 1 is a one-line migration; option 2 keeps the agency row alive as a tombstone and
+   changes no constraint. Option 1 matches "the row is deleted", option 2 is the smaller change.
 
 ## 8. How the numbers in this document were produced
 
@@ -274,3 +308,12 @@ psql $BASE/bed4book_specdel -c "SELECT c.conrelid::regclass::text, a.attname, c.
 
 Result at `99d9e34`: 32 rows for `agencies`, 27 for `users`, 59 total. Counts in §3 were taken from
 that query, not from a text search.
+
+F1a was checked, not read. On `bed4book_specdel` a `master_agency` user's `UPDATE ... SET
+agency_id = NULL` aborts with
+
+```
+ERROR:  new row for relation "users" violates check constraint "users_role_agency_scope"
+```
+
+so the detach in rule 3 needs the constraint relaxation before the route can be written.
