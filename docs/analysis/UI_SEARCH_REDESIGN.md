@@ -90,8 +90,10 @@ or rate combinations. There is no hotel-level grouping and no photo, stars, or a
   bug). Confirmed earlier in `docs/analysis/I18N_parity_22nov.md`.
 * AI icons: `web/ai-agent-icons.js:1` maps cards to **legacy** ids (`YIELD → pricing`,
   `DESK → reservations`, `LEDGER → accounting`, `LINK → integrations`, `CARE → none`) and prints
-  bare `ATLAS` / `YIELD`, not the spec names `4ATLAS` / `4YIELD`. Same defect as the one I logged in
-  `docs/analysis/AGENTS_gap.md`.
+  bare `ATLAS` / `YIELD`. The `4` is added at render time, not in the data: `'4' + agent.name` at
+  `web/ai-center.js:52`, `:68`, `:124`, `:149`, `:171` and `"4" + agent.name` at `web/app.js:464`.
+  The owner decision of 25 Nov (#813) keeps visible names bare, so the render-time prefix is the
+  defect. Same defect as the one I logged in `docs/analysis/AGENTS_gap.md`.
 * Search state is **not** kept: `searchRooms` is a module variable (`web/app.js:168`), and only two
   `localStorage` writes exist in the whole file (table column hiding, `web/app.js:1023`). Nothing is
   in `sessionStorage`.
@@ -192,9 +194,9 @@ be done in `web/` once the response carries the fields.
 | Spec | Mark | What to do | Mockup |
 | --- | --- | --- | --- |
 | AI shown as animated icon only, no "AI" word on buttons | KEEP | `agentIcon()` already renders icon-only (`web/ai-agent-icons.js:14`). Keep. | `ai-center.html` |
-| Agent name **inside** the icon, spec names (`4ATLAS`, `4YIELD`, ...) | IMPROVE | `agents[]` uses bare `ATLAS`/`YIELD` and legacy ids. Rename display text to the `4*` form; keep the legacy id mapping in one place and comment why. | `ai-center.html` |
+| Agent name **inside** the icon, bare display names (`ATLAS`, `YIELD`, ...) | IMPROVE | `agents[]` already holds bare `ATLAS`/`YIELD`, but the UI prepends `4` at render time. Drop the prefix (owner decision 25 Nov, #813) and keep the legacy id mapping in one place with a comment why. | `ai-center.html` |
 | Compact square cards, 4+ per row, short info | IMPROVE | Current grid exists but cards carry long text blocks. Cut each card to name, status, pending count, today's cost. | `ai-center.html` |
-| 4ATLAS: floating icon bottom-right, compact 360×480 chat, header icon with badge | IMPROVE | Drawer exists (`createAgentDrawer`, `web/ai-center.js:8`); check size against 360×480 and add the approval badge. UI-4. | `ai-center.html` |
+| ATLAS: floating icon bottom-right, compact 360×480 chat, header icon with badge | IMPROVE | Drawer exists (`createAgentDrawer`, `web/ai-center.js:8`); check size against 360×480 and add the approval badge. UI-4. | `ai-center.html` |
 | Errors show the real reason in plain words | IMPROVE | Booking errors collapse into one sentence (`web/app.js:2462`). Split by `err.code` and translate. | `booking.html` (error state) |
 | Glass chat, non-modal, text only | KEEP | Drawer is already non-modal. Keep. | `ai-center.html` |
 
@@ -285,13 +287,13 @@ Each file names its spec sections in a comment at the top.
 | `results-list.html` | Results list | TR | One hotel card + folded offers, cancellation badge, skeleton row, TEST banner |
 | `hotel-detail.html` | Hotel detail | EN | Room groups, rate plans, cancellation + payment columns, stale-price badge |
 | `booking.html` | Booking + lock/timeout/change | TR | Locked button, timeout state, old → new approval panel |
-| `ai-center.html` | AI Center | EN | Compact card grid, `4*` names in icons, no default tabs, badge on header icon |
+| `ai-center.html` | AI Center | EN | Compact card grid, bare names in icons, no default tabs, badge on header icon |
 | `header-sidebar.html` | Sidebar + header | TR | Department order, language/theme/logout in the user menu, tablet rail |
 | `tablet-rail.html` | Tablet 1024×768 | EN | Collapsed icon rail, 40 px targets, nothing overflows |
 
 Screens use the real tokens from `web/styles.css` (`--bg`, `--card`, `--red`, `--line`, `--muted`)
-so a reviewer sees the brand, not a mock brand. Agent names use the spec form (`4ATLAS`, `4YIELD`,
-`4DESK`, `4SCOUT`); the mockups do not draw the logo.
+so a reviewer sees the brand, not a mock brand. Agent names use the bare display form (`ATLAS`,
+`YIELD`, `DESK`, `SCOUT`); the mockups do not draw the logo.
 
 ---
 
@@ -306,7 +308,7 @@ nobody schedules a front-end-only task for a blocked item.
 | B | Search form: nationality + residence separated, 15:00 notice, per-field inline errors, all strings through keys | none | No |
 | C | Hotel detail page: room groups, rate plans, terms columns | none (uses the offer payload) | No |
 | D | Booking screen: 15 s client timeout, lock, "status unknown", per-code errors | none (idempotency exists) | No |
-| E | AI Center restyle, `4*` names, compact grid, badge | none | No |
+| E | AI Center restyle, bare names, compact grid, badge | none | No |
 | F | Header user menu holds language/theme/logout; sidebar label keys fixed | none | No |
 | G | Tablet 1200 px rail + drawer, 1024 px overflow test | none | No |
 | H | Stale-price badge with real validity (15 min vs supplier) | offer validity in response + TTL decision | Q1 |
