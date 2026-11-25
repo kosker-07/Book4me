@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/app.ts",
-      "    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
-      "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
+      "    res.json({\n      results: [...results, ...supplierResults],\n      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
+      "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({\n      results: [...results, ...supplierResults],\n      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
     ]
   ]
 };
