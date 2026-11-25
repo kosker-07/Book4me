@@ -105,6 +105,12 @@ test("S1-001 DMC panel sees only its own sub-agencies, bookings and audit rows",
   assert.deepEqual(subs.body.items.map((x: any) => x.id), [ids.subA]);
   assert.ok(!JSON.stringify(subs.body).includes("Tenant B Sub"));
 
+  // Search runs inside the same scope: the caller's own name matches, a foreign name never does.
+  const ownSearch = await call("GET", "/api/dmc/subagencies?search=Tenant%20A%20Sub", a);
+  assert.deepEqual(ownSearch.body.items.map((x: any) => x.id), [ids.subA]);
+  const foreignSearch = await call("GET", "/api/dmc/subagencies?search=Tenant%20B%20Sub", a);
+  assert.deepEqual(foreignSearch.body.items, [], "search must not cross the tenant scope");
+
   const list = await call("GET", "/api/backoffice/bookings", a);
   assert.equal(list.status, 200, JSON.stringify(list.body));
   assert.deepEqual(list.body.items.map((x: any) => x.id), [ids.bookingA]);
