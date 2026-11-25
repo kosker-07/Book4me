@@ -57,9 +57,14 @@ describe("S1 SPO special offer rules", () => {
   it("S1 SPO e — the highest pct wins and a tie goes to the lowest id", () => {
     const small = offer({ id: "offer-a", pct: 5 });
     const big = offer({ id: "offer-z", pct: 20 });
-    assert.equal(bestOffer([small, big], "room-1", "2027-06-02", "2027-06-05", TODAY)?.id, "offer-z");
+    const picked = bestOffer([small, big], "room-1", "2027-06-02", "2027-06-05", TODAY);
+    assert.equal(picked?.id, "offer-z");
+    // The winner keeps its own pct: offers never add up.
+    assert.equal(Number(picked?.pct), 20);
     const tieLow = offer({ id: "offer-b", pct: 20 });
-    assert.equal(bestOffer([big, tieLow], "room-1", "2027-06-02", "2027-06-05", TODAY)?.id, "offer-b");
+    const tied = bestOffer([big, tieLow], "room-1", "2027-06-02", "2027-06-05", TODAY);
+    assert.equal(tied?.id, "offer-b");
+    assert.equal(Number(tied?.pct), 20);
   });
 
   it("S1 SPO f — inactive offers are ignored", () => {
