@@ -41,6 +41,25 @@ into the nested pair. No key is dropped except as a duplicate: R2's `showResults
 and `min`/`max` are the same concepts as R1's `showCount`, `resultsCount`, `amenitiesMore`,
 `price.min`/`price.max`.
 
+### 2.1 Relationship to I18N-AUDIT-1 §2.2
+
+`docs/analysis/I18N-AUDIT-1.md` (§2.2, PR #779) flags the same collision and asks for the decision to be
+taken before an implementer starts, with one explicit instruction: amend one doc and close the other as
+superseded, do not merge both and reconcile later. That audit leans to **`filter.*`** (singular). This
+doc is the decision, and it goes the other way: **`filters.*`**, for the reason in §2 — the plural family
+is the one that already carries the five board sub-keys, and the range pair stays nested.
+
+Where the two docs differ, **§3 of this doc is the source of truth for key names**:
+
+| I18N-AUDIT-1 §2.2 leans to | this doc ships | why |
+| --- | --- | --- |
+| `filter.*` (singular prefix) | `filters.*` (plural), 27 keys | plural family already has `board.ro`..`board.ai`; `less`, `emptyGroup`, `close` cover R2's extra states |
+| `filter.price.min` / `.max` | `filters.price.min` / `.max` | same shape, prefix only |
+
+Nothing else in that audit changes: its hard-coded-text inventory, RTL findings and parity counts stand.
+If #779 merges before this doc, the merger should add one line to its §2.2 pointing here, or take this
+doc as the amendment §2.2 asked for.
+
 ## 3. Merged table
 
 Values are copied verbatim from the source row named in the `From` column (no retyping, no new
