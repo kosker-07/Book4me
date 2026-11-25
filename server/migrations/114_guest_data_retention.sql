@@ -1,7 +1,7 @@
 -- S1.12 / S1-120: guest data retention rules and irreversible anonymisation.
 -- Retention is configured per data category and country. A NULL country_code is the default rule;
--- a country rule wins over the default. Retention is OFF until an operator sets a rule through the
--- API: the retention period is the owner's legal decision, so this migration seeds no rule.
+-- a country rule wins over the default. Owner decision 25 Nov 2026: guest identity is kept
+-- 48 months after check-out (4 x 365 + 1 leap day). Country rules can override the default.
 -- Financial records (ledger entries/lines, proformas) carry legal retention duties and are never touched.
 
 CREATE TABLE IF NOT EXISTS data_retention_rules (
@@ -16,6 +16,13 @@ CREATE TABLE IF NOT EXISTS data_retention_rules (
 );
 -- No unique index: PostgreSQL treats NULL countries as distinct, so a default and country rules can
 -- coexist. Readers take the newest row per category and country.
+
+-- Default guest identity rule, owner decision 25 Nov 2026: 48 months after check-out.
+INSERT INTO data_retention_rules(category, country_code, retain_days, action, legal_hold_days)
+SELECT 'guest_identity', NULL, 1461, 'anonymise', 0
+WHERE NOT EXISTS (
+  SELECT 1 FROM data_retention_rules WHERE category = 'guest_identity' AND country_code IS NULL
+);
 
 -- The job stamps the booking so a second run is a no-op.
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS guest_data_anonymised_at timestamptz;

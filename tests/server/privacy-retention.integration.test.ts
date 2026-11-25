@@ -306,19 +306,29 @@ test("S1-120h a NULL-actor audit row is refused for a non-privacy action", { ski
     1, "system privacy actions may be written without an actor");
 });
 
-// S1-120i: retention is off until an operator configures a rule. A 400-day-old booking is untouched.
-test("S1-120i with no configured rule an old booking is left untouched", { skip }, async () => {
+// S1-120i: owner decision 25 Nov 2026 — guest identity is kept 48 months (1461 days) after check-out.
+const freshMigrate = async () => {
   await pool.query("DELETE FROM data_retention_rules");
-  const id = randomUUID();
-  await booking(id, "B4B-PRIV-NOCONF", 400, "DE", "Lena", "Fischer", "lena.fischer@example.test");
+  const sql = await readFile(new URL("../../server/migrations/114_guest_data_retention.sql", import.meta.url), "utf8");
+  await pool.query(sql);
+};
 
+test("S1-120i after a fresh migrate a booking 1460 days past check-out is untouched", { skip }, async () => {
+  await freshMigrate();
+  const seeded = (await pool.query(`SELECT retain_days,action FROM data_retention_rules
+    WHERE category='guest_identity' AND country_code IS NULL`)).rows;
+  assert.deepEqual(seeded.map((r: any) => ({ retain_days: r.retain_days, action: r.action })),
+    [{ retain_days: 1461, action: "anonymise" }], "48 months = 4 x 365 + 1 leap day");
+
+  const id = randomUUID();
+  await booking(id, "B4B-PRIV-1460", 1460, "DE", "Lena", "Fischer", "lena.fischer@example.test");
   const result = await runJob();
-  assert.equal(result.bookings, 0, "no rule means the job does nothing");
+  assert.equal(result.bookings, 0, "1460 days is inside the 48-month period");
   assert.equal(result.guests, 0);
 
   const row = (await pool.query(`SELECT guest_first_name,guest_last_name,guest_email,guest_phone,guest_data_anonymised_at
     FROM bookings WHERE id=$1`, [id])).rows[0];
-  assert.equal(row.guest_first_name, "Lena", "the identity stays when no rule is configured");
+  assert.equal(row.guest_first_name, "Lena", "the identity stays before the period ends");
   assert.equal(row.guest_last_name, "Fischer");
   assert.equal(row.guest_email, "lena.fischer@example.test");
   assert.equal(row.guest_phone, "+49 30 1234567");
@@ -327,9 +337,17 @@ test("S1-120i with no configured rule an old booking is left untouched", { skip 
     0, "no audit row when nothing is anonymised");
 });
 
-// S1-120j: the migration must not seed an active rule. The period is the owner's legal decision.
-test("S1-120j migration 114 seeds no retention rule", async () => {
-  const sql = await readFile(new URL("../../server/migrations/114_guest_data_retention.sql", import.meta.url), "utf8");
-  assert.ok(!/INSERT\s+INTO\s+data_retention_rules/i.test(sql),
-    "migration 114 must not seed a rule; retention is configured by the operator");
+test("S1-120j after a fresh migrate a booking 1462 days past check-out is anonymised", { skip }, async () => {
+  await freshMigrate();
+  const id = randomUUID();
+  await booking(id, "B4B-PRIV-1462", 1462, "DE", "Lena", "Fischer", "lena.fischer@example.test");
+  const result = await runJob();
+  assert.equal(result.bookings, 1, `1462 days is past the 48-month period: ${JSON.stringify(result)}`);
+
+  const row = (await pool.query(`SELECT guest_first_name,guest_last_name,guest_email,guest_data_anonymised_at
+    FROM bookings WHERE id=$1`, [id])).rows[0];
+  assert.equal(row.guest_first_name, ANON, "the identity is irreversibly overwritten");
+  assert.equal(row.guest_last_name, ANON);
+  assert.equal(row.guest_email, null);
+  assert.ok(row.guest_data_anonymised_at, "the booking records when it was anonymised");
 });
