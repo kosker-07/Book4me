@@ -137,6 +137,11 @@ test("S1-064a the DMC's own domains answer the suspended page while the DMC is s
     assert.equal(res.status, 503, host + ": " + res.status);
     assert.match(res.type, /text\/html/, host);
     assert.match(String(res.raw).toLowerCase(), /suspended/, host + ": " + res.raw);
+    // Project rule: no inline style attributes; the page ships its look in a <style> block.
+    assert.ok(!/style\s*=/i.test(res.raw), host + ": inline style attribute in suspended page: " + res.raw);
+    assert.match(res.raw, /<style>/i, host + ": no <style> block: " + res.raw);
+    assert.match(res.raw, /class="box"/, host + ": no box class: " + res.raw);
+    assert.match(res.raw, /This BED4BOOK account is suspended/, host);
   }
 
   // Another DMC's host is unaffected.
