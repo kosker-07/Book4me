@@ -67,7 +67,10 @@ const card = (title, content) =>
 const wrap = (...children) => el("div", {}, children);
 const show = (id, yes) => $(id).classList.toggle("hidden", !yes);
 const view = () => $("view");
-const clear = () => view().replaceChildren();
+const clear = () => {
+  view().classList.remove("hs-stage");
+  view().replaceChildren();
+};
 const message = (s) => {
   const t = $("toast");
   t.textContent = s;
@@ -2084,6 +2087,7 @@ function search() {
       submit.disabled = false;
     }
   };
+  view().classList.add("hs-stage");
   view().append(
     productTabs(
       el("div", { id: "product-hotels" }, [
