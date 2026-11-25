@@ -40,7 +40,7 @@ Two safeguards the owner fixed (not open in the PR): an unverified mail sender i
 | Mail → booking case | In **PR #492**, not on base | `feat(crm4b): complaint mail -> booking case` |
 | AI2 quota/scope shape | In **PR #493**, not on base | needed by A5's ceiling |
 | AI3 approval path | In **PR #560**, not on base | needed by A5's policy approval |
-| Agent registry | 3 of 8 agents; 4desk and 4yield not dispatchable | `server/ai/agents/registry.ts`, `tools-map.ts`; `docs/analysis/AGENTS_gap.md` |
+| Agent registry | 3 of 8 agents; `4desk` and `4yield` not dispatchable | `server/ai/agents/registry.ts`, `tools-map.ts`; `docs/analysis/AGENTS_gap.md` |
 | Autonomy setting | **Does not exist** | `grep -rn "autonomy" server/ web/` → 0 hits |
 | Action catalogue with risk classes | **Does not exist**; `approval_queue.risk` has two free-text values, not a catalogue | `032_ai.sql:55` |
 | Undo of an applied action | **Does not exist** | — |
@@ -78,14 +78,14 @@ package module ∩ role template ∩ per-user ∩ operator toggle. No agent-spec
 
 | Agent | Module (`server/permissions.ts:7`) | Actions it may produce |
 | --- | --- | --- |
-| product / yield (4YIELD) | `hotel` | stop-sale, allotment, SPO, promotion, rate change |
-| guard (4GUARD) | `hotel` | allotment decrease, stop-sale, credit-hold proposal |
-| reservations (4DESK) | `reservations` | follow-up, case, reminder (no money) |
-| finance (4LEDGER) | `finance` | overdue reminder draft, reconciliation finding (no payment) |
-| link (4LINK) | `agent` | supplier error report, retry proposal |
-| scout (4SCOUT) | `reports` | lost-demand finding, no write action |
-| care (4CARE) | `crm` | case, task, follow-up draft |
-| atlas (4ATLAS) | management | brief, warning, approval request |
+| product / yield (`4yield`) | `hotel` | stop-sale, allotment, SPO, promotion, rate change |
+| guard (`4guard`) | `hotel` | allotment decrease, stop-sale, credit-hold proposal |
+| reservations (`4desk`) | `reservations` | follow-up, case, reminder (no money) |
+| finance (`4ledger`) | `finance` | overdue reminder draft, reconciliation finding (no payment) |
+| link (`4link`) | `agent` | supplier error report, retry proposal |
+| scout (`4scout`) | `reports` | lost-demand finding, no write action |
+| care (`4care`) | `crm` | case, task, follow-up draft |
+| atlas (`owner-assistant`) | management | brief, warning, approval request |
 
 `flight`, `transfer`, `tour` are `TOGGLE_GATED` (default off, S1-013). Their agents must
 not act while the toggle is off — that check already lives inside `effectivePermission()`,
@@ -246,7 +246,7 @@ The spec's seven slices, with the dependency that actually gates each one at bas
 | 1 | Settings, catalogue, policy approval, emergency stop; all levels ÖNERİ | AI2 (#493) for the ceiling shape, AI3 (#560) for the approval path |
 | 2 | Mail intake, ÖNERİ only | PR #492 for the mail→record idempotency pattern |
 | 3 | Score (measurement starts) | slice 1 |
-| 4 | OTOMATİK for K1 only | slice 1 + 3, and a dispatchable product agent (4desk/4yield are not dispatchable today) |
+| 4 | OTOMATİK for K1 only | slice 1 + 3, and a dispatchable product agent (`4desk`/`4yield` are not dispatchable today) |
 | 5 | Human-error checks | stop-sale (#292) for check 3; a per-date availability row for check 5 |
 | 6 | Learning layers and playbook | knowledge base + feedback log tables, which do not exist |
 | 7 | OTOMATİK for K2 and K3 | real K1 volume from slice 4 |
