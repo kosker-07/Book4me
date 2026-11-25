@@ -1,5 +1,7 @@
 # STAGING-CHECK-V1 — walk of the 18 pilot scenarios on staging
 
+Scenario S19 (ATLAS chat) was added on 25 Nov at Claude's request (#799), after the 19:31-19:45 walk.
+
 Walk run: **2026-11-25 19:31–19:45 UTC** (LOCK 19:31Z on #753).
 Staging: `https://agent.bed4book.com/app/` — `/ready` → `200 {"ok":true,"database":"up"}`.
 Deployed web build: `last-modified: Wed, 25 Nov 2026 17:13:00 GMT` (`/app/index.html`, `/app/app.js`).
@@ -72,7 +74,7 @@ Coverage of this run:
 `/api/health` returning `404` is **not** a defect: the base has no such route; `/ready` is the health
 endpoint (`{"ok":true,"database":"up"}`). Recorded so the next reader does not re-file it.
 
-## 4. The 18 pilot scenarios — verdict per scenario
+## 4. The 18 pilot scenarios (+ S19) — verdict per scenario
 
 Verdict vocabulary from `PILOT-ACCEPT.md` §1.4: PASS / PARTIAL / FAIL / BLOCKED, plus **NOT BUILT**
 where the base has no route or screen and no account could change that.
@@ -97,12 +99,57 @@ where the base has no route or screen and no account could change that.
 | S16 | 2FA | OP, DMCA | S1-122 | BLOCKED | no account; the enrolment challenge cannot be reached anonymously | #799 §6 |
 | S17 | Audit | OP, DMCA, A1 | S1-063, S1-124 | BLOCKED | no account | #799 §6 |
 | S18 | ATLAS read + propose | OP | S1-191..194, S1-174 | BLOCKED | no account; the panel is `system_admin`-only at base (`web/app.js:452`) | #799 §6 |
+| S19 | ATLAS chat | OP, DMCA, A1 | S1-176b, S1-191..194 | BLOCKED / DESIGN | operator login needed for rows 1-2; the DMC and sub-agency halves are `404 NOT_FOUND` by design (`server/ai/owner-routes.ts:7-9`), so they confirm a rule instead of needing data | #799 §4.1 |
 
-Tally: **0 PASS / 2 PARTIAL / 0 FAIL / 15 BLOCKED / 1 NOT BUILT (S12)**, of which S05 carries both
-BLOCKED (login) and NOT BUILT (filter panel).
+Tally over the 18 walk rows: **0 PASS / 2 PARTIAL / 0 FAIL / 15 BLOCKED / 1 NOT BUILT (S12)**, of
+which S05 carries both BLOCKED (login) and NOT BUILT (filter panel). S19 was added after the walk: its
+operator rows are BLOCKED (login) and its DMC rows are DESIGN (404 by rule).
 
 This tally is a statement about **access**, not about product quality. It does not say the pilot is
 broken; it says the pilot cannot be signed off without the seven logins.
+
+### 4.1 S19 — ATLAS chat on staging (procedure, added 25 Nov)
+
+Ask the owner assistant a real question on the deployed build and record the answer, the error code,
+or the absence of a response, plus the time to the first answer. Provider is DeepSeek (owner
+decision). Never read, print or paste a key.
+
+| # | Role | Language | Question | Record |
+|---|---|---|---|---|
+| 1 | operator (`system_admin`) | TR | `Bugünün özeti` | answer text, `status`, `runId`, `error`, seconds to first answer |
+| 2 | operator | EN | `Today's summary` | same as row 1 |
+| 3 | DMC (`master_agency`) | TR | `Bugünün özeti` | exact body, expected `404 NOT_FOUND` |
+| 4 | sub-agency (`sub_agency`) | TR | `Bugünün özeti` | exact body, expected `404 NOT_FOUND` |
+
+Steps, per row:
+
+1. Open `https://agent.bed4book.com/app/`, log in, switch the UI language.
+2. Rows 1-2 only: the ATLAS button sits bottom-right and is rendered for `system_admin` only
+   (`web/app.js:452`). Click it, type the question, send.
+3. Read DevTools -> Network -> `assistant/ask`: request body, HTTP status, response JSON, and the
+   timings (`Waiting` + `Content Download` = time to first answer; the route is one synchronous POST,
+   there is no streaming).
+4. Copy the text the screen shows, then confirm it against the API. `web/owner-assistant.js:37`
+   prints `ai.assistant.notConfigured` for every `status === 'failed'` run and `ai.assistant.noResponse`
+   otherwise, so **"AI not configured" on screen does not prove a missing key**.
+5. On a failed run, operator follow-up: `GET /api/ai/runs/<runId>` (`server/ai/center-routes.ts:100`)
+   and copy `error`. That is the only honest code (`AI_NOT_CONFIGURED`, `AI_PROVIDER_400`, ...). The
+   23 Nov report pinned in `tests/server/ai-chat-not-configured.test.ts:1-3` was this exact case: the
+   key was present, a Claude model id went to `api.deepseek.com`, HTTP 400 came back, and the screen
+   said "AI not configured".
+
+Expected at base:
+
+| Half | Expected | Source |
+|---|---|---|
+| Operator trigger visible | yes | `web/app.js:452` |
+| Operator answer | depends on the staging `DEEPSEEK_API_KEY` and the seeded model id | `server/ai/model.ts:35`, `:86` |
+| DMC trigger visible | no | `web/app.js:452` |
+| DMC / sub-agency API call | `404 {"error":"NOT_FOUND"}` | `server/ai/owner-routes.ts:7-9` |
+| Other staff role | `403 {"error":"FORBIDDEN"}` | `server/ai/owner-routes.ts:10-11` |
+
+Rows 1-2 need a password. Until the owner publishes the pilot logins (§6), S19 stays BLOCKED; the
+four rows are what to run the moment one operator login exists.
 
 ## 5. Findings
 
@@ -197,8 +244,12 @@ Recorded because it has been filed as a defect twice. `PILOT_DATA_V1.md` already
 3. If the owner prefers not to hand out logins: a read-only database snapshot plus screenshots taken
    by whoever holds the accounts. The walk then becomes a document review, not a staging run.
 
+4. One operator account whose staging instance has a working `DEEPSEEK_API_KEY` and a model id that
+   matches the provider, for S19 (§4.1). A login alone is not enough there: the run needs the key, and
+   the screen collapses every failure into one string.
+
 With (1) and (2) the remaining 15 BLOCKED rows and the two PARTIAL rows can be walked in one pass of
-about two hours, two browser profiles.
+about two hours, two browser profiles. S19 adds ~15 minutes once an operator login exists.
 
 ## 7. Proposed bugs for #753
 
