@@ -45,7 +45,7 @@ proves the behaviour where one exists, and says "no test" where none does.
 | S05 | Search with filters | A1 | S1-211, S1-213, S1-214 | `booking.integration.test.ts` etc. | filter panel BLOCKED |
 | S06 | Booking | A1 | S1-112, S1-211, S1-213 | `booking.integration.test.ts` | runnable |
 | S07 | Voucher | A1, L1 | S1-004, S1-072 | no (`v1-flows` A2/A3) | runnable |
-| S08 | Cancellation | A1, DMCA, BO | S1-112, S4-034 | `booking.integration.test.ts` | runnable |
+| S08 | Cancellation | A1, DMCA, BO | S1-112, S1-113 | `booking.integration.test.ts` | runnable |
 | S09 | Onboarding (DMC + sub) | OP, DMCA | S1-040..047 | `dmc-*.integration.test.ts` | runnable |
 | S10 | Credit chain | A2, DMCA | S1-030..035 | `dmc-credit.integration.test.ts` | runnable |
 | S11 | Ledger | OP, DMCA | S1-094, S1-103 | no (behaviour tests only) | runnable |
@@ -203,7 +203,9 @@ proves the behaviour where one exists, and says "no test" where none does.
   cancellation returns 200 and returns the night exactly once. A1 cannot cancel an approved
   booking (404); DMCA has no cancel right at all (404); BO can cancel it. The approved
   cancellation posts mirror reversals and every balance returns to zero.
-- **Spec:** §S1.11 (S1-112 history and status flow), S4-034 cancellation fee.
+- **Spec:** §S1.11 (S1-112 single booking screen incl. cancellation and history; S1-113 penalty
+  waiver as a user-scoped intervention right). S4-034 does not exist: the S4 list runs
+  S4-001..S4-024, S4-026..S4-029, S4-048, so cancellation-fee text belongs to §S1.11, not S4.
 - **Automated coverage:** `booking.integration.test.ts` tests 11, 11b ("a sub-agency cannot cancel
   its own approved booking"), 12 (inventory returned exactly once), and test 08 (a master agency
   has no cancel right); `cancel-penalty.integration.test.ts`; `v1-flows` B2;
