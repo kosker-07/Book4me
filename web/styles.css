@@ -626,3 +626,27 @@ html[data-theme="light"] body.hs-page{--sidebar-base:rgba(255,255,255,.34);--men
 @media(prefers-color-scheme:light){html:not([data-theme]) body.hs-page,html[data-theme="auto"] body.hs-page{--sidebar-base:rgba(255,255,255,.34);--menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));--menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16)}}
 body.hs-page .product-tabs [role="tab"]:not([aria-selected="true"]){background:var(--menu-fill);border:1px solid var(--menu-edge);box-shadow:var(--menu-shadow)}
 body.hs-page .product-tabs [role="tab"][aria-selected="true"]{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px rgba(0,0,0,.25),0 8px 18px rgba(227,6,19,.35)}
+.user-menu-panel {
+  inset-inline: auto 0;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+}
+.user-menu-panel .lang-switch {
+  padding: 0;
+}
+.user-menu-panel .theme-picker {
+  justify-content: space-between;
+  margin-block: 10px;
+}
+.user-menu-panel .lang-btn,
+.user-menu-panel .theme-picker select,
+.user-menu-panel #logout,
+#userMenuToggle {
+  min-height: 40px;
+}
+.user-menu-panel .lang-btn[aria-pressed="true"] {
+  border-color: var(--red);
+}
+#userMenuStatus:empty {
+  display: none;
+}
