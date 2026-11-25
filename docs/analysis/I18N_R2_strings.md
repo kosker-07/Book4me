@@ -76,6 +76,12 @@ the label of the control; these are the options). `shell.*` = header/sidebar/use
   plural engine. RU therefore avoids "результат/результата/результатов" and uses the invariant
   colon form `Показать результаты: {n}`; EN "results" and TR "sonucu" are fixed too. If Claude
   wants a real plural table, that is a new `t()` feature, not a string row.
+- **No interpolation helper exists.** `t()` (`web/i18n.js:1132`) is one flat map read —
+  `dictionaries[locale]?.[key] ?? dictionaries.en[key] ?? key` — so dotted names such as
+  `shell.menuGroup.panel` need no nesting, and `{n}` comes back **literal**. No `{...}` placeholder
+  is used anywhere in `web/` at base, so the caller must do
+  `.replace("{n}", String(n))` (same for `{shown}`/`{total}`) or the label shows the braces.
+  A `fmt(key, vars)` helper in `i18n.js` is the cleaner option and is a Claude-PC code change.
 - **Numbers.** Do not format money or counts inside these strings. `filter.resultCount` is
   integers only, so no locale separator question. Money strings keep coming pre-formatted from the
   server (same rule as I18N-R1).
