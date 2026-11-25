@@ -66,6 +66,32 @@ async function raiseLowScoreAlert(db: Db, e: { subject_kind: SubjectKind; subjec
 }
 
 /**
+ * The persistence rule: a subject whose current UTC month holds at least `minResponsesPerPeriod` answers
+ * and whose mean sits at or below the single-low threshold gets one `persistent_low` alert for that month.
+ * event_key carries the month, so re-evaluating the month on every answer inserts nothing twice.
+ */
+async function raisePersistentAlert(db: Db, subject: { subject_kind: SubjectKind; subject_id: string },
+                                    now: Date): Promise<boolean> {
+  const { singleLow, minResponsesPerPeriod } = await scoreSettings(db);
+  const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const row = (await db.query(
+    `SELECT count(*)::int AS responses, avg(score)::float8 AS average
+       FROM crm_score_events
+      WHERE subject_kind = $1 AND subject_id = $2 AND occurred_at >= $3 AND occurred_at < $4`,
+    [subject.subject_kind, subject.subject_id, from, to])).rows[0];
+  if (row.responses < minResponsesPerPeriod || row.average > singleLow) return false;
+  const periodKey = from.toISOString().slice(0, 10);
+  const inserted = (await db.query(
+    `INSERT INTO crm_score_alerts(subject_kind, subject_id, rule, score, responses, period_key, event_key)
+     VALUES ($1,$2,'persistent_low',$3,$4,$5::date,$6)
+     ON CONFLICT (event_key) DO NOTHING RETURNING id`,
+    [subject.subject_kind, subject.subject_id, Number(row.average).toFixed(2), row.responses, periodKey,
+     `${subject.subject_kind}:${subject.subject_id}:persistent_low:${periodKey}`])).rows[0];
+  return !!inserted;
+}
+
+/**
  * Stores one answer for an invitation and its score events. A second answer for the same invitation is not
  * stored and changes nothing, because the UNIQUE on invitation_id swallows it (the caller reports the 409).
  */
@@ -83,7 +109,10 @@ export async function recordResponse(db: Db, invitation: { id: string; booking_i
       `INSERT INTO crm_score_events(response_id, subject_kind, subject_id, score, occurred_at)
        VALUES ($1,$2,$3,$4,$5) ON CONFLICT (response_id, subject_kind, subject_id) DO NOTHING`,
       [stored.id, s.subject_kind, s.subject_id, input.score, now]);
-  for (const s of subjects) await raiseLowScoreAlert(db, { ...s, score: input.score }, now);
+  for (const s of subjects) {
+    await raiseLowScoreAlert(db, { ...s, score: input.score }, now);
+    await raisePersistentAlert(db, s, now);
+  }
   return true;
 }
 
