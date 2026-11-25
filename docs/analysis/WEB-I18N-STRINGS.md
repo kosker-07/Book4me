@@ -585,7 +585,7 @@ Three cases need a manual pass in the same PR that applies this table:
 
 Two more places to check while applying, both outside `web/` and therefore **not** this task: the
 `errText()` message for `403` is also produced server-side in some routes (`server/`), and the PDF
-documents use `server/documents-i18n.ts`, which is a separate dictionary (see `docs/analysis/VOUCHER-I18N.md`).
+documents use `server/documents-i18n.ts`, which is a separate dictionary (see `docs/analysis/VOUCHER-I18N.md`, PR #834).
 
 ## 11. Applying this table (order and guardrails)
 
@@ -595,7 +595,7 @@ documents use `server/documents-i18n.ts`, which is a separate dictionary (see `d
 3. Add an interpolation helper (`fmt(key, vars)`) before any row flagged `interp` ships; `t()` is a flat
    lookup with no placeholder support today.
 4. Do not localise money or dates here: `server/` sends them pre-formatted (see
-   `docs/analysis/I18N_R1_strings.md`, §"money strings arrive pre-formatted").
+   `docs/analysis/I18N_R1_strings.md` (PR #742), §"money strings arrive pre-formatted").
 5. For Arabic, wrap the shell in `dir="rtl"` and replace physical `left`/`right` with logical
    `inset-inline-*`; `web/styles.css` currently has 2 physical properties and 0 logical ones.
 6. Re-run `tests/e2e/ui-shots.e2e.mjs` for the four languages: it writes one screenshot set per language
@@ -607,7 +607,7 @@ documents use `server/documents-i18n.ts`, which is a separate dictionary (see `d
   plural categories and Russian three; a flat key cannot express them. This needs a decision from the
   owner: either `Intl.PluralRules` in `t()` or wording that avoids the count ("Nights: 3").
 - **A `department.*` order change.** The operator menu order still differs from §S1.2 of the DMC panel
-  spec in three positions (see `docs/analysis/S1-DEPT-GAP.md` §S1-010). That is a spec decision, not a
+  spec in three positions (see `docs/analysis/S1-DEPT-GAP.md` §S1-010, PR #727). That is a spec decision, not a
   translation, and `tests/e2e/department-menu.e2e.mjs:20-24` asserts the current order.
 - **Server-side text.** Voucher/proforma PDFs and reminder mails are separate dictionaries; they are not
-  covered here (see `docs/analysis/VOUCHER-I18N.md` and `docs/analysis/MAIL-I18N.md`).
+  covered here (see `docs/analysis/VOUCHER-I18N.md`, PR #834, and `docs/analysis/MAIL-I18N.md`, PR #843).
