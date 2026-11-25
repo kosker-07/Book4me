@@ -21,5 +21,3 @@
 - On the WSL laptop `node tests/unit.js` has 4 pre-existing failures: the sample-data
   folder `../../paket/book4me-ai-devir-paketi/ornek-veriler` is not checked out here
   (3 reader tests + OCR). Compare counts, not just the exit code.
-- Lane rule for JARVIS-L2: `server/` and `web/` are read-only. A clause that says
-  "server-side" needs a tech-lead lane decision before any code is written there.
