@@ -17,11 +17,11 @@ const scenarios = [
   {
     name: "S1-010 operator departments",
     role: "system_admin",
-    // #716: items that only say "Yakında" (Operations, Flight, HR) are hidden, and "Commercial" held only a second copy of
-    // "Agencies and users" (it stays under Management), so neither is a visible top-level entry any more.
+    // S1.2: all departments of the specification stay in the menu; the ones without a built screen are muted (not clickable).
     expected: [
       "Dashboard", "Management", "Reservations", "Product & Contracts",
-      "Distribution & Pricing", "Finance", "Integrations", "Reports",
+      "Distribution & Pricing", "Finance", "Commercial", "Operations",
+      "Flight", "Integrations", "Reports", "HR",
     ],
   },
   {
@@ -29,7 +29,7 @@ const scenarios = [
     role: "master_agency",
     modules: dmcModules,
     expected: [
-      "Dashboard", "My Products", "Reservations", "Finance",
+      "Dashboard", "My Products", "Reservations", "Operations", "Finance",
       "My Sub-agencies", "Management", "Reports",
     ],
   },
@@ -38,7 +38,7 @@ const scenarios = [
     role: "master_agency",
     modules: { ...dmcModules, finance: false, transfer: false },
     expected: [
-      "Dashboard", "My Products", "Reservations",
+      "Dashboard", "My Products", "Reservations", "Operations",
       "My Sub-agencies", "Management", "Reports",
     ],
   },
@@ -102,9 +102,10 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
       }
 
       if (modules) {
-        // placeholders ("Yakında") are never rendered
+        // placeholder screens ("Yakında") are never rendered as clickable items; the department itself stays, muted
         assert.equal(await page.getByTestId("nav-soon-transfer").count(), 0);
         assert.equal(await page.getByTestId("nav-soon-tour").count(), 0);
+        assert.equal(await page.getByTestId("nav-department-operations").getAttribute("aria-disabled"), "true");
       }
 
       if (modules?.finance) {
