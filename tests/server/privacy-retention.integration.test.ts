@@ -7,6 +7,7 @@
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -90,7 +91,7 @@ beforeEach(async () => {
     [ids.plan, ids.room, JSON.stringify({ freeUntilDays: 7, penaltyType: "nights", penaltyValue: 1, noShowPenaltyType: "percent", noShowPenaltyValue: 100 }),
       JSON.stringify({ dueDaysBeforeCheckIn: 14 })]);
 
-  // Default: anonymise guest identity after 30 days past check-out.
+  // Test rule only: the migration seeds nothing, so each case sets the period it needs.
   await pool.query(`INSERT INTO data_retention_rules(category,country_code,retain_days,action,legal_hold_days)
     VALUES('guest_identity',NULL,30,'anonymise',0)`);
   // Country law wins over the default: Türkiye keeps identity for 10 years in this test.
@@ -225,7 +226,7 @@ test("S1-120e retention rules API is system_admin only and audited", { skip }, a
   const read = await call("GET", "/api/admin/privacy/retention-rules", undefined, admin);
   assert.equal(read.status, 200, JSON.stringify(read.body));
   const seeded = (read.body as any).rules as any[];
-  assert.ok(seeded.some(r => r.category === "guest_identity" && r.countryCode === null), `a default guest_identity row is seeded: ${JSON.stringify(seeded)}`);
+  assert.ok(seeded.some(r => r.category === "guest_identity" && r.countryCode === null), `a default guest_identity rule is stored: ${JSON.stringify(seeded)}`);
 
   const put = await call("PUT", "/api/admin/privacy/retention-rules", body, admin);
   assert.equal(put.status, 200, JSON.stringify(put.body));
@@ -303,4 +304,32 @@ test("S1-120h a NULL-actor audit row is refused for a non-privacy action", { ski
     VALUES(NULL,NULL,'privacy.system_note','booking','x')`);
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE action='privacy.system_note' AND actor_id IS NULL")).rows[0].n,
     1, "system privacy actions may be written without an actor");
+});
+
+// S1-120i: retention is off until an operator configures a rule. A 400-day-old booking is untouched.
+test("S1-120i with no configured rule an old booking is left untouched", { skip }, async () => {
+  await pool.query("DELETE FROM data_retention_rules");
+  const id = randomUUID();
+  await booking(id, "B4B-PRIV-NOCONF", 400, "DE", "Lena", "Fischer", "lena.fischer@example.test");
+
+  const result = await runJob();
+  assert.equal(result.bookings, 0, "no rule means the job does nothing");
+  assert.equal(result.guests, 0);
+
+  const row = (await pool.query(`SELECT guest_first_name,guest_last_name,guest_email,guest_phone,guest_data_anonymised_at
+    FROM bookings WHERE id=$1`, [id])).rows[0];
+  assert.equal(row.guest_first_name, "Lena", "the identity stays when no rule is configured");
+  assert.equal(row.guest_last_name, "Fischer");
+  assert.equal(row.guest_email, "lena.fischer@example.test");
+  assert.equal(row.guest_phone, "+49 30 1234567");
+  assert.equal(row.guest_data_anonymised_at, null, "the booking is not stamped");
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE action='privacy.guest_anonymised'")).rows[0].n,
+    0, "no audit row when nothing is anonymised");
+});
+
+// S1-120j: the migration must not seed an active rule. The period is the owner's legal decision.
+test("S1-120j migration 114 seeds no retention rule", async () => {
+  const sql = await readFile(new URL("../../server/migrations/114_guest_data_retention.sql", import.meta.url), "utf8");
+  assert.ok(!/INSERT\s+INTO\s+data_retention_rules/i.test(sql),
+    "migration 114 must not seed a rule; retention is configured by the operator");
 });

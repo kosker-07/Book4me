@@ -1,7 +1,7 @@
 -- S1.12 / S1-120: guest data retention rules and irreversible anonymisation.
 -- Retention is configured per data category and country. A NULL country_code is the default rule;
--- a country rule wins over the default. The seeded row is an operator placeholder (30 days), NOT a
--- legal retention period: each operator must set its own values.
+-- a country rule wins over the default. Retention is OFF until an operator sets a rule through the
+-- API: the retention period is the owner's legal decision, so this migration seeds no rule.
 -- Financial records (ledger entries/lines, proformas) carry legal retention duties and are never touched.
 
 CREATE TABLE IF NOT EXISTS data_retention_rules (
@@ -14,8 +14,8 @@ CREATE TABLE IF NOT EXISTS data_retention_rules (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
--- No unique index: PostgreSQL treats NULL countries as distinct, and the operator may keep the seeded
--- placeholder next to an explicit default. Readers take the newest row per category and country.
+-- No unique index: PostgreSQL treats NULL countries as distinct, so a default and country rules can
+-- coexist. Readers take the newest row per category and country.
 
 -- The job stamps the booking so a second run is a no-op.
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS guest_data_anonymised_at timestamptz;
@@ -35,13 +35,6 @@ BEGIN
       CHECK (actor_id IS NOT NULL OR action LIKE 'privacy.%');
   END IF;
 END $$;
-
--- Seed the operator placeholder once. 30 days is a clearly named default, not a legal period.
-INSERT INTO data_retention_rules(category, country_code, retain_days, action, legal_hold_days)
-SELECT 'guest_identity', NULL, 30, 'anonymise', 0
-WHERE NOT EXISTS (
-  SELECT 1 FROM data_retention_rules WHERE category = 'guest_identity' AND country_code IS NULL
-);
 
 -- The 006 trigger keeps booking_guests immutable. The retention job gets one narrow bypass: inside a
 -- transaction that sets app.privacy_retention_anonymise = 'on', names may be replaced with the fixed
