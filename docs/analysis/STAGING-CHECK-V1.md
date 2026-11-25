@@ -88,7 +88,7 @@ where the base has no route or screen and no account could change that.
 | S05 | Search with filters | A1 | S1-211, S1-213, S1-214 | BLOCKED / NOT BUILT | login for the search form; the filter panel has no UI at base (`grep '"filter\.' web/i18n.js` → 0 keys) | #730, #757 |
 | S06 | Booking | A1 | S1-112, S1-211, S1-213 | BLOCKED | no account | Owner action: pilot logins |
 | S07 | Voucher | A1, L1 | S1-004, S1-072 | BLOCKED | no account | Owner action: pilot logins |
-| S08 | Cancellation | A1, DMCA, BO | S1-112, S4-034 | BLOCKED | no account | Owner action: pilot logins |
+| S08 | Cancellation | A1, DMCA, BO | S1-112, S1-113 | BLOCKED | no account | Owner action: pilot logins |
 | S09 | DMC and sub-agency onboarding | OP, DMCA | S1-040..047 | BLOCKED | no account | Owner action: pilot logins |
 | S10 | Credit chain | A2, DMCA | S1-030..035 | BLOCKED | no account | Owner action: pilot logins |
 | S11 | Ledger | OP, DMCA | S1-094, S1-103 | BLOCKED | no account | Owner action: pilot logins |
