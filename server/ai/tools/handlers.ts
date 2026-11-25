@@ -63,12 +63,13 @@ export function registerPlatformApprovalHandlers(): void {
     return result.rows[0]?.id;
   });
   registerApprovalHandler("changeBookingStatus", async (db, a, approverId) => {
-    platform(a.tenant_id);
     const bookingId = uuid(a.payload.bookingId), status = text(a.payload.status,30);
     if (!["approved","rejected","cancelled"].includes(status)) throw new Error("INVALID_STATUS");
     const reason = text(a.payload.reason,500);
     const from = status === "cancelled" ? ["draft","pending","approved"] : ["pending"];
-    const changed = await transition(db as PoolClient, { bookingId, to: status, from, scopeSql: "true", scopeParams: [], actorId: uuid(approverId), note: reason });
+    // Tenant approvals stay inside the asking agency; platform approvals keep platform-wide scope.
+    const scope = a.tenant_id === null ? { sql: "true", params: [] as unknown[] } : { sql: "b.agency_id = $4", params: [a.tenant_id] };
+    const changed = await transition(db as PoolClient, { bookingId, to: status, from, scopeSql: scope.sql, scopeParams: scope.params, actorId: uuid(approverId), note: reason });
     if (!changed) throw new Error("BOOKING_TRANSITION_NOT_ALLOWED");
     return changed;
   });

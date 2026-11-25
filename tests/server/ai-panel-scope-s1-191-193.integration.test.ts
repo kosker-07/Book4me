@@ -6,13 +6,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { issueSession } from "../../server/security";
+import { decideApproval } from "../../server/ai/approvals";
 
 const url = process.env.DATABASE_URL;
 if (!url && process.env.CI) throw new Error("DATABASE_URL required in CI");
 const skip = url ? false : "DATABASE_URL not set";
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || "ai-panel-scope-integration-secret-32ch";
 let db: Pool, server: any, base: string;
-let a1: string, a2: string, b1: string;
+let a1: string, a2: string, b1: string, subAgency2: string;
 let ownBooking: string, siblingBooking: string, otherDmcBooking: string;
 
 const req = async (role: string, body: unknown) => {
@@ -41,6 +42,7 @@ beforeEach(async () => {
   if (skip) return;
   await db.query("TRUNCATE agencies, users, hotels, rooms, rate_plans, bookings, approval_queue, ai_audit, ai_runs CASCADE");
   const [dmcA, dmcB, subA1, subA2, subB1] = Array.from({ length: 5 }, randomUUID);
+  subAgency2 = subA2;
   const hotel = randomUUID(), room = randomUUID(), plan = randomUUID();
   await db.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'DMC A','master',null),($2,'DMC B','master',null),($3,'Sub A1','sub',$1),($4,'Sub A2','sub',$1),($5,'Sub B1','sub',$2)",
     [dmcA, dmcB, subA1, subA2, subB1]);
@@ -108,4 +110,18 @@ test("S1-193a: a record change asked from the panel never applies before an appr
   assert.equal(afterStatus, before, "the booking row is untouched before approval");
   const queued = (await db.query("SELECT count(*)::int AS n FROM approval_queue WHERE id=$1", [r.body.approvalId])).rows[0].n;
   assert.equal(queued, 1);
+});
+
+test("S1-192b: an approval raised by another tenant cannot act on this tenant's booking", { skip }, async () => {
+  const operator = randomUUID();
+  await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','system_admin',null)",
+    [operator, operator + "@panel.local"]);
+  const approval = randomUUID();
+  await db.query(`INSERT INTO approval_queue(id,agent_id,tenant_id,action,payload,summary,risk)
+    VALUES($1,'owner-assistant',$2,'changeBookingStatus',$3,'cross-tenant change','high')`,
+    [approval, subAgency2, JSON.stringify({ bookingId: ownBooking, status: "cancelled", reason: "cross-tenant" })]);
+  await assert.rejects(() => decideApproval(db, approval, operator, "approve", { role: "system_admin" }),
+    /BOOKING_TRANSITION_NOT_ALLOWED/);
+  const status = (await db.query("SELECT status FROM bookings WHERE id=$1", [ownBooking])).rows[0].status;
+  assert.equal(status, "approved", "a foreign tenant approval never changes the row");
 });
