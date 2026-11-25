@@ -1487,5 +1487,39 @@
    "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
   ]
  ]
+},
+{
+ "id": "M106",
+ "what": "Transfer contract read loses its tenant scope: a DMC token reads another DMC's transfer contract",
+ "expect": [
+  "S1-203 d"
+ ],
+ "tests": [
+  "tests/server/tr2b-transfer-contract-routes.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-contract-routes.ts",
+   "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows;",
+   "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1`, [id])).rows;"
+  ]
+ ]
+},
+{
+ "id": "M107",
+ "what": "Transfer scope gate no longer throws: a DMC whose scope lacks transfer can create and upload transfer contracts",
+ "expect": [
+  "S1-203 a"
+ ],
+ "tests": [
+  "tests/server/tr2b-transfer-contract-routes.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-contract-routes.ts",
+   "  transferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });",
+   "  hasTransferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });"
+  ]
+ ]
 }
 ]
