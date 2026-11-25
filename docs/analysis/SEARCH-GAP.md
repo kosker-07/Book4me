@@ -17,7 +17,7 @@ myself; I verified column 2 and every `file:line` in it.
 Public probes of `https://agent.bed4book.com`: `/ready` 200, `/app/` 200, `/` 404, `/api/health` 404 — same
 as the 23 Nov reading. **I have no staging credentials**, so I did not click through the search as operator /
 DMC / sub-agency and took no screenshots. Column 2 is read from base code and the public probes, and every
-row carries `file:line`. The local harness produces the screenshot pass (`tools/ui-shots.e2e.mjs`, 136 PNGs)
+row carries `file:line`. The local harness produces the screenshot pass (`tests/e2e/ui-shots.e2e.mjs`, 136 PNGs)
 if the owner wants it.
 
 ## 1. Row by row
