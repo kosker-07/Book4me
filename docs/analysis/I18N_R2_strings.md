@@ -15,7 +15,7 @@ language rules), §S1.24 (line 296, search clause labels).
 | Filter panel (#730) | none — `grep -c '^filter\.'` = 0, no `facet.`/`sort.`/`chip.` prefix | all new |
 | Search field labels | `search.location`, `.checkin`, `.checkout`, `.rooms`, `.adults`, `.children`, `.addRoom`, `.nationality`, `.submit`, `.noResults`, `.sort`, `.price` | reuse |
 | Sidebar menu | `nav.search`, `.bookings`, `.account`, `.hotels`, `.markets`, `.agencies`, `.currencies`, `.reports`, `.integrations`, `.query-log`, `.dashboard`, `.contract-import` | reuse |
-| Sidebar group titles | none. `navLabel()` (`web/app.js:623`) prepends `nav.` to keys that are already qualified, so `department.<id>` always misses (I18N-AUDIT finding, docs PR #516) | fix in code, no key added |
+| Sidebar group titles | none. `navLabel()` (`web/app.js:664`, caller at `:695`) prepends `nav.` to keys that are already qualified, so `department.<id>` always misses (I18N-AUDIT finding, docs PR #516) | fix in code, no key added |
 | Header | `web/header.js` uses `globalSearch.*` only; it builds brand, search box, bell panel. No language/theme/user menu labels | reuse `globalSearch.*` |
 | Language / theme / user menu | built in `web/app.js` (PR #604 direction), labels currently unkeyed | all new |
 | ATLAS window | `ai.assistant.title`, `.placeholder`, `.ask`, `.disabled`, `.notConfigured`, `.noResponse`, `ai.role.ATLAS` | reuse |
@@ -95,7 +95,7 @@ the label of the control; these are the options). `shell.*` = header/sidebar/use
 
 ## 4. What Claude-PC must also fix in code (not strings)
 
-1. `navLabel()` double-prefix bug (`web/app.js:623`) — group titles stay English until fixed.
+1. `navLabel()` double-prefix bug (`web/app.js:664`, caller `:695` passes `"department." + id`) — group titles stay English until fixed.
 2. Hard-coded `adminNav()` labels and `web/index.html` aria-labels (I18N-AUDIT §2).
 3. The four disabled filter selects on the transfer/tour/flight tabs (#730 step 6) are literals;
    replace with the honest "service not connected" key rather than translating dead options.
