@@ -121,7 +121,7 @@ for (const [language, expected] of Object.entries(copy)) {
               '#themeMode option[value="light"]', '#themeMode option[value="dark"]']),
           ],
           departments: await navCopy(page, visibleDepartments.map((i) => operatorDepartments[i]).map((id) =>
-            `[data-testid="nav-department-${id}"] summary, [data-testid="nav-department-${id}"].nav-soon-dept .nav-label, [data-testid="nav-${id}"]:not(details *)`)),
+            `[data-testid="nav-department-${id}"] summary, button[data-testid="nav-department-${id}"] .nav-label, [data-testid="nav-${id}"]:not(details *)`)),
           routes: await navCopy(page, visibleRoutes.map((i) => operatorRoutes[i]).map((id) => `[data-testid="nav-${id}"]`)),
         };
         assert.deepEqual(actual, {

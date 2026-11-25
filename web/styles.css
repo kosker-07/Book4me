@@ -809,3 +809,27 @@ body.app-stage{--glass-blur:20px}
 .sidebar #navItems .nav-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sidebar #navItems button .nav-label{white-space:normal}
 .sidebar #navItems summary .nav-label,.sidebar #navItems .nav-soon-dept .nav-label{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:normal}
+
+/* Department areas (#756 rebuild). Design basis: docs/design/design-system/bed4book (ui-ux-pro-max, persisted) + docs/design/shell-research.md.
+   Dense 8-point grid, glass cards, one action per card, calm motion with a reduced-motion path in the same block (design-motion: Emil primary). */
+.dept-landing{display:grid;gap:var(--space-5);max-width:1200px}
+.dept-fact{margin:0;font-size:var(--text-3);font-weight:650;color:var(--body-text)}
+.dept-block h2{margin:0 0 var(--space-3);font-size:var(--text-4);font-weight:650;color:var(--muted);letter-spacing:.02em}
+.dept-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:var(--space-3)}
+.dept-card{display:flex;flex-direction:column;justify-content:space-between;gap:var(--space-3);min-height:104px;padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,20px));backdrop-filter:blur(var(--glass-blur,20px));text-shadow:none}
+.dept-card h3{margin:0;font-size:var(--text-4);font-weight:650;line-height:1.3}
+.dept-card button{align-self:flex-start;min-height:36px}
+.dept-card.is-pending{opacity:.7}
+.dept-state{margin:0;color:var(--muted);font-size:var(--text-5)}
+@media(pointer:coarse){.dept-card button{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){
+  .dept-card{animation:dept-in .16s cubic-bezier(.2,.8,.2,1) both;transition:background-color .12s ease}
+  .dept-card:not(.is-pending):hover{background-color:var(--row-hover,rgba(255,255,255,.06))}
+  .header-pop:not([hidden]),.user-menu-panel:not([hidden]){animation:pop-in .14s cubic-bezier(.2,.8,.2,1) both;transform-origin:top right}
+  [dir="rtl"] .header-pop:not([hidden]),[dir="rtl"] .user-menu-panel:not([hidden]){transform-origin:top left}
+}
+@keyframes dept-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes pop-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+.sidebar #navItems .nav-department-link{font-weight:600}
+.dept-card.is-proposal{border-style:dashed;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;opacity:.85}
+.dept-proposals>.dept-state{margin:0 0 var(--space-3)}

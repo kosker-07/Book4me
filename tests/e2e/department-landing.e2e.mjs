@@ -1,0 +1,107 @@
+// #756 rebuild: every operator department (spec S1.2) is its own area with a landing page listing ALL of its modules.
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright";
+import { expect } from "playwright/test";
+
+const webRoot = new URL("../../web/", import.meta.url);
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
+const server = createServer(async (request, response) => {
+  const { pathname } = new URL(request.url, "http://localhost");
+  try {
+    const file = new URL(pathname === "/" ? "index.html" : pathname.slice(1), webRoot);
+    if (!file.href.startsWith(webRoot.href)) throw new Error("outside");
+    response.setHeader("Content-Type", types[file.pathname.slice(file.pathname.lastIndexOf("."))] ?? "application/octet-stream");
+    response.end(await readFile(file));
+  } catch { response.writeHead(404).end(); }
+});
+await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
+const origin = "http://127.0.0.1:" + server.address().port;
+
+// department id -> [English name, number of modules for system_admin (spec S1.2 lists), built modules]
+const departments = {
+  management: ["Management", 7, 4], reservations: ["Reservations", 6, 2], "product-contracts": ["Product & Contracts", 8, 3],
+  "distribution-pricing": ["Distribution & Pricing", 5, 1], finance: ["Finance", 6, 2], commercial: ["Commercial", 8, 0],
+  operations: ["Operations", 6, 0], "soon-flight": ["Flight", 7, 0], integrations: ["Integrations", 7, 2], reports: ["Reports", 7, 1], "soon-hr": ["HR", 4, 0],
+};
+const proposals = { management: 1, reservations: 1, "product-contracts": 2, finance: 4, integrations: 1, reports: 1 };
+const finance = { tr: ["Finans", "Defter ve bakiyeler"], ar: ["المالية", "دفتر الأستاذ والأرصدة"], ru: ["Финансы", "Книга учёта и балансы"] };
+
+let browser;
+async function open({ role = "system_admin", language = "en", width = 1440, page: start = "dashboard" }) {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, locale: language });
+  const profile = { id: "u", userId: "u", role, agencyId: role === "system_admin" ? null : "a1", language };
+  await page.route("**/api/**", route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
+    if (pathname === "/api/me") return route.fulfill({ json: profile });
+    if (pathname === "/api/dmc/permissions") return route.fulfill({ json: { modules: { hotel: true, reservations: true, finance: true } } });
+    if (pathname === "/api/ai/agents") return route.fulfill({ status: 404, json: {} });
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto(origin + "/?page=" + start);
+  if (width > 850) await expect(page.locator("#sidebar")).toBeVisible();
+  else await expect(page.locator("#menuToggle")).toBeVisible();
+  return page;
+}
+const openMenu = async (page, width) => { if (width <= 850) await page.locator("#menuToggle").click(); };
+try {
+  browser = await chromium.launch();
+  let page = await open({});
+  for (const [id, [name, total, built]] of Object.entries(departments)) {
+    const row = page.getByTestId("nav-department-" + id);
+    await expect(row, name + " row exists in the menu").toBeVisible();
+    await (await row.locator("summary").count() ? row.locator("summary") : row).click();
+    await expect(page.locator("#pageTitle")).toHaveText(name);
+    expect(new URL(page.url()).searchParams.get("page")).toBe("department-" + id);
+    await expect(page.getByTestId("department-landing")).toBeVisible();
+    await expect(page.getByTestId("department-count")).toHaveText(`${built} of ${total} modules connected`);
+    await expect(page.locator(".dept-card:not(.is-proposal)")).toHaveCount(total);
+    await expect(page.locator(".dept-card:not(.is-pending) button"), "only connected modules have an action").toHaveCount(built);
+    await expect(page.locator(".dept-card.is-pending:not(.is-proposal) .dept-state")).toHaveCount(total - built);
+    await expect(page.locator(".dept-card.is-pending button")).toHaveCount(0);
+    // suggestions that are not in the specification are listed apart, marked, not counted, never clickable
+    await expect(page.locator(".dept-card.is-proposal")).toHaveCount(proposals[id] ?? 0);
+    await expect(page.locator(".dept-card.is-proposal .dept-state")).toHaveCount(proposals[id] ?? 0);
+  }
+  // Commercial holds CRM (S1.21); nothing is faked: all three CRM modules are listed as not connected
+  await page.getByTestId("nav-department-commercial").click();
+  for (const name of ["CRM sales pipeline", "CRM reminder rules", "Customer 360 and satisfaction"]) await expect(page.locator(".dept-card h3", { hasText: name })).toBeVisible();
+  // a connected module opens its screen
+  await page.getByTestId("nav-department-product-contracts").locator("summary").click();
+  await page.getByRole("button", { name: "Open Hotels" }).click();
+  await expect(page.locator("#pageTitle")).toHaveText("Hotels");
+  // keyboard: Enter on a department row opens its landing page
+  await page.getByTestId("nav-department-finance").locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#pageTitle")).toHaveText("Finance");
+  await page.close();
+
+  // four languages; Arabic mirrors; phone width
+  for (const language of ["tr", "ar", "ru"]) {
+    page = await open({ language, page: "department-finance" });
+    await expect(page.getByTestId("department-landing")).toBeVisible();
+    await expect(page.locator("#pageTitle")).toHaveText(finance[language][0]);
+    await expect(page.locator(".dept-card h3", { hasText: finance[language][1] })).toBeVisible();
+    await expect(page.getByTestId("department-count")).toHaveText(/\d/);
+    if (language === "ar") {
+      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      const xs = await page.locator(".dept-card").evaluateAll(cards => cards.slice(0, 2).map(c => Math.round(c.getBoundingClientRect().x)));
+      expect(xs[0], "first card sits to the right of the second in RTL").toBeGreaterThan(xs[1]);
+    }
+    await page.close();
+  }
+  page = await open({ width: 390, page: "department-commercial" });
+  await expect(page.getByTestId("department-landing")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll at 390px").toBe(true);
+  await page.close();
+  // a DMC keeps its own menu (S1.3): no landing pages there
+  page = await open({ role: "master_agency" });
+  await page.getByTestId("nav-department-finance").locator("summary").click().catch(() => {});
+  expect(await page.getByTestId("department-landing").count()).toBe(0);
+  await page.close();
+  console.log("ok - #756 department areas: every S1.2 department has a landing page with all modules (en/tr/ar/ru, RTL, 390px)");
+} finally {
+  await browser?.close();
+  await new Promise((resolve, reject) => server.close(e => e ? reject(e) : resolve()));
+}
