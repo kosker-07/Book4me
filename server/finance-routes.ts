@@ -6,6 +6,7 @@ import { pool } from "./db";
 import { AuthedRequest, httpError, isPlatformWide } from "./http";
 import { h, managers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
+import { firstFridayTwoWeeksAfter } from "./payment-schedule";
 
 export const financeRouter = Router();
 
@@ -60,4 +61,25 @@ financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
       WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND ($2::uuid IS NULL OR l.party_agency_id = $2)
       GROUP BY l.party_kind, l.party_agency_id, pa.name, e.currency, cur.minor_units ORDER BY party_name, e.currency`, [s.book, s.onlyParty])).rows;
   res.json({ book: s.book ?? "operator", items: rows.map(r => ({ ...r, currency: String(r.currency).trim() })) });
+}));
+
+// S1-102: what the operator owes each seller DMC and when. Due date defaults to the first Friday on/after
+// check-out +14 days; the per-contract override is #PAYSCHED-2. Scopes match the ledger: platform roles read
+// every seller (?book=<dmcId> narrows), a DMC reads only payables owed to it, sub-agencies get 403.
+financeRouter.get("/api/finance/payment-schedule", ...managers, h(async (req, res) => {
+  const s = await scopeOf(req), d = dates(req);
+  const seller = s.onlyParty ?? s.book;
+  const rows = (await pool.query(
+    `SELECT b.booking_no, b.check_out, b.currency, h.owner_agency_id AS dmc_id, a.name AS dmc_name,
+            round(coalesce(sum(bn.net_price * bn.rooms), 0), cur.minor_units)::text AS amount
+       FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = h.owner_agency_id
+       JOIN currencies cur ON cur.code = b.currency LEFT JOIN booking_nights bn ON bn.booking_id = b.id
+      WHERE b.status = 'approved' AND ($1::uuid IS NULL OR h.owner_agency_id = $1)
+      GROUP BY b.id, b.booking_no, b.check_out, b.currency, h.owner_agency_id, a.name, cur.minor_units
+      ORDER BY b.check_out, b.booking_no LIMIT 5000`, [seller])).rows;
+  const items = rows.map(r => ({
+    bookingNo: r.booking_no, checkOut: r.check_out, dmcId: r.dmc_id, dmcName: r.dmc_name,
+    currency: String(r.currency).trim(), amount: r.amount, dueDate: firstFridayTwoWeeksAfter(r.check_out)
+  })).filter(it => (!d.from || it.dueDate >= d.from) && (!d.to || it.dueDate <= d.to));
+  res.json({ book: s.book ?? "operator", items });
 }));
