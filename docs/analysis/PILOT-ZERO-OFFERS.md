@@ -192,25 +192,34 @@ is needed after a change.
 
 ### 4.2 Menu rendering (`web/app.js`)
 
-`dmcDepartments` (`web/app.js:141-150`) lists eight departments; each route is mapped to a module by
-`dmcRouteModules` (`:151-163`) and filtered by `enabled()` (`:594-603`):
+`dmcDepartments` (`web/app.js:141-150`) lists eight departments. A department with a route list is shown
+when **at least one** of its routes has an enabled module; a department without a route list falls back to
+`enabled(departmentId)` (`web/app.js:593-601`).
 
-| Department | Routes | Module needed |
-|---|---|---|
-| Dashboard | — | none (always shown) |
-| My Products | hotels, contract-import | `hotel` |
-| Reservations | bookings, search | `reservations` |
-| Operations | soon-transfer, soon-tour | `transfer`, `tour` |
-| Finance | finance, dmc-approvals | `finance` |
-| My Sub-agencies | — | none (always shown) |
-| Management | account, ai-center | `agent` for `ai-center` |
-| Reports | — | `reports` |
+| Department | Routes | Module needed | Shown when nothing is enabled |
+|---|---|---|---|
+| Dashboard | — | no entry in `dmcRouteModules` (`:142`) | yes |
+| My Products | hotels, contract-import | `hotel` (`:152-153`) | no |
+| Reservations | bookings, search | `reservations` (`:154-155`) | no |
+| Operations | soon-transfer, soon-tour | `transfer`, `tour` (`:156-157`) | no |
+| Finance | finance, dmc-approvals | `finance` (`:158-159`) | no |
+| My Sub-agencies | — | no entry (`:146`) | yes |
+| Management | account, ai-center | **none** — neither key exists in `dmcRouteModules` (`:147`, `:151-163`) | yes |
+| Reports | — | `reports` (`:148` + `:161`) | no |
 
-**Derivation for F6:** with `contract_services = '{}'` and `package_id = NULL`, every gated module is
-false, so the sidebar collapses to **Dashboard, My Sub-agencies, Management** — exactly the reported
-"no product / reservation / finance modules". `ai-center` needs the `agent` module, which the
-`master_agency` seed does not grant, so even a full package leaves that item hidden unless an operator adds
-`department_permissions('master_agency','agent')`.
+Two consequences worth stating precisely:
+
+- **Management is never gated.** `account` and `ai-center` have no module mapping, so the item survives an
+  empty permission matrix. The separate "AI Center" shortcut (`web/app.js:617`) is added for every DMC as
+  well. That is a visibility finding in its own right: a DMC with zero modules can still open both screens.
+- **Reports and My Products disappearing is evidence, not noise.** They are the only two gated departments
+  whose absence the pilot can observe directly, so "no product / reports menu" already proves
+  `modules.hotel` and `modules.reports` are false.
+
+**Derivation for F6:** with `contract_services = '{}'` and `package_id = NULL`, every gated module is false,
+so the sidebar reduces to exactly **Dashboard, My Sub-agencies, Management** — the reported shape. `agent`
+and `crm` are additionally absent from the `master_agency` seed (`073_permission_engine.sql:38-46`), so a
+full package alone would not light up an `agent`-gated item either.
 
 ### 4.3 The onboarding trap behind F6
 
