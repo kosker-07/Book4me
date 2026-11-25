@@ -96,7 +96,7 @@ One envelope for everything: `{ "error": "<CODE>" }` (`server/app.ts:1572`). The
 
 - **Customer 360 (S1-180) and churn (S1-181)** live only in PR #424 (`server/crm-360.ts`), draft and CONFLICTING.
 - **Cases (S1-185..S1-187)** live only in PR #465 / #492 (`server/crm/cases.ts`, `server/crm/complaint-mail.ts`), both CONFLICTING.
-- **Satisfaction (S1-188)** lives only in PR #671 (`server/crm/scores.ts`), CONFLICTING.
+- **Satisfaction (S1-188)** lives only in PR #671 (`server/crm/scores.ts`), MERGEABLE and non-draft (state re-read 2026-11-25T23:58Z).
 - **Timeline (B9)** has no route and no test ID yet; task #876 covers the proposal.
 
 Modelling a conflicting PR would freeze a shape that may change on rebase. The base surface is the only part a client can rely on today, and that is what the nine operations above describe.
