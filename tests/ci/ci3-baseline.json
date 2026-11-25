@@ -661,7 +661,7 @@
   "id": "M38",
   "what": "FX cache invalidation disabled",
   "expect": [
-   "J13 FX cache invalidates after rate update"
+   "S1-097 J13 FX cache invalidates after rate update"
   ],
   "tests": [
    "tests/server/booking.integration.test.ts",
@@ -836,7 +836,7 @@
   "id": "M50",
   "what": "F4 privileged login bypasses TOTP",
   "expect": [
-   "F4"
+   "S1-122"
   ],
   "tests": [
    "tests/server/f4-totp.integration.test.ts"
@@ -946,7 +946,7 @@
   "id": "M56",
   "what": "TOTP-gated login audited as a completed login",
   "expect": [
-   "F4"
+   "S1-122"
   ],
   "tests": [
    "tests/server/f4-totp.integration.test.ts"
@@ -988,7 +988,7 @@
   "id": "M58",
   "what": "Recovery code consume is not atomic (check-then-write)",
   "expect": [
-   "F4"
+   "S1-122"
   ],
   "tests": [
    "tests/server/f4-totp.integration.test.ts"

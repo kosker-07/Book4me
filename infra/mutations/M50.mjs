@@ -3,7 +3,7 @@ export default {
   "id": "M50",
   "what": "F4 privileged login bypasses TOTP",
   "expect": [
-    "F4"
+    "S1-122"
   ],
   "tests": [
     "tests/server/f4-totp.integration.test.ts"

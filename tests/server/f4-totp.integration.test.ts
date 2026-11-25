@@ -11,7 +11,7 @@ let pool:any,server:Server,base:string,email:string;
 const post=async(path:string,body:unknown,token?:string)=>{const r=await fetch(base+path,{method:"POST",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},body:JSON.stringify(body)});return {status:r.status,body:await r.json()}};
 before(async()=>{if(skip)return;({pool}=await import("../../server/db"));const {default:app}=await import("../../server/app");server=app.listen(0);base="http://127.0.0.1:"+(server.address() as AddressInfo).port;const {hashPassword}=await import("../../server/security");const id=randomUUID();email=id+"@f4.local";await pool.query("INSERT INTO users(id,email,password_hash,role) VALUES($1,$2,$3,'system_admin')",[id,email,hashPassword("test-password-123")])});
 after(async()=>{if(!skip){server.close();await pool.end()}});
-test("F4 privileged login requires TOTP; enrol, verify, recovery one-use",{skip},async()=>{
+test("S1-122 F4 privileged login requires TOTP; enrol, verify, recovery one-use",{skip},async()=>{
  process.env.TOTP_ENFORCE="true";
  const login=await post("/api/auth/login",{email,password:"test-password-123"});assert.equal(login.status,200);assert.equal(login.body.twoFactorRequired,true);assert.equal(login.body.token,undefined);
  const pw=await pool.query("SELECT action FROM audit_logs WHERE entity_id=(SELECT id::text FROM users WHERE email=$1) ORDER BY id DESC LIMIT 1",[email]);
@@ -27,21 +27,21 @@ test("F4 privileged login requires TOTP; enrol, verify, recovery one-use",{skip}
  const reused=await post("/api/auth/2fa/recover",{challenge:again.body.challenge,recoveryCode:verify.body.recoveryCodes[0]});assert.equal(reused.status,401);
  const row=await pool.query("SELECT totp_secret_enc,totp_recovery_hashes FROM users WHERE email=$1",[email]);assert.ok(!row.rows[0].totp_secret_enc.includes(enrol.body.secret));assert.ok(!JSON.stringify(row.rows[0].totp_recovery_hashes).includes(verify.body.recoveryCodes[0]));
 });
-test("F4 invalid code is rejected and audited in attempt log",{skip},async()=>{
+test("S1-122 F4 invalid code is rejected and audited in attempt log",{skip},async()=>{
  process.env.TOTP_ENFORCE="true";
  const login=await post("/api/auth/login",{email,password:"test-password-123"});
  const bad=await post("/api/auth/2fa/verify",{challenge:login.body.challenge,code:"not-a-code"});assert.equal(bad.status,401);
  const r=await pool.query("SELECT count(*)::int AS n FROM totp_attempts WHERE NOT success");assert.ok(r.rows[0].n>=1);
 });
 
-test("F4 enforcement OFF preserves existing admin login and allows enrolment",{skip},async()=>{
+test("S1-122 F4 enforcement OFF preserves existing admin login and allows enrolment",{skip},async()=>{
  delete process.env.TOTP_ENFORCE;
  const login=await post("/api/auth/login",{email,password:"test-password-123"});
  assert.equal(login.status,200);assert.ok(login.body.token);assert.equal(login.body.twoFactorRequired,undefined);
  const challenge=await post("/api/auth/2fa/challenge",{},login.body.token);
  assert.equal(challenge.status,200);assert.ok(challenge.body.challenge);
 });
-test("F4 explicit false does not enforce",{skip},async()=>{
+test("S1-122 F4 explicit false does not enforce",{skip},async()=>{
  process.env.TOTP_ENFORCE="false";
  const login=await post("/api/auth/login",{email,password:"test-password-123"});
  assert.equal(login.status,200);assert.ok(login.body.token);
@@ -50,7 +50,7 @@ test("F4 explicit false does not enforce",{skip},async()=>{
 
 // S1.12 recovery codes are single-use even when two requests race with the same code: the consume is one
 // conditional UPDATE, so the database decides the winner rather than a check-then-write in application code.
-test("F4 concurrent recovery with the same code succeeds exactly once",{skip},async()=>{
+test("S1-122 F4 concurrent recovery with the same code succeeds exactly once",{skip},async()=>{
  process.env.TOTP_ENFORCE="true";
  const {hashPassword}=await import("../../server/security");
  const {createHash}=await import("node:crypto");
@@ -76,7 +76,7 @@ test("F4 concurrent recovery with the same code succeeds exactly once",{skip},as
  assert.equal(reused.status,401,"a consumed code stays consumed");
  delete process.env.TOTP_ENFORCE;
 });
-test("F4 recovery sets the browser session cookie like verify",{skip},async()=>{
+test("S1-122 F4 recovery sets the browser session cookie like verify",{skip},async()=>{
  process.env.TOTP_ENFORCE="true";
  const {hashPassword}=await import("../../server/security");
  const {createHash}=await import("node:crypto");

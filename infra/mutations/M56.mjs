@@ -3,7 +3,7 @@ export default {
   "id": "M56",
   "what": "TOTP-gated login audited as a completed login",
   "expect": [
-    "F4"
+    "S1-122"
   ],
   "tests": [
     "tests/server/f4-totp.integration.test.ts"
