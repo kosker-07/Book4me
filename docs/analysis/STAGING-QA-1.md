@@ -36,7 +36,7 @@ PILOT-ACCEPT §3 and is kept so a later run does not re-discover it.
 | S05 | Search with filters | A1 | S1-211, S1-213, S1-214 | BLOCKED (AUTH); filter panel not built at base |
 | S06 | Booking | A1 | S1-112, S1-211, S1-213 | BLOCKED (AUTH) |
 | S07 | Voucher | A1, L1 | S1-004, S1-072 | BLOCKED (AUTH) |
-| S08 | Cancellation | A1, DMCA, BO | S1-112, S4-034 | BLOCKED (AUTH) |
+| S08 | Cancellation | A1, DMCA, BO | S1-112, S1-113 | BLOCKED (AUTH) |
 | S09 | Onboarding (DMC + sub) | OP, DMCA | S1-040..047 | BLOCKED (AUTH) |
 | S10 | Credit chain | A2, DMCA | S1-030..035 | BLOCKED (AUTH) |
 | S11 | Ledger | OP, DMCA | S1-094, S1-103 | BLOCKED (AUTH) |
