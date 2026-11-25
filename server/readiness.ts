@@ -1,6 +1,7 @@
 // GL1: environment validation, readiness and startup checks (production readiness §2 and §5).
 // All checks receive the environment, so they stay pure; only checkMigrations touches the database.
 import { listMigrations } from "./migrate";
+import { aiConfig } from "./ai/model";
 
 export interface Issue { level: "error" | "warning"; name: string; reason: string }
 export interface EnvReport { ok: boolean; errors: Issue[]; warnings: Issue[] }
@@ -54,7 +55,10 @@ export function checkEnvironment(env: Env = process.env): EnvReport {
     err(adminEmail ? "ADMIN_PASSWORD" : "ADMIN_EMAIL", "ADMIN_EMAIL and ADMIN_PASSWORD must be set together");
 
   if (enabled(env, "AI_WORKER")) {
-    if (!has(env, "ANTHROPIC_API_KEY")) warn("ANTHROPIC_API_KEY", "AI_WORKER is on but ANTHROPIC_API_KEY is missing; AI features stay unavailable");
+    // Follow the same provider switch the runtime uses: AI_PROVIDER pins it, otherwise the key that exists wins.
+    const ai = aiConfig(env);
+    const keyName = ai.provider === "deepseek" ? "DEEPSEEK_API_KEY" : "ANTHROPIC_API_KEY";
+    if (!ai.configured) warn(keyName, `AI_WORKER is on but ${keyName} is missing; AI features stay unavailable`);
     else if (!has(env, "OWNER_EMAIL")) warn("OWNER_EMAIL", "owner notifications need OWNER_EMAIL");
   }
 
@@ -73,11 +77,12 @@ export function buildReadiness(input: ReadinessInput) {
   const ready = env.ok && database === "up" && migrations.pending === 0 && migrations.missing.length === 0;
   return {
     status: ready ? 200 : 503,
+    // Public and unauthenticated: expose only booleans and counts, never env names, reasons or missing migration names.
     body: {
       ok: ready,
       database,
-      migrations: { ...migrations, total: migrations.applied + migrations.pending + migrations.missing.length },
-      env: { ok: env.ok, errors: env.errors, warnings: env.warnings }
+      migrations: { applied: migrations.applied, pending: migrations.pending, missing: migrations.missing.length },
+      env: { ok: env.ok }
     }
   };
 }

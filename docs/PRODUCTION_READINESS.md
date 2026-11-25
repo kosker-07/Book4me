@@ -118,7 +118,7 @@ infra/scripts/backup-restore-drill.sh
 
 ### 9.3 Smoke checks after restore
 Run against the restored database (read-only):
-- `GET /ready` → `200 {"ok":true,"database":"up","migrations":{"applied":N,"pending":0,"missing":[],"total":N},"env":{"ok":true,"errors":[],"warnings":[]}}` (503 when the database is down, a migration is pending or missing, or the environment has errors)
+- `GET /ready` → `200 {"ok":true,"database":"up","migrations":{"applied":N,"pending":0,"missing":0},"env":{"ok":true}}` (503 when the database is down, a migration is pending or missing, or the environment has errors). The endpoint is public and unauthenticated, so the body carries only booleans and counts — never environment variable names, reasons or missing migration names.
 - Row counts: `SELECT count(*) FROM agencies; SELECT count(*) FROM hotels; SELECT count(*) FROM bookings;`
 - Latest booking exists and status is one of: draft, pending, approved, cancelled
 - Voucher generation for an approved booking returns `%PDF-`

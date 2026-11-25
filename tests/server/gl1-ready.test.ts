@@ -83,6 +83,28 @@ test("GL1 env: AI or owner notification without its key degrades with a warning,
   assert.ok(o.warnings.some(w => w.name === "OWNER_EMAIL"));
 });
 
+test("GL1 env: the AI check follows AI_PROVIDER so a DeepSeek-only deploy is not warned about Anthropic", async () => {
+  const { checkEnvironment } = await import("../../server/readiness");
+  const deepseekMissing = checkEnvironment({ ...GOOD, AI_WORKER: "on", AI_PROVIDER: "deepseek" });
+  assert.equal(deepseekMissing.ok, true, "AI stays optional");
+  assert.ok(deepseekMissing.warnings.some(w => w.name === "DEEPSEEK_API_KEY"), "deepseek provider checks DEEPSEEK_API_KEY");
+  assert.ok(!deepseekMissing.warnings.some(w => w.name === "ANTHROPIC_API_KEY"), "no false Anthropic warning for a deepseek deploy");
+
+  const deepseekReady = checkEnvironment({ ...GOOD, AI_WORKER: "on", AI_PROVIDER: "deepseek", DEEPSEEK_API_KEY: "ds-x" });
+  assert.ok(!deepseekReady.warnings.some(w => w.name === "DEEPSEEK_API_KEY"), "a keyed deepseek deploy is configured");
+  assert.ok(deepseekReady.warnings.some(w => w.name === "OWNER_EMAIL"), "a configured provider still wants OWNER_EMAIL");
+
+  const anthropicMissing = checkEnvironment({ ...GOOD, AI_WORKER: "on", AI_PROVIDER: "anthropic" });
+  assert.ok(anthropicMissing.warnings.some(w => w.name === "ANTHROPIC_API_KEY"), "anthropic provider checks ANTHROPIC_API_KEY");
+  assert.ok(!anthropicMissing.warnings.some(w => w.name === "DEEPSEEK_API_KEY"));
+
+  const unset = checkEnvironment({ ...GOOD, AI_WORKER: "on" });
+  assert.ok(unset.warnings.some(w => w.name === "ANTHROPIC_API_KEY"), "with AI_PROVIDER unset the Anthropic key is the default");
+
+  const sniffed = checkEnvironment({ ...GOOD, AI_WORKER: "on", DEEPSEEK_API_KEY: "ds-x" });
+  assert.ok(!sniffed.warnings.some(w => w.name === "ANTHROPIC_API_KEY"), "a DeepSeek-only key without AI_PROVIDER is recognised");
+});
+
 test("GL1 env: production without PUBLIC_BASE_URL warns because reminder links would be wrong", async () => {
   const { checkEnvironment } = await import("../../server/readiness");
   const r = checkEnvironment({ ...GOOD, PUBLIC_BASE_URL: undefined });
@@ -111,7 +133,8 @@ test("GL1 readiness: the response is 503 when the database is down, migrations a
     database: "up", migrations: goodMigrations
   });
   assert.equal(badEnv.status, 503);
-  assert.deepEqual(badEnv.body.env.errors.map((e: any) => e.name), ["DATABASE_URL"]);
+  assert.equal(badEnv.body.env.ok, false);
+  assert.equal((badEnv.body.env as any).errors, undefined, "the public body never exposes env error names");
 });
 
 test("GL1 readiness: /ready reports the live database and a migrated schema", { skip }, async () => {
@@ -121,8 +144,10 @@ test("GL1 readiness: /ready reports the live database and a migrated schema", { 
   assert.equal(body.ok, true);
   assert.equal(body.database, "up");
   assert.equal(body.migrations.pending, 0);
-  assert.equal(body.migrations.applied, body.migrations.total);
-  assert.deepEqual(body.env.errors, []);
+  assert.equal(typeof body.migrations.applied, "number");
+  assert.equal(body.migrations.missing, 0);
+  assert.deepEqual(Object.keys(body.migrations).sort(), ["applied", "missing", "pending"], "only counts are public");
+  assert.deepEqual(body.env, { ok: true }, "the public body exposes a boolean, not env names or reasons");
   assert.equal(r.headers.get("cache-control"), "no-store");
 });
 

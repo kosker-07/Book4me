@@ -321,7 +321,7 @@ test("D3 security headers and readiness endpoint", { skip }, async () => {
   assert.equal(body.ok, true);
   assert.equal(body.database, "up");
   assert.equal(body.migrations.pending, 0);
-  assert.deepEqual(body.migrations.missing, []);
+  assert.equal(body.migrations.missing, 0);
   assert.equal(body.env.ok, true);
   assert.equal(r.headers.get("x-content-type-options"), "nosniff");
   assert.equal(r.headers.get("x-frame-options"), "DENY");
