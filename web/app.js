@@ -3484,6 +3484,27 @@ async function currencies() {
     ),
   );
 }
+// Every table.list gets a real thead and per-cell data-labels, so the stacked layout (<=640px, `table.list.stacked`)
+// keeps its column names on every list screen (bookings, finance, agencies, ...), not only on some of them.
+function labelStackedTables() {
+  for (const table of document.querySelectorAll("#view table.list")) {
+    let head = table.tHead?.rows[0] ?? [...table.rows].find((row) => row.querySelector("th") && !row.querySelector("td"));
+    if (!head) continue;
+    if (!table.tHead) table.createTHead().append(head);
+    const names = [...head.cells].map((cell) => cell.textContent.trim());
+    for (const row of table.rows) {
+      if (row.parentElement.tagName === "THEAD") continue;
+      [...row.cells].forEach((cell, index) => {
+        const name = names[index] ?? "";
+        if (cell.dataset.label !== name) cell.dataset.label = name;
+        cell.classList.toggle("no-label", !name);
+      });
+    }
+    table.classList.add("stacked");
+  }
+}
+const stackedHost = document.getElementById("view");
+if (stackedHost) new MutationObserver(() => requestAnimationFrame(labelStackedTables)).observe(stackedHost, { childList: true, subtree: true });
 // List pages (#721): real thead/tbody grid, compact row buttons, status chips.
 const hasPermission = (name) => Array.isArray(session.user?.permissions) && session.user.permissions.includes(name);
 const rowBtn = (label, fn, kind = "") =>

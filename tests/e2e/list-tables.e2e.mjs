@@ -88,6 +88,36 @@ try {
       await page.close();
     }
   }
+  // #778 review: the stacked 390px layout must keep column names on EVERY list table, not only agencies/users.
+  for (const language of ["en", "tr"]) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: language });
+    const profile = { id: "op", userId: "op", role: "system_admin", agencyId: null, language };
+    await page.route("**/api/**", route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
+      if (pathname === "/api/me") return route.fulfill({ json: profile });
+      if (/\/bookings$/.test(pathname)) return route.fulfill({ json: { items: [
+        { id: "b1", booking_no: "BK-1001", hotel_name: "Atlas Hotel", check_in: "2026-12-10", status: "approved", total: "540.00", currency: "EUR" },
+        { id: "b2", booking_no: "BK-1002", hotel_name: "Bosphorus Suites", check_in: "2026-12-12", status: "pending", total: "320.00", currency: "EUR" },
+      ] } });
+      return route.fulfill({ json: { items: [] } });
+    });
+    await page.goto("http://127.0.0.1:" + server.address().port + "/?page=bookings");
+    const table = page.locator("table.list").first();
+    await expect(table).toBeVisible();
+    await expect(table).toHaveClass(/stacked/);
+    const headers = await table.locator("thead th").allInnerTexts();
+    expect(headers.filter(Boolean).length, "booking table has named columns").toBeGreaterThanOrEqual(5);
+    const row = table.locator("tr", { has: page.locator("td") }).first(); // some lists put rows directly under the table
+    const labels = await row.locator("td").evaluateAll(cells => cells.map(c => c.dataset.label ?? null));
+    expect(labels.slice(0, 5), "every data cell carries its column name at 390px").toEqual(headers.slice(0, 5));
+    await expect(row.locator("td").first()).toHaveCSS("display", "flex");
+    expect(await table.locator("thead").evaluate(el => el.getBoundingClientRect().width), "header row is visually removed").toBeLessThanOrEqual(1);
+    const before = await row.locator("td").first().evaluate(el => getComputedStyle(el, "::before").content);
+    expect(before).toContain(headers[0]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no horizontal scroll").toBe(true);
+    await page.close();
+  }
   console.log("ok - #721 list tables: grid alignment, translated labels (en/tr/ar/ru), compact actions, permission-gated delete");
 } finally {
   await browser?.close();
