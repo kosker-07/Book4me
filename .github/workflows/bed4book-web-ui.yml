@@ -137,13 +137,6 @@ jobs:
         run: node tests/e2e/header-scroll-stability.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)
         run: node tests/e2e/mobile-audit.e2e.mjs
-      - name: Upload J23 screenshots and per-page report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: j23-mobile-audit
-          path: j23-screenshots/
-          if-no-files-found: warn
       - name: S1.16 Packages search browser checks (S1-160a..d)
         run: node tests/e2e/packages-search.e2e.mjs
       - name: Five-tab compact search browser checks (#243 desktop/mobile)
@@ -154,6 +147,15 @@ jobs:
         if: always() && github.event_name == 'pull_request'
         continue-on-error: true
         run: node tests/e2e/ui-shots.e2e.mjs
+      - name: Upload J23 screenshots and per-page report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: j23-mobile-audit
+          path: j23-screenshots/
+          if-no-files-found: warn
+          retention-days: 3
       - name: Upload UI screenshot sheet
         id: uishots
         if: always() && github.event_name == 'pull_request'
@@ -163,7 +165,7 @@ jobs:
           name: ui-screenshots
           path: ui-shots/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
       - name: Link the screenshot sheet on the PR
         if: always() && github.event_name == 'pull_request' && steps.uishots.outputs.artifact-url != ''
         continue-on-error: true
@@ -184,8 +186,10 @@ jobs:
         run: cat server.log || true
       - name: Upload failure screenshots
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: e2e-screenshots
           path: e2e-*.png
           if-no-files-found: ignore
+          retention-days: 3
