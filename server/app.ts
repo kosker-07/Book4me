@@ -12,6 +12,7 @@ import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
+import { searchState } from "./search-state";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
@@ -567,7 +568,11 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       minSellPrice: priceRange.min, maxSellPrice: priceRange.max, sellCurrency: priceRange.currency,
       durationMs: Math.round(performance.now() - logStartedAt), errorCode: null
     });
-    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });
+    res.json({
+      results: [...results, ...supplierResults],
+      pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },
+      ...searchState({ ownCount: filteredWinners.length, supplierAsked, supplier: supplier ? { offers: supplier.offers.length, skipped: supplier.skipped } : null })
+    });
   } catch (error) {
     recordQueryLog({
       id: logId, actorKind: logActorKind, agencyId: logAgencyId,
