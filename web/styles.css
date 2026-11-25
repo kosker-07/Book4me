@@ -535,7 +535,7 @@ body.department-session .b4b-nav-link{display:none}
 #searchResults .filters-bar label{flex:0 1 170px;min-width:120px;margin:0;gap:var(--space-1);font-size:var(--text-6);color:var(--muted)}
 #searchResults .filters-bar label>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #searchResults .filters-bar input,#searchResults .filters-bar select{min-height:36px;padding:0 var(--space-3);border-radius:var(--radius-3);font-size:var(--text-5)}
-@media(max-width:650px){#searchResults .filters-bar .count{flex:1 0 100%}#searchResults .filters-bar label{flex:1 1 calc(50% - var(--space-3))}}
+@media(max-width:650px){#searchResults .filters-bar input,#searchResults .filters-bar select{min-height:44px}#searchResults .filters-bar .count{flex:1 0 100%}#searchResults .filters-bar label{flex:1 1 calc(50% - var(--space-3))}}
 /* result card: name, stars, place, room, chips, one meta line on the left; price and actions on the right */
 #searchResults .offer{grid-template-columns:minmax(0,1fr) auto;gap:var(--space-4);align-items:start;padding:var(--space-4);margin-bottom:var(--space-3)}
 #searchResults .offer-main{display:grid;gap:var(--space-1);min-width:0}
@@ -546,7 +546,7 @@ body.department-session .b4b-nav-link{display:none}
 #searchResults .offer-loc{font-size:var(--text-4);color:var(--muted)}
 #searchResults .offer-room{font-size:var(--text-4);color:var(--body-text)}
 #searchResults .offer-chips{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:var(--space-1) 0}
-#searchResults .tag{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px var(--space-3);border:1px solid var(--line);border-radius:var(--radius-9);background:rgba(127,127,127,.12);color:var(--body-text);font-size:var(--text-6)}
+#searchResults .tag{max-width:100%;overflow-wrap:anywhere;padding:2px var(--space-3);border:1px solid var(--line);border-radius:var(--radius-4);background:rgba(127,127,127,.12);color:var(--body-text);font-size:var(--text-6)}
 #searchResults .offer-meta{font-size:var(--text-5);color:var(--muted)}
 #searchResults .offer-meta bdi{white-space:nowrap}
 #searchResults .offer-pay{font-size:var(--text-6);color:var(--muted)}

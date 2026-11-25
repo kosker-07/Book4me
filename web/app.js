@@ -2135,6 +2135,7 @@ function renderOffers(initial = "") {
   const bar = el("div", { cls: "filters-bar" });
   const count = el("div", { cls: "count" });
   count.setAttribute("role", "status");
+  count.setAttribute("aria-atomic", "true");
   bar.append(count);
   const location = field(
     t("hs.filter.location"),
@@ -2247,7 +2248,12 @@ function renderOffers(initial = "") {
     );
     count.textContent = tf("hs.count", { n: filtered.length });
     if (!filtered.length) {
-      list.append(node("div", t("hs.empty"), "card empty"));
+      list.append(
+        el("div", { cls: "card empty" }, [
+          node("div", t("hs.empty")),
+          node("p", t("hs.emptyHint"), "small"),
+        ]),
+      );
       return;
     }
     for (const o of filtered) {
