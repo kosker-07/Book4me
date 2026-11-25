@@ -1577,4 +1577,22 @@
   ]
  ]
 }
+ ,
+ {
+  "id": "M116",
+  "what": "Supplier score visibility: the operator-only check is bypassed",
+  "expect": [
+   "S1-188-11"
+  ],
+  "tests": [
+   "tests/server/crm-surveys.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/scores.ts",
+    "  if (kind === \"supplier\") throw httpError(403, \"OPERATOR_ONLY\");",
+    "  if (false && kind === \"supplier\") throw httpError(403, \"OPERATOR_ONLY\");"
+   ]
+  ]
+ }
 ]
