@@ -61,8 +61,10 @@ proves the behaviour where one exists, and says "no test" where none does.
 
 ### S01 — Contract and rate loading
 - **Role:** DMCA.
-- **Start data:** PILOT-DATA §5.4 — `Pilot Hotel Antalya 1/2/3`, two rooms each, `BB-FLEX` and
-  `HB-FLEX` on Standard, one active `hotel_contracts` row per hotel, 18 rate plans in total.
+- **Start data:** PILOT-DATA §5.4 — `Pilot Hotel Antalya 1`, `Pilot Hotel Bodrum 1`,
+  `Pilot Hotel Istanbul 1`, two rooms each (`Standard`, `Family`), `BB-FLEX` + `HB-FLEX` on
+  Standard and `BB-FLEX` on Family, one active `hotel_contracts` row per hotel
+  (`PC-<hotel>-2027`), 18 rate plans in total across the 6 hotels.
 - **Steps:**
   1. Log in as DMCA, open **My Products**, open `Pilot Hotel Antalya 1`. Confirm 2 rooms and 2-3
      rate plans, and that the contract `PC-Antalya-1-2027` is active with validity 2027-01-01..12-31.
@@ -130,7 +132,8 @@ proves the behaviour where one exists, and says "no test" where none does.
 
 ### S05 — Search with filters
 - **Role:** A1.
-- **Start data:** 6 published hotels (3 per DMC), markup 10%, static EUR prices, one SPO.
+- **Start data:** 18 publications (3 hotels x 3 sub-agencies per DMC), markup 10%, static EUR
+  prices, one SPO per DMC.
 - **Steps:**
   1. `POST /api/agency/searches` with `checkIn`, `checkOut`, `rooms`, `adults`, `children`,
      `childAges`, `nationalities[]` (one nationality per family member).
@@ -186,8 +189,9 @@ proves the behaviour where one exists, and says "no test" where none does.
 
 ### S08 — Cancellation
 - **Role:** A1, DMCA, BO.
-- **Start data:** A3 and L3 have cancelled bookings in the dataset; A1 has a `pending` booking and
-  an approved one.
+- **Start data:** PILOT-DATA §5.6 — A1 has an `approved`, a `pending` and a `cancelled` booking
+  (#1-#3); L3 has a cancelled booking with a penalty policy (#9) and a draft (#10); L2 has an
+  `awaiting_credit_approval` booking (#8).
 - **Steps:**
   1. As A1, request the cancellation quote (`GET /api/bookings/:id/cancel-quote`) for the pending
      booking. Note `freeUntilDays`, `penaltyType`, `deadline`, `fee`.
