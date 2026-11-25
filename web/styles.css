@@ -678,6 +678,21 @@ body.app-stage .sidebar{background:linear-gradient(160deg,rgba(255,255,255,.22),
   html[data-theme="light"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.94)}
 }
 @media(max-width:850px) and (prefers-color-scheme:light){html:not([data-theme]) body.app-stage .sidebar,html[data-theme="auto"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.94)}}
+/* ATLAS / agent window (#716): a rounded glass window under the header, icon + name as the title */
+.ai-window-title{display:flex;align-items:center;gap:var(--space-3);margin:0;font-size:var(--text-3);letter-spacing:.04em}
+.ai-window-mark{width:32px;height:32px;border-radius:9px;flex:0 0 auto;box-shadow:0 0 0 1px var(--glass-edge,rgba(255,255,255,.2)),0 0 14px rgba(227,6,19,.35)}
+.ai-chat-drawer.ai-chat-floating{z-index:5;inset:calc(var(--header-h,92px) + 12px) 16px auto auto;width:min(400px,calc(100vw - 32px));height:auto;max-height:calc(100dvh - var(--header-h,92px) - 28px);border-radius:var(--radius-5,20px);border:1px solid var(--glass-edge,rgba(255,255,255,.22));background:linear-gradient(160deg,rgba(255,255,255,.2),rgba(255,255,255,.05) 45%),rgba(24,9,12,.82);box-shadow:0 24px 60px rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.18)}
+.ai-chat-drawer.ai-chat-floating{color-scheme:dark;--body-text:#fff;--muted:#f0edf2;--field-bg:#171820;--field-text:#fff;--field-border:#a1a1ab;--focus:#ff8b95;--card:#17191f;color:#fff}
+.ai-chat-drawer.ai-chat-floating .ghost{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.22);box-shadow:none}
+.ai-chat-drawer.ai-chat-floating .ghost:hover{background:rgba(255,255,255,.2)}
+.ai-chat-drawer.ai-chat-floating textarea{background:var(--field-bg);color:var(--field-text);border:1px solid var(--field-border);border-radius:var(--radius-3)}
+.ai-chat-drawer.ai-chat-floating button[type=submit]{background:linear-gradient(180deg,#f01a2a,#c20512);color:#fff;border:0;border-radius:var(--radius-3);padding:8px 18px;font-weight:650;margin-top:var(--space-2)}
+.ai-chat-drawer.ai-chat-floating.expanded{width:min(680px,calc(100vw - 32px))}
+.ai-chat-drawer.ai-chat-floating :is(header,.card){background:transparent;padding:var(--space-3)}
+.ai-chat-drawer.ai-chat-floating header{border-bottom:1px solid rgba(255,255,255,.12);border-radius:0}
+@media(max-width:850px){.ai-chat-drawer.ai-chat-floating{inset:calc(var(--header-h,76px) + 8px) 8px auto 8px;width:auto}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.ai-chat-drawer.ai-chat-floating{background:#1b0d11}}
+@media(prefers-reduced-transparency:reduce){.ai-chat-drawer.ai-chat-floating{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}}
 /* product tabs on the search screen keep the glass look without blur (small controls) */
 body.hs-page .product-tabs [role="tab"]:not([aria-selected="true"]){background:var(--menu-fill);border:1px solid var(--menu-edge);box-shadow:var(--menu-shadow)}
 body.hs-page .product-tabs [role="tab"][aria-selected="true"]{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px rgba(0,0,0,.25),0 8px 18px rgba(227,6,19,.35)}
