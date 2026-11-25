@@ -8,8 +8,9 @@ import {
   resetSession,
   errText,
 } from "./service.js";
-import { t, setLanguage, getLanguage } from "./i18n.js";
+import { t, setLanguage, getLanguage, hydrateLanguage } from "./i18n.js";
 import { contractImport } from "./contract-import.js";
+import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations, labelled, input } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
@@ -426,6 +427,12 @@ const screenAgents = new Map([
   ["contract-detail", "GUARD"], ["dmc-approvals", "GUARD"],
 ]);
 atlasTrigger.innerHTML = agentIcon(atlas, undefined, "header-atlas-frame");
+document.body.append(atlasTrigger);
+const atlasBadge = document.createElement("span");
+atlasBadge.className = "atlas-pending-badge";
+atlasBadge.hidden = true;
+atlasBadge.setAttribute("aria-hidden", "true");
+atlasTrigger.append(atlasBadge);
 let atlasDrawer;
 let departmentDrawer;
 let capabilityCheck = 0;
@@ -444,7 +451,8 @@ function departmentAgent(screenId) {
 function renderAgentTriggers() {
   const showAtlas = session.user?.role === "system_admin" && enabledAgents.has(atlas.id);
   setAgentVisible(atlasTrigger, showAtlas);
-  if (!showAtlas) atlasDrawer?.close();
+  if (!showAtlas) atlasDrawer?.close({ preserve: true });
+  else if (!atlasTrigger.classList.contains("ai-chat-open")) openAtlas(true);
 
   const agent = departmentAgent($("pageTitle").dataset.screenId);
   const visible = Boolean(agent && enabledAgents.has(agent.id));
@@ -466,6 +474,17 @@ async function refreshAgentCapabilities() {
     ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)
     : []);
   renderAgentTriggers();
+  atlasBadge.hidden = true;
+  atlasTrigger.setAttribute("aria-label", "4ATLAS");
+  if (user?.role !== "system_admin" || !enabledAgents.has(atlas.id)) return;
+  const approvals = await api("/api/ai/approvals?state=pending").catch(() => null);
+  if (check !== capabilityCheck || session.user !== user) return;
+  const pending = approvals?.items ?? [];
+  atlasBadge.hidden = pending.length === 0;
+  atlasBadge.textContent = pending.length > 99 ? "99+" : String(pending.length);
+  const critical = pending.some(item => item.risk === "high");
+  atlasBadge.classList.toggle("critical", critical);
+  if (pending.length) atlasTrigger.setAttribute("aria-label", `4ATLAS · ${t("ai.pending")} · ${pending.length}`);
 }
 
 function assistantContext() {
@@ -478,14 +497,19 @@ function assistantContext() {
   return context;
 }
 
-atlasTrigger.addEventListener("click", () => {
-  const context = assistantContext();
-  if (atlasTrigger.hidden || !context) return;
+function openAtlas(restore = false) {
+  if (atlasTrigger.hidden || !assistantContext()) return;
+  const user = session.user;
+  const storageKey = user?.id ? "bed4book.atlas." + JSON.stringify([user.agencyId, user.id]) : undefined;
   atlasDrawer ??= createAgentDrawer({
-    parent: document.body, id: "header-atlas-drawer", api, message, errText,
+    parent: document.body, id: "header-atlas-drawer", api, message, errText, floating: true,
   });
-  atlasDrawer.open(atlas, atlasTrigger, { context, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts"] });
-});
+  atlasDrawer.open(atlas, atlasTrigger, {
+    context: assistantContext, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts"], storageKey, restore,
+  });
+}
+atlasTrigger.setAttribute("aria-expanded", "false");
+atlasTrigger.addEventListener("click", () => openAtlas());
 
 departmentTrigger.addEventListener("click", () => {
   const context = assistantContext();
@@ -498,33 +522,40 @@ departmentTrigger.addEventListener("click", () => {
   departmentDrawer.open(agent, departmentTrigger, { context, prompts: ["ai.prompt." + agent.name] });
 });
 
+let dmcContractLanding = false;
+const isDmcContractGate = (error) =>
+  error.status === 403 && ["DMC_PANEL_CLOSED", "DMC_CONTRACT_OUT_OF_TERM"].includes(error.code);
+
 async function showAuthenticatedApp() {
   dmcModules = {};
+  dmcContractLanding = false;
   canLoadProducts = false;
-  if (isAgency()) {
-    try {
-      const profile = await api("/api/me");
-      canLoadProducts = profile.canLoadProducts === true;
-    } catch (error) {
-      if (error.status === 401) {
-        fail(error);
-        return;
-      }
+  hydrateLanguage();
+  try {
+    const profile = await api("/api/me");
+    hydrateLanguage(profile.language);
+    canLoadProducts = isAgency() && profile.canLoadProducts === true;
+  } catch (error) {
+    if (error.status === 401) {
+      fail(error);
+      return;
     }
   }
   if (isDmc()) {
     try {
+      await api("/api/me");
       const permissions = await api("/api/dmc/permissions");
       dmcModules = permissions.modules || {};
     } catch (error) {
-      if (error.status === 401) {
+      if (isDmcContractGate(error)) dmcContractLanding = true;
+      else if (error.status === 401) {
         fail(error);
         return;
       }
     }
   }
   setAuth(true);
-  void refreshAgentCapabilities();
+  if (!dmcContractLanding) void refreshAgentCapabilities();
   return openLocation();
 }
 function setAuth(ok) {
@@ -532,15 +563,17 @@ function setAuth(ok) {
   show("login", !ok);
   show("app", ok);
   show("logout", ok);
-  show("headerNav", ok);
-  $("menuToggle").classList.toggle("hidden", !ok);
+  show("headerNav", ok && !dmcContractLanding);
+  $("menuToggle").classList.toggle("hidden", !ok || dmcContractLanding);
   $("userBadge").textContent = ok
     ? roleNames[session.user.role] || session.user.role
     : "";
-  if (ok) nav();
+  if (ok && !dmcContractLanding) nav();
   else {
     capabilityCheck++;
     enabledAgents.clear();
+    atlasBadge.hidden = true;
+    atlasTrigger.setAttribute("aria-label", "4ATLAS");
     renderAgentTriggers();
   }
 }
@@ -606,6 +639,14 @@ const detailRoutes = new Map([
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
 function openLocation() {
+  if (dmcContractLanding) {
+    const title = $("pageTitle");
+    title.textContent = "";
+    delete title.dataset.screenId;
+    delete title.dataset.recordId;
+    clear();
+    return renderDmcContractSign({ view: view(), api, el, fail });
+  }
   const params = new URLSearchParams(location.search);
   const requested = params.get("page");
   const detail = detailRoutes.get(requested);
@@ -835,6 +876,12 @@ $("loginForm").onsubmit = async (e) => {
     form.reset();
     await showAuthenticatedApp();
   } catch (err) {
+    // Sign-in verifies the user via /api/me, which is itself gated during onboarding.
+    if (isDmcContractGate(err) && await restoreSession() && isDmc()) {
+      form.reset();
+      await showAuthenticatedApp();
+      return;
+    }
     message(errText(err));
   }
 };
