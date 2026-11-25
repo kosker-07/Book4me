@@ -63,7 +63,8 @@ let db: Pool, server: Server, base: string;
 let issueSession: (payload: any, secret: string) => string;
 let setHotelbedsClientForTests: SetClient;
 let HotelbedsError: any;
-let verifyQuote: (token: unknown, secret: string) => any;
+let verifyQuote: (token: unknown, keys: any) => any;
+let configuredQuoteKeys: () => any;
 
 let operator: string, subUser: string, otherSubUser: string, office: string;
 let agency: string, otherAgency: string, subAgency: string, hotel: string, plan: string;
@@ -150,7 +151,7 @@ before(async () => {
   ({ issueSession } = await import("../../server/security") as any);
   ({ setHotelbedsClientForTests } = await import("../../server/suppliers/hotelbeds/smoke-routes"));
   ({ HotelbedsError } = await import("../../server/suppliers/hotelbeds/client"));
-  ({ verifyQuote } = await import("../../server/quotes") as any);
+  ({ verifyQuote, configuredQuoteKeys } = await import("../../server/quotes") as any);
   const { default: app } = await import("../../server/app");
   server = app.listen(0);
   base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
@@ -425,7 +426,8 @@ test("S4-016-13 the signed quote keeps the rateKey byte-identical (S4-027), incl
   const offer = supplierOffers(r.body)[0];
   assert.ok(offer?.quoteId, JSON.stringify(r.body.results));
 
-  const checked = verifyQuote(offer.quoteId, process.env.SESSION_SECRET!);
+  // S4.9: supplier quotes are sealed with the quote keyring, not the raw session secret.
+  const checked = verifyQuote(offer.quoteId, configuredQuoteKeys());
   assert.equal(checked.ok, true, JSON.stringify(checked));
   assert.equal(checked.quote.rateKey, rateKey, "the rateKey is stored verbatim, never re-encoded");
   assert.equal(checked.quote.source, "supplier");
@@ -459,7 +461,7 @@ test("S4-016-21 an NRF rate with a cancellation policy is never offered; a NOR r
   assert.equal(r.status, 200, r.raw);
   const offers = supplierOffers(r.body);
   assert.equal(offers.length, 1, JSON.stringify(r.body.results));
-  const checked = verifyQuote(offers[0].quoteId, process.env.SESSION_SECRET!);
+  const checked = verifyQuote(offers[0].quoteId, configuredQuoteKeys());
   assert.equal(checked.quote.rateKey, "NOR-KEY", "the NRF rate is refused even though it carries a policy");
 });
 

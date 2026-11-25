@@ -11,7 +11,7 @@ import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySel
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
-import { quoteKeys, signQuote, verifyQuote } from "./quotes";
+import { configuredQuoteKeys, signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
@@ -53,10 +53,6 @@ import { supportRouter, trackSupportRequest } from "./support-mode";
 import { INTERVENTION_ACTIONS, INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
 registerPlatformApprovalHandlers();
-// Quote signing keys: QUOTE_SIGNING_KEYS/QUOTE_SIGNING_KID, or SESSION_SECRET when unset. Built once so a
-// misconfiguration fails at first use, not on every request.
-let quoteKeyring: ReturnType<typeof quoteKeys> | undefined;
-const configuredQuoteKeys = () => (quoteKeyring ??= quoteKeys(process.env));
 const app = express();
 app.disable("x-powered-by");
 // Reverse-proxy trust is explicit (B4B-02): by default X-Forwarded-For is ignored and req.ip is the TCP peer.
@@ -383,7 +379,7 @@ function supplierOfferJson(offer: SupplierOfferView, ctx: { agencyId: string | n
         ? offer.cancellationPolicy as unknown[]
         : ((offer.cancellationPolicy as any)?.cancelPolicy ?? []) as unknown[]
     ) : []
-  }, sessionSecret());
+  }, configuredQuoteKeys());
   return {
     source: "supplier" as const,
     quoteId,

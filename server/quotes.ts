@@ -109,6 +109,15 @@ const seal = (payload: QuotePayload, key: Buffer, kid: string | null): string =>
 };
 
 /**
+ * The process-wide keyring from QUOTE_SIGNING_KEYS/QUOTE_SIGNING_KID, or SESSION_SECRET when unset.
+ * Built once so a misconfiguration fails at first use, not on every request.
+ */
+let configured: QuoteKeyring | undefined;
+export function configuredQuoteKeys(): QuoteKeyring {
+  return (configured ??= quoteKeys(process.env));
+}
+
+/**
  * Signs a quote. Pass a string secret for the legacy q3 format, or a keyring for q4 tokens that name
  * their key id. `supplierValidUntil` (unix seconds) shortens the TTL; it never extends past QUOTE_TTL_SECONDS.
  */
