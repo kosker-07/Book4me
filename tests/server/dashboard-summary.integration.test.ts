@@ -276,6 +276,29 @@ test("DASH9 credit exposure uses the frozen payment amount and rate, like the bo
   assert.equal(r.body.credit.availableEur, "30.00");
 });
 
+test("DASH10 the missing-guest and supplier drill-downs hide cancelled and rejected rows", { skip }, async () => {
+  const w = await seed();
+  const plan = await alphaPlan();
+  // extraBooking leaves both guest names empty, so these two would show up in the missing-guest list.
+  await extraBooking({ no: "DASH-CXL", agency: w.subA, plan, total: "999.00", currency: "EUR", status: "cancelled" });
+  await extraBooking({ no: "DASH-REJ", agency: w.subA, plan, total: "888.00", currency: "EUR", status: "rejected" });
+
+  const r = await summary(w.tokens.admin!);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const item = (code: string) => r.body.work.items.find((x: any) => x.code === code);
+  const counted = "status=draft,pending,approved,awaiting_credit_approval";
+  assert.ok(item("missing_guest").filter.includes(counted), "missing guest link carries the statuses its count uses");
+  assert.ok(item("supplier_unknown").filter.includes(counted), "supplier unknown link carries the statuses its count uses");
+
+  for (const code of ["missing_guest", "supplier_unknown"]) {
+    const list = await request("GET", item(code).filter, w.tokens.admin!);
+    assert.equal(list.status, 200, `${code}: ${JSON.stringify(list.body)}`);
+    assert.equal(list.body.items.length, item(code).count, `${code} link shows exactly the counted rows`);
+    const nos = list.body.items.map((x: any) => x.booking_no);
+    assert.ok(!nos.includes("DASH-CXL") && !nos.includes("DASH-REJ"), `${code} list hides cancelled and rejected`);
+  }
+});
+
 test("DASH6 period guards: bad or missing dates are 400, no session is 401", { skip }, async () => {
   const w = await seed();
   for (const q of ["", `?from=${TODAY}`, `?to=${day(7)}`, `?from=2027-02-30&to=${day(7)}`, `?from=${day(7)}&to=${TODAY}`]) {

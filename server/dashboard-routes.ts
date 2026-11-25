@@ -16,6 +16,9 @@ export const dashboardRouter = Router();
 
 const ROLES = ["system_admin", "back_office", "master_agency", "sub_agency"];
 const OPEN_STATUSES = ["pending", "approved", "awaiting_credit_approval"];
+/** Every booking status except cancelled and rejected: the set the work counts and their drill-downs use. */
+const COUNTED_STATUSES = ["draft", ...OPEN_STATUSES];
+const COUNTED_STATUS_QUERY = `status=${COUNTED_STATUSES.join(",")}`;
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const shift = (days: number) => iso(new Date(Date.now() + days * 86400000));
@@ -59,8 +62,8 @@ async function workAndArrivals(req: AuthedRequest, today: string) {
        count(DISTINCT b.id) FILTER (WHERE b.check_in BETWEEN $2::date + 2 AND $2::date + 7)::int AS arrivals_next7
      FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
      LEFT JOIN supplier_bookings sb ON sb.booking_id = b.id
-     WHERE b.status NOT IN ('cancelled', 'rejected') AND (${s.sql})`,
-    [OPEN_STATUSES, today, ...s.params])).rows[0];
+     WHERE b.status = ANY($${3 + s.params.length}::text[]) AND (${s.sql})`,
+    [OPEN_STATUSES, today, ...s.params, COUNTED_STATUSES])).rows[0];
   // Each count opens the list it counted. A sub-agency cannot read /api/reports/sales, so it gets no link
   // rather than a dead one. `pending_approval` and `credit_approval` have no date bound, like their counts.
   const drill = (query: string) => req.auth!.role === "sub_agency" ? null : `/api/reports/sales?${query}`;
@@ -69,8 +72,8 @@ async function workAndArrivals(req: AuthedRequest, today: string) {
     { code: "credit_approval", count: r.credit_approval, filter: drill("status=awaiting_credit_approval") },
     { code: "payment_due_soon", count: r.payment_due_soon,
       filter: drill(`from=${today}&to=${shift(2)}&status=${OPEN_STATUSES.join(",")}`) },
-    { code: "missing_guest", count: r.missing_guest, filter: drill("missingGuest=1") },
-    { code: "supplier_unknown", count: r.supplier_unknown, filter: drill("supplierState=SUPPLIER_UNKNOWN") },
+    { code: "missing_guest", count: r.missing_guest, filter: drill(`missingGuest=1&${COUNTED_STATUS_QUERY}`) },
+    { code: "supplier_unknown", count: r.supplier_unknown, filter: drill(`supplierState=SUPPLIER_UNKNOWN&${COUNTED_STATUS_QUERY}`) },
   ];
   return { work, arrivals: { today: r.arrivals_today, tomorrow: r.arrivals_tomorrow, next7Days: r.arrivals_next7 } };
 }
