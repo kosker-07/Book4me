@@ -2,6 +2,39 @@ import { api } from "./service.js";
 import { t } from "./i18n.js";
 import { bookingDetail } from "./app.js";
 
+/* Floating panels (global search, bell, user menu): fixed to the viewport and anchored under their button, so no ancestor
+   overflow or stacking context can clip or cover them; mirrored in RTL; clamped to the viewport on every width. */
+function placePanel(button, panel) {
+  if (!button || !panel || panel.hidden || panel.classList.contains("hidden")) return;
+  const margin = 8;
+  panel.style.right = "auto";
+  panel.style.left = "0px";
+  panel.style.top = "0px";
+  const base = panel.getBoundingClientRect(); // offset of the containing block, if any
+  const rtl = getComputedStyle(document.documentElement).direction === "rtl";
+  const rect = button.getBoundingClientRect();
+  const width = Math.min(panel.offsetWidth || 320, window.innerWidth - margin * 2);
+  let left = rtl ? rect.left : rect.right - width;
+  left = Math.max(margin, Math.min(left, window.innerWidth - margin - width));
+  const top = Math.min(rect.bottom + margin, window.innerHeight - margin - 48);
+  panel.style.left = left - base.left + "px";
+  panel.style.top = top - base.top + "px";
+  panel.style.maxHeight = Math.max(160, window.innerHeight - top - margin) + "px";
+  panel.style.overflowY = "auto";
+}
+const openPanels = new Set();
+function trackPanel(button, panel, open) {
+  if (open) openPanels.add([button, panel]);
+  else for (const pair of [...openPanels]) if (pair[1] === panel) openPanels.delete(pair);
+  if (open) {
+    placePanel(button, panel);
+    document.dispatchEvent(new CustomEvent("b4b:panel-open", { detail: panel.id }));
+  }
+}
+const replaceOpenPanels = () => { for (const [button, panel] of openPanels) placePanel(button, panel); };
+window.addEventListener("resize", replaceOpenPanels);
+window.addEventListener("scroll", replaceOpenPanels, { passive: true });
+
 /* Header behaviour for /app. External file: /app CSP is script-src 'self'.
    Do not rewrite web/assets/header-unified.svg — the CSS background already
    references the restored corporate file (S1-160c). */
@@ -194,6 +227,7 @@ import { bookingDetail } from "./app.js";
     panel.classList.toggle("hidden", !open);
     panel.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
+    trackPanel(button, panel, open);
     if (panel === searchBox && !open) {
       resetSearch();
       searchInput.value = "";
@@ -282,6 +316,26 @@ import { bookingDetail } from "./app.js";
     setOpen(searchBtn, searchBox, false);
     setOpen(bellBtn, bellPanel, false);
   });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const searchOpen = searchBox && !searchBox.hidden;
+    const bellOpen = bellPanel && !bellPanel.hidden;
+    if (!searchOpen && !bellOpen) return;
+    event.preventDefault();
+    setOpen(searchBtn, searchBox, false);
+    setOpen(bellBtn, bellPanel, false);
+    (searchOpen ? searchBtn : bellBtn)?.focus();
+  });
+  document.addEventListener("click", (event) => {
+    if (!searchBox?.hidden && !searchBox.contains(event.target) && !searchBtn?.contains(event.target))
+      setOpen(searchBtn, searchBox, false);
+    if (!bellPanel?.hidden && !bellPanel.contains(event.target) && !bellBtn?.contains(event.target))
+      setOpen(bellBtn, bellPanel, false);
+  });
+  document.addEventListener("b4b:panel-open", (event) => {
+    if (event.detail !== "globalSearchBox") setOpen(searchBtn, searchBox, false);
+    if (event.detail !== "bellPanel") setOpen(bellBtn, bellPanel, false);
+  });
 })();
 
 (() => {
@@ -292,7 +346,11 @@ import { bookingDetail } from "./app.js";
   function setOpen(open) {
     panel.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
+    trackPanel(toggle, panel, open);
   }
+  document.addEventListener("b4b:panel-open", (event) => {
+    if (event.detail !== "userMenuPanel" && !panel.hidden) setOpen(false);
+  });
 
   toggle.addEventListener("click", () => setOpen(panel.hidden));
   menu.addEventListener("keydown", (event) => {

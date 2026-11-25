@@ -17,10 +17,11 @@ const scenarios = [
   {
     name: "S1-010 operator departments",
     role: "system_admin",
+    // #716: items that only say "Yakında" (Operations, Flight, HR) are hidden, and "Commercial" held only a second copy of
+    // "Agencies and users" (it stays under Management), so neither is a visible top-level entry any more.
     expected: [
       "Dashboard", "Management", "Reservations", "Product & Contracts",
-      "Distribution & Pricing", "Finance", "Commercial", "Operations",
-      "Flight", "Integrations", "Reports", "HR",
+      "Distribution & Pricing", "Finance", "Integrations", "Reports",
     ],
   },
   {
@@ -28,7 +29,7 @@ const scenarios = [
     role: "master_agency",
     modules: dmcModules,
     expected: [
-      "Dashboard", "My Products", "Reservations", "Operations", "Finance",
+      "Dashboard", "My Products", "Reservations", "Finance",
       "My Sub-agencies", "Management", "Reports",
     ],
   },
@@ -37,7 +38,7 @@ const scenarios = [
     role: "master_agency",
     modules: { ...dmcModules, finance: false, transfer: false },
     expected: [
-      "Dashboard", "My Products", "Reservations", "Operations",
+      "Dashboard", "My Products", "Reservations",
       "My Sub-agencies", "Management", "Reports",
     ],
   },
@@ -100,9 +101,10 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
       }
 
-      if (modules && !modules.transfer) {
+      if (modules) {
+        // placeholders ("Yakında") are never rendered
         assert.equal(await page.getByTestId("nav-soon-transfer").count(), 0);
-        assert.equal(await page.getByTestId("nav-soon-tour").count(), 1);
+        assert.equal(await page.getByTestId("nav-soon-tour").count(), 0);
       }
 
       if (modules?.finance) {

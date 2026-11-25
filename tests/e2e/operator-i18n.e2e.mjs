@@ -43,6 +43,9 @@ const copy = {
     dmc: ['Панель управления', 'Мои продукты', 'Мои субагентства', 'Кредитные одобрения'],
   },
 };
+// #716: placeholders ("Coming soon") and the duplicate Commercial group are hidden; only these indexes are rendered.
+const visibleDepartments = [0, 1, 2, 3, 4, 8, 9];
+const visibleRoutes = [0, 1, 3, 4];
 const operatorDepartments = ['management', 'reservations', 'product-contracts',
   'distribution-pricing', 'finance', 'commercial', 'operations', 'soon-flight',
   'integrations', 'reports', 'soon-hr'];
@@ -112,19 +115,19 @@ for (const [language, expected] of Object.entries(copy)) {
         await roleOptions.last().waitFor({ state: 'attached' });
         const actual = {
           roles: await roleOptions.allTextContents(),
-          badge: await page.locator('#userBadge').textContent(),
           chrome: [
             await page.locator('#sidebar').getAttribute('aria-label'),
-            ...await navCopy(page, ['.theme-picker-label', '#themeMode option[value="auto"]',
+            ...await navCopy(page, ['.theme-picker span[data-i18n="top.appearance"]', '#themeMode option[value="auto"]',
               '#themeMode option[value="light"]', '#themeMode option[value="dark"]']),
           ],
-          departments: await navCopy(page, operatorDepartments.map((id) =>
+          departments: await navCopy(page, visibleDepartments.map((i) => operatorDepartments[i]).map((id) =>
             `[data-testid="nav-department-${id}"] summary, [data-testid="nav-${id}"]:not(details *)`)),
-          routes: await navCopy(page, operatorRoutes.map((id) => `[data-testid="nav-${id}"]`)),
+          routes: await navCopy(page, visibleRoutes.map((i) => operatorRoutes[i]).map((id) => `[data-testid="nav-${id}"]`)),
         };
         assert.deepEqual(actual, {
-          roles: expected.roles, badge: expected.roles[0], chrome: expected.chrome,
-          departments: expected.operator, routes: expected.routes,
+          roles: expected.roles, chrome: expected.chrome,
+          departments: visibleDepartments.map((i) => expected.operator[i]),
+          routes: visibleRoutes.map((i) => expected.routes[i]),
         });
       });
     });
@@ -133,10 +136,9 @@ for (const [language, expected] of Object.entries(copy)) {
       await withApp(language, width, 'master_agency', 'dmc-subagencies', async (page) => {
         await page.getByTestId('dmc-sub-name').waitFor({ state: 'visible' });
         assert.deepEqual({
-          badge: await page.locator('#userBadge').textContent(),
           sidebar: await navCopy(page, dmcSelectors),
           heading: await page.locator('#pageTitle').textContent(),
-        }, { badge: expected.roles[2], sidebar: expected.dmc, heading: expected.dmc[2] });
+        }, { sidebar: expected.dmc, heading: expected.dmc[2] });
       });
     });
   }

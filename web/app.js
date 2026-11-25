@@ -140,7 +140,6 @@ const operatorDepartments = [
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution", "markets"]],
   ["finance", "Finance", ["finance", "currencies"]],
-  ["commercial", "Commercial", ["agencies"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["soon-flight", "Flight"],
   ["integrations", "Integrations"],
@@ -568,6 +567,7 @@ async function showAuthenticatedApp() {
   return openLocation();
 }
 function setAuth(ok) {
+  document.body.classList.toggle("app-stage", !!ok && !dmcContractLanding);
   applyTranslations();
   document.body.classList.toggle("department-session", !!ok && departments().length > 0);
   show("login", !ok);
@@ -636,15 +636,19 @@ function adminNav() {
     );
   return [...navAdmin.slice(0, 7), ...extra, ...navAdmin.slice(7)];
 }
+// Items that only say "Yakında" do nothing: they are not shown (owner report 25 Nov). Groups left empty disappear with them.
+const placeholder = (items, id) => /Yakında/.test(items.get(id) ?? "");
 function navigation() {
-  const items = new Map(isAgency() ? navAgency : adminNav());
+  const all = new Map(isAgency() ? navAgency : adminNav());
+  const items = new Map([...all].filter(([id]) => !placeholder(all, id)));
   const groups = departments()
-    .filter(([id]) => id !== "integrations" || items.has(id))
+    .filter(([id, , routes]) => !placeholder(all, id) && (routes || items.has(id)))
     .map(([id, label, routes]) => [
       id,
       label,
       routes?.filter((route) => items.has(route)),
-    ]);
+    ])
+    .filter(([, , routes]) => !routes || routes.length > 0);
   return { items, groups };
 }
 const detailRoutes = new Map([
@@ -680,8 +684,44 @@ function navLabel(id, fallback) {
   const label = t(key);
   return label === key ? fallback : label;
 }
+const NAV_ICONS = {
+  dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  bookings: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  hotels: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 11h4a1 1 0 0 1 1 1v9M2 21h20M8 8h3M8 12h3M8 16h3"/>',
+  "contract-import": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-6m-3 3 3-3 3 3"/>',
+  markets: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  agencies: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+  currencies: '<circle cx="12" cy="12" r="9"/><path d="M14.8 9a3.2 3.2 0 0 0-5.6 1c0 3 5.6 1.5 5.6 4.5a3.2 3.2 0 0 1-5.6 1M12 6.5v1.2m0 8.6v1.2"/>',
+  account: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
+  finance: '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/>',
+  reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  "platform-settings": '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  "query-log": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  integrations: '<path d="M9 7V3m6 4V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/>',
+  distribution: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6m-7.6 6 7.6 3.6"/>',
+  "ai-center": '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+  "dmc-subagencies": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+  "dmc-approvals": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  "my-products": '<path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>',
+  management: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  reservations: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  "product-contracts": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  "distribution-pricing": '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6m-7.6 6 7.6 3.6"/>',
+  operations: '<path d="M3 16V6a1 1 0 0 1 1-1h10v11M14 9h4l3 3v4h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>',
+};
+function navIcon(id) {
+  const holder = node("span", undefined, "nav-ico");
+  holder.setAttribute("aria-hidden", "true");
+  const key = id.replace(/^soon-/, "");
+  holder.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+    + (NAV_ICONS[id] ?? NAV_ICONS[key] ?? '<circle cx="12" cy="12" r="2.5"/>') + "</svg>";
+  return holder;
+}
 function navButton(id, label, testid = "nav-" + id) {
-  const button = btn(label, () => go(id), false, testid);
+  const button = btn("", () => go(id), false, testid);
+  button.replaceChildren(navIcon(id), node("span", label, "nav-label"));
+  button.title = label;
   button.classList.toggle("active", id === page);
   if (id === page) button.setAttribute("aria-current", "page");
   return button;
@@ -706,10 +746,13 @@ function nav() {
     }
     const testid = "nav-department-" + id;
     const group = el("details", { cls: "nav-department", testid });
-    const summary = node("summary", navLabel("department." + id, label));
+    const summary = node("summary");
+    const groupLabel = navLabel("department." + id, label);
+    summary.append(navIcon(id), node("span", groupLabel, "nav-label"));
+    summary.title = groupLabel;
     const active = routes.includes(page);
     summary.classList.toggle("active", active);
-    group.open = active || expanded.has(testid);
+    group.open = active || expanded.has(testid) || document.body.classList.contains("sidebar-rail");
     group.append(summary);
     for (const route of routes) {
       const testid = id === "commercial" ? "nav-commercial-" + route : undefined;
@@ -3741,3 +3784,22 @@ window.addEventListener("popstate", () => {
 restoreSession().then((ok) => {
   if (ok) return showAuthenticatedApp();
 });
+
+// Collapsible icon rail for the sidebar (desktop width). The choice is kept in this browser only.
+(() => {
+  const toggle = $("sidebarCollapse");
+  if (!toggle) return;
+  const apply = (rail) => {
+    document.body.classList.toggle("sidebar-rail", rail);
+    toggle.setAttribute("aria-pressed", String(rail));
+    if (rail) for (const group of document.querySelectorAll("#navItems details")) group.open = true;
+  };
+  let saved = false;
+  try { saved = localStorage.getItem("b4b-sidebar") === "rail"; } catch {}
+  apply(saved);
+  toggle.addEventListener("click", () => {
+    const rail = !document.body.classList.contains("sidebar-rail");
+    try { localStorage.setItem("b4b-sidebar", rail ? "rail" : "open"); } catch {}
+    apply(rail);
+  });
+})();
