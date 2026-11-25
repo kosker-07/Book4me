@@ -824,8 +824,12 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   }
   if (url.href !== location.href) history[historyMethod](null, "", url);
   page = id;
-  $("sidebar").classList.remove("open");
-  $("menuToggle").setAttribute("aria-expanded", "false");
+  // tapping a department row on a phone opens its group inside the drawer (the landing page renders behind it); any other
+  // navigation closes the drawer
+  if (!isDepartmentRoute(id)) {
+    $("sidebar").classList.remove("open");
+    $("menuToggle").setAttribute("aria-expanded", "false");
+  }
   nav();
   clear();
   const titleElement = $("pageTitle");
