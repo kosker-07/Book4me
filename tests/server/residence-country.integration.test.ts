@@ -2,6 +2,7 @@
 // pricing eligibility still follows the single-family nationality rule (docs/NATIONALITY_PRICING_TR.md).
 // Integration tests against real PostgreSQL with all migrations applied. DATABASE_URL must point to a
 // THROWAWAY database; without it the cases skip (CI makes skips a failure).
+// Search and booking both reject a bad code through server/validation.ts validateResidenceCountry().
 import { VALID_TERMS } from "./fixtures/rate-plan-terms";
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
