@@ -1,6 +1,6 @@
 // S1-191 / S1-192 / S1-193: the 4ATLAS panel opens on every screen with the open record's
 // context, never shows or acts on a record outside the user's permission, and never applies a
-// record change without an approval. Red by design until the tenant-facing ask path exists.
+// record change without an approval.
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
