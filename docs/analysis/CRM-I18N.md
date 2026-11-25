@@ -30,8 +30,8 @@ Consequences for #859:
 | Pipeline | CRM → satış hattı | S1.21, S1-182 | `server/crm/pipeline.ts`, `110_crm_pipeline.sql` |
 | Follow-up rules | CRM → otomatik takip | S1.21, S1-184 | `server/crm-routes.ts:32-93`, `server/crm/reminders.ts` |
 | Timeline | CRM → ilişki zaman çizelgesi | S1.21, S1-183 | no endpoint (PR #424) |
-| Satisfaction | CRM → memnuniyet | S1.21, S1-188 | PR #671 (`server/crm/scores.ts`), CONFLICTING |
-| **Cases** | **Reservations → Support**, not CRM | line 227, S1-185/S1-187 | PR #465, CONFLICTING |
+| Satisfaction | CRM → memnuniyet | S1.21, S1-188 | PR #671 (`server/crm/scores.ts`), MERGEABLE |
+| **Cases** | **Reservations → Support**, not CRM | line 227, S1-185/S1-187 | PR #465, CONFLICTING (PR #492 too) |
 
 Spec line 227 is explicit: "vakalar Reservations → Support altında". The task body asks for case strings under the CRM menu; keep the keys in the `crm.*` family (one family, per the task) but place the menu entry under Reservations → Support. Feeding a case screen into the CRM menu would contradict the spec.
 
