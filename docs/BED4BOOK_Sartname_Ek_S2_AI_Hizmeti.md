@@ -2,8 +2,8 @@
 
 **Durum:** BAĞLAYICI ŞARTNAME EKİ — Claude tarafından kabul edilmiştir; uygulama ancak bu ek birleştirildikten ve Phase 1 F1/F2 tamamlandıktan sonra başlar.  
 **Kaynak:** Issue #60, [CLAUDE][TECH LEAD] “OWNER DECISIONS — AI service, FINAL”, 15.11.2026 04:47 TRT (04:42 kararının yerine geçer).  
-**Kapsam:** A1–A4; mevcut dört ana şartnameyi değiştirmez. **R1 değişiklik listesine kayıt:** S2 — AI Hizmeti ve Model Router, docs/BED4BOOK_Sartname_Ek_S2_AI_Hizmeti.md (A1–A4; A5–A9 taslak), Phase 1 F1/F2 sonrası uygulama.  
-**Ek A5–A9 (TASLAK, 25.11.2026):** Ürün sahibinin 25 Kasım 2026 yönlendirmesiyle eklenmiştir; ürün sahibi onayı ve merge öncesinde bağlayıcı değildir ve uygulanmaz. Onaylandığında Genel ilke 5 ile A3'teki "bütün yazma işlemleri onay kuyruğundan geçer" kuralını A5'te tanımlanan **politika onayı** ile genişletir; başka hiçbir kuralı gevşetmez.  
+**Kapsam:** A1–A4; mevcut dört ana şartnameyi değiştirmez. **R1 değişiklik listesine kayıt:** S2 — AI Hizmeti ve Model Router, docs/BED4BOOK_Sartname_Ek_S2_AI_Hizmeti.md (A1–A9; A5–A9 uygulaması V1 canlıya çıktıktan sonra), Phase 1 F1/F2 sonrası uygulama.  
+**Ek A5–A9 (ONAYLANDI, 25.11.2026):** Ürün sahibinin 25 Kasım 2026 yönlendirmesiyle eklenmiş, aşağıdaki değerler ürün sahibince 25 Kasım 2026'da onaylanmıştır. Merge ile bağlayıcı olur; uygulama V1 canlıya çıktıktan sonra, yapım sırasına göre başlar. Genel ilke 5 ile A3'teki "bütün yazma işlemleri onay kuyruğundan geçer" kuralını A5'te tanımlanan **politika onayı** ile genişletir; başka hiçbir kuralı gevşetmez.  
 **Uygulama ön koşulu:** Bu ek merge edilecek; Phase 1 F1/F2 tamamlanacak; ardından bağımsız, küçük uygulama PR'ları açılacak.
 
 ## Bağlayıcı genel ilkeler
@@ -193,9 +193,9 @@
 
 **Test kimlikleri:** `S2-A9-T01` kiracı katmanı izolasyonu; `S2-A9-T02` arındırma denetimi fiyat/isim/tedarikçi içeren kalıbı reddeder; `S2-A9-T03` operatör onayı olmadan platform katmanına yazılamaz; `S2-A9-T04` yeni DMC platform kalıbını kullanır; `S2-A9-T05` yeni DMC karnesi sıfır; `S2-A9-T06` karşılaştırma raporu yalnız operatöre; `S2-A9-M01` arındırma denetimini kaldırma mutasyonu **YAKALANDI**.
 
-## A5–A9 için ürün sahibi onayı bekleyen değerler ve yapım sırası
+## A5–A9 onaylı değerler ve yapım sırası
 
-**Onay bekleyen değerler** (onaylanana kadar öneridir):
+**Onaylı değerler** (ürün sahibi, 25.11.2026):
 1. Karne eşiği: son 90 günde son 50 öneri, en az %98 değiştirilmeden onay, sıfır geri alma (A8).
 2. Geri düşme eşiği: %95 (A8).
 3. Varsayılan sınırlar: K3 için en çok %15 fiyat değişimi; K2 için aksiyon başına en çok 20 oda; günlük en çok 50 aksiyon (A5). Kiracı bu değerleri operatör tavanı içinde değiştirir.
