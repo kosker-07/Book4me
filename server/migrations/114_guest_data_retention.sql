@@ -21,8 +21,20 @@ CREATE TABLE IF NOT EXISTS data_retention_rules (
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS guest_data_anonymised_at timestamptz;
 
 -- A scheduled job has no user actor. System-written audit rows stay anonymous; operator API writes
--- still name the acting user (S1-120e).
+-- still name the acting user (S1-120e). The CHECK keeps the column mandatory for every other action
+-- so a user-written audit row can never lose its actor.
 ALTER TABLE audit_logs ALTER COLUMN actor_id DROP NOT NULL;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'audit_logs'::regclass AND conname = 'audit_logs_actor_or_privacy'
+  ) THEN
+    ALTER TABLE audit_logs
+      ADD CONSTRAINT audit_logs_actor_or_privacy
+      CHECK (actor_id IS NOT NULL OR action LIKE 'privacy.%');
+  END IF;
+END $$;
 
 -- Seed the operator placeholder once. 30 days is a clearly named default, not a legal period.
 INSERT INTO data_retention_rules(category, country_code, retain_days, action, legal_hold_days)

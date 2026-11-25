@@ -25,7 +25,7 @@ const PW = "privacy-password-1";
 const ids = {
   dmc: randomUUID(), hotel: randomUUID(), room: randomUUID(), plan: randomUUID(),
   admin: randomUUID(), backOffice: randomUUID(), dmcUser: randomUUID(),
-  expired: randomUUID(), young: randomUUID(), already: randomUUID(), country: randomUUID()
+  expired: randomUUID(), young: randomUUID(), already: randomUUID(), country: randomUUID(), del: randomUUID()
 };
 let ledgerEntry = "";
 
@@ -54,8 +54,8 @@ const runJob = async () => {
 
 async function booking(id: string, no: string, daysAgo: number, nationality: string, first: string, last: string, email: string) {
   await pool.query(`INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,
-      status,guest_first_name,guest_last_name,guest_email,guest_nationality)
-    VALUES($1,$2,$3,$4,$5,CURRENT_DATE - $6::int - 2,CURRENT_DATE - $6::int,1,200,'EUR','approved',$7,$8,$9,$10)`,
+      status,guest_first_name,guest_last_name,guest_email,guest_phone,guest_nationality)
+    VALUES($1,$2,$3,$4,$5,CURRENT_DATE - $6::int - 2,CURRENT_DATE - $6::int,1,200,'EUR','approved',$7,$8,$9,'+49 30 1234567',$10)`,
     [id, no, ids.dmc, ids.hotel, ids.plan, daysAgo, first, last, email, nationality]);
 }
 
@@ -73,7 +73,7 @@ beforeEach(async () => {
   if (skip) return;
   const { hashPassword } = await import("../../server/security");
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, bookings, booking_status_history, audit_logs,
-    idempotency_keys, login_attempts CASCADE`);
+    idempotency_keys, login_attempts, data_retention_rules CASCADE`);
   await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'Priv DMC','master')", [ids.dmc]);
   for (const [id, email, role, agency] of [
     [ids.admin, "admin-priv@test.local", "system_admin", null],
@@ -137,11 +137,12 @@ test("S1-120a expired booking is anonymised and the ledger and proforma rows are
   assert.equal(result.bookings, 1, `only the expired booking is due: ${JSON.stringify(result)}`);
   assert.equal(result.guests, 2, "both guest rows of the expired booking are anonymised");
 
-  const b = (await pool.query(`SELECT guest_first_name,guest_last_name,guest_email,guest_nationality,guest_data_anonymised_at
+  const b = (await pool.query(`SELECT guest_first_name,guest_last_name,guest_email,guest_phone,guest_nationality,guest_data_anonymised_at
     FROM bookings WHERE id=$1`, [ids.expired])).rows[0];
   assert.equal(b.guest_first_name, ANON, "a fixed token, not a hash of the name");
   assert.equal(b.guest_last_name, ANON);
   assert.equal(b.guest_email, null, "contact details are personal data too");
+  assert.equal(b.guest_phone, null, "the phone number is cleared with the e-mail");
   assert.equal(b.guest_nationality, "DE", "nationality is kept");
   assert.ok(b.guest_data_anonymised_at, "the booking records when it was anonymised");
 
@@ -260,4 +261,46 @@ test("S1-120f the anonymisation audit payload contains no guest name or contact 
   for (const personal of ["Zeynep", "Kaya", "Can", "zeynep.kaya@example.test"])
     assert.ok(!payload.includes(personal), `audit payload must not include ${personal}: ${payload}`);
   assert.ok(payload.includes("guest_identity"), "the audit row names the data category");
+});
+
+// S1-120g: the `delete` action removes the guest rows and still anonymises the booking columns.
+test("S1-120g a delete rule removes booking_guests rows, anonymises the booking and is audited", { skip }, async () => {
+  await pool.query(`INSERT INTO data_retention_rules(category,country_code,retain_days,action,legal_hold_days)
+    VALUES('guest_identity','NL',30,'delete',0)`);
+  await booking(ids.del, "B4B-PRIV-DELETE", 400, "NL", "Noah", "Jansen", "noah.jansen@example.test");
+  await pool.query(`INSERT INTO booking_guests(booking_id,guest_index,first_name,last_name,guest_type,age,nationality,is_lead)
+    VALUES($1,0,'Noah','Jansen','adult',NULL,'NL',true),($1,1,'Mila','Jansen','child',9,'NL',false)`, [ids.del]);
+
+  const result = await runJob();
+  assert.equal(result.bookings, 2, `the DE and NL bookings are due: ${JSON.stringify(result)}`);
+
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM booking_guests WHERE booking_id=$1", [ids.del])).rows[0].n,
+    0, "the delete action removes every guest row of the booking");
+  const b = (await pool.query(`SELECT guest_first_name,guest_last_name,guest_email,guest_phone,guest_nationality,guest_data_anonymised_at
+    FROM bookings WHERE id=$1`, [ids.del])).rows[0];
+  assert.equal(b.guest_first_name, ANON);
+  assert.equal(b.guest_last_name, ANON);
+  assert.equal(b.guest_email, null);
+  assert.equal(b.guest_phone, null);
+  assert.equal(b.guest_nationality, "NL", "nationality is kept even when the rows are deleted");
+  assert.ok(b.guest_data_anonymised_at);
+
+  const auditRow = (await pool.query("SELECT after FROM audit_logs WHERE action='privacy.guest_anonymised' AND entity_id=$1", [ids.del])).rows[0];
+  assert.ok(auditRow, "the delete is audited");
+  assert.equal((auditRow.after as any).action, "delete");
+  assert.ok(!JSON.stringify(auditRow.after).includes("Noah"), "the audit payload carries no guest name");
+});
+
+// S1-120h: audit_logs.actor_id may only be NULL for system privacy actions.
+test("S1-120h a NULL-actor audit row is refused for a non-privacy action", { skip }, async () => {
+  await assert.rejects(
+    () => pool.query(`INSERT INTO audit_logs(actor_id,agency_id,action,entity_type,entity_id)
+      VALUES(NULL,NULL,'booking.created','booking','x')`),
+    (error: any) => error?.code === "23514",
+    "a user-written audit row still needs an actor"
+  );
+  await pool.query(`INSERT INTO audit_logs(actor_id,agency_id,action,entity_type,entity_id)
+    VALUES(NULL,NULL,'privacy.system_note','booking','x')`);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE action='privacy.system_note' AND actor_id IS NULL")).rows[0].n,
+    1, "system privacy actions may be written without an actor");
 });

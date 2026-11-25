@@ -106,7 +106,7 @@ async function anonymiseBooking(db: Pool, bookingId: string, rule: RetentionRule
 
     await client.query(
       `UPDATE bookings
-          SET guest_first_name = $2, guest_last_name = $2, guest_email = NULL,
+          SET guest_first_name = $2, guest_last_name = $2, guest_email = NULL, guest_phone = NULL,
               guest_data_anonymised_at = now(), updated_at = now()
         WHERE id = $1`, [bookingId, ANONYMISATION_TOKEN]);
 
