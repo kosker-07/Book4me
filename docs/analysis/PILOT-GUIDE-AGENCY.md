@@ -219,7 +219,7 @@ Her `POST` isteği bir `Idempotency-Key` başlığı taşır (en çok 128 karakt
 | `pending` | Sistem (limit içinde) | Operatör onayı bekliyor | Tutar | Deftere yazılmaz |
 | `approved` | Operatör (back office) | Kesinleşti | Tutar | Defter kaydı oluşur |
 | `rejected` | Operatör veya DMC (kredi reddi) | Reddedildi | Bırakılır | Kayıt yok |
-| `cancelled` | Alt acente (draft/pending), operatör (her durum) | İptal | Bırakılır | Ters kayıt + varsa ceza |
+| `cancelled` | Alt acente (`draft`, `awaiting_credit_approval`, `pending`; ekranda yalnız `draft`/`pending`), operatör (her durum) | İptal | Bırakılır | Ters kayıt + varsa ceza |
 
 Akış:
 
@@ -309,7 +309,7 @@ silinmez, geçmiş listelenir.
 | `draft` | Evet | Stok yok, ceza yok |
 | `awaiting_credit_approval` | **Evet (sunucu), ekranda düğme yok** | Onay bekleyen kaydı iptal etmek için operasyona başvurun |
 | `pending` | Evet | ceza kuralı uygulanır |
-| `approved` | **Hayır** | `404 BOOKING_NOT_FOUND`; iptali operatör yapar |
+| `approved` | **Hayır** | `409 CANCEL_NOT_ALLOWED`; iptali operatör yapar |
 | `rejected` / `cancelled` | — | Zaten kapalı |
 
 Sunucu kuralı: iptal yalnız `draft`, `awaiting_credit_approval`, `pending` durumlarından
