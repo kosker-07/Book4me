@@ -129,6 +129,8 @@ jobs:
         run: node tests/e2e/header-user-menu.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
+      - name: CRM pipeline and reminder rules E2E (#859)
+        run: node tests/e2e/crm-ui.e2e.mjs
       - name: Shell language switch E2E (#716)
         run: node tests/e2e/shell-language.e2e.mjs
       - name: Operator and DMC menu localization E2E

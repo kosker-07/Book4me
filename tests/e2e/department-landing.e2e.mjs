@@ -64,8 +64,8 @@ try {
     await expect(page.locator(".dept-card.is-proposal")).toHaveCount(proposals[id] ?? 0);
     await expect(page.locator(".dept-card.is-proposal .dept-state")).toHaveCount(proposals[id] ?? 0);
   }
-  // Commercial holds CRM (S1.21); nothing is faked: all three CRM modules are listed as not connected
-  await page.getByTestId("nav-department-commercial").click();
+  // Commercial holds CRM (S1.21): the pipeline, the reminder rules and the customer 360 panel are built on the CRM API; nothing is faked
+  await page.getByTestId("nav-department-commercial").locator("summary").click();
   for (const name of ["CRM sales pipeline", "CRM reminder rules", "Customer 360 and satisfaction"]) await expect(page.locator(".dept-card h3", { hasText: name })).toBeVisible();
   // a connected module opens its screen
   await page.getByTestId("nav-department-product-contracts").locator("summary").click();

@@ -29,9 +29,9 @@ function backend({ crmEnabled = true } = {}) {
     ],
     rules: [{ id: UUID(6), trigger: "contract_ending", daysBefore: 30, active: true }],
   };
-  state.handler = (route, role, modules) => {
+  state.handler = (route, role, modules, language = "en") => {
     const request = route.request(); const { pathname } = new URL(request.url()); const method = request.method();
-    const profile = { id: "me", userId: "me", role, agencyId: role === "master_agency" ? UUID(9) : null, language: "en" };
+    const profile = { id: "me", userId: "me", role, agencyId: role === "master_agency" ? UUID(9) : null, language };
     if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
     if (pathname === "/api/me") return route.fulfill({ json: profile });
     if (pathname === "/api/dmc/permissions") return route.fulfill({ json: { modules } });
@@ -71,7 +71,7 @@ let browser;
 async function open({ role = "master_agency", modules = { crm: true }, language = "en", width = 1440, page: start = "crm-pipeline", crmEnabled = true }) {
   const page = await browser.newPage({ viewport: { width, height: 900 }, locale: language });
   const state = backend({ crmEnabled });
-  await page.route("**/api/**", route => state.handler(route, role, modules));
+  await page.route("**/api/**", route => state.handler(route, role, modules, language));
   await page.goto(origin + "/?page=" + start);
   return { page, state };
 }

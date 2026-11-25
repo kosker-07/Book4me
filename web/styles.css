@@ -830,3 +830,19 @@ body.app-stage{--glass-blur:20px}
   .crm-card{animation:dept-in .16s cubic-bezier(.2,.8,.2,1) both}
   .crm-dialog[open]{animation:pop-in .14s cubic-bezier(.2,.8,.2,1) both;transform-origin:center}
 }
+
+/* CRM: self-contained button / row / switch / dialog styles (the shared ones live in other open PRs, so nothing here depends on them) */
+.crm-page .row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+.crm-page button.sm,.crm-dialog button.sm{min-height:32px;padding:0 10px;font-size:var(--text-5);font-weight:550;border-radius:var(--radius-3);box-shadow:none;text-shadow:none;transform:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.crm-page button.sm.danger,.crm-dialog button.sm.danger{color:var(--danger-text);border-color:currentColor;background:transparent}
+.crm-page .ai-switch{position:relative;display:inline-flex;align-items:center;gap:var(--space-2);min-height:32px;padding:0;border:0;background:transparent;color:var(--body-text);font-size:var(--text-5);font-weight:600;box-shadow:none;cursor:pointer}
+.crm-page .ai-switch-track{position:relative;width:38px;height:22px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid var(--glass-border,var(--line))}
+.crm-page .ai-switch-track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.crm-page .ai-switch[data-state="on"] .ai-switch-track{background:#d4101d;border-color:#d4101d}
+.crm-page .ai-switch[data-state="on"] .ai-switch-track::after{inset-inline-start:18px}
+.crm-dialog{border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--card);color:var(--body-text);padding:var(--space-5)}
+.crm-dialog::backdrop{background:rgba(0,0,0,.5)}
+.crm-dialog .crm-field{min-width:0}
+.crm-board{grid-template-columns:repeat(6,minmax(170px,1fr))}
+.crm-card .row-actions button{flex:0 1 auto}
+@media(max-width:850px){.crm-board{grid-template-columns:minmax(0,1fr)}}
