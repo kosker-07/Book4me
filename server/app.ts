@@ -804,6 +804,8 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft })).digest("hex");
   try {
     const result = await withTransaction(async client => {
+      // Serialise the credit check on the credit line. Two concurrent requests must not both fit the same slot.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`credit-line:${agencyId}`]);
       // Claim the idempotency key first. A concurrent request with the same key waits on the unique
       // index and then replays the committed response instead of creating a second booking.
       const claim = await client.query(
@@ -950,7 +952,8 @@ app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_ag
                   b.quoted_total::text AS quoted_total, b.currency, b.adults, b.children, b.room_occupancies`, [bookingId, dmcId])).rows[0];
       if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
       const snap = (await client.query(
-        `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id
+        `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id,
+                payment_eur_per_unit::text AS payment_eur_per_unit
            FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
       if (!snap) throw httpError(409, "DRAFT_REQUIRES_NEW_QUOTE");
       const sale = await publishedSale(client, b.agency_id, b.rate_plan_id);
@@ -963,10 +966,21 @@ app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_ag
       await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
                          String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
       await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
+      // S1-035: keep the limit, the exposure and the frozen rate (with its valid time) that the decision was made on.
+      const credit = (await client.query(
+        `SELECT a.credit_limit_eur::text AS limit_eur, h.valid_at AS fx_valid_at,
+                (SELECT coalesce(sum(s2.payment_amount * s2.payment_eur_per_unit), 0)
+                   FROM bookings b2 JOIN booking_price_snapshots s2 ON s2.booking_id = b2.id
+                  WHERE b2.agency_id = a.id AND b2.status IN ('pending', 'approved'))::text AS exposure_eur
+           FROM agencies a LEFT JOIN fx_rate_history h ON h.id = $2
+          WHERE a.id = $1`, [b.agency_id, snap.payment_fx_rate_history_id])).rows[0];
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'awaiting_credit_approval','pending',$2,'Credit approved by DMC')",
         [bookingId, req.auth!.sub]);
       await audit(client, req.auth!.sub, b.agency_id, "booking.credit_approved", "booking", bookingId,
-        { targetAgencyId: b.agency_id, before: { status: "awaiting_credit_approval" }, after: { status: "pending" } });
+        { targetAgencyId: b.agency_id, before: { status: "awaiting_credit_approval" },
+          after: { status: "pending", creditLimitEur: credit.limit_eur, exposureEur: credit.exposure_eur,
+                   fxRate: snap.payment_eur_per_unit, fxValidAt: credit.fx_valid_at,
+                   fxRateHistoryId: snap.payment_fx_rate_history_id } });
       return { id: bookingId, status: "pending" };
     }, dmcId);
     res.json(result);
