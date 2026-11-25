@@ -1,7 +1,7 @@
 [
  {
   "id": "M1",
-  "what": "İptal/ret stok iadesini kaldır",
+  "what": "\u0130ptal/ret stok iadesini kald\u0131r",
   "expect": [
    "11",
    "12"
@@ -19,7 +19,7 @@
  },
  {
   "id": "M2",
-  "what": "En yüksek fiyatı kazandır",
+  "what": "En y\u00fcksek fiyat\u0131 kazand\u0131r",
   "expect": [
    "13"
   ],
@@ -61,7 +61,7 @@
  },
  {
   "id": "M4",
-  "what": "Ana acente iptal engelini kaldır",
+  "what": "Ana acente iptal engelini kald\u0131r",
   "expect": [
    "08"
   ],
@@ -78,7 +78,7 @@
  },
  {
   "id": "M5",
-  "what": "Back Office'i platform rolünden çıkar",
+  "what": "Back Office'i platform rol\u00fcnden \u00e7\u0131kar",
   "expect": [
    "09",
    "11",
@@ -114,7 +114,7 @@
  },
  {
   "id": "M7",
-  "what": "Stok güncellemesi başarısızsa başka fiyat planına geç",
+  "what": "Stok g\u00fcncellemesi ba\u015far\u0131s\u0131zsa ba\u015fka fiyat plan\u0131na ge\u00e7",
   "expect": [
    "14"
   ],
@@ -156,7 +156,7 @@
  },
  {
   "id": "M9",
-  "what": "Alt acenteye onaylı rezervasyon iptali aç",
+  "what": "Alt acenteye onayl\u0131 rezervasyon iptali a\u00e7",
   "expect": [
    "11b"
   ],
@@ -173,7 +173,7 @@
  },
  {
   "id": "M10",
-  "what": "Telefon doğrulamasını kaldır",
+  "what": "Telefon do\u011frulamas\u0131n\u0131 kald\u0131r",
   "expect": [
    "17"
   ],
@@ -199,7 +199,7 @@
  },
  {
   "id": "M11",
-  "what": "Draft sırasında stok düş",
+  "what": "Draft s\u0131ras\u0131nda stok d\u00fc\u015f",
   "expect": [
    "B1",
    "B2"
@@ -236,7 +236,7 @@
  },
  {
   "id": "M13",
-  "what": "Onaysız rezervasyona voucher üret",
+  "what": "Onays\u0131z rezervasyona voucher \u00fcret",
   "expect": [
    "A2",
    "A3"
@@ -256,7 +256,7 @@
  },
  {
   "id": "M14",
-  "what": "Ana acenteye başka otel yönetimi aç",
+  "what": "Ana acenteye ba\u015fka otel y\u00f6netimi a\u00e7",
   "expect": [
    "C1"
   ],
@@ -275,7 +275,7 @@
  },
  {
   "id": "M15",
-  "what": "Giriş kilidini kaldır",
+  "what": "Giri\u015f kilidini kald\u0131r",
   "expect": [
    "D1"
   ],
@@ -295,7 +295,7 @@
  },
  {
   "id": "M16",
-  "what": "token_version kontrolünü kaldır",
+  "what": "token_version kontrol\u00fcn\u00fc kald\u0131r",
   "expect": [
    "D2"
   ],
@@ -315,7 +315,7 @@
  },
  {
   "id": "M17",
-  "what": "Yayın hedefi alt acente şartını kaldır",
+  "what": "Yay\u0131n hedefi alt acente \u015fart\u0131n\u0131 kald\u0131r",
   "expect": [
    "C2"
   ],
@@ -334,7 +334,7 @@
  },
  {
   "id": "M18",
-  "what": "Voucher otel adını konumla değiştir",
+  "what": "Voucher otel ad\u0131n\u0131 konumla de\u011fi\u015ftir",
   "expect": [
    "A2"
   ],
@@ -353,7 +353,7 @@
  },
  {
   "id": "M19",
-  "what": "Uyruk hariç tutma kuralını yok say",
+  "what": "Uyruk hari\u00e7 tutma kural\u0131n\u0131 yok say",
   "expect": [
    "N04"
   ],
@@ -374,7 +374,7 @@
  },
  {
   "id": "M20",
-  "what": "Uygun olmayan kontrat aramada yarışsın (başka pazarın fiyatına düşüş)",
+  "what": "Uygun olmayan kontrat aramada yar\u0131\u015fs\u0131n (ba\u015fka pazar\u0131n fiyat\u0131na d\u00fc\u015f\u00fc\u015f)",
   "expect": [
    "N05"
   ],
@@ -391,7 +391,7 @@
  },
  {
   "id": "M21",
-  "what": "Rezervasyonda uyruk uygunluğunu yeniden kontrol etme",
+  "what": "Rezervasyonda uyruk uygunlu\u011funu yeniden kontrol etme",
   "expect": [
    "N09",
    "N16"
@@ -409,7 +409,7 @@
  },
  {
   "id": "M22",
-  "what": "Proforma güncel kurla yeniden çevirsin",
+  "what": "Proforma g\u00fcncel kurla yeniden \u00e7evirsin",
   "expect": [
    "N17"
   ],
@@ -426,7 +426,7 @@
  },
  {
   "id": "M23",
-  "what": "Rezervasyonda kontrat para birimi kur değişimini kontrol etme",
+  "what": "Rezervasyonda kontrat para birimi kur de\u011fi\u015fimini kontrol etme",
   "expect": [
    "N12"
   ],
@@ -443,7 +443,7 @@
  },
  {
   "id": "M24",
-  "what": "Rezervasyonda ödeme para birimi kur değişimini kontrol etme",
+  "what": "Rezervasyonda \u00f6deme para birimi kur de\u011fi\u015fimini kontrol etme",
   "expect": [
    "N12"
   ],
@@ -460,7 +460,7 @@
  },
  {
   "id": "M25",
-  "what": "Kredi onayı beklerken stok düş",
+  "what": "Kredi onay\u0131 beklerken stok d\u00fc\u015f",
   "expect": [
    "C1"
   ],
@@ -479,7 +479,7 @@
  },
  {
   "id": "M26",
-  "what": "Otel silme korumasını kaldır (boş olmayan otel silinir)",
+  "what": "Otel silme korumas\u0131n\u0131 kald\u0131r (bo\u015f olmayan otel silinir)",
   "expect": [
    "T13"
   ],
@@ -497,7 +497,7 @@
  },
  {
   "id": "M27",
-  "what": "extra_range toplam gün sınırını kaldır",
+  "what": "extra_range toplam g\u00fcn s\u0131n\u0131r\u0131n\u0131 kald\u0131r",
   "expect": [
    "T05b"
   ],
@@ -1161,23 +1161,23 @@
    ]
   ]
  },
-{
- "id": "M71",
- "what": "Credit reject approves the booking instead (ledger posts before approval)",
- "expect": [
-  "S1-034a"
- ],
- "tests": [
-  "tests/server/dmc-credit.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/app.ts",
-   "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
-   "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
+ {
+  "id": "M71",
+  "what": "Credit reject approves the booking instead (ledger posts before approval)",
+  "expect": [
+   "S1-034a"
+  ],
+  "tests": [
+   "tests/server/dmc-credit.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
+    "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
+   ]
   ]
- ]
-},
+ },
  {
   "id": "M74",
   "what": "S1.11 master agency scope no longer includes its sub-agencies",
@@ -1313,8 +1313,7 @@
     "      WHERE false AND l.entity_type = 'booking' AND l.entity_id = $1::text"
    ]
   ]
- }
-,
+ },
  {
   "id": "M82",
   "what": "Candidate search drifts from the J13d EXPLAIN diagnostic: loadCandidates appends a trailing space to LOAD_CANDIDATES_SQL, so the profiled text is no longer the product's query text",
@@ -1365,8 +1364,7 @@
     "    // (mutant) M87: the incremental lastUpdateTime cursor is no longer sent"
    ]
   ]
- }
-,
+ },
  {
   "id": "M88",
   "what": "The 24 h auto-cancel cutoff becomes 48 h: a forgotten Hotelbeds test booking stays live at the supplier for a second night",
@@ -1381,7 +1379,6 @@
     "server/suppliers/hotelbeds/test-bookings.ts",
     "const MAX_AGE_MS = 24 * 60 * 60 * 1000;",
     "const MAX_AGE_MS = 48 * 60 * 60 * 1000;"
-
    ]
   ]
  },
@@ -1399,11 +1396,9 @@
     "server/suppliers/recovery.ts",
     "    if (now.getTime() - new Date(row.created_at).getTime() < windowMs) {",
     "      if (now.getTime() - new Date(row.created_at).getTime() < 0) {"
-
    ]
   ]
- }
-,
+ },
  {
   "id": "M89",
   "what": "The S4-016 operator gate disappears: a sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
@@ -1421,160 +1416,214 @@
    ]
   ]
  },
-{
- "id": "M93",
- "what": "The owner-only approval check always passes: a back-office user can approve a loss-making action",
- "expect": [
-  "S1-204"
- ],
- "tests": [
-  "tests/server/ai-ma1.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/approvals.ts",
-   "  if (!approval.owner_only) return true;",
-   "  if (true) return true; // (mutant) M93: owner-only guard removed"
+ {
+  "id": "M93",
+  "what": "The owner-only approval check always passes: a back-office user can approve a loss-making action",
+  "expect": [
+   "S1-204"
+  ],
+  "tests": [
+   "tests/server/ai-ma1.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/approvals.ts",
+    "  if (!approval.owner_only) return true;",
+    "  if (true) return true; // (mutant) M93: owner-only guard removed"
+   ]
   ]
- ]
-},
-{
- "id": "M94",
- "what": "The cancel-quote scope drops the agency filter for a sub agency: a foreign tenant reads another agency's cancellation fee instead of 404",
- "expect": [
-  "S4.10 cancel-quote is tenant scoped: another agency gets 404, never the fee"
- ],
- "tests": [
-  "tests/server/cancel-penalty.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/cancel-penalty-routes.ts",
-   "return { sql: \"b.agency_id = $2\", params: [auth.agencyId] as unknown[] };",
-   "return { sql: \"true\", params: [auth.agencyId] as unknown[] };"
+ },
+ {
+  "id": "M94",
+  "what": "The cancel-quote scope drops the agency filter for a sub agency: a foreign tenant reads another agency's cancellation fee instead of 404",
+  "expect": [
+   "S4.10 cancel-quote is tenant scoped: another agency gets 404, never the fee"
+  ],
+  "tests": [
+   "tests/server/cancel-penalty.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/cancel-penalty-routes.ts",
+    "return { sql: \"b.agency_id = $2\", params: [auth.agencyId] as unknown[] };",
+    "return { sql: \"true\", params: [auth.agencyId] as unknown[] };"
+   ]
   ]
- ]
-},
-{
- "id": "M95",
- "what": "Query-log read loses its operator-only guard: a DMC or sub-agency token reads the system-wide search log",
- "expect": [
-  "S4-017-6"
- ],
- "tests": [
-  "tests/server/query-log.test.ts"
- ],
- "edits": [
-  [
-   "server/query-log.ts",
-   "queryLogRouter.get(\"/api/admin/query-log\", authenticate, roles(\"system_admin\"), h(async (req, res) => {",
-   "queryLogRouter.get(\"/api/admin/query-log\", authenticate, h(async (req, res) => {"
+ },
+ {
+  "id": "M95",
+  "what": "Query-log read loses its operator-only guard: a DMC or sub-agency token reads the system-wide search log",
+  "expect": [
+   "S4-017-6"
+  ],
+  "tests": [
+   "tests/server/query-log.test.ts"
+  ],
+  "edits": [
+   [
+    "server/query-log.ts",
+    "queryLogRouter.get(\"/api/admin/query-log\", authenticate, roles(\"system_admin\"), h(async (req, res) => {",
+    "queryLogRouter.get(\"/api/admin/query-log\", authenticate, h(async (req, res) => {"
+   ]
   ]
- ]
-},
-{
- "id": "M104",
- "what": "CRM reminder mail falls back to platform mail instead of the DMC transport: enqueueMail gets no tenant",
- "expect": [
-  "S1-184c"
- ],
- "tests": [
-  "tests/server/crm3-reminders.test.ts"
- ],
- "edits": [
-  [
-   "server/crm/reminders.ts",
-   "        await enqueueMail(db, { tenantId: tenant, kind: rendered.kind, to: u.email, mail: rendered.mail,",
-   "        await enqueueMail(db, { tenantId: null, kind: rendered.kind, to: u.email, mail: rendered.mail,"
+ },
+ {
+  "id": "M104",
+  "what": "CRM reminder mail falls back to platform mail instead of the DMC transport: enqueueMail gets no tenant",
+  "expect": [
+   "S1-184c"
+  ],
+  "tests": [
+   "tests/server/crm3-reminders.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/reminders.ts",
+    "        await enqueueMail(db, { tenantId: tenant, kind: rendered.kind, to: u.email, mail: rendered.mail,",
+    "        await enqueueMail(db, { tenantId: null, kind: rendered.kind, to: u.email, mail: rendered.mail,"
+   ]
   ]
- ]
-},
-{
-"id": "M105",
- "what": "Contract maximum-stay override ignored: every contract falls back to the 21-night default",
- "expect": [
-  "X13"
- ],
- "tests": [
-  "tests/server/occupancy-booking.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/app.ts",
-   "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
-   "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
+ },
+ {
+  "id": "M105",
+  "what": "Contract maximum-stay override ignored: every contract falls back to the 21-night default",
+  "expect": [
+   "X13"
+  ],
+  "tests": [
+   "tests/server/occupancy-booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
+    "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
+   ]
   ]
- ]
-},
-{
- "id": "M101",
- "what": "The lost-reason check disappears: an opportunity is lost without a reason (or 'other' without a note) and the book loses why the deal died",
- "expect": [
-  "S1-182: lost needs a reason from the fixed list, and 'other' needs a note"
- ],
- "tests": [
-  "tests/server/crm2-pipeline.test.ts"
- ],
- "edits": [
-  [
-   "server/crm/pipeline.ts",
-   "  if (stageChanged && b.stage === \"lost\") {\n    // lost is reachable only from an open stage; a won deal and a lost deal are both terminal.\n    if (!(OPEN_STAGES as readonly string[]).includes(current.stage)) throw httpError(400, \"INVALID_TRANSITION\");\n    if (b.lostReason === undefined) throw httpError(400, \"LOST_REASON_REQUIRED\");\n    if (b.lostReason === \"other\" && !(typeof b.lostNote === \"string\" && b.lostNote.trim()))\n      throw httpError(400, \"LOST_NOTE_REQUIRED\");\n  } else if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, \"INVALID_TRANSITION\");",
-   "  if (stageChanged && NEXT_STAGE[current.stage] !== b.stage && b.stage !== \"lost\") throw httpError(400, \"INVALID_TRANSITION\");"
+ },
+ {
+  "id": "M101",
+  "what": "The lost-reason check disappears: an opportunity is lost without a reason (or 'other' without a note) and the book loses why the deal died",
+  "expect": [
+   "S1-182: lost needs a reason from the fixed list, and 'other' needs a note"
+  ],
+  "tests": [
+   "tests/server/crm2-pipeline.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/pipeline.ts",
+    "  if (stageChanged && b.stage === \"lost\") {\n    // lost is reachable only from an open stage; a won deal and a lost deal are both terminal.\n    if (!(OPEN_STAGES as readonly string[]).includes(current.stage)) throw httpError(400, \"INVALID_TRANSITION\");\n    if (b.lostReason === undefined) throw httpError(400, \"LOST_REASON_REQUIRED\");\n    if (b.lostReason === \"other\" && !(typeof b.lostNote === \"string\" && b.lostNote.trim()))\n      throw httpError(400, \"LOST_NOTE_REQUIRED\");\n  } else if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, \"INVALID_TRANSITION\");",
+    "  if (stageChanged && NEXT_STAGE[current.stage] !== b.stage && b.stage !== \"lost\") throw httpError(400, \"INVALID_TRANSITION\");"
+   ]
   ]
- ]
-},
-{
- "id": "M113",
- "what": "Supplier recovery rejects the booking without writing its system booking status history row",
- "expect": [
-  "S48B-01"
- ],
- "tests": [
-  "tests/server/supplier-booking-state.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/suppliers/recovery.ts",
-   "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`",
-   "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
+ },
+ {
+  "id": "M113",
+  "what": "Supplier recovery rejects the booking without writing its system booking status history row",
+  "expect": [
+   "S48B-01"
+  ],
+  "tests": [
+   "tests/server/supplier-booking-state.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/recovery.ts",
+    "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery \u2014 client reference not found')`",
+    "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
+   ]
   ]
- ]
-},
-{
- "id": "M92",
- "what": "The supplier circuit breaker never opens: consecutive failures keep calling Hotelbeds and the search pays the supplier timeout every time",
- "expect": [
-  "S4-002"
- ],
- "tests": [
-  "tests/server/supplier-circuit-breaker.test.ts",
-  "tests/server/hotelbeds-search.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/suppliers/circuit-breaker.ts",
-   "    if (failures >= failureThreshold) {",
-   "    if (failures >= failureThreshold && false) {"
+ },
+ {
+  "id": "M92",
+  "what": "The supplier circuit breaker never opens: consecutive failures keep calling Hotelbeds and the search pays the supplier timeout every time",
+  "expect": [
+   "S4-002"
+  ],
+  "tests": [
+   "tests/server/supplier-circuit-breaker.test.ts",
+   "tests/server/hotelbeds-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/circuit-breaker.ts",
+    "    if (failures >= failureThreshold) {",
+    "    if (failures >= failureThreshold && false) {"
+   ]
   ]
- ]
-},
-{
- "id": "M115",
- "what": "Platform budget gate ignored: a run past the token ceiling or EUR cap still calls the model",
- "expect": [
-  "GL5-1",
-  "GL5-1b",
-  "GL5-5"
- ],
- "tests": [
-  "tests/server/gl5-ai-budget-caps.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/agents/runner.ts",
-   "  if (budget.halted) {",
-   "  if (false && budget.halted) {"
+ },
+ {
+  "id": "M115",
+  "what": "Platform budget gate ignored: a run past the token ceiling or EUR cap still calls the model",
+  "expect": [
+   "GL5-1",
+   "GL5-1b",
+   "GL5-5"
+  ],
+  "tests": [
+   "tests/server/gl5-ai-budget-caps.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/runner.ts",
+    "  if (budget.halted) {",
+    "  if (false && budget.halted) {"
+   ]
   ]
- ]
-}
+ },
+ {
+  "id": "M135",
+  "what": "Idempotency-Key ignored for API bookings: a repeated key creates a duplicate booking",
+  "expect": [
+   "S4-008a",
+   "S4-008b"
+  ],
+  "tests": [
+   "tests/server/out2-api-booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "      .digest(\"hex\");\n    const result = await withTransaction(async client => {\n      const claim = await client.query(\n        \"INSERT INTO idempotency_keys(agency_id, key, response, request_hash) VALUES ($1,$2,'{}'::jsonb,$3) ON CONFLICT DO NOTHING\",\n        [agencyId, idempotencyKey, requestHash]);\n      if (claim.rowCount === 0) {",
+    "      .digest(\"hex\");\n    const result = await withTransaction(async client => {\n      const claim = await client.query(\n        \"INSERT INTO idempotency_keys(agency_id, key, response, request_hash) VALUES ($1,$2,'{}'::jsonb,$3) ON CONFLICT DO NOTHING\",\n        [agencyId, idempotencyKey, requestHash]);\n      if (claim.rowCount === 0 && !idempotencyKey) {"
+   ]
+  ]
+ },
+ {
+  "id": "M136",
+  "what": "Credit limit ignored for API bookings: an over-limit booking is auto-approved and takes stock",
+  "expect": [
+   "S4-009a",
+   "S4-009c"
+  ],
+  "tests": [
+   "tests/server/out2-api-booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "      const awaitingApproval = await creditExceeded(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));",
+    "      const awaitingApproval = false && await creditExceeded(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));"
+   ]
+  ]
+ },
+ {
+  "id": "M137",
+  "what": "Unmapped filter inverted: products without a customer code are not reported",
+  "expect": [
+   "S4-016a",
+   "S4-016e"
+  ],
+  "tests": [
+   "tests/server/map3-customer-mapping-check.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/outbound/mapping-check.ts",
+    "    .filter(product => !codesByHotel.has(product.id))",
+    "    .filter(product => codesByHotel.has(product.id))"
+   ]
+  ]
+ }
 ]
