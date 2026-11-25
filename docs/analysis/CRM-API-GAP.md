@@ -17,14 +17,14 @@
 | S1.21 test IDs in scope (S1-180 … S1-189) | 10 |
 | Plus S1-190 (§S1.22, asked by #859 step 5) | 1 |
 | **On base, usable by the UI now** | **4** (S1-182, S1-183, S1-184, S1-190) — two of them partial |
-| **On an open PR, not on base** | **6** (S1-180, S1-181, S1-185, S1-186, S1-187, S1-188) — every one blocked: 5 conflicting, 1 wrong base |
+| **On an open PR, not on base** | **6** (S1-180, S1-181, S1-185, S1-186, S1-187, S1-188) — every one blocked: 4 conflicting, 1 wrong base, 1 mergeable but unreviewed |
 | **Missing everywhere** | **1** (S1-189 decision surface) |
 | `/api/crm/*` routes on base | **9** |
 | CRM tables on base | **5** (`crm_reminder_rules`, `crm_reminders`, `crm_opportunities`, `crm_settings`, `crm_stall_escalations`) |
 
 The pipeline and the reminder-rule screens (#859 steps 2 and 3) can be built today. Everything else in #859 step 4 is a "soon" panel until the CRM server PRs are rebased, and one flow (money-out approval, S1-189) has no endpoint at all.
 
-**Open CRM PRs, state at 26 Nov 2026 23:10 UTC**
+**Open CRM PRs, state at 25 Nov 2026 23:58 UTC**
 
 | PR | Branch @ head | Draft | Mergeable | Last Claude / ChatGPT verdict |
 | --- | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ The pipeline and the reminder-rule screens (#859 steps 2 and 3) can be built tod
 | #465 | `feature/crm4a-booking-cases@ce9b48f6` | yes | CONFLICTING | none |
 | #492 | `feature/crm4b-complaint-mail@d84695b1` | yes | CONFLICTING | CI failure 22 Nov (server run) |
 | #698 | `test/s1-185-187-case-coverage@6df8d994` | no | MERGEABLE | **HOLD** @6df8d99 — base is #492 (draft), not base branch |
-| #671 | `feature/crm5-surveys@d33e5d6e` | no | CONFLICTING | none |
+| #671 | `feature/crm5-surveys@79264b81` | no | MERGEABLE | none |
 | #652 | `test/s1-190-module-gating@3748a5ac` | no | CONFLICTING | **ACCEPTED** @3748a5a |
 | #389 | `feature/codex-l-crm3-reminder-rules-ui@59d85c3c` | no | MERGEABLE | none |
 | #564 | `feature/ag8-4care-a@ebc94e82` | no | MERGEABLE | ACCEPTED @ebc94e8 (4CARE, post-V1 autonomy) |
