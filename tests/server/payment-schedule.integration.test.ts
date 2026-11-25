@@ -82,6 +82,14 @@ hotelId: string; ratePlanId: string; buyer: string; checkOut: string; net: numbe
   return bookingId;
 }
 
+/** Signs a contract version for the given sides, with the system admin as the signer. */
+async function signContract(contractId: string, agencyId: string, sides: ("bed4book" | "dmc")[] = ["bed4book", "dmc"]) {
+  const userId = (await pool.query("SELECT id FROM users WHERE email = 'ps-admin@test.local'")).rows[0].id;
+  for (const side of sides)
+    await pool.query(`INSERT INTO dmc_signatures(id, agency_id, contract_id, side, signer_user_id, language, accepted)
+      VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, true)`, [agencyId, contractId, side, userId, side === "dmc" ? "en" : null]);
+}
+
 /** The net the operator book credits the seller for one booking — the amount the operator owes. */
 async function sellerCredit(bookingId: string, seller: string) {
   const r = (await pool.query(
@@ -182,13 +190,15 @@ test("M222: a DMC sees only its own payables; another DMC's book 404s like the l
   assert.equal((await get("/api/finance/payment-schedule", w.t.masterC!)).body.items.length, 0);
 });
 
-test("M224/S1-102: the contract version in force on check-out sets the payout offset and weekday", { skip }, async () => {
+test("M224/S1-102: a signed contract version in force on check-out sets the payout offset and weekday", { skip }, async () => {
   const w = await world();
   // v1 covers early 2027 with no override (the default rule); v2 starts on 2027-04-01 with offset 30, Monday.
   const contractId = () => randomUUID();
+  const v1 = contractId(), v2 = contractId();
   await pool.query(`INSERT INTO dmc_contracts(id, agency_id, version, starts_on, ends_on, services, currencies, payout_offset_days, payout_weekday)
     VALUES ($1,$2,1,'2026-01-01','2027-04-01',ARRAY['Hotel'],ARRAY['EUR'],NULL,NULL),
-           ($3,$2,2,'2027-04-01','2028-01-01',ARRAY['Hotel'],ARRAY['EUR'],30,1)`, [contractId(), w.a, contractId()]);
+           ($3,$2,2,'2027-04-01','2028-01-01',ARRAY['Hotel'],ARRAY['EUR'],30,1)`, [v1, w.a, v2]);
+  await signContract(v2, w.a);
   await booking(w, { hotelId: w.hotelA.h, ratePlanId: w.hotelA.p, buyer: w.subB,
     checkOut: "2027-03-10", net: 100, rooms: 1, margin: 10, buyerCost: 110, status: "approved" });
   await booking(w, { hotelId: w.hotelA.h, ratePlanId: w.hotelA.p, buyer: w.subB,
@@ -203,6 +213,24 @@ test("M224/S1-102: the contract version in force on check-out sets the payout of
   const filtered = await get("/api/finance/payment-schedule?from=2027-05-10&to=2027-05-10", w.t.admin!);
   assert.equal(filtered.status, 200);
   assert.deepEqual(filtered.body.items.map((x: any) => x.checkOut), ["2027-04-09"]);
+});
+
+test("M224/S1-102: an unsigned contract version in force is ignored; the rule needs both signatures", { skip }, async () => {
+  const w = await world();
+  const contractId = () => randomUUID();
+  const v1 = contractId(), v2 = contractId();
+  await pool.query(`INSERT INTO dmc_contracts(id, agency_id, version, starts_on, ends_on, services, currencies, payout_offset_days, payout_weekday)
+    VALUES ($1,$2,1,'2026-01-01','2027-04-01',ARRAY['Hotel'],ARRAY['EUR'],NULL,NULL),
+           ($3,$2,2,'2027-04-01','2028-01-01',ARRAY['Hotel'],ARRAY['EUR'],30,1)`, [v1, w.a, v2]);
+  await booking(w, { hotelId: w.hotelA.h, ratePlanId: w.hotelA.p, buyer: w.subB,
+    checkOut: "2027-04-09", net: 100, rooms: 1, margin: 10, buyerCost: 110, status: "approved" });
+  const due = async () => (await get("/api/finance/payment-schedule", w.t.admin!)).body.items[0].dueDate;
+
+  assert.equal(await due(), "2027-04-23", "v2 is in force on check-out but unsigned, so the default rule applies");
+  await signContract(v2, w.a, ["bed4book"]);
+  assert.equal(await due(), "2027-04-23", "one side alone does not turn the payout rule on");
+  await signContract(v2, w.a, ["dmc"]);
+  assert.equal(await due(), "2027-05-10", "both signatures turn the v2 rule on");
 });
 
 test("M224/S1-102: a contract with only one payout field is refused with 400 INVALID_CONTRACT", { skip }, async () => {

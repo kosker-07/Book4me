@@ -65,8 +65,8 @@ financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
 
 // S1-102: what the operator owes each seller DMC and when. Due date defaults to the first Friday on/after
 // check-out +14 days and follows the DMC contract version in force on the check-out date when that version
-// carries a payout override (#PAYSCHED-2). Scopes match the ledger: platform roles read every seller
-// (?book=<dmcId> narrows), a DMC reads only payables owed to it, sub-agencies get 403.
+// carries a payout override and both sides signed it (#PAYSCHED-2). Scopes match the ledger: platform roles
+// read every seller (?book=<dmcId> narrows), a DMC reads only payables owed to it, sub-agencies get 403.
 financeRouter.get("/api/finance/payment-schedule", ...managers, h(async (req, res) => {
   const s = await scopeOf(req), d = dates(req);
   const seller = s.onlyParty ?? s.book;
@@ -85,6 +85,8 @@ financeRouter.get("/api/finance/payment-schedule", ...managers, h(async (req, re
            SELECT c.payout_offset_days, c.payout_weekday
              FROM dmc_contracts c
             WHERE c.agency_id = h.owner_agency_id AND c.starts_on <= b.check_out AND c.ends_on > b.check_out
+              AND EXISTS (SELECT 1 FROM dmc_signatures s WHERE s.contract_id = c.id AND s.side = 'bed4book')
+              AND EXISTS (SELECT 1 FROM dmc_signatures s WHERE s.contract_id = c.id AND s.side = 'dmc')
             ORDER BY c.version DESC LIMIT 1
          ) pc ON true
         WHERE b.status = 'approved' AND ($1::uuid IS NULL OR h.owner_agency_id = $1)
