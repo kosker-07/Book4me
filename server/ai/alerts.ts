@@ -1,6 +1,7 @@
 // Critical threshold watch. Credit usage and allotment are checked against the owner's thresholds; a breach
 // becomes a panel alert (owner_notifications, kind 'alert') and one owner e-mail. The same breach never
 // alerts twice in one day: the event key carries the day and owner_notifications.event_key is unique.
+import { pool } from "../db";
 import type { Db } from "./store";
 import { classifyImportance } from "./notify";
 import type { NotifyRule } from "./notify";
@@ -88,4 +89,14 @@ export async function checkCriticalThresholds(db: Db, options: ThresholdOptions 
   }
 
   return { alerts };
+}
+
+// The API worker sweeps the thresholds on a timer. A breach is caught even when nobody opens the panel.
+let sweepTimer: NodeJS.Timeout | null = null;
+export function startCriticalThresholdWorker(intervalMs = 5 * 60 * 1000) {
+  if (sweepTimer || process.env.AI_WORKER === "off") return;
+  sweepTimer = setInterval(() => {
+    void checkCriticalThresholds(pool).catch(e => console.error("AI threshold sweep", e));
+  }, intervalMs);
+  sweepTimer.unref();
 }
