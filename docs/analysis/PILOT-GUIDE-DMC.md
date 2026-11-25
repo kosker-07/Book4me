@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Sürüm | 1.0 — 25 Kasım 2026 |
+| Sürüm | 1.1 — 25 Kasım 2026 (2FA, özel fırsatlar, proforma, ödeme takvimi ve S1 eşlemesi eklendi) |
 | Hedef kitle | Pilot DMC'nin operasyon, ürün ve rezervasyon ekibi |
 | Kapsam | V1 otel ürünü: kendi sözleşmeniz, kendi otelleriniz, kendi alt acenteleriniz |
 | Kod tabanı | `kosker-07/Book4me` @ `d43e63a` (base `claude/clever-thompson-awnwcc`; `86db134`'te `server/`/`web/` değişmedi) |
@@ -23,11 +23,13 @@ Kapsar:
 - Fiyat planını alt acenteye yayınlama (tek tek veya toplu).
 - Alt acente açma ve kredi limiti tanımlama.
 - Rezervasyon onayı, kredi onayı ve iptal sınırları.
-- Fiyat/kontenjan değişikliği ve satışı durdurma.
+- Proforma/voucher indirme, 2FA ile ilk giriş.
+- Fiyat/kontenjan değişikliği, satışı durdurma ve özel fırsat kaydı.
 
 Kapsamaz (V1'de yok): uçak, transfer, tur satışı; Rebooking ve RateRelay; CRM
 otomasyonu; gerçek tedarikçi (Hotelbeds) aramaları; dış API ile rezervasyon;
-otomatik ödeme/tahsilat.
+otomatik ödeme/tahsilat; özel fırsatların fiyata uygulanması; ödeme takvimi
+ekranı (PR #772).
 
 ---
 
@@ -64,13 +66,37 @@ hesapta birleştirmeyin.
 1. Davet edilen e-posta ve geçici şifre ile giriş yapın.
 2. İlk girişte şifre değişikliği zorunludur. Değiştirmeden başka bir ekran
    açılmaz (`PASSWORD_CHANGE_REQUIRED`).
-3. Panel kapalıysa `DMC_PANEL_CLOSED` hatası alırsınız. Panel şu dört kapı
+3. **İki adımlı doğrulama (2FA).** Yayında `TOTP_ENFORCE=true` ise
+   `master_agency` (ayrıca `system_admin` ve `back_office`) girişi 6 haneli kod
+   ister; giriş yanıtı oturum yerine
+   `{twoFactorRequired, enrolRequired, challenge}` döner
+   (`server/app.ts:139-141`).
+   - **İlk kurulum (bir kez):** `POST /api/auth/2fa/enrol` `{challenge}` →
+     `{secret, otpauthUri}`. URI'yi Google Authenticator, Microsoft
+     Authenticator veya 1Password'a ekleyin. Sonra
+     `POST /api/auth/2fa/verify` `{challenge, code}` → oturum + **8 tek
+     kullanımlık kurtarma kodu**. Kurtarma kodları yalnız bu yanıtta bir kez
+     görünür; yazdırıp kasaya koyun.
+   - **Sonraki girişler:** `POST /api/auth/2fa/challenge` → yeni `challenge`;
+     `POST /api/auth/2fa/verify` `{challenge, code}`.
+   - Telefon kaybolursa `POST /api/auth/2fa/recover` + bir kurtarma kodu. Her
+     kod bir kez çalışır. Kodlar biterse `system_admin`
+     `POST /api/admin/users/:id/2fa/disable` ile 2FA'yı kapatır ve o
+     kullanıcının tüm oturumlarını iptal eder.
+   - Kod 30 saniyede yenilenir (±1 adım tolerans). 15 dakikada 5 hatalı kod
+     `TOO_MANY_2FA_ATTEMPTS` verir; bekleyin.
+   - **Pilot uyarısı:** Bu sürümde panelde 2FA ekranı **yoktur** (arayüz
+     PR #419'da açık). Kurulumu yukarıdaki uçlarla teknik ekip yapmalı, ya da
+     pilot boyunca `TOTP_ENFORCE` kapalı tutulmalıdır. Bunu pilot başlamadan
+     netleştirin. Sunucu `TOTP_ENCRYPTION_KEY` (32 bayt hex) olmadan 2FA
+     uçlarını çalıştırmaz.
+4. Panel kapalıysa `DMC_PANEL_CLOSED` hatası alırsınız. Panel şu dört kapı
    tamamlanınca açılır:
    - DMC sözleşmesi iki imza ile imzalanmış (DMC yetkilisi + platform),
    - dört zorunlu belge yüklenmiş,
    - BED4BOOK tarafında yönetici onayı verilmiş,
    - sözleşme bugünü kapsayan bir dönemde (`starts_on` ≤ bugün ≤ `ends_on`).
-4. Sözleşme dönemi bittiyse `DMC_CONTRACT_OUT_OF_TERM` alırsınız. Panel kapanır;
+5. Sözleşme dönemi bittiyse `DMC_CONTRACT_OUT_OF_TERM` alırsınız. Panel kapanır;
    yalnızca sözleşmeyi okuma ve imzalama uçları açık kalır. Bu durumda BED4BOOK
    ile iletişime geçin, yeni dönem sözleşmesi gerekir.
 
@@ -361,6 +387,40 @@ başka bir alt acente o arada satabilir.
 Onaylı rezervasyonu iptal etmek için Back Office gerekir. Pilot'ta bu, günlük
 operasyonun en sık tıkanma noktası olacaktır; süreci baştan konuşun.
 
+### 7.6 Proforma ve ödeme takvimi
+
+**Proforma.** Rezervasyon detayındaki **Proforma PDF** düğmesi DMC hesabında
+`/api/backoffice/bookings/:id/proforma` ucunu çağırır; DMC bu uçta yalnız
+**kendi otellerinin** rezervasyonlarını görür (`hotels.owner_agency_id`) ve
+`awaiting_credit_approval` durumundaki rezervasyon kapsam dışıdır. Proforma
+yalnız `pending` veya `approved` rezervasyonda üretilir; iptal veya ret
+edilmiş rezervasyonda `PROFORMA_REQUIRES_PENDING_OR_APPROVED_BOOKING` alırsınız.
+Fiyat anlık görüntüsü yoksa `PROFORMA_REQUIRES_PRICE_SNAPSHOT`. Düğmeye ikinci
+kez basmak yeni sürüm üretmez, son PDF'i döner; gerekçeli yeniden düzenleme
+yalnız Back Office'in yetkisidir (`.../proforma/reissue`). Voucher kapısı daha
+sıkıdır: yalnız `approved` (`VOUCHER_REQUIRES_APPROVED_BOOKING`).
+
+DMC proformayı nerede görür (kısa yol):
+
+1. **Rezervasyonlar** → satırı aç (rezervasyon detayı).
+2. Sağdaki eylem sütununda **Proforma PDF** düğmesi (`web/app.js:1285`); düğme
+   her durumda görünür, sunucu `pending`/`approved` dışında 409 döner.
+3. PDF tarayıcıya iner (`BED4BOOK-<numara>.pdf`); aynı numara tekrar basışta
+   yeniden üretilmez. "Proforma yeniden düzenle" düğmesi yalnız
+   `system_admin`/`back_office` hesaplarında görünür (`web/app.js:1329`).
+
+**Ödeme takvimi — bu sürümde canlı değil.** Base kodda
+`GET /api/finance/payment-schedule` ucu **yoktur**; `server/payment-schedule.ts`
+içindeki `firstFridayTwoWeeksAfter` yardımcısının çağıranı yoktur (yalnız birim
+testi vardır). Uç **PR #772** ile geliyor: yalnız `approved` rezervasyonlar için
+`{bookingNo, checkOut, dmcId, dmcName, currency, amount, dueDate}` listesi
+(`{book, items}` zarfı), varsayılan vade = çıkıştan 14 gün sonraki ilk cuma
+(S1-102). DMC varsayılan olarak kendi defterini görür; alt acente 403 alır,
+başka DMC'nin otelindeki rezervasyon listede hiç görünmez. `from`/`to`
+süzgeçleri vade tarihine uygulanır. Sözleşmeye özel vade günü #766
+(PAYSCHED-2) ile gelecek. #772 merge edilmeden bu işi pilot ekibine "hazır"
+diye anlatmayın; vadeyi elle takip edin.
+
 ---
 
 ## 8. Fiyat/kontenjan değişikliği ve satışı durdurma
@@ -381,6 +441,37 @@ Kontenjan yazımı `reserved` değerinin altına inemez: dolu bir günü 0 yapma
 
 Fiyat planı silinemez eğer rezervasyonu varsa; oda silinemez eğer fiyat planı
 varsa. Bu durumda **Pasif** yapın, silmeyin.
+
+### 8.1 Özel fırsatlar (SPO / erken rezervasyon)
+
+Özel fırsat otelin altında tanımlanır; bir yüzde ve dört tarih taşır
+(`server/migrations/085_special_offers.sql`):
+
+| Alan | Anlamı |
+|---|---|
+| `type` | `early_booking`, `last_minute`, `long_stay`, `honeymoon`, `discount` |
+| `pct` | İndirim yüzdesi (0 < `pct` ≤ 100) |
+| `minNights` | Fırsatın geçerli olduğu en az gece |
+| `stayFrom` / `stayTo` | Konaklama tarih aralığı |
+| `saleFrom` / `saleTo` | Satış (rezervasyon) tarih aralığı |
+| `roomIds` | Fırsatın bağlandığı odalar (`special_offer_rooms` ara tablosu); fiyatlama bu bağlantıyı okumadığı için bugün yalnız kayıt amaçlı |
+| `active` | Açık / kapalı |
+
+Uçlar — rol kümesi `system_admin`, `back_office`, `master_agency` ve otel
+sahiplik kontrolü (`ownedHotel`): `GET/POST
+/api/admin/hotels/:id/special-offers`, `PATCH/DELETE
+/api/admin/special-offers/:id`.
+
+**Pilot için iki sınır — baştan bilin:**
+
+1. **Panelde ekranı yok.** Base'de `web/` içinde özel fırsat arayüzü yoktur;
+   fırsatlar yalnız API ile girilir. Pilot'ta bu işi Back Office'e verin veya
+   teknik ekiple API üzerinden tanımlayın.
+2. **Fiyata yansımaz.** Base kodda `special_offers` tablosu arama, teklif ve
+   rezervasyon fiyatlamasında **okunmaz**; tek kullanım yeri
+   `server/admin-routes.ts` (CRUD). Yani fırsat kaydı tutulur, ama alt acentenin
+   gördüğü fiyat değişmez. "Erken rezervasyon %15" gibi bir kampanyayı pilot'ta
+   fiyatla anlatmayın; indirimi takvim fiyatına elle yansıtın.
 
 ---
 
@@ -432,6 +523,11 @@ dolan sözleşme dönemini kontrol edin.
 | `STAY_RESTRICTED` | `MIN_STAY` / `MAX_STAY` / `RELEASE_PASSED` | Tarihleri veya takvim kuralını değiştir |
 | `CANCEL_NOT_ALLOWED` | Bu rol/durum iptal edemez | Alt acente veya Back Office |
 | `VOUCHER_REQUIRES_APPROVED_BOOKING` | Rezervasyon onaylı değil | Önce onayla |
+| `PROFORMA_REQUIRES_PENDING_OR_APPROVED_BOOKING` | Rezervasyon iptal/ret edilmiş | Proforma üretilmez; gerekirse Back Office |
+| `PROFORMA_REQUIRES_PRICE_SNAPSHOT` | Rezervasyonun fiyat anlık görüntüsü yok | Teknik ekibe bildirin |
+| `INVALID_2FA_CODE` | 6 haneli kod yanlış veya süresi geçmiş | Yeni kod üret, tekrar dene |
+| `INVALID_2FA_CHALLENGE` | 2FA adımı süresinde tamamlanmadı | Baştan giriş yap |
+| `TOO_MANY_2FA_ATTEMPTS` | 15 dakikada 5 hatalı kod | 15 dakika bekleyin |
 | `DISTRIBUTION_RULE_EXISTS` | Aynı kural zaten var | Mevcut kuralı düzenle |
 | `INVALID_STATUS_TRANSITION` | Bu durumdan o duruma geçilemez | Mevcut durumu kontrol et (§7) |
 
@@ -456,7 +552,9 @@ birimi **aktif** mi. Arama yalnızca bu altısı birlikte doğruyken satır dön
 | DMC'nin iptal yetkisi | Yok | Back Office'e yönlendirin |
 | Takvimde min-stay / release alanı | UI'da yok, Excel'de var | Excel ile yükleyin |
 | Doluluk bazlı ek fiyat | API'de var, UI'da yok | Teknik ekiple konuşun |
-| Ödeme/tahsilat | Yok (proforma ve cari var) | Elle takip |
+| Ödeme/tahsilat | Yok (proforma ve cari var; ödeme takvimi PR #772) | Elle takip |
+| Özel fırsatlar (SPO/erken rezervasyon) | Tablo + API var; panel ekranı yok, fiyata yansımıyor | API ile girin, indirimi takvime elle yazın |
+| Panelde 2FA ekranı | Yok (sunucu tarafı hazır, arayüz PR #419) | Kurulumu teknik ekip yapar |
 | Otomatik voucher e-postası | Yok; voucher panelden indirilir | Günlük kontrol listesine ekleyin |
 | Çoklu dil (panel) | Kısmi; bazı ekranlar İngilizce | Bilinen durum, bkz. I18N-AUDIT-1 |
 | RTL (Arapça) düzen | Tam değil | Pilot'ta TR/EN kullanın |
@@ -472,23 +570,59 @@ Kılavuzdaki davranışlar aşağıdaki kod ve testlerle doğrulanmıştır:
 | Panel kapıları, sözleşme dönemi | `server/http.ts:104-142` | `tests/server/dmc-gates.integration.test.ts` |
 | Onboarding, imza, belge | `server/onboarding-routes.ts` | `tests/server/dmc-onboarding.integration.test.ts`, `dmc-signatures`, `dmc-documents` |
 | Otel/oda/fiyat planı/takvim | `server/admin-routes.ts:447-535` | `tests/server/hotel-room-rate-inventory.test.ts`, `hotel-inventory-verification.integration.test.ts` |
-| Koşul zorunluluğu | `requirePublishableRatePlan` (`admin-routes.ts:538`) | `tests/server/dmc-markup.integration.test.ts` |
+| Koşul zorunluluğu | `requirePublishableRatePlan` (`admin-routes.ts:537`) | `tests/server/dmc-markup.integration.test.ts` |
 | Excel yükleme | `server/contract-import/grid-reader.ts` | `tests/server/contract-import.integration.test.ts`, `contract-excel.test.ts` |
 | Kredi limiti ve onay | `creditExceeded` `server/app.ts:759-767`; onay uçları `926-989` | `tests/server/dmc-credit.integration.test.ts` |
 | Rezervasyon durum geçişleri | `server/app.ts:1206-1228` (iptal yetkisi `:1213`) | `tests/server/booking.integration.test.ts` |
 | Alt acente iptal sınırı | `server/app.ts:1114` (`draft`, `awaiting_credit_approval`, `pending`) | `tests/server/booking.integration.test.ts` |
 | Konaklama kuralları | `stayRestriction` (`server/app.ts:321`) | `tests/server/occupancy-booking.integration.test.ts` |
 | Voucher kapısı | `server/app.ts:1422` | `tests/server/booking.integration.test.ts` |
+| Proforma üretimi ve kapıları | `issueProforma` `server/app.ts:1461-1524` (kapılar `:1466`, `:1473`); PDF `:1490`, gönderim `:1526`; uçlar `:1535-1560` | `tests/server/booking.integration.test.ts` |
+| 2FA kayıt, giriş kodu, kurtarma | `server/totp-routes.ts:8-57`; zorlama `server/app.ts:139-141` | `tests/server/f4-totp.integration.test.ts` |
+| Özel fırsat CRUD ve doğrulama | `server/admin-routes.ts:326-442`; tablo `085_special_offers.sql` | `tests/server/special-offers.integration.test.ts` |
+| Ödeme takvimi (canlı değil) | PR #772 `server/finance-routes.ts`; base'de yalnız `server/payment-schedule.ts` (çağıransız) | `tests/server/payment-schedule.integration.test.ts` (PR #772) |
 
 Bu tablo, "hangi davranış nerede kanıtlı" sorusuna hızlı cevap içindir; kod
 değiştiğinde satır numaraları kayabilir, dosya adları sabittir.
+
+### 12.1 Şartname eşlemesi (S1 ID)
+
+Kılavuz adımlarının şartnamedeki karşılığı
+(`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md`). Bir adımın ID'si
+"tamam" demek değildir; o davranışın hangi maddeye bağlı olduğunu gösterir.
+Durum kolonu base `d43e63a` içindir.
+
+| Kılavuz adımı | Şartname | S1 ID | Durum | Test |
+|---|---|---|---|---|
+| §1 Roller | §S1.2 (satır 16), §S1.3 (45) | S1-010, S1-011, S1-020 | Var | `department-menu.e2e.mjs`, `f1-permissions.test.ts` |
+| §2 İlk giriş, panel kapısı, 2FA | §S1.5 (76), §S1.12 (135) | S1-040, S1-041, S1-042, S1-043, S1-044, S1-122 | Var | `dmc-onboarding`, `dmc-signatures`, `dmc-documents`, `dmc-gates`, `f4-totp` |
+| §3 Ürün kurulumu | §S1.3 (45) | S1-021, S1-022 | Var | `hotel-room-rate-inventory.test.ts`, `hotel-inventory-verification.integration.test.ts` |
+| §4 Excel toplu yükleme | §S1.3 (45) | Otel için ayrı ID yok; transfer eşdeğeri S1-201, uçuş S1-151 | Kısmi | `contract-import.integration.test.ts`, `contract-excel.test.ts` |
+| §5 Dağıtım / yayın | §S1.1 (6), §S1.8 (104) | S1-022, S1-070 | Var | `dmc-markup.integration.test.ts`, `marketplace-invariants.test.ts`, `publication-selector.test.ts` |
+| §6 Alt acente ve kredi | §S1.4 (66) | S1-030, S1-031, S1-032, S1-033, S1-034, S1-035 | Var | `dmc-credit.integration.test.ts`, `finance-ledger.integration.test.ts` |
+| §7.1–7.4 Rezervasyon ve onay | §S1.4 (66), §S1.24 (296) | S1-032, S1-033, S1-035, S1-211, S1-213, S1-214 | Var | `booking.integration.test.ts`, `occupancy-booking`, `occupancy-pricing.test.ts`, `child-age-bands.integration.test.ts` |
+| §7.5 İptal | §S1.1 (6) | S1-002, S1-003 | Var | `booking.integration.test.ts` (11b), `tenant-404-booking.integration.test.ts` |
+| §7.6 Proforma | §S1.1 (6), §S1.8 (104) | S1-004, S1-071 | Var | `booking.integration.test.ts` |
+| §7.6 Ödeme takvimi | §S1.10 (123) | S1-102 | **Kod yok** (PR #772) | `payment-schedule.integration.test.ts` (PR #772) |
+| §8 Fiyat/kontenjan/durdurma | §S1.3 (45), §S1.10 (123) | S1-021, S1-101 | Var | `hotel-room-rate-inventory.test.ts` |
+| §8.1 Özel fırsatlar | §S1.3 (45) | Ayrı madde yok | API var, fiyat etkisi yok | `special-offers.integration.test.ts` |
+| §9 Günlük kontrol listesi | §S1.11 (129) | S1-110, S1-114 | Kısmi | `global-search.integration.test.ts`, `reports.integration.test.ts` |
+| §10 Hata kodları | §S1.1 (6) | S1-002 | Var | `tenant-404-sweep.integration.test.ts`, `rules.test.ts` |
+
+**Yorum.** Bu kılavuzun anlattığı akışta şartname ID'si **olmayan** tek konu
+özel fırsatlardır; tablo ve API base'de vardır, ancak şartname maddesi ve fiyat
+etkisi yoktur. Ödeme takvimi ise ID'si (S1-102) olan ama kodu henüz merge
+olmamış tek adımdır. Diğer adımların her biri en az bir mevcut testle
+eşleşir.
 
 ---
 
 # English — Pilot DMC Staff Guide, V1 Hotel Flow
 
-Same content, same order. Use it for training material and for pilot DMC staff
-who do not read Turkish.
+Condensed reference, same section order as the Turkish guide. Sections 3, 7, 8
+and 12 keep only the English-facing summary; the Turkish text stays the
+authoritative version for pilot training. Use this part for staff who do not
+read Turkish.
 
 ## 0. Scope
 
@@ -519,11 +653,34 @@ Two rules shape the pilot plan:
 
 1. Log in with the invited e-mail and temporary password.
 2. The first login forces a password change (`PASSWORD_CHANGE_REQUIRED`).
-3. A closed panel answers `DMC_PANEL_CLOSED`. The panel opens only when all
+3. **Two-factor authentication (2FA).** When the deployment sets
+   `TOTP_ENFORCE=true`, a `master_agency` login (also `system_admin` and
+   `back_office`) returns
+   `{twoFactorRequired, enrolRequired, challenge}` instead of a session
+   (`server/app.ts:139-141`).
+   - **One-time enrolment:** `POST /api/auth/2fa/enrol` `{challenge}` →
+     `{secret, otpauthUri}`. Add the URI to Google Authenticator, Microsoft
+     Authenticator or 1Password. Then `POST /api/auth/2fa/verify`
+     `{challenge, code}` → session + **8 single-use recovery codes**. The codes
+     appear once; print them and store them offline.
+   - **Later logins:** `POST /api/auth/2fa/challenge` → fresh `challenge`;
+     `POST /api/auth/2fa/verify` `{challenge, code}`.
+   - Lost phone: `POST /api/auth/2fa/recover` with one recovery code. Each code
+     works once. When they run out, `system_admin` clears 2FA with
+     `POST /api/admin/users/:id/2fa/disable`, which also revokes that user's
+     sessions.
+   - Codes roll every 30 s (±1 step tolerance). Five wrong codes in 15 minutes
+     answer `TOO_MANY_2FA_ATTEMPTS`; wait.
+   - **Pilot note:** this release has **no 2FA screen** in the panel (the UI is
+     PR #419, still open). Either the technical team enrols users through the
+     endpoints above, or the deployment keeps `TOTP_ENFORCE` off for the pilot.
+     Decide before day one. The server refuses the 2FA endpoints without
+     `TOTP_ENCRYPTION_KEY` (32-byte hex).
+4. A closed panel answers `DMC_PANEL_CLOSED`. The panel opens only when all
    four gates are satisfied: contract signed twice (DMC + platform), four
    required documents uploaded, admin approval given, and today inside a
    contract window (`starts_on` ≤ today ≤ `ends_on`).
-4. If the contract window has passed you get `DMC_CONTRACT_OUT_OF_TERM`. Only
+5. If the contract window has passed you get `DMC_CONTRACT_OUT_OF_TERM`. Only
    reading and signing the contract stay reachable; ask BED4BOOK for a new
    term.
 
@@ -693,6 +850,39 @@ DMC approves → approved → voucher downloadable
   `pending`; Back Office for `draft` / `pending` / `approved`; **DMC cannot
   cancel**.
 
+### 7.6 Proforma and payment schedule
+
+**Proforma.** The **Proforma PDF** button on a booking calls
+`/api/backoffice/bookings/:id/proforma` for a DMC account; that endpoint only
+returns bookings on **hotels the DMC owns** (`hotels.owner_agency_id`), and a
+booking in `awaiting_credit_approval` is out of scope. A proforma is issued for
+`pending` or `approved` only; a cancelled or rejected booking answers
+`PROFORMA_REQUIRES_PENDING_OR_APPROVED_BOOKING`, and a booking without a price
+snapshot answers `PROFORMA_REQUIRES_PRICE_SNAPSHOT`. Pressing the button twice
+does not create a version, it returns the latest PDF; a reasoned re-issue is
+Back Office only (`.../proforma/reissue`). Voucher is stricter still: `approved`
+only (`VOUCHER_REQUIRES_APPROVED_BOOKING`).
+
+Where a DMC finds the proforma (short path):
+
+1. **Reservations** → open a row (booking detail).
+2. **Proforma PDF** in the action column (`web/app.js:1285`). The button shows in
+   every status; the server answers 409 outside `pending` / `approved`.
+3. The PDF downloads as `BED4BOOK-<number>.pdf`; pressing again re-uses the same
+   number. "Proforma yeniden düzenle" appears only for `system_admin` /
+   `back_office` (`web/app.js:1329`).
+
+**Payment schedule — not live in this release.** Base code has **no**
+`GET /api/finance/payment-schedule`; `firstFridayTwoWeeksAfter` in
+`server/payment-schedule.ts` has no caller (only a unit test). The endpoint
+arrives with **PR #772**: approved bookings only, a `{book, items}` envelope
+with `{bookingNo, checkOut, dmcId, dmcName, currency, amount, dueDate}`, default
+due date = first Friday 14 days after check-out (S1-102). A DMC reads its own
+book by default; a sub-agency gets 403, and another DMC's bookings never appear
+in the list. The `from`/`to` filters apply to the due date. A contract-specific
+due day comes with #766 (PAYSCHED-2). Do not present this as ready to the pilot
+team before #772 merges; track due dates by hand.
+
 ## 8. Price, allotment and stop-sale
 
 | Goal | Path | Effect |
@@ -707,6 +897,37 @@ Existing bookings keep their price snapshot. Allotment cannot be written below
 `reserved`, so setting 0 on a sold date answers `ALLOTMENT_BELOW_RESERVED`. A
 plan with bookings cannot be deleted; a room with plans cannot be deleted.
 Deactivate instead.
+
+### 8.1 Special offers (SPO / early booking)
+
+A special offer hangs off a hotel and carries a percentage plus four dates
+(`server/migrations/085_special_offers.sql`):
+
+| Field | Meaning |
+|---|---|
+| `type` | `early_booking`, `last_minute`, `long_stay`, `honeymoon`, `discount` |
+| `pct` | Discount percentage (0 < `pct` ≤ 100) |
+| `minNights` | Minimum nights for the offer to apply |
+| `stayFrom` / `stayTo` | Stay date range |
+| `saleFrom` / `saleTo` | Booking (sale) date range |
+| `roomIds` | Rooms linked to the offer (`special_offer_rooms` join table); pricing never reads the link, so today it is record-only |
+| `active` | On / off |
+
+Endpoints — roles `system_admin`, `back_office`, `master_agency` plus the
+hotel ownership check (`ownedHotel`): `GET/POST
+/api/admin/hotels/:id/special-offers`, `PATCH/DELETE
+/api/admin/special-offers/:id`.
+
+**Two pilot limits — know them up front:**
+
+1. **No screen in the panel.** Base `web/` has no special-offer UI; offers are
+   entered through the API only. Give this job to Back Office, or have the
+   technical team create offers over the API.
+2. **It does not reach the price.** Base code never reads `special_offers` in
+   search, quoting or booking pricing; the only consumer is
+   `server/admin-routes.ts` (CRUD). The record is stored, the price a
+   sub-agency sees does not change. Do not advertise "early booking −15%" as a
+   price in the pilot; write the discount into the calendar prices by hand.
 
 ## 9. Daily checklist
 
@@ -727,14 +948,15 @@ Weekly: extend price and allotment 30 days ahead; check the contract window.
 | Code | Meaning | Action |
 |---|---|---|
 | `PASSWORD_CHANGE_REQUIRED` | First password unchanged | Change it |
+| `TOO_MANY_2FA_ATTEMPTS` | 5 wrong 2FA codes in 15 min | Wait 15 minutes |
+| `INVALID_2FA_CODE` | 6-digit code wrong or expired | Wait for the next code and retry |
+| `INVALID_2FA_CHALLENGE` | 2FA step not finished in time | Log in again from the start |
 | `DMC_PANEL_CLOSED` | Onboarding gates incomplete | Finish contract/signature/document/approval |
 | `DMC_CONTRACT_OUT_OF_TERM` | Contract window does not cover today | Ask BED4BOOK for a new term |
 | `PARENT_SUSPENDED` | Parent DMC is inactive (sub-agency session) | Contact BED4BOOK |
 | `RATE_PLAN_TERMS_REQUIRED` | Terms missing | Edit the plan and fill terms |
 | `INVALID_PRICE` | Too many decimals for the currency | Round the price |
 | `INVALID_ALLOTMENT` | Outside 0–10000 | Use an integer 0–10000 |
-| `ALLOTMENT_BELOW_RESERVED` | Sold nights exceed the new allotment | Leave sold dates alone |
-| `DATE_RANGE_TOO_LONG` | One save exceeds 400 days | Split the range |
 | `ALLOTMENT_BELOW_RESERVED` | Sold nights exceed the new allotment | Leave sold dates alone |
 | `DATE_RANGE_TOO_LONG` | One save exceeds 400 days | Split the range |
 | `PRICE_CHANGED` | Quote price changed | Search again |
@@ -746,6 +968,8 @@ Weekly: extend price and allotment 30 days ahead; check the contract window.
 | `STAY_RESTRICTED` | `MIN_STAY` / `MAX_STAY` / `RELEASE_PASSED` | Change dates or calendar rule |
 | `CANCEL_NOT_ALLOWED` | This role or status cannot cancel | Sub-agency or Back Office |
 | `VOUCHER_REQUIRES_APPROVED_BOOKING` | Booking not approved | Approve first |
+| `PROFORMA_REQUIRES_PENDING_OR_APPROVED_BOOKING` | Booking cancelled or rejected | Issue a proforma only for a live booking |
+| `PROFORMA_REQUIRES_PRICE_SNAPSHOT` | Booking has no price snapshot | Report to BED4BOOK |
 | `DISTRIBUTION_RULE_EXISTS` | Rule already exists | Edit the existing rule |
 | `INVALID_STATUS_TRANSITION` | This status change is not allowed | Check the current status (§7) |
 
@@ -755,22 +979,57 @@ No flight, transfer or tour sales (menu says "soon", no server side). No
 Rebooking or RateRelay. No real supplier search for a pilot DMC. Outbound API
 bookings exist but are out of pilot scope. A DMC cannot book or cancel. The
 calendar UI has no minimum-stay or release field (use Excel). Occupancy-based
-extra prices are API-only. No payment collection; proforma and ledger only.
-Vouchers are downloaded, not e-mailed. Panel translations are partially
-English; Arabic RTL is incomplete. Use Turkish or English during the pilot.
+extra prices are API-only. **No 2FA screen** in the panel (API only, PR #419).
+**No payment-schedule screen** (PR #772). **No special-offer screen, and an
+offer's percentage never reaches the price** (§8.1). No payment collection;
+proforma and ledger only. Vouchers are downloaded, not e-mailed. Panel
+translations are partially English; Arabic RTL is incomplete. Use Turkish or
+English during the pilot.
 
 ## 12. Evidence
 
 The behaviour above is grounded in `server/http.ts:104-142` (panel gates),
 `server/onboarding-routes.ts` (onboarding, signatures, documents),
 `server/admin-routes.ts:447-535` (hotel, room, rate plan, calendar),
-`requirePublishableRatePlan` at `server/admin-routes.ts:538` (terms),
+`requirePublishableRatePlan` at `server/admin-routes.ts:537` (terms),
 `server/contract-import/grid-reader.ts` (Excel), `creditExceeded` at `server/app.ts:759-767` and the approval routes at
 `926-989` (credit), `server/app.ts:1206-1228` with the cancel gate at `:1213`
 (status transitions), `server/app.ts:1114` (sub-agency cancel statuses),
 `stayRestriction` at `server/app.ts:321` (stay rules), and
-`server/app.ts:1422` (voucher gate). Corresponding tests:
+`server/app.ts:1422` (voucher gate). Proforma: `issueProforma` at
+`server/app.ts:1461-1524` (status gate `:1466`, price snapshot `:1473`), PDF
+render `:1490`, send `:1526`, routes `:1535-1560`. Payment schedule: planned
+in **PR #772** (not on base; `tests/server/payment-schedule.test.ts` only covers
+the helper). 2FA: `server/totp-routes.ts:8-57` (endpoints),
+`server/app.ts:139-141` (enforcement), `072_totp_2fa.sql` (columns +
+`totp_attempts`). Special offers:
+`server/migrations/085_special_offers.sql`, `server/admin-routes.ts` (CRUD), and
+the fact that no other module reads the table. Corresponding tests:
 `dmc-gates`, `dmc-onboarding`, `dmc-signatures`, `dmc-documents`,
 `dmc-credit`, `dmc-markup`, `hotel-room-rate-inventory`,
 `hotel-inventory-verification`, `contract-import`, `contract-excel`,
-`booking`, `occupancy-booking`.
+`booking`, `occupancy-booking`, `special-offers`, `f4-totp`.
+
+### 12.1 Spec and test mapping (S1 IDs)
+
+Which spec clause each guide step rests on
+(`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md`). An ID does not mean
+"done"; it says which clause the behaviour belongs to. The Status column is for
+base `d43e63a`; the Turkish table in §12.1 carries the same rows.
+
+| Guide step | Spec | S1 ID | Status | Test |
+|---|---|---|---|---|
+| §1 Roles | §S1.2 (line 16), §S1.3 (45) | S1-010, S1-011, S1-020 | Present | `department-menu.e2e.mjs`, `f1-permissions.test.ts` |
+| §2 First login, panel gate, 2FA | §S1.5 (76), §S1.12 (135) | S1-040, S1-041, S1-042, S1-043, S1-044, S1-122 | Present | `dmc-onboarding`, `dmc-signatures`, `dmc-documents`, `dmc-gates`, `f4-totp` |
+| §3 Product setup | §S1.3 (45) | S1-021, S1-022 | Present | `hotel-room-rate-inventory.test.ts`, `hotel-inventory-verification.integration.test.ts` |
+| §4 Excel bulk import | §S1.3 (45) | No hotel-specific ID; transfer equivalent S1-201, flight S1-151 | Partial | `contract-import.integration.test.ts`, `contract-excel.test.ts` |
+| §5 Distribution / publish | §S1.1 (6), §S1.8 (104) | S1-022, S1-070 | Present | `dmc-markup.integration.test.ts`, `marketplace-invariants.test.ts`, `publication-selector.test.ts` |
+| §6 Sub-agency and credit | §S1.4 (66) | S1-030, S1-031, S1-032, S1-033, S1-034, S1-035 | Present | `dmc-credit.integration.test.ts`, `finance-ledger.integration.test.ts` |
+| §7.1-7.4 Booking and approval | §S1.4 (66), §S1.24 (296) | S1-032, S1-033, S1-035, S1-211, S1-213, S1-214 | Present | `booking.integration.test.ts`, `occupancy-booking`, `occupancy-pricing.test.ts`, `child-age-bands.integration.test.ts` |
+| §7.5 Cancellation | §S1.1 (6) | S1-002, S1-003 | Present | `booking.integration.test.ts` (11b), `tenant-404-booking.integration.test.ts` |
+| §7.6 Proforma | §S1.1 (6), §S1.8 (104) | S1-004, S1-071 | Present | `booking.integration.test.ts` |
+| §7.6 Payment schedule | §S1.10 (123) | S1-102 | **No code** (PR #772) | `payment-schedule.integration.test.ts` (PR #772) |
+| §8 Price / allotment / stop-sale | §S1.3 (45), §S1.10 (123) | S1-021, S1-101 | Present | `hotel-room-rate-inventory.test.ts` |
+| §8.1 Special offers | §S1.3 (45) | No separate clause | API only, no price effect | `special-offers.integration.test.ts` |
+| §9 Daily checklist | §S1.11 (129) | S1-110, S1-114 | Partial | `global-search.integration.test.ts`, `reports.integration.test.ts` |
+| §10 Error codes | §S1.1 (6) | S1-002 | Present | `tenant-404-sweep.integration.test.ts`, `rules.test.ts` |
