@@ -269,6 +269,39 @@ test("S1-188-09 a score at the threshold raises one alert per subject per day; o
     { rule: "single_low", score: threshold, state: "open" });
 });
 
+// S1-188-10 — the persistence rule: enough low answers inside one UTC month raise one `persistent_low`
+// alert for that month, and a month that stays above the threshold raises none.
+test("S1-188-10 persistent low scores raise one persistent_low alert per subject per month", { skip }, async () => {
+  const w = await world();
+  const prod = await hotel(w.dmcA);
+  const { singleLow, minResponsesPerPeriod } = (await pool.query(
+    "SELECT (thresholds->>'singleLow')::int AS \"singleLow\", (thresholds->>'minResponsesPerPeriod')::int AS \"minResponsesPerPeriod\" FROM crm_score_settings")).rows[0];
+  const persistent = () => count(
+    "SELECT count(*) n FROM crm_score_alerts WHERE subject_kind='hotel' AND subject_id=$1 AND rule='persistent_low'", prod.hotel);
+
+  for (let i = 1; i <= minResponsesPerPeriod; i++)
+    assert.equal((await answer(await stay({ buyer: w.subA, ...prod, checkOutOffset: -1 - i }), singleLow - 1)).status, 201,
+      "each low answer is accepted");
+
+  const alert = (await pool.query(
+    "SELECT score, responses, period_key, state FROM crm_score_alerts WHERE subject_kind='hotel' AND subject_id=$1 AND rule='persistent_low'",
+    [prod.hotel])).rows[0];
+  assert.ok(alert, "the month of low answers raises a persistent_low alert");
+  assert.deepEqual({ score: Number(alert.score), responses: alert.responses, state: alert.state },
+    { score: singleLow - 1, responses: minResponsesPerPeriod, state: "open" });
+  assert.equal(String(alert.period_key).slice(0, 10), new Date().toISOString().slice(0, 7) + "-01",
+    "the period key is the first day of the UTC month");
+
+  assert.equal((await answer(await stay({ buyer: w.subA, ...prod, checkOutOffset: -9 }), singleLow - 1)).status, 201);
+  assert.equal(await persistent(), 1, "a further low answer in the same month does not raise a second alert");
+
+  const good = await hotel(w.dmcA);
+  for (let i = 1; i <= minResponsesPerPeriod; i++)
+    await answer(await stay({ buyer: w.subA, ...good, checkOutOffset: -1 - i }), 5);
+  assert.equal(await count("SELECT count(*) n FROM crm_score_alerts WHERE subject_kind='hotel' AND subject_id=$1 AND rule='persistent_low'", good.hotel), 0,
+    "a month above the threshold raises no persistent alert");
+});
+
 // S1-187 / S1-188-11 — who may read a score.
 test("S1-188-11 supplier scores are operator-only, a DMC sees its own DMC score and never another DMC's", { skip }, async () => {
   const w = await world();
