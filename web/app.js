@@ -688,6 +688,9 @@ function navLabel(id, fallback) {
   return label === key ? fallback : label;
 }
 const NAV_ICONS = {
+  commercial: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  flight: '<path d="M2 16l20-6-20-6 3 6-3 6zM5 10h8"/>',
+  hr: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17.5" cy="9" r="2.4"/><path d="M16.5 14.2c2.6.2 4.5 2.2 4.5 4.8"/>',
   dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   bookings: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
@@ -747,7 +750,8 @@ function nav() {
       row.setAttribute("aria-disabled", "true");
       const rowLabel = navLabel("department." + id, label);
       row.title = t("nav.notConnected");
-      row.append(navIcon(id), node("span", rowLabel, "nav-label"));
+      // not hover-only: the explanation is also real text for keyboard, touch and screen reader users
+      row.append(navIcon(id), node("span", rowLabel, "nav-label"), node("span", " · " + t("nav.notConnected"), "sr-only"));
       root.append(row);
       continue;
     }
