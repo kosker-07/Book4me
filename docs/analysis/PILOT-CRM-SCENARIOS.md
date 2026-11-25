@@ -212,7 +212,7 @@ Note for OP: create and stage-move are `dmcAccess` = `master_agency` only (`pipe
 | Cases, SLA escalation, arrival-date ordering | S1-185 | PR #465 (draft, CONFLICTING) |
 | Inbound complaint mail → case | S1-186 | PR #492 (draft, CONFLICTING) |
 | Cross-company identity masking | S1-187 | PR #465 |
-| Post-stay survey and score aggregation | S1-188 | PR #671 (ready, CONFLICTING) |
+| Post-stay survey and score aggregation | S1-188 | PR #671 (ready, MERGEABLE, non-draft) |
 | Money-out approval surface | S1-189 | not built anywhere |
 | Two missing reminder triggers ("quote unanswered", "sales dropped") | S1-184 | not implemented |
 | Any CRM screen | #859 | CRM-UI-1, queued |
