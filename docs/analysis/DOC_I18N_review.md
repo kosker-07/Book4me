@@ -4,6 +4,23 @@ Docs-only review for #520, S1 follow-up to the language rule of Proje_Sartnamesi
 (contract in the reader's chosen language; `agencies.document_language` for voucher and
 proforma). No `server/` or `web/` change. Base: `claude/clever-thompson-awnwcc` @ `39ea41e`.
 
+## Spec and existing test mapping
+
+**Spec section:** `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` **§S1.8 — Değişmez ürün sahibi kuralları ve dil** (line 104). The rule: contracts are read in the reader's chosen language; `agencies.document_language` applies only to voucher and proforma. The section's Test ID line (108) names **S1-070** (marketplace privacy), **S1-071** (proforma seller = BED4BOOK), **S1-072** (interface language: user profile → browser → English, no IP detection; contract in the reader's language; `document_language` for voucher/proforma) and **S1-073** (regression).
+
+**Existing tests that pin the rule today** — this review adds none, because it is docs-only:
+
+| Test ID | File | Pins |
+|---|---|---|
+| DL1 | `tests/server/document-language.integration.test.ts:40` | agency `document_language` PATCH + validation |
+| DL2 | `tests/server/document-language.integration.test.ts:81` | voucher language follows `document_language` |
+| DL3 | `tests/server/document-language.integration.test.ts:135` | proforma language + seller hidden |
+| S1-072a..d | `tests/server/user-language.integration.test.ts:41,46,63,75` | language endpoints, persistence + audit, only TR/EN/AR/RU, per-user scope |
+| J20 | `tests/server/language.test.ts:5` | supported profile languages are en/tr/ar/ru only |
+| S1-071 / GL4 / J24 | `tests/server/j24-proforma-issuer.integration.test.ts`, `tests/server/gl4-proforma-issuer-config.integration.test.ts` | proforma issuer identity |
+
+**Not covered by any of these tests** (the gaps this review quantifies): the ar/ru dictionaries are byte-identical EN copies (no test asserts a non-EN document value), `customerReference` and `clientReference` are missing in ar/ru, and Arabic has no glyph/shaping/RTL support. Those are the follow-ups DOC-I18N-1..6 below.
+
 ## 1. Scope and method
 
 Read-only inspection of:
