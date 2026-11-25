@@ -1,6 +1,7 @@
 # S1-SEC-GAP — tenant isolation and security clauses (S1-001..005, S1-120..126)
 
-Analysis only. Base `claude/clever-thompson-awnwcc` @ `642b4dd`, read 25 Nov 2026.
+Analysis only. Base `claude/clever-thompson-awnwcc` @ `642b4dd`, read 25 Nov 2026, re-read at
+`86db134` on 25 Nov 19:41Z when the S1-120 owner decision landed (§2.1).
 
 Source: `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` §S1.1 (line 14) and §S1.12 (line 139).
 Both line references in task #706 are correct; the ID ranges match the spec. This is the first gap table
@@ -30,13 +31,50 @@ clauses to IDs; it is the natural place to finish that mapping.
 
 | ID | Clause (short) | State | Evidence at base | Open PR / issue | Proposed next task |
 | --- | --- | --- | --- | --- | --- |
-| S1-120 | Guest data retention per category/country, delete or irreversible anonymisation at expiry | MISSING | No retention, TTL or anonymisation code: `grep -rn -e retention -e anonymi server/` returns nothing; no migration adds retention columns | PR #436 `feature/priv1-guest-retention` (open, mergeability UNKNOWN at query time) | Merge #436, then add the named `S1-120` test from #678's pattern. Owner must fix the retention defaults per data category |
+| S1-120 | Guest data retention per category/country, delete or irreversible anonymisation at expiry | MISSING at base | No retention, TTL or anonymisation code at base: `grep -rn -e retention -e anonymi server/` returns nothing; no migration adds retention columns | PR #436 `feature/priv1-guest-retention` @ `4cc2349` (open, **CONFLICTING** on 25 Nov 19:41Z) | Rebase #436 only. The owner fixed the default on 25 Nov 2026 (**48 months**, §2.1) and the branch already encodes it, with S1-120a..e tests. Nothing about the default is left to decide |
 | S1-121 | Field-level masking in lists and exports | MISSING | `grep -rn "mask" server/` returns nothing; exports emit raw rows | PR #469 `feature/sec1-field-masking` (open, CONFLICTING) | Rebase #469 onto `642b4dd` first; the branch conflicts before it can merge. Pair with #436 because both touch guest PII |
 | S1-122 | TOTP 2FA mandatory for operator and DMC admins | PARTIAL | `server/totp-routes.ts:8` requires `system_admin`, `back_office`, `master_agency`; AES-256-GCM secret at `:9`; hashed recovery codes; `server/app.ts:141` returns `twoFactorRequired` + `enrolRequired`; `tests/server/f4-totp.integration.test.ts` | PR #419 `feature/codex-l-f4-2fa-ui` (open, not draft) | Server enforcement is done. Residue is the UI: no enrolment or challenge screen on base. Merge #419, then verify a `master_agency` user cannot reach `/api/*` without a TOTP challenge |
 | S1-123 | Password reset only through the hierarchical admin | DONE | `server/password-reset-routes.ts:43` operator → any user; `:44` DMC admin (`master_agency`) → own users only; no e-mail reset route exists; covered by `tests/server/f5b-dmc-user-list.integration.test.ts` and `tenant-404-sweep` | — | Rename or annotate a test with `S1-123` (cheap, #678 pattern) |
 | S1-124 | Each panel sees its own audit scope; support sessions only in operator audit | DONE | `server/audit-read-routes.ts:1-27`: three endpoints (`/api/admin/audit`, `/api/dmc/audit`, `/api/agency/audit`), scope fixed in SQL before pagination, DMC query excludes platform/support actors; `authenticateSupport` used only on the DMC route; `tests/server/f6-audit.integration.test.ts`, `audit-coverage.integration.test.ts` | — | Add `S1-124` to the f6 test name |
 | S1-125 | PITR plus daily/weekly backup with a verified restore | PARTIAL | `infra/runbooks/backup-restore.md` documents provider PITR, `pg_dump --format=custom` and a restore drill; nothing in the repo proves the provider setting is on | PR #422 `feature/l2-gl2-backup-drill-schedule` (draft) | Keep the claim as "runbook only, not verified" until #422 lands and one drill has a dated artifact. Do not mark DONE from a doc |
 | S1-126 | Session ends after 1 hour idle; refresh does not log out an active user | DONE | `server/security.ts:5` `IDLE_TTL_SECONDS = 60 * 60`; `server/http.ts:39` cookie `Max-Age`; `:44` `exp = min(now+IDLE, claims.max)`; `:91` renewal; `tests/server/session-idle.test.ts` SI1 (renew after 5 min) and SI2 (reload keeps session); `session-cookie.integration.test.ts` | — | Rename SI1/SI2 with `S1-126` (#678 pattern) |
+
+### 2.1 S1-120 retention — owner decision 25 Nov 2026: guest identity is kept 48 months
+
+The default is **48 months after check-out = 1461 days** (4 × 365 + 1 leap day); at expiry the guest
+identity is **anonymised, not deleted**. PR #436 already encodes exactly this, so the default is no
+longer an open question:
+
+- `server/migrations/114_guest_data_retention.sql:3-4` carries the decision in the header and `:21-22`
+  seeds `data_retention_rules('guest_identity', NULL, 1461, 'anonymise', 0)`. A `NULL` country is the
+  default; a country rule wins over it, and the newest row per category+country wins
+  (`DISTINCT ON (category, country_code)`, `server/privacy/retention.ts:37-40`). `action` also accepts
+  `delete`, for categories where deletion is allowed; the identity default is `anonymise`.
+- `server/privacy/retention.ts:11` `ANONYMISATION_TOKEN = "[redacted]"` — a fixed token, not a hash,
+  because a hash of a name is still personal data.
+- Financial rows are never touched (ledger entries/lines, proformas): the job rewrites `booking_guests`
+  names only, and `bookings.guest_data_anonymised_at` (`114:28`, `retention.ts:97-98`) makes a second
+  run a no-op.
+- The `006` immutability trigger keeps one narrow bypass: only inside a transaction that sets
+  `app.privacy_retention_anonymise = 'on'`, and only when both names become `[redacted]` while every
+  other column stays byte-identical; anything else still raises `42501` (`114:46-68`).
+- `audit_logs.actor_id` becomes nullable, guarded by
+  `CHECK (actor_id IS NOT NULL OR action LIKE 'privacy.%')` (`114:33-44`), so the scheduled job can
+  write an anonymous audit row while a user-written row can never lose its actor.
+- Tests are in the branch: `tests/server/privacy-retention.integration.test.ts` S1-120a (anonymisation
+  leaves the ledger and proforma intact), b (country rule beats the default), c (not-yet-expired and
+  already-anonymised rows are skipped, second run is a no-op), d (a normal `booking_guests` UPDATE is
+  still refused), e (only the operator manages rules; every change is audited). They are DB-gated
+  (`skip` without `DATABASE_URL`), so a green run needs a database, not just a rebase.
+
+Consequences, in order:
+
+1. **#436 is CONFLICTING** (head `4cc2349`, 25 Nov 19:41Z). One routine rebase is the only blocker;
+   the clause content is settled.
+2. **Country overrides are data, not code.** A pilot country needs its own row only if 48 months is
+   wrong there. That is a legal review item, and it can land after the default.
+3. This table measures **base**, where the clause is still MISSING. After #436 merges, S1-120 moves to
+   DONE once a CI run actually executes S1-120a..e against a database.
 
 ## 3. Summary
 
@@ -54,7 +92,7 @@ retention and masking are entirely in open PRs.
 
 | PR | Branch | Clauses | Mergeability |
 | --- | --- | --- | --- |
-| #436 | `feature/priv1-guest-retention` | S1-120 | UNKNOWN at query time (open) |
+| #436 | `feature/priv1-guest-retention` | S1-120 (owner default 48 months, §2.1) | CONFLICTING @ `4cc2349` |
 | #469 | `feature/sec1-field-masking` | S1-121 | CONFLICTING |
 | #419 | `feature/codex-l-f4-2fa-ui` | S1-122 (UI) | UNKNOWN at query time (open, not draft) |
 | #422 | `feature/l2-gl2-backup-drill-schedule` | S1-125 | UNKNOWN at query time (draft) |
@@ -69,8 +107,9 @@ visible to any gate that greps for spec IDs.
 1. **SEC-SWEEP** — finish the tenant-404 sweep. 40 routes are inventoried and unverified; each one is a
    possible side channel. This is the highest-value security task in the spec and it is testable
    without new product code.
-2. **SEC-PRIV** — rebase and merge #436 + #469 together, then add the `S1-120`/`S1-121` named tests.
-   Both branches touch guest PII; landing them separately doubles the conflict cost.
+2. **SEC-PRIV** — rebase and merge #436 + #469 together. #436 already carries the 48-month default and
+   S1-120a..e, so the rebase is the whole job for S1-120; the named tests exist. Both branches touch
+   guest PII, so landing them separately doubles the conflict cost.
 3. **SEC-2FA-UI** — merge #419 and prove the challenge cannot be skipped for `master_agency`.
 4. **SEC-IDS** — bind `S1-123`, `S1-124`, `S1-126` to their existing tests (one-liners).
 5. **SEC-NOTIFY** — notification isolation is a build task: there is no notification subsystem at base,
