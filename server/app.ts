@@ -11,6 +11,7 @@ import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySel
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
+import { effectiveMaxStayNights } from "./stay-limit";
 import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
@@ -315,14 +316,12 @@ const fitsOccupancy = (row: { max_adults: number; max_children: number }, occupa
 type RoomOcc = { adults: number; children?: number; childAges?: number[] };
 const todayUtc = () => new Date().toISOString().slice(0, 10);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86_400_000);
-/** Default maximum stay; a hotel contract may override it (max_stay_nights, S1-213). */
-const DEFAULT_MAX_STAY_NIGHTS = 21;
-/** Minimum stay and release are read from the arrival night. null = allowed, otherwise the reason. */
+/** Minimum stay, maximum stay and release are read from the arrival night. null = allowed, otherwise the reason. */
 function stayRestriction(arrival: { min?: number | null; rel?: number | null } | undefined, checkIn: string, checkOut: string,
-                         maxStayNights: number | null = DEFAULT_MAX_STAY_NIGHTS): string | null {
+                         maxStayNights: number | null = null): string | null {
   const nights = daysBetween(checkIn, checkOut);
   if (arrival?.min && nights < arrival.min) return "MIN_STAY";
-  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return "MAX_STAY";
+  if (nights > effectiveMaxStayNights(maxStayNights)) return "MAX_STAY";
   if (arrival && arrival.rel !== null && arrival.rel !== undefined && daysBetween(todayUtc(), checkIn) < arrival.rel) return "RELEASE_PASSED";
   return null;
 }
@@ -474,14 +473,20 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const fxComparison = comparisonRates(fx);
     const byRatePlan = new Map(rows.map(r => [r.rate_plan_id, r]));
     const eligibilityOf = new Map<string, ContractEligibility>();
-    const offers = rows
+    const eligibleRows = rows
       .filter(r => fitsOccupancy(r, stay.roomOccupancies))
       .filter(r => {
         const e = evaluateContract(rulesFor.get(r.contract_id) ?? [], nationalities);
         eligibilityOf.set(r.rate_plan_id, e);
         return e.eligible;   // ineligible contracts never compete and are never shown
+      });
+    let maxStayBlocked = 0;
+    const offers = eligibleRows
+      .filter(r => {
+        const reason = stayRestriction(r.nights[0], stay.checkIn, stay.checkOut, r.contract_max_stay_nights);
+        if (reason === "MAX_STAY") maxStayBlocked++;
+        return reason === null;
       })
-      .filter(r => stayRestriction(r.nights[0], stay.checkIn, stay.checkOut, r.contract_max_stay_nights) === null)
       .flatMap(r => {
         const candidate = toCandidate(r);
         const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies));
@@ -544,6 +549,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         cancellationPolicy: row.cancellation_policy,
         paymentTerms: row.payment_terms,
         checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms, nationalities,
+        maxStayNights: effectiveMaxStayNights(row.contract_max_stay_nights),
         nights: w.nights.map((n, i) => ({ date: n.date, price: formatMinor(w.nightSellMinor[i]!, digits), ...(n.roomNetPrices ? { allRooms: true } : {}) })),
         total: formatMinor(w.totalMinor, digits),
         currency: w.currency,
@@ -559,6 +565,11 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     // Supplier offers are appended after our own winners; a skipped supplier only means no extra rows.
     const supplier = supplierSearch ? await supplierSearch : null;
     const supplierResults = supplier?.offers.map(offer => supplierOfferJson(offer, { agencyId, stay, nationalities })) ?? [];
+    // S1-213d: when the stay limit refused every eligible offer and no supplier offer covers the stay,
+    // the search says why instead of answering with an indistinguishable empty result.
+    if (!offers.length && !supplierResults.length && maxStayBlocked > 0 && maxStayBlocked === eligibleRows.length)
+      throw httpError(409, "STAY_RESTRICTED", { reason: "MAX_STAY",
+        maxStayNights: Math.max(...eligibleRows.map(r => effectiveMaxStayNights(r.contract_max_stay_nights))) });
     const priceRange = shownPriceRange(shown);
     recordQueryLog({
       id: logId, actorKind: logActorKind, agencyId: logAgencyId,
@@ -593,7 +604,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
 // ---------------------------------------------------------------------------------------------
 interface Sale {
   markup: Markup; currency: string; minorUnits: number; hotelId: string; maxAdults: number; maxChildren: number;
-  contractId: string; contractCode: string; contractName: string; sellerLegalName: string; maxStayNights: number | null;
+  contractId: string; contractCode: string; contractName: string; sellerLegalName: string; maxStayNights: number;
   source: string; platformMarginPercent: string; buyerMarkupPercent: string; platformFeePercent: string;
 }
 
@@ -628,7 +639,7 @@ async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: s
     markup: { type: row.markup_type, value: row.markup_value }, currency: String(row.currency).trim(), minorUnits: Number(row.minor_units),
     hotelId: row.hotel_id, maxAdults: row.max_adults, maxChildren: row.max_children,
     contractId: row.contract_id, contractCode: row.contract_code, contractName: row.contract_name, sellerLegalName: row.seller_legal_name,
-    maxStayNights: row.max_stay_nights === null ? null : Number(row.max_stay_nights),
+    maxStayNights: effectiveMaxStayNights(row.max_stay_nights),
     source: row.source, platformMarginPercent: row.platform_margin_percent, buyerMarkupPercent: row.buyer_markup_percent,
     platformFeePercent: row.platform_fee_percent
   };
@@ -643,8 +654,8 @@ async function revalidateContract(client: PoolClient, sale: Sale, quotedContract
         AND (valid_from IS NULL OR valid_from <= $2::date) AND (valid_to IS NULL OR valid_to >= $3::date - 1)`,
     [sale.contractId, checkIn, checkOut])).rows[0];
   if (!contract) throw httpError(409, "CONTRACT_NOT_AVAILABLE");
-  const maxStay = contract.max_stay_nights === null ? DEFAULT_MAX_STAY_NIGHTS : Number(contract.max_stay_nights);
-  if (daysBetween(checkIn, checkOut) > maxStay) throw httpError(409, "STAY_RESTRICTED", { reason: "MAX_STAY" });
+  const maxStayNights = effectiveMaxStayNights(contract.max_stay_nights);
+  if (daysBetween(checkIn, checkOut) > maxStayNights) throw httpError(409, "STAY_RESTRICTED", { reason: "MAX_STAY", maxStayNights });
   const e = evaluateContract(await loadRules(client, [sale.contractId]), nationalities);
   if (!e.eligible) throw httpError(409, "NATIONALITY_NOT_ELIGIBLE", { nationalities: e.matches.filter(m => !m.eligible).map(m => m.nationality) });
   return e;
@@ -732,7 +743,7 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
       WHERE rate_plan_id = $1 AND stay_date >= $2::date AND stay_date < $3::date ORDER BY stay_date`,
     [ratePlanId, checkIn, checkOut])).rows;
   if (rows.length !== nightsBetween(checkIn, checkOut).length) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
-  const restricted = stayRestriction(rows[0], checkIn, checkOut);
+  const restricted = stayRestriction(rows[0], checkIn, checkOut, sale.maxStayNights);
   if (restricted) throw httpError(409, "STAY_RESTRICTED", { reason: restricted });
   return rows.reduce((s: number, r: any) => {
     const perRoom = nightNets(r, rooms, occupancies, sale.minorUnits);

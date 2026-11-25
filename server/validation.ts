@@ -1,10 +1,11 @@
 // Backend validation for search and booking requests (no I/O).
 import { isCountryCode } from "./reference";
+import { ABSOLUTE_MAX_STAY_NIGHTS } from "./stay-limit";
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{6,19}$/;
-const MAX_ROOMS = 5, MAX_NIGHTS = 60, MAX_PER_ROOM = 10;
+const MAX_ROOMS = 5, MAX_PER_ROOM = 10;
 
 export type FieldErrors = Record<string, string>;
 
@@ -35,7 +36,7 @@ export function validateStay(body: any, errors: FieldErrors, today = new Date().
   if (!isCalendarDate(checkOut)) errors.checkOut = "REQUIRED_VALID_DATE";
   if (isCalendarDate(checkIn) && isCalendarDate(checkOut)) {
     const n = nightsBetween(checkIn, checkOut).length;
-    if (n < 1 || n > MAX_NIGHTS) errors.checkOut = "STAY_MUST_BE_1_TO_60_NIGHTS";
+    if (n < 1 || n > ABSOLUTE_MAX_STAY_NIGHTS) errors.checkOut = `STAY_MUST_BE_1_TO_${ABSOLUTE_MAX_STAY_NIGHTS}_NIGHTS`;
   }
   if (!isInt(rooms, 1, MAX_ROOMS)) errors.rooms = "INTEGER_1_TO_5";
   validateOccupancy({ adults, children, childAges }, errors);
