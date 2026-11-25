@@ -20,6 +20,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { runnerErrorDetail } from "./mutation-diagnostics.mjs";
 
 const args = process.argv.slice(2);
 const argValue = name => { const i = args.indexOf(name); if (i === -1) return undefined;
@@ -165,7 +166,7 @@ function runTests() {
     failed.add(name);
   }
   const total = /# tests (\d+)/.exec(out)?.[1], pass = /# pass (\d+)/.exec(out)?.[1], fail = /# fail (\d+)/.exec(out)?.[1];
-  return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status, total: Number(total ?? 0), elapsedMs: Date.now() - startedAt };
+  return { failed, names, summary: `tests=${total} pass=${pass} fail=${fail}`, code: r.status, signal: r.signal, out, total: Number(total ?? 0), elapsedMs: Date.now() - startedAt };
 }
 
 let allOk = true;
@@ -179,7 +180,8 @@ if (!dryRun && process.env.MUTATION_BASELINE_PASSED === "true" && process.env.CI
 } else if (!dryRun) {
   const base = runTests();
   console.log(`baseline: ${base.summary}`);
-  if (base.code !== 0 || base.failed.size) { console.error(`baseline is not green: ${[...base.failed].join(", ")}`); process.exit(1); }
+  // CI-13: a baseline that dies without a failing test (killed, OOM, cancelled) left only an empty name list.
+  if (base.code !== 0 || base.failed.size) { console.error(`baseline is not green: ${[...base.failed].join(", ")}`); console.error(runnerErrorDetail(base)); process.exit(1); }
 }
 console.log(`| Mutation | Geçici hata | Beklenen kırmızı${unitOnly ? " (entegrasyon)" : ""} | Gerçek kırmızı${unitOnly ? " (birim)" : ""} | Sonuç |\n|---|---|---|---|---|`);
 for (const m of selected) {
@@ -189,7 +191,7 @@ for (const m of selected) {
     if (dryRun) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | (dry run) | patch applies |`); continue; }
     if (unitOnly && !m.unit) { console.log(`| ${m.id} | ${m.what} | ${m.expect.join(", ")} | — | DOĞRULANAMADI (veritabanlı test gerekli) |`); continue; }
     const r = runTests();
-    if (r.total === 0 || r.elapsedMs < 5000) throw new Error(`RUNNER_ERROR: ${m.id} ran ${r.total} tests in ${r.elapsedMs}ms (${r.summary}); refusing KAÇTI/YAKALANDI classification`);
+    if (r.total === 0 || r.elapsedMs < 5000) throw new Error(`RUNNER_ERROR: ${m.id} ran ${r.total} tests in ${r.elapsedMs}ms (${r.summary}); refusing KAÇTI/YAKALANDI classification\n${runnerErrorDetail(r)}`);
     const red = unitOnly ? r.names : [...r.failed];
     const caught = unitOnly ? m.unit.every(u => r.names.some(n => n.startsWith(u))) : m.expect.every(e => r.failed.has(e));
     allOk &&= caught;
