@@ -16,6 +16,12 @@ async function get(p: string, token: string) {
   return { status: r.status, body: (r.headers.get("content-type") ?? "").includes("json") ? await r.json() as any : null };
 }
 
+async function post(p: string, token: string, body: unknown) {
+  const r = await fetch(base + p, { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "bed4book", authorization: "Bearer " + token }, body: JSON.stringify(body) });
+  const raw = await r.text();
+  return { status: r.status, body: raw ? JSON.parse(raw) as any : null };
+}
+
 before(async () => {
   if (skip) return;
   ({ pool } = await import("../../server/db"));
@@ -174,4 +180,51 @@ test("M222: a DMC sees only its own payables; another DMC's book 404s like the l
 
   assert.equal((await get("/api/finance/payment-schedule", w.t.subA!)).status, 403);
   assert.equal((await get("/api/finance/payment-schedule", w.t.masterC!)).body.items.length, 0);
+});
+
+test("M224/S1-102: the contract version in force on check-out sets the payout offset and weekday", { skip }, async () => {
+  const w = await world();
+  // v1 covers early 2027 with no override (the default rule); v2 starts on 2027-04-01 with offset 30, Monday.
+  const contractId = () => randomUUID();
+  await pool.query(`INSERT INTO dmc_contracts(id, agency_id, version, starts_on, ends_on, services, currencies, payout_offset_days, payout_weekday)
+    VALUES ($1,$2,1,'2026-01-01','2027-04-01',ARRAY['Hotel'],ARRAY['EUR'],NULL,NULL),
+           ($3,$2,2,'2027-04-01','2028-01-01',ARRAY['Hotel'],ARRAY['EUR'],30,1)`, [contractId(), w.a, contractId()]);
+  await booking(w, { hotelId: w.hotelA.h, ratePlanId: w.hotelA.p, buyer: w.subB,
+    checkOut: "2027-03-10", net: 100, rooms: 1, margin: 10, buyerCost: 110, status: "approved" });
+  await booking(w, { hotelId: w.hotelA.h, ratePlanId: w.hotelA.p, buyer: w.subB,
+    checkOut: "2027-04-09", net: 100, rooms: 1, margin: 10, buyerCost: 110, status: "approved" });
+
+  const items = (await get("/api/finance/payment-schedule", w.t.admin!)).body.items;
+  const due = new Map(items.map((x: any) => [x.checkOut, x.dueDate]));
+  assert.equal(due.get("2027-03-10"), "2027-03-26", "check-out inside v1 keeps the default Friday +14 rule");
+  assert.equal(due.get("2027-04-09"), "2027-05-10", "check-out inside v2 uses offset 30 and the first Monday");
+
+  // The range filter must reach a due date that the default-rule SQL bounds would exclude.
+  const filtered = await get("/api/finance/payment-schedule?from=2027-05-10&to=2027-05-10", w.t.admin!);
+  assert.equal(filtered.status, 200);
+  assert.deepEqual(filtered.body.items.map((x: any) => x.checkOut), ["2027-04-09"]);
+});
+
+test("M224/S1-102: a contract with only one payout field is refused with 400 INVALID_CONTRACT", { skip }, async () => {
+  const w = await world();
+  await pool.query("INSERT INTO dmc_onboarding(agency_id, admin_email, subdomain) VALUES ($1,$2,$3)",
+    [w.a, "alpha@pay.example", "alpha-paysched"]);
+  const path = `/api/operator/dmcs/${w.a}/contracts`;
+  const base = { startsOn: "2026-01-01", endsOn: "2026-12-31", services: ["Hotel"], currencies: ["EUR"] };
+
+  const offsetOnly = await post(path, w.t.admin!, { ...base, payoutOffsetDays: 30 });
+  assert.equal(offsetOnly.status, 400, JSON.stringify(offsetOnly.body));
+  assert.equal(offsetOnly.body.error, "INVALID_CONTRACT");
+  const weekdayOnly = await post(path, w.t.admin!, { ...base, payoutWeekday: 1 });
+  assert.equal(weekdayOnly.status, 400, JSON.stringify(weekdayOnly.body));
+  assert.equal(weekdayOnly.body.error, "INVALID_CONTRACT");
+
+  const saved = await post(path, w.t.admin!, { ...base, payoutOffsetDays: 30, payoutWeekday: 1 });
+  assert.equal(saved.status, 201, JSON.stringify(saved.body));
+  assert.equal(saved.body.payoutOffsetDays, 30);
+  assert.equal(saved.body.payoutWeekday, 1);
+  assert.equal((await post(path, w.t.admin!, { ...base, payoutOffsetDays: 181, payoutWeekday: 1 })).status, 400);
+  assert.equal((await post(path, w.t.admin!, { ...base, payoutOffsetDays: 30, payoutWeekday: 8 })).status, 400);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM dmc_contracts WHERE agency_id=$1", [w.a])).rows[0].n, 1,
+    "rejected contracts store nothing");
 });
