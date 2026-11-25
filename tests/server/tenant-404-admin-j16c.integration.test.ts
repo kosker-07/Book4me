@@ -59,4 +59,6 @@ for(const r of routes)test("J16 tenant foreign/missing identical: "+r.method+" "
 test("J16 distribution rule DMC role gate is 403, not tenant 404",{skip},async()=>{
  const a=await call("PATCH","/api/admin/distribution-rules/"+randomUUID(),tA,{active:false});
  assert.equal(a.status,403);
+ const d=await call("DELETE","/api/admin/distribution-rules/"+randomUUID(),tA);
+ assert.equal(d.status,403);
 });
