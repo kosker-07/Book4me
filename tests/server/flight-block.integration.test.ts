@@ -141,7 +141,7 @@ test("S1-152f a booking beyond the remaining block answers 409 BLOCK_OVERRUN and
   const r = await bookDeparture(3);
   assert.equal(r.status, 409);
   assert.equal(r.body?.error, "BLOCK_OVERRUN");
-  const n = (await db.query("SELECT count(*)::int AS n FROM flight_bookings").rows[0]).n;
+  const n = (await db.query("SELECT count(*)::int AS n FROM flight_bookings")).rows[0].n;
   assert.equal(n, 0, "no booking row is written");
   const left = (await db.query("SELECT allotment FROM flight_departures WHERE flight_fare_id=$1", [fareId])).rows[0].allotment;
   assert.equal(left, 2, "the block is untouched");
