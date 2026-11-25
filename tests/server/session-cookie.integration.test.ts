@@ -41,7 +41,7 @@ const browserToken = (issuedSecondsAgo: number, maxFromNow = 12 * 3600) => secur
   { sub: userId, role: "system_admin", agencyId: null, ver: 0, max: Math.floor(Date.now() / 1000) + maxFromNow },
   process.env.SESSION_SECRET!, Date.now() - issuedSecondsAgo * 1000);
 
-test("S1 login sets an HttpOnly SameSite=Strict cookie and a reload-style request is authenticated by it alone", { skip }, async () => {
+test("S1 S1-126 login sets an HttpOnly SameSite=Strict cookie with Max-Age=3600 and a reload-style request is authenticated by it alone", { skip }, async () => {
   const r = await login();
   assert.equal(r.status, 200);
   const c = cookieOf(r);
@@ -75,7 +75,7 @@ test("S2 signed-out visitors get a clean answer, never an error, from the sessio
   assert.equal((await fetch(base + "/api/me", { headers: withCookie("not-a-token") })).status, 401);
 });
 
-test("S3 one idle hour ends the session; activity renews it; the absolute end is never passed", { skip }, async () => {
+test("S3 S1-126 one idle hour ends the session; activity renews it; the absolute end is never passed", { skip }, async () => {
   assert.equal((await fetch(base + "/api/me", { headers: withCookie(browserToken(3601)) })).status, 401, "idle for more than an hour");
   assert.equal((await fetch(base + "/api/me", { headers: withCookie(browserToken(3500)) })).status, 200, "still inside the hour");
 
@@ -112,7 +112,7 @@ test("S4 a cookie cannot authorise a cross-site write: the X-Requested-With head
   assert.equal((await fetch(base + "/api/auth/logout", { method: "POST", headers: { authorization: "Bearer " + bearer } })).status, 200);
 });
 
-test("S5 logout clears the cookie and revokes the session", { skip }, async () => {
+test("S5 S1-126 logout clears the cookie and revokes the session", { skip }, async () => {
   const value = cookieOf(await login())!.value;
   const out = await fetch(base + "/api/auth/logout", { method: "POST", headers: withCookie(value, { "x-requested-with": "bed4book" }) });
   assert.equal(out.status, 200);
