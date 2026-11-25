@@ -192,3 +192,21 @@ D5. Review flags inside Part A, in one place:
 - `hs.locationHint` EN `"Filters the results"` — describes the mechanism, not the action. `"Narrows
   the list as you type"`.
 - `hs.more` / `filters.amenitiesMore` / `hs.detail` are fine.
+
+## E. Spec and existing test mapping
+
+Spec: `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` §S1.8 — rules and language (line 104): UI follows
+the user profile language, then browser, then English; TR/EN/AR/RU only; no IP detection. §S1.24 (line 296)
+fixes the search-field clauses (`S1-210`..`S1-215`) whose labels this table keys.
+
+Tests that pin the language rule today (this review adds none; docs only):
+
+| Test ID | File | Pins |
+|---|---|---|
+| J20 | `tests/server/language.test.ts:5` | supported profile languages are exactly tr/en/ar/ru |
+| S1-072a..d | `tests/server/user-language.integration.test.ts:41,46,63,75` | language endpoints, persistence + audit, per-user scope |
+| S1-072 (UI) | `tests/e2e/ui-shots.e2e.mjs:3` | all four languages, desktop + mobile, AR under `dir=rtl` |
+
+No test covers dictionary key parity between tr/en/ar/ru (flat `{n}` map, no plural, no typed keys),
+non-EN values of the `hs.*` block (PR #714 ships 38 keys × 4 languages; nothing asserts a non-EN cell),
+or the bidi case of `hs.perNight` (`"≈ {x} / ليلة"`). Those stay follow-ups, not claims.
