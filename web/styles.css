@@ -803,3 +803,41 @@ table.list :is(th,td):last-child{padding-inline-end:0}
 .ai-rule-form button[type="submit"]{justify-self:start}
 .ai-inline-form{display:grid;gap:var(--space-2);padding-top:var(--space-2);border-top:1px solid var(--line)}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.tabs[role="tablist"],.ai-agent-card.card,.ai-settings-bar{background:var(--glass-solid,#241a1d)}}
+/* #716 follow-up: departments from spec S1.2 that have no built screen yet stay visible, muted and not clickable. */
+.sidebar #navItems .nav-soon-dept{display:flex;align-items:center;gap:var(--space-3);min-height:40px;padding:0 var(--space-3);margin-top:var(--space-3);border-radius:var(--radius-3);color:var(--muted);opacity:.5;cursor:not-allowed;font-size:var(--text-5);font-weight:700;letter-spacing:.02em}
+.sidebar #navItems .nav-soon-dept .nav-ico{display:none}
+body.sidebar-rail .sidebar #navItems .nav-soon-dept .nav-ico{display:inline-flex}
+.sidebar #navItems .nav-soon-dept .nav-label{padding-block:8px}
+
+/* Liquid glass v2 (#716 follow-up, owner 25 Nov: "liquid glass istedigim gibi degil"). Closer to concept 04/05:
+   anthracite stage with the logo red only as dust glows (so the blur has something to refract), glass surfaces that float
+   (rounded, edge highlight, soft depth). Large surfaces only; text stays flat and sharp (no text-shadow). */
+body.app-stage{
+  --glass:rgba(30,32,40,.50);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.18),rgba(255,255,255,0) 52%),linear-gradient(135deg,rgba(255,255,255,.07),rgba(255,255,255,.015));
+  --glass-blur:26px;
+  --glass-border:rgba(255,255,255,.22);
+  --glass-shadow:inset 0 1px 0 rgba(255,255,255,.42),inset 0 0 0 1px rgba(255,255,255,.04),inset 0 -26px 40px rgba(0,0,0,.18),0 26px 56px rgba(0,0,0,.46);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.40),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.20),transparent 70%),radial-gradient(24% 22% at 58% 46%,rgba(255,80,90,.12),transparent 72%),radial-gradient(18% 16% at 30% 82%,rgba(227,6,19,.14),transparent 72%),linear-gradient(145deg,#26272d 0%,#1a1b20 52%,#202026 100%);
+}
+html[data-theme="light"] body.app-stage{
+  --glass:rgba(255,255,255,.58);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.85),rgba(255,255,255,0) 55%),linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.2));
+  --glass-border:rgba(255,255,255,.9);
+  --glass-shadow:inset 0 1px 0 #fff,inset 0 -22px 34px rgba(227,6,19,.06),0 22px 48px rgba(70,10,24,.18);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.26),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.12),transparent 70%),linear-gradient(145deg,#eceef2 0%,#f0e6e9 55%,#f4d7db 100%);
+}
+@media(prefers-color-scheme:light){html:not([data-theme]) body.app-stage,html[data-theme="auto"] body.app-stage{
+  --glass:rgba(255,255,255,.58);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.85),rgba(255,255,255,0) 55%),linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.2));
+  --glass-border:rgba(255,255,255,.9);
+  --glass-shadow:inset 0 1px 0 #fff,inset 0 -22px 34px rgba(227,6,19,.06),0 22px 48px rgba(70,10,24,.18);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.26),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.12),transparent 70%),linear-gradient(145deg,#eceef2 0%,#f0e6e9 55%,#f4d7db 100%);
+}}
+body.app-stage .card,body.app-stage .v2-glass{border-radius:22px}
+/* floating glass sidebar on wide screens */
+@media(min-width:851px){
+  body.app-stage .layout{padding:12px 12px 12px 0;gap:0}
+  body.app-stage .sidebar{margin:0 0 0 12px;border:1px solid var(--glass-border);border-radius:24px;height:calc(100dvh - var(--header-h) - 24px);position:sticky;top:calc(var(--header-h-scrolled) + 12px);align-self:flex-start;overflow-y:auto;box-shadow:var(--glass-shadow)}
+}
+@media(prefers-reduced-transparency:reduce){body.app-stage .sidebar{background:var(--glass-solid);-webkit-backdrop-filter:none;backdrop-filter:none}}
