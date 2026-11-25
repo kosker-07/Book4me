@@ -191,6 +191,28 @@ test("F6 the free-cancellation deadline is check-in minus freeUntilDays, local m
   assert.equal(spa.prepayBy, day(40));
 });
 
+test("F8 Turkish star words are read, not left unknown", { skip }, async () => {
+  const { starOf } = await import("../../server/search-filters");
+  assert.equal(starOf("4 yıldız"), 4, "the main TR category format must fold ı→i");
+  assert.equal(starOf("5 Yıldızlı"), 5);
+  const w = await seed();
+  await pool.query("UPDATE hotels SET category = '4 yıldız' WHERE id = $1", [w.hotel.spa]);
+  const r = await search(w.t.a);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const spa = r.body.results.find((x: any) => x.hotel.id === w.hotel.spa);
+  assert.equal(spa.hotel.star, 4);
+  assert.equal(r.body.facets.starUnknown, 1, "only the hotel with no category stays unknown");
+  assert.deepEqual(r.body.facets.star, [{ value: 5, count: 1 }, { value: 4, count: 1 }]);
+});
+
+test("F9 prototype names in stored text never become filter keys", { skip }, async () => {
+  const { amenityKeys, boardCode } = await import("../../server/search-filters");
+  assert.deepEqual(amenityKeys(["constructor", "pool"]), ["pool"]);
+  assert.deepEqual(amenityKeys(["__proto__", "toString", "wifi"]), ["wifi"]);
+  assert.equal(boardCode("constructor"), null);
+  assert.equal(boardCode("__proto__"), null);
+});
+
 test("F7 facets describe the whole filtered result set, not the returned page", { skip }, async () => {
   const w = await seed();
   const all = await search(w.t.a, { limit: 1 });
