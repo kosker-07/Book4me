@@ -31,7 +31,7 @@ clauses to IDs; it is the natural place to finish that mapping.
 
 | ID | Clause (short) | State | Evidence at base | Open PR / issue | Proposed next task |
 | --- | --- | --- | --- | --- | --- |
-| S1-120 | Guest data retention per category/country, delete or irreversible anonymisation at expiry | MISSING at base | No retention, TTL or anonymisation code at base: `grep -rn -e retention -e anonymi server/` returns nothing; no migration adds retention columns | PR #436 `feature/priv1-guest-retention` @ `4cc2349` (open, **CONFLICTING** on 25 Nov 19:41Z) | Rebase #436 only. The owner fixed the default on 25 Nov 2026 (**48 months**, §2.1) and the branch already encodes it, with S1-120a..e tests. Nothing about the default is left to decide |
+| S1-120 | Guest data retention per category/country, delete or irreversible anonymisation at expiry | MISSING at base | No retention, TTL or anonymisation code at base: `grep -rn -e retention -e anonymi server/` returns nothing; no migration adds retention columns | PR #436 `feature/priv1-guest-retention` @ `6467260b` (**CLOSED unmerged** 25 Nov 21:42:43Z; accepted at `4cc2349`) | Reopen #436 or open a fresh PR from the branch, then merge. The owner fixed the default on 25 Nov 2026 (**48 months**, §2.1), the branch encodes it with S1-120a..e tests, and at `6467260b` it merges into base `d7d9b233` cleanly. Nothing is left to decide or rebase |
 | S1-121 | Field-level masking in lists and exports | MISSING | `grep -rn "mask" server/` returns nothing; exports emit raw rows | PR #469 `feature/sec1-field-masking` (open, CONFLICTING) | Rebase #469 onto `642b4dd` first; the branch conflicts before it can merge. Pair with #436 because both touch guest PII |
 | S1-122 | TOTP 2FA mandatory for operator and DMC admins | PARTIAL | `server/totp-routes.ts:8` requires `system_admin`, `back_office`, `master_agency`; AES-256-GCM secret at `:9`; hashed recovery codes; `server/app.ts:141` returns `twoFactorRequired` + `enrolRequired`; `tests/server/f4-totp.integration.test.ts` | PR #419 `feature/codex-l-f4-2fa-ui` (open, not draft) | Server enforcement is done. Residue is the UI: no enrolment or challenge screen on base. Merge #419, then verify a `master_agency` user cannot reach `/api/*` without a TOTP challenge |
 | S1-123 | Password reset only through the hierarchical admin | DONE | `server/password-reset-routes.ts:43` operator → any user; `:44` DMC admin (`master_agency`) → own users only; no e-mail reset route exists; covered by `tests/server/f5b-dmc-user-list.integration.test.ts` and `tenant-404-sweep` | — | Rename or annotate a test with `S1-123` (cheap, #678 pattern) |
@@ -42,8 +42,8 @@ clauses to IDs; it is the natural place to finish that mapping.
 ### 2.1 S1-120 retention — owner decision 25 Nov 2026: guest identity is kept 48 months
 
 The default is **48 months after check-out = 1461 days** (4 × 365 + 1 leap day); at expiry the guest
-identity is **anonymised, not deleted**. PR #436 already encodes exactly this, so the default is no
-longer an open question:
+identity is **anonymised, not deleted**. The PR #436 branch already encodes exactly this (branch only;
+the PR is closed unmerged, see Consequences below), so the default is no longer an open question:
 
 - `server/migrations/114_guest_data_retention.sql:3-4` carries the decision in the header and `:21-22`
   seeds `data_retention_rules('guest_identity', NULL, 1461, 'anonymise', 0)`. A `NULL` country is the
@@ -69,8 +69,11 @@ longer an open question:
 
 Consequences, in order:
 
-1. **#436 is CONFLICTING** (head `4cc2349`, 25 Nov 19:41Z). One routine rebase is the only blocker;
-   the clause content is settled.
+1. **#436 is CLOSED unmerged** — head `6467260b`, closed 25 Nov 21:42:43Z one minute after a
+   "DONE — next task please" comment from the jarvis-l2 lane. Claude had ACCEPTED `4cc2349`, and the
+   head has moved past it (`6467260b` "show system audit rows, re-read retention rule per booking, one
+   rule per scope"). The clause content is settled and the branch merges into base cleanly
+   (`git merge-tree --write-tree` returns a bare tree), so the missing step is a merge, not a rebase.
 2. **Country overrides are data, not code.** A pilot country needs its own row only if 48 months is
    wrong there. That is a legal review item, and it can land after the default.
 3. This table measures **base**, where the clause is still MISSING. After #436 merges, S1-120 moves to
@@ -92,7 +95,7 @@ retention and masking are entirely in open PRs.
 
 | PR | Branch | Clauses | Mergeability |
 | --- | --- | --- | --- |
-| #436 | `feature/priv1-guest-retention` | S1-120 (owner default 48 months, §2.1) | CONFLICTING @ `4cc2349` |
+| #436 | `feature/priv1-guest-retention` | S1-120 (owner default 48 months, §2.1) | **CLOSED unmerged** @ `6467260b` (accepted at `4cc2349`); merges cleanly into base |
 | #469 | `feature/sec1-field-masking` | S1-121 | CONFLICTING |
 | #419 | `feature/codex-l-f4-2fa-ui` | S1-122 (UI) | UNKNOWN at query time (open, not draft) |
 | #422 | `feature/l2-gl2-backup-drill-schedule` | S1-125 | UNKNOWN at query time (draft) |
@@ -107,9 +110,10 @@ visible to any gate that greps for spec IDs.
 1. **SEC-SWEEP** — finish the tenant-404 sweep. 40 routes are inventoried and unverified; each one is a
    possible side channel. This is the highest-value security task in the spec and it is testable
    without new product code.
-2. **SEC-PRIV** — rebase and merge #436 + #469 together. #436 already carries the 48-month default and
-   S1-120a..e, so the rebase is the whole job for S1-120; the named tests exist. Both branches touch
-   guest PII, so landing them separately doubles the conflict cost.
+2. **SEC-PRIV** — reopen #436 and land it with #469. #436 already carries the 48-month default and
+   S1-120a..e, and it now merges cleanly, so landing it is the whole job for S1-120; the named tests
+   exist. Both branches touch guest PII, so land them separately only after #469 is rebased
+   (`docs/CODEMAP.md` and `tests/ci/ci3-baseline.json` conflict).
 3. **SEC-2FA-UI** — merge #419 and prove the challenge cannot be skipped for `master_agency`.
 4. **SEC-IDS** — bind `S1-123`, `S1-124`, `S1-126` to their existing tests (one-liners).
 5. **SEC-NOTIFY** — notification isolation is a build task: there is no notification subsystem at base,
