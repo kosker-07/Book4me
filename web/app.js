@@ -68,6 +68,7 @@ const wrap = (...children) => el("div", {}, children);
 const show = (id, yes) => $(id).classList.toggle("hidden", !yes);
 const view = () => $("view");
 const clear = () => {
+  document.body.classList.remove("hs-page");
   view().classList.remove("hs-stage");
   view().replaceChildren();
 };
@@ -2087,6 +2088,7 @@ function search() {
       submit.disabled = false;
     }
   };
+  document.body.classList.add("hs-page");
   view().classList.add("hs-stage");
   view().append(
     productTabs(

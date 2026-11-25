@@ -530,7 +530,7 @@ body.department-session .b4b-nav-link{display:none}
 @media(max-width:1100px){#product-hotels .hotel-search-toolbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}#product-hotels .hotel-search-toolbar>.fields{grid-column:1/-1}}
 @media(max-width:650px){#product-hotels .hotel-search-toolbar{grid-template-columns:1fr 1fr}#product-hotels .hotel-search-toolbar>button[type="submit"]{grid-column:1/-1;width:100%}#product-hotels .hotel-search-toolbar>.fields{grid-template-columns:1fr}}
 /* filters: one slim row with the result count instead of a second card */
-#searchResults .filters-bar{display:flex;flex-wrap:wrap;align-items:end;gap:var(--space-3);margin:var(--space-3) 0}
+#searchResults .filters-bar{display:flex;flex-wrap:wrap;align-items:end;gap:var(--space-3);margin:var(--space-3) 0;padding:var(--space-3) var(--space-4)}
 #searchResults .filters-bar .count{margin-inline-end:auto;align-self:center;font-size:var(--text-4);font-weight:700;color:var(--body-text)}
 #searchResults .filters-bar label{flex:0 1 170px;min-width:120px;margin:0;gap:var(--space-1);font-size:var(--text-6);color:var(--muted)}
 #searchResults .filters-bar label>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -566,42 +566,61 @@ body.department-session .b4b-nav-link{display:none}
    --glass-blur / --glass-shadow already exist for every .card; they are overridden only inside the search screen
    (#view.hs-stage) so other screens do not change. Moving the block to :root is a one-line change for the tech lead. */
 :root{
-  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.14),rgba(255,255,255,.04) 58%),rgba(20,16,22,.44);
-  --glass-edge:rgba(255,255,255,.28);
-  --glass-solid:#1a1b22;
-  --glass-stage-a:rgba(227,6,19,.58);--glass-stage-b:rgba(190,0,24,.42);
+  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.18),rgba(255,255,255,.04) 55%),rgba(20,3,7,.66);
+  --glass-edge:rgba(255,255,255,.30);
+  --glass-solid:#1f0b10;
+  --stage-opacity:1;
 }
 html[data-theme="light"]{
-  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.88),rgba(255,255,255,.54) 62%),rgba(255,255,255,.28);
+  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.80),rgba(255,255,255,.46) 62%),rgba(255,255,255,.22);
   --glass-edge:rgba(255,255,255,.92);
-  --glass-solid:#f4f5f8;
-  --glass-stage-a:rgba(227,6,19,.26);--glass-stage-b:rgba(227,6,19,.18);
+  --glass-solid:#f7eef0;
+  --stage-opacity:.42;
 }
 @media(prefers-color-scheme:light){html:not([data-theme]),html[data-theme="auto"]{
-  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.88),rgba(255,255,255,.54) 62%),rgba(255,255,255,.28);
+  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.80),rgba(255,255,255,.46) 62%),rgba(255,255,255,.22);
   --glass-edge:rgba(255,255,255,.92);
-  --glass-solid:#f4f5f8;
-  --glass-stage-a:rgba(227,6,19,.26);--glass-stage-b:rgba(227,6,19,.18);
+  --glass-solid:#f7eef0;
+  --stage-opacity:.42;
 }}
 #view.hs-stage{
   --glass-blur:22px;
   --glass-shadow:inset 0 1px 0 var(--glass-edge),inset 0 -22px 34px rgba(0,0,0,.16),0 22px 48px rgba(0,0,0,.38);
-  background:radial-gradient(min(380px,70%) 250px at 72% 300px,var(--glass-stage-a),transparent 70%),radial-gradient(min(340px,64%) 230px at 12% 640px,var(--glass-stage-b),transparent 70%);
-  background-size:100% 960px;background-repeat:repeat-y;
 }
 html[data-theme="light"] #view.hs-stage{--glass-shadow:inset 0 1px 0 var(--glass-edge),inset 0 -18px 30px rgba(227,6,19,.07),0 18px 40px rgba(70,10,24,.20)}
 @media(prefers-color-scheme:light){html:not([data-theme]) #view.hs-stage,html[data-theme="auto"] #view.hs-stage{--glass-shadow:inset 0 1px 0 var(--glass-edge),inset 0 -18px 30px rgba(227,6,19,.07),0 18px 40px rgba(70,10,24,.20)}}
 /* glass: the search card and the result cards only. Inputs, small buttons, chips and text sit on it, flat and sharp. */
-#view.hs-stage #product-hotels>.card:first-child,#view.hs-stage #searchResults .card{
+#view.hs-stage #product-hotels>.card:first-child,#view.hs-stage #searchResults .card,#view.hs-stage #searchResults .filters-bar{
   background:var(--glass-fill);border:1px solid var(--glass-edge);border-radius:var(--radius-6);box-shadow:var(--glass-shadow);
   -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.6);backdrop-filter:blur(var(--glass-blur)) saturate(1.6);
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  #view.hs-stage #product-hotels>.card:first-child,#view.hs-stage #searchResults .card{background:var(--glass-solid)}
+  #view.hs-stage #product-hotels>.card:first-child,#view.hs-stage #searchResults .card,#view.hs-stage #searchResults .filters-bar{background:var(--glass-solid)}
 }
 #view.hs-stage *{text-shadow:none}
-/* language switch: one quiet segmented control, the active language is a soft pill (html[lang] is set by setLanguage) */
-.sidebar .lang-switch{display:inline-flex;gap:0;margin:0 8px 12px;padding:2px;border:1px solid var(--glass-line);border-radius:var(--radius-9);background:rgba(127,127,127,.10)}
-.sidebar .lang-switch .lang-btn{min-width:0;padding:4px 10px;border:0;border-radius:var(--radius-9);background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--muted);font-size:var(--text-6);font-weight:600}
+/* language switch: plain text row under the menu (concepts have no language buttons at the top of the sidebar); the active language carries the logo red as an underline. html[lang] is set by setLanguage. */
+@media(min-width:851px){.sidebar{display:flex;flex-direction:column}}
+.sidebar .lang-switch{order:2;display:flex;gap:2px;margin:var(--space-4) var(--space-3) var(--space-3);padding:0;border:0;border-radius:0;background:transparent}
+.sidebar .lang-switch .lang-btn{min-width:0;padding:var(--space-2);border:0;border-radius:var(--radius-2);background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--muted);font-size:var(--text-6);font-weight:600;letter-spacing:.04em}
 .sidebar .lang-switch .lang-btn:hover{color:var(--body-text);transform:none;border-color:transparent}
-html[lang="en"] .lang-switch [data-testid="lang-en"],html[lang="tr"] .lang-switch [data-testid="lang-tr"],html[lang="ar"] .lang-switch [data-testid="lang-ar"],html[lang="ru"] .lang-switch [data-testid="lang-ru"]{background:rgba(127,127,127,.26);color:var(--body-text)}
+html[lang="en"] .lang-switch [data-testid="lang-en"],html[lang="tr"] .lang-switch [data-testid="lang-tr"],html[lang="ar"] .lang-switch [data-testid="lang-ar"],html[lang="ru"] .lang-switch [data-testid="lang-ru"]{color:var(--body-text);box-shadow:inset 0 -2px 0 var(--red)}
+
+/* UI-R1c (#709): the owner concepts put dark glass over a full-bleed red-and-black stage. Desktop width only, search screen only
+   (body.hs-page is set by search() and removed by clear()). The stage is a small SVG in the brand red; the header artwork is untouched. */
+@media(min-width:851px){
+  body.hs-page .layout{position:relative;isolation:isolate}
+  body.hs-page .layout::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:#09090d url("./assets/stage-red.svg") center top/max(100%,1500px) auto repeat-y;opacity:var(--stage-opacity)}
+  html[data-theme="light"] body.hs-page .layout::before{background-color:transparent}
+  body.hs-page .sidebar{background:var(--glass-fill);border-right:1px solid var(--glass-edge);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,22px)) saturate(1.6);backdrop-filter:blur(var(--glass-blur,22px)) saturate(1.6)}
+  body.hs-page .sidebar button.active,body.hs-page .sidebar button:hover{background:rgba(255,255,255,.14);color:var(--body-text);border-left:3px solid var(--red)}
+  html[data-theme="light"] body.hs-page .sidebar button.active,html[data-theme="light"] body.hs-page .sidebar button:hover{background:rgba(227,6,19,.10)}
+}
+@media(min-width:851px) and (prefers-color-scheme:light){html:not([data-theme]) body.hs-page .layout::before,html[data-theme="auto"] body.hs-page .layout::before{background-color:transparent}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){body.hs-page .sidebar{background:var(--glass-solid)}}
+
+/* mobile: same stage on #view (no stacking-context change, so the sidebar drawer is untouched) */
+@media(max-width:850px){
+  #view.hs-stage{background:#09090d url("./assets/stage-red.svg") center top/max(100%,900px) auto repeat-y}
+  html[data-theme="light"] #view.hs-stage{background:url("./assets/stage-red-light.svg") center top/max(100%,900px) auto repeat-y}
+}
+@media(max-width:850px) and (prefers-color-scheme:light){html:not([data-theme]) #view.hs-stage,html[data-theme="auto"] #view.hs-stage{background:url("./assets/stage-red-light.svg") center top/max(100%,900px) auto repeat-y}}
