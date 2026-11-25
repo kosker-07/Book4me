@@ -296,3 +296,61 @@ Adım 7'deki Hotelbeds satırı → **Test bağlantısı** (Test connection).
 - Staging'e istek atmadı; tüm davranışlar base `claude/clever-thompson-awnwcc` kaynak kodundan okundu.
 - Migration, env, DNS, Railway veya deploy konusunda yetki vermez (bkz. `GOLIVE_OWNER_PACK.md` §1–§2).
 - Sır değeri içermez; yalnız değişken **adları** geçer.
+
+## 10. Adım → şartname ID → mevcut test (R2 izlenebilirlik)
+
+Bu doküman davranış değiştirmez, yalnız demo adımlarını anlatır. Bu yüzden yeni bir test
+yoktur; aşağıdaki tablo her adımı **zaten var olan** şartname ID'sine ve o ID'yi taşıyan
+**gerçek test başlığına** bağlar. Bir adımın ID'si yalnızca "boşluk" olarak işaretliyse, o
+adımı koruyan başlıklı bir test bugün yoktur.
+
+Kanıt kaynağı: `tests/server/` @ `35119c7` — 103 test dosyası, 665 `test()` bloğu. ID'ler
+**test başlığından** okundu, kod yorumundan değil (yorum, hiçbir testin doğrulamadığı bir
+ID'yi taşıyabilir).
+
+| Demo adımı (§) | Şartname ID | ID'yi taşıyan mevcut test | Durum |
+|---|---|---|---|
+| 1 — DMC acentesi açılışı (§3 Adım 1) | S1-040 | `dmc-onboarding.integration.test.ts`: `S1-040 DMC is opened by the operator, starts closed, and its admin cannot reach the panel` | var |
+| 1 — sözleşme kapsamı (§3 Adım 1) | S1-041 | `dmc-contract.integration.test.ts`: `S1-041c only the operator (or the target's parent DMC) writes a contract; a peer DMC and an anonymous caller are refused` | var |
+| 2 — alt acente zinciri (§3 Adım 2) | S1-047 | `subagency-onboarding.integration.test.ts`: `S1-047a1 a sub-agency is created CLOSED and cannot reach the panel`, `S1-047a4 another DMC gets the same 404 on every child onboarding route` | var |
+| 2 — askı / üst hesap kapısı (§3 Adım 2) | S1-044, S1-046 | `dmc-gates.integration.test.ts`: `S1-044e a suspended parent refuses the child's live session and its login`; `dmc-admin-gate.integration.test.ts`: `S1-046a a DMC is suspended with a reason and resumed without touching the panel gate` | var |
+| 3 — iki kullanıcı, rol (§3 Adım 3) | S1-053 | `f1-session-revocation.integration.test.ts`: `F1 S1-053 an open session loses a module as soon as the package module is switched off`; `f1-permissions.test.ts`: `F1 permissions: role template bounds the user and a denial always wins` | var |
+| 3 — paket/modül kapsamı (§3 Adım 3) | S1-051, S1-182 | `f1-permissions.test.ts`: `F1 permissions: contract intersection drops modules outside the signed contract`, `F1 permissions: package module off closes an otherwise allowed module`; `crm2-pipeline.test.ts`: `S1-182: the CRM module stays closed until the operator opens it for the DMC` | var |
+| 4 — otel/oda/fiyat/kontenjan (§3 Adım 4) | S1-213, S1-214 | `occupancy-booking.integration.test.ts`: `X13 default 21-night maximum stay and contract override (S1-213)`; `child-age-bands.integration.test.ts`: `S1-214a the same child age costs each hotel's own contract band price` | var |
+| 5 — yayın, acente görünürlüğü (§3 Adım 5) | S1-070..S1-073 | `agency-hierarchy.integration.test.ts`: `two-DMC agency/user isolation, parent enforcement, platform role denial and publication isolation` (yayın izolasyonu); oda/otel yayın adımının kendi ID'si başlıklı bir testte yok | kısmi |
+| 6 — pazar yeri dağıtımı (§3 Adım 6) | S1-070..S1-073 | aynı `agency-hierarchy` testi yayın izolasyonunu kapsıyor; pazar yeri kuralının (DMC → SA) kendi testi yok | kısmi |
+| 7 — Hotelbeds entegrasyon kaydı (§3 Adım 7) | S4-002, S4-024 | `hotelbeds-client.test.ts`: `S4-024 signature is sha256 hex of key+secret+unix seconds at a fixed clock`, `S4-024 the secret never appears in errors or logs`; `supplier-circuit-breaker.test.ts`: `S4-002-1 consecutive failures open the breaker at the threshold and keep the original error` | var |
+| 8 — arama + test anahtarı (§4.1) | S4-016 (bkz. not 1) | `hotelbeds-search.integration.test.ts`: `S4-016-1 operator toggle: one availability call, supplier offers after own results, stamped source=supplier`, `S4-016-8 a non-operator gets exactly the response of the same request without the toggle and Hotelbeds is never called` | var |
+| 9 — test bağlantısı / smoke (§4.2) | S4-048 | `hotelbeds-smoke.test.ts`: `S4-048 the operator smoke run returns counts and timings, writes an audit row, and leaks no secret`, `S4-048 every non-operator role gets the same 404` | var |
+| 10 — test rezervasyonu + iptal (§4.3) | S4-048, S4-050 (bkz. not 2) | `hotelbeds-smoke.test.ts`: `S4-048 book:true picks the cheapest refundable rate, books, then cancels immediately`; `hotelbeds-test-bookings.integration.test.ts`: `S4-050-4 cancelling calls the supplier once, marks the booking CANCELLED and leaves the list` | var |
+| 11-14 — DMC/SA görünümü (§5) | S1-110 | `global-search.integration.test.ts`: `S1-110a a DMC's search returns only its own bookings`, `S1-110b sub-agency sees only its own bookings and no supplier identity is returned` | var |
+
+### 10.1 Tabloyu okurken iki not
+
+1. **`S4-016` başka bir şarta gerilmiş.** Şartname `S4-016`'yı "API istemcisinin eşlemediği
+   veya yanlış eşlediği oteller bildirilir" diye tanımlar
+   (`docs/BED4BOOK_Sartname_Ek_S4_Entegrasyon.md:97`). Ama `hotelbeds-search` ve
+   `hotelbeds-quote-booking` dosyaları `S4-016-1..24` etiketlerini Hotelbeds-arama işi için
+   kullanıyor (#290): 24 ayrı ID, 25 test bloğu (`S4-016-14` iki dosyada geçiyor). Yani
+   `grep S4-016` yalnız tedarikçi-arama testleri döndürür, eşleme testi döndürmez. Bu demo için sorun değil — 8. adım gerçekten arama davranışı — ama ID'nin
+   eşleme şartını göstermediği bilinmeli.
+2. **`S4-050-1..11` şartnamede yok.** Şartnamedeki en yüksek S4 ID'si `S4-048`
+   (`S4-028`, `S4-029` ve `S4-048` var; `S4-050` yok). Bu etiketler
+   `hotelbeds-test-bookings.integration.test.ts` içinde test-rezervasyon akışı için
+   kullanılıyor (#285). Hiçbir ID'yi gölgelemiyorlar, ama şartnameye izlenemiyorlar.
+
+### 10.2 Bu dokümanın kendi ID'si yok
+
+"Staging demo veri rehberi yaz" diye bir şartname ID'si yoktur; bu yüzden bu PR'ı sahiplenecek
+bir test de yoktur. İnceleme tarafında kullanılan kimlikler zaten mevcut olanlar: `#534`
+(görev), `PR #540` (çıktı) ve 2026-11-23T04:29:40Z Claude `ACCEPTED` incelemesi. Bir doküman
+için yeni şartname ID'si uydurulmadı.
+
+### 10.3 Kaynak doküman bağımlılığı (#531)
+
+R2 notu `GOLIVE_OWNER_PACK.md` dosyasına bağlı olduğumuzu doğru söylüyor. O dosya base'de
+**yok**; yalnız `docs/gl11-golive-owner-pack` dalında (PR #531, hâlâ OPEN). Bu doküman onu
+kopyalamıyor, yalnız §9'da kaynak olarak anıyor. #531 merge olmadan bu satır bir bağlantı
+olarak kalır; bu PR'ın kapsamını değiştirmez ve bu PR'ı bloke etmez.
+
+---
