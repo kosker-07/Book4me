@@ -24,7 +24,7 @@
 
 The pipeline and the reminder-rule screens (#859 steps 2 and 3) can be built today. Everything else in #859 step 4 is a "soon" panel until the CRM server PRs are rebased, and one flow (money-out approval, S1-189) has no endpoint at all.
 
-**Open CRM PRs, state at 25 Nov 2026 23:58 UTC**
+**Open CRM PRs, state at 25 Nov 2026 23:55 UTC**
 
 | PR | Branch @ head | Draft | Mergeable | Last Claude / ChatGPT verdict |
 | --- | --- | --- | --- | --- |
