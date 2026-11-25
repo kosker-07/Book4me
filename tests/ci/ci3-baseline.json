@@ -1593,5 +1593,39 @@
    "  if (false && budget.halted) {"
   ]
  ]
+},
+{
+ "id": "M186",
+ "what": "DMC credit read drops the system-operator check: any authenticated agent can read another agency's credit line",
+ "expect": [
+  "S1-030d"
+ ],
+ "tests": [
+  "tests/server/dmc-credit.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "onboardingRouter.get(\"/api/operator/dmcs/:id/credit\", authenticate, roles(\"system_admin\"), h(async (req, res) => {",
+   "onboardingRouter.get(\"/api/operator/dmcs/:id/credit\", authenticate, h(async (req, res) => {"
+  ]
+ ]
+},
+{
+ "id": "M187",
+ "what": "DMC credit row lookup drops the master-agency filter: a sub-agency id answers instead of 404, leaking a different tenant's credit line",
+ "expect": [
+  "S1-030e"
+ ],
+ "tests": [
+  "tests/server/dmc-credit.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "     FROM agencies WHERE id=$1 AND type='master'`;",
+   "     FROM agencies WHERE id=$1`;"
+  ]
+ ]
 }
 ]
