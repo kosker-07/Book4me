@@ -245,7 +245,7 @@ Insertion rules for the later `web/` PR:
 | 172 server codes, 139 without text | `httpError`/`json({error})` scan over `server/**/*.ts` on `d7d9b23` |
 | Field values are raw codes | `server/validation.ts:102` and the `errors.<field> = "<CODE>"` assignments |
 | No test covers `errText` | `grep -rn "errText" tests/` → 3 hits, all test doubles passing `errText: String` (`tests/e2e/ai-center-grid.e2e.mjs:74`, `:224`, `tests/e2e/hotelbeds-test-bookings.e2e.mjs:79`) |
-| Server codes are tested | `INVALID_CREDENTIALS` `tests/server/dmc-admin-gate.integration.test.ts:243`; `TOO_MANY_LOGIN_ATTEMPTS` `tests/server/v1-flows.integration.test.ts:273`; `PRICE_CHANGED` `tests/server/booking.integration.test.ts:353`; `QUOTE_EXPIRED` `tests/server/rules.test.ts:101`; `CANCEL_NOT_ALLOWED` `tests/server/booking.integration.test.ts:244`; `VALIDATION_FAILED` `:469`; `NATIONALITY_REQUIRED` `tests/server/nationality.integration.test.ts:208` |
+| Server codes are tested | `INVALID_CREDENTIALS` `tests/server/dmc-admin-gate.integration.test.ts:243`; `TOO_MANY_LOGIN_ATTEMPTS` `tests/server/v1-flows.integration.test.ts:273`; `PRICE_CHANGED` `tests/server/booking.integration.test.ts:353`; `QUOTE_EXPIRED` `tests/server/rules.test.ts:101`; `CANCEL_NOT_ALLOWED` `tests/server/booking.integration.test.ts:244`; `VALIDATION_FAILED` `:469`; `NATIONALITY_REQUIRED` `tests/server/nationality.integration.test.ts:209` |
 | Four languages, no IP detection | spec §S1.8 line 103, test IDs S1-070…S1-073 |
 | Finding that opened this task | `docs/analysis/STAGING-CHECK-V1.md:206` on `origin/docs/staging-check-v1` (PR #806) |
 
