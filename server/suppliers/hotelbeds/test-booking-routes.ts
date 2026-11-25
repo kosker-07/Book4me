@@ -9,6 +9,7 @@ import { audit, authenticate, httpError, sessionSecret, type AuthedRequest } fro
 import { verifyQuote } from "../../quotes";
 import { h } from "../../admin-routes";
 import { HotelbedsError } from "./client";
+import { destinationTimeZone, feeAt } from "./policy-time";
 import { isRefundable, resolveHotelbedsClient, SMOKE_DESTINATION } from "./smoke-routes";
 
 const LEAD_DAYS = 60;
@@ -38,21 +39,6 @@ const cheapestRefundable = (data: Record<string, any>): { hotel: Record<string, 
 
 const rateTypeOf = (rate: Record<string, any>): "RECHECK" | "BOOKABLE" =>
   String(rate.rateType ?? "").toUpperCase() === "RECHECK" ? "RECHECK" : "BOOKABLE";
-
-/** Fee that applies now: the last policy whose `from` has passed. Nothing passed means free. */
-const quoteAt = (policy: any[], now: number) => {
-  const currency = policy[0]?.currency ?? "EUR";
-  const applicable = policy.filter((entry) => {
-    const from = Date.parse(String(entry?.from ?? ""));
-    return Number.isFinite(from) && from <= now && Number.isFinite(Number(entry?.amount));
-  });
-  if (!applicable.length) return { free: true, fee: { amount: "0.00", currency } };
-  const entry = applicable[applicable.length - 1];
-  const amount = Number(entry.amount);
-  return amount > 0
-    ? { free: false, fee: { amount: String(entry.amount), currency: entry.currency ?? currency } }
-    : { free: true, fee: { amount: "0.00", currency: entry.currency ?? currency } };
-};
 
 const toPublic = (row: any) => ({
   id: row.id,
@@ -117,7 +103,7 @@ hotelbedsTestBookingRouter.post("/api/operator/suppliers/hotelbeds/test-bookings
       clientReference,
       reference: resolved.reference,
       state: "CONFIRMED" as const,
-      hotel: { code: hotel.code ?? null, name: hotel.name ?? null },
+      hotel: { code: hotel.code ?? null, name: hotel.name ?? null, policyTimeZone: destinationTimeZone(SMOKE_DESTINATION) },
       rate: { rateKey: String(rate.rateKey), net: rate.net ?? null, rateType: String(rate.rateType ?? ""), rateClass: rate.rateClass ?? null },
       rateComments: rate.rateComments ?? null,
       cancellationPolicy: policyOf(rate),
@@ -180,7 +166,7 @@ hotelbedsTestBookingRouter.post("/api/operator/suppliers/hotelbeds/test-bookings
       clientReference,
       reference: resolved.reference,
       state: "CONFIRMED" as const,
-      hotel: { code: quote.supplierHotelCode ?? null, name: quote.supplierHotelName ?? null },
+      hotel: { code: quote.supplierHotelCode ?? null, name: quote.supplierHotelName ?? null, policyTimeZone: destinationTimeZone(quote.supplierDestination) },
       rate: { rateKey: quote.rateKey, net: quote.supplierNet ?? null, rateType, rateClass: null },
       rateComments: null,
       cancellationPolicy: Array.isArray(quote.supplierCancellationPolicy) ? quote.supplierCancellationPolicy : [],
@@ -219,8 +205,14 @@ hotelbedsTestBookingRouter.get("/api/operator/suppliers/hotelbeds/test-bookings/
   if (auth.role !== "system_admin") throw httpError(404, "NOT_FOUND");
 
   const booking = await loadOpen(String(req.params.id));
-  // The quote charges what the supplier policy charges now; the policy itself is not re-fetched.
-  const quote = quoteAt(booking.cancellation_policy ?? [], Date.now());
+  // S4.10 precedent: an optional `at` simulates the moment, so a certification run can show the exact
+  // instant the fee band flips. G-06 (3.8): the window is destination local time, so the fee flips at
+  // the hotel's clock, never at the server's. Rows stored before G-06 carry no zone and stay UTC.
+  const atParam = typeof req.query.at === "string" && req.query.at ? req.query.at : null;
+  const at = atParam ? Date.parse(atParam) : Date.now();
+  if (!Number.isFinite(at)) throw httpError(400, "INVALID_AT");
+  const zone = String((booking.hotel as any)?.policyTimeZone ?? "") || destinationTimeZone(null);
+  const quote = feeAt(booking.cancellation_policy ?? [], at, zone);
 
   await withTransaction(async (db) => {
     await audit(db, auth.sub, auth.agencyId, "supplier.hotelbeds.test_booking.cancel_quote", "supplier", "hotelbeds",
