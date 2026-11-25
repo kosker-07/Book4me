@@ -70,8 +70,11 @@ app.use(trackSupportRequest);
 // S1-064: while a DMC is suspended, every request on one of its tenant hosts (acme.bed4book.com and the
 // www alias) gets the suspended page instead of the panel. Probes stay reachable for the load balancer.
 const SUSPENDED_PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Account suspended</title><body style="font-family:Arial,sans-serif;background:#0b0d12;color:#f6f6f8;display:grid;place-items:center;min-height:90vh">
-<div style="max-width:34rem;text-align:center"><h1>Account suspended</h1><p>This BED4BOOK account is suspended. Please contact the platform operator.</p></div></body>`;
+<title>Account suspended</title><style>
+body{font-family:Arial,sans-serif;background:#0b0d12;color:#f6f6f8;display:grid;place-items:center;min-height:90vh;margin:0}
+.box{max-width:34rem;text-align:center}
+</style><body>
+<div class="box"><h1>Account suspended</h1><p>This BED4BOOK account is suspended. Please contact the platform operator.</p></div></body>`;
 const tenantLabel = (hostname: string) => {
   const host = hostname.toLowerCase().split(":")[0]!;
   if (!host.endsWith(".bed4book.com")) return null;
