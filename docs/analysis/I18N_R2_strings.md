@@ -68,7 +68,7 @@ the label of the control; these are the options). `shell.*` = header/sidebar/use
 | shell.menuGroup.panel | Panel | Panel | لوحة التحكم | Панель |
 | shell.menuGroup.management | Yönetim | Management | الإدارة | Управление |
 
-36 new keys → dictionary goes 283 → 319 per language.
+37 new keys (20 `filter.*`, 5 `sort.*`, 12 `shell.*`) → dictionary goes 283 → 320 per language.
 
 ## 3. Rules the values follow
 
@@ -104,5 +104,8 @@ the label of the control; these are the options). `shell.*` = header/sidebar/use
 
 - `tests/server/language.test.ts:5` (J20, language selection), `tests/server/user-language.integration.test.ts:41,46,63,75`
   (S1-072a-d), `tests/e2e/ui-shots.e2e.mjs:3` (S1-072 UI, captures 4 languages × 2 viewports).
-- Dictionary parity is not asserted by any test at base — `equalKeys()` is only used by the audit
-  docs. Adding a parity test is a worthwhile follow-up, outside this lane.
+- Dictionary parity is asserted in the tree: `tests/e2e/ai-center-grid.e2e.mjs:53-54` imports
+  `equalKeys()` and throws "Translation dictionaries differ". No workflow runs that file
+  (`bed4book-web-ui.yml` executes admin-login, header-scroll-stability, mobile-audit,
+  packages-search, compact-five-tabs, ui-shots only), so parity drift still does not fail CI.
+  Adding it to the web workflow is a small follow-up, outside this docs lane.
