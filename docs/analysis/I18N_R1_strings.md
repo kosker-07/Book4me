@@ -68,6 +68,11 @@ judgement, not a defect list; the four values are exactly what the branch holds 
 Filter groups follow the order in #730 step 1. A group must stay hidden when the response has no
 data for it, so these labels are only painted when the group exists.
 
+**Extended (2026-11-25).** `docs/analysis/I18N-KEYS-1.md` (PR #784, the #783 decision task) adopts
+this `filters.*` family as the base and extends it by three keys — `filters.less`,
+`filters.emptyGroup`, `filters.close` — to **27 keys**. Its §3 is the source of truth for the final
+filter-panel names, so the table below is a subset of it.
+
 | key | EN | TR | AR | RU | review |
 | --- | --- | --- | --- | --- | --- |
 | `filters.title` | Filters | Filtreler | عوامل التصفية | Фильтры | |
