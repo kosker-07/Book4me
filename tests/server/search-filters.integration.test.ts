@@ -209,6 +209,7 @@ test("F9 prototype names in stored text never become filter keys", { skip }, asy
   const { amenityKeys, boardCode } = await import("../../server/search-filters");
   assert.deepEqual(amenityKeys(["constructor", "pool"]), ["pool"]);
   assert.deepEqual(amenityKeys(["__proto__", "toString", "wifi"]), ["wifi"]);
+  assert.deepEqual(amenityKeys([null, { key: "spa" }, 42, "Gym"]), ["fitness", "spa"]);
   assert.equal(boardCode("constructor"), null);
   assert.equal(boardCode("__proto__"), null);
 });
