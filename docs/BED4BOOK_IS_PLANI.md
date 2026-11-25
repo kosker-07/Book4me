@@ -21,16 +21,19 @@ This block has priority over the phase order below until V1 is live. Dates are t
 
 **After V1 (code may exist, it is not released and gets no new tasks until V1 is live):** flight package, transfer and tour sales · Rebooking and RateRelay · CRM · real external supplier connection and outbound API (Hotelbeds stays test-only) · agent autonomy (S2 A5–A9 draft).
 
-**Order and targets**
+**Order and targets** (compressed on 25 Nov 2026 at the owner's request; three owner commitments below make it possible)
 | # | Milestone | Done when | Target |
 |---|---|---|---|
-| M1 | Merge backlog cleared | fewer than 30 open non-draft PRs; every V1 PR merged or rejected | Fri 4 Dec 2026 |
-| M2 | Hotel flow hardened | SEARCH-F1 (#729), DASH-1 (#731) and the top-10 list of SEARCH-GAP (#726) merged | Fri 18 Dec 2026 |
-| M3 | UI redesign approved by the owner | #709 + #730 by 30 Nov · #716 by 4 Dec · #732 by 9 Dec · #721 by 11 Dec · #723 by 15 Dec · #725 by 18 Dec | Fri 18 Dec 2026 |
-| M4a | Owner actions for production | separate production DB, DNS, outbound e-mail, AI budget (owner pack #526) | Wed 23 Dec 2026 |
-| M4 | All seven pre-live gates green | PRODUCTION_READINESS section 6, zero open P0 | Fri 8 Jan 2027 |
-| M5 | Pilot | one DMC and a few agencies on production | starts Mon 11 Jan 2027 |
-| M6 | General launch | pilot findings fixed, owner go | Mon 1 Feb 2027 |
+| M1 | V1 merge backlog cleared | every V1 PR merged or rejected; PRs outside V1 stay open and parked | Mon 30 Nov 2026 |
+| M4a | Owner actions for production | separate production DB, DNS, outbound e-mail, AI budget (owner pack #526) | Wed 2 Dec 2026 |
+| M2 | Hotel flow hardened | SEARCH-F1 (#729), DASH-1 (#731) and the top-10 list of SEARCH-GAP (#726) merged | Mon 7 Dec 2026 |
+| M3 | UI redesign approved by the owner | #709 + #730 by 30 Nov · #716 by 2 Dec · #732 by 4 Dec · #721 by 7 Dec · #723 by 8 Dec · #725 by 9 Dec | Wed 9 Dec 2026 |
+| M4 | All seven pre-live gates green | PRODUCTION_READINESS section 6, zero open P0 | Fri 11 Dec 2026 |
+| M5 | Pilot (two weeks) | one DMC and a few agencies on production | starts Mon 14 Dec 2026 |
+| M6 | General launch | pilot findings fixed, owner go | Mon 28 Dec 2026 |
+
+**Owner commitments (25 Nov 2026):** (1) Codex-L may merge as well as ChatGPT, under the same gates; (2) the owner does the production actions by 2 Dec; (3) the owner answers every UI preview within 24 hours.
+**Not shortened:** the seven pre-live gates, T1–T4 and the review rules stay exactly as they are. There is no slack in this calendar: a late milestone moves every later one by the same number of days.
 
 **Working rules until V1 is live**
 1. Assignment priority for every worker: (a) its own open PR returned by the merge train or rejected in review, (b) a V1 task, (c) nothing else. Tasks outside V1 stay parked.
