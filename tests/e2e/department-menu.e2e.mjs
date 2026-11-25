@@ -17,6 +17,7 @@ const scenarios = [
   {
     name: "S1-010 operator departments",
     role: "system_admin",
+    // S1.2: all departments of the specification stay in the menu; the ones without a built screen are muted (not clickable).
     expected: [
       "Dashboard", "Management", "Reservations", "Product & Contracts",
       "Distribution & Pricing", "Finance", "Commercial", "Operations",
@@ -91,7 +92,7 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
       const items = page.locator("#navItems > :visible");
       await items.first().waitFor({ state: "visible" });
       const labels = await items.evaluateAll((entries) => entries.map((item) =>
-        (item.querySelector("summary") || item).innerText.trim(),
+        (item.querySelector("summary") || item.querySelector(".nav-label") || item).innerText.trim(),
       ));
 
       await t.test("visible top-level labels match the spec in order", () => assert.deepEqual(labels, expected));
@@ -100,9 +101,11 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
       }
 
-      if (modules && !modules.transfer) {
+      if (modules) {
+        // placeholder screens ("Yakında") are never rendered as clickable items; the department itself stays, muted
         assert.equal(await page.getByTestId("nav-soon-transfer").count(), 0);
-        assert.equal(await page.getByTestId("nav-soon-tour").count(), 1);
+        assert.equal(await page.getByTestId("nav-soon-tour").count(), 0);
+        assert.equal(await page.getByTestId("nav-department-operations").getAttribute("aria-disabled"), "true");
       }
 
       if (modules?.finance) {
