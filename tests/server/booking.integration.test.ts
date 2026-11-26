@@ -10,6 +10,9 @@ import type { Server } from "node:http";
 
 const DB_URL = process.env.DATABASE_URL;
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || "integration-test-secret-at-least-32-chars";
+// These cases change fx_rates with raw SQL, which bypasses the write routes. The 60 s search cache in
+// server/fx.ts would then answer with a rate the case just deleted or replaced, so keep it off here.
+process.env.NODE_ENV = process.env.NODE_ENV || "test";
 if (!DB_URL && process.env.CI) throw new Error("DATABASE_URL is required for integration tests in CI.");
 const skip = DB_URL ? false : "DATABASE_URL not set; integration tests skipped locally";
 
