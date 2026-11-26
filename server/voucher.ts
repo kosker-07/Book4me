@@ -7,6 +7,7 @@ import PDFDocument from "pdfkit";
 import { existsSync } from "node:fs";
 import { join, resolve as pathResolve } from "node:path";
 import { t, docLangOf } from "./documents-i18n";
+import { transferCancellationText, transferFlightText, transferPassengersText } from "./transfer-document";
 
 const FONT_REGULAR = join(__dirname, "assets", "fonts", "DejaVuSans.ttf");
 const FONT_BOLD = join(__dirname, "assets", "fonts", "DejaVuSans-Bold.ttf");
@@ -24,6 +25,8 @@ export interface VoucherData {
   rooms: number;
   roomOccupancies: { adults: number; children: number; childAges: number[] }[] | null;
   cancellationPolicy?: unknown;
+  /** Transfer sale only: the saved cancellation type, printed together with the saved policy. */
+  cancellationType?: string | null;
   paymentTerms?: unknown;
   guestName: string;
   adults: number | null;
@@ -90,9 +93,9 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
       [L("transfer"), `${tr.direction}: ${tr.from} → ${tr.to}`],
       [L("stay"), trDate(tr.date)],
       [L("service"), `${tr.vehicleType} · ${tr.serviceClass}`],
-      [L("flight"), tr.flightNumber ? `${tr.flightNumber} · ${tr.flightAt ? tr.flightAt.slice(0, 16).replace("T", " ") + " UTC" : ""}` : L("flightMissing")],
-      [L("passengers"), `${tr.adults} ${L("adult")}, ${tr.children} ${L("child")}, ${tr.infants} infant`],
-      [L("cancellation"), ratePlanTermsText(v.cancellationPolicy, v.paymentTerms)],
+      [L("flight"), transferFlightText(tr.flightNumber, tr.flightAt, L("flightMissing"))],
+      [L("passengers"), transferPassengersText(tr.adults, tr.children, tr.infants, L)],
+      [L("cancellation"), transferCancellationText(v.cancellationType, v.cancellationPolicy)],
       [L("guest"), v.guestName],
       [L("agency"), v.agencyName],
       [L("operationNote"), v.operationNote || "—"]

@@ -8,8 +8,11 @@ import { audit, authenticate, AuthedRequest, httpError, roles, sessionSecret, uu
 import { isCalendarDate } from "./validation";
 import {
   buyerMarkupFor, openTransferQuote, priceTransfer, quotedTransferProduct, signTransferQuote,
-  transferAmount, transferOffers, transferPaxCount, transferRequestHash, transferScope, TransferPax
+  transferAmount, transferNetMinor, transferOffers, transferPaxCount, transferRequestHash, transferScope, TransferPax
 } from "./transfer-sale";
+import { loadCachedFreshRates } from "./fx";
+import { creditExceeded } from "./credit";
+import { revalidateFx } from "./fx-freeze";
 
 export const transferSaleRouter = Router();
 
@@ -59,30 +62,34 @@ transferSaleRouter.post("/api/transfer/search", authenticate, roles("sub_agency"
   const scope = await transferScope(pool, agencyId);
   const products = await transferOffers(pool, scope, from, to, date, transferPaxCount(pax!));
   const buyerMarkup = buyerMarkupFor(scope);
-  const offers = products.map(p => {
+  const fxRates = await loadCachedFreshRates(pool);
+  const offers = products.flatMap(p => {
+    const currency = String(p.currency).trim();
+    const fxRate = fxRates.get(currency);
+    // No fresh rate => the contract currency cannot be converted at sale, so do not offer it.
+    if (!fxRate) return [];
     const digits = Number(p.minor_units);
-    const netMinor = p.price_basis === "per_person"
-      ? Number(p.price_minor) * transferPaxCount(pax!)
-      : Number(p.price_minor);
+    const netMinor = transferNetMinor(Number(p.price_minor), p.price_basis, pax!);
     const priced = priceTransfer(netMinor, p.platform_margin_percent, buyerMarkup, digits);
     const quoteId = signTransferQuote({
       kind: "transfer", agencyId, sellerAgencyId: scope.sellerAgencyId,
       contractId: p.contract_id, productId: p.product_id, date: date, ...pax!,
       netMinor: priced.netMinor, totalMinor: priced.totalMinor,
-      currency: String(p.currency).trim(), minorUnits: digits,
+      currency, minorUnits: digits,
       platformMarginPercent: String(p.platform_margin_percent), buyerMarkupPercent: buyerMarkup,
-      cancellationType: p.cancellation_type, cancellationPolicy: p.cancellation_policy
+      cancellationType: p.cancellation_type, cancellationPolicy: p.cancellation_policy,
+      fxRateId: fxRate.historyId
     }, sessionSecret());
-    return {
+    return [{
       quoteId, productId: p.product_id,
       from: p.from_point, to: p.to_point, vehicleType: p.vehicle_type, serviceClass: p.service_class,
-      capacity: Number(p.capacity), currency: String(p.currency).trim(),
+      capacity: Number(p.capacity), currency,
       net: transferAmount(priced.netMinor, digits),
       platformMargin: transferAmount(priced.platformMarginMinor, digits),
       buyerMarkup: transferAmount(priced.buyerMarkupMinor, digits),
       total: transferAmount(priced.totalMinor, digits),
       cancellationType: p.cancellation_type, cancellationPolicy: p.cancellation_policy
-    };
+    }];
   });
   res.json({ offers });
 }));
@@ -114,87 +121,110 @@ transferSaleRouter.post("/api/transfer/bookings", authenticate, roles("sub_agenc
 
   if (scope.sellerAgencyId !== q.sellerAgencyId) return void res.status(409).json({ error: "CONTRACT_CHANGED" });
 
-  const requestHash = transferRequestHash({ quoteId, pax, flight, parentBookingId });
-  const result = await withTransaction(async client => {
-    const claim = await client.query(
-      "INSERT INTO idempotency_keys(agency_id, key, response, request_hash) VALUES ($1,$2,'{}'::jsonb,$3) ON CONFLICT DO NOTHING",
-      [agencyId, idempotencyKey, requestHash]);
-    if (claim.rowCount === 0) {
-      const row = (await client.query("SELECT response, request_hash FROM idempotency_keys WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey])).rows[0];
-      if (row.request_hash !== requestHash) throw httpError(422, "IDEMPOTENCY_KEY_REUSED");
-      return { status: 201, body: row.response };
+  // Idempotency covers every input that changes the stored booking, not only the quote.
+  const requestHash = transferRequestHash({
+    quoteId, pax, flight, parentBookingId, direction,
+    guest: {
+      firstName: text(guest.firstName, 100), lastName: text(guest.lastName, 100),
+      email: text(guest.email, 254), phone: text(guest.phone, 40)
     }
-
-    if (parentBookingId) {
-      const parent = await client.query("SELECT 1 FROM bookings WHERE id = $1 AND agency_id = $2 AND kind = 'hotel'", [parentBookingId, agencyId]);
-      if (parent.rowCount !== 1) throw httpError(404, "BOOKING_NOT_FOUND");
+  });
+  // Serialisable keeps the credit read and the booking insert atomic: two concurrent sales of distinct
+  // keys cannot both pass a limit that only one of them fits under. A conflict (40001) is retried.
+  let result: { status: number; body: Record<string, unknown> } | undefined;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      result = await withTransaction(async client => {
+        const claim = await client.query(
+          "INSERT INTO idempotency_keys(agency_id, key, response, request_hash) VALUES ($1,$2,'{}'::jsonb,$3) ON CONFLICT DO NOTHING",
+          [agencyId, idempotencyKey, requestHash]);
+        if (claim.rowCount === 0) {
+          const row = (await client.query("SELECT response, request_hash FROM idempotency_keys WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey])).rows[0];
+          if (row.request_hash !== requestHash) throw httpError(422, "IDEMPOTENCY_KEY_REUSED");
+          return { status: 201, body: row.response };
+        }
+    
+        if (parentBookingId) {
+          const parent = await client.query("SELECT 1 FROM bookings WHERE id = $1 AND agency_id = $2 AND kind = 'hotel'", [parentBookingId, agencyId]);
+          if (parent.rowCount !== 1) throw httpError(404, "BOOKING_NOT_FOUND");
+        }
+    
+        const product = await quotedTransferProduct(client, scope, q.productId, q.date, transferPaxCount(pax));
+        if (!product) throw httpError(409, "PRODUCT_NOT_AVAILABLE");
+        if (product.contract_id !== q.contractId) throw httpError(409, "CONTRACT_CHANGED");
+        if (String(product.currency).trim() !== q.currency) throw httpError(409, "PRICE_CHANGED");
+        const digits = Number(product.minor_units);
+        const netMinor = transferNetMinor(Number(product.price_minor), product.price_basis, pax);
+        const priced = priceTransfer(netMinor, product.platform_margin_percent, buyerMarkupFor(scope), digits);
+        // Same rule as the hotel sale: the quoted FX history id must still be the fresh rate.
+        const fx = await revalidateFx(client, q.currency, q.fxRateId, q.currency, q.fxRateId);
+        if (fx.paymentMinorUnits !== digits || priced.totalMinor !== q.totalMinor || digits !== q.minorUnits)
+          throw httpError(409, "PRICE_CHANGED");
+    
+        const total = transferAmount(priced.totalMinor, digits);
+        // Credit is measured in EUR, so convert with the same frozen rate written to the snapshot.
+        const awaitingApproval = await creditExceeded(client, agencyId, total, fx.payment.eurPerUnit);
+        const status = awaitingApproval ? "awaiting_credit_approval" : "pending";
+        const bookingId = randomUUID();
+        const seq = (await client.query("SELECT nextval('booking_no_seq') AS n")).rows[0].n;
+        const bookingNo = `B4B-${String(seq).padStart(8, "0")}`;
+    
+        await client.query(
+          `INSERT INTO bookings(id, booking_no, agency_id, kind, hotel_id, rate_plan_id, check_in, check_out, room_count, total, quoted_total,
+                                currency, status, submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, adults, children, child_ages)
+           VALUES ($1,$2,$3,'transfer',NULL,NULL,NULL,NULL,1,$4,$4,$5,$6,CASE WHEN $6='pending' THEN now() END,$7,$8,$9,$10,$11,$12,'{}'::integer[])`,
+          [bookingId, bookingNo, agencyId, total, q.currency, status,
+           text(guest.firstName, 100), text(guest.lastName, 100), text(guest.email, 254) || null, text(guest.phone, 40) || null,
+           pax.adults, pax.children]);
+    
+        await client.query(
+          `INSERT INTO transfer_bookings(booking_id, transfer_product_id, transfer_contract_id, direction, transfer_date,
+                                         from_point, to_point, vehicle_type, service_class, pax_adult, pax_child, pax_infant,
+                                         cancellation_type, cancellation_policy, flight_number, flight_at, flight_required,
+                                         flight_updated_at, flight_updated_by, parent_booking_id)
+           VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16,true,
+                   CASE WHEN $15::text IS NULL THEN NULL ELSE now() END, CASE WHEN $15::text IS NULL THEN NULL ELSE $17::uuid END, $18)`,
+          [bookingId, product.product_id, product.contract_id, direction, q.date,
+           product.from_point, product.to_point, product.vehicle_type, product.service_class,
+           pax.adults, pax.children, pax.infants,
+           product.cancellation_type, JSON.stringify(product.cancellation_policy ?? {}),
+           flight?.number ?? null, flight?.at ?? null, req.auth!.sub, parentBookingId]);
+    
+        const sellerName = (await client.query("SELECT name FROM agencies WHERE id = $1", [scope.sellerAgencyId])).rows[0]?.name ?? "";
+        await client.query(
+          `INSERT INTO booking_price_snapshots(booking_id, contract_id, contract_code, contract_name, seller_legal_name, rate_plan_id,
+              nationalities, eligibility, contract_currency, contract_minor_units, total, eur_per_unit, fx_rate_history_id, fx_source, fx_valid_at,
+              payment_currency, payment_minor_units, payment_eur_per_unit, payment_fx_rate_history_id, payment_amount,
+              transfer_product_id, transfer_contract_id, markup)
+           VALUES ($1,NULL,$2,$3,$4,NULL,'{}'::char(2)[],'{}'::jsonb,$5,$6,$7,$8,$9,$10,$11::timestamptz,
+                   $5,$6,$12,$13,$7,$14,$15,$16::jsonb)`,
+          [bookingId, product.contract_code, product.contract_name, sellerName,
+           q.currency, digits, total,
+           fx.contract.eurPerUnit, fx.contract.historyId, fx.contract.source, fx.contract.validAt || null,
+           fx.payment.eurPerUnit, fx.payment.historyId, product.product_id, product.contract_id,
+           JSON.stringify({ net: transferAmount(priced.netMinor, digits), platformMarginPercent: product.platform_margin_percent,
+                            platformMargin: transferAmount(priced.platformMarginMinor, digits),
+                            buyerMarkupPercent: buyerMarkupFor(scope), buyerMarkup: transferAmount(priced.buyerMarkupMinor, digits) })]);
+    
+        await client.query(
+          "INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,NULL,$2,$3,'Created by sub-agency (transfer)')",
+          [bookingId, status, req.auth!.sub]);
+    
+        const response = {
+          id: bookingId, bookingNo, status, total, currency: q.currency,
+          payment: { currency: q.currency, total },
+          transfer: { from: product.from_point, to: product.to_point, date: q.date, vehicleType: product.vehicle_type,
+                      serviceClass: product.service_class, flightNumber: flight?.number ?? null, flightAt: flight?.at ?? null }
+        };
+        await client.query("UPDATE idempotency_keys SET response=$3::jsonb WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey, JSON.stringify(response)]);
+        return { status: 201, body: response };
+      }, agencyId, "SERIALIZABLE");
+      break;
+    } catch (error) {
+      if ((error as { code?: string }).code !== "40001" || attempt >= 2) throw error;
     }
-
-    const product = await quotedTransferProduct(client, scope, q.productId, q.date, transferPaxCount(pax));
-    if (!product) throw httpError(409, "PRODUCT_NOT_AVAILABLE");
-    if (product.contract_id !== q.contractId) throw httpError(409, "CONTRACT_CHANGED");
-    if (String(product.currency).trim() !== q.currency) throw httpError(409, "PRICE_CHANGED");
-    const digits = Number(product.minor_units);
-    const netMinor = product.price_basis === "per_person" ? Number(product.price_minor) * transferPaxCount(pax) : Number(product.price_minor);
-    const priced = priceTransfer(netMinor, product.platform_margin_percent, buyerMarkupFor(scope), digits);
-    if (priced.totalMinor !== q.totalMinor || digits !== q.minorUnits) throw httpError(409, "PRICE_CHANGED");
-
-    const total = transferAmount(priced.totalMinor, digits);
-    const awaitingApproval = await creditExceeded(client, agencyId, total, "1");
-    const status = awaitingApproval ? "awaiting_credit_approval" : "pending";
-    const bookingId = randomUUID();
-    const seq = (await client.query("SELECT nextval('booking_no_seq') AS n")).rows[0].n;
-    const bookingNo = `B4B-${String(seq).padStart(8, "0")}`;
-
-    await client.query(
-      `INSERT INTO bookings(id, booking_no, agency_id, kind, hotel_id, rate_plan_id, check_in, check_out, room_count, total, quoted_total,
-                            currency, status, submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, adults, children, child_ages)
-       VALUES ($1,$2,$3,'transfer',NULL,NULL,NULL,NULL,1,$4,$4,$5,$6,CASE WHEN $6='pending' THEN now() END,$7,$8,$9,$10,$11,$12,'{}'::integer[])`,
-      [bookingId, bookingNo, agencyId, total, q.currency, status,
-       text(guest.firstName, 100), text(guest.lastName, 100), text(guest.email, 254) || null, text(guest.phone, 40) || null,
-       pax.adults, pax.children]);
-
-    await client.query(
-      `INSERT INTO transfer_bookings(booking_id, transfer_product_id, transfer_contract_id, direction, transfer_date,
-                                     from_point, to_point, vehicle_type, service_class, pax_adult, pax_child, pax_infant,
-                                     cancellation_type, cancellation_policy, flight_number, flight_at, flight_required,
-                                     flight_updated_at, flight_updated_by, parent_booking_id)
-       VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16,true,
-               CASE WHEN $15::text IS NULL THEN NULL ELSE now() END, CASE WHEN $15::text IS NULL THEN NULL ELSE $17::uuid END, $18)`,
-      [bookingId, product.product_id, product.contract_id, direction, q.date,
-       product.from_point, product.to_point, product.vehicle_type, product.service_class,
-       pax.adults, pax.children, pax.infants,
-       product.cancellation_type, JSON.stringify(product.cancellation_policy ?? {}),
-       flight?.number ?? null, flight?.at ?? null, req.auth!.sub, parentBookingId]);
-
-    const sellerName = (await client.query("SELECT name FROM agencies WHERE id = $1", [scope.sellerAgencyId])).rows[0]?.name ?? "";
-    await client.query(
-      `INSERT INTO booking_price_snapshots(booking_id, contract_id, contract_code, contract_name, seller_legal_name, rate_plan_id,
-          nationalities, eligibility, contract_currency, contract_minor_units, total, eur_per_unit, fx_rate_history_id, fx_source, fx_valid_at,
-          payment_currency, payment_minor_units, payment_eur_per_unit, payment_fx_rate_history_id, payment_amount,
-          transfer_product_id, transfer_contract_id, markup)
-       VALUES ($1,NULL,$2,$3,$4,NULL,'{}'::char(2)[],'{}'::jsonb,$5,$6,$7,1,NULL,'transfer',NULL,
-               $5,$6,1,NULL,$7,$8,$9,$10::jsonb)`,
-      [bookingId, product.contract_code, product.contract_name, sellerName,
-       q.currency, digits, total, product.product_id, product.contract_id,
-       JSON.stringify({ net: transferAmount(priced.netMinor, digits), platformMarginPercent: product.platform_margin_percent,
-                        platformMargin: transferAmount(priced.platformMarginMinor, digits),
-                        buyerMarkupPercent: buyerMarkupFor(scope), buyerMarkup: transferAmount(priced.buyerMarkupMinor, digits) })]);
-
-    await client.query(
-      "INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,NULL,$2,$3,'Created by sub-agency (transfer)')",
-      [bookingId, status, req.auth!.sub]);
-
-    const response = {
-      id: bookingId, bookingNo, status, total, currency: q.currency,
-      payment: { currency: q.currency, total },
-      transfer: { from: product.from_point, to: product.to_point, date: q.date, vehicleType: product.vehicle_type,
-                  serviceClass: product.service_class, flightNumber: flight?.number ?? null, flightAt: flight?.at ?? null }
-    };
-    await client.query("UPDATE idempotency_keys SET response=$3::jsonb WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey, JSON.stringify(response)]);
-    return { status: 201, body: response };
-  }, agencyId);
-  res.status(result.status).json(result.body);
+  }
+  res.status(result!.status).json(result!.body);
 }));
 
 /** S1-268: the agency sets or changes the flight after the sale. Number and time are always a pair. */
@@ -259,14 +289,3 @@ transferSaleRouter.get("/api/transfer/bookings", authenticate, roles("sub_agency
     parentBookingId: r.parent_booking_id
   })) });
 }));
-
-/** True when a configured credit limit (EUR) would be exceeded by this sale. Same query as the hotel path. */
-async function creditExceeded(client: { query: (...a: any[]) => Promise<any> }, agencyId: string, paymentAmount: string, paymentEurPerUnit: string) {
-  const r = await client.query(
-    `SELECT coalesce((SELECT sum(s.payment_amount * s.payment_eur_per_unit)
-                        FROM bookings b JOIN booking_price_snapshots s ON s.booking_id = b.id
-                       WHERE b.agency_id = a.id AND b.status IN ('pending', 'approved')), 0)
-            + ($2::numeric * $3::numeric) > a.credit_limit_eur AS over
-       FROM agencies a WHERE a.id = $1`, [agencyId, paymentAmount, paymentEurPerUnit]);
-  return r.rows[0]?.over === true;
-}

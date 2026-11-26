@@ -206,6 +206,22 @@ test("S1-261a a stand-alone transfer sale is a booking row with the transfer fac
   assert.equal(await count("SELECT count(*) AS n FROM bookings WHERE kind='transfer'"), 1);
 });
 
+test("S1-261h a reused idempotency key with a different direction or guest is refused, not replayed", async () => {
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, w.productOneWay)[0];
+  const key = randomUUID();
+  const body = { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 }, direction: "arrival",
+    guest: { firstName: "Ali", lastName: "Veli" } };
+  const first = await call("POST", "/api/transfer/bookings", w.tok.subA, body, { "Idempotency-Key": key });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  for (const changed of [{ ...body, direction: "departure" }, { ...body, guest: { firstName: "Ayse", lastName: "Veli" } }]) {
+    const again = await call("POST", "/api/transfer/bookings", w.tok.subA, changed, { "Idempotency-Key": key });
+    assert.equal(again.status, 422, JSON.stringify(again.body));
+    assert.equal(again.body?.error, "IDEMPOTENCY_KEY_REUSED");
+  }
+  assert.equal(await count("SELECT count(*) AS n FROM bookings WHERE kind='transfer'"), 1);
+});
+
 test("S1-261b a transfer sold with bookingId is attached to that hotel booking and billed to the same agency", async () => {
   const parent = await hotelBookingId();
   const s = await search(w.tok.subA);
@@ -237,6 +253,80 @@ test("S1-261c a transfer sale over the credit limit waits for approval like a ho
     JOIN bookings b ON b.id=s.booking_id WHERE b.booking_no=$1`, [b.body.bookingNo])).rows[0];
   assert.equal(snap.payment_currency, "EUR");
   assert.equal(Number(snap.payment_amount), 50.49);
+});
+
+async function usdTransferProduct(priceMinor = 10000): Promise<{ contractId: string; productId: string }> {
+  await pool.query("INSERT INTO fx_rates(currency, eur_per_unit, source) VALUES ('USD', 0.5, 'test')");
+  const contractId = randomUUID(), productId = randomUUID();
+  await pool.query(`INSERT INTO transfer_contracts(id,owner_agency_id,code,name,currency,valid_from,valid_to,
+      cancellation_type,cancellation_policy,status)
+    VALUES ($1,$2,'TR-USD','Antalya USD transfers','USD','2027-01-01','2027-12-31','cancellable',$3::jsonb,'active')`,
+    [contractId, w.dmcA, JSON.stringify({ freeUntilHours: 24, percents: [100, 50, 0] })]);
+  await pool.query(`INSERT INTO transfer_products(id,transfer_contract_id,from_point,to_point,vehicle_type,capacity,price_minor,
+      price_basis,service_class,valid_from,valid_to,status)
+    VALUES ($1,$2,'AYT','BELEK','VIP Van',6,$3,'per_vehicle','private','2027-01-01','2027-12-31','active')`,
+    [productId, contractId, priceMinor]);
+  return { contractId, productId };
+}
+
+test("S1-261f a non-EUR transfer is valued in EUR at the frozen rate for credit and the snapshot", async () => {
+  const { productId } = await usdTransferProduct();
+  // 100.00 USD net -> 102.00 with the 2% platform margin -> 112.20 USD with the 10% buyer markup.
+  // At 0.5 EUR per USD that is 56.10 EUR of exposure: under a 60 EUR limit, so the sale is pending.
+  await pool.query("UPDATE agencies SET credit_limit_eur=60 WHERE id=$1", [w.subA]);
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, productId)[0];
+  assert.ok(o, "the USD product is offered while a fresh rate exists");
+  assert.equal(o.currency, "USD");
+  assert.equal(Number(o.total), 112.2);
+  const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
+    { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 } }, { "Idempotency-Key": randomUUID() });
+  assert.equal(b.status, 201, JSON.stringify(b.body));
+  assert.equal(b.body.status, "pending", "56.10 EUR does not exceed the 60 EUR limit; a rate of 1 would");
+  const snap = (await pool.query(`SELECT s.payment_currency,s.payment_amount::text,s.payment_eur_per_unit::text,
+      s.contract_currency,s.total::text,s.fx_source
+    FROM booking_price_snapshots s JOIN bookings b ON b.id=s.booking_id WHERE b.booking_no=$1`, [b.body.bookingNo])).rows[0];
+  assert.equal(snap.payment_currency, "USD");
+  assert.equal(Number(snap.payment_amount), 112.2);
+  assert.equal(Number(snap.payment_eur_per_unit), 0.5, "the snapshot keeps the frozen EUR rate");
+  assert.equal(snap.contract_currency, "USD");
+  assert.equal(Number(snap.total), 112.2);
+});
+
+test("S1-261g an over-limit transfer appears in the DMC approval queue and approval clears it", async () => {
+  await pool.query("UPDATE agencies SET credit_limit_eur=10 WHERE id=$1", [w.subA]);
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, w.productOneWay)[0];
+  const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
+    { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 } }, { "Idempotency-Key": randomUUID() });
+  assert.equal(b.body.status, "awaiting_credit_approval");
+
+  const queue = await call("GET", "/api/dmc/credit-approvals", w.tok.masterA);
+  assert.equal(queue.status, 200, JSON.stringify(queue.body));
+  const row = (queue.body?.items ?? []).find((x: any) => x.id === b.body.id);
+  assert.ok(row, "the transfer is in its DMC's credit approval queue");
+  assert.equal(row.kind, "transfer");
+  assert.equal(row.from_point, "AYT");
+  assert.equal(row.to_point, "BELEK");
+
+  const approved = await call("POST", `/api/dmc/credit-approvals/${b.body.id}/approve`, w.tok.masterA);
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(approved.body.status, "pending");
+  const after = (await pool.query("SELECT status FROM bookings WHERE id=$1", [b.body.id])).rows[0];
+  assert.equal(after.status, "pending");
+});
+
+test("S1-261i concurrent transfer sales cannot both pass a credit limit that fits only one", async () => {
+  // 50.49 EUR each, 70 EUR limit: the two sales must not both come out pending.
+  await pool.query("UPDATE agencies SET credit_limit_eur=70 WHERE id=$1", [w.subA]);
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, w.productOneWay)[0];
+  const body = { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 } };
+  const sale = () => call("POST", "/api/transfer/bookings", w.tok.subA, body, { "Idempotency-Key": randomUUID() });
+  const [a, b] = await Promise.all([sale(), sale()]);
+  assert.equal(a.status, 201, JSON.stringify(a.body));
+  assert.equal(b.status, 201, JSON.stringify(b.body));
+  assert.deepEqual([a.body.status, b.body.status].sort(), ["awaiting_credit_approval", "pending"]);
 });
 
 test("S1-261e relaxing bookings for transfers keeps hotel lists, reports and inventory hotel-only", async () => {

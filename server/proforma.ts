@@ -6,6 +6,7 @@ import PDFDocument from "pdfkit";
 import { existsSync } from "node:fs";
 import { join, resolve as pathResolve } from "node:path";
 import { t, docLangOf } from "./documents-i18n";
+import { transferCancellationText, transferFlightText, transferPassengersText } from "./transfer-document";
 
 const FONT_REGULAR = join(__dirname, "assets", "fonts", "DejaVuSans.ttf");
 const FONT_BOLD = join(__dirname, "assets", "fonts", "DejaVuSans-Bold.ttf");
@@ -34,6 +35,8 @@ export interface ProformaData {
   rooms: number;
   roomOccupancies: { adults: number; children: number; childAges: number[] }[] | null;
   cancellationPolicy?: unknown;
+  /** Transfer sale only: the saved cancellation type, printed together with the saved policy. */
+  cancellationType?: string | null;
   paymentTerms?: unknown;
   guests: { name: string; type: string; age: number | null; nationality: string }[];
   /** Kept for callers; never printed: the contract code is the seller DMC's own label and the proforma is the buyer's document. */
@@ -103,16 +106,16 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
         [L("transfer"), `${p.transfer.direction}: ${p.transfer.from} → ${p.transfer.to}`] as [string, string],
         [L("stay"), trDate(p.transfer.date)] as [string, string],
         [L("service"), `${p.transfer.vehicleType} · ${p.transfer.serviceClass}`] as [string, string],
-        [L("flight"), p.transfer.flightNumber
-          ? `${p.transfer.flightNumber} · ${p.transfer.flightAt ? p.transfer.flightAt.slice(0, 16).replace("T", " ") + " UTC" : ""}`
-          : L("flightMissing")] as [string, string],
-        [L("passengers"), `${p.transfer.adults} ${L("adult")}, ${p.transfer.children} ${L("child")}, ${p.transfer.infants} infant`] as [string, string]
+        [L("flight"), transferFlightText(p.transfer.flightNumber, p.transfer.flightAt, L("flightMissing"))] as [string, string],
+        [L("passengers"), transferPassengersText(p.transfer.adults, p.transfer.children, p.transfer.infants, L)] as [string, string]
       ] : [
         [L("hotel"), `${p.hotelName}, ${p.hotelLocation}`] as [string, string],
         [L("stay"), `${trDate(p.checkIn)} – ${trDate(p.checkOut)} (${p.nights} ${L("nights")})`] as [string, string],
         [L("room"), `${p.roomName} × ${p.rooms} · ${p.board}`] as [string, string]
       ]),
-      [L("cancellation"), ratePlanTermsText(p.cancellationPolicy, p.paymentTerms)],
+      [L("cancellation"), p.transfer
+        ? transferCancellationText(p.cancellationType, p.cancellationPolicy)
+        : ratePlanTermsText(p.cancellationPolicy, p.paymentTerms)],
       ...(p.transfer ? [] : [[L("perRoom"), p.roomOccupancies?.map((r, i) => {
         const roomLabel = L("roomNo", { n: String(i + 1) });
         return `${roomLabel}: ${r.adults} ${L("adult")}, ${r.children} ${L("child")}${r.children ? ` (${r.childAges.join(", ")})` : ""}`;
