@@ -80,6 +80,15 @@ const crewOr404 = async (db: Cli, table: "transfer_vehicles" | "transfer_crew", 
   return row;
 };
 
+/** S1-264 (G6): a fleet row scoped to the caller; a platform-wide caller may edit any operation's row. */
+const fleetOr404 = async (db: Cli, table: "transfer_vehicles" | "transfer_crew", id: unknown, owner: string | null) => {
+  if (!uuidOk(id)) throw httpError(404, "NOT_FOUND");
+  const row = (await db.query(
+    `SELECT * FROM ${table} WHERE id = $1 AND ($2::uuid IS NULL OR owner_agency_id = $2)`, [id, owner])).rows[0];
+  if (!row) throw httpError(404, "NOT_FOUND");
+  return row;
+};
+
 /** Minutes before the flight for this airport-region pair (S1-265). */
 const suggestionMinutes = async (db: Cli, owner: string, airport: string, region: string) =>
   (await db.query(
@@ -140,7 +149,8 @@ transferOpsRouter.get("/api/transfer-ops/vehicles", ...access, h(async (req, res
   await requireTransferModule(req);
   const rows = (await pool.query(
     `SELECT id, plate, vehicle_type AS "vehicleType", capacity, active FROM transfer_vehicles
-      WHERE owner_agency_id = $1 ORDER BY plate`, [ownerFrom(req, req.query)])).rows;
+      WHERE owner_agency_id = $1 AND ($2::boolean OR active) ORDER BY plate`,
+    [ownerFrom(req, req.query), bool(req.query.includeInactive)])).rows;
   res.json({ items: rows });
 }));
 
@@ -167,14 +177,47 @@ transferOpsRouter.post("/api/transfer-ops/vehicles", ...access, h(async (req, re
   res.status(201).json(row);
 }));
 
+/** S1-264 (G6): edit and retire a vehicle. Assigned jobs keep the vehicle they already have. */
+transferOpsRouter.patch("/api/transfer-ops/vehicles/:id", ...access, h(async (req, res) => {
+  await requireTransferModule(req);
+  const id = uuidParam(req, "NOT_FOUND");
+  const body = req.body || {};
+  const allowed = ["plate", "vehicleType", "capacity", "active"];
+  if (!Object.keys(body).length || Object.keys(body).some(k => !allowed.includes(k))) throw httpError(400, "VALIDATION_FAILED");
+  if (body.active !== undefined && typeof body.active !== "boolean") throw httpError(400, "VALIDATION_FAILED");
+  const updated = await withTransaction(async client => {
+    const before = await fleetOr404(client, "transfer_vehicles", id, scopeOf(req));
+    const plate = body.plate !== undefined ? text(body.plate, 20).toUpperCase() : before.plate;
+    const vehicleType = body.vehicleType !== undefined ? text(body.vehicleType, 40) : before.vehicle_type;
+    const capacity = body.capacity !== undefined ? int(body.capacity, 1, 100) : before.capacity;
+    if (!plate || !vehicleType || capacity === null) throw httpError(400, "VALIDATION_FAILED");
+    const active = body.active !== undefined ? body.active : before.active;
+    let row;
+    try {
+      row = (await client.query(
+        `UPDATE transfer_vehicles SET plate = $2, vehicle_type = $3, capacity = $4, active = $5
+          WHERE id = $1 AND owner_agency_id = $6
+          RETURNING id, plate, vehicle_type AS "vehicleType", capacity, active`,
+        [id, plate, vehicleType, capacity, active, before.owner_agency_id])).rows[0];
+    } catch (error: any) {
+      if (error?.code === "23505") throw httpError(409, "PLATE_EXISTS");
+      throw error;
+    }
+    await audit(client, req.auth!.sub, before.owner_agency_id, "transfer_ops.vehicle.updated", "transfer_vehicle", id,
+      { before: { plate: before.plate, vehicleType: before.vehicle_type, capacity: before.capacity, active: before.active }, after: row });
+    return row;
+  });
+  res.json(updated);
+}));
+
 transferOpsRouter.get("/api/transfer-ops/crew", ...access, h(async (req, res) => {
   await requireTransferModule(req);
   const role = text(req.query.role, 20);
   if (role && role !== "driver" && role !== "greeter") throw httpError(400, "VALIDATION_FAILED");
   const rows = (await pool.query(
     `SELECT id, role, name, phone, active FROM transfer_crew
-      WHERE owner_agency_id = $1 AND ($2 = '' OR role = $2) ORDER BY role, name`,
-    [ownerFrom(req, req.query), role])).rows;
+      WHERE owner_agency_id = $1 AND ($2 = '' OR role = $2) AND ($3::boolean OR active) ORDER BY role, name`,
+    [ownerFrom(req, req.query), role, bool(req.query.includeInactive)])).rows;
   res.json({ items: rows });
 }));
 
@@ -192,6 +235,32 @@ transferOpsRouter.post("/api/transfer-ops/crew", ...access, h(async (req, res) =
     return inserted;
   });
   res.status(201).json(row);
+}));
+
+/** S1-264 (G6): edit a crew member's name, phone or active flag; role is fixed by the assignments. */
+transferOpsRouter.patch("/api/transfer-ops/crew/:id", ...access, h(async (req, res) => {
+  await requireTransferModule(req);
+  const id = uuidParam(req, "NOT_FOUND");
+  const body = req.body || {};
+  const allowed = ["name", "phone", "active"];
+  if (!Object.keys(body).length || Object.keys(body).some(k => !allowed.includes(k))) throw httpError(400, "VALIDATION_FAILED");
+  if (body.active !== undefined && typeof body.active !== "boolean") throw httpError(400, "VALIDATION_FAILED");
+  const updated = await withTransaction(async client => {
+    const before = await fleetOr404(client, "transfer_crew", id, scopeOf(req));
+    const name = body.name !== undefined ? text(body.name, 120) : before.name;
+    const phone = body.phone !== undefined ? text(body.phone, 40) : before.phone;
+    if (!name) throw httpError(400, "VALIDATION_FAILED");
+    const active = body.active !== undefined ? body.active : before.active;
+    const row = (await client.query(
+      `UPDATE transfer_crew SET name = $2, phone = $3, active = $4
+        WHERE id = $1 AND owner_agency_id = $5
+        RETURNING id, role, name, phone, active`,
+      [id, name, phone, active, before.owner_agency_id])).rows[0];
+    await audit(client, req.auth!.sub, before.owner_agency_id, "transfer_ops.crew.updated", "transfer_crew", id,
+      { before: { name: before.name, phone: before.phone, active: before.active }, after: row });
+    return row;
+  });
+  res.json(updated);
 }));
 
 // ---------------------------------------------------------------------------------------------
@@ -322,6 +391,12 @@ transferOpsRouter.get("/api/transfer-ops/board", ...access, h(async (req, res) =
   res.json({ date, airport: text(req.query.airport, 40).toUpperCase() || null, arrivals: groups("arrival"), departures: groups("departure"), interHotel: groups("inter_hotel") });
 }));
 
+/** S1-263 (G5): one job by id, tenant-scoped like every other job route. */
+transferOpsRouter.get("/api/transfer-ops/jobs/:id", ...access, h(async (req, res) => {
+  await requireTransferModule(req);
+  res.json(await jobOr404(pool, uuidParam(req, "NOT_FOUND"), scopeOf(req)));
+}));
+
 // ---------------------------------------------------------------------------------------------
 // Flight info edit (S1-262): audited; a manual pick-up is flagged "review", never overwritten.
 // ---------------------------------------------------------------------------------------------
@@ -397,17 +472,20 @@ transferOpsRouter.post("/api/transfer-ops/jobs/:id/assign", ...access, h(async (
     if (body.driverId !== undefined) driverId = body.driverId === null ? null : (await crewOr404(client, "transfer_crew", body.driverId, owner)).id;
     if (body.greeterId !== undefined) greeterId = body.greeterId === null ? null : (await crewOr404(client, "transfer_crew", body.greeterId, owner)).id;
     const anchor = job.flightAt ?? job.pickupAt;
-    if (anchor && (vehicleId || driverId)) {
+    if (anchor && (vehicleId || driverId || greeterId)) {
       const clash = (await client.query(
         `SELECT 1 FROM transfer_ops_jobs x
           WHERE x.id <> $1 AND x.owner_agency_id = $2 AND x.status NOT IN ('completed','cancelled')
-            AND (($3::uuid IS NOT NULL AND x.vehicle_id = $3::uuid) OR ($4::uuid IS NOT NULL AND x.driver_id = $4::uuid))
+            AND (($3::uuid IS NOT NULL AND x.vehicle_id = $3::uuid)
+              OR ($4::uuid IS NOT NULL AND x.driver_id = $4::uuid)
+              OR ($6::uuid IS NOT NULL AND x.greeter_id = $6::uuid))
             AND COALESCE(x.flight_at, x.pickup_at) IS NOT NULL
             AND COALESCE(x.flight_at, x.pickup_at) BETWEEN $5::timestamptz - interval '2 hours' AND $5::timestamptz + interval '2 hours'`,
-        [id, owner, vehicleId, driverId, anchor])).rowCount;
+        [id, owner, vehicleId, driverId, anchor, greeterId])).rowCount;
       if (clash) {
         if (vehicleId) warnings.push("VEHICLE_OVERLAP");
         if (driverId) warnings.push("DRIVER_OVERLAP");
+        if (greeterId) warnings.push("GREETER_OVERLAP");
       }
     }
     const supplierName = body.supplier?.name !== undefined ? text(body.supplier.name, 160) : job.supplierName;
