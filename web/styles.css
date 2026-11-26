@@ -789,7 +789,6 @@ button.sm.danger:hover{background:rgba(227,6,19,.14)}
   table.list.stacked td:first-child,table.list.stacked td:last-child{padding-inline:4px}
   .row-actions{flex-wrap:wrap}
 }
-}
 table.list :is(th,td):first-child{padding-inline-start:0}
 table.list :is(th,td):last-child{padding-inline-end:0}
 @media(max-width:640px){table.list td:first-child,table.list td:last-child{padding-inline:4px}}
