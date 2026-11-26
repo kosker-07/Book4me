@@ -135,9 +135,9 @@ jobs:
         run: node tests/e2e/operator-i18n.e2e.mjs
       - name: List tables E2E (#721)
         run: node tests/e2e/list-tables.e2e.mjs
-      - name: Dashboard E2E (#732: drill-down, arrivals, sales, four languages, 390 px)
+      - name: "Dashboard E2E (#732 - drill-down, arrivals, sales, four languages, 390 px)"
         run: node tests/e2e/dashboard-r1.e2e.mjs
-      - name: Dashboard CSV and drill-down E2E (was not run in CI before #732)
+      - name: "Dashboard CSV and drill-down E2E (was not run in CI before #732)"
         run: node tests/e2e/dashboard-csv.e2e.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
         run: node tests/e2e/header-scroll-stability.e2e.mjs
