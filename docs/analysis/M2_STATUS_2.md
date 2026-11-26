@@ -7,6 +7,11 @@ the ranked top 10 of #726 (`SEARCH-GAP.md`, PR #728), and the §S1.24 rows the b
 (#1068 flex dates, #444 S1-212). PR facts come from REST only (`pulls/<n>`,
 `commits/<sha>/check-runs`, `actions/runs?head_sha=<sha>`); no `web/` or `server/` file was edited.
 
+Spec anchors: `docs/Cloude_Book4me_Arama_Motoru_Teknik_Sartname.md` §3 (line 54), §7 (160), §8 (170);
+`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` S1.16 (line 195), S1.24 (line 330, test IDs 339).
+Note: M2_STATUS cites `...Sartnamesi.md`; that path does not exist at base, the real file name is
+`...Teknik_Sartname.md` (verified with `git cat-file -e`).
+
 ## 0. What moved since 93b06085
 
 | Change | Evidence |
