@@ -1,7 +1,7 @@
-// Mutation M259 — any active sub-agency is accepted as an open-for-sale target (S1-253 leak).
+// Mutation M259 — the operator accepts any sub-agency as a buyer of its own product (S1-253 leak).
 export default {
   "id": "M259",
-  "what": "Yabancı alt acente satış hedefi olarak kabul edilir",
+  "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
   "expect": [
     "S1-253 operator sale targets exclude DMC sub-agencies and include operator sub-agencies"
   ],
@@ -11,8 +11,13 @@ export default {
   "edits": [
     [
       "server/admin-routes.ts",
-      "  const own = target.type === \"sub\" && target.parent_agency_id === ownerAgencyId;",
-      "  const own = target.type === \"sub\";"
+      "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id\",\n      [platform.id]);",
+      "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active ORDER BY name, id\");"
+    ],
+    [
+      "server/admin-routes.ts",
+      "      if (target.type !== \"sub\" || target.parent_agency_id !== platform.id) throw httpError(404, \"NOT_FOUND\");",
+      "      if (target.type !== \"sub\") throw httpError(404, \"NOT_FOUND\");"
     ]
   ]
 };
