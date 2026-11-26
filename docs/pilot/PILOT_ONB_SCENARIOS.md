@@ -57,7 +57,8 @@ elle koşulur.
 **Adımlar:**
 1. OP `POST /api/operator/dmcs` ile `{name, adminEmail, packageId}` gönderir (`server/onboarding-routes.ts:60`).
 2. Dönen gövdedeki `panel_open` alanı okunur.
-3. DMCA, geçici parola ile `POST /api/auth/login` yapar; ardından `GET /api/bookings` çağırır.
+3. DMCA, geçici parola ile `POST /api/auth/login` yapar; ardından `GET /api/dmc/subagencies`
+   (`server/dmc-routes.ts:14`) çağırır.
 4. Aynı istek PEER oturumu ile `GET /api/operator/dmcs/<yeni-id>` üzerinden denenir.
 
 **Beklenen:**
@@ -160,14 +161,17 @@ düzeltilmesi mi. Pilot için FAIL yazılmaz; PARTIAL olarak raporlanır.
 **Başlangıç:** paneli açık DMC + bir alt hesabı, canlı oturumlar.
 **Adımlar:**
 1. OP `POST /api/admin/agencies/:id/suspend` çağırır (`server/admin-routes.ts:819`).
-2. DMCA canlı oturumuyla `GET /api/bookings`, sonra `POST /api/auth/login` denenir.
+2. DMCA canlı oturumuyla `GET /api/dmc/subagencies` (`server/dmc-routes.ts:14`), sonra `POST /api/auth/login` denenir.
 3. SA oturumu ile aynı çağrılar denenir.
 4. OP `POST /api/admin/agencies/:id/resume` çağırır (`:842`).
 5. Panel kapalı bir DMC resume edilerek kapı baypas edilmeye çalışılır.
 
 **Beklenen:**
-- Askı `active=false`, `suspension_reason`, `suspended_at` yazar ve audit'ler; DMCA 403 alır, login reddedilir.
-- Alt hesap `403 PARENT_SUSPENDED` alır (`server/http.ts:124`).
+- Askı `active=false`, `suspension_reason`, `suspended_at` yazar ve audit'ler; aynı işlemde
+  `token_version` artırıldığı için DMC'nin **canlı oturumu** `401 SESSION_REVOKED` alır
+  (`server/admin-routes.ts:831-833`, `server/http.ts:87`), login reddedilir.
+- Alt hesabın canlı oturumu da aynı işlemde düşer (`401 SESSION_REVOKED`); askı sürerken
+  **yeni** oturum `403 PARENT_SUSPENDED` alır (`server/http.ts:124`).
 - Resume adresleri açar; **kapalı paneli açmaz** ve süre kapısını baypas etmez (G8).
 - Askı DMC'nin kendi adresini de çocuk adreslerini de kapatır (S1-064, `dmc-brand-domain...:172/193/219`).
 **Bugün:** PASS-READY.
