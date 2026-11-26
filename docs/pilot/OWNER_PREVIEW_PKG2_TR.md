@@ -1,11 +1,11 @@
 # OWNER PREVIEW PACKAGE 2 — numaralı inceleme sayfası (TR)
 
 Nasıl cevaplanır: her maddenin sonundaki kutuya `n ✓` (onay) veya `n ✗ <eksik>` yaz.
-Durum 2026-11-26 16:13 UTC, base `a39becf4`. Kaynak: #1025 `PKG2_READINESS.md`. Paket 2 hedefi 21 Aralık.
+Durum 2026-11-26 16:32 UTC, base `a39becf4`. Kaynak: #1025 `PKG2_READINESS.md`. Paket 2 hedefi 21 Aralık.
 Kapsam: izinler, audit, ekstre + duyurular, dışa aktarım, OTP/2FA, sahiplik, CRM. Önizlemesi olmayan maddede tek satır: "henüz önizleme yok — PR bekleniyor".
 
 ## 1. İzinler: departman üyeliği, şablon, kişiye özel izin
-Henüz önizleme yok — PR bekleniyor (#883). Sunucu PR #985 26 Kas 15:58 UTC'de KABUL EDİLDİ (`16c27df5`, `3b522127`..`16c27df5` farkı incelendi); birleşme için bu head'de yeşil server + web ve ChatGPT VERIFY gerekiyor. 16:05 itibarıyla web kırmızı (tarayıcı kontrolleri: giriş, admin sayfaları, mobil menü), server koşuyor.
+Henüz önizleme yok — PR bekleniyor (#883). Sunucu PR #985 26 Kas 16:30 UTC'de `3871c52a` head'ine kadar KABUL EDİLDİ (zincir: `3b522127` reddi -> `16c27df5` -> `3871c52a`, son fark e2e fixture'da back_office'e izin veriyor); birleşme için bu head'de yeşil server + web ve ChatGPT VERIFY gerekiyor. 16:05 itibarıyla web kırmızı (tarayıcı kontrolleri: giriş, admin sayfaları, mobil menü), server koşuyor.
 Spec S1.2b: "Etkili izin = sözleşme kapsamı ∩ paket ∩ operatör anahtarı ∩ ((departman şablonu ∪ kişiye özel ek izinler) − kişiye özel kaldırmalar)". Test S1-014, S1-016, S1-018.
 
 ## 2. Audit log ekranı — PR #909
@@ -40,4 +40,4 @@ Cevap: 7 ✓ / 7 ✗ <neden>
 Tek satır yeterli. Örnek:
 `1 ✗ önizleme yok · 2 ✓ · 3 ✗ önizleme yok · 4 ✗ önizleme yok · 5 ✗ önizleme yok · 6 ✗ önizleme yok · 7 ✗ ekran görüntüsü yok`
 
-Not: 21 Aralık'ta gerçekçi önizleme dışa aktarım + OTP + (PR #985 düzeltmesi sonrası) izinler. Ekstre, duyuru ve CRM-2 düzeltme turu ya da birleştirme treni bekliyor; sahiplik sunucusu (#961) kabul edildi ama önizleme PR'ı yok.
+Not: 21 Aralık'ta gerçekçi önizleme dışa aktarım + OTP + (PR #985 düzeltmesi, head `3871c52a`) izinler. Ekstre, duyuru ve CRM-2 düzeltme turu ya da birleştirme treni bekliyor; sahiplik sunucusu (#961) kabul edildi ama önizleme PR'ı yok.
