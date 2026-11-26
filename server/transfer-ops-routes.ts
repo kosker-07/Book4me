@@ -69,15 +69,10 @@ const jobOr404 = async (db: Cli, id: string, owner: string | null) => {
   return job;
 };
 
-/** S1-266: a status or assignment change reads the job under a row lock so two requests cannot both win. */
-const jobForUpdate = async (db: Cli, id: string, owner: string | null) => {
-  const job = (await db.query(
-    `SELECT ${JOB_COLUMNS}, j.owner_agency_id AS "ownerAgencyId" FROM transfer_ops_jobs j
-      WHERE j.id = $1 AND ($2::uuid IS NULL OR j.owner_agency_id = $2::uuid) FOR UPDATE OF j`, [id, owner])).rows[0];
-  if (!job) throw httpError(404, "NOT_FOUND");
-  return job;
-};
-
+/**
+ * S1-266 uses no row locks (repo invariant): every status or assignment write is one conditional
+ * UPDATE keyed on the status that was read, so only one of two parallel requests changes the row.
+ */
 const crewOr404 = async (db: Cli, table: "transfer_vehicles" | "transfer_crew", id: unknown, owner: string) => {
   if (!uuidOk(id)) throw httpError(404, "NOT_FOUND");
   const row = (await db.query(`SELECT * FROM ${table} WHERE id = $1 AND owner_agency_id = $2`, [id, owner])).rows[0];
@@ -327,7 +322,7 @@ transferOpsRouter.patch("/api/transfer-ops/jobs/:id", ...access, h(async (req, r
   const allowed = ["flightNumber", "flightAt", "pickupAt", "note", "guestPhone", "luggage"];
   if (Object.keys(body).some(k => !allowed.includes(k))) throw httpError(400, "VALIDATION_FAILED");
   const updated = await withTransaction(async client => {
-    const before = await jobForUpdate(client, id, owner);
+    const before = await jobOr404(client, id, owner);
     const flightNumber = body.flightNumber !== undefined ? text(body.flightNumber, 40).toUpperCase() || null : before.flightNumber;
     const flightAt = body.flightAt !== undefined ? iso(body.flightAt) : before.flightAt;
     if ((flightNumber === null) !== (flightAt === null)) throw httpError(400, "FLIGHT_PAIR_REQUIRED");
@@ -375,7 +370,7 @@ transferOpsRouter.post("/api/transfer-ops/jobs/:id/assign", ...access, h(async (
   const id = uuidParam(req, "NOT_FOUND");
   const body = req.body || {};
   const result = await withTransaction(async client => {
-    const job = await jobForUpdate(client, id, scopeOf(req));
+    const job = await jobOr404(client, id, scopeOf(req));
     const owner = job.ownerAgencyId;
     const pax = Number(job.paxAdult) + Number(job.paxChild) + Number(job.paxInfant);
     let vehicleId = job.vehicleId, driverId = job.driverId, greeterId = job.greeterId;
@@ -407,10 +402,12 @@ transferOpsRouter.post("/api/transfer-ops/jobs/:id/assign", ...access, h(async (
     const supplierName = body.supplier?.name !== undefined ? text(body.supplier.name, 160) : job.supplierName;
     const supplierContact = body.supplier?.contact !== undefined ? text(body.supplier.contact, 160) : job.supplierContact;
     const status = job.status === "planned" && (vehicleId || driverId || supplierName) ? "vehicle_assigned" : job.status;
-    await client.query(
+    const moved = await client.query(
       `UPDATE transfer_ops_jobs SET vehicle_id = $2, driver_id = $3, greeter_id = $4,
-         supplier_name = $5, supplier_contact = $6, status = $7, updated_at = now() WHERE id = $1`,
-      [id, vehicleId, driverId, greeterId, supplierName, supplierContact, status]);
+         supplier_name = $5, supplier_contact = $6, status = $7, updated_at = now()
+       WHERE id = $1 AND status = $8`,
+      [id, vehicleId, driverId, greeterId, supplierName, supplierContact, status, job.status]);
+    if (moved.rowCount === 0) throw httpError(409, "CONCURRENT_UPDATE");
     if (status !== job.status) await history(client, id, job.status, status, req.auth!.sub!);
     await audit(client, req.auth!.sub, owner, "transfer_ops.assignment.updated", "transfer_ops_job", id,
       { after: { vehicleId, driverId, greeterId, supplierName, warnings } });
@@ -429,7 +426,7 @@ transferOpsRouter.post("/api/transfer-ops/jobs/:id/status", ...access, h(async (
   const status = text(req.body?.status, 20);
   if (!STATUSES.includes(status)) throw httpError(400, "INVALID_STATUS");
   await withTransaction(async client => {
-    const job = await jobForUpdate(client, id, scopeOf(req));
+    const job = await jobOr404(client, id, scopeOf(req));
     if (!TRANSITIONS[job.status]!.includes(status)) throw httpError(409, "INVALID_TRANSITION", { from: job.status, to: status });
     const moved = await client.query(
       "UPDATE transfer_ops_jobs SET status = $2, updated_at = now() WHERE id = $1 AND status = $3", [id, status, job.status]);

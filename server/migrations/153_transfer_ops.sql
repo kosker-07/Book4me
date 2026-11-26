@@ -132,7 +132,7 @@ CREATE TRIGGER transfer_ops_job_from_sale AFTER INSERT ON transfer_bookings
 CREATE OR REPLACE FUNCTION transfer_ops_job_from_sale_flight() RETURNS trigger AS $$
 DECLARE j transfer_ops_jobs%ROWTYPE; m integer;
 BEGIN
-  SELECT * INTO j FROM transfer_ops_jobs WHERE transfer_booking_id = NEW.booking_id FOR UPDATE;
+  SELECT * INTO j FROM transfer_ops_jobs WHERE transfer_booking_id = NEW.booking_id;
   IF NOT FOUND THEN RETURN NEW; END IF;
   SELECT minutes_before INTO m FROM transfer_pickup_times
     WHERE owner_agency_id = j.owner_agency_id AND airport = j.airport AND region = j.region;
