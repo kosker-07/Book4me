@@ -69,7 +69,7 @@ S57/S58: `sales.csv` gerçekten var, o iki senaryo bugün **PARTIAL** ve kısmen
 | L1 | `l1@levant.demo.bed4book.test` | `sub_agency` | DMCL'in alıcısı; DMCA verisini göremez |
 
 İki rol ayrımı kritik: **ödeme onayı `system_admin`'dir** (`feature/fin-pay-1-collections`
-`server/finance-routes.ts:205`, başka rol `403 FORBIDDEN`). Yani "DMC kendi ödemesini onaylar"
+`server/finance-routes.ts:204`, başka rol `403 FORBIDDEN`). Yani "DMC kendi ödemesini onaylar"
 beklentisi yanlıştır; DMCA'ya eşik üstü ödeme *oluşturur*, onayı ADM verir.
 
 ## 3. Senaryo dizini
