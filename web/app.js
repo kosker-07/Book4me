@@ -20,6 +20,7 @@ import { transferOps } from "./transfer-ops.js";
 import { usersPermissions, OPERATOR_DEPARTMENT_IDS, departmentLabel } from "./users-permissions.js";
 import { statementScreen } from "./statement.js";
 import { announcementsScreen, mountAnnouncementInbox } from "./announcements.js";
+import { runSecondStep, securityCard } from "./second-factor.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
 import { renderDmcManagement } from "./dmc-management.js";
@@ -1084,10 +1085,18 @@ $("loginForm").onsubmit = async (e) => {
   const form = e.currentTarget,
     f = new FormData(form);
   try {
-    await signIn(f.get("email"), f.get("password"));
+    // S1.12: when the server asks for a second factor, the login form gives way to the second step (app code or e-mail code)
+    await signIn(f.get("email"), f.get("password"), (challenge) => {
+      form.hidden = true;
+      return runSecondStep({ api, host: form.parentElement, email: f.get("email"), ...challenge });
+    });
+    form.hidden = false;
     form.reset();
     await showAuthenticatedApp();
   } catch (err) {
+    form.hidden = false;
+    if (err.code === "CANCELLED") { form.querySelector("input[name=password]").value = ""; return; }
+    if (err.code === "INVALID_2FA_CHALLENGE") { form.querySelector("input[name=password]").value = ""; message(t("otp.error.INVALID_2FA_CHALLENGE")); return; }
     // Sign-in verifies the user via /api/me, which is itself gated during onboarding.
     if (isDmcContractGate(err) && await restoreSession() && isDmc()) {
       form.reset();
@@ -1125,7 +1134,7 @@ async function account() {
       fail(err);
     }
   };
-  view().append(card(t("l10n.accountSecurity"), form));
+  view().append(card(t("l10n.accountSecurity"), form), securityCard({ api, message }));
 }
 function bookingFilters(source) {
   const filters = new URLSearchParams();

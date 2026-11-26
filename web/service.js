@@ -117,18 +117,23 @@ export async function api(
   }
   return data;
 }
-export async function signIn(email, password) {
-  const data = await api("/api/auth/login", {
+export async function signIn(email, password, secondStep) {
+  let data = await api("/api/auth/login", {
     method: "POST",
     body: { email, password },
   });
-  if (!data.user?.role)
+  // S1.12: the server asks for a second factor; the screen that collects it returns the final login response (token + user, or token only for an app code)
+  if (data.twoFactorRequired) {
+    if (typeof secondStep !== "function") throw Object.assign(new Error("TWO_FACTOR_REQUIRED"), { code: "TWO_FACTOR_REQUIRED" });
+    data = await secondStep(data);
+  }
+  if (!data.user?.role && !data.token)
     throw Object.assign(new Error("Eksik oturum"), { code: "INVALID_SESSION" });
   try {
     const me = await api("/api/me");
-    if (me.role !== data.user.role)
+    if (data.user?.role && me.role !== data.user.role)
       throw new Error("Rol doğrulaması başarısız");
-    session.user = { ...data.user, role: me.role, agencyId: me.agencyId, permissions: permissionList(me), ...operatorAccess(me) };
+    session.user = { ...(data.user ?? { id: me.userId }), role: me.role, agencyId: me.agencyId, permissions: permissionList(me), ...operatorAccess(me) };
     return session.user;
   } catch (e) {
     resetSession();

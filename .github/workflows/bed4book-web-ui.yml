@@ -153,6 +153,8 @@ jobs:
         run: node tests/e2e/fin-ann-ui.e2e.mjs
       - name: "ATLAS file download card E2E (#1122)"
         run: node tests/e2e/atlas-export-ui.e2e.mjs
+      - name: "Login second step and security method E2E (#891)"
+        run: node tests/e2e/otp-ui.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)

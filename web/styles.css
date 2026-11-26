@@ -1261,3 +1261,18 @@ label.perm-check{flex-direction:row;align-items:center;justify-content:flex-star
 .ai-file-card .ai-file-download,.ai-file-card .ai-file-expired{grid-column:1/-1;margin:0}
 .ai-file-card .ai-file-download{justify-self:start;text-decoration:none}
 @media(min-width:601px){.ai-file-card .ai-file-download,.ai-file-card .ai-file-expired{grid-column:2}}
+
+/* UI-OTP-1 (#891): login second step and Account -> Security */
+#loginForm[hidden]{display:none}
+.otp-step{display:grid;gap:var(--space-3)}
+.otp-boxes{display:flex;gap:var(--space-2);justify-content:center;direction:ltr}
+.otp-boxes input{width:2.75rem;height:3.25rem;padding:0;text-align:center;font-size:1.4rem;font-variant-numeric:tabular-nums;box-sizing:border-box}
+.otp-error{min-height:1.2em;margin:0;color:var(--danger,#ff8a94);font-weight:600}
+.otp-links{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.otp-lead{margin:0}
+.otp-security .otp-boxes{justify-content:flex-start}
+.otp-codes ul{list-style:none;padding:0;margin:var(--space-2) 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--space-2)}
+.otp-code{font-family:ui-monospace,monospace;padding:var(--space-2);border:1px dashed var(--line);border-radius:8px;text-align:center}
+@media(max-width:400px){.otp-boxes{gap:6px}.otp-boxes input{width:2.4rem;height:3rem}}
+
+.otp-step [hidden]{display:none}
