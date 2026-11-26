@@ -78,3 +78,27 @@ Reuse `crm.case.priority`, `crm.case.slaDue`, `crm.case.slaBreached`, `crm.case.
 | `crm.case.slaNotConfigured` | Bu öncelik için SLA süresi tanımlı değil | No SLA target for this priority | لا توجد مدة محددة لهذه الأولوية | Для этого приоритета срок не задан | 400 copy |
 
 `SLA`, `DMC` and `owner` stay Latin in AR/RU (role/brand tokens, as in CRM2); the arrow is literal text, so the event cell needs `dir="auto"` or an RTL cell mirrors it; no plural.
+
+## Head update 2026-11-26 (PR #465 moved `92af3751` -> `eea210ad`)
+
+The line numbers above are correct at the stamped sha `92af3751`. PR #465 has since refactored the
+escalation job into `withTransaction` and added the operator SLA routes, so at the new head
+`eea210ad` the same behaviour sits at:
+
+| Evidence | At `92af3751` (this doc) | At `eea210ad` (PR head) |
+|---|---|---|
+| SLA lookup + `SLA_NOT_CONFIGURED` | `cases.ts:156-159` | unchanged `:156-159`, guard `:159` |
+| `due_at = now() + hours` | `cases.ts:166` | unchanged `:166` |
+| L2 owner target subquery | `cases.ts:216-219` | `:292-295`, target picked `:310-313` |
+| L1 no-manager branch | `cases.ts:232-234` | `:311-315` |
+| second level one period later | `cases.ts:249` | `:329-330` |
+| worker 30 min | `cases.ts:266` | `:353` |
+| `crm_case_sla` table / 1-720 / one row per level | `100_crm_cases.sql:12`, `:16`, `:63-71` | unchanged |
+
+**Two §4 proposals are now partly built.** At `eea210ad` the operator route exists, but not at the
+path this doc proposed. It is `GET /api/crm/case-sla` (`cases.ts:236`) and `PUT /api/crm/case-sla`
+(`:243`), both `system_admin` only (`slaOperator`, `:213`), and the PUT accepts `agencyId` in the
+body, so an operator can already write a per-DMC row. Read "PUT /api/admin/crm/case-sla" in §4 as
+"PUT /api/crm/case-sla". Still missing: the DMC self-service route (`/api/dmc/crm/case-sla` has no
+caller), and the migration still seeds nothing (`grep -c INSERT server/migrations/100_crm_cases.sql`
+= 0), so the first case of a priority still answers `400 SLA_NOT_CONFIGURED` on a fresh database.
