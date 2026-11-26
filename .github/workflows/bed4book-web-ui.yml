@@ -128,6 +128,8 @@ jobs:
       - name: Header user menu (language, theme, logout) E2E
         run: node tests/e2e/header-user-menu.e2e.mjs
       - name: "DMC onboarding screens E2E (#896 - list, gates, documents, closed-panel account screen)"
+        env:
+          BASE_URL: ${{ env.BASE_URL }}/app/   # the real server mounts the web folder under /app (the test addresses the app root)
         run: node tests/e2e/dmc-onboarding.e2e.mjs
       - name: DMC contract sign E2E (S1-042g)
         run: node tests/e2e/dmc-contract-sign.e2e.mjs
