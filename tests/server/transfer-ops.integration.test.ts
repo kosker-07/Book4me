@@ -379,6 +379,10 @@ test("S1-267b a pick-up time change enqueues the guest notice", { skip }, async 
 test("S1-262d the missing-flight list holds the sale jobs with no flight", { skip }, async () => {
   const missing = await seedSale({ flightAt: null });
   await seedSale({ flightAt: "2026-12-01T08:00:00Z" });
+  const cancelled = await seedSale({ flightAt: null });
+  await pool.query("UPDATE transfer_ops_jobs SET status = 'cancelled' WHERE id = $1", [cancelled.id]);
+  const past = await seedSale({ flightAt: null });
+  await pool.query("UPDATE transfer_ops_jobs SET service_date = current_date - 1 WHERE id = $1", [past.id]);
 
   const r = await call("GET", "/api/transfer-ops/jobs?flightMissing=1", w.t.masterA);
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -407,6 +411,11 @@ test("S1-263d the board finds a job by booking id and refuses a malformed one", 
   const bad = await call("GET", "/api/transfer-ops/board?date=2026-12-01&bookingId=not-a-uuid", w.t.masterA);
   assert.equal(bad.status, 400);
   assert.equal(bad.body.error, "VALIDATION_FAILED");
+
+  const empty = await call("GET", "/api/transfer-ops/board?date=2026-12-01&bookingId=", w.t.masterA);
+  assert.equal(empty.status, 200, "an empty booking filter is ignored");
+  const emptyItems = [...empty.body.arrivals, ...empty.body.departures, ...empty.body.interHotel].flatMap((g: any) => g.items);
+  assert.equal(emptyItems.length, 2);
 });
 
 // S1-263e: the region list of one operation never carries another operation's hotels or rules.

@@ -307,7 +307,10 @@ transferOpsRouter.get("/api/transfer-ops/jobs", ...access, h(async (req, res) =>
   const rows = (await pool.query(
     `SELECT ${JOB_COLUMNS} FROM transfer_ops_jobs j
       WHERE j.owner_agency_id = $1 AND j.source = 'sale' AND j.flight_at IS NULL
-      ORDER BY j.service_date, j.guest_name`, [owner])).rows;
+        AND j.status NOT IN ('completed','no_show','cancelled')
+        AND j.service_date >= current_date
+      ORDER BY j.service_date, j.guest_name
+      LIMIT 500`, [owner])).rows;
   res.json({ items: rows });
 }));
 
@@ -325,8 +328,8 @@ transferOpsRouter.get("/api/transfer-ops/board", ...access, h(async (req, res) =
   if (text(req.query.status, 20)) { filters.push(text(req.query.status, 20)); where.push(`j.status = $${filters.length}`); }
   if (bool(req.query.unassigned)) where.push("j.vehicle_id IS NULL AND j.driver_id IS NULL");
   if (bool(req.query.pickupMissing)) where.push("j.pickup_at IS NULL");
-  if (req.query.bookingId !== undefined) {
-    const bookingId = String(req.query.bookingId);
+  const bookingId = text(req.query.bookingId, 64);
+  if (bookingId) {
     if (!uuidOk(bookingId)) throw httpError(400, "VALIDATION_FAILED");
     filters.push(bookingId); where.push(`j.booking_id = $${filters.length}`);
   }
