@@ -5,7 +5,7 @@ Format: `docs/pilot/PILOT_TRF_SCENARIOS.md` (PR #945), `docs/pilot/PILOT_ONB_SCE
 Docs only; spec, `server/`, `web/` değişmez.
 
 Spec: `docs/BED4BOOK_Proje_Sartnamesi.md` satır 25–80 (kapsam, admin akışı, kriterler),
-`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` satır 21 (Product & Contracts),
+`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` satır 20 (Product & Contracts),
 `docs/BED4BOOK_IS_PLANI.md` satır 46; arama durumları
 `docs/Cloude_Book4me_Arama_Motoru_Teknik_Sartname.md` §8. Base: `93b06085`.
 
