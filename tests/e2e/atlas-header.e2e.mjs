@@ -207,9 +207,18 @@ try {
       { role: 'master_agency', agents: {}, status: 404 },
     ]) {
       ({ role, agents, status } = fixture);
-      const response = page.waitForResponse(res => res.url().endsWith('/api/ai/agents'));
+      // #830 F4 (tech lead's task, a behaviour change and not a weakened test): a DMC never asks for the operator-only agent list,
+      // so no request is expected for master_agency; the operator roles still do.
+      const asks = role !== 'master_agency';
+      let agentCalls = 0;
+      const count = request => { if (request.url().endsWith('/api/ai/agents')) agentCalls++; };
+      page.on('request', count);
+      const response = asks ? page.waitForResponse(res => res.url().endsWith('/api/ai/agents')) : null;
       await page.goto(base + '/');
-      await (await response).finished();
+      if (response) await (await response).finished();
+      else await page.waitForTimeout(600);
+      page.off('request', count);
+      assert.equal(agentCalls > 0, asks, role + ': /api/ai/agents is requested only by the operator roles');
       await page.locator('#headerNav').waitFor();
       assert.ok(await trigger.isHidden());
     }
@@ -225,11 +234,13 @@ try {
     ];
     const enabled = departmentScreens.map(([, id]) => ({ id, enabled: true }));
     const departmentTrigger = page.getByTestId('department-agent');
-    async function visit(screenId) {
+    async function visit(screenId, asks = true) {
       const id = screenId.endsWith('-detail') ? recordId : undefined;
-      const response = page.waitForResponse(res => res.url().endsWith('/api/ai/agents'));
+      // #830 F4: a DMC makes no /api/ai/agents request (asks = false), so there is no response to wait for
+      const response = asks ? page.waitForResponse(res => res.url().endsWith('/api/ai/agents')) : null;
       await page.goto(base + '/?page=' + screenId + (id ? '&id=' + id : ''));
-      await (await response).finished();
+      if (response) await (await response).finished();
+      else await page.waitForTimeout(600);
       await page.locator('#pageTitle').waitFor();
       return { screenId, ...(id ? { recordId: id } : {}) };
     }
@@ -265,7 +276,7 @@ try {
       { role: 'master_agency', agents: {}, status: 404 },
     ]) {
       ({ role, agents, status } = fixture);
-      await visit('bookings');
+      await visit('bookings', role !== 'master_agency');
       assert.ok(await departmentTrigger.isHidden());
     }
     console.log('4ATLAS header visibility and request context passed');

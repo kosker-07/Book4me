@@ -478,7 +478,8 @@ function renderAgentTriggers() {
 async function refreshAgentCapabilities() {
   const check = ++capabilityCheck;
   const user = session.user;
-  const data = await api("/api/ai/agents").catch(() => null);
+  // /api/ai/agents is operator-only (DMC and sub-agency would just get a 404 on every page)
+  const data = isOperator() ? await api("/api/ai/agents").catch(() => null) : null;
   if (check !== capabilityCheck || session.user !== user) return;
   enabledAgents = new Set(data?.configured === true
     ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)
