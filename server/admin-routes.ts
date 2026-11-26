@@ -737,37 +737,34 @@ const planBody = (body: unknown) => {
 
 adminRouter.put("/api/admin/agencies/:id/plan", authenticate, roles("system_admin","back_office"), h(async (req, res) => {
   const id = uuidParam(req), plan = planBody(req.body);
-  // Two operators can save the package and the services at the same time (AP-6). The transaction
-  // reads both columns and writes both back, so under READ COMMITTED the second writer would overwrite
-  // the first edit with its own snapshot. SERIALIZABLE aborts that writer with 40001 and the retry
-  // re-reads the committed row; row locks are not allowed in this codebase (tests/server/rules.test.ts).
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const out = await withTransaction(async client => {
-        await client.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
-        const agency = (await client.query(
-          "SELECT id, type, package_id, contract_services FROM agencies WHERE id = $1", [id])).rows[0];
-        if (!agency) throw httpError(404, "NOT_FOUND");
-        if (agency.type !== "master") throw httpError(400, "INVALID_AGENCY");
-        if (plan.packageId && !(await client.query("SELECT 1 FROM packages WHERE id = $1", [plan.packageId])).rows[0])
-          throw httpError(404, "NOT_FOUND");
-        const after = (await client.query(
-          "UPDATE agencies SET package_id = $1, contract_services = $2 WHERE id = $3 RETURNING package_id, contract_services",
-          [plan.packageId === undefined ? agency.package_id : plan.packageId,
-           plan.contractServices === undefined ? agency.contract_services : plan.contractServices, id])).rows[0];
-        await audit(client, req.auth!.sub, id, "agency.plan_updated", "agency", id, {
-          targetAgencyId: id,
-          before: { packageId: agency.package_id, contractServices: agency.contract_services },
-          after: { packageId: after.package_id, contractServices: after.contract_services }
-        });
-        return { id, packageId: after.package_id, contractServices: after.contract_services };
-      });
-      res.json(out);
-      break;
-    } catch (error) {
-      if ((error as { code?: string }).code !== "40001" || attempt >= 2) throw error;
-    }
-  }
+  // Two operators can save the package and the services at the same time (AP-6). The transaction reads
+  // both columns and writes both back, so a READ COMMITTED writer would overwrite the other edit and
+  // audit a stale `before`. Row locks are banned by tests/server/rules.test.ts, so the transaction runs
+  // SERIALIZABLE: the writer that commits second aborts with 40001, which surfaces as 409 PLAN_CHANGED.
+  // The caller re-sends only its own field, so nothing is lost (AP-6 test does exactly that).
+  const out = await withTransaction(async client => {
+    await client.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+    const agency = (await client.query(
+      "SELECT id, type, package_id, contract_services FROM agencies WHERE id = $1", [id])).rows[0];
+    if (!agency) throw httpError(404, "NOT_FOUND");
+    if (agency.type !== "master") throw httpError(400, "INVALID_AGENCY");
+    if (plan.packageId && !(await client.query("SELECT 1 FROM packages WHERE id = $1", [plan.packageId])).rows[0])
+      throw httpError(404, "NOT_FOUND");
+    const after = (await client.query(
+      "UPDATE agencies SET package_id = $1, contract_services = $2 WHERE id = $3 RETURNING package_id, contract_services",
+      [plan.packageId === undefined ? agency.package_id : plan.packageId,
+       plan.contractServices === undefined ? agency.contract_services : plan.contractServices, id])).rows[0];
+    await audit(client, req.auth!.sub, id, "agency.plan_updated", "agency", id, {
+      targetAgencyId: id,
+      before: { packageId: agency.package_id, contractServices: agency.contract_services },
+      after: { packageId: after.package_id, contractServices: after.contract_services }
+    });
+    return { id, packageId: after.package_id, contractServices: after.contract_services };
+  }).catch(error => {
+    if ((error as { code?: string }).code === "40001") throw httpError(409, "PLAN_CHANGED");
+    throw error;
+  });
+  res.json(out);
 }));
 
 adminRouter.get("/api/admin/agencies/:id", ...supportManagers, h(async (req, res) => {

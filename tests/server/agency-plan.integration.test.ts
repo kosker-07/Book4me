@@ -159,16 +159,18 @@ test("AP-4: Flight stays closed without its per-agency toggle row (S1-013)", { s
 
 test("AP-6: a concurrent package edit and service edit both survive", { skip }, async () => {
   const token = await login("plan-operator@test.local");
-  // Hold the agency row so both PUTs read it before either can write. A route that writes both columns
-  // from its own READ COMMITTED snapshot loses one edit; the SERIALIZABLE retry re-reads and keeps both.
+  // Hold the agency row so both PUTs read it before either can write (AP-6, CLAUDE 03:28Z). The route
+  // runs SERIALIZABLE, so the writer that commits second gets 40001 -> 409 PLAN_CHANGED and retries with
+  // only its own field; no edit is lost and no row lock is taken in server code.
   const holder = await pool.connect();
+  let pending: Promise<{ status: number; body: any }>[];
   try {
     await holder.query("BEGIN");
     await holder.query("SELECT id FROM agencies WHERE id = $1 FOR UPDATE", [ids.dmcA]);
-    const pending = Promise.all([
+    pending = [
       plan(token, { packageId: ids.pkgA }),
       plan(token, { contractServices: ["hotel", "transfer"] })
-    ]);
+    ];
     for (let i = 0; i < 100; i++) {
       const waiting = (await pool.query(
         `SELECT count(*)::int AS n FROM pg_stat_activity
@@ -178,17 +180,37 @@ test("AP-6: a concurrent package edit and service edit both survive", { skip }, 
       if (i === 99) assert.fail("the two plan writes never reached the locked row");
     }
     await holder.query("COMMIT");
-    const [pkg, services] = await pending;
-    assert.equal(pkg.status, 200, JSON.stringify(pkg.body));
-    assert.equal(services.status, 200, JSON.stringify(services.body));
+  } catch (error) {
+    // A failed poll must not return a client with an open transaction to the pool: the next test's
+    // TRUNCATE would run inside this snapshot and its inserts would be invisible.
+    await holder.query("ROLLBACK").catch(() => {});
+    throw error;
   } finally {
     holder.release();
   }
+
+  const results = await Promise.all(pending);
+  const statuses = results.map(r => r.status).sort();
+  assert.deepEqual(statuses, [200, 409], JSON.stringify(results.map(r => [r.status, r.body])));
+  assert.equal(results.find(r => r.status === 409)!.body.error, "PLAN_CHANGED",
+    "the losing writer is told to re-read, not silently overwritten");
+
+  // The losing operator re-sends only its own field, which is what the UI does on 409.
+  const lost = results[0].status === 409 ? 0 : 1;
+  const retry = await plan(token, lost === 0 ? { packageId: ids.pkgA } : { contractServices: ["hotel", "transfer"] });
+  assert.equal(retry.status, 200, JSON.stringify(retry.body));
 
   const fetched = await call("GET", `/api/admin/agencies/${ids.dmcA}`, undefined, token);
   assert.equal(fetched.status, 200);
   assert.equal(fetched.body.package_id, ids.pkgA, "the package edit is not lost");
   assert.deepEqual(fetched.body.contract_services, ["hotel", "transfer"], "the service edit is not lost");
+
+  const audits = (await pool.query(
+    `SELECT before, after FROM audit_logs WHERE action='agency.plan_updated' AND entity_id=$1 ORDER BY id`, [ids.dmcA])).rows;
+  assert.equal(audits.length, 2, "one audit row per committed write, none for the aborted one");
+  assert.deepEqual(audits[1].before, audits[0].after, "the second audit's before is the first write, not a stale read");
+  assert.equal(audits[1].after.packageId, ids.pkgA);
+  assert.deepEqual(audits[1].after.contractServices, ["hotel", "transfer"]);
 });
 
 test("AP-7: contract services are the four commercial services only (S1.5 step 2)", { skip }, async () => {

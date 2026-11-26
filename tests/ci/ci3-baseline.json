@@ -1610,23 +1610,6 @@
   ]
  },
  {
-  "id": "M231",
-  "what": "Operatör plan yazımı acente satırını kilitlemez: iki eşzamanlı düzenlemeden biri kaybolur",
-  "expect": [
-   "AP-6: a concurrent package edit and service edit both survive"
-  ],
-  "tests": [
-   "tests/server/agency-plan.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/admin-routes.ts",
-    "      \"SELECT id, type, package_id, contract_services FROM agencies WHERE id = $1 FOR UPDATE\", [id])).rows[0];",
-    "      \"SELECT id, type, package_id, contract_services FROM agencies WHERE id = $1\", [id])).rows[0];"
-   ]
-  ]
- },
- {
   "id": "M232",
   "what": "Plan rotası sözleşme kapsamını MODULES ile doğrular: finance gibi arka ofis modülleri sözleşme servisi olarak yazılır",
   "expect": [
@@ -1640,6 +1623,23 @@
     "server/admin-routes.ts",
     "!(CONTRACT_SERVICES as readonly string[]).includes(m as string)",
     "!MODULES.includes(m as Module)"
+   ]
+  ]
+ },
+ {
+  "id": "M257",
+  "what": "Operatör plan yazımı READ COMMITTED çalışır: iki eşzamanlı düzenlemeden biri kaybolur ve 409 PLAN_CHANGED gelmez",
+  "expect": [
+   "AP-6: a concurrent package edit and service edit both survive"
+  ],
+  "tests": [
+   "tests/server/agency-plan.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "    await client.query(\"SET TRANSACTION ISOLATION LEVEL SERIALIZABLE\");\n",
+    ""
    ]
   ]
  }
