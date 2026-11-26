@@ -32,6 +32,8 @@ export interface TransferQuotePayload {
   buyerMarkupPercent: string;
   cancellationType: string;
   cancellationPolicy: unknown;
+  /** fx_rate_history id of the contract currency at quote time; null for EUR. Rechecked at sale. */
+  fxRateId: number | null;
   exp: number;
 }
 
