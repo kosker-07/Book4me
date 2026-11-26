@@ -2858,26 +2858,24 @@ async function hotels() {
       session.user?.role,
     )
   ) {
-    const agencies = (await api("/api/admin/agencies")).items.filter(
-      (a) => a.type === "master",
-    );
+    // S1.26 (S1-250): whoever loads a product owns it; the owner is shown, never chosen (BED4BOOK for the operator, the own company for a DMC)
+    const ownerText = node("p", t("own.owner") + ": " + t(isDmc() ? "own.ownerOwn" : "own.ownerBed4book"), "muted");
+    ownerText.dataset.testid = "owner-readonly";
     view().append(
       card(
         t("l10n.newHotel"),
-        editor(
-          t("l10n.createNewHotel"),
-          "/api/admin/hotels",
-          "POST",
-          [
-            [t("l10n.hotelName2"), "name"],
-            ["Konum", "location"],
-            choice(
-              t("l10n.ownerMasterAgency"),
-              "ownerAgencyId",
-              agencies.map((a) => [a.id, a.name]),
-            ),
-          ],
-          () => hotels(),
+        wrap(
+          ownerText,
+          editor(
+            t("l10n.createNewHotel"),
+            "/api/admin/hotels",
+            "POST",
+            [
+              [t("l10n.hotelName2"), "name"],
+              ["Konum", "location"],
+            ],
+            () => hotels(),
+          ),
         ),
       ),
     );
@@ -3277,18 +3275,18 @@ async function rateCalendar(hotelId, plan) {
 async function publicationEditor(hotelId, plan, publications) {
   clear();
   view().append(btn("Otele dön", () => hotelDetail(hotelId)));
-  for (const pub of publications.filter((x) => x.rate_plan_id === plan.id)) {
+  const rows = publications.filter((x) => x.source === "market" || x.rate_plan_id === plan.id);
+  for (const pub of rows) {
+    const market = pub.source === "market";
     view().append(
       card(
-        pub.agency_name,
+        market ? t("own.market") : pub.agency_name,
         el("div", { cls: "actions" }, [
           node(
             "p",
-            (pub.active ? "Aktif" : "Pasif") +
-              " · " +
-              pub.markup_type +
-              " " +
-              pub.markup_value,
+            market
+              ? t(pub.active ? "own.marketOpen" : "own.marketClosed")
+              : (pub.active ? "Aktif" : "Pasif") + " · " + pub.markup_type + " " + pub.markup_value,
           ),
           btn(pub.active ? "Yayını kapat" : "Yayını aç", () =>
             askInline("Yayın durumu değiştirilsin mi?", async () => {
@@ -3298,8 +3296,10 @@ async function publicationEditor(hotelId, plan, publications) {
               });
               await hotelDetail(hotelId);
             }),
+            false,
+            market ? "market-toggle" : undefined,
           ),
-          btn(
+          ...(market ? [] : [btn(
             "Sil",
             () =>
               askInline("Yayın silinsin mi?", async () => {
@@ -3311,27 +3311,53 @@ async function publicationEditor(hotelId, plan, publications) {
               }),
             false,
             "pub-delete-" + pub.id,
-          ),
+          )]),
         ]),
       ),
     );
   }
-  const agencies = (
+  const targets = (
     await api(
       "/api/admin/publication-agencies?ratePlanId=" +
         encodeURIComponent(plan.id),
     )
   ).items;
+  // S1.26 (S1-252..S1-254): a DMC sells to BED4BOOK (the market, one allow rule with a margin) and to its own sub-agencies (markup);
+  // the operator sells to the sub-agencies it opened itself. The server lists only legitimate targets; the BED4BOOK entry is the one that is not a sub-agency of this DMC.
+  let ownSubs = targets;
+  let market = null;
+  if (isDmc()) {
+    let mine = new Set();
+    try { mine = new Set(((await api("/api/dmc/subagencies")).items ?? []).map((x) => x.id)); } catch { /* keep: every target is shown as a sub-agency */ }
+    if (mine.size) { ownSubs = targets.filter((x) => mine.has(x.id)); market = targets.find((x) => !mine.has(x.id)) ?? null; }
+  }
+  if (market) {
+    const form = el("form", { testid: "market-form", cls: "pkg-form" });
+    const margin = el("input", { type: "number", name: "platformMarginPercent", min: "0", max: "100", step: "0.001", required: "true", testid: "market-margin" });
+    const state = rows.find((x) => x.source === "market");
+    const send = btn(t("own.marketOpenBtn"), () => {}, true, "market-open");
+    send.type = "submit";
+    form.append(node("h3", t("own.market")), node("p", t(state ? (state.active ? "own.marketOpen" : "own.marketClosed") : "own.marketNever"), "muted"),
+      el("label", {}, [node("span", t("own.margin")), margin]), send);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api("/api/admin/publications", { method: "POST", body: { ratePlanId: plan.id, agencyId: market.id, platformMarginPercent: Number(margin.value) } });
+        await hotelDetail(hotelId);
+      } catch (e) { fail(e); }
+    });
+    view().append(card(t("own.market"), form));
+  }
   view().append(
     editor(
-      "Acenteye yayınla",
+      t("own.ownSubs"),
       "/api/admin/publications",
       "POST",
       [
         choice(
           t("l10n.agency"),
           "agencyId",
-          agencies.map((x) => [x.id, x.name]),
+          ownSubs.map((x) => [x.id, x.name]),
         ),
         choice("Markup türü", "markupType", [
           ["percent", "Yüzde"],
