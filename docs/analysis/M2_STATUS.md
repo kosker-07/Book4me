@@ -1,6 +1,6 @@
 # M2 STATUS — hotel flow hardened (milestone Mon 14 Dec 2026)
 
-Analysis only. Base `claude/clever-thompson-awnwcc` @ `93b06085`, read 2026-11-26 13:14 UTC.
+Analysis only. Base `claude/clever-thompson-awnwcc` @ `93b06085`, read 2026-11-26 13:12 UTC.
 Inputs: #729 (SEARCH-F1), #731 (DASH-1, closed), and the ranked top 10 of #726 (`SEARCH-GAP.md`,
 row-level audit on PR #728). Spec: `docs/Cloude_Book4me_Arama_Motoru_Teknik_Sartname.md` §3, §7, §8,
 and `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` S1.16 / S1.24 (`S1-210..215`).
