@@ -117,7 +117,9 @@ olarak işaretlenir, FAIL değil.
 ## S80 — Kaldırma bir sonraki istekte (S1-016) — PARTIAL
 
 **Adımlar:** Açık bir SA/DMCA oturumunda `hotel` modülü kapatılır (`PATCH /api/admin/agencies/:id`
-veya `PUT /api/admin/agencies/:id/modules`); aynı oturumla `GET /api/bookings` yeniden çağrılır; sonra
+veya `PUT /api/admin/agencies/:id/modules`); aynı oturumla modül listesi yeniden okunur (DMCA:
+`GET /api/dmc/permissions`, `server/dmc-routes.ts:132`; SA: `GET /api/agency/bookings` — base'de
+SA modül listesini dönen uç yok); sonra
 `POST /api/auth/login` ile yeni oturum alınıp aynı çağrı yapılır.
 **Beklenen:** izin her istekte yeniden hesaplanır; kaldırma sonraki istekte etkilidir, oturumun yeniden
 açılması gerekmez.
