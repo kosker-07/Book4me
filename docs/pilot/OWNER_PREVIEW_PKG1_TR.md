@@ -1,7 +1,7 @@
 # OWNER PREVIEW PACKAGE 1 — numaralı inceleme sayfası (TR)
 
 Nasıl cevaplanır: her maddenin sonundaki kutuya `n ✓` (onay) veya `n ✗ <eksik>` yaz.
-Ekranlar henüz birleşmemiş dallarda; PR'ı aç, aşağıda adı verilen ekran dosyasına bak. Durum 2026-11-26 15:50 UTC, base `a39becf4`. Claude kararı sütunu 26 Kas 15:49 UTC'de PR yorumlarından okundu.
+Ekranlar henüz birleşmemiş dallarda; PR'ı aç, aşağıda adı verilen ekran dosyasına bak. Durum 2026-11-26 16:01 UTC, base `a39becf4`. Claude kararı sütunu 26 Kas 16:01 UTC'de PR yorumlarından yeniden doğrulandı; aşağıdaki tüm CI iddiaları head'lerde kontrol edildi.
 Hazırlık ayrıntısı: #1018 `PKG1_READINESS.md`. Kapsam: kabuk, Commercial + CRM, arama + filtre, tablolar, dashboard, AI Center, DMC onboarding.
 
 ## 1. Uygulama kabuğu ve menü — PR #756
@@ -17,7 +17,7 @@ Bak: Commercial altında DMC Yönetimi + CRM görünüyor mu; satış hattı aş
 Cevap: 2 ✓ / 2 ✗ <neden>
 
 ## 3. Arama + filtre — PR #812
-Ekran: `docs/ui-reference/search-filters-f2/after-today-data/d1440-light.jpg` · web ve server yeşil.
+Ekran: `docs/ui-reference/search-filters-f2/after-today-data/d1440-light.jpg` · web ve server yeşil. Claude: ACCEPTED @`bb71464` (26 Kas 00:00 UTC); bugünkü head `fc158e1a` yalnız base birleştirmesi taşıyor.
 Spec S1.2: "Üst çubuk (her ekranda): bildirim zili, tek global arama, My Work, kayıtlı filtreler (S1.11)". Test S1-011.
 Bak: filtre paneli açılıp uygulanıyor mu, seçili filtreler çip olarak kalıyor mu, mobilde tam ekran oluyor mu, AR/RTL bozulmuyor mu?
 Cevap: 3 ✓ / 3 ✗ <neden>
@@ -35,7 +35,7 @@ Bak: operatör ve DMC KPI kartları gerçek sayı gösteriyor mu, karta tıklay�
 Cevap: 5 ✓ / 5 ✗ <neden>
 
 ## 6. AI Center — PR #807
-Ekran: `docs/ui-reference/ai-agents-r4/after/agents-d1440-light.jpg` · web kırmızı (düzeltme sürüyor).
+Ekran: `docs/ui-reference/ai-agents-r4/after/agents-d1440-light.jpg` · web kırmızı (düzeltme sürüyor). Claude: ACCEPTED @`311589f4` (26 Kas 10:00 UTC, koşullu: o head'de yeşil CI); bugünkü head `3673059a` hâlâ "ATLAS and department agent header E2E" adımında kırmızı.
 Spec S1.2 Management: "**AI Merkezi** (agent'lar, onay kuyruğu, kişisel asistan atamaları ve kotaları, geliştirme talepleri / talep kutusu — S1.20 …)".
 Bak: agent kartları ve onay kuyruğu okunuyor mu, sohbet cevabı açılıyor mu, veri yoksa "bağlı değil" mi diyor?
 Cevap: 6 ✓ / 6 ✗ <neden>
