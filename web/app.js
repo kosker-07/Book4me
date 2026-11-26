@@ -10,6 +10,7 @@ import {
 } from "./service.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
 import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute } from "./departments.js";
+import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
@@ -2006,22 +2007,6 @@ function compactProductPanel(kind, label, fields) {
       form.append(control);
     }
   }
-  const filters = document.createElement("div");
-  filters.className = "compact-product-filters";
-  filters.setAttribute("aria-label", label + " filtreleri");
-  const filterDefinitions = kind === "transfer"
-    ? [["Araç tipi", "vehicle", ["Sedan", "Minivan", "Minibüs"]], ["Transfer tipi", "transferType", ["Tek yön", "Gidiş-dönüş"]]]
-    : kind === "tours"
-      ? [["Tur tipi", "tourType", ["Özel", "Grup"]], ["Dil", "language", ["Türkçe", "English", "العربية", "Русский"]]]
-      : [["Kabin", "cabin", ["Ekonomi", "Premium Ekonomi", "Business", "First"]], ["Aktarma", "stops", ["Aktarmasız", "En fazla 1 aktarma"]]];
-  for (const [caption, name, choices] of filterDefinitions) {
-    const select = document.createElement("select");
-    select.name = kind + "-" + name;
-    select.setAttribute("aria-label", caption);
-    select.append(new Option(caption + ": Tümü", ""));
-    for (const choice of choices) select.append(new Option(choice, choice));
-    filters.append(select);
-  }
   const searchButton = document.createElement("button");
   searchButton.type = "submit";
   searchButton.className = "primary";
@@ -2029,7 +2014,7 @@ function compactProductPanel(kind, label, fields) {
   form.append(searchButton);
   const row = document.createElement("div");
   row.className = "compact-product-row pkg-search-row";
-  row.append(form, filters);
+  row.append(form);
   const results = document.createElement("div");
   results.className = "compact-product-results";
   results.setAttribute("role", "status");
@@ -2041,19 +2026,26 @@ function compactProductPanel(kind, label, fields) {
   panel.append(row, results);
   return panel;
 }
+// Flights is shown only where Flight is switched on: operators always, a DMC when its Flight module is on, a sub-agency when the API says so.
+function flightVisible() {
+  if (isOperator()) return true;
+  if (isDmc()) return dmcModules.flight === true;
+  return session.user?.modules?.flight === true;
+}
 function productTabs(hotelPanel) {
   const tabs = document.createElement("div");
   tabs.className = "product-tabs";
   tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "Ürün türü");
+  tabs.setAttribute("aria-label", t("hs.tab.aria"));
   const panels = document.createElement("div");
+  // Owner decision 26 Nov (replaces spec S1.16): Hotels | Flights | Packages | Transfer | Tours. Hotels stays the default.
   const items = [
-    ["hotels", "Oteller", hotelPanel],
-    ["packages", "Paketler", packagesPanel()],
-    ["transfer", "Transfer", compactProductPanel("transfer", "Transfer", [["Alış noktası", "pickup"], ["Bırakış noktası", "dropoff"], ["Tarih", "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
-    ["tours", "Turlar", compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
-    ["flights", "Uçuşlar", compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
-  ];
+    ["hotels", t("hs.tab.hotels"), hotelPanel],
+    ["flights", t("hs.tab.flights"), compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
+    ["packages", t("hs.tab.packages"), packagesPanel()],
+    ["transfer", t("hs.tab.transfer"), compactProductPanel("transfer", "Transfer", [["Alış noktası", "pickup"], ["Bırakış noktası", "dropoff"], ["Tarih", "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
+    ["tours", t("hs.tab.tours"), compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
+  ].filter(([id]) => id !== "flights" || flightVisible());
   const built = items.map(([id, label, panel]) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -2078,16 +2070,28 @@ function productTabs(hotelPanel) {
     body.setAttribute("aria-labelledby", button.id);
     if (id !== "hotels") body.classList.add("hidden");
     button.setAttribute("aria-selected", id === "hotels" ? "true" : "false");
+    button.tabIndex = id === "hotels" ? 0 : -1;
     button.addEventListener("click", () => {
       for (const item of built) {
         const on = item.id === id;
         item.button.setAttribute("aria-selected", on ? "true" : "false");
+        item.button.tabIndex = on ? 0 : -1;
         item.body.classList.toggle("hidden", !on);
       }
     });
     tabs.append(button);
     panels.append(body);
     return { id, button, body };
+  });
+  // keyboard order follows the visual order; the arrows mirror in right-to-left (ui-ux-pro-max: keep tab order aligned with visual order)
+  tabs.addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key] * (document.documentElement.dir === "rtl" ? -1 : 1);
+    const current = built.findIndex((item) => item.button === document.activeElement);
+    if (current < 0 || (!step && event.key !== "Home" && event.key !== "End")) return;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? built.length - 1 : (current + step + built.length) % built.length;
+    event.preventDefault();
+    built[next].button.focus();
+    built[next].button.click();
   });
   return el("div", {}, [tabs, panels]);
 }
@@ -2245,6 +2249,7 @@ async function loadMoreOffers() {
   renderOffers("");
 }
 
+let filterMemo = null;
 function renderOffers(initial = "") {
   const root = $("searchResults");
   root.replaceChildren();
@@ -2261,55 +2266,47 @@ function renderOffers(initial = "") {
     "filter-location",
   );
   bar.append(location);
+  // Filters and sort live in the URL and survive a new search for the same destination ("" = load more / same search).
+  const destination = initial.trim().toLocaleLowerCase("tr");
+  if (initial !== "" && filterMemo && filterMemo.destination !== destination) filterMemo = null;
+  const state = filterMemo?.state ?? fromParams(new URLSearchParams(window.location.search));
+  filterMemo = { destination: initial === "" ? filterMemo?.destination ?? destination : destination, state };
+  const factsList = offers.map(factsOf);
+  const factsOfOffer = new Map(offers.map((o, i) => [o, factsList[i]]));
   const sort = el("select", { testid: "sort-select" });
-  for (const [v, key] of [
-    ["low", "hs.sort.low"],
-    ["high", "hs.sort.high"],
-    ["name", "hs.sort.name"],
-  ])
-    sort.append(el("option", { value: v, text: t(key) }));
+  const sortOptions = [["rec", "hs.sort.rec"], ["low", "hs.sort.low"], ["high", "hs.sort.high"]];
+  if (factsList.some((f) => f.star !== null)) sortOptions.push(["stars", "hs.sort.stars"]);
+  sortOptions.push(["name", "hs.sort.name"]);
+  if (factsList.some((f) => f.dist !== null)) sortOptions.push(["distance", "hs.sort.distance"]);
+  for (const [v, key] of sortOptions) sort.append(el("option", { value: v, text: t(key) }));
+  if (!sortOptions.some(([v]) => v === state.sort)) state.sort = "rec";
+  sort.value = state.sort;
+  sort.addEventListener("change", () => { state.sort = sort.value; paint(); });
   bar.append(el("label", {}, [node("span", t("hs.sort")), sort]));
-  const cats = [
-      ...new Set(
-        offers
-          .map((o) => o.hotel?.category)
-          .filter((x) => x !== null && x !== undefined),
-      ),
-    ],
-    boards = [...new Set(offers.map((o) => o.board).filter(Boolean))];
-  const makeSelect = (label, values, testid) => {
-    const s = el("select", { testid });
-    s.append(el("option", { value: "", text: t("hs.all") }));
-    for (const v of values)
-      s.append(el("option", { value: String(v), text: String(v) }));
-    bar.append(el("label", {}, [node("span", label), s]));
-    return s;
-  };
-  const category = cats.length
-      ? makeSelect(t("hs.category"), cats, "filter-category")
-      : null,
-    board = boards.length
-      ? makeSelect(t("hs.board"), boards, "filter-board")
-      : null;
-  const amounts = offers.map((o) => Number(o.total)).filter(Number.isFinite);
-  let maxPrice = null;
-  const currencies = [...new Set(offers.map((o) => o.currency))];
-  if (amounts.length && currencies.length === 1) {
-    const f = field(
-      t("hs.maxPrice") + " (" + currencies[0] + ")",
-      "price",
-      "number",
-      "",
-      "filter-price",
-    );
-    maxPrice = f.querySelector("input");
-    maxPrice.min = 0;
-    bar.append(f);
-  }
+  const toggle = el("button", { type: "button", cls: "ghost filter-toggle", testid: "filter-toggle" });
+  toggle.setAttribute("aria-expanded", "false");
+  bar.append(toggle);
+  const chips = el("div", { cls: "filter-chips" });
+  chips.setAttribute("role", "group");
+  chips.setAttribute("aria-label", t("hs.f.active"));
   const list = el("div");
-  root.append(bar, list);
+  let panel;
+  const backdrop = el("div", { cls: "filter-backdrop" });
+  const setSheet = (open) => {
+    panel.aside.classList.toggle("open", open);
+    backdrop.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    if (open) panel.aside.querySelector("input,button")?.focus();
+    else if (document.activeElement && panel.aside.contains(document.activeElement)) toggle.focus();
+  };
+  let visible = offers.length;
+  panel = createFilterPanel({ offers, state, money, onChange: () => paint(), onClose: () => setSheet(false), resultCount: () => visible });
+  backdrop.addEventListener("click", () => setSheet(false));
+  panel.aside.addEventListener("keydown", (event) => { if (event.key === "Escape" && panel.aside.classList.contains("open")) { event.stopPropagation(); setSheet(false); } });
+  toggle.addEventListener("click", () => setSheet(!panel.aside.classList.contains("open")));
+  const main = el("div", { cls: "results-main" }, [bar, chips, list]);
   if (searchPagination?.hasMore)
-    root.append(
+    main.append(
       btn(
         t("hs.more"),
         async () => {
@@ -2323,6 +2320,7 @@ function renderOffers(initial = "") {
         "search-load-more",
       ),
     );
+  root.append(el("div", { cls: "results-layout" }, [panel.aside, main]), backdrop);
   const unspecified = (x) =>
     x === null || x === undefined ? t("hs.unspecified") : policy(x);
   const tag = (text, title) => {
@@ -2335,34 +2333,57 @@ function renderOffers(initial = "") {
     return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0;
   };
   const part = (text) => node("bdi", text);
+  function renderChips() {
+    chips.replaceChildren();
+    const items = [];
+    const unit = [...new Set(offers.map((o) => o.currency).filter(Boolean))].length === 1 ? offers[0]?.currency : "";
+    if (state.min !== "" || state.max !== "") items.push([(state.min || "0") + " – " + (state.max || "∞") + " " + unit, () => { state.min = ""; state.max = ""; }]);
+    if (state.free) items.push([t("hs.f.free"), () => { state.free = false; }]);
+    for (const key of state.boards) items.push([factsList.find((f) => f.boardKey === key)?.boardLabel || key, () => state.boards.delete(key)]);
+    for (const n of [...state.stars].sort((x, y) => y - x)) items.push(["★".repeat(n), () => state.stars.delete(n)]);
+    for (const v of state.types) items.push([v, () => state.types.delete(v)]);
+    for (const key of state.amenities) items.push([t("hs.am." + key), () => state.amenities.delete(key)]);
+    if (state.dist !== "") items.push([t("hs.f.distance") + " ≤ " + state.dist, () => { state.dist = ""; }]);
+    for (const [text, remove] of items) {
+      const chip = el("button", { type: "button", cls: "filter-chip", testid: "filter-chip" }, [node("span", text), node("span", "×")]);
+      chip.setAttribute("aria-label", tf("hs.f.remove", { x: text }));
+      chip.addEventListener("click", () => { remove(); paint(); });
+      chips.append(chip);
+    }
+    if (items.length) {
+      chips.append(btn(t("hs.f.clear"), () => { resetState(state); paint(); }, false, "filter-clear"));
+    }
+    chips.hidden = !items.length;
+    toggle.textContent = t("hs.f.open") + (items.length ? " (" + items.length + ")" : "");
+  }
+  function syncUrl() {
+    const url = new URL(window.location.href);
+    for (const key of FILTER_PARAMS) url.searchParams.delete(key);
+    for (const [key, value] of toParams(state)) url.searchParams.set(key, value);
+    window.history.replaceState(window.history.state, "", url);
+  }
   function paint() {
     list.replaceChildren();
     const q = location
       .querySelector("input")
       .value.trim()
       .toLocaleLowerCase("tr");
-    const filtered = offers.filter(
-      (o) =>
-        (String(o.hotel?.name || "") + " " + String(o.hotel?.location || ""))
-          .toLocaleLowerCase("tr")
-          .includes(q) &&
-        (!category ||
-          !category.value ||
-          String(o.hotel?.category) === category.value) &&
-        (!board || !board.value || String(o.board) === board.value) &&
-        (!maxPrice ||
-          !maxPrice.value ||
-          Number(o.total) <= Number(maxPrice.value)),
+    const filtered = sortOffers(
+      offers.filter(
+        (o) =>
+          (String(o.hotel?.name || "") + " " + String(o.hotel?.location || ""))
+            .toLocaleLowerCase("tr")
+            .includes(q) && matches(factsOfOffer.get(o), state, null),
+      ),
+      factsOfOffer,
+      state.sort,
     );
-    filtered.sort((a, b) =>
-      a.currency !== b.currency
-        ? String(a.currency).localeCompare(String(b.currency))
-        : sort.value === "name"
-          ? String(a.hotel?.name).localeCompare(String(b.hotel?.name), "tr")
-          : (Number(a.total) - Number(b.total)) *
-            (sort.value === "high" ? -1 : 1),
-    );
-    count.textContent = tf("hs.count", { n: filtered.length });
+    visible = filtered.length;
+    sort.value = state.sort;
+    count.textContent = tf("hs.countOf", { n: filtered.length, total: offers.length });
+    panel.update();
+    renderChips();
+    syncUrl();
     if (!filtered.length) {
       list.append(
         el("div", { cls: "card empty" }, [
@@ -2390,8 +2411,18 @@ function renderOffers(initial = "") {
       if (o.board) chips.append(tag(String(o.board)));
       if (!rating && o.hotel?.category !== null && o.hotel?.category !== undefined)
         chips.append(tag(t("hs.category") + ": " + String(o.hotel.category)));
-      const cancel = unspecified(o.cancellationPolicy);
-      chips.append(tag(tf("hs.cancel", { x: cancel }), cancel));
+      const facts = factsOfOffer.get(o);
+      const cancel =
+        facts.freeDays === null
+          ? unspecified(o.cancellationPolicy)
+          : facts.freeDays > 0
+            ? tf("hs.cancel.freeUntil", { n: facts.freeDays })
+            : t("hs.cancel.none");
+      chips.append(tag(cancel));
+      const dueDays = o.paymentTerms?.dueDaysBeforeCheckIn;
+      const payText = Number.isInteger(dueDays) && dueDays >= 0
+        ? tf("hs.pay.due", { n: dueDays })
+        : tf("hs.payment", { x: unspecified(o.paymentTerms) });
       const meta = el("p", { cls: "offer-meta" });
       const bits = [
         dateTR(o.checkIn) + " – " + dateTR(o.checkOut),
@@ -2410,11 +2441,7 @@ function renderOffers(initial = "") {
         node("p", String(o.room?.name || ""), "offer-room"),
         chips,
         meta,
-        node(
-          "p",
-          tf("hs.payment", { x: unspecified(o.paymentTerms) }),
-          "offer-pay",
-        ),
+        node("p", payText, "offer-pay"),
       ]);
       const price = el("div", { cls: "offer-side" }, [
         node("div", money(o.total, o.currency), "price"),
@@ -2441,8 +2468,7 @@ function renderOffers(initial = "") {
       );
     }
   }
-  for (const inp of bar.querySelectorAll("input,select"))
-    inp.addEventListener("input", paint);
+  location.querySelector("input").addEventListener("input", paint);
   paint();
 }
 function policy(x) {
