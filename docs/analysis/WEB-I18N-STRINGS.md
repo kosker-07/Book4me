@@ -630,7 +630,7 @@ Rows that are runtime-assembled fragments or arrays (22 rows) are mapped by old 
 | Rows | State | Meaning for the UI task |
 |---|---|---|
 | 14 | now keyed | the literal is already a value in `web/i18n.js` at `a924b722`; the row needs wiring, not translation |
-| 2 | replaced | #714 introduced a new key with different wording: `hs.locationHint` for `search.hotelFilterHint`, `hs.maxPrice` for `search.maxTotalPrice` |
+| 2 | replaced | #714 introduced keys with different wording: `search.hotelFilterHint` is now `hs.location` (label "Lokasyon / otel adı") plus `hs.locationHint` (hint "Sonuçlarda filtrelenir"), and `search.maxTotalPrice` is `hs.maxPrice` ("Azami fiyat") |
 | 4 | rewritten | the fragment is gone from `web/app.js`; the surrounding code was replaced, so the cited line cannot be verified. Search the string before applying the row |
 
 Keyed: `search.searchHotels`, `search.stayRange`, `search.roomRules`, `search.singleNationality`,
