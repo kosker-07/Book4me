@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -67,6 +68,7 @@ async function seed(): Promise<World> {
       [userId, `dist-${key}@test.local`, hashPassword(PW), role, agencyId]);
     w.t[key] = issueSession({ sub: userId, role, agencyId, ver: 0 }, process.env.SESSION_SECRET!);
   }
+  await grantAllDepartments(pool);
 
   const terms = [JSON.stringify(VALID_TERMS.cancellationPolicy), JSON.stringify(VALID_TERMS.paymentTerms)];
   for (const [hotelId, name, planId] of [[w.hotel.h1, "Rule Hotel One", w.plan.p1], [w.hotel.h2, "Rule Hotel Two", w.plan.p2]] as const) {

@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import type { Pool } from "pg";
 import { issueSession, type SessionClaims } from "../../server/security";
 import { SUPPORT_PERMISSION } from "../../server/permissions";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 
 const skip = process.env.DATABASE_URL ? false : "DATABASE_URL required";
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -55,6 +56,7 @@ before(async () => {
   );
   await pool.query("INSERT INTO user_permissions (user_id,module,allowed) VALUES ($1,$4,true), ($2,$4,false), ($3,$4,true)",
     [operator, denied, dmcUser, SUPPORT_PERMISSION]);
+  await grantAllDepartments(pool);
   const { default: app } = await import("../../server/app");
   server = app.listen(0);
   base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
