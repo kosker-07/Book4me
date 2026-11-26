@@ -2,7 +2,7 @@
 
 **Task:** #990 (SERHAT lane, docs only). **Branch:** `docs/trf-ops-guide`.
 **Spec:** `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` — S1.27 (operasyon kuralları ~l.382, kabul ~l.393, test ID'leri S1-263..S1-267 l.394; kapsam S1-268 (l.385) ve elle kayıt S1-269 (l.394)).
-**Kod:** base `93b06085` üzerinde transfer kodu **yok**. Bu rehber iki açık PR'ı anlatır: **#933** (`trf-sale-1`, satış + `transfer_bookings`) ve **#943** (`trf-ops`, operasyon paneli). Yol adları yalnız bu iki PR'ın gövdelerinden alınmıştır; diff okunmamıştır.
+**Kod:** base `93b06085` üzerinde transfer kodu **yok**. Bu rehber iki açık PR'ı anlatır: **#933** (`trf-sale-1`, satış + `transfer_bookings`) ve **#943** (`trf-ops`, operasyon paneli). Yol adları bu iki PR'ın gövdelerinden alınmıştır; migration adları 2026-11-26'da `feature/trf-ops-1` ağacından doğrulanmıştır (`146_transfer_sale.sql`, `153_transfer_ops.sql`, `157_transfer_ops_pickup_region.sql`). Diff satır satır okunmamıştır.
 **Alma saati örneği:** `docs/pilot/TRF_PICKUP_TABLE.md` (#978 / PR #983).
 **Diller:** Bölüm 1-7 Türkçe, bölüm 8 İngilizce özet. AR/RU sonraki görev.
 
@@ -13,7 +13,7 @@
 | Ne | Base `93b06085` | Nereden gelecek |
 |---|---|---|
 | Transfer satışı (`bookings.kind='transfer'`, `transfer_bookings`) | Yok | #933, migration `146_transfer_sale.sql` |
-| Operasyon paneli (tahta, filo/şoför, alma saati, durum, CSV) | Yok | #943, migration `152_transfer_ops.sql` |
+| Operasyon paneli (tahta, filo/şoför, alma saati, durum, CSV) | Yok | #943, migrations `153_transfer_ops.sql` + `157_transfer_ops_pickup_region.sql` |
 | `POST /api/agency/transfer-sales` (arama, fiyat, satış, liste, uçuş düzeltme) | Yok | #933 (`server/transfer-sale-routes.ts`) |
 | Tahta / atama / çıktı rotaları | Yok | #943 (`server/transfer-ops-routes.ts`) |
 | Alma saati tablosu (havaalanı-bölge süreleri) | Yok (doküman) | #978 / PR #983 (`TRF_PICKUP_TABLE.md`) |
@@ -137,7 +137,7 @@ Rules an operator must know:
 - Driver and hotel outputs never carry price or margin.
 - The board is tenant-scoped and module-gated: another agency's job is not visible, and the screen does not open when the module is off.
 
-Base today: none of this exists at `93b06085`. The sale side arrives with #933 (`POST /api/agency/transfer-sales`, `transfer_bookings`, flight-change audit), the operations panel with #943 (`transfer-ops-routes.ts`, migrations 146 and 152). Scope rules are S1-268 (no Transfer service or module means no menu, search or API; a foreign record 404s) and S1-269 (manual transfer record). Tests that will prove it: `tests/server/trf-sale-1.integration.test.ts` (S1-260..262, S1-268) and `tests/server/transfer-ops.integration.test.ts` (S1-262..269). Mutants to trust: M244 capacity, M245 tenant, M246 pick-up flag, M247 transitions, M248 module gate, M253 price chain, M255 credit gate.
+Base today: none of this exists at `93b06085`. The sale side arrives with #933 (`POST /api/agency/transfer-sales`, `transfer_bookings`, flight-change audit), the operations panel with #943 (`transfer-ops-routes.ts`, migrations 146, 153 and 157). Scope rules are S1-268 (no Transfer service or module means no menu, search or API; a foreign record 404s) and S1-269 (manual transfer record). Tests that will prove it: `tests/server/trf-sale-1.integration.test.ts` (S1-260..262, S1-268) and `tests/server/transfer-ops.integration.test.ts` (S1-262..269). Mutants to trust: M244 capacity, M245 tenant, M246 pick-up flag, M247 transitions, M248 module gate, M253 price chain, M255 credit gate.
 
 ## 9. Spec kanıtı
 
