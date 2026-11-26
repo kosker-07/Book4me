@@ -31,6 +31,10 @@ The pipeline and the reminder-rule screens (#859 steps 2 and 3) can be built tod
 | #424 | `feature/crm1-customer-360@51ba70a2` | yes | CONFLICTING | none |
 | #465 | `feature/crm4a-booking-cases@ce9b48f6` | yes | CONFLICTING | none |
 | #492 | `feature/crm4b-complaint-mail@d84695b1` | yes | CONFLICTING | CI failure 22 Nov (server run) |
+
+#492 is stacked on #465 (`git merge-base --is-ancestor` holds; both carry the same
+`100_crm_cases.sql` blob `a1ef7b59`), so merge #465 first and #492 second. The shared
+migration number is a stack, not a collision.
 | #698 | `test/s1-185-187-case-coverage@6df8d994` | no | MERGEABLE | **HOLD** @6df8d99 — base is #492 (draft), not base branch |
 | #671 | `feature/crm5-surveys@79264b81` | no | MERGEABLE | none |
 | #652 | `test/s1-190-module-gating@3748a5ac` | no | CONFLICTING | **ACCEPTED** @3748a5a |
