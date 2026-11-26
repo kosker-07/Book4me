@@ -229,6 +229,10 @@ onboardingRouter.patch("/api/operator/dmcs/:id/contract", authenticate, roles("s
         WHERE id=$1`,
       [prev.id, contract.startsOn, contract.endsOn, contract.services, contract.currencies,
        contract.extraTerms, contract.paymentTerms]);
+    // The amendment is effective at once: the agency's contracted services follow the signed version,
+    // so a dropped module fails closed on the very next request.
+    await client.query("UPDATE agencies SET contract_services=$2 WHERE id=$1",
+      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);
     const row = (await client.query("SELECT * FROM dmc_contracts WHERE id=$1", [prev.id])).rows[0];
     const after = contractJson(row);
     await syncSignatureGates(client, agencyId); // the signatures are still on this version: gates stay as they were
