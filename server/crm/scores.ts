@@ -133,13 +133,19 @@ export async function scoreSummary(db: Db, kind: SubjectKind, subjectId: string,
   };
 }
 
-/** S1-187 rule: supplier scores never leave the operator, and a DMC only ever sees its own DMC score. */
+/**
+ * S1-187 rule: supplier, DMC and agency scores never leave the operator (403, so the caller learns the subject
+ * is operator-only). A DMC reads the hotel score of a hotel it owns and nothing else (404, so another tenant's
+ * hotel is not even confirmed to exist).
+ */
 async function assertCanRead(db: Db, auth: { role: Role; agencyId: string | null }, kind: SubjectKind, subjectId: string) {
   if (isPlatformWide(auth.role)) return;
   if (kind === "supplier") throw httpError(403, "OPERATOR_ONLY");
+  if (kind === "dmc" || kind === "agency") throw httpError(403, "OPERATOR_ONLY");
   if (!auth.agencyId) throw httpError(403, "OPERATOR_ONLY");
   const tenant = await tenantOf(db, auth.agencyId);
-  if (kind !== "dmc" || subjectId !== tenant) throw httpError(404, "SCORE_NOT_FOUND");
+  const owned = (await db.query("SELECT 1 FROM hotels WHERE id = $1 AND owner_agency_id = $2", [subjectId, tenant])).rows[0];
+  if (!owned) throw httpError(404, "SCORE_NOT_FOUND");
 }
 
 const validSubject = (kind: unknown, id: unknown): kind is SubjectKind =>

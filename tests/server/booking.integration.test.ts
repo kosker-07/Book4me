@@ -13,6 +13,7 @@ process.env.SESSION_SECRET = process.env.SESSION_SECRET || "integration-test-sec
 // These cases change fx_rates with raw SQL, which bypasses the write routes. The 60 s search cache in
 // server/fx.ts would then answer with a rate the case just deleted or replaced, so keep it off here.
 process.env.NODE_ENV = process.env.NODE_ENV || "test";
+process.env.CRM_SURVEY_WORKER = "off";
 if (!DB_URL && process.env.CI) throw new Error("DATABASE_URL is required for integration tests in CI.");
 const skip = DB_URL ? false : "DATABASE_URL not set; integration tests skipped locally";
 
@@ -26,7 +27,7 @@ const RP3 = id("b", 3);   // H1/R1 BB EUR net 80  — cheaper but NOT equivalent
 const RPUSD = id("b", 4); // H1/RU AI USD net 50  — needs an exchange rate
 const RPH2 = id("b", 5);  // H2/R2 AI EUR net 200 — other master agency's hotel
 
-let server: Server, base = "", pool: any, hashPassword: (p: string) => string;
+let server: Server, base = "", pool: any, hashPassword: (p: string) => string, surveys: any;
 const tok: Record<string, string> = {};
 const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 const CHECK_IN = day(30), NIGHT2 = day(31), CHECK_OUT = day(32);
@@ -74,6 +75,7 @@ before(async () => {
   if (skip) return;
   ({ pool } = await import("../../server/db"));
   ({ hashPassword } = await import("../../server/security"));
+  surveys = await import("../../server/crm/surveys");
   const { default: app } = await import("../../server/app");
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -664,4 +666,39 @@ test("J13 pagination filters location before slicing and validates bounds", { sk
   assert.equal(filtered.body.results[0].hotel.name,"Unique J13 Destination");
   const pages=[];for(let p=1;p<=Math.ceil(total/50);p++){const x=await search(tok.a!,{page:p,limit:50});pages.push(...x.body.results)}
   assert.equal(new Set(pages.map(x=>x.quoteId)).size,pages.length,"no duplicate offers between pages");
+});
+
+// CRM5-C1/C2 (S1-188): booking create carries the guest survey consent, and only a consenting booking
+// produces a guest invitation.
+test("CRM5-C1 booking create stores guestSurveyConsent only for an explicit boolean", { skip }, async () => {
+  const q = await winnerQuote(tok.a!);
+  const yes = await book(tok.a!, q.quoteId, randomUUID(), { guestSurveyConsent: true });
+  assert.equal(yes.status, 201, yes.raw);
+  assert.equal((await pool.query("SELECT guest_survey_consent FROM bookings WHERE id=$1", [yes.body.id])).rows[0].guest_survey_consent, true);
+
+  const no = await book(tok.a!, q.quoteId);
+  assert.equal(no.status, 201, no.raw);
+  assert.equal((await pool.query("SELECT guest_survey_consent FROM bookings WHERE id=$1", [no.body.id])).rows[0].guest_survey_consent, false,
+    "no consent field means no guest mail");
+
+  const bad = await book(tok.a!, q.quoteId, randomUUID(), { guestSurveyConsent: "yes" });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.fields.guestSurveyConsent, "BOOLEAN");
+});
+
+test("CRM5-C2 a consenting finished booking gets a guest invitation, a silent one does not", { skip }, async () => {
+  const q = await winnerQuote(tok.a!);
+  const consenting = await book(tok.a!, q.quoteId, randomUUID(), { guestSurveyConsent: true });
+  const silent = await book(tok.a!, q.quoteId);
+  assert.equal(consenting.status, 201, consenting.raw);
+  assert.equal(silent.status, 201, silent.raw);
+
+  for (const id of [consenting.body.id, silent.body.id])
+    await pool.query("UPDATE bookings SET check_in=$2::date-2, check_out=$2::date, status='approved' WHERE id=$1", [id, day(-1)]);
+  await surveys.planSurveyInvitations(pool, new Date());
+
+  const audiences = async (id: string) =>
+    (await pool.query("SELECT audience FROM survey_invitations WHERE booking_id=$1 ORDER BY audience", [id])).rows.map((r: any) => r.audience);
+  assert.deepEqual(await audiences(consenting.body.id), ["buyer", "guest"], "consent from the booking create opens the guest audience");
+  assert.deepEqual(await audiences(silent.body.id), ["buyer"], "without consent the guest is never asked");
 });

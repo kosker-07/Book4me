@@ -1,7 +1,8 @@
 // CRM5 (S1-188, S1.21 §S1.21): the survey job. A stay that has ended is invited once, on check_out + 1,
 // and the guest is invited only when the booking carries guest consent. The invitation link is a single-use
 // token; the buyer answer goes to the buyer agency's users and the mail leaves with the seller DMC's own
-// settings, never platform mail (S1.21 forbids BED4BOOK mail on a DMC's behalf).
+// settings, never platform mail (S1.21 forbids BED4BOOK mail on a DMC's behalf). The wording follows the
+// booking agency's document_language, with en as the fallback.
 // The scoring core and the answer route live in ./scores so the two modules can be read apart.
 import { enqueueMail, tenantOf } from "../mail/outbox";
 import type { Rendered } from "../mail/outbox";
@@ -12,15 +13,24 @@ const day = (d: Date) => d.toISOString().slice(0, 10);
 const link = (token: string) =>
   `${process.env.PUBLIC_BASE_URL ?? "https://app.bed4book.com"}/s/${token}`;
 
-const DEFAULT_MAIL: Record<string, { subject: string; body: string }> = {
+const LANGS = ["en", "tr", "ar", "ru"] as const;
+type Lang = (typeof LANGS)[number];
+const langOf = (v: unknown): Lang => (LANGS as readonly string[]).includes(String(v)) ? String(v) as Lang : "en";
+
+const DEFAULT_MAIL: Record<"buyer" | "guest", { subject: string; body: string }> = {
   buyer: { subject: "How was your stay?", body: "Thank you for booking with us. Tell us how it went: {{link}}" },
   guest: { subject: "How was your stay?", body: "Thank you for staying with us. Tell us how it went: {{link}}" }
 };
 
-async function render(db: Db, audience: string, token: string): Promise<Rendered> {
-  const tpl = (await db.query(
-    "SELECT subject, body FROM survey_templates WHERE audience = $1 AND active", [audience])).rows[0];
-  const t = tpl ?? DEFAULT_MAIL[audience] ?? DEFAULT_MAIL.buyer;
+/** The active template for the audience in `lang`, or the en template, so an unseeded language never blanks a mail. */
+async function templateFor(db: Db, audience: string, lang: Lang): Promise<{ id?: string; subject: string; body: string } | undefined> {
+  const sql = "SELECT id, subject, body FROM survey_templates WHERE audience = $1 AND lang = $2 AND active";
+  return (await db.query(sql, [audience, lang])).rows[0]
+    ?? (lang === "en" ? undefined : (await db.query(sql, [audience, "en"])).rows[0]);
+}
+
+async function render(db: Db, audience: string, lang: Lang, token: string): Promise<Rendered> {
+  const t = await templateFor(db, audience, lang) ?? DEFAULT_MAIL[audience === "guest" ? "guest" : "buyer"];
   const body = String(t.body).replace(/\{\{link\}\}/g, link(token));
   return { subject: String(t.subject), html: `<p>${body}</p>`, text: body };
 }
@@ -40,17 +50,17 @@ async function buyerRecipient(db: Db, agencyId: string): Promise<string | null> 
 export async function planSurveyInvitations(db: Db, now: Date = new Date()): Promise<{ planned: number; skipped: number }> {
   const today = day(now);
   const bookings = (await db.query(
-    `SELECT id, agency_id, guest_survey_consent, guest_email, (check_out + 1)::text AS send_on
-       FROM bookings
-      WHERE status = 'approved' AND check_out + 1 <= $1::date
-      ORDER BY check_out, id`, [today])).rows;
+    `SELECT b.id, b.agency_id, b.guest_survey_consent, b.guest_email, (b.check_out + 1)::text AS send_on, a.document_language
+       FROM bookings b JOIN agencies a ON a.id = b.agency_id
+      WHERE b.status = 'approved' AND b.check_out + 1 <= $1::date
+      ORDER BY b.check_out, b.id`, [today])).rows;
   let planned = 0, skipped = 0;
   for (const b of bookings) {
     const audiences = b.guest_survey_consent ? ["buyer", "guest"] : ["buyer"];
+    const lang = langOf(b.document_language);
     for (const audience of audiences) {
       const recipient = audience === "buyer" ? await buyerRecipient(db, b.agency_id) : b.guest_email ?? null;
-      const templateId = (await db.query(
-        "SELECT id FROM survey_templates WHERE audience = $1 AND active", [audience])).rows[0]?.id ?? null;
+      const templateId = (await templateFor(db, audience, lang))?.id ?? null;
       const inserted = (await db.query(
         `INSERT INTO survey_invitations(booking_id, audience, template_id, recipient_email, send_on)
          VALUES ($1,$2,$3,$4,$5::date)
@@ -84,14 +94,16 @@ export function startSurveyWorker(db: Db, intervalMs = 15 * 60_000) {
 /**
  * Mails every scheduled invitation whose day has come, once. The outbox idempotency key carries the
  * invitation id, so a retry cannot create a second row. A seller DMC without verified settings is a
- * recorded skip, not a platform send.
+ * recorded skip, not a platform send: the invitation stays scheduled with the reason and is retried until
+ * send_on + 14 days, then it is failed.
  */
 export async function sendDueInvitations(db: Db, now: Date = new Date()): Promise<{ sent: number; skipped: number }> {
   const due = (await db.query(
-    `SELECT i.id, i.audience, i.recipient_email, i.token, h.owner_agency_id
+    `SELECT i.id, i.audience, i.recipient_email, i.token, i.send_on, h.owner_agency_id, a.document_language
        FROM survey_invitations i
        JOIN bookings b ON b.id = i.booking_id
        JOIN hotels h ON h.id = b.hotel_id
+       JOIN agencies a ON a.id = b.agency_id
       WHERE i.state = 'scheduled' AND i.send_on <= $1::date
       ORDER BY i.send_on, i.id`, [day(now)])).rows;
   let sent = 0, skipped = 0;
@@ -101,7 +113,11 @@ export async function sendDueInvitations(db: Db, now: Date = new Date()): Promis
       "SELECT 1 FROM tenant_mail_settings WHERE tenant_id = $1 AND active AND verified_domain IS NOT NULL",
       [tenantId])).rows[0];
     if (!configured) {
-      await db.query("UPDATE survey_invitations SET state='failed', skip_reason='NO_SELLER_MAIL_SETTINGS' WHERE id=$1", [inv.id]);
+      await db.query(
+        `UPDATE survey_invitations
+            SET state = CASE WHEN $2::date > send_on + 14 THEN 'failed' ELSE 'scheduled' END,
+                skip_reason = 'NO_SELLER_MAIL_SETTINGS'
+          WHERE id = $1`, [inv.id, day(now)]);
       skipped++; continue;
     }
     if (!inv.recipient_email) {
@@ -110,14 +126,14 @@ export async function sendDueInvitations(db: Db, now: Date = new Date()): Promis
     }
     const queued = await enqueueMail(db as any, {
       tenantId, kind: "crm_survey_invitation", to: inv.recipient_email,
-      mail: await render(db, inv.audience, inv.token),
+      mail: await render(db, inv.audience, langOf(inv.document_language), inv.token),
       idempotencyKey: `crm-survey:${inv.id}`
     });
     if (queued.status !== "queued") {
       await db.query("UPDATE survey_invitations SET state='failed', skip_reason='MAIL_NOT_CONFIGURED' WHERE id=$1", [inv.id]);
       skipped++; continue;
     }
-    await db.query("UPDATE survey_invitations SET state='sent', sent_at=$2 WHERE id=$1", [inv.id, now]);
+    await db.query("UPDATE survey_invitations SET state='sent', sent_at=$2, skip_reason=NULL WHERE id=$1", [inv.id, now]);
     sent++;
   }
   return { sent, skipped };

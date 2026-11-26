@@ -11,15 +11,17 @@
 -- The guest has to agree to be asked at all. Default false: no consent column value means no guest mail.
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS guest_survey_consent boolean NOT NULL DEFAULT false;
 
--- One active template per audience. Body/subject are data so the wording can change without a deploy.
+-- One active template per audience per language. Body/subject are data so the wording can change without a
+-- deploy. The language is the buyer agency's agencies.document_language; 'en' is the fallback.
 CREATE TABLE IF NOT EXISTS survey_templates (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   audience text NOT NULL CHECK (audience IN ('buyer','guest')),
+  lang text NOT NULL DEFAULT 'en' CHECK (lang IN ('tr','en','ar','ru')),
   subject text NOT NULL,
   body text NOT NULL,
   active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (audience)
+  UNIQUE (audience, lang)
 );
 
 -- One invitation per (booking, audience). The UNIQUE key is what makes the planner idempotent even

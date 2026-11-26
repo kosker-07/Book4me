@@ -303,7 +303,7 @@ test("S1-188-10 persistent low scores raise one persistent_low alert per subject
 });
 
 // S1-187 / S1-188-11 — who may read a score.
-test("S1-188-11 supplier scores are operator-only, a DMC sees its own DMC score and never another DMC's", { skip }, async () => {
+test("S1-188-11 supplier, DMC and agency scores are operator-only; a DMC reads only a hotel score it owns", { skip }, async () => {
   const w = await world();
   const supplied = await stay({ buyer: w.subA, ...(await hotel(w.dmcB)), checkOutOffset: -1 });
   await supplierRow(supplied, 'ATLAS');
@@ -318,9 +318,12 @@ test("S1-188-11 supplier scores are operator-only, a DMC sees its own DMC score 
   assert.equal((await request("GET", "/api/crm/scores?subjectKind=supplier&subjectId=ATLAS", w.admin.token)).status, 200);
   assert.equal((await request("GET", "/api/crm/scores?subjectKind=supplier&subjectId=ATLAS", w.aAdmin.token)).status, 403,
     "a DMC may not read a supplier score");
-  assert.equal((await request("GET", `/api/crm/scores?subjectKind=dmc&subjectId=${w.dmcA}`, w.aAdmin.token)).status, 200);
-  assert.equal((await request("GET", `/api/crm/scores?subjectKind=dmc&subjectId=${w.dmcB}`, w.aAdmin.token)).status, 404,
-    "another DMC's score does not exist for this caller");
+  assert.equal((await request("GET", `/api/crm/scores?subjectKind=dmc&subjectId=${w.dmcA}`, w.aAdmin.token)).status, 403,
+    "not even its own DMC score");
+  assert.equal((await request("GET", `/api/crm/scores?subjectKind=dmc&subjectId=${w.dmcB}`, w.aAdmin.token)).status, 403,
+    "another DMC's score is operator-only too, not a 404");
+  assert.equal((await request("GET", `/api/crm/scores?subjectKind=agency&subjectId=${w.subA}`, w.aAdmin.token)).status, 403,
+    "an agency score is operator-only");
   assert.equal((await request("GET", "/api/crm/scores", w.aAdmin.token)).status, 403, "the cross-tenant list is operator-only");
   assert.equal((await request("GET", "/api/crm/scores", w.aAgent.token)).status, 403, "a sub-agency has no CRM access");
 });
@@ -345,7 +348,7 @@ test("S1-188-03 buyer mail leaves once per invitation with the DMC tenant and an
   assert.equal((await invitations(b)).rows[0].state, "sent");
 });
 
-test("S1-188-04 a seller DMC without verified mail settings gets no mail and platform mail is never used", { skip }, async () => {
+test("S1-188-04 a seller DMC without verified mail settings gets no mail, stays scheduled with the reason, and platform mail is never used", { skip }, async () => {
   const w = await world();
   const prod = await hotel(w.dmcA);
   const b = await stay({ buyer: w.subA, ...prod, checkOutOffset: -1 });
@@ -354,7 +357,8 @@ test("S1-188-04 a seller DMC without verified mail settings gets no mail and pla
   assert.deepEqual(await surveys.sendDueInvitations(pool, dayDate(0)), { sent: 0, skipped: 1 });
   const row = (await invitations(b)).rows[0];
   assert.deepEqual({ audience: row.audience, state: row.state, send_on: String(row.send_on).slice(0, 10), skip_reason: row.skip_reason },
-    { audience: "buyer", state: "failed", send_on: day(0), skip_reason: "NO_SELLER_MAIL_SETTINGS" });
+    { audience: "buyer", state: "scheduled", send_on: day(0), skip_reason: "NO_SELLER_MAIL_SETTINGS" },
+    "the skip is recorded and the invitation waits for the retry window");
   assert.equal(await count("SELECT count(*) n FROM email_outbox"), 0, "no silent fallback to platform mail");
 });
 
@@ -394,4 +398,131 @@ test("S1-188-12 a worker sweep plans and mails a finished stay in one pass", { s
   const rows = (await invitations(b)).rows;
   assert.deepEqual(rows.map((r: any) => [r.audience, r.state]), [["buyer", "sent"]]);
   assert.deepEqual(await surveys.runSurveySweep(pool, dayDate(0)), { planned: 0, sent: 0 }, "a second tick changes nothing");
+});
+
+// S1-187 (CRM5-V1..V4) — the visibility rule after the 26 Nov review: supplier, DMC and agency scores are
+// operator-only (403), and a DMC reads the hotel score of a hotel it owns and nothing else (404 otherwise).
+test("CRM5-V1 a DMC asking for a supplier score gets 403 OPERATOR_ONLY, the operator gets 200", { skip }, async () => {
+  const w = await world();
+  const supplied = await stay({ buyer: w.subA, ...(await hotel(w.dmcB)), checkOutOffset: -1 });
+  await supplierRow(supplied, "ATLAS");
+  assert.equal((await answer(supplied, 5)).status, 201);
+
+  const dmc = await request("GET", "/api/crm/scores?subjectKind=supplier&subjectId=ATLAS", w.aAdmin.token);
+  assert.equal(dmc.status, 403);
+  assert.equal(dmc.body.error, "OPERATOR_ONLY", "refused as operator-only, not hidden behind a 404");
+
+  const op = await request("GET", "/api/crm/scores?subjectKind=supplier&subjectId=ATLAS", w.admin.token);
+  assert.equal(op.status, 200, JSON.stringify(op.body));
+});
+
+test("CRM5-V2 a DMC reads the hotel score of a hotel it owns and gets 404 for any other hotel", { skip }, async () => {
+  const w = await world();
+  const owned = await hotel(w.dmcA), foreign = await hotel(w.dmcB);
+  const own = await stay({ buyer: w.subA, ...owned, checkOutOffset: -1 });
+  const other = await stay({ buyer: w.subA, ...foreign, checkOutOffset: -1 });
+  assert.equal((await answer(own, 4)).status, 201);
+  assert.equal((await answer(other, 4)).status, 201);
+
+  const mine = await request("GET", `/api/crm/scores?subjectKind=hotel&subjectId=${owned.hotel}`, w.aAdmin.token);
+  assert.equal(mine.status, 200, JSON.stringify(mine.body));
+  assert.deepEqual({ responses: mine.body.responses, average: Number(mine.body.average) }, { responses: 1, average: 4 });
+
+  const theirs = await request("GET", `/api/crm/scores?subjectKind=hotel&subjectId=${foreign.hotel}`, w.aAdmin.token);
+  assert.equal(theirs.status, 404);
+  assert.equal(theirs.body.error, "SCORE_NOT_FOUND", "another DMC's hotel does not exist for this caller");
+
+  const op = await request("GET", `/api/crm/scores?subjectKind=hotel&subjectId=${foreign.hotel}`, w.admin.token);
+  assert.equal(op.status, 200, "the operator reads every hotel score");
+});
+
+test("CRM5-V3 DMC and agency scores are operator-only, including a DMC's own score", { skip }, async () => {
+  const w = await world();
+  assert.equal((await answer(await stay({ buyer: w.subA, ...(await hotel(w.dmcA)), checkOutOffset: -1 }), 4)).status, 201);
+  assert.equal((await answer(await stay({ buyer: w.subA, ...(await hotel(w.dmcB)), checkOutOffset: -1 }), 4)).status, 201);
+
+  for (const [kind, id] of [["dmc", w.dmcA], ["dmc", w.dmcB], ["agency", w.subA]] as const) {
+    const r = await request("GET", `/api/crm/scores?subjectKind=${kind}&subjectId=${id}`, w.aAdmin.token);
+    assert.equal(r.status, 403, `${kind} ${id} must be operator-only for a DMC`);
+    assert.equal(r.body.error, "OPERATOR_ONLY");
+    assert.equal((await request("GET", `/api/crm/scores?subjectKind=${kind}&subjectId=${id}`, w.admin.token)).status, 200,
+      `the operator reads ${kind} ${id}`);
+  }
+});
+
+test("CRM5-V4 a sub-agency still has no score access at all", { skip }, async () => {
+  const w = await world();
+  const prod = await hotel(w.dmcA);
+  assert.equal((await answer(await stay({ buyer: w.subA, ...prod, checkOutOffset: -1 }), 5)).status, 201);
+  const r = await request("GET", `/api/crm/scores?subjectKind=hotel&subjectId=${prod.hotel}`, w.aAgent.token);
+  assert.equal(r.status, 403);
+});
+
+// S1-188 survey language (CRM5-L1/L2): the invitation mail follows the buyer agency's document_language
+// (the booking's agency for the guest), and an unknown or unseeded language falls back to the en template.
+test("CRM5-L1 a tr buyer agency gets the tr template for buyer and guest", { skip }, async () => {
+  const w = await world();
+  await mailSettings(w.dmcA, "dmca.test");
+  await pool.query("UPDATE agencies SET document_language='tr' WHERE id=$1", [w.subA]);
+  await pool.query(`INSERT INTO survey_templates(audience,lang,subject,body) VALUES
+    ('buyer','tr','Konaklamanız nasıldı?','Deneyiminizi anlatın: {{link}}'),
+    ('buyer','en','How was your stay? (en)','Tell us: {{link}}'),
+    ('guest','en','How was your stay? (en)','Tell us: {{link}}')`);
+
+  const b = await stay({ buyer: w.subA, ...(await hotel(w.dmcA)), checkOutOffset: -1, guestConsent: true });
+  await surveys.planSurveyInvitations(pool, dayDate(0));
+  assert.deepEqual(await surveys.sendDueInvitations(pool, dayDate(0)), { sent: 2, skipped: 0 });
+
+  const mail = (await pool.query("SELECT to_address,subject,text_body FROM email_outbox ORDER BY to_address")).rows;
+  const buyer = mail.find((m: any) => !m.to_address.startsWith("guest@"));
+  const guest = mail.find((m: any) => m.to_address.startsWith("guest@"));
+  assert.equal(buyer.subject, "Konaklamanız nasıldı?", "the buyer mail uses the tr template");
+  assert.match(buyer.text_body, /Deneyiminizi anlatın: https:\/\/.+\/s\/[0-9a-f-]{36}/, "the link is rendered");
+  assert.equal(guest.subject, "How was your stay? (en)", "a language without its own guest template falls back to en");
+});
+
+test("CRM5-L2 an unseeded language falls back to the en template, never to a missing body", { skip }, async () => {
+  const w = await world();
+  await mailSettings(w.dmcA, "dmca.test");
+  await pool.query("UPDATE agencies SET document_language='ar' WHERE id=$1", [w.subA]);
+  await pool.query(`INSERT INTO survey_templates(audience,lang,subject,body) VALUES
+    ('buyer','en','How was your stay? (en)','Tell us: {{link}}')`);
+
+  const b = await stay({ buyer: w.subA, ...(await hotel(w.dmcA)), checkOutOffset: -1 });
+  await surveys.planSurveyInvitations(pool, dayDate(0));
+  assert.deepEqual(await surveys.sendDueInvitations(pool, dayDate(0)), { sent: 1, skipped: 0 });
+  const mail = (await pool.query("SELECT subject,text_body FROM email_outbox")).rows[0];
+  assert.equal(mail.subject, "How was your stay? (en)");
+  assert.match(mail.text_body, /Tell us: /);
+});
+
+// S1-188 mail retry (CRM5-R1): a seller DMC without verified settings is not terminal. The invitation stays
+// scheduled with the reason and is retried until send_on + 14 days, then it is failed.
+test("CRM5-R1 NO_SELLER_MAIL_SETTINGS keeps the invitation scheduled with a reason and fails it after send_on + 14 days", { skip }, async () => {
+  const w = await world();
+  const prod = await hotel(w.dmcA);
+  const early = await stay({ buyer: w.subA, ...prod, checkOutOffset: -1 });
+  await surveys.planSurveyInvitations(pool, dayDate(0));
+
+  assert.deepEqual(await surveys.sendDueInvitations(pool, dayDate(0)), { sent: 0, skipped: 1 }, "the first pass records the skip");
+  const skipped = (await invitations(early)).rows[0];
+  assert.deepEqual({ state: skipped.state, skip_reason: skipped.skip_reason },
+    { state: "scheduled", skip_reason: "NO_SELLER_MAIL_SETTINGS" }, "still scheduled, with the reason kept");
+
+  assert.deepEqual(await surveys.sendDueInvitations(pool, dayDate(13)), { sent: 0, skipped: 1 }, "retried on day 13");
+  assert.deepEqual(await surveys.sendDueInvitations(pool, dayDate(14)), { sent: 0, skipped: 1 }, "still retried on send_on + 14");
+  assert.equal((await invitations(early)).rows[0].state, "scheduled");
+
+  await mailSettings(w.dmcA, "dmca.test");
+  assert.deepEqual(await surveys.sendDueInvitations(pool, dayDate(14)), { sent: 1, skipped: 0 }, "settings added before the deadline let it send");
+  const sent = (await invitations(early)).rows[0];
+  assert.deepEqual({ state: sent.state, skip: sent.skip_reason }, { state: "sent", skip: null }, "a successful retry clears the reason");
+
+  await pool.query("DELETE FROM tenant_mail_settings WHERE tenant_id=$1", [w.dmcA]);
+  const late = await stay({ buyer: w.subA, ...prod, checkOutOffset: -1 });
+  await surveys.planSurveyInvitations(pool, dayDate(0));
+  assert.deepEqual(await surveys.sendDueInvitations(pool, dayDate(15)), { sent: 0, skipped: 1 }, "past the window");
+  const dead = (await invitations(late)).rows[0];
+  assert.deepEqual({ state: dead.state, skip_reason: dead.skip_reason },
+    { state: "failed", skip_reason: "NO_SELLER_MAIL_SETTINGS" }, "send_on + 15 is outside the retry window");
 });
