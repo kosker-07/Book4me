@@ -216,6 +216,8 @@ jobs:
           wait "$SERVER_PID" 2>/dev/null || true
           SERVER_PID=""
       - run: npm run test:server
+      - name: Performance smoke unit tests
+        run: npx tsx --test tests/ci/perf-smoke.test.ts
       - name: Basic performance smoke test (search p95 must stay under 500 ms)
         run: |
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
