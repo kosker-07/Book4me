@@ -11,7 +11,7 @@ import { chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, nor
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateFlexDays, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
-import { CandidateRow, cheapestTotal, matchesLocation, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, flexDateOptions, offersFromRows, RoomOcc, roomNets, stayRestriction, todayUtc } from "./search-flex";
+import { CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, flexDateOptions, locationWinners, offersFromRows, RoomOcc, roomNets, stayRestriction, todayUtc } from "./search-flex";
 import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
@@ -439,16 +439,14 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     if (typeof locationRaw !== "string" || locationRaw.length > 100)
       return res.status(400).json({ error: "INVALID_LOCATION" });
     const locationQuery = locationRaw.trim().toLocaleLowerCase("tr");
-    const filteredWinners = locationQuery
-      ? winners.filter(w => matchesLocation(byRatePlan.get(w.ratePlanId)!, locationQuery))
-      : winners;
+    const filteredWinners = locationWinners(winners, byRatePlan, locationQuery);
     const pageRaw = req.body?.page ?? 1;
     const limitRaw = req.body?.limit ?? 50;
     if (!Number.isInteger(pageRaw) || pageRaw < 1 || !Number.isInteger(limitRaw) || limitRaw < 1 || limitRaw > 100)
       return res.status(400).json({ error: "INVALID_PAGINATION" });
     const page = pageRaw as number, limit = limitRaw as number;
     const start = (page - 1) * limit;
-    // S1.2b (SRCH-3.2-flex): the requested dates keep this response; flexDays adds the -N..+N window around them.
+    // Search spec §3.2 (SRCH-3.2-flex): the requested dates keep this response; flexDays adds the -N..+N window.
     let dateOptions: DateOption[] | undefined;
     if (flexDays > 0) {
       const flexStart = performance.now();

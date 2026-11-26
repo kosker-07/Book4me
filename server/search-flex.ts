@@ -1,4 +1,4 @@
-// S1.2b / SRCH-3.2-flex: optional flexDays window on POST /api/agency/searches.
+// Search spec §3.2 / SRCH-3.2-flex: optional flexDays window on POST /api/agency/searches.
 // The requested dates price exactly as before; every shift -N..+N with the same number of nights goes through
 // this same row -> offer chain, so eligibility, min/release/max stay and markup cannot drift between dates.
 import { priceForOccupancy, OccupancyPrices } from "./occupancy-pricing";
@@ -48,6 +48,13 @@ export function roomNets(occ: OccupancyPrices | null | undefined, rooms: RoomOcc
 /** Location filter of the search body, shared by the requested dates and every shift. */
 export function matchesLocation(row: { hotel_name: string; location: string }, query: string) {
   return !query || (row.hotel_name + " " + row.location).toLocaleLowerCase("tr").includes(query);
+}
+
+/** Winners -> the winners whose hotel matches the location. Winners are chosen over all rows first and the
+ *  filter applies afterwards, so a flexed date hides exactly what the requested dates hide. */
+export function locationWinners(winners: PricedOffer[], byRatePlan: Map<string, CandidateRow>, query: string | undefined): PricedOffer[] {
+  const q = (query ?? "").trim();
+  return q ? winners.filter(w => matchesLocation(byRatePlan.get(w.ratePlanId)!, q)) : winners;
 }
 
 export function fitsOccupancy(row: { max_adults: number; max_children: number }, occupancies: RoomOcc[]) {
@@ -139,9 +146,8 @@ export async function flexDateOptions(input: FlexInput): Promise<DateOption[]> {
     const checkOut = addDays(checkIn, nights);
     if (checkIn === input.requested.checkIn) return input.requested;   // the requested dates are never re-priced
     const { rows, rulesFor } = await input.loadShift(checkIn, checkOut);
-    const kept = input.locationQuery ? rows.filter(r => matchesLocation(r, input.locationQuery!)) : rows;
-    const { offers } = offersFromRows(kept, { ...input.pricing, stay: { ...input.pricing.stay, checkIn, checkOut }, rulesFor });
-    const winners = chooseWinners(offers);
+    const { offers } = offersFromRows(rows, { ...input.pricing, stay: { ...input.pricing.stay, checkIn, checkOut }, rulesFor });
+    const winners = locationWinners(chooseWinners(offers), new Map(rows.map(r => [r.rate_plan_id, r])), input.locationQuery);
     return { checkIn, checkOut, nights, offerCount: winners.length, ...cheapestTotal(winners, rows) };
   }));
 }

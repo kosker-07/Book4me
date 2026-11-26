@@ -1,4 +1,4 @@
-// SRCH-3.2-flex a..d: optional flexDays window on POST /api/agency/searches (S1.2b, M292).
+// SRCH-3.2-flex a..e: optional flexDays window on POST /api/agency/searches (search spec §3.2, M292).
 // The requested dates keep their normal response; with flexDays > 0 the body gains dateOptions for every
 // shift -N..+N with the same number of nights, priced with the same eligibility, stay restrictions and markup.
 import { VALID_TERMS } from "./fixtures/rate-plan-terms";
@@ -72,7 +72,7 @@ async function world(from = "2031-06-01", nights = 20) {
     await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment,min_stay,release_days) VALUES ($1,$2,10,5,1,0)", [planB, date]);
   await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value) VALUES ($1,$2,$3,'percent',0)", [subB, hotelB, planB]);
 
-  return { t, plan, planB };
+  return { t, plan, planB, dmc, sub };
 }
 
 const stayBody = (checkIn: string, checkOut: string, extra: Record<string, unknown> = {}) => ({
@@ -113,6 +113,33 @@ test("SRCH-3.2-flex-a flexDays 2 returns 5 date options and each cheapest total 
   assert.deepEqual(filtered.results, []);
   for (const option of filtered.dateOptions)
     assert.deepEqual({ offerCount: option.offerCount, minTotal: option.minTotal }, { offerCount: 0, minTotal: null }, option.checkIn);
+});
+
+test("SRCH-3.2-flex-e flex dates answer the location filter the same way as the requested dates", { skip }, async () => {
+  const w = await world();
+  // Same hotel name and city, two areas: one equivalence key, so the cheaper area wins and the other one is
+  // hidden by the location filter. The flex window must hide it too instead of filtering rows before pricing.
+  for (const [area, price] of [["Antalya Belek", 100], ["Antalya Lara", 50]] as const) {
+    const hotel = randomUUID(), room = randomUUID(), plan = randomUUID();
+    await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'GULF HOTEL',$3,'active')", [hotel, w.dmc, area]);
+    await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES ($1,$2,'GULF ROOM',3,2)", [room, hotel]);
+    await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES ($1,$2,'BB','EUR',$3::jsonb,$4::jsonb)",
+      [plan, room, JSON.stringify(VALID_TERMS.cancellationPolicy), JSON.stringify(VALID_TERMS.paymentTerms)]);
+    for (const date of Array.from({ length: 20 }, (_, i) => addDays("2031-06-01", i)))
+      await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment,min_stay,release_days) VALUES ($1,$2,$3,5,1,0)", [plan, date, price]);
+    await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value) VALUES ($1,$2,$3,'percent',0)", [w.sub, hotel, plan]);
+  }
+  const checkIn = "2031-06-10", checkOut = "2031-06-12";
+
+  const belek = await searchOk(w.t.sub!, stayBody(checkIn, checkOut, { location: "Belek", flexDays: 1 }));
+  assert.deepEqual(belek.results, [], "the area winner is the cheaper Lara hotel, so Belek hides it");
+  for (const option of belek.dateOptions)
+    assert.deepEqual({ offerCount: option.offerCount, minTotal: option.minTotal }, { offerCount: 0, minTotal: null }, option.checkIn);
+
+  const lara = await searchOk(w.t.sub!, stayBody(checkIn, checkOut, { location: "Lara", flexDays: 1 }));
+  assert.deepEqual(lara.results.map((o: any) => o.total), ["100.00"]);
+  for (const option of lara.dateOptions)
+    assert.deepEqual({ offerCount: option.offerCount, minTotal: Number(option.minTotal) }, { offerCount: 1, minTotal: 100 }, option.checkIn);
 });
 
 test("SRCH-3.2-flex-b shifts that start in the past are left out", { skip }, async () => {
