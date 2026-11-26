@@ -110,8 +110,11 @@ Test: `tests/server/booking.integration.test.ts:144` ve çoklu oda/oversell sena
 
 ## S88 — SPO / erken rezervasyon
 
-**Adımlar:** OP `POST /api/admin/special-offers` ile `%15`, `min_nights: 3`, satış ve konaklama aralığı verir;
-SA aynı otelde 3 gecelik arama yapar; fiyat SPO'suz fiyatla karşılaştırılır.
+**Adımlar:** OP `POST /api/admin/hotels/:hotelId/special-offers` ile
+`{type:"long_stay", pct:15, minNights:3, stayFrom, stayTo, saleFrom, saleTo, active:true, roomIds:[…]}`
+gönderir (`server/admin-routes.ts:390`; gövde anahtarları camelCase, bilinmeyen anahtar `400
+INVALID_SPECIAL_OFFER`, `:341-346`; `type` kümesi `:327`). SA aynı otelde 3 gecelik arama yapar;
+fiyat SPO'suz fiyatla karşılaştırılır.
 **Beklenen:** uygun aramada fiyat SPO kadar düşer; aralık dışı aramada etki yok.
 **Bugün:** PARTIAL — **pilot için en önemli eksik**. Tablo ve CRUD var
 (`server/admin-routes.ts:334-435`, `085_special_offers.sql:32`, test `special-offers.integration.test.ts`),
