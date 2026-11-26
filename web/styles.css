@@ -460,6 +460,34 @@ body.department-session .b4b-nav-link{display:none}
 .ai-chat-floating header { flex-wrap: wrap; }
 .ai-chat-floating .card { background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 
+.ai-chat-drawer.ai-chat-floating[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ai-chat-floating > header { flex: none; }
+.ai-chat-floating > form.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+}
+.ai-chat-floating > form.card > :not(.ai-chat-answer) { flex: none; }
+.ai-chat-floating > form.card > button[type=submit] { align-self: flex-start; }
+.ai-chat-floating .ai-chat-answer {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ai-chat-drawer .ai-chat-answer {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .compact-room-details .room-row{flex-wrap:wrap}
 .compact-room-details .room-row label{min-width:0}
 .hotel-search-toolbar .compact-room-details .room-row input{width:5rem}
@@ -504,3 +532,125 @@ body.department-session .b4b-nav-link{display:none}
 .product-tabs [role="tab"]{border-color:var(--glass-line);background:var(--glass-bg),var(--glass);color:var(--body-text)}
 .product-tabs [role="tab"][aria-selected="true"]{border-color:#ed101d;background:#ed101d;color:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card,.ghost,.icon-btn,.lang-btn,.theme-picker select,.product-tabs [role="tab"],.v2-glass,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.notice,.toast{background:var(--card)}}
+
+/* UI-R1 (#709) hotel search screen: design tokens + compact layout. Plain CSS, no new dependency.
+   Token names follow PR #597 (space/radius/text scale). Red stays reserved for the primary action and the price. */
+:root{
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-7:32px;--space-8:48px;
+  --radius-1:4px;--radius-2:8px;--radius-3:10px;--radius-4:12px;--radius-5:14px;--radius-6:16px;--radius-7:18px;--radius-8:20px;--radius-9:22px;
+  --text-1:clamp(27px,4vw,39px);--text-2:21px;--text-3:18px;--text-4:14px;--text-5:13px;--text-6:12px;
+  --hs-control-h:44px;
+}
+/* search card: heading stays for screen readers (the product tabs already name the panel) */
+#product-hotels>.card:first-child{padding:var(--space-4);margin-bottom:var(--space-3)}
+#product-hotels>.card:first-child>h2{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#product-hotels .hotel-search-toolbar{align-items:end;gap:var(--space-3)}
+#product-hotels .hotel-search-toolbar>.fields{align-items:end;gap:var(--space-3);grid-template-columns:minmax(0,1.1fr) minmax(200px,1.3fr) minmax(0,.9fr)}
+#product-hotels .hotel-search-toolbar label{display:flex;flex-direction:column;margin:0;gap:var(--space-1);min-width:0;font-size:var(--text-6);color:var(--muted)}
+#product-hotels .hotel-search-toolbar .b4b-date-anchor{min-width:0}
+#product-hotels .hotel-search-toolbar label>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#product-hotels .hotel-search-toolbar>.fields input{min-height:var(--hs-control-h);padding:0 var(--space-3);border-radius:var(--radius-3);font-size:var(--text-4)}
+#product-hotels .hotel-search-toolbar input[data-testid="search-dates"]{unicode-bidi:plaintext;text-align:start}
+#product-hotels .hotel-search-toolbar>details{padding:0;border-radius:var(--radius-3)}
+#product-hotels .hotel-search-toolbar>details>summary{display:flex;align-items:center;min-height:var(--hs-control-h);padding:0 var(--space-3);font-size:var(--text-5);white-space:nowrap}
+#product-hotels .hotel-search-toolbar>details[open]>:not(summary){padding-inline:var(--space-3);padding-bottom:var(--space-3)}
+#product-hotels .hotel-search-toolbar>button[type="submit"]{min-height:var(--hs-control-h);padding:0 var(--space-6);font-size:var(--text-4)}
+@media(max-width:1100px){#product-hotels .hotel-search-toolbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}#product-hotels .hotel-search-toolbar>.fields{grid-column:1/-1}}
+@media(max-width:650px){#product-hotels .hotel-search-toolbar{grid-template-columns:1fr 1fr}#product-hotels .hotel-search-toolbar>button[type="submit"]{grid-column:1/-1;width:100%}#product-hotels .hotel-search-toolbar>.fields{grid-template-columns:1fr}}
+/* filters: one slim row with the result count instead of a second card */
+#searchResults .filters-bar{display:flex;flex-wrap:wrap;align-items:end;gap:var(--space-3);margin:var(--space-3) 0;padding:var(--space-3) var(--space-4)}
+#searchResults .filters-bar .count{margin-inline-end:auto;align-self:center;font-size:var(--text-4);font-weight:700;color:var(--body-text)}
+#searchResults .filters-bar label{flex:0 1 170px;min-width:120px;margin:0;gap:var(--space-1);font-size:var(--text-6);color:var(--muted)}
+#searchResults .filters-bar label>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#searchResults .filters-bar input,#searchResults .filters-bar select{min-height:36px;padding:0 var(--space-3);border-radius:var(--radius-3);font-size:var(--text-5)}
+@media(max-width:650px){#searchResults .filters-bar input,#searchResults .filters-bar select{min-height:44px}#searchResults .filters-bar .count{flex:1 0 100%}#searchResults .filters-bar label{flex:1 1 calc(50% - var(--space-3))}}
+/* result card: name, stars, place, room, chips, one meta line on the left; price and actions on the right */
+#searchResults .offer{grid-template-columns:minmax(0,1fr) auto;gap:var(--space-4);align-items:start;padding:var(--space-4);margin-bottom:var(--space-3)}
+#searchResults .offer-main{display:grid;gap:var(--space-1);min-width:0}
+#searchResults .offer-main p{margin:0}
+#searchResults .offer-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-2)}
+#searchResults .offer-head h2{margin:0;font-size:var(--text-3);line-height:1.25}
+#searchResults .offer-stars{font-size:var(--text-4);letter-spacing:1px;color:var(--body-text)}
+#searchResults .offer-loc{font-size:var(--text-4);color:var(--muted)}
+#searchResults .offer-room{font-size:var(--text-4);color:var(--body-text)}
+#searchResults .offer-chips{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:var(--space-1) 0}
+#searchResults .tag{max-width:100%;overflow-wrap:anywhere;padding:2px var(--space-3);border:1px solid var(--line);border-radius:var(--radius-4);background:rgba(127,127,127,.12);color:var(--body-text);font-size:var(--text-6)}
+#searchResults .offer-meta{font-size:var(--text-5);color:var(--muted)}
+#searchResults .offer-meta bdi{white-space:nowrap}
+#searchResults .offer-pay{font-size:var(--text-6);color:var(--muted)}
+#searchResults .offer-side{display:grid;gap:var(--space-2);justify-items:end;align-content:start;text-align:end}
+#searchResults .offer-side p{margin:0}
+#searchResults .offer-side .price{font-size:var(--text-2);line-height:1.1}
+#searchResults .offer-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-2)}
+#searchResults .offer-actions button{min-height:40px;padding:0 var(--space-4)}
+@media(max-width:650px){
+  #searchResults .offer{grid-template-columns:1fr}
+  #searchResults .offer-side{justify-items:start;text-align:start}
+  #searchResults .offer-actions{width:100%;justify-content:stretch}
+  #searchResults .offer-actions button{flex:1 1 0;min-height:44px}
+}
+
+/* UI-R1b (#709): liquid glass, owner direction 25 Nov. Tokens with dark (default) and light values.
+   --glass-blur / --glass-shadow already exist for every .card; they are overridden only inside the search screen
+   (#view.hs-stage) so other screens do not change. Moving the block to :root is a one-line change for the tech lead. */
+:root{
+  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.18),rgba(255,255,255,.04) 55%),rgba(24,9,12,.62);
+  --glass-edge:rgba(255,255,255,.30);
+  --glass-solid:#1f0b10;
+  --stage-bg:radial-gradient(70% 45% at 88% 92%,rgba(227,6,19,.30),transparent 70%),linear-gradient(135deg,#2b2a30 0%,#40292f 40%,#6b141c 78%,#85101a 100%);
+}
+html[data-theme="light"]{
+  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.80),rgba(255,255,255,.46) 62%),rgba(255,255,255,.22);
+  --glass-edge:rgba(255,255,255,.92);
+  --glass-solid:#f7eef0;
+  --stage-bg:radial-gradient(70% 45% at 88% 92%,rgba(227,6,19,.22),transparent 70%),linear-gradient(135deg,#eceef2 0%,#efe3e6 45%,#f3cfd3 100%);
+}
+@media(prefers-color-scheme:light){html:not([data-theme]),html[data-theme="auto"]{
+  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.80),rgba(255,255,255,.46) 62%),rgba(255,255,255,.22);
+  --glass-edge:rgba(255,255,255,.92);
+  --glass-solid:#f7eef0;
+  --stage-bg:radial-gradient(70% 45% at 88% 92%,rgba(227,6,19,.22),transparent 70%),linear-gradient(135deg,#eceef2 0%,#efe3e6 45%,#f3cfd3 100%);
+}}
+#view.hs-stage{
+  --glass-blur:22px;
+  --glass-shadow:inset 0 1px 0 var(--glass-edge),inset 0 -22px 34px rgba(0,0,0,.16),0 22px 48px rgba(0,0,0,.38);
+}
+html[data-theme="light"] #view.hs-stage{--glass-shadow:inset 0 1px 0 var(--glass-edge),inset 0 -18px 30px rgba(227,6,19,.07),0 18px 40px rgba(70,10,24,.20)}
+@media(prefers-color-scheme:light){html:not([data-theme]) #view.hs-stage,html[data-theme="auto"] #view.hs-stage{--glass-shadow:inset 0 1px 0 var(--glass-edge),inset 0 -18px 30px rgba(227,6,19,.07),0 18px 40px rgba(70,10,24,.20)}}
+/* glass: the search card and the result cards only. Inputs, small buttons, chips and text sit on it, flat and sharp. */
+#view.hs-stage #product-hotels>.card:first-child,#view.hs-stage #searchResults .card,#view.hs-stage #searchResults .filters-bar{
+  background:var(--glass-fill);border:1px solid var(--glass-edge);border-radius:var(--radius-6);box-shadow:var(--glass-shadow);
+  -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.6);backdrop-filter:blur(var(--glass-blur)) saturate(1.6);
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  #view.hs-stage #product-hotels>.card:first-child,#view.hs-stage #searchResults .card,#view.hs-stage #searchResults .filters-bar{background:var(--glass-solid)}
+}
+#view.hs-stage *{text-shadow:none}
+/* language switch: plain text row under the menu (concepts have no language buttons at the top of the sidebar); the active language carries the logo red as an underline. html[lang] is set by setLanguage. */
+@media(min-width:851px){.sidebar{display:flex;flex-direction:column}}
+.sidebar .lang-switch{order:2;display:flex;gap:2px;margin:var(--space-4) var(--space-3) var(--space-3);padding:0;border:0;border-radius:0;background:transparent}
+.sidebar .lang-switch .lang-btn{min-width:0;padding:var(--space-2);border:0;border-radius:var(--radius-2);background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--muted);font-size:var(--text-6);font-weight:600;letter-spacing:.04em}
+.sidebar .lang-switch .lang-btn:hover{color:var(--body-text);transform:none;border-color:transparent}
+html[lang="en"] .lang-switch [data-testid="lang-en"],html[lang="tr"] .lang-switch [data-testid="lang-tr"],html[lang="ar"] .lang-switch [data-testid="lang-ar"],html[lang="ru"] .lang-switch [data-testid="lang-ru"]{color:var(--body-text);box-shadow:inset 0 -2px 0 var(--red)}
+
+/* UI-R1c (#709): the owner concepts put dark glass over a full-bleed stage; the owner wants one colour that is a mix of anthracite grey and
+   the logo red (no ribbons). Search screen only (body.hs-page is set by search() and removed by clear()); the header artwork is untouched.
+   Desktop: behind sidebar and content. Mobile: behind the content only, so the sidebar drawer keeps its stacking. */
+@media(min-width:851px){
+  body.hs-page .layout{position:relative;isolation:isolate}
+  body.hs-page .layout::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--stage-bg)}
+  body.hs-page .sidebar{background:linear-gradient(160deg,rgba(255,255,255,.22),rgba(255,255,255,.05) 38%,rgba(255,255,255,.02)),var(--sidebar-base);border-right:1px solid var(--menu-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset -1px 0 0 rgba(255,255,255,.12),inset 0 -40px 60px rgba(227,6,19,.10),0 24px 54px rgba(0,0,0,.40);-webkit-backdrop-filter:blur(28px) saturate(2);backdrop-filter:blur(28px) saturate(2)}
+  body.hs-page .sidebar button:not(.lang-btn),body.hs-page .sidebar .nav-department summary{background:var(--menu-fill);border:1px solid var(--menu-edge);border-radius:var(--radius-5);box-shadow:var(--menu-shadow)}
+  body.hs-page .sidebar button.active,body.hs-page .sidebar button:hover{background:linear-gradient(160deg,rgba(255,255,255,.36),rgba(227,6,19,.28));color:var(--body-text);border-left:3px solid var(--red)}
+  html[data-theme="light"] body.hs-page .sidebar button.active,html[data-theme="light"] body.hs-page .sidebar button:hover{background:linear-gradient(160deg,rgba(255,255,255,.95),rgba(227,6,19,.16))}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){body.hs-page .sidebar{background:var(--glass-solid)}}
+@media(max-width:850px){#view.hs-stage{background:var(--stage-bg)}}
+
+/* UI-R2 (#709): stronger liquid glass in the menus. The sidebar panel keeps its blur; menu items and product tabs get the glass look
+   (bright top edge, inner and outer shadow, gradient) without any backdrop-filter: small controls get no blur. */
+body.hs-page{--sidebar-base:rgba(26,9,13,.40);--menu-fill:linear-gradient(160deg,rgba(255,255,255,.26),rgba(255,255,255,.07) 55%,rgba(255,255,255,.02));--menu-edge:rgba(255,255,255,.34);--menu-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -10px 16px rgba(0,0,0,.20),0 8px 18px rgba(0,0,0,.30)}
+html[data-theme="light"] body.hs-page{--sidebar-base:rgba(255,255,255,.34);--menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));--menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16)}
+@media(prefers-color-scheme:light){html:not([data-theme]) body.hs-page,html[data-theme="auto"] body.hs-page{--sidebar-base:rgba(255,255,255,.34);--menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));--menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16)}}
+body.hs-page .product-tabs [role="tab"]:not([aria-selected="true"]){background:var(--menu-fill);border:1px solid var(--menu-edge);box-shadow:var(--menu-shadow)}
+body.hs-page .product-tabs [role="tab"][aria-selected="true"]{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px rgba(0,0,0,.25),0 8px 18px rgba(227,6,19,.35)}
