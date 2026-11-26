@@ -185,10 +185,36 @@ jobs:
       - name: Compiled server smoke test (dist build, fonts bundled, /ready)
         run: |
           node -e "require('./dist-server/server/voucher').renderVoucher({bookingNo:'B4B-SMOKE',status:'approved',hotelName:'Ş',hotelLocation:'İ',checkIn:'2030-01-01',checkOut:'2030-01-02',nights:1,roomName:'R',board:'B',rooms:1,guestName:'Ğ',adults:2,children:0,childAges:[],nationality:'TR',operationNote:'n',agencyName:'a',issuedAt:new Date()}).then(b=>{if(b.subarray(0,5).toString()!=='%PDF-')process.exit(1);console.log('voucher bytes',b.length)})"
-          PORT=3999 node dist-server/server/app.js & echo $! > server.pid
-          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:3999/ready && break; sleep 0.5; done
-          curl -fsS http://127.0.0.1:3999/ready | grep -q '"database":"up"'
-          kill "$(cat server.pid)"
+          # CI-29 #829: pick a free port per job so parallel server jobs cannot collide.
+          SMOKE_PORT=""
+          SERVER_PID=""
+          ok=0
+          trap 'if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; fi' EXIT
+          for attempt in $(seq 1 10); do
+            SMOKE_PORT="$(node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close();})")"
+            PORT="$SMOKE_PORT" node dist-server/server/app.js > server.log 2>&1 &
+            SERVER_PID=$!
+            ok=0
+            for i in $(seq 1 20); do
+              if curl -fsS "http://127.0.0.1:${SMOKE_PORT}/ready" > ready.json 2>/dev/null && kill -0 "$SERVER_PID" 2>/dev/null; then ok=1; break; fi
+              if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
+              sleep 0.5
+            done
+            if [ "$ok" -eq 1 ]; then break; fi
+            kill "$SERVER_PID" 2>/dev/null || true
+            wait "$SERVER_PID" 2>/dev/null || true
+            SERVER_PID=""
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "Compiled server did not become ready on a free port"
+            cat server.log || true
+            exit 1
+          fi
+          grep -q '"database":"up"' ready.json
+          echo "Compiled server smoke OK on port ${SMOKE_PORT}"
+          kill "$SERVER_PID" 2>/dev/null || true
+          wait "$SERVER_PID" 2>/dev/null || true
+          SERVER_PID=""
       - run: npm run test:server
       - name: Basic performance smoke test (search p95 must stay under 500 ms)
         run: |
