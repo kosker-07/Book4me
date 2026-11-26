@@ -1,7 +1,7 @@
 # OWNER PREVIEW PACKAGE 1 — numaralı inceleme sayfası (TR)
 
 Nasıl cevaplanır: her maddenin sonundaki kutuya `n ✓` (onay) veya `n ✗ <eksik>` yaz.
-Ekranlar henüz birleşmemiş dallarda; PR'ı aç, aşağıda adı verilen ekran dosyasına bak. Durum 2026-11-26 16:01 UTC, base `a39becf4`. Claude kararı sütunu 26 Kas 16:01 UTC'de PR yorumlarından yeniden doğrulandı; aşağıdaki tüm CI iddiaları head'lerde kontrol edildi.
+Ekranlar henüz birleşmemiş dallarda; PR'ı aç, aşağıda adı verilen ekran dosyasına bak. Durum 2026-11-26 16:10 UTC, base `a39becf4`. Claude kararı sütunu 26 Kas 16:01 UTC'de PR yorumlarından yeniden doğrulandı; aşağıdaki tüm CI iddiaları head'lerde kontrol edildi.
 Hazırlık ayrıntısı: #1018 `PKG1_READINESS.md`. Kapsam: kabuk, Commercial + CRM, arama + filtre, tablolar, dashboard, AI Center, DMC onboarding.
 
 ## 1. Uygulama kabuğu ve menü — PR #756
@@ -11,7 +11,7 @@ Bak: 11 departman doğru sırada mı, aç/kapa ve mobil çekmece çalışıyor m
 Cevap: 1 ✓ / 1 ✗ <neden>
 
 ## 2. Commercial + CRM — PR #871
-Ekran: `docs/ui-reference/crm-ui-1/after/pipeline-d1440-light.jpg` · web yeşil, server kırmızı. Claude: ACCEPTED @`a561998` (server işi yeşile dönmeli).
+Ekran: `docs/ui-reference/crm-ui-1/after/pipeline-d1440-light.jpg` · web yeşil, server kırmızı (yalnız p95 perf adımı: 500 ms sınırı). Claude: ACCEPTED @`a561998` (server işi yeşile dönmeli).
 Spec S1.2: Commercial → "DMC Yönetimi …, **CRM — müşteri 360, satış hattı, otomatik takip, ilişki zaman çizelgesi, memnuniyet (S1.21)**". Test S1-011.
 Bak: Commercial altında DMC Yönetimi + CRM görünüyor mu; satış hattı aşama taşıma ve müşteri 360 kartı doğru veriyi gösteriyor mu?
 Cevap: 2 ✓ / 2 ✗ <neden>
@@ -23,7 +23,7 @@ Bak: filtre paneli açılıp uygulanıyor mu, seçili filtreler çip olarak kal�
 Cevap: 3 ✓ / 3 ✗ <neden>
 
 ## 4. Tablolar ve satır eylemleri — PR #778
-Ekran: `docs/ui-reference/list-tables-r3/after/d1440-light.jpg` · web yeşil, server kırmızı. Claude: REJECTED @`23bb4511` — düzeltme bekliyor, onaydan önce reddin kapanması gerekir.
+Ekran: `docs/ui-reference/list-tables-r3/after/d1440-light.jpg` · web yeşil, server kırmızı (adım: "CI policy contracts (tests/ci, no database)" — perf değil, politika kapısı). Claude: REJECTED @`23bb4511` — düzeltme bekliyor, onaydan önce reddin kapanması gerekir.
 Spec S1.2: "her ekranın görünürlüğü, eylemi ve veri kapsamı ayrı rol/izin denetimine tabidir". Test S1-011.
 Bak: sıralama, sayfalama ve satır eylemleri çalışıyor mu; yetkisi olmayan kullanıcıda eylem gizli mi?
 Cevap: 4 ✓ / 4 ✗ <neden>
