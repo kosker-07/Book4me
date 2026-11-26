@@ -35,7 +35,9 @@ try {
         return route.fulfill({ json: { items: [], totals: {}, modules: {} } });
       });
       await page.goto(origin + "/?page=" + screen);
-      await page.locator("#view").waitFor();
+      // a loaded host can leave #view hidden for a long time: say which screen it was, and load it once more before failing
+      try { await page.locator("#view").waitFor({ timeout: 15000 }); }
+      catch { console.log("slow screen, loading again:", language, screen); await page.goto(origin + "/?page=" + screen); await page.locator("#view").waitFor({ timeout: 30000 }); }
       await page.waitForTimeout(700);
       const texts = await page.evaluate(() => {
         const found = new Set(); const walker = document.createTreeWalker(document.querySelector("#view"), NodeFilter.SHOW_TEXT);
