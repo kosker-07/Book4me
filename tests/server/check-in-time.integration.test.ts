@@ -17,8 +17,8 @@ const CHECK_IN = "2031-05-06", CHECK_OUT = "2031-05-08";
 const PREV_CHECK_IN = "2031-05-05", ARRIVAL_DATE = "2031-05-06";
 const NIGHTS = ["2031-05-05", "2031-05-06", "2031-05-07"];
 
-async function request(method: string, p: string, token: string, body?: unknown) {
-  const r = await fetch(base + p, { method, headers: { authorization: "Bearer " + token, "content-type": "application/json", "Idempotency-Key": randomUUID() },
+async function request(method: string, p: string, token: string, body?: unknown, idempotencyKey?: string) {
+  const r = await fetch(base + p, { method, headers: { authorization: "Bearer " + token, "content-type": "application/json", "Idempotency-Key": idempotencyKey ?? randomUUID() },
     body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, body: (r.headers.get("content-type") ?? "").includes("json") ? await r.json() as any : null };
 }
@@ -67,14 +67,14 @@ async function search(token: string, checkIn = CHECK_IN, checkOut = CHECK_OUT) {
   return r.body.results[0] as any;
 }
 
-function book(token: string, quoteId: string, extra: Record<string, unknown> = {}) {
+function book(token: string, quoteId: string, extra: Record<string, unknown> = {}, idempotencyKey?: string) {
   return request("POST", "/api/agency/bookings", token, {
     quoteId,
     guest: { firstName: "Ada", lastName: "Checkin", adults: 2, children: 0, childAges: [], email: "checkin@test.local", phone: "+905551112233", nationality: "TR" },
     otherGuests: [{ firstName: "Second", lastName: "Guest", type: "adult", nationality: "TR" }],
     operationNote: "S1-212 check-in time",
     ...extra
-  });
+  }, idempotencyKey);
 }
 
 test("S1-212a every search offer and the booking detail expose the hotel-local check-in time 15:00", { skip }, async () => {
@@ -128,6 +128,44 @@ test("S1-212d a malformed arrivalTime is 400 INVALID_ARRIVAL_TIME and writes not
     assert.equal(after.rows[0].n, before.rows[0].n, "no booking row is written");
     assert.equal(reservedAfter.rows[0].n, reserved.rows[0].n, "no inventory is reserved");
   }
+});
+
+test("S1-212f arrivalDate after check-out is 400 INVALID_ARRIVAL_DATE and writes nothing", { skip }, async () => {
+  const w = await world();
+  const offer = await search(w.t.sub!);
+  for (const bad of ["2031-05-09", "2031-12-31"]) {
+    const before = await pool.query("SELECT count(*)::int AS n FROM bookings");
+    const r = await book(w.t.sub!, offer.quoteId, { arrivalDate: bad, arrivalTime: "09:00" });
+    assert.equal(r.status, 400, `arrivalDate ${bad} is rejected: ` + JSON.stringify(r.body));
+    assert.equal(r.body.error, "INVALID_ARRIVAL_DATE");
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM bookings")).rows[0].n, before.rows[0].n, "no booking row is written");
+  }
+  // The last covered date stays valid: the stay 06-08 May owns the night ending 08 May.
+  const lastCovered = await book(w.t.sub!, offer.quoteId, { arrivalDate: CHECK_OUT, arrivalTime: "09:00" });
+  assert.equal(lastCovered.status, 201, JSON.stringify(lastCovered.body));
+  assert.equal(lastCovered.body.earlyArrival, undefined, "the night before 08 May is booked");
+});
+
+test("S1-212g a legacy idempotency retry cannot change the arrival notice", { skip }, async () => {
+  const w = await world();
+  const offer = await search(w.t.sub!);
+  const key = randomUUID();
+  const first = await book(w.t.sub!, offer.quoteId, {}, key);
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal(first.body.earlyArrival, undefined, "the original request sent no arrival time");
+  // Pre-migration-002 rows carry no fingerprint, so a retry is matched against the stored booking instead.
+  await pool.query("UPDATE idempotency_keys SET request_hash = NULL WHERE key=$1", [key]);
+
+  const changed = await book(w.t.sub!, offer.quoteId, { arrivalTime: "09:00" }, key);
+  assert.equal(changed.status, 422, JSON.stringify(changed.body));
+  assert.equal(changed.body.error, "IDEMPOTENCY_KEY_REUSED", "the added 09:00 arrival is different content");
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM bookings")).rows[0].n, 1, "no second booking row");
+  assert.equal((await pool.query("SELECT request_hash FROM idempotency_keys WHERE key=$1", [key])).rows[0].request_hash, null,
+    "the key keeps its legacy fingerprint until a matching retry");
+
+  const identical = await book(w.t.sub!, offer.quoteId, {}, key);
+  assert.equal(identical.status, 201, JSON.stringify(identical.body));
+  assert.deepEqual(identical.body, first.body, "a matching retry still replays the stored response");
 });
 
 test("S1-212e the server time zone does not change the hotel-local result", { skip }, async () => {

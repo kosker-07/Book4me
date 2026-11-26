@@ -794,7 +794,9 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   const arrival = validateArrivalTime(req.body?.arrivalTime);
   if (!arrival.valid) return res.status(400).json({ error: "INVALID_ARRIVAL_TIME" });
   const arrivalDate = req.body?.arrivalDate === undefined ? q.checkIn : req.body.arrivalDate;
-  if (typeof arrivalDate !== "string" || !isCalendarDate(arrivalDate) || arrivalDate < q.checkIn)
+  // Bounded above by check-out too: the stay covers the night ending at check_out, so a later date would
+  // claim a previous night that was never booked and hide the 15:00 wait.
+  if (typeof arrivalDate !== "string" || !isCalendarDate(arrivalDate) || arrivalDate < q.checkIn || arrivalDate > q.checkOut)
     return res.status(400).json({ error: "INVALID_ARRIVAL_DATE" });
   const earlyArrival = earlyArrivalInfo(q.checkIn, arrival.time, arrivalDate);
 
@@ -837,6 +839,11 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
             [legacyId, agencyId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, guest.firstName, guest.lastName,
              guest.email, guest.phone, guest.nationality, guest.operationNote])).rowCount === 1;
           if (!same) throw httpError(422, "IDEMPOTENCY_KEY_REUSED");
+          // S1-212: arrival details are not a bookings column, so the stored response is their only record.
+          // A legacy retry that changes them must not replay a notice the original request never produced (or
+          // drop one it did), and must not fingerprint the key with different content.
+          if (JSON.stringify(row.response?.earlyArrival ?? null) !== JSON.stringify(earlyArrival ?? null))
+            throw httpError(422, "IDEMPOTENCY_KEY_REUSED");
           await client.query("UPDATE idempotency_keys SET request_hash=$3 WHERE agency_id=$1 AND key=$2 AND request_hash IS NULL",
             [agencyId, idempotencyKey, requestHash]);
           return { status: 201, body: row.response };
