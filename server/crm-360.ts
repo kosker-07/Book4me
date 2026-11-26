@@ -5,10 +5,15 @@
 import { Router } from "express";
 import { authenticate, AuthedRequest, httpError, isPlatformWide, roles } from "./http";
 import { pool } from "./db";
+import { crmAllowed } from "./crm/pipeline";
 import { h } from "./admin-routes";
 
 export const RISK_WINDOW_DAYS = 30;
 export const RISK_MIN_DROP_PERCENT = 50;
+/** A tiny previous window is noise: 1 -> 0 searches is a 100 % drop that says nothing. */
+export const RISK_MIN_PREVIOUS_SEARCHES = 5;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DAY_MS = 86_400_000;
 const ratio4 = (numerator: number, denominator: number) =>
@@ -32,14 +37,33 @@ function inScope(auth: NonNullable<AuthedRequest["auth"]>, target: any) {
     || target.parent_agency_id === auth.agencyId;
 }
 
+/** CRM is a package module: a DMC without it reads no CRM screen, same rule as the pipeline routes. */
+async function requireCrm(req: AuthedRequest) {
+  if (isPlatformWide(req.auth!.role)) return;
+  if (!(await crmAllowed(req.auth!.agencyId, req.auth!.role, req.auth!.sub)))
+    throw httpError(403, "CRM_NOT_ENABLED");
+}
+
+/** The book that holds this customer's receivable: a DMC's own book, or the parent's book for a sub-agency.
+ *  The chain is never summed: an entry reversed across books would count twice. */
+function bookOf(auth: NonNullable<AuthedRequest["auth"]>, target: any): string {
+  return isPlatformWide(auth.role) ? target.parent_agency_id ?? target.id : auth.agencyId!;
+}
+
+function uuidOr404(value: unknown): string {
+  const id = String(value);
+  if (!UUID_RE.test(id)) throw httpError(404, "CUSTOMER_NOT_FOUND");
+  return id;
+}
+
 async function visibleCustomer(db: Db, req: AuthedRequest, agencyId: string) {
   const target = await loadCustomer(db, agencyId);
   if (!target || !inScope(req.auth!, target)) throw httpError(404, "CUSTOMER_NOT_FOUND");
   return target;
 }
 
-/** Lifetime figures behind the 360 screen. */
-async function customerFigures(db: Db, agencyId: string) {
+/** Lifetime figures behind the 360 screen, in the customer's own book. */
+async function customerFigures(db: Db, agencyId: string, bookId: string) {
   const bookings = (await db.query(
     `SELECT COUNT(*)::int AS booking_count,
             COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancelled_count,
@@ -53,10 +77,13 @@ async function customerFigures(db: Db, agencyId: string) {
             COUNT(*) FILTER (WHERE zero_result)::int AS lost_count,
             MAX(created_at) AS last_search_at
        FROM query_log WHERE agency_id = $1`, [agencyId])).rows[0];
+  // Only this book and only EUR: the ledger keeps a line per booking currency, and both sides of the
+  // operator -> DMC chain can carry the same receivable. Non-EUR money is counted, never converted.
   const ledger = (await db.query(
-    `SELECT COALESCE(SUM(round((ll.debit - ll.credit) * 100)), 0)::bigint AS net
+    `SELECT COALESCE(SUM(round((ll.debit - ll.credit) * 100)) FILTER (WHERE le.currency = 'EUR'), 0)::bigint AS net,
+            COUNT(*) FILTER (WHERE le.currency <> 'EUR')::int AS foreign_count
        FROM ledger_lines ll JOIN ledger_entries le ON le.id = ll.entry_id
-      WHERE ll.party_agency_id = $1`, [agencyId])).rows[0];
+      WHERE ll.party_agency_id = $1 AND le.book_owner_id = $2`, [agencyId, bookId])).rows[0];
   const last = [bookings.last_booking_at, searches.last_search_at]
     .filter(Boolean).map((v: any) => new Date(v).getTime());
   return {
@@ -68,6 +95,7 @@ async function customerFigures(db: Db, agencyId: string) {
     convertedSearchCount: searches.converted_count,
     lostDemandCount: searches.lost_count,
     openBalanceMinor: minor(ledger.net),
+    foreignOpenBalanceCount: ledger.foreign_count,
     lastInteractionAt: last.length ? new Date(Math.max(...last)).toISOString() : null
   };
 }
@@ -75,6 +103,7 @@ async function customerFigures(db: Db, agencyId: string) {
 export const crm360Router = Router();
 
 crm360Router.get("/api/crm/customers", ...access, h(async (req, res) => {
+  await requireCrm(req);
   const dmcId = isPlatformWide(req.auth!.role) ? null : req.auth!.agencyId;
   const rows = (await pool.query(
     `SELECT id AS "agencyId", name, parent_agency_id AS "parentAgencyId"
@@ -85,11 +114,9 @@ crm360Router.get("/api/crm/customers", ...access, h(async (req, res) => {
 }));
 
 crm360Router.get("/api/crm/customers/:agencyId/360", ...access, h(async (req, res) => {
-  const agencyId = String(req.params.agencyId);
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(agencyId))
-    throw httpError(404, "CUSTOMER_NOT_FOUND");
-  const agency = await visibleCustomer(pool, req, agencyId);
-  const f = await customerFigures(pool, agency.id);
+  await requireCrm(req);
+  const agency = await visibleCustomer(pool, req, uuidOr404(req.params.agencyId));
+  const f = await customerFigures(pool, agency.id, bookOf(req.auth!, agency));
   const creditLimitMinor = agency.credit_limit_eur === null
     ? null : minor(Number(agency.credit_limit_eur) * 100);
   const open = Number(f.openBalanceMinor);
@@ -111,6 +138,7 @@ crm360Router.get("/api/crm/customers/:agencyId/360", ...access, h(async (req, re
     lookToBook: ratio4(f.convertedSearchCount, f.searchCount),
     lostDemandCount: f.lostDemandCount,
     openBalanceMinor: f.openBalanceMinor,
+    foreignOpenBalanceCount: f.foreignOpenBalanceCount,
     creditLimitMinor,
     creditUsageMinor: open > 0 ? String(open) : "0",
     openCaseCount: 0,
@@ -140,8 +168,8 @@ const dropPercent = (previous: number, current: number) =>
   previous > 0 ? Number((((previous - current) / previous) * 100).toFixed(2)) : 0;
 
 crm360Router.get("/api/crm/customers/:agencyId/risk", ...access, h(async (req, res) => {
-  const agencyId = String(req.params.agencyId);
-  const agency = await visibleCustomer(pool, req, agencyId);
+  await requireCrm(req);
+  const agency = await visibleCustomer(pool, req, uuidOr404(req.params.agencyId));
   const now = Date.now();
   const currentStart = new Date(now - RISK_WINDOW_DAYS * DAY_MS);
   const previousStart = new Date(now - 2 * RISK_WINDOW_DAYS * DAY_MS);
@@ -150,12 +178,13 @@ crm360Router.get("/api/crm/customers/:agencyId/risk", ...access, h(async (req, r
   const salesDrop = dropPercent(Number(previous.turnoverMinor), Number(current.turnoverMinor));
   const searchDrop = dropPercent(previous.searches, current.searches);
   const salesAlert = salesDrop >= RISK_MIN_DROP_PERCENT;
-  const searchAlert = searchDrop >= RISK_MIN_DROP_PERCENT;
+  const searchAlert = previous.searches >= RISK_MIN_PREVIOUS_SEARCHES && searchDrop >= RISK_MIN_DROP_PERCENT;
   const reasons = [...(salesAlert ? ["sales_drop"] : []), ...(searchAlert ? ["search_drop"] : [])];
   res.json({
     agencyId: agency.id,
     windowDays: RISK_WINDOW_DAYS,
     minDropPercent: RISK_MIN_DROP_PERCENT,
+    minPreviousSearches: RISK_MIN_PREVIOUS_SEARCHES,
     sales: { current, previous, dropPercent: salesDrop, alert: salesAlert },
     searches: { current: current.searches, previous: previous.searches, dropPercent: searchDrop, alert: searchAlert },
     alert: reasons.length > 0,
