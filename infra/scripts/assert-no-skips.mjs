@@ -11,7 +11,8 @@ const flaggedTests = [];
 for await (const line of lines) {
   const summary = /^# (skipped|todo) (\d+)$/.exec(line);
   if (summary) {
-    totals.set(summary[1], Number(summary[2]));
+    const [, kind, count] = summary;
+    totals.set(kind, (totals.get(kind) ?? 0) + Number(count));
   }
   if (/^\s*(?:not )?ok \d+ - .* # (?:SKIP|TODO)(?:\s|$)/i.test(line)) {
     flaggedTests.push(line.trim());

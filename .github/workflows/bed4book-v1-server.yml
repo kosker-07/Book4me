@@ -130,7 +130,8 @@ jobs:
       # CI-6 (owner order v2 §6): mutation jobs are nightly-only now, so their contract tests must run
       # with the fast PR checks instead of inside mutation-plan.
       - name: CI policy contracts (tests/ci, no database)
-        run: node --test --test-reporter=spec "tests/ci/*.test.mjs"
+        shell: bash
+        run: node --test --test-reporter=tap "tests/ci/*.test.mjs" | node infra/scripts/assert-no-skips.mjs
       - name: Apply migrations to a clean database (migration runner)
         run: npm run db:migrate
       - name: Second runner pass must apply nothing
