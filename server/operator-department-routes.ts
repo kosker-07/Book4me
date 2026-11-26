@@ -70,15 +70,6 @@ operatorDepartmentRouter.put("/api/admin/operator/departments/:department", ...a
   res.json({ department, items: after });
 }));
 
-operatorDepartmentRouter.get("/api/admin/operator/users/:id/departments", ...admins, h(async (req, res) => {
-  const id = uuidParam(req);
-  await operatorUser(pool, id);
-  const departments = (await pool.query(
-    "SELECT department FROM operator_department_members WHERE user_id = $1 ORDER BY department", [id]))
-    .rows.map((r: any) => r.department);
-  res.json({ userId: id, departments });
-}));
-
 operatorDepartmentRouter.put("/api/admin/operator/users/:id/departments", ...admins, h(async (req, res) => {
   const id = uuidParam(req);
   const raw = (req.body || {}).departments;
@@ -100,13 +91,16 @@ operatorDepartmentRouter.put("/api/admin/operator/users/:id/departments", ...adm
   res.json({ userId: id, departments: after });
 }));
 
-operatorDepartmentRouter.get("/api/admin/operator/users/:id/overrides", ...admins, h(async (req, res) => {
+operatorDepartmentRouter.get("/api/admin/operator/users/:id", ...admins, h(async (req, res) => {
   const id = uuidParam(req);
   await operatorUser(pool, id);
+  const departments = (await pool.query(
+    "SELECT department FROM operator_department_members WHERE user_id = $1 ORDER BY department", [id]))
+    .rows.map((r: any) => r.department);
   const items = (await pool.query(
     `SELECT department, module, action, allowed FROM operator_permission_overrides
       WHERE user_id = $1 ORDER BY department, module, action`, [id])).rows;
-  res.json({ userId: id, items });
+  res.json({ userId: id, departments, items });
 }));
 
 operatorDepartmentRouter.put("/api/admin/operator/users/:id/overrides", ...admins, h(async (req, res) => {

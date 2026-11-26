@@ -6,21 +6,21 @@ import { NextFunction, Response } from "express";
 import { pool } from "./db";
 import { AuthedRequest } from "./http";
 
-export const OPERATOR_ACTIONS = ["view", "create", "edit", "approve", "export"] as const;
+const OPERATOR_ACTIONS = ["view", "create", "edit", "approve", "export"] as const;
 export type OperatorAction = (typeof OPERATOR_ACTIONS)[number];
 
 export const OPERATOR_DEPARTMENTS = [
   "product-contracts", "distribution-pricing", "reservations", "operations", "flight",
   "finance", "commercial", "hr", "integrations", "reports", "management"
 ] as const;
-export type OperatorDepartment = (typeof OPERATOR_DEPARTMENTS)[number];
+type OperatorDepartment = (typeof OPERATOR_DEPARTMENTS)[number];
 
 export const isOperatorDepartment = (value: string): value is OperatorDepartment =>
   (OPERATOR_DEPARTMENTS as readonly string[]).includes(value);
 export const isOperatorAction = (value: string): value is OperatorAction =>
   (OPERATOR_ACTIONS as readonly string[]).includes(value);
 
-export interface OperatorAccess {
+interface OperatorAccess {
   /** Departments the user is a member of. No membership means no department (fail-closed). */
   departments: string[];
   /** Template and per-user grants, keyed by department\0module\0action. */

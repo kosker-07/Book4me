@@ -123,6 +123,11 @@ test("S1-017: membership, template and override changes are audited with before/
   assert.equal(setMembers.status, 200, JSON.stringify(setMembers.body));
   assert.deepEqual(setMembers.body.departments, ["finance", "reservations"]);
 
+  const readBack = await call("GET", `/api/admin/operator/users/${ids.finance}`, undefined, token);
+  assert.equal(readBack.status, 200, JSON.stringify(readBack.body));
+  assert.deepEqual(readBack.body.departments, ["finance", "reservations"]);
+  assert.deepEqual(readBack.body.items, []);
+
   const setOverride = await call("PUT", `/api/admin/operator/users/${ids.finance}/overrides`,
     { overrides: [{ department: "finance", module: "finance", action: "export", allowed: false }] }, token);
   assert.equal(setOverride.status, 200, JSON.stringify(setOverride.body));
