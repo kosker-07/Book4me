@@ -62,6 +62,10 @@ beforeEach(async () => {
     package_modules, packages, agency_module_toggles, fx_rates, fx_rate_history,
     hotels, rooms, rate_plans, agencies, users CASCADE`);
 
+  // A transfer sale issues a proforma, and the issuer needs its legal identity; seed it so the
+  // file does not depend on ambient platform_settings state.
+  await pool.query(`UPDATE platform_settings SET legal_name='BED4BOOK AS', address='Istanbul', tax_office='Kadikoy', tax_number='1234567890'`);
+
   const dmcA = randomUUID(), subA = randomUUID(), subNoTransfer = randomUUID(), dmcB = randomUUID();
   const pkgTransfer = randomUUID(), pkgNoTransfer = randomUUID();
   await pool.query("INSERT INTO packages(id,name) VALUES ($1,'Transfer on'),($2,'Transfer off')", [pkgTransfer, pkgNoTransfer]);
