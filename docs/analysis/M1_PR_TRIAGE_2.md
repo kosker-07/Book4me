@@ -3,6 +3,26 @@
 Snapshot: 2026-11-26T18:34Z (data collected 18:32-18:34Z). Base `a39becf4` (`claude/clever-thompson-awnwcc`). Refresh of
 `docs/analysis/M1_PR_TRIAGE.md` (#1007 / PR #1017). Docs only; no code, no spec file touched.
 
+## 0. Refreshed 2026-11-26T23:45Z — superseded counts
+
+`docs/analysis/M1_TRIAGE_3.md` (PR #1169, issue #1167) is the current snapshot. It measures the same rows at base
+`a924b72` and keeps this doc's scope keywords, so the two are comparable one row at a time. Headline delta:
+
+| metric | this doc (18:34Z, `a39becf4`) | triage 3 (23:36Z, `a924b72`) |
+|---|---|---|
+| open PRs (all) | 290 | 329 |
+| non-draft | 267 | 305 |
+| drafts | 23 | 24 |
+| V1 (non-draft) | 218 | 263 |
+| parked (non-draft) | 49 | 42 |
+
+The V1 +45 against open +39 is a park-side move plus the docs-PR wave: 7 parked PRs left
+the open set and ~45 V1 docs PRs were created between the two snapshots (45 - 7 + 1 draft = +39).
+
+One class in triage 3 is new and does not exist here: **superseded by a fold** (a PR whose files are already
+carried by #979/#980/#981/#982). It is ranked above any verdict, because such a PR closes without review.
+This doc's `ACCEPTED`/`READY` counts therefore read higher than triage 3's `ready` count.
+
 ## 1. Scope, source and method
 
 - **Source:** `gh api graphql` on `repository.pullRequests(states: OPEN)` — 290 open PRs, **267 non-draft** and **23 draft**. Each row carries `mergeable`, `headRefOid`, head/base ref, labels and the last 8 comments. No per-PR REST call, so the table is one consistent snapshot.
