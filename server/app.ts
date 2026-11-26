@@ -21,6 +21,7 @@ import { auditReadRouter } from "./audit-read-routes";
 import { contractRouter } from "./contract-routes";
 import { contractImportRouter } from "./contract-import-routes";
 import { transferContractRouter } from "./transfer-contract-routes";
+import { transferSaleRouter } from "./transfer-sale-routes";
 import { distributionRouter } from "./distribution-routes";
 import { dmcRouter } from "./dmc-routes";
 import { crmRouter } from "./crm-routes";
@@ -205,6 +206,7 @@ app.use(adminRouter);
 app.use(contractRouter);
 app.use(contractImportRouter);
 app.use(transferContractRouter);
+app.use(transferSaleRouter);
 app.use(distributionRouter);
 app.use(dmcRouter);
 app.use(crmRouter);
@@ -1003,16 +1005,23 @@ app.get("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgency
 
 async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: unknown[]) {
   const b = (await pool.query(
-    `SELECT b.id, b.booking_no, b.status, b.agency_id, a.name AS agency_name, a.document_language AS document_language,
+    `SELECT b.id, b.booking_no, b.status, b.agency_id, b.kind, a.name AS agency_name, a.document_language AS document_language,
             b.hotel_id, b.rate_plan_id, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency,
+            t.transfer_date::text AS transfer_date, t.direction, t.from_point, t.to_point, t.vehicle_type, t.service_class,
+            t.pax_adult, t.pax_child, t.pax_infant, t.flight_number, t.flight_at::text AS flight_at,
+            t.cancellation_type, t.parent_booking_id,
             b.guest_first_name, b.guest_last_name, b.guest_email, b.guest_phone, b.guest_nationality,
             b.adults, b.children, b.child_ages, b.room_occupancies, b.operation_note, b.created_at, b.updated_at,
             (SELECT sb.client_reference FROM supplier_bookings sb WHERE sb.booking_id = b.id ORDER BY sb.created_at LIMIT 1) AS client_reference,
             (SELECT sb.customer_ref FROM supplier_bookings sb WHERE sb.booking_id = b.id ORDER BY sb.created_at LIMIT 1) AS customer_ref,
             h.name AS hotel_name, h.location AS hotel_location, r.name AS room_name, rp.board_name, rp.cancellation_policy, rp.payment_terms,
             h.owner_agency_id AS hotel_owner_agency_id, a.parent_agency_id AS agency_parent_id
-       FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
-       JOIN rate_plans rp ON rp.id = b.rate_plan_id JOIN rooms r ON r.id = rp.room_id
+       FROM bookings b
+       LEFT JOIN hotels h ON h.id = b.hotel_id
+       JOIN agencies a ON a.id = b.agency_id
+       LEFT JOIN rate_plans rp ON rp.id = b.rate_plan_id
+       LEFT JOIN rooms r ON r.id = rp.room_id
+       LEFT JOIN transfer_bookings t ON t.booking_id = b.id
       WHERE b.id = $1 AND ${scopeSql}`, [bookingId, ...scopeParams])).rows[0];
   if (!b) return null;
   const nights = (await pool.query(
@@ -1031,7 +1040,8 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
             l.action, l.before, l.after, l.created_at
        FROM audit_logs l
       WHERE l.entity_type = 'booking' AND l.entity_id = $1::text
-        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived', 'booking.supplier_changed', 'booking.note_updated')
+        AND l.action IN ('booking.taken_over', 'booking.price_corrected', 'booking.penalty_waived', 'booking.supplier_changed', 'booking.note_updated',
+                         'transfer_booking.flight_updated')
       ORDER BY created_at, kind DESC`, [bookingId])).rows;
   const guests = (await pool.query(
     `SELECT guest_index AS index, first_name, last_name, guest_type AS type, age, nationality, is_lead
@@ -1042,6 +1052,17 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
             payment_eur_per_unit::text AS payment_eur_per_unit, rounding, created_at
        FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0] ?? null;
   return { ...b, nights, history, guests, priceSnapshot: snapshot };
+}
+
+/** Transfer sale facts in the shape the voucher and proforma renderers print. Null for hotel bookings. */
+function transferDocumentFields(b: any) {
+  if (b.kind !== "transfer") return null;
+  return {
+    date: b.transfer_date, from: b.from_point, to: b.to_point, direction: b.direction ?? "transfer",
+    vehicleType: b.vehicle_type, serviceClass: b.service_class,
+    adults: b.pax_adult, children: b.pax_child, infants: b.pax_infant,
+    flightNumber: b.flight_number, flightAt: b.flight_at
+  };
 }
 
 // Read only after the existing booking scope check succeeds.
@@ -1422,15 +1443,17 @@ async function sendVoucher(req: AuthedRequest, res: Response, scopeSql: string, 
   const b = await bookingDetail(bookingId, scopeSql, scopeParams);
   if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
   if (b.status !== "approved") throw httpError(409, "VOUCHER_REQUIRES_APPROVED_BOOKING", { status: b.status });
+  const transfer = transferDocumentFields(b);
   const pdf = await renderVoucher({
-    bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_name, hotelLocation: b.hotel_location,
-    checkIn: b.check_in, checkOut: b.check_out, nights: nightsBetween(b.check_in, b.check_out).length,
-    roomName: b.room_name, board: b.board_name, rooms: b.room_count, roomOccupancies: b.room_occupancies,
-    cancellationPolicy: b.cancellation_policy, paymentTerms: b.payment_terms,
-    guestName: `${b.guest_first_name} ${b.guest_last_name}`, adults: b.adults, children: b.children, childAges: b.child_ages,
+    bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_name ?? "", hotelLocation: b.hotel_location ?? "",
+    checkIn: b.check_in ?? b.transfer_date, checkOut: b.check_out ?? b.transfer_date,
+    nights: b.check_in && b.check_out ? nightsBetween(b.check_in, b.check_out).length : 0,
+    roomName: b.room_name ?? "", board: b.board_name ?? "", rooms: b.room_count ?? 1, roomOccupancies: b.room_occupancies,
+    cancellationPolicy: b.kind === "transfer" ? b.cancellation_type : b.cancellation_policy, paymentTerms: b.payment_terms,
+    guestName: `${b.guest_first_name} ${b.guest_last_name}`.trim(), adults: b.adults, children: b.children, childAges: b.child_ages,
     nationality: b.guest_nationality, operationNote: b.operation_note, agencyName: (await visibleBooking(b, req)).agency_name,
     clientReference: b.client_reference, customerReference: b.customer_ref,
-    issuedAt: new Date(), docLang: b.document_language
+    transfer, issuedAt: new Date(), docLang: b.document_language
   });
   const sha256 = createHash("sha256").update(pdf).digest("hex");
   await withTransaction(async client => {
@@ -1493,11 +1516,16 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
         number, version, supersedesNumber: latest?.number ?? null, issuedAt, sellerLegalName: platformSeller,
         sellerAddress: issuer.address ?? undefined, sellerTaxOffice: issuer.tax_office ?? undefined, sellerTaxNumber: issuer.tax_number ?? undefined,
         sellerPhone: issuer.phone ?? undefined, sellerEmail: issuer.email ?? undefined,
-        bookingNo: b.booking_no, bookingStatus: b.status, agencyName: role === "master_agency" && (await pool.query("SELECT parent_agency_id FROM agencies WHERE id=$1", [b.agency_id])).rows[0]?.parent_agency_id !== agencyId ? "BED4BOOK" : b.agency_name, hotelName: b.hotel_name, hotelLocation: b.hotel_location,
-        checkIn: b.check_in, checkOut: b.check_out, nights: nightsBetween(b.check_in, b.check_out).length,
-        roomName: b.room_name, board: b.board_name, rooms: b.room_count, roomOccupancies: b.room_occupancies,
-        cancellationPolicy: b.cancellation_policy, paymentTerms: b.payment_terms,
-        guests: b.guests.map((g: any) => ({ name: `${g.first_name} ${g.last_name}`, type: g.type, age: g.age, nationality: String(g.nationality).trim() })),
+        bookingNo: b.booking_no, bookingStatus: b.status, agencyName: role === "master_agency" && (await pool.query("SELECT parent_agency_id FROM agencies WHERE id=$1", [b.agency_id])).rows[0]?.parent_agency_id !== agencyId ? "BED4BOOK" : b.agency_name,
+        hotelName: b.hotel_name ?? "", hotelLocation: b.hotel_location ?? "",
+        checkIn: b.check_in ?? b.transfer_date, checkOut: b.check_out ?? b.transfer_date,
+        nights: b.check_in && b.check_out ? nightsBetween(b.check_in, b.check_out).length : 0,
+        roomName: b.room_name ?? "", board: b.board_name ?? "", rooms: b.room_count ?? 1, roomOccupancies: b.room_occupancies,
+        cancellationPolicy: b.kind === "transfer" ? b.cancellation_type : b.cancellation_policy, paymentTerms: b.payment_terms,
+        guests: b.guests.length
+          ? b.guests.map((g: any) => ({ name: `${g.first_name} ${g.last_name}`, type: g.type, age: g.age, nationality: String(g.nationality).trim() }))
+          : [{ name: `${b.guest_first_name} ${b.guest_last_name}`.trim() || b.booking_no, type: "adult", age: null, nationality: "" }],
+        transfer: transferDocumentFields(b),
         contractCode: snap.contract_code, contractCurrency, contractAmount: snap.total, paymentCurrency, paymentAmount: snap.payment_amount,
         fx: paymentCurrency === contractCurrency ? null : { contractEurPerUnit: snap.eur_per_unit, paymentEurPerUnit: snap.payment_eur_per_unit,
                                                             source: snap.fx_source, validAt: snap.fx_valid_at ? new Date(snap.fx_valid_at).toISOString() : null },

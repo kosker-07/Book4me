@@ -1626,38 +1626,106 @@
    ]
   ]
  },
-{
- "id": "M106",
- "what": "Transfer contract read loses its tenant scope: a DMC token reads another DMC's transfer contract",
- "expect": [
-  "S1-203 d"
- ],
- "tests": [
-  "tests/server/tr2b-transfer-contract-routes.test.ts"
- ],
- "edits": [
-  [
-   "server/transfer-contract-routes.ts",
-   "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows;",
-   "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1`, [id])).rows;"
+ {
+  "id": "M106",
+  "what": "Transfer contract read loses its tenant scope: a DMC token reads another DMC's transfer contract",
+  "expect": [
+   "S1-203 d"
+  ],
+  "tests": [
+   "tests/server/tr2b-transfer-contract-routes.test.ts"
+  ],
+  "edits": [
+   [
+    "server/transfer-contract-routes.ts",
+    "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows;",
+    "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1`, [id])).rows;"
+   ]
   ]
- ]
-},
-{
- "id": "M107",
- "what": "Transfer scope gate no longer throws: a DMC whose scope lacks transfer can create and upload transfer contracts",
- "expect": [
-  "S1-203 a"
- ],
- "tests": [
-  "tests/server/tr2b-transfer-contract-routes.test.ts"
- ],
- "edits": [
-  [
-   "server/transfer-contract-routes.ts",
-   "  transferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });",
-   "  hasTransferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });"
+ },
+ {
+  "id": "M107",
+  "what": "Transfer scope gate no longer throws: a DMC whose scope lacks transfer can create and upload transfer contracts",
+  "expect": [
+   "S1-203 a"
+  ],
+  "tests": [
+   "tests/server/tr2b-transfer-contract-routes.test.ts"
+  ],
+  "edits": [
+   [
+    "server/transfer-contract-routes.ts",
+    "  transferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });",
+    "  hasTransferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });"
+   ]
   ]
- ]
-}
+ },
+ {
+  "id": "M253",
+  "what": "Transfer fiyat zincirinde alıcı marjını düşür (net + platform marjı satılır)",
+  "expect": [
+   "S1-260b the sale price is net + platform margin + the DMC's buyer markup, not the raw net"
+  ],
+  "tests": [
+   "tests/server/trf-sale-1.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/transfer-sale-routes.ts",
+    "  const buyerMarkup = buyerMarkupFor(scope);",
+    "  const buyerMarkup = \"0\";"
+   ]
+  ]
+ },
+ {
+  "id": "M254",
+  "what": "Taslak transfer ürünü de satışa açılır",
+  "expect": [
+   "S1-260c a date outside the upload window, a vehicle too small for the pax and a draft product are not offered"
+  ],
+  "tests": [
+   "tests/server/trf-sale-1.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/transfer-sale.ts",
+    "WHERE c.owner_agency_id = $1 AND p.status = 'active'",
+    "WHERE c.owner_agency_id = $1 AND p.status <> 'archived'"
+   ]
+  ]
+ },
+ {
+  "id": "M255",
+  "what": "Transfer satışında kredi limiti kontrolü atlanır",
+  "expect": [
+   "S1-261c a transfer sale over the credit limit waits for approval like a hotel sale"
+  ],
+  "tests": [
+   "tests/server/trf-sale-1.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/transfer-sale-routes.ts",
+    "    const awaitingApproval = await creditExceeded(client, agencyId, total, \"1\");",
+    "    const awaitingApproval = false;"
+   ]
+  ]
+ },
+ {
+  "id": "M256",
+  "what": "Uçuş bilgisi değişikliği denetim kaydına yazılmaz",
+  "expect": [
+   "S1-262a an agency adds the flight number and time after the sale and the change is audited"
+  ],
+  "tests": [
+   "tests/server/trf-sale-1.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/transfer-sale-routes.ts",
+    "    await audit(client, req.auth!.sub, agencyId, \"transfer_booking.flight_updated\", \"booking\", bookingId, {",
+    "    if (false) await audit(client, req.auth!.sub, agencyId, \"transfer_booking.flight_updated\", \"booking\", bookingId, {"
+   ]
+  ]
+ }
 ]

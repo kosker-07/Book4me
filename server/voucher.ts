@@ -35,6 +35,11 @@ export interface VoucherData {
   /** Ours (B4B-...) and the buyer's own reference. The supplier's reference never reaches this PDF. */
   clientReference?: string | null;
   customerReference?: string | null;
+  /** Transfer sale (S1.27 §1): when set, the stay / room rows are replaced by the transfer rows. */
+  transfer?: {
+    date: string; from: string; to: string; direction: string; vehicleType: string; serviceClass: string;
+    adults: number; children: number; infants: number; flightNumber: string | null; flightAt: string | null;
+  } | null;
   issuedAt: Date;
   /** Document language (en/tr/ar/ru). Defaults to "en". */
   docLang?: string;
@@ -80,7 +85,23 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
 
     const occupancy = v.adults == null ? "—"
       : `${v.adults} ${L("adult")}` + (v.children ? `, ${v.children} ${L("child")} (${(v.childAges || []).join(", ")})` : "");
-    const rows: [string, string][] = [
+    const tr = v.transfer;
+    const transferRows: [string, string][] = tr ? [
+      [L("transfer"), `${tr.direction}: ${tr.from} → ${tr.to}`],
+      [L("stay"), trDate(tr.date)],
+      [L("service"), `${tr.vehicleType} · ${tr.serviceClass}`],
+      [L("flight"), tr.flightNumber ? `${tr.flightNumber} · ${tr.flightAt ? tr.flightAt.slice(0, 16).replace("T", " ") + " UTC" : ""}` : L("flightMissing")],
+      [L("passengers"), `${tr.adults} ${L("adult")}, ${tr.children} ${L("child")}, ${tr.infants} infant`],
+      [L("cancellation"), ratePlanTermsText(v.cancellationPolicy, v.paymentTerms)],
+      [L("guest"), v.guestName],
+      [L("agency"), v.agencyName],
+      [L("operationNote"), v.operationNote || "—"]
+    ] : [];
+    const rows: [string, string][] = tr ? [
+      [L("bookingNo"), v.bookingNo],
+      [L("status"), v.status === "approved" ? L("statusApproved") : v.status],
+      ...transferRows
+    ] : [
       [L("bookingNo"), v.bookingNo],
       [L("status"), v.status === "approved" ? L("statusApproved") : v.status],
       [L("hotel"), v.hotelName],

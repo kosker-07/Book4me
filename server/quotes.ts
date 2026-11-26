@@ -51,32 +51,43 @@ export interface QuotePayload {
 
 const encryptionKey = (secret: string) => createHash("sha256").update("bed4book-quote-enc:" + secret).digest();
 
-export function signQuote(p: Omit<QuotePayload, "v" | "exp">, secret: string, now = Date.now()): string {
-  const payload: QuotePayload = { v: 2, ...p, exp: Math.floor(now / 1000) + QUOTE_TTL_SECONDS };
+/** Seals any JSON payload into the q3 envelope. Shared by hotel quotes and transfer quotes so both use
+ *  one crypto path; each caller owns its payload type and its own validation after opening. */
+export function sealQuotePayload(payload: unknown, secret: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", encryptionKey(secret), iv);
   const encrypted = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final()]);
   return `q3.${iv.toString("base64url")}.${encrypted.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}`;
 }
 
-export type QuoteCheck = { ok: true; quote: QuotePayload } | { ok: false; error: "INVALID_QUOTE" | "QUOTE_EXPIRED" };
-
-export function verifyQuote(token: unknown, secret: string, now = Date.now()): QuoteCheck {
-  if (typeof token !== "string") return { ok: false, error: "INVALID_QUOTE" };
+/** Opens a q3 envelope. Returns null for any malformed or unauthentic token. */
+export function openQuotePayload(token: unknown, secret: string): unknown | null {
+  if (typeof token !== "string") return null;
   const parts = token.split(".");
-  if (parts.length !== 4 || parts[0] !== "q3") return { ok: false, error: "INVALID_QUOTE" };
+  if (parts.length !== 4 || parts[0] !== "q3") return null;
   const [, ivPart, ciphertextPart, tagPart] = parts;
-  if (!ivPart || !ciphertextPart || !tagPart || !/^[A-Za-z0-9_-]+$/.test(ivPart + ciphertextPart + tagPart)) return { ok: false, error: "INVALID_QUOTE" };
-  let q: QuotePayload;
+  if (!ivPart || !ciphertextPart || !tagPart || !/^[A-Za-z0-9_-]+$/.test(ivPart + ciphertextPart + tagPart)) return null;
   try {
     const iv = Buffer.from(ivPart, "base64url");
     const ciphertext = Buffer.from(ciphertextPart, "base64url");
     const tag = Buffer.from(tagPart, "base64url");
-    if (iv.length !== 12 || tag.length !== 16 || !ciphertext.length) return { ok: false, error: "INVALID_QUOTE" };
+    if (iv.length !== 12 || tag.length !== 16 || !ciphertext.length) return null;
     const decipher = createDecipheriv("aes-256-gcm", encryptionKey(secret), iv);
     decipher.setAuthTag(tag);
-    q = JSON.parse(Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8"));
-  } catch { return { ok: false, error: "INVALID_QUOTE" }; }
+    return JSON.parse(Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8"));
+  } catch { return null; }
+}
+
+export function signQuote(p: Omit<QuotePayload, "v" | "exp">, secret: string, now = Date.now()): string {
+  const payload: QuotePayload = { v: 2, ...p, exp: Math.floor(now / 1000) + QUOTE_TTL_SECONDS };
+  return sealQuotePayload(payload, secret);
+}
+
+export type QuoteCheck = { ok: true; quote: QuotePayload } | { ok: false; error: "INVALID_QUOTE" | "QUOTE_EXPIRED" };
+
+export function verifyQuote(token: unknown, secret: string, now = Date.now()): QuoteCheck {
+  const q = openQuotePayload(token, secret) as QuotePayload | null;
+  if (!q) return { ok: false, error: "INVALID_QUOTE" };
   if (q?.v !== 2 || !Number.isFinite(q.exp) || !Array.isArray(q.nationalities) || !Array.isArray(q.roomOccupancies) || q.roomOccupancies.length !== q.rooms) return { ok: false, error: "INVALID_QUOTE" };
   if (q.exp <= Math.floor(now / 1000)) return { ok: false, error: "QUOTE_EXPIRED" };
   return { ok: true, quote: q };

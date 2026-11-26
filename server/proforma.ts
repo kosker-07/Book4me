@@ -44,6 +44,11 @@ export interface ProformaData {
   paymentAmount: string;
   /** Present when the payment currency differs from the contract currency. */
   fx: { contractEurPerUnit: string; paymentEurPerUnit: string; source: string | null; validAt: string | null } | null;
+  /** Transfer sale (S1.27 §1): when set, the stay / room rows are replaced by the transfer rows. */
+  transfer?: {
+    date: string; from: string; to: string; direction: string; vehicleType: string; serviceClass: string;
+    adults: number; children: number; infants: number; flightNumber: string | null; flightAt: string | null;
+  } | null;
   /** Document language (en/tr/ar/ru). Defaults to "en". */
   docLang?: string;
 }
@@ -94,14 +99,24 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
       [L("agency"), p.agencyName],
       [L("bookingNo"), p.bookingNo],
       [L("status"), statusLabel],
-      [L("hotel"), `${p.hotelName}, ${p.hotelLocation}`],
-      [L("stay"), `${trDate(p.checkIn)} – ${trDate(p.checkOut)} (${p.nights} ${L("nights")})`],
-      [L("room"), `${p.roomName} × ${p.rooms} · ${p.board}`],
+      ...(p.transfer ? [
+        [L("transfer"), `${p.transfer.direction}: ${p.transfer.from} → ${p.transfer.to}`] as [string, string],
+        [L("stay"), trDate(p.transfer.date)] as [string, string],
+        [L("service"), `${p.transfer.vehicleType} · ${p.transfer.serviceClass}`] as [string, string],
+        [L("flight"), p.transfer.flightNumber
+          ? `${p.transfer.flightNumber} · ${p.transfer.flightAt ? p.transfer.flightAt.slice(0, 16).replace("T", " ") + " UTC" : ""}`
+          : L("flightMissing")] as [string, string],
+        [L("passengers"), `${p.transfer.adults} ${L("adult")}, ${p.transfer.children} ${L("child")}, ${p.transfer.infants} infant`] as [string, string]
+      ] : [
+        [L("hotel"), `${p.hotelName}, ${p.hotelLocation}`] as [string, string],
+        [L("stay"), `${trDate(p.checkIn)} – ${trDate(p.checkOut)} (${p.nights} ${L("nights")})`] as [string, string],
+        [L("room"), `${p.roomName} × ${p.rooms} · ${p.board}`] as [string, string]
+      ]),
       [L("cancellation"), ratePlanTermsText(p.cancellationPolicy, p.paymentTerms)],
-      [L("perRoom"), p.roomOccupancies?.map((r, i) => {
+      ...(p.transfer ? [] : [[L("perRoom"), p.roomOccupancies?.map((r, i) => {
         const roomLabel = L("roomNo", { n: String(i + 1) });
         return `${roomLabel}: ${r.adults} ${L("adult")}, ${r.children} ${L("child")}${r.children ? ` (${r.childAges.join(", ")})` : ""}`;
-      }).join("\n") || "Legacy booking"],
+      }).join("\n") || "Legacy booking"] as [string, string]]),
       [L("guests"), p.guests.map(g => `${g.name} (${g.type === "child" ? `${L("child")} ${g.age}` : L("adult")}, ${g.nationality})`).join("\n")],
       [L("contractAmount"), `${p.contractAmount} ${p.contractCurrency}`],
       [L("paymentAmount"), `${p.paymentAmount} ${p.paymentCurrency}`]
