@@ -159,8 +159,8 @@ test("AP-4: Flight stays closed without its per-agency toggle row (S1-013)", { s
 
 test("AP-6: a concurrent package edit and service edit both survive", { skip }, async () => {
   const token = await login("plan-operator@test.local");
-  // Hold the agency row so both PUTs read it before either can write. A route that reads without
-  // FOR UPDATE writes both columns from its own snapshot and loses one edit; the lock serialises them.
+  // Hold the agency row so both PUTs read it before either can write. A route that writes both columns
+  // from its own READ COMMITTED snapshot loses one edit; the SERIALIZABLE retry re-reads and keeps both.
   const holder = await pool.connect();
   try {
     await holder.query("BEGIN");
