@@ -18,6 +18,7 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
+import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
@@ -1043,90 +1044,21 @@ function bookingFilters(source) {
 const withFilters = (path, filters) => filters?.size ? path + "?" + filters : path;
 
 async function dashboard() {
-  const from = input("from", "date");
-  const to = input("to", "date");
-  const period = el("div", { cls: "fields" }, [
-    labelled(t("dashboard.checkInFrom"), from),
-    labelled(t("dashboard.checkInTo"), to),
-  ]);
-  const periodFilters = () => {
-    const filters = new URLSearchParams();
-    if (from.value) filters.set("from", from.value);
-    if (to.value) filters.set("to", to.value);
-    return filters;
-  };
-  const exportCsv = btn(t("dashboard.csv"), async () => {
-    if (!validPeriod()) return;
-    try {
-      await download(withFilters("/api/reports/sales.csv", periodFilters()), "bed4book-sales.csv");
-    } catch (err) {
-      message(errText(err));
-    }
-  }, false, "dashboard-csv");
-  const validPeriod = () => {
-    const valid = !from.value || !to.value || from.value <= to.value;
-    to.setCustomValidity(valid ? "" : t("dashboard.invalidPeriod"));
-    return to.reportValidity();
-  };
-  const grid = el("div", { cls: "grid" });
-  const statuses = new Set();
-  let revision = 0;
-
-  async function refresh() {
-    const current = ++revision;
-    grid.replaceChildren();
-    if (!validPeriod()) return;
-    const filters = periodFilters();
-    try {
-      const data = await api(withFilters(bookingBase(), filters));
-      if (!grid.isConnected || current !== revision) return;
-      const rows = Array.isArray(data.items) ? data.items : [];
-      for (const row of rows) statuses.add(row.status);
-      const makeTile = (status, label, count) => {
-        const scoped = new URLSearchParams(filters);
-        if (status) scoped.set("status", status);
-        const delta = node("span", "", "dash-delta small");
-        const tile = el("button", {
-          cls: "card dash-tile", type: "button", testid: "dash-metric-" + (status || "all"),
-          onClick: () => go("bookings", "pushState", null, scoped),
-        }, [node("span", label, "eyebrow"), node("span", count, "metric"), delta]);
-        if (filters.has("from") && filters.has("to")) {
-          const comparison = new URLSearchParams(scoped);
-          comparison.set("compare", "1");
-          api(withFilters("/api/reports/sales", comparison)).then((report) => {
-            const change = report.delta?.bookings;
-            if (Number.isFinite(change)) {
-              delta.textContent = t("dashboard.previousPeriod") + ": " + (change > 0 ? "+" : "") + change;
-              delta.classList.toggle("danger", change < 0);
-            }
-          }).catch((err) => {
-            if (tile.isConnected && current === revision) message(errText(err));
-          });
-        }
-        return tile;
-      };
-      grid.replaceChildren(
-        makeTile(null, t("dashboard.listed"), rows.length),
-        ...Array.from(statuses, (status) =>
-          makeTile(status, t("booking.status." + status), rows.filter((row) => row.status === status).length)),
-      );
-    } catch (err) {
-      if (grid.isConnected && current === revision) {
-        grid.replaceChildren();
-        message(errText(err));
-      }
-    }
-  }
-
-  from.addEventListener("change", refresh);
-  to.addEventListener("change", refresh);
-  view().append(card(t("dashboard.title"), wrap(
-    period,
-    el("div", { cls: "actions" }, [exportCsv]),
-    grid,
-    node("p", t("dashboard.listLimit"), "muted small"),
-  )));
-  await refresh();
+  // a shortcut exists only for what the menu offers this user (same rule openLocation applies), so a switched-off DMC module has none
+  const { groups } = navigation();
+  const offered = new Set(groups.flatMap(([id, , routes, soon]) => soon ? [] : routes ?? [id]));
+  await renderDashboard({
+    view, api, go, download, errText, message,
+    can: (route) => offered.has(route),
+    openAtlas: () => openAtlas(),
+    atlasAvailable: () => !atlasTrigger.hidden,
+    watchAtlas: (callback) => {
+      const observer = new MutationObserver(callback);
+      observer.observe(atlasTrigger, { attributes: true, attributeFilter: ["hidden"] });
+      return () => observer.disconnect();
+    },
+    role: session.user?.role,
+  });
 }
 function columnPicker(list, table, columns) {
   const user = session.user;

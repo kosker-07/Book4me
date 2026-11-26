@@ -16,3 +16,12 @@ Owner, 25 Nov: "the dashboard is very bad and not usable" (two date inputs, a CS
 
 **ui-ux-pro-max** (`pages/dashboard.md`, persisted): kept "row highlighting on hover", "Preserve navigation history" (every tile uses `go(..., pushState)`), "Empty States: show helpful message and action", 12-column grid at high density (`--density 8`). Rejected: Chart.js/Recharts (no runtime dependency, plain SVG), chart zoom, data-loading spinners (static "loading" text, no looping motion), filter animation.
 **Line chart rule kept** (chart domain): never distinguish series by hue alone -> solid vs dashed line + direct labels, and a visible data table as fallback.
+
+## taste-skill pass (`references/copy.md`, five rules; by hand, no Node scripts)
+- Rule 2 (one hard fact on the first screen): the needs-action counts are the first numbers on the page, large.
+- Rule 3 (headings name a thing): Needs action / Arrivals / Sales / Top hotels / Top agencies / Quick actions, no slogans.
+- Rule 4 (buttons verb + object): Search hotels, View bookings, Add agency, Open ATLAS. Empty state is the one dry line: "Nothing waiting."
+- **Changed after looking at the render:** (1) copy "Previous period: +EUR 8,880" read as the previous period's value -> "+EUR 8,880 vs previous period" (4 languages); (2) Needs action and Arrivals stacked on 1440 and wasted the width -> the two blocks now sit side by side from 1100 px (the layout class was missing, found in the screenshot).
+
+## design-motion-principles (Create mode, SaaS back office: Emil primary)
+Frequency gate: the dashboard is the start page, opened many times a day -> **no entry animation** (the first draft reused the 160 ms block fade; removed). Kept: 120 ms colour/border feedback on tiles and presets, `prefers-reduced-motion: no-preference` only. Rejected: count-up numbers, chart draw-in, looping loaders (loading is static text).
