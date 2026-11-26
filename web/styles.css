@@ -1250,3 +1250,14 @@ label.perm-check{flex-direction:row;align-items:center;justify-content:flex-star
 .ann-entry p{margin:0}
 .ann-banner{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;padding:var(--space-3);margin-bottom:var(--space-3);border:1px solid #ff5966;border-radius:var(--radius-4,12px);background:rgba(214,0,28,.12)}
 .stmt-page table td:nth-child(n+4),.stmt-page table th:nth-child(n+4){text-align:end;font-variant-numeric:tabular-nums}
+
+/* UI-ATLAS-EXPORT (#1122): download card in the chat thread */
+.ai-file-card{display:grid;grid-template-columns:auto 1fr;gap:var(--space-2) var(--space-3);align-items:center;padding:var(--space-3);margin-top:var(--space-2);border:1px solid var(--line);border-radius:var(--radius-4,12px);background:rgba(127,127,127,.08)}
+.ai-file-icon{display:grid;place-items:center;width:44px;height:52px;border-radius:8px;font-size:.78rem;font-weight:800;color:#fff;background:#b50924}
+.ai-file-icon.ai-file-xlsx{background:#1a7f4b}
+.ai-file-info{display:grid;gap:2px;min-width:0}
+.ai-file-info strong{overflow-wrap:anywhere}
+.ai-file-meta{font-size:.85rem;color:var(--muted)}
+.ai-file-card .ai-file-download,.ai-file-card .ai-file-expired{grid-column:1/-1;margin:0}
+.ai-file-card .ai-file-download{justify-self:start;text-decoration:none}
+@media(min-width:601px){.ai-file-card .ai-file-download,.ai-file-card .ai-file-expired{grid-column:2}}
