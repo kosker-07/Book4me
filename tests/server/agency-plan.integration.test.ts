@@ -159,8 +159,8 @@ test("AP-4: Flight stays closed without its per-agency toggle row (S1-013)", { s
 
 test("AP-6: a concurrent package edit and service edit both survive", { skip }, async () => {
   const token = await login("plan-operator@test.local");
-  // Hold the agency row so both PUTs read it before either can write. A route that writes both
-  // columns from its own snapshot then loses one edit; writing only the sent column keeps both.
+  // Hold the agency row so both PUTs read it before either can write. A route that reads without
+  // FOR UPDATE writes both columns from its own snapshot and loses one edit; the lock serialises them.
   const holder = await pool.connect();
   try {
     await holder.query("BEGIN");
@@ -189,6 +189,19 @@ test("AP-6: a concurrent package edit and service edit both survive", { skip }, 
   assert.equal(fetched.status, 200);
   assert.equal(fetched.body.package_id, ids.pkgA, "the package edit is not lost");
   assert.deepEqual(fetched.body.contract_services, ["hotel", "transfer"], "the service edit is not lost");
+});
+
+test("AP-7: contract services are the four commercial services only (S1.5 step 2)", { skip }, async () => {
+  const token = await login("plan-operator@test.local");
+  for (const module of ["finance", "reservations", "reports", "agent", "crm"]) {
+    const rejected = await plan(token, { contractServices: [module] });
+    assert.equal(rejected.status, 400, `${module} is not a contract service`);
+    assert.equal(rejected.body.error, "INVALID_MODULES");
+  }
+  const all = await plan(token, { contractServices: ["hotel", "transfer", "flight", "tour"] });
+  assert.equal(all.status, 200, "Hotel / Transfer / Flight / Tour is the full scope");
+  const fetched = await call("GET", `/api/admin/agencies/${ids.dmcA}`, undefined, token);
+  assert.deepEqual(fetched.body.contract_services.sort(), ["flight", "hotel", "tour", "transfer"]);
 });
 
 test("AP-5: the change is audited with before and after", { skip }, async () => {

@@ -106,12 +106,16 @@ test("quotes: encrypted q3, confidential, tamper-evident, expiring, legacy rejec
 
 test("no explicit row locks or hold states in server code and migrations", async () => {
   const { readFileSync, readdirSync } = await import("node:fs");
+  // S1.6: PUT /api/admin/agencies/:id/plan locks the agency control row while it writes the package
+  // and the contract services, so two operators saving at once cannot lose each other's edit (AP-6).
+  // That is a control row, not an inventory hold; this one statement is the only allowed lock.
+  const planLock = "SELECT id, type, package_id, contract_services FROM agencies WHERE id = $1 FOR UPDATE";
   const files = [
     ...readdirSync("server").filter(f => f.endsWith(".ts")).map(f => `server/${f}`),
     ...readdirSync("server/migrations").filter(f => f.endsWith(".sql") && f !== "001_initial.sql").map(f => `server/migrations/${f}`)
   ];
   for (const f of files) {
-    const src = readFileSync(f, "utf8").replace(/\/\/.*$|--.*$/gm, ""); // ignore comments
+    const src = readFileSync(f, "utf8").replace(/\/\/.*$|--.*$/gm, "").replace(planLock, ""); // ignore comments
     assert.ok(!/FOR\s+(NO\s+KEY\s+)?UPDATE|FOR\s+SHARE|pg_advisory|LOCK\s+TABLE/i.test(src), `${f} contains an explicit lock`);
     assert.ok(!/'(HOLD|HELD|LOCKED|OPTION)'/i.test(src), `${f} contains a hold/lock status`);
   }

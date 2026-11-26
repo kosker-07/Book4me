@@ -10,7 +10,7 @@ import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, u
 import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
-import { MODULES, Module } from "./permissions";
+import { CONTRACT_SERVICES, MODULES, Module } from "./permissions";
 
 import { authenticateSupport } from "./support-mode";
 
@@ -727,7 +727,8 @@ const planBody = (body: unknown) => {
   if (packageId !== undefined && packageId !== null && (typeof packageId !== "string" || !UUID_RE.test(packageId)))
     throw httpError(404, "NOT_FOUND");
   if (contractServices !== undefined && (!Array.isArray(contractServices) ||
-      contractServices.some(m => !MODULES.includes(m as Module)))) throw httpError(400, "INVALID_MODULES");
+      contractServices.some(m => !(CONTRACT_SERVICES as readonly string[]).includes(m as string))))
+    throw httpError(400, "INVALID_MODULES");
   return {
     packageId: packageId === undefined ? undefined : packageId as string | null,
     contractServices: contractServices === undefined ? undefined : [...new Set(contractServices as string[])]
@@ -737,21 +738,19 @@ const planBody = (body: unknown) => {
 adminRouter.put("/api/admin/agencies/:id/plan", authenticate, roles("system_admin","back_office"), h(async (req, res) => {
   const id = uuidParam(req), plan = planBody(req.body);
   const out = await withTransaction(async client => {
+    // The row lock serialises two operators who save the package and the services at the same time
+    // (AP-6): each write starts from the other's committed value, so neither edit is lost and the
+    // audit before/after are the values actually replaced.
     const agency = (await client.query(
-      "SELECT id, type, package_id, contract_services FROM agencies WHERE id = $1", [id])).rows[0];
+      "SELECT id, type, package_id, contract_services FROM agencies WHERE id = $1 FOR UPDATE", [id])).rows[0];
     if (!agency) throw httpError(404, "NOT_FOUND");
     if (agency.type !== "master") throw httpError(400, "INVALID_AGENCY");
     if (plan.packageId && !(await client.query("SELECT 1 FROM packages WHERE id = $1", [plan.packageId])).rows[0])
       throw httpError(404, "NOT_FOUND");
-    // Write only the columns the operator sent. Two operators editing the package and the services
-    // at the same time then both survive; writing the whole row from one snapshot loses one edit.
-    const columns: string[] = [], values: unknown[] = [];
-    if (plan.packageId !== undefined) { values.push(plan.packageId); columns.push(`package_id = $${values.length}`); }
-    if (plan.contractServices !== undefined) { values.push(plan.contractServices); columns.push(`contract_services = $${values.length}`); }
-    values.push(id);
-    await client.query(`UPDATE agencies SET ${columns.join(", ")} WHERE id = $${values.length}`, values);
     const after = (await client.query(
-      "SELECT package_id, contract_services FROM agencies WHERE id = $1", [id])).rows[0];
+      "UPDATE agencies SET package_id = $1, contract_services = $2 WHERE id = $3 RETURNING package_id, contract_services",
+      [plan.packageId === undefined ? agency.package_id : plan.packageId,
+       plan.contractServices === undefined ? agency.contract_services : plan.contractServices, id])).rows[0];
     await audit(client, req.auth!.sub, id, "agency.plan_updated", "agency", id, {
       targetAgencyId: id,
       before: { packageId: agency.package_id, contractServices: agency.contract_services },
