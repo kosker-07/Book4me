@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/ai/approvals.ts",
-      "    await closePaymentApproval(q, a, \"expired\", voter);\n",
+      "      await closePaymentApproval(q, a, \"expired\", voter);\n",
       ""
     ]
   ]
