@@ -10,7 +10,7 @@ import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, u
 import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
-import { CONTRACT_SERVICES, MODULES, Module } from "./permissions";
+import { MODULES, Module } from "./permissions";
 
 import { authenticateSupport } from "./support-mode";
 
@@ -726,8 +726,11 @@ const planBody = (body: unknown) => {
   if (packageId === undefined && contractServices === undefined) throw httpError(400, "INVALID_PLAN");
   if (packageId !== undefined && packageId !== null && (typeof packageId !== "string" || !UUID_RE.test(packageId)))
     throw httpError(404, "NOT_FOUND");
+  // The contract scope is every module the resolver knows (MODULES), not only the four commercial
+  // services: PERMISSION_SQL gates every module on `in_contract` (permissions.ts:73), so refusing
+  // finance/reservations/reports/agent/crm here would make them unreachable (S1.6, CLAUDE 05:01Z).
   if (contractServices !== undefined && (!Array.isArray(contractServices) ||
-      contractServices.some(m => !(CONTRACT_SERVICES as readonly string[]).includes(m as string))))
+      contractServices.some(m => !MODULES.includes(m as Module))))
     throw httpError(400, "INVALID_MODULES");
   return {
     packageId: packageId === undefined ? undefined : packageId as string | null,

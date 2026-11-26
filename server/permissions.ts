@@ -7,10 +7,6 @@
 export const MODULES = ["hotel", "transfer", "flight", "tour", "finance", "reservations", "reports", "agent", "crm"] as const;
 export type Module = (typeof MODULES)[number];
 
-/** S1.5 step 2: the contract scope is Hotel / Transfer / Flight / Tour only. Back-office modules
- *  (finance, reservations, reports, agent, crm) are never sold as contract services. */
-export const CONTRACT_SERVICES = ["hotel", "transfer", "flight", "tour"] as const;
-
 export interface PermissionInputs {
   /** Services in the active, signed contract (S1.5 step 2). Empty means the contract grants nothing. */
   contractServices: readonly string[];

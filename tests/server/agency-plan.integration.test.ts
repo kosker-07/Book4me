@@ -104,6 +104,14 @@ test("AP-1: the operator sets a package and services, and exactly those modules 
   assert.equal(fetched.status, 200);
   assert.equal(fetched.body.package_id, ids.pkgA);
   assert.deepEqual(fetched.body.contract_services, ["hotel", "transfer"]);
+
+  // CLAUDE 05:01Z: PERMISSION_SQL gates every module on `in_contract`, so the plan route must accept any
+  // MODULES entry. A back-office module in the contract opens it (S1.6, V1 CRM decision).
+  assert.equal((await plan(token, { contractServices: ["hotel", "finance"] })).status, 200);
+  const withFinance = await permissions(admin);
+  assert.deepEqual(withFinance.effective, ["hotel", "finance"], JSON.stringify(withFinance.modules));
+  assert.equal(withFinance.modules.finance, true,
+    "contractServices is validated against MODULES, not the four commercial services");
 });
 
 test("AP-2: removing a service closes the module for an open session (S1-053)", { skip }, async () => {
@@ -211,19 +219,6 @@ test("AP-6: a concurrent package edit and service edit both survive", { skip }, 
   assert.deepEqual(audits[1].before, audits[0].after, "the second audit's before is the first write, not a stale read");
   assert.equal(audits[1].after.packageId, ids.pkgA);
   assert.deepEqual(audits[1].after.contractServices, ["hotel", "transfer"]);
-});
-
-test("AP-7: contract services are the four commercial services only (S1.5 step 2)", { skip }, async () => {
-  const token = await login("plan-operator@test.local");
-  for (const module of ["finance", "reservations", "reports", "agent", "crm"]) {
-    const rejected = await plan(token, { contractServices: [module] });
-    assert.equal(rejected.status, 400, `${module} is not a contract service`);
-    assert.equal(rejected.body.error, "INVALID_MODULES");
-  }
-  const all = await plan(token, { contractServices: ["hotel", "transfer", "flight", "tour"] });
-  assert.equal(all.status, 200, "Hotel / Transfer / Flight / Tour is the full scope");
-  const fetched = await call("GET", `/api/admin/agencies/${ids.dmcA}`, undefined, token);
-  assert.deepEqual(fetched.body.contract_services.sort(), ["flight", "hotel", "tour", "transfer"]);
 });
 
 test("AP-5: the change is audited with before and after", { skip }, async () => {
