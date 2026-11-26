@@ -115,7 +115,7 @@ first concrete blocker.
 | #522 | `feature/ai5-assistant-isolation` | jarvis-d | none | RED/RED | dirty | conflicts: server/ai/owner-routes.ts, tests/ci/ci3-baseline.json; CI red at head; no CLAUDE verdict |
 | #525 | `feature/codex-l-sidebar-i18n` | codex-l | ChatGPT VERIFY | -/RED | dirty | conflicts: web/i18n.js; CI red at head; VERIFY pending at  |
 | #537 | `feature/ai6-dev-request-box` | - | ACCEPTED @cf23fed | green/green | dirty | conflicts: mutation baseline only; verdict at cf23fed, head 653e2060 |
-| #543 | `feature/codex-l-agency-i18n` | codex-l | REJECTED @775a27a | -/green | clean | REJECTED at 775a27a |
+| #543 | `feature/codex-l-agency-i18n` | codex-l | REJECTED @775a27a | -/green | clean | rejected on a flaky S1-160c assert; CLAUDE corrected the basis, web green after rerun @e03329cf; needs re-review |
 | #547 | `feature/codex-l-i18n-4-operator` | codex-l | ACCEPTED @7996913 | -/green | clean | ready |
 | #560 | `feature/ai3-assistant-approval` | - | FIXED note @5ade346 | green/green | dirty | conflicts: mutation baseline only; verdict at 5ade346, head d5d26d03 |
 | #591 | `feature/gemini-l-ui-8-ui-10` | - | FIXED note @ad8e6edc | -/green | clean | ready |
@@ -322,8 +322,9 @@ work this week: 6 lines per PR is enough (accept / reject / hold + reason + the 
 
 ### 6.6 The 2 REJECTED and 1 HOLD
 
-- #543 `feature/codex-l-agency-i18n`: rejected @`775a27a`; the last CLAUDE note re-based the reason on
-  a timing-flaky assertion, so the fair action is a re-review of the current head, not a silent close.
+- #543 `feature/codex-l-agency-i18n`: rejected @`775a27a` (web red). CLAUDE's 04:31 correction says the
+  failing S1-160c assert is timing-flaky, and the author's head `e03329cf` passed the exact-head web run,
+  so the fair action is a re-review of that head, not a silent close.
 - #778 `ui/claude-pc-r3-tables`: still rejected @`23bb4511`; needs the one-line CSS fix plus one
   desktop e2e assertion. It blocks 7 PRs, so it is the worst reject-to-value ratio in the backlog.
 - #599 `feature/ui-5-search-state`: HOLD @`39a7ff9f` — it overlaps #846 `feature/search-state` and
