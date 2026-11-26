@@ -50,8 +50,8 @@ does not solve headers in four languages, per-vehicle grouping, or phone masking
 
 Header cells are the download's first row for CSV/XLSX and the table header for PDF. Field names are
 the row keys produced by `JOB_COLUMNS` (`transfer-ops-routes.ts:51-59`) over
-`transfer_ops_jobs` (`server/migrations/153_transfer_ops.sql:41-80`); `driverName/driverPhone` come
-from the `transfer_crew` join (`:485-487`), `plate` from `transfer_vehicles`.
+`transfer_ops_jobs` (`server/migrations/153_transfer_ops.sql:41-85`); `driverName/driverPhone` come
+from the `transfer_crew` join (`:483`, joins at `:484-486`), `plate` from `transfer_vehicles`.
 
 ### 3.1 Driver sheet (per vehicle, then pickup time)
 
