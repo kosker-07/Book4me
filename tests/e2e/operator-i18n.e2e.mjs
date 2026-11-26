@@ -69,6 +69,7 @@ async function withApp(language, width, role, screen, check) {
       '/api/auth/session': { authenticated: true, userId: 'fixture-user', role },
       '/api/me': { language },
       '/api/ai/agents': { items: [] },
+      '/api/announcements': { items: [] }, // CHANGED on purpose (#887): the header bell reads the announcements once after login
       '/api/backoffice/bookings': { items: [] },
       '/api/dmc/permissions': { modules: { hotel: true, finance: true } },
       '/api/dmc/subagencies': { items: [] },

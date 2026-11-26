@@ -1231,3 +1231,22 @@ body.app-stage{--glass-blur:20px}
 .perm-departments[hidden]{display:none}
 label.perm-check{flex-direction:row;align-items:center;justify-content:flex-start}
 .perm-departments .perm-check span{text-align:start}
+
+/* UI-FIN-ANN (#887): account statement and announcements */
+.stmt-page,.ann-page{display:grid;gap:var(--space-4)}
+.stmt-form,.ann-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--space-3);align-items:end}
+.stmt-form label,.ann-form label{min-width:0}
+.stmt-form :is(input,select),.ann-form :is(input,select,textarea){width:100%;min-width:0;box-sizing:border-box}
+.ann-lang{grid-column:1/-1;border:1px solid var(--line);border-radius:var(--radius-4,12px);padding:var(--space-3);display:grid;gap:var(--space-2)}
+.ann-lang legend{padding-inline:var(--space-2);font-weight:650}
+.ann-form label[hidden]{display:none}
+.stmt-downloads{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-top:var(--space-3)}
+.stmt-closing td,.stmt-opening td{font-weight:650}
+#bellBtn{position:relative}
+.ann-badge{position:absolute;inset-block-start:-4px;inset-inline-end:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:99px;background:#d6001c;color:#fff;font-size:.7rem;font-weight:700;display:grid;place-items:center;line-height:1}
+.ann-inbox{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-3);max-height:60vh;overflow:auto}
+.ann-entry{display:grid;gap:var(--space-1)}
+.ann-entry.is-unread strong::before{content:"● ";color:#ff5966}
+.ann-entry p{margin:0}
+.ann-banner{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;padding:var(--space-3);margin-bottom:var(--space-3);border:1px solid #ff5966;border-radius:var(--radius-4,12px);background:rgba(214,0,28,.12)}
+.stmt-page table td:nth-child(n+4),.stmt-page table th:nth-child(n+4){text-align:end;font-variant-numeric:tabular-nums}

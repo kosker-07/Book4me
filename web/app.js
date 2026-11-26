@@ -18,6 +18,8 @@ import { contractImport } from "./contract-import.js";
 import { transferContracts, transferSearchPanel, transferFlightCard } from "./transfer.js";
 import { transferOps } from "./transfer-ops.js";
 import { usersPermissions, OPERATOR_DEPARTMENT_IDS, departmentLabel } from "./users-permissions.js";
+import { statementScreen } from "./statement.js";
+import { announcementsScreen, mountAnnouncementInbox } from "./announcements.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
 import { renderDmcManagement } from "./dmc-management.js";
@@ -124,6 +126,7 @@ const navAgency = [
   ["search", "Search"],
   ["soon-my-products", "My Products"],
   ["bookings", "Reservations"],
+  ["statement", "Account statement"],
   ["soon-balance", "Finance"],
   ["account", "Account"],
 ];
@@ -153,8 +156,8 @@ const operatorDepartments = [
   ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
-  ["finance", "Finance", ["finance", "currencies"]],
-  ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360"]], // DMC Management (#896) first, then the CRM screens
+  ["finance", "Finance", ["finance", "statement", "currencies"]],
+  ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360", "announcements"]], // DMC Management (#896) first, then the CRM screens
   ["operations", "Operations", ["transfer-ops", "soon-tour"]],
   ["soon-flight", "Flight", [], "soon"],
   ["integrations", "Integrations", ["integrations", "query-log"]],
@@ -166,16 +169,17 @@ const dmcDepartments = [
   ["my-products", "My Products", ["hotels", "contract-import", "transfer-contracts"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["operations", "Operations", ["transfer-ops", "soon-tour"]],
-  ["finance", "Finance", ["finance", "dmc-approvals"]],
+  ["finance", "Finance", ["finance", "statement", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
   ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
-  ["management", "Management", ["account", "ai-center", "audit-log"]],
+  ["management", "Management", ["account", "ai-center", "audit-log", "announcements"]], // a DMC announces to its own sub-agencies from Management (no CRM needed)
   ["reports", "Reports", ["reports"]],
 ];
 const dmcRouteModules = {
   hotels: "hotel",
   "contract-import": "hotel",
   "transfer-contracts": "transfer",
+  statement: "finance",
   bookings: "reservations",
   search: "reservations",
   support: "reservations",
@@ -450,7 +454,7 @@ const atlasTrigger = $("aiAssistBtn");
 const departmentTrigger = $("departmentAgentBtn");
 const screenAgents = new Map([
   ["bookings", "DESK"], ["booking-detail", "DESK"],
-  ["finance", "LEDGER"], ["soon-balance", "LEDGER"],
+  ["finance", "LEDGER"], ["soon-balance", "LEDGER"], ["statement", "LEDGER"],
   ["distribution", "YIELD"], ["hotels", "YIELD"], ["hotel-detail", "YIELD"],
   ["integrations", "LINK"], ["search", "SCOUT"],
   ["contract-detail", "GUARD"], ["dmc-approvals", "GUARD"],
@@ -586,7 +590,7 @@ async function showAuthenticatedApp() {
     // TODO(#405): Add DMC contract review and signing when the DMC-scoped read endpoint lands.
   }
   setAuth(true);
-  if (!dmcContractLanding) void refreshAgentCapabilities();
+  if (!dmcContractLanding) { void refreshAgentCapabilities(); void mountAnnouncementInbox({ api }); } // the header bell is the announcement box (S1-019)
   return openLocation();
 }
 function setAuth(ok) {
@@ -653,6 +657,7 @@ function adminNav() {
       ["distribution", "Pazar yeri dağıtımı"],
     );
   if (isOperator()) extra.push(["users-permissions", "Kullanıcılar ve yetkiler"]);
+  if (isOperator() || isDmc()) extra.push(["statement", "Hesap ekstresi"], ["announcements", "Duyurular"]);
   if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"], ["support", "Destek"]);
   // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
   if (isOperator() || (isDmc() && dmcModules.crm === true))
@@ -736,6 +741,8 @@ const NAV_ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   bookings: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   hotels: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 11h4a1 1 0 0 1 1 1v9M2 21h20M8 8h3M8 12h3M8 16h3"/>',
+  statement: '<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h8"/>',
+  announcements: '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
   "users-permissions": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M16 11h6"/>',
   "transfer-ops": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
   "transfer-contracts": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
@@ -969,6 +976,8 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "transfer-contracts") return await transferContracts({ view, api, message });
     if (id === "transfer-ops") return await transferOps({ view, api, message, download });
     if (id === "users-permissions") return await usersPermissions({ view, api, session, message, go });
+    if (id === "statement") return await statementScreen({ view, api, session, message, download });
+    if (id === "announcements") return await announcementsScreen({ view, api, session, message });
     if (id === "contract-import")
       return await contractImport({
         view,
