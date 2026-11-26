@@ -16,10 +16,13 @@ import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, u
 import { h } from "../admin-routes";
 import { fromRow, PERMISSION_SQL } from "../permissions";
 import { UUID_RE } from "../validation";
+import { exportFilters, exportFormat, exportRows } from "../export";
 
 export const crmRouter = Router();
 
 const readAccess = [authenticate, roles("master_agency", "system_admin", "back_office")] as const;
+
+const CRM_EXPORT_COLUMNS = ["id", "agencyId", "accountAgencyId", "name", "stage", "ownerId", "nextStep", "stageSince", "lostReason", "lostNote", "stageDays", "stalled"];
 const dmcAccess = [authenticate, roles("master_agency")] as const;
 const operatorAccess = [authenticate, roles("system_admin", "back_office")] as const;
 
@@ -101,7 +104,10 @@ crmRouter.get("/api/crm/opportunities", ...readAccess, h(async (req, res) => {
     ? `${ITEM_SQL} ORDER BY created_at, id`
     : `${ITEM_SQL} WHERE agency_id = $1 ORDER BY created_at, id`,
     operator ? [] : [req.auth!.agencyId])).rows;
-  res.json({ items: rows.map(r => publicItem(r, settings.get(r.agency_id) ?? DEFAULT_STALL_DAYS)) });
+  const items = rows.map(r => publicItem(r, settings.get(r.agency_id) ?? DEFAULT_STALL_DAYS));
+  const q = req.query as Record<string, unknown>, format = exportFormat(q);
+  if (format) return exportRows(req, res, { name: "crm-opportunities", columns: CRM_EXPORT_COLUMNS, rows: items, format, filters: exportFilters(q) });
+  res.json({ items });
 }));
 
 crmRouter.get("/api/crm/opportunities/:id", ...readAccess, h(async (req, res) => {

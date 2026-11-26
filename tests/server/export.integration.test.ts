@@ -39,7 +39,7 @@ after(async () => { if (!skip) { server.close(); await pool.end(); } });
 beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings, booking_status_history,
-    booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
+    booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters, query_log CASCADE`);
 });
 
 const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
@@ -121,7 +121,7 @@ test("S1-115a sales report: ?format=csv returns the filtered rows of the JSON li
   assert.equal(csv.status, 200, JSON.stringify(csv.json));
   assert.match(csv.type, /text\/csv/);
   const rows = csvRows(csv.buf.toString("utf8"));
-  assert.deepEqual([...rows[0]!].sort(), COLS);
+  assert.deepEqual([...rows[0]!].sort(), [...COLS].sort());
   assert.deepEqual(rows.slice(1).map(r => r[rows[0]!.indexOf("booking_no")]).sort(), json.json.items.map((x: any) => x.booking_no).sort());
   assert.equal(csv.headers.get("x-export-name"), "sales");
   assert.equal(csv.headers.get("x-export-user"), "exp-masterA@test.local");
@@ -247,4 +247,67 @@ test("S1-117c an unknown format is a 400, not a silent CSV", { skip }, async () 
   const r = await request("GET", "/api/reports/sales?format=xls", w.t.masterA!);
   assert.equal(r.status, 400);
   assert.equal(r.json.error, "INVALID_EXPORT_FORMAT");
+});
+
+// ---------------------------------------------------------------- S1-115g/h/i: the remaining report and list screens
+test("S1-115g query-log list: csv and xlsx carry the filtered log rows of the JSON list", { skip }, async () => {
+  const w = await world();
+  const id = randomUUID();
+  await pool.query(`INSERT INTO query_log(id, actor_kind, agency_id, check_in, check_out, rooms, adults, children, nationalities,
+      result_count, zero_result, duration_ms) VALUES ($1,'sub_agency',$2,$3,$4,1,2,0,'{TR,DE}',3,false,12)`, [id, w.a, checkIn, checkOut]);
+  const json = await request("GET", "/api/admin/query-log", w.t.admin!);
+  const jsonIds = json.json.items.map((x: any) => x.id).sort();
+  assert.ok(jsonIds.includes(id), "fixture row is in the JSON list");
+
+  const csv = await request("GET", "/api/admin/query-log?format=csv", w.t.admin!);
+  assert.equal(csv.status, 200, JSON.stringify(csv.json));
+  const rows = csvRows(csv.buf.toString("utf8"));
+  assert.ok(rows[0]!.includes("actor_kind"), "log columns are exported");
+  const idx = rows[0]!.indexOf("id");
+  assert.deepEqual(rows.slice(1).map(r => r[idx]).sort(), jsonIds);
+  const mine = rows.find(r => r[idx] === id)!;
+  assert.equal(mine[rows[0]!.indexOf("nationalities")], "TR|DE", "array column stays readable");
+
+  const xlsx = await request("GET", "/api/admin/query-log?format=xlsx", w.t.admin!);
+  assert.equal(xlsx.buf.subarray(0, 2).toString("latin1"), "PK");
+  assert.ok(xlsxText(xlsx.buf).includes(id));
+});
+
+test("S1-115h CRM pipeline list: csv carries the same opportunities as the JSON list", { skip }, async () => {
+  const w = await world();
+  const opp = randomUUID();
+  await pool.query("INSERT INTO crm_opportunities(id, agency_id, account_agency_id, name, stage) VALUES ($1,$2,$3,'Renewal 2027','meeting')", [opp, w.a, w.b]);
+  const json = await request("GET", "/api/crm/opportunities", w.t.admin!);
+  const jsonIds = json.json.items.map((x: any) => x.id).sort();
+  assert.deepEqual(jsonIds, [opp]);
+
+  const csv = await request("GET", "/api/crm/opportunities?format=csv", w.t.admin!);
+  assert.equal(csv.status, 200, JSON.stringify(csv.json));
+  const rows = csvRows(csv.buf.toString("utf8"));
+  assert.ok(rows[0]!.includes("stage"), "pipeline columns are exported");
+  assert.deepEqual(rows.slice(1).map(r => r[rows[0]!.indexOf("id")]), [opp]);
+});
+
+test("S1-115i ledger report: csv has one row per ledger line of the book, pdf renders", { skip }, async () => {
+  const w = await world();
+  const entry = randomUUID();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO ledger_entries(id, book_owner_id, kind, currency, description) VALUES ($1,$2,'booking','EUR','Booking approved')", [entry, w.a]);
+    await client.query("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1,'sub',$2,100,0),($1,'platform_revenue',NULL,0,100)", [entry, w.a]);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  const json = await request("GET", "/api/finance/ledger", w.t.masterA!);
+  assert.equal(json.json.entries.length, 1);
+  assert.equal(json.json.entries[0].lines.length, 2);
+
+  const csv = await request("GET", "/api/finance/ledger?format=csv", w.t.masterA!);
+  assert.equal(csv.status, 200, JSON.stringify(csv.json));
+  const rows = csvRows(csv.buf.toString("utf8"));
+  assert.ok(rows[0]!.includes("debit"));
+  assert.deepEqual(rows.slice(1).map(r => r[rows[0]!.indexOf("entry_id")]), [entry, entry]);
+
+  const pdf = await request("GET", "/api/finance/ledger?format=pdf", w.t.masterA!);
+  assert.equal(pdf.buf.subarray(0, 4).toString("latin1"), "%PDF");
 });

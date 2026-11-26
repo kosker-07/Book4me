@@ -8,6 +8,7 @@ import { pool, withTransaction } from "./db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
 import { h, supportManagers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
+import { exportFilters, exportFormat, exportRows } from "./export";
 
 export const reportRouter = Router();
 const STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
@@ -63,11 +64,15 @@ function delta(current: any[], previous: any[]) {
   return { bookings: c.bookings - p.bookings, countedBookings: c.countedBookings - p.countedBookings, totalEur: (eur / 100).toFixed(2) };
 }
 
+const SALES_EXPORT_COLUMNS = ["booking_no", "status", "check_in", "check_out", "room_count", "created_at", "total", "currency", "hotel_name", "buyer", "seller", "total_eur"];
+
 reportRouter.get("/api/reports/sales", ...supportManagers, h(async (req, res) => {
   const q = req.query as Record<string, unknown>;
+  const format = exportFormat(q);
   const f = filters(q), compare = String(q.compare ?? "") === "1";
   if (compare && (!f.from || !f.to)) throw httpError(400, "INVALID_REPORT_FILTER");
   const rows = await salesRows(req, f);
+  if (format) return exportRows(req, res, { name: "sales", columns: SALES_EXPORT_COLUMNS, rows, format, filters: exportFilters(q) });
   if (!compare) return res.json({ items: rows, totals: totals(rows) });
   const previous = await salesRows(req, { ...f, ...previousPeriod(f) });
   res.json({ current: { items: rows, totals: totals(rows) }, previous: { items: previous, totals: totals(previous) }, delta: delta(rows, previous) });

@@ -5,9 +5,12 @@ import {pool} from "./db";
 import {authenticate,roles,httpError,AuthedRequest} from "./http";
 import {h} from "./admin-routes";
 import { authenticateSupport } from "./support-mode";
+import { exportFilters, exportFormat, exportRows } from "./export";
 export const auditReadRouter=Router();
+const AUDIT_EXPORT_COLUMNS = ["id", "created_at", "actor_id", "agency_id", "action", "entity_type", "entity_id", "target_agency_id", "before", "after"];
 const get=(scope:"operator"|"dmc"|"agency")=>h(async(req,res)=>{
  const q=req.query;
+ const format=exportFormat(q as Record<string,unknown>);
  const limit=q.limit===undefined?50:Number(q.limit),offset=q.offset===undefined?0:Number(q.offset);
  if(!Number.isInteger(limit)||limit<1||limit>100||!Number.isInteger(offset)||offset<0||offset>1000000)throw httpError(400,"INVALID_PAGINATION");
  const dates=[q.from,q.to].map(v=>v===undefined?null:typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))?v:"INVALID");
@@ -22,10 +25,9 @@ const get=(scope:"operator"|"dmc"|"agency")=>h(async(req,res)=>{
  : "actor.role='sub_agency' AND actor.agency_id=$1::uuid AND l.agency_id=$1::uuid";
  const where=`WHERE (${scopeSql}) AND ($2::date IS NULL OR l.created_at >= $2::date) AND ($3::date IS NULL OR l.created_at < ($3::date + INTERVAL '1 day')) AND ($4::text IS NULL OR l.actor_id::text=$4::text) AND ($5::text IS NULL OR l.action=$5::text) AND ($6::text IS NULL OR l.entity_type=$6::text)`;
  const from=`FROM audit_logs l JOIN users actor ON actor.id=l.actor_id LEFT JOIN agencies own ON own.id=actor.agency_id ${where}`;
- const [items,total]=await Promise.all([
-  pool.query(`SELECT l.id,l.created_at,l.actor_id,l.agency_id,l.action,l.entity_type,l.entity_id,l.target_agency_id,l.before,l.after ${from} ORDER BY l.created_at DESC,l.id DESC LIMIT $7::int OFFSET $8::int`,args),
-  pool.query(`SELECT count(*)::int AS count ${from}`,args.slice(0,6))
- ]);
+ const items=await pool.query(`SELECT l.id,l.created_at,l.actor_id,l.agency_id,l.action,l.entity_type,l.entity_id,l.target_agency_id,l.before,l.after ${from} ORDER BY l.created_at DESC,l.id DESC LIMIT $7::int OFFSET $8::int`,args);
+ if(format)return exportRows(req,res,{name:"audit",columns:AUDIT_EXPORT_COLUMNS,rows:items.rows,format,filters:exportFilters(q as Record<string,unknown>)});
+ const total=await pool.query(`SELECT count(*)::int AS count ${from}`,args.slice(0,6));
  res.json({items:items.rows,total:total.rows[0]?.count??0,limit,offset});
 });
 auditReadRouter.get("/api/admin/audit",authenticate,roles("system_admin","back_office"),get("operator"));
