@@ -4,12 +4,12 @@ Task: #1044. Lane: SERHAT (analysis only). Base: `claude/clever-thompson-awnwcc`
 Code read on `feature/trf-cancel-1` @ `76259b39` (supersets `feature/trf-ops-2` @ `27f00c86`);
 transfer has **0 files on base**. Export layer read on `feature/rep-export-1` @ `98c0d32c` (PR #920).
 
-Spec (`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` at base): §7 outputs line 388,
-§S1.14 export rules line 160 (S1-115/116/117), S1-267 line 394.
+Spec (`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` at base): §7 outputs line 387,
+§S1.11 export test IDs line 160 (S1-115/116/117), S1-267 line 394.
 
 ## 1. Current state: four CSV endpoints, no choice of format
 
-`server/transfer-ops-routes.ts:493-540`, all four behind `access` (`:13`) + `requireTransferModule`
+`server/transfer-ops-routes.ts:493-513`, all four behind `access` (`:13`) + `requireTransferModule`
 (`:29-33`), date defaulting to today, optional `airport` filter, `status <> 'cancelled'`, ordered by
 plate then `pickup_at` then hotel:
 
@@ -20,7 +20,7 @@ plate then `pickup_at` then hotel:
 | `GET /api/transfer-ops/outputs/signs.csv` `:505` | `greeting-signs-<date>.csv` | guestName, flightNumber, flightAt, hotel, paxAdult |
 | `GET /api/transfer-ops/outputs/daily-report.csv` `:510` | `transfer-daily-<date>.csv` | direction, flightNumber, flightAt, pickupAt, hotel, guestName, paxAdult, status, note |
 
-`sendCsv` `:470-475` writes UTF-8 with BOM, `\r\n` line ends, quoted cells (`csvCell` `:466`), and no
+`sendCsv` `:470-475` writes UTF-8 with BOM, `\r\n` line ends, quoted cells (`csvCell` `:465`), and no
 `?format=`, no row cap, **no audit row**, and English camelCase headers. So S1-267 is half met: the
 four lists exist, but S1-115 ("Excel/CSV, PDF where printable"), S1-117 (audit of every download) and
 the four-language UI are not.
@@ -177,7 +177,7 @@ recognisable in a shared drive.
 | Need | #920 (export.ts) | Missing for transfer |
 | --- | --- | --- |
 | Wired routes | `exportFormat`/`exportRows` exist | transfer still calls its own `sendCsv` (`:470`); no `?format=`, no xlsx, no pdf |
-| Audit (S1-117) | `export.downloaded` inside `exportRows` `:189` | transfer downloads are **not** audited today |
+| Audit (S1-117) | `export.downloaded` inside `exportRows` `:188` | transfer downloads are **not** audited today |
 | Row cap | `EXPORT_MAX_ROWS = 5000` `:35` | not applied; a full-day sheet has no bound |
 | Localised headers | none - callers pass `columns` | needs a `docLang` source: `bookings.document_language` or the user's `language`, plus the 4 header sets above |
 | Enum value translation | none | `direction`, `status`, `service_class` must be mapped per language before serialising |
@@ -194,10 +194,10 @@ filter, and one integration test per output asserting the first line equals the 
 ## 9. How to re-check
 
 ```bash
-git show origin/feature/trf-cancel-1:server/transfer-ops-routes.ts | sed -n '13p;29,33p;470,545p'
+git show origin/feature/trf-cancel-1:server/transfer-ops-routes.ts | sed -n '13p;29,33p;463,513p'
 git show origin/feature/trf-cancel-1:server/migrations/153_transfer_ops.sql | sed -n '41,80p'
 git show origin/feature/rep-export-1:server/export.ts | sed -n '13,40p;142,200p'
-git show origin/claude/clever-thompson-awnwcc:docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md | sed -n '160p;388p'
+git show origin/claude/clever-thompson-awnwcc:docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md | sed -n '160p;387p'
 ```
 
 Line numbers move when a route is inserted; re-read before quoting them in a later document. Spec
