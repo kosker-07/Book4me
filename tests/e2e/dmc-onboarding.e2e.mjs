@@ -37,13 +37,15 @@ test("operator opens a closed DMC and can reload its onboarding detail", async (
     });
 
     await page.goto(base);
-    await page.getByTestId("nav-department-management").locator("summary").click();
-    await page.getByTestId("nav-dmcs").click({ timeout: 5000 });
+    // #896: the entry is Commercial -> DMC Management; "Open DMC" there reveals the form
+    await page.getByTestId("nav-department-commercial").locator("summary").click();
+    await page.getByTestId("nav-commercial-dmc-management").click({ timeout: 5000 });
+    await page.getByTestId("dmc-open").click();
     await page.getByLabel("Company name").fill(payload.name);
     await page.getByLabel("Admin email").fill(payload.adminEmail);
     await page.getByLabel("Package").selectOption(packageId);
     await page.getByLabel("Subdomain").fill(payload.subdomain);
-    await page.getByRole("button", { name: "Open DMC", exact: true }).click();
+    await page.locator("form").getByRole("button", { name: "Open DMC", exact: true }).click();
     await page.waitForURL(/page=dmc-detail/);
     assert.deepEqual(submitted, payload);
 
@@ -226,7 +228,7 @@ for (const role of ["master_agency", "sub_agency"]) {
       });
       await page.goto(new URL("?page=dmc-detail&id=" + dmcId, base).href);
       await page.waitForURL((url) => url.searchParams.get("page") !== "dmc-detail", { timeout: 5000 });
-      assert.equal(await page.getByTestId("nav-dmcs").count(), 0);
+      assert.equal(await page.getByTestId("nav-commercial-dmc-management").count(), 0);
       assert.equal(await page.getByRole("button", { name: "Approve & activate" }).count(), 0);
       assert.deepEqual(operatorRequests, []);
     } finally {
@@ -234,3 +236,133 @@ for (const role of ["master_agency", "sub_agency"]) {
     }
   });
 }
+
+const waitingId = "00000000-0000-4000-8000-000000000050";
+const openId = "00000000-0000-4000-8000-000000000051";
+const legacyId = "00000000-0000-4000-8000-000000000052";
+
+test("DMC management lists who waits for a decision with the gates in words, and Review opens the detail", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ locale: "en-US" });
+    const profile = { userId: "op", role: "system_admin", language: "en" };
+    const state = {
+      [waitingId]: { id: waitingId, name: "Waiting Travel", address: "waiting.bed4book.com", admin_email: "a@example.com", contract_signed_bed4book: true, contract_signed_dmc: false, documents_approved: 2, admin_approved: false, panel_open: false },
+      [openId]: { id: openId, name: "Live Tours", address: "live.bed4book.com", admin_email: "b@example.com", contract_signed_bed4book: true, contract_signed_dmc: true, documents_approved: 4, admin_approved: true, panel_open: true },
+    };
+    await page.route("**/api/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
+      if (path === "/api/me") return route.fulfill({ json: profile });
+      if (path === "/api/admin/agencies") return route.fulfill({ json: { items: [
+        { id: waitingId, name: "Waiting Travel", type: "master", active: true }, { id: openId, name: "Live Tours", type: "master", active: true },
+        { id: legacyId, name: "Legacy DMC", type: "master", active: true }, { id: "sub-1", name: "A sub-agency", type: "sub", active: true }] } });
+      const id = path.replace("/api/operator/dmcs/", "");
+      if (path.startsWith("/api/operator/dmcs/") && state[id]) return route.fulfill({ json: state[id] });
+      if (path === "/api/operator/dmcs/" + legacyId) return route.fulfill({ status: 404, json: { error: "NOT_FOUND" } });
+      if (/\/(contracts|signatures|documents)$/.test(path)) return route.fulfill({ json: [] });
+      return route.fulfill({ json: {} });
+    });
+    await page.goto(new URL("?page=dmc-management", base).href);
+    const waiting = page.getByTestId("dmc-waiting");
+    await waiting.getByText("Waiting for a decision (1)").waitFor();
+    const row = waiting.getByTestId("dmc-row");
+    assert.equal(await row.count(), 1, "only the closed DMC waits");
+    const text = await row.innerText();
+    assert.match(text, /Waiting Travel/);
+    assert.match(text, /Signed by BED4BOOK only/, "gate state is written out, not a colour");
+    assert.match(text, /2 of 4 approved/);
+    assert.match(text, /Closed/);
+    const live = page.getByTestId("dmc-open-list");
+    await live.getByText("Open DMCs (1)").waitFor();
+    assert.match(await live.getByTestId("dmc-row").innerText(), /Live Tours[\s\S]*Open/);
+    await live.getByText("1 DMC without an onboarding record").waitFor();
+    assert.equal(await page.getByText("A sub-agency").count(), 0, "sub-agencies are not DMCs");
+    await row.getByTestId("dmc-review").click();
+    await page.waitForURL((url) => url.searchParams.get("page") === "dmc-detail" && url.searchParams.get("id") === waitingId);
+    await page.getByText("waiting.bed4book.com", { exact: true }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("DMC management shows the empty state and keeps working at 390 px in Arabic", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ locale: "ar", viewport: { width: 390, height: 844 } });
+    const profile = { userId: "op", role: "system_admin", language: "ar" };
+    await page.route("**/api/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
+      if (path === "/api/me") return route.fulfill({ json: profile });
+      return route.fulfill({ json: { items: [] } });
+    });
+    await page.goto(new URL("?page=dmc-management", base).href);
+    await page.getByText("لا توجد شركة بانتظار القرار.").waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.dir), "rtl");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll at 390 px");
+    assert.equal(await page.getByText(/\bdmcm\./).count(), 0, "no raw keys");
+  } finally {
+    await browser.close();
+  }
+});
+
+const closedDmc = "00000000-0000-4000-8000-000000000060";
+
+async function closedPanel(browser, { locale = "en-US", viewport, gates } = {}) {
+  const page = await browser.newPage({ locale, viewport });
+  page.setDefaultTimeout(5000);
+  const posts = [];
+  await page.route("**/api/**", (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/auth/session") return route.fulfill({ json: { authenticated: true, userId: "dmc-user", role: "master_agency", agencyId: closedDmc } });
+    if (path === "/api/dmc/contracts/current") return route.fulfill({ json: { contract: { id: "c1", agencyId: closedDmc, version: 1, startsOn: "2026-12-01", endsOn: "2027-12-01", services: ["Hotel"], currencies: ["EUR"], paymentTerms: "Net 30" },
+      signatures: { bed4book: { side: "bed4book", signerUserId: "officer", signedAt: "2026-11-25T10:00:00Z", agencyId: closedDmc, version: 1, accepted: true }, dmc: null }, languages: ["en", "tr", "ar", "ru"] } });
+    if (path === "/api/operator/dmcs/" + closedDmc && request.method() === "GET") return route.fulfill({ json: { id: closedDmc, name: "New Travel", address: "new.bed4book.com", admin_email: "x@example.com",
+      contract_signed_bed4book: true, contract_signed_dmc: false, documents_approved: 1, admin_approved: false, panel_open: false, ...gates } });
+    if (path === "/api/operator/dmcs/" + closedDmc + "/documents" && request.method() === "POST") { posts.push(request.postDataJSON()); return route.fulfill({ status: 201, json: { id: "d1", ...request.postDataJSON(), status: "pending" } }); }
+    return route.fulfill({ status: 403, json: { error: "DMC_PANEL_CLOSED" } });
+  });
+  await page.goto(base);
+  return { page, posts };
+}
+
+test("a DMC with a closed panel sees only the completion screen: gates in words, four documents, a send per document", async () => {
+  const browser = await chromium.launch();
+  try {
+    const { page, posts } = await closedPanel(browser);
+    const account = page.getByTestId("dmc-account");
+    await account.getByRole("heading", { name: "Complete your account" }).waitFor();
+    assert.match(await account.getByTestId("dmc-gate-contract").innerText(), /waiting for signatures/);
+    assert.match(await account.getByTestId("dmc-gate-documents").innerText(), /1 of 4 approved/);
+    assert.match(await account.getByTestId("dmc-gate-approval").innerText(), /waiting/);
+    await account.getByText("Your panel opens when all three are done.").waitFor();
+    assert.equal(await page.locator("#headerNav:visible, #navItems button:visible").count(), 0, "no other menu is reachable while the panel is closed");
+    const slot = account.getByTestId("dmc-doc-tax_certificate");
+    const send = slot.getByRole("button", { name: "Send", exact: true });
+    assert.equal(await send.isDisabled(), true, "nothing to send until a reference is typed");
+    await slot.getByLabel(/File reference or link/).fill("https://files.example/tax.pdf");
+    await send.click();
+    await slot.getByText("Sent — waiting for the operator's review.").waitFor();
+    assert.deepEqual(posts, [{ type: "tax_certificate", fileRef: "https://files.example/tax.pdf" }]);
+    assert.equal(await slot.getByRole("button", { name: "Send again" }).count(), 1);
+    assert.equal(await account.locator("fieldset").count(), 4);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the DMC completion screen is Arabic, right to left, without sideways scroll at 390 px", async () => {
+  const browser = await chromium.launch();
+  try {
+    const { page } = await closedPanel(browser, { locale: "ar", viewport: { width: 390, height: 844 }, gates: { contract_signed_dmc: true, documents_approved: 4, admin_approved: false } });
+    await page.getByText("أكمل حسابك").waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.dir), "rtl");
+    assert.match(await page.getByTestId("dmc-gate-contract").innerText(), /وقّعه الطرفان/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll");
+    assert.equal(await page.getByText(/\bdmcAcct\./).count(), 0, "no raw keys");
+  } finally {
+    await browser.close();
+  }
+});

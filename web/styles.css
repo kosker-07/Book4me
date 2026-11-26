@@ -916,3 +916,40 @@ body.app-stage{--glass-blur:20px}
 .filter-panel .filter-group legend{float:none;width:auto}
 .filter-panel .filter-range input{text-align:start}
 .filter-panel .filter-option[hidden]{display:none}
+
+/* UI-ONB-1 (#896) DMC management: glass blocks, gate state in words (never colour alone), tables scroll in their own container */
+.dmcm{display:flex;flex-direction:column;gap:var(--space-4)}
+.dmcm-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3)}
+.dmcm-lead{margin:0;color:var(--muted);max-width:60ch}
+.dmcm-block,.dmcm-form{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,20px));backdrop-filter:blur(var(--glass-blur,20px))}
+.dmcm-form[hidden]{display:none}
+.dmcm-block>h2{margin:0;font-size:var(--text-3)}
+.dmcm-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
+.dmcm-error{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;color:var(--danger-text,#ff9aa2)}
+.dmca{max-inline-size:52rem;margin-block-start:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
+.dmca h2,.dmca h3{margin:0}
+.dmca-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
+.dmca-gates{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--space-2)}
+.dmca-gates li{display:flex;gap:var(--space-2);align-items:baseline}
+.dmca-mark{inline-size:1.2em;font-weight:700}
+.dmca-docs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:var(--space-3)}
+.dmca-slot{display:flex;flex-direction:column;gap:var(--space-2);min-inline-size:0;padding:var(--space-3);border:1px solid var(--glass-border,var(--line));border-radius:16px}
+.dmca-slot label{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5)}
+.dmca-status{margin:0;font-size:var(--text-5)}
+.dmca-error{margin:0;color:var(--danger-text,#ff9aa2);font-size:var(--text-5)}
+.dmc-landing #sidebar{display:none}
+.dmc-landing #app.layout{display:block}
+.dmc-landing main,.dmc-landing #view{margin-inline:auto}
+.dmcd{display:flex;flex-direction:column;gap:var(--space-4)}
+.dmcd ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-2)}
+.dmcd ol li{display:flex;gap:var(--space-2);align-items:baseline}
+.dmcd .dmc-mark{inline-size:1.2em;font-weight:700}
+.dmcd form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--space-3);align-items:end}
+.dmcd form>button[type=submit],.dmcd form>p,.dmcd form>fieldset{grid-column:1/-1}
+.dmcd input[type=checkbox]{inline-size:20px;block-size:20px;min-block-size:0}
+.dmcd fieldset{border:1px solid var(--glass-border,var(--line));border-radius:16px;padding:var(--space-3);min-inline-size:0}
+.dmcd dl{display:grid;grid-template-columns:max-content 1fr;gap:var(--space-1) var(--space-4);margin:0}
+.dmcd dd{margin:0;overflow-wrap:anywhere}
+.dmcd fieldset{display:flex;flex-wrap:wrap;gap:var(--space-3) var(--space-5)}
+.dmcd fieldset legend{padding-inline:var(--space-2)}
+.dmcd fieldset label{display:flex;flex-direction:row;align-items:center;gap:var(--space-2)}

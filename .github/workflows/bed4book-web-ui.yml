@@ -127,6 +127,10 @@ jobs:
         run: node tests/e2e/admin-login.e2e.mjs
       - name: Header user menu (language, theme, logout) E2E
         run: node tests/e2e/header-user-menu.e2e.mjs
+      - name: "DMC onboarding screens E2E (#896 - list, gates, documents, closed-panel account screen)"
+        run: node tests/e2e/dmc-onboarding.e2e.mjs
+      - name: DMC contract sign E2E (S1-042g)
+        run: node tests/e2e/dmc-contract-sign.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)

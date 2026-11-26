@@ -64,6 +64,7 @@ export async function openDmcForm({ api, el, node, card, view, field, go }) {
 
 export async function dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go }) {
   const content = node("div");
+  content.className = "dmcd";
   view().append(content);
   const path = onboardingPath + "/" + encodeURIComponent(id);
   try {
@@ -90,6 +91,11 @@ export async function dmcOnboardingDetail({ id, api, el, node, card, view, btn, 
         row.append(node("span", t("dmc." + key)));
       }
       row.append(" — " + t(done ? "dmc.done" : "dmc.pending"));
+      // the state is a mark plus words, never a colour alone (ui-ux-pro-max: "Use icons/text in addition to color")
+      const mark = node("span", done ? "✓" : "○");
+      mark.className = "dmc-mark";
+      mark.setAttribute("aria-hidden", "true");
+      row.prepend(mark);
       status.append(row);
     });
 
@@ -98,7 +104,7 @@ export async function dmcOnboardingDetail({ id, api, el, node, card, view, btn, 
       node("p", dmc.admin_email),
       node("h3", t("dmc.status")),
       status,
-      btn(t("dmc.open"), () => go("dmcs")),
+      btn(t("nav.dmc-management"), () => go("dmc-management")),
     ])));
     const refresh = () => go("dmc-detail", "replaceState", id);
     const ui = { el, node, card, field };
