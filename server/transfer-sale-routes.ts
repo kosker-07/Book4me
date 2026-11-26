@@ -284,8 +284,8 @@ transferSaleRouter.post("/api/transfer/bookings/:id/cancel", authenticate, roles
          JOIN transfer_bookings t ON t.booking_id = b.id
          LEFT JOIN transfer_ops_jobs j ON j.transfer_booking_id = b.id
         WHERE b.id = $1 AND b.kind = 'transfer'
-          AND (b.agency_id = $2 OR ($3 = 'master_agency' AND b.agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $2)))
-        FOR UPDATE OF b`, [bookingId, agencyId, req.auth!.role])).rows[0];
+          AND (b.agency_id = $2 OR ($3 = 'master_agency' AND b.agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $2)))`,
+      [bookingId, agencyId, req.auth!.role])).rows[0];
     if (!row) throw httpError(404, "BOOKING_NOT_FOUND");
     if (row.job_status === "completed") throw httpError(409, "CANCEL_NOT_ALLOWED");
     if (!TRANSFER_CANCELLABLE.has(row.status)) throw httpError(409, "CANCEL_NOT_ALLOWED");

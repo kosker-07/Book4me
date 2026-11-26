@@ -166,10 +166,11 @@ CREATE OR REPLACE FUNCTION transfer_ops_job_from_cancel() RETURNS trigger AS $$
 DECLARE j transfer_ops_jobs%ROWTYPE;
 BEGIN
   IF NEW.status <> 'cancelled' OR OLD.status IS NOT DISTINCT FROM 'cancelled' THEN RETURN NULL; END IF;
-  SELECT * INTO j FROM transfer_ops_jobs WHERE transfer_booking_id = NEW.id FOR UPDATE;
+  SELECT id, status INTO j.id, j.status FROM transfer_ops_jobs WHERE transfer_booking_id = NEW.id;
   IF NOT FOUND THEN RETURN NULL; END IF;
   IF j.status IN ('completed', 'cancelled') THEN RETURN NULL; END IF;
-  UPDATE transfer_ops_jobs SET status = 'cancelled', updated_at = now() WHERE id = j.id;
+  UPDATE transfer_ops_jobs SET status = 'cancelled', updated_at = now() WHERE id = j.id AND status = j.status;
+  IF NOT FOUND THEN RETURN NULL; END IF;
   INSERT INTO transfer_job_status_history(job_id, from_status, to_status, note)
     VALUES (j.id, j.status, 'cancelled', 'Transfer sale cancelled');
   RETURN NULL;
