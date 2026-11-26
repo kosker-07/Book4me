@@ -2,7 +2,7 @@
 
 Kapsam: base `a39becf4` (2026-11-26). Bu dosya yalnız indekstir: senaryo metinlerini kopyalamaz, her satırı kaynak dosyaya ve o dosyayı taşıyan PR'a bağlar. Yeni görev/PR üretmez.
 
-Yöntem: her kaynak dosya `git show origin/<branch>:<path>` ile okunup senaryo kimlikleri ve `durum` hücreleri sayıldı; karar hücresi olmayan satır, dosyanın kendi özet tablosundan okundu. Sayaçlar 26 Kasım 2026 18:25Z'de altı satır için düzeltildi (FIN, CRM2 görünüm, BOOK, DEPT, ANN, CRM2); eski toplam 41/30/69/1/10 yanlıştı. Dört kanonik karar: **PASS-READY** (kod + test var), **PARTIAL** (kod var, test ya da zincir halkası eksik), **BLOCKED-NOT-BUILT** (kod yok), **OWNER** (ürün/sahip kararı gerekir). Türkçe "yok" hücreleri BLOCKED-NOT-BUILT sayıldı; kararı yazılmamış satırlar "belirtilmemiş" kolonunda.
+Yöntem: her kaynak dosya `git show origin/<branch>:<path>` ile okunup senaryo kimlikleri ve `durum` hücreleri sayıldı; karar hücresi olmayan satır, dosyanın kendi özet tablosundan okundu. Sayaçlar 26 Kasım 2026 18:03Z'de altı satır için düzeltildi (FIN, CRM2 görünüm, BOOK, DEPT, ANN, CRM2); eski toplam 41/30/69/1/10 yanlıştı. Dört kanonik karar: **PASS-READY** (kod + test var), **PARTIAL** (kod var, test ya da zincir halkası eksik), **BLOCKED-NOT-BUILT** (kod yok), **OWNER** (ürün/sahip kararı gerekir). Türkçe "yok" hücreleri BLOCKED-NOT-BUILT sayıldı; kararı yazılmamış satırlar "belirtilmemiş" kolonunda.
 
 ## 1. Senaryo setleri
 
