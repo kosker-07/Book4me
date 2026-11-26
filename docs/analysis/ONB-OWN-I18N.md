@@ -2,6 +2,7 @@
 
 **Task:** #899 (SERHAT lane, docs only). **Branch:** `docs/onb-own-i18n`.
 **Base:** `claude/clever-thompson-awnwcc` @ `40e3fecb`.
+**Re-anchor:** `onboarding-routes.ts` refs are quoted at base `a39becf4` (2026-11-26); #1000 inserted 40 lines at `:207`, which shifted every ref below that point by +40 (for example `:433` is now `:473`).
 **Feeds:** Claude-PC #896 UI-ONB-1 and #898 UI-OWN-1.
 **Spec:** S1.5 DMC onboarding and contract lifecycle — `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:92`,
 acceptance `:102`, test IDs `S1-040..S1-048` at `:103`. S1.26 product ownership and open-for-sale —
@@ -63,13 +64,13 @@ Reusable keys confirmed present (do not re-add):
 | derived | `panel_open` | true only when all four hold (DB CHECK at `:27`) |
 
 The four document slots are fixed: `["signed_contract","company_info","tax_certificate","bank_info"]`
-(`server/onboarding-routes.ts:433`). Each slot is decided alone; **a rejection needs a reason**
-(`:495-496`, max 1000 chars, `400 INVALID_INPUT {fields:{reason:"REQUIRED"}}`), and a re-upload of a
-rejected slot returns it to `pending` and clears the reason (`:473-478`).
+(`server/onboarding-routes.ts:473`). Each slot is decided alone; **a rejection needs a reason**
+(`:535-536`, max 1000 chars, `400 INVALID_INPUT {fields:{reason:"REQUIRED"}}`), and a re-upload of a
+rejected slot returns it to `pending` and clears the reason (`:513-518`).
 
-Final approval refuses with **`409 ONBOARDING_GATES_INCOMPLETE`** (`:562`) and audits the refusal as
-`dmc_onboarding.approval_refused`. Success audits `dmc_onboarding.admin_approved` (`:556`). Document
-rejection audits `dmc.document.rejected` (`:510`); approvals are not audited.
+Final approval refuses with **`409 ONBOARDING_GATES_INCOMPLETE`** (`:602`) and audits the refusal as
+`dmc_onboarding.approval_refused`. Success audits `dmc_onboarding.admin_approved` (`:596`). Document
+rejection audits `dmc.document.rejected` (`:550`); approvals are not audited.
 
 **Panel gate message** — `server/http.ts:140` answers `403 {"error":"DMC_PANEL_CLOSED"}`. A closed
 *parent* panel reuses the same code (`:120`), so one string covers both.
@@ -345,7 +346,7 @@ the DMC, but the operator-context screen may want to say which. If Claude wants 
 
 **O4 — audit wording.** `onb.approve.confirmBody` says the decision is audited. That is true for the
 approval and the refusal, but the four document approvals are **not** audited
-(`onboarding-routes.ts:508-511` audits only rejects). Do not add "every decision is audited" to any
+(`onboarding-routes.ts:548-551` audits only rejects). Do not add "every decision is audited" to any
 other string.
 
 **O5 — no test asserts these labels.** `tests/server/dmc-onboarding.integration.test.ts` (S1-040),
@@ -362,10 +363,10 @@ by a test, so the screen PR must carry its own evidence.
 | behaviour | code | test |
 | --- | --- | --- |
 | panel closed at creation | `076_dmc_onboarding.sql:9-24` | `dmc-onboarding.integration.test.ts` (S1-040) |
-| contract scope / language / accept | `onboarding-routes.ts:176`, `:307` | `dmc-contract.integration.test.ts` (S1-041) |
-| two signatures | `onboarding-routes.ts:274`, `:319`, `:361` | `dmc-signatures.integration.test.ts` (S1-042) |
-| four documents, reject with reason | `onboarding-routes.ts:433`, `:495-511` | `dmc-documents.integration.test.ts` (S1-043) |
-| final admin gate | `onboarding-routes.ts:534-562` | `dmc-gates` + `dmc-admin-gate` (S1-044) |
+| contract scope / language / accept | `onboarding-routes.ts:176`, `:347` | `dmc-contract.integration.test.ts` (S1-041) |
+| two signatures | `onboarding-routes.ts:274`, `:359`, `:401` | `dmc-signatures.integration.test.ts` (S1-042) |
+| four documents, reject with reason | `onboarding-routes.ts:473`, `:535-551` | `dmc-documents.integration.test.ts` (S1-043) |
+| final admin gate | `onboarding-routes.ts:574-602` | `dmc-gates` + `dmc-admin-gate` (S1-044) |
 | suspend closes the panel | `onboarding-routes.ts` suspend path, `http.ts:140` | `dmc-gates.integration.test.ts` (S1-046) |
 | child chain | `onboarding-routes.ts:42-56` | `subagency-onboarding.integration.test.ts` (S1-047) |
 | publish to a sub-agency | `admin-routes.ts:548` | `publication-selector.test.ts` |
