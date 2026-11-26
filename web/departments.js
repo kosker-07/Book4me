@@ -17,7 +17,7 @@ export const DEPARTMENT_MODULES = {
   reservations: [
     { id: "bookings", route: "bookings" },
     { id: "search", route: "search" },
-    { id: "support", route: null },
+    { id: "support", route: "support" },
     { id: "voucher", route: null },
     { id: "proforma", route: null },
     { id: "rebooking", route: null },
@@ -118,7 +118,7 @@ export const DMC_DEPARTMENT_MODULES = {
   reservations: [
     { id: "bookings", route: "bookings" },
     { id: "search", route: "search" },
-    { id: "support", route: null },
+    { id: "support", route: "support" },
     { id: "voucher", route: null },
     { id: "proforma", route: null },
     { id: "rebooking", route: null },

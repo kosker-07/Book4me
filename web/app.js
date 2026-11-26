@@ -10,7 +10,9 @@ import {
 } from "./service.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
 import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
-import { crmPipeline, crmReminders, crmCustomer360 } from "./crm.js";
+import { crmPipeline, crmReminders } from "./crm.js";
+import { customer360Panel, customer360Screen } from "./customer360.js";
+import { renderSupport, casesCard } from "./support.js";
 import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
@@ -144,7 +146,7 @@ const navAdmin = [
 const operatorDepartments = [
   ["dashboard", "Panel"],
   ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "audit-log", "soon-brand"]],
-  ["reservations", "Reservations", ["bookings", "search"]],
+  ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "currencies"]],
@@ -158,7 +160,7 @@ const operatorDepartments = [
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
   ["my-products", "My Products", ["hotels", "contract-import"]],
-  ["reservations", "Reservations", ["bookings", "search"]],
+  ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
@@ -171,6 +173,7 @@ const dmcRouteModules = {
   "contract-import": "hotel",
   bookings: "reservations",
   search: "reservations",
+  support: "reservations",
   "soon-transfer": "transfer",
   "soon-tour": "tour",
   finance: "finance",
@@ -640,7 +643,7 @@ function adminNav() {
     extra.push(
       ["distribution", "Pazar yeri dağıtımı"],
     );
-  if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"]);
+  if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"], ["support", "Destek"]);
   // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
   if (isOperator() || (isDmc() && dmcModules.crm === true))
     extra.push(["crm-pipeline", "Satış hattı"], ["crm-reminders", "Hatırlatma kuralları"], ["crm-360", "Müşteri 360"]);
@@ -670,8 +673,11 @@ function navigation() {
 }
 const detailRoutes = new Map([
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
-  ["dmc-detail", { parent: "dmc-management", render: (id) =>
-    dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go }) }],
+  ["dmc-detail", { parent: "dmc-management", render: async (id) => {
+    await dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go });
+    // UI-CRM-2: the account's CRM area (same component as Commercial -> Customer 360)
+    view().append(card(t("crm2.panelTitle"), customer360Panel({ api, account: { id }, open: () => go("crm-360", "pushState", null, new URLSearchParams({ account: id })) })));
+  } }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
@@ -707,6 +713,7 @@ function navLabel(id, fallback) {
   return label === key ? fallback : label;
 }
 const NAV_ICONS = {
+  support: '<path d="M4 13a8 8 0 0 1 16 0v4a2 2 0 0 1-2 2h-2v-6h4M4 13v4a2 2 0 0 0 2 2h2v-6H4"/>',
   "audit-log": '<path d="M6 3h9l3 3v15H6zM9 11h6M9 15h6M9 7h3"/>',
   "dmc-management": '<path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6M3 21h18"/>',
   "crm-pipeline": '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="6" rx="1.5"/>',
@@ -875,7 +882,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   url.searchParams.set("page", route);
   if (record === null) url.searchParams.delete("id");
   else url.searchParams.set("id", record);
-  for (const key of ["status", "from", "to"]) {
+  for (const key of ["status", "from", "to", "account"]) {
     if (filters?.has(key)) url.searchParams.set(key, filters.get(key));
     else url.searchParams.delete(key);
   }
@@ -938,7 +945,8 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
     if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
-    if (id === "crm-360") return crmCustomer360({ view });
+    if (id === "crm-360") return await customer360Screen({ view, api, session, go });
+    if (id === "support") return renderSupport({ view });
     if (id.startsWith("soon-")) return soon(title);
     if (id === "account") return account();
     if (id === "search") return search();
@@ -1454,6 +1462,7 @@ async function renderBookingDetail(id) {
       ),
     ),
     bookingNotesCard(b, id),
+    casesCard(), // UI-CRM-2: the booking's cases (muted until the cases service is merged)
   );
 }
 async function pdf(id, type) {
