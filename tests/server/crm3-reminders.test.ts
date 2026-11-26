@@ -238,3 +238,100 @@ test("S1-184d an operator payment rule covers DMC customers only, never a sub-ag
   const out = (await pool.query("SELECT tenant_id, to_address FROM email_outbox")).rows;
   assert.deepEqual(out, [{ tenant_id: null, to_address: w.aAdmin.email }], "operator reminder uses platform mail");
 });
+
+/** One reminder row in a chosen state, so the history can be read without running the worker. */
+async function reminderRow(ruleId: string, ownerAgencyId: string | null, recipientAgencyId: string, state: string) {
+  const rid = randomUUID();
+  await pool.query(
+    `INSERT INTO crm_reminders(id,rule_id,owner_agency_id,subject_type,subject_id,recipient_agency_id,period_key,send_on,state,skip_reason,sent_at)
+     VALUES ($1,$2,$3,'booking',$4,$5,$6::date,$7::date,$8,$9,$10::timestamptz)`,
+    [rid, ruleId, ownerAgencyId, randomUUID(), recipientAgencyId, day(20), day(19), state,
+      state === "skipped" ? "NO_DMC_MAIL_SETTINGS" : null,
+      state === "sent" ? dayDate(19).toISOString() : null]);
+  return rid;
+}
+
+test("S1-184e the reminder history lists a DMC's own rows only, filters by rule and pages; a closed module is 403", { skip }, async () => {
+  const w = await world();
+  const aRule = await request("POST", "/api/crm/reminder-rules", w.aAdmin.token, { trigger: "payment_due", daysBefore: 7 });
+  assert.equal(aRule.status, 201, JSON.stringify(aRule.body));
+  const bRule = await request("POST", "/api/crm/reminder-rules", w.bAdmin.token, { trigger: "payment_due", daysBefore: 7 });
+  assert.equal(bRule.status, 201, JSON.stringify(bRule.body));
+  const pRule = await request("POST", "/api/crm/reminder-rules", w.admin.token, { trigger: "contract_ending", daysBefore: 30 });
+  assert.equal(pRule.status, 201, JSON.stringify(pRule.body));
+
+  const aSent = await reminderRow(aRule.body.id, w.dmcA, w.dmcA, "sent");
+  const aSkipped = await reminderRow(aRule.body.id, w.dmcA, w.dmcA, "skipped");
+  const aScheduled = await reminderRow(aRule.body.id, w.dmcA, w.dmcA, "scheduled");
+  const bRow = await reminderRow(bRule.body.id, w.dmcB, w.dmcB, "scheduled");
+  const pRow = await reminderRow(pRule.body.id, null, w.dmcA, "sent");
+  const auditMark = Number((await pool.query("SELECT coalesce(max(id),0) AS m FROM audit_logs")).rows[0].m);
+
+  const aList = await request("GET", "/api/crm/reminders", w.aAdmin.token);
+  assert.equal(aList.status, 200, JSON.stringify(aList.body));
+  assert.deepEqual([...aList.body.items.map((i: any) => i.id)].sort(), [aSent, aSkipped, aScheduled].sort(),
+    "a DMC sees exactly its own rows");
+  assert.equal(aList.body.total, 3);
+  const byId: Record<string, any> = Object.fromEntries(aList.body.items.map((i: any) => [i.id, i]));
+  assert.deepEqual({ state: byId[aSent].state, skipReason: byId[aSent].skipReason, sentAt: !!byId[aSent].sentAt },
+    { state: "sent", skipReason: null, sentAt: true });
+  assert.deepEqual({ state: byId[aSkipped].state, skipReason: byId[aSkipped].skipReason },
+    { state: "skipped", skipReason: "NO_DMC_MAIL_SETTINGS" });
+  assert.equal(byId[aScheduled].sentAt, null, "a scheduled row has no send time");
+  assert.equal(byId[aSent].ruleId, aRule.body.id);
+  assert.equal(byId[aSent].subjectType, "booking");
+  assert.ok(byId[aSent].subjectId, "the subject is exposed so the DMC can act on the row");
+  assert.ok(byId[aSent].sendOn, "the fire date is exposed");
+
+  // Another DMC's rows are invisible, in the list and through its rule id; a platform row is not DMC A's either.
+  const bList = await request("GET", "/api/crm/reminders", w.bAdmin.token);
+  assert.equal(bList.status, 200);
+  assert.deepEqual(bList.body.items.map((i: any) => i.id), [bRow]);
+  assert.equal(bList.body.items.some((i: any) => [aSent, aSkipped, aScheduled].includes(i.id)), false);
+  const viaRule = await request("GET", `/api/crm/reminders?rule=${aRule.body.id}`, w.bAdmin.token);
+  assert.equal(viaRule.status, 200);
+  assert.deepEqual(viaRule.body.items, [], "another tenant's rule yields nothing");
+
+  // The operator sits outside a DMC contract and sees every scope, platform rows included.
+  const all = await request("GET", "/api/crm/reminders", w.admin.token);
+  assert.equal(all.status, 200);
+  assert.equal(all.body.total, 5, "the operator sees the platform row too");
+  assert.ok(all.body.items.some((i: any) => i.id === pRow));
+
+  // ?rule= narrows to one rule; an unknown rule is simply empty, a malformed one is 400.
+  const oneRule = await request("GET", `/api/crm/reminders?rule=${aRule.body.id}`, w.aAdmin.token);
+  assert.equal(oneRule.status, 200);
+  assert.equal(oneRule.body.total, 3);
+  assert.deepEqual([...oneRule.body.items.map((i: any) => i.id)].sort(), [aSent, aSkipped, aScheduled].sort());
+  assert.deepEqual((await request("GET", `/api/crm/reminders?rule=${randomUUID()}`, w.aAdmin.token)).body.items, []);
+  assert.equal((await request("GET", "/api/crm/reminders?rule=not-a-uuid", w.aAdmin.token)).status, 400);
+
+  // Pagination: pages are disjoint, cover the result, and total is the unpaginated count.
+  const p1 = await request("GET", "/api/crm/reminders?limit=2&offset=0", w.aAdmin.token);
+  const p2 = await request("GET", "/api/crm/reminders?limit=2&offset=2", w.aAdmin.token);
+  assert.equal(p1.status, 200);
+  assert.equal(p1.body.items.length, 2);
+  assert.equal(p1.body.total, 3);
+  assert.equal(p2.body.items.length, 1);
+  const paged = [...p1.body.items, ...p2.body.items].map((i: any) => i.id);
+  assert.equal(new Set(paged).size, 3, "no row is repeated or lost across pages");
+  assert.equal((await request("GET", "/api/crm/reminders?limit=0", w.aAdmin.token)).status, 400);
+  assert.equal((await request("GET", "/api/crm/reminders?limit=101", w.aAdmin.token)).status, 400);
+  assert.equal((await request("GET", "/api/crm/reminders?offset=-1", w.aAdmin.token)).status, 400);
+
+  // Reading history writes nothing.
+  assert.deepEqual((await pool.query("SELECT id FROM audit_logs WHERE id > $1", [auditMark])).rows, [],
+    "a history read appends no audit row");
+
+  // A closed CRM module answers 403 on the history read as well (S1-011/S1-013).
+  await pool.query("UPDATE agency_module_toggles SET enabled=false WHERE agency_id=$1 AND module='crm'", [w.dmcA]);
+  const closed = await request("GET", "/api/crm/reminders", w.aAdmin.token);
+  assert.equal(closed.status, 403, JSON.stringify(closed.body));
+  assert.equal(closed.body.error, "CRM_NOT_ENABLED");
+  await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [w.dmcA]);
+  assert.equal((await request("GET", "/api/crm/reminders", w.aAdmin.token)).status, 200, "opening the toggle reopens history");
+
+  // A sub-agency user has no CRM access; an anonymous caller has none either.
+  assert.equal((await request("GET", "/api/crm/reminders", w.aAgent.token)).status, 403);
+  assert.equal((await request("GET", "/api/crm/reminders", null)).status, 401);
+});

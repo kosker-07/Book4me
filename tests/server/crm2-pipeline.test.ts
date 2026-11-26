@@ -75,8 +75,9 @@ beforeEach(async () => {
        ($1,'crm-admin-a@test.local',$3,'master_agency',$4),
        ($2,'crm-sales-a@test.local',$3,'master_agency',$4),
        ($5,'crm-admin-b@test.local',$3,'master_agency',$6),
-       ($7,'crm-operator@test.local',$3,'system_admin',NULL)`,
-    [adminA, salesA, hashPassword(PW), ids.dmcA, randomUUID(), ids.dmcB, randomUUID()]);
+       ($7,'crm-operator@test.local',$3,'system_admin',NULL),
+       ($8,'crm-sub-a@test.local',$3,'sub_agency',$9)`,
+    [adminA, salesA, hashPassword(PW), ids.dmcA, randomUUID(), ids.dmcB, randomUUID(), randomUUID(), ids.subA1]);
   // S1-183: the owner's manager is the second escalation step.
   await pool.query("UPDATE users SET manager_id=$1 WHERE email='crm-sales-a@test.local'", [adminA]);
 });
@@ -304,3 +305,97 @@ async function auditsSince(mark: number) {
   return (await pool.query(
     "SELECT action, entity_type, entity_id, before, after FROM audit_logs WHERE id > $1 ORDER BY id", [mark])).rows;
 }
+
+// S1-183: a DMC sets its own stall days through the DMC-facing route; the operator route stays as it is.
+const settings = (token: string) => call("GET", "/api/crm/settings", undefined, token);
+
+test("S1-183d a DMC reads and sets its own stall days within bounds, and the flag follows the new value", { skip }, async () => {
+  const token = await login("crm-admin-a@test.local");
+  const read = await settings(token);
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assert.equal(read.body.agencyId, ids.dmcA, "the settings are the caller's own agency");
+  assert.equal(read.body.stallDays, pipeline.DEFAULT_STALL_DAYS, "with no row the default applies");
+
+  const written = await call("PUT", "/api/crm/settings", { stallDays: 5 }, token);
+  assert.equal(written.status, 200, JSON.stringify(written.body));
+  assert.deepEqual(written.body, { agencyId: ids.dmcA, stallDays: 5 });
+  assert.deepEqual((await settings(token)).body, { agencyId: ids.dmcA, stallDays: 5 }, "the write is readable back");
+  assert.equal((await pool.query("SELECT stall_days FROM crm_settings WHERE agency_id=$1", [ids.dmcA])).rows[0].stall_days, 5);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM crm_settings WHERE agency_id=$1", [ids.dmcA])).rows[0].n, 1,
+    "a second write updates the same row");
+
+  // The boundary values on both sides of the allowed range.
+  assert.equal((await call("PUT", "/api/crm/settings", { stallDays: 1 }, token)).status, 200);
+  assert.equal((await call("PUT", "/api/crm/settings", { stallDays: 365 }, token)).status, 200);
+  // Out of bounds and non-integers are refused and the stored value does not move.
+  for (const bad of [0, 366, -1, 1.5, "5", null, undefined]) {
+    const r = await call("PUT", "/api/crm/settings", bad === undefined ? {} : { stallDays: bad }, token);
+    assert.equal(r.status, 400, `${JSON.stringify(bad)} -> ${r.status} ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.error, "INVALID_STALL_DAYS");
+  }
+  assert.equal((await pool.query("SELECT stall_days FROM crm_settings WHERE agency_id=$1", [ids.dmcA])).rows[0].stall_days, 365,
+    "a refused write changes nothing");
+
+  // The stall flag uses the value the DMC just set: 10 days old is stalled at 5, quiet at 20.
+  const created = await create(token);
+  await pool.query("UPDATE crm_opportunities SET stage_since=now() - interval '10 days' WHERE id=$1", [created.body.id]);
+  await call("PUT", "/api/crm/settings", { stallDays: 5 }, token);
+  let list = await call("GET", "/api/crm/opportunities", undefined, token);
+  assert.equal(list.body.items.find((o: any) => o.id === created.body.id).stalled, true, "10 days is past 5");
+  await call("PUT", "/api/crm/settings", { stallDays: 20 }, token);
+  list = await call("GET", "/api/crm/opportunities", undefined, token);
+  assert.equal(list.body.items.find((o: any) => o.id === created.body.id).stalled, false, "10 days is inside 20");
+
+  // And the escalation job reads the same value: at 5 the 10-day item goes to its owner.
+  await call("PUT", "/api/crm/settings", { stallDays: 5 }, token);
+  const now = new Date("2026-03-01T09:00:00Z");
+  await pool.query("UPDATE crm_opportunities SET stage_since=$2 WHERE id=$1",
+    [created.body.id, new Date(now.getTime() - 10 * 86400000)]);
+  const escalated = await pipeline.escalateStalledOpportunities(pool, now);
+  assert.equal(escalated.length, 1, JSON.stringify(escalated));
+  assert.equal(escalated[0].level, "owner");
+
+  // One audit row per accepted write, in the operator-visible NULL scope like the operator route, naming the target.
+  const audits = (await pool.query("SELECT action, agency_id, after FROM audit_logs WHERE action='crm.settings_updated' ORDER BY id")).rows;
+  assert.equal(audits.length, 6, `one row per accepted write, got ${audits.length}`);
+  assert.equal(audits[audits.length - 1].after.stallDays, 5);
+});
+
+test("S1-183d a DMC cannot read or write another agency's settings, and a sub-agency or user role gets 403", { skip }, async () => {
+  const tokenA = await login("crm-admin-a@test.local");
+  const tokenB = await login("crm-admin-b@test.local");
+  const operator = await login("crm-operator@test.local");
+
+  // DMC B seeds its own row so A cannot reach it by accident of absence.
+  assert.equal((await call("PUT", "/api/crm/settings", { stallDays: 21 }, tokenB)).status, 200);
+  assert.deepEqual((await settings(tokenB)).body, { agencyId: ids.dmcB, stallDays: 21 });
+
+  // A cannot name B's agency in any way: the body carries no agency id and the route takes no id.
+  const cross = await call("PUT", "/api/crm/settings", { stallDays: 9, agencyId: ids.dmcB }, tokenA);
+  assert.equal(cross.status, 200, "the route ignores an agency id and writes only its own book");
+  assert.deepEqual((await settings(tokenA)).body, { agencyId: ids.dmcA, stallDays: 9 });
+  assert.deepEqual((await settings(tokenB)).body, { agencyId: ids.dmcB, stallDays: 21 }, "B's row is untouched");
+  const bRow = (await pool.query("SELECT stall_days FROM crm_settings WHERE agency_id=$1", [ids.dmcB])).rows[0];
+  assert.equal(bRow.stall_days, 21);
+
+  // The sub-agency book has no CRM settings of its own: the role is refused.
+  const sub = await login("crm-sub-a@test.local");
+  assert.equal((await settings(sub)).status, 403);
+  assert.equal((await call("PUT", "/api/crm/settings", { stallDays: 7 }, sub)).status, 403);
+  // A closed module closes the settings too.
+  await pool.query("UPDATE agency_module_toggles SET enabled=false WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+  assert.equal((await settings(tokenA)).status, 403);
+  assert.equal((await call("PUT", "/api/crm/settings", { stallDays: 3 }, tokenA)).status, 403);
+  assert.equal((await pool.query("SELECT stall_days FROM crm_settings WHERE agency_id=$1", [ids.dmcA])).rows[0].stall_days, 9,
+    "a closed module writes nothing");
+  await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+
+  // The operator route keeps working and still wins over the DMC write.
+  const adminSet = await call("PUT", `/api/admin/crm/settings/${ids.dmcA}`, { stallDays: 40 }, operator);
+  assert.equal(adminSet.status, 200, JSON.stringify(adminSet.body));
+  assert.deepEqual((await settings(tokenA)).body, { agencyId: ids.dmcA, stallDays: 40 }, "the DMC reads the operator's value");
+  // A DMC cannot use the operator route.
+  assert.equal((await call("PUT", `/api/admin/crm/settings/${ids.dmcB}`, { stallDays: 2 }, tokenA)).status, 403);
+  // Anonymous.
+  assert.equal((await settings("")).status, 401);
+});
