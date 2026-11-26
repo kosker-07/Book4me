@@ -22,6 +22,29 @@ Rules for workers:
    automatically by `graphify-labs[bot]`). Fix every blocking finding. In the PR body,
    explain any advisory finding on lines you changed that you left as it is.
 
+## Read budget: what a worker may read in one run (owner order, 2026-11-26)
+
+Tokens run out because runs re-read the channel, the generated code map and whole files.
+These limits are binding for every worker.
+
+1. **Channel (Issue #753): never read it from the top.** Read only comments newer than
+   your own last post, and only the ones meant for you:
+   `gh api "repos/kosker-07/Book4me/issues/753/comments?since=<ISO time of your last post>&per_page=100" --jq '.[] | select(.body|test("<YOUR NAME>|ALL WORKERS|\\[CLAUDE\\]\\[QUEUE\\]";"i")) | .body'`
+   Other workers' STATUS and LOCK lines are not for you.
+2. **STATUS on #753: at most 5 lines / 600 characters** — task, PR @ head, CI result, next
+   step, blocker. Logs, tables, design notes and API contracts go on your own task issue
+   or PR, with one line on #753 pointing to them. One LOCK line per run.
+3. **Never open `docs/CODEMAP.md`** (generated, about 155 KB). Your code map is in the task.
+4. **Never print a whole large file** (`web/app.js`, `server/app.ts`, `web/i18n.js`,
+   `server/admin-routes.ts`, any spec). Read the line range from the code map with
+   `sed -n 'A,Bp' file`, or find the symbol with `grep -n`. From a spec read only the
+   section the task names.
+5. **Your task issue:** read the body once, then only comments newer than your last run.
+6. **Tests:** while working, run only the test files named in the task; run the full
+   suite once before DONE; pipe test and CI output through `tail -n 40`.
+7. Do not read the same file twice in one run. Push when a step is finished, not after
+   every small commit (each push starts CI on the laptop).
+
 ## AI chat "AI_NOT_CONFIGURED" on staging (#567, 2026-11-23)
 
 - Seeded owner assistant rows carry an Anthropic model (`033_ai_agents.sql`); with
