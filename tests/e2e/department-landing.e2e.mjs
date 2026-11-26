@@ -21,7 +21,7 @@ const origin = "http://127.0.0.1:" + server.address().port;
 // department id -> [English name, number of modules for system_admin (spec S1.2 lists), built modules]
 const departments = {
   management: ["Management", 7, 4], reservations: ["Reservations", 6, 2], "product-contracts": ["Product & Contracts", 8, 3],
-  "distribution-pricing": ["Distribution & Pricing", 5, 1], finance: ["Finance", 6, 2], commercial: ["Commercial", 8, 3],
+  "distribution-pricing": ["Distribution & Pricing", 5, 1], finance: ["Finance", 6, 2], commercial: ["Commercial", 8, 4],
   operations: ["Operations", 6, 0], "soon-flight": ["Flight", 7, 0], integrations: ["Integrations", 7, 2], reports: ["Reports", 7, 1], "soon-hr": ["HR", 4, 0],
 };
 const proposals = { management: 1, reservations: 1, "product-contracts": 2, finance: 4, integrations: 1, reports: 1 };
@@ -67,6 +67,12 @@ try {
   // Commercial holds CRM (S1.21): the pipeline, the reminder rules and the customer 360 panel are built on the CRM API; nothing is faked
   await page.getByTestId("nav-department-commercial").locator("summary").click();
   for (const name of ["CRM sales pipeline", "CRM reminder rules", "Customer 360 and satisfaction"]) await expect(page.locator(".dept-card h3", { hasText: name })).toBeVisible();
+  // #756 fix (tech lead 26 Nov): Commercial is a real, clickable department; its DMC Management module opens the agencies screen
+  await expect(page.getByTestId("nav-department-commercial"), "Commercial is not a muted row").not.toHaveClass(/nav-soon-dept/);
+  await expect(page.getByTestId("nav-commercial-agencies")).toBeVisible();
+  await page.getByRole("button", { name: "Open DMC management" }).click();
+  await expect(page.locator("#pageTitle")).toHaveText("Agencies and users");
+  await page.getByTestId("nav-department-commercial").click();
   // a connected module opens its screen
   await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByRole("button", { name: "Open Hotels" }).click();

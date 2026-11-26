@@ -135,6 +135,10 @@ jobs:
         run: node tests/e2e/shell-language.e2e.mjs
       - name: Operator and DMC menu localization E2E
         run: node tests/e2e/operator-i18n.e2e.mjs
+      - name: Search product tabs E2E (owner order 26 Nov)
+        run: node tests/e2e/search-tabs.e2e.mjs
+      - name: Search filter panel E2E (#730)
+        run: node tests/e2e/search-filters.e2e.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
         run: node tests/e2e/header-scroll-stability.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)
