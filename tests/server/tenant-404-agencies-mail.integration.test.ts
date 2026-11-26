@@ -61,11 +61,14 @@ beforeEach(async () => {
   tokenB = issueSession({ sub: userB, role: "master_agency", agencyId: dmcB, ver: 0 }, process.env.SESSION_SECRET!);
 });
 
+const activeFlag = (table: "agencies" | "users", id: string) =>
+  pool.query("SELECT active FROM " + table + " WHERE id=$1", [id]).then((r: any) => r.rows[0].active);
+
 const tenantCases = [
   { method: "GET", route: "/api/admin/agencies/:id", foreignId: () => subB, ownId: () => subA },
-  { method: "PATCH", route: "/api/admin/agencies/:id", foreignId: () => subB, ownId: () => subA, body: { active: false } },
+  { method: "PATCH", route: "/api/admin/agencies/:id", foreignId: () => subB, ownId: () => subA, body: { active: false }, untouched: () => activeFlag("agencies", subB) },
   { method: "GET", route: "/api/admin/users/:id", foreignId: () => foreignUser, ownId: () => ownUser },
-  { method: "PATCH", route: "/api/admin/users/:id", foreignId: () => foreignUser, ownId: () => ownUser, body: { active: false } }
+  { method: "PATCH", route: "/api/admin/users/:id", foreignId: () => foreignUser, ownId: () => ownUser, body: { active: false }, untouched: () => activeFlag("users", foreignUser) }
 ];
 for (const item of tenantCases) {
   test("S1-002 agencies: " + item.method + " " + item.route, { skip }, async () => {
@@ -74,6 +77,8 @@ for (const item of tenantCases) {
     assert.equal(foreign.status, 404, JSON.stringify({ route: item.route, foreign }));
     assert.deepEqual(foreign, absent, "foreign/missing leak on " + item.route);
     assert.deepEqual(foreign.body, { error: "NOT_FOUND" });
+    // Read the row before the owner writes the same value below, so a 404 that still wrote fails here.
+    if (item.untouched) assert.equal(await item.untouched(), true, "a refused " + item.method + " must not write " + item.route);
     const own = await call(item.method, item.route.replace(":id", item.ownId()), tokenA, item.body);
     assert.equal(own.status, 200, "A must still read its own resource: " + JSON.stringify(own));
     const owner = await call(item.method, item.route.replace(":id", item.foreignId()), tokenB, item.body);
