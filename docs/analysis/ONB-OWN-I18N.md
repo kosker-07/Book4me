@@ -364,7 +364,7 @@ by a test, so the screen PR must carry its own evidence.
 | --- | --- | --- |
 | panel closed at creation | `076_dmc_onboarding.sql:9-24` | `dmc-onboarding.integration.test.ts` (S1-040) |
 | contract scope / language / accept | `onboarding-routes.ts:176`, `:347` | `dmc-contract.integration.test.ts` (S1-041) |
-| two signatures | `onboarding-routes.ts:274`, `:359`, `:401` | `dmc-signatures.integration.test.ts` (S1-042) |
+| two signatures | `onboarding-routes.ts:314`, `:359`, `:399-400` | `dmc-signatures.integration.test.ts` (S1-042) |
 | four documents, reject with reason | `onboarding-routes.ts:473`, `:535-551` | `dmc-documents.integration.test.ts` (S1-043) |
 | final admin gate | `onboarding-routes.ts:574-602` | `dmc-gates` + `dmc-admin-gate` (S1-044) |
 | suspend closes the panel | `onboarding-routes.ts` suspend path, `http.ts:140` | `dmc-gates.integration.test.ts` (S1-046) |
