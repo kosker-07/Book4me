@@ -532,3 +532,28 @@ body.department-session .b4b-nav-link{display:none}
 .product-tabs [role="tab"]{border-color:var(--glass-line);background:var(--glass-bg),var(--glass);color:var(--body-text)}
 .product-tabs [role="tab"][aria-selected="true"]{border-color:#ed101d;background:#ed101d;color:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card,.ghost,.icon-btn,.lang-btn,.theme-picker select,.product-tabs [role="tab"],.v2-glass,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.notice,.toast{background:var(--card)}}
+
+.user-menu-panel {
+  inset-inline: auto 0;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+}
+.user-menu-panel .lang-switch {
+  padding: 0;
+}
+.user-menu-panel .theme-picker {
+  justify-content: space-between;
+  margin-block: 10px;
+}
+.user-menu-panel .lang-btn,
+.user-menu-panel .theme-picker select,
+.user-menu-panel #logout,
+#userMenuToggle {
+  min-height: 40px;
+}
+.user-menu-panel .lang-btn[aria-pressed="true"] {
+  border-color: var(--red);
+}
+#userMenuStatus:empty {
+  display: none;
+}
