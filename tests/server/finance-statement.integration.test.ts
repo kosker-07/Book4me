@@ -77,11 +77,16 @@ async function postEntry({ book = null, kind = "booking", reverses = null, curre
   { book?: string | null; kind?: "booking" | "reversal"; reverses?: string | null; currency?: string; description: string; postedAt: string; lines: [string, string | null, number, number][] }) {
   const debit = lines.reduce((s, l) => s + l[2], 0), credit = lines.reduce((s, l) => s + l[3], 0);
   assert.equal(debit, credit, `fixture entry must balance: ${description}`);
-  const { rows } = await pool.query(`INSERT INTO ledger_entries(book_owner_id, kind, reverses_id, currency, description, posted_at)
-    VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [book, kind, reverses, currency, description, postedAt]);
-  for (const [pk, pa, d, c] of lines)
-    await pool.query("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1,$2,$3,$4,$5)", [rows[0].id, pk, pa, d, c]);
-  return rows[0].id;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(`INSERT INTO ledger_entries(book_owner_id, kind, reverses_id, currency, description, posted_at)
+      VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [book, kind, reverses, currency, description, postedAt]);
+    for (const [pk, pa, d, c] of lines)
+      await client.query("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1,$2,$3,$4,$5)", [rows[0].id, pk, pa, d, c]);
+    await client.query("COMMIT");
+    return rows[0].id;
+  } finally { client.release(); }
 }
 /** Same rows straight from the ledger, so the endpoint is always compared to the source of truth. */
 async function ledgerRows(bookId: string | null, partyId: string) {
