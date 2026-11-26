@@ -126,3 +126,35 @@ END; $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS transfer_ops_job_from_sale ON transfer_bookings;
 CREATE TRIGGER transfer_ops_job_from_sale AFTER INSERT ON transfer_bookings
   FOR EACH ROW EXECUTE FUNCTION transfer_ops_job_from_sale();
+
+-- S1-265: a flight change on a sold transfer (TRF-SALE-1 route) reaches the operations job at once:
+-- the suggestion is recomputed, a manual pick-up is flagged "review" and never overwritten.
+CREATE OR REPLACE FUNCTION transfer_ops_job_from_sale_flight() RETURNS trigger AS $$
+DECLARE j transfer_ops_jobs%ROWTYPE; m integer;
+BEGIN
+  SELECT * INTO j FROM transfer_ops_jobs WHERE transfer_booking_id = NEW.booking_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN NEW; END IF;
+  SELECT minutes_before INTO m FROM transfer_pickup_times
+    WHERE owner_agency_id = j.owner_agency_id AND airport = j.airport AND region = j.region;
+  IF j.pickup_source = 'manual' THEN
+    UPDATE transfer_ops_jobs
+       SET flight_number = NEW.flight_number, flight_at = NEW.flight_at, pickup_review = true,
+           updated_at = now(), flight_updated_at = now()
+     WHERE id = j.id;
+  ELSE
+    UPDATE transfer_ops_jobs
+       SET flight_number = NEW.flight_number, flight_at = NEW.flight_at,
+           pickup_at = CASE
+             WHEN NEW.flight_at IS NULL THEN pickup_at
+             WHEN j.direction = 'departure' AND m IS NOT NULL THEN NEW.flight_at - make_interval(mins => m)
+             ELSE NEW.flight_at END,
+           pickup_source = 'suggested', pickup_review = false,
+           updated_at = now(), flight_updated_at = now()
+     WHERE id = j.id;
+  END IF;
+  RETURN NEW;
+END; $$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS transfer_ops_job_from_sale_flight ON transfer_bookings;
+CREATE TRIGGER transfer_ops_job_from_sale_flight AFTER UPDATE OF flight_number, flight_at ON transfer_bookings
+  FOR EACH ROW EXECUTE FUNCTION transfer_ops_job_from_sale_flight();

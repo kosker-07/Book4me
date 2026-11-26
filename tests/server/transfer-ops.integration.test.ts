@@ -230,3 +230,68 @@ test("S1-268 the module gate and the tenant scope protect every job route", { sk
   const board = await call("GET", "/api/transfer-ops/board?date=2026-12-01", w.t.masterB);
   assert.equal(board.body.departures.length + board.body.arrivals.length + board.body.interHotel.length, 0);
 });
+
+// S1-262: a resubmitted flight is not a change; a pg Date never equals an ISO string as text.
+test("S1-262b resubmitting the same flight does not flag the manual pick-up for review", { skip }, async () => {
+  const job = await createJob();
+  const manual = await call("PATCH", `/api/transfer-ops/jobs/${job.id}`, w.t.masterA, { pickupAt: "2026-12-01T05:30:00Z" });
+  assert.equal(manual.status, 200, JSON.stringify(manual.body));
+  assert.equal(manual.body.pickupSource, "manual");
+  const same = await call("PATCH", `/api/transfer-ops/jobs/${job.id}`, w.t.masterA,
+    { flightNumber: "TK2408", flightAt: "2026-12-01T08:00:00.000Z" });
+  assert.equal(same.status, 200, JSON.stringify(same.body));
+  assert.equal(same.body.pickupReview, false);
+  assert.equal(same.body.pickupAt, "2026-12-01T05:30:00.000Z");
+  const audits = await pool.query(
+    "SELECT count(*)::int AS n FROM audit_logs WHERE action = 'transfer_ops.flight.updated' AND entity_id = $1", [job.id]);
+  assert.equal(audits.rows[0].n, 0);
+});
+
+// S1-266: two parallel transitions must not both win.
+test("S1-266b two parallel status changes: one wins, the other answers 409", { skip }, async () => {
+  const job = await createJob();
+  const [a, b] = await Promise.all([
+    call("POST", `/api/transfer-ops/jobs/${job.id}/status`, w.t.masterA, { status: "cancelled" }),
+    call("POST", `/api/transfer-ops/jobs/${job.id}/status`, w.t.masterA, { status: "cancelled" })
+  ]);
+  assert.equal([a, b].filter(r => r.status === 200).length, 1, `${a.status}/${b.status}`);
+  assert.equal([a, b].filter(r => r.status === 409).length, 1, `${a.status}/${b.status}`);
+  const history = await pool.query("SELECT count(*)::int AS n FROM transfer_job_status_history WHERE job_id = $1", [job.id]);
+  assert.equal(history.rows[0].n, 2, "creation + one transition");
+});
+
+// S1-268: a platform-wide caller names the operation it acts for; a null owner is a 400, not a 500.
+test("S1-268b platform-wide fleet writes require ownerAgencyId", { skip }, async () => {
+  const missing = await call("POST", "/api/transfer-ops/vehicles", w.t.admin, { plate: "34ABC1", vehicleType: "van", capacity: 8 });
+  assert.equal(missing.status, 400, JSON.stringify(missing.body));
+  assert.equal(missing.body.error, "OWNER_AGENCY_REQUIRED");
+  const created = await call("POST", "/api/transfer-ops/vehicles", w.t.admin,
+    { ownerAgencyId: w.dmcA, plate: "34ABC1", vehicleType: "van", capacity: 8 });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const list = await call("GET", `/api/transfer-ops/vehicles?ownerAgencyId=${w.dmcA}`, w.t.admin);
+  assert.equal(list.status, 200);
+  assert.equal(list.body.items.length, 1);
+  assert.equal((await call("POST", "/api/transfer-ops/crew", w.t.admin, { role: "driver", name: "Ali" })).status, 400);
+  assert.equal((await call("PUT", "/api/transfer-ops/pickup-times", w.t.admin,
+    { airport: "AYT", region: "BELEK", minutesBefore: 90 })).status, 400);
+});
+
+// S1-267: the guest hears the new pick-up time through the existing mail outbox.
+test("S1-267b a pick-up time change enqueues the guest notice", { skip }, async () => {
+  const hotel = randomUUID(), room = randomUUID(), rate = randomUUID(), booking = randomUUID();
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'Notice Hotel','Antalya','active')", [hotel, w.dmcA]);
+  await pool.query("INSERT INTO rooms(id,hotel_id,name) VALUES($1,$2,'Double')", [room, hotel]);
+  await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency) VALUES($1,$2,'BB','EUR')", [rate, room]);
+  await pool.query(`INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,
+      guest_first_name,guest_last_name,guest_email)
+    VALUES($1,$2,$3,$4,$5,CURRENT_DATE+30,CURRENT_DATE+32,1,100,'EUR','pending','Ayse','Yilmaz','ayse@example.com')`,
+    [booking, `TRF-${booking.slice(0, 8)}`, w.dmcA, hotel, rate]);
+  const job = await createJob({ bookingId: booking });
+  const changed = await call("PATCH", `/api/transfer-ops/jobs/${job.id}`, w.t.masterA, { pickupAt: "2026-12-01T05:30:00Z" });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  const mail = await pool.query(
+    "SELECT kind, to_address, status FROM email_outbox WHERE idempotency_key LIKE $1", [`transfer-pickup:${job.id}:%`]);
+  assert.equal(mail.rowCount, 1);
+  assert.equal(mail.rows[0].kind, "transfer_pickup_time");
+  assert.equal(mail.rows[0].to_address, "ayse@example.com");
+});

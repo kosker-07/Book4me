@@ -6,6 +6,7 @@ import { pool, withTransaction } from "./db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
 import { h } from "./admin-routes";
 import { transferScope } from "./transfer-sale";
+import { enqueueMail, tenantOf } from "./mail/outbox";
 
 export const transferOpsRouter = Router();
 
@@ -13,6 +14,16 @@ const access = [authenticate, roles("system_admin", "back_office", "master_agenc
 
 type Cli = { query: (sql: string, params?: unknown[]) => Promise<any> };
 const scopeOf = (req: AuthedRequest) => isPlatformWide(req.auth!.role) ? null : req.auth!.agencyId;
+
+/** S1-268: a platform-wide caller must name the operation it acts for, as the manual-job route does. */
+const ownerFrom = (req: AuthedRequest, source: any = {}) => {
+  const owner = scopeOf(req) ?? (uuidOk(source?.ownerAgencyId) ? source.ownerAgencyId : null);
+  if (!owner) throw httpError(400, "OWNER_AGENCY_REQUIRED");
+  return owner;
+};
+
+/** Both sides can be a pg Date or an ISO string: compare the instant, never the text. */
+const msOf = (value: unknown) => (value === null || value === undefined ? null : new Date(value as any).getTime());
 
 /** S1-268: the caller's contract must carry Transfer scope and the module must be on. */
 const requireTransferModule = async (req: AuthedRequest) => {
@@ -58,6 +69,15 @@ const jobOr404 = async (db: Cli, id: string, owner: string | null) => {
   return job;
 };
 
+/** S1-266: a status or assignment change reads the job under a row lock so two requests cannot both win. */
+const jobForUpdate = async (db: Cli, id: string, owner: string | null) => {
+  const job = (await db.query(
+    `SELECT ${JOB_COLUMNS}, j.owner_agency_id AS "ownerAgencyId" FROM transfer_ops_jobs j
+      WHERE j.id = $1 AND ($2::uuid IS NULL OR j.owner_agency_id = $2::uuid) FOR UPDATE OF j`, [id, owner])).rows[0];
+  if (!job) throw httpError(404, "NOT_FOUND");
+  return job;
+};
+
 const crewOr404 = async (db: Cli, table: "transfer_vehicles" | "transfer_crew", id: unknown, owner: string) => {
   if (!uuidOk(id)) throw httpError(404, "NOT_FOUND");
   const row = (await db.query(`SELECT * FROM ${table} WHERE id = $1 AND owner_agency_id = $2`, [id, owner])).rows[0];
@@ -81,6 +101,22 @@ const history = (db: Cli, jobId: string, from: string | null, to: string, actor:
   db.query(`INSERT INTO transfer_job_status_history(job_id, from_status, to_status, actor_id, note) VALUES ($1,$2,$3,$4,$5)`,
     [jobId, from, to, actor, note]);
 
+/** S1-267: the guest is told the new pick-up time through the existing mail outbox; no address, no mail. */
+const notifyPickupChanged = async (db: Cli, jobId: string, owner: string, pickupAt: string, review: boolean) => {
+  const to = (await db.query(
+    `SELECT b.guest_email AS email FROM transfer_ops_jobs j JOIN bookings b ON b.id = j.booking_id WHERE j.id = $1`,
+    [jobId])).rows[0]?.email;
+  if (!to) return;
+  const line = `Your transfer pick-up time is ${pickupAt}${review ? " (the flight changed; the operation will confirm)" : ""}.`;
+  try {
+    await enqueueMail(db as any, {
+      tenantId: await tenantOf(db as any, owner), kind: "transfer_pickup_time", to,
+      idempotencyKey: `transfer-pickup:${jobId}:${pickupAt}`,
+      mail: { subject: "Transfer pick-up time", text: line, html: `<p>${line}</p>` }
+    });
+  } catch { /* a mail problem must not fail the pick-up edit */ }
+};
+
 const TRANSITIONS: Record<string, string[]> = {
   planned: ["vehicle_assigned", "en_route", "cancelled"],
   vehicle_assigned: ["en_route", "cancelled", "no_show"],
@@ -100,14 +136,14 @@ transferOpsRouter.get("/api/transfer-ops/vehicles", ...access, h(async (req, res
   await requireTransferModule(req);
   const rows = (await pool.query(
     `SELECT id, plate, vehicle_type AS "vehicleType", capacity, active FROM transfer_vehicles
-      WHERE owner_agency_id = $1 ORDER BY plate`, [scopeOf(req) ?? req.auth!.agencyId])).rows;
+      WHERE owner_agency_id = $1 ORDER BY plate`, [ownerFrom(req, req.query)])).rows;
   res.json({ items: rows });
 }));
 
 transferOpsRouter.post("/api/transfer-ops/vehicles", ...access, h(async (req, res) => {
   await requireTransferModule(req);
-  const owner = scopeOf(req) ?? req.auth!.agencyId!;
   const body = req.body || {};
+  const owner = ownerFrom(req, body);
   const plate = text(body.plate, 20).toUpperCase(), type = text(body.vehicleType, 40);
   const capacity = int(body.capacity, 1, 100);
   if (!plate || !type || capacity === null) throw httpError(400, "VALIDATION_FAILED");
@@ -134,14 +170,14 @@ transferOpsRouter.get("/api/transfer-ops/crew", ...access, h(async (req, res) =>
   const rows = (await pool.query(
     `SELECT id, role, name, phone, active FROM transfer_crew
       WHERE owner_agency_id = $1 AND ($2 = '' OR role = $2) ORDER BY role, name`,
-    [scopeOf(req) ?? req.auth!.agencyId, role])).rows;
+    [ownerFrom(req, req.query), role])).rows;
   res.json({ items: rows });
 }));
 
 transferOpsRouter.post("/api/transfer-ops/crew", ...access, h(async (req, res) => {
   await requireTransferModule(req);
-  const owner = scopeOf(req) ?? req.auth!.agencyId!;
   const body = req.body || {};
+  const owner = ownerFrom(req, body);
   const role = text(body.role, 20), name = text(body.name, 120), phone = text(body.phone, 40);
   if (!["driver", "greeter"].includes(role) || !name) throw httpError(400, "VALIDATION_FAILED");
   const row = await withTransaction(async client => {
@@ -161,14 +197,14 @@ transferOpsRouter.get("/api/transfer-ops/pickup-times", ...access, h(async (req,
   await requireTransferModule(req);
   const rows = (await pool.query(
     `SELECT airport, region, minutes_before AS "minutesBefore" FROM transfer_pickup_times
-      WHERE owner_agency_id = $1 ORDER BY airport, region`, [scopeOf(req) ?? req.auth!.agencyId])).rows;
+      WHERE owner_agency_id = $1 ORDER BY airport, region`, [ownerFrom(req, req.query)])).rows;
   res.json({ items: rows });
 }));
 
 transferOpsRouter.put("/api/transfer-ops/pickup-times", ...access, h(async (req, res) => {
   await requireTransferModule(req);
-  const owner = scopeOf(req) ?? req.auth!.agencyId!;
   const body = req.body || {};
+  const owner = ownerFrom(req, body);
   const airport = text(body.airport, 40).toUpperCase(), region = text(body.region, 80).toUpperCase();
   const minutes = int(body.minutesBefore, 0, 720);
   if (!airport || !region || minutes === null) throw httpError(400, "VALIDATION_FAILED");
@@ -247,7 +283,7 @@ transferOpsRouter.post("/api/transfer-ops/jobs", ...access, h(async (req, res) =
 /** S1-263: arrivals and departures grouped by flight, inter-hotel separately. */
 transferOpsRouter.get("/api/transfer-ops/board", ...access, h(async (req, res) => {
   await requireTransferModule(req);
-  const owner = scopeOf(req) ?? req.auth!.agencyId!;
+  const owner = ownerFrom(req, req.query);
   const date = isDate(req.query.date) ? req.query.date : new Date().toISOString().slice(0, 10);
   const filters: unknown[] = [owner, date];
   const where = ["j.owner_agency_id = $1"];
@@ -291,11 +327,11 @@ transferOpsRouter.patch("/api/transfer-ops/jobs/:id", ...access, h(async (req, r
   const allowed = ["flightNumber", "flightAt", "pickupAt", "note", "guestPhone", "luggage"];
   if (Object.keys(body).some(k => !allowed.includes(k))) throw httpError(400, "VALIDATION_FAILED");
   const updated = await withTransaction(async client => {
-    const before = await jobOr404(client, id, owner);
+    const before = await jobForUpdate(client, id, owner);
     const flightNumber = body.flightNumber !== undefined ? text(body.flightNumber, 40).toUpperCase() || null : before.flightNumber;
     const flightAt = body.flightAt !== undefined ? iso(body.flightAt) : before.flightAt;
     if ((flightNumber === null) !== (flightAt === null)) throw httpError(400, "FLIGHT_PAIR_REQUIRED");
-    const flightChanged = flightNumber !== before.flightNumber || String(flightAt) !== String(before.flightAt);
+    const flightChanged = flightNumber !== before.flightNumber || msOf(flightAt) !== msOf(before.flightAt);
     const manualPickup = body.pickupAt !== undefined ? iso(body.pickupAt) : null;
     if (body.pickupAt !== undefined && !manualPickup) throw httpError(400, "VALIDATION_FAILED");
     const minutes = await suggestionMinutes(client, before.ownerAgencyId, before.airport, before.region);
@@ -324,6 +360,8 @@ transferOpsRouter.patch("/api/transfer-ops/jobs/:id", ...access, h(async (req, r
     if (manualPickup)
       await audit(client, req.auth!.sub, before.ownerAgencyId, "transfer_ops.pickup.updated", "transfer_ops_job", id,
         { before: { pickupAt: before.pickupAt }, after: { pickupAt: manualPickup } });
+    if (pickupAt && msOf(pickupAt) !== msOf(before.pickupAt))
+      await notifyPickupChanged(client, id, before.ownerAgencyId, pickupAt, pickupReview);
     return row;
   });
   res.json(await scopedJob(pool, updated.id, owner));
@@ -337,7 +375,7 @@ transferOpsRouter.post("/api/transfer-ops/jobs/:id/assign", ...access, h(async (
   const id = uuidParam(req, "NOT_FOUND");
   const body = req.body || {};
   const result = await withTransaction(async client => {
-    const job = await jobOr404(client, id, scopeOf(req));
+    const job = await jobForUpdate(client, id, scopeOf(req));
     const owner = job.ownerAgencyId;
     const pax = Number(job.paxAdult) + Number(job.paxChild) + Number(job.paxInfant);
     let vehicleId = job.vehicleId, driverId = job.driverId, greeterId = job.greeterId;
@@ -358,10 +396,13 @@ transferOpsRouter.post("/api/transfer-ops/jobs/:id/assign", ...access, h(async (
         `SELECT 1 FROM transfer_ops_jobs x
           WHERE x.id <> $1 AND x.owner_agency_id = $2 AND x.status NOT IN ('completed','cancelled')
             AND (($3::uuid IS NOT NULL AND x.vehicle_id = $3::uuid) OR ($4::uuid IS NOT NULL AND x.driver_id = $4::uuid))
-            AND x.flight_at IS NOT NULL
-            AND x.flight_at BETWEEN $5::timestamptz - interval '2 hours' AND $5::timestamptz + interval '2 hours'`,
+            AND COALESCE(x.flight_at, x.pickup_at) IS NOT NULL
+            AND COALESCE(x.flight_at, x.pickup_at) BETWEEN $5::timestamptz - interval '2 hours' AND $5::timestamptz + interval '2 hours'`,
         [id, owner, vehicleId, driverId, anchor])).rowCount;
-      if (clash) warnings.push(vehicleId ? "VEHICLE_OVERLAP" : "DRIVER_OVERLAP");
+      if (clash) {
+        if (vehicleId) warnings.push("VEHICLE_OVERLAP");
+        if (driverId) warnings.push("DRIVER_OVERLAP");
+      }
     }
     const supplierName = body.supplier?.name !== undefined ? text(body.supplier.name, 160) : job.supplierName;
     const supplierContact = body.supplier?.contact !== undefined ? text(body.supplier.contact, 160) : job.supplierContact;
@@ -388,9 +429,11 @@ transferOpsRouter.post("/api/transfer-ops/jobs/:id/status", ...access, h(async (
   const status = text(req.body?.status, 20);
   if (!STATUSES.includes(status)) throw httpError(400, "INVALID_STATUS");
   await withTransaction(async client => {
-    const job = await jobOr404(client, id, scopeOf(req));
+    const job = await jobForUpdate(client, id, scopeOf(req));
     if (!TRANSITIONS[job.status]!.includes(status)) throw httpError(409, "INVALID_TRANSITION", { from: job.status, to: status });
-    await client.query("UPDATE transfer_ops_jobs SET status = $2, updated_at = now() WHERE id = $1", [id, status]);
+    const moved = await client.query(
+      "UPDATE transfer_ops_jobs SET status = $2, updated_at = now() WHERE id = $1 AND status = $3", [id, status, job.status]);
+    if (moved.rowCount === 0) throw httpError(409, "INVALID_TRANSITION", { from: job.status, to: status });
     await history(client, id, job.status, status, req.auth!.sub!, text(req.body?.note, 500));
     await audit(client, req.auth!.sub, job.ownerAgencyId, "transfer_ops.status.changed", "transfer_ops_job", id,
       { before: { status: job.status }, after: { status } });
@@ -425,7 +468,7 @@ const sendCsv = (res: any, filename: string, cols: string[], rows: Record<string
 
 const outputRows = async (req: AuthedRequest) => {
   await requireTransferModule(req);
-  const owner = scopeOf(req) ?? req.auth!.agencyId!;
+  const owner = ownerFrom(req, req.query);
   const date = isDate(req.query.date) ? req.query.date : new Date().toISOString().slice(0, 10);
   const airport = text(req.query.airport, 40).toUpperCase();
   const rows = (await pool.query(
