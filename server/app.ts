@@ -2,15 +2,16 @@ import express, { NextFunction, Request, Response } from "express";
 import path from "node:path";
 import type { PoolClient } from "pg";
 import { transition } from "./booking-transition";
-import { priceForOccupancy, OccupancyPrices } from "./occupancy-pricing";
+import { OccupancyPrices } from "./occupancy-pricing";
 import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { bootstrapAdmin } from "./bootstrap-admin";
 import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword } from "./security";
-import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
+import { chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
-import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
+import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateFlexDays, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
+import { CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, flexDateOptions, offersFromRows, RoomOcc, roomNets, stayRestriction, todayUtc } from "./search-flex";
 import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
@@ -240,16 +241,6 @@ app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, 
 // price → agency markup → EUR normalisation → one winner per equivalence key → signed quote.
 // Losing and ineligible offers are discarded and never returned; no other market's price is ever shown.
 // ---------------------------------------------------------------------------------------------
-interface CandidateRow {
-  rate_plan_id: string; board_name: string; currency: string; minor_units: number;
-  cancellation_policy: unknown; payment_terms: unknown; sales_conditions: unknown;
-  contract_id: string; contract_max_stay_nights: number | null;
-  room_id: string; room_name: string; room_key: string; max_adults: number; max_children: number;
-  hotel_id: string; hotel_name: string; hotel_group_key: string | null; location: string; category: string | null;
-  markup_type: "percent" | "fixed"; markup_value: string;
-  source: string; platform_margin_percent: string; buyer_markup_percent: string; platform_fee_percent: string;
-  nights: { date: string; price: string; occ: OccupancyPrices | null; min: number | null; rel: number | null }[];
-}
 
 /** Published, active, bookable rate plans with allotment for every night, whose contract is active and valid
  *  for every night of the stay and whose currency is allow-listed and active.
@@ -308,42 +299,6 @@ async function loadRules(db: { query: PoolClient["query"] }, contractIds: string
     marketGroupId: r.market_group_id, marketGroupCode: r.group_code, members: (r.members as string[]).map(x => x.trim())
   }));
 }
-
-const fitsOccupancy = (row: { max_adults: number; max_children: number }, occupancies: { adults: number; children: number }[]) =>
-  occupancies.every(room => room.adults <= row.max_adults && room.children <= row.max_children);
-
-type RoomOcc = { adults: number; children?: number; childAges?: number[] };
-const todayUtc = () => new Date().toISOString().slice(0, 10);
-const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86_400_000);
-/** Default maximum stay; a hotel contract may override it (max_stay_nights, S1-213). */
-const DEFAULT_MAX_STAY_NIGHTS = 21;
-/** Minimum stay and release are read from the arrival night. null = allowed, otherwise the reason. */
-function stayRestriction(arrival: { min?: number | null; rel?: number | null } | undefined, checkIn: string, checkOut: string,
-                         maxStayNights: number | null = DEFAULT_MAX_STAY_NIGHTS): string | null {
-  const nights = daysBetween(checkIn, checkOut);
-  if (arrival?.min && nights < arrival.min) return "MIN_STAY";
-  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return "MAX_STAY";
-  if (arrival && arrival.rel !== null && arrival.rel !== undefined && daysBetween(todayUtc(), checkIn) < arrival.rel) return "RELEASE_PASSED";
-  return null;
-}
-/** Per-room nets for a night priced by occupancy; null when any room's occupancy is not priced. */
-function roomNets(occ: OccupancyPrices | null | undefined, rooms: RoomOcc[] | null | undefined): number[] | null | undefined {
-  if (!occ) return undefined;                       // classic: one room price for every occupancy
-  if (!rooms || !rooms.length) return null;
-  const out: number[] = [];
-  for (const r of rooms) { const v = priceForOccupancy(occ, r.adults, Array.isArray(r.childAges) ? r.childAges : []); if (v === null) return null; out.push(v); }
-  return out;
-}
-
-const toCandidate = (row: CandidateRow): Candidate => ({
-  ratePlanId: row.rate_plan_id, hotelId: row.hotel_id, roomId: row.room_id, board: row.board_name,
-  ...(row.hotel_group_key ? { hotelGroupKey: row.hotel_group_key } : {}), ...(row.room_key ? { roomKey: row.room_key } : {}),
-  cancellationPolicy: row.cancellation_policy, paymentTerms: row.payment_terms, salesConditions: row.sales_conditions,
-  currency: row.currency.trim(), minorUnits: row.minor_units,
-  markup: { type: row.markup_type, value: row.markup_value },
-  platformFeePercent: row.platform_fee_percent,
-  nights: row.nights.map(n => ({ date: n.date, netPrice: n.price }))
-});
 
 async function activeCurrency(db: { query: PoolClient["query"] }, code: string) {
   const row = (await db.query("SELECT code, minor_units FROM currencies WHERE code = $1 AND active", [code])).rows[0];
@@ -417,9 +372,10 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
   try {
     const errors: FieldErrors = {};
     const stay = validateStay(req.body, errors);
+    const flexDays = validateFlexDays(req.body, errors);
     const nat = validateNationalities(req.body?.nationalities, stay ? stay.adults + stay.children : 0, errors);
     if (nat.missing) return res.status(400).json({ error: "NATIONALITY_REQUIRED" });
-    if (!stay || !nat.nationalities) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
+    if (!stay || !nat.nationalities || errors.flexDays !== undefined) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
     const nationalities = nat.nationalities;
     // S4-016: only the platform operator may search someone else's inventory and add supplier TEST offers.
     const operator = req.auth!.role === "system_admin";
@@ -473,29 +429,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const pricingStart = performance.now();
     const fxComparison = comparisonRates(fx);
     const byRatePlan = new Map(rows.map(r => [r.rate_plan_id, r]));
-    const eligibilityOf = new Map<string, ContractEligibility>();
-    const offers = rows
-      .filter(r => fitsOccupancy(r, stay.roomOccupancies))
-      .filter(r => {
-        const e = evaluateContract(rulesFor.get(r.contract_id) ?? [], nationalities);
-        eligibilityOf.set(r.rate_plan_id, e);
-        return e.eligible;   // ineligible contracts never compete and are never shown
-      })
-      .filter(r => stayRestriction(r.nights[0], stay.checkIn, stay.checkOut, r.contract_max_stay_nights) === null)
-      .flatMap(r => {
-        const candidate = toCandidate(r);
-        const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies));
-        if (perRoom.some(x => x === null)) return [];   // an occupancy the contract does not price is not sold
-        const chain = (v: string | number) => r.source === "distribution_rule"
-          ? formatMinor(priceMarketplaceChain(parseMinor(v, r.minor_units), r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
-          : v;
-        candidate.nights = r.nights.map((n, i) => ({
-          date: n.date, netPrice: chain(n.price),
-          ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(formatMinor(Math.round(v * 10 ** r.minor_units), r.minor_units))) } : {})
-        }));
-        if (r.source === "distribution_rule") candidate.markup = { type: "percent", value: "0" };
-        return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities)];
-      });
+    const { offers, eligibilityOf } = offersFromRows(rows, { stay, occupancy, nationalities, fxComparison, rulesFor });
     // Winner selection runs across the full candidate set; pagination only limits serialization.
     timings.pricing = performance.now() - pricingStart;
     const winnerStart = performance.now();
@@ -517,6 +451,23 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       return res.status(400).json({ error: "INVALID_PAGINATION" });
     const page = pageRaw as number, limit = limitRaw as number;
     const start = (page - 1) * limit;
+    // S1.2b (SRCH-3.2-flex): the requested dates keep this response; flexDays adds the -N..+N window around them.
+    let dateOptions: DateOption[] | undefined;
+    if (flexDays > 0) {
+      const flexStart = performance.now();
+      dateOptions = await flexDateOptions({
+        requested: { checkIn: stay.checkIn, checkOut: stay.checkOut, nights: nightsBetween(stay.checkIn, stay.checkOut).length,
+                     offerCount: winners.length, ...cheapestTotal(winners, rows) },
+        flexDays, today: todayUtc(),
+        pricing: { stay, occupancy, nationalities, fxComparison },
+        loadShift: async (shiftIn, shiftOut) => {
+          const shiftRows = agencyId ? await loadCandidates(pool, agencyId, shiftIn, shiftOut, stay.rooms) : [];
+          const shiftRules = rulesByContract(await loadRules(pool, [...new Set(shiftRows.map(r => r.contract_id))]));
+          return { rows: shiftRows, rulesFor: shiftRules };
+        }
+      });
+      timings.flex = performance.now() - flexStart;
+    }
     const serializationStart = performance.now();
     let signingMs = 0;
     const shown: ShownPrice[] = [];
@@ -567,7 +518,8 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       minSellPrice: priceRange.min, maxSellPrice: priceRange.max, sellCurrency: priceRange.currency,
       durationMs: Math.round(performance.now() - logStartedAt), errorCode: null
     });
-    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });
+    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },
+      ...(dateOptions ? { dateOptions } : {}) });
   } catch (error) {
     recordQueryLog({
       id: logId, actorKind: logActorKind, agencyId: logAgencyId,

@@ -114,29 +114,29 @@ test("SRCH-3.2-flex-b shifts that start in the past are left out", { skip }, asy
   const w = await world(from, 8);
   const checkIn = addDays(today(), 1), checkOut = addDays(today(), 3);
   const flex = await searchOk(w.t.sub!, stayBody(checkIn, checkOut, { flexDays: 2 }));
-  assert.deepEqual(flex.dateOptions.map((o: any) => o.checkIn), [checkIn, addDays(today(), 2), addDays(today(), 3)],
-    "only today-or-later shifts are offered");
+  assert.deepEqual(flex.dateOptions.map((o: any) => o.checkIn), [today(), checkIn, addDays(today(), 2), addDays(today(), 3)],
+    "only today-or-later shifts are offered, including a same-day arrival");
   assert.ok(flex.dateOptions.every((o: any) => o.checkIn >= today()));
 });
 
 test("SRCH-3.2-flex-c min stay, stop sale and release are applied to each shifted date", { skip }, async () => {
-  const w = await world();
-  const checkIn = "2031-06-10", checkOut = "2031-06-12";
-  await pool.query("UPDATE inventory_daily SET min_stay = 3 WHERE rate_plan_id = $1 AND stay_date = '2031-06-08'", [w.plan]);
-  await pool.query("UPDATE inventory_daily SET allotment = 0 WHERE rate_plan_id = $1 AND stay_date = '2031-06-09'", [w.plan]);
-  await pool.query("UPDATE inventory_daily SET release_days = 365 WHERE rate_plan_id = $1 AND stay_date = '2031-06-11'", [w.plan]);
+  const w = await world(today(), 20);
+  const checkIn = addDays(today(), 10), checkOut = addDays(today(), 12);
+  await pool.query("UPDATE inventory_daily SET min_stay = 3 WHERE rate_plan_id = $1 AND stay_date = $2", [w.plan, addDays(today(), 8)]);
+  await pool.query("UPDATE inventory_daily SET allotment = 0 WHERE rate_plan_id = $1 AND stay_date = $2", [w.plan, addDays(today(), 9)]);
+  await pool.query("UPDATE inventory_daily SET release_days = 30 WHERE rate_plan_id = $1 AND stay_date = $2", [w.plan, addDays(today(), 11)]);
 
   const flex = await searchOk(w.t.sub!, stayBody(checkIn, checkOut, { flexDays: 2 }));
   const byDate = new Map<string, any>(flex.dateOptions.map((o: any) => [o.checkIn, o]));
-  for (const blocked of ["2031-06-08", "2031-06-09", "2031-06-11"]) {
+  for (const blocked of [addDays(today(), 8), addDays(today(), 9), addDays(today(), 11)]) {
     const option = byDate.get(blocked);
     assert.ok(option, `the date ${blocked} is still listed`);
     assert.equal(option.offerCount, 0, `${blocked}: restricted shifts sell nothing`);
     assert.equal(option.minTotal, null, `${blocked}: nothing to price`);
   }
-  assert.equal(byDate.get("2031-06-10").offerCount, 1, "the requested date is unaffected");
-  assert.equal(Number(byDate.get("2031-06-10").minTotal), 200);
-  assert.equal(byDate.get("2031-06-12").offerCount, 1);
+  assert.equal(byDate.get(checkIn).offerCount, 1, "the requested date is unaffected");
+  assert.equal(Number(byDate.get(checkIn).minTotal), 200);
+  assert.equal(byDate.get(addDays(today(), 12)).offerCount, 1);
 });
 
 test("SRCH-3.2-flex-d flexDays is validated and another tenant's inventory never appears", { skip }, async () => {

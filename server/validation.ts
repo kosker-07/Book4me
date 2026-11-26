@@ -62,6 +62,17 @@ export function validateStay(body: any, errors: FieldErrors, today = new Date().
 
 export interface Occupancy { adults: number; children: number; childAges: number[] }
 
+/** S1.2b (SRCH-3.2-flex): optional flexDays 0..3. Absent means 0; anything else is a field error. */
+/** Widest flex window the search may ask for (SRCH-3.2-flex). */
+export const MAX_FLEX_DAYS = 3;
+
+export function validateFlexDays(body: any, errors: FieldErrors): number {
+  const raw = body?.flexDays;
+  if (raw === undefined) return 0;
+  if (!isInt(raw, 0, MAX_FLEX_DAYS)) { errors.flexDays = "INTEGER_0_TO_3"; return 0; }
+  return raw;
+}
+
 /** Adults (>= 1), children (>= 0) and one age (0-17) per child. Error keys are prefixed, e.g. "guest.adults". */
 export function validateOccupancy(src: any, errors: FieldErrors, prefix = ""): Occupancy | null {
   const { adults, children, childAges } = src || {};
