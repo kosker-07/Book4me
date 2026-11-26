@@ -37,6 +37,12 @@ async function run(name, contextOptions, body, allowConsole) {
   const browser = await chromium.launch();
   const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
+  // These assertions use Turkish UI copy. Keep the test independent of the account preference.
+  await page.route("**/api/me", async route => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    return route.fulfill({ response, json: { ...await response.json(), language: "tr" } });
+  });
   const errors = watchErrors(page, allowConsole);
   try {
     await body(page);
