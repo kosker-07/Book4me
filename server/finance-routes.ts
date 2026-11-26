@@ -6,6 +6,7 @@ import { pool } from "./db";
 import { AuthedRequest, httpError, isPlatformWide } from "./http";
 import { h, managers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
+import { requireDepartment } from "./operator-departments";
 
 export const financeRouter = Router();
 
@@ -30,7 +31,7 @@ function dates(req: AuthedRequest) {
 }
 const PARTY = `CASE WHEN l.party_kind = 'platform_revenue' THEN 'BED4BOOK revenue' ELSE pa.name END`;
 
-financeRouter.get("/api/finance/ledger", ...managers, h(async (req, res) => {
+financeRouter.get("/api/finance/ledger", ...managers, requireDepartment("finance", "finance"), h(async (req, res) => {
   const s = await scopeOf(req), d = dates(req);
   const rows = (await pool.query(
     `SELECT e.id AS entry_id, e.kind, e.reverses_id, e.description, e.currency, e.posted_at, b.booking_no,
@@ -50,7 +51,7 @@ financeRouter.get("/api/finance/ledger", ...managers, h(async (req, res) => {
   res.json({ book: s.book ?? "operator", entries });
 }));
 
-financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
+financeRouter.get("/api/finance/balances", ...managers, requireDepartment("finance", "finance"), h(async (req, res) => {
   const s = await scopeOf(req);
   const rows = (await pool.query(
     `SELECT l.party_kind, l.party_agency_id, ${PARTY} AS party_name, e.currency,

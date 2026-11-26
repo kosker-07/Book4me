@@ -1,0 +1,48 @@
+-- S1.2b (S1-014, S1-016, S1-017, S1-018): operator department membership, department x module x action
+-- template, and per-user overrides. Effective permission is
+--   (department template ∪ per-user grant) − per-user revocation
+-- and a revocation always wins. A user only reaches a department they are a member of.
+-- Read on every request (S1-053); nothing is cached in the session.
+
+CREATE TABLE IF NOT EXISTS operator_departments (
+  department text NOT NULL,
+  module text NOT NULL,
+  action text NOT NULL CHECK (action IN ('view', 'create', 'edit', 'approve', 'export')),
+  allowed boolean NOT NULL DEFAULT true,
+  PRIMARY KEY (department, module, action)
+);
+
+CREATE TABLE IF NOT EXISTS operator_department_members (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  department text NOT NULL,
+  PRIMARY KEY (user_id, department)
+);
+
+CREATE TABLE IF NOT EXISTS operator_permission_overrides (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  department text NOT NULL,
+  module text NOT NULL,
+  action text NOT NULL CHECK (action IN ('view', 'create', 'edit', 'approve', 'export')),
+  allowed boolean NOT NULL,
+  PRIMARY KEY (user_id, department, module, action)
+);
+
+-- Template seed: every department from web/app.js `operatorDepartments` gets its modules with all five
+-- actions granted. Management may narrow this later; the seed keeps a fresh database usable.
+INSERT INTO operator_departments (department, module, action)
+SELECT d.department, d.module, a.action
+  FROM (VALUES
+    ('product-contracts', 'hotel'),
+    ('distribution-pricing', 'distribution'),
+    ('reservations', 'reservations'),
+    ('operations', 'operations'),
+    ('flight', 'flight'),
+    ('finance', 'finance'),
+    ('commercial', 'commercial'),
+    ('hr', 'hr'),
+    ('integrations', 'integrations'),
+    ('reports', 'reports'),
+    ('management', 'management')
+  ) AS d(department, module)
+  CROSS JOIN (VALUES ('view'), ('create'), ('edit'), ('approve'), ('export')) AS a(action)
+ON CONFLICT DO NOTHING;

@@ -11,6 +11,7 @@ import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from ".
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
+import { requireDepartment } from "./operator-departments";
 
 import { authenticateSupport } from "./support-mode";
 
@@ -645,7 +646,7 @@ async function publicationHierarchy(ratePlanId: string, targetAgencyId: string, 
 }
 
 // Read-only lists for management selectors; never expose password hashes.
-adminRouter.get("/api/admin/agencies", ...supportManagers, h(async (req, res) => {
+adminRouter.get("/api/admin/agencies", ...supportManagers, requireDepartment("commercial", "commercial"), h(async (req, res) => {
   const result = await pool.query(
     `SELECT a.id, a.name, a.type, a.active, a.parent_agency_id, p.name AS parent_agency_name,
            a.suspension_reason, a.suspended_at,

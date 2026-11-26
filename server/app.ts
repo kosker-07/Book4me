@@ -32,6 +32,9 @@ import { workspaceRouter } from "./workspace-routes";
 import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
 import { crmRouter as crmPipelineRouter, startCrmStallWorker } from "./crm/pipeline";
+import { requireDepartment, loadOperatorAccess, visibleOperatorModules, OPERATOR_DEPARTMENTS } from "./operator-departments";
+import { operatorDepartmentRouter } from "./operator-department-routes";
+import { MODULES } from "./permissions";
 import { startMailWorker } from "./mail/worker";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
@@ -191,7 +194,15 @@ app.get("/api/me", authenticate, async (req: AuthedRequest, res, next) => {
   try {
     const result = await pool.query("SELECT language FROM users WHERE id = $1", [req.auth!.sub]);
     if (!result.rowCount) return res.status(404).json({ error: "NOT_FOUND" });
-    res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId, language: result.rows[0].language });
+    let departments: string[] = [], modules: string[] = [];
+    if (req.auth!.role === "system_admin") { departments = [...OPERATOR_DEPARTMENTS]; modules = [...MODULES]; }
+    else if (req.auth!.role === "back_office") {
+      const access = await loadOperatorAccess(req.auth!.sub);
+      departments = access.legacy ? [...OPERATOR_DEPARTMENTS] : access.departments;
+      modules = visibleOperatorModules(access, MODULES);
+    }
+    res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId,
+      language: result.rows[0].language, departments, modules });
   } catch (error) { next(error); }
 });
 
@@ -200,6 +211,7 @@ app.use(supportRouter);
 app.use(totpRouter);
 app.use(auditReadRouter);
 app.use(queryLogRouter);
+app.use(operatorDepartmentRouter);
 app.use(adminRouter);
 app.use(contractRouter);
 app.use(contractImportRouter);
@@ -1140,7 +1152,7 @@ function bookingListFilters(q: Record<string, unknown>) {
   return f;
 }
 
-app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, res, next) => {
+app.get("/api/backoffice/bookings", ...backoffice, requireDepartment("reservations", "reservations"), async (req: AuthedRequest, res, next) => {
   try {
     const scope = backofficeScope(req), f = bookingListFilters(req.query as Record<string, unknown>);
     const base = 3 + scope.params.length;
@@ -1157,7 +1169,7 @@ app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, re
   } catch (error) { next(error); }
 });
 
-app.get("/api/backoffice/bookings/:id", ...backoffice, async (req: AuthedRequest, res, next) => {
+app.get("/api/backoffice/bookings/:id", ...backoffice, requireDepartment("reservations", "reservations"), async (req: AuthedRequest, res, next) => {
   try {
     const scope = backofficeScope(req);
     const detail = await bookingDetail(uuidParam(req, "BOOKING_NOT_FOUND"), withParamIndex(scope.sql, 2), scope.params);
