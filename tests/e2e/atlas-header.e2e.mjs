@@ -27,6 +27,12 @@ try {
   const page = await browser.newPage({ locale: 'en-US' });
   let role = 'system_admin', agents = configured, status = 200;
   let language;
+  const assistantReplies = new Map([
+    ['Provider failure', { status: 'failed', error: 'AI_PROVIDER_400' }],
+    ['Missing configuration', { error: 'AI_NOT_CONFIGURED' }],
+    ['Disabled assistant', { status: 'disabled' }],
+    ['Successful answer', { status: 'done', answer: 'Atlas reply' }],
+  ]);
   await page.route('**/api/**', async route => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/api/me') return route.fulfill({ json: { language } });
@@ -41,8 +47,9 @@ try {
     if (pathname === '/api/auth/session') return route.fulfill({ json: { authenticated: true, role } });
     if (pathname === '/api/auth/logout') return route.fulfill({ json: {} });
     if (pathname === '/api/ai/assistant/ask') {
-      requests.push(route.request().postDataJSON());
-      return route.fulfill({ json: { answer: 'Atlas reply' } });
+      const request = route.request().postDataJSON();
+      requests.push(request);
+      return route.fulfill({ json: assistantReplies.get(request.question) ?? { answer: 'Atlas reply' } });
     }
     if (pathname.endsWith('/' + recordId)) return route.fulfill({ json: {
       id: recordId, status: 'approved', hotel_name: 'Fixture Hotel',
@@ -143,6 +150,26 @@ try {
     await page.goto(base + '/?page=booking-detail&id=' + recordId);
     await trigger.waitFor();
     assert.equal(await trigger.getAttribute('aria-label'), '4ATLAS');
+    await trigger.click();
+    const askButton = drawer.getByRole('button', { name: 'Ask', exact: true });
+    const replyTexts = {};
+    for (const question of assistantReplies.keys()) {
+      await drawer.getByRole('textbox').fill(question);
+      const response = page.waitForResponse(res => res.url().endsWith('/api/ai/assistant/ask'));
+      await askButton.click();
+      await (await response).finished();
+      await drawer.locator('button[type="submit"]:enabled').waitFor();
+      replyTexts[question] = await drawer.locator('.ai-chat-answer').textContent();
+    }
+    assert.deepEqual(replyTexts, {
+      'Provider failure': 'AI provider error',
+      'Missing configuration': 'AI not configured',
+      'Disabled assistant': 'Assistant disabled',
+      'Successful answer': 'Atlas reply',
+    });
+    await drawer.getByRole('textbox').focus();
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
     await ask('Check this booking', { screenId: 'booking-detail', recordId });
     await page.getByTestId('nav-bookings').click();
     await ask('What needs attention?', { screenId: 'bookings' });
@@ -207,9 +234,18 @@ try {
       { role: 'master_agency', agents: {}, status: 404 },
     ]) {
       ({ role, agents, status } = fixture);
-      const response = page.waitForResponse(res => res.url().endsWith('/api/ai/agents'));
+      // #830 F4 (tech lead's task, a behaviour change and not a weakened test): a DMC never asks for the operator-only agent list,
+      // so no request is expected for master_agency; the operator roles still do.
+      const asks = role !== 'master_agency';
+      let agentCalls = 0;
+      const count = request => { if (request.url().endsWith('/api/ai/agents')) agentCalls++; };
+      page.on('request', count);
+      const response = asks ? page.waitForResponse(res => res.url().endsWith('/api/ai/agents')) : null;
       await page.goto(base + '/');
-      await (await response).finished();
+      if (response) await (await response).finished();
+      else await page.waitForTimeout(600);
+      page.off('request', count);
+      assert.equal(agentCalls > 0, asks, role + ': /api/ai/agents is requested only by the operator roles');
       await page.locator('#headerNav').waitFor();
       assert.ok(await trigger.isHidden());
     }
@@ -225,11 +261,13 @@ try {
     ];
     const enabled = departmentScreens.map(([, id]) => ({ id, enabled: true }));
     const departmentTrigger = page.getByTestId('department-agent');
-    async function visit(screenId) {
+    async function visit(screenId, asks = true) {
       const id = screenId.endsWith('-detail') ? recordId : undefined;
-      const response = page.waitForResponse(res => res.url().endsWith('/api/ai/agents'));
+      // #830 F4: a DMC makes no /api/ai/agents request (asks = false), so there is no response to wait for
+      const response = asks ? page.waitForResponse(res => res.url().endsWith('/api/ai/agents')) : null;
       await page.goto(base + '/?page=' + screenId + (id ? '&id=' + id : ''));
-      await (await response).finished();
+      if (response) await (await response).finished();
+      else await page.waitForTimeout(600);
       await page.locator('#pageTitle').waitFor();
       return { screenId, ...(id ? { recordId: id } : {}) };
     }
@@ -265,7 +303,7 @@ try {
       { role: 'master_agency', agents: {}, status: 404 },
     ]) {
       ({ role, agents, status } = fixture);
-      await visit('bookings');
+      await visit('bookings', role !== 'master_agency');
       assert.ok(await departmentTrigger.isHidden());
     }
     console.log('4ATLAS header visibility and request context passed');

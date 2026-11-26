@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { renderMarkdown } from './markdown-lite.js';
 
 // Standalone owner assistant widget; embed in AI Center when PR-D is merged.
 export function ownerAssistantWidget({parent,api,message,errText,context,prompts,title:heading}) {
@@ -25,7 +26,8 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
   }
   form.append(question);
   const send=document.createElement('button');send.type='submit';send.textContent=t('ai.assistant.ask');form.append(send);
-  const answer=document.createElement('p');answer.className='ai-chat-answer';answer.setAttribute('aria-live','polite');form.append(answer);
+  const label=document.createElement('p');label.className='ai-answer-label';label.hidden=true;form.append(label);
+  const answer=document.createElement('div');answer.className='ai-chat-answer';answer.setAttribute('aria-live','polite');form.append(answer);
   form.addEventListener('submit',async event=>{
     event.preventDefault();send.disabled=true;
     try{
@@ -33,8 +35,19 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
       const currentContext = typeof context === 'function' ? context() : context;
       if (currentContext) body.context = currentContext;
       const data=await api('/api/ai/assistant/ask',{method:'POST',body});
-      answer.textContent=data.answer || t(data.status === 'disabled' ? 'ai.assistant.disabled' :
-        data.status === 'failed' ? 'ai.assistant.notConfigured' : 'ai.assistant.noResponse');
+      // base (#2 audit): the status maps to its own translated text; #830: the answer is rendered as safe markdown and labelled
+      let text = data.answer;
+      if (!text) {
+        if (data.status === 'disabled') text = t('ai.assistant.disabled');
+        else if (data.error === 'AI_NOT_CONFIGURED') text = t('ai.assistant.notConfigured');
+        else if (typeof data.error === 'string' && data.error.startsWith('AI_PROVIDER_')) text = t('ai.assistant.providerError');
+        else text = t(data.status === 'failed' ? 'ai.assistant.failed' : 'ai.assistant.noResponse');
+      }
+      answer.replaceChildren();
+      // AI-generated content is labelled (ui-ux-pro-max ai-chat-answer: "Clearly label AI generated content")
+      label.textContent = data.answer ? t('ai.answer.label') : ''; // beside the answer, not in it (the answer text stays exactly the model's)
+      label.hidden = !data.answer;
+      answer.append(renderMarkdown(text));
     }catch(e){message(errText(e))}
     finally{send.disabled=false}
   });

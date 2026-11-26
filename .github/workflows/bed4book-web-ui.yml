@@ -129,6 +129,8 @@ jobs:
         run: node tests/e2e/header-user-menu.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
+      - name: CRM pipeline and reminder rules E2E (#859)
+        run: node tests/e2e/crm-ui.e2e.mjs
       - name: Shell language switch E2E (#716)
         run: node tests/e2e/shell-language.e2e.mjs
       - name: Operator and DMC menu localization E2E
@@ -139,6 +141,10 @@ jobs:
         run: node tests/e2e/dashboard-r1.e2e.mjs
       - name: "Dashboard CSV and drill-down E2E (was not run in CI before #732)"
         run: node tests/e2e/dashboard-csv.e2e.mjs
+      - name: Search product tabs E2E (owner order 26 Nov)
+        run: node tests/e2e/search-tabs.e2e.mjs
+      - name: Search filter panel E2E (#730)
+        run: node tests/e2e/search-filters.e2e.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
         run: node tests/e2e/header-scroll-stability.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)
