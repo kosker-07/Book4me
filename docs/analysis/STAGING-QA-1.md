@@ -1,0 +1,103 @@
+# STAGING-QA-1 — pilot acceptance run on staging
+
+Run: 2026-11-26T23:33 UTC on `https://bed4book-api-staging.up.railway.app` (the staging build as deployed at that time). Inputs: `docs/analysis/PILOT-ACCEPT.md` (PR #764) S01–S18; staging data is the owner's own (15 hotels, 4 agencies), not the PILOT_DATA_V1 dataset. Docs only; no secret, token, cookie or guest PII is recorded.
+
+## 1. Summary
+
+| PASS | PARTIAL | FAIL | BLOCKED |
+|---|---|---|---|
+| 22 | 5 | 1 | 11 |
+
+Counts are checks (a scenario has one to six checks, table in section 4). Two more FAILs come from the UI pass (section 3). Logins available: **operator (system_admin)** and **sub-agency**; the **DMC login was rejected (401 INVALID_CREDENTIALS)**, so every DMC step is BLOCKED, and with one sub-agency and no second tenant the cross-tenant checks are BLOCKED too.
+
+## 2. FAILs, sorted by pilot impact
+
+| # | Finding | Evidence and probable location | Spec |
+|---|---|---|---|
+| 1 (high) | S12 — payment schedule is not built | The three plausible routes answer 404 (`/api/finance/payment-schedule`, `/payment-schedules`, `/api/dmc/payment-schedule`). Matches PILOT-ACCEPT: `firstFridayTwoWeeksAfter` in `server/payment-schedule.ts` is called from no route or screen. | S1-102 |
+| 2 (high, to confirm) | S11a — the ledger stays empty after a booking is approved and cancelled | `GET /api/finance/ledger` returned 0 lines before and after approving and cancelling an approved test booking (sale and reversal lines were expected). Either no sale lines are posted for this tenant setup, or the operator read needs book/party parameters. Serhat: re-check against `server/finance-routes.ts` and the posting trigger. | S1-094 |
+| 3 (medium) | UI — mixed-language screens on the staging build | Sub-agency, Turkish: the title reads "Search" while the tabs and fields are Turkish ("Oteller", "Paketler"). The staging build predates the language check (#946 line); the same screen type is covered by the `screen-language` e2e on the UI branches. | S1-072 / J20 |
+| 4 (low) | UI — `/api/ai/agents` answers 404 for a sub-agency on every page | Console error on each sub-agency screen (two per page). The web asks for the agent list although the role has none (#830 F4 fixed this for DMCs only). | S1-190 |
+
+PARTIAL (works, with a named gap) — not FAILs but worth a task each:
+
+- **S05c Stay beyond 21 nights** — HTTP 200, 0 offer(s); doc expects 400 unless the contract allows it (no offers is also a refusal in effect)
+- **S02a Draft consumes no allotment; submit decrements once** — Checked below through the rate calendar before/after (see S02b).
+- **S13a Proforma for the pending booking, repeat unchanged** — first call HTTP 201 (issued), repeat HTTP 200, same size: true, identical bytes: false, 409408 bytes
+- **S08c Sub-agency cannot cancel an approved booking** — HTTP 409 CANCEL_NOT_ALLOWED (doc expects 404)
+- **S11a Ledger readable; cancellation appends reversal lines** — ledger HTTP 200/200, lines 0 -> 0; balances HTTP 200/200
+
+## 3. UI pass (operator and sub-agency, 1440 and 390 px, Turkish and English)
+
+Screenshots with e-mail addresses replaced are in `docs/analysis/staging-qa-1/`. Login, the first screen (operator: bookings, sub-agency: search) and the dashboard rendered in all eight combinations; no sideways scroll at 390 px. Two operator phone runs failed once on `net::ERR_NETWORK_CHANGED` (the test PC's network changed, not the product) and passed on the repeat.
+
+| Role | Width | Language | Result | Notes |
+|---|---|---|---|---|
+| OP | 1440 | TR | PASS | —; ATLAS answered (302 ms in the UI) |
+| OP | 1440 | EN | PASS | —; ATLAS answered (194 ms in the UI) |
+| OP | 390 | TR | PASS | — |
+| OP | 390 | EN | PASS | — |
+| SUB | 1440 | TR | PASS | console: Failed to load resource: the server responded with a status of 404 (); console: Failed to load resource: the se |
+| SUB | 1440 | EN | PASS | http 404 /api/ai/agents |
+| SUB | 390 | TR | PASS | console: Failed to load resource: the server responded with a status of 404 (); console: Failed to load resource: the se |
+| SUB | 390 | EN | PASS | console: Failed to load resource: the server responded with a status of 404 (); console: Failed to load resource: the se |
+
+**ATLAS "Bugünün özeti" / "Summary of today" (operator):** the API answered `status=done` with a text each time; first answer after **2.9 s, 4.8 s, 5.2 s and 4.8 s** in four runs (the UI timer in the screenshots run is not reliable because the chat shows its own working text at once). No error code seen.
+
+## 4. Scenario table
+
+| Check | Scenario | Role | Verdict | Evidence | Spec |
+|---|---|---|---|---|---|
+| S05a | Search 1 room 2 adults 3 nights | SUB | **PASS** | HTTP 200, 1 offer(s), 81 ms | S1-211 |
+| S05b | 6 rooms rejected | SUB | **PASS** | HTTP 400 VALIDATION_FAILED | S1-213 |
+| S05c | Stay beyond 21 nights | SUB | **PARTIAL** | HTTP 200, 0 offer(s); doc expects 400 unless the contract allows it (no offers is also a refusal in effect) | S1-212 |
+| S05d | Child aged 5 priced by contract age bands | SUB | **BLOCKED** | HTTP 200, 0 offer(s); band correctness not provable from the response | S1-214 |
+| S05e | Result filters (price, board, stars, free cancellation) | SUB | **BLOCKED** | Filter panel (#730/#812) is not on staging's build; no filter UI to run. API search has no filter params. | S1-215 |
+| S06a | Booking 201 with number and status | SUB | **PASS** | HTTP 201 status=pending no=B4B-00000004 | S1-112 |
+| S06b | Same Idempotency-Key returns the same booking | SUB | **PASS** | HTTP 201, same id: true | S1-112 |
+| S06d | Draft saves with status draft | SUB | **PASS** | HTTP 201 status=draft | S1-112 |
+| S06c | Stale quote (31 min) returns 409 QUOTE_EXPIRED | SUB | **BLOCKED** | Needs a 31-minute wait; not run in this pass. | S1-112 |
+| S02a | Draft consumes no allotment; submit decrements once | SUB+OP | **PARTIAL** | Checked below through the rate calendar before/after (see S02b). | S1-021 |
+| S07a | Voucher for a pending booking is refused | SUB | **PASS** | HTTP 409 | S1-004 |
+| S13a | Proforma for the pending booking, repeat unchanged | SUB | **PARTIAL** | first call HTTP 201 (issued), repeat HTTP 200, same size: true, identical bytes: false, 409408 bytes | S1-071 |
+| S08a | Cancellation quote returns fee and deadline | SUB | **PASS** | HTTP 200 keys=bookingId,bookingNo,status,cancellable,currency,sellPrice | S1-113 |
+| S08b | Operator (back office capability) approves a pending booking | OP | **PASS** | HTTP 200 approved | S1-112 |
+| S07b | Voucher PDF after approval | SUB | **PASS** | HTTP 200, pdf: true, 407612 bytes | S1-004 |
+| S13b | Proforma for the approved booking | SUB | **PASS** | HTTP 200 | S1-071 |
+| S13c | Operator reissues the proforma (version 2) | OP | **PASS** | HTTP 201 "%PDF-1.3\n%����\n9 0 obj\n<<\n/Predictor 15\n/Colors 3\n/BitsPerComponent 8\n/C | S1-072 |
+| S08c | Sub-agency cannot cancel an approved booking | SUB | **PARTIAL** | HTTP 409 CANCEL_NOT_ALLOWED (doc expects 404) | S1-113 |
+| S02b | Allotment: reserved +1 after submit, returned exactly once after cancel | SUB+OP | **PASS** | reserved before=1 after submit=2 after cancel=1 | S1-021 |
+| S08d | Sub-agency cancels its own pending booking | SUB | **PASS** | HTTP 200 cancelled | S1-113 |
+| S08e | Second cancel does not return the night again | SUB | **PASS** | HTTP 409 CANCEL_NOT_ALLOWED | S1-113 |
+| S08f | Operator cancels the approved booking | OP | **PASS** | HTTP 200  | S1-113 |
+| S11a | Ledger readable; cancellation appends reversal lines | OP | **PARTIAL** | ledger HTTP 200/200, lines 0 -> 0; balances HTTP 200/200 | S1-094 |
+| S11b | No update or delete path for a ledger line | OP | **PASS** | PATCH 404, DELETE 404 | S1-103 |
+| S11c | DMC sees only its own book | DMC | **BLOCKED** | DMC login rejected (401 INVALID_CREDENTIALS): no DMC session; scope not testable | S1-094 |
+| S12 | Payment schedule on a screen/route | OP | **FAIL** | routes probed: 404/404/404 (404 = not built; doc: S1-102 is not pilot-ready) | S1-102 |
+| S14a | Sub-agency is refused operator screens | SUB | **PASS** | operator list:403 back office bookings:403 audit:403 ledger:403 | S1-010 |
+| S15a | Unknown/foreign booking id answers 404 | SUB | **PASS** | HTTP 404 | S1-002 |
+| S15b | Cross-tenant reads between two DMCs / two sub-agencies | SUB+DMC | **BLOCKED** | Only one sub-agency login and no DMC login available; two-tenant comparison not possible. | S1-003 |
+| S16 | Second factor at login | OP,DMC | **BLOCKED** | Staging login returns no twoFactorRequired (enforcement off); enrolment and second step not exercisable without changing env. UI for the second step is in PR #1158 (not on staging). | S1-122 |
+| S17 | Audit log shows the test booking actions | OP | **PASS** | HTTP 200, 20 row(s) read, booking/status entries visible: true | S1-124 |
+| S18 | ATLAS 'Bugünün özeti' (first answer time, status) | OP | **PASS** | HTTP 200, 4791 ms, status=done, answer length=1119 | S1-191 |
+| S01a | Malformed contract file is refused, nothing written | OP | **PASS** | HTTP 422 | S1-021 |
+| S01b | Sample contract previews (preview only, NOT confirmed) | OP | **PASS** | HTTP 201  hotels=1 | S1-021 |
+| S01c | Import confirm / DMC-only visibility | DMC | **BLOCKED** | Confirm would publish a hotel on staging (not allowed here); DMC and second DMC logins missing. | S1-021 |
+| S03 | SPO ownership and 10% rule | DMC | **BLOCKED** | Needs the DMC login and creates offers (settings); read-only rule. | S1-021 |
+| S04 | Stop-sale via rate plan active flag | DMC | **BLOCKED** | Changes a real rate plan; read-only rule and no DMC login. | S1-021 |
+| S09 | DMC and sub-agency onboarding | OP,DMC | **BLOCKED** | Creates a tenant, contract versions and documents on staging; outside 'test bookings only'. | S1-040..047 |
+| S10 | Credit chain (over-limit booking, DMC approval) | SUB,DMC | **BLOCKED** | No limit data known and no DMC login to approve; changing limits is forbidden. | S1-030..035 |
+
+### Scenarios with no check run
+
+- **S09, S10, S01c, S03, S04**: need the DMC login or change real settings/tenants; marked BLOCKED by the read-only rule. They have server integration tests (see PILOT-ACCEPT).
+- **S16**: the staging login does not ask for a second factor (enforcement off) and enrolment needs an env change. The second-step screens are in PR #1158 (not on staging).
+- **S06c** (stale quote after 31 minutes): not waited.
+
+## 5. Test data and clean-up
+
+Bookings created through the normal API as the sub-agency, guest surname TEST, e-mail on `example.test`: **six in total, B4B-00000001 to B4B-00000006** (three per full run of the script; the earlier partial runs created none). Each run approved one and cancelled it as the operator, cancelled one as the sub-agency, and saved one draft and cancelled it. The operator's booking list at the end (`staging-qa-1/OP-1440-tr-bookings.jpg`) shows all six as cancelled; no booking of this QA stays open. A contract file was **previewed only** (never confirmed). No setting, contract, credit limit, environment variable, database row of the platform or Railway item was changed.
+
+## 6. How it was run
+
+A local script on the owner's PC (not committed) called the API with the sub-agency and operator logins and a Playwright pass drove the UI; passwords came from the owner's chat through the process environment and were never printed or written. The scenario ids and spec ids follow PILOT-ACCEPT §3.
