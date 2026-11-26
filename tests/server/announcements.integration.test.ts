@@ -160,6 +160,10 @@ test("S1 ANN d — the read receipt is stored per user", async () => {
   assert.equal(other.readAt, null, "a colleague does not inherit the receipt");
   const rows = await pool.query("SELECT user_id FROM announcement_reads WHERE announcement_id = $1", [created.body.id]);
   assert.equal(rows.rowCount, 1, "exactly one receipt row per reader and announcement");
+  const again = await request("POST", `/api/announcements/${created.body.id}/read`, w.t.subA1);
+  assert.equal(again.status, 204, JSON.stringify(again.body));
+  const after = await pool.query("SELECT user_id FROM announcement_reads WHERE announcement_id = $1", [created.body.id]);
+  assert.equal(after.rowCount, 1, "a second read keeps one receipt row (idempotent)");
 });
 
 test("S1 ANN e — no data about another DMC leaks (S1.1)", async () => {
@@ -273,4 +277,53 @@ test("S1 ANN i — four languages or one; the receiver gets its UI language", as
   });
   assert.equal(emptyBody.status, 400);
   assert.equal(emptyBody.body.error, "INVALID_BODY");
+});
+
+test("S1 ANN j — an expiry at or before the publish time is refused", async () => {
+  const w = await seed();
+  const publish = new Date(Date.now() + 86400000).toISOString();
+  const before = new Date(Date.now() + 3600000).toISOString();
+  const early = await request("POST", "/api/announcements", w.t.admin,
+    announcement({ audienceType: "all_sub", publishAt: publish, expiresAt: before }));
+  assert.equal(early.status, 400, JSON.stringify(early.body));
+  assert.equal(early.body.error, "INVALID_WINDOW");
+
+  const same = await request("POST", "/api/announcements", w.t.admin,
+    announcement({ audienceType: "all_sub", publishAt: publish, expiresAt: publish }));
+  assert.equal(same.status, 400, JSON.stringify(same.body));
+  assert.equal(same.body.error, "INVALID_WINDOW");
+
+  const valid = await request("POST", "/api/announcements", w.t.admin,
+    announcement({ audienceType: "all_sub", publishAt: publish, expiresAt: new Date(Date.now() + 172800000).toISOString() }));
+  assert.equal(valid.status, 201, JSON.stringify(valid.body));
+});
+
+test("S1 ANN k — an e-mail copy cannot be scheduled for a future publish", async () => {
+  const w = await seed();
+  const future = new Date(Date.now() + 86400000).toISOString();
+  const scheduled = await request("POST", "/api/announcements", w.t.admin,
+    announcement({ audienceType: "all_sub", publishAt: future, emailCopy: true }));
+  assert.equal(scheduled.status, 400, JSON.stringify(scheduled.body));
+  assert.equal(scheduled.body.error, "EMAIL_COPY_NEEDS_IMMEDIATE_PUBLISH");
+
+  const now = await request("POST", "/api/announcements", w.t.admin,
+    announcement({ audienceType: "all_sub", emailCopy: true }));
+  assert.equal(now.status, 201, JSON.stringify(now.body));
+});
+
+test("S1 ANN l — an operator dmc_subs audience must name a real master agency", async () => {
+  const w = await seed();
+  const unknown = await request("POST", "/api/announcements", w.t.admin,
+    announcement({ audienceType: "dmc_subs", audienceDmcId: randomUUID() }));
+  assert.equal(unknown.status, 400, JSON.stringify(unknown.body));
+  assert.equal(unknown.body.error, "INVALID_AUDIENCE_ID");
+
+  const subAsDmc = await request("POST", "/api/announcements", w.t.admin,
+    announcement({ audienceType: "dmc_subs", audienceDmcId: w.sub.a1 }));
+  assert.equal(subAsDmc.status, 400, JSON.stringify(subAsDmc.body));
+  assert.equal(subAsDmc.body.error, "INVALID_AUDIENCE_ID");
+
+  const real = await request("POST", "/api/announcements", w.t.admin,
+    announcement({ audienceType: "dmc_subs", audienceDmcId: w.dmc.a }));
+  assert.equal(real.status, 201, JSON.stringify(real.body));
 });

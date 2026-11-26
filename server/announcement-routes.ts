@@ -139,6 +139,12 @@ announcementRouter.post("/api/announcements", authenticate, h(async (req: Authed
   const expiresAt = parseTime(req.body?.expiresAt);
   const emailCopy = req.body?.emailCopy === true;
 
+  // An explicit window must not expire before (or when) it starts.
+  if (publishAt && expiresAt && expiresAt <= publishAt) throw httpError(400, "INVALID_WINDOW");
+  // The e-mail copy is sent at create time, so it cannot be scheduled for a later publish.
+  if (emailCopy && publishAt && publishAt.getTime() > Date.now())
+    throw httpError(400, "EMAIL_COPY_NEEDS_IMMEDIATE_PUBLISH");
+
   let audienceIds: string[] = [];
   let audienceDmcId: string | null = null;
   if (audienceType === "agency_list") {
@@ -164,6 +170,13 @@ announcementRouter.post("/api/announcements", authenticate, h(async (req: Authed
         [auth.agencyId, audienceIds])).rows[0].n;
       if (own !== audienceIds.length) throw httpError(403, "AUDIENCE_OUTSIDE_SCOPE");
     } else throw httpError(403, "FORBIDDEN");
+  }
+
+  // A platform-wide sender may target only an existing master agency's sub-agencies.
+  if (isPlatformWide(auth.role) && audienceType === "dmc_subs") {
+    const master = (await pool.query(
+      "SELECT 1 FROM agencies WHERE id = $1 AND type = 'master'", [audienceDmcId])).rowCount;
+    if (!master) throw httpError(400, "INVALID_AUDIENCE_ID");
   }
 
   const id = await withTransaction(async (client) => {
