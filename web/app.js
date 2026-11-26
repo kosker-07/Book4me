@@ -17,9 +17,11 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
-const applyLoginTranslations = () => {
+const applyStaticTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
+  for (const e of document.querySelectorAll("[data-i18n-label]"))
+    e.setAttribute("aria-label", t(e.dataset.i18nLabel));
 };
 setLanguage();
 const $ = (id) => document.getElementById(id),
@@ -77,12 +79,11 @@ const message = (s) => {
   t.textContent = s;
   show("toast", !!s);
 };
-const roleNames = {
-  system_admin: "Sistem yöneticisi",
-  back_office: "Operasyon",
-  master_agency: "Ana acente",
-  sub_agency: "Acente",
-};
+function roleName(role) {
+  const key = "role." + role;
+  const label = t(key);
+  return label === key ? role : label;
+}
 const dateTR = (s) =>
   typeof s === "string" && /^\d{4}-\d\d-\d\d/.test(s)
     ? s.slice(8, 10) + "." + s.slice(5, 7) + "." + s.slice(0, 4)
@@ -565,6 +566,7 @@ async function showAuthenticatedApp() {
   return openLocation();
 }
 function setAuth(ok) {
+  applyStaticTranslations();
   document.body.classList.toggle("department-session", !!ok && departments().length > 0);
   show("login", !ok);
   show("app", ok);
@@ -572,7 +574,7 @@ function setAuth(ok) {
   show("headerNav", ok && !dmcContractLanding);
   $("menuToggle").classList.toggle("hidden", !ok || dmcContractLanding);
   $("userBadge").textContent = ok
-    ? roleNames[session.user.role] || session.user.role
+    ? roleName(session.user.role)
     : "";
   if (ok && !dmcContractLanding) nav();
   else {
@@ -668,7 +670,7 @@ function openLocation() {
     route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
 }
 function navLabel(id, fallback) {
-  const key = "nav." + id;
+  const key = id.startsWith("nav.") || id.startsWith("department.") ? id : "nav." + id;
   const label = t(key);
   return label === key ? fallback : label;
 }
@@ -864,7 +866,7 @@ $("menuToggle").onclick = () => {
   const open = $("sidebar").classList.toggle("open");
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
-applyLoginTranslations();
+applyStaticTranslations();
 document.getElementById("headerNav")?.addEventListener("click", (event) => {
   const trigger = event.target.closest("[data-go]");
   if (!trigger || !session.user) return;
@@ -3565,7 +3567,7 @@ async function agencies() {
     const tr = el("tr");
     for (const x of [
       u.email,
-      roleNames[u.role] || u.role,
+      roleName(u.role),
       agencyNames.get(u.agency_id) || "Platform",
       u.active ? "Aktif" : "Pasif",
     ])
@@ -3669,7 +3671,7 @@ async function agencies() {
         ...(session.user.role === "system_admin"
           ? ["system_admin", "back_office", "master_agency", "sub_agency"]
           : ["master_agency", "sub_agency"]
-        ).map((role) => el("option", { value: role, text: roleNames[role] })),
+        ).map((role) => el("option", { value: role, text: roleName(role) })),
       ]),
     ]),
     el("label", {}, [
