@@ -62,7 +62,7 @@ try {
   const hotelForm = cardWith("Yeni otel").locator("form");
   await hotelForm.locator('input[name="name"]').fill(hotelName);
   await hotelForm.locator('input[name="location"]').fill("İstanbul");
-  await hotelForm.locator('select[name="ownerAgencyId"]').selectOption({ label: dmcName });
+  // CHANGED on purpose (S1-250, S1.26): no owner field in the form or the API; the owner is derived from the uploader. Only this step changed.
   await hotelForm.locator('button[type="submit"]').click();
   await page.waitForLoadState("networkidle");
 
@@ -144,7 +144,7 @@ try {
   const emptyName = "E2E Boş Otel " + Date.now();
   await emptyForm.locator('input[name="name"]').fill(emptyName);
   await emptyForm.locator('input[name="location"]').fill("Ankara");
-  await emptyForm.locator('select[name="ownerAgencyId"]').selectOption({ label: dmcName });
+  // CHANGED on purpose (S1-250, S1.26): no owner field in the form or the API; the owner is derived from the uploader. Only this step changed.
   await emptyForm.locator('button[type="submit"]').click();
   const emptyRow = page.locator('tr[data-testid^="hotel-row-"]').filter({ hasText: emptyName }).first();
   await emptyRow.waitFor({ state: "visible" });
