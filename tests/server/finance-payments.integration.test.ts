@@ -238,6 +238,30 @@ test("S1-107b: two concurrent approvals post exactly one entry", { skip }, async
   assert.equal((await pool.query("SELECT state FROM payments WHERE id = $1", [pending.body.id])).rows[0].state, "posted");
 });
 
+test("S1-107d: two different pending pay-outs approved concurrently cannot overpay", { skip }, async () => {
+  const w = await soldWorld();
+  const original = (await pool.query("SELECT payout_approval_threshold_eur FROM platform_settings WHERE id = 1")).rows[0].payout_approval_threshold_eur;
+  await pool.query("UPDATE platform_settings SET payout_approval_threshold_eur = 100 WHERE id = 1");
+  try {
+    // Both create checks pass: nothing is posted yet, so both see the full 200 balance.
+    const first = await pay(w.t.admin!, { partyId: w.a, direction: "out", amount: "200.00", currency: "EUR" });
+    const second = await pay(w.t.admin!, { partyId: w.a, direction: "out", amount: "200.00", currency: "EUR" });
+    assert.equal(first.status, 202, JSON.stringify(first.body));
+    assert.equal(second.status, 202, JSON.stringify(second.body));
+    const [x, y] = await Promise.all([
+      request("POST", `/api/finance/payments/${first.body.id}/approve`, w.t.admin!),
+      request("POST", `/api/finance/payments/${second.body.id}/approve`, w.t.admin!)
+    ]);
+    assert.deepEqual([x.status, y.status].sort(), [200, 409], `exactly one approval: ${JSON.stringify([x.body, y.body])}`);
+    assert.equal([x, y].find(r => r.status === 409)!.body.error, "PAYMENT_EXCEEDS_BALANCE");
+    assert.equal(await balance(null, w.a), 0, "only one 200 pay-out is posted");
+    const posted = await pool.query("SELECT count(*)::int AS n FROM payments WHERE id = ANY($1::uuid[]) AND state = 'posted'", [[first.body.id, second.body.id]]);
+    assert.equal(posted.rows[0].n, 1, "the refused approval posts nothing");
+  } finally {
+    await pool.query("UPDATE platform_settings SET payout_approval_threshold_eur = $1 WHERE id = 1", [original]);
+  }
+});
+
 test("S1-107c: an approval re-checks the open balance and refuses an expired approval", { skip }, async () => {
   const w = await soldWorld();
   const original = (await pool.query("SELECT payout_approval_threshold_eur FROM platform_settings WHERE id = 1")).rows[0].payout_approval_threshold_eur;

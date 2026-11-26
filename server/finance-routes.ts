@@ -2,6 +2,7 @@
 // Platform roles read the operator book or any DMC's book. A DMC reads its own book in full and, from the operator
 // book, only its own lines — never the counterpart DMC or BED4BOOK's margin. Sub-agencies have no access.
 import { Router } from "express";
+import type { PoolClient } from "pg";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide } from "./http";
 import { h, managers } from "./admin-routes";
@@ -131,6 +132,24 @@ async function postPaymentEntry(client: any, p: { id: string; book: string | nul
   return entry as string;
 }
 
+const MAX_SERIALIZATION_RETRIES = 2;
+/**
+ * A balance check followed by an insert is read-then-write. SERIALIZABLE makes two of them
+ * conflict; the loser retries on SQLSTATE 40001 and then re-reads the committed balance.
+ */
+async function withSerializableRetry<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const run = () => withTransaction(async client => {
+    await client.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+    return work(client);
+  });
+  for (let attempt = 0; ; attempt++) {
+    try { return await run(); }
+    catch (error) {
+      if ((error as { code?: string }).code !== "40001" || attempt >= MAX_SERIALIZATION_RETRIES) throw error;
+    }
+  }
+}
+
 financeRouter.post("/api/finance/payments", ...managers, h(async (req, res) => {
   const body = req.body || {};
   const { book, party } = await paymentScope(req, body.book, body.partyId);
@@ -143,10 +162,7 @@ financeRouter.post("/api/finance/payments", ...managers, h(async (req, res) => {
   if (method !== null && !["transfer", "cash", "card"].includes(method)) throw httpError(400, "INVALID_METHOD");
   const reference = body.reference === undefined || body.reference === null ? null : String(body.reference).trim().slice(0, 200);
 
-  const run = () => withTransaction(async client => {
-    // The balance check below is read-then-write. SERIALIZABLE makes two concurrent payments
-    // against the same open balance conflict; the loser retries and then fails the 409 check.
-    await client.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+  const result = await withSerializableRetry(async client => {
     const cur = (await client.query("SELECT minor_units FROM currencies WHERE code = $1", [currency])).rows[0];
     if (!cur) throw httpError(400, "INVALID_CURRENCY");
     const amount = parseAmount(body.amount, cur.minor_units);
@@ -179,13 +195,6 @@ financeRouter.post("/api/finance/payments", ...managers, h(async (req, res) => {
     await audit(client, req.auth!.sub, book, "finance.payment.created", "payment", payment.id, { after: { partyId: party.id, direction, amount, currency } });
     return { pending: false, id: payment.id };
   });
-  let result!: Awaited<ReturnType<typeof run>>;
-  for (let attempt = 0; ; attempt++) {
-    try { result = await run(); break; }
-    catch (error) {
-      if ((error as { code?: string }).code !== "40001" || attempt >= 2) throw error;
-    }
-  }
 
   if (result.pending) { res.status(202).json({ id: result.id, state: "pending_approval", approvalId: result.approvalId }); return; }
   const row = (await pool.query(`SELECT ${PAYMENT_COLUMNS} FROM payments p JOIN currencies cur ON cur.code = p.currency LEFT JOIN agencies pa ON pa.id = p.party_agency_id WHERE p.id = $1`, [result.id])).rows[0];
@@ -195,7 +204,7 @@ financeRouter.post("/api/finance/payments", ...managers, h(async (req, res) => {
 financeRouter.post("/api/finance/payments/:id/approve", ...managers, h(async (req, res) => {
   if (req.auth!.role !== "system_admin") throw httpError(403, "FORBIDDEN");
   if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
-  const row = await withTransaction(async client => {
+  const row = await withSerializableRetry(async client => {
     const p = (await client.query("SELECT * FROM payments WHERE id = $1", [req.params.id])).rows[0];
     if (!p) throw httpError(404, "NOT_FOUND");
     if (p.state !== "pending_approval") throw httpError(409, "NOT_PENDING_APPROVAL");
