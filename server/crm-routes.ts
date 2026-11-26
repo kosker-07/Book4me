@@ -9,6 +9,7 @@ import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, ro
 import { h } from "./admin-routes";
 import { crmAllowed } from "./crm/pipeline";
 import { MAX_DAYS, MIN_DAYS, TRIGGERS, Trigger } from "./crm/reminders";
+import { UUID_RE } from "./validation";
 
 export const crmRouter = Router();
 
@@ -101,4 +102,36 @@ crmRouter.delete("/api/crm/reminder-rules/:id", ...access, h(async (req, res) =>
     await audit(client, req.auth!.sub, owner, "crm.reminder_rule.deleted", "crm_reminder_rule", id, { before });
   });
   res.status(204).end();
+}));
+
+// S1-184 (B6): the reminder history. A DMC reads the scheduled / sent / skipped rows of its own CRM, the
+// operator reads every scope including platform rows. Scope is imposed in SQL before pagination, so a
+// ?rule= filter can never widen it. Reading history writes nothing.
+const HISTORY_COLUMNS = `id, rule_id AS "ruleId", owner_agency_id AS "ownerAgencyId", subject_type AS "subjectType",
+                         subject_id AS "subjectId", recipient_agency_id AS "recipientAgencyId",
+                         period_key AS "periodKey", send_on AS "sendOn",
+                         state, skip_reason AS "skipReason", sent_at AS "sentAt", created_at AS "createdAt"`;
+
+crmRouter.get("/api/crm/reminders", ...access, h(async (req, res) => {
+  await requireCrmModule(req);
+  const q = req.query;
+  const limit = q.limit === undefined ? 50 : Number(q.limit), offset = q.offset === undefined ? 0 : Number(q.offset);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0 || offset > 1_000_000)
+    throw httpError(400, "INVALID_PAGINATION");
+  const ruleId = q.rule === undefined ? null : typeof q.rule === "string" && UUID_RE.test(q.rule) ? q.rule : null;
+  if (q.rule !== undefined && ruleId === null) throw httpError(400, "INVALID_RULE_ID");
+  // The operator scope is NULL, which means "every book": no owner predicate at all, so platform rows are in.
+  const owner = scopeOf(req.auth!);
+  const scopes: string[] = [];
+  const args: unknown[] = [];
+  if (owner) { args.push(owner); scopes.push(`owner_agency_id = $${args.length}`); }
+  if (ruleId) { args.push(ruleId); scopes.push(`rule_id = $${args.length}`); }
+  const where = scopes.length ? `WHERE ${scopes.join(" AND ")}` : "";
+  const [items, total] = await Promise.all([
+    pool.query(`SELECT ${HISTORY_COLUMNS} FROM crm_reminders ${where}
+                  ORDER BY send_on DESC, created_at DESC, id DESC LIMIT $${args.length + 1}::int OFFSET $${args.length + 2}::int`,
+      [...args, limit, offset]),
+    pool.query(`SELECT count(*)::int AS count FROM crm_reminders ${where}`, args)
+  ]);
+  res.json({ items: items.rows, total: total.rows[0]?.count ?? 0, limit, offset });
 }));

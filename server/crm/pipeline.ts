@@ -38,6 +38,8 @@ const DAY_MS = 86_400_000;
 
 const isStage = (v: unknown): v is Stage => typeof v === "string" && (STAGES as readonly string[]).includes(v);
 const isLostReason = (v: unknown): boolean => typeof v === "string" && (LOST_REASONS as readonly string[]).includes(v);
+/** The stall window both the operator route and the DMC's own settings route accept. */
+const isStallDays = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 365;
 
 type Db = { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
 
@@ -198,10 +200,34 @@ crmRouter.patch("/api/crm/opportunities/:id", ...dmcAccess, h(async (req, res) =
     await stallDaysOf(agencyId)));
 }));
 
+// S1-183 (B7): the DMC's own stall window. The route carries no agency id and the body's agency id is
+// ignored — a DMC can only ever move its own row — and the module gate closes it with everything else CRM.
+crmRouter.get("/api/crm/settings", ...dmcAccess, h(async (req, res) => {
+  const agencyId = req.auth!.agencyId!;
+  if (!(await crmAllowed(agencyId, req.auth!.role, req.auth!.sub))) throw httpError(403, "CRM_NOT_ENABLED");
+  res.json({ agencyId, stallDays: await stallDaysOf(agencyId) });
+}));
+
+crmRouter.put("/api/crm/settings", ...dmcAccess, h(async (req, res) => {
+  const agencyId = req.auth!.agencyId!;
+  if (!(await crmAllowed(agencyId, req.auth!.role, req.auth!.sub))) throw httpError(403, "CRM_NOT_ENABLED");
+  const stallDays = req.body?.stallDays;
+  if (!isStallDays(stallDays)) throw httpError(400, "INVALID_STALL_DAYS");
+  await withTransaction(async client => {
+    await client.query(
+      `INSERT INTO crm_settings(agency_id, stall_days, updated_by) VALUES ($1,$2,$3)
+         ON CONFLICT (agency_id) DO UPDATE SET stall_days = EXCLUDED.stall_days, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+      [agencyId, stallDays, req.auth!.sub]);
+    await audit(client as PoolClient, req.auth!.sub, null, "crm.settings_updated", "agency", agencyId,
+      { targetAgencyId: agencyId, after: { stallDays } });
+  });
+  res.json({ agencyId, stallDays });
+}));
+
 crmRouter.put("/api/admin/crm/settings/:id", ...operatorAccess, h(async (req, res) => {
   const agencyId = uuidParam(req);
   const stallDays = req.body?.stallDays;
-  if (!Number.isInteger(stallDays) || stallDays < 1 || stallDays > 365) throw httpError(400, "INVALID_STALL_DAYS");
+  if (!isStallDays(stallDays)) throw httpError(400, "INVALID_STALL_DAYS");
   const out = await withTransaction(async client => {
     if (!(await client.query("SELECT 1 FROM agencies WHERE id = $1", [agencyId])).rows[0]) throw httpError(404, "NOT_FOUND");
     const row = (await client.query(
