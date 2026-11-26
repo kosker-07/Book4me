@@ -628,7 +628,7 @@
   "id": "M36",
   "what": "Browser idle expiry not enforced",
   "expect": [
-   "SI4"
+   "S1-126 SI4 idle beyond 60 minutes returns 401"
   ],
   "tests": [
    "tests/server/security.test.ts",
