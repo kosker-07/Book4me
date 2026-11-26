@@ -179,11 +179,16 @@ app.post("/api/auth/change-password", authenticate, async (req: AuthedRequest, r
     const user = (await pool.query("SELECT password_hash FROM users WHERE id = $1", [req.auth!.sub])).rows[0];
     if (!user || !verifyPassword(currentPassword, user.password_hash))
       return res.status(401).json({ error: "INVALID_CURRENT_PASSWORD" });
-    const updated = await pool.query(
-      "UPDATE users SET password_hash = $1, token_version = token_version + 1, force_password_change = false WHERE id = $2 AND password_hash = $3",
-      [hashPassword(newPassword), req.auth!.sub, user.password_hash]);
-    if (!updated.rowCount) return res.status(401).json({ error: "INVALID_CURRENT_PASSWORD" });
-    await revokeTrustedDevices(pool, req.auth!.sub);
+    // S1-129: the password change, the session revoke and the trusted-device revoke are one write.
+    const updated = await withTransaction(async db => {
+      const r = await db.query(
+        "UPDATE users SET password_hash = $1, token_version = token_version + 1, force_password_change = false WHERE id = $2 AND password_hash = $3",
+        [hashPassword(newPassword), req.auth!.sub, user.password_hash]);
+      if (!r.rowCount) return false;
+      await revokeTrustedDevices(db, req.auth!.sub);
+      return true;
+    });
+    if (!updated) return res.status(401).json({ error: "INVALID_CURRENT_PASSWORD" });
     res.json({ ok: true, sessionsRevoked: true });
   } catch (error) { next(error); }
 });

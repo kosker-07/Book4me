@@ -6,6 +6,7 @@ import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { hashPassword } from "./security";
+import { revokeAgencyTrustedDevices, revokeTrustedDevices } from "./trusted-device";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
 import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
@@ -832,6 +833,8 @@ adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_
     const revoked = (await client.query(
       `UPDATE users SET token_version = token_version + 1
         WHERE agency_id = $1 OR agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $1)`, [id])).rowCount;
+    // S1-129k: the 72 h trusted devices must die with the sessions, in the same transaction.
+    await revokeAgencyTrustedDevices(client, id);
     await audit(client, req.auth!.sub, id, "agency.suspended", "agency", id,
       { targetAgencyId: id, before, after: { ...before, active: false, reason, suspended_at: result.suspended_at, revokedSessions: revoked } });
     return result;
@@ -906,6 +909,8 @@ adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "m
     const r = (await client.query(
       "UPDATE users SET active = $2, token_version = token_version + 1 WHERE id = $1 RETURNING id, email, role, agency_id, active", [id, b.active])).rows[0];
     if (!r) throw httpError(404, "NOT_FOUND");
+    // S1-129k: a deactivation revokes the 72 h trusted devices together with the sessions.
+    if (!b.active) await revokeTrustedDevices(client, id);
     await audit(client, req.auth!.sub, r.agency_id, b.active ? "user.activated" : "user.deactivated", "user", id,
       { targetAgencyId: r.agency_id, before, after: await rowJson(client, "users", id) });
     return r;

@@ -46,3 +46,12 @@ export const hasTrustedDevice=async(pool:{query:(...a:any[])=>Promise<any>},req:
 export const revokeTrustedDevices=async(pool:{query:(...a:any[])=>Promise<any>},userId:string)=>{
   await pool.query("DELETE FROM trusted_devices WHERE user_id=$1",[userId]);
 };
+
+/** S1-129k: a suspended agency revokes the devices of its own users and of its sub-agencies' users. */
+export const revokeAgencyTrustedDevices=async(pool:{query:(...a:any[])=>Promise<any>},agencyId:string)=>{
+  await pool.query(
+    `DELETE FROM trusted_devices WHERE user_id IN (
+       SELECT id FROM users WHERE agency_id=$1
+          OR agency_id IN (SELECT id FROM agencies WHERE parent_agency_id=$1))`,
+    [agencyId]);
+};

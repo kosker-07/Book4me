@@ -28,6 +28,10 @@ const put=async(path:string,body:unknown,token?:string)=>{
   const r=await fetch(base+path,{method:"PUT",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},body:JSON.stringify(body)});
   return {status:r.status,body:await json(r),headers:r.headers};
 };
+const patch=async(path:string,body:unknown,token?:string)=>{
+  const r=await fetch(base+path,{method:"PATCH",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},body:JSON.stringify(body)});
+  return {status:r.status,body:await json(r),headers:r.headers};
+};
 const setCookie=(h:Headers,name:string)=>h.getSetCookie().find(c=>c.startsWith(name+"="))??null;
 const cookieValue=(h:Headers,name:string)=>{const c=setCookie(h,name);return c?c.split(";")[0]!.slice(name.length+1):null};
 const sessionCookie=(h:Headers)=>cookieValue(h,"b4b_session");
@@ -244,6 +248,59 @@ test("S1-129i an e-mail OTP verify also issues a trusted device", {skip}, async(
   const login=await post("/api/auth/login",{email:u.email,password:u.password},undefined,`${DEVICE_COOKIE}=${device}`);
   assert.equal(login.body.twoFactorRequired,undefined,"the device skips the second step for the e-mail method too");
   assert.ok(login.body.token);
+});
+
+test("S1-129k suspending a user or its agency revokes the trusted devices", {skip}, async()=>{
+  const dmc=await makeAgency("master",null);
+  const target=await makeUser("master_agency",dmc);
+  const {device}=await enrolAndVerify(target);
+  const operator=await makeUser("system_admin",null);
+  const {response}=await enrolAndVerify(operator);
+  const opToken=response.body.token as string;
+  const suspended=await patch(`/api/admin/users/${target.id}`,{active:false},opToken);
+  assert.equal(suspended.status,200);
+  const rows=await pool.query("SELECT count(*)::int AS n FROM trusted_devices WHERE user_id=$1",[target.id]);
+  assert.equal(rows.rows[0].n,0,"a suspension must revoke the trusted devices");
+  assert.equal((await patch(`/api/admin/users/${target.id}`,{active:true},opToken)).status,200);
+  const after=await post("/api/auth/login",{email:target.email,password:target.password},undefined,`${DEVICE_COOKIE}=${device}`);
+  assert.equal(after.body.twoFactorRequired,true,"a reactivated account must ask for the second step again");
+  assert.equal(after.body.token,undefined);
+  // A suspended agency must revoke its users' devices too, in the same transaction as the session revoke.
+  const agency=await makeAgency("master",null);
+  const member=await makeUser("master_agency",agency);
+  await enrolAndVerify(member);
+  assert.equal((await post(`/api/admin/agencies/${agency}/suspend`,{reason:"S1-129k test"},opToken)).status,200);
+  const agencyRows=await pool.query("SELECT count(*)::int AS n FROM trusted_devices WHERE user_id=$1",[member.id]);
+  assert.equal(agencyRows.rows[0].n,0,"an agency suspension must revoke its users' devices");
+  assert.equal((await post(`/api/admin/agencies/${agency}/resume`,{},opToken)).status,200);
+  const memberLogin=await post("/api/auth/login",{email:member.email,password:member.password});
+  assert.equal(memberLogin.body.twoFactorRequired,true,"a resumed agency user must still do the second step");
+});
+
+test("S1-129l user A's device cookie never skips user B's second step", {skip}, async()=>{
+  const dmc=await makeAgency("master",null);
+  const a=await makeUser("master_agency",dmc);
+  const b=await makeUser("master_agency",dmc);
+  const {device}=await enrolAndVerify(a);
+  assert.ok(device);
+  const login=await post("/api/auth/login",{email:b.email,password:b.password},undefined,`${DEVICE_COOKIE}=${device}`);
+  assert.equal(login.body.twoFactorRequired,true,"trust must never move to another user");
+  assert.equal(login.body.token,undefined,"no session for user B");
+});
+
+test("S1-129m an admin 2FA disable revokes the trusted device", {skip}, async()=>{
+  const dmc=await makeAgency("master",null);
+  const target=await makeUser("master_agency",dmc);
+  const {device}=await enrolAndVerify(target);
+  const operator=await makeUser("system_admin",null);
+  const {response}=await enrolAndVerify(operator);
+  const disabled=await post(`/api/admin/users/${target.id}/2fa/disable`,{},response.body.token as string);
+  assert.equal(disabled.status,200);
+  const rows=await pool.query("SELECT count(*)::int AS n FROM trusted_devices WHERE user_id=$1",[target.id]);
+  assert.equal(rows.rows[0].n,0,"an admin 2FA disable must revoke the trusted devices");
+  const after=await post("/api/auth/login",{email:target.email,password:target.password},undefined,`${DEVICE_COOKIE}=${device}`);
+  assert.equal(after.body.twoFactorRequired,true);
+  assert.equal(after.body.enrolRequired,true,"the admin disable also removed the authenticator");
 });
 
 test("S1-129j the device token never reaches the audit log or a response body", {skip}, async()=>{

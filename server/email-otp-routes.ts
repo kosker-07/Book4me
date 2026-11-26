@@ -141,10 +141,13 @@ emailOtpRouter.put("/api/auth/2fa/method", handler(async (req, res) => {
     await audit(pool, u.id, u.agency_id, "auth.otp_failed", "user", u.id, { after: { attempts } });
     throw httpError(401, "INVALID_2FA_CODE");
   }
-  await pool.query("UPDATE users SET second_factor=$2 WHERE id=$1", [u.id, method]);
-  await revokeTrustedDevices(pool, u.id);
-  await audit(pool, u.id, u.agency_id, "auth.2fa_method_changed", "user", u.id,
-    { before: { secondFactor: u.second_factor }, after: { secondFactor: method } });
+  // S1-129h: the method switch and the trusted-device revoke commit together or not at all.
+  await withTransaction(async db => {
+    await db.query("UPDATE users SET second_factor=$2 WHERE id=$1", [u.id, method]);
+    await revokeTrustedDevices(db, u.id);
+    await audit(db, u.id, u.agency_id, "auth.2fa_method_changed", "user", u.id,
+      { before: { secondFactor: u.second_factor }, after: { secondFactor: method } });
+  });
   res.json({ ok: true, secondFactor: method });
 }));
 
