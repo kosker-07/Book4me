@@ -234,7 +234,8 @@ try {
   const floating = page.getByTestId('header-atlas-drawer');
   await floatingTrigger.click();
   const compact = await floating.boundingBox();
-  assert.ok(compact.width <= 360 && compact.height <= 480, JSON.stringify(compact));
+  // CHANGED on purpose (owner 26 Nov, readable answers): the compact window is 480 px wide and 70% of the screen high (was 360 x 480).
+  assert.ok(compact.width >= 479 && compact.width <= 481 && Math.abs(compact.height - page.viewportSize().height * 0.7) <= 2, JSON.stringify(compact));
   assert.equal(await floating.evaluate(el => el.matches(':modal')), false);
   const glassStyle = () => floating.evaluate(el => {
     const style = getComputedStyle(el);
