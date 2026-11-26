@@ -724,8 +724,10 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   }
   if (url.href !== location.href) history[historyMethod](null, "", url);
   page = id;
-  $("sidebar").classList.remove("open");
-  $("menuToggle").setAttribute("aria-expanded", "false");
+  const sidebar = $("sidebar");
+  sidebar.classList.toggle("search-sidebar", route === "search");
+  sidebar.classList.remove("open", "search-sidebar-collapsed");
+  updateMenuToggle();
   nav();
   clear();
   const titleElement = $("pageTitle");
@@ -854,9 +856,21 @@ function soon(name) {
     ),
   );
 }
+const desktopSidebar = matchMedia("(min-width: 851px)");
+function updateMenuToggle() {
+  const sidebar = $("sidebar");
+  const open = desktopSidebar.matches
+    ? !sidebar.classList.contains("search-sidebar-collapsed")
+    : sidebar.classList.contains("open");
+  const toggle = $("menuToggle");
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.setAttribute("aria-label", open ? "Menüyü kapat" : "Menüyü aç");
+}
+desktopSidebar.addEventListener("change", updateMenuToggle);
+$("menuToggle").setAttribute("aria-controls", "sidebar");
 $("menuToggle").onclick = () => {
-  const open = $("sidebar").classList.toggle("open");
-  $("menuToggle").setAttribute("aria-expanded", String(open));
+  $("sidebar").classList.toggle(desktopSidebar.matches ? "search-sidebar-collapsed" : "open");
+  updateMenuToggle();
 };
 applyLoginTranslations();
 document.getElementById("headerNav")?.addEventListener("click", (event) => {
@@ -1420,73 +1434,18 @@ function filterField(labelText, control) {
   label.append(node("span", labelText), control);
   return label;
 }
+function searchFilterGroup(...fields) {
+  return el("div", { cls: "search-filters", role: "group", ariaLabel: "Filtreler" }, fields);
+}
+function searchToolbar(form, filters) {
+  form.classList.add("search-fields");
+  return el("div", { cls: "search-toolbar" }, [form, filters]);
+}
 function packageResults() {
-  const section = document.createElement("section");
-  section.className = "pkg-results";
-  section.setAttribute("aria-label", "Sonuçlar");
-  const aside = document.createElement("aside");
-  aside.setAttribute("aria-label", "Filtreler");
-  const price = document.createElement("input");
-  price.type = "text";
-  price.placeholder = "[min – max]";
-  price.setAttribute("aria-label", "Fiyat aralığı");
-  const star = document.createElement("select");
-  const cancel = document.createElement("select");
-  const board = document.createElement("select");
-  for (const select of [star, cancel, board]) {
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = "Tümü";
-    select.append(option);
-  }
-  aside.append(
-    node("strong", "Filtreler"),
-    filterField("Fiyat aralığı", price),
-    filterField("Yıldız", star),
-    filterField("İptal koşulu", cancel),
-    filterField("Konsept", board),
-  );
-  const main = document.createElement("div");
-  main.className = "pkg-result-main";
-  const bar = document.createElement("div");
-  bar.className = "pkg-result-bar";
-  const status = node(
-    "span",
-    "Sonuçlar arama sonrası burada aşağı doğru açılır",
-  );
+  const status = el("p", { cls: "search-status", role: "status" });
   status.dataset.pkgStatus = "";
-  const sort = document.createElement("select");
-  sort.setAttribute("aria-label", "Sırala");
-  const sortOption = document.createElement("option");
-  sortOption.textContent = "En iyi fiyat";
-  sort.append(sortOption);
-  const sortLabel = filterField("Sırala", sort);
-  bar.append(status, sortLabel);
-  const card = document.createElement("article");
-  card.className = "pkg-card";
-  const photo = document.createElement("div");
-  photo.className = "pkg-photo";
-  photo.setAttribute("aria-hidden", "true");
-  photo.textContent = "[otel görseli]";
-  const info = document.createElement("div");
-  info.append(
-    node("strong", "[Otel adı]"),
-    node("span", "[bölge] · [konsept] · [oda tipi]"),
-    node("span", "Uçuş + otel + transfer · [iptal koşulu]"),
-  );
-  const priceCol = document.createElement("div");
-  priceCol.className = "pkg-price";
-  const pick = document.createElement("button");
-  pick.type = "button";
-  pick.className = "primary";
-  pick.textContent = "Seç";
-  pick.disabled = true;
-  pick.title = "Seçilecek paket yok";
-  priceCol.append(node("span", "Paket fiyatı"), node("strong", "[fiyat]"), pick);
-  card.append(photo, info, priceCol);
-  main.append(bar, card);
-  section.append(aside, main);
-  return section;
+  status.textContent = "Sonuçlar arama sonrası burada gösterilir.";
+  return status;
 }
 // Shared date-range picker: two months, keyboard-accessible native buttons, no fabricated availability.
 function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
@@ -1630,6 +1589,9 @@ function attachSearchSuggestions(input, category) {
   });
   label.classList.add("b4b-suggest-host");
   label.append(box);
+  label.addEventListener("focusout", event => {
+    if (!label.contains(event.relatedTarget)) hide();
+  });
   document.addEventListener("pointerdown", e => {if (!label.contains(e.target)) hide();});
 }
 
@@ -1644,9 +1606,8 @@ function residenceCountryField(testid) {
   return label;
 }
 
-function stayRoomPicker(rooms, prefix, expanded = false) {
+function stayRoomPicker(rooms, prefix) {
   const guests = document.createElement("details");
-  guests.open = expanded;
   const guestLabel = document.createElement("summary");
   guestLabel.textContent = "Misafirler & Oda";
   const list = document.createElement("div");
@@ -1745,12 +1706,7 @@ function packagesPanel() {
   const strip = document.createElement("section");
   strip.className = "flight-strip";
   strip.setAttribute("aria-label", "Seçili uçuş");
-  strip.append(
-    node("p", "Gidiş: [tarih · saat]"),
-    node("p", "Dönüş: [tarih · saat]"),
-    node("p", "Havalimanı: [kalkış → varış]"),
-    node("p", "Yolcu: [sayı]"),
-  );
+  strip.append(node("p", "Seçili uçuş yok."));
   const change = document.createElement("button");
   change.type = "button";
   change.className = "ghost";
@@ -1760,7 +1716,6 @@ function packagesPanel() {
   );
   strip.append(change);
   const form = document.createElement("form");
-  form.className = "pkg-form";
   form.setAttribute("aria-label", "Paket arama");
   const region = field("Bölge / Otel", "region", "search", "", "pkg-region");
   attachSearchSuggestions(region.querySelector("input"), "destination");
@@ -1770,8 +1725,7 @@ function packagesPanel() {
   // Mount the field before initializing its calendar: the popup anchor needs a parent.
   form.append(dates);
   bed4bookDateRange(dates.querySelector("input"));
-  const guests = stayRoomPicker(rooms, "pkg", true);
-  guests.classList.add("pkg-rooms");
+  const guests = stayRoomPicker(rooms, "pkg");
   const submit = document.createElement("button");
   submit.type = "submit";
   submit.className = "primary";
@@ -1781,10 +1735,9 @@ function packagesPanel() {
     dates.closest(".b4b-date-anchor"),
     selectBox("Milliyet", "pkg-nationality"),
     residenceCountryField("pkg-residence"),
-    selectBox("Konsept", "pkg-board"),
     selectBox("Para birimi", "pkg-currency"),
-    submit,
     guests,
+    submit,
   );
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -1794,13 +1747,15 @@ function packagesPanel() {
       status.textContent =
         "Paket arama servisi bağlı değil. Sonuç uydurulmaz.";
   });
-  const results = packageResults();
-  const filters = results.querySelector("aside");
-  const searchRow = document.createElement("div");
-  searchRow.className = "pkg-search-row";
-  if (filters) searchRow.append(form, filters);
-  else searchRow.append(form);
-  panel.append(strip, searchRow, packageRules(), results);
+  const price = field("Fiyat aralığı", "price", "text");
+  price.querySelector("input").required = false;
+  const filters = searchFilterGroup(
+    selectBox("Konsept", "pkg-board"),
+    selectBox("Yıldız"),
+    selectBox("İptal koşulu"),
+    price,
+  );
+  panel.append(strip, searchToolbar(form, filters), packageRules(), packageResults());
   return panel;
 }
 
@@ -1810,7 +1765,6 @@ function compactProductPanel(kind, label, fields) {
   panel.id = "product-" + kind;
   panel.className = "compact-product-panel hidden";
   const form = document.createElement("form");
-  form.className = "compact-product-form pkg-form";
   form.setAttribute("aria-label", label + " arama");
   if (kind === "flights") {
     const trip = document.createElement("fieldset");
@@ -1890,9 +1844,7 @@ function compactProductPanel(kind, label, fields) {
       form.append(control);
     }
   }
-  const filters = document.createElement("div");
-  filters.className = "compact-product-filters";
-  filters.setAttribute("aria-label", label + " filtreleri");
+  const filters = searchFilterGroup();
   const filterDefinitions = kind === "transfer"
     ? [["Araç tipi", "vehicle", ["Sedan", "Minivan", "Minibüs"]], ["Transfer tipi", "transferType", ["Tek yön", "Gidiş-dönüş"]]]
     : kind === "tours"
@@ -1902,27 +1854,24 @@ function compactProductPanel(kind, label, fields) {
     const select = document.createElement("select");
     select.name = kind + "-" + name;
     select.setAttribute("aria-label", caption);
-    select.append(new Option(caption + ": Tümü", ""));
+    select.append(new Option("Tümü", ""));
     for (const choice of choices) select.append(new Option(choice, choice));
-    filters.append(select);
+    filters.append(filterField(caption, select));
   }
   const searchButton = document.createElement("button");
   searchButton.type = "submit";
   searchButton.className = "primary";
   searchButton.textContent = "Ara";
   form.append(searchButton);
-  const row = document.createElement("div");
-  row.className = "compact-product-row pkg-search-row";
-  row.append(form, filters);
   const results = document.createElement("div");
-  results.className = "compact-product-results";
+  results.className = "search-status";
   results.setAttribute("role", "status");
   results.textContent = label + " araması için bağlı servis bulunmuyor. Sonuç uydurulmaz.";
   form.addEventListener("submit", event => {
     event.preventDefault();
     results.textContent = label + " arama servisi henüz bağlı değil. Sonuç uydurulmaz.";
   });
-  panel.append(row, results);
+  panel.append(searchToolbar(form, filters), results);
   return panel;
 }
 function productTabs(hotelPanel) {
@@ -1976,10 +1925,9 @@ function productTabs(hotelPanel) {
   return el("div", {}, [tabs, panels]);
 }
 function search() {
-  const form = el("form", { id: "searchForm" }),
-    fields = el("div", { cls: "fields" });
+  const form = el("form", { id: "searchForm", ariaLabel: "Otel arama" });
   const loc = field(
-      "Lokasyon / otel adı (sonuçlarda filtrelenir)",
+      "Lokasyon / otel adı",
       "location",
       "search",
       "",
@@ -1987,7 +1935,7 @@ function search() {
     ),
     dates = field("Giriş – Çıkış", "stay", "text", "", "search-dates");
   const stay = dates.querySelector("input");
-  fields.append(loc, dates, residenceCountryField("search-residence"));
+  form.append(loc, dates, residenceCountryField("search-residence"));
   attachSearchSuggestions(loc.querySelector("input"), "destination");
   bed4bookDateRange(stay, { checkIn: plus(today(), 1), checkOut: plus(today(), 4) });
   const roomDetails = stayRoomPicker(searchRooms, "search");
@@ -2004,8 +1952,26 @@ function search() {
     type: "submit",
     testid: "search-submit",
   });
-  form.classList.add("hotel-compact-form");
-  form.append(el("div", { cls: "hotel-search-toolbar" }, [fields, roomDetails, natDetails, submit]));
+  form.append(roomDetails, natDetails, submit);
+  const filterFields = [
+    selectBox("Konsept", "filter-board"),
+    selectBox("Yıldız", "filter-category"),
+    selectBox("İptal koşulu", "filter-cancellation"),
+    selectBox("Para birimi", "filter-currency"),
+  ];
+  const minPriceField = field("Asgari fiyat", "minPrice", "number");
+  const maxPriceField = field("Azami fiyat", "maxPrice", "number", "", "filter-price");
+  const minPrice = minPriceField.querySelector("input");
+  const maxPrice = maxPriceField.querySelector("input");
+  maxPrice.setAttribute("aria-label", "Fiyat aralığı");
+  for (const price of [minPrice, maxPrice]) {
+    price.min = "0";
+    price.step = "any";
+    price.title = "Teklif para biriminde. Birden çok para birimi varsa önce para birimi seçin.";
+  }
+  const filters = searchFilterGroup(...filterFields, minPriceField, maxPriceField);
+  const [board, category, cancellation, currency] = filterFields.map(label => label.querySelector("select"));
+  const offerFilters = { board, category, cancellation, currency, minPrice, maxPrice };
   const canSearchHotelbeds = session.user?.role === "system_admin";
   if (canSearchHotelbeds) {
     form.append(el("label", { cls: "hotelbeds-test-toggle" }, [
@@ -2075,7 +2041,7 @@ function search() {
       });
       offers = Array.isArray(data.results) ? data.results : [];
       searchPagination = data.pagination || null;
-      renderOffers(String(f.get("location") || ""));
+      renderOffers(offerFilters, String(f.get("location") || ""));
     } catch (err) {
       result.replaceChildren(node("div", "Arama başarısız.", "card"));
       fail(err);
@@ -2086,8 +2052,8 @@ function search() {
   view().append(
     productTabs(
       el("div", { id: "product-hotels" }, [
-        card("Otel arama", form),
-        el("section", { id: "searchResults" }),
+        searchToolbar(form, filters),
+        el("section", { id: "searchResults", ariaLive: "polite" }),
       ]),
     ),
   );
@@ -2111,7 +2077,7 @@ function renderNats(root) {
 }
 
 let searchPagination = null;
-async function loadMoreOffers() {
+async function loadMoreOffers(filters, location, sort) {
   if (!searchPagination?.hasMore) return;
   const next = searchPagination.page + 1;
   const data = await api("/api/agency/searches", {
@@ -2125,77 +2091,52 @@ async function loadMoreOffers() {
       seen.add(offer.quoteId);
     }
   searchPagination = data.pagination || null;
-  renderOffers("");
+  renderOffers(filters, location, sort);
 }
 
-function renderOffers(initial = "") {
+function renderOffers(filters, initial, sortOrder = "low") {
+  const { category, board, cancellation, currency, minPrice, maxPrice } = filters;
   const root = $("searchResults");
   root.replaceChildren();
-  const filters = el("div", { cls: "card filters" }),
-    controls = el("div", { cls: "fields" });
-  const location = field(
-    "Otel / lokasyon",
-    "location",
-    "search",
-    initial,
-    "filter-location",
-  );
-  controls.append(location);
+  const controls = el("div", { cls: "search-result-controls" });
+  const locationField = field("Otel / lokasyon", "location", "search", initial, "filter-location");
+  const location = locationField.querySelector("input");
   const sort = el("select", { testid: "sort-select" });
-  for (const [v, t] of [
-    ["low", "Fiyat artan"],
-    ["high", "Fiyat azalan"],
-    ["name", "Otel adı"],
-  ])
-    sort.append(el("option", { value: v, text: t }));
-  controls.append(el("label", {}, [node("span", "Sıralama"), sort]));
-  const cats = [
-      ...new Set(
-        offers
-          .map((o) => o.hotel?.category)
-          .filter((x) => x !== null && x !== undefined),
-      ),
-    ],
-    boards = [...new Set(offers.map((o) => o.board).filter(Boolean))];
-  const makeSelect = (label, values, testid) => {
-    const s = el("select", { testid });
-    s.append(el("option", { value: "", text: "Tümü" }));
-    for (const v of values)
-      s.append(el("option", { value: String(v), text: String(v) }));
-    controls.append(el("label", {}, [node("span", label), s]));
-    return s;
-  };
-  const category = cats.length
-      ? makeSelect("Kategori", cats, "filter-category")
-      : null,
-    board = boards.length
-      ? makeSelect("Pansiyon", boards, "filter-board")
-      : null;
-  const amounts = offers.map((o) => Number(o.total)).filter(Number.isFinite);
-  let maxPrice = null;
-  const currencies = [...new Set(offers.map((o) => o.currency))];
-  if (amounts.length && currencies.length === 1) {
-    const f = field(
-      "Azami toplam fiyat (teklif para biriminde)",
-      "price",
-      "number",
-      "",
-      "filter-price",
-    );
-    maxPrice = f.querySelector("input");
-    maxPrice.min = 0;
-    controls.append(f);
+  for (const [value, text] of [["low", "Fiyat artan"], ["high", "Fiyat azalan"], ["name", "Otel adı"]]) {
+    sort.append(el("option", { value, text }));
   }
-  filters.append(controls);
+  sort.value = sortOrder;
+  controls.append(locationField, filterField("Sıralama", sort));
+
+  const setOptions = (select, values) => {
+    const selected = select.value;
+    select.replaceChildren(new Option("Tümü", ""));
+    const options = [...new Set(values.filter(value => value != null && value !== "").map(String))];
+    for (const value of options) select.append(new Option(value, value));
+    if (options.includes(selected)) select.value = selected;
+  };
+  const cancellationText = offer => {
+    const terms = offer.cancellationPolicy;
+    if (!Number.isInteger(terms?.freeUntilDays)) return policy(terms);
+    return terms.freeUntilDays === 0
+      ? "Giriş gününe kadar ücretsiz"
+      : "Girişten " + terms.freeUntilDays + " gün öncesine kadar ücretsiz";
+  };
+  setOptions(category, offers.map(offer => offer.hotel?.category));
+  setOptions(board, offers.map(offer => offer.board));
+  setOptions(cancellation, offers.map(cancellationText));
+  setOptions(currency, offers.map(offer => offer.currency));
+  const currencies = new Set(offers.map(offer => offer.currency));
   const list = el("div");
-  root.append(filters, list);
-if (searchPagination?.hasMore)
+  if (offers.length) root.append(controls);
+  root.append(list);
+  if (searchPagination?.hasMore)
     root.append(
       btn(
         "Daha fazla göster",
         async () => {
           try {
-            await loadMoreOffers();
+            await loadMoreOffers(filters, location.value, sort.value);
           } catch (e) {
             fail(e);
           }
@@ -2206,22 +2147,22 @@ if (searchPagination?.hasMore)
     );
   function paint() {
     list.replaceChildren();
-    const q = location
-      .querySelector("input")
-      .value.trim()
-      .toLocaleLowerCase("tr");
+    // Price comparisons are meaningful only within a single currency.
+    const comparePrices = Boolean(currency.value) || currencies.size <= 1;
+    minPrice.readOnly = maxPrice.readOnly = !comparePrices;
+    const q = location.value.trim().toLocaleLowerCase("tr");
     const filtered = offers.filter(
       (o) =>
         (String(o.hotel?.name || "") + " " + String(o.hotel?.location || ""))
           .toLocaleLowerCase("tr")
           .includes(q) &&
-        (!category ||
-          !category.value ||
-          String(o.hotel?.category) === category.value) &&
-        (!board || !board.value || String(o.board) === board.value) &&
-        (!maxPrice ||
-          !maxPrice.value ||
-          Number(o.total) <= Number(maxPrice.value)),
+        (!category.value || String(o.hotel?.category) === category.value) &&
+        (!board.value || String(o.board) === board.value) &&
+        (!cancellation.value || cancellationText(o) === cancellation.value) &&
+        (!currency.value || o.currency === currency.value) &&
+        (!comparePrices ||
+          ((!minPrice.value || Number(o.total) >= Number(minPrice.value)) &&
+            (!maxPrice.value || Number(o.total) <= Number(maxPrice.value)))),
     );
     filtered.sort((a, b) =>
       a.currency !== b.currency
@@ -2297,8 +2238,7 @@ if (searchPagination?.hasMore)
       );
     }
   }
-  for (const inp of controls.querySelectorAll("input,select"))
-    inp.addEventListener("input", paint);
+  for (const control of [location, sort, ...Object.values(filters)]) control.oninput = paint;
   paint();
 }
 function policy(x) {

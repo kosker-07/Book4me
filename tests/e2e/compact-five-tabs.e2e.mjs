@@ -80,15 +80,15 @@ try {
      assert.deepEqual(payload.roomOccupancies[0],{adults:2,children:1,childAges:[8]});
      assert.deepEqual(payload.nationalities,["TR"]);
     } else {
-     assert.equal(await panel.locator(".pkg-search-row aside select").count(),3);
+     assert.equal(await panel.getByRole("group", { name: "Filtreler" }).getByRole("combobox").count(),3);
      await form.locator("button[type=submit]").click();
      await panel.locator("[data-pkg-status]").getByText(/servisi bağlı değil/i).waitFor({state:"visible"});
-     assert.equal(await panel.locator(".pkg-card button").isDisabled(),true,"placeholder package cannot be booked");
+     assert.equal(await panel.getByRole("button", { name: "Seç", exact: true }).count(),0,"unavailable packages have no booking action");
     }
    } else {
     const form=panel.locator("form");
     assert.ok(await form.locator("input").count()>=3);
-    assert.ok(await panel.locator(".compact-product-filters select").count()>=2);
+    assert.ok(await panel.getByRole("group", { name: "Filtreler" }).getByRole("combobox").count()>=2);
     // Exercise actual browser validation and a user click, not a synthetic submit event.
     const required=await form.locator("input[required]").count();
     assert.ok(required>=1,"required fields exist");
