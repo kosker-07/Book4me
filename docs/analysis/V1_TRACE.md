@@ -7,8 +7,9 @@ Issue #966 (V1-TRACE), SERHAT lane, docs only.
 - Scope: the V1 sections named in the issue - S1.2, S1.2b, S1.3 to S1.12, S1.21, S1.25 to S1.27 -
   which hold **110 distinct spec IDs**
 - `docs/BED4BOOK_Proje_Sartnamesi.md` carries no `S1-` ID of its own (0 matches), so the ek file is
-  the whole input. 241 PRs are open at this base; 80 of them are docs-only and are not counted as
-  "an open PR".
+  the whole input. PR counts here are the sweep snapshot and drift by the hour: 241 open when the
+  sweep ran, 244 on 2026-11-26T11:52Z, of which 79 carry a `docs/` or `analysis/` head
+  (`gh pr list --state open --json headRefName`). Docs-only PRs are not counted as "an open PR".
 
 ## 1. Result
 
