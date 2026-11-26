@@ -10,7 +10,12 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Report hosted runner skip
+      if: always() && runner.environment == 'github-hosted'
+      shell: bash
+      run: echo 'Skipping host snapshot on a GitHub-hosted runner.'
     - name: Host snapshot (${{ inputs.phase }})
+      if: always() && runner.environment == 'self-hosted'
       shell: bash
       run: |
         {

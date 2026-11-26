@@ -48,3 +48,16 @@ test("CI-19 the Docker volume guard runs on the laptop and reports the cloud omi
   assert.equal(onRunner(notice, "self-hosted"), false);
   assert.equal(onRunner(notice, "github-hosted"), true);
 });
+
+test("CI-19 the snapshot action logs a cloud skip and only probes self-hosted runners", () => {
+  const action = readWorkflow(".github/actions/host-snapshot/action.yml");
+  const onRunner = (step, environment) => evaluateIf(step.if, { runner: { environment } });
+  const snapshot = action.runs.steps.find(step => step.run?.includes("docker system df"));
+  const notice = action.runs.steps.find(step => step.run?.includes("Skipping host snapshot"));
+  assert.ok(snapshot);
+  assert.ok(notice);
+  assert.equal(onRunner(snapshot, "self-hosted"), true);
+  assert.equal(onRunner(snapshot, "github-hosted"), false);
+  assert.equal(onRunner(notice, "self-hosted"), false);
+  assert.equal(onRunner(notice, "github-hosted"), true);
+});
