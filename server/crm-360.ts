@@ -6,6 +6,7 @@ import { Router } from "express";
 import { authenticate, AuthedRequest, httpError, isPlatformWide, roles } from "./http";
 import { pool } from "./db";
 import { crmAllowed } from "./crm/pipeline";
+import { parseMinor } from "./pricing";
 import { h } from "./admin-routes";
 
 export const RISK_WINDOW_DAYS = 30;
@@ -127,7 +128,7 @@ crm360Router.get("/api/crm/customers/:agencyId/360", ...access, h(async (req, re
   const agency = await visibleCustomer(pool, req, uuidOr404(req.params.agencyId));
   const f = await customerFigures(pool, agency.id, bookOf(req.auth!, agency));
   const creditLimitMinor = agency.credit_limit_eur === null
-    ? null : minor(Number(agency.credit_limit_eur) * 100);
+    ? null : minor(parseMinor(agency.credit_limit_eur, 2));
   const open = Number(f.openBalanceMinor);
   res.json({
     agencyId: agency.id,
