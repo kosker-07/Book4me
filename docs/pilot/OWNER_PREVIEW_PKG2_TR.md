@@ -1,7 +1,7 @@
 # OWNER PREVIEW PACKAGE 2 — numaralı inceleme sayfası (TR)
 
 Nasıl cevaplanır: her maddenin sonundaki kutuya `n ✓` (onay) veya `n ✗ <eksik>` yaz.
-Durum 2026-11-26 16:05 UTC, base `a39becf4`. Kaynak: #1025 `PKG2_READINESS.md`. Paket 2 hedefi 21 Aralık.
+Durum 2026-11-26 16:13 UTC, base `a39becf4`. Kaynak: #1025 `PKG2_READINESS.md`. Paket 2 hedefi 21 Aralık.
 Kapsam: izinler, audit, ekstre + duyurular, dışa aktarım, OTP/2FA, sahiplik, CRM. Önizlemesi olmayan maddede tek satır: "henüz önizleme yok — PR bekleniyor".
 
 ## 1. İzinler: departman üyeliği, şablon, kişiye özel izin
@@ -15,7 +15,7 @@ Bak: kim / ne zaman / önce–sonra sütunları var mı, filtre çalışıyor mu
 Cevap: 2 ✓ / 2 ✗ <neden>
 
 ## 3. Hesap ekstresi + B2B duyurular
-Henüz önizleme yok — PR bekleniyor (#887). Ekstre sunucusunun PR'ı yok; duyuru PR #901 reddedildi.
+Henüz önizleme yok — PR bekleniyor (#887). Ekstre sunucusunun PR'ı yok; duyuru PR #901 reddedildi (`7bbf8c38`, 26 Kas 03:28 UTC); bugünkü head `7c7b4f54` için yeni karar yok.
 Spec S1.9: "Finance: Tahsilatlar, tek fatura, ön ödeme ve bakiye blokajı … bankalar/ekstreler …"; duyuru kuralı S1-019: hedef kitle, okundu bilgisi, DMC yalnız kendi alt acentelerine. Test S1-108, S1-109, S1-019.
 
 ## 4. Dışa aktarım (Excel / CSV / PDF)
