@@ -118,6 +118,8 @@ emailOtpRouter.put("/api/auth/2fa/method", handler(async (req, res) => {
   if (!["totp", "email"].includes(method)) throw httpError(400, "INVALID_2FA_METHOD");
   const code = String(req.body?.code || "");
   if (!/^\d{6}$/.test(code)) throw httpError(401, "INVALID_2FA_CODE");
+  // Refuse an impossible switch before verifying anything: a 409 must not consume the code or log a verification.
+  if (method === "totp" && !u.totp_enabled) throw httpError(409, "2FA_NOT_ENABLED");
   const c = await newestChallenge(u.id);
   // Same 5-wrong rule as /email/verify and the TOTP limiter: after the limit even the right code is refused.
   if ((c && c.attempts >= MAX_ATTEMPTS) || (await recentTotpFailures(u.id)) >= MAX_ATTEMPTS)
@@ -136,7 +138,6 @@ emailOtpRouter.put("/api/auth/2fa/method", handler(async (req, res) => {
     await audit(pool, u.id, u.agency_id, "auth.otp_failed", "user", u.id, { after: { attempts } });
     throw httpError(401, "INVALID_2FA_CODE");
   }
-  if (method === "totp" && !u.totp_enabled) throw httpError(409, "2FA_NOT_ENABLED");
   await pool.query("UPDATE users SET second_factor=$2 WHERE id=$1", [u.id, method]);
   await audit(pool, u.id, u.agency_id, "auth.2fa_method_changed", "user", u.id,
     { before: { secondFactor: u.second_factor }, after: { secondFactor: method } });

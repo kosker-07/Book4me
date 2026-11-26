@@ -213,6 +213,23 @@ test("S1-128 the method switch locks after five wrong codes", {skip}, async()=>{
   assert.equal(sixth.status,429,"the sixth attempt is locked even with the right code");
 });
 
+test("S1-128 a refused method change does not burn the e-mail code", {skip}, async()=>{
+  // A user with no authenticator cannot switch to TOTP; the 409 must come before the code is verified.
+  await pool.query("UPDATE users SET totp_enabled=false,second_factor='email' WHERE id=$1",[adminId]);
+  const challenge=await challengeFor(adminEmail);
+  assert.equal((await post("/api/auth/2fa/email/send",{challenge})).status,200);
+  const {code}=await lastCode(adminEmail);
+  const verifiedBefore=(await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE entity_id=$1 AND action='auth.otp_verified'",[adminId])).rows[0].n;
+  const refused=await put("/api/auth/2fa/method",{method:"totp",challenge,code});
+  assert.equal(refused.status,409,"a user with no authenticator cannot switch to TOTP");
+  const row=await pool.query("SELECT used_at FROM email_otp_challenges WHERE user_id=$1 ORDER BY created_at DESC, id DESC LIMIT 1",[adminId]);
+  assert.equal(row.rows[0].used_at,null,"the refused switch must not consume the code");
+  const verifiedAfter=(await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE entity_id=$1 AND action='auth.otp_verified'",[adminId])).rows[0].n;
+  assert.equal(verifiedAfter,verifiedBefore,"the refused switch must not log a verification");
+  const ok=await post("/api/auth/2fa/email/verify",{challenge,code});
+  assert.equal(ok.status,200,"the same code still works on /email/verify");
+});
+
 test("S1-128 recovery codes keep working for an e-mail OTP user", {skip}, async()=>{
   const hashes=JSON.stringify([sha("RECOVERY-ONE"),sha("RECOVERY-TWO")]);
   await pool.query("UPDATE users SET totp_enabled=true,totp_recovery_hashes=$2::jsonb,second_factor='email' WHERE id=$1",[adminId,hashes]);
