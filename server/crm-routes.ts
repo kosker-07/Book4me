@@ -17,6 +17,16 @@ const access = [authenticate, roles("system_admin", "back_office", "master_agenc
 const RULE_COLUMNS = 'id, trigger, days_before AS "daysBefore", active, created_at';
 const scopeOf = (auth: { role: Role; agencyId: string | null }) => isPlatformWide(auth.role) ? null : auth.agencyId;
 
+/**
+ * The read scope for the reminder history. A NULL scope means "every book", so only a platform role may
+ * hold one; an agency-role session that carries no agency gets a 403, never an unscoped read (#874 review).
+ */
+export function historyScope(auth: { role: Role; agencyId: string | null }): string | null {
+  const owner = scopeOf(auth);
+  if (owner === null && !isPlatformWide(auth.role)) throw httpError(403, "CRM_NOT_ENABLED");
+  return owner;
+}
+
 /** Re-resolves the module on every request (S1-053). Platform roles sit outside a DMC contract. */
 const requireCrmModule = async (req: AuthedRequest) => {
   if (isPlatformWide(req.auth!.role)) return;
@@ -120,8 +130,9 @@ crmRouter.get("/api/crm/reminders", ...access, h(async (req, res) => {
     throw httpError(400, "INVALID_PAGINATION");
   const ruleId = q.rule === undefined ? null : typeof q.rule === "string" && UUID_RE.test(q.rule) ? q.rule : null;
   if (q.rule !== undefined && ruleId === null) throw httpError(400, "INVALID_RULE_ID");
-  // The operator scope is NULL, which means "every book": no owner predicate at all, so platform rows are in.
-  const owner = scopeOf(req.auth!);
+  // The operator scope is NULL, which means "every book": no owner predicate at all, so platform rows are
+  // in. historyScope hands that NULL only to a platform role; an unscoped agency session is a 403 (#874).
+  const owner = historyScope(req.auth!);
   const scopes: string[] = [];
   const args: unknown[] = [];
   if (owner) { args.push(owner); scopes.push(`owner_agency_id = $${args.length}`); }

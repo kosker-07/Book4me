@@ -18,7 +18,7 @@ process.env.REMINDER_WORKER = "off";
 process.env.CRM_REMINDER_WORKER = "off";
 
 let pool: any, server: Server, base: string;
-let hashPassword: (s: string) => string, issueSession: (p: any, s: string) => string, crm: any;
+let hashPassword: (s: string) => string, issueSession: (p: any, s: string) => string, crm: any, routes: any;
 
 async function request(method: string, path: string, token: string | null, body?: unknown) {
   const r = await fetch(base + path, {
@@ -35,9 +35,12 @@ before(async () => {
   ({ pool } = await import("../../server/db"));
   ({ hashPassword, issueSession } = await import("../../server/security"));
   crm = await import("../../server/crm/reminders");
+  routes = await import("../../server/crm-routes");
   const { default: app } = await import("../../server/app");
   server = app.listen(0);
   base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  // Heal a schema left relaxed by a previous run that was killed inside the unscoped-session block below.
+  await restoreRoleScopeConstraint();
 });
 after(async () => { if (!skip && server) { server.close(); await pool.end(); } });
 beforeEach(async () => {
@@ -325,13 +328,65 @@ test("S1-184e the reminder history lists a DMC's own rows only, filters by rule 
 
   // A closed CRM module answers 403 on the history read as well (S1-011/S1-013).
   await pool.query("UPDATE agency_module_toggles SET enabled=false WHERE agency_id=$1 AND module='crm'", [w.dmcA]);
-  const closed = await request("GET", "/api/crm/reminders", w.aAdmin.token);
-  assert.equal(closed.status, 403, JSON.stringify(closed.body));
-  assert.equal(closed.body.error, "CRM_NOT_ENABLED");
-  await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [w.dmcA]);
+  try {
+    const closed = await request("GET", "/api/crm/reminders", w.aAdmin.token);
+    assert.equal(closed.status, 403, JSON.stringify(closed.body));
+    assert.equal(closed.body.error, "CRM_NOT_ENABLED");
+  } finally {
+    await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [w.dmcA]);
+  }
   assert.equal((await request("GET", "/api/crm/reminders", w.aAdmin.token)).status, 200, "opening the toggle reopens history");
 
   // A sub-agency user has no CRM access; an anonymous caller has none either.
   assert.equal((await request("GET", "/api/crm/reminders", w.aAgent.token)).status, 403);
   assert.equal((await request("GET", "/api/crm/reminders", null)).status, 401);
+
+  // The unscoped session of issue #874: a NULL scope means "every book", so it must never be handed to a
+  // non-platform role. The guard is historyScope, checked directly for every role (the SQL predicate is
+  // dropped exactly when the scope is NULL, so this is where the leak would be).
+  assert.equal(routes.historyScope({ role: "system_admin", agencyId: null }), null);
+  assert.equal(routes.historyScope({ role: "back_office", agencyId: null }), null);
+  assert.equal(routes.historyScope({ role: "master_agency", agencyId: w.dmcA }), w.dmcA);
+  assert.throws(() => routes.historyScope({ role: "master_agency", agencyId: null }),
+    (e: any) => e.status === 403 && e.message === "CRM_NOT_ENABLED",
+    "an unscoped master_agency must not read the platform-wide history");
+  assert.throws(() => routes.historyScope({ role: "sub_agency", agencyId: null }),
+    (e: any) => e.status === 403, "the same holds for a sub_agency");
+
+  // End to end, such a caller fails closed instead of listing every book. requireCrmModule answers first
+  // today, so this guards the route rather than historyScope alone: whichever gate stands, an unscoped
+  // session must never get an unscoped read. Both users_role_agency_scope and users_role_matches_agency_type
+  // forbid such a row, so the block lifts them, commits the insert (the route reads it on another pooled
+  // connection) and puts them back BEFORE asserting, so a failed assert cannot leave the schema relaxed.
+  const uid = randomUUID();
+  let res: { status: number; body: any };
+  await pool.query("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_agency_scope");
+  await pool.query("DROP TRIGGER IF EXISTS users_role_matches_agency_type ON users");
+  try {
+    await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,'master_agency',NULL)",
+      [uid, "orphan@crm3.test", hashPassword("integration-password-1")]);
+    const orphan = issueSession({ sub: uid, role: "master_agency", agencyId: null, ver: 0 }, process.env.SESSION_SECRET!);
+    res = await request("GET", "/api/crm/reminders", orphan);
+  } finally {
+    await pool.query("DELETE FROM users WHERE id=$1", [uid]);
+    await restoreRoleScopeConstraint();
+  }
+  assert.equal(res.status, 403, JSON.stringify(res.body));
+  assert.equal(res.body.error, "CRM_NOT_ENABLED");
 });
+
+/**
+ * Re-applies the two users scope guards the block above lifts. Idempotent, so a run that was killed while
+ * the schema was relaxed heals itself on the next pass.
+ */
+async function restoreRoleScopeConstraint() {
+  await pool.query(`DO $$ BEGIN
+      ALTER TABLE users ADD CONSTRAINT users_role_agency_scope CHECK (
+        (role IN ('system_admin', 'back_office') AND agency_id IS NULL) OR
+        (role IN ('master_agency', 'sub_agency') AND agency_id IS NOT NULL));
+    EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
+  await pool.query(`DROP TRIGGER IF EXISTS users_role_matches_agency_type ON users`);
+  await pool.query(`CREATE TRIGGER users_role_matches_agency_type
+      BEFORE INSERT OR UPDATE OF role, agency_id ON users
+      FOR EACH ROW EXECUTE FUNCTION users_role_matches_agency_type()`);
+}

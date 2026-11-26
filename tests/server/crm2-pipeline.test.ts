@@ -216,13 +216,16 @@ test("S1-182: another DMC's opportunity answers 404 for read and write, the oper
 test("S1-182: the CRM module stays closed until the operator opens it for the DMC", { skip }, async () => {
   const token = await login("crm-admin-a@test.local");
   await pool.query("UPDATE agency_module_toggles SET enabled=false WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
-  const list = await call("GET", "/api/crm/opportunities", undefined, token);
-  assert.equal(list.status, 403, JSON.stringify(list.body));
-  assert.equal(list.body.error, "CRM_NOT_ENABLED");
-  const write = await create(token);
-  assert.equal(write.status, 403, JSON.stringify(write.body));
-  assert.equal((await pool.query("SELECT count(*)::int AS n FROM crm_opportunities")).rows[0].n, 0, "a closed module writes nothing");
-  await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+  try {
+    const list = await call("GET", "/api/crm/opportunities", undefined, token);
+    assert.equal(list.status, 403, JSON.stringify(list.body));
+    assert.equal(list.body.error, "CRM_NOT_ENABLED");
+    const write = await create(token);
+    assert.equal(write.status, 403, JSON.stringify(write.body));
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM crm_opportunities")).rows[0].n, 0, "a closed module writes nothing");
+  } finally {
+    await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+  }
   assert.equal((await create(token)).status, 201, "opening the toggle opens the module");
 });
 
@@ -290,10 +293,13 @@ test("S1-182: closing the CRM module also blocks single-opportunity reads", { sk
   const created = await create(token);
   assert.equal(created.status, 201);
   await pool.query("UPDATE agency_module_toggles SET enabled=false WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
-  const read = await call("GET", `/api/crm/opportunities/${created.body.id}`, undefined, token);
-  assert.equal(read.status, 403, JSON.stringify(read.body));
-  assert.equal(read.body.error, "CRM_NOT_ENABLED");
-  await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+  try {
+    const read = await call("GET", `/api/crm/opportunities/${created.body.id}`, undefined, token);
+    assert.equal(read.status, 403, JSON.stringify(read.body));
+    assert.equal(read.body.error, "CRM_NOT_ENABLED");
+  } finally {
+    await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+  }
   assert.equal((await call("GET", `/api/crm/opportunities/${created.body.id}`, undefined, token)).status, 200,
     "opening the toggle reopens reads");
 });
@@ -361,7 +367,7 @@ test("S1-183d a DMC reads and sets its own stall days within bounds, and the fla
   assert.equal(audits[audits.length - 1].after.stallDays, 5);
 });
 
-test("S1-183d a DMC cannot read or write another agency's settings, and a sub-agency or user role gets 403", { skip }, async () => {
+test("S1-183d a DMC cannot read or write another agency's settings, and a sub-agency role gets 403", { skip }, async () => {
   const tokenA = await login("crm-admin-a@test.local");
   const tokenB = await login("crm-admin-b@test.local");
   const operator = await login("crm-operator@test.local");
@@ -384,11 +390,14 @@ test("S1-183d a DMC cannot read or write another agency's settings, and a sub-ag
   assert.equal((await call("PUT", "/api/crm/settings", { stallDays: 7 }, sub)).status, 403);
   // A closed module closes the settings too.
   await pool.query("UPDATE agency_module_toggles SET enabled=false WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
-  assert.equal((await settings(tokenA)).status, 403);
-  assert.equal((await call("PUT", "/api/crm/settings", { stallDays: 3 }, tokenA)).status, 403);
-  assert.equal((await pool.query("SELECT stall_days FROM crm_settings WHERE agency_id=$1", [ids.dmcA])).rows[0].stall_days, 9,
-    "a closed module writes nothing");
-  await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+  try {
+    assert.equal((await settings(tokenA)).status, 403);
+    assert.equal((await call("PUT", "/api/crm/settings", { stallDays: 3 }, tokenA)).status, 403);
+    assert.equal((await pool.query("SELECT stall_days FROM crm_settings WHERE agency_id=$1", [ids.dmcA])).rows[0].stall_days, 9,
+      "a closed module writes nothing");
+  } finally {
+    await pool.query("UPDATE agency_module_toggles SET enabled=true WHERE agency_id=$1 AND module='crm'", [ids.dmcA]);
+  }
 
   // The operator route keeps working and still wins over the DMC write.
   const adminSet = await call("PUT", `/api/admin/crm/settings/${ids.dmcA}`, { stallDays: 40 }, operator);
