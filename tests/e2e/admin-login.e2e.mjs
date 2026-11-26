@@ -29,7 +29,8 @@ function watchErrors(page, allowConsole) {
     errors.push("console: " + m.text());
   });
   page.on("requestfailed", r => errors.push("requestfailed: " + r.url()));
-  errors.settle = () => { errors.push(...logged404.slice(missingAnnouncements)); return errors; };
+  // returns a fresh array (the property below must not leak into deepEqual)
+  Object.defineProperty(errors, "settle", { enumerable: false, value: () => [...errors, ...logged404.slice(missingAnnouncements)] });
   return errors;
 }
 
