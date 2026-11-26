@@ -78,14 +78,14 @@ try {
   await render('system_admin');
   const cards = page.getByTestId('ai-agent-card');
   assert.equal(await cards.count(), 8);
-  const atlas = cards.filter({ hasText: '4ATLAS' });
+  const atlas = cards.filter({ hasText: 'ATLAS' });
   assert.match(await atlas.innerText(), /On\b/);
   assert.match(await atlas.innerText(), /Pending approvals\s+1/);
   assert.match(await atlas.innerText(), /Tokens today\s+1,234/);
   // #723: the cost line is hidden until the API returns a value (operator-only, AIC1).
   assert.equal(await atlas.getByTestId('ai-agent-cost').count(), 0);
   const drawer = page.getByRole('dialog');
-  await atlas.getByRole('button', { name: '4ATLAS' }).click();
+  await atlas.getByRole('button', { name: 'ATLAS' }).click();
   assert.ok(await drawer.isVisible());
   assert.ok(await page.getByTestId('ai-agent-grid').isVisible());
   await drawer.getByRole('textbox').fill('Daily brief');
@@ -97,8 +97,8 @@ try {
   assert.ok((await drawer.boundingBox()).width > narrow.width);
   await page.keyboard.press('Escape');
   assert.ok(await drawer.isHidden());
-  assert.ok(await atlas.getByRole('button', { name: '4ATLAS' }).evaluate(el => el === document.activeElement));
-  await cards.filter({ hasText: '4GUARD' }).getByRole('button', { name: '4GUARD' }).click();
+  assert.ok(await atlas.getByRole('button', { name: 'ATLAS' }).evaluate(el => el === document.activeElement));
+  await cards.filter({ hasText: 'GUARD' }).getByRole('button', { name: 'GUARD' }).click();
   assert.ok(await drawer.getByText('Coming soon').isVisible());
   await drawer.getByRole('button', { name: 'Close', exact: true }).click();
   assert.ok(await drawer.isHidden());
@@ -107,9 +107,9 @@ try {
   await page.getByRole('tab', { name: 'Approvals', exact: true }).click();
   await page.getByTestId('ai-approve').waitFor();
   await page.getByRole('tab', { name: 'Runs', exact: true }).click();
-  await page.getByRole('button', { name: /4ATLAS · Completed/ }).waitFor();
+  await page.getByRole('button', { name: /ATLAS · Completed/ }).waitFor();
   await render('system_admin', false);
-  await atlas.getByRole('button', { name: '4ATLAS' }).click();
+  await atlas.getByRole('button', { name: 'ATLAS' }).click();
   // the drawer shows the missing-key note (ai.missingKey) when the AI provider is not configured
   assert.ok(await drawer.getByText('AI provider key is missing.').isVisible());
   assert.equal(await drawer.getByRole('textbox').count(), 0);
@@ -179,14 +179,11 @@ try {
         check(await name.count() === 1, description + ' has exactly one name');
         if (await name.count() === 1) {
           check((await name.textContent()).trim() === agent, description + ' shows the full name');
-          const label = await name.boundingBox();
-          const image = await icon.boundingBox();
-          // #723: the name sits beside the icon (not inside it) and never overlaps it
-          check(label && image && (label.x >= image.x + image.width - 1 || label.x + label.width <= image.x + 1),
-            description + ' name sits beside the icon');
+          // #723 owner spec: the name is written on the icon itself (SVG text), the heading is kept for screen readers
+          check((await icon.locator('text').textContent()).trim() === agent, description + ' name is written on the icon');
         }
         check(await backgroundAlpha(art) === 0 && await backgroundAlpha(icon) === 0
-          && await backgroundAlpha(icon.locator('image, img')) === 0,
+          && await backgroundAlpha(icon.locator('image, img, rect').first()) === 0,
         description + ' icon has no opaque background box');
         check(await art.evaluate(el => getComputedStyle(el).animationName) !== 'none',
           description + ' art animates');
@@ -196,7 +193,7 @@ try {
         check(await art.evaluate(el => getComputedStyle(el).animationName) === 'none',
           scenario + ' art honors reduced motion');
       }
-      const trigger = atlas.getByRole('button', { name: '4ATLAS' });
+      const trigger = atlas.getByRole('button', { name: 'ATLAS' });
       await trigger.click();
       assert.ok(await drawer.isVisible());
       check(await drawer.getAttribute('data-testid') === 'ai-chat-drawer', scenario + ' drawer test ID');

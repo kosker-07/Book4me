@@ -1,46 +1,111 @@
 import { t } from './i18n.js';
+import { agents, agentIcon } from './ai-agent-icons.js';
 import { renderMarkdown } from './markdown-lite.js';
 
-// Standalone owner assistant widget; embed in AI Center when PR-D is merged.
-export function ownerAssistantWidget({parent,api,message,errText,context,prompts,title:heading}) {
-  const form=document.createElement('form');form.className='card';
-  const title=document.createElement('h2');title.textContent=t('ai.assistant.title');
-  if (!heading) form.append(title);
-  const question=document.createElement('textarea');question.placeholder=t('ai.assistant.placeholder');
-  question.required=true;question.maxLength=4000;question.setAttribute('aria-label',heading || question.placeholder);
-  if (prompts?.length) {
-    const chips = document.createElement('div');
-    chips.className = 'row ai-prompt-chips';
-    for (const key of prompts) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'ghost';
-      chip.textContent = t(key);
-      chip.addEventListener('click', () => {
-        question.value = chip.textContent;
-        question.focus();
-      });
-      chips.append(chip);
-    }
-    form.append(chips);
-  }
-  form.append(question);
-  const send=document.createElement('button');send.type='submit';send.textContent=t('ai.assistant.ask');form.append(send);
-  const answer=document.createElement('div');answer.className='ai-chat-answer';answer.setAttribute('aria-live','polite');form.append(answer);
-  form.addEventListener('submit',async event=>{
-    event.preventDefault();send.disabled=true;
-    try{
-      const body = { question: question.value };
+// Agent chat window (POST /api/ai/assistant/ask). Built on the behaviour of #684 / #647 (context, prompt chips, labelled AI answer, safe markdown).
+// States: sending (static text, no looping motion), answer, error (the translated real error stays in the thread with a retry button, it is not a toast).
+// Keys: Enter sends, Shift+Enter adds a line; Enter while an IME composes (Turkish, Arabic ...) or while sending does nothing (ui-ux-pro-max "IME Composition Enter").
+// Every message carries the icon of the agent that speaks; the thread scrolls, the input stays visible under a long answer.
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ''));
+
+export function ownerAssistantWidget({ parent, api, errText, context, prompts, title: heading, agent = agents[0] }) {
+  const form = el('form', 'card ai-chat');
+  if (!heading) form.append(el('h2', undefined, t('ai.assistant.title')));
+  const thread = el('div', 'ai-thread');
+  thread.setAttribute('role', 'log');
+  thread.setAttribute('aria-live', 'polite');
+  thread.setAttribute('aria-label', fill(t('ai.chat.log'), { name: agent.name }));
+  thread.tabIndex = 0;
+  const question = el('textarea');
+  question.placeholder = t('ai.assistant.placeholder');
+  question.required = true;
+  question.maxLength = 4000;
+  question.rows = 2;
+  question.setAttribute('aria-label', heading || question.placeholder);
+  question.setAttribute('aria-describedby', 'ai-chat-hint-' + agent.name);
+  const send = el('button', undefined, t('ai.assistant.ask'));
+  send.type = 'submit';
+  const hint = el('p', 'ai-chat-hint', t('ai.chat.hint'));
+  hint.id = 'ai-chat-hint-' + agent.name;
+
+  const speaker = (node) => {
+    const who = el('div', 'ai-msg-who');
+    const mark = el('span', 'ai-msg-mark');
+    mark.innerHTML = agentIcon(agent, undefined, 'msg-' + agent.name + '-' + thread.children.length, { showName: false });
+    who.append(mark, el('span', 'ai-msg-name', agent.name));
+    node.prepend(who);
+  };
+  const place = (node) => {
+    thread.append(node);
+    // a long answer is read from its top; the composer below never leaves the screen
+    thread.scrollTop = Math.max(0, node.offsetTop - thread.offsetTop - 4);
+  };
+  let busy = false;
+  async function ask(text) {
+    busy = true;
+    send.disabled = true;
+    form.classList.add('has-thread'); // the starter chips make room for the conversation
+    const mine = el('div', 'ai-msg ai-msg-user');
+    mine.append(el('p', undefined, text));
+    place(mine);
+    const reply = el('div', 'ai-msg ai-msg-agent');
+    reply.setAttribute('aria-busy', 'true');
+    reply.append(el('p', 'ai-chat-sending', t('ai.chat.sending')));
+    speaker(reply);
+    place(reply);
+    try {
+      const body = { question: text };
       const currentContext = typeof context === 'function' ? context() : context;
       if (currentContext) body.context = currentContext;
-      const data=await api('/api/ai/assistant/ask',{method:'POST',body});
-      answer.replaceChildren();
-      // AI-generated content is labelled (ui-ux-pro-max ai-chat-answer: "Clearly label AI generated content")
-      if (data.answer) { const label = document.createElement('p'); label.className = 'ai-answer-label'; label.textContent = t('ai.answer.label'); answer.append(label); }
+      const data = await api('/api/ai/assistant/ask', { method: 'POST', body });
+      const answer = el('div', 'ai-chat-answer');
+      if (data.answer) answer.append(el('p', 'ai-answer-label', t('ai.answer.label')));
       answer.append(renderMarkdown(data.answer || t(data.status === 'disabled' ? 'ai.assistant.disabled' :
         data.status === 'failed' ? 'ai.assistant.notConfigured' : 'ai.assistant.noResponse')));
-    }catch(e){message(errText(e))}
-    finally{send.disabled=false}
+      reply.querySelector('.ai-chat-sending').replaceWith(answer);
+    } catch (error) {
+      const failed = el('div', 'ai-chat-error');
+      failed.setAttribute('role', 'alert');
+      failed.append(el('p', undefined, errText(error)));
+      const again = el('button', 'ghost sm', t('ai.chat.retry'));
+      again.type = 'button';
+      again.addEventListener('click', () => { if (busy) return; mine.remove(); reply.remove(); ask(text); });
+      failed.append(again);
+      reply.querySelector('.ai-chat-sending').replaceWith(failed);
+    } finally {
+      reply.removeAttribute('aria-busy');
+      busy = false;
+      send.disabled = false;
+      place(reply);
+    }
+  }
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = question.value.trim();
+    if (busy || !text) return;
+    question.value = '';
+    ask(text);
   });
+  question.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (!event.repeat) form.requestSubmit();
+  });
+  const composer = el('div', 'ai-composer');
+  if (prompts?.length) {
+    const chips = el('div', 'row ai-prompt-chips');
+    for (const key of prompts) {
+      const chip = el('button', 'ghost', t(key));
+      chip.type = 'button';
+      chip.addEventListener('click', () => { question.value = chip.textContent; question.focus(); });
+      chips.append(chip);
+    }
+    composer.append(chips);
+  }
+  const row = el('div', 'ai-composer-row');
+  row.append(question, send);
+  composer.append(row, hint);
+  form.append(thread, composer);
   parent.append(form);
 }

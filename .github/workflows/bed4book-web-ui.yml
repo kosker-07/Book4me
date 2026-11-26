@@ -139,6 +139,12 @@ jobs:
         run: node tests/e2e/ai-center-grid.e2e.mjs
       - name: AI Center tabs E2E (#723)
         run: node tests/e2e/ai-center-tabs.e2e.mjs
+      - name: AI agents icons and chat E2E (#723)
+        run: node tests/e2e/ai-agent-chat.e2e.mjs
+      - name: ATLAS and department agent header E2E (names without 4, #723)
+        run: node tests/e2e/atlas-header.e2e.mjs
+      - name: ATLAS answer markdown and role guard E2E (#830)
+        run: node tests/e2e/staging-fix-1.e2e.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
         run: node tests/e2e/header-scroll-stability.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)

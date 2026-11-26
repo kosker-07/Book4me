@@ -51,8 +51,8 @@ try {
     return route.fulfill({ json: { items: [], modules: {} } });
   });
 
-  const card = page.getByTestId('ai-agent-card').filter({ hasText: '4ATLAS' });
-  const toggle = card.getByRole('switch', { name: '4ATLAS' });
+  const card = page.getByTestId('ai-agent-card').filter({ hasText: 'ATLAS' });
+  const toggle = card.getByRole('switch', { name: 'ATLAS' });
   agents = { configured: true, items: [{ ...atlas, enabled: false }] };
   await page.goto(base + '/?page=ai-center');
   await card.getByText('This agent is disabled.').waitFor();
@@ -87,8 +87,8 @@ try {
         await page.goto(base + '/?page=ai-center');
         await card.waitFor();
         await page.screenshot({ path: join(screenshotDir, `cards-${theme}-${width}.png`), animations: 'disabled' });
-        await page.getByTestId('ai-agent-card').filter({ hasText: '4ATLAS' })
-          .getByRole('button', { name: '4ATLAS' }).click();
+        await page.getByTestId('ai-agent-card').filter({ hasText: 'ATLAS' })
+          .getByRole('button', { name: 'ATLAS' }).click();
         const drawer = page.getByRole('dialog');
         await drawer.getByRole('textbox').fill('Daily brief');
         await drawer.getByRole('button', { name: 'Ask', exact: true }).click();
@@ -105,7 +105,7 @@ try {
     await page.addInitScript(() => localStorage.setItem('b4b-theme', 'dark'));
     await page.setViewportSize({ width: 1440, height: 900 });
     const trigger = page.locator('#aiAssistBtn');
-    const drawer = page.getByRole('dialog', { name: '4ATLAS' });
+    const drawer = page.getByRole('dialog', { name: 'ATLAS' });
     async function ask(question, context) {
       await trigger.click();
       await drawer.getByRole('textbox').fill(question);
@@ -132,8 +132,8 @@ try {
       assert.equal(await drawer.getByRole('button', { name: submit, exact: true }).count(), 1);
       await page.keyboard.press('Escape');
       await drawer.waitFor({ state: 'hidden' });
-      await page.getByTestId('ai-agent-card').filter({ hasText: '4ATLAS' })
-        .getByRole('button', { name: '4ATLAS' }).click();
+      await page.getByTestId('ai-agent-card').filter({ hasText: 'ATLAS' })
+        .getByRole('button', { name: 'ATLAS' }).click();
       assert.equal(await drawer.locator('form h2').textContent(), title);
       assert.equal(await drawer.getByRole('textbox', { name: placeholder }).getAttribute('placeholder'), placeholder);
       await page.keyboard.press('Escape');
@@ -142,7 +142,7 @@ try {
     language = undefined;
     await page.goto(base + '/?page=booking-detail&id=' + recordId);
     await trigger.waitFor();
-    assert.equal(await trigger.getAttribute('aria-label'), '4ATLAS');
+    assert.equal(await trigger.getAttribute('aria-label'), 'ATLAS');
     await ask('Check this booking', { screenId: 'booking-detail', recordId });
     await page.getByTestId('nav-bookings').click();
     await ask('What needs attention?', { screenId: 'bookings' });
@@ -223,14 +223,14 @@ try {
       assert.ok(await trigger.isHidden());
     }
     const departmentScreens = [
-      ['bookings', 'reservations', '4DESK', 'Is there a problem with this booking?'],
-      ['booking-detail', 'reservations', '4DESK', 'Is there a problem with this booking?'],
-      ['finance', 'accounting', '4LEDGER', 'Why is this balance outstanding?'],
-      ['distribution', 'pricing', '4YIELD', 'Suggest a margin for this hotel'],
-      ['hotel-detail', 'pricing', '4YIELD', 'Suggest a margin for this hotel'],
-      ['integrations', 'integrations', '4LINK', 'Connection status'],
-      ['search', '4scout', '4SCOUT', 'Most searched'],
-      ['contract-detail', '4guard', '4GUARD', 'Critical allotments'],
+      ['bookings', 'reservations', 'DESK', 'Is there a problem with this booking?'],
+      ['booking-detail', 'reservations', 'DESK', 'Is there a problem with this booking?'],
+      ['finance', 'accounting', 'LEDGER', 'Why is this balance outstanding?'],
+      ['distribution', 'pricing', 'YIELD', 'Suggest a margin for this hotel'],
+      ['hotel-detail', 'pricing', 'YIELD', 'Suggest a margin for this hotel'],
+      ['integrations', 'integrations', 'LINK', 'Connection status'],
+      ['search', '4scout', 'SCOUT', 'Most searched'],
+      ['contract-detail', '4guard', 'GUARD', 'Critical allotments'],
     ];
     const enabled = departmentScreens.map(([, id]) => ({ id, enabled: true }));
     const departmentTrigger = page.getByTestId('department-agent');
@@ -279,7 +279,7 @@ try {
       await visit('bookings', role !== 'master_agency');
       assert.ok(await departmentTrigger.isHidden());
     }
-    console.log('4ATLAS header visibility and request context passed');
+    console.log('ATLAS header visibility and request context passed');
   }
 } finally {
   await browser?.close();

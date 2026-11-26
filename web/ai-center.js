@@ -53,13 +53,11 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
     const heading = add(header, 'h2');
     heading.id = id + '-heading';
     heading.className = 'ai-window-title';
-    const mark = document.createElement('img');
-    mark.src = new URL('./assets/ai/agents/' + agent.name.toLowerCase() + '-64.png', import.meta.url).href;
-    mark.alt = '';
-    mark.width = mark.height = 32;
+    // the speaking agent's own icon (plain SVG, same design language for all eight), then its name
+    const mark = document.createElement('span');
     mark.className = 'ai-window-mark';
-    mark.addEventListener('error', () => mark.remove(), { once: true });
-    heading.setAttribute('aria-label', '4' + agent.name);
+    mark.innerHTML = agentIcon(agent, undefined, id + '-mark', { showName: false });
+    heading.setAttribute('aria-label', agent.name);
     heading.prepend(mark);
     heading.append(agent.name);
     const controls = add(header, 'div');
@@ -77,7 +75,7 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
     closeButton.className = 'ghost';
     closeButton.autofocus = true;
     if (note) add(drawer, 'p', t(note));
-    else ownerAssistantWidget({ parent: drawer, api, message, errText, context, prompts, title: prompts && "4" + agent.name });
+    else ownerAssistantWidget({ parent: drawer, api, message, errText, context, prompts, title: prompts && agent.name, agent });
     if (floating) {
       const previousFocus = document.activeElement;
       drawer.show();
@@ -134,11 +132,11 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
       head.className = 'ai-agent-head';
       const art = add(head, 'div');
       art.className = 'ai-agent-art';
-      art.innerHTML = agentIcon(agent, undefined, undefined, { showName: false });
+      art.innerHTML = agentIcon(agent, undefined, undefined, { showName: true }); // the name is written on the icon (owner spec)
       const identity = add(head, 'div');
       identity.className = 'ai-agent-identity';
-      const title = add(identity, 'h3', '4' + agent.name);
-      title.className = 'ai-agent-title';
+      const title = add(identity, 'h3', agent.name);
+      title.className = 'ai-agent-title sr-only'; // the icon shows the name; the heading stays for screen readers
       title.dataset.testid = 'ai-agent-name';
       title.dir = 'ltr';
       const role = add(identity, 'p', t('ai.role.' + agent.name));
@@ -171,7 +169,7 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
       }
       const open = button(card, '', () => openDrawer(agent, currentState(), open));
       open.className = 'ai-agent-open';
-      open.setAttribute('aria-label', '4' + agent.name);
+      open.setAttribute('aria-label', agent.name);
       open.setAttribute('aria-haspopup', 'dialog');
       open.setAttribute('aria-controls', drawer.id);
       let toggle;
@@ -195,7 +193,7 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
         });
         toggle.className = 'ai-switch';
         toggle.setAttribute('role', 'switch');
-        toggle.setAttribute('aria-label', '4' + agent.name);
+        toggle.setAttribute('aria-label', agent.name);
         add(toggle, 'span').className = 'ai-switch-track';
         toggleText = add(toggle, 'span');
         toggleText.className = 'ai-switch-label';
@@ -228,7 +226,7 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
 
   const dateTime = () => new Intl.DateTimeFormat(getLanguage(), { dateStyle: 'medium', timeStyle: 'short' });
   const when = value => { const d = value ? new Date(value) : null; return d && !Number.isNaN(+d) ? dateTime().format(d) : '—'; };
-  const agentLabel = id => { const found = agentList.find(a => a.id === id); return found ? '4' + found.name : id; };
+  const agentLabel = id => { const found = agentList.find(a => a.id === id); return found ? found.name : id; };
   const tr = (prefix, value) => { const key = prefix + value; const text = t(key); return text === key ? value : text; };
   const field = (parent, label, control) => {
     const wrap = add(parent, 'label');

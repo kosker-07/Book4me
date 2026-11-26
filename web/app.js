@@ -471,7 +471,7 @@ function renderAgentTriggers() {
     departmentDrawer?.close();
     return;
   }
-  departmentTrigger.setAttribute("aria-label", "4" + agent.name);
+  departmentTrigger.setAttribute("aria-label", agent.name);
   departmentTrigger.innerHTML = agentIcon(agent, undefined, "department-agent-frame");
 }
 
@@ -486,7 +486,7 @@ async function refreshAgentCapabilities() {
     : []);
   renderAgentTriggers();
   atlasBadge.hidden = true;
-  atlasTrigger.setAttribute("aria-label", "4ATLAS");
+  atlasTrigger.setAttribute("aria-label", "ATLAS");
   if (user?.role !== "system_admin" || !enabledAgents.has(atlas.id)) return;
   const approvals = await api("/api/ai/approvals?state=pending").catch(() => null);
   if (check !== capabilityCheck || session.user !== user) return;
@@ -495,7 +495,7 @@ async function refreshAgentCapabilities() {
   atlasBadge.textContent = pending.length > 99 ? "99+" : String(pending.length);
   const critical = pending.some(item => item.risk === "high");
   atlasBadge.classList.toggle("critical", critical);
-  if (pending.length) atlasTrigger.setAttribute("aria-label", `4ATLAS · ${t("ai.pending")} · ${pending.length}`);
+  if (pending.length) atlasTrigger.setAttribute("aria-label", `ATLAS · ${t("ai.pending")} · ${pending.length}`);
 }
 
 function assistantContext() {
@@ -590,7 +590,7 @@ function setAuth(ok) {
     capabilityCheck++;
     enabledAgents.clear();
     atlasBadge.hidden = true;
-    atlasTrigger.setAttribute("aria-label", "4ATLAS");
+    atlasTrigger.setAttribute("aria-label", "ATLAS");
     renderAgentTriggers();
   }
 }
