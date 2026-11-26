@@ -114,7 +114,7 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
         [L("room"), `${p.roomName} × ${p.rooms} · ${p.board}`] as [string, string]
       ]),
       [L("cancellation"), p.transfer
-        ? transferCancellationText(p.cancellationType, p.cancellationPolicy)
+        ? transferCancellationText(p.cancellationType, p.cancellationPolicy, L)
         : ratePlanTermsText(p.cancellationPolicy, p.paymentTerms)],
       ...(p.transfer ? [] : [[L("perRoom"), p.roomOccupancies?.map((r, i) => {
         const roomLabel = L("roomNo", { n: String(i + 1) });
