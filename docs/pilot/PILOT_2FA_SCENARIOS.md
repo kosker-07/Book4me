@@ -72,7 +72,7 @@ Hata kodları tek tabloda:
 - **Ekran:** #891 giriş ekranı — **yok**. API ile koşulur.
 - **Adımlar:**
   1. `POST /api/auth/login {email, password}` → `200`, gövdede `challenge`, **oturum çerezi yok**.
-  2. `GET /api/bookings` bu çerezle → `401` (ikinci adım geçilmedi).
+  2. `GET /api/agency/bookings` bu çerezle → `401` (ikinci adım geçilmedi; `server/app.ts:992`).
   3. `POST /api/auth/2fa/email/challenge {challenge}` → `methods:["email","totp"]`, `secondFactor` boş.
   4. `POST /api/auth/2fa/email/send {challenge}` → `{ok:true, expiresIn:600}`; posta kullanıcının dilinde gelir
      (TR kullanıcıya TR konu/gövde).
