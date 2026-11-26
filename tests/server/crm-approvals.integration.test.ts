@@ -117,7 +117,7 @@ test("S1-189b: the DMC admin approves on its own book; the operator owner approv
   assert.ok(row.decided_at, "the decision carries a timestamp");
   const audits = (await auditsSince(mark)).filter((a: any) => a.action === "crm.approval_approved");
   assert.equal(audits.length, 1, "the approval is audited");
-  assert.ok(String(audits[0].before).includes("pending") && String(audits[0].after).includes("approved"),
+  assert.ok(JSON.stringify(audits[0].before).includes("pending") && JSON.stringify(audits[0].after).includes("approved"),
     "the audit keeps before and after");
 
   const ownerToken = await login("approvals-owner@test.local");
@@ -127,12 +127,19 @@ test("S1-189b: the DMC admin approves on its own book; the operator owner approv
   assert.equal((await call("POST", `/api/crm/approvals/${operatorBook.body.id}/approve`, {}, ownerToken)).status, 200);
   assert.equal((await pool.query("SELECT status FROM crm_approvals WHERE id=$1", [operatorBook.body.id])).rows[0].status, "approved");
 
-  // A DMC admin is not the approver on the operator book; a sub-agency user is never an approver.
+  // The operator book is invisible to a DMC (404, no existence leak); a sub-agency user is never an approver (403).
   const operatorPending = await request(ownerToken, { accountAgencyId: null, amount: 1300 });
-  assert.equal((await call("POST", `/api/crm/approvals/${operatorPending.body.id}/approve`, {}, dmcToken)).status, 403);
+  assert.equal((await call("POST", `/api/crm/approvals/${operatorPending.body.id}/approve`, {}, dmcToken)).status, 404);
+  assert.equal((await pool.query("SELECT status FROM crm_approvals WHERE id=$1", [operatorPending.body.id])).rows[0].status,
+    "pending", "a DMC cannot decide an operator-book request");
   const dmcPending = await request(dmcToken, { amount: 1400 });
   const subToken = await login("approvals-sub-a@test.local");
   assert.equal((await call("POST", `/api/crm/approvals/${dmcPending.body.id}/approve`, {}, subToken)).status, 403);
+  // The operator owner decides the operator book only; a DMC-book request is not the owner's to approve.
+  assert.equal((await call("POST", `/api/crm/approvals/${dmcPending.body.id}/approve`, {}, ownerToken)).status, 403,
+    "the owner is not the approver of a DMC book");
+  assert.equal((await pool.query("SELECT status FROM crm_approvals WHERE id=$1", [dmcPending.body.id])).rows[0].status,
+    "pending", "a wrong-book approver writes nothing");
 });
 
 test("S1-189c: another DMC's request is invisible — 404 on approve and absent from the list", { skip }, async () => {
@@ -161,7 +168,7 @@ test("S1-189d: a non-money-out resolution runs at once and is audited with befor
     "no approval row is stored for an action that needs no approval");
   const audits = (await auditsSince(mark)).filter((a: any) => a.action === "crm.resolution_applied");
   assert.equal(audits.length, 1, "the automatic resolution is audited");
-  assert.ok(String(audits[0].before).includes("lead") && String(audits[0].after).includes("meeting"),
+  assert.ok(JSON.stringify(audits[0].before).includes("lead") && JSON.stringify(audits[0].after).includes("meeting"),
     "the audit keeps the before and after values");
 });
 

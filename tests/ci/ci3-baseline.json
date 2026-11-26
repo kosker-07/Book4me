@@ -1608,5 +1608,59 @@
     "  if (isPlatformWide(req.auth!.role) && req.auth!.agencyId) return;"
    ]
   ]
+ },
+ {
+  "id": "M232",
+  "what": "Para çıkışı çözümü onay kuyruğuna girmeden doğrudan uygulanır",
+  "expect": [
+   "S1-189a: a money-out request stays pending and changes nothing",
+   "S1-189b: the DMC admin approves on its own book; the operator owner approves the operator book",
+   "S1-189c: another DMC's request is invisible — 404 on approve and absent from the list"
+  ],
+  "tests": [
+   "tests/server/crm-approvals.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/approvals.ts",
+    "  if (!requiresApproval(action, book)) {",
+    "  if (true) {"
+   ]
+  ]
+ },
+ {
+  "id": "M233",
+  "what": "Onay ucu tenant filtresi olmadan çalışır: başka DMC'nin talebi onaylanabilir",
+  "expect": [
+   "S1-189b: the DMC admin approves on its own book; the operator owner approves the operator book",
+   "S1-189c: another DMC's request is invisible — 404 on approve and absent from the list"
+  ],
+  "tests": [
+   "tests/server/crm-approvals.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/approvals.ts",
+    "    const row = await visibleRequest(client, req, uuidParam(req), true);",
+    "    const row = (await client.query(\"SELECT * FROM crm_approvals WHERE id=$1 FOR UPDATE\", [uuidParam(req)])).rows[0];"
+   ]
+  ]
+ },
+ {
+  "id": "M234",
+  "what": "Onay kararı canApprove kontrolü olmadan verilir: yanlış onaycı talebi karara bağlar",
+  "expect": [
+   "S1-189b: the DMC admin approves on its own book; the operator owner approves the operator book"
+  ],
+  "tests": [
+   "tests/server/crm-approvals.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/approvals.ts",
+    "    if (!canApprove(req.auth!, row.book as Book, row.book_id)) throw httpError(403, \"NOT_APPROVER\");",
+    "    if (false) throw httpError(403, \"NOT_APPROVER\");"
+   ]
+  ]
  }
 ]
