@@ -20,6 +20,9 @@ karari degil: once hangi PR'in `116`yu tuttugu netlesmeli, sonra digeri yeniden 
 (`POST /api/ai/assistant/ask`) ve `server/ai/cost.ts` var. Bu yuzden S189-S193 bugun
 BLOCKED-NOT-MERGED, S194-S198 ise "PR indikten sonra READY" durumundadir.
 
+Bu belgedeki `server/ai/*` ve `tests/server/ai*` yollari **yalniz yukaridaki PR dallarinda**
+varbulunur; base'de yoktur. Bir yolu base uzerinde ararken bulunamazsa bu bir hata degil, PR sirasidir.
+
 Bicim #1062/#971 ile ayni: `ID | amac | on kosul | adimlar | beklenen | spec | durum`.
 
 ## Nasil calistirilir
