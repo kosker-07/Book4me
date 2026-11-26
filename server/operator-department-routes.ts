@@ -117,6 +117,7 @@ operatorDepartmentRouter.put("/api/admin/operator/users/:id/overrides", ...admin
     if (typeof row?.department !== "string" || !isOperatorDepartment(row.department))
       throw httpError(400, "INVALID_OVERRIDE");
     const [permission] = permissionList({ permissions: [row] });
+    if (!permission) throw httpError(400, "INVALID_PERMISSION");
     return { department: row.department, ...permission };
   });
   const after = await withTransaction(async client => {
