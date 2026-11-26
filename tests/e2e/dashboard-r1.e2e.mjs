@@ -1,0 +1,130 @@
+// DASH-R1 (#732): every dashboard number opens the list behind it; blocks without data are not drawn; 4 languages, RTL, 390 px.
+import assert from "node:assert/strict";
+import { stat } from "node:fs/promises";
+import { resolve, sep } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const web = fileURLToPath(new URL("../../web", import.meta.url));
+const origin = "http://dashboard-r1.test";
+const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const created = (daysAgo) => new Date(Date.now() - daysAgo * 864e5).toISOString();
+const row = (no, status, checkIn, eur, extra = {}) => ({ booking_no: no, status, check_in: checkIn, check_out: checkIn, created_at: created(2), total: String(eur), currency: "EUR", total_eur: String(eur), hotel_name: "Hotel A", buyer: "Agency A", ...extra });
+const rows = [row("B1", "approved", day(0), 100), row("B2", "approved", day(1), 200, { hotel_name: "Hotel B" }), row("B3", "pending", day(2), 50), row("B4", "awaiting_credit_approval", day(3), 70), row("B5", "approved", day(-3), 400, { currency: "USD" })];
+let browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { await browser?.close(); });
+
+async function open(t, { role = "system_admin", language = "en", width = 1440, atlas = true, modules = { reservations: true, reports: true } } = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, locale: language });
+  await context.addInitScript((l) => { try { localStorage.setItem("bed4book.language", l); localStorage.setItem("b4b-lang", l); } catch {} }, language);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const requests = [];
+  page.on("request", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/")) requests.push(u); });
+  await page.route(origin + "/**", async (route) => {
+    const url = new URL(route.request().url());
+    const { pathname, searchParams: q } = url;
+    if (pathname === "/api/auth/session") return route.fulfill({ json: { authenticated: true, userId: "u", role, language } });
+    if (pathname === "/api/dmc/permissions") return route.fulfill({ json: { modules } });
+    if (pathname === "/api/ai/agents") return route.fulfill({ json: { configured: true, items: atlas ? [{ id: "owner-assistant", enabled: true }] : [] } });
+    const pick = (from, to) => rows.filter((r) => (!q.get("status") || r.status === q.get("status")) && (!from || r.check_in >= from) && (!to || r.check_in <= to));
+    if (pathname === "/api/reports/sales") {
+      if (q.get("compare") === "1") return route.fulfill({ json: { current: { items: pick(q.get("from"), q.get("to")), totals: {} }, previous: { items: [], totals: {} }, delta: {} } });
+      return route.fulfill({ json: { items: pick(q.get("from"), q.get("to")), totals: {} } });
+    }
+    if (pathname === "/api/backoffice/bookings" || pathname === "/api/agency/bookings") return route.fulfill({ json: { items: pick(q.get("from"), q.get("to")).map((r) => ({ id: r.booking_no, ...r })) } });
+    if (pathname.startsWith("/api/")) return route.fulfill({ json: { items: [] } });
+    const file = resolve(web, pathname === "/" ? "index.html" : "." + pathname);
+    if (!file.startsWith(web + sep) || !(await stat(file).catch(() => null))?.isFile()) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({ path: file });
+  });
+  await page.goto(origin + "/?page=dashboard");
+  await page.getByTestId("dashboard").waitFor();
+  return { page, requests };
+}
+const bookingRequest = (page) => page.waitForRequest((r) => new URL(r.url()).pathname === "/api/backoffice/bookings");
+
+test("needs-action numbers show count and oldest age and open the filtered list", async (t) => {
+  const { page } = await open(t);
+  const pending = page.getByTestId("dash-need-pending");
+  await pending.getByText("Oldest: 2 d").waitFor();
+  assert.equal(await pending.locator(".dash-tile-count").textContent(), "1");
+  const [request] = await Promise.all([bookingRequest(page), pending.click()]);
+  assert.equal(new URL(request.url()).searchParams.get("status"), "pending");
+  await page.goBack();
+  const credit = page.getByTestId("dash-need-credit");
+  await credit.getByText("Oldest: 2 d").waitFor();
+  const [second] = await Promise.all([bookingRequest(page), credit.click()]);
+  assert.equal(new URL(second.url()).searchParams.get("status"), "awaiting_credit_approval");
+});
+
+test("arrivals count approved check-ins today, tomorrow and in 7 days, each opening its dated list", async (t) => {
+  const { page } = await open(t);
+  const counts = async (id) => page.getByTestId(id).locator(".dash-tile-count").textContent();
+  await page.getByTestId("dash-arrive-week").locator(".dash-tile-count").getByText("2").waitFor();
+  assert.equal(await counts("dash-arrive-today"), "1");
+  assert.equal(await counts("dash-arrive-tomorrow"), "1");
+  const [request] = await Promise.all([bookingRequest(page), page.getByTestId("dash-arrive-tomorrow").click()]);
+  const q = new URL(request.url()).searchParams;
+  assert.deepEqual([q.get("status"), q.get("from"), q.get("to")], ["approved", day(1), day(1)]);
+});
+
+test("sales: per-currency totals, chart with a data table fallback, previous period, top tables, presets change the range", async (t) => {
+  const { page, requests } = await open(t);
+  const block = page.getByTestId("dash-sales-block");
+  await block.getByText("Total in EUR").waitFor();
+  assert.ok(await block.locator("svg.dash-chart[role=img]").count());
+  assert.ok(await block.locator(".dash-line-previous").count(), "previous period is a dashed line, not hue alone");
+  assert.equal(await block.getByRole("list", { name: "By currency" }).locator("li").count(), 2);
+  await block.getByText("Show data table").click();
+  assert.ok(await block.locator("details table tbody tr").count());
+  assert.ok(await page.getByTestId("dash-top-hotels").locator("tbody tr").count());
+  assert.ok(await page.getByTestId("dash-top-agencies").locator("tbody tr").count());
+  const before = requests.length;
+  await page.getByTestId("dash-preset-last7").click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="dash-preset-last7"]').getAttribute("aria-pressed") === "true");
+  const compare = requests.slice(before).find((u) => u.pathname === "/api/reports/sales" && u.searchParams.get("compare") === "1");
+  assert.ok(compare, "choosing 7 days requests that period");
+  const days = (new Date(compare.searchParams.get("to")) - new Date(compare.searchParams.get("from"))) / 864e5 + 1;
+  assert.equal(days, 7);
+});
+
+test("blocks without data are not drawn, the ATLAS teaser follows ATLAS, quick actions follow the role", async (t) => {
+  const { page } = await open(t);
+  const text = await page.getByTestId("dashboard").innerText();
+  for (const word of ["Payment deadline", "Problem", "Credit limit", "AI cost", "Lost demand"]) assert.ok(!text.includes(word), word + " has no data and is not shown");
+  await page.getByTestId("dash-atlas-open").waitFor();
+  assert.ok(await page.getByTestId("dash-quick-search").isVisible());
+  const dmc = await open(t, { role: "master_agency", atlas: false, modules: {} });
+  assert.equal(await dmc.page.getByTestId("dash-atlas").count(), 0);
+  // a shortcut exists only for a route the same user can open from the menu
+  const shown = await dmc.page.locator('[data-testid^="dash-quick-"]').evaluateAll((nodes) => nodes.map((n) => n.dataset.testid.replace("dash-quick-", "")));
+  for (const route of ["search", "hotels", "finance"]) {
+    const inMenu = await dmc.page.getByTestId("nav-" + route).count();
+    assert.equal(shown.includes(route), inMenu > 0, route + ": shortcut matches the menu");
+  }
+});
+
+test("empty state says nothing is waiting", async (t) => {
+  const { page } = await open(t);
+  rows.length = 0;
+  await page.reload();
+  await page.getByTestId("dash-need-pending").getByText("Nothing waiting.").waitFor();
+  await page.getByTestId("dash-sales-block").getByText("No sales in this period.").waitFor();
+  rows.push(row("B1", "approved", day(0), 100));
+});
+
+for (const [language, dir, word] of [["tr", "ltr", "İşlem bekleyenler"], ["ar", "rtl", "بانتظار الإجراء"], ["ru", "ltr", "Требуют действия"]]) {
+  test("dashboard in " + language + ": translated, no raw keys, chart stays left to right, 390 px has no sideways scroll", async (t) => {
+    const { page } = await open(t, { language, width: 390 });
+    await page.getByText(word).first().waitFor();
+    const text = await page.getByTestId("dashboard").innerText();
+    assert.ok(!/\bdash\.[a-z]/i.test(text), "no raw dash.* keys: " + text.slice(0, 80));
+    assert.equal(await page.evaluate(() => document.documentElement.dir), dir);
+    assert.equal(await page.locator("svg.dash-chart").first().evaluate((n) => getComputedStyle(n).direction), "ltr");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no horizontal page scroll at 390 px");
+  });
+}

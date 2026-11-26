@@ -35,7 +35,8 @@ async function signIn(page, email, password) {
 
 async function run(name, contextOptions, body, allowConsole) {
   const browser = await chromium.launch();
-  const context = await browser.newContext(contextOptions);
+  // the product tabs are translated now (hs.tab.*): these assertions are Turkish, so run in tr-TR like admin-login does (J20)
+  const context = await browser.newContext({ locale: "tr-TR", ...contextOptions });
   const page = await context.newPage();
   const errors = watchErrors(page, allowConsole);
   try {
@@ -59,7 +60,8 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   await page.getByTestId("nav-search").click();
   await page.waitForLoadState("networkidle");
 
-  const tabs = ["Oteller", "Paketler", "Transfer", "Turlar", "Uçuşlar"];
+  // owner decision 26 Nov: Hotels | Flights | Packages | Transfer | Tours
+  const tabs = ["Oteller", "Uçuşlar", "Paketler", "Transfer", "Turlar"];
   for (const t of tabs) {
     await page.getByRole("tab", { name: t }).waitFor({ state: "visible" });
   }

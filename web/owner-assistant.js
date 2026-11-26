@@ -59,11 +59,21 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
       const currentContext = typeof context === 'function' ? context() : context;
       if (currentContext) body.context = currentContext;
       const data = await api('/api/ai/assistant/ask', { method: 'POST', body });
+      // base: each status has its own translated text; the model's answer is rendered as safe markdown (#830) and labelled beside it
+      let text = data.answer;
+      if (!text) {
+        if (data.status === 'disabled') text = t('ai.assistant.disabled');
+        else if (data.error === 'AI_NOT_CONFIGURED') text = t('ai.assistant.notConfigured');
+        else if (typeof data.error === 'string' && data.error.startsWith('AI_PROVIDER_')) text = t('ai.assistant.providerError');
+        else text = t(data.status === 'failed' ? 'ai.assistant.failed' : 'ai.assistant.noResponse');
+      }
       const answer = el('div', 'ai-chat-answer');
-      if (data.answer) answer.append(el('p', 'ai-answer-label', t('ai.answer.label')));
-      answer.append(renderMarkdown(data.answer || t(data.status === 'disabled' ? 'ai.assistant.disabled' :
-        data.status === 'failed' ? 'ai.assistant.notConfigured' : 'ai.assistant.noResponse')));
-      reply.querySelector('.ai-chat-sending').replaceWith(answer);
+      answer.append(renderMarkdown(text));
+      if (data.answer) {
+        const holder = el('div', 'ai-answer');
+        holder.append(el('p', 'ai-answer-label', t('ai.answer.label')), answer);
+        reply.querySelector('.ai-chat-sending').replaceWith(holder);
+      } else reply.querySelector('.ai-chat-sending').replaceWith(answer);
     } catch (error) {
       const failed = el('div', 'ai-chat-error');
       failed.setAttribute('role', 'alert');
