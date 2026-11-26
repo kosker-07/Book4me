@@ -14,6 +14,7 @@ on:
       - "infra/**"
       - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
+      - "infra/scripts/assert-no-skips.mjs"
   schedule:
     - cron: '0 23 * * *' # nightly full sweep + perf, 02:00 TRT, on the owner's self-hosted runner (18 Nov)
   workflow_dispatch: # manual full sweep (CI-3)
@@ -34,6 +35,7 @@ on:
       - "infra/**"
       - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
+      - "infra/scripts/assert-no-skips.mjs"
 
 # CI-16 (issue #639): the group carries the event, so a push on the base ref can never cancel a running
 # schedule/dispatch sweep (run 45342530452 lost ~25 shards that way). Sweeps also do not cancel each other:
@@ -215,7 +217,11 @@ jobs:
           kill "$SERVER_PID" 2>/dev/null || true
           wait "$SERVER_PID" 2>/dev/null || true
           SERVER_PID=""
-      - run: npm run test:server
+      - name: Run server tests with zero skips or todos
+        shell: bash
+        env:
+          NODE_OPTIONS: --test-reporter=tap
+        run: npm run test:server | node infra/scripts/assert-no-skips.mjs
       - name: Basic performance smoke test (search p95 must stay under 500 ms)
         run: |
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
