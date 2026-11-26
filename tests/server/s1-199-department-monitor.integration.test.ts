@@ -161,8 +161,10 @@ test("S1-199f commercial monitor: open DMC onboardings are operator-only, contra
     `INSERT INTO dmc_onboarding(agency_id, admin_email, subdomain, contract_signed_bed4book, contract_signed_dmc,
        documents_approved, admin_approved, panel_open) VALUES ($1,$2,$3,$4,$4,4,$4,$4)`,
     [agency, `${sub}@test.local`, sub, open]);
-  await insertDmc(w.a, "alpha-closed", false);
-  await insertDmc(w.b, "bravo-open", true);
+  const c = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'Charlie DMC','master',NULL)", [c]);
+  await insertDmc(c, "charlie-closed", false);
+  await insertDmc(w.a, "alpha-open", true);
   const contract = (hotelId: string, code: string, to: string) => pool.query(
     `INSERT INTO hotel_contracts(hotel_id, code, name, currency, valid_to, seller_legal_name, status)
      VALUES ($1,$2,$2,'EUR',$3,'Seller','active')`, [hotelId, code, to]);

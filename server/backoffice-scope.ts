@@ -17,9 +17,9 @@ export const BOOKING_LIST_STATUSES = ["pending", "approved", "rejected", "cancel
 /** S1-114 drill-down filters; validated before any query, like the report filters. */
 export function bookingListFilters(q: Record<string, unknown>) {
   const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
-  const f = { status: str(q.status), from: str(q.from), to: str(q.to), created: str(q.created) };
+  const f = { status: str(q.status), from: str(q.from), to: str(q.to), created: str(q.created), checkOut: str(q.check_out) };
   if ((f.from && !isCalendarDate(f.from)) || (f.to && !isCalendarDate(f.to)) || (f.from && f.to && f.to < f.from)
-      || (f.created && !isCalendarDate(f.created))
+      || (f.created && !isCalendarDate(f.created)) || (f.checkOut && !isCalendarDate(f.checkOut))
       || (f.status && !BOOKING_LIST_STATUSES.includes(f.status))) throw httpError(400, "INVALID_FILTER");
   return f;
 }
