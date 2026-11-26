@@ -1,5 +1,5 @@
 export default {
-  id: "M251",
+  id: "M253",
   what: "all_dmc alt acentelere sızar: alt acente tüm DMC duyurusunu görür",
   expect: ["S1 ANN h — an all-DMC post never reaches a sub-agency"],
   tests: ["tests/server/announcements.integration.test.ts"],
