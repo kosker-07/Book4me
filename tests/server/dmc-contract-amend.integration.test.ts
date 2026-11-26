@@ -39,7 +39,7 @@ after(async () => { if (skip) return; await new Promise<void>(r => server.close(
 
 beforeEach(async () => {
   if (skip) return;
-  await db.query("TRUNCATE dmc_onboarding, dmc_contracts, dmc_signatures, transfer_contracts, audit_logs, agencies, users CASCADE");
+  await db.query("TRUNCATE dmc_onboarding, dmc_contracts, dmc_signatures, audit_logs, agencies, users CASCADE");
   dmcId = randomUUID();
   adminUserId = randomUUID();
   const otherOperatorId = randomUUID();
