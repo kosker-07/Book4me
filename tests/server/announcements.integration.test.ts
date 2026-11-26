@@ -66,7 +66,7 @@ async function seed(): Promise<World> {
   w.sub.a2 = await agency("Sub Antalya Two", "sub", w.dmc.a);
   w.sub.b1 = await agency("Sub Izmir One", "sub", w.dmc.b);
   await user("admin", "system_admin", null);
-  await user("office", "back_office", w.dmc.a);
+  await user("office", "back_office", null);
   await user("masterA", "master_agency", w.dmc.a);
   await user("masterB", "master_agency", w.dmc.b);
   await user("subA1", "sub_agency", w.sub.a1);
