@@ -43,7 +43,7 @@ try {
     const r = await fetch("/api/admin/users", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Requested-With": "bed4book" },
-      body: JSON.stringify({ email, password, role: "back_office" }),
+      body: JSON.stringify({ email, password, role: "back_office", departments: ["management"] }),
     });
     return { status: r.status, body: await r.json() };
   }, [backOfficeEmail, backOfficePassword]);
