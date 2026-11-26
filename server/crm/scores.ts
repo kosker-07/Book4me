@@ -6,8 +6,6 @@
 // supplier score is 403, another DMC's score is 404, so the existence of another tenant's data is not leaked.
 // Scale is 1-5 per issue #381; docs/analysis/CRM5_surveys.md still says 0-10 NPS.
 import { Router } from "express";
-import type { PoolClient } from "pg";
-
 import { pool, withTransaction } from "../db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles } from "../http";
 import { h } from "../admin-routes";
@@ -257,7 +255,7 @@ scoresRouter.post("/api/crm/score-alerts/:id/ack", ...scoresAccess, h(async (req
       if (!current) throw httpError(404, "ALERT_NOT_FOUND");
       throw httpError(409, "ALERT_NOT_OPEN");
     }
-    await audit(client as PoolClient, req.auth!.sub, null, "crm.score_alert_acknowledged", "crm_score_alert", id,
+    await audit(client, req.auth!.sub, null, "crm.score_alert_acknowledged", "crm_score_alert", id,
       { before: { state: "open" }, after: { state: "ack" } });
     return row;
   });
@@ -290,7 +288,7 @@ scoresRouter.put("/api/crm/score-settings", authenticate, roles("system_admin"),
   await withTransaction(async client => {
     await client.query("UPDATE crm_score_settings SET thresholds = $1::jsonb, updated_at = now() WHERE id = 1",
       [JSON.stringify(next)]);
-    await audit(client as PoolClient, req.auth!.sub, null, "crm.score_settings_updated", "crm_score_settings", "1",
+    await audit(client, req.auth!.sub, null, "crm.score_settings_updated", "crm_score_settings", "1",
       { before: current, after: next });
   });
   res.json(next);

@@ -41,7 +41,16 @@ before(async () => {
   server = app.listen(0);
   base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
 });
-after(async () => { if (!skip && server) { server.close(); await pool.end(); } });
+// The seeded row is shared with the scoring core, so a run leaves the default thresholds behind: crm-surveys
+// reads them, and a leaked 1/365/100 made its window and minResponses assertions red.
+after(async () => {
+  if (!skip && server) {
+    await pool.query("UPDATE crm_score_settings SET thresholds = $1::jsonb, updated_at = now() WHERE id = 1",
+      [JSON.stringify(DEFAULT_THRESHOLDS)]);
+    server.close();
+    await pool.end();
+  }
+});
 beforeEach(async () => {
   if (skip) return;
   await pool.query("TRUNCATE crm_score_alerts, audit_logs, agencies, users CASCADE");
