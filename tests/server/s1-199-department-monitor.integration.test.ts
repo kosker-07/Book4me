@@ -56,7 +56,7 @@ async function world() {
     const buyer = owner === a ? subA : subB;
     assert.equal((await request("POST", "/api/admin/publications", t.admin!, { ratePlanId: plan, agencyId: buyer, markupType: "percent", markupValue: 10 })).status, 201);
   }
-  return { a, b, subA, subB, t };
+  return { a, b, subA, subB, hA, hB, t };
 }
 async function book(token: string) {
   const s = await request("POST", "/api/agency/searches", token, { checkIn, checkOut, rooms: 1, adults: 2, children: 0, childAges: [],
@@ -124,8 +124,73 @@ test("S1-199b a DMC sees only its own department monitor counts, never another D
 
 test("S1-199c sub-agencies are forbidden on every department monitor", { skip }, async () => {
   const w = await world();
-  for (const department of ["reservations", "finance"])
+  for (const department of ["reservations", "finance", "operations", "commercial"])
     assert.equal((await monitor(w.t.subA, department)).status, 403, department);
+});
+
+test("S1-199e operations monitor: arrivals and departures today equal the lists they open", { skip }, async () => {
+  const w = await world();
+  const arrive = await book(w.t.subA!), leave = await book(w.t.subB!);
+  assert.equal((await approve(w, arrive.id)).status, 200);
+  assert.equal((await approve(w, leave.id)).status, 200);
+  await pool.query("UPDATE bookings SET check_in = $1::date, check_out = $2::date WHERE id = $3", [today(), day(3), arrive.id]);
+  await pool.query("UPDATE bookings SET check_in = $1::date, check_out = $2::date WHERE id = $3", [day(-3), today(), leave.id]);
+
+  const opA = await monitor(w.t.masterA, "operations"), opB = await monitor(w.t.masterB, "operations");
+  assert.equal(opA.status, 200, JSON.stringify(opA.body)); assert.equal(opB.status, 200);
+  assert.deepEqual(opA.body.items.map((i: any) => i.key), ["arrivals_today", "departures_today"]);
+  assert.equal(opA.body.items.find((i: any) => i.key === "arrivals_today").count, 1, "Alpha's arrival today");
+  assert.equal(opA.body.items.find((i: any) => i.key === "departures_today").count, 0, "Alpha has no departure today");
+  assert.equal(opB.body.items.find((i: any) => i.key === "arrivals_today").count, 0);
+  assert.equal(opB.body.items.find((i: any) => i.key === "departures_today").count, 1, "Bravo's departure today");
+
+  for (const token of [w.t.admin, w.t.masterA, w.t.masterB])
+    for (const item of (await monitor(token, "operations")).body.items) {
+      const list = await request("GET", item.list, token);
+      assert.equal(list.status, 200, `${item.key} list ${item.list}: ${JSON.stringify(list.body)}`);
+      assert.equal(list.body.items.length, item.count, `${item.key} count != list length`);
+      assert.ok(list.body.items.every((r: any) => r.status === "approved"), `${item.key} list must be approved only`);
+    }
+  assert.equal((await request("GET", "/api/backoffice/bookings?check_out=nope", w.t.admin!)).status, 400, "check_out is validated");
+  assert.equal((await request("GET", "/api/backoffice/bookings?check_out=2026-13-01", w.t.admin!)).status, 400);
+});
+
+test("S1-199f commercial monitor: open DMC onboardings are operator-only, contracts stay in the caller's hotels", { skip }, async () => {
+  const w = await world();
+  const insertDmc = (agency: string, sub: string, open: boolean) => pool.query(
+    `INSERT INTO dmc_onboarding(agency_id, admin_email, subdomain, contract_signed_bed4book, contract_signed_dmc,
+       documents_approved, admin_approved, panel_open) VALUES ($1,$2,$3,$4,$4,4,$4,$4)`,
+    [agency, `${sub}@test.local`, sub, open]);
+  const c = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'Charlie DMC','master',NULL)", [c]);
+  await insertDmc(c, "charlie-closed", false);
+  await insertDmc(w.a, "alpha-open", true);
+  const contract = (hotelId: string, code: string, to: string) => pool.query(
+    `INSERT INTO hotel_contracts(hotel_id, code, name, currency, valid_to, seller_legal_name, status)
+     VALUES ($1,$2,$2,'EUR',$3,'Seller','active')`, [hotelId, code, to]);
+  await contract(w.hA, "EXP-A10", day(10));
+  await contract(w.hA, "FAR-A60", day(60));
+  await contract(w.hB, "EXP-B7", day(7));
+
+  const admin = await monitor(w.t.admin, "commercial"), a = await monitor(w.t.masterA, "commercial"), b = await monitor(w.t.masterB, "commercial");
+  for (const [label, res] of [["admin", admin], ["A", a], ["B", b]] as const)
+    assert.equal(res.status, 200, `${label}: ${JSON.stringify(res.body)}`);
+
+  assert.equal(admin.body.items.find((i: any) => i.key === "dmc_onboarding_open").count, 1, "one closed onboarding");
+  assert.equal(admin.body.items.find((i: any) => i.key === "contracts_expiring_30d").count, 2, "both hotels' expiring contracts");
+  for (const [label, res] of [["A", a], ["B", b]] as const)
+    assert.equal(res.body.items.find((i: any) => i.key === "dmc_onboarding_open"), undefined, `${label} never sees the operator onboarding tile`);
+  assert.equal(a.body.items.find((i: any) => i.key === "contracts_expiring_30d").count, 1, "only Alpha's own expiring contract");
+  assert.equal(b.body.items.find((i: any) => i.key === "contracts_expiring_30d").count, 1, "only Bravo's own expiring contract");
+
+  for (const [label, token] of [["admin", w.t.admin], ["A", w.t.masterA], ["B", w.t.masterB]] as const)
+    for (const item of (await monitor(token, "commercial")).body.items) {
+      const list = await request("GET", item.list, token);
+      assert.equal(list.status, 200, `${label} ${item.key} list ${item.list}: ${JSON.stringify(list.body)}`);
+      assert.equal(list.body.items.length, item.count, `${label} ${item.key} count != list length`);
+    }
+  assert.equal((await request("GET", "/api/backoffice/departments/commercial/dmcs?open=0", w.t.masterA!)).status, 403, "onboarding list is operator-only");
+  assert.equal((await request("GET", "/api/backoffice/departments/commercial/contracts?expiring=abc", w.t.admin!)).status, 400);
 });
 
 test("S1-199d an unknown department answers 404", { skip }, async () => {

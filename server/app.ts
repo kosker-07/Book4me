@@ -1140,7 +1140,8 @@ app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, re
           AND ($${base + 2}::date IS NULL OR b.check_in <= $${base + 2}::date)
           AND ($${base + 3}::date IS NULL OR b.created_at >= $${base + 3}::date)
           AND ($${base + 3}::date IS NULL OR b.created_at < $${base + 3}::date + 1)
-        ORDER BY b.created_at DESC LIMIT 500`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to, f.created]);
+          AND ($${base + 4}::date IS NULL OR b.check_out = $${base + 4}::date)
+        ORDER BY b.created_at DESC LIMIT 500`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to, f.created, f.checkOut]);
     res.json({ items: result.rows });
   } catch (error) { next(error); }
 });
