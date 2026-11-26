@@ -65,7 +65,7 @@
 **Test kimlikleri:** `S2-A3-T01` çapraz tenant erişim reddi; `S2-A3-T02` approval olmadan yazma engeli; `S2-A3-T03` redaksiyon ve gizli kimlik testi; `S2-A3-T04` onay reddi/audit; `S2-A3-T05` AI arızasında booking pozitif kontrol; `S2-A3-M01` approval gate kaldırma mutasyonu **YAKALANDI**.
 
 ## A3a — Operatör ATLAS'ı: bulup getirme ve kendi inisiyatifiyle işlem (owner kararı, 26 Kasım 2026; V1)
-Bu bölüm **yalnız operatörün ATLAS'ı** için A3'teki "bütün yazma aksiyonları onaya tabidir" kuralının yerine geçer. DMC agent'larının özerklik ayarları A5–A9 ile V1 sonrasında gelir.
+Bu bölüm **yalnız operatörün ATLAS'ı** için A3'teki "bütün yazma aksiyonları onaya tabidir" kuralının yerine geçer. DMC agent'larının özerklik ayarları A5–A9 ile V1 sonrasında gelir. **Genel kural (owner, 26 Kasım 2026):** Aynı ilke **her agent için** geçerlidir, ancak her agent **yalnız kendi kullanıcısının / kiracısının kapsamında** çalışır: yakaladığı işi kendisi yapar; kredi, para hareketi, defter / finans ve zarar her zaman o kapsamın yetkili insanına (operatörde owner, DMC'de DMC yöneticisi) sorulur. Bir agent kendi kapsamında yapamayacağı bir yetenek görürse geliştirme talebi açar (S1.20 akışı); kod yazmaz.
 
 **1. Bulup getirme:** Kullanıcı ATLAS'tan sistemdeki herhangi bir bilgiyi istediğinde (rezervasyon, otel, kontrat, fiyat, kontenjan, acente, cari / defter, kredi, CRM, vaka, audit, sorgu kayıtları, raporlar) ATLAS arar ve sonucu düz metin, liste veya istenirse PDF / Excel dosya (S1-118/119) olarak verir. Tek sınır sorunun sahibinin yetkisi ve kapsamıdır (owner için sınır yoktur); yabancı kiracı verisi asla gelmez. Bulamazsa bulamadığını söyler, veri uydurmaz.
 
