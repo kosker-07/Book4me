@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
 process.env.SESSION_SECRET ||= "tenant-sweep-test-secret-at-least-32";
-let pool: any, server: Server, base: string, tokenA: string, tokenB: string, foreignId: string, siblingId: string;
+let pool: any, server: Server, base: string, tokenA: string, tokenB: string, foreignId: string, siblingId: string, foreignUserId: string;
 async function call(method: string, path: string, token: string, body?: unknown) {
   const res = await fetch(base + path, {
     method, headers: { authorization: "Bearer " + token, "content-type": "application/json" },
@@ -40,7 +40,8 @@ beforeEach(async () => {
     [siblingId, "Sibling Sub", "sub", a]
   ]) await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,$2,$3,$4)", [id,name,type,parent]);
   const ua = randomUUID(), ub = randomUUID();
-  for (const [id, email, agency] of [[ua,"a@j16.local",a],[ub,"b@j16.local",b]])
+  foreignUserId = randomUUID();
+  for (const [id, email, agency] of [[ua,"a@j16.local",a],[ub,"b@j16.local",b],[foreignUserId,"b-user@j16.local",b]])
     await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'master_agency',$4)",
       [id,email,hashPassword("test-password-123"),agency]);
   tokenA = issueSession({sub:ua,role:"master_agency",agencyId:a,ver:0},process.env.SESSION_SECRET!);
@@ -60,6 +61,19 @@ for (const item of cases) test("J16 tenant foreign/missing identical: " + item.m
   assert.deepEqual(foreign.body,{error:"NOT_FOUND"});
   const owner = await call(item.method,item.route.replace(":id",foreignId),tokenB,item.body);
   assert.notEqual(owner.status,404,"owner must be able to access its own resource");
+});
+
+// S1-123: the DMC password reset accepts exactly the ids the DMC user list returns,
+// so a user of another DMC must be indistinguishable from an unknown id.
+test("J16 tenant foreign/missing identical: POST /api/dmc/users/:id/reset-password", {skip}, async () => {
+  const missing = randomUUID();
+  const foreign = await call("POST","/api/dmc/users/"+foreignUserId+"/reset-password",tokenA,{});
+  const absent = await call("POST","/api/dmc/users/"+missing+"/reset-password",tokenA,{});
+  assert.equal(foreign.status,404,JSON.stringify({foreign}));
+  assert.deepEqual(foreign,absent,"foreign/missing leak on /api/dmc/users/:id/reset-password");
+  assert.deepEqual(foreign.body,{error:"NOT_FOUND"});
+  const owner = await call("POST","/api/dmc/users/"+foreignUserId+"/reset-password",tokenB,{});
+  assert.equal(owner.status,200,"owner must be able to reset its own user");
 });
 
 // The operator documents read is platform-wide (system_admin), so a tenant comparison means
