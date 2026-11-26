@@ -445,16 +445,29 @@ body.department-session .b4b-nav-link{display:none}
   inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) auto;
   z-index: 40;
   box-sizing: border-box;
-  width: min(360px, calc(100% - 24px));
-  height: min(480px, calc(100dvh - 24px));
-  padding: 12px;
+  /* owner 26 Nov: readable answers. At least 480 px wide x 70 % of the screen; expanded 720 x 85 %; a full-screen sheet on a phone */
+  width: min(480px, calc(100% - 24px));
+  height: min(70dvh, calc(100dvh - 24px));
+  padding: 16px;
   border: 1px solid var(--glass-border);
   border-radius: 16px;
   box-shadow: var(--glass-shadow);
 }
 .ai-chat-drawer.ai-chat-floating.expanded {
-  width: min(640px, calc(100% - 24px));
-  height: min(680px, calc(100dvh - 24px));
+  width: min(720px, calc(100% - 24px));
+  height: min(85dvh, calc(100dvh - 24px));
+}
+@media (max-width: 600px) {
+  .ai-chat-drawer.ai-chat-floating,
+  .ai-chat-drawer.ai-chat-floating.expanded {
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    border-width: 0;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .ai-chat-drawer.ai-chat-floating .ai-chat-expand { display: none; } /* a sheet is already full size */
 }
 .ai-chat-floating .ai-chat-expand { display: inline-block; }
 .ai-chat-floating header { flex-wrap: wrap; }
@@ -1107,7 +1120,9 @@ body.app-stage{--glass-blur:20px}
 .ai-chat-floating > form.card.ai-chat > .ai-composer{flex:none}
 .ai-chat-floating > form.card.ai-chat{flex:1 1 auto;min-height:0;max-height:none}
 .ai-chat-floating > form.card.ai-chat > .ai-thread{container-type:size}
-.ai-chat-floating .ai-thread .ai-chat-answer{flex:none;min-height:0;max-height:max(7rem,calc(100cqh - 3.5rem));overflow-y:auto;white-space:pre-wrap}
+/* one scroll only: the thread. The answer grows with its text (no inner scroll); a comfortable measure and spacing */
+.ai-chat-floating .ai-thread .ai-chat-answer{flex:none;min-height:0;max-height:none;overflow:visible;white-space:pre-wrap;max-width:68ch;font-size:1rem;line-height:1.6}
+.ai-chat-floating .ai-thread .ai-chat-answer :is(p,ul,ol,table){margin-block:0 var(--space-3,12px)}
 .ai-chat-floating .ai-thread .ai-chat-answer :is(p,h3,h4,ul,ol){white-space:normal}
 /* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
 .sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
