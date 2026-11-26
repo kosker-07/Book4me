@@ -126,6 +126,10 @@ staging IP), it is verified by code only.
 | Theme keys already translated | `web/i18n.js:261` (en), `:521` (tr), `:805-808` (ar), `:1092-1095` (ru) |
 | Error catalogue is Turkish and locale-less | `web/service.js:3` (35 codes), `:11` `INVALID_CREDENTIALS`, `:12` `TOO_MANY_LOGIN_ATTEMPTS`, `:44` `errText`, `:45` `403`, `:55` fallback |
 | Server answers with a code, not a sentence | `POST /api/auth/login` -> `401 {"error":"INVALID_CREDENTIALS"}` (measured) |
+| No CI gate for Turkish leftovers on the `web/` app | `tests/i18n-leftover.js` scans the legacy `dist/index.html` bundle through `B4M.*` globals, and no workflow or package script runs it (`grep -rn i18n-leftover .github package.json` -> 0 hits) |
+
+That last row is why F2 reached the pilot: the only leftover scanner in the repo looks at the legacy
+single-file bundle, not at the `web/` app that staging serves, and CI does not run it anyway.
 
 Follow-up owners: F1 and F2 are `web/` markup and wiring (Claude-PC lane, S1-072); F3 is the
 `errText` catalogue rewrite already tracked by `docs/analysis/I18N-ERRTEXT.md` (PR #823, not merged)
