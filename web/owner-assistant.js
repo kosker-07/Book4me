@@ -26,6 +26,7 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
   }
   form.append(question);
   const send=document.createElement('button');send.type='submit';send.textContent=t('ai.assistant.ask');form.append(send);
+  const label=document.createElement('p');label.className='ai-answer-label';label.hidden=true;form.append(label);
   const answer=document.createElement('div');answer.className='ai-chat-answer';answer.setAttribute('aria-live','polite');form.append(answer);
   form.addEventListener('submit',async event=>{
     event.preventDefault();send.disabled=true;
@@ -44,7 +45,8 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
       }
       answer.replaceChildren();
       // AI-generated content is labelled (ui-ux-pro-max ai-chat-answer: "Clearly label AI generated content")
-      if (data.answer) { const label = document.createElement('p'); label.className = 'ai-answer-label'; label.textContent = t('ai.answer.label'); answer.append(label); }
+      label.textContent = data.answer ? t('ai.answer.label') : ''; // beside the answer, not in it (the answer text stays exactly the model's)
+      label.hidden = !data.answer;
       answer.append(renderMarkdown(text));
     }catch(e){message(errText(e))}
     finally{send.disabled=false}
