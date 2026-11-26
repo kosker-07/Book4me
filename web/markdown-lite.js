@@ -67,7 +67,7 @@ export function renderMarkdown(source) {
     let first = true;
     while (i < lines.length && lines[i].trim() && !/^(#{1,6})\s+/.test(lines[i]) && !bullet.test(lines[i]) && !numbered.test(lines[i])
       && !(isRow(lines[i]) && i + 1 < lines.length && isSeparator(lines[i + 1]))) {
-      if (!first) paragraph.append(make("br"));
+      if (!first) paragraph.append(make("br"), document.createTextNode("\n")); // the line break stays in the text too (copy / paste, line counts)
       inline(paragraph, lines[i].trim());
       first = false;
       i++;
