@@ -23,6 +23,7 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
+import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
@@ -480,21 +481,22 @@ function renderAgentTriggers() {
     departmentDrawer?.close();
     return;
   }
-  departmentTrigger.setAttribute("aria-label", "4" + agent.name);
+  departmentTrigger.setAttribute("aria-label", agent.name);
   departmentTrigger.innerHTML = agentIcon(agent, undefined, "department-agent-frame");
 }
 
 async function refreshAgentCapabilities() {
   const check = ++capabilityCheck;
   const user = session.user;
-  const data = await api("/api/ai/agents").catch(() => null);
+  // /api/ai/agents is operator-only (DMC and sub-agency would just get a 404 on every page)
+  const data = isOperator() ? await api("/api/ai/agents").catch(() => null) : null;
   if (check !== capabilityCheck || session.user !== user) return;
   enabledAgents = new Set(data?.configured === true
     ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)
     : []);
   renderAgentTriggers();
   atlasBadge.hidden = true;
-  atlasTrigger.setAttribute("aria-label", "4ATLAS");
+  atlasTrigger.setAttribute("aria-label", "ATLAS");
   if (user?.role !== "system_admin" || !enabledAgents.has(atlas.id)) return;
   const approvals = await api("/api/ai/approvals?state=pending").catch(() => null);
   if (check !== capabilityCheck || session.user !== user) return;
@@ -503,7 +505,7 @@ async function refreshAgentCapabilities() {
   atlasBadge.textContent = pending.length > 99 ? "99+" : String(pending.length);
   const critical = pending.some(item => item.risk === "high");
   atlasBadge.classList.toggle("critical", critical);
-  if (pending.length) atlasTrigger.setAttribute("aria-label", `4ATLAS · ${t("ai.pending")} · ${pending.length}`);
+  if (pending.length) atlasTrigger.setAttribute("aria-label", `ATLAS · ${t("ai.pending")} · ${pending.length}`);
 }
 
 function assistantContext() {
@@ -600,7 +602,7 @@ function setAuth(ok) {
     capabilityCheck++;
     enabledAgents.clear();
     atlasBadge.hidden = true;
-    atlasTrigger.setAttribute("aria-label", "4ATLAS");
+    atlasTrigger.setAttribute("aria-label", "ATLAS");
     renderAgentTriggers();
   }
 }
@@ -1078,90 +1080,21 @@ function bookingFilters(source) {
 const withFilters = (path, filters) => filters?.size ? path + "?" + filters : path;
 
 async function dashboard() {
-  const from = input("from", "date");
-  const to = input("to", "date");
-  const period = el("div", { cls: "fields" }, [
-    labelled(t("dashboard.checkInFrom"), from),
-    labelled(t("dashboard.checkInTo"), to),
-  ]);
-  const periodFilters = () => {
-    const filters = new URLSearchParams();
-    if (from.value) filters.set("from", from.value);
-    if (to.value) filters.set("to", to.value);
-    return filters;
-  };
-  const exportCsv = btn(t("dashboard.csv"), async () => {
-    if (!validPeriod()) return;
-    try {
-      await download(withFilters("/api/reports/sales.csv", periodFilters()), "bed4book-sales.csv");
-    } catch (err) {
-      message(errText(err));
-    }
-  }, false, "dashboard-csv");
-  const validPeriod = () => {
-    const valid = !from.value || !to.value || from.value <= to.value;
-    to.setCustomValidity(valid ? "" : t("dashboard.invalidPeriod"));
-    return to.reportValidity();
-  };
-  const grid = el("div", { cls: "grid" });
-  const statuses = new Set();
-  let revision = 0;
-
-  async function refresh() {
-    const current = ++revision;
-    grid.replaceChildren();
-    if (!validPeriod()) return;
-    const filters = periodFilters();
-    try {
-      const data = await api(withFilters(bookingBase(), filters));
-      if (!grid.isConnected || current !== revision) return;
-      const rows = Array.isArray(data.items) ? data.items : [];
-      for (const row of rows) statuses.add(row.status);
-      const makeTile = (status, label, count) => {
-        const scoped = new URLSearchParams(filters);
-        if (status) scoped.set("status", status);
-        const delta = node("span", "", "dash-delta small");
-        const tile = el("button", {
-          cls: "card dash-tile", type: "button", testid: "dash-metric-" + (status || "all"),
-          onClick: () => go("bookings", "pushState", null, scoped),
-        }, [node("span", label, "eyebrow"), node("span", count, "metric"), delta]);
-        if (filters.has("from") && filters.has("to")) {
-          const comparison = new URLSearchParams(scoped);
-          comparison.set("compare", "1");
-          api(withFilters("/api/reports/sales", comparison)).then((report) => {
-            const change = report.delta?.bookings;
-            if (Number.isFinite(change)) {
-              delta.textContent = t("dashboard.previousPeriod") + ": " + (change > 0 ? "+" : "") + change;
-              delta.classList.toggle("danger", change < 0);
-            }
-          }).catch((err) => {
-            if (tile.isConnected && current === revision) message(errText(err));
-          });
-        }
-        return tile;
-      };
-      grid.replaceChildren(
-        makeTile(null, t("dashboard.listed"), rows.length),
-        ...Array.from(statuses, (status) =>
-          makeTile(status, t("booking.status." + status), rows.filter((row) => row.status === status).length)),
-      );
-    } catch (err) {
-      if (grid.isConnected && current === revision) {
-        grid.replaceChildren();
-        message(errText(err));
-      }
-    }
-  }
-
-  from.addEventListener("change", refresh);
-  to.addEventListener("change", refresh);
-  view().append(card(t("dashboard.title"), wrap(
-    period,
-    el("div", { cls: "actions" }, [exportCsv]),
-    grid,
-    node("p", t("dashboard.listLimit"), "muted small"),
-  )));
-  await refresh();
+  // a shortcut exists only for what the menu offers this user (same rule openLocation applies), so a switched-off DMC module has none
+  const { groups } = navigation();
+  const offered = new Set(groups.flatMap(([id, , routes, soon]) => soon ? [] : routes ?? [id]));
+  await renderDashboard({
+    view, api, go, download, errText, message,
+    can: (route) => offered.has(route),
+    openAtlas: () => openAtlas(),
+    atlasAvailable: () => !atlasTrigger.hidden,
+    watchAtlas: (callback) => {
+      const observer = new MutationObserver(callback);
+      observer.observe(atlasTrigger, { attributes: true, attributeFilter: ["hidden"] });
+      return () => observer.disconnect();
+    },
+    role: session.user?.role,
+  });
 }
 function columnPicker(list, table, columns) {
   const user = session.user;
@@ -3595,6 +3528,75 @@ async function currencies() {
     ),
   );
 }
+// Every table.list gets a real thead and per-cell data-labels, so the stacked layout (<=640px, `table.list.stacked`)
+// keeps its column names on every list screen (bookings, finance, agencies, ...), not only on some of them.
+function labelStackedTables() {
+  for (const table of document.querySelectorAll("#view table.list")) {
+    let head = table.tHead?.rows[0] ?? [...table.rows].find((row) => row.querySelector("th") && !row.querySelector("td"));
+    if (!head) continue;
+    if (!table.tHead) table.createTHead().append(head);
+    const names = [...head.cells].map((cell) => cell.textContent.trim());
+    for (const row of table.rows) {
+      if (row.parentElement.tagName === "THEAD") continue;
+      [...row.cells].forEach((cell, index) => {
+        const name = names[index] ?? "";
+        if (cell.dataset.label !== name) cell.dataset.label = name;
+        cell.classList.toggle("no-label", !name);
+      });
+    }
+    table.classList.add("stacked");
+  }
+}
+const stackedHost = document.getElementById("view");
+if (stackedHost) new MutationObserver(() => requestAnimationFrame(labelStackedTables)).observe(stackedHost, { childList: true, subtree: true });
+// List pages (#721): real thead/tbody grid, compact row buttons, status chips.
+const hasPermission = (name) => Array.isArray(session.user?.permissions) && session.user.permissions.includes(name);
+const rowBtn = (label, fn, kind = "") =>
+  el("button", { text: label, cls: ("ghost sm " + kind).trim(), type: "button", onClick: fn });
+const statusChip = (active) =>
+  el("span", { cls: "chip " + (active ? "chip-ok" : "chip-off"), text: t(active ? "status.active" : "status.passive") });
+// data-label lets the narrow layout (<=640px) stack each row as label/value pairs.
+function labelRow(tr, keys) {
+  [...tr.children].forEach((td, index) => { td.dataset.label = t(keys[index]); });
+}
+const AGENCY_COLS = ["agencies.col.agency", "agencies.col.type", "agencies.col.dmc", "agencies.col.status", "agencies.col.actions"];
+const USER_COLS = ["agencies.col.email", "agencies.col.role", "agencies.col.agencyOf", "agencies.col.status", "agencies.col.actions"];
+function tableHead(keys) {
+  const tr = el("tr");
+  for (const key of keys) {
+    const th = node("th", t(key));
+    th.scope = "col";
+    if (key === "agencies.col.actions") th.className = "col-actions";
+    tr.append(th);
+  }
+  return el("thead", {}, [tr]);
+}
+// "Sil" is rendered only when the API grants the permission (session.user.permissions). The server side does not exist
+// yet, so today this returns [] for everyone; nothing is faked.
+function deleteAction(permission, name, path) {
+  if (!hasPermission(permission)) return [];
+  return [rowBtn(t("action.delete"), () => {
+    const dialog = el("dialog", { cls: "confirm-dialog" }, [
+      node("p", t("agencies.confirmDelete").replace("{name}", name)),
+      el("div", { cls: "row-actions" }, [
+        rowBtn(t("action.cancel"), () => dialog.close()),
+        rowBtn(t("action.delete"), async () => {
+          try {
+            await api(path, { method: "DELETE" });
+            dialog.close();
+            await go("agencies");
+          } catch (e) {
+            dialog.close();
+            fail(e);
+          }
+        }, "danger"),
+      ]),
+    ]);
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+  }, "danger")];
+}
 async function agencies() {
   if (
     !["system_admin", "back_office", "master_agency"].includes(
@@ -3618,22 +3620,22 @@ async function agencies() {
   const agencyNames = new Map(agencyRows.map((a) => [a.id, a.name]));
   const agencyList = el("div", { cls: "scroll" }),
     agencyTable = el("table", { cls: "list" });
-  const agencyHead = el("tr");
-  for (const x of ["Acente", "Tür", "Bağlı olduğu DMC", "Durum", "İşlem"])
-    agencyHead.append(node("th", x));
-  agencyTable.append(agencyHead);
+  agencyTable.append(tableHead(AGENCY_COLS));
+  const agencyBody = el("tbody");
+  agencyTable.append(agencyBody);
   for (const a of agencyRows) {
     const tr = el("tr");
+    const typeKey = "agencies.type." + a.type;
     for (const x of [
       a.name,
-      a.type,
-      a.type === "sub" ? a.parent_agency_name || "DMC atanmamış" : "—",
-      a.active ? "Aktif" : "Pasif",
+      t(typeKey) === typeKey ? a.type : t(typeKey),
+      a.type === "sub" ? a.parent_agency_name || t("agencies.noDmc") : "—",
     ])
       tr.append(node("td", x));
+    tr.append(el("td", {}, [statusChip(a.active)]));
     tr.append(
-      el("td", {}, [
-        btn("Düzenle", () => {
+      el("td", { cls: "col-actions" }, [el("div", { cls: "row-actions" }, [
+        rowBtn(t("action.edit"), () => {
           clear();
           view().append(
             editor(
@@ -3701,7 +3703,7 @@ async function agencies() {
             ),
           );
         }),
-        btn(a.active ? "Pasifleştir" : "Etkinleştir", async () => {
+        rowBtn(t(a.active ? "action.deactivate" : "action.activate"), async () => {
           try {
             await api("/api/admin/agencies/" + encodeURIComponent(a.id), {
               method: "PATCH",
@@ -3711,10 +3713,12 @@ async function agencies() {
           } catch (e) {
             fail(e);
           }
-        }),
-      ]),
+        }, a.active ? "danger" : ""),
+        ...deleteAction("agencies.delete", a.name, "/api/admin/agencies/" + encodeURIComponent(a.id)),
+      ])]),
     );
-    agencyTable.append(tr);
+    labelRow(tr, AGENCY_COLS);
+    agencyBody.append(tr);
   }
   agencyList.append(agencyTable);
   view().append(
@@ -3726,23 +3730,22 @@ async function agencies() {
     ),
   );
   const userList = el("div", { cls: "scroll" }),
-    userTable = el("table", { cls: "list" }),
-    userHead = el("tr");
-  for (const x of ["E-posta", "Rol", "Acente", "Durum", "İşlem"])
-    userHead.append(node("th", x));
-  userTable.append(userHead);
+    userTable = el("table", { cls: "list" });
+  userTable.append(tableHead(USER_COLS));
+  const userBody = el("tbody");
+  userTable.append(userBody);
   for (const u of userRows) {
     const tr = el("tr");
     for (const x of [
       u.email,
       roleName(u.role),
-      agencyNames.get(u.agency_id) || "Platform",
-      u.active ? "Aktif" : "Pasif",
+      agencyNames.get(u.agency_id) || t("agencies.platform"),
     ])
       tr.append(node("td", x));
+    tr.append(el("td", {}, [statusChip(u.active)]));
     tr.append(
-      el("td", {}, [
-        btn("Düzenle", async () => {
+      el("td", { cls: "col-actions" }, [el("div", { cls: "row-actions" }, [
+        rowBtn(t("action.edit"), async () => {
           clear();
           view().append(
             editor(
@@ -3776,9 +3779,11 @@ async function agencies() {
             }
           }
         }),
-      ]),
+        ...deleteAction("users.delete", u.email, "/api/admin/users/" + encodeURIComponent(u.id)),
+      ])]),
     );
-    userTable.append(tr);
+    labelRow(tr, USER_COLS);
+    userBody.append(tr);
   }
   userList.append(userTable);
   view().append(

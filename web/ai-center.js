@@ -53,13 +53,11 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
     const heading = add(header, 'h2');
     heading.id = id + '-heading';
     heading.className = 'ai-window-title';
-    const mark = document.createElement('img');
-    mark.src = new URL('./assets/ai/agents/' + agent.name.toLowerCase() + '-64.png', import.meta.url).href;
-    mark.alt = '';
-    mark.width = mark.height = 32;
+    // the speaking agent's own icon (plain SVG, same design language for all eight), then its name
+    const mark = document.createElement('span');
     mark.className = 'ai-window-mark';
-    mark.addEventListener('error', () => mark.remove(), { once: true });
-    heading.setAttribute('aria-label', '4' + agent.name);
+    mark.innerHTML = agentIcon(agent, undefined, id + '-mark', { showName: false });
+    heading.setAttribute('aria-label', agent.name);
     heading.prepend(mark);
     heading.append(agent.name);
     const controls = add(header, 'div');
@@ -77,7 +75,7 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
     closeButton.className = 'ghost';
     closeButton.autofocus = true;
     if (note) add(drawer, 'p', t(note));
-    else ownerAssistantWidget({ parent: drawer, api, message, errText, context, prompts, title: prompts && "4" + agent.name });
+    else ownerAssistantWidget({ parent: drawer, api, message, errText, context, prompts, title: prompts && agent.name, agent });
     if (floating) {
       const previousFocus = document.activeElement;
       drawer.show();
@@ -130,15 +128,20 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
       const card = add(grid, 'section');
       card.className = 'card ai-agent-card';
       card.dataset.testid = 'ai-agent-card';
-      const art = add(card, 'div');
+      const head = add(card, 'div');
+      head.className = 'ai-agent-head';
+      const art = add(head, 'div');
       art.className = 'ai-agent-art';
-      art.innerHTML = agentIcon(agent, undefined, undefined, { showName: false });
-      const title = add(art, 'h3', '4' + agent.name);
-      title.className = 'ai-agent-title';
+      art.innerHTML = agentIcon(agent, undefined, undefined, { showName: true }); // the name is written on the icon (owner spec)
+      const identity = add(head, 'div');
+      identity.className = 'ai-agent-identity';
+      const title = add(identity, 'h3', agent.name);
+      title.className = 'ai-agent-title sr-only'; // the icon shows the name; the heading stays for screen readers
       title.dataset.testid = 'ai-agent-name';
       title.dir = 'ltr';
-      const role = add(card, 'p', t('ai.role.' + agent.name));
+      const role = add(identity, 'p', t('ai.role.' + agent.name));
       role.className = 'ai-agent-role';
+      role.title = role.textContent;
       const badge = add(card, 'span');
       badge.className = 'ai-agent-state';
       const reason = add(card, 'p');
@@ -147,22 +150,32 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
       const pending = details
         ? approvals.items.filter(item => item.agent_id === details.id).length
         : 0;
-      const metadata = add(card, 'div');
+      const metadata = add(card, 'dl');
       metadata.className = 'ai-agent-meta';
-      add(metadata, 'p', t('ai.lastActivity') + ' · ' + (activity ? date.format(activity) : '—'));
-      add(metadata, 'p', t('ai.pending') + ' · ' + pending);
+      const metaRow = (label, value, testid) => {
+        const row = add(metadata, 'div');
+        add(row, 'dt', label);
+        const dd = add(row, 'dd', value);
+        if (testid) dd.dataset.testid = testid;
+        return row;
+      };
+      metaRow(t('ai.lastActivity'), activity ? date.format(activity) : '—');
+      metaRow(t('ai.pending'), pending);
       if (canApprove) {
         const usage = details?.tokens_today;
-        add(metadata, 'p', t('ai.tokens') + ' · ' + (usage == null ? '—' : tokens.format(usage))).dataset.testid = 'ai-agent-tokens';
-        add(metadata, 'p', t('ai.cost') + ' · —').dataset.testid = 'ai-agent-cost';
+        metaRow(t('ai.tokens'), usage == null ? '—' : tokens.format(usage), 'ai-agent-tokens');
+        // Cost is operator-only (AIC1) and the line is shown only when the API returns a value.
+        if (details?.cost_today != null) metaRow(t('ai.cost'), details.cost_today, 'ai-agent-cost');
       }
       const open = button(card, '', () => openDrawer(agent, currentState(), open));
       open.className = 'ai-agent-open';
-      open.setAttribute('aria-label', '4' + agent.name);
+      open.setAttribute('aria-label', agent.name);
       open.setAttribute('aria-haspopup', 'dialog');
       open.setAttribute('aria-controls', drawer.id);
       let toggle;
+      let toggleText;
       if (canWrite && details) {
+        // One switch-like control: the track + its label ("On"/"Off") are the state, no second chip and button.
         toggle = button(card, '', async () => {
           toggle.disabled = true;
           try {
@@ -178,21 +191,26 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
             toggle.disabled = false;
           }
         });
-        toggle.className = 'ghost';
+        toggle.className = 'ai-switch';
         toggle.setAttribute('role', 'switch');
-        toggle.setAttribute('aria-label', '4' + agent.name);
+        toggle.setAttribute('aria-label', agent.name);
+        add(toggle, 'span').className = 'ai-switch-track';
+        toggleText = add(toggle, 'span');
+        toggleText.className = 'ai-switch-label';
       }
       function renderState() {
         const state = currentState();
         badge.textContent = t('ai.state.' + state);
         badge.dataset.state = state;
+        badge.hidden = Boolean(toggle);
         reason.hidden = state !== 'off';
         if (state === 'off') {
           reason.textContent = t(!details ? 'ai.agentUnavailable' :
             !data.configured ? 'ai.missingKey' : 'ai.agentDisabled');
         }
         if (toggle) {
-          toggle.textContent = t(enabled ? 'ai.disableAgent' : 'ai.enableAgent');
+          toggleText.textContent = t(enabled ? 'ai.state.on' : 'ai.state.off');
+          toggle.dataset.state = enabled ? 'on' : 'off';
           toggle.setAttribute('aria-checked', String(enabled));
         }
       }
@@ -206,76 +224,175 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
     }
   }
 
+  const dateTime = () => new Intl.DateTimeFormat(getLanguage(), { dateStyle: 'medium', timeStyle: 'short' });
+  const when = value => { const d = value ? new Date(value) : null; return d && !Number.isNaN(+d) ? dateTime().format(d) : '—'; };
+  const agentLabel = id => { const found = agentList.find(a => a.id === id); return found ? found.name : id; };
+  const tr = (prefix, value) => { const key = prefix + value; const text = t(key); return text === key ? value : text; };
+  const field = (parent, label, control) => {
+    const wrap = add(parent, 'label');
+    wrap.className = 'ai-field';
+    add(wrap, 'span', label);
+    wrap.append(control);
+    return control;
+  };
+  const primary = (parent, text, fn) => { const b = button(parent, text, fn); b.className = 'primary'; return b; };
+  const panel = () => { const p = add(body, 'div'); p.className = 'ai-panel'; return p; };
+  function confirmDialog(text, confirmLabel, onConfirm) {
+    const dialog = add(document.body, 'dialog');
+    dialog.className = 'confirm-dialog';
+    add(dialog, 'p', text);
+    const actions = add(dialog, 'div');
+    actions.className = 'row-actions';
+    const cancel = button(actions, t('ai.rule.cancel'), () => dialog.close());
+    cancel.className = 'ghost sm';
+    const ok = button(actions, confirmLabel, async () => { dialog.close(); await onConfirm(); });
+    ok.className = 'ghost sm danger';
+    dialog.addEventListener('close', () => dialog.remove());
+    dialog.showModal();
+  }
+
   async function settings() {
     body.replaceChildren();
     const data=await api('/api/ai/agents');
+    const wrap = panel();
+    const rows = [];
+    const grid = add(wrap, 'div');
+    grid.className = 'ai-settings-grid';
     for(const a of data.items){
-      const section=add(body,'section');section.className='card';
-      add(section,'h3',a.name||a.id);
-      add(section,'p','Today: '+a.tokens_today+' tokens · Last run: '+(a.last_run_status||'—'));
-      const enabled=add(section,'input');enabled.type='checkbox';enabled.checked=a.enabled;enabled.disabled=!canWrite;
-      const model=add(section,'input');model.value=a.model;model.disabled=!canWrite;model.setAttribute('aria-label','Model');
-      const budget=add(section,'input');budget.type='number';budget.min='0';budget.max='5000000';budget.value=a.daily_token_budget;budget.disabled=!canWrite;budget.setAttribute('aria-label','Daily token budget');
-      if(canWrite)button(section,'Save',async()=>{try{await api('/api/ai/agents/'+encodeURIComponent(a.id),{method:'PATCH',body:{enabled:enabled.checked,model:model.value,daily_token_budget:Number(budget.value)}});message('Saved');onAgentChange?.();await agents();}catch(e){error(e)}}).dataset.testid='ai-agent-save';
+      const group=add(grid,'fieldset');group.className='ai-settings-group';
+      add(group,'legend',agentLabel(a.id));
+      add(group,'p',t('ai.set.today')+' · '+(a.tokens_today??'—')+' · '+t('ai.set.lastRun')+' · '+(a.last_run_status?tr('ai.run.',a.last_run_status):t('ai.set.none'))).className='ai-settings-sub';
+      const enabled=add(group,'input');enabled.type='checkbox';enabled.checked=a.enabled;enabled.disabled=!canWrite;
+      const enabledWrap=add(group,'label');enabledWrap.className='ai-field ai-field-check';enabledWrap.append(enabled);add(enabledWrap,'span',t('ai.set.enabled'));
+      const model=field(group,t('ai.set.model'),node('input'));model.value=a.model;model.disabled=!canWrite;
+      const budget=field(group,t('ai.set.budget'),node('input'));budget.type='number';budget.min='0';budget.max='5000000';budget.value=a.daily_token_budget;budget.disabled=!canWrite;
+      rows.push({a,enabled,model,budget});
+    }
+    if(canWrite){
+      const bar=add(wrap,'div');bar.className='ai-settings-bar';
+      const status=add(bar,'span');status.setAttribute('aria-live','polite');
+      const save=primary(bar,t('ai.set.save'),async()=>{
+        save.disabled=true;
+        try{
+          for(const {a,enabled,model,budget} of rows){
+            const body={enabled:enabled.checked,model:model.value,daily_token_budget:Number(budget.value)};
+            if(body.enabled===a.enabled&&body.model===a.model&&body.daily_token_budget===Number(a.daily_token_budget))continue;
+            await api('/api/ai/agents/'+encodeURIComponent(a.id),{method:'PATCH',body});
+          }
+          status.textContent=t('ai.set.saved');
+        }catch(e){error(e)}finally{save.disabled=false}
+      });
+      save.dataset.testid='ai-agent-save';
     }
   }
   async function approvals(){
     body.replaceChildren();
     const data=await pendingApprovals();
-    if(!data.items.length)add(body,'p','No pending approvals');
+    const wrap = panel();
+    if(!data.items.length)add(wrap,'p',t('ai.noApprovals')).className='ai-empty';
     for(const a of data.items){
-      const section=add(body,'section');section.className='card';
-      const heading=add(section,'h3',a.agent_id+' · '+a.risk.toUpperCase());heading.className=a.risk==='high'?'ai-risk-high':'ai-risk-medium';
-      add(section,'p',a.summary);
-      add(section,'p','Amount: '+(a.amount_eur??'—')+' EUR · '+a.created_at);
-      if(canApprove)for(const decision of ['approve','reject']){const b=button(section,decision==='approve'?'Approve':'Reject',async()=>{
-        try{await api('/api/ai/approvals/'+a.id+'/'+decision,{method:'POST',body:{}});await approvals()}catch(e){error(e)}
-      });b.dataset.testid='ai-'+decision}
+      const section=add(wrap,'section');section.className='ai-item';
+      const top=add(section,'div');top.className='ai-item-head';
+      add(top,'strong',agentLabel(a.agent_id));
+      const risk=add(top,'span',tr('ai.risk.',a.risk));risk.className='chip ai-risk-chip '+(a.risk==='high'?'ai-risk-high':a.risk==='medium'?'ai-risk-medium':'ai-risk-low');
+      add(section,'p',a.summary).className='ai-item-text';
+      add(section,'p',t('ai.amount')+' · '+(a.amount_eur==null?'—':a.amount_eur+' EUR')+' · '+when(a.created_at)).className='ai-item-meta';
+      if(canApprove){
+        const actions=add(section,'div');actions.className='row-actions';
+        for(const decision of ['approve','reject']){const b=button(actions,t(decision==='approve'?'ai.approve':'ai.reject'),async()=>{
+          try{await api('/api/ai/approvals/'+a.id+'/'+decision,{method:'POST',body:{}});await approvals()}catch(e){error(e)}
+        });b.className=decision==='approve'?'primary sm':'ghost sm danger';b.dataset.testid='ai-'+decision}
+      }
     }
   }
   async function runs(){
     body.replaceChildren();
     const data=await api('/api/ai/runs?limit=100');
+    const wrap = panel();
+    if(!data.items.length)add(wrap,'p',t('ai.noRuns')).className='ai-empty';
     for(const run of data.items){
-      const section=add(body,'section');section.className='card';
-      button(section,run.agent_id+' · '+run.status+' · '+run.started_at,async()=>{
-        try{const detail=await api('/api/ai/runs/'+run.id);const steps=add(section,'ol');steps.replaceChildren();for(const step of detail.steps)add(steps,'li',step.action+' · '+step.created_at)}catch(e){error(e)}
+      const section=add(wrap,'section');section.className='ai-item';
+      const label=agentLabel(run.agent_id)+' · '+tr('ai.run.',run.status)+' · '+when(run.started_at);
+      const toggle=button(section,label,async()=>{
+        try{
+          const existing=section.querySelector('ol');
+          if(existing){existing.remove();toggle.setAttribute('aria-expanded','false');return}
+          const detail=await api('/api/ai/runs/'+run.id);
+          const steps=add(section,'ol');steps.className='ai-run-steps';
+          for(const step of detail.steps)add(steps,'li',step.action+' · '+step.created_at);
+          toggle.setAttribute('aria-expanded','true');
+        }catch(e){error(e)}
       });
+      toggle.className='ai-run-toggle';toggle.setAttribute('aria-expanded','false');
+      toggle.dataset.status=run.status;
     }
   }
   async function rules(){
     body.replaceChildren();
     const data=await api('/api/ai/notify-rules');
+    const wrap = panel();
+    if(!data.items.length)add(wrap,'p',t('ai.noRules')).className='ai-empty';
     for(const r of data.items){
-      const section=add(body,'section');section.className='card';
-      add(section,'p',r.match_kind+' · '+r.match_value+' → '+r.channel);
+      const section=add(wrap,'section');section.className='ai-item ai-rule';
+      const top=add(section,'div');top.className='ai-item-head';
+      const shown=r.match_kind==='risk'?tr('ai.risk.',r.match_value):r.match_kind==='function'?agentLabel(r.match_value):r.match_value;
+      add(top,'strong',tr('ai.rule.',r.match_kind)+' · '+shown);
+      add(top,'span',tr('ai.channel.',r.channel)).className='chip chip-off';
       if(canWrite){
-        button(section,r.active?'Disable':'Enable',async()=>{try{await api('/api/ai/notify-rules/'+r.id,{method:'PATCH',body:{active:!r.active}});await rules()}catch(e){error(e)}});
-        button(section,'Edit',async()=>{
-          const value=prompt('Match value',r.match_value);
-          if(value===null)return;
-          try{await api('/api/ai/notify-rules/'+r.id,{method:'PATCH',body:{match_value:value}});await rules()}catch(e){error(e)}
-        });
-        button(section,'Delete',async()=>{
-          if(!confirm('Delete this notification rule?'))return;
+        const actions=add(section,'div');actions.className='row-actions';
+        const toggle=button(actions,t(r.active?'ai.rule.disable':'ai.rule.enable'),async()=>{try{await api('/api/ai/notify-rules/'+r.id,{method:'PATCH',body:{active:!r.active}});await rules()}catch(e){error(e)}});toggle.className='ghost sm';
+        const edit=button(actions,t('ai.rule.edit'),()=>{
+          const form=add(section,'form');form.className='ai-inline-form';
+          const value=field(form,t('ai.rule.matchValue'),node('input'));value.value=r.match_value;value.required=true;
+          const actionsRow=add(form,'div');actionsRow.className='row-actions';
+          const save=add(actionsRow,'button',t('ai.rule.save'));save.type='submit';save.className='primary sm';
+          const cancel=button(actionsRow,t('ai.rule.cancel'),()=>form.remove());cancel.className='ghost sm';
+          form.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/ai/notify-rules/'+r.id,{method:'PATCH',body:{match_value:value.value}});await rules()}catch(err){error(err)}});
+          value.focus();
+        });edit.className='ghost sm';
+        const del=button(actions,t('ai.rule.delete'),()=>confirmDialog(t('ai.rule.deleteConfirm'),t('ai.rule.delete'),async()=>{
           try{await api('/api/ai/notify-rules/'+r.id,{method:'DELETE'});await rules()}catch(e){error(e)}
-        });
+        }));del.className='ghost sm danger';
       }
     }
     if(canWrite){
-      const form=add(body,'form');form.className='card';
-      const kind=add(form,'select');for(const v of ['function','from_domain','risk','amount_over']){const o=add(kind,'option',v);o.value=v}
-      const value=add(form,'input');value.placeholder='Match value';value.required=true;
-      const channel=add(form,'select');for(const v of ['instant','digest','count_only','never']){const o=add(channel,'option',v);o.value=v}
-      const position=add(form,'input');position.type='number';position.value='0';position.min='0';
-      const submit=add(form,'button','Add rule');submit.type='submit';
+      const form=add(wrap,'form');form.className='ai-rule-form';
+      add(form,'h3',t('ai.rule.add'));
+      const fields=add(form,'div');fields.className='ai-form-grid';
+      const kind=field(fields,t('ai.rule.matchKind'),node('select'));for(const v of ['function','from_domain','risk','amount_over']){const o=add(kind,'option',tr('ai.rule.',v));o.value=v}
+      const value=field(fields,t('ai.rule.matchValue'),node('input'));value.required=true;
+      const channel=field(fields,t('ai.rule.channel'),node('select'));for(const v of ['instant','digest','count_only','never']){const o=add(channel,'option',tr('ai.channel.',v));o.value=v}
+      const position=field(fields,t('ai.rule.position'),node('input'));position.type='number';position.value='0';position.min='0';
+      const submit=add(form,'button',t('ai.rule.add'));submit.type='submit';submit.className='primary';
       form.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/ai/notify-rules',{method:'POST',body:{match_kind:kind.value,match_value:value.value,channel:channel.value,position:Number(position.value),active:true}});await rules()}catch(err){error(err)}});
     }
   }
   if (!isDmc) {
-    const views = [['Agents', agents], ['Approvals', approvals], ['Runs', runs], ['Notify rules', rules]];
-    if (canWrite) views.push([t('ai.settings'), settings]);
-    for (const [name, fn] of views) button(tabs, name, () => fn().catch(error));
+    const views = [['ai.tab.agents', agents], ['ai.tab.approvals', approvals], ['ai.tab.runs', runs], ['ai.tab.rules', rules]];
+    if (canWrite) views.push(['ai.settings', settings]);
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', t('ai.settings'));
+    const tabButtons = [];
+    views.forEach(([key, fn], index) => {
+      const tab = button(tabs, t(key), () => {
+        tabButtons.forEach(other => { other.setAttribute('aria-selected', String(other === tab)); other.tabIndex = other === tab ? 0 : -1; });
+        fn().catch(error);
+      });
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(index === 0));
+      tab.tabIndex = index === 0 ? 0 : -1;
+      tabButtons.push(tab);
+    });
+    tabs.addEventListener('keydown', event => {
+      const move = { ArrowRight: 1, ArrowLeft: -1 }[event.key] * (document.documentElement.dir === 'rtl' ? -1 : 1);
+      if (!move && event.key !== 'Home' && event.key !== 'End') return;
+      const current = tabButtons.indexOf(document.activeElement);
+      if (current < 0) return;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabButtons.length - 1 : (current + move + tabButtons.length) % tabButtons.length;
+      event.preventDefault();
+      tabButtons[next].focus();
+      tabButtons[next].click();
+    });
   } else {
     tabs.hidden = true;
   }
