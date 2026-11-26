@@ -34,11 +34,18 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
       const currentContext = typeof context === 'function' ? context() : context;
       if (currentContext) body.context = currentContext;
       const data=await api('/api/ai/assistant/ask',{method:'POST',body});
+      // base (#2 audit): the status maps to its own translated text; #830: the answer is rendered as safe markdown and labelled
+      let text = data.answer;
+      if (!text) {
+        if (data.status === 'disabled') text = t('ai.assistant.disabled');
+        else if (data.error === 'AI_NOT_CONFIGURED') text = t('ai.assistant.notConfigured');
+        else if (typeof data.error === 'string' && data.error.startsWith('AI_PROVIDER_')) text = t('ai.assistant.providerError');
+        else text = t(data.status === 'failed' ? 'ai.assistant.failed' : 'ai.assistant.noResponse');
+      }
       answer.replaceChildren();
       // AI-generated content is labelled (ui-ux-pro-max ai-chat-answer: "Clearly label AI generated content")
       if (data.answer) { const label = document.createElement('p'); label.className = 'ai-answer-label'; label.textContent = t('ai.answer.label'); answer.append(label); }
-      answer.append(renderMarkdown(data.answer || t(data.status === 'disabled' ? 'ai.assistant.disabled' :
-        data.status === 'failed' ? 'ai.assistant.notConfigured' : 'ai.assistant.noResponse')));
+      answer.append(renderMarkdown(text));
     }catch(e){message(errText(e))}
     finally{send.disabled=false}
   });

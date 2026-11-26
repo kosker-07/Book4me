@@ -851,3 +851,97 @@ body.app-stage{--glass-blur:20px}
 .scroll table tbody tr:hover{background:var(--row-hover,rgba(255,255,255,.06))}
 @media(prefers-reduced-motion:no-preference){.scroll table tbody tr{transition:background-color .12s ease}}
 @media(max-width:640px){.scroll table.list.stacked{min-width:0}}
+
+/* CRM-UI-1 (#859). Design basis: docs/design/design-system/bed4book/pages/crm.md + crm-pipeline.md (ui-ux-pro-max, persisted).
+   Dense board, glass cards, stalled = text badge + border (never colour alone), motion only 160ms card in / 140ms dialog in (reduced-motion: none). */
+.crm-page{display:grid;gap:var(--space-4);max-width:1400px}
+.crm-note{margin:0;color:var(--muted);font-size:var(--text-4)}
+.crm-live{margin:0;min-height:1.2em;color:var(--muted);font-size:var(--text-5)}
+.crm-empty{margin:0;padding:var(--space-4);color:var(--muted)}
+.crm-add{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow)}
+.crm-field{display:grid;gap:4px;min-width:200px;flex:1 1 200px;font-size:var(--text-5);font-weight:600;color:var(--muted)}
+.crm-field input,.crm-field select,.crm-field textarea{width:100%;min-height:38px}
+.crm-hint{font-weight:400;color:var(--muted)}
+.crm-error{min-height:1.1em;color:var(--danger-text);font-weight:500}
+.crm-add>button[type="submit"]{align-self:flex-end;min-height:38px}
+.crm-board{display:grid;grid-template-columns:repeat(6,minmax(220px,1fr));gap:var(--space-3);overflow-x:auto;padding-bottom:var(--space-2)}
+.crm-column{display:grid;align-content:start;gap:var(--space-2);min-width:0}
+.crm-column h2{margin:0;font-size:var(--text-4);font-weight:650;color:var(--muted)}
+.crm-cards{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2)}
+.crm-card{display:grid;gap:4px;padding:var(--space-3);border:1px solid var(--glass-border,var(--line));border-radius:16px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);text-shadow:none;overflow-wrap:anywhere}
+.crm-card h3{margin:0;font-size:var(--text-4)}
+.crm-card p{margin:0}
+.crm-account,.crm-meta{color:var(--muted);font-size:var(--text-5)}
+.crm-card.is-stalled{border-color:var(--danger-text);border-width:2px}
+.crm-badge{display:inline-block;justify-self:start;padding:2px 10px;border-radius:999px;background:rgba(227,6,19,.16);color:var(--danger-text);font-size:var(--text-5);font-weight:700}
+.crm-rules{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2)}
+.crm-rule{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:16px;background:var(--glass-bg),var(--glass)}
+.crm-rule .row-actions{margin-inline-start:auto;align-items:center}
+.crm-fields{margin:0;padding-inline-start:1.25em;display:grid;gap:4px;color:var(--muted)}
+.crm-soon{opacity:.85}
+.crm-dialog{min-width:min(420px,calc(100vw - 32px))}
+.crm-dialog h2{margin:0 0 var(--space-3);font-size:var(--text-3)}
+@media(max-width:850px){.crm-board{grid-template-columns:minmax(0,1fr);overflow-x:visible}}
+@media(pointer:coarse){.crm-card .row-actions button{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){
+  .crm-card{animation:dept-in .16s cubic-bezier(.2,.8,.2,1) both}
+  .crm-dialog[open]{animation:pop-in .14s cubic-bezier(.2,.8,.2,1) both;transform-origin:center}
+}
+
+/* CRM: self-contained button / row / switch / dialog styles (the shared ones live in other open PRs, so nothing here depends on them) */
+.crm-page .row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+.crm-page button.sm,.crm-dialog button.sm{min-height:32px;padding:0 10px;font-size:var(--text-5);font-weight:550;border-radius:var(--radius-3);box-shadow:none;text-shadow:none;transform:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.crm-page button.sm.danger,.crm-dialog button.sm.danger{color:var(--danger-text);border-color:currentColor;background:transparent}
+.crm-page .ai-switch{position:relative;display:inline-flex;align-items:center;gap:var(--space-2);min-height:32px;padding:0;border:0;background:transparent;color:var(--body-text);font-size:var(--text-5);font-weight:600;box-shadow:none;cursor:pointer}
+.crm-page .ai-switch-track{position:relative;width:38px;height:22px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid var(--glass-border,var(--line))}
+.crm-page .ai-switch-track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.crm-page .ai-switch[data-state="on"] .ai-switch-track{background:#d4101d;border-color:#d4101d}
+.crm-page .ai-switch[data-state="on"] .ai-switch-track::after{inset-inline-start:18px}
+.crm-dialog{border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--card);color:var(--body-text);padding:var(--space-5)}
+.crm-dialog::backdrop{background:rgba(0,0,0,.5)}
+.crm-dialog .crm-field{min-width:0}
+.crm-board{grid-template-columns:repeat(6,minmax(170px,1fr))}
+.crm-card .row-actions button{flex:0 1 auto}
+@media(max-width:850px){.crm-board{grid-template-columns:minmax(0,1fr)}}
+/* SEARCH-F2 (#730): filter panel (glass), chips, mobile bottom sheet. Logical properties keep it mirrored in RTL. */
+#searchResults .results-layout{display:grid;grid-template-columns:minmax(240px,280px) minmax(0,1fr);gap:var(--space-4);align-items:start}
+#searchResults .results-main{min-width:0}
+.filter-panel{position:sticky;top:calc(var(--header-h-scrolled,68px) + var(--space-3));display:grid;gap:var(--space-3);max-height:calc(100dvh - var(--header-h-scrolled,68px) - var(--space-5));overflow-y:auto;padding:var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:var(--radius-5);background:var(--glass-fill,rgba(255,255,255,.06));box-shadow:var(--glass-shadow,none);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);text-shadow:none}
+.filter-panel-head{display:flex;align-items:center;gap:var(--space-2)}
+.filter-panel-head h2{margin:0;margin-inline-end:auto;font-size:var(--text-3)}
+.filter-close,.filter-panel-foot,.filter-toggle,.filter-backdrop{display:none}
+.filter-group{display:grid;gap:var(--space-2);margin:0;padding:0 0 var(--space-3);border:0;border-bottom:1px solid var(--line)}
+.filter-group:last-of-type{border-bottom:0;padding-bottom:0}
+.filter-group legend{padding:0;margin-bottom:var(--space-2);font-size:var(--text-5);font-weight:700;color:var(--muted);letter-spacing:.02em}
+.filter-options{display:grid;gap:2px}
+.filter-option{display:flex;align-items:center;gap:var(--space-2);min-height:32px;padding:2px 0;font-size:var(--text-4);color:var(--body-text);cursor:pointer}
+.filter-option input{width:18px;height:18px;min-height:0;margin:0;flex:0 0 auto}
+.filter-option .filter-label{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.filter-option .filter-count{color:var(--muted);font-size:var(--text-5);font-variant-numeric:tabular-nums}
+.filter-option.is-disabled{opacity:.5;cursor:not-allowed}
+.filter-range{display:flex;align-items:center;gap:var(--space-2)}
+.filter-range input{min-width:0;width:100%;min-height:36px}
+.filter-more{justify-self:start;padding:4px 0;border:0;background:transparent;color:var(--body-text);font-size:var(--text-5);font-weight:600;text-decoration:underline;box-shadow:none;cursor:pointer}
+.filter-chips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:0 0 var(--space-3)}
+.filter-chips[hidden]{display:none}
+.filter-chip{display:inline-flex;align-items:center;gap:var(--space-2);min-height:32px;padding:0 12px;border:1px solid var(--glass-edge,var(--line));border-radius:999px;background:var(--glass-fill,rgba(255,255,255,.08));color:var(--body-text);font-size:var(--text-5);font-weight:600;box-shadow:none;cursor:pointer}
+.filter-chip:hover{background:var(--row-hover,rgba(255,255,255,.12))}
+@media(max-width:850px){
+  #searchResults .results-layout{grid-template-columns:minmax(0,1fr)}
+  .filter-toggle{display:inline-flex;align-items:center;min-height:44px}
+  .filter-panel{position:fixed;inset:auto 0 0 0;z-index:60;max-height:85dvh;border-radius:var(--radius-6) var(--radius-6) 0 0;transform:translateY(105%);visibility:hidden;background:var(--glass-solid,#241a1d);padding-bottom:0}
+  .filter-panel.open{transform:none;visibility:visible}
+  .filter-close{display:inline-flex}
+  .filter-panel-foot{display:block;position:sticky;bottom:0;margin:0 calc(var(--space-4) * -1);padding:var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom,0px));background:var(--glass-solid,#241a1d);border-top:1px solid var(--line)}
+  .filter-panel-foot .filter-apply{width:100%;min-height:44px}
+  .filter-backdrop.open{display:block;position:fixed;inset:0;z-index:59;background:rgba(0,0,0,.5)}
+  .filter-option{min-height:44px}
+  .filter-chip{min-height:44px}
+}
+@media(prefers-reduced-motion:no-preference){@media(max-width:850px){.filter-panel{transition:transform .22s ease,visibility .22s}}}
+.filter-panel .filter-option{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:var(--space-2);text-align:start;margin:0}
+.filter-panel .filter-option input[type="checkbox"]{width:18px;height:18px;min-height:0;margin:0;padding:0;flex:0 0 auto}
+.filter-panel .filter-option .filter-label{text-align:start}
+.filter-panel .filter-group legend{float:none;width:auto}
+.filter-panel .filter-range input{text-align:start}
+.filter-panel .filter-option[hidden]{display:none}
