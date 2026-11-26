@@ -100,7 +100,9 @@ test("two-DMC agency/user isolation, parent enforcement, platform role denial an
     assert.equal(response.status,409,JSON.stringify(response.body));
     assert.equal(response.body.error,"TARGET_NOT_IN_HIERARCHY");
   }
-  assert.equal((await request("POST","/api/admin/publications",a,{ratePlanId:rp,agencyId:sb,markupType:"percent",markupValue:10})).status,409);
+  // S1-252: a seller may open its product only to its own buyers. A foreign sub-agency is an unknown
+  // identity, so the answer is 404, not the old hierarchy 409.
+  assert.equal((await request("POST","/api/admin/publications",a,{ratePlanId:rp,agencyId:sb,markupType:"percent",markupValue:10})).status,404);
   // Platform may publish across DMCs; master agencies may not.
   const valid = await request("POST","/api/admin/publications",admin,{ratePlanId:rp,agencyId:sb,markupType:"percent",markupValue:10});
   assert.equal(valid.status,201,JSON.stringify(valid.body));

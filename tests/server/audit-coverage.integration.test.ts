@@ -84,7 +84,9 @@ test("A2 hotel create, update, status change and delete are each audited", { ski
   const hotel = await call("POST", "/api/admin/hotels", { name: "Audit Otel", location: "İzmir", ownerAgencyId: agency.body.id }, t);
   assert.equal(hotel.status, 201, JSON.stringify(hotel.body));
   const created = await expectAudit(mark, "hotel.created", "hotel");
-  assert.equal(created.agency_id, agency.body.id, "hotel audit is attributed to the owning agency");
+  // S1-250: an operator upload belongs to the BED4BOOK owner record; ownerAgencyId in the body is ignored.
+  const platformId = (await pool.query("SELECT id FROM agencies WHERE is_platform_owner")).rows[0].id;
+  assert.equal(created.agency_id, platformId, "hotel audit is attributed to BED4BOOK");
 
   mark = await auditMark();
   assert.equal((await call("PATCH", `/api/admin/hotels/${hotel.body.id}`, { name: "Audit Otel 2" }, t)).status, 200);

@@ -35,13 +35,17 @@ beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
+  // TRUNCATE removes the row migration 153 seeded; restore it so every test starts with BED4BOOK.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
   await pool.query("INSERT INTO platform_settings(id,legal_name,address,tax_office,tax_number) VALUES (1,'BED4BOOK Turizm A.Ş.','Antalya, TR','Antalya Kurumlar','1234567890') ON CONFLICT (id) DO UPDATE SET legal_name=EXCLUDED.legal_name,address=EXCLUDED.address,tax_office=EXCLUDED.tax_office,tax_number=EXCLUDED.tax_number");
 });
 
 const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const checkIn = day(40), mid = day(41), checkOut = day(42);
 
-/** The single BED4BOOK owner record migration 152 seeds; null while the column is missing. */
+/** The single BED4BOOK owner record migration 153 seeds; null while the column is missing. */
 async function platformOwner(): Promise<{ id: string; name: string } | null> {
   const col = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_name='agencies' AND column_name='is_platform_owner'");
   if (!col.rowCount) return null;
@@ -64,7 +68,7 @@ interface Product { hotel: string; room: string; plan: string }
 async function seed(): Promise<World> {
   const id = () => randomUUID();
   const platform = await platformOwner();
-  assert.ok(platform, "migration 152 must seed exactly one BED4BOOK owner record");
+  assert.ok(platform, "migration 153 must seed exactly one BED4BOOK owner record");
   const w: World = {
     platform: platform!,
     dmc: { a: id(), b: id() }, sub: { a: id(), b: id(), op: id() }, t: {} as World["t"],
@@ -94,7 +98,7 @@ async function seed(): Promise<World> {
 async function loadProduct(token: string, name: string, opts: Record<string, unknown> = {}): Promise<Product> {
   const hotel = await request("POST", "/api/admin/hotels", token, { name, location: "Antalya", ...opts });
   assert.equal(hotel.status, 201, JSON.stringify(hotel.body));
-  const room = await request("POST", `/api/admin/hotels/${hotel.body.id}/rooms`, token, { name: "Double" });
+  const room = await request("POST", `/api/admin/hotels/${hotel.body.id}/rooms`, token, { name: "Double", maxAdults: 2, maxChildren: 0 });
   assert.equal(room.status, 201, JSON.stringify(room.body));
   const plan = await request("POST", `/api/admin/rooms/${room.body.id}/rate-plans`, token,
     { boardName: "BB", currency: "EUR", ...VALID_TERMS, salesConditions: {} });
@@ -107,7 +111,7 @@ async function loadProduct(token: string, name: string, opts: Record<string, unk
 const ownerOfHotel = async (hotelId: string) =>
   (await pool.query("SELECT owner_agency_id FROM hotels WHERE id = $1", [hotelId])).rows[0].owner_agency_id;
 
-const activation = (hotelId: string, status = "active") => request("PATCH", `/api/admin/hotels/${hotelId}/status`, null as any, { status });
+const activation = (hotelId: string, token: string, status = "active") => request("PATCH", `/api/admin/hotels/${hotelId}`, token, { status });
 
 /** S1-250 — an operator upload belongs to the BED4BOOK owner record; no owner selection exists. */
 test("S1-250 operator upload is BED4BOOK owned, no owner selection in the API", { skip }, async () => {
@@ -216,7 +220,7 @@ test("S1-254 DMC market publication: deactivation stops new sales, existing book
   const booked = await request("POST", "/api/agency/bookings", w.t.subB, {
     quoteId: quote.quoteId,
     guest: { firstName: "Test", lastName: "Guest", adults: 2, children: 0, childAges: [], email: "guest@test.local", phone: "+905551112233", nationality: "TR" },
-    otherGuests: [], operationNote: "" }, { "Idempotency-Key": randomUUID() });
+    otherGuests: [{ firstName: "Second", lastName: "Guest", type: "adult", nationality: "TR" }], operationNote: "Arrival after 18:00" }, { "Idempotency-Key": randomUUID() });
   assert.equal(booked.status, 201, JSON.stringify(booked.body));
   const bookingId = booked.body.id as string;
   // The owner deactivates its own market publication.
@@ -262,7 +266,7 @@ test("S1-255 BED4BOOK owned product: price chain, margin, report and current acc
   const booked = await request("POST", "/api/agency/bookings", w.t.subB, {
     quoteId: quote.quoteId,
     guest: { firstName: "Test", lastName: "Guest", adults: 2, children: 0, childAges: [], email: "guest@test.local", phone: "+905551112233", nationality: "TR" },
-    otherGuests: [], operationNote: "" }, { "Idempotency-Key": randomUUID() });
+    otherGuests: [{ firstName: "Second", lastName: "Guest", type: "adult", nationality: "TR" }], operationNote: "Arrival after 18:00" }, { "Idempotency-Key": randomUUID() });
   assert.equal(booked.status, 201, JSON.stringify(booked.body));
   assert.equal(Number(booked.body.total), 264, "booking total matches the searched total");
   // The nights carry the marketplace margin, not a platform fee.
@@ -300,13 +304,11 @@ test("S1-256 existing hotels keep their owner across the migration", { skip }, a
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Legacy Alpha','Antalya','active'),($3,$4,'Legacy Bravo','Bodrum','active')",
     [ids[0], w.dmc.a, ids[1], w.dmc.b]);
   const before = await pool.query("SELECT id, owner_agency_id FROM hotels ORDER BY id");
-  // Re-applying migration 152 must be idempotent and must not move a single owner.
+  // Re-applying migration 153 must be idempotent and must not move a single owner.
   const { readFileSync } = await import("node:fs");
-  const { default: processSql } = await import("../../scripts/process-sql.mjs");
-  const sql = processSql(readFileSync("server/migrations/152_platform_owner_agency.sql", "utf8"));
-  await pool.query(sql);
+  await pool.query(readFileSync("server/migrations/153_platform_owner_agency.sql", "utf8"));
   const after = await pool.query("SELECT id, owner_agency_id FROM hotels ORDER BY id");
-  assert.deepEqual(after.rows, before.rows, "no hotel changes owner when migration 152 runs again");
+  assert.deepEqual(after.rows, before.rows, "no hotel changes owner when migration 153 runs again");
   const owners = await pool.query("SELECT count(*)::int AS n FROM hotels WHERE owner_agency_id = $1", [w.platform.id]);
   assert.equal(owners.rows[0].n, 0, "the migration does not re-point legacy hotels at BED4BOOK");
 });
@@ -336,6 +338,7 @@ test("S1-257 operator-created sub-agency is BED4BOOK parented, invisible to any 
   // The operator can: onboarding (edit), and credit-limit approval belongs to the operator.
   assert.equal((await request("PATCH", `/api/admin/agencies/${w.sub.op}`, w.t.office, { name: "Operator Sub Renamed" })).status, 200);
   const p = await loadProduct(w.t.office, "Operator Owned Product");
+  assert.equal((await activation(p.hotel, w.t.office)).status, 200, "operator puts its own product on sale");
   const pub = await request("POST", "/api/admin/publications", w.t.office,
     { ratePlanId: p.plan, agencyId: w.sub.op, markupType: "percent", markupValue: 15 });
   assert.equal(pub.status, 201, JSON.stringify(pub.body));
@@ -349,7 +352,7 @@ test("S1-257 operator-created sub-agency is BED4BOOK parented, invisible to any 
   const booked = await request("POST", "/api/agency/bookings", w.t.subOp, {
     quoteId: quote.quoteId,
     guest: { firstName: "Test", lastName: "Guest", adults: 2, children: 0, childAges: [], email: "guest@test.local", phone: "+905551112233", nationality: "TR" },
-    otherGuests: [], operationNote: "" }, { "Idempotency-Key": randomUUID() });
+    otherGuests: [{ firstName: "Second", lastName: "Guest", type: "adult", nationality: "TR" }], operationNote: "Arrival after 18:00" }, { "Idempotency-Key": randomUUID() });
   assert.equal(booked.status, 201, JSON.stringify(booked.body));
   assert.equal(booked.body.status, "awaiting_credit_approval", "over-limit request waits for the parent");
   const bookingId = booked.body.id as string;

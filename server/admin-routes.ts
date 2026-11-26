@@ -6,11 +6,12 @@ import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { hashPassword } from "./security";
-import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
+import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles, uuidParam } from "./http";
 import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
+import { platformOwnerAgency } from "./platform-owner";
 
 import { authenticateSupport } from "./support-mode";
 
@@ -113,13 +114,23 @@ adminRouter.get("/api/admin/hotels", ...supportManagers, h(async (req, res) => {
   res.json({ items: result.rows });
 }));
 
+// S1.26 (S1-250/S1-251): whoever loads a product owns it. A DMC upload belongs to the uploading DMC; an
+// operator upload belongs to the single BED4BOOK owner record (migration 153). ownerAgencyId in the body is
+// never read — a form or API caller cannot move a product onto another agency.
+async function uploadOwnerAgencyId(req: AuthedRequest) {
+  if (!isPlatformWide(req.auth!.role)) {
+    if (typeof req.auth!.agencyId !== "string") throw httpError(400, "OWNER_AGENCY_REQUIRED");
+    return req.auth!.agencyId;
+  }
+  const platform = await platformOwnerAgency();
+  if (!platform) throw httpError(500, "PLATFORM_OWNER_MISSING");
+  return platform.id;
+}
+
 adminRouter.post("/api/admin/hotels", ...managers, h(async (req, res) => {
   const { name, location, category, description, amenities, images, operationalNotes } = req.body || {};
   if (!text(name, 200) || !text(location, 200)) throw httpError(400, "HOTEL_NAME_AND_LOCATION_REQUIRED");
-  const ownerAgencyId = isPlatformWide(req.auth!.role) ? req.body?.ownerAgencyId : req.auth!.agencyId;
-  if (typeof ownerAgencyId !== "string") throw httpError(400, "OWNER_AGENCY_REQUIRED");
-  const owner = (await pool.query("SELECT type, active FROM agencies WHERE id::text = $1", [ownerAgencyId])).rows[0];
-  if (!owner || owner.type !== "master" || !owner.active) throw httpError(400, "OWNER_MUST_BE_ACTIVE_MASTER_AGENCY");
+  const ownerAgencyId = await uploadOwnerAgencyId(req);
   const id = randomUUID();
   await withTransaction(async client => {
     await client.query(
@@ -128,7 +139,8 @@ adminRouter.post("/api/admin/hotels", ...managers, h(async (req, res) => {
       [id, ownerAgencyId, name.trim(), location.trim(), category || null, description || "", JSON.stringify(amenities || []), JSON.stringify(images || []), operationalNotes || ""]);
     await audit(client, req.auth!.sub, ownerAgencyId, "hotel.created", "hotel", id, { after: await rowJson(client, "hotels", id) });
   });
-  res.status(201).json({ id, ownerAgencyId, name: name.trim(), status: "draft" });
+  // S1-250: the upload response exposes no owner selection; ownership is derived from the caller.
+  res.status(201).json({ id, name: name.trim(), status: "draft" });
 }));
 
 adminRouter.get("/api/admin/hotels/:id", ...supportManagers, h(async (req, res) => {
@@ -553,9 +565,7 @@ adminRouter.post("/api/admin/publications", ...managers, h(async (req, res) => {
   if (!hasAtMostDecimals(markupValue, markupType === "fixed" ? await currencyDigitsOfRatePlan(ratePlanId) : 3))
     throw httpError(400, "INVALID_PUBLICATION", { reason: "MARKUP_PRECISION" });
   await requirePublishableRatePlan(ratePlanId);
-  const target = (await pool.query("SELECT type, active FROM agencies WHERE id::text = $1", [agencyId])).rows[0];
-  if (!target || target.type !== "sub" || !target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
-  await publicationHierarchy(ratePlanId, agencyId, req.auth!.role === "master_agency");
+  await assertSaleTarget(req.auth!.role, owner.owner_agency_id, ratePlanId, agencyId);
   const row = await withTransaction(async client => {
     const r = (await client.query(
       `INSERT INTO agency_hotel_sales(agency_id, hotel_id, rate_plan_id, markup_type, markup_value, active)
@@ -616,13 +626,30 @@ adminRouter.patch("/api/admin/publications/:id", ...managers, h(async (req, res)
 
 // Active sub-agencies eligible for publication selectors. Master agencies only see
 // sub-agencies already associated with hotels they own through publications.
+// S1.26 (S1-252/S1-253): each seller selects only its own buyers. A DMC sees its own sub-agencies plus
+// the BED4BOOK market for a DMC-owned product; the operator sees only the sub-agencies it opened itself
+// for its own product. Legacy operator publication of a DMC-owned product keeps the full sub list.
 adminRouter.get("/api/admin/publication-agencies", ...supportManagers, h(async (req, res) => {
   const ratePlanId = req.query.ratePlanId;
   if (typeof ratePlanId !== "string" || !UUID_RE.test(ratePlanId)) throw httpError(400, "RATE_PLAN_REQUIRED");
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, ratePlanId);
-  const result = await pool.query(
-    "SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id IS NOT NULL AND ($1::boolean OR parent_agency_id = $2) ORDER BY name, id",
-    [isPlatformWide(req.auth!.role), owner.owner_agency_id]);
+  const platform = await platformOwnerAgency();
+  const platformWide = isPlatformWide(req.auth!.role);
+  let result;
+  if (platformWide && platform && owner.owner_agency_id === platform.id) {
+    result = await pool.query(
+      "SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id",
+      [platform.id]);
+  } else if (platformWide) {
+    result = await pool.query(
+      "SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id IS NOT NULL ORDER BY name, id");
+  } else {
+    result = await pool.query(
+      `SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1
+       UNION ALL SELECT id, name FROM agencies WHERE $2::boolean AND id = $3
+       ORDER BY name, id`,
+      [owner.owner_agency_id, Boolean(platform), platform?.id ?? null]);
+  }
   res.json({ items: result.rows });
 }));
 
@@ -642,6 +669,33 @@ async function publicationHierarchy(ratePlanId: string, targetAgencyId: string, 
       WHERE a.id::text = $1 AND rp.id = $2`, [targetAgencyId, ratePlanId])).rows[0];
   if (!row || !row.parent_agency_id || (restrictToOwner && row.parent_agency_id !== row.owner_agency_id))
     throw httpError(409, "TARGET_NOT_IN_HIERARCHY");
+}
+/**
+ * S1-252/S1-253: the product may be opened for sale only to the seller's own buyers. A DMC targets its
+ * own sub-agencies or the BED4BOOK market; the operator targets the sub-agencies it opened itself. Any
+ * other target is a foreign identity and answers 404. Legacy operator publication of a DMC-owned product
+ * keeps its cross-DMC behaviour and the 409 hierarchy guard.
+ */
+async function assertSaleTarget(role: Role, ownerAgencyId: string, ratePlanId: string, targetAgencyId: string) {
+  const platform = await platformOwnerAgency();
+  const target = (await pool.query(
+    "SELECT id, type, active, parent_agency_id FROM agencies WHERE id::text = $1", [targetAgencyId])).rows[0];
+  if (!target) throw httpError(404, "NOT_FOUND");
+  if (isPlatformWide(role)) {
+    if (ownerAgencyId === platform?.id) {
+      // The operator's own product: only the sub-agencies the operator opened, which hang off BED4BOOK.
+      if (target.type !== "sub" || target.parent_agency_id !== platform.id) throw httpError(404, "NOT_FOUND");
+      if (!target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
+      return;
+    }
+    if (!target || target.type !== "sub" || !target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
+    await publicationHierarchy(ratePlanId, targetAgencyId, false);
+    return;
+  }
+  const own = target.type === "sub" && target.parent_agency_id === ownerAgencyId;
+  const market = Boolean(platform) && target.id === platform!.id;
+  if (!own && !market) throw httpError(404, "NOT_FOUND");
+  if (!target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
 }
 
 // Read-only lists for management selectors; never expose password hashes.
@@ -735,11 +789,17 @@ adminRouter.get("/api/admin/users", ...managers, h(async (req, res) => {
   res.json({ items: result.rows });
 }));
 
-adminRouter.post("/api/admin/agencies", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
+adminRouter.post("/api/admin/agencies", authenticate, roles("system_admin", "back_office", "master_agency"), h(async (req, res) => {
   const { name } = req.body || {};
   const type = req.auth!.role === "master_agency" ? "sub" : req.body?.type;
-  const parentAgencyId = req.auth!.role === "master_agency" ? req.auth!.agencyId : req.body?.parentAgencyId ?? null;
+  let parentAgencyId = req.auth!.role === "master_agency" ? req.auth!.agencyId : req.body?.parentAgencyId ?? null;
   if (!text(name, 200) || !["master", "sub"].includes(type)) throw httpError(400, "INVALID_AGENCY");
+  // S1-257: a sub-agency the operator opens always hangs off the BED4BOOK record, never off a DMC.
+  if (req.auth!.role === "back_office" && type === "sub") {
+    const platform = await platformOwnerAgency();
+    if (!platform) throw httpError(500, "PLATFORM_OWNER_MISSING");
+    parentAgencyId = platform.id;
+  }
   if (type === "master" && parentAgencyId !== null) throw httpError(400, "INVALID_PARENT");
   if (type === "sub" && parentAgencyId === null) throw httpError(400, "PARENT_AGENCY_REQUIRED", { fields: { parentAgencyId: "REQUIRED" } });
   if (parentAgencyId !== null) {
@@ -792,7 +852,9 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
   }
   if (b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))
     throw httpError(400, "INVALID_DOCUMENT_LANGUAGE");
-  if (b.active === undefined && b.parentAgencyId === undefined && !hasFinancial && b.documentLanguage === undefined)
+  if (b.name !== undefined && !text(b.name, 200)) throw httpError(400, "INVALID_AGENCY");
+  if (b.active === undefined && b.parentAgencyId === undefined && !hasFinancial &&
+      b.documentLanguage === undefined && b.name === undefined)
     throw httpError(400, "INVALID_AGENCY");
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "agencies", id);
@@ -800,12 +862,13 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
       `UPDATE agencies SET active = COALESCE($2, active), parent_agency_id = CASE WHEN $3::boolean THEN $4 ELSE parent_agency_id END,
           marketplace_markup_percent = COALESCE($5::numeric, marketplace_markup_percent),
           platform_fee_percent = COALESCE($6::numeric, platform_fee_percent),
-          document_language = COALESCE($7, document_language)
+          document_language = COALESCE($7, document_language),
+          name = COALESCE($8, name)
         WHERE id = $1 RETURNING id, name, type, active, parent_agency_id,
           marketplace_markup_percent::text, platform_fee_percent::text, document_language`,
       [id, b.active ?? null, b.parentAgencyId !== undefined, b.parentAgencyId ?? null,
        percentages.marketplaceMarkupPercent ?? null, percentages.platformFeePercent ?? null,
-       b.documentLanguage ?? null])).rows[0];
+       b.documentLanguage ?? null, b.name === undefined ? null : b.name.trim()])).rows[0];
     await audit(client, req.auth!.sub, id, "agency.updated", "agency", id,
       { targetAgencyId: id, before, after: await rowJson(client, "agencies", id) });
     return result;

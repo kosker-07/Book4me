@@ -223,7 +223,8 @@ test("C1 management: master agency manages only its own hotels; sub-agency has n
 test("C2 management rules: publication target must be an active sub-agency; allotment cannot drop below reserved; hotel owner must be a master agency", { skip }, async () => {
   const s = await setupViaApi();
   await call("PATCH", `/api/admin/hotels/${s.hotelId}`, { status: "active" }, s.t.m1);
-  assert.equal((await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.M2, markupType: "percent", markupValue: 10 }, s.t.m1)).status, 400);
+  // S1-252: another DMC is a foreign identity, so the answer is 404 rather than the old 400.
+  assert.equal((await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.M2, markupType: "percent", markupValue: 10 }, s.t.m1)).status, 404);
   assert.equal((await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.SB, markupType: "override", markupValue: 10 }, s.t.m1)).status, 400, "no override model");
   await book(s.t.a, (await search(s.t.a)).body.results[0].quoteId);
   await book(s.t.a, (await search(s.t.a)).body.results[0].quoteId);
@@ -231,7 +232,12 @@ test("C2 management rules: publication target must be an active sub-agency; allo
   assert.equal(below.status, 409);
   assert.equal(below.body.error, "ALLOTMENT_BELOW_RESERVED");
   assert.deepEqual((await pool.query("SELECT allotment FROM inventory_daily WHERE rate_plan_id=$1 ORDER BY stay_date", [s.ratePlanId])).rows.map((r: any) => r.allotment), [3, 3, 3]);
-  assert.equal((await call("POST", "/api/admin/hotels", { name: "Y", location: "Z", ownerAgencyId: s.SA }, s.t.admin)).status, 400);
+  // S1-250: an operator upload ignores ownerAgencyId and belongs to the BED4BOOK record. A sub-agency
+  // can never own a product, but the request is accepted and the owner comes from the caller.
+  const operatorHotel = await call("POST", "/api/admin/hotels", { name: "Y", location: "Z", ownerAgencyId: s.SA }, s.t.admin);
+  assert.equal(operatorHotel.status, 201, JSON.stringify(operatorHotel.body));
+  const platformId = (await pool.query("SELECT id FROM agencies WHERE is_platform_owner")).rows[0].id;
+  assert.equal((await pool.query("SELECT owner_agency_id FROM hotels WHERE id=$1", [operatorHotel.body.id])).rows[0].owner_agency_id, platformId);
   assert.equal((await call("POST", "/api/admin/users", { email: "bo2@test.local", password: PW, role: "back_office", agencyId: s.M1 }, s.t.admin)).status, 400, "Back Office is never bound to an agency");
   assert.equal((await call("POST", "/api/admin/users", { email: "wrong@test.local", password: PW, role: "master_agency", agencyId: s.SA }, s.t.admin)).status, 400, "role must match agency type");
 });
