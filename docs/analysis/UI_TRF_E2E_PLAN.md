@@ -136,8 +136,8 @@ Default date is today when the param is absent, so 4.7 must pass a date, not rel
 | 7.5 | `completed` / `no_show` / `cancelled` | none | same -> 409 `INVALID_TRANSITION` | No action buttons, history only | S1-266 |
 | 7.6 | Any illegal jump, e.g. `planned` -> `completed` | - | 409 `INVALID_TRANSITION` with `from` and `to` | Error names both states | S1-266 |
 | 7.7 | Unknown status string | - | 400 `INVALID_STATUS` | Client never sends it; guard the select | S1-266 |
-| 7.8 | Add a note with no-show | same, body `note` | Note stored with the transition | S1-266 |
-| 7.9 | Open the history | `GET /api/transfer-ops/jobs/:id/history` | Every transition with actor and time, oldest first | S1-266 |
+| 7.8 | any | - | same, body `note` | Note stored with the transition | S1-266 |
+| 7.9 | any | - | `GET /api/transfer-ops/jobs/:id/history` | Every transition with actor and time, oldest first | S1-266 |
 
 390 px / AR RTL for the whole screen: the action set is a bottom sheet with the primary transition
 first; status chips read left to right in AR only if `dir=rtl` is set on the container.
