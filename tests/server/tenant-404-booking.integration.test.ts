@@ -112,6 +112,15 @@ for (const route of routes) test("J16 tenant 404 " + route.method + " " + route.
   assert.notEqual(own.status,404,"owner positive control must not be 404");
 });
 
+test("S1-113e DMC intervention on a foreign booking matches a missing booking", { skip }, async () => {
+  const intervention = (id: string) =>
+    call("POST", `/api/backoffice/bookings/${id}/interventions`, tokens.b, { action: "takeover" });
+  const foreign = await intervention(approvedId);
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(foreign.body, { error: "BOOKING_NOT_FOUND" });
+  assert.deepEqual(foreign, await intervention(randomUUID()));
+});
+
 test("S1-112d and f expose only the agency charge and reversal in minor units", { skip }, async () => {
   await pool.query("UPDATE bookings SET status='cancelled' WHERE id=$1", [approvedId]);
   const detail = await call("GET", `/api/agency/bookings/${approvedId}`, tokens.a1);

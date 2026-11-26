@@ -1,0 +1,240 @@
+// S1-184 (S1.21 §3 auto follow-up): rule-based reminders fire on the day the rule says and only once per
+// subject/period; a DMC's reminder leaves through that DMC's own mail settings (never platform mail) and
+// without those settings nothing is sent but the decision is recorded. Rules belong to one tenant: the
+// operator sees platform rules, a DMC sees only its own, another DMC's rule is 404. Every rule change and
+// every send writes an audit row.
+import test, { before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID, randomBytes } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+
+const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
+if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
+process.env.SESSION_SECRET ||= "crm3-reminders-integration-secret-at-least-32";
+process.env.MAIL_SECRET_KEY ||= randomBytes(32).toString("base64");
+process.env.MAIL_WORKER = "off";
+process.env.REMINDER_WORKER = "off";
+process.env.CRM_REMINDER_WORKER = "off";
+
+let pool: any, server: Server, base: string;
+let hashPassword: (s: string) => string, issueSession: (p: any, s: string) => string, crm: any;
+
+async function request(method: string, path: string, token: string | null, body?: unknown) {
+  const r = await fetch(base + path, {
+    method,
+    headers: { ...(token ? { authorization: "Bearer " + token } : {}), "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const raw = await r.text();
+  return { status: r.status, body: (r.headers.get("content-type") ?? "").includes("json") ? JSON.parse(raw) : raw };
+}
+
+before(async () => {
+  if (skip) return;
+  ({ pool } = await import("../../server/db"));
+  ({ hashPassword, issueSession } = await import("../../server/security"));
+  crm = await import("../../server/crm/reminders");
+  const { default: app } = await import("../../server/app");
+  server = app.listen(0);
+  base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+});
+after(async () => { if (!skip && server) { server.close(); await pool.end(); } });
+beforeEach(async () => {
+  if (skip) return;
+  await pool.query(`TRUNCATE crm_reminders, crm_reminder_rules, dmc_contracts, email_outbox, tenant_mail_settings,
+    packages, package_modules, agency_module_toggles,
+    bookings, rate_plans, rooms, hotels, audit_logs, agencies, users CASCADE`);
+});
+
+const dayDate = (n: number) => new Date(Date.now() + n * 86400000);
+const day = (n: number) => dayDate(n).toISOString().slice(0, 10);
+
+interface User { id: string; email: string; token: string }
+async function world() {
+  const id = () => randomUUID();
+  const dmcA = id(), dmcB = id(), subA = id(), subB = id();
+  await pool.query(
+    "INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'DMC A','master',NULL),($2,'DMC B','master',NULL),($3,'Sub A','sub',$1),($4,'Sub B','sub',$2)",
+    [dmcA, dmcB, subA, subB]);
+  // S1-011: a DMC reaches CRM only through an entitled package, a contract scope and an open toggle.
+  const pkg = id();
+  await pool.query("INSERT INTO packages(id,name) VALUES($1,'CRM package')", [pkg]);
+  await pool.query("UPDATE agencies SET package_id=$1, contract_services='{hotel,crm}' WHERE id IN ($2,$3)", [pkg, dmcA, dmcB]);
+  await pool.query("INSERT INTO package_modules(package_id,module,enabled) VALUES($1,'crm',true)", [pkg]);
+  await pool.query("INSERT INTO agency_module_toggles(agency_id,module,enabled) VALUES($1,'crm',true),($2,'crm',true)", [dmcA, dmcB]);
+  await pool.query("INSERT INTO department_permissions(role,module) VALUES('master_agency','crm') ON CONFLICT DO NOTHING");
+  const mkUser = async (role: string, agencyId: string | null, prefix: string): Promise<User> => {
+    const uid = id(), email = `${prefix}@crm3.test`;
+    await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,$5)",
+      [uid, email, hashPassword("integration-password-1"), role, agencyId]);
+    return { id: uid, email, token: issueSession({ sub: uid, role, agencyId, ver: 0 }, process.env.SESSION_SECRET!) };
+  };
+  return {
+    dmcA, dmcB, subA, subB,
+    admin: await mkUser("system_admin", null, "admin"),
+    aAdmin: await mkUser("master_agency", dmcA, "a-admin"),
+    bAdmin: await mkUser("master_agency", dmcB, "b-admin"),
+    aAgent: await mkUser("sub_agency", subA, "a-agent"),
+    bAgent: await mkUser("sub_agency", subB, "b-agent")
+  };
+}
+
+async function contract(agencyId: string, endsOn: string) {
+  const cid = randomUUID();
+  await pool.query(
+    `INSERT INTO dmc_contracts(id,agency_id,version,starts_on,ends_on,services,currencies)
+     VALUES ($1,$2,1,$3,$4,ARRAY['Hotel']::text[],ARRAY['EUR']::text[])`,
+    [cid, agencyId, day(-30), endsOn]);
+  return cid;
+}
+
+async function booking(subAgencyId: string, ownerDmc: string, checkIn: string, dueDaysBeforeCheckIn = 14) {
+  const h = randomUUID(), r = randomUUID(), p = randomUUID(), b = randomUUID();
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'CRM Hotel','Antalya','active')", [h, ownerDmc]);
+  await pool.query("INSERT INTO rooms(id,hotel_id,name) VALUES ($1,$2,'Double')", [r, h]);
+  await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,payment_terms) VALUES ($1,$2,'BB','EUR',$3::jsonb)",
+    [p, r, JSON.stringify({ dueDaysBeforeCheckIn })]);
+  await pool.query(
+    `INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name)
+     VALUES ($1,$2,$3,$4,$5,$6::date,($6::date + 2),1,100,'EUR','pending','Test','Guest')`,
+    [b, "B-" + b.slice(0, 8), subAgencyId, h, p, checkIn]);
+  return b;
+}
+
+async function mailSettings(tenantId: string) {
+  await pool.query(
+    `INSERT INTO tenant_mail_settings(tenant_id,credentials_enc,from_address,from_name,verified_domain,inbound_key,active)
+     VALUES ($1,'enc','crm@dmc.test','DMC','dmc.test',$2,true)`,
+    [tenantId, randomBytes(9).toString("hex")]);
+}
+
+test("S1-184a rules are CRUD-scoped per tenant and audited; a sub-agency has no CRM access", { skip }, async () => {
+  const w = await world();
+  const created = await request("POST", "/api/crm/reminder-rules", w.admin.token, { trigger: "contract_ending", daysBefore: 30 });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.deepEqual({ trigger: created.body.trigger, daysBefore: created.body.daysBefore, active: created.body.active },
+    { trigger: "contract_ending", daysBefore: 30, active: true });
+  const createdAudit = (await pool.query("SELECT action FROM audit_logs WHERE entity_id=$1", [created.body.id])).rows;
+  assert.deepEqual(createdAudit.map((r: any) => r.action), ["crm.reminder_rule.created"]);
+
+  const own = await request("POST", "/api/crm/reminder-rules", w.aAdmin.token, { trigger: "payment_due", daysBefore: 7 });
+  assert.equal(own.status, 201, JSON.stringify(own.body));
+
+  // The operator sees only platform rules; a DMC sees only its own.
+  assert.equal((await request("GET", "/api/crm/reminder-rules", w.admin.token)).body.items.length, 1);
+  const aList = await request("GET", "/api/crm/reminder-rules", w.aAdmin.token);
+  assert.deepEqual(aList.body.items.map((r: any) => r.trigger), ["payment_due"]);
+  assert.equal((await request("GET", "/api/crm/reminder-rules", w.bAdmin.token)).body.items.length, 0);
+
+  // Another DMC's rule is invisible and untouchable.
+  assert.equal((await request("PUT", `/api/crm/reminder-rules/${own.body.id}`, w.bAdmin.token, { daysBefore: 2 })).status, 404);
+  assert.equal((await request("DELETE", `/api/crm/reminder-rules/${own.body.id}`, w.bAdmin.token)).status, 404);
+  const updated = await request("PUT", `/api/crm/reminder-rules/${own.body.id}`, w.aAdmin.token, { daysBefore: 3 });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.daysBefore, 3);
+  const deleted = await request("DELETE", `/api/crm/reminder-rules/${own.body.id}`, w.aAdmin.token);
+  assert.equal(deleted.status, 204);
+  const actions = (await pool.query("SELECT action FROM audit_logs WHERE entity_id=$1 ORDER BY id", [own.body.id])).rows.map((r: any) => r.action);
+  assert.deepEqual(actions, ["crm.reminder_rule.created", "crm.reminder_rule.updated", "crm.reminder_rule.deleted"]);
+
+  // Not a CRM user.
+  assert.equal((await request("GET", "/api/crm/reminder-rules", w.aAgent.token)).status, 403);
+
+  // Only implemented triggers and sane durations.
+  assert.equal((await request("POST", "/api/crm/reminder-rules", w.admin.token, { trigger: "sales_dropped", daysBefore: 30 })).status, 400);
+  assert.equal((await request("POST", "/api/crm/reminder-rules", w.admin.token, { trigger: "contract_ending", daysBefore: 0 })).status, 400);
+});
+
+test("S1-184b a rule fires on its day, never before and never twice per subject/period; the duration comes from the rule", { skip }, async () => {
+  const w = await world();
+  const contractA = await contract(w.dmcA, day(60));
+  // Operator CRM: platform mail, so no DMC mail settings are needed for this reminder to leave.
+  const rule = await request("POST", "/api/crm/reminder-rules", w.admin.token, { trigger: "contract_ending", daysBefore: 30 });
+  assert.equal(rule.status, 201);
+
+  await crm.planReminders(pool, dayDate(29));
+  assert.deepEqual(await crm.sendDueReminders(pool, dayDate(29)), { sent: 0, skipped: 0 }, "nothing before the rule's day");
+
+  await crm.planReminders(pool, dayDate(30));
+  assert.deepEqual(await crm.sendDueReminders(pool, dayDate(30)), { sent: 1, skipped: 0 });
+  assert.deepEqual(await crm.sendDueReminders(pool, dayDate(30)), { sent: 0, skipped: 0 }, "never twice");
+
+  const reminder = (await pool.query("SELECT send_on::text, subject_id, state FROM crm_reminders")).rows[0];
+  assert.deepEqual([reminder.send_on, reminder.subject_id, reminder.state], [day(30), contractA, "sent"]);
+  const mails = (await pool.query("SELECT tenant_id, function_name, to_address, subject, status FROM email_outbox")).rows;
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].tenant_id, null, "operator reply leaves with platform mail, not a DMC tenant");
+  assert.equal(mails[0].function_name, "noreply");
+  assert.equal(mails[0].to_address, w.aAdmin.email);
+  assert.match(mails[0].subject, /^Contract .* ends on /);
+  const operatorAudit = (await pool.query(
+    "SELECT agency_id FROM audit_logs WHERE action='crm.reminder.sent'")).rows;
+  assert.deepEqual(operatorAudit.map((r: any) => r.agency_id), [null], "operator send is audited in platform scope");
+
+  // A new duration applies to the next subject: contract B ends on day 80; 10 days before is day 70, not day 50.
+  const put = await request("PUT", `/api/crm/reminder-rules/${rule.body.id}`, w.admin.token, { daysBefore: 10 });
+  assert.equal(put.status, 200);
+  await contract(w.dmcB, day(80));
+  await crm.planReminders(pool, dayDate(69));
+  assert.deepEqual(await crm.sendDueReminders(pool, dayDate(69)), { sent: 0, skipped: 0 });
+  await crm.planReminders(pool, dayDate(70));
+  const bReminder = (await pool.query(
+    "SELECT r.send_on::text FROM crm_reminders r JOIN dmc_contracts c ON c.id = r.subject_id WHERE c.agency_id = $1", [w.dmcB])).rows[0];
+  assert.equal(bReminder.send_on, day(70));
+});
+
+test("S1-184c a DMC reminder leaves with that DMC's own settings, never platform mail; without settings it is not sent but recorded", { skip }, async () => {
+  const w = await world();
+  await mailSettings(w.dmcA);
+  await booking(w.subA, w.dmcA, day(40)); // due 14 days before check-in: day 26; 7 days before: day 19
+  const aRule = await request("POST", "/api/crm/reminder-rules", w.aAdmin.token, { trigger: "payment_due", daysBefore: 7 });
+  assert.equal(aRule.status, 201);
+
+  await crm.planReminders(pool, dayDate(19));
+  assert.deepEqual(await crm.sendDueReminders(pool, dayDate(19)), { sent: 1, skipped: 0 });
+  assert.deepEqual(await crm.sendDueReminders(pool, dayDate(19)), { sent: 0, skipped: 0 }, "idempotent");
+  const sent = (await pool.query("SELECT id, tenant_id, function_name, to_address, subject FROM email_outbox")).rows;
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].tenant_id, w.dmcA);
+  assert.equal(sent[0].function_name, null, "no platform function address");
+  assert.equal(sent[0].to_address, w.aAgent.email);
+  assert.match(sent[0].subject, /^Payment reminder /);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM email_outbox WHERE tenant_id IS NULL")).rows[0].n, 0, "never platform mail");
+
+  // A DMC with no mail settings: nothing is queued, the decision is recorded against the DMC's reminder.
+  await booking(w.subB, w.dmcB, day(40));
+  const bRule = await request("POST", "/api/crm/reminder-rules", w.bAdmin.token, { trigger: "payment_due", daysBefore: 7 });
+  assert.equal(bRule.status, 201);
+  await crm.planReminders(pool, dayDate(19));
+  assert.deepEqual(await crm.sendDueReminders(pool, dayDate(19)), { sent: 0, skipped: 1 });
+  const skipped = (await pool.query(
+    "SELECT state, skip_reason FROM crm_reminders WHERE owner_agency_id = $1", [w.dmcB])).rows[0];
+  assert.deepEqual(skipped, { state: "skipped", skip_reason: "NO_DMC_MAIL_SETTINGS" });
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM email_outbox")).rows[0].n, 1, "nothing extra queued");
+
+  // Audit: one send row, attributed to the rule's creator, in the DMC's own scope, pointing at the reminder.
+  const audits = (await pool.query("SELECT actor_id, agency_id, action, entity_id FROM audit_logs WHERE action='crm.reminder.sent'")).rows;
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].actor_id, w.aAdmin.id);
+  assert.equal(audits[0].agency_id, w.dmcA, "a DMC send is visible in that DMC's audit scope");
+  const reminderId = (await pool.query("SELECT id FROM crm_reminders WHERE owner_agency_id = $1", [w.dmcA])).rows[0].id;
+  assert.equal(audits[0].entity_id, reminderId);
+});
+
+test("S1-184d an operator payment rule covers DMC customers only, never a sub-agency", { skip }, async () => {
+  const w = await world();
+  const dmcBooking = await booking(w.dmcA, w.dmcA, day(40)); // The operator's customer is the DMC itself.
+  const subBooking = await booking(w.subA, w.dmcA, day(40)); // A sub-agency booking must stay out of the operator's CRM.
+  const rule = await request("POST", "/api/crm/reminder-rules", w.admin.token, { trigger: "payment_due", daysBefore: 7 });
+  assert.equal(rule.status, 201);
+
+  await crm.planReminders(pool, dayDate(19));
+  const planned = (await pool.query("SELECT recipient_agency_id, subject_id FROM crm_reminders")).rows;
+  assert.deepEqual(planned, [{ recipient_agency_id: w.dmcA, subject_id: dmcBooking }]);
+  assert.equal(planned.some((r: any) => r.subject_id === subBooking), false);
+
+  assert.deepEqual(await crm.sendDueReminders(pool, dayDate(19)), { sent: 1, skipped: 0 });
+  const out = (await pool.query("SELECT tenant_id, to_address FROM email_outbox")).rows;
+  assert.deepEqual(out, [{ tenant_id: null, to_address: w.aAdmin.email }], "operator reminder uses platform mail");
+});
