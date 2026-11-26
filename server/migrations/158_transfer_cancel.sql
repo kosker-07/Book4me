@@ -166,9 +166,14 @@ CREATE OR REPLACE FUNCTION transfer_ops_job_from_cancel() RETURNS trigger AS $$
 DECLARE j transfer_ops_jobs%ROWTYPE;
 BEGIN
   IF NEW.status <> 'cancelled' OR OLD.status IS NOT DISTINCT FROM 'cancelled' THEN RETURN NULL; END IF;
-  SELECT id, status INTO j.id, j.status FROM transfer_ops_jobs WHERE transfer_booking_id = NEW.id;
+  SELECT id, status INTO j.id, j.status FROM transfer_ops_jobs WHERE transfer_booking_id = NEW.id FOR UPDATE;
   IF NOT FOUND THEN RETURN NULL; END IF;
-  IF j.status IN ('completed', 'cancelled') THEN RETURN NULL; END IF;
+  -- A performed job is final: refuse the cancellation so a cancelled booking can never sit on a completed job,
+  -- even for a writer that bypasses the route (the route locks the same row and answers 409 first).
+  IF j.status = 'completed' THEN
+    RAISE EXCEPTION 'transfer operations job % is already completed', j.id USING ERRCODE = 'check_violation';
+  END IF;
+  IF j.status = 'cancelled' THEN RETURN NULL; END IF;
   UPDATE transfer_ops_jobs SET status = 'cancelled', updated_at = now() WHERE id = j.id AND status = j.status;
   IF NOT FOUND THEN RETURN NULL; END IF;
   INSERT INTO transfer_job_status_history(job_id, from_status, to_status, note)

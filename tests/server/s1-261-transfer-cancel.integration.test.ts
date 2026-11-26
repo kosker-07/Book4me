@@ -34,9 +34,10 @@ before(async () => {
 after(async () => { if (!skip) { server.close(); await pool.end(); } });
 
 let dmcA: string, subA: string, dmcB: string;
-let tSub: string, tMasterB: string;
+let tSub: string, tMasterB: string, tDmcA: string;
 
 const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Ledger view of one booking: entries with their lines. */
 async function ledger(bookingId: string) {
@@ -108,6 +109,7 @@ beforeEach(async () => {
   };
   tSub = await mkUser("trf-cancel-sub@test.local", "sub_agency", subA);
   tMasterB = await mkUser("trf-cancel-bravo@test.local", "master_agency", dmcB);
+  tDmcA = await mkUser("trf-cancel-alpha@test.local", "master_agency", dmcA);
 });
 
 // S1-261c: a no-show upload is not refundable; the shared journal is reversed in full and the fee, equal
@@ -161,6 +163,92 @@ test("S1-261e another agency's transfer cancels as not found and stays approved"
   assert.equal(row.status, "approved");
   const { entries } = await ledger(bookingId);
   assert.deepEqual(entries.map((e: any) => e.kind), ["booking"]);
+});
+
+// S1-261f: a `nights` penalty on a transfer is pinned to the equivalent percent of the sell price (migration
+// 158). A transfer has no room-nights to price, so the rule is explicit rather than a silent conversion.
+test("S1-261f a nights penalty on a transfer is charged as percent of the sell price", { skip }, async () => {
+  const { bookingId } = await seedSale({
+    cancellationType: "cancellable",
+    policy: { freeUntilDays: 0, penaltyType: "nights", penaltyValue: 50 },
+    transferDate: day(-10)
+  });
+  const r = await call("POST", `/api/transfer/bookings/${bookingId}/cancel`, tSub, {});
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.penaltyType, "nights");
+  assert.equal(Number(r.body.fee), 22.5);
+  const { entries } = await ledger(bookingId);
+  assert.equal(entries.filter((e: any) => e.kind === "booking_cancel_penalty").length, 1);
+});
+
+// S1-261g: the caller cannot choose the cancellation moment. A past/future `at` is ignored; server time decides,
+// so the quoted fee equals the one the ledger trigger posts.
+test("S1-261g a caller-supplied cancellation time is ignored; the quoted fee matches the posted fee", { skip }, async () => {
+  const { bookingId } = await seedSale({
+    cancellationType: "cancellable",
+    policy: { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 50 },
+    transferDate: day(10)
+  });
+  const at = new Date(Date.now() + 20 * 86400000).toISOString();
+  const r = await call("POST", `/api/transfer/bookings/${bookingId}/cancel`, tSub, { at });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(Number(r.body.fee), 0, "inside the uploader's free window at server time");
+  const { entries } = await ledger(bookingId);
+  assert.deepEqual(entries.map((e: any) => e.kind).sort(), ["booking", "reversal"]);
+});
+
+// S1-261h: only the booking's own agency may cancel. A DMC cancelling its sub-agency's booking sees a missing
+// booking, not a fee.
+test("S1-261h a DMC cancelling its sub-agency's transfer gets 404 and nothing changes", { skip }, async () => {
+  const { bookingId } = await seedSale({
+    cancellationType: "no_show",
+    policy: { freeUntilDays: 0, penaltyType: "percent", penaltyValue: 100 }
+  });
+  const r = await call("POST", `/api/transfer/bookings/${bookingId}/cancel`, tDmcA, {});
+  assert.equal(r.status, 404, JSON.stringify(r.body));
+  assert.equal(r.body.error, "BOOKING_NOT_FOUND");
+  const row = (await pool.query("SELECT status FROM bookings WHERE id=$1", [bookingId])).rows[0];
+  assert.equal(row.status, "approved");
+});
+
+// S1-261i: a transfer with no quote row is refused, never answered as a free cancellation.
+test("S1-261i a transfer with no cancellation quote is refused with 409 CANCEL_QUOTE_MISSING", { skip }, async () => {
+  const bookingId = randomUUID();
+  await pool.query(`INSERT INTO bookings(id, booking_no, agency_id, kind, total, currency, status, room_count,
+      guest_first_name, guest_last_name)
+    VALUES ($1,'TR-' || $2,$3,'transfer',45.00,'EUR','approved',1,'No','Quote')`,
+    [bookingId, randomUUID().slice(0, 8), subA]);
+  const r = await call("POST", `/api/transfer/bookings/${bookingId}/cancel`, tSub, {});
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  assert.equal(r.body.error, "CANCEL_QUOTE_MISSING");
+  const row = (await pool.query("SELECT status FROM bookings WHERE id=$1", [bookingId])).rows[0];
+  assert.equal(row.status, "approved");
+});
+
+// S1-266e: a job completed after the route's first read must not leave a cancelled booking on a completed job.
+test("S1-266e a concurrent completion blocks the cancellation with 409", { skip }, async () => {
+  const { bookingId } = await seedSale({
+    cancellationType: "cancellable",
+    policy: { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 50 }
+  });
+  const other = await pool.connect();
+  try {
+    await other.query("BEGIN");
+    await other.query("SELECT 1 FROM transfer_ops_jobs WHERE transfer_booking_id=$1 FOR UPDATE", [bookingId]);
+    const pending = call("POST", `/api/transfer/bookings/${bookingId}/cancel`, tSub, {});
+    await sleep(300);
+    await other.query("UPDATE transfer_ops_jobs SET status='completed' WHERE transfer_booking_id=$1", [bookingId]);
+    await other.query("COMMIT");
+    const r = await pending;
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    assert.equal(r.body.error, "CANCEL_NOT_ALLOWED");
+    const booking = (await pool.query("SELECT status FROM bookings WHERE id=$1", [bookingId])).rows[0];
+    assert.equal(booking.status, "approved");
+    const job = (await pool.query("SELECT status FROM transfer_ops_jobs WHERE transfer_booking_id=$1", [bookingId])).rows[0];
+    assert.equal(job.status, "completed");
+  } finally {
+    other.release();
+  }
 });
 
 // S1-266d: the operations job follows the cancellation and records why; a performed job cannot be cancelled.
