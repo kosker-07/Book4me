@@ -69,17 +69,9 @@ async function main() {
   await measureSearches(warmupCount);
   console.log(`search warm-up complete (n=${warmupCount})`);
 
-  const maxAttempts = process.argv.includes("--retry-search-p95") ? 2 : 1;
-  let searchP95 = Infinity;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const { samples, results } = await measureSearches(SEARCHES);
-    searchP95 = percentile(samples, 95);
-    console.log(`search attempt ${attempt} (${CONCURRENCY} concurrent, ${results} winners/response): ${stats(samples)}`);
-    if (searchP95 <= LIMIT_MS) break;
-    if (attempt < maxAttempts) {
-      console.log(`Search p95 exceeded ${LIMIT_MS}ms. Measuring again with fresh samples.`);
-    }
-  }
+  const { samples, results } = await measureSearches(SEARCHES);
+  const searchP95 = percentile(samples, 95);
+  console.log(`search (${CONCURRENCY} concurrent, ${results} winners/response): ${stats(samples)}`);
 
   const first = (await (await post("/api/agency/searches", stay(0), token)).json()).results;
   const guest = { firstName: "P", lastName: "Q", adults: 2, children: 0, childAges: [], email: "p@q.test", phone: "+905550000000", nationality: "TR" };
