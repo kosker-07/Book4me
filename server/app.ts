@@ -1177,7 +1177,7 @@ app.get("/api/backoffice/bookings/:id", ...backoffice, requireDepartment("reserv
   } catch (error) { next(error); }
 });
 
-app.get("/api/backoffice/hotels", ...backoffice, requireDepartment("product-contracts", "hotel", "view"), async (req: AuthedRequest, res, next) => {
+app.get("/api/backoffice/hotels", ...backoffice, requireDepartment("reservations", "reservations", "view"), async (req: AuthedRequest, res, next) => {
   try {
     const platform = isPlatformWide(req.auth!.role);
     const result = await pool.query(
@@ -1191,7 +1191,7 @@ app.get("/api/backoffice/hotels", ...backoffice, requireDepartment("product-cont
 
 // Hotel room inventory overview. Platform operators see all hotels; DMCs see only their own.
 // Deliberately read-only: changing inventory or prices requires separate validated workflows.
-app.get("/api/backoffice/hotels/:id/rooms", ...backoffice, requireDepartment("product-contracts", "hotel", "view"), async (req: AuthedRequest, res, next) => {
+app.get("/api/backoffice/hotels/:id/rooms", ...backoffice, requireDepartment("reservations", "reservations", "view"), async (req: AuthedRequest, res, next) => {
   try {
     const hotelId = uuidParam(req, "HOTEL_NOT_FOUND");
     const platform = isPlatformWide(req.auth!.role);

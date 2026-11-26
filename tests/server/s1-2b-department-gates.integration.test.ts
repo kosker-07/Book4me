@@ -36,7 +36,7 @@ const USERS = {
   admin: { id: randomUUID(), email: "gate-admin@test.local" }
 } as const;
 type Department = keyof typeof USERS;
-type GatedDepartment = Exclude<Department, "operations" | "flight" | "finance" | "integrations" | "hr" | "none" | "admin">;
+type GatedDepartment = Exclude<Department, "operations" | "flight" | "finance" | "hr" | "none" | "admin">;
 
 async function call(method: string, path: string, body?: unknown, token?: string) {
   const res = await fetch(base + path, {
@@ -70,11 +70,10 @@ const ROUTES: Record<GatedDepartment, Route[]> = {
     ["GET", "/api/admin/hotels"],
     ["GET", "/api/admin/hotels/" + MISSING],
     ["POST", "/api/admin/hotels", {}],
-    ["GET", "/api/admin/publication-agencies"],
+    ["GET", "/api/admin/hotels/" + MISSING + "/special-offers"],
+    ["PATCH", "/api/admin/special-offers/" + MISSING, {}],
     ["GET", "/api/admin/market-groups"],
-    ["GET", "/api/contracts/imports"],
-    ["GET", "/api/backoffice/hotels"],
-    ["GET", "/api/backoffice/hotels/" + MISSING + "/rooms"]
+    ["GET", "/api/contracts/imports"]
   ],
   commercial: [
     ["GET", "/api/admin/agencies"],
@@ -87,19 +86,28 @@ const ROUTES: Record<GatedDepartment, Route[]> = {
     ["GET", "/api/admin/users"],
     ["GET", "/api/admin/users/" + MISSING],
     ["GET", "/api/admin/platform-settings"],
-    ["GET", "/api/admin/audit"],
-    ["GET", "/api/mail/counters"],
-    ["GET", "/api/mail/inbox"],
-    ["GET", "/api/mail/outbox"]
+    ["GET", "/api/admin/audit"]
   ],
   "distribution-pricing": [
     ["GET", "/api/admin/distribution-rules"],
-    ["POST", "/api/admin/distribution-rules", {}]
+    ["POST", "/api/admin/distribution-rules", {}],
+    ["GET", "/api/admin/publication-agencies"],
+    ["POST", "/api/admin/publications", {}],
+    ["PATCH", "/api/admin/publications/" + MISSING, {}],
+    ["DELETE", "/api/admin/publications/" + MISSING]
   ],
   reservations: [
     ["GET", "/api/backoffice/bookings"],
     ["GET", "/api/backoffice/bookings/" + MISSING + "/proformas"],
-    ["GET", "/api/backoffice/bookings/" + MISSING + "/voucher"]
+    ["GET", "/api/backoffice/bookings/" + MISSING + "/voucher"],
+    ["GET", "/api/backoffice/hotels"],
+    ["GET", "/api/backoffice/hotels/" + MISSING + "/rooms"]
+  ],
+  integrations: [
+    ["GET", "/api/mail/counters"],
+    ["GET", "/api/mail/inbox"],
+    ["GET", "/api/mail/outbox"],
+    ["GET", "/api/mail/inbox/" + MISSING]
   ],
   reports: [
     ["GET", "/api/reports/sales"],
@@ -162,7 +170,7 @@ for (const [department, routes] of Object.entries(ROUTES) as [Department, Route[
   });
 }
 
-for (const department of ["operations", "flight", "finance", "integrations", "hr"] as Department[]) {
+for (const department of ["operations", "flight", "finance", "hr"] as Department[]) {
   test(`S1-018: a ${department} member is refused every gated department route`, { skip }, async () => {
     await member(USERS[department].id, department);
     const token = await login(USERS[department].email);
@@ -172,6 +180,30 @@ for (const department of ["operations", "flight", "finance", "integrations", "hr
     }
   });
 }
+
+test("S1-018: /api/admin/users splits by the target user - operator staff are Management, DMC users are Commercial", { skip }, async () => {
+  const master = randomUUID(), sub = randomUUID(), dmcUser = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'gate-master@test.local','master') ON CONFLICT (id) DO NOTHING", [master]);
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'gate-sub@test.local','sub',$2) ON CONFLICT (id) DO NOTHING", [sub, master]);
+  await pool.query(
+    "INSERT INTO users(id,email,password_hash,role,agency_id) SELECT $1,'gate-dmc@test.local',password_hash,'sub_agency',$2 FROM users WHERE id = $3",
+    [dmcUser, sub, USERS.management.id]);
+
+  await member(USERS.management.id, "management");
+  await member(USERS.commercial.id, "commercial");
+  const management = await login(USERS.management.email);
+  const commercial = await login(USERS.commercial.email);
+
+  // Operator staff target: Management.
+  const staff = await call("GET", "/api/admin/users/" + USERS.hr.id, undefined, management);
+  assert.notEqual(staff.body?.error, "DEPARTMENT_FORBIDDEN", JSON.stringify(staff.body));
+  forbidden(await call("GET", "/api/admin/users/" + USERS.hr.id, undefined, commercial), "management");
+
+  // DMC target: Commercial.
+  const dmc = await call("GET", "/api/admin/users/" + dmcUser, undefined, commercial);
+  assert.notEqual(dmc.body?.error, "DEPARTMENT_FORBIDDEN", JSON.stringify(dmc.body));
+  forbidden(await call("GET", "/api/admin/users/" + dmcUser, undefined, management), "commercial");
+});
 
 test("S1-016: revoking the exact (department, module, action) key wins over the department template", { skip }, async () => {
   await member(USERS["product-contracts"].id, "product-contracts");
@@ -184,7 +216,7 @@ test("S1-016: revoking the exact (department, module, action) key wins over the 
 
   forbidden(await call("GET", "/api/admin/hotels", undefined, token), "product-contracts");
   forbidden(await call("GET", "/api/admin/hotels/" + MISSING, undefined, token), "product-contracts");
-  forbidden(await call("GET", "/api/backoffice/hotels", undefined, token), "product-contracts");
+  forbidden(await call("GET", "/api/admin/market-groups", undefined, token), "product-contracts");
 
   // The revocation is keyed to `view`: another module's action on the same department still passes.
   const write = await call("POST", "/api/admin/hotels", {}, token);

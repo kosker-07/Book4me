@@ -11,7 +11,7 @@ import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from ".
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
-import { isOperatorDepartment, requireDepartment } from "./operator-departments";
+import { isOperatorDepartment, requireDepartment, requireUserDepartment } from "./operator-departments";
 
 import { authenticateSupport } from "./support-mode";
 export const adminRouter = Router();
@@ -545,7 +545,7 @@ const MARKUP_TYPES = ["percent", "fixed"];
 const validMarkup = (type: unknown, value: unknown) =>
   MARKUP_TYPES.includes(type as string) && typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= (type === "percent" ? 1000 : 1e9);
 
-adminRouter.post("/api/admin/publications", ...managers, requireDepartment("product-contracts", "hotel", "create"), h(async (req, res) => {
+adminRouter.post("/api/admin/publications", ...managers, requireDepartment("distribution-pricing", "distribution", "create"), h(async (req, res) => {
   const { ratePlanId, agencyId, markupType, markupValue } = req.body || {};
   if (typeof ratePlanId !== "string" || typeof agencyId !== "string" || !validMarkup(markupType, markupValue)) throw httpError(400, "INVALID_PUBLICATION");
   if (!UUID_RE.test(ratePlanId)) throw httpError(404, "NOT_FOUND");
@@ -570,7 +570,7 @@ adminRouter.post("/api/admin/publications", ...managers, requireDepartment("prod
   res.status(201).json(row);
 }));
 
-adminRouter.delete("/api/admin/publications/:id", ...managers, requireDepartment("product-contracts", "hotel", "edit"), h(async (req, res) => {
+adminRouter.delete("/api/admin/publications/:id", ...managers, requireDepartment("distribution-pricing", "distribution", "edit"), h(async (req, res) => {
   const id = uuidParam(req);
   const owner = await ownedHotel(pool, req, PUBLICATION_SQL, id);
   // Refuse if there are bookings referencing this publication's rate plan.
@@ -586,7 +586,7 @@ adminRouter.delete("/api/admin/publications/:id", ...managers, requireDepartment
   res.json({ ok: true, id });
 }));
 
-adminRouter.patch("/api/admin/publications/:id", ...managers, requireDepartment("product-contracts", "hotel", "edit"), h(async (req, res) => {
+adminRouter.patch("/api/admin/publications/:id", ...managers, requireDepartment("distribution-pricing", "distribution", "edit"), h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   if (!optBool(b.active) || ((b.markupType !== undefined || b.markupValue !== undefined) && !validMarkup(b.markupType, b.markupValue)))
     throw httpError(400, "INVALID_PUBLICATION");
@@ -616,7 +616,7 @@ adminRouter.patch("/api/admin/publications/:id", ...managers, requireDepartment(
 
 // Active sub-agencies eligible for publication selectors. Master agencies only see
 // sub-agencies already associated with hotels they own through publications.
-adminRouter.get("/api/admin/publication-agencies", ...supportManagers, requireDepartment("product-contracts", "hotel", "view"), h(async (req, res) => {
+adminRouter.get("/api/admin/publication-agencies", ...supportManagers, requireDepartment("distribution-pricing", "distribution", "view"), h(async (req, res) => {
   const ratePlanId = req.query.ratePlanId;
   if (typeof ratePlanId !== "string" || !UUID_RE.test(ratePlanId)) throw httpError(400, "RATE_PLAN_REQUIRED");
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, ratePlanId);
@@ -714,7 +714,7 @@ adminRouter.get("/api/admin/agencies/:id", ...supportManagers, requireDepartment
   res.json(agency);
 }));
 
-adminRouter.get("/api/admin/users/:id", ...managers, requireDepartment("management", "management", "view"), h(async (req, res) => {
+adminRouter.get("/api/admin/users/:id", ...managers, requireUserDepartment("view"), h(async (req, res) => {
   const id = uuidParam(req);
   const user = (await pool.query("SELECT id, email, role, agency_id, active FROM users WHERE id = $1", [id])).rows[0];
   if (!user) throw httpError(404, "NOT_FOUND");
@@ -725,7 +725,7 @@ adminRouter.get("/api/admin/users/:id", ...managers, requireDepartment("manageme
   res.json(user);
 }));
 
-adminRouter.get("/api/admin/users", ...managers, requireDepartment("management", "management", "view"), h(async (req, res) => {
+adminRouter.get("/api/admin/users", ...managers, requireUserDepartment("view"), h(async (req, res) => {
   const result = await pool.query(
     `SELECT u.id, u.email, u.role, u.agency_id, u.active FROM users u
        LEFT JOIN agencies a ON a.id = u.agency_id
@@ -903,7 +903,7 @@ adminRouter.post("/api/admin/users", authenticate, roles("system_admin", "master
   res.status(201).json({ id, email: email.trim().toLowerCase(), role, agencyId: platform ? null : agencyId, departments });
 }));
 
-adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "master_agency"), requireDepartment("management", "management", "edit"), h(async (req, res) => {
+adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "master_agency"), requireUserDepartment("edit"), h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   if (typeof b.active !== "boolean") throw httpError(400, "ACTIVE_REQUIRED");
   if (req.auth!.role === "master_agency") {
