@@ -17,6 +17,7 @@ import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
 import { renderDmcManagement } from "./dmc-management.js";
 import { renderDmcDocuments } from "./dmc-account.js";
+import { renderAuditLog } from "./audit-log.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations, labelled, input } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
@@ -142,7 +143,7 @@ const navAdmin = [
 ];
 const operatorDepartments = [
   ["dashboard", "Panel"],
-  ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
+  ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "audit-log", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
@@ -162,7 +163,7 @@ const dmcDepartments = [
   ["finance", "Finance", ["finance", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies"],
   ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
-  ["management", "Management", ["account", "ai-center"]],
+  ["management", "Management", ["account", "ai-center", "audit-log"]],
   ["reports", "Reports"],
 ];
 const dmcRouteModules = {
@@ -639,7 +640,7 @@ function adminNav() {
     extra.push(
       ["distribution", "Pazar yeri dağıtımı"],
     );
-  if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"]);
+  if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"]);
   // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
   if (isOperator() || (isDmc() && dmcModules.crm === true))
     extra.push(["crm-pipeline", "Satış hattı"], ["crm-reminders", "Hatırlatma kuralları"], ["crm-360", "Müşteri 360"]);
@@ -706,6 +707,7 @@ function navLabel(id, fallback) {
   return label === key ? fallback : label;
 }
 const NAV_ICONS = {
+  "audit-log": '<path d="M6 3h9l3 3v15H6zM9 11h6M9 15h6M9 7h3"/>',
   "dmc-management": '<path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6M3 21h18"/>',
   "crm-pipeline": '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="6" rx="1.5"/>',
   "crm-reminders": '<path d="M6 17h12l-1.5-2V11a4.5 4.5 0 0 0-9 0v4L6 17zM10 20a2 2 0 0 0 4 0"/>',
@@ -903,6 +905,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
       return await renderQueryLog({ root: view(), el, node, btn, api });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
+    if (id === "audit-log") return await renderAuditLog({ view, api, role: session.user?.role, go });
     if (id === "dmc-management")
       return await renderDmcManagement({ view, api, go, openForm: (host) => openDmcForm({ api, el, node, card, view: host, field, go }) });
     if (id === "dmc-subagencies")

@@ -131,6 +131,8 @@ jobs:
         run: node tests/e2e/dmc-onboarding.e2e.mjs
       - name: DMC contract sign E2E (S1-042g)
         run: node tests/e2e/dmc-contract-sign.e2e.mjs
+      - name: "Audit log screen E2E (#884 - scope, filters, paging, before/after, secrets hidden)"
+        run: node tests/e2e/audit-log.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)
