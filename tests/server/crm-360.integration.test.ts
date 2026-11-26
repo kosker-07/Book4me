@@ -132,7 +132,8 @@ test("S1-180a/b: turnover and profit match the approved EUR bookings", { skip },
   const r = await call("GET", `/api/crm/customers/${ids.subA1}/360`, undefined, token);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.turnoverMinor, "150000");
-  assert.equal(r.body.profitMinor, r.body.turnoverMinor);
+  assert.equal("profitMinor" in r.body, false, "base has no cost side: profit must not be invented");
+  assert.equal("profitBasis" in r.body, false);
   assert.equal(r.body.bookingCount, 3);
   assert.equal(r.body.cancelledCount, 1);
   assert.equal(r.body.cancellationRate, "0.3333");
@@ -261,6 +262,34 @@ test("S1-180i: a non-UUID customer id is a 404 on /risk, not a 500", { skip }, a
     const r = await call("GET", path, undefined, token);
     assert.equal(r.status, 404, `${path} answered ${r.status}`);
     assert.equal(r.body.error, "CUSTOMER_NOT_FOUND");
+  }
+});
+
+test("S1-180j: a DMC token with no agencyId fails closed", { skip }, async () => {
+  // A bad row that a later data migration or a manual edit can still produce; the CHECK constraint
+  // added in 002 forbids it today, so the fixture removes the constraint for its own lifetime only.
+  await pool.query("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_agency_scope");
+  try {
+    const { hashPassword } = await import("../../server/security");
+    await pool.query(
+      "INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,'crm360-orphan@test.local',$2,'master_agency',NULL)",
+      [randomUUID(), hashPassword(PW)]);
+    const token = await login("crm360-orphan@test.local");
+    const list = await call("GET", "/api/crm/customers", undefined, token);
+    assert.equal(list.status, 403, JSON.stringify(list.body));
+    assert.equal(list.body.error, "CRM_SCOPE_REQUIRED");
+    for (const path of [`/api/crm/customers/${ids.subA1}/360`, `/api/crm/customers/${ids.subB1}/risk`]) {
+      const r = await call("GET", path, undefined, token);
+      assert.equal(r.status, 403, `${path} answered ${r.status}`);
+      assert.equal(r.body.error, "CRM_SCOPE_REQUIRED", `${path} answered ${JSON.stringify(r.body)}`);
+    }
+  } finally {
+    // audit_logs is append-only, so the orphan row is made constraint-valid instead of deleted;
+    // the next case's TRUNCATE users CASCADE removes it.
+    await pool.query("UPDATE users SET role='back_office' WHERE email='crm360-orphan@test.local'");
+    await pool.query(`ALTER TABLE users ADD CONSTRAINT users_role_agency_scope CHECK (
+      (role IN ('system_admin', 'back_office') AND agency_id IS NULL) OR
+      (role IN ('master_agency', 'sub_agency') AND agency_id IS NOT NULL))`);
   }
 });
 

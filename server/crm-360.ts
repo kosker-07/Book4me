@@ -30,8 +30,14 @@ async function loadCustomer(db: Db, agencyId: string) {
        FROM agencies WHERE id = $1`, [agencyId])).rows[0];
 }
 
+/** Fail closed when a non-platform caller has no agency: null must never reach a scope predicate or $1. */
+function requireScope(auth: NonNullable<AuthedRequest["auth"]>) {
+  if (!isPlatformWide(auth.role) && !auth.agencyId) throw httpError(403, "CRM_SCOPE_REQUIRED");
+}
+
 /** Tenant scope: platform roles read anything, a DMC reads itself and its own sub-agencies. */
 function inScope(auth: NonNullable<AuthedRequest["auth"]>, target: any) {
+  requireScope(auth);
   return isPlatformWide(auth.role)
     || target.id === auth.agencyId
     || target.parent_agency_id === auth.agencyId;
@@ -47,6 +53,7 @@ async function requireCrm(req: AuthedRequest) {
 /** The book that holds this customer's receivable: a DMC's own book, or the parent's book for a sub-agency.
  *  The chain is never summed: an entry reversed across books would count twice. */
 function bookOf(auth: NonNullable<AuthedRequest["auth"]>, target: any): string {
+  requireScope(auth);
   return isPlatformWide(auth.role) ? target.parent_agency_id ?? target.id : auth.agencyId!;
 }
 
@@ -103,6 +110,7 @@ async function customerFigures(db: Db, agencyId: string, bookId: string) {
 export const crm360Router = Router();
 
 crm360Router.get("/api/crm/customers", ...access, h(async (req, res) => {
+  requireScope(req.auth!);
   await requireCrm(req);
   const dmcId = isPlatformWide(req.auth!.role) ? null : req.auth!.agencyId;
   const rows = (await pool.query(
@@ -114,6 +122,7 @@ crm360Router.get("/api/crm/customers", ...access, h(async (req, res) => {
 }));
 
 crm360Router.get("/api/crm/customers/:agencyId/360", ...access, h(async (req, res) => {
+  requireScope(req.auth!);
   await requireCrm(req);
   const agency = await visibleCustomer(pool, req, uuidOr404(req.params.agencyId));
   const f = await customerFigures(pool, agency.id, bookOf(req.auth!, agency));
@@ -126,9 +135,6 @@ crm360Router.get("/api/crm/customers/:agencyId/360", ...access, h(async (req, re
     parentAgencyId: agency.parent_agency_id,
     currency: "EUR",
     turnoverMinor: f.turnoverMinor,
-    // No cost side exists on base yet, so profit equals approved turnover.
-    profitMinor: f.turnoverMinor,
-    profitBasis: "turnover_no_cost_data",
     foreignTurnoverCount: f.foreignTurnoverCount,
     bookingCount: f.bookingCount,
     cancelledCount: f.cancelledCount,
@@ -168,6 +174,7 @@ const dropPercent = (previous: number, current: number) =>
   previous > 0 ? Number((((previous - current) / previous) * 100).toFixed(2)) : 0;
 
 crm360Router.get("/api/crm/customers/:agencyId/risk", ...access, h(async (req, res) => {
+  requireScope(req.auth!);
   await requireCrm(req);
   const agency = await visibleCustomer(pool, req, uuidOr404(req.params.agencyId));
   const now = Date.now();
