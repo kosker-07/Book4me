@@ -28,7 +28,30 @@ export class HotelbedsError extends Error {
 export const hotelbedsSignature = (apiKey: string, secret: string, unixSeconds: number): string =>
   createHash("sha256").update(`${apiKey}${secret}${unixSeconds}`).digest("hex");
 
-export interface Guest { name: string; surname: string }
+const paxList = (adults: number, childAges: number[]) => [
+  ...Array.from({ length: adults }, () => ({ type: "AD" })),
+  ...childAges.map((age) => ({ type: "CH", age })),
+];
+
+/**
+ * S4-016: APItude wants one occupancy per room, each with its own pax list. A child must travel as
+ * CH with an age, so an age-less child is refused here and the search skips the supplier.
+ */
+const availabilityOccupancies = (input: AvailabilityInput) => {
+  const rooms = input.occupancies?.length
+    ? input.occupancies.map((entry) => ({ ...entry, rooms: 1 }))
+    : [{ adults: input.adults, children: input.children ?? 0, childAges: input.childAges ?? [], rooms: input.rooms ?? 1 }];
+  return rooms.map((entry) => {
+    const childAges = entry.childAges ?? [];
+    if ((entry.children ?? childAges.length) !== childAges.length) {
+      throw new HotelbedsError("REQUEST", "availability", "a child occupancy needs one age per child");
+    }
+    return { rooms: entry.rooms, adults: entry.adults, children: childAges.length, paxes: paxList(entry.adults, childAges) };
+  });
+};
+
+/** `type`/`age` are sent as the APItude pax type: children must travel as CH with their age. */
+export interface Guest { name: string; surname: string; type?: "AD" | "CH"; age?: number }
 export interface BookInput {
   rateKey: string;
   rateType: RateType;
@@ -49,12 +72,20 @@ export interface Rate {
   rateClass?: string;
   [key: string]: unknown;
 }
+export interface OccupancyInput {
+  adults: number;
+  children?: number;
+  childAges?: number[];
+}
 export interface AvailabilityInput {
   checkIn: string;
   checkOut: string;
   adults: number;
   rooms?: number;
   children?: number;
+  childAges?: number[];
+  /** One entry per room; replaces adults/children/childAges when the stay has more than one room. */
+  occupancies?: OccupancyInput[];
   hotelCodes?: string[];
   destinationCode?: string;
 }
@@ -109,10 +140,10 @@ export function createHotelbedsClient(options: ClientOptions) {
   const now = options.now ?? Date.now;
 
   async function readJson(res: Response): Promise<Record<string, any>> {
-    if (res.headers.get("content-encoding") === "gzip") {
-      return JSON.parse(gunzipSync(Buffer.from(await res.arrayBuffer())).toString("utf8"));
-    }
-    return res.json() as Promise<Record<string, any>>;
+    // Node's fetch already decompresses a gzip body but keeps the header, so sniff the magic bytes.
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const body = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
+    return JSON.parse(body.toString("utf8"));
   }
 
   async function request(operation: string, method: string, path: string, body: unknown, timeoutMs: number): Promise<Record<string, any>> {
@@ -211,7 +242,7 @@ export function createHotelbedsClient(options: ClientOptions) {
     availability: (input: AvailabilityInput): Promise<Record<string, any>> => {
       const body = {
         stay: { checkIn: input.checkIn, checkOut: input.checkOut },
-        occupancies: [{ rooms: input.rooms ?? 1, adults: input.adults, children: input.children ?? 0 }],
+        occupancies: availabilityOccupancies(input),
         ...(input.hotelCodes?.length ? { hotels: { hotel: input.hotelCodes } } : {}),
         ...(input.destinationCode ? { destination: { code: input.destinationCode } } : {}),
       };

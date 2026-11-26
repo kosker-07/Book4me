@@ -1,28 +1,29 @@
+import { api } from "./service.js";
+import { t } from "./i18n.js";
+import { bookingDetail } from "./app.js";
+
 /* Header behaviour for /app. External file: /app CSP is script-src 'self'.
    Do not rewrite web/assets/header-unified.svg — the CSS background already
    references the restored corporate file (S1-160c). */
 (function () {
   const header = document.getElementById("appHeader");
   if (!header) return;
-  let ticking = false;
   function onScroll() {
-    if (ticking) return;
-    ticking = true;
-    requestAnimationFrame(() => {
-      const y = window.scrollY;
-      if (y > 120) header.classList.add("scrolled");
-      else if (y < 8) header.classList.remove("scrolled");
-      ticking = false;
-    });
+    // Update immediately: deferring the class change to an animation frame
+    // delays the CSS transition under heavy canvas/ResizeObserver activity.
+    const y = window.scrollY;
+    if (y > 120) header.classList.add("scrolled");
+    else if (y < 8) header.classList.remove("scrolled");
   }
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();
 })();
 
-/* Corporate live-wave, adapted from corporate-site (#b4b-header-wave).
-   The canvas is the live layer. The SVG stays a CSS background so the
-   e2e still sees header-unified.svg and the artwork file is never rewritten.
-   prefers-reduced-motion paints one static frame and does not animate. */
+/* Corporate live-wave (UI-R2): Siri-style ribbons that start at the logo and run to the end of the header.
+   The canvas is the live layer. The SVG stays a CSS background so the e2e still sees header-unified.svg
+   and the artwork file is never rewritten. The ribbons lean towards the pointer, a click sends a wave
+   along the line and typing in the header search makes the line listen (more energy). prefers-reduced-motion
+   paints one static frame and neither animates nor reacts. */
 (() => {
   const nav = document.querySelector("header .nav");
   if (!nav) return;
@@ -34,14 +35,19 @@
   const context = canvas.getContext("2d");
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let width, height, originX, originY, menuX, frame;
-  let pointer = 0, target = 0, response = 0, strength = 0;
+  let pointer = 0, target = 0, pointerY = 0, targetY = 0, response = 0, strength = 0, energy = 0, energyTarget = 0;
   let scrolling = false;
   let scrollIdleFrame = 0;
-  const strands = [
-    { amplitude: 0.105, speed: 1.19, phase: 0, stroke: "255,65,87", width: 1.35, offset: 0 },
-    { amplitude: 0.081, speed: 1.02, phase: 1.8, stroke: "250,26,59", width: 1.05, offset: 5 },
-    { amplitude: 0.069, speed: 0.87, phase: 3.7, stroke: "255,124,137", width: 0.75, offset: -5 },
+  const ripples = [];
+  // Five translucent ribbons in the brand red (plus a white highlight), blended additively.
+  const ribbons = [
+    { rgb: "255,48,66", amp: 0.30, k1: 9, k2: 21, speed: 0.95, phase: 0, width: 2.2, drift: 0 },
+    { rgb: "227,6,19", amp: 0.26, k1: 7, k2: 17, speed: 0.78, phase: 1.7, width: 3.0, drift: 4 },
+    { rgb: "255,120,132", amp: 0.22, k1: 11, k2: 26, speed: 1.12, phase: 3.1, width: 1.6, drift: -4 },
+    { rgb: "150,0,14", amp: 0.34, k1: 5, k2: 13, speed: 0.55, phase: 4.4, width: 4.2, drift: 7 },
+    { rgb: "255,235,238", amp: 0.16, k1: 13, k2: 29, speed: 1.3, phase: 5.6, width: 1.0, drift: -7 },
   ];
+  const passes = [[4.5, 0.10], [2.2, 0.22], [1, 0.95]]; // glow, body, bright core: [width factor, alpha]
 
   function resize() {
     const navRect = nav.getBoundingClientRect();
@@ -53,19 +59,35 @@
     context.setTransform(scale, 0, 0, scale, 0, 0);
     originX = headerRect.left - navRect.left + header.clientHeight * 1222 / 512;
     originY = headerRect.top - navRect.top + header.clientHeight * 246 / 512;
+    if (!pointerY) pointerY = targetY = originY;
     const menu = [...nav.querySelectorAll("nav,.mobile.btn")].find((el) => el.getClientRects().length);
     menuX = menu ? menu.getBoundingClientRect().left - navRect.left : width;
     if (motion.matches) paint(0);
   }
 
-  function point(strand, u, time) {
-    const entry = Math.min(1, u * 9);
-    const envelope = Math.sin(Math.PI * u) ** 0.78;
-    const signal = 0.67 * Math.sin(u * 18 - time * strand.speed + strand.phase)
-      + 0.23 * Math.sin(u * 31 + time * 0.58 + strand.phase)
-      + 0.1 * Math.sin(u * 8 - time * 0.31);
-    return originY + entry * strand.offset + signal * strand.amplitude * height * envelope
-      - 5 * strength * envelope * Math.exp(-(((originX + u * (width - originX) - pointer) / 150) ** 2));
+  function rippleAt(x, time) {
+    let sum = 0;
+    for (const p of ripples) {
+      const age = time - p.t;
+      if (age < 0 || age > 3) continue;
+      const d = (x - (p.x + age * 520)) / 70;
+      sum += Math.sin(d * 5.8) * Math.exp(-d * d) * Math.exp(-age * 1.1);
+    }
+    return sum;
+  }
+
+  function point(ribbon, u, time) {
+    const x = originX + u * (width - originX);
+    const envelope = Math.sin(Math.PI * u) ** 0.8; // zero at the logo and at the end, widest in between
+    const breathe = 0.82 + 0.18 * Math.sin(time * 0.55 + ribbon.phase);
+    const bulge = Math.exp(-(((x - pointer) / 170) ** 2));
+    const signal = 0.62 * Math.sin(u * ribbon.k1 - time * ribbon.speed + ribbon.phase)
+      + 0.28 * Math.sin(u * ribbon.k2 + time * ribbon.speed * 0.63 + ribbon.phase * 1.7)
+      + 0.1 * Math.sin(u * 3.1 - time * 0.37);
+    const swing = ribbon.amp * height * 0.42 * breathe * (1 + 0.9 * energy) * (1 + 1.4 * strength * bulge);
+    const y = originY + Math.min(1, u * 8) * ribbon.drift
+      + (signal * swing + rippleAt(x, time) * ribbon.amp * height * 0.5 + (pointerY - originY) * 0.32 * strength * bulge) * envelope;
+    return Math.max(4, Math.min(height - 4, y));
   }
 
   function paint(time) {
@@ -74,39 +96,50 @@
     if (length <= 1) return;
     const fadeStart = Math.max(0, Math.min(1, (menuX - originX - 17) / length));
     const fadeEnd = Math.min(1, fadeStart + Math.min(0.2, 90 / length));
-    for (const strand of strands) {
+    const steps = Math.ceil(length / 3);
+    context.globalCompositeOperation = "lighter";
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    for (const ribbon of ribbons) {
       const gradient = context.createLinearGradient(originX, 0, width, 0);
-      gradient.addColorStop(0, "rgba(" + strand.stroke + ",.80)");
-      gradient.addColorStop(fadeStart, "rgba(" + strand.stroke + ",.91)");
-      gradient.addColorStop(fadeEnd, "rgba(" + strand.stroke + ",.27)");
-      gradient.addColorStop(1, "rgba(" + strand.stroke + ",0)");
-      context.beginPath();
-      context.moveTo(originX, originY);
-      const steps = Math.ceil(length / 2);
+      gradient.addColorStop(0, "rgba(" + ribbon.rgb + ",0.55)");
+      gradient.addColorStop(Math.min(0.08, fadeStart), "rgba(" + ribbon.rgb + ",1)");
+      gradient.addColorStop(fadeStart, "rgba(" + ribbon.rgb + ",0.95)");
+      gradient.addColorStop(fadeEnd, "rgba(" + ribbon.rgb + ",0.4)");
+      gradient.addColorStop(1, "rgba(" + ribbon.rgb + ",0)");
+      const path = new Path2D();
+      path.moveTo(originX, originY);
       for (let i = 1; i <= steps; i++) {
         const u = i / steps;
-        context.lineTo(originX + u * length, point(strand, u, time));
+        path.lineTo(originX + u * length, point(ribbon, u, time));
       }
       context.strokeStyle = gradient;
-      context.lineWidth = strand.width;
-      context.lineCap = "round";
-      context.shadowColor = "#ff2347";
-      context.shadowBlur = 7;
-      context.stroke();
+      for (const [factor, alpha] of passes) {
+        context.globalAlpha = alpha;
+        context.lineWidth = ribbon.width * factor;
+        context.stroke(path);
+      }
     }
-    context.shadowBlur = 0;
+    context.globalAlpha = 1;
+    context.globalCompositeOperation = "source-over";
   }
 
   function animate(ms) {
+    const time = ms * 0.001;
     pointer += (target - pointer) * 0.13;
+    pointerY += (targetY - pointerY) * 0.13;
     strength += (response - strength) * 0.11;
-    if (!scrolling) paint(ms * 0.001);
+    energy += (energyTarget - energy) * 0.06;
+    energyTarget *= 0.985;
+    while (ripples.length && time - ripples[0].t > 3) ripples.shift();
+    if (!scrolling) paint(time);
     frame = requestAnimationFrame(animate);
   }
   function applyMotion() {
     cancelAnimationFrame(frame);
     if (motion.matches) {
       strength = 0;
+      energy = 0;
       paint(0);
     } else frame = requestAnimationFrame(animate);
   }
@@ -124,11 +157,21 @@
   new ResizeObserver(resize).observe(nav);
   document.fonts.ready.then(resize);
   header.addEventListener("pointermove", (event) => {
-    target = event.clientX - nav.getBoundingClientRect().left;
-    if (!response && strength < 0.05) pointer = target;
+    if (motion.matches) return;
+    const rect = nav.getBoundingClientRect();
+    target = event.clientX - rect.left;
+    targetY = event.clientY - rect.top;
+    if (!response && strength < 0.05) { pointer = target; pointerY = targetY; }
     response = 1;
   });
   header.addEventListener("pointerleave", () => { response = 0; });
+  header.addEventListener("pointerdown", (event) => {
+    if (motion.matches) return;
+    ripples.push({ x: event.clientX - nav.getBoundingClientRect().left, t: performance.now() * 0.001 });
+    energyTarget = Math.max(energyTarget, 0.6);
+  });
+  header.addEventListener("input", () => { if (!motion.matches) energyTarget = 1; });
+  header.addEventListener("focusin", () => { if (!motion.matches) energyTarget = Math.max(energyTarget, 0.5); });
   motion.addEventListener("change", applyMotion);
   applyMotion();
 })();
@@ -136,16 +179,25 @@
 (function () {
   const searchBtn = document.getElementById("globalSearchBtn");
   const searchBox = document.getElementById("globalSearchBox");
+  const searchInput = document.getElementById("globalSearchInput");
+  const searchStatus = document.getElementById("globalSearchStatus");
+  const searchResults = document.getElementById("globalSearchResults");
+  let searchTimer;
+  let activeSearch;
+  let displayedQuery;
   const bellBtn = document.getElementById("bellBtn");
   const bellPanel = document.getElementById("bellPanel");
   const aiBtn = document.getElementById("aiAssistBtn");
-  const aiPanel = document.getElementById("aiPanel");
 
   function setOpen(button, panel, open) {
     if (!button || !panel) return;
     panel.classList.toggle("hidden", !open);
     panel.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
+    if (panel === searchBox && !open) {
+      resetSearch();
+      searchInput.value = "";
+    }
   }
 
   searchBtn?.addEventListener("click", () => {
@@ -154,68 +206,81 @@
     setOpen(bellBtn, bellPanel, false);
     if (open) searchBox.querySelector("input")?.focus();
   });
-  document.getElementById("globalSearchBox")?.addEventListener("submit", (event) => {
+  function resetSearch() {
+    clearTimeout(searchTimer);
+    activeSearch?.abort();
+    activeSearch = undefined;
+    displayedQuery = undefined;
+    searchStatus.textContent = "";
+    searchResults.replaceChildren();
+  }
+
+  async function searchBookings(query) {
+    if (activeSearch || displayedQuery === query) return;
+    const request = new AbortController();
+    activeSearch = request;
+    searchStatus.textContent = t("globalSearch.loading");
+
+    try {
+      const params = new URLSearchParams({ q: query });
+      const { items } = await api("/api/search?" + params, { signal: request.signal });
+      if (request.signal.aborted) return;
+      displayedQuery = query;
+      searchStatus.textContent = items.length ? "" : t("globalSearch.empty");
+      for (const booking of items) {
+        const row = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = "#";
+        link.textContent = [
+          booking.booking_no,
+          [booking.guest_first_name, booking.guest_last_name].filter(Boolean).join(" "),
+          booking.hotel_name,
+          booking.check_in,
+          booking.status,
+        ].filter(Boolean).join(" · ");
+        link.addEventListener("click", async (event) => {
+          event.preventDefault();
+          try {
+            await bookingDetail(booking.id);
+            setOpen(searchBtn, searchBox, false);
+          } catch {
+            searchStatus.textContent = t("globalSearch.detailError");
+          }
+        });
+        row.append(link);
+        searchResults.append(row);
+      }
+    } catch (error) {
+      if (request.signal.aborted) return;
+      searchStatus.textContent = t(error.code === "SEARCH_QUERY_TOO_SHORT"
+        ? "globalSearch.minimum"
+        : "globalSearch.error");
+    } finally {
+      if (activeSearch === request) activeSearch = undefined;
+    }
+  }
+
+  searchInput?.addEventListener("input", () => {
+    resetSearch();
+    const query = searchInput.value.trim();
+    if (query.length >= 2) searchTimer = setTimeout(() => searchBookings(query), 300);
+    else if (query) searchStatus.textContent = t("globalSearch.minimum");
+  });
+  searchBox?.addEventListener("submit", (event) => {
     event.preventDefault();
+    clearTimeout(searchTimer);
+    const query = searchInput.value.trim();
+    if (query.length >= 2) void searchBookings(query);
+    else searchStatus.textContent = t("globalSearch.minimum");
   });
   bellBtn?.addEventListener("click", () => {
     const open = bellPanel.classList.contains("hidden");
     setOpen(bellBtn, bellPanel, open);
     setOpen(searchBtn, searchBox, false);
   });
-  if (!aiBtn || !aiPanel) return;
-  const closeAi = aiPanel.querySelector("[data-close-ai]");
-  const pageTitle = document.getElementById("pageTitle");
-  const context = document.createElement("p");
-  context.dataset.assistantContext = "";
-  context.className = "ai-panel-context";
-  aiPanel.querySelector(".ai-panel-card").insertBefore(
-    context, aiPanel.querySelector(".ai-panel-card > p"),
-  );
-
-  function updateContext() {
-    context.textContent = pageTitle?.textContent || "";
-    for (const key of ["screenId", "recordId"]) {
-      const value = pageTitle?.dataset[key];
-      if (value) context.dataset[key] = value;
-      else delete context.dataset[key];
-    }
-  }
-
-  if (pageTitle) {
-    new MutationObserver(updateContext).observe(pageTitle, {
-      childList: true, characterData: true, subtree: true,
-      attributes: true, attributeFilter: ["data-screen-id", "data-record-id"],
-    });
-  }
-  const headerNav = document.getElementById("headerNav");
-  if (headerNav) {
-    new MutationObserver(() => {
-      if (!headerNav.classList.contains("hidden")) return;
-      setOpen(aiBtn, aiPanel, false);
-      context.textContent = "";
-      delete context.dataset.screenId;
-      delete context.dataset.recordId;
-    }).observe(headerNav, { attributes: true, attributeFilter: ["class"] });
-  }
-
-  function closeAssistant() {
-    setOpen(aiBtn, aiPanel, false);
-    aiBtn.focus();
-  }
-
-  aiBtn.addEventListener("click", () => {
-    if (!aiPanel.hidden) return closeAssistant();
-    updateContext();
+  aiBtn?.addEventListener("click", () => {
     setOpen(searchBtn, searchBox, false);
     setOpen(bellBtn, bellPanel, false);
-    setOpen(aiBtn, aiPanel, true);
-    closeAi?.focus();
-  });
-  closeAi?.addEventListener("click", closeAssistant);
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || aiPanel.hidden) return;
-    event.preventDefault();
-    closeAssistant();
   });
 })();
 

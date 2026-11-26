@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseOccupancyKey, priceForOccupancy } from "../../server/occupancy-pricing";
+import { parseOccupancyKey, priceForOccupancy, combinationPrices } from "../../server/occupancy-pricing";
 import { priceCandidate } from "../../server/pricing";
 
 const crystal = { pp_dbl: 60, dbl: 120, sgl: 90, dbl_exb: 162, child_1_adl_1_chd_2_11_99: 90, child_1_adl_2_chd_2_11_99: 120, child_2_adl_1_chd_2_11_99: 120, child_2_adl_2_chd_2_11_99: 150 };
@@ -27,6 +27,21 @@ test("O2 a room is priced only for an occupancy the contract prices; never a gue
   assert.equal(priceForOccupancy(null, 2, []), null);
 });
 
+test("S1-214 each hotel's own age bands price the child; band limits are inclusive", () => {
+  const hotelA = { dbl: 100, child_2_adl_1_chd_2_11_99: 100 };
+  const hotelB = { dbl: 100, child_2_adl_1_chd_00_05_99: 130, child_2_adl_1_chd_06_11_99: 170 };
+  assert.equal(priceForOccupancy(hotelA, 2, [5]), 100);
+  assert.equal(priceForOccupancy(hotelB, 2, [5]), 130, "same age, other hotel's band: other price");
+  assert.equal(priceForOccupancy(hotelB, 2, [6]), 170);
+  assert.equal(priceForOccupancy(hotelA, 2, [2]), 100, "band minimum is inclusive");
+  assert.equal(priceForOccupancy(hotelA, 2, [11]), 100, "band 11.99 upper edge is inclusive");
+  assert.equal(priceForOccupancy(hotelB, 2, [0]), 130);
+  assert.equal(priceForOccupancy(hotelB, 2, [11]), 170);
+  assert.equal(priceForOccupancy(hotelA, 2, [1]), null, "below hotel A's band: not sold, not adult-priced");
+  assert.equal(priceForOccupancy(hotelA, 2, [12]), null);
+  assert.equal(priceForOccupancy(hotelB, 2, [12]), null, "outside both of hotel B's bands");
+});
+
 test("O3 per-room nets: the night's sell price covers all rooms and is not multiplied again", () => {
   const base: any = { ratePlanId: "p", hotelId: "h", roomId: "r", board: "BB", currency: "EUR", markup: { type: "percent", value: "10" }, platformFeePercent: "0" };
   const o = { adults: 3, children: 0, childAges: [] };
@@ -35,4 +50,20 @@ test("O3 per-room nets: the night's sell price covers all rooms and is not multi
   assert.equal(byRoom.totalMinor, 46200);
   const classic = priceCandidate({ ...base, nights: [{ date: "2027-01-01", netPrice: "120" }] }, o, "a", "b", 2, new Map());
   assert.equal(classic.totalMinor, 26400, "classic plans still multiply by rooms");
+});
+
+test("O4 combination prices: base × coefficient in minor units, half-up, unknown keys listed", () => {
+  const r = combinationPrices(1999, { dbl: 1, sgl: 0.5, pax3: 1.5 }, 2);
+  assert.deepEqual(r.prices, { dbl: 19.99, sgl: 10, pax3: 29.99 }, "999.5 and 2998.5 minor round half-up");
+  assert.deepEqual(r.unknown, []);
+  const bad = combinationPrices(1999, { dbl: 1, room: 2, pp_dbl: 3 }, 2);
+  assert.deepEqual(bad.unknown, ["room", "pp_dbl"], "labels the pricing table cannot express are refused");
+  assert.deepEqual(bad.prices, { dbl: 19.99 }, "valid keys still priced");
+});
+
+test("O5 combination prices follow the currency's own digits", () => {
+  // JPY has 0 decimals: ¥1999 × 0.5 = ¥999.5 → ¥1000, never 10.00.
+  assert.deepEqual(combinationPrices(1999, { dbl: 1, sgl: 0.5 }, 0).prices, { dbl: 1999, sgl: 1000 });
+  // KWD has 3 decimals: 1.999 × 1.5 = 2.9985 → 2.999.
+  assert.deepEqual(combinationPrices(1999, { dbl: 1, pax3: 1.5 }, 3).prices, { dbl: 1.999, pax3: 2.999 });
 });

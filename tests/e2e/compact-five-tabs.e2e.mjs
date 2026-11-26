@@ -8,7 +8,7 @@ try {
  for (const width of [1440, 390]) {
   const page = await browser.newPage({viewport:{width,height:844}});
   const errors=[];
-  page.on("pageerror",e=>errors.push(e.message));
+  page.on("pageerror",e=>errors.push(e.stack || e.message));
   await page.goto(base+"/app/");
   await page.getByTestId("login-email").fill(process.env.ADMIN_EMAIL);
   await page.getByTestId("login-password").fill(process.env.ADMIN_PASSWORD);
@@ -26,20 +26,65 @@ try {
    const panel=page.locator("#product-"+id);
    assert.equal(await panel.isVisible(),true,name+" panel");
    assert.equal(await page.getByRole("tab",{name,exact:true}).getAttribute("aria-selected"),"true");
-   if(id==="hotels") {
-    await page.getByTestId("search-location").waitFor({state:"visible"});
-    await page.getByTestId("search-submit").waitFor({state:"visible"});
-    await panel.locator("summary").first().click();
-    await page.getByTestId("search-adults").waitFor({state:"visible"});
-   } else if(id==="packages") {
-    await panel.locator(".pkg-search-row aside").waitFor({state:"visible"});
-    assert.equal(await panel.locator(".pkg-search-row aside select").count(),3);
-    // Current package form has no required fields; clicking must show a truthful unavailable-service status.
-    const pkgForm=panel.locator(".pkg-form");
-    assert.equal(await pkgForm.evaluate(form=>form.checkValidity()),true,"package form current validation behavior");
-    await pkgForm.locator("button[type=submit]").click();
-    await panel.locator("[data-pkg-status]").getByText(/servisi bağlı değil/i).waitFor({state:"visible"});
-    assert.equal(await panel.locator(".pkg-card button").isDisabled(),true,"placeholder package cannot be booked");
+   if(id==="hotels" || id==="packages") {
+    const hotel=id==="hotels";
+    const form=panel.locator("form");
+    const residence=panel.getByTestId(hotel ? "search-residence" : "pkg-residence");
+    await residence.fill("DE");
+    assert.equal(await residence.inputValue(),"DE");
+    const nationality=panel.getByTestId(hotel ? "search-nationality-0" : "pkg-nationality");
+    assert.notEqual(await nationality.inputValue(),"DE","residence is independent of nationality");
+
+    const stay=panel.getByTestId(hotel ? "search-dates" : "pkg-dates");
+    await stay.click();
+    const calendar=panel.locator(".b4b-calendar");
+    await calendar.waitFor({state:"visible"});
+    assert.equal(await calendar.locator(".b4b-calendar-month:visible").count(),2);
+    const calendarBounds=await calendar.boundingBox();
+    assert.ok(calendarBounds.x>=0 && calendarBounds.x+calendarBounds.width<=width,
+     "calendar fits the viewport");
+    const days=calendar.locator(".b4b-calendar-month:first-child .b4b-calendar-grid button:not(:disabled)");
+    if(await days.count()<2) await calendar.getByRole("button",{name:"Sonraki ay"}).click();
+    await days.nth(0).click();
+    await days.nth(1).click();
+    assert.match(await stay.inputValue(),/1 gece/);
+    assert.equal(await calendar.isVisible(),false);
+
+    const picker=panel.locator(".compact-room-details");
+    if(await picker.getAttribute("open")===null) await picker.locator("summary").click();
+    const rooms=picker.getByTestId("room-row");
+    assert.equal(await rooms.count(),1);
+    const children=rooms.first().getByRole("spinbutton",{name:"Çocuk",exact:true});
+    await children.fill("1");
+    await children.dispatchEvent("change");
+    const age=rooms.first().getByRole("combobox",{name:"Çocuk 1 yaşı",exact:true});
+    await age.waitFor({state:"visible"});
+    assert.equal(await form.evaluate(el=>el.checkValidity()),false);
+    await age.selectOption("8");
+    assert.equal(await form.evaluate(el=>el.checkValidity()),true);
+    const add=picker.getByTestId(hotel ? "search-rooms" : "add-room");
+    for(let i=0;i<4;i++) await add.click();
+    assert.equal(await rooms.count(),5);
+    assert.equal(await add.isDisabled(),true);
+    await rooms.last().getByRole("button",{name:"Kaldır"}).click();
+    assert.equal(await add.isEnabled(),true);
+    if(hotel) {
+     await page.route("**/api/agency/searches",route=>route.fulfill({json:{results:[]}}));
+     const request=page.waitForRequest(req=>req.url().endsWith("/api/agency/searches") && req.method()==="POST");
+     await panel.getByTestId("search-submit").click();
+     const payload=(await request).postDataJSON();
+     assert.deepEqual([payload.checkIn,payload.checkOut],[
+      await stay.getAttribute("data-checkin"),await stay.getAttribute("data-checkout"),
+     ]);
+     assert.equal(payload.rooms,4);
+     assert.deepEqual(payload.roomOccupancies[0],{adults:2,children:1,childAges:[8]});
+     assert.deepEqual(payload.nationalities,["TR"]);
+    } else {
+     assert.equal(await panel.locator(".pkg-search-row aside select").count(),3);
+     await form.locator("button[type=submit]").click();
+     await panel.locator("[data-pkg-status]").getByText(/servisi bağlı değil/i).waitFor({state:"visible"});
+     assert.equal(await panel.locator(".pkg-card button").isDisabled(),true,"placeholder package cannot be booked");
+    }
    } else {
     const form=panel.locator("form");
     assert.ok(await form.locator("input").count()>=3);
@@ -52,7 +97,9 @@ try {
     assert.match(await panel.locator("[role=status]").innerText(),/bağlı servis bulunmuyor/);
     const tomorrow=new Date(Date.now()+86400000*3).toISOString().slice(0,10);
     const later=new Date(Date.now()+86400000*10).toISOString().slice(0,10);
-    for(const input of await form.locator("input").all()) {
+    const guestPicker=form.locator(".compact-guest-picker");
+    if(await guestPicker.count()) await guestPicker.locator("summary").click();
+    for(const input of await form.locator("input:not([type=radio]):not(:disabled)").all()) {
       const type=await input.getAttribute("type");
       if(type==="date") await input.fill((await input.getAttribute("name"))?.endsWith("-return")?later:tomorrow);
       else if(type==="time") await input.fill("12:00");
@@ -60,6 +107,23 @@ try {
       else await input.fill("Test");
     }
     assert.equal(await form.evaluate(el=>el.checkValidity()),true,"completed form should validate");
+    if(id==="flights"){
+      const trip=form.locator('input[name="flight-trip-type"][value="oneway"]');
+      await trip.check();
+      assert.equal(await form.locator('[name="flights-return"]').isDisabled(),true,"one-way disables return");
+      await form.locator('input[name="flight-trip-type"][value="roundtrip"]').check();
+      assert.equal(await form.locator('[name="flights-return"]').isDisabled(),false,"round-trip enables return");
+    }
+    if(await guestPicker.count()){
+      const child=guestPicker.locator('input[name="'+id+'-children"]');
+      await child.fill("1"); await child.dispatchEvent("change");
+      const age=guestPicker.locator('select[name="'+id+'-child-age-0"]');
+      await age.waitFor({state:"visible"});
+      assert.equal(await form.evaluate(el=>el.checkValidity()),false,"child age required");
+      await age.selectOption("7");
+      assert.equal(await form.evaluate(el=>el.checkValidity()),true,"child age validates");
+    }
+
     await form.locator("button[type=submit]").click();
     await panel.locator("[role=status]").getByText(/servisi henüz bağlı değil/i).waitFor({state:"visible"});
    }

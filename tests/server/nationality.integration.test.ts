@@ -11,6 +11,9 @@ import type { Server } from "node:http";
 const DB_URL = process.env.DATABASE_URL;
 
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || "integration-test-secret-at-least-32-chars";
+// These cases change fx_rates with raw SQL, which bypasses the write routes. The 60 s search cache in
+// server/fx.ts would then answer with a rate the case just deleted or replaced, so keep it off here.
+process.env.NODE_ENV = process.env.NODE_ENV || "test";
 if (!DB_URL && process.env.CI) throw new Error("DATABASE_URL is required for integration tests in CI.");
 const skip = DB_URL ? false : "DATABASE_URL not set; integration tests skipped locally";
 
@@ -55,53 +58,137 @@ async function bookFor(nats: string[], opts: { extra?: object; token?: string; s
 const reserved = async (rp: string) => (await pool.query("SELECT reserved FROM inventory_daily WHERE rate_plan_id=$1 ORDER BY stay_date", [rp])).rows.map((r: any) => r.reserved);
 const count = async (sql: string, p: unknown[] = []) => (await pool.query(sql, p)).rows[0].c as number;
 
+// The whole seed is one transaction: either every row lands or none does, and no other connection can truncate
+// the tables between our inserts. The advisory lock then serialises the seed against a second process (another
+// test job or a mutation shard) that shares this database.
+const SEED_LOCK_KEY = 4422719;
+let lockClient: any;
+
 before(async () => {
   if (skip) return;
   ({ pool } = await import("../../server/db"));
   ({ hashPassword } = await import("../../server/security"));
+  lockClient = await pool.connect();
+  await lockClient.query("SELECT pg_advisory_lock($1)", [SEED_LOCK_KEY]);
   const { default: app } = await import("../../server/app");
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
-after(async () => { if (skip) return; server.close(); await pool.end(); });
+after(async () => {
+  if (skip) return;
+  server.close();
+  await lockClient.query("SELECT pg_advisory_unlock($1)", [SEED_LOCK_KEY]).catch(() => {});
+  lockClient.release();
+  await pool.end();
+});
+
+// Seed rows the cases rely on, with the count each seed must reach. A count mismatch (or a seed statement that
+// throws) prints these tables, so a half-seeded database names the missing rows instead of failing a later test.
+const seedTables = [
+  { name: "agencies", rows: "SELECT id, name, type, parent_agency_id FROM agencies ORDER BY name", count: "SELECT count(*)::int AS n FROM agencies", expected: 4 },
+  { name: "users", rows: "SELECT email, role, agency_id FROM users ORDER BY email", count: "SELECT count(*)::int AS n FROM users", expected: 6 },
+  { name: "hotels", rows: "SELECT id, name, status FROM hotels ORDER BY name", count: "SELECT count(*)::int AS n FROM hotels", expected: 2 },
+  { name: "rooms", rows: "SELECT id, hotel_id, name FROM rooms ORDER BY name", count: "SELECT count(*)::int AS n FROM rooms", expected: 2 },
+  { name: "rate_plans", rows: "SELECT id, room_id, board_name, currency FROM rate_plans ORDER BY board_name", count: "SELECT count(*)::int AS n FROM rate_plans", expected: 5 },
+  { name: "inventory_daily", rows: "SELECT rate_plan_id, stay_date::text, price, allotment FROM inventory_daily ORDER BY rate_plan_id, stay_date", count: "SELECT count(*)::int AS n FROM inventory_daily", expected: 10 },
+  { name: "agency_hotel_sales", rows: "SELECT agency_id, rate_plan_id, markup_value FROM agency_hotel_sales ORDER BY rate_plan_id", count: "SELECT count(*)::int AS n FROM agency_hotel_sales", expected: 5 },
+  { name: "fx_rates", rows: "SELECT currency, eur_per_unit::text, source FROM fx_rates ORDER BY currency", count: "SELECT count(*)::int AS n FROM fx_rates", expected: 4 },
+  { name: "market_group_members", rows: "SELECT group_id, country_code FROM market_group_members ORDER BY country_code", count: "SELECT count(*)::int AS n FROM market_group_members", expected: 3 },
+  { name: "seed contracts", rows: "SELECT id, code, currency, status FROM hotel_contracts ORDER BY code",
+    count: "SELECT count(*)::int AS n FROM hotel_contracts WHERE code IN ('TR-MARKET', 'DACH-MARKET', 'UK-MARKET')", expected: 3 },
+  // The five rules the seed inserts, matched by content: the database may hold other rules (product defaults),
+  // so this checks that ours landed rather than an exact table total.
+  { name: "seed contract rules", rows: "SELECT r.contract_id, r.rule_type, r.country_code, g.code AS market_group FROM contract_nationality_rules r LEFT JOIN market_groups g ON g.id = r.market_group_id ORDER BY r.rule_type, r.country_code",
+    count: `SELECT count(*)::int AS n FROM contract_nationality_rules r
+      LEFT JOIN market_groups g ON g.id = r.market_group_id
+      JOIN (VALUES ('exclude','RU',NULL::text),('include','TR',NULL::text),('include',NULL::text,'DACH'),
+                   ('exclude','CH',NULL::text),('include','GB',NULL::text)) v(rule_type, country_code, market_group)
+        ON v.rule_type = r.rule_type AND v.country_code IS NOT DISTINCT FROM r.country_code
+       AND v.market_group IS NOT DISTINCT FROM g.code`, expected: 5 }
+];
+
+/** Prints the seed tables; called only on a seed failure so a red run shows what is actually in the database. */
+async function seedDump(): Promise<string> {
+  const lines: string[] = [];
+  for (const t of seedTables) {
+    try {
+      const { rows } = await pool.query(`SELECT COALESCE(json_agg(x), '[]'::json)::text AS rows FROM (${t.rows}) x`);
+      lines.push(`  ${t.name}: ${rows[0]?.rows ?? "<no rows>"}`);
+    } catch (e) {
+      lines.push(`  ${t.name}: <dump failed: ${(e as Error).message}>`);
+    }
+  }
+  return lines.join("\n");
+}
+
+async function seedAndAssert(users: [string, string, string | null][]): Promise<void> {
+  const c = await pool.connect();
+  let failure: unknown = null;
+  try {
+    await c.query("BEGIN");
+    await c.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings, booking_status_history,
+      booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
+    await c.query("UPDATE currencies SET active = true");
+    // NATIONALITY_SEED_FAULT=agencies skips the agency rows on purpose: it proves the seed fails here, with the
+    // dump, instead of taking a later case down with it.
+    if (process.env.NATIONALITY_SEED_FAULT !== "agencies") {
+      await c.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'Master One','master',NULL),($2,'Master Two','master',NULL),($3,'Sub A','sub',$1),($4,'Sub B','sub',$2)", [M1, M2, SA, SB]);
+    }
+    const pw = hashPassword("integration-password-1");
+    for (const [n, role, ag] of users) await c.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4)", [`${n}@test.local`, pw, role, ag]);
+    await c.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Hotel One','Antalya','active'),($3,$4,'Hotel Two','Bodrum','active')", [H1, M1, H2, M2]);
+    await c.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES ($1,$2,'Double',3,2),($3,$4,'Double',3,2)", [R1, H1, R2, H2]);
+    // Same room, board and policies → one equivalence class; each rate plan sits in a different contract.
+    await c.query(`INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES
+      ($1,$6,'AI','EUR',$8::jsonb,$9::jsonb),($2,$6,'AI','EUR',$8::jsonb,$9::jsonb),($3,$6,'AI','EUR',$8::jsonb,$9::jsonb),
+      ($4,$6,'AI','GBP',$8::jsonb,$9::jsonb),($5,$7,'AI','EUR',$8::jsonb,$9::jsonb)`, [RP_GEN, RP_TR, RP_DACH, RP_UK, RP_H2, R1, R2, JSON.stringify(VALID_TERMS.cancellationPolicy), JSON.stringify(VALID_TERMS.paymentTerms)]);
+    await c.query(`INSERT INTO hotel_contracts(id,hotel_id,code,name,currency,seller_legal_name,status) VALUES
+      ($1,$4,'TR-MARKET','Turkey market','EUR','Hotel One Turizm A.Ş.','active'),
+      ($2,$4,'DACH-MARKET','DACH market','EUR','Hotel One Turizm A.Ş.','active'),
+      ($3,$4,'UK-MARKET','UK market','GBP','Hotel One Turizm A.Ş.','active')`, [C_TR, C_DACH, C_UK, H1]);
+    await c.query("UPDATE hotel_contracts SET seller_legal_name='Hotel One Turizm A.Ş.' WHERE is_default");
+    for (const [rp, contract] of [[RP_TR, C_TR], [RP_DACH, C_DACH], [RP_UK, C_UK]]) await c.query("UPDATE contract_rate_plans SET contract_id=$2 WHERE rate_plan_id=$1", [rp, contract]);
+    await c.query("INSERT INTO market_groups(id,code,name) VALUES ($1,'DACH','Germany, Austria, Switzerland')", [G_DACH]);
+    await c.query("INSERT INTO market_group_members(group_id,country_code) VALUES ($1,'DE'),($1,'AT'),($1,'CH')", [G_DACH]);
+    const gen = (await c.query("SELECT contract_id FROM contract_rate_plans WHERE rate_plan_id=$1", [RP_GEN])).rows[0].contract_id;
+    await c.query(`INSERT INTO contract_nationality_rules(contract_id,rule_type,country_code,market_group_id) VALUES
+      ($1,'exclude','RU',NULL), ($2,'include','TR',NULL), ($3,'include',NULL,$5), ($3,'exclude','CH',NULL), ($4,'include','GB',NULL)`,
+      [gen, C_TR, C_DACH, C_UK, G_DACH]);
+    for (const [rp, net] of [[RP_GEN, 100], [RP_TR, 90], [RP_DACH, 80], [RP_UK, 70], [RP_H2, 120]] as const)
+      await c.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES ($1,$2,$4,5),($1,$3,$4,5)", [rp, IN, N2, net]);
+    for (const rp of [RP_GEN, RP_TR, RP_DACH, RP_UK])
+      await c.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value) VALUES ($1,$2,$3,'percent',0)", [SA, H1, rp]);
+    await c.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value) VALUES ($1,$2,$3,'percent',0)", [SB, H2, RP_H2]);
+    await c.query("INSERT INTO fx_rates(currency,eur_per_unit,source) VALUES ('GBP',1.2,'test'),('JPY',0.0062,'test'),('KWD',3,'test'),('USD',0.9,'test')");
+    await c.query("COMMIT");
+  } catch (e) {
+    failure = e;
+    await c.query("ROLLBACK").catch(() => {});
+  } finally {
+    c.release();
+  }
+  if (failure) {
+    throw new Error(`nationality seed failed: ${(failure as Error).message}\nrows after rollback:\n${await seedDump()}`);
+  }
+  for (const t of seedTables) {
+    const got = (await pool.query(t.count, [])).rows[0].n as number;
+    if (got !== t.expected) {
+      throw new Error(`nationality seed incomplete: ${t.name} has ${got} rows, expected ${t.expected}\nrows after seed:\n${await seedDump()}`);
+    }
+  }
+}
 
 beforeEach(async () => {
   if (skip) return;
-  await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings, booking_status_history,
-    booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
-  await pool.query("UPDATE currencies SET active = true");
-  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'Master One','master',NULL),($2,'Master Two','master',NULL),($3,'Sub A','sub',$1),($4,'Sub B','sub',$2)", [M1, M2, SA, SB]);
-  const pw = hashPassword("integration-password-1");
   const users: [string, string, string | null][] = [["admin", "system_admin", null], ["bo", "back_office", null], ["m1", "master_agency", M1],
     ["m2", "master_agency", M2], ["a", "sub_agency", SA], ["b", "sub_agency", SB]];
-  for (const [n, role, ag] of users) await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4)", [`${n}@test.local`, pw, role, ag]);
-  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Hotel One','Antalya','active'),($3,$4,'Hotel Two','Bodrum','active')", [H1, M1, H2, M2]);
-  await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES ($1,$2,'Double',3,2),($3,$4,'Double',3,2)", [R1, H1, R2, H2]);
-  // Same room, board and policies → one equivalence class; each rate plan sits in a different contract.
-  await pool.query(`INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES
-    ($1,$6,'AI','EUR',$8::jsonb,$9::jsonb),($2,$6,'AI','EUR',$8::jsonb,$9::jsonb),($3,$6,'AI','EUR',$8::jsonb,$9::jsonb),
-    ($4,$6,'AI','GBP',$8::jsonb,$9::jsonb),($5,$7,'AI','EUR',$8::jsonb,$9::jsonb)`, [RP_GEN, RP_TR, RP_DACH, RP_UK, RP_H2, R1, R2, JSON.stringify(VALID_TERMS.cancellationPolicy), JSON.stringify(VALID_TERMS.paymentTerms)]);
-  await pool.query(`INSERT INTO hotel_contracts(id,hotel_id,code,name,currency,seller_legal_name,status) VALUES
-    ($1,$4,'TR-MARKET','Turkey market','EUR','Hotel One Turizm A.Ş.','active'),
-    ($2,$4,'DACH-MARKET','DACH market','EUR','Hotel One Turizm A.Ş.','active'),
-    ($3,$4,'UK-MARKET','UK market','GBP','Hotel One Turizm A.Ş.','active')`, [C_TR, C_DACH, C_UK, H1]);
-  await pool.query("UPDATE hotel_contracts SET seller_legal_name='Hotel One Turizm A.Ş.' WHERE is_default");
-  for (const [rp, c] of [[RP_TR, C_TR], [RP_DACH, C_DACH], [RP_UK, C_UK]]) await pool.query("UPDATE contract_rate_plans SET contract_id=$2 WHERE rate_plan_id=$1", [rp, c]);
-  await pool.query("INSERT INTO market_groups(id,code,name) VALUES ($1,'DACH','Germany, Austria, Switzerland')", [G_DACH]);
-  await pool.query("INSERT INTO market_group_members(group_id,country_code) VALUES ($1,'DE'),($1,'AT'),($1,'CH')", [G_DACH]);
-  const gen = (await pool.query("SELECT contract_id FROM contract_rate_plans WHERE rate_plan_id=$1", [RP_GEN])).rows[0].contract_id;
-  await pool.query(`INSERT INTO contract_nationality_rules(contract_id,rule_type,country_code,market_group_id) VALUES
-    ($1,'exclude','RU',NULL), ($2,'include','TR',NULL), ($3,'include',NULL,$5), ($3,'exclude','CH',NULL), ($4,'include','GB',NULL)`,
-    [gen, C_TR, C_DACH, C_UK, G_DACH]);
-  for (const [rp, net] of [[RP_GEN, 100], [RP_TR, 90], [RP_DACH, 80], [RP_UK, 70], [RP_H2, 120]] as const)
-    await pool.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES ($1,$2,$4,5),($1,$3,$4,5)", [rp, IN, N2, net]);
-  for (const rp of [RP_GEN, RP_TR, RP_DACH, RP_UK])
-    await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value) VALUES ($1,$2,$3,'percent',0)", [SA, H1, rp]);
-  await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value) VALUES ($1,$2,$3,'percent',0)", [SB, H2, RP_H2]);
-  await pool.query("INSERT INTO fx_rates(currency,eur_per_unit,source) VALUES ('GBP',1.2,'test'),('JPY',0.0062,'test'),('KWD',3,'test'),('USD',0.9,'test')");
+  await seedAndAssert(users);
   for (const [n] of users) {
     const r = await call("POST", "/api/auth/login", { email: `${n}@test.local`, password: "integration-password-1" });
-    assert.equal(r.status, 200); tok[n] = r.body.token;
+    if (r.status !== 200) {
+      assert.fail(`login as ${n} failed with ${r.status} ${r.raw}\nrows after seed:\n${await seedDump()}`);
+    }
+    tok[n] = r.body.token;
   }
 });
 
@@ -431,7 +518,8 @@ test("N18 proforma numbering is sequential and collision-free under concurrency"
 // ---------------------------------------------------------------- read-only search, authorization, audit, reference data
 test("N19 a nationality search with rules and FX still writes nothing", { skip }, async () => {
   const snapshot = async () => {
-    const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1")).rows.map((r: any) => r.tablename);
+    // query_log is append-only telemetry (LOG1a): a search writes there by design; domain state must not change.
+    const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1")).rows.map((r: any) => r.tablename).filter((t: string) => t !== "query_log");
     const counts: Record<string, number> = {};
     for (const t of tables) counts[t] = await count(`SELECT count(*)::int AS c FROM ${t}`);
     return { counts, inv: (await pool.query("SELECT id, reserved, allotment FROM inventory_daily ORDER BY id")).rows };
