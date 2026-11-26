@@ -138,7 +138,7 @@ await run("S1-160d language order and RTL", { viewport: { width: 1440, height: 9
   await page.locator("html[dir=rtl]").waitFor();
   assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
   // the language is saved on the account (#756): put it back, later checks in this run expect the account in English
-  await page.getByTestId("user-menu-toggle").click();
+  if (!(await page.getByTestId("lang-en").isVisible())) await page.getByTestId("user-menu-toggle").click(); // the menu may still be open
   await page.getByTestId("lang-en").click();
   await page.locator("html[dir=ltr]").waitFor();
   await page.waitForTimeout(300);
