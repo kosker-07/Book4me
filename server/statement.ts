@@ -10,18 +10,20 @@ const FONT_REGULAR = join(__dirname, "assets", "fonts", "DejaVuSans.ttf");
 const FONT_BOLD = join(__dirname, "assets", "fonts", "DejaVuSans-Bold.ttf");
 
 export interface StatementRow {
+  id: string;
   date: string;
   ref: string;
   description: string;
+  kind: string;
+  currency: string;
   debit: string;
   credit: string;
   balance: string;
+  reversesId: string | null;
 }
 
 export interface Statement {
-  partyId: string | null;
-  partyName: string;
-  partyKind: string;
+  party: { id: string; name: string; type: string };
   currency: string;
   from: string | null;
   to: string | null;
@@ -48,18 +50,19 @@ export function statementDescription(kind: string, description: string | null, b
 
 const trunc = (s: string, n: number) => (s.length > n - 1 ? `${s.slice(0, n - 1)}…` : s);
 
-/** Fixed CSV contract (S1-109): one header line, these seven columns in this order, CRLF, UTF-8 BOM. */
+/** Fixed CSV contract (S1-109): one header line, these eight columns in this order, CRLF, UTF-8 BOM.
+ *  The opening and closing rows carry the carried-in and carried-out totals for the page currency. */
 export function renderStatementCsv(s: Statement): string {
-  const head = ["date", "document_no", "description", "debit", "credit", "balance", "currency"];
+  const head = ["Date", "Reference", "Description", "Kind", "Debit", "Credit", "Balance", "Currency"];
   const cell = (v: unknown) => {
     let text = v === null || v === undefined ? "" : String(v);
     if (!/^-?\d+(\.\d+)?$/.test(text) && /^[=+\-@\t\r]/.test(text)) text = "'" + text;   // no spreadsheet formulas, but a plain amount stays numeric
     return /[",\n\r;]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
-  const opening = ["", "", "OPENING", "", "", s.opening, s.currency];
-  const closing = ["", "", "CLOSING", "", "", s.closing, s.currency];
+  const opening = ["", "", "Opening balance", "", "", "", s.opening, s.currency];
+  const closing = ["", "", "Closing balance", "", "", "", s.closing, s.currency];
   const rows = [head, opening,
-    ...s.movements.map(m => [m.date, m.ref, m.description, m.debit, m.credit, m.balance, s.currency]),
+    ...s.movements.map(m => [m.date, m.ref, m.description, m.kind, m.debit, m.credit, m.balance, s.currency]),
     closing];
   return "\ufeff" + rows.map(r => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }
@@ -76,7 +79,7 @@ export function renderStatementPdf(s: Statement, issuedAt: Date, docLang?: strin
         Title: L("statementPdfTitle"),
         Subject: L("statementPdfTitle"),
         Author: "BED4BOOK",
-        Keywords: `BED4BOOK statement ${s.partyName} ${s.currency} ${period}`,
+        Keywords: `BED4BOOK statement ${s.party.name} ${s.currency} ${period}`,
         CreationDate: issuedAt
       }
     });
@@ -95,7 +98,7 @@ export function renderStatementPdf(s: Statement, issuedAt: Date, docLang?: strin
     doc.font("bold").fontSize(16).fillColor("#000000").text(L("statementPdfTitle"), 50, doc.y);
     doc.font("regular").fontSize(9).fillColor("#444444").text(L("headerLine"), 50);
     doc.moveDown(1);
-    const meta: [string, string][] = [[L("statementParty"), s.partyName], [L("statementPeriod"), period],
+    const meta: [string, string][] = [[L("statementParty"), s.party.name], [L("statementPeriod"), period],
       [L("statementCurrency"), s.currency], [L("seller"), "BED4BOOK"]];
     for (const [label, value] of meta) {
       const y = doc.y;
