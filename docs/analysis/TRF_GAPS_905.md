@@ -1,8 +1,10 @@
 # Transfer: 7 gaps from #1004, mapped to spec, V1 scope and owner task
 
-Base: `93b06085` (`claude/clever-thompson-awnwcc`). Code evidence read on the transfer branches
-`feature/trf-sale-1` and `feature/trf-ops-1` @ `2e2eb448`, because **transfer has no code on base**
-(`git ls-tree -r origin/claude/clever-thompson-awnwcc server | grep -c transfer` = 0).
+Base: `93b06085` (`claude/clever-thompson-awnwcc`); verified again at `a39becf4`, transfer still has
+**no code on base** (`git ls-tree -r origin/claude/clever-thompson-awnwcc server | grep -c transfer` = 0).
+Code evidence read on the transfer branches: `feature/trf-ops-1` @ `2e2eb448`, merged into
+`feature/trf-sale-1` @ `9dd423f7` by PR #943 on 2026-11-26T13:36Z. `server/transfer-sale-routes.ts`
+is byte-identical at both heads (`36442d04`) and the cited ops lines were re-read at `2e2eb448`.
 Spec: `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` (394 lines after #881).
 
 This document answers one question per gap: which spec line asks for it, is it V1, and which task
