@@ -46,7 +46,7 @@ Menü ve departman yapısı 18 Kasım 2026'da güncellenmiştir; gerekçe ve do�
 Departmanlar yalnız menü grubu değildir; operatör personeli departmanlara bağlanır ve yetkisi departmandan gelir.
 1. **Departman üyeliği:** Her operatör kullanıcısı bir veya birden fazla S1.2 departmanına (ve gerekirse Reports / Management'a) atanır. Owner ve sistem yöneticisi bütün departmanlara erişir; diğer kullanıcılar yalnız atandığı departmanları görür.
 2. **Departman yetki şablonu:** Her departmanın modül bazında eylem şablonu vardır: görüntüle, oluştur, düzenle, onayla, dışa aktar (silme yetkisi ayrıca silme kuralına tabidir — S1.2a önerisi, PR #724). Şablonu Management → Kullanıcılar ve yetkiler ekranında owner / sistem yöneticisi düzenler.
-3. **Kişiye özel izin:** Şablonun üstüne kullanıcı bazında ek izin verilebilir veya şablondaki bir izin kaldırılabilir; çakışmada **kaldırma kazanır**. Etkili izin = sözleşme kapsamı ∩ paket ∩ operatör anahtarı ∩ departman şablonu ∩ kişiye özel izin (S1.7 yetki motoru).
+3. **Kişiye özel izin:** Şablonun üstüne kullanıcı bazında ek izin verilebilir veya şablondaki bir izin kaldırılabilir; çakışmada **kaldırma kazanır**. Etkili izin = sözleşme kapsamı ∩ paket ∩ operatör anahtarı ∩ ((departman şablonu ∪ kişiye özel ek izinler) − kişiye özel kaldırmalar) (S1.7 yetki motoru). Kişiye özel ek izin şablonu genişletir, ama sözleşme kapsamını, paketi ve operatör anahtarını **aşamaz**.
 4. **Sunucu tarafında denetim:** Yetkisiz departmanın ekranı menüde görünmez; API çağrısı reddedilir (yabancı kayıt için S1.1 eşdeğer 404 kuralı korunur). Menü gizlemek tek başına güvenlik değildir. Yetki her istekte okunur; oturumda önbelleklenmez.
 5. **Denetim izi:** Departman ataması, şablon ve kişiye özel izin değişikliklerinin hepsi audit log'a yazılır (kim, ne zaman, önce / sonra). Management → **Audit log** ekranı operatör kapsamındaki kayıtları filtreyle gösterir.
 6. **DMC paneli:** DMC yöneticisi kendi kullanıcıları için aynı modeli S1.3 departmanlarıyla kullanır; operatör yapısını göremez.
@@ -82,7 +82,7 @@ Operatör DMC oluşturur ve **kendi alt acentelerini de açabilir** (owner karar
 - **Operator → DMC:** Operatör DMC kredi limiti, kullanılabilir bakiye, para birimi ve ödeme vadesini belirler.
 - **DMC → kendi alt acenteleri:** DMC yalnızca kendi alt acenteleri için limit, ödeme koşulları ve onay yetkisini yönetir.
 - **Operatör → kendi alt acenteleri (owner kararı, 26 Kasım 2026; S1.26):** Operatörün açtığı alt acentelerde ebeveyn BED4BOOK'tur; limit, ödeme koşulları ve limit aşımı onayı operatördedir.
-- Limit içindeki rezervasyonlar diğer rezervasyon kurallarına tabidir; **limit aşımı hiçbir zaman otomatik onaylanmaz**. Limit aşan alt acente talebini DMC, limit aşan DMC talebini operatör onaylar veya reddeder.
+- Limit içindeki rezervasyonlar diğer rezervasyon kurallarına tabidir; **limit aşımı hiçbir zaman otomatik onaylanmaz**. Limit aşan alt acente talebini **onu açan ebeveyn** (DMC'nin alt acentesi için DMC, operatörün açtığı alt acente için operatör — S1.26), limit aşan DMC talebini operatör onaylar veya reddeder.
 - Onay bekleyen talep kesinleşmiş rezervasyon veya tahsil edilmiş işlem olarak gösterilemez; **onaydan önce ledger kaydı oluşturulmaz**. Ret halinde ledger etkisi sıfırdır. Onay sonrası muhasebe kaydı tekil/idempotent oluşturulur. Aynı onay iki kez işlenemez.
 - Çoklu para biriminde limit karşılaştırması, geçerli FX kuru ve fiyat anlık görüntüsüyle deterministik yapılır; kur, zaman ve onaylayan audit'te saklanır. Limit kontrolü eşzamanlı taleplerde de aşılamaz.
 
