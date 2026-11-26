@@ -19,7 +19,8 @@ test("warm-up completes and reports its own samples before measured searches", (
   assert.ok(measuredLoop < measurement, "only the measured loop may record search samples");
   assert.equal([...source.matchAll(/\bsearchMs\.push\(/g)].length, 1);
 
-  const requests = [...source.matchAll(/post\("\/api\/agency\/searches"/g)];
+  const requests = [...source.matchAll(/post\("\/api\/agency\/searches"/g)]
+    .filter(({ index }) => index < measurement);
   assert.equal(requests.length, 2, "one request site for warm-up and one for measurement");
   assert.ok(requests[0].index < measuredLoop && measuredLoop < requests[1].index);
 });

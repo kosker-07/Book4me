@@ -221,6 +221,7 @@ jobs:
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
           psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_perf"
           DATABASE_URL="$BASE/bed4book_perf" npm run db:migrate
+          uptime
           DATABASE_URL="$BASE/bed4book_perf" npx tsx infra/scripts/perf-smoke.ts
 
       - name: Host snapshot (end)  # CI-13 #598: read-only, never fails the job
