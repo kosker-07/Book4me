@@ -1608,5 +1608,39 @@
     "  if (isPlatformWide(req.auth!.role) && req.auth!.agencyId) return;"
    ]
   ]
- }
+ },
+{
+ "id": "M240",
+ "what": "Ödeme onay eşiğini kaldır: operatör kasasından eşik üstü para çıkışı sahibin onayı olmadan ödenir",
+ "expect": [
+  "S1-107: an operator pay-out over the threshold waits for the owner; no money moves before the approval"
+ ],
+ "tests": [
+  "tests/server/finance-payments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/finance-routes.ts",
+   "    if (needsApproval) {\n",
+   "    if (false) {\n"
+  ]
+ ]
+},
+{
+ "id": "M241",
+ "what": "Ödeme kapsam denetimini kaldır: bir DMC başka DMC'nin alt acentesine ödeme yazar (yabancı kimlik 404 yerine kabul)",
+ "expect": [
+  "S1-106: foreign books and foreign parties answer 404 identically; a sub-agency has no access"
+ ],
+ "tests": [
+  "tests/server/finance-payments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/finance-routes.ts",
+   "  const allowed = book === null\n    ? party?.type === \"master\"\n    : party?.type === \"sub\" && party.parent_agency_id === book;\n",
+   "  const allowed = Boolean(party);\n"
+  ]
+ ]
+}
 ]
