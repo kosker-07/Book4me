@@ -38,6 +38,10 @@ beforeEach(async () => {
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales,
     bookings, booking_status_history, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers,
     market_groups, fx_rate_history, proforma_counters CASCADE`);
+  // S1-250: TRUNCATE removes the row migration 153 seeded; restore it so uploads have an owner.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
   // platform_settings is seeded by a migration (single row id=1); truncating it would delete that
   // seed and break later tests. Reset the columns instead.
   await pool.query("INSERT INTO platform_settings(id) VALUES (1) ON CONFLICT(id) DO NOTHING");

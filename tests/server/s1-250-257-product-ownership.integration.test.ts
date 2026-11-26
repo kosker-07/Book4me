@@ -206,6 +206,27 @@ test("S1-253 operator sale targets exclude DMC sub-agencies and include operator
   assert.equal(market.status, 404, "BED4BOOK is not a buyer of its own product");
 });
 
+/** S1-253 (leak) — the operator never opens a DMC's product to that DMC's own sub-agency. */
+test("S1-253 operator cannot open a DMC product to a DMC sub-agency", { skip }, async () => {
+  const w = await seed();
+  const p = await loadProduct(w.t.masterA, "DMC Product For Operator");
+  assert.equal(await ownerOfHotel(p.hotel), w.dmc.a, "the hotel belongs to the loading DMC");
+  const selector = await request("GET", `/api/admin/publication-agencies?ratePlanId=${p.plan}`, w.t.office);
+  assert.equal(selector.status, 200, JSON.stringify(selector.body));
+  const ids = selector.body.items.map((x: any) => x.id);
+  assert.ok(!ids.includes(w.sub.a), "the owning DMC's sub-agency is not an operator target");
+  assert.ok(!ids.includes(w.sub.b), "another DMC's sub-agency is not an operator target");
+  assert.ok(ids.includes(w.sub.op), "the operator's own sub-agency stays a target");
+  for (const agencyId of [w.sub.a, w.sub.b]) {
+    const bad = await request("POST", "/api/admin/publications", w.t.office,
+      { ratePlanId: p.plan, agencyId, markupType: "percent", markupValue: 10 });
+    assert.equal(bad.status, 404, `the operator must not open a DMC product to ${agencyId}`);
+    assert.equal(bad.body.error, "NOT_FOUND");
+  }
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM agency_hotel_sales")).rows[0].n, 0,
+    "a refused target writes no publication row");
+});
+
 /** S1-254 (PR-B) — a DMC opens its product to the market, deactivates it, and stock rules follow. */
 test("S1-254 DMC market publication: deactivation stops new sales, existing bookings survive", { skip }, async () => {
   const w = await seed();
@@ -282,7 +303,13 @@ test("S1-254 market target on the publication API writes one allow rule and no B
     roomOccupancies: [{ adults: 2, children: 0, childAges: [] }], nationalities: ["TR"] });
   const market = await search(w.t.subB);
   assert.equal(market.status, 200, JSON.stringify(market.body));
-  assert.ok(market.body.results.find((x: any) => x.hotel.id === p.hotel), "a product open to the market reaches other DMCs");
+  const quote = market.body.results.find((x: any) => x.hotel.id === p.hotel);
+  assert.ok(quote?.quoteId, "a product open to the market reaches other DMCs");
+  const booked = await request("POST", "/api/agency/bookings", w.t.subB, {
+    quoteId: quote.quoteId,
+    guest: { firstName: "Test", lastName: "Guest", adults: 2, children: 0, childAges: [], email: "guest@test.local", phone: "+905551112233", nationality: "TR" },
+    otherGuests: [{ firstName: "Second", lastName: "Guest", type: "adult", nationality: "TR" }], operationNote: "Arrival after 18:00" }, { "Idempotency-Key": randomUUID() });
+  assert.equal(booked.status, 201, JSON.stringify(booked.body));
   const inside = await search(w.t.subA);
   assert.equal(inside.status, 200, JSON.stringify(inside.body));
   assert.ok(!inside.body.results.find((x: any) => x.hotel.id === p.hotel), "the seller's own sub-agency buys through publications, not the market");
@@ -299,6 +326,8 @@ test("S1-254 market target on the publication API writes one allow rule and no B
   assert.equal(off.status, 200, JSON.stringify(off.body));
   const stopped = await search(w.t.subB);
   assert.ok(!stopped.body.results.find((x: any) => x.hotel.id === p.hotel), "a closed market publication is not offered");
+  const kept = await request("GET", `/api/agency/bookings/${booked.body.id}`, w.t.subB);
+  assert.equal(kept.status, 200, "the booking made while the market was open survives the switch-off");
   // The platform margin is mandatory for the market target.
   const noMargin = await request("POST", "/api/admin/publications", w.t.masterA,
     { ratePlanId: p.plan, agencyId: w.platform.id });
@@ -390,6 +419,14 @@ test("S1-257 operator-created sub-agency is BED4BOOK parented, invisible to any 
   assert.equal(created.body.parentAgencyId, w.platform.id, "an operator-created sub-agency is parented to BED4BOOK");
   const row = (await pool.query("SELECT parent_agency_id FROM agencies WHERE id=$1", [created.body.id])).rows[0];
   assert.equal(row.parent_agency_id, w.platform.id, "the stored parent is BED4BOOK, not the supplied DMC");
+  // The same rule binds every platform-wide role, and back-office opens sub-agencies only.
+  const byAdmin = await request("POST", "/api/admin/agencies", w.t.admin,
+    { name: "Operator Sub Four", type: "sub", parentAgencyId: w.dmc.b });
+  assert.equal(byAdmin.status, 201, JSON.stringify(byAdmin.body));
+  assert.equal(byAdmin.body.parentAgencyId, w.platform.id, "a system_admin sub-agency also hangs off BED4BOOK");
+  const dmcByOffice = await request("POST", "/api/admin/agencies", w.t.office,
+    { name: "Back Office DMC", type: "master" });
+  assert.equal(dmcByOffice.status, 403, "back-office onboarding never creates a DMC");
   // The list endpoints show the operator's sub-tree only to the operator.
   const officeList = await request("GET", "/api/admin/agencies", w.t.office);
   assert.ok(officeList.body.items.some((x: any) => x.id === w.sub.op), "operator sees its own sub-agency");
@@ -402,8 +439,9 @@ test("S1-257 operator-created sub-agency is BED4BOOK parented, invisible to any 
   }
   // A DMC cannot re-parent or edit it.
   assert.equal((await request("PATCH", `/api/admin/agencies/${w.sub.op}`, w.t.masterA, { active: false })).status, 404);
-  // A parent does not rename the sub-agency it did not open.
-  assert.equal((await request("PATCH", `/api/admin/agencies/${w.sub.a}`, w.t.masterA, { name: "Renamed By Parent" })).status, 403);
+  // No route renames an agency (S1.26 scope): the field is rejected and the stored name stands.
+  assert.equal((await request("PATCH", `/api/admin/agencies/${w.sub.a}`, w.t.masterA, { name: "Renamed By Parent" })).status, 400);
+  assert.equal((await pool.query("SELECT name FROM agencies WHERE id=$1", [w.sub.a])).rows[0].name, "Alpha Sub");
   // The operator can: onboarding (edit an in-scope field), and credit-limit approval belongs to the operator.
   assert.equal((await request("PATCH", `/api/admin/agencies/${w.sub.op}`, w.t.office, { documentLanguage: "en" })).status, 200);
   const p = await loadProduct(w.t.office, "Operator Owned Product");

@@ -691,19 +691,21 @@ adminRouter.patch("/api/admin/publications/:id", ...managers, h(async (req, res)
 // Active sub-agencies eligible for publication selectors. Master agencies only see
 // sub-agencies already associated with hotels they own through publications.
 // S1.26 (S1-252/S1-253): each seller selects only its own buyers. A DMC sees its own sub-agencies plus
-// the BED4BOOK market for a DMC-owned product; the operator sees only the sub-agencies it opened itself
-// for its own product. Legacy operator publication of a DMC-owned product keeps the full sub list.
+// the BED4BOOK market for a DMC-owned product; the operator (back_office) sees only the sub-agencies it
+// opened itself, for every product. A DMC's sub-agency is never an operator target (S1-253). system_admin
+// keeps the legacy hierarchy view for its technical tooling.
 adminRouter.get("/api/admin/publication-agencies", ...supportManagers, h(async (req, res) => {
   const ratePlanId = req.query.ratePlanId;
   if (typeof ratePlanId !== "string" || !UUID_RE.test(ratePlanId)) throw httpError(400, "RATE_PLAN_REQUIRED");
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, ratePlanId);
   const platform = await platformOwnerAgency();
   const platformWide = isPlatformWide(req.auth!.role);
+  const operator = req.auth!.role === "back_office";
   let result;
-  if (platformWide && platform && owner.owner_agency_id === platform.id) {
+  if (operator || (platformWide && platform && owner.owner_agency_id === platform.id)) {
     result = await pool.query(
       "SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id",
-      [platform.id]);
+      [platform?.id ?? null]);
   } else if (platformWide) {
     result = await pool.query(
       "SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id IS NOT NULL ORDER BY name, id");
@@ -736,10 +738,11 @@ async function publicationHierarchy(ratePlanId: string, targetAgencyId: string, 
 }
 /**
  * S1-252/S1-253: the product may be opened for sale only to the seller's own buyers. A DMC targets its
- * own sub-agencies; the operator targets the sub-agencies it opened itself. Any other target is a
- * foreign identity and answers 404. The BED4BOOK market is not an agency target: the publication route
- * turns it into a marketplace_distribution_rules allow rule before this check. Legacy operator
- * publication of a DMC-owned product keeps its cross-DMC behaviour and the 409 hierarchy guard.
+ * own sub-agencies; the operator (back_office) targets the sub-agencies it opened itself, whoever owns
+ * the product. Any other target is a foreign identity and answers 404, so a DMC's sub-agency can never
+ * be opened to an operator. The BED4BOOK market is not an agency target: the publication route turns it
+ * into a marketplace_distribution_rules allow rule before this check. system_admin keeps the legacy
+ * cross-DMC behaviour and the 409 hierarchy guard for its technical tooling.
  */
 async function assertSaleTarget(role: Role, ownerAgencyId: string, ratePlanId: string, targetAgencyId: string) {
   const platform = await platformOwnerAgency();
@@ -747,9 +750,9 @@ async function assertSaleTarget(role: Role, ownerAgencyId: string, ratePlanId: s
     "SELECT id, type, active, parent_agency_id FROM agencies WHERE id::text = $1", [targetAgencyId])).rows[0];
   if (!target) throw httpError(404, "NOT_FOUND");
   if (isPlatformWide(role)) {
-    if (ownerAgencyId === platform?.id) {
-      // The operator's own product: only the sub-agencies the operator opened, which hang off BED4BOOK.
-      if (target.type !== "sub" || target.parent_agency_id !== platform.id) throw httpError(404, "NOT_FOUND");
+    if (role === "back_office" || ownerAgencyId === platform?.id) {
+      // Only the sub-agencies the operator opened, which hang off BED4BOOK (S1-253).
+      if (target.type !== "sub" || target.parent_agency_id !== platform?.id) throw httpError(404, "NOT_FOUND");
       if (!target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
       return;
     }
@@ -858,8 +861,10 @@ adminRouter.post("/api/admin/agencies", authenticate, roles("system_admin", "bac
   const type = req.auth!.role === "master_agency" ? "sub" : req.body?.type;
   let parentAgencyId = req.auth!.role === "master_agency" ? req.auth!.agencyId : req.body?.parentAgencyId ?? null;
   if (!text(name, 200) || !["master", "sub"].includes(type)) throw httpError(400, "INVALID_AGENCY");
+  // A back-office user runs the operator's onboarding: it opens sub-agencies only, never a DMC.
+  if (req.auth!.role === "back_office" && type !== "sub") throw httpError(403, "FORBIDDEN");
   // S1-257: a sub-agency the operator opens always hangs off the BED4BOOK record, never off a DMC.
-  if (req.auth!.role === "back_office" && type === "sub") {
+  if (isPlatformWide(req.auth!.role) && type === "sub") {
     const platform = await platformOwnerAgency();
     if (!platform) throw httpError(500, "PLATFORM_OWNER_MISSING");
     parentAgencyId = platform.id;
@@ -893,7 +898,7 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
     throw httpError(403, "FORBIDDEN");
   // A DMC may switch one of its own sub-agencies off, and nothing else: the name and the parent of a
   // sub-agency belong to the party that opened it, not to the parent.
-  if (req.auth!.role === "master_agency" && (b.parentAgencyId !== undefined || b.name !== undefined))
+  if (req.auth!.role === "master_agency" && b.parentAgencyId !== undefined)
     throw httpError(403, "FORBIDDEN");
   if (b.active !== undefined && typeof b.active !== "boolean") throw httpError(400, "ACTIVE_REQUIRED");
   if (b.parentAgencyId !== undefined) {
@@ -923,9 +928,8 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
   }
   if (b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))
     throw httpError(400, "INVALID_DOCUMENT_LANGUAGE");
-  if (b.name !== undefined && !text(b.name, 200)) throw httpError(400, "INVALID_AGENCY");
   if (b.active === undefined && b.parentAgencyId === undefined && !hasFinancial &&
-      b.documentLanguage === undefined && b.name === undefined)
+      b.documentLanguage === undefined)
     throw httpError(400, "INVALID_AGENCY");
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "agencies", id);
@@ -933,13 +937,12 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
       `UPDATE agencies SET active = COALESCE($2, active), parent_agency_id = CASE WHEN $3::boolean THEN $4 ELSE parent_agency_id END,
           marketplace_markup_percent = COALESCE($5::numeric, marketplace_markup_percent),
           platform_fee_percent = COALESCE($6::numeric, platform_fee_percent),
-          document_language = COALESCE($7, document_language),
-          name = COALESCE($8, name)
+          document_language = COALESCE($7, document_language)
         WHERE id = $1 RETURNING id, name, type, active, parent_agency_id,
           marketplace_markup_percent::text, platform_fee_percent::text, document_language`,
       [id, b.active ?? null, b.parentAgencyId !== undefined, b.parentAgencyId ?? null,
        percentages.marketplaceMarkupPercent ?? null, percentages.platformFeePercent ?? null,
-       b.documentLanguage ?? null, b.name === undefined ? null : b.name.trim()])).rows[0];
+       b.documentLanguage ?? null])).rows[0];
     await audit(client, req.auth!.sub, id, "agency.updated", "agency", id,
       { targetAgencyId: id, before, after: await rowJson(client, "agencies", id) });
     return result;
