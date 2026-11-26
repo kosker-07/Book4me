@@ -59,7 +59,7 @@ BEGIN
 END $$;
 
 ALTER TABLE ledger_entries ADD CONSTRAINT ledger_entries_kind_check
-  CHECK (kind IN ('booking','reversal','ai_cost','payment'));
+  CHECK (kind IN ('booking','reversal','ai_cost','booking_cancel_penalty','payment'));
 ALTER TABLE ledger_lines ADD CONSTRAINT ledger_lines_party_kind_check
   CHECK (party_kind IN ('dmc','sub','platform_revenue','expense','ai_provider_payable','cash'));
 -- Platform-level parties carry no agency id; DMC and sub-agency lines always name their agency.
