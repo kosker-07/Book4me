@@ -75,7 +75,7 @@ const createJob = async (over: Record<string, unknown> = {}) => {
 // A sold transfer straight in SQL: the sale route needs a signed quote, the trigger is what we check.
 const seedSale = async (over: {
   from?: string; to?: string; direction?: string; flightAt?: string | null;
-  hotel?: { name: string; region: string } | null; parentBookingId?: string | null;
+  hotel?: { name: string; region: string } | null; parentBookingId?: string | null; serviceDate?: string;
 } = {}) => {
   const contractId = randomUUID(), productId = randomUUID(), bookingId = randomUUID();
   const from = over.from ?? "Belek Resort", to = over.to ?? "AYT";
@@ -96,9 +96,10 @@ const seedSale = async (over: {
   await pool.query(`INSERT INTO transfer_bookings(booking_id, transfer_product_id, transfer_contract_id, direction,
       transfer_date, from_point, to_point, vehicle_type, service_class, pax_adult, cancellation_type,
       flight_number, flight_at, parent_booking_id)
-    VALUES ($1,$2,$3,$4,'2026-12-01',$5,$6,'VIP Van','private',2,'cancellable',$7,$8,$9)`,
+    VALUES ($1,$2,$3,$4,$10::date,$5,$6,'VIP Van','private',2,'cancellable',$7,$8,$9)`,
     [bookingId, productId, contractId, over.direction ?? "departure", from, to,
-      flightAt === null ? null : "TK2408", flightAt, over.parentBookingId ?? null]);
+      flightAt === null ? null : "TK2408", flightAt, over.parentBookingId ?? null,
+      over.serviceDate ?? "2026-12-01"]);
   return (await pool.query("SELECT * FROM transfer_ops_jobs WHERE transfer_booking_id = $1", [bookingId])).rows[0];
 };
 
@@ -377,7 +378,8 @@ test("S1-267b a pick-up time change enqueues the guest notice", { skip }, async 
 
 // S1-262d: a sold job without flight information is listed on its own so it can be completed.
 test("S1-262d the missing-flight list holds the sale jobs with no flight", { skip }, async () => {
-  const missing = await seedSale({ flightAt: null });
+  const { rows: [today] } = await pool.query("SELECT (current_date + 7)::text AS d");
+  const missing = await seedSale({ flightAt: null, serviceDate: today.d });
   await seedSale({ flightAt: "2026-12-01T08:00:00Z" });
   const cancelled = await seedSale({ flightAt: null });
   await pool.query("UPDATE transfer_ops_jobs SET status = 'cancelled' WHERE id = $1", [cancelled.id]);
