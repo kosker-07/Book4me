@@ -4,9 +4,13 @@ import { audit, authenticate, type AuthedRequest } from "../http";
 import { decideApproval } from "./approvals";
 import { UUID_RE } from "../validation";
 import { aiConfig } from "./model";
+import { createDevRequest, decideDevRequest, devRequestReport, getDevRequest, isOperator, listDevRequests, validNewRequest } from "./dev-requests";
 
 export const aiCenterRouter = Router();
 aiCenterRouter.use("/api/ai", authenticate, (req: AuthedRequest, res, next) => {
+  // The development request box (S1-177) is open to every authenticated user: a DMC raises its own
+  // requests there. Each dev-request route below does its own tenant and role gate.
+  if (req.path === "/dev-requests" || req.path.startsWith("/dev-requests/")) return next();
   if (req.auth?.role !== "system_admin" && req.auth?.role !== "back_office")
     return res.status(404).json({ error: "NOT_FOUND" });
   next();
@@ -183,4 +187,47 @@ aiCenterRouter.put("/api/ai/budget", ownerOnly, wrap(async (req: AuthedRequest, 
      RETURNING ai_daily_token_ceiling, ai_daily_eur_cap`, params)).rows[0] ?? {};
   await audit(pool, req.auth!.sub, null, "update", "ai_budget", "platform", { before: budgetView(before), after: budgetView(after) });
   res.json(budgetView(after));
+}));
+
+// ---------------------------------------------------------------------------------------------
+// S1.20 / S1-177 — development request box. An assistant records a missing capability; the operator
+// decides. Approval = docs PR required first (R1); rejection needs a reason and notifies the requester.
+// ---------------------------------------------------------------------------------------------
+const holder = (req: AuthedRequest) => ({ sub: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId });
+
+aiCenterRouter.post("/api/ai/dev-requests", wrap(async (req: AuthedRequest, res: any) => {
+  if (!validNewRequest(req.body)) return res.status(400).json({ error: "INVALID_INPUT" });
+  res.status(201).json(await createDevRequest(pool, holder(req), req.body));
+}));
+aiCenterRouter.get("/api/ai/dev-requests", wrap(async (req: AuthedRequest, res: any) => {
+  res.json({ items: await listDevRequests(pool, holder(req)) });
+}));
+aiCenterRouter.get("/api/ai/dev-requests/report", wrap(async (req: AuthedRequest, res: any) => {
+  const report = await devRequestReport(pool, holder(req));
+  if (!report) return missing(res);
+  res.json(report);
+}));
+aiCenterRouter.get("/api/ai/dev-requests/:id", wrap(async (req: AuthedRequest, res: any) => {
+  if (!idOK(req.params.id)) return missing(res);
+  const item = await getDevRequest(pool, holder(req), String(req.params.id));
+  if (!item) return missing(res);
+  res.json(item);
+}));
+aiCenterRouter.post("/api/ai/dev-requests/:id/decision", wrap(async (req: AuthedRequest, res: any) => {
+  if (!isOperator(req.auth?.role)) return missing(res);
+  if (!idOK(req.params.id)) return missing(res);
+  const b = fields(req.body) ? req.body as Record<string, unknown> : null;
+  if (!b || Object.keys(b).some(k => k !== "decision" && k !== "reason")
+      || (b.decision !== "approve" && b.decision !== "reject")
+      || ("reason" in b && typeof b.reason !== "string"))
+    return res.status(400).json({ error: "INVALID_INPUT" });
+  const reason = typeof b.reason === "string" ? b.reason.trim() : "";
+  if (b.decision === "reject" && (reason.length < 1 || reason.length > 1000))
+    return res.status(400).json({ error: "REASON_REQUIRED" });
+  if (b.decision === "approve" && reason.length > 1000) return res.status(400).json({ error: "INVALID_INPUT" });
+  const result = await decideDevRequest(pool, holder(req), String(req.params.id), b.decision, reason || null);
+  if (!result.ok) return result.error === "ALREADY_DECIDED"
+    ? res.status(409).json({ error: "ALREADY_DECIDED" })
+    : missing(res);
+  res.json(result.request);
 }));
