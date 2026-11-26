@@ -63,11 +63,13 @@ transferSaleRouter.post("/api/transfer/search", authenticate, roles("sub_agency"
   const products = await transferOffers(pool, scope, from, to, date, transferPaxCount(pax!));
   const buyerMarkup = buyerMarkupFor(scope);
   const fxRates = await loadCachedFreshRates(pool);
+  const fxUnavailable = new Set<string>();
   const offers = products.flatMap(p => {
     const currency = String(p.currency).trim();
     const fxRate = fxRates.get(currency);
-    // No fresh rate => the contract currency cannot be converted at sale, so do not offer it.
-    if (!fxRate) return [];
+    // No fresh rate => the contract currency cannot be converted at sale, so it is not priced. Remember the
+    // currency: a silently smaller result set reads as "no transfers on this route" (S1.27 §1, S1-260).
+    if (!fxRate) { fxUnavailable.add(currency); return []; }
     const digits = Number(p.minor_units);
     const netMinor = transferNetMinor(Number(p.price_minor), p.price_basis, pax!);
     const priced = priceTransfer(netMinor, p.platform_margin_percent, buyerMarkup, digits);
@@ -91,7 +93,10 @@ transferSaleRouter.post("/api/transfer/search", authenticate, roles("sub_agency"
       cancellationType: p.cancellation_type, cancellationPolicy: p.cancellation_policy
     }];
   });
-  res.json({ offers });
+  const missing = [...fxUnavailable].sort();
+  // Every matching product needed a rate that is not fresh: answer like the hotel search instead of an empty list.
+  if (!offers.length && missing.length) return void res.status(409).json({ error: "FX_RATE_UNAVAILABLE", currencies: missing });
+  res.json(missing.length ? { offers, fxUnavailable: missing } : { offers });
 }));
 
 /** Sell one quoted transfer. Idempotent on Idempotency-Key. */

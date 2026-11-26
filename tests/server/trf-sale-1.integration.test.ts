@@ -202,11 +202,11 @@ test("TRF-FX-a a route whose only product has no fresh rate answers 409 FX_RATE_
 });
 
 test("TRF-FX-b a stale currency drops only its own offers and is named in fxUnavailable", async () => {
-  await seedUsdProduct("BELEK", 200); // a USD row 200 h old, past the 96 h fresh window
+  const { productId } = await seedUsdProduct("BELEK", 200); // a USD row 200 h old, past the 96 h fresh window
   const r = await search(w.tok.subA);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(offersFor(r.body, w.productOneWay).length, 1, "the EUR offer is still priced");
-  assert.equal(r.body.offers.length, 1, "the USD product is not offered");
+  assert.equal(offersFor(r.body, productId).length, 0, "the stale-currency product is not offered");
   assert.deepEqual(r.body.fxUnavailable, ["USD"]);
   assert.ok(r.body.offers.every((o: any) => o.currency === "EUR"), "no price comes from a stale rate");
 });
