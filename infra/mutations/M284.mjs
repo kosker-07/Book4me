@@ -1,6 +1,6 @@
 // Mutation M280 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
-  "id": "M280",
+  "id": "M284",
   "what": "Kural yokken dönüş alınış saati uçuş saatine düşer (S1-265)",
   "expect": [
     "S1-265d a departure with no airport-region value never falls back to the flight time"
