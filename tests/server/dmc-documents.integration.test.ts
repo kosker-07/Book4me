@@ -143,8 +143,9 @@ test("S1-043c a rejected document can be re-uploaded; the panel stays closed; on
   assert.equal((await decide(id, "reject", { reason: "x" }, dmc)).status, 403);
   assert.equal((await db.query("SELECT status FROM dmc_documents WHERE id=$1", [id])).rows[0].status, "pending");
 
-  // A DMC cannot upload into another DMC's onboarding file.
-  assert.equal((await upload("company_info", dmc, otherAgencyId)).status, 403);
+  // A DMC cannot upload into another DMC's onboarding file; a peer gets the same 404 as an unknown id
+  // (S1-047: only the DMC itself, its parent DMC, or the platform operator may write).
+  assert.equal((await upload("company_info", dmc, otherAgencyId)).status, 404);
 });
 
 // S1-043r — the operator read of the four document slots, needed by the U5a onboarding screen.

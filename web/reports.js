@@ -3,8 +3,8 @@ import { getLanguage, t } from "./i18n.js";
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
 const dateTR=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d/.test(s)?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4):'—';
 const statusTR={pending:'Bekliyor',approved:'Onaylı',rejected:'Reddedildi',cancelled:'İptal',draft:'Taslak',awaiting_credit_approval:'Kredi onayı bekliyor'};
-function labelled(text,el){const l=node('label');l.append(node('span',text),el);return l}
-function input(name,type,value=''){const i=document.createElement('input');i.name=name;i.type=type;i.value=value;return i}
+export function labelled(text,el){const l=node('label');l.append(node('span',text),el);return l}
+export function input(name,type,value=''){const i=document.createElement('input');i.name=name;i.type=type;i.value=value;return i}
 
 export async function reports(ctx){
   const {view,card,btn,api,message,errText,download}=ctx;
