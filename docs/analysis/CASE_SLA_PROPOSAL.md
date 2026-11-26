@@ -1,6 +1,7 @@
 # CASE_SLA_PROPOSAL — case SLA defaults and the operator setting (S1.21 §4, S1-185)
 
 Task #1094, docs only. Base `claude/clever-thompson-awnwcc` @ `a39becf4`; code read from PR **#465** (`feature/crm4a-booking-cases` @ `92af3751`), not on base.
+Spec S1.21 item 4 line 271: "Öncelik ve süre hedefi (SLA) vardır; süre aşımında otomatik yükseltme yapılır (önce yetkili, sonra owner)"; test S1-185 line 283.
 Proposed spec lines go as a comment on #1094 for owner approval, never into a spec file.
 
 **Why a default is needed.** `crm_case_sla` (`100_crm_cases.sql:12`) is read at creation (`server/crm/cases.ts:156-159`): agency
@@ -37,13 +38,13 @@ Escalation uses the hours stored on the case; the second level waits one more pe
 
 ## 4. DMC override
 
-Spec S1.21 §3 (line 269) gives the DMC its own rules for its own CRM, so a DMC may keep its own
-`crm_case_sla` rows (`agency_id` set, one per priority). The lookup prefers `agency_id = buyerAgency`, so
-the override covers only cases where that DMC or its sub-agencies are the buyer, and the owner level then
-targets that DMC's own top-level `master_agency` user. Proposal: platform defaults are operator-only;
-per-DMC rows are written by the DMC inside 1-720, via `PUT /api/admin/crm/case-sla` (operator, platform
-rows) and `PUT /api/dmc/crm/case-sla` (DMC, own rows, `master_agency` + `requireAgency`). The same
-migration seeds the three platform rows, so the 400 stays a guard.
+Spec S1.21 item 3 (line 269) sets rules and durations by the DMC itself, item 9 (line 281) limits scope
+to its own data, so a DMC may keep its own `crm_case_sla` rows (`agency_id` set, one per priority). The
+lookup prefers `agency_id = buyerAgency`, so the override covers only cases where that DMC or its
+sub-agencies are the buyer, and the owner level then targets that DMC's top-level `master_agency` user.
+Proposal: platform defaults are operator-only; per-DMC rows are written by the DMC inside 1-720, via
+`PUT /api/admin/crm/case-sla` (operator, platform rows) and `PUT /api/dmc/crm/case-sla` (DMC, own rows,
+`master_agency` + `requireAgency`). The same migration seeds the three platform rows, so the 400 stays a guard.
 
 ## 5. References (B2B service-desk practice)
 
@@ -76,5 +77,4 @@ Reuse `crm.case.priority`, `crm.case.slaDue`, `crm.case.slaBreached`, `crm.case.
 | `crm.case.escalated.owner` | SLA aşıldı → owner | SLA breach → owner | تجاوز اتفاقية الخدمة → المالك | Нарушение SLA → владелец | timeline event |
 | `crm.case.slaNotConfigured` | Bu öncelik için SLA süresi tanımlı değil | No SLA target for this priority | لا توجد مدة محددة لهذه الأولوية | Для этого приоритета срок не задан | 400 copy |
 
-`SLA`, `DMC` and `owner` stay Latin in AR/RU (role and brand tokens, as in CRM2); the arrow is literal text,
-so the event cell needs `dir="auto"` or an RTL cell mirrors it; no plural form is needed.
+`SLA`, `DMC` and `owner` stay Latin in AR/RU (role/brand tokens, as in CRM2); the arrow is literal text, so the event cell needs `dir="auto"` or an RTL cell mirrors it; no plural.
