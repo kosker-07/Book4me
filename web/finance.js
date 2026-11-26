@@ -1,12 +1,13 @@
+import { t as tt } from './i18n.js';
 // Read-only ledger and balances UI. Financial posting is exclusively server-side.
 export async function finance({view,api,session,message,errText}) {
   const root=view();root.replaceChildren();
   const make=(tag,text,parent=root)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);parent.append(e);return e};
   const operator=['system_admin','back_office'].includes(session.user?.role);
   const filters=make('form');filters.className='card';
-  const book=make('select',undefined,filters);book.setAttribute('aria-label','Ledger');
+  const book=make('select',undefined,filters);book.setAttribute('aria-label',tt('fin.ledger'));
   const option=(value,label)=>{const e=make('option',label,book);e.value=value};
-  option(operator?'operator':'own',operator?'BED4BOOK operator ledger':'My DMC ledger');
+  option(operator?'operator':'own',operator?tt('fin.operatorLedger'):tt('fin.myLedger'));
   if(operator){
     try {
       const data=await api('/api/admin/agencies');
@@ -14,9 +15,9 @@ export async function finance({view,api,session,message,errText}) {
       for(const a of items)if(a.type==='master')option(a.id,a.name);
     }catch(e){message(errText(e))}
   }
-  const from=make('input',undefined,filters);from.type='date';from.setAttribute('aria-label','From');
-  const to=make('input',undefined,filters);to.type='date';to.setAttribute('aria-label','To');
-  const submit=make('button','Filter',filters);submit.type='submit';
+  const from=make('input',undefined,filters);from.type='date';from.setAttribute('aria-label',tt('fin.from'));
+  const to=make('input',undefined,filters);to.type='date';to.setAttribute('aria-label',tt('fin.to'));
+  const submit=make('button',tt('fin.filter'),filters);submit.type='submit';
   const balanceSection=make('section');balanceSection.className='card';
   const ledgerSection=make('section');ledgerSection.className='card';
   const amount=(value,currency)=>Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+currency;
@@ -37,7 +38,7 @@ export async function finance({view,api,session,message,errText}) {
   async function load(){
     const loadId=++latestLoad;
     balanceSection.replaceChildren();ledgerSection.replaceChildren();
-    make('h2','Balances',balanceSection);make('h2','Ledger entries',ledgerSection);
+    make('h2',tt('fin.balances'),balanceSection);make('h2',tt('fin.ledgerEntries'),ledgerSection);
     const q='book='+encodeURIComponent(book.value);
     const range=(from.value?'&from='+encodeURIComponent(from.value):'')+(to.value?'&to='+encodeURIComponent(to.value):'');
     try {
@@ -45,15 +46,15 @@ export async function finance({view,api,session,message,errText}) {
         api('/api/finance/balances?'+q),api('/api/finance/ledger?'+q+range)
       ]);
       if(loadId!==latestLoad)return;
-      const b=table(balanceSection,['Party','Currency','Debit','Credit','Balance']);
+      const b=table(balanceSection,[tt('fin.party'),tt('fin.currency'),tt('fin.debit'),tt('fin.credit'),tt('fin.balance')]);
       for(const x of balances.items){
         const tr=make('tr',undefined,b);
         cell(tr,x.party_name||x.party_kind);cell(tr,x.currency);
         financialCell(tr,x.debit,x.currency);financialCell(tr,x.credit,x.currency);
         financialCell(tr,x.balance,x.currency);
       }
-      if(!balances.items.length)make('p','No balances',balanceSection);
-      const l=table(ledgerSection,['Date','Booking','Description','Party','Debit','Credit']);
+      if(!balances.items.length)make('p',tt('fin.noBalances'),balanceSection);
+      const l=table(ledgerSection,[tt('fin.date'),tt('fin.booking'),tt('fin.description'),tt('fin.party'),tt('fin.debit'),tt('fin.credit')]);
       for(const e of ledger.entries)for(const x of e.lines){
         const tr=make('tr',undefined,l);
         cell(tr,new Date(e.postedAt).toLocaleDateString('en-GB'));
@@ -61,10 +62,10 @@ export async function finance({view,api,session,message,errText}) {
         cell(tr,x.party||x.partyKind);
         financialCell(tr,x.debit,e.currency);financialCell(tr,x.credit,e.currency);
       }
-      if(!ledger.entries.length)make('p','No ledger entries',ledgerSection);
+      if(!ledger.entries.length)make('p',tt('fin.noEntries'),ledgerSection);
     }catch(e){
       if(loadId!==latestLoad)return;
-      message(errText(e));make('p','Unable to load finance data',ledgerSection);
+      message(errText(e));make('p',tt('fin.loadError'),ledgerSection);
     }
   }
   filters.addEventListener('submit',e=>{e.preventDefault();void load()});

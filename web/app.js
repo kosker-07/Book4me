@@ -214,15 +214,15 @@ async function distribution() {
     hotels = hotelsData.items || [];
   view().append(
     card(
-      "Nasıl çalışır?",
+      t("l10n.howDoesItWork"),
       wrap(
         node(
           "p",
-          "Bir kural, satıcı DMC'nin otellerini başka bir DMC'nin alt acentelerine açar ya da kapatır. Kapalı kuralı her zaman açık kuralından üstündür.",
+          t("l10n.aRuleOpensOrCloses"),
         ),
         node(
           "p",
-          "Bir alt acenteye elle açılmış ya da kapatılmış yayın varsa o yayın geçerlidir; kural onu değiştirmez. Kuralla açılan satışlarda platform kârı ve alıcı DMC kârı uygulanır. Hizmet bedeli satış fiyatını değiştirmez.",
+          t("l10n.ifAPublicationWasOpened"),
         ),
       ),
     ),
@@ -236,7 +236,7 @@ async function distribution() {
     "Otel",
     "Karar",
     "Platform kârı %",
-    "Durum",
+    t("l10n.status"),
     "Not",
     "İşlem",
   ])
@@ -311,15 +311,15 @@ async function distribution() {
       ? table
       : node(
           "p",
-          "Henüz dağıtım kuralı yok. Kural eklenene kadar DMC'lerin otelleri yalnızca kendi alt acentelerine ve elle açılan yayınlara görünür.",
+          t("l10n.thereAreNoDistributionRules"),
         ),
   );
-  view().append(card("Dağıtım kuralları (" + rules.length + ")", list));
+  view().append(card(t("l10n.distributionRulesCount").replace("{n}", rules.length), list));
   if (masters.length < 2) {
     view().append(
       card(
-        "Yeni kural",
-        node("p", "Kural tanımlamak için en az iki DMC gerekir."),
+        t("l10n.newRule"),
+        node("p", t("l10n.atLeastTwoDmcsAre")),
       ),
     );
     return;
@@ -409,7 +409,7 @@ async function distribution() {
       fail(e);
     }
   };
-  view().append(card("Yeni kural", form));
+  view().append(card(t("l10n.newRule"), form));
 }
 function hotelDeleteReason(e) {
   if (e && e.code === "HOTEL_NOT_EMPTY") {
@@ -631,7 +631,7 @@ function adminNav() {
   const extra = [];
   if (session.user?.role === "system_admin")
     extra.push(
-      ["platform-settings", "Şirket bilgileri"],
+      ["platform-settings", t("l10n.companyDetails")],
       ["query-log", "Sorgu kayıtları"],
       ["dmc-management", "DMC yönetimi"],
       ["integrations", "Entegrasyonlar"],
@@ -940,17 +940,17 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     return soon(title);
   } catch (e) {
     fail(e);
-    view().append(node("div", "Veri yüklenemedi.", "card empty"));
+    view().append(node("div", t("l10n.dataLoadFailed"), "card empty"));
   }
 }
 async function platformSettings() {
   if (session.user?.role !== "system_admin") return;
   const data = await api("/api/admin/platform-settings");
   const fields = [
-    ["legal_name", "Şirket unvanı"],
+    ["legal_name", t("l10n.companyName")],
     ["address", "Adres"],
     ["tax_office", "Vergi dairesi"],
-    ["tax_number", "Vergi numarası"],
+    ["tax_number", t("l10n.taxNumber")],
     ["phone", "Telefon"],
     ["email", "E-posta"],
   ];
@@ -968,7 +968,7 @@ async function platformSettings() {
   );
   for (const input of form.querySelectorAll("input,textarea"))
     input.required = false;
-  form.append(el("button", { text: "Kaydet", cls: "primary", type: "submit" }));
+  form.append(el("button", { text: t("l10n.save"), cls: "primary", type: "submit" }));
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     try {
@@ -981,7 +981,7 @@ async function platformSettings() {
       fail(err);
     }
   };
-  view().append(card("Şirket bilgileri", form));
+  view().append(card(t("l10n.companyDetails"), form));
 }
 function soon(name) {
   view().append(
@@ -1048,9 +1048,9 @@ $("logout").onclick = async () => {
 };
 async function account() {
   const form = el("form", {}, [
-    field("Mevcut şifre", "currentPassword", "password"),
-    field("Yeni şifre (en az 12 karakter)", "newPassword", "password"),
-    el("button", { text: "Şifreyi değiştir", cls: "primary", type: "submit" }),
+    field(t("l10n.currentPassword"), "currentPassword", "password"),
+    field(t("l10n.newPasswordAtLeast12"), "newPassword", "password"),
+    el("button", { text: t("l10n.changePassword"), cls: "primary", type: "submit" }),
   ]);
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -1069,7 +1069,7 @@ async function account() {
       fail(err);
     }
   };
-  view().append(card("Hesap güvenliği", form));
+  view().append(card(t("l10n.accountSecurity"), form));
 }
 function bookingFilters(source) {
   const filters = new URLSearchParams();
@@ -1178,10 +1178,10 @@ async function bookings(filters) {
   list.append(table);
   view().append(
     card(
-      "Rezervasyon kayıtları",
+      t("l10n.bookingRecords"),
       bookingRows.length
         ? wrap(columnPicker("bookings", table, columns), list)
-        : node("div", "Henüz rezervasyon yok.", "empty"),
+        : node("div", t("l10n.thereAreNoBookingsYet"), "empty"),
     ),
   );
 }
@@ -1324,16 +1324,7 @@ async function renderBookingDetail(id) {
       d.append(
         node(
           "p",
-          "Oda " +
-            (i + 1) +
-            ": " +
-            room.adults +
-            " yetişkin, " +
-            room.children +
-            " çocuk" +
-            (room.childAges?.length
-              ? " (" + room.childAges.join(", ") + " yaş)"
-              : ""),
+          t("l10n.roomLine").replace("{n}", i + 1).replace("{adults}", room.adults).replace("{children}", room.children) + (room.childAges?.length ? t("l10n.childAges").replace("{ages}", room.childAges.join(", ")) : ""),
         ),
       ),
     );
@@ -1490,7 +1481,7 @@ function selectBox(labelText, testid) {
   if (testid) select.dataset.testid = testid;
   const option = document.createElement("option");
   option.value = "";
-  option.textContent = labelText === "Konsept" ? "Tümü" : "Seçin";
+  option.textContent = labelText === "Konsept" ? t("l10n.all") : t("l10n.select");
   select.append(option);
   label.append(span, select);
   return label;
@@ -1498,7 +1489,7 @@ function selectBox(labelText, testid) {
 function packageRules() {
   return node(
     "p",
-    "Acente tek paket fiyatı görür. Giriş saati 15:00; en fazla 21 gece (otel kontratı aksi belirtmedikçe). Çocuk fiyatı otelin kontrattaki yaş bantlarına göre.",
+    t("l10n.theAgencySeesOnePackage"),
     "pkg-rules",
   );
 }
@@ -1510,27 +1501,27 @@ function filterField(labelText, control) {
 function packageResults() {
   const section = document.createElement("section");
   section.className = "pkg-results";
-  section.setAttribute("aria-label", "Sonuçlar");
+  section.setAttribute("aria-label", t("l10n.results"));
   const aside = document.createElement("aside");
   aside.setAttribute("aria-label", "Filtreler");
   const price = document.createElement("input");
   price.type = "text";
   price.placeholder = "[min – max]";
-  price.setAttribute("aria-label", "Fiyat aralığı");
+  price.setAttribute("aria-label", t("l10n.priceRange"));
   const star = document.createElement("select");
   const cancel = document.createElement("select");
   const board = document.createElement("select");
   for (const select of [star, cancel, board]) {
     const option = document.createElement("option");
     option.value = "";
-    option.textContent = "Tümü";
+    option.textContent = t("l10n.all");
     select.append(option);
   }
   aside.append(
     node("strong", "Filtreler"),
-    filterField("Fiyat aralığı", price),
-    filterField("Yıldız", star),
-    filterField("İptal koşulu", cancel),
+    filterField(t("l10n.priceRange"), price),
+    filterField(t("l10n.stars"), star),
+    filterField(t("l10n.cancellationPolicy"), cancel),
     filterField("Konsept", board),
   );
   const main = document.createElement("div");
@@ -1539,37 +1530,37 @@ function packageResults() {
   bar.className = "pkg-result-bar";
   const status = node(
     "span",
-    "Sonuçlar arama sonrası burada aşağı doğru açılır",
+    t("l10n.resultsOpenDownwardsHereAfter"),
   );
   status.dataset.pkgStatus = "";
   const sort = document.createElement("select");
-  sort.setAttribute("aria-label", "Sırala");
+  sort.setAttribute("aria-label", t("l10n.sort"));
   const sortOption = document.createElement("option");
   sortOption.textContent = "En iyi fiyat";
   sort.append(sortOption);
-  const sortLabel = filterField("Sırala", sort);
+  const sortLabel = filterField(t("l10n.sort"), sort);
   bar.append(status, sortLabel);
   const card = document.createElement("article");
   card.className = "pkg-card";
   const photo = document.createElement("div");
   photo.className = "pkg-photo";
   photo.setAttribute("aria-hidden", "true");
-  photo.textContent = "[otel görseli]";
+  photo.textContent = t("l10n.hotelImage");
   const info = document.createElement("div");
   info.append(
-    node("strong", "[Otel adı]"),
-    node("span", "[bölge] · [konsept] · [oda tipi]"),
-    node("span", "Uçuş + otel + transfer · [iptal koşulu]"),
+    node("strong", t("l10n.hotelName")),
+    node("span", t("l10n.regionBoardRoomType")),
+    node("span", t("l10n.flightHotelTransferCancellationPolicy")),
   );
   const priceCol = document.createElement("div");
   priceCol.className = "pkg-price";
   const pick = document.createElement("button");
   pick.type = "button";
   pick.className = "primary";
-  pick.textContent = "Seç";
+  pick.textContent = t("l10n.choose");
   pick.disabled = true;
-  pick.title = "Seçilecek paket yok";
-  priceCol.append(node("span", "Paket fiyatı"), node("strong", "[fiyat]"), pick);
+  pick.title = t("l10n.noPackageToChoose");
+  priceCol.append(node("span", t("l10n.packagePrice")), node("strong", "[fiyat]"), pick);
   card.append(photo, info, priceCol);
   main.append(bar, card);
   section.append(aside, main);
@@ -1578,14 +1569,14 @@ function packageResults() {
 // Shared date-range picker: two months, keyboard-accessible native buttons, no fabricated availability.
 function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
   input.readOnly = true;
-  input.placeholder = "Giriş – Çıkış seçin";
+  input.placeholder = t("l10n.selectCheckInCheckOut");
   const host = input.closest("label");
   host.classList.add("b4b-date-host");
   const popup = document.createElement("div");
   popup.className = "b4b-calendar";
   popup.hidden = true;
   popup.setAttribute("role", "group");
-  popup.setAttribute("aria-label", "Giriş ve çıkış tarihleri");
+  popup.setAttribute("aria-label", t("l10n.checkInAndCheckOut"));
   // Calendar day selection re-renders buttons; prevent the detached click target
   // from reaching the document outside-click handler and closing the popup.
   popup.addEventListener("click", event => event.stopPropagation());
@@ -1676,7 +1667,7 @@ function attachSearchSuggestions(input, category) {
   const box = document.createElement("div");
   box.className = "b4b-suggestions";
   box.setAttribute("role", "listbox");
-  box.setAttribute("aria-label", "Önceki aramalar");
+  box.setAttribute("aria-label", t("l10n.previousSearches"));
   box.hidden = true;
   const key = String(category || "destination");
   const saved = () => searchSuggestionHistory.get(key) || [];
@@ -1721,13 +1712,13 @@ function attachSearchSuggestions(input, category) {
 }
 
 function residenceCountryField(testid) {
-  const label = field("İkamet ülkesi", "residenceCountry", "text", "", testid);
+  const label = field(t("l10n.countryOfResidence"), "residenceCountry", "text", "", testid);
   const input = label.querySelector("input");
   input.required = false;
   input.maxLength = 2;
   input.pattern = "[A-Za-z]{2}";
   input.autocomplete = "country";
-  input.title = "İki harfli ISO ülke kodu";
+  input.title = t("l10n.twoLetterIsoCountryCode");
   return label;
 }
 
@@ -1741,7 +1732,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
   add.type = "button";
   add.className = "ghost";
   add.dataset.testid = prefix === "pkg" ? "add-room" : "search-rooms";
-  add.textContent = "Oda ekle";
+  add.textContent = t("l10n.addRoom");
   const note = document.createElement("p");
   note.className = "small";
   function renderRooms() {
@@ -1771,8 +1762,8 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
         wrapper.append(input);
         return wrapper;
       };
-      row.append(numberField("Yetişkin", room.adults, 1, 10, "adults", n => {room.adults=n; updateSummary();}));
-      row.append(numberField("Çocuk", room.ages.length, 0, 9, "children", n => {
+      row.append(numberField(t("l10n.adults"), room.adults, 1, 10, "adults", n => {room.adults=n; updateSummary();}));
+      row.append(numberField(t("l10n.children"), room.ages.length, 0, 9, "children", n => {
         room.ages = Array.from({length:n},(_,i)=>room.ages[i] ?? null);
         renderRooms();
       }));
@@ -1810,7 +1801,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
     const adults=rooms.reduce((sum,r)=>sum+r.adults,0);
     const children=rooms.reduce((sum,r)=>sum+r.ages.length,0);
     guestLabel.textContent = "Misafirler & Oda";
-    note.textContent = rooms.length+" oda · "+adults+" yetişkin · "+children+" çocuk"+(maxed ? " · En fazla 5 oda." : "");
+    note.textContent = t("l10n.roomsSummary").replace("{rooms}", rooms.length).replace("{adults}", adults).replace("{children}", children) + (maxed ? " · " + t("l10n.maxFiveRooms") : "");
   }
   add.addEventListener("click", () => {
     if (rooms.length >= 5) return;
@@ -1831,27 +1822,27 @@ function packagesPanel() {
   panel.className = "hidden";
   const strip = document.createElement("section");
   strip.className = "flight-strip";
-  strip.setAttribute("aria-label", "Seçili uçuş");
+  strip.setAttribute("aria-label", t("l10n.selectedFlight"));
   strip.append(
-    node("p", "Gidiş: [tarih · saat]"),
-    node("p", "Dönüş: [tarih · saat]"),
-    node("p", "Havalimanı: [kalkış → varış]"),
-    node("p", "Yolcu: [sayı]"),
+    node("p", t("l10n.outboundDateTime")),
+    node("p", t("l10n.returnDateTime")),
+    node("p", t("l10n.airportDepartureArrival")),
+    node("p", t("l10n.passengersNumber")),
   );
   const change = document.createElement("button");
   change.type = "button";
   change.className = "ghost";
-  change.textContent = "Uçuşu değiştir";
+  change.textContent = t("l10n.changeFlight");
   change.addEventListener("click", () =>
     message("Seçili uçuş yok. Uçuş listesi uydurulmaz."),
   );
   strip.append(change);
   const form = document.createElement("form");
   form.className = "pkg-form";
-  form.setAttribute("aria-label", "Paket arama");
-  const region = field("Bölge / Otel", "region", "search", "", "pkg-region");
+  form.setAttribute("aria-label", t("l10n.searchAria").replace("{what}", t("hs.tab.packages")));
+  const region = field(t("l10n.regionHotel"), "region", "search", "", "pkg-region");
   attachSearchSuggestions(region.querySelector("input"), "destination");
-  const dates = field("Giriş – Çıkış", "stay", "text", "", "pkg-dates");
+  const dates = field(t("l10n.checkInCheckOut"), "stay", "text", "", "pkg-dates");
   dates.querySelector("input").required = false;
   dates.querySelector("input").placeholder = "Uçuş tarihlerinden";
   // Mount the field before initializing its calendar: the popup anchor needs a parent.
@@ -1862,7 +1853,7 @@ function packagesPanel() {
   const submit = document.createElement("button");
   submit.type = "submit";
   submit.className = "primary";
-  submit.textContent = "Ara";
+  submit.textContent = t("l10n.search");
   form.append(
     region,
     dates.closest(".b4b-date-anchor"),
@@ -1898,12 +1889,12 @@ function compactProductPanel(kind, label, fields) {
   panel.className = "compact-product-panel hidden";
   const form = document.createElement("form");
   form.className = "compact-product-form pkg-form";
-  form.setAttribute("aria-label", label + " arama");
+  form.setAttribute("aria-label", t("l10n.searchAria").replace("{what}", label));
   if (kind === "flights") {
     const trip = document.createElement("fieldset");
     trip.className = "compact-trip-options";
-    trip.setAttribute("aria-label", "Uçuş tipi");
-    for (const [value, title] of [["roundtrip", "Gidiş-dönüş"], ["oneway", "Tek yön"]]) {
+    trip.setAttribute("aria-label", t("l10n.flightType"));
+    for (const [value, title] of [["roundtrip", t("l10n.roundTrip")], ["oneway", t("l10n.oneWay")]]) {
       const item = document.createElement("label");
       const radio = document.createElement("input");
       radio.type = "radio";
@@ -1944,7 +1935,7 @@ function compactProductPanel(kind, label, fields) {
       ages.className = "compact-child-ages";
       const redraw = () => {
         const count = Math.max(0, Math.min(9, Number(children.value) || 0));
-        summary.textContent = (Number(adults.value) || 0) + " yetişkin · " + count + " çocuk";
+        summary.textContent = t("l10n.guestsSummary").replace("{adults}", Number(adults.value) || 0).replace("{children}", count);
         const old = [...ages.querySelectorAll("select")].map(x => x.value);
         ages.replaceChildren();
         for (let i = 0; i < count; i++) {
@@ -1968,7 +1959,7 @@ function compactProductPanel(kind, label, fields) {
       };
       adults.addEventListener("change", redraw);
       children.addEventListener("change", redraw);
-      wrapper.append(summary, row("Yetişkin", adults), row("Çocuk", children), ages);
+      wrapper.append(summary, row(t("l10n.adults"), adults), row(t("l10n.children"), children), ages);
       redraw();
       form.append(wrapper);
     } else {
@@ -1980,7 +1971,7 @@ function compactProductPanel(kind, label, fields) {
   const searchButton = document.createElement("button");
   searchButton.type = "submit";
   searchButton.className = "primary";
-  searchButton.textContent = "Ara";
+  searchButton.textContent = t("l10n.search");
   form.append(searchButton);
   const row = document.createElement("div");
   row.className = "compact-product-row pkg-search-row";
@@ -1988,10 +1979,10 @@ function compactProductPanel(kind, label, fields) {
   const results = document.createElement("div");
   results.className = "compact-product-results";
   results.setAttribute("role", "status");
-  results.textContent = label + " araması için bağlı servis bulunmuyor. Sonuç uydurulmaz.";
+  results.textContent = t("l10n.noService." + kind);
   form.addEventListener("submit", event => {
     event.preventDefault();
-    results.textContent = label + " arama servisi henüz bağlı değil. Sonuç uydurulmaz.";
+    results.textContent = t("l10n.searchNotConnected." + kind);
   });
   panel.append(row, results);
   return panel;
@@ -2011,10 +2002,10 @@ function productTabs(hotelPanel) {
   // Owner decision 26 Nov (replaces spec S1.16): Hotels | Flights | Packages | Transfer | Tours. Hotels stays the default.
   const items = [
     ["hotels", t("hs.tab.hotels"), hotelPanel],
-    ["flights", t("hs.tab.flights"), compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
+    ["flights", t("hs.tab.flights"), compactProductPanel("flights", t("hs.tab.flights"), [[t("l10n.departure"), "origin", "search"], [t("l10n.arrival"), "destination", "search"], [t("l10n.outbound"), "departure", "date"], [t("l10n.return"), "return", "date"], ["Yolcu", "passengers", "number"]])],
     ["packages", t("hs.tab.packages"), packagesPanel()],
-    ["transfer", t("hs.tab.transfer"), compactProductPanel("transfer", "Transfer", [["Alış noktası", "pickup"], ["Bırakış noktası", "dropoff"], ["Tarih", "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
-    ["tours", t("hs.tab.tours"), compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
+    ["transfer", t("hs.tab.transfer"), compactProductPanel("transfer", t("hs.tab.transfer"), [[t("l10n.pickUpPoint"), "pickup"], [t("l10n.dropOffPoint"), "dropoff"], [t("l10n.date"), "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
+    ["tours", t("hs.tab.tours"), compactProductPanel("tours", t("hs.tab.tours"), [[t("l10n.regionTour"), "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
   ].filter(([id]) => id !== "flights" || flightVisible());
   const built = items.map(([id, label, panel]) => {
     const button = document.createElement("button");
@@ -2647,7 +2638,7 @@ function editor(
         : field(label, name, type, value),
     );
   }
-  form.append(el("button", { text: "Kaydet", type: "submit", cls: "primary" }));
+  form.append(el("button", { text: t("l10n.save"), type: "submit", cls: "primary" }));
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const raw = formValues(form);
@@ -2831,16 +2822,16 @@ async function hotels() {
     );
     view().append(
       card(
-        "Yeni otel",
+        t("l10n.newHotel"),
         editor(
-          "Yeni otel oluştur",
+          t("l10n.createNewHotel"),
           "/api/admin/hotels",
           "POST",
           [
-            ["Otel adı", "name"],
+            [t("l10n.hotelName2"), "name"],
             ["Konum", "location"],
             choice(
-              "Sahip ana acente",
+              t("l10n.ownerMasterAgency"),
               "ownerAgencyId",
               agencies.map((a) => [a.id, a.name]),
             ),
@@ -2864,10 +2855,10 @@ async function renderHotelDetail(id) {
       "/api/admin/hotels/" + id,
       "PATCH",
       [
-        ["Otel adı", "name", "text", h.name],
+        [t("l10n.hotelName2"), "name", "text", h.name],
         ["Konum", "location", "text", h.location],
         choice(
-          "Durum",
+          t("l10n.status"),
           "status",
           [
             ["draft", "Taslak"],
@@ -2897,12 +2888,7 @@ async function renderHotelDetail(id) {
     const section = el("div", { cls: "room" }, [
       node(
         "h3",
-        room.name +
-          " · " +
-          room.max_adults +
-          " yetişkin / " +
-          room.max_children +
-          " çocuk",
+        room.name + " · " + t("l10n.roomMax").replace("{adults}", room.max_adults).replace("{children}", room.max_children),
       ),
     ]);
     const roomActions = el("div", { cls: "actions" }, [
@@ -3302,7 +3288,7 @@ async function publicationEditor(hotelId, plan, publications) {
       "POST",
       [
         choice(
-          "Acente",
+          t("l10n.agency"),
           "agencyId",
           agencies.map((x) => [x.id, x.name]),
         ),
@@ -3371,7 +3357,7 @@ async function renderContractDetail(id) {
           data.seller_legal_name,
         ],
         choice(
-          "Durum",
+          t("l10n.status"),
           "status",
           [
             ["active", "Aktif"],
@@ -3431,7 +3417,7 @@ async function markets() {
         "PUT",
         [
           [
-            "Ülke kodları (virgülle)",
+            t("l10n.countryCodesCommaSeparated"),
             "countries",
             "text",
             (x.countries || []).join(","),
@@ -3449,13 +3435,13 @@ async function markets() {
   }
   view().append(
     editor(
-      "Yeni pazar grubu",
+      t("l10n.newMarketGroup"),
       "/api/admin/market-groups",
       "POST",
       [
         ["Kod", "code"],
         ["Ad", "name"],
-        ["Ülke kodları (virgülle)", "countries"],
+        [t("l10n.countryCodesCommaSeparated"), "countries"],
       ],
       () => go("markets"),
       (raw) => ({
@@ -3494,7 +3480,7 @@ async function currencies() {
     );
   view().append(
     card(
-      "Güncel kurlar",
+      t("l10n.currentRates"),
       el(
         "div",
         {},
@@ -3676,10 +3662,10 @@ async function agencies() {
                 ...(session.user.role === "system_admin" && a.type === "sub"
                   ? [
                       choice(
-                        "Bağlı olduğu DMC",
+                        t("l10n.linkedDmc"),
                         "parentAgencyId",
                         [
-                          ["", "DMC atanmamış"],
+                          ["", t("l10n.noDmcAssigned")],
                           ...agencyRows
                             .filter((x) => x.type === "master")
                             .map((x) => [x.id, x.name]),
@@ -3791,27 +3777,27 @@ async function agencies() {
   userList.append(userTable);
   view().append(
     card(
-      "Kullanıcılar (" + userRows.length + ")",
-      userRows.length ? userList : node("p", "Henüz kullanıcı bulunmuyor."),
+      t("l10n.usersCount").replace("{n}", userRows.length),
+      userRows.length ? userList : node("p", t("l10n.thereAreNoUsersYet")),
     ),
   );
   const agencyForm = el("form", {}, [
-    field("Acente adı", "name"),
+    field(t("l10n.agencyName"), "name"),
     el("label", {}, [
-      node("span", "Acente türü"),
+      node("span", t("l10n.agencyType")),
       el("select", { name: "type" }, [
         ...(session.user.role === "system_admin"
-          ? [el("option", { value: "master", text: "Ana acente" })]
+          ? [el("option", { value: "master", text: t("l10n.masterAgency") })]
           : []),
-        el("option", { value: "sub", text: "Alt acente" }),
+        el("option", { value: "sub", text: t("l10n.subAgency") }),
       ]),
     ]),
     ...(session.user.role === "system_admin"
       ? [
           el("label", {}, [
-            node("span", "Bağlı olduğu DMC"),
+            node("span", t("l10n.linkedDmc")),
             el("select", { name: "parentAgencyId" }, [
-              el("option", { value: "", text: "DMC atanmamış" }),
+              el("option", { value: "", text: t("l10n.noDmcAssigned") }),
               ...agencyRows
                 .filter((a) => a.type === "master")
                 .map((a) => el("option", { value: a.id, text: a.name })),
@@ -3819,7 +3805,7 @@ async function agencies() {
           ]),
         ]
       : []),
-    el("button", { text: "Acente oluştur", cls: "primary", type: "submit" }),
+    el("button", { text: t("l10n.createAgency"), cls: "primary", type: "submit" }),
   ]);
   agencyForm.onsubmit = async (e) => {
     e.preventDefault();
@@ -3837,10 +3823,10 @@ async function agencies() {
       fail(err);
     }
   };
-  view().append(card("Yeni acente", agencyForm));
+  view().append(card(t("l10n.newAgency"), agencyForm));
   const userForm = el("form", {}, [
     field("E-posta", "email", "email"),
-    field("Şifre (en az 12 karakter)", "password", "password"),
+    field(t("l10n.passwordAtLeast12Characters"), "password", "password"),
     el("label", {}, [
       node("span", "Rol"),
       el("select", { name: "role" }, [
@@ -3851,15 +3837,15 @@ async function agencies() {
       ]),
     ]),
     el("label", {}, [
-      node("span", "Acente"),
+      node("span", t("l10n.agency")),
       el("select", { name: "agencyId" }, [
-        el("option", { value: "", text: "Platform / acente yok" }),
+        el("option", { value: "", text: t("l10n.noPlatformAgency") }),
         ...agencyRows.map((a) =>
           el("option", { value: a.id, text: a.name + " (" + a.type + ")" }),
         ),
       ]),
     ]),
-    el("button", { text: "Kullanıcı oluştur", cls: "primary", type: "submit" }),
+    el("button", { text: t("l10n.createUser"), cls: "primary", type: "submit" }),
   ]);
   userForm.onsubmit = async (e) => {
     e.preventDefault();
@@ -3874,14 +3860,14 @@ async function agencies() {
       fail(err);
     }
   };
-  view().append(card("Yeni kullanıcı", userForm));
+  view().append(card(t("l10n.newUser"), userForm));
 }
 
 function adminForm(url, method, fields, done) {
   const form = el("form");
   for (const [label, name] of fields)
     form.append(field(label, name, name === "password" ? "password" : "text"));
-  form.append(el("button", { text: "Kaydet", cls: "primary", type: "submit" }));
+  form.append(el("button", { text: t("l10n.save"), cls: "primary", type: "submit" }));
   form.onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(form));
