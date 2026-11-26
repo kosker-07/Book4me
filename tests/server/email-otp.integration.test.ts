@@ -62,14 +62,15 @@ before(async()=>{
   server=app.listen(0);
   base="http://127.0.0.1:"+(server.address() as AddressInfo).port;
   dmc=randomUUID();sub=randomUUID();
-  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'OTP DMC','master',NULL),($2,'OTP Sub','sub',$1)",[dmc,sub]);
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'OTP DMC','master',NULL),($2,'OTP DMC 2','master',NULL)",[dmc,sub]);
   adminEmail=`${randomUUID()}@otp.local`;
   adminId=await makeUser(adminEmail,"master_agency",dmc);
+  // The cross-tenant test needs a second gated user; all-roles enforcement (incl. sub-agency) is #918, not #890.
   subEmail=`${randomUUID()}@otp.local`;
-  subId=await makeUser(subEmail,"sub_agency",sub,"tr");
+  subId=await makeUser(subEmail,"master_agency",sub,"tr");
 });
 after(async()=>{if(!skip){server.close();await pool.end()}});
-beforeEach(async()=>{if(!skip)await pool.query("DELETE FROM email_outbox WHERE to_address IN ($1,$2)",[adminEmail,subEmail])});
+beforeEach(async()=>{if(!skip){await pool.query("DELETE FROM email_outbox WHERE to_address IN ($1,$2)",[adminEmail,subEmail]);await pool.query("DELETE FROM email_otp_challenges WHERE user_id IN ($1,$2)",[adminId,subId])}});
 
 test("S1-127 a 6-digit code is mailed, valid 10 minutes, stored only as a hash and never returned", {skip}, async()=>{
   const challenge=await challengeFor(adminEmail);
@@ -149,7 +150,7 @@ test("S1-128 a DMC admin logs in with e-mail OTP instead of TOTP", {skip}, async
   assert.equal(ok.body.user.role,"master_agency");
   const actions=(await pool.query("SELECT action FROM audit_logs WHERE entity_id=$1 ORDER BY id DESC LIMIT 6",[adminId])).rows.map((r:any)=>r.action);
   assert.ok(actions.includes("auth.login"));
-  assert.ok(actions.some((a:string)=>a.startsWith("auth.otp_verify")));
+  assert.ok(actions.includes("auth.otp_verified"));
 });
 
 test("S1-128 switching the second-factor method needs a current verification", {skip}, async()=>{

@@ -44,3 +44,22 @@ export function contractExpiry(data: { contractNumber: string; endDate: string }
   assertSafeTemplateData(data);
   return { subject: `Contract ${data.contractNumber} ends on ${data.endDate}`, ...wrap("Contract expiry", [`Contract ${data.contractNumber} ends on ${data.endDate}. Please review it before then.`]) };
 }
+
+// S1-127: the e-mail OTP is sent in the user's own language (users.language), English when none is set.
+interface OtpCopy { subject: string; title: string; intro: (minutes: number) => string; ignore: string }
+const OTP_COPY: Record<string, OtpCopy> = {
+  en: { subject: "Your BED4BOOK verification code", title: "Verification code",
+        intro: m => `Your one-time verification code is ${m} minutes valid:`, ignore: "If you did not try to sign in, change your password." },
+  tr: { subject: "BED4BOOK doğrulama kodunuz", title: "Doğrulama kodu",
+        intro: m => `Tek kullanımlık doğrulama kodunuz ${m} dakika geçerlidir:`, ignore: "Giriş denemesi size ait değilse parolanızı değiştirin." },
+  ar: { subject: "رمز التحقق من BED4BOOK", title: "رمز التحقق",
+        intro: m => `رمز التحقق لمرة واحدة صالح لمدة ${m} دقائق:`, ignore: "إذا لم تحاول تسجيل الدخول، فغيّر كلمة المرور." },
+  ru: { subject: "Ваш код подтверждения BED4BOOK", title: "Код подтверждения",
+        intro: m => `Ваш одноразовый код подтверждения действует ${m} минут:`, ignore: "Если вы не пытались войти, смените пароль." }
+};
+
+export function emailOtpCode(data: { code: string; minutes: number; language?: string | null }): Rendered {
+  assertSafeTemplateData(data);
+  const copy = OTP_COPY[String(data.language || "en").toLowerCase()] ?? OTP_COPY.en!;
+  return { subject: copy.subject, ...wrap(copy.title, [copy.intro(data.minutes), data.code, copy.ignore]) };
+}

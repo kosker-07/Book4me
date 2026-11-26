@@ -17,6 +17,7 @@ import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPl
 import { adminRouter } from "./admin-routes";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
+import { emailOtpRouter } from "./email-otp-routes";
 import { auditReadRouter } from "./audit-read-routes";
 import { contractRouter } from "./contract-routes";
 import { contractImportRouter } from "./contract-import-routes";
@@ -125,7 +126,7 @@ app.post("/api/auth/login", async (req, res, next) => {
     if (loginThrottled({ accountAndIp: recent.account_and_ip, ip: recent.ip, account: recent.account }))
       return res.status(429).json({ error: "TOO_MANY_LOGIN_ATTEMPTS" });
     const user = (await pool.query(
-      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, u.totp_enabled, u.force_password_change,
+      `SELECT u.id, u.email, u.password_hash, u.role, u.agency_id, u.active, u.token_version, u.totp_enabled, u.second_factor, u.force_password_change,
               a.active AS agency_active, p.active AS parent_agency_active
          FROM users u LEFT JOIN agencies a ON a.id = u.agency_id
          LEFT JOIN agencies p ON p.id = a.parent_agency_id WHERE lower(u.email) = $1 LIMIT 1`, [email])).rows[0];
@@ -138,7 +139,9 @@ app.post("/api/auth/login", async (req, res, next) => {
     // A 2FA-gated login is not complete until the second factor passes: audit the password step only.
     if (process.env.TOTP_ENFORCE === "true" && ["system_admin","back_office","master_agency"].includes(user.role)) {
       await audit(pool, user.id, user.agency_id, "auth.password_verified", "user", user.id);
-      return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,challenge:issueTotpChallenge(user.id,user.token_version)});
+      return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,
+        methods:user.second_factor==="email"?["email","totp"]:["totp","email"],secondFactor:user.second_factor,
+        challenge:issueTotpChallenge(user.id,user.token_version)});
     }
     await audit(pool, user.id, user.agency_id, "auth.login", "user", user.id);
     const token = issueSession({ sub: user.id, role: user.role, agencyId: user.agency_id, ver: user.token_version }, sessionSecret());
@@ -198,6 +201,7 @@ app.get("/api/me", authenticate, async (req: AuthedRequest, res, next) => {
 app.use(passwordResetRouter);
 app.use(supportRouter);
 app.use(totpRouter);
+app.use(emailOtpRouter);
 app.use(auditReadRouter);
 app.use(queryLogRouter);
 app.use(adminRouter);
