@@ -1609,39 +1609,73 @@
    ]
   ]
  },
- {
-  "id": "M280",
-  "what": "Per-user revocation is ignored: a revoked operator keeps the department template grant",
-  "expect": [
-   "S1-016: template + per-user override resolve together and a revocation always wins"
-  ],
-  "tests": [
-   "tests/server/s1-2b-operator-departments.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/operator-departments.ts",
-    "  if (access.revokes.has(k)) return false;\n",
-    ""
-   ]
+{
+ "id": "M276",
+ "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+ "expect": [
+  "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+ ],
+ "tests": [
+  "tests/server/dmc-contract-amend.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
+   "\n    const prev ="
   ]
- },
- {
-  "id": "M281",
-  "what": "Department gate removed: a back-office operator reaches every department route",
-  "expect": [
-   "S1-014: a Finance-only operator gets Finance, is refused Reservations/Commercial, and /api/me lists one department",
-   "S1-018: an unauthorised department is refused and an authorised one keeps the S1.1 404 equivalence"
-  ],
-  "tests": [
-   "tests/server/s1-2b-operator-departments.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/operator-departments.ts",
-    "      if (!canOperator(access, department, module, action))\n        return res.status(403).json({ error: \"DEPARTMENT_FORBIDDEN\", department });\n",
-    ""
-   ]
+ ]
+},
+{
+ "id": "M277",
+ "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+ "expect": [
+  "S1-045b narrowing the scope is effective at once and closes the dropped service"
+ ],
+ "tests": [
+  "tests/server/dmc-contract-amend.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
+   ""
   ]
- }
+ ]
+},
+{
+ "id": "M280",
+ "what": "Per-user revocation is ignored: a revoked operator keeps the department template grant",
+ "expect": [
+  "S1-016: template + per-user override resolve together and a revocation always wins"
+ ],
+ "tests": [
+  "tests/server/s1-2b-operator-departments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/operator-departments.ts",
+   "  if (access.revokes.has(k)) return false;\n",
+   ""
+  ]
+ ]
+},
+{
+ "id": "M281",
+ "what": "Department gate removed: a back-office operator reaches every department route",
+ "expect": [
+  "S1-014: a Finance-only operator gets Finance, is refused Reservations/Commercial, and /api/me lists one department",
+  "S1-018: an unauthorised department is refused and an authorised one keeps the S1.1 404 equivalence"
+ ],
+ "tests": [
+  "tests/server/s1-2b-operator-departments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/operator-departments.ts",
+   "      if (!canOperator(access, department, module, action))\n        return res.status(403).json({ error: \"DEPARTMENT_FORBIDDEN\", department });\n",
+   ""
+  ]
+ ]
+}
 ]
