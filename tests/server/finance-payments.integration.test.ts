@@ -176,3 +176,95 @@ test("S1-107: an operator pay-out over the threshold waits for the owner; no mon
   assert.equal((await request("POST", `/api/finance/payments/${pending.body.id}/approve`, w.t.admin!)).status, 409, "no double post");
   assert.equal((await paymentLines(pending.body.id)).length, 2);
 });
+
+test("S1-105c: two concurrent collections cannot overdraw one open balance", { skip }, async () => {
+  const w = await soldWorld();
+  assert.equal(await balance(null, w.b), 220);
+  const body = { partyId: w.b, direction: "in", amount: "220.00", currency: "EUR" };
+  const [x, y] = await Promise.all([pay(w.t.admin!, body), pay(w.t.admin!, body)]);
+  assert.deepEqual([x.status, y.status].sort(), [201, 409], `exactly one collection: ${JSON.stringify([x.body, y.body])}`);
+  assert.equal(await balance(null, w.b), 0, "the receivable is collected once, not twice");
+  const winner = x.status === 201 ? x : y;
+  assert.equal((await paymentLines(winner.body.id)).length, 2, "one balanced entry only");
+});
+
+test("S1-105d: two concurrent reversals reverse the payment once", { skip }, async () => {
+  const w = await soldWorld();
+  const r = await pay(w.t.admin!, { partyId: w.b, direction: "in", amount: "220.00", currency: "EUR" });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const [x, y] = await Promise.all([
+    request("POST", `/api/finance/payments/${r.body.id}/reverse`, w.t.admin!, { reason: "a" }),
+    request("POST", `/api/finance/payments/${r.body.id}/reverse`, w.t.admin!, { reason: "b" })
+  ]);
+  assert.deepEqual([x.status, y.status].sort(), [200, 409], `exactly one reversal: ${JSON.stringify([x.body, y.body])}`);
+  assert.equal((await paymentLines(r.body.id)).length, 4, "original entry plus one mirror entry");
+  assert.equal(await balance(null, w.b), 220, "the receivable comes back once");
+});
+
+test("S1-105e: amount precision follows the currency's minor units (JPY 0, EUR 2)", { skip }, async () => {
+  const w = await soldWorld();
+  const eurOver = await pay(w.t.admin!, { partyId: w.b, direction: "in", amount: "10.999", currency: "EUR" });
+  assert.equal(eurOver.status, 400, JSON.stringify(eurOver.body));
+  assert.equal(eurOver.body.error, "INVALID_AMOUNT");
+  const eurOk = await pay(w.t.admin!, { partyId: w.b, direction: "in", amount: "10.99", currency: "EUR" });
+  assert.notEqual(eurOk.body?.error, "INVALID_AMOUNT", "two decimals are valid for EUR");
+  const jpyOver = await pay(w.t.admin!, { partyId: w.b, direction: "in", amount: "100.5", currency: "JPY" });
+  assert.equal(jpyOver.status, 400, JSON.stringify(jpyOver.body));
+  assert.equal(jpyOver.body.error, "INVALID_AMOUNT");
+  const jpyOk = await pay(w.t.admin!, { partyId: w.b, direction: "in", amount: "100", currency: "JPY" });
+  assert.notEqual(jpyOk.body?.error, "INVALID_AMOUNT", "JPY has no decimals");
+});
+
+test("S1-106b: a DMC cannot reverse an operator-book payment", { skip }, async () => {
+  const w = await soldWorld();
+  const out = await pay(w.t.admin!, { partyId: w.a, direction: "out", amount: "200.00", currency: "EUR", method: "transfer" });
+  assert.equal(out.status, 201, JSON.stringify(out.body));
+  // masterA is the seller party on the operator book; its operator-book read scope must not allow a write.
+  assert.equal((await request("POST", `/api/finance/payments/${out.body.id}/reverse?book=operator`, w.t.masterA!, {})).status, 404);
+  assert.equal((await request("POST", `/api/finance/payments/${out.body.id}/reverse`, w.t.masterA!, {})).status, 404);
+  assert.equal((await pool.query("SELECT state FROM payments WHERE id = $1", [out.body.id])).rows[0].state, "posted");
+});
+
+test("S1-107b: two concurrent approvals post exactly one entry", { skip }, async () => {
+  const w = await soldWorld();
+  const pending = await pay(w.t.admin!, { partyId: w.a, direction: "out", amount: "1500.00", currency: "EUR", prepayment: true });
+  assert.equal(pending.status, 202, JSON.stringify(pending.body));
+  const [x, y] = await Promise.all([
+    request("POST", `/api/finance/payments/${pending.body.id}/approve`, w.t.admin!),
+    request("POST", `/api/finance/payments/${pending.body.id}/approve`, w.t.admin!)
+  ]);
+  assert.deepEqual([x.status, y.status].sort(), [200, 409], `exactly one approval: ${JSON.stringify([x.body, y.body])}`);
+  assert.equal((await paymentLines(pending.body.id)).length, 2, "one balanced entry, not two");
+  assert.equal((await pool.query("SELECT state FROM payments WHERE id = $1", [pending.body.id])).rows[0].state, "posted");
+});
+
+test("S1-107c: an approval re-checks the open balance and refuses an expired approval", { skip }, async () => {
+  const w = await soldWorld();
+  const original = (await pool.query("SELECT payout_approval_threshold_eur FROM platform_settings WHERE id = 1")).rows[0].payout_approval_threshold_eur;
+  await pool.query("UPDATE platform_settings SET payout_approval_threshold_eur = 100 WHERE id = 1");
+  try {
+    // Two pending pay-outs of 200 against a party the operator owes 200. Both pass the create check.
+    const first = await pay(w.t.admin!, { partyId: w.a, direction: "out", amount: "200.00", currency: "EUR" });
+    const second = await pay(w.t.admin!, { partyId: w.a, direction: "out", amount: "200.00", currency: "EUR" });
+    assert.equal(first.status, 202, JSON.stringify(first.body));
+    assert.equal(second.status, 202, JSON.stringify(second.body));
+    assert.equal(await balance(null, w.a), -200, "nothing is posted yet");
+    assert.equal((await request("POST", `/api/finance/payments/${first.body.id}/approve`, w.t.admin!)).status, 200);
+    assert.equal(await balance(null, w.a), 0);
+    const late = await request("POST", `/api/finance/payments/${second.body.id}/approve`, w.t.admin!);
+    assert.equal(late.status, 409, JSON.stringify(late.body));
+    assert.equal(late.body.error, "PAYMENT_EXCEEDS_BALANCE");
+    assert.equal((await paymentLines(second.body.id)).length, 0, "the refused approval posts nothing");
+    // An expired approval is refused before any money moves.
+    const third = await pay(w.t.admin!, { partyId: w.a, direction: "out", amount: "150.00", currency: "EUR", prepayment: true });
+    assert.equal(third.status, 202, JSON.stringify(third.body));
+    await pool.query("UPDATE approval_queue SET expires_at = now() - interval '1 minute' WHERE id = $1", [third.body.approvalId]);
+    const expired = await request("POST", `/api/finance/payments/${third.body.id}/approve`, w.t.admin!);
+    assert.equal(expired.status, 409, JSON.stringify(expired.body));
+    assert.equal(expired.body.error, "APPROVAL_EXPIRED");
+    assert.equal((await paymentLines(third.body.id)).length, 0);
+  } finally {
+    await pool.query("UPDATE platform_settings SET payout_approval_threshold_eur = $1 WHERE id = 1", [original]);
+  }
+});
+

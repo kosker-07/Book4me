@@ -71,11 +71,13 @@ const PAYMENT_COLUMNS = `p.id, p.book_owner_id AS "bookOwnerId", p.party_agency_
   round(p.amount, cur.minor_units)::text AS amount, p.currency, p.method, p.reference, p.prepayment, p.state,
   p.entry_id AS "entryId", p.reversal_entry_id AS "reversalEntryId", p.approval_id AS "approvalId",
   p.created_at AS "createdAt", pa.name AS party`;
-const AMOUNT_RE = /^\d{1,12}(\.\d{1,3})?$/;
+const AMOUNT_RE = /^\d{1,12}(?:\.(\d{1,6}))?$/;
 
-const parseAmount = (v: unknown): string => {
+/** Money carries at most the currency's minor units: JPY has 0 decimals, KWD has 3, most have 2. */
+const parseAmount = (v: unknown, minorUnits: number): string => {
   const s = typeof v === "number" ? String(v) : typeof v === "string" ? v.trim() : "";
-  if (!AMOUNT_RE.test(s) || Number(s) <= 0) throw httpError(400, "INVALID_AMOUNT");
+  const match = AMOUNT_RE.exec(s);
+  if (!match || Number(s) <= 0 || (match[1]?.length ?? 0) > minorUnits) throw httpError(400, "INVALID_AMOUNT");
   return s;
 };
 
@@ -134,7 +136,6 @@ financeRouter.post("/api/finance/payments", ...managers, h(async (req, res) => {
   const { book, party } = await paymentScope(req, body.book, body.partyId);
   const direction = body.direction;
   if (direction !== "in" && direction !== "out") throw httpError(400, "INVALID_DIRECTION");
-  const amount = parseAmount(body.amount);
   const currency = typeof body.currency === "string" ? body.currency.trim().toUpperCase() : "";
   if (!/^[A-Z]{3}$/.test(currency)) throw httpError(400, "INVALID_CURRENCY");
   const prepayment = body.prepayment === true;
@@ -142,8 +143,13 @@ financeRouter.post("/api/finance/payments", ...managers, h(async (req, res) => {
   if (method !== null && !["transfer", "cash", "card"].includes(method)) throw httpError(400, "INVALID_METHOD");
   const reference = body.reference === undefined || body.reference === null ? null : String(body.reference).trim().slice(0, 200);
 
-  const result = await withTransaction(async client => {
-    if (!(await client.query("SELECT 1 FROM currencies WHERE code = $1", [currency])).rowCount) throw httpError(400, "INVALID_CURRENCY");
+  const run = () => withTransaction(async client => {
+    // The balance check below is read-then-write. SERIALIZABLE makes two concurrent payments
+    // against the same open balance conflict; the loser retries and then fails the 409 check.
+    await client.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+    const cur = (await client.query("SELECT minor_units FROM currencies WHERE code = $1", [currency])).rows[0];
+    if (!cur) throw httpError(400, "INVALID_CURRENCY");
+    const amount = parseAmount(body.amount, cur.minor_units);
     const balance = await openBalance(client, book, party.id, currency);
     const available = direction === "in" ? Math.max(balance, 0) : Math.max(-balance, 0);
     if (!prepayment && Number(amount) > available + 1e-9) throw httpError(409, "PAYMENT_EXCEEDS_BALANCE");
@@ -173,6 +179,13 @@ financeRouter.post("/api/finance/payments", ...managers, h(async (req, res) => {
     await audit(client, req.auth!.sub, book, "finance.payment.created", "payment", payment.id, { after: { partyId: party.id, direction, amount, currency } });
     return { pending: false, id: payment.id };
   });
+  let result!: Awaited<ReturnType<typeof run>>;
+  for (let attempt = 0; ; attempt++) {
+    try { result = await run(); break; }
+    catch (error) {
+      if ((error as { code?: string }).code !== "40001" || attempt >= 2) throw error;
+    }
+  }
 
   if (result.pending) { res.status(202).json({ id: result.id, state: "pending_approval", approvalId: result.approvalId }); return; }
   const row = (await pool.query(`SELECT ${PAYMENT_COLUMNS} FROM payments p JOIN currencies cur ON cur.code = p.currency LEFT JOIN agencies pa ON pa.id = p.party_agency_id WHERE p.id = $1`, [result.id])).rows[0];
@@ -186,12 +199,28 @@ financeRouter.post("/api/finance/payments/:id/approve", ...managers, h(async (re
     const p = (await client.query("SELECT * FROM payments WHERE id = $1", [req.params.id])).rows[0];
     if (!p) throw httpError(404, "NOT_FOUND");
     if (p.state !== "pending_approval") throw httpError(409, "NOT_PENDING_APPROVAL");
-    const approval = (await client.query("SELECT id FROM approval_queue WHERE id = $1 AND state = 'pending' AND owner_only", [p.approval_id])).rows[0];
+    const approval = (await client.query("SELECT id, expires_at <= now() AS expired FROM approval_queue WHERE id = $1 AND state = 'pending' AND owner_only", [p.approval_id])).rows[0];
     if (!approval) throw httpError(409, "APPROVAL_NOT_PENDING");
+    if (approval.expired) throw httpError(409, "APPROVAL_EXPIRED");
+    // The open balance was checked when the payment was created; it can move before the owner approves.
+    if (!p.prepayment) {
+      const balance = await openBalance(client, p.book_owner_id, p.party_agency_id, p.currency);
+      const available = p.direction === "in" ? Math.max(balance, 0) : Math.max(-balance, 0);
+      if (Number(p.amount) > available + 1e-9) throw httpError(409, "PAYMENT_EXCEEDS_BALANCE");
+    }
+    // Claim the approval with one conditional transition: of two concurrent approvals only one
+    // updates the row, and only that one posts the entry. No explicit lock is needed.
+    const claimed = await client.query(
+      "UPDATE approval_queue SET state = 'approved', decided_at = now(), result = $1 WHERE id = $2 AND state = 'pending' AND expires_at > now()",
+      [`payment ${p.id} posted`, p.approval_id]);
+    if (!claimed.rowCount) {
+      const still = (await client.query("SELECT expires_at <= now() AS expired FROM approval_queue WHERE id = $1", [p.approval_id])).rows[0];
+      throw httpError(409, still?.expired ? "APPROVAL_EXPIRED" : "APPROVAL_NOT_PENDING");
+    }
     const entry = await postPaymentEntry(client, { id: p.id, book: p.book_owner_id, partyId: p.party_agency_id, direction: p.direction,
       amount: String(p.amount), currency: p.currency }, `Pay-out ${p.reference ? "(" + p.reference + ") " : ""}approved`);
-    await client.query("UPDATE payments SET state = 'posted', entry_id = $1, decided_by = $2, decided_at = now() WHERE id = $3", [entry, req.auth!.sub, p.id]);
-    await client.query("UPDATE approval_queue SET state = 'approved', decided_at = now(), result = $1 WHERE id = $2", [`payment ${p.id} posted`, p.approval_id]);
+    const posted = await client.query("UPDATE payments SET state = 'posted', entry_id = $1, decided_by = $2, decided_at = now() WHERE id = $3 AND state = 'pending_approval'", [entry, req.auth!.sub, p.id]);
+    if (posted.rowCount !== 1) throw httpError(409, "NOT_PENDING_APPROVAL");
     await audit(client, req.auth!.sub, null, "finance.payment.approved", "payment", p.id, { after: { entryId: entry } });
     return (await client.query(`SELECT ${PAYMENT_COLUMNS} FROM payments p JOIN currencies cur ON cur.code = p.currency LEFT JOIN agencies pa ON pa.id = p.party_agency_id WHERE p.id = $1`, [p.id])).rows[0];
   });
@@ -202,6 +231,9 @@ financeRouter.post("/api/finance/payments/:id/reverse", ...managers, h(async (re
   if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
   const reason = typeof req.body?.reason === "string" && req.body.reason.trim() ? req.body.reason.trim().slice(0, 200) : "correction";
   const s = await scopeOf(req);
+  // A DMC may reverse only on its own book. scopeOf() lets a DMC read the operator book, but a
+  // write there would reverse the operator's payment: answer like a missing one.
+  if (!isPlatformWide(req.auth!.role) && s.book === null) throw httpError(404, "NOT_FOUND");
   const row = await withTransaction(async client => {
     const p = (await client.query("SELECT * FROM payments WHERE id = $1 AND book_owner_id IS NOT DISTINCT FROM $2", [req.params.id, s.book])).rows[0];
     if (!p || (s.onlyParty && p.party_agency_id !== s.onlyParty)) throw httpError(404, "NOT_FOUND");
@@ -214,7 +246,10 @@ financeRouter.post("/api/finance/payments/:id/reverse", ...managers, h(async (re
     await client.query(
       `INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit)
        SELECT $1, party_kind, party_agency_id, credit, debit FROM ledger_lines WHERE entry_id = $2`, [reversal, p.entry_id]);
-    await client.query("UPDATE payments SET state = 'reversed', reversal_entry_id = $1, decided_by = $2, decided_at = now() WHERE id = $3", [reversal, req.auth!.sub, p.id]);
+    // The conditional transition is the gate: of two concurrent reversals only one flips the row,
+    // the other rolls back its mirror entry. No explicit lock is needed.
+    const reverted = await client.query("UPDATE payments SET state = 'reversed', reversal_entry_id = $1, decided_by = $2, decided_at = now() WHERE id = $3 AND state = 'posted'", [reversal, req.auth!.sub, p.id]);
+    if (reverted.rowCount !== 1) throw httpError(409, "ALREADY_REVERSED");
     await audit(client, req.auth!.sub, p.book_owner_id, "finance.payment.reversed", "payment", p.id, { after: { reversalEntryId: reversal, reason } });
     return (await client.query(`SELECT ${PAYMENT_COLUMNS} FROM payments p JOIN currencies cur ON cur.code = p.currency LEFT JOIN agencies pa ON pa.id = p.party_agency_id WHERE p.id = $1`, [p.id])).rows[0];
   });
