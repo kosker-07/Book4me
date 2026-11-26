@@ -241,6 +241,46 @@ onboardingRouter.patch("/api/operator/dmcs/:id/contracts", authenticate, roles("
   res.json(updated);
 }));
 
+// S1.5 rule 6 (S1-045): once the contract is approved, scope, currencies and term are amended on the
+// version that is already signed, so neither signature is invalidated and the panel stays open. Before
+// approval there is no such path: the operator saves a new version and both sides sign it again (S1-042c).
+onboardingRouter.patch("/api/operator/dmcs/:id/contract", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
+  const agencyId = uuidParam(req);
+  await requireApprover(req, agencyId);
+
+  const amended = await retryOnVersionConflict(() => withTransaction(async client => {
+    const onboarding = (await client.query(
+      `SELECT contract_signed_bed4book, contract_signed_dmc, documents_approved, admin_approved
+         FROM dmc_onboarding WHERE agency_id=$1`, [agencyId])).rows[0];
+    if (!onboarding) throw httpError(404, "NOT_FOUND");
+    const approved = onboarding.admin_approved && onboarding.contract_signed_bed4book
+      && onboarding.contract_signed_dmc && Number(onboarding.documents_approved) === 4;
+    if (!approved) throw httpError(409, "CONTRACT_NOT_APPROVED");
+
+    const prev = (await client.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC LIMIT 1", [agencyId])).rows[0];
+    if (!prev) throw httpError(409, "CONTRACT_NOT_APPROVED");
+    const contract = await readContract(client, req.body || {});
+
+    await client.query(
+      `UPDATE dmc_contracts SET starts_on=$2, ends_on=$3, services=$4, currencies=$5, extra_terms=$6, payment_terms=$7
+        WHERE id=$1`,
+      [prev.id, contract.startsOn, contract.endsOn, contract.services, contract.currencies,
+       contract.extraTerms, contract.paymentTerms]);
+    // The amendment is effective at once: the agency's contracted services follow the signed version,
+    // so a dropped module fails closed on the very next request.
+    await client.query("UPDATE agencies SET contract_services=$2 WHERE id=$1",
+      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);
+    const row = (await client.query("SELECT * FROM dmc_contracts WHERE id=$1", [prev.id])).rows[0];
+    const after = contractJson(row);
+    await syncSignatureGates(client, agencyId); // the signatures are still on this version: gates stay as they were
+    await audit(client, req.auth!.sub, agencyId, "dmc.contract.amended", "dmc_contract", prev.id,
+      { targetAgencyId: agencyId, before: contractJson(prev), after });
+    return after;
+  }));
+
+  res.json(amended);
+}));
+
 onboardingRouter.get("/api/operator/dmcs/:id/contracts", authenticate, roles("system_admin"), h(async (req, res) => {
   if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
   const dmc = await pool.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [req.params.id]);
