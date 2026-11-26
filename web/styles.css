@@ -1160,3 +1160,5 @@ body.app-stage{--glass-blur:20px}
 .audit-pager{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}
 .audit-empty,.audit-error{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center}
 .audit-error{color:var(--danger-text,#ff9aa2)}
+/* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
+.sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
