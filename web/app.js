@@ -17,6 +17,7 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
+import { runSecondStep } from "./second-factor.js";
 const applyLoginTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
@@ -878,10 +879,18 @@ $("loginForm").onsubmit = async (e) => {
   const form = e.currentTarget,
     f = new FormData(form);
   try {
-    await signIn(f.get("email"), f.get("password"));
+    // S1.12: when the server asks for a second factor, the login form gives way to the second step (code, recovery code, first-time enrolment)
+    await signIn(f.get("email"), f.get("password"), (challenge) => {
+      form.hidden = true;
+      return runSecondStep({ api, host: form.parentElement, ...challenge });
+    });
+    form.hidden = false;
     form.reset();
     await showAuthenticatedApp();
   } catch (err) {
+    form.hidden = false;
+    if (err.code === "CANCELLED") { form.querySelector("input[name=password]").value = ""; return; }
+    if (err.code === "INVALID_2FA_CHALLENGE") { form.querySelector("input[name=password]").value = ""; message(t("otp.error.INVALID_2FA_CHALLENGE")); return; }
     // Sign-in verifies the user via /api/me, which is itself gated during onboarding.
     if (isDmcContractGate(err) && await restoreSession() && isDmc()) {
       form.reset();

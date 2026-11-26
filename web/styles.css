@@ -654,3 +654,17 @@ html[data-theme="light"] body.hs-page{--sidebar-base:rgba(255,255,255,.34);--men
 @media(prefers-color-scheme:light){html:not([data-theme]) body.hs-page,html[data-theme="auto"] body.hs-page{--sidebar-base:rgba(255,255,255,.34);--menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));--menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16)}}
 body.hs-page .product-tabs [role="tab"]:not([aria-selected="true"]){background:var(--menu-fill);border:1px solid var(--menu-edge);box-shadow:var(--menu-shadow)}
 body.hs-page .product-tabs [role="tab"][aria-selected="true"]{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px rgba(0,0,0,.25),0 8px 18px rgba(227,6,19,.35)}
+
+/* UI-OTP-1 minimum (#891): login second step and first-time enrolment */
+#loginForm[hidden],.otp-step [hidden]{display:none}
+.otp-step{display:grid;gap:var(--space-3,12px)}
+.otp-boxes{display:flex;gap:var(--space-2,8px);justify-content:center;direction:ltr}
+.otp-boxes input{width:2.75rem;height:3.25rem;padding:0;text-align:center;font-size:1.4rem;font-variant-numeric:tabular-nums;box-sizing:border-box}
+.otp-error{min-height:1.2em;margin:0;color:#ff8a94;font-weight:600}
+.otp-links{display:flex;flex-wrap:wrap;gap:var(--space-2,8px)}
+.otp-lead{margin:0}
+.otp-qr{justify-self:center;max-width:100%;height:auto;border-radius:8px;background:#fff}
+.otp-secret{margin:0;text-align:center;overflow-wrap:anywhere}
+.otp-codes-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--space-2,8px)}
+.otp-code{font-family:ui-monospace,monospace;padding:var(--space-2,8px);border:1px dashed rgba(127,127,127,.5);border-radius:8px;text-align:center}
+@media(max-width:400px){.otp-boxes{gap:6px}.otp-boxes input{width:2.4rem;height:3rem}}
