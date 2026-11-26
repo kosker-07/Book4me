@@ -153,9 +153,11 @@ Operasyon testleri `{ skip }` korumalıdır: `DATABASE_URL` yoksa sessizce atlan
   6. Bağlı satış: `bookingId` aynı acentenin `kind='hotel'` rezervasyonu olmalı; başka acentenin veya
      transfer kaydının id'si → `404 BOOKING_NOT_FOUND`.
   7. Voucher ve proforma indir: güzergâh, tarih, uçuş ve kişi sayısı satırları otel/stay satırlarının
-     yerine geçer. **Dil:** belge dili TR ise etiketler Türkçe; **AR/RU belgede `Transfer`, `Service`,
-     `Flight`, `Passengers`, `not provided` İngilizce basar** (sözlükte en/tr 56 anahtar, ar/ru 49;
-     bilinen boşluk, FAIL değil — #827 VOUCHER-I18N).
+     yerine geçer. **Dil:** belge dili TR ise etiketler Türkçe (`Yolcular`, `Uçuş`); **AR/RU belgede
+     `Transfer`, `Service`, `Flight`, `Passengers`, `not provided` İngilizce basar** — bu beş anahtar
+     ar/ru sözlüğünde hiç yok (en/tr 56 anahtar, ar/ru 49). RU'da `adult`/`child` anahtarı var ama
+     değeri yine İngilizce. Ayrıca kişi satırındaki **`infant` sözcüğü anahtarsız, düz metin**: TR
+     belgede "2 yetişkin, 1 çocuk, 0 infant" çıkar. Üçü de bilinen boşluk, FAIL değil (#827 VOUCHER-I18N).
   8. Teklif bayatladıysa veya fiyat değiştiyse: `409 PRODUCT_NOT_AVAILABLE` / `409 PRICE_CHANGED` /
      `409 CONTRACT_CHANGED`. Teklif ömrü otel aramasıyla aynı kurala tabidir.
   9. İptal: mevcut `POST /api/agency/bookings/<id>/cancel` transfer kaydını da iptal eder
@@ -224,9 +226,10 @@ Operasyon testleri `{ skip }` korumalıdır: `DATABASE_URL` yoksa sessizce atlan
   1. `POST /api/transfer-ops/vehicles` `{plate:"34ABC123", vehicleType:"minivan", capacity:16}` → `201`;
      aynı plaka → `409 PLATE_EXISTS`; kapasite 0 veya 101 → `400`.
   2. `POST /api/transfer-ops/crew` `{role:"driver"|"greeter", name, phone}` → `201`; geçersiz rol → `400`.
-     Görevli (greeter) listede tutulur ama **işe atanamaz**: `transfer_ops_jobs` yalnız `driver_id` taşır.
-     S1-264 test ID'si "araç / şoför / **görevli** atama" diyor; görevli ataması bu PR'da yok. S1.27 §4'ün
-     yarısı gelmiş olur; pilot "liste var, atama yok" diye not eder.
+     Üçü de atanabilir: `POST /api/transfer-ops/jobs/:id/assign` `{vehicleId, driverId, greeterId}`.
+     Çakışma uyarısı **yalnız araç ve şoför** için üretilir (`VEHICLE_OVERLAP` / `DRIVER_OVERLAP`) ve
+     yalnız **iki işte de uçuş saati varsa**; görevli çakışması sessiz geçer, uçuş saati olmayan işte
+     hiç uyarı çıkmaz. Pilot bunu bilerek "uyarı yok = çakışma yok" dememeli.
   3. `PUT /api/transfer-ops/pickup-times` `{airport:"AYT", region:"KEMER", minutesBefore:180}` →
      upsert (`0..720`); her yazma `transfer_ops.pickup_time.updated` denetimi bırakır.
   4. 6 kişilik işe 4 kişilik araç ata → `409 CAPACITY_EXCEEDED`; 16 kişilik araç → `200`, durum
@@ -284,8 +287,8 @@ Operasyon testleri `{ skip }` korumalıdır: `DATABASE_URL` yoksa sessizce atlan
 | Transfer ekranı | #905, #906 | yazılmadı; bugün her adım API |
 | Alınış saati e-postası (misafir/acente/otel) | S1-267 | ops PR'ı yalnız CSV üretir, mail göndermez |
 | İptal cezasının fiyatlandırılması | S1-261, S1.23 | yalnız durum iptali var, ceza hesabı yok |
-| Karşılama görevlisi ataması | S1.27 §4 | crew listesinde var, işte kolonu yok (`driver_id` tek) |
-| AR/RU belge etiketleri | S1-261 | sözlükte ar/ru 49, en/tr 56 → AR/RU İngilizceye düşer |
+| Çakışma uyarısının kapsamı | S1-264 | yalnız araç + şoför; yalnız uçuş saati olan işlerde; görevli sessiz |
+| AR/RU belge etiketleri | S1-261 | `transfer`/`service`/`flight`/`flightMissing`/`passengers` ar/ru'da yok; `infant` anahtarsız |
 | Şoför/rehber mobil uygulaması, QR okutma | S1.27 §7 | spec gereği V1 sonrası |
 | Canlı uçuş takibi | S1.17 F4 | spec gereği V1 sonrası |
 | Transfer menüsünün görünmesi | S1.27 §8 | UI olmadığı için bugün menüden koşulamaz |
@@ -345,7 +348,9 @@ sees its own products only.
 with a different body answers `422 IDEMPOTENCY_KEY_REUSED`; no key is `400`. A linked sale needs a
 `kind='hotel'` booking of the same agency, else `404`. Credit, ledger, proforma and voucher stay the
 existing hotel paths. The transfer voucher/proforma replace the stay/room rows with route, date, flight
-and pax; TR and EN labels are translated, AR/RU fall back to English (known gap, not a FAIL).
+and pax; TR labels are Turkish, while five row labels (`transfer`, `service`, `flight`,
+`flightMissing`, `passengers`) are absent from the ar/ru dictionaries and the passenger line ends in a
+hard-coded `infant`, so a TR document reads "2 yetişkin, 1 çocuk, 0 infant" (known gap #827, not a FAIL).
 Cancellation uses the existing agency cancel route (`draft`/`awaiting_credit_approval`/`pending` only);
 the cancellation fee itself is not priced in these PRs.
 
@@ -371,9 +376,9 @@ job `planned → vehicle_assigned`. One flight can be split over several vehicle
 driver within ±2 hours returns `warnings:["VEHICLE_OVERLAP"|"DRIVER_OVERLAP"]` and still saves. A
 departure pick-up is suggested as flight time minus the airport-region minutes; a manual value is
 audited, survives a flight change and is flagged `pickup_review` instead of being overwritten. Another
-agency's vehicle id answers `404`. The greeting-guest role can be stored in the crew list but not
-assigned: the job row carries only `driver_id`, while S1-264 names "vehicle / driver / greeter
-assignment".
+agency's vehicle id answers `404`. All three roles can be assigned (`vehicleId`, `driverId`,
+`greeterId`), but the overlap warning covers **vehicle and driver only**, and only when both jobs carry a
+flight time: a greeter clash and a job without a flight time pass silently.
 
 **S32 — Status flow, no-show, outputs, scope (S1-266..268).** Only the documented transitions are
 accepted (`planned → vehicle_assigned → en_route → picked_up → completed`, plus `no_show`, `cancelled`);
