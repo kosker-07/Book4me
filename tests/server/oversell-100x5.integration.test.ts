@@ -41,7 +41,11 @@ async function call(method: string, path: string, body?: unknown, token?: string
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null, raw: text };
+  let payload: any = null;
+  if (text) {
+    try { payload = JSON.parse(text); } catch { payload = null; }
+  }
+  return { status: res.status, body: payload, raw: text };
 }
 
 const search = (token: string) => call("POST", "/api/agency/searches", STAY, token);
@@ -112,14 +116,15 @@ test("G3 100 concurrent bookings against 5 units: exactly 5 win, no oversell, on
   const created = results.filter(r => r.status === 201);
   assert.equal(created.length, ALLOTMENT, `exactly ${ALLOTMENT} bookings should succeed, got ${created.length} (${statuses.join(",")})`);
 
-  // The app guard, not the DB CHECK, must reject the rest with the domain error.
+  // The app guard, not the DB CHECK, must reject the rest with 409 + the domain error.
   const losers = results.filter(r => r.status !== 201);
-  assert.deepEqual(losers.map(r => r.body?.error), Array(ATTEMPTS - ALLOTMENT).fill("ALLOTMENT_UNAVAILABLE"),
-    `every loser must be ALLOTMENT_UNAVAILABLE, got ${losers.map(r => `${r.status}:${r.body?.error ?? ""}`).join(",")}`);
+  assert.deepEqual(losers.map(r => `${r.status}:${r.body?.error ?? r.raw}`), Array(ATTEMPTS - ALLOTMENT).fill("409:ALLOTMENT_UNAVAILABLE"),
+    `every loser must be 409 ALLOTMENT_UNAVAILABLE, got ${losers.map(r => `${r.status}:${r.body?.error ?? r.raw}`).join(",")}`);
   assert.equal(results.filter(r => r.status >= 500).length, 0, "concurrency must never surface as a 500");
   assert.equal(results.filter(r => r.status === 201 && !r.body?.id).length, 0, "every winner must return a booking id");
 
-  // No unit is oversold on any night, and nothing is oversold even transiently left behind.
+  // Final committed state: every night carries exactly the allotment, and no
+  // inventory_daily row exceeds its own allotment.
   const reserved = (await pool.query("SELECT reserved FROM inventory_daily WHERE rate_plan_id=$1 ORDER BY stay_date", [RP1]))
     .rows.map((r: any) => r.reserved as number);
   assert.deepEqual(reserved, Array(NIGHTS).fill(ALLOTMENT), `reserved per night must equal ${ALLOTMENT}, got ${reserved.join(",")}`);
