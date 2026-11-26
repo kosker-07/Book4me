@@ -9,7 +9,7 @@ export function input(name,type,value=''){const i=document.createElement('input'
 export async function reports(ctx){
   const {view,card,btn,api,message,errText,download}=ctx;
   const from=input('from','date'),to=input('to','date'),status=document.createElement('select');status.name='status';
-  for(const[v,t]of[['',t("l10n.all")],...Object.entries(statusTR)]){const o=node('option',t);o.value=v;status.append(o)}
+  for(const[v,tx]of[['',t("l10n.all")],...Object.entries(statusTR)]){const o=node('option',tx);o.value=v;status.append(o)}
   const filters=node('div',undefined,'fields');filters.append(labelled(t("l10n.checkInDateFrom"),from),labelled(t("l10n.checkInDateTo"),to),labelled(t("l10n.status"),status));
   const qs=()=>{const p=new URLSearchParams();if(from.value)p.set('from',from.value);if(to.value)p.set('to',to.value);if(status.value)p.set('status',status.value);const s=p.toString();return s?'?'+s:''};
   const out=node('div');
@@ -22,8 +22,8 @@ export async function reports(ctx){
 }
 
 function render(root,r){
-  const t=r.totals,sum=node('div',undefined,'grid');
-  for(const[label,value]of[[t("l10n.booking"),t.bookings],[t("l10n.countedExcludingCancelledRejected"),t.countedBookings],[t("l10n.totalEur"),t.totalEur]]){const c=node('div',undefined,'card');c.append(node('div',label,'muted small'),node('div',value,'metric'));sum.append(c)}
+  const tot=r.totals,sum=node('div',undefined,'grid');
+  for(const[label,value]of[[t("l10n.booking"),tot.bookings],[t("l10n.countedExcludingCancelledRejected"),tot.countedBookings],[t("l10n.totalEur"),tot.totalEur]]){const c=node('div',undefined,'card');c.append(node('div',label,'muted small'),node('div',value,'metric'));sum.append(c)}
   root.append(sum);
   if(t.missingRate)root.append(node('p',t.missingRate+' rezervasyonun kur bilgisi yok; EUR toplamına girmedi.','danger small'));
   if(!r.items.length){root.append(node('p',t("l10n.noBookingsMatchTheseFilters"),'empty'));return}
