@@ -194,5 +194,5 @@ after merge: FL1b → FL1d → FL1f (cheap model closure) → FL1c → FL1g → 
 FL1k (package owner).
 
 Do not start a flight slice from this document alone: the acceptance text lives in
-`docs/analysis/FL1_flight.md` § G1..G11 and is the source of truth for the Given/When/Then rows.
+`docs/analysis/FL1_flight.md` (PR #245, unmerged draft) § G1..G11 and is the source of truth for the Given/When/Then rows.
 This document only maps spec ID → status → slice → files.
