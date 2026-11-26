@@ -304,7 +304,8 @@ test("S1-030b exposure is the open snapshot value of the DMC and its sub-agencie
 
   // The same EUR exposure priced in another credit currency: 250 EUR / 1.25 = 200.00 USD.
   await pool.query("INSERT INTO fx_rates(currency,eur_per_unit,source,valid_at) VALUES('USD',1.25,'test',now())");
-  assert.equal((await writeCredit(w.t.admin, w.dmc.a, { currency: "USD" })).status, 200);
+  // A currency change restates the amount, so the stored limit must travel with it (S1-030h/i).
+  assert.equal((await writeCredit(w.t.admin, w.dmc.a, { creditLimit: "1000.00", currency: "USD" })).status, 200);
   const usd = await readCredit(w.t.admin, w.dmc.a);
   assert.deepEqual(usd.body, { creditLimit: "1000.00", currency: "USD", paymentDueDays: 30, exposure: "200.00", available: "800.00" });
   await subLimitUnchanged(w);
@@ -359,6 +360,48 @@ test("S1-030f a null limit clears the credit line and leaves the sub-agency limi
   assert.equal((await writeCredit(w.t.admin, w.dmc.a, { creditLimit: null })).status, 200);
   const cleared = (await readCredit(w.t.admin, w.dmc.a)).body;
   assert.deepEqual(cleared, { creditLimit: null, currency: "EUR", paymentDueDays: 30, exposure: "250.00", available: null });
+  await subLimitUnchanged(w);
+});
+
+test("S1-030g due days beyond the integer range are refused, not a server error", { skip }, async () => {
+  const w = await seed();
+  assert.equal((await writeCredit(w.t.admin, w.dmc.a, { creditLimit: "1000.00", paymentDueDays: 30 })).status, 200);
+  const bad = await writeCredit(w.t.admin, w.dmc.a, { paymentDueDays: 2147483648 });
+  assert.equal(bad.status, 400, JSON.stringify(bad.body));
+  assert.deepEqual(bad.body, { error: "INVALID_CREDIT" });
+  assert.deepEqual((await readCredit(w.t.admin, w.dmc.a)).body,
+    { creditLimit: "1000.00", currency: "EUR", paymentDueDays: 30, exposure: "0.00", available: "1000.00" });
+  assert.equal((await pool.query(
+    "SELECT count(*) AS n FROM audit_logs WHERE entity_type='agency' AND entity_id=$1 AND action='dmc.credit_updated'", [w.dmc.a])).rows[0].n, "1",
+    "the refused write added no audit row");
+  await subLimitUnchanged(w);
+});
+
+test("S1-030h a currency-only change with a stored limit is refused and writes no audit row", { skip }, async () => {
+  const w = await seed();
+  assert.equal((await writeCredit(w.t.admin, w.dmc.a, { creditLimit: "1000.00", currency: "EUR", paymentDueDays: 30 })).status, 200);
+  await pool.query("INSERT INTO fx_rates(currency,eur_per_unit,source,valid_at) VALUES('USD',1.25,'test',now())");
+  const before = (await readCredit(w.t.admin, w.dmc.a)).body;
+  const bad = await writeCredit(w.t.admin, w.dmc.a, { currency: "USD" });
+  assert.equal(bad.status, 400, JSON.stringify(bad.body));
+  assert.deepEqual(bad.body, { error: "INVALID_CREDIT" });
+  assert.deepEqual((await readCredit(w.t.admin, w.dmc.a)).body, before, "the row is unchanged");
+  assert.equal((await pool.query(
+    "SELECT count(*) AS n FROM audit_logs WHERE entity_type='agency' AND entity_id=$1 AND action='dmc.credit_updated'", [w.dmc.a])).rows[0].n, "1",
+    "only the initial set wrote an audit row");
+  await subLimitUnchanged(w);
+});
+
+test("S1-030i a currency change that restates the limit is accepted", { skip }, async () => {
+  const w = await seed();
+  assert.equal((await writeCredit(w.t.admin, w.dmc.a, { creditLimit: "1000.00", currency: "EUR", paymentDueDays: 30 })).status, 200);
+  await pool.query("INSERT INTO fx_rates(currency,eur_per_unit,source,valid_at) VALUES('USD',1.25,'test',now())");
+  const ok = await writeCredit(w.t.admin, w.dmc.a, { currency: "USD", creditLimit: "1000.00" });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(ok.body, { creditLimit: "1000.00", currency: "USD", paymentDueDays: 30, exposure: "0.00", available: "1000.00" });
+  assert.equal((await pool.query(
+    "SELECT count(*) AS n FROM audit_logs WHERE entity_type='agency' AND entity_id=$1 AND action='dmc.credit_updated'", [w.dmc.a])).rows[0].n, "2",
+    "the accepted change wrote its own audit row");
   await subLimitUnchanged(w);
 });
 

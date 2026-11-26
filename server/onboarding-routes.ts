@@ -654,7 +654,8 @@ function parseCreditChanges(body: any): CreditChanges {
   if (has("paymentDueDays")) {
     const v = body.paymentDueDays;
     if (v === null) changes.paymentDueDays = null;
-    else if (typeof v === "number" && Number.isInteger(v) && v >= 0) changes.paymentDueDays = v;
+    // 3650 is the stored upper bound; anything larger is refused here so the integer cast never 500s.
+    else if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 3650) changes.paymentDueDays = v;
     else throw httpError(400, "INVALID_CREDIT");
   }
   return changes;
@@ -718,6 +719,8 @@ onboardingRouter.patch("/api/operator/dmcs/:id/credit", authenticate, roles("sys
     if (changes.currency !== undefined) {
       const known = await client.query("SELECT 1 FROM currencies WHERE code=$1 AND active", [changes.currency]);
       if (!known.rowCount) throw httpError(400, "INVALID_CREDIT");
+      // The stored limit is denominated in the old currency; switching currency must restate it.
+      if (before.credit_limit !== null && changes.creditLimit === undefined) throw httpError(400, "INVALID_CREDIT");
     }
 
     const after = (await client.query(
