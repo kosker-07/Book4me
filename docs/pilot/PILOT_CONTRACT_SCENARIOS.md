@@ -12,6 +12,24 @@ Spec: `docs/BED4BOOK_Proje_Sartnamesi.md` satır 25–80 (kapsam, admin akışı
 Verdict ölçütü: **PASS-READY** = base'de kod + o davranışı koşan test; **PARTIAL** = kod var, test yok ya da
 zincirin bir halkası eksik; **BLOCKED-NOT-BUILT** = base'de kod yok.
 
+## 0. Spec eşlemesi
+
+Bu doküman yeni ID önermiyor. Senaryoların hangi spec maddesine ve hangi test ID'sine bağlandığı:
+
+| Senaryo | Spec maddesi | Test ID | Base'de ID etiketli test |
+| --- | --- | --- | --- |
+| S83–S86, S88, S90, S91, S94 | §S1.3 DMC paneli, My Products ("kendi otellerini, kontratlarını, fiyat ve allotment girişlerini, SPO/EB/stop-sale durumlarını yükleme/yönetme"), satır 60, test ID satırı 79 | S1-021 | `special-offers.integration.test.ts:119`, `:140`; `p5-t4-combination-recompute.integration.test.ts:1` |
+| S87 | Ayrı ID yok; S1-021 allotment yönetiminin rezervasyon tarafı | S1-021 (dolaylı) | `booking.integration.test.ts:144`, `:425-443` (ID etiketi taşımıyor) |
+| S89 | Ayrı ID yok; S1-021 + S1-214 (çocuk yaş bandı) | S1-021 / S1-214 | `p5-t4-combination-recompute.integration.test.ts`, `child-age-bands.integration.test.ts` |
+| S92 | §S1.26 Ürün sahipliği ve satışa açma, satır 349, test ID satırı 361 | S1-252 / S1-253 / S1-254 | base'de **yok**; kırmızı spec PR #897 dalında |
+| S93 | §S1.1 Üç panel ve görünürlük sınırları, satır 6, test ID satırı 14 | S1-002 / S1-003 | `tenant-404-admin-j16c.integration.test.ts`; S1-022 için `special-offers.integration.test.ts:151` |
+
+Bulgu: §S1.3 kendi ürün yükleme akışını **tek kaba ID** ile (S1-021) kapsıyor; Excel satır hatası (S85),
+tarih aralıklı stop-sale (S90) ve SPO'nun fiyata etkisi (S88) için ayrı ID yok. Transfer ve uçuş
+sözleşmesinde karşılığı olan satır bazlı hata kimlikleri (S1-201, S1-151) burada yok; yani "kendi otel
+sözleşmesi" akışı, transfer ve uçuş sözleşmesi akışlarından daha az test ID'si taşıyor. S83–S94 numaraları
+bu boşluğa yeni ID eklemez, yalnız ölçer.
+
 ## 1. Roller
 
 | Kısa ad | Rol | Not |
@@ -23,20 +41,20 @@ zincirin bir halkası eksik; **BLOCKED-NOT-BUILT** = base'de kod yok.
 
 ## 2. Senaryo dizini
 
-| # | Senaryo | Rol | Bugün beklenen | Kanıt (base `93b06085`) |
-| --- | --- | --- | --- | --- |
-| S83 | Otel + oda + pansiyon + görseller (form) | DMCA/OP | PARTIAL | `POST /api/admin/hotels` `server/admin-routes.ts:116` (gövdede `images`), `POST /api/admin/hotels/:id/rooms` `:205` |
-| S84 | Sözleşme + tarih aralıklı fiyat planı (form) | OP/BO | PARTIAL | `POST /api/admin/hotels/:id/contracts` `server/contract-routes.ts:44`, `POST /api/admin/contracts/:id/rate-plans` `:109` |
-| S85 | Aynı yükleme Excel/CSV ile; satır bazlı hata | OP/BO | PASS-READY | `POST /api/contracts/import/preview` `server/contract-import-routes.ts:40`, `POST /api/contracts/import/:id/confirm` `:71`, `tests/server/contract-import.integration.test.ts` |
-| S86 | Allotment + release günleri | OP/BO | PARTIAL | Takvim ucu `server/admin-routes.ts:446-533` (400 gün sınırı, `allotment >= reserved`) |
-| S87 | Aşırı satış rezervasyonda reddedilir | SA | PASS-READY | `server/app.ts:689-693` (`ALLOTMENT_UNAVAILABLE`), `tests/server/booking.integration.test.ts:144/425-443` |
-| S88 | SPO / erken rezervasyon fiyata yansır | OP/BO | PARTIAL | CRUD `server/admin-routes.ts:334-435`, `tests/server/special-offers.integration.test.ts`; **fiyat okuma yok** |
-| S89 | Kombinasyon fiyatı | OP/BO | PARTIAL | `server/occupancy-pricing.ts`, `tests/server/p5-t4-combination-recompute.integration.test.ts` (doluluk kombinasyonu; erken rezervasyon kombinasyonu değil) |
-| S90 | Tarih aralığı stop-sale → arama teklif döndürmez, mevcut rezervasyonlar kalır | OP/BO | BLOCKED-NOT-BUILT | Tarih aralıklı stop-sale yok; yalnız plan `active` bayrağı |
-| S91 | Plan kapanınca arama teklif döndürmez | OP/BO | PARTIAL | `PATCH /api/admin/rate-plans/:id` `server/admin-routes.ts:301`; arama `active` şartı `server/app.ts:254-283`; audit `rate_plan.stop_sale` `:319` |
-| S92 | Yalnız doğru alıcılara açık (S1.26) | OP/DMCA | PARTIAL | `agency_hotel_sales` yayın sayımı `server/admin-routes.ts:107`; sahiplik/açık satış #897/#947 |
-| S93 | Kendi oteli dışındaki kayda erişim yok | DMCA | PARTIAL | `server/admin-routes.ts:68-72` (`owner_agency_id` filtreleri); `tenant-404-route-inventory.md` 45 satırın 40'ı beklemede |
-| S94 | Sözleşme dışı tarih → teklif yok | SA | PARTIAL | Arama SQL'i sözleşme `active` + tarih aralığı ister `server/app.ts:254-283`; doğrudan test yok |
+| # | Senaryo | Rol | Spec ID | Bugün beklenen | Kanıt (base `93b06085`) |
+| --- | --- | --- | --- | --- | --- |
+| S83 | Otel + oda + pansiyon + görseller (form) | DMCA/OP | S1-021 | PARTIAL | `POST /api/admin/hotels` `server/admin-routes.ts:116` (gövdede `images`), `POST /api/admin/hotels/:id/rooms` `:205` |
+| S84 | Sözleşme + tarih aralıklı fiyat planı (form) | OP/BO | S1-021 | PARTIAL | `POST /api/admin/hotels/:id/contracts` `server/contract-routes.ts:44`, `POST /api/admin/contracts/:id/rate-plans` `:109` |
+| S85 | Aynı yükleme Excel/CSV ile; satır bazlı hata | OP/BO | S1-021 | PASS-READY | `POST /api/contracts/import/preview` `server/contract-import-routes.ts:40`, `POST /api/contracts/import/:id/confirm` `:71`, `tests/server/contract-import.integration.test.ts` |
+| S86 | Allotment + release günleri | OP/BO | S1-021 | PARTIAL | Takvim ucu `server/admin-routes.ts:446-533` (400 gün sınırı, `allotment >= reserved`) |
+| S87 | Aşırı satış rezervasyonda reddedilir | SA | S1-021 (dolaylı) | PASS-READY | `server/app.ts:689-693` (`ALLOTMENT_UNAVAILABLE`), `tests/server/booking.integration.test.ts:144/425-443` |
+| S88 | SPO / erken rezervasyon fiyata yansır | OP/BO | S1-021 | PARTIAL | CRUD `server/admin-routes.ts:334-435`, `tests/server/special-offers.integration.test.ts`; **fiyat okuma yok** |
+| S89 | Kombinasyon fiyatı | OP/BO | S1-021 / S1-214 | PARTIAL | `server/occupancy-pricing.ts`, `tests/server/p5-t4-combination-recompute.integration.test.ts` (doluluk kombinasyonu; erken rezervasyon kombinasyonu değil) |
+| S90 | Tarih aralığı stop-sale → arama teklif döndürmez, mevcut rezervasyonlar kalır | OP/BO | S1-021 | BLOCKED-NOT-BUILT | Tarih aralıklı stop-sale yok; yalnız plan `active` bayrağı |
+| S91 | Plan kapanınca arama teklif döndürmez | OP/BO | S1-021 | PARTIAL | `PATCH /api/admin/rate-plans/:id` `server/admin-routes.ts:301`; arama `active` şartı `server/app.ts:254-283`; audit `rate_plan.stop_sale` `:319` |
+| S92 | Yalnız doğru alıcılara açık (S1.26) | OP/DMCA | S1-252 / S1-254 | PARTIAL | `agency_hotel_sales` yayın sayımı `server/admin-routes.ts:107`; sahiplik/açık satış #897/#947 |
+| S93 | Kendi oteli dışındaki kayda erişim yok | DMCA | S1-002 / S1-003 | PARTIAL | `server/admin-routes.ts:68-72` (`owner_agency_id` filtreleri); `tenant-404-route-inventory.md` 45 satırın 40'ı beklemede |
+| S94 | Sözleşme dışı tarih → teklif yok | SA | S1-021 | PARTIAL | Arama SQL'i sözleşme `active` + tarih aralığı ister `server/app.ts:254-283`; doğrudan test yok |
 
 ---
 
@@ -202,3 +220,10 @@ and CRUD exist (`admin-routes.ts:334-435`, tested) but nothing in `server/app.ts
 stop-sale does not exist at all; only the whole rate plan can be switched off. Calendar limits (400 days,
 allotment not below reserved, 1000 rows) and the contract-validity search guard have no test. Tenant-404
 coverage for the loading endpoints is 5 of 45 inventory rows.
+
+Spec trace (section 0): the whole own-product loading path hangs on one coarse clause ID, S1-021 in S1.3
+(line 60, test IDs line 79); buyer visibility is S1.26, test IDs S1-252 / S1-253 / S1-254 (line 349, IDs line
+361) and has no test on base; tenant isolation is S1-002 / S1-003 (S1.1, line 6, IDs line 14), covered by
+`tenant-404-admin-j16c.integration.test.ts`. Per-row syntax errors (S85), date-range stop-sale (S90) and the
+SPO price effect (S88) have no ID of their own, while the transfer and flight contract clauses do have one
+(S1-201, S1-151).
