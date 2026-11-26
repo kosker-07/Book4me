@@ -70,7 +70,7 @@ before(async()=>{
   subId=await makeUser(subEmail,"master_agency",sub,"tr");
 });
 after(async()=>{if(!skip){server.close();await pool.end()}});
-beforeEach(async()=>{if(!skip){await pool.query("DELETE FROM email_outbox WHERE to_address IN ($1,$2)",[adminEmail,subEmail]);await pool.query("DELETE FROM email_otp_challenges WHERE user_id IN ($1,$2)",[adminId,subId]);await pool.query("DELETE FROM totp_attempts WHERE user_id IN ($1,$2)",[adminId,subId])}});
+beforeEach(async()=>{if(!skip){await pool.query("DELETE FROM email_outbox WHERE to_address IN ($1,$2)",[adminEmail,subEmail]);await pool.query("DELETE FROM email_otp_challenges WHERE user_id IN ($1,$2)",[adminId,subId]);await pool.query("DELETE FROM email_otp_send_claims WHERE user_id IN ($1,$2)",[adminId,subId]);await pool.query("DELETE FROM totp_attempts WHERE user_id IN ($1,$2)",[adminId,subId])}});
 
 test("S1-127 a 6-digit code is mailed, valid 10 minutes, stored only as a hash and never returned", {skip}, async()=>{
   const challenge=await challengeFor(adminEmail);
@@ -118,7 +118,10 @@ test("S1-127 resend is limited to once per 60 s and five per hour", {skip}, asyn
   const again=await post("/api/auth/2fa/email/send",{challenge});
   assert.equal(again.status,429);
   assert.equal(again.body.code,"OTP_RESEND_TOO_SOON");
-  const age=()=>pool.query("UPDATE email_otp_challenges SET created_at=created_at-interval '61 seconds' WHERE user_id=$1",[adminId]);
+  const age=async()=>{
+    await pool.query("UPDATE email_otp_challenges SET created_at=created_at-interval '61 seconds' WHERE user_id=$1",[adminId]);
+    await pool.query("UPDATE email_otp_send_claims SET last_sent_at=last_sent_at-interval '61 seconds' WHERE user_id=$1",[adminId]);
+  };
   for(let i=2;i<=5;i++){
     await age();
     assert.equal((await post("/api/auth/2fa/email/send",{challenge})).status,200,`send ${i} of 5`);

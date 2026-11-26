@@ -15,3 +15,10 @@ CREATE TABLE IF NOT EXISTS email_otp_challenges (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS email_otp_challenges_user_idx ON email_otp_challenges (user_id, created_at DESC);
+
+-- The last send per user. The upsert on this row serializes concurrent sends, so two requests cannot both
+-- pass the resend window or the hourly limit. No explicit row lock is used anywhere in server code.
+CREATE TABLE IF NOT EXISTS email_otp_send_claims (
+  user_id      uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  last_sent_at timestamptz NOT NULL
+);

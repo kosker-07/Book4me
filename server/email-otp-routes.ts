@@ -60,14 +60,18 @@ const startSession = (req: AuthedRequest, res: any, u: any) => {
 emailOtpRouter.post("/api/auth/2fa/email/send", handler(async (req, res) => {
   const u = await userFor(req.body?.challenge);
   await withTransaction(async db => {
-    // Serialize the limit check and the send per user, so two concurrent requests cannot both pass it.
-    await db.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [u.id]);
-    const recent = (await db.query(
-      `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS hour,
-              count(*) FILTER (WHERE created_at > now() - interval '${RESEND_WINDOW_SECONDS} seconds')::int AS minute
-         FROM email_otp_challenges WHERE user_id=$1 AND created_at > now() - interval '1 hour'`, [u.id])).rows[0];
-    if (recent.minute > 0) throw httpError(429, "OTP_RESEND_TOO_SOON", { code: "OTP_RESEND_TOO_SOON" });
-    if (recent.hour >= HOURLY_LIMIT) throw httpError(429, "OTP_HOURLY_LIMIT", { code: "OTP_HOURLY_LIMIT" });
+    // Serialize the sends per user without explicit locks: the upsert takes the claim row, and a second
+    // request waits on it until this transaction commits, then fails its own WHERE and gets 429.
+    const claim = await db.query(
+      `INSERT INTO email_otp_send_claims(user_id, last_sent_at) VALUES ($1, now())
+       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()
+       WHERE email_otp_send_claims.last_sent_at < now() - interval '${RESEND_WINDOW_SECONDS} seconds'
+       RETURNING user_id`, [u.id]);
+    if (claim.rowCount === 0) throw httpError(429, "OTP_RESEND_TOO_SOON", { code: "OTP_RESEND_TOO_SOON" });
+    const sent = (await db.query(
+      "SELECT count(*)::int AS n FROM email_otp_challenges WHERE user_id=$1 AND created_at > now() - interval '1 hour'",
+      [u.id])).rows[0].n;
+    if (sent >= HOURLY_LIMIT) throw httpError(429, "OTP_HOURLY_LIMIT", { code: "OTP_HOURLY_LIMIT" });
     // A new code supersedes every earlier unused one: only the newest mail can be used.
     await db.query("UPDATE email_otp_challenges SET used_at=now() WHERE user_id=$1 AND used_at IS NULL", [u.id]);
     const code = String(randomInt(0, 1000000)).padStart(6, "0");
