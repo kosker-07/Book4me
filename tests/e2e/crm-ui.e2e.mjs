@@ -96,11 +96,11 @@ try {
   await page.getByLabel(/^Next step/).fill("Send contract");
   await page.getByRole("button", { name: "Add opportunity" }).click();
   await expect(page.getByTestId("crm-column-lead").getByTestId("crm-card")).toHaveCount(2);
-  expect(state.calls[0]).toEqual(["POST opp", { name: "Blue Bay Tours", accountAgencyId: UUID(4), nextStep: "Send contract" }]);
+  await expect.poll(() => state.calls[0]).toEqual(["POST opp", { name: "Blue Bay Tours", accountAgencyId: UUID(4), nextStep: "Send contract" }]);
   // move without dragging: a button moves the card one stage forward
   await page.getByTestId("crm-column-lead").getByTestId("crm-card").first().getByTestId("crm-move").click();
   await expect(page.getByTestId("crm-column-meeting").getByTestId("crm-card")).toHaveCount(1);
-  expect(state.calls[1]).toEqual(["PATCH opp", { stage: "meeting" }]);
+  await expect.poll(() => state.calls[1]).toEqual(["PATCH opp", { stage: "meeting" }]);
   // lost needs a reason; "Other" also needs a note
   const offerCard = page.getByTestId("crm-column-offer").getByTestId("crm-card");
   await offerCard.getByTestId("crm-lost").click();
@@ -114,7 +114,7 @@ try {
   await dialog.getByLabel(/^Note/).fill("Chose another operator");
   await dialog.getByRole("button", { name: "Mark as lost" }).click();
   await expect(page.getByTestId("crm-column-lost").getByTestId("crm-card")).toContainText("Chose another operator");
-  expect(state.calls.at(-1)).toEqual(["PATCH opp", { stage: "lost", lostReason: "other", lostNote: "Chose another operator" }]);
+  await expect.poll(() => state.calls.at(-1)).toEqual(["PATCH opp", { stage: "lost", lostReason: "other", lostNote: "Chose another operator" }]);
   await page.close();
 
   // operator: read-only view
@@ -148,7 +148,7 @@ try {
   await page.getByRole("button", { name: "Add rule" }).click();
   await expect(page.getByTestId("crm-rule")).toHaveCount(2);
   await page.getByTestId("crm-rule").first().getByRole("switch").click();
-  expect(state.calls.at(-1)).toEqual(["PUT rule", { active: false }]);
+  await expect.poll(() => state.calls.at(-1)).toEqual(["PUT rule", { active: false }]);
   await page.getByTestId("crm-rule").first().getByRole("button", { name: "Delete rule" }).click();
   await page.locator("dialog.crm-dialog").getByRole("button", { name: "Delete rule" }).click();
   await expect(page.getByTestId("crm-rule")).toHaveCount(1);
