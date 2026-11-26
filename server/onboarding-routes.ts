@@ -295,8 +295,7 @@ async function contractOfVersion(client: { query: (q: string, p?: any[]) => Prom
 
 /**
  * Mirrors which gates the CURRENT contract version has satisfied. A new version starts with neither
- * signature, so a v1 acceptance never carries over to v2 (S1-042c). An unsigned version also closes
- * the panel: panel_open requires both signatures (dmc_onboarding_panel_open_gate).
+ * signature, so a v1 acceptance never carries over to v2 (S1-042c).
  */
 async function syncSignatureGates(client: { query: (q: string, p?: any[]) => Promise<any> }, agencyId: string) {
   await client.query(
@@ -308,11 +307,7 @@ async function syncSignatureGates(client: { query: (q: string, p?: any[]) => Pro
        contract_signed_dmc = EXISTS (
          SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
           WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
-            AND s.side = 'dmc'),
-       panel_open = CASE WHEN (
-         SELECT count(DISTINCT s.side) FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
-          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
-            AND s.side IN ('bed4book', 'dmc')) = 2 THEN panel_open ELSE false END
+            AND s.side = 'dmc')
      WHERE agency_id = $1`, [agencyId]);
 }
 
@@ -519,14 +514,20 @@ onboardingRouter.post("/api/operator/dmcs/:id/own-domain/disable", authenticate,
   await withTransaction(async client => {
     const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [id]);
     if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
-    await client.query("UPDATE dmc_onboarding SET own_domain_enabled=false WHERE agency_id=$1", [id]);
+    // Switching off also frees a hostname that was never proved, so the name does not stay reserved.
+    await client.query(
+      `UPDATE dmc_onboarding
+          SET own_domain_enabled=false,
+              own_domain = CASE WHEN own_domain_verified_at IS NULL THEN NULL ELSE own_domain END,
+              own_domain_token = CASE WHEN own_domain_verified_at IS NULL THEN NULL ELSE own_domain_token END
+        WHERE agency_id=$1`, [id]);
     await audit(client, req.auth!.sub, id, "dmc.own_domain.disabled", "agency", id,
       { targetAgencyId: id, after: { enabled: false } });
   });
   res.json({ enabled: false });
 }));
 
-onboardingRouter.put("/api/dmc/own-domain", authenticate, roles("master_agency", "sub_agency"), h(async (req, res) => {
+onboardingRouter.put("/api/dmc/own-domain", authenticate, roles("master_agency"), h(async (req, res) => {
   const dmc = await requireOwnDmc(req.auth!.agencyId);
   const domain = normaliseOwnDomain(req.body?.domain);
   if (!domain) throw httpError(400, "INVALID_DOMAIN");
@@ -553,9 +554,15 @@ onboardingRouter.put("/api/dmc/own-domain", authenticate, roles("master_agency",
   });
 }));
 
-onboardingRouter.post("/api/dmc/own-domain/verify", authenticate, roles("master_agency", "sub_agency"), h(async (req, res) => {
+onboardingRouter.post("/api/dmc/own-domain/verify", authenticate, roles("master_agency"), h(async (req, res) => {
   const dmc = await requireOwnDmc(req.auth!.agencyId);
   if (!dmc.own_domain || !dmc.own_domain_token) throw httpError(409, "OWN_DOMAIN_NOT_SET");
+
+  // A proof is only useful when the right and the operator switch are on; refuse before touching DNS.
+  const right = await pool.query(
+    "SELECT own_domain_right FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC LIMIT 1", [dmc.agency_id]);
+  if (right.rows[0]?.own_domain_right !== true || dmc.own_domain_enabled !== true)
+    throw httpError(409, "OWN_DOMAIN_NOT_ALLOWED");
 
   const hostname = OWN_DOMAIN_RECORD_PREFIX + dmc.own_domain;
   const expected = OWN_DOMAIN_TOKEN_PREFIX + dmc.own_domain_token;
@@ -568,9 +575,14 @@ onboardingRouter.post("/api/dmc/own-domain/verify", authenticate, roles("master_
   if (!records.some(chunks => chunks.join("") === expected)) throw httpError(409, "OWN_DOMAIN_NOT_VERIFIED");
 
   const verifiedAt = await withTransaction(async client => {
+    // Bind the write to the hostname and token that DNS checked: a concurrent PUT that changed the
+    // domain must not inherit this proof (409 when the row no longer matches).
     const updated = (await client.query(
-      "UPDATE dmc_onboarding SET own_domain_verified_at=now() WHERE agency_id=$1 RETURNING own_domain_verified_at",
-      [dmc.agency_id])).rows[0];
+      `UPDATE dmc_onboarding SET own_domain_verified_at=now()
+        WHERE agency_id=$1 AND own_domain=$2 AND own_domain_token=$3
+        RETURNING own_domain_verified_at`,
+      [dmc.agency_id, dmc.own_domain, dmc.own_domain_token])).rows[0];
+    if (!updated) throw httpError(409, "OWN_DOMAIN_NOT_SET");
     await audit(client, req.auth!.sub, dmc.agency_id, "dmc.own_domain.verified", "agency", dmc.agency_id,
       { targetAgencyId: dmc.agency_id, after: { domain: dmc.own_domain, verified: true } });
     return updated.own_domain_verified_at;

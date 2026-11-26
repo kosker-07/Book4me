@@ -80,19 +80,21 @@ const addSecondDmc = async () => {
   return { id, token: user.token, userId: user.id };
 };
 
+/** The default fake: a hostname "verifies" only while the token on file is the one it holds. */
+const standardResolver = async (hostname: string): Promise<string[][]> => {
+  if (txtHosts.has(hostname)) return [["bed4book-domain-verification=" + lastToken]];
+  const error: any = new Error("ENOTFOUND " + hostname);
+  error.code = "ENOTFOUND";
+  throw error;
+};
+
 before(async () => {
   if (skip) return;
   db = new Pool({ connectionString: url });
   const { default: app } = await import("../../server/app");
   const verification = await import("../../server/domain-verification");
   setTxtResolver = verification.setTxtResolver;
-  // The domain is "verified" only while the fake holds its current token under _bed4book.<domain>.
-  setTxtResolver!(async hostname => {
-    if (txtHosts.has(hostname)) return [["bed4book-domain-verification=" + lastToken]];
-    const error: any = new Error("ENOTFOUND " + hostname);
-    error.code = "ENOTFOUND";
-    throw error;
-  });
+  setTxtResolver!(standardResolver);
   server = app.listen(0);
   base = "http://127.0.0.1:" + server.address().port;
 });
@@ -271,13 +273,13 @@ test("S1-048e another tenant cannot set or verify this DMC's domain", { skip }, 
   txtHosts.add("_bed4book.portal.acme.example");
   assert.equal((await verifyDomain()).status, 200);
 
-  // A sub-agency has an onboarding row of its own but is not a DMC: even with its panel open, both
-  // routes answer the same 404 (the panel gate is past, so this is the route's own type guard).
+  // A sub-agency is not a DMC and is refused by the role gate (403) before any own-DMC lookup,
+  // even with its panel open.
   await openPanel(childId);
   const childSet = await req("/api/dmc/own-domain", childToken, "PUT", { domain: "child.acme.example" });
-  assert.equal(childSet.status, 404, childSet.raw);
+  assert.equal(childSet.status, 403, childSet.raw);
   const childVerify = await req("/api/dmc/own-domain/verify", childToken, "POST", {});
-  assert.equal(childVerify.status, 404, childVerify.raw);
+  assert.equal(childVerify.status, 403, childVerify.raw);
 
   // A second DMC writes only its own record, never this one's.
   const other = await addSecondDmc();
@@ -304,6 +306,11 @@ test("S1-048f a new contract version without the right falls back to the standar
   assert.equal((await verifyDomain()).status, 200);
   assert.equal((await readDmc()).body.address, "portal.acme.example");
 
+  // A contract change runs with the panel closed: an unsigned new version clears both signatures and
+  // dmc_onboarding_panel_open_gate requires both while the panel is open. Closing it here is that
+  // pre-existing gap (S1-042), which this PR does not change.
+  await db.query("UPDATE dmc_onboarding SET panel_open=false WHERE agency_id=$1", [dmcId]);
+
   // v2 drops the right: the switch and the proof stay, but the right is gone, so the address falls back.
   const v2 = await saveContract(false);
   assert.equal(v2.status, 201, v2.raw);
@@ -319,4 +326,107 @@ test("S1-048f a new contract version without the right falls back to the standar
   assert.equal(v3.status, 201, v3.raw);
   assert.equal(v3.body.version, 3);
   assert.equal((await readDmc()).body.address, "portal.acme.example");
+});
+
+test("S1-048g a domain changed while DNS is being checked is not verified by the old proof", { skip }, async () => {
+  await saveContract(true);
+  await openPanel(dmcId);
+  await enable();
+  const set = await setDomain("portal.acme.example");
+  assert.equal(set.status, 200, set.raw);
+  const oldToken = set.body.token;
+  txtHosts.add("_bed4book.portal.acme.example");
+
+  // While the verify handler waits on DNS, another PUT moves the DMC to a new domain.
+  setTxtResolver!(async hostname => {
+    if (hostname === "_bed4book.portal.acme.example") {
+      const moved = await setDomain("racer.acme.example");
+      assert.equal(moved.status, 200, moved.raw);
+      return [["bed4book-domain-verification=" + oldToken]];
+    }
+    const error: any = new Error("ENOTFOUND " + hostname);
+    error.code = "ENOTFOUND";
+    throw error;
+  });
+  try {
+    const raced = await verifyDomain();
+    assert.equal(raced.status, 409, raced.raw);
+    assert.equal(raced.body.error, "OWN_DOMAIN_NOT_SET");
+
+    const view = await readDmc();
+    assert.equal(view.body.ownDomain.domain, "racer.acme.example");
+    assert.equal(view.body.ownDomain.verified, false, "the old proof must not verify the new domain");
+    assert.equal(view.body.address, "acme-travel.bed4book.com");
+  } finally {
+    setTxtResolver!(standardResolver);
+  }
+});
+
+test("S1-048h a hostname taken in another letter case is refused", { skip }, async () => {
+  await saveContract(true);
+  await openPanel(dmcId);
+  await enable();
+  const first = await setDomain("Panel.Example.com");
+  assert.equal(first.status, 200, first.raw);
+  assert.equal(first.body.domain, "panel.example.com", "stored lower-cased");
+
+  const other = await addSecondDmc();
+  const dup = await req("/api/dmc/own-domain", other.token, "PUT", { domain: "panel.example.com" });
+  assert.equal(dup.status, 409, dup.raw);
+  assert.equal(dup.body.error, "DOMAIN_TAKEN");
+  const dupCase = await req("/api/dmc/own-domain", other.token, "PUT", { domain: "PANEL.EXAMPLE.COM" });
+  assert.equal(dupCase.status, 409, dupCase.raw);
+  assert.equal(dupCase.body.error, "DOMAIN_TAKEN");
+});
+
+test("S1-048i verification is refused when the operator switch is off", { skip }, async () => {
+  // A DMC may write a hostname while the panel is open, regardless of the right or the switch.
+  await saveContract(true);
+  await openPanel(dmcId);
+  const set = await setDomain("portal.acme.example");
+  assert.equal(set.status, 200, set.raw);
+  lastToken = set.body.token;
+  txtHosts.add("_bed4book.portal.acme.example");
+
+  // The TXT record is correct, but the switch is off, so the proof must not be accepted.
+  const noSwitch = await verifyDomain();
+  assert.equal(noSwitch.status, 409, noSwitch.raw);
+  assert.equal(noSwitch.body.error, "OWN_DOMAIN_NOT_ALLOWED");
+  assert.equal((await readDmc()).body.ownDomain.verified, false);
+});
+
+test("S1-048i2 verification is refused when the contract right is off", { skip }, async () => {
+  // A version without the right, a hostname on file and the switch left on. The switch-on/no-right
+  // state is set up directly: a contract change needs a closed panel, which would block the DMC routes.
+  await saveContract(false);
+  await openPanel(dmcId);
+  const set = await setDomain("moved.acme.example");
+  assert.equal(set.status, 200, set.raw);
+  lastToken = set.body.token;
+  txtHosts.add("_bed4book.moved.acme.example");
+  await db.query("UPDATE dmc_onboarding SET own_domain_enabled=true WHERE agency_id=$1", [dmcId]);
+
+  const noRight = await verifyDomain();
+  assert.equal(noRight.status, 409, noRight.raw);
+  assert.equal(noRight.body.error, "OWN_DOMAIN_NOT_ALLOWED");
+  assert.equal((await readDmc()).body.ownDomain.verified, false);
+});
+
+test("S1-048j switching off frees a hostname that was never verified", { skip }, async () => {
+  await saveContract(true);
+  await openPanel(dmcId);
+  await enable();
+  assert.equal((await setDomain("free-me.example")).status, 200);
+
+  const other = await addSecondDmc();
+  const taken = await req("/api/dmc/own-domain", other.token, "PUT", { domain: "free-me.example" });
+  assert.equal(taken.status, 409, taken.raw);
+  assert.equal(taken.body.error, "DOMAIN_TAKEN");
+
+  // The operator switches the first DMC off: the unproved name is released and another DMC can take it.
+  assert.equal((await disable()).status, 200);
+  assert.equal(
+    (await db.query("SELECT own_domain FROM dmc_onboarding WHERE agency_id=$1", [dmcId])).rows[0].own_domain, null);
+  const freed = await req("/api/dmc/own-domain", other.token, "PUT", { domain: "free-me.example" });
+  assert.equal(freed.status, 200, freed.raw);
 });

@@ -16,8 +16,9 @@ ALTER TABLE dmc_onboarding ADD COLUMN IF NOT EXISTS own_domain text;
 ALTER TABLE dmc_onboarding ADD COLUMN IF NOT EXISTS own_domain_token text;
 ALTER TABLE dmc_onboarding ADD COLUMN IF NOT EXISTS own_domain_verified_at timestamptz;
 
--- One hostname belongs to one DMC. NULL rows are not constrained (multiple DMCs may have no own domain).
-CREATE UNIQUE INDEX IF NOT EXISTS dmc_onboarding_own_domain_key ON dmc_onboarding (own_domain);
+-- One hostname belongs to one DMC, compared case-insensitively. NULL rows are not constrained
+-- (multiple DMCs may have no own domain). The PUT lower-cases the value too; the index is the guard.
+CREATE UNIQUE INDEX IF NOT EXISTS dmc_onboarding_own_domain_key ON dmc_onboarding ((lower(own_domain)));
 
 -- A verification timestamp without a stored hostname would describe nothing.
 ALTER TABLE dmc_onboarding DROP CONSTRAINT IF EXISTS dmc_onboarding_own_domain_verified_check;
