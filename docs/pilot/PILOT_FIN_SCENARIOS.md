@@ -194,7 +194,8 @@ S53 → S1-108, S54–S55 → S1-109, S56 → S1-102, S57 → S1-115, S58 → S1
   1. Onaylanmış bir rezervasyonun detayını aç; cari/ödeme planı alanını ara.
   2. Beklenen kural: `firstFridayTwoWeeksAfter(check_out)` — çıkıştan **14 gün sonraki ilk cuma** (`server/payment-schedule.ts:16`).
   3. Sözleşme bazlı sapma varsa (PAYSCHED-2, migration **138**) o tarihin kazandığını doğrula (#766).
-  4. Tarihi `GET /api/bookings/:id` yanıtında ve ekstre/rapor satırında ara.
+  4. Tarihi `GET /api/agency/bookings/:id` (SA, `server/app.ts:1100`) veya `GET /api/backoffice/bookings/:id`
+     (OP, `:1160`) yanıtında ve ekstre/rapor satırında ara.
 - **Beklenen:** Rezervasyonda hesaplanmış ödeme tarihi görünür; sözleşme sapması varsa o tarih geçerlidir.
 - **Bugün:** BLOCKED-NOT-BUILT. `payment-schedule.ts:16` fonksiyonu base'de **hiçbir yerden çağrılmıyor** (`grep -rn "payment-schedule" server/*.ts` yalnız dosyanın kendisini bulur), uç yok, dal yok. Ekranda tarih arayan pilot "yok" sonucunu **FAIL değil BLOCKED** yazar.
 - **Test:** yok (#765 PAYSCHED-1, #766 PAYSCHED-2 kuyrukta).
