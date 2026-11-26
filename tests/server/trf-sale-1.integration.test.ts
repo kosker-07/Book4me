@@ -117,6 +117,24 @@ const searchBody = (over: object = {}) => ({ from: "AYT", to: "BELEK", date: STA
 const search = (token: string, over: object = {}) => call("POST", "/api/transfer/search", token, searchBody(over));
 const offersFor = (body: any, productId: string) => (body?.offers ?? []).filter((o: any) => o.productId === productId);
 
+// A second contract priced in USD, so the FX behaviour is exercised without touching the EUR fixture.
+// `rateAgeHours` seeds a USD row older than the fresh window instead of leaving it absent.
+async function seedUsdProduct(to: string, rateAgeHours?: number): Promise<{ contractId: string; productId: string }> {
+  const contractId = randomUUID(), productId = randomUUID();
+  await pool.query(`INSERT INTO transfer_contracts(id,owner_agency_id,code,name,currency,valid_from,valid_to,
+      cancellation_type,cancellation_policy,status)
+    VALUES ($1,$2,'TR-USD','Dollar transfers','USD','2027-01-01','2027-12-31','cancellable',$3::jsonb,'active')`,
+    [contractId, w.dmcA, JSON.stringify({ freeUntilHours: 24, percents: [100, 50, 0] })]);
+  await pool.query(`INSERT INTO transfer_products(id,transfer_contract_id,from_point,to_point,vehicle_type,capacity,
+      price_minor,price_basis,service_class,valid_from,valid_to,status)
+    VALUES ($1,$2,'AYT',$3,'VIP Van',6,4500,'per_vehicle','private','2027-01-01','2027-12-31','active')`,
+    [productId, contractId, to]);
+  if (rateAgeHours !== undefined)
+    await pool.query(`INSERT INTO fx_rates(currency, eur_per_unit, source, valid_at)
+      VALUES ('USD', 0.5, 'test', now() - ($1::text || ' hours')::interval)`, [String(rateAgeHours)]);
+  return { contractId, productId };
+}
+
 async function hotelBookingId(): Promise<string> {
   const id = randomUUID();
   await pool.query(`INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,
@@ -171,6 +189,26 @@ test("S1-260d the offer carries the cancellation type and policy of the contract
   assert.equal(o.cancellationType, "cancellable");
   assert.equal(o.cancellationPolicy?.freeUntilHours, 24);
   assert.deepEqual(o.cancellationPolicy?.percents, [100, 50, 0]);
+});
+
+// S1.27 §1 / S1-260: the transfer search follows the hotel rule and never drops a currency silently.
+test("TRF-FX-a a route whose only product has no fresh rate answers 409 FX_RATE_UNAVAILABLE with the currency", async () => {
+  const { productId } = await seedUsdProduct("KEMER");
+  const r = await search(w.tok.subA, { to: "KEMER" });
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  assert.equal(r.body.error, "FX_RATE_UNAVAILABLE");
+  assert.deepEqual(r.body.currencies, ["USD"]);
+  assert.equal(offersFor(r.body, productId).length, 0, "no offer is ever built from a missing rate");
+});
+
+test("TRF-FX-b a stale currency drops only its own offers and is named in fxUnavailable", async () => {
+  await seedUsdProduct("BELEK", 200); // a USD row 200 h old, past the 96 h fresh window
+  const r = await search(w.tok.subA);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(offersFor(r.body, w.productOneWay).length, 1, "the EUR offer is still priced");
+  assert.equal(r.body.offers.length, 1, "the USD product is not offered");
+  assert.deepEqual(r.body.fxUnavailable, ["USD"]);
+  assert.ok(r.body.offers.every((o: any) => o.currency === "EUR"), "no price comes from a stale rate");
 });
 
 // ------------------------------------------------------------------------ S1-261 sale
