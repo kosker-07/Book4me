@@ -1,7 +1,7 @@
 // Mutation M242 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
   "id": "M242",
-  "what": "Ters kayıt korumasını kaldır: ters çevrilmiş bir ödeme ikinci kez ters çevrilip defter iki kez düzeltilir",
+  "what": "Ters kaydı ayna olmaktan çıkar: yanlış ödeme ters çevrilir ama defter satırları ters çevrilmeden kopyalanır, bakiye düzelmez",
   "expect": [
     "S1-105b: a wrong payment is reversed by a mirror entry and cannot be edited or reversed twice"
   ],
@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/finance-routes.ts",
-      "    if (p.state === \"reversed\") throw httpError(409, \"ALREADY_REVERSED\");\n",
-      "    if (false) throw httpError(409, \"ALREADY_REVERSED\");\n"
+      "SELECT $1, party_kind, party_agency_id, credit, debit FROM ledger_lines WHERE entry_id = $2",
+      "SELECT $1, party_kind, party_agency_id, debit, credit FROM ledger_lines WHERE entry_id = $2"
     ]
   ]
 };
