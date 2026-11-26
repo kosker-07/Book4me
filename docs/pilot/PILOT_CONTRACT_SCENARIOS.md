@@ -97,8 +97,8 @@ liste 1000 satırla sınırlı.
 **Bugün:** PARTIAL. Kurallar kodda ve yorumda (`:446-533`), test yok — bu üç sınırın hiçbiri test edilmiyor.
 Release günü (`release_days`) gece bazında saklanıyor (`server/migrations/022_occupancy_pricing.sql:9`),
 arama yanıtında `rel` olarak dönüyor (`server/app.ts:269`) ve import/ takvim yazımıyla giriliyor
-(`server/contract-import-routes.ts:124-127`), fakat **aramada uygulanmıyor**: `server/app.ts:283` filtresi
-yalnız `allotment - reserved >= $4` ve uçların varlığına bakıyor. Yani release girilir, satışı kapatmaz.
+(`server/contract-import-routes.ts:124-127`). **Düzeltme (26 Kasım 2026): release aramada UYGULANIR.**
+`stayRestriction()` (`server/app.ts:321-327`) varış gecesinin `rel` değerini okur; `daysBetween(today, checkIn) < rel` ise `RELEASE_PASSED` döner ve arama filtresi bu sonucu kullanır (`server/app.ts:484`). Aynı kontrol teklif/draft tazelemesinde (`currentTotalMinor`, `:735`) ve rezervasyonda (`reserveNights`, `:695`) yeniden çalışır, `409 STAY_RESTRICTED` üretir. Tek istisna `revalidateContract()` (`:646-647`) yalnız `MAX_STAY` bakar. Test: arama tarafı `occupancy-booking.integration.test.ts:81` (X11) ile korunuyor; teklif/rezervasyon tarafında `RELEASE_PASSED`/`MIN_STAY` için ID'li test yok (öneri: `HINV-REL-2`, `HINV-MIN-2`).
 
 ## S87 — Aşırı satış reddi
 
@@ -184,7 +184,7 @@ doğrudan test yok; S91 ile aynı test boşluğunu paylaşır.
 | Sözleşme + fiyat planı | `server/contract-routes.ts:44/109` | yok |
 | Import önizleme/onay | `server/contract-import-routes.ts:36/40/71` | `contract-import.integration.test.ts` |
 | Takvim (allotment/fiyat) | `server/admin-routes.ts:446-533` | yok |
-| Release gunu saklanir, uygulanmaz | `022_occupancy_pricing.sql:9`, `server/app.ts:269/283` | yok |
+| Release gunu saklanir ve aramada uygulanir (`stayRestriction` :321-327 -> :484; teklif/rezervasyonda :735/:695) | `022_occupancy_pricing.sql:9`, `server/app.ts:321-327`, `:484` | arama: `occupancy-booking.integration.test.ts:81` (X11); teklif/rezervasyon: yok |
 | Oversell reddi | `server/app.ts:689-693/734` | `booking.integration.test.ts:144/425-443` |
 | SPO CRUD | `server/admin-routes.ts:334-435` | `special-offers.integration.test.ts` |
 | SPO fiyat etkisi | **yok** | yok |
