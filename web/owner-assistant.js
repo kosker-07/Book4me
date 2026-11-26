@@ -95,6 +95,7 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
     const text = question.value; // sent as typed (#647 behaviour); a blank question is never sent
     if (busy || !text.trim()) return;
     question.value = '';
+    question.focus(); // the box is empty and ready for the next question (owner 26 Nov)
     ask(text);
   });
   question.addEventListener('keydown', (event) => {
