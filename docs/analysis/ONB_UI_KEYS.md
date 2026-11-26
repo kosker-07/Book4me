@@ -257,6 +257,7 @@ The screens resolve most keys through prefixes, so a rename is riskier than it l
 | F3 | collapse the 10 EN-identical pairs onto `dmcContract.*` / `dmc.approvals.*` | 10 key deletions in 4 languages, call sites in `web/dmc-onboarding.js` and `web/dmc-account.js` |
 | F4 | one decision: adopt `dmc*` names in `ONB-OWN-I18N.md`, or rename to `onb.*`/`own.*` | docs only, or 102 renames |
 | F5 | export `fmt()` from `web/i18n.js`, drop the three local `fill()` copies | optional |
+| F6 | extend `tests/e2e/dmc-i18n.e2e.mjs` to `dmc-management.js`, `dmc-account.js`, `dmc-onboarding.js` | 3 entries in its `modules` array |
 
 F1 and F2 are the only rows that make a user-visible difference today (dead key, Turkish label on an
 EN/AR/RU screen). F3 and F4 are vocabulary hygiene and should be decided before the branch merges,
@@ -277,3 +278,21 @@ node --input-type=module -e 'const m=await import("./web/i18n.js");console.log(O
 Evidence rows in this document were produced from the two i18n blobs directly, not from the PR
 bodies. PR #908's own body claims 102 keys, which matches; it does not mention the 15 duplicates or
 the unused `nav.*` pair.
+
+## 10. Test gap this PR walks into
+
+`tests/e2e/dmc-i18n.e2e.mjs` already exists on base (151 lines, two tests: "DMC panel" at `:49` and
+"DMC contract signing" at `:108`, each run per language at 3 widths). It loads three modules
+(`i18n.js`, `dmc-panel.js`, `dmc-contract-sign.js`) and fails on any Turkish string left in an EN, AR
+or RU render.
+
+#908 adds three new screens (`dmc-management.js`, `dmc-account.js`, `dmc-onboarding.js`) that this
+test does not load, and the one new Turkish leak it would need to catch (`app.js:635`) lives in a
+module the test never touches. So the guard that exists for the old DMC screens does not extend to
+the new ones, which is how F2 reached review.
+
+The test is also not wired into CI: `grep -rn "dmc-i18n" .github/ package.json` returns 0 hits, so it
+runs by hand only. Same class as `tests/i18n-leftover.js`.
+
+Fix order: F1 + F2 now (user-visible), F6 in the same PR (cheap), F4 before merge (one decision),
+F3 + F5 as follow-ups.
