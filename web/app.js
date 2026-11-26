@@ -9,7 +9,7 @@ import {
   errText,
 } from "./service.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
-import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute } from "./departments.js";
+import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
 import { crmPipeline, crmReminders, crmCustomer360 } from "./crm.js";
 import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
@@ -156,10 +156,10 @@ const dmcDepartments = [
   ["reservations", "Reservations", ["bookings", "search"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
-  ["dmc-subagencies", "My Sub-agencies"],
+  ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
   ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
   ["management", "Management", ["account", "ai-center"]],
-  ["reports", "Reports"],
+  ["reports", "Reports", ["reports"]],
 ];
 const dmcRouteModules = {
   hotels: "hotel",
@@ -681,7 +681,7 @@ function openLocation() {
   const { items, groups } = navigation();
   const allowed = groups.length
     ? groups.some(([id, , routes]) => routes ? routes.includes(route) : id === route)
-      || (isOperator() && isDepartmentRoute(route) && groups.some(([id]) => id === departmentOfRoute(route)))
+      || ((isOperator() || isDmc()) && isDepartmentRoute(route) && groups.some(([id]) => id === departmentOfRoute(route)))
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
@@ -749,6 +749,7 @@ function departmentScreen(department) {
     available: (route) => items.has(route),
     open: (route) => go(route),
     isSystemAdmin: session.user?.role === "system_admin",
+    dmc: isDmc(),
   });
 }
 function nav() {
@@ -767,9 +768,31 @@ function nav() {
   for (const [id, , routes] of groups) for (const route of routes ?? []) if (!homeOf.has(route)) homeOf.set(route, id);
 
   for (const [id, label, routes, soon] of groups) {
-    if (soon && isOperator()) {
-      // operator: a department without a built screen still has its landing page (the list of its modules)
+    if (soon && (isOperator() || isDmc())) {
+      // a department without a built screen still has its landing page (the list of its modules)
       const landing = "department-" + id;
+      const pendingV1 = v1Modules(id, isDmc());
+      if (pendingV1.length) {
+        // V1 module without a screen (Transfers): shown dimmed as the first entry of its department
+        const testid = "nav-department-" + id;
+        const group = el("details", { cls: "nav-department", testid });
+        const summary = node("summary");
+        const groupLabel = navLabel("department." + id, label);
+        summary.append(navIcon(id), node("span", groupLabel, "nav-label"));
+        summary.classList.toggle("active", page === landing);
+        group.open = page === landing || document.body.classList.contains("sidebar-rail");
+        summary.addEventListener("click", (event) => { event.preventDefault(); if (page === landing) group.open = !group.open; else go(landing); });
+        group.append(summary);
+        for (const module of pendingV1) {
+          const row = el("div", { cls: "nav-pending", testid: "nav-pending-" + module.id });
+          row.setAttribute("aria-disabled", "true");
+          row.title = t("dept.v1Soon");
+          row.append(node("span", t("mod." + module.id), "nav-label"), node("span", " · " + t("dept.v1Soon"), "sr-only"));
+          group.append(row);
+        }
+        root.append(group);
+        continue;
+      }
       const row = btn("", () => go(landing), false, "nav-department-" + id);
       row.classList.add("nav-department-link");
       row.replaceChildren(navIcon(id), node("span", navLabel("department." + id, label), "nav-label"));
@@ -803,8 +826,8 @@ function nav() {
     const active = routes.some((route) => route === page && homeOf.get(route) === id) || page === landing;
     summary.classList.toggle("active", active);
     group.open = active || expanded.has(testid) || document.body.classList.contains("sidebar-rail");
-    if (isOperator()) {
-      // operator: the department row opens its landing page; on the landing page itself it folds / unfolds the group
+    if (isOperator() || isDmc()) {
+      // operator and DMC: the department row opens its landing page; on the landing page itself it folds / unfolds the group
       summary.addEventListener("click", (event) => {
         event.preventDefault();
         if (page === landing) group.open = !group.open;
@@ -894,7 +917,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
       return await dmcSubagencies({ view, card, btn, api, message, errText });
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
-    if (isDepartmentRoute(id) && isOperator()) return departmentScreen(departmentOfRoute(id));
+    if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
     if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
     if (id === "crm-360") return crmCustomer360({ view });
