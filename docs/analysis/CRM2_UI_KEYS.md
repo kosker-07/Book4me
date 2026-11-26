@@ -46,7 +46,7 @@ merged-stack branch and are cheaper to promote; recommendation in §7.
 
 | key | used in #959 | in table | TR/EN/AR/RU | mismatch | fix proposal |
 |---|---|---|---|---|---|
-| `crm2.panelTitle` | app.js:679 (card title on DMC detail) | no | 4/4 | EN/TR/RU are the Latin token `CRM`; AR translates it (`إدارة العلاقات (CRM)`). #951 §5.3 keeps `CRM` Latin in AR. | Set AR to `CRM` (or `مبيعات (CRM)` per owner), one value change; keep the key. |
+| `crm2.panelTitle` | app.js:679 (card title on DMC detail) | no | 4/4 | EN/TR/RU are the Latin token `CRM`; AR translates it (`إدارة العلاقات (CRM)`). #951 §5 item 3 keeps `CRM` Latin in AR. | Set AR to `CRM` (or `مبيعات (CRM)` per owner), one value change; keep the key. |
 | `crm2.openInCrm` | customer360.js:13 | `crm.360.openInCrm` | 4/4 | Same meaning, new name; values identical to the table in all four languages. | Adopt `crm.360.openInCrm` from #951 or mark the table row as renamed. |
 | `crm2.opps` | customer360.js:20 | `crm.360.opportunities` | 4/4 | Values identical to the table (TR `Açık fırsatlar`, RU `Открытые сделки`). | Rename to `crm.360.opportunities` or record the rename in #951. |
 | `crm2.noOpps` | customer360.js:29 | `crm.360.noData` (partial) | 4/4 | Table has one generic empty state; UI has two (`noOpps`, `noAccounts`). | Keep both UI keys; replace the table's `noData` row with these two. |
@@ -79,8 +79,8 @@ merged-stack branch and are cheaper to promote; recommendation in §7.
 ### Value parity inside the 29
 
 - All 29 exist in en/tr/ar/ru; AR is real Arabic script, RU real Cyrillic; no key falls back to EN.
-- Only `crm2.panelTitle` has an AR value that changes the meaning of a Latin token (§5.3 of #951).
-- No added key contains a `{placeholder}`, so the table's §5.2 "numbers flip under RTL" risk is not
+- Only `crm2.panelTitle` has an AR value that changes the meaning of a Latin token (§5 item 3 of #951).
+- No added key contains a `{placeholder}`, so the table's §5 item 2 "numbers flip under RTL" risk is not
   exercised by this PR. It becomes real at `support.colRemaining` / `crm.case.slaDue`.
 
 ## 3. #951 keys that #959 does not ship
@@ -152,8 +152,8 @@ Verified, PASS:
    uppercase`, no `letter-spacing`. Correct for `dir="rtl"`.
 2. All 29 AR values are real Arabic. The only Latin inside them is the intentional brand token:
    `CRM` in `crm2.openInCrm` (`فتح في CRM`) and in `crm2.panelTitle` (AR `إدارة العلاقات (CRM)`),
-   allowed by #951 §5.3. No AR value equals its EN value apart from that token.
-3. No arrow glyph is added, so #951 §5.5 (flip the arrow) has nothing to flip yet.
+   allowed by #951 §5 item 3. No AR value equals its EN value apart from that token.
+3. No arrow glyph is added, so #951 §5 item 5 (flip the arrow) has nothing to flip yet.
 
 Open items:
 
@@ -163,7 +163,7 @@ Open items:
    Arabic account name the neutral separator can reorder against the stage word. Low risk; wrap the
    stage in `<span dir="auto">` if it shows up.
 3. `support.colRemaining` / `cases.colSla` will hold numbers or durations when the cases API lands.
-   At that point they need `dir="ltr"` / `unicode-bidi: isolate`, per #951 §5.2. Nothing to do today
+   At that point they need `dir="ltr"` / `unicode-bidi: isolate`, per #951 §5 item 2. Nothing to do today
    because every cell is empty.
 
 ## 6. Test coverage of the strings
