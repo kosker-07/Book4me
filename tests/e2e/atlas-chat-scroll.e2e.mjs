@@ -43,7 +43,7 @@ try {
     await page.goto(base + '/?page=ai-center');
     const trigger = page.locator('#aiAssistBtn');
     await trigger.click();
-    const drawer = page.getByRole('dialog', { name: '4ATLAS' });
+    const drawer = page.getByRole('dialog', { name: 'ATLAS' });
     const box = drawer.getByRole('textbox');
     const ask = drawer.getByRole('button', { name: 'Ask', exact: true });
     await box.fill('Show system status');

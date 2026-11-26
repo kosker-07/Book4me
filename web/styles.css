@@ -1101,3 +1101,12 @@ body.app-stage{--glass-blur:20px}
 .filter-panel .filter-group legend{float:none;width:auto}
 .filter-panel .filter-range input{text-align:start}
 .filter-panel .filter-option[hidden]{display:none}
+
+/* #723 x #647: the base keeps one long answer inside the floating window; here the conversation thread is the scroller, the composer stays put,
+   and one huge answer scrolls inside its own box so earlier messages remain reachable */
+.ai-chat-floating > form.card.ai-chat > .ai-thread{flex:1 1 auto;min-height:96px;overflow-y:auto}
+.ai-chat-floating > form.card.ai-chat > .ai-composer{flex:none}
+.ai-chat-floating > form.card.ai-chat{flex:1 1 auto;min-height:0;max-height:none}
+.ai-chat-floating > form.card.ai-chat > .ai-thread{container-type:size}
+.ai-chat-floating .ai-thread .ai-chat-answer{flex:none;min-height:0;max-height:max(7rem,calc(100cqh - 3.5rem));overflow-y:auto;white-space:pre-wrap}
+.ai-chat-floating .ai-thread .ai-chat-answer :is(p,h3,h4,ul,ol){white-space:normal}
