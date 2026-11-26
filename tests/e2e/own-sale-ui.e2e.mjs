@@ -62,7 +62,7 @@ try {
   await expect(page.locator("select[name=ownerAgencyId]")).toHaveCount(0);
   await page.goto(origin + "/?page=hotel-detail&id=h1");
   await page.getByTestId("plan-pubs-p1").click();
-  await expect(page.getByText("Deactivated for BED4BOOK")).toBeVisible();
+  await expect(page.getByText("Deactivated for BED4BOOK").first()).toBeVisible(); // the row and the form both say it
   const market = page.getByTestId("market-form");
   await expect(market).toContainText("BED4BOOK market");
   await page.getByTestId("market-margin").fill("7.5");
