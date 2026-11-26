@@ -95,13 +95,13 @@ interface ScopeRow {
 }
 
 /** Buyer context for a transfer sale, or 403 when the buyer may not see transfer products.
- *  The seller is the buyer's own DMC (a sub-agency's parent) or the master agency itself. */
+ *  The seller is the buyer's own DMC (a sub-agency's parent) or the master agency itself.
+ *  Fail-closed like server/permissions.ts: no package row is off, and the contract must name transfer. */
 export async function transferScope(db: { query: (...a: any[]) => Promise<any> }, agencyId: string): Promise<TransferScope> {
   const row: ScopeRow | undefined = (await db.query(
     `SELECT a.id, a.type, a.parent_agency_id, a.contract_services, a.marketplace_markup_percent::text AS marketplace_markup_percent,
-            CASE WHEN a.package_id IS NULL THEN true
-                 ELSE coalesce((SELECT pm.enabled FROM package_modules pm
-                                 WHERE pm.package_id = a.package_id AND pm.module = 'transfer'), false) END AS package_ok,
+            coalesce((SELECT pm.enabled FROM package_modules pm
+                       WHERE pm.package_id = a.package_id AND pm.module = 'transfer'), false) AS package_ok,
             coalesce((SELECT pa.marketplace_markup_percent FROM agencies pa WHERE pa.id = a.parent_agency_id),
                      a.marketplace_markup_percent)::text AS seller_markup_percent,
             (SELECT t.enabled FROM agency_module_toggles t WHERE t.agency_id = a.id AND t.module = 'transfer') AS toggle
@@ -109,7 +109,7 @@ export async function transferScope(db: { query: (...a: any[]) => Promise<any> }
   if (!row) throw httpError(403, "AGENCY_CONTEXT_REQUIRED");
   const services = Array.isArray(row.contract_services) ? row.contract_services.map(String) : [];
   const toggleOff = row.toggle === false;
-  if (!row.package_ok || toggleOff || (services.length > 0 && !services.includes("transfer")))
+  if (!row.package_ok || toggleOff || !services.includes("transfer"))
     throw httpError(403, "TRANSFER_MODULE_REQUIRED");
   const sellerAgencyId = row.type === "sub" ? row.parent_agency_id : row.id;
   if (!sellerAgencyId) throw httpError(404, "TRANSFER_SELLER_NOT_FOUND");
