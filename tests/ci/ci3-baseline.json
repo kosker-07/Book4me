@@ -1693,5 +1693,39 @@
    "    if (false) {\n"
   ]
  ]
+},
+{
+ "id": "M270",
+ "what": "Sahibin reddettiği ödeme onayı ödemeyi kapatmaz: ödeme sonsuza dek pending_approval kalır",
+ "expect": [
+  "S1-107e: an owner's rejection closes the payment; no money moves and it cannot be approved or reversed"
+ ],
+ "tests": [
+  "tests/server/finance-payments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/approvals.ts",
+   "    await db.query(\"UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'\", [id, now]);\n    await closePaymentApproval(db, a, \"rejected_by_owner\", voter);\n",
+   "    await db.query(\"UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'\", [id, now]);\n"
+  ]
+ ]
+},
+{
+ "id": "M271",
+ "what": "Süresi geçen ödeme onayı ödemeyi kapatmaz: ödeme pending_approval kalır ve sonradan onaylanabilir",
+ "expect": [
+  "S1-107f: an expired pay-out approval closes the payment from the AI approvals path too"
+ ],
+ "tests": [
+  "tests/server/finance-payments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/approvals.ts",
+   "    await closePaymentApproval(db, a, \"expired\", voter);\n",
+   ""
+  ]
+ ]
 }
 ]

@@ -262,6 +262,66 @@ test("S1-107d: two different pending pay-outs approved concurrently cannot overp
   }
 });
 
+test("S1-107e: an owner's rejection closes the payment; no money moves and it cannot be approved or reversed", { skip }, async () => {
+  const w = await soldWorld();
+  const pending = await pay(w.t.admin!, { partyId: w.a, direction: "out", amount: "1500.00", currency: "EUR", prepayment: true, reference: "DEPOSIT" });
+  assert.equal(pending.status, 202, JSON.stringify(pending.body));
+  const rejected = await request("POST", `/api/ai/approvals/${pending.body.approvalId}/reject`, w.t.admin!, { note: "not yet" });
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.state, "rejected");
+  assert.equal((await pool.query("SELECT state FROM payments WHERE id = $1", [pending.body.id])).rows[0].state, "rejected", "the payment does not wait forever");
+  assert.equal((await paymentLines(pending.body.id)).length, 0, "a rejected pay-out posts nothing");
+  assert.equal(await balance(null, w.a), -200, "nothing is posted");
+  assert.equal((await request("POST", `/api/finance/payments/${pending.body.id}/approve`, w.t.admin!)).status, 409, "no approval after a rejection");
+  assert.equal((await request("POST", `/api/finance/payments/${pending.body.id}/reverse`, w.t.admin!, {})).status, 409, "nothing to reverse");
+  const actions = (await pool.query("SELECT action FROM audit_logs WHERE entity_id = $1", [pending.body.id])).rows.map((x: any) => x.action);
+  assert.deepEqual(actions.slice().sort(), ["finance.payment.pending_approval", "finance.payment.rejected"]);
+  assert.deepEqual((await pool.query("SELECT after FROM audit_logs WHERE entity_id = $1 AND action = 'finance.payment.rejected'", [pending.body.id])).rows[0].after,
+    { reason: "rejected_by_owner" });
+});
+
+test("S1-107f: an expired pay-out approval closes the payment from the AI approvals path too", { skip }, async () => {
+  const w = await soldWorld();
+  const pending = await pay(w.t.admin!, { partyId: w.a, direction: "out", amount: "1500.00", currency: "EUR", prepayment: true });
+  assert.equal(pending.status, 202, JSON.stringify(pending.body));
+  await pool.query("UPDATE approval_queue SET expires_at = now() - interval '1 minute' WHERE id = $1", [pending.body.approvalId]);
+  const expired = await request("POST", `/api/ai/approvals/${pending.body.approvalId}/approve`, w.t.admin!);
+  assert.equal(expired.status, 200, JSON.stringify(expired.body));
+  assert.equal(expired.body.state, "expired");
+  assert.equal((await pool.query("SELECT state FROM approval_queue WHERE id = $1", [pending.body.approvalId])).rows[0].state, "expired");
+  assert.equal((await pool.query("SELECT state FROM payments WHERE id = $1", [pending.body.id])).rows[0].state, "rejected");
+  assert.equal((await paymentLines(pending.body.id)).length, 0);
+  assert.equal(await balance(null, w.a), -200);
+  assert.equal((await request("POST", `/api/finance/payments/${pending.body.id}/approve`, w.t.admin!)).status, 409);
+});
+
+test("S1-107g: the payment record keeps its method and reference after posting", { skip }, async () => {
+  const w = await soldWorld();
+  const r = await pay(w.t.admin!, { partyId: w.b, direction: "in", amount: "220.00", currency: "EUR", method: "transfer", reference: "INV-9" });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  await assert.rejects(pool.query("UPDATE payments SET method = 'cash' WHERE id = $1", [r.body.id]), /append-only/);
+  await assert.rejects(pool.query("UPDATE payments SET reference = 'EDITED' WHERE id = $1", [r.body.id]), /append-only/);
+  assert.deepEqual((await pool.query("SELECT method, reference FROM payments WHERE id = $1", [r.body.id])).rows[0],
+    { method: "transfer", reference: "INV-9" });
+});
+
+test("S1-107h: a payment state moves only posted -> reversed or pending_approval -> posted/rejected", { skip }, async () => {
+  const w = await soldWorld();
+  const original = (await pool.query("SELECT payout_approval_threshold_eur FROM platform_settings WHERE id = 1")).rows[0].payout_approval_threshold_eur;
+  await pool.query("UPDATE platform_settings SET payout_approval_threshold_eur = 100 WHERE id = 1");
+  try {
+    const posted = await pay(w.t.admin!, { partyId: w.b, direction: "in", amount: "120.00", currency: "EUR" });
+    assert.equal(posted.status, 201, JSON.stringify(posted.body));
+    await assert.rejects(pool.query("UPDATE payments SET state = 'pending_approval' WHERE id = $1", [posted.body.id]), /cannot move/);
+    await assert.rejects(pool.query("UPDATE payments SET state = 'rejected' WHERE id = $1", [posted.body.id]), /cannot move/);
+    const pending = await pay(w.t.admin!, { partyId: w.a, direction: "out", amount: "400.00", currency: "EUR", prepayment: true });
+    assert.equal(pending.status, 202, JSON.stringify(pending.body));
+    await assert.rejects(pool.query("UPDATE payments SET state = 'reversed' WHERE id = $1", [pending.body.id]), /cannot move/);
+  } finally {
+    await pool.query("UPDATE platform_settings SET payout_approval_threshold_eur = $1 WHERE id = 1", [original]);
+  }
+});
+
 test("S1-107c: an approval re-checks the open balance and refuses an expired approval", { skip }, async () => {
   const w = await soldWorld();
   const original = (await pool.query("SELECT payout_approval_threshold_eur FROM platform_settings WHERE id = 1")).rows[0].payout_approval_threshold_eur;
@@ -287,6 +347,7 @@ test("S1-107c: an approval re-checks the open balance and refuses an expired app
     assert.equal(expired.status, 409, JSON.stringify(expired.body));
     assert.equal(expired.body.error, "APPROVAL_EXPIRED");
     assert.equal((await paymentLines(third.body.id)).length, 0);
+    assert.equal((await pool.query("SELECT state FROM payments WHERE id = $1", [third.body.id])).rows[0].state, "rejected", "the expired payment leaves pending_approval");
   } finally {
     await pool.query("UPDATE platform_settings SET payout_approval_threshold_eur = $1 WHERE id = 1", [original]);
   }

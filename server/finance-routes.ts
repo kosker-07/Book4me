@@ -204,13 +204,19 @@ financeRouter.post("/api/finance/payments", ...managers, h(async (req, res) => {
 financeRouter.post("/api/finance/payments/:id/approve", ...managers, h(async (req, res) => {
   if (req.auth!.role !== "system_admin") throw httpError(403, "FORBIDDEN");
   if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
-  const row = await withSerializableRetry(async client => {
+  const outcome = await withSerializableRetry(async client => {
     const p = (await client.query("SELECT * FROM payments WHERE id = $1", [req.params.id])).rows[0];
     if (!p) throw httpError(404, "NOT_FOUND");
     if (p.state !== "pending_approval") throw httpError(409, "NOT_PENDING_APPROVAL");
     const approval = (await client.query("SELECT id, expires_at <= now() AS expired FROM approval_queue WHERE id = $1 AND state = 'pending' AND owner_only", [p.approval_id])).rows[0];
     if (!approval) throw httpError(409, "APPROVAL_NOT_PENDING");
-    if (approval.expired) throw httpError(409, "APPROVAL_EXPIRED");
+    if (approval.expired) {
+      // The owner's window closed. Close the payment too, in this transaction, or it waits forever.
+      await client.query("UPDATE approval_queue SET state = 'expired', decided_at = now() WHERE id = $1 AND state = 'pending'", [p.approval_id]);
+      await client.query("UPDATE payments SET state = 'rejected', decided_by = $2, decided_at = now() WHERE id = $1 AND state = 'pending_approval'", [p.id, req.auth!.sub]);
+      await audit(client, req.auth!.sub, p.book_owner_id, "finance.payment.rejected", "payment", p.id, { after: { reason: "expired" } });
+      return { expired: true as const };
+    }
     // The open balance was checked when the payment was created; it can move before the owner approves.
     if (!p.prepayment) {
       const balance = await openBalance(client, p.book_owner_id, p.party_agency_id, p.currency);
@@ -224,16 +230,21 @@ financeRouter.post("/api/finance/payments/:id/approve", ...managers, h(async (re
       [`payment ${p.id} posted`, p.approval_id]);
     if (!claimed.rowCount) {
       const still = (await client.query("SELECT expires_at <= now() AS expired FROM approval_queue WHERE id = $1", [p.approval_id])).rows[0];
-      throw httpError(409, still?.expired ? "APPROVAL_EXPIRED" : "APPROVAL_NOT_PENDING");
+      if (!still?.expired) throw httpError(409, "APPROVAL_NOT_PENDING");
+      await client.query("UPDATE approval_queue SET state = 'expired', decided_at = now() WHERE id = $1 AND state = 'pending'", [p.approval_id]);
+      await client.query("UPDATE payments SET state = 'rejected', decided_by = $2, decided_at = now() WHERE id = $1 AND state = 'pending_approval'", [p.id, req.auth!.sub]);
+      await audit(client, req.auth!.sub, p.book_owner_id, "finance.payment.rejected", "payment", p.id, { after: { reason: "expired" } });
+      return { expired: true as const };
     }
     const entry = await postPaymentEntry(client, { id: p.id, book: p.book_owner_id, partyId: p.party_agency_id, direction: p.direction,
       amount: String(p.amount), currency: p.currency }, `Pay-out ${p.reference ? "(" + p.reference + ") " : ""}approved`);
     const posted = await client.query("UPDATE payments SET state = 'posted', entry_id = $1, decided_by = $2, decided_at = now() WHERE id = $3 AND state = 'pending_approval'", [entry, req.auth!.sub, p.id]);
     if (posted.rowCount !== 1) throw httpError(409, "NOT_PENDING_APPROVAL");
     await audit(client, req.auth!.sub, null, "finance.payment.approved", "payment", p.id, { after: { entryId: entry } });
-    return (await client.query(`SELECT ${PAYMENT_COLUMNS} FROM payments p JOIN currencies cur ON cur.code = p.currency LEFT JOIN agencies pa ON pa.id = p.party_agency_id WHERE p.id = $1`, [p.id])).rows[0];
+    return { expired: false as const, row: (await client.query(`SELECT ${PAYMENT_COLUMNS} FROM payments p JOIN currencies cur ON cur.code = p.currency LEFT JOIN agencies pa ON pa.id = p.party_agency_id WHERE p.id = $1`, [p.id])).rows[0] };
   });
-  res.json(paymentFields(row));
+  if (outcome.expired) throw httpError(409, "APPROVAL_EXPIRED");
+  res.json(paymentFields(outcome.row!));
 }));
 
 financeRouter.post("/api/finance/payments/:id/reverse", ...managers, h(async (req, res) => {
@@ -246,7 +257,7 @@ financeRouter.post("/api/finance/payments/:id/reverse", ...managers, h(async (re
   const row = await withTransaction(async client => {
     const p = (await client.query("SELECT * FROM payments WHERE id = $1 AND book_owner_id IS NOT DISTINCT FROM $2", [req.params.id, s.book])).rows[0];
     if (!p || (s.onlyParty && p.party_agency_id !== s.onlyParty)) throw httpError(404, "NOT_FOUND");
-    if (p.state === "pending_approval") throw httpError(409, "NOT_POSTED");
+    if (p.state === "pending_approval" || p.state === "rejected") throw httpError(409, "NOT_POSTED");
     if (p.state === "reversed") throw httpError(409, "ALREADY_REVERSED");
     const original = (await client.query("SELECT * FROM ledger_entries WHERE id = $1", [p.entry_id])).rows[0];
     const reversal = (await client.query(

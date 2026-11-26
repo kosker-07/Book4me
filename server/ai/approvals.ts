@@ -1,6 +1,7 @@
 // Approval queue. An agent can only queue a medium/high-risk action; a human decides. The action runs exactly
 // once, after the last required approval, through a registered handler. One rejection closes the item.
 import type { Db } from "./store";
+import { audit } from "../http";
 
 export interface Approval { id: string; agent_id: string; tenant_id: string | null; action: string; payload: any; risk: "medium" | "high"; required_approvals: number; owner_only?: boolean; state: string }
 export type ApprovalHandler = (db: Db, approval: Approval, approverId: string) => Promise<string | void>;
@@ -17,6 +18,16 @@ export function approverAllowed(approval: { owner_only?: boolean | null }, role:
   return role !== undefined && (OWNER_ROLES as readonly string[]).includes(role);
 }
 
+/** A refused or expired pay-out approval closes its payment. 'rejected' is terminal and posts no entry,
+ *  so the money never waits in 'pending_approval' after the owner has said no (or the window closed). */
+async function closePaymentApproval(db: Db, approval: Approval, reason: string, userId: string) {
+  if (approval.action !== "payment.payout") return;
+  const p = (await db.query("SELECT id, book_owner_id FROM payments WHERE approval_id = $1 AND state = 'pending_approval'", [approval.id])).rows[0];
+  if (!p) return;
+  await db.query("UPDATE payments SET state = 'rejected', decided_by = $2, decided_at = now() WHERE id = $1 AND state = 'pending_approval'", [p.id, userId]);
+  await audit(db, userId, p.book_owner_id, "finance.payment.rejected", "payment", p.id, { after: { reason } });
+}
+
 export async function decideApproval(db: Db, id: string, userId: string, decision: "approve" | "reject", when: Date | DecideOptions = new Date()): Promise<Decision | null> {
   const opts: DecideOptions = when instanceof Date ? { now: when } : when;
   const now = opts.now ?? new Date();
@@ -29,6 +40,7 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
   if (a.state !== "pending") return { state: a.state as Decision["state"], approvals: await count(), required };
   if (new Date(a.expires_at) <= now) {
     await db.query("UPDATE approval_queue SET state = 'expired', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
+    await closePaymentApproval(db, a, "expired", voter);
     return { state: "expired", approvals: await count(), required };
   }
   const handler = handlers.get(a.action);
@@ -36,6 +48,7 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
   await db.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING", [id, voter, decision]);
   if (decision === "reject") {
     await db.query("UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
+    await closePaymentApproval(db, a, "rejected_by_owner", voter);
     return { state: "rejected", approvals: await count(), required };
   }
   const approvals = await count();
@@ -49,6 +62,7 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
     const cur = (await db.query("SELECT state, EXISTS (SELECT 1 FROM approval_votes WHERE approval_id = $1 AND decision = 'reject') AS rejected FROM approval_queue WHERE id = $1", [id])).rows[0];
     if (cur?.state === "pending" && cur.rejected) {
       await db.query("UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
+      await closePaymentApproval(db, a, "rejected_by_owner", voter);
       return { state: "rejected", approvals, required };
     }
     return { state: (cur?.state ?? "approved") as Decision["state"], approvals, required };
