@@ -177,7 +177,7 @@ Note for OP: create and stage-move are `dmcAccess` = `master_agency` only (`pipe
 
 ### S24 — Post-stay survey and scores (after PR #671)
 - **Role:** DMCA, OP.
-- **Status:** **after PR #671** (`feature/crm-surveys`, `136_crm_surveys.sql`, `server/crm/scores.ts`).
+- **Status:** **after PR #671** (`feature/crm5-surveys`, `136_crm_surveys.sql`, `server/crm/scores.ts`).
   Nothing on base: no route, no table.
 - **What to run when it lands:** a stay ends → one survey mail leaves by the DMC's own channel →
   score aggregates per hotel / supplier / DMC / agency → a persistently low score raises an
