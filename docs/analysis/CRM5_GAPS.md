@@ -1,6 +1,6 @@
 # CRM5 gaps: survey language and a DMC reading its own hotel score
 
-Base `claude/clever-thompson-awnwcc` @ `a39becf4`; CRM5 code is only on PR #671 (`feature/crm5-surveys` @ `26508617`), so every line number below is that head. Spec: S1.21 at `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:255`, CRM case IDs at `:283`.
+Base `claude/clever-thompson-awnwcc` @ `a39becf4`; CRM5 code is only on PR #671 (`feature/crm5-surveys`). The line numbers in G-A are the `26508617` head this doc was written at. G-B was re-checked against the current `d691750f` head on 2026-11-26 and is already implemented there (see the status line under its heading). Spec: S1.21 at `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:255`, CRM case IDs at `:283`.
 
 ## G-A: one survey template per audience, so the mail has one language
 
@@ -27,7 +27,21 @@ Tests that would pin it: `S1-188-03` (`tests/server/crm-surveys.integration.test
 
 ## G-B: a DMC cannot read the score of a hotel it owns
 
-Current behaviour.
+**Status: implemented on PR #671 head `d691750f` (checked 2026-11-26). This finding is closed; the text below
+describes the `26508617` behaviour that prompted it.**
+
+The head now reads: platform-wide roles pass (`scores.ts:142`); `supplier`, `dmc` and `agency` kinds answer
+403 `OPERATOR_ONLY` to every non-platform caller (`:143-144`); a caller without an `agencyId` gets 403 (`:145`);
+and `kind = hotel` is resolved as `hotels.id = $1 AND owner_agency_id = <caller's tenant>` with 404 `SCORE_NOT_FOUND`
+otherwise (`:146-148`). That is option B1 as recommended, with one difference worth recording: the lookup uses the
+caller's own tenant and does **not** walk the sub-agency subtree, so a DMC reading a hotel owned by its sub-agency
+still answers 404. Coverage also shipped with the change, so the tests proposed below are already written:
+`S1-188-11` at `tests/server/crm-surveys.integration.test.ts:306` ("supplier, DMC and agency scores are
+operator-only; a DMC reads only a hotel score it owns"), plus `CRM5-V1` (`:405`), `CRM5-V2` (`:419`, own hotel 200 /
+foreign hotel 404), `CRM5-V3` (`:439`) and `CRM5-V4` (`:453`, sub-agency has no access). The only unasserted leg is
+the sub-agency-owned hotel case noted above.
+
+Historical behaviour at `26508617`.
 
 - `assertCanRead` (`server/crm/scores.ts:137-143`): supplier -> 403 `OPERATOR_ONLY`; no `agencyId` -> 403; otherwise `if (kind !== "dmc" || subjectId !== tenant) throw 404 SCORE_NOT_FOUND`. So a `master_agency` session asking for `kind=hotel` always gets 404, including for a hotel whose `owner_agency_id` is that very DMC.
 - `SUBJECT_KINDS` are `hotel`, `supplier`, `dmc`, `agency` (`server/crm/scores.ts:18`), and the fan-out writes a hotel event for every response (`tests/server/crm-surveys.integration.test.ts:194`), so the DMC's own hotel numbers exist in `crm_score_events` and are simply unreadable.
