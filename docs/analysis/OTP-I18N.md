@@ -306,7 +306,7 @@ read one table instead of two, plus the one row the mail is missing.
 | --- | --- | --- | --- | --- | --- | --- |
 | subject | `otp.mail.subject` | BED4BOOK doğrulama kodunuz | Your BED4BOOK verification code | رمز التحقق من BED4BOOK | Ваш код подтверждения BED4BOOK | on PR #928 |
 | title | `otp.mail.title` | Doğrulama kodu | Verification code | رمز التحقق | Код подтверждения | on PR #928 |
-| intro | `otp.mail.intro` | Tek kullanımlık doğrulama kodunuz {minutes} dakika geçerlidir: | Your one-time verification code is valid for {minutes} minutes: | رمز التحقق لمرة واحدة صالح لمدة {minutes} دقائق: | Ваш одноразовый код подтверждения действует {minutes} минут: | on PR #928 |
+| intro | `otp.mail.intro` | Tek kullanımlık doğrulama kodunuz {minutes} dakika geçerlidir: | Your one-time verification code is {minutes} minutes valid: | رمز التحقق لمرة واحدة صالح لمدة {minutes} دقائق: | Ваш одноразовый код подтверждения действует {minutes} минут: | on PR #928 |
 | code | `otp.mail.code` | {code} | {code} | {code} | {code} | on PR #928 (plain code line) |
 | ignore | `otp.mail.ignore` | Giriş denemesi size ait değilse parolanızı değiştirin. | If you did not try to sign in, change your password. | إذا لم تحاول تسجيل الدخول، فغيّر كلمة المرور. | Если вы не пытались войти, смените пароль. | on PR #928 |
 | footer | `otp.mail.footer` | BED4BOOK | BED4BOOK | BED4BOOK | BED4BOOK | on PR #928 (`wrap()`, `templates.ts:16-19`) |
