@@ -343,3 +343,17 @@ Arama ekranı (S1.16 sekmeleri) ve arama motoru aşağıdaki kurallara uyar:
 - **Dil:** TR, EN, AR, RU; Arapça sağdan sola; her dil o pazar için yazılır.
 - **Teknik SEO:** her sayfada tek başlık (≤ 60 karakter) ve açıklama (≤ 155 karakter), tek `h1`, `hreflang` + canonical, Open Graph / Twitter kartı, `robots.txt` ve `sitemap.xml`, ana sayfada schema.org `Organization`; mobil Lighthouse SEO ≥ 95, erişilebilirlik ≥ 95, performans ≥ 90. Analytics veya izleme betiği eklenmez. Search Console, Bing, Google İşletme Profili ve DNS owner tarafından yapılır.
 **Test ID:** S1-240 site uygulamayla aynı tasarım değişkenlerini ve başlığı kullanır (yan yana karşılaştırma); S1-241 her sayfada SEO etiketleri, hreflang, canonical, sitemap ve robots doğrudur; S1-242 yalnız izinli iddialar kullanılır, dört dil ve RTL çalışır, Lighthouse eşikleri sağlanır.
+
+## S1.26 Ürün sahipliği ve satışa açma (owner kararı, 26 Kasım 2026)
+**Amaç:** Ürünü kim yüklediyse sahibi odur; yükleme sırasında sahip seçilmez. Satışa açma ayrı bir adımdır ve herkes yalnız kendi alıcılarını görür.
+1. **Operatör yükler → sahibi BED4BOOK'tur.** Otel / kontrat yükleme formunda DMC veya sahip seçimi **yoktur**. Operatör ürünleri sistemdeki tek "BED4BOOK" sahip kaydına yazılır.
+2. **DMC yükler → sahibi kendisidir.** DMC formunda da sahip seçimi yoktur; istekle gönderilen başka bir sahip yok sayılır.
+3. Operatör, normal yükleme ekranından **DMC adına ürün yükleyemez**. (İleride gerekirse ayrı, kayıt altına alınan bir müdahale yetkisiyle yapılır; V1 kapsamında değildir.)
+4. **Satışa aç — DMC:** DMC kendi ürünü için iki tür hedef görür: (a) **BED4BOOK** (pazara aç / pasife al), (b) **kendi açtığı alt acenteler** (markup ile). Başka DMC'leri, operatörün alt acentelerini ve başka DMC'lerin alt acentelerini **görmez**.
+5. **Satışa aç — operatör:** Operatör kendi ürününü (a) pazar yeri dağıtım kurallarıyla DMC'lere, (b) **kendi açtığı alt acentelere** açar. DMC'nin açtığı alt acenteler operatörün satışa açma listesinde yer almaz; onları yalnız kendi DMC'si yönetir.
+6. **Alt acente görünürlüğü:** bir alt acenteyi kim açtıysa (operatör veya DMC) satışa açma, markup ve kredi yönetimi için onu yalnız o görür. Kural sunucuda uygulanır; yabancı kimlik 404 döner (S1.1).
+7. **Pazara açılan DMC ürünü:** DMC açar, yönetir veya pasife alır. Pasife alınca yeni satış durur, mevcut rezervasyonlar etkilenmez. Pazardaki dağıtımı, görünürlüğü ve marjı operatör belirler (S1.8); kimlik gizliliği kuralları aynen geçerlidir.
+8. **Geçiş:** mevcut oteller bugünkü sahiplerinde kalır, taşınmaz. Fiyat zinciri, marj, rapor ve cari hesap hesapları BED4BOOK sahipli ürünlerde de doğru çalışır.
+
+**Kabul kriterleri:** Yükleme formlarında sahip seçimi yoktur; operatör ürünü BED4BOOK'a, DMC ürünü DMC'ye yazılır; herkes satışa açarken yalnız kendi alıcılarını görür; pazardan pasife alma yeni satışı durdurur.
+**Test ID:** S1-250 operatör yüklemesi BED4BOOK sahipli, formda ve API'de sahip seçimi yok; S1-251 DMC yüklemesi kendine, gönderilen başka sahip yok sayılır; S1-252 DMC satışa açma hedefleri yalnız BED4BOOK + kendi alt acenteleri, yabancı hedef 404; S1-253 operatör satışa açma listesinde DMC'nin alt acenteleri yok, operatörün kendi alt acenteleri var; S1-254 DMC pazara açar / pasife alır, pasifte yeni satış yok, mevcut rezervasyon korunur; S1-255 BED4BOOK sahipli üründe fiyat zinciri, marj, rapor ve cari doğru; S1-256 mevcut otellerin sahibi geçişte değişmez.
