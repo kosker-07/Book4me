@@ -30,7 +30,7 @@ Tests that would pin it: `S1-188-03` (`tests/server/crm-surveys.integration.test
 Current behaviour.
 
 - `assertCanRead` (`server/crm/scores.ts:137-143`): supplier -> 403 `OPERATOR_ONLY`; no `agencyId` -> 403; otherwise `if (kind !== "dmc" || subjectId !== tenant) throw 404 SCORE_NOT_FOUND`. So a `master_agency` session asking for `kind=hotel` always gets 404, including for a hotel whose `owner_agency_id` is that very DMC.
-- `SCORE_SUBJECTS` are `hotel`, `supplier`, `dmc`, `agency` (`server/crm/scores.ts:18`), and the fan-out writes a hotel event for every response (`tests/server/crm-surveys.integration.test.ts:194`), so the DMC's own hotel numbers exist in `crm_score_events` and are simply unreadable.
+- `SUBJECT_KINDS` are `hotel`, `supplier`, `dmc`, `agency` (`server/crm/scores.ts:18`), and the fan-out writes a hotel event for every response (`tests/server/crm-surveys.integration.test.ts:194`), so the DMC's own hotel numbers exist in `crm_score_events` and are simply unreadable.
 - The comment at `server/crm/scores.ts:6` states the intent: another DMC's data must answer 404 so its existence does not leak. That intent does not require hiding a DMC's own hotel.
 
 Option B1 - extend the rule for `hotel`. Keep 404 as the answer whenever the row is outside the caller's scope, but resolve scope for `kind === "hotel"` as "the hotel's `owner_agency_id` equals the caller's tenant, or belongs to a sub-agency of that tenant" (the same subtree `tenant_of`/`tenantOf` already gives for the DMC subject).
