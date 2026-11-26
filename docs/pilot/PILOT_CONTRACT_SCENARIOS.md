@@ -137,7 +137,7 @@ hesabıyla arama yapılır.
 **Beklenen:** yabancı SA teklif görmez; sahip DMC ve seçili alıcılar görür; aynı otel için mükerrer satır yok.
 **Bugün:** PARTIAL. Yayın kaydı ve sayımı var (`server/admin-routes.ts:107`), ama açık satış görünürlüğü
 #897 (OWN-1) ve #947 hattında; base'de "yalnız seçili alıcı" filtresini koşan test yok. Bu senaryo
-`docs/pilot/PILOT_OWN_SCENARIOS.md` (S40–S47) ile aynı kaydı iki kez üretmemeli: S92 yükleme tarafını,
+`docs/pilot/PILOT_OWN_SCENARIOS.md` (PR #955, S40–S47) ile aynı kaydı iki kez üretmemeli: S92 yükleme tarafını,
 PILOT-OWN arama/alım tarafını kapsar.
 
 ## S93 — Sahiplik sınırı
