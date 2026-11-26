@@ -11,7 +11,7 @@ import { chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, nor
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateFlexDays, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
-import { CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, flexDateOptions, offersFromRows, RoomOcc, roomNets, stayRestriction, todayUtc } from "./search-flex";
+import { CandidateRow, cheapestTotal, matchesLocation, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, flexDateOptions, offersFromRows, RoomOcc, roomNets, stayRestriction, todayUtc } from "./search-flex";
 import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
@@ -440,10 +440,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       return res.status(400).json({ error: "INVALID_LOCATION" });
     const locationQuery = locationRaw.trim().toLocaleLowerCase("tr");
     const filteredWinners = locationQuery
-      ? winners.filter(w => {
-          const hotel = byRatePlan.get(w.ratePlanId)!;
-          return (hotel.hotel_name + " " + hotel.location).toLocaleLowerCase("tr").includes(locationQuery);
-        })
+      ? winners.filter(w => matchesLocation(byRatePlan.get(w.ratePlanId)!, locationQuery))
       : winners;
     const pageRaw = req.body?.page ?? 1;
     const limitRaw = req.body?.limit ?? 50;
@@ -457,8 +454,8 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       const flexStart = performance.now();
       dateOptions = await flexDateOptions({
         requested: { checkIn: stay.checkIn, checkOut: stay.checkOut, nights: nightsBetween(stay.checkIn, stay.checkOut).length,
-                     offerCount: winners.length, ...cheapestTotal(winners, rows) },
-        flexDays, today: todayUtc(),
+                     offerCount: filteredWinners.length, ...cheapestTotal(filteredWinners, rows) },
+        flexDays, today: todayUtc(), locationQuery,
         pricing: { stay, occupancy, nationalities, fxComparison },
         loadShift: async (shiftIn, shiftOut) => {
           const shiftRows = agencyId ? await loadCandidates(pool, agencyId, shiftIn, shiftOut, stay.rooms) : [];

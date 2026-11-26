@@ -107,6 +107,12 @@ test("SRCH-3.2-flex-a flexDays 2 returns 5 date options and each cheapest total 
     assert.equal(option.currency, "EUR");
     assert.equal(option.offerCount, normal.results.length);
   }
+
+  // The window answers the same filtered question as the requested dates.
+  const filtered = await searchOk(w.t.sub!, stayBody(checkIn, checkOut, { flexDays: 2, location: "nowhere" }));
+  assert.deepEqual(filtered.results, []);
+  for (const option of filtered.dateOptions)
+    assert.deepEqual({ offerCount: option.offerCount, minTotal: option.minTotal }, { offerCount: 0, minTotal: null }, option.checkIn);
 });
 
 test("SRCH-3.2-flex-b shifts that start in the past are left out", { skip }, async () => {

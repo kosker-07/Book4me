@@ -45,6 +45,11 @@ export function roomNets(occ: OccupancyPrices | null | undefined, rooms: RoomOcc
   return out;
 }
 
+/** Location filter of the search body, shared by the requested dates and every shift. */
+export function matchesLocation(row: { hotel_name: string; location: string }, query: string) {
+  return !query || (row.hotel_name + " " + row.location).toLocaleLowerCase("tr").includes(query);
+}
+
 export function fitsOccupancy(row: { max_adults: number; max_children: number }, occupancies: RoomOcc[]) {
   return occupancies.every(room => room.adults <= row.max_adults && (room.children ?? 0) <= row.max_children);
 }
@@ -115,6 +120,8 @@ export interface FlexInput {
   today: string;
   pricing: Omit<OffersInput, "rulesFor" | "stay"> & { stay: Omit<OffersInput["stay"], "checkIn" | "checkOut"> };
   loadShift: (checkIn: string, checkOut: string) => Promise<{ rows: CandidateRow[]; rulesFor: Map<string, NationalityRule[]> }>;
+  /** Lowercased body.location; shifts answer the same filtered question as the requested dates. */
+  locationQuery?: string;
 }
 
 /**
@@ -132,7 +139,8 @@ export async function flexDateOptions(input: FlexInput): Promise<DateOption[]> {
     const checkOut = addDays(checkIn, nights);
     if (checkIn === input.requested.checkIn) return input.requested;   // the requested dates are never re-priced
     const { rows, rulesFor } = await input.loadShift(checkIn, checkOut);
-    const { offers } = offersFromRows(rows, { ...input.pricing, stay: { ...input.pricing.stay, checkIn, checkOut }, rulesFor });
+    const kept = input.locationQuery ? rows.filter(r => matchesLocation(r, input.locationQuery!)) : rows;
+    const { offers } = offersFromRows(kept, { ...input.pricing, stay: { ...input.pricing.stay, checkIn, checkOut }, rulesFor });
     const winners = chooseWinners(offers);
     return { checkIn, checkOut, nights, offerCount: winners.length, ...cheapestTotal(winners, rows) };
   }));
