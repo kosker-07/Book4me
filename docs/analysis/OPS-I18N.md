@@ -102,7 +102,7 @@ found", never "forbidden", so the message must not reveal that the record exists
 
 | area | key | TR | EN | AR | RU | status |
 | --- | --- | --- | --- | --- | --- | --- |
-| screen | `audit.title` | Audit log | Audit log | سجل التدقيق | Журнал аудита | NEW |
+| screen | `audit.title` | Denetim kaydı | Audit log | سجل التدقيق | Журнал аудита | NEW |
 | column | `audit.when` | Zaman | Time | الوقت | Время | reuse `queryLog.created` |
 | column | `audit.actor` | Kullanıcı | User | المستخدم | Пользователь | reuse `queryLog.actor` |
 | column | `audit.action` | Eylem | Action | الإجراء | Действие | NEW |
