@@ -1,6 +1,10 @@
 // J20: default English, then browser language; persisted profile language wins after login.
 export const dictionaries = {
   en: {
+    "search.pricesChanged": "Prices may have changed",
+    "search.again": "Search again",
+    "navigation.openInNewWindow": "Open in new window",
+    "navigation.popupBlocked": "Allow pop-ups for this site to open a new window.",
     "dmc.subagencies.new": "New sub-agency",
     "dmc.subagencies.add": "Add sub-agency",
     "dmc.subagencies.title": "My sub-agencies",
@@ -261,6 +265,10 @@ export const dictionaries = {
     "top.appearance": "Appearance", "top.system": "System", "top.day": "Day", "top.night": "Night"
   },
   tr: {
+    "search.pricesChanged": "Fiyatlar değişmiş olabilir",
+    "search.again": "Yeniden ara",
+    "navigation.openInNewWindow": "Yeni pencerede aç",
+    "navigation.popupBlocked": "Yeni pencere açmak için bu sitede açılır pencerelere izin verin.",
     "dmc.subagencies.new": "Yeni alt acente",
     "dmc.subagencies.add": "Alt acente ekle",
     "dmc.subagencies.title": "Alt acentelerim",
@@ -521,6 +529,10 @@ export const dictionaries = {
     "top.appearance": "Görünüm", "top.system": "Sistemle Aynı", "top.day": "Gündüz", "top.night": "Gece"
   },
   ar: {
+    "search.pricesChanged": "ربما تغيّرت الأسعار",
+    "search.again": "ابحث مجددًا",
+    "navigation.openInNewWindow": "فتح في نافذة جديدة",
+    "navigation.popupBlocked": "اسمح بالنوافذ المنبثقة لهذا الموقع لفتح نافذة جديدة.",
     "dmc.subagencies.new": "وكالة فرعية جديدة",
     "dmc.subagencies.add": "إضافة وكالة فرعية",
     "dmc.subagencies.title": "وكالاتي الفرعية",
@@ -808,6 +820,10 @@ export const dictionaries = {
     "top.night": "ليلي"
   },
   ru: {
+    "search.pricesChanged": "Цены могли измениться",
+    "search.again": "Повторить поиск",
+    "navigation.openInNewWindow": "Открыть в новом окне",
+    "navigation.popupBlocked": "Разрешите всплывающие окна для этого сайта, чтобы открыть новое окно.",
     "dmc.subagencies.new": "Новое субагентство",
     "dmc.subagencies.add": "Добавить субагентство",
     "dmc.subagencies.title": "Мои субагентства",
