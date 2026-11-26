@@ -309,13 +309,10 @@ async function syncSignatureGates(client: { query: (q: string, p?: any[]) => Pro
          SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
           WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
             AND s.side = 'dmc'),
-       panel_open = CASE WHEN EXISTS (
-         SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
+       panel_open = CASE WHEN (
+         SELECT count(DISTINCT s.side) FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
           WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
-            AND s.side = 'bed4book') AND EXISTS (
-         SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
-          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
-            AND s.side = 'dmc') THEN panel_open ELSE false END
+            AND s.side IN ('bed4book', 'dmc')) = 2 THEN panel_open ELSE false END
      WHERE agency_id = $1`, [agencyId]);
 }
 
