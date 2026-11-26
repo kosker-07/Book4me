@@ -211,17 +211,20 @@ test("C1 management: master agency manages only its own hotels; sub-agency has n
   assert.equal((await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.SB, markupType: "fixed", markupValue: 5 }, s.t.m2)).status, 404);
   assert.equal(await count("SELECT count(*)::int AS c FROM rooms"), 1, "no room was created by unauthorized callers");
   assert.equal((await call("PATCH", `/api/admin/hotels/${s.hotelId}`, { status: "active" }, s.t.bo)).status, 200, "Back Office manages platform-wide");
+  // S1-253: the operator opens only the sub-agencies it opened itself. A DMC's sub-agency is a foreign
+  // identity for the operator's own product, so the target is a 404 rather than a publication.
   const cross = await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.SB, markupType: "fixed", markupValue: 5 }, s.t.bo);
-  assert.equal(cross.status, 201);
+  assert.equal(cross.status, 404, "the operator never opens a DMC product to a DMC sub-agency");
   const sibling = await call("POST", "/api/admin/agencies", { name: "M1 ikinci alt acente", type: "sub", parentAgencyId: s.M1 }, s.t.admin);
   assert.equal(sibling.status, 201);
+  assert.notEqual(sibling.body.parentAgencyId, s.M1, "a platform-opened sub-agency hangs off BED4BOOK (S1-257)");
   const siblingUser = await call("POST", "/api/admin/users", { email: "m1-sibling@test.local", password: PW, role: "sub_agency", agencyId: sibling.body.id }, s.t.admin);
   assert.equal(siblingUser.status, 201);
   const siblingToken = await token("m1-sibling@test.local");
   const published = await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: sibling.body.id, markupType: "fixed", markupValue: 5 }, s.t.bo);
-  assert.equal(published.status, 201);
+  assert.equal(published.status, 201, "the operator opens M1's product to the sub-agency the operator opened");
   assert.equal((await search(siblingToken)).body.results[0].total, "210.00"); // (100 + 5) × 2
-  assert.equal((await search(s.t.b)).body.results[0].total, "210.00", "platform publication reaches other DMC");
+  assert.equal((await search(s.t.b)).body.results.length, 0, "another DMC's sub-agency is not reached by the operator's publication");
   assert.equal((await call("POST", "/api/admin/users", { email: "x@test.local", password: PW, role: "sub_agency", agencyId: s.SA }, s.t.bo)).status, 403, "user management is system_admin only");
 });
 

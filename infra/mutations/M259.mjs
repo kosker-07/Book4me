@@ -11,12 +11,12 @@ export default {
   "edits": [
     [
       "server/admin-routes.ts",
-      "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id\",\n      [platform.id]);",
+      "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id\",\n      [platform?.id ?? null]);",
       "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active ORDER BY name, id\");"
     ],
     [
       "server/admin-routes.ts",
-      "      if (target.type !== \"sub\" || target.parent_agency_id !== platform.id) throw httpError(404, \"NOT_FOUND\");",
+      "      if (target.type !== \"sub\" || target.parent_agency_id !== platform?.id) throw httpError(404, \"NOT_FOUND\");",
       "      if (target.type !== \"sub\") throw httpError(404, \"NOT_FOUND\");"
     ]
   ]
