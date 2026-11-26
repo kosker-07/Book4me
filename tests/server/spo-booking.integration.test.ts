@@ -1,5 +1,5 @@
-// S1 SPO i..l — the same offer must reach search, book and the price snapshot, and a change between
-// quote and booking must raise 409 PRICE_CHANGED.
+// S1 SPO i..n — the same offer must reach search, book and the price snapshot, and a change between
+// quote and booking (or between draft and submit) must raise 409 PRICE_CHANGED.
 import { VALID_TERMS } from "./fixtures/rate-plan-terms";
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -37,8 +37,9 @@ async function call(method: string, path: string, body?: unknown, tok?: string, 
 }
 
 const search = () => call("POST", "/api/agency/searches", STAY, token);
-const book = (quoteId: string, key = randomUUID()) =>
-  call("POST", "/api/agency/bookings", { quoteId, guest: GUEST, operationNote: "SPO test", otherGuests: [{ firstName: "Ayşe", lastName: "Veli", type: "adult", nationality: "TR" }] }, token, { "Idempotency-Key": key });
+const book = (quoteId: string, key = randomUUID(), extra: Record<string, unknown> = {}) =>
+  call("POST", "/api/agency/bookings", { quoteId, guest: GUEST, operationNote: "SPO test", otherGuests: [{ firstName: "Ayşe", lastName: "Veli", type: "adult", nationality: "TR" }], ...extra }, token, { "Idempotency-Key": key });
+const draft = (quoteId: string, key = randomUUID()) => book(quoteId, key, { draft: true });
 
 before(async () => {
   if (skip) return;
@@ -119,4 +120,35 @@ test("S1 SPO l — an offer deactivated after the quote raises 409 PRICE_CHANGED
   const b = await book(hit.quoteId);
   assert.equal(b.status, 409, b.raw);
   assert.equal(b.body.error, "PRICE_CHANGED");
+});
+
+test("S1 SPO m — a different best offer at draft submit raises 409 SPECIAL_OFFER_CHANGED and reserves no nights", { skip }, async () => {
+  const s = await search();
+  const hit = s.body.results.find((r: any) => r.hotel.id === HOTEL);
+  const d = await draft(hit.quoteId);
+  assert.equal(d.status, 201, d.raw);
+  assert.equal(d.body.status, "draft");
+  const replacement = randomUUID();
+  await pool.query("UPDATE special_offers SET active=false WHERE id=$1", [offerId]);
+  await pool.query(`INSERT INTO special_offers(id,hotel_id,type,pct,min_nights,stay_from,stay_to,sale_from,sale_to,active)
+    VALUES ($1,$2,'early_booking',10,2,$3,$4,$5,$6,true)`, [replacement, HOTEL, CHECK_IN, day(61), day(-1), day(1)]);
+  const submitted = await call("POST", `/api/agency/bookings/${d.body.id}/submit`, {}, token);
+  assert.equal(submitted.status, 409, submitted.raw);
+  assert.equal(submitted.body.error, "PRICE_CHANGED");
+  assert.equal(submitted.body.reason, "SPECIAL_OFFER_CHANGED");
+  const row = (await pool.query("SELECT status FROM bookings WHERE id=$1", [d.body.id])).rows[0];
+  assert.equal(row.status, "draft");
+  const nights = (await pool.query("SELECT count(*)::int AS c FROM booking_nights WHERE booking_id=$1", [d.body.id])).rows[0];
+  assert.equal(nights.c, 0);
+});
+
+test("S1 SPO n — a draft with an active offer stores quoted_total equal to the quote total", { skip }, async () => {
+  const s = await search();
+  const hit = s.body.results.find((r: any) => r.hotel.id === HOTEL);
+  assert.equal(hit.total, "198.00");
+  const d = await draft(hit.quoteId);
+  assert.equal(d.status, 201, d.raw);
+  assert.equal(d.body.status, "draft");
+  const row = (await pool.query("SELECT quoted_total::text AS quoted_total FROM bookings WHERE id=$1", [d.body.id])).rows[0];
+  assert.equal(row.quoted_total, hit.total);
 });
