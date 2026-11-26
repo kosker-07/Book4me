@@ -59,7 +59,7 @@ Threshold is 500 ms. “Margin” is p95 − 500.
 | #1058 | `fix/trf-fx-1` | 45901416264 | 1 | perf smoke | 550.0 ms (+50.0) | 230.9 ms | kosker-4 | pass | `2a95dc18` | CONFLICTING |
 | #1046 | `feature/ops-dept-2-gates` | 45903268787 | 1 | perf smoke | 547.2 ms (+47.2) | 205.8 ms | kosker-4 | pass | `4aea8390` | MERGEABLE |
 | #932 | `feature/2fa-all-trusted-device` | 45903257393 | 1 | perf smoke | 503.7 ms (+3.7) | 251.3 ms | kosker-3 | pass | `cc6ac54c` | MERGEABLE |
-| #1040 | `ci/perf-host-isolation` | 45900974620 | 1 | perf smoke | **not measured** | — | self-hosted | pass | `bfe1f23f` | CONFLICTING |
+| #1040 | `ci/perf-host-isolation` | 45900974620 | 1 | perf smoke | **not measured** | — | kosker-10 | pass | `bfe1f23f` | CONFLICTING |
 
 Notes on the lanes: every PR in the repository is authored by one account
 (`kosker-07`), so the lane column is the head-branch prefix
@@ -135,7 +135,8 @@ old ones (#339-#634, Sep-Oct heads) are also stale against the current base.
   (`infra/scripts/perf-smoke.ts:10`); no PR test data survives into it.
 - The gap between PR runs (median 596.8 ms) and base push runs (median 165.3 ms) is
   ~3.6x on the same script and the same threshold. The PR runs land on the shared
-  `kosker-1..18` self-hosted pool while many PR jobs run at once; base pushes are
+  `kosker` self-hosted pool (runner names seen in this sample: `kosker`, `kosker-2`..`kosker-10`,
+  `kosker-17`, `kosker-18`) while many PR jobs run at once; base pushes are
   quieter. #1040's guard exists precisely because of this, and it observed load 31
   on 16 CPUs.
 - Consequence for the M1 deadline: re-running the `server` job is the cheapest way to
