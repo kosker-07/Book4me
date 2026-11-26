@@ -996,8 +996,11 @@ app.post("/api/dmc/credit-approvals/:id/reject", authenticate, roles("master_age
 app.get("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
     const result = await pool.query(
-      `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency, b.created_at, h.name AS hotel_name
-         FROM bookings b JOIN hotels h ON h.id = b.hotel_id
+      `SELECT b.id, b.booking_no, b.status, b.kind, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency, b.created_at,
+              h.name AS hotel_name, t.transfer_date::text AS transfer_date, t.direction, t.from_point, t.to_point
+         FROM bookings b
+         LEFT JOIN hotels h ON h.id = b.hotel_id
+         LEFT JOIN transfer_bookings t ON t.booking_id = b.id
         WHERE b.agency_id = $1 ORDER BY b.created_at DESC LIMIT 500`, [req.auth!.agencyId]);
     res.json({ items: result.rows });
   } catch (error) { next(error); }
@@ -1168,13 +1171,17 @@ app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, re
     const scope = backofficeScope(req), f = bookingListFilters(req.query as Record<string, unknown>);
     const base = 3 + scope.params.length;
     const result = await pool.query(
-      `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at,
-              h.name AS hotel_name, CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name
-         FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
+      `SELECT b.id, b.booking_no, b.status, b.kind, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at,
+              h.name AS hotel_name, CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name,
+              t.transfer_date::text AS transfer_date, t.direction, t.from_point, t.to_point
+         FROM bookings b
+         LEFT JOIN hotels h ON h.id = b.hotel_id
+         JOIN agencies a ON a.id = b.agency_id
+         LEFT JOIN transfer_bookings t ON t.booking_id = b.id
         WHERE ${withParamIndex(scope.sql, 3)}
           AND ($${base}::text IS NULL OR b.status = $${base})
-          AND ($${base + 1}::date IS NULL OR b.check_in >= $${base + 1}::date)
-          AND ($${base + 2}::date IS NULL OR b.check_in <= $${base + 2}::date)
+          AND ($${base + 1}::date IS NULL OR COALESCE(b.check_in, t.transfer_date) >= $${base + 1}::date)
+          AND ($${base + 2}::date IS NULL OR COALESCE(b.check_in, t.transfer_date) <= $${base + 2}::date)
         ORDER BY b.created_at DESC LIMIT 500`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to]);
     res.json({ items: result.rows });
   } catch (error) { next(error); }

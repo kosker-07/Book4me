@@ -361,7 +361,7 @@ test("S1-261i concurrent transfer sales cannot both pass a credit limit that fit
   assert.deepEqual([a.body.status, b.body.status].sort(), ["awaiting_credit_approval", "pending"]);
 });
 
-test("S1-261e relaxing bookings for transfers keeps hotel lists, reports and inventory hotel-only", async () => {
+test("S1-261e relaxing bookings for transfers keeps reports and inventory hotel-only", async () => {
   const s = await search(w.tok.subA);
   const o = offersFor(s.body, w.productOneWay)[0];
   const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
@@ -369,9 +369,12 @@ test("S1-261e relaxing bookings for transfers keeps hotel lists, reports and inv
   assert.equal(b.status, 201, JSON.stringify(b.body));
   const id = (await pool.query("SELECT id FROM bookings WHERE booking_no=$1", [b.body.bookingNo])).rows[0].id;
 
+  // TRF-LIST-1 (S1-261k): the shared booking list now shows the transfer, marked by kind.
   const list = await call("GET", "/api/agency/bookings", w.tok.subA);
   assert.equal(list.status, 200);
-  assert.ok(!(list.body?.items ?? []).some((x: any) => x.id === id), "the hotel booking list stays hotel-only");
+  const listed = (list.body?.items ?? []).find((x: any) => x.id === id);
+  assert.ok(listed, "the shared booking list shows the transfer");
+  assert.equal(listed.kind, "transfer");
 
   const report = await call("GET", `/api/reports/sales?from=${STAY_DATE}&to=${STAY_DATE}`, w.tok.masterA);
   assert.equal(report.status, 200, JSON.stringify(report.body));
