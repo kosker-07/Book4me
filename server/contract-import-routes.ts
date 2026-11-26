@@ -17,7 +17,7 @@ export const contractImportRouter = Router();
 const MAX_BYTES = 10 * 1024 * 1024;
 const raw = express.raw({ type: () => true, limit: MAX_BYTES + 1 });
 
-export async function importOwnerFor(req: AuthedRequest, requested: unknown): Promise<string> {
+async function ownerFor(req: AuthedRequest, requested: unknown): Promise<string> {
   if (!isPlatformWide(req.auth!.role)) return req.auth!.agencyId!;
   if (typeof requested !== "string" || !UUID_RE.test(requested)) throw httpError(400, "OWNER_AGENCY_REQUIRED");
   const dmc = (await pool.query("SELECT 1 FROM agencies WHERE id = $1 AND type = 'master'", [requested])).rowCount;
@@ -25,7 +25,7 @@ export async function importOwnerFor(req: AuthedRequest, requested: unknown): Pr
   return requested;
 }
 
-export const importScope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
+const scope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
   ? { sql: "true", params: [] as unknown[] } : { sql: "owner_agency_id = $2", params: [req.auth!.agencyId] };
 
 function summarize(plans: HotelPlan[]) {
@@ -38,7 +38,7 @@ function summarize(plans: HotelPlan[]) {
 }
 
 contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(async (req, res) => {
-  const owner = await importOwnerFor(req, req.query.ownerAgencyId);
+  const owner = await ownerFor(req, req.query.ownerAgencyId);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
@@ -61,7 +61,7 @@ contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(a
 }));
 
 contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, res) => {
-  const s = importScope(req);
+  const s = scope(req);
   const rows = (await pool.query(
     `SELECT id, owner_agency_id, file_name, status, created_at, confirmed_at, result FROM contract_imports
       WHERE ${s.sql === "true" ? "true" : "owner_agency_id = $1"} ORDER BY created_at DESC LIMIT 100`, s.sql === "true" ? [] : s.params)).rows;
@@ -69,7 +69,7 @@ contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, re
 }));
 
 contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(async (req, res) => {
-  const id = uuidParam(req, "IMPORT_NOT_FOUND"), s = importScope(req), b = req.body || {};
+  const id = uuidParam(req, "IMPORT_NOT_FOUND"), s = scope(req), b = req.body || {};
   const imp = (await pool.query(`SELECT * FROM contract_imports WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");

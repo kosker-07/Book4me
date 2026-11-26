@@ -15,12 +15,12 @@ export type GridPeriod = GridDateRange & {
 export type GridRoom = { name: string; periods: GridPeriod[] };
 export type GridHotel = { name: string; region: string; concept: string; currency: string; sheet: string; notes: string[]; rooms: GridRoom[] };
 export type GridPreview = { hotels: GridHotel[]; skipped: {sheet:string;reason:string}[]; warnings: GridWarning[] };
-export type Sheet = { name:string; rows:Map<number,Map<number,string>> };
+type Sheet = { name:string; rows:Map<number,Map<number,string>> };
 type SheetPeriod = Omit<GridPeriod, "allotment" | "prices"> & { col: number };
 const decode=(s:string)=>s.replace(/&(?:amp|lt|gt|quot|apos);/g,m=>({"&amp;":"&","&lt;":"<","&gt;":">","&quot;":'"',"&apos;":"'"}[m]??m));
 const texts=(s:string)=>[...s.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m=>decode(m[1]??"")).join("");
 const attr=(s:string,k:string)=>new RegExp("\\b"+k+"=\"([^\"]*)\"").exec(s)?.[1]??"";
-export function entries(file:Buffer):Map<string,Buffer>{
+function entries(file:Buffer):Map<string,Buffer>{
  if(file.length>10485760)throw Error("FILE_TOO_LARGE");
  if(file.subarray(0,2).toString()!=="PK")throw Error("INVALID_XLSX");
  const out=new Map<string,Buffer>();let p=0,total=0;
@@ -36,7 +36,7 @@ export function entries(file:Buffer):Map<string,Buffer>{
  }
  if(!out.has("xl/workbook.xml"))throw Error("INVALID_XLSX");return out;
 }
-export function parseSheets(file:Buffer):Sheet[]{
+function parseSheets(file:Buffer):Sheet[]{
  const zip=entries(file),wb=zip.get("xl/workbook.xml")?.toString()??"",rels=zip.get("xl/_rels/workbook.xml.rels")?.toString()??"";
  const shared=[...(zip.get("xl/sharedStrings.xml")?.toString()??"").matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map(m=>texts(m[1]??""));
  const paths=new Map<string,string>();
@@ -70,7 +70,7 @@ export function currencyOf(v:string):string{
  if(/(^|[^A-Z])GBP([^A-Z]|$)|£/.test(u))return "GBP";
  return /^[A-Z]{3}$/.test(u)?u:"???";
 }
-export function asDate(v:string):string|null{
+function asDate(v:string):string|null{
  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
   const day = new Date(v + "T00:00:00Z");
   return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === v ? v : null;
