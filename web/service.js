@@ -1,5 +1,7 @@
 // The session lives in an HttpOnly cookie set by the server; this page never holds the token itself.
 export const session = { user: null };
+// S1.2b: /api/me carries the operator's departments and visible modules; absent on an older server (the menu then stays as it was)
+const operatorAccess = (me) => (Array.isArray(me.departments) ? { departments: me.departments, modules: Array.isArray(me.modules) ? me.modules : [] } : {});
 // Read-only passthrough of the API's permission list (UI flags only; the server stays the authority).
 const permissionList = (me) => (Array.isArray(me?.permissions) ? me.permissions.filter((x) => typeof x === "string") : undefined);
 const errors = {
@@ -126,7 +128,7 @@ export async function signIn(email, password) {
     const me = await api("/api/me");
     if (me.role !== data.user.role)
       throw new Error("Rol doğrulaması başarısız");
-    session.user = { ...data.user, role: me.role, agencyId: me.agencyId, permissions: permissionList(me) };
+    session.user = { ...data.user, role: me.role, agencyId: me.agencyId, permissions: permissionList(me), ...operatorAccess(me) };
     return session.user;
   } catch (e) {
     resetSession();
@@ -149,7 +151,7 @@ export async function restoreSession() {
       resetSession();
       return false;
     }
-    session.user = { id: me.userId, role: me.role, agencyId: me.agencyId, permissions: permissionList(me) };
+    session.user = { id: me.userId, role: me.role, agencyId: me.agencyId, permissions: permissionList(me), ...operatorAccess(me) };
     return true;
   } catch {
     resetSession();

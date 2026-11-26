@@ -1215,3 +1215,19 @@ body.app-stage{--glass-blur:20px}
 .tops-fold>summary{cursor:pointer;font-weight:600;padding:var(--space-1) 0}
 .tops-fold[open]>summary{margin-bottom:var(--space-2)}
 .tops-bar input[type=checkbox]{width:auto;min-height:0;justify-self:start}
+
+/* UI-PERM-1 (#883): users and permissions */
+.perm-page{display:grid;gap:var(--space-4)}
+.perm-head{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
+.perm-departments{border:1px solid var(--line);border-radius:var(--radius-4,12px);padding:var(--space-3);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--space-2)}
+.perm-departments legend{padding-inline:var(--space-2);font-weight:650}
+.perm-check{display:flex;align-items:center;gap:var(--space-2)}
+.perm-check input{width:auto}
+.perm-cell{white-space:nowrap}
+.perm-cell .perm-state{display:block;font-weight:600}
+.perm-cell[data-state=revoked] .perm-state{text-decoration:underline wavy}
+.perm-cell select{max-width:9rem}
+.perm-dept-grid h4{margin:var(--space-3) 0 var(--space-2)}
+.perm-departments[hidden]{display:none}
+label.perm-check{flex-direction:row;align-items:center;justify-content:flex-start}
+.perm-departments .perm-check span{text-align:start}

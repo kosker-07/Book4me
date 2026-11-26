@@ -17,6 +17,7 @@ import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffer
 import { contractImport } from "./contract-import.js";
 import { transferContracts, transferSearchPanel, transferFlightCard } from "./transfer.js";
 import { transferOps } from "./transfer-ops.js";
+import { usersPermissions, OPERATOR_DEPARTMENT_IDS, departmentLabel } from "./users-permissions.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
 import { renderDmcManagement } from "./dmc-management.js";
@@ -148,7 +149,7 @@ const navAdmin = [
 ];
 const operatorDepartments = [
   ["dashboard", "Panel"],
-  ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "audit-log", "soon-brand"]],
+  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "account", "ai-center", "audit-log", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
@@ -618,7 +619,11 @@ const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
 const isDmc = () => session.user?.role === "master_agency";
 const departments = () => {
-  if (isOperator()) return operatorDepartments;
+  if (isOperator()) {
+    // S1-014: a back_office user sees only the departments it is a member of (from /api/me); an unassigned department is not shown.
+    const own = session.user?.role === "back_office" && Array.isArray(session.user?.departments) ? new Set(session.user.departments) : null;
+    return own ? operatorDepartments.filter(([id]) => id === "dashboard" || own.has(id.replace(/^soon-/, ""))) : operatorDepartments;
+  }
   if (isAgency()) {
     return navAgency.filter(([id]) => id !== "soon-my-products" || canLoadProducts);
   }
@@ -647,6 +652,7 @@ function adminNav() {
     extra.push(
       ["distribution", "Pazar yeri dağıtımı"],
     );
+  if (isOperator()) extra.push(["users-permissions", "Kullanıcılar ve yetkiler"]);
   if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"], ["support", "Destek"]);
   // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
   if (isOperator() || (isDmc() && dmcModules.crm === true))
@@ -730,6 +736,7 @@ const NAV_ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   bookings: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   hotels: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 11h4a1 1 0 0 1 1 1v9M2 21h20M8 8h3M8 12h3M8 16h3"/>',
+  "users-permissions": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M16 11h6"/>',
   "transfer-ops": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
   "transfer-contracts": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
   "contract-import": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-6m-3 3 3-3 3 3"/>',
@@ -961,6 +968,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "hotels") return await hotels();
     if (id === "transfer-contracts") return await transferContracts({ view, api, message });
     if (id === "transfer-ops") return await transferOps({ view, api, message, download });
+    if (id === "users-permissions") return await usersPermissions({ view, api, session, message, go });
     if (id === "contract-import")
       return await contractImport({
         view,
@@ -3912,11 +3920,30 @@ async function agencies() {
         ),
       ]),
     ]),
+    // S1-018: a new operator starts with at least one department (server: DEPARTMENTS_REQUIRED)
+    el("fieldset", { testid: "user-departments", hidden: true, cls: "perm-departments" }, [
+      node("legend", t("perm.departments")),
+      ...OPERATOR_DEPARTMENT_IDS.map((d) => el("label", { cls: "perm-check" }, [
+        el("input", { type: "checkbox", name: "departments[]", value: d, testid: "user-dept-" + d }), node("span", departmentLabel(d)),
+      ])),
+    ]),
     el("button", { text: t("l10n.createUser"), cls: "primary", type: "submit" }),
   ]);
+  const deptBox = userForm.querySelector("[data-testid=user-departments]");
+  const roleSelect = userForm.querySelector("select[name=role]");
+  const syncDepartments = () => { deptBox.hidden = roleSelect.value !== "back_office"; };
+  roleSelect.addEventListener("change", syncDepartments);
+  syncDepartments();
   userForm.onsubmit = async (e) => {
     e.preventDefault();
-    const body = Object.fromEntries(new FormData(userForm));
+    const data = new FormData(userForm);
+    const departments = data.getAll("departments[]");
+    data.delete("departments[]");
+    const body = Object.fromEntries(data);
+    if (body.role === "back_office") {
+      if (!departments.length) return message(t("perm.error.DEPARTMENTS_REQUIRED"));
+      body.departments = departments;
+    }
     if (["system_admin", "back_office"].includes(body.role))
       delete body.agencyId;
     else if (!body.agencyId) return message("Bu rol için acente seçin.");
