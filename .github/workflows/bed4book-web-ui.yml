@@ -125,6 +125,10 @@ jobs:
           curl -fsS "$BASE_URL/ready" | grep -q '"database":"up"'
       - name: Browser checks (login, admin pages, mobile menu)
         run: node tests/e2e/admin-login.e2e.mjs
+      - name: Search product tabs E2E (owner order 26 Nov)
+        run: node tests/e2e/search-tabs.e2e.mjs
+      - name: Search filter panel E2E (#730)
+        run: node tests/e2e/search-filters.e2e.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
         run: node tests/e2e/header-scroll-stability.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)
