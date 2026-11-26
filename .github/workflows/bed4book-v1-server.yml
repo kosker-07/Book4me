@@ -51,7 +51,7 @@ jobs:
     # 35 min cancelled test:server at 33.5 / 30 min (runs 45326944152, 45323500055) while a quiet
     # pool passed the same job in 31.1 min (#608). The mutation shard cap is 120 (CI-16); the pool is the cause.
     timeout-minutes: 60
-    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    runs-on: ${{ (contains(github.event.pull_request.labels.*.name, 'ci-cloud') || vars.CI_RUNNER == 'github') && 'ubuntu-latest' || 'self-hosted' }}
     services:
       postgres:
         image: postgres:16

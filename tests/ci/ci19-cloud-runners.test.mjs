@@ -7,6 +7,8 @@ const directory = ".github/workflows";
 const serverWorkflow = "bed4book-v1-server.yml";
 const webWorkflow = "bed4book-web-ui.yml";
 const fallback = "${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}";
+const prCloudCondition = "contains(github.event.pull_request.labels.*.name, 'ci-cloud')";
+const prFallback = "${{ (" + prCloudCondition + " || vars.CI_RUNNER == 'github') && 'ubuntu-latest' || 'self-hosted' }}";
 const laptopJobs = new Set(["mutation-plan", "mutation", "mutation-final", "nightly-alert"]);
 
 test("CI-19 routes workflow jobs through the cloud opt-in and retains dedicated runners", () => {
@@ -19,6 +21,9 @@ test("CI-19 routes workflow jobs through the cloud opt-in and retains dedicated 
         expected = "${{ fromJSON(vars.CI_RUNNER == 'github' && '[\"ubuntu-latest\"]' || '[\"self-hosted\",\"Linux\"]') }}";
       }
       if (file === serverWorkflow && laptopJobs.has(name)) expected = "self-hosted";
+      if ((file === serverWorkflow && name === "server") || (file === webWorkflow && name === "web")) {
+        expected = prFallback;
+      }
       assert.equal(job["runs-on"], expected, `${file}/${name}`);
     }
   }
@@ -27,7 +32,10 @@ test("CI-19 routes workflow jobs through the cloud opt-in and retains dedicated 
 test("CI-19 server and web run the same PostgreSQL 16 service on both runners", () => {
   for (const [file, name] of [[serverWorkflow, "server"], [webWorkflow, "web"]]) {
     const job = readWorkflow(`${directory}/${file}`).jobs[name];
-    assert.equal(job["runs-on"], fallback);
+    assert.equal(job["runs-on"], prFallback);
+    const [, hostedCondition, defaultRunner] = /^\$\{\{ \((.+)\) && 'ubuntu-latest' \|\| '([^']+)' \}\}$/.exec(job["runs-on"]);
+    const unlabeledPR = { github: { event: { pull_request: { labels: [] } } }, vars: {} };
+    assert.equal(evaluateIf(hostedCondition, unlabeledPR) ? "ubuntu-latest" : defaultRunner, "self-hosted");
     assert.equal(job.services.postgres.image, "postgres:16");
     assert.deepEqual(job.services.postgres.ports, ["5432"]);
     assert.match(job.services.postgres.options, /--tmpfs \/var\/lib\/postgresql\/data/);
