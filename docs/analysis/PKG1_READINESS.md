@@ -4,7 +4,9 @@ Scope: the nine Package 1 areas named in #1008 — shell, Commercial + CRM, sear
 dashboard, AI Center, DMC onboarding, plus the audit and language rungs that sit on top of them.
 This is a readiness check, not the owner yes/no list (#828).
 
-Data: REST only, snapshot base `a39becf4` (2026-11-26T14:15Z). Per PR: live head, `mergeable`,
+Data: REST only, snapshot base `a39becf4` (2026-11-26T14:15Z), **re-read at 17:52Z** (§2 rows and
+§3/§4 carry the 17:52Z check-run state; a `re-running` / `queued` / `none run` cell means no
+conclusion on the head yet, not a failure). Per PR: live head, `mergeable`,
 `changed_files`, the `web` / `server` check-runs **on that head**, and whether the body carries
 screenshots, a "Skills used" section and a spec table. Nothing here is taken from a PR description;
 every cell was re-read from the API at 14:15-14:20Z.
@@ -40,16 +42,16 @@ behind two rungs the brief does not mention (`#946` language, `#959`).
 |---|---|---|---|---|---|---|---|---|---|
 | Search results | #714 | #714 @`59d4a539` | 1 (of base) | success | none run | 21 files | yes | no S1 clause | needs a verdict; 26 files, unblocks 4 children |
 | Search + filters | #730 | #812 @`fc158e1a` | child of #714 | success | success | 18 | yes | S1.1 only | needs #714 merged first |
-| App shell / menu | #716 | #756 @`ad597303` | 2 | success | **failure** | 46 | yes | S1.2, S1-010 | server job red at head |
-| Commercial + CRM | #859 | #871 @`2a10f152` | 3 | success | **failure** | 13 | yes | S1.2 | server job red at head |
-| CRM-2 (360, cases) | #944 | #959 @`4b2b7c49` | 11 (deepest) | success | none run | **none** | yes | S1.2, S1.21 | 9 rungs above it; no screenshots |
-| Tables / row actions | #721 | #778 @`8a255d0b` | 3 | success | **failure** | 23 | yes | no S1 clause | server job red + REJECTED verdict (one CSS fix + one e2e assert) |
-| Staging fixes | #877 | #877 @`0364b824` | 4 | success | none run | 4 | yes | no S1 clause | needs #778 |
-| Dashboard | #732 | #894 @`2e370e51` | 4 | success | none run | 16 | yes | no S1 clause | needs #778 |
-| AI Center | #723 | #807 @`3673059a` | 4 | **failure** | none run | 76 | yes | no S1 clause | web job red at head; 101 files |
-| DMC onboarding | #896 | #908 @`55d9dc49` | 6 | success | none run | 7 | yes | no S1 clause | needs #807 |
-| Audit screens | — | #909 @`80eb7963` | 7 | success | none run | 4 | yes | S1.3 | needs #908 |
-| Language switch | — | #946 @`08dfca2e` | 8 | success | none run | 7 | yes | no S1 clause | needs #909; 15 files; the CRM-2 base |
+| App shell / menu | #716 | #756 @`ad597303` | 2 | success | re-running | 46 | yes | S1.2, S1-010 | server job re-running at head (was red at 14:15Z) |
+| Commercial + CRM | #859 | #871 @`2a10f152` | 3 | success | success | 13 | yes | S1.2 | green at head; needs #756 merged first |
+| CRM-2 (360, cases) | #944 | #959 @`6b216d12` | 11 (deepest) | queued | none run | **none** | yes | S1.2, S1.21 | 9 rungs above it; no screenshots; web job still queued |
+| Tables / row actions | #721 | #778 @`939793f5` | 3 | **failure** | **failure** | 23 | yes | no S1 clause | both jobs red at the new head + REJECTED verdict (one CSS fix + one e2e assert) |
+| Staging fixes | #877 | #877 @`0ce96861` | 4 | success | none run | 4 | yes | no S1 clause | needs #778 |
+| Dashboard | #732 | #894 @`50dd9a8f` | 4 | success | none run | 16 | yes | no S1 clause | needs #778 |
+| AI Center | #723 | #807 @`409bfe51` | 4 | success | none run | 76 | yes | no S1 clause | web green at the new head; 101 files |
+| DMC onboarding | #896 | #908 @`b6b76af9` | 6 | success | none run | 7 | yes | no S1 clause | needs #807 |
+| Audit screens | — | #909 @`7b2659dd` | 7 | success | none run | 4 | yes | S1.3 | needs #908 |
+| Language switch | — | #946 @`fbcaefc4` | 8 | success | none run | 7 | yes | no S1 clause | needs #909; 15 files; the CRM-2 base |
 
 All twelve PRs I read report `mergeable: true`, `draft: false`. "none run" means the head carries no server
 check-run at all (a UI branch that touched only `web/` skips the server workflow by path filter) —
@@ -62,17 +64,27 @@ Nothing is showable from a merged branch today: `git ls-tree` on base `a39becf4`
 So "ready" here means "ready to merge into the trunk", and only three items are in that state:
 
 1. **#714** (search results) — web green, no conflict, four children waiting.
-2. **#812** (search + filters) — web and server both green; it is the only PR in the set with a
-   green server job.
-3. **#877** (staging fixes) — web green, but its parent #778 is red.
+2. **#812** (search + filters) — web and server both green; it is the cheapest first merge.
+3. **#871** (Commercial + CRM) — web and server both green at 17:52Z (the server job was red at
+   14:15Z), clean, but it sits on #756 and cannot land before it.
 
-## 4. The three server failures are the real gate
+Everything below #756 waits on the shell.
 
-`#756`, `#871` and `#778` each have a **red `server` job at head** while their `web` job is green.
-Those three carry the shell, the Commercial/CRM area and the tables — i.e. most of Package 1's
-visible surface. A green `web` job proves the screenshots render; it says nothing about the API the
-screens call, and the server job is the one that runs the integration suites. Until those three are
-green, merging them into base would put red code on the trunk.
+## 4. The gate moved: one PR is red, one is mid-run, the rest are green
+
+At 14:15Z three heads carried a red `server` job. At 17:52Z the picture changed:
+
+- **#778 is red on both jobs** (`939793f5`). That is worse than at 14:15Z and it is the only PR in
+  the set with a red `server` conclusion. It also has a REJECTED verdict, so the fix is a code change
+  on its branch, not a re-run.
+- **#756 has no `server` conclusion yet** (`ad597303`, job re-running). Its `web` job is green.
+  Whatever the re-run reports decides whether the shell rung is mergeable.
+- **#871 went green on both jobs** (`2a10f152`) — the 14:15Z "three red server jobs" is now one.
+- `#959` has a queued `web` job and no screenshots.
+
+A green `web` job proves the screenshots render; it says nothing about the API the screens call, and
+the `server` job is the one that runs the integration suites. So #778 still blocks the trunk, and
+#756 blocks everything below it until its re-run lands.
 
 Note the asymmetry: the UI branches that only touch `web/` get no server job at all (`#714`, `#877`,
 `#894`, `#908`, `#909`, `#959`). That is the documented path filter, not a gap in the branch.
@@ -104,8 +116,9 @@ reviewable.
 ## 7. What must happen, in order, for 7 December
 
 1. **Today:** verdicts on #714 and #812 (both green, no conflicts). Merge #714 → #812 can follow.
-2. **This week:** go green on the `server` job of #756, #871, #778. That is three fixes, and it is
-   the critical path — nothing above them can merge first.
+   #871 is also green on both jobs now and only waits on #756.
+2. **This week:** the critical path is two items, not three — read the #756 `server` re-run and fix
+   the #778 red jobs (web + server). #871 needs no work; it lands with #756.
 3. **Then merge the trunk in order:** #756 → #778 → #807 → #908 → #909 → #946 → #959, picking up
    #871 (Commercial/CRM), #877 (staging fixes) and #894 (dashboard) as their parents land.
 4. **In parallel:** add the spec table to the eight bodies and the screenshots to #959, per §5.
@@ -116,7 +129,7 @@ reviewable.
 ## 8. Sources
 
 - PR facts: `repos/kosker-07/Book4me/pulls/<n>`, `.../files`, `.../commits/<sha>/check-runs`, at
-  14:15-14:20Z on 2026-11-26.
+  14:15-14:20Z on 2026-11-26, **re-read at 17:52Z** for the heads and check-run conclusions in §2-§4.
 - Stack: each PR's `base.ref` field, not the brief. `#946` is `ui/claude-pc-lang-1` based on
   `ui/claude-pc-audit-1`; `#959` is based on `ui/claude-pc-lang-1`.
 - Issue→PR map for the task numbers in #1008: #716→#756, #730→#812, #721→#778, #732→#894,
