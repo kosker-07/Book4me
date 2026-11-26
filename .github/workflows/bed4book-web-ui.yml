@@ -133,6 +133,8 @@ jobs:
         run: node tests/e2e/dmc-onboarding.e2e.mjs
       - name: DMC contract sign E2E (S1-042g)
         run: node tests/e2e/dmc-contract-sign.e2e.mjs
+      - name: "DMC department pages E2E (muted spec modules, Transfers V1 first)"
+        run: node tests/e2e/department-dmc.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)
