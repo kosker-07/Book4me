@@ -82,7 +82,9 @@ try {
 
   // keys: Enter sends once, Shift+Enter adds a line, an IME composition Enter and Enter while sending do nothing
   {
-    const { page, asks, box } = await open(browser, { ask: async (route) => { await new Promise((r) => setTimeout(r, 400)); return route.fulfill({ json: { status: "done", answer: "ok" } }); } });
+    // the answer is held until the test releases it (a fixed 400 ms delay raced on a loaded CI host)
+    let release; const held = new Promise((r) => { release = r; });
+    const { page, asks, box } = await open(browser, { ask: async (route) => { await held; return route.fulfill({ json: { status: "done", answer: "ok" } }); } });
     await box.fill("line one");
     await box.press("Shift+Enter");
     await box.type("line two");
@@ -98,6 +100,7 @@ try {
     await box.press("Enter");
     await page.waitForTimeout(100);
     expect(asks.length, "Enter while an answer is pending does nothing").toBe(1);
+    release();
     await page.close();
   }
 
