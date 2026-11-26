@@ -435,7 +435,7 @@
   ],
   "edits": [
    [
-    "server/app.ts",
+    "server/fx-freeze.ts",
     "  if (!contract || contract.historyId !== fxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });",
     ""
    ]
@@ -452,7 +452,7 @@
   ],
   "edits": [
    [
-    "server/app.ts",
+    "server/fx-freeze.ts",
     "  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });",
     ""
    ]
@@ -1706,7 +1706,7 @@
   "edits": [
    [
     "server/transfer-sale-routes.ts",
-    "    const awaitingApproval = await creditExceeded(client, agencyId, total, \"1\");",
+    "    const awaitingApproval = await creditExceeded(client, agencyId, total, fx.payment.eurPerUnit);",
     "    const awaitingApproval = false;"
    ]
   ]

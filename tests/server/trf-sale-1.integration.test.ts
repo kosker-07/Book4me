@@ -239,6 +239,17 @@ test("S1-261b a transfer sold with bookingId is attached to that hotel booking a
   assert.equal(foreign.status, 404);
 });
 
+test("S1-261b2 a malformed bookingId is 404, never a 500 from the uuid cast", async () => {
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, w.productOneWay)[0];
+  for (const bad of ["not-a-uuid", "-".repeat(36)]) {
+    const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
+      { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 }, bookingId: bad }, { "Idempotency-Key": randomUUID() });
+    assert.equal(b.status, 404, `${bad}: ${JSON.stringify(b.body)}`);
+    assert.equal(b.body?.error, "BOOKING_NOT_FOUND");
+  }
+});
+
 test("S1-261c a transfer sale over the credit limit waits for approval like a hotel sale", async () => {
   await pool.query("UPDATE agencies SET credit_limit_eur=10 WHERE id=$1", [w.subA]);
   const s = await search(w.tok.subA);

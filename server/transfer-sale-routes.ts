@@ -5,7 +5,7 @@ import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, authenticate, AuthedRequest, httpError, roles, sessionSecret, uuidParam } from "./http";
-import { isCalendarDate } from "./validation";
+import { isCalendarDate, UUID_RE } from "./validation";
 import {
   buyerMarkupFor, openTransferQuote, priceTransfer, quotedTransferProduct, signTransferQuote,
   transferAmount, transferNetMinor, transferOffers, transferPaxCount, transferRequestHash, transferScope, TransferPax
@@ -112,7 +112,7 @@ transferSaleRouter.post("/api/transfer/bookings", authenticate, roles("sub_agenc
   const parentRaw = req.body?.bookingId ?? req.body?.parentBookingId;
   const parentBookingId = parentRaw === undefined || parentRaw === null ? null : text(parentRaw, 64);
   const guest = (req.body?.guest ?? {}) as Record<string, unknown>;
-  if (parentBookingId && !/^[0-9a-f-]{36}$/i.test(parentBookingId)) return void res.status(404).json({ error: "BOOKING_NOT_FOUND" });
+  if (parentBookingId && !UUID_RE.test(parentBookingId)) return void res.status(404).json({ error: "BOOKING_NOT_FOUND" });
 
   const q = openTransferQuote(quoteId, sessionSecret());
   if (q.agencyId !== agencyId) return void res.status(404).json({ error: "PRODUCT_NOT_PUBLISHED" });

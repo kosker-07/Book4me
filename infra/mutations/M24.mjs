@@ -10,7 +10,7 @@ export default {
   ],
   "edits": [
     [
-      "server/app.ts",
+      "server/fx-freeze.ts",
       "  if (!payment || payment.historyId !== paymentFxRateId) throw httpError(409, \"PRICE_CHANGED\", { reason: \"FX_RATE_CHANGED\" });",
       ""
     ]
