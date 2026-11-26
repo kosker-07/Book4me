@@ -50,12 +50,21 @@ ON CONFLICT DO NOTHING;
 -- S1-018 fail-closed: every operator that exists today keeps the pre-S1.2b all-department access, but
 -- explicitly. After this migration no membership row means no department. New operator users receive
 -- their departments from POST /api/admin/users (departments[] is required for role back_office).
-INSERT INTO operator_department_members (user_id, department)
-SELECT u.id, d.department
-  FROM users u
-  CROSS JOIN (VALUES
-    ('product-contracts'), ('distribution-pricing'), ('reservations'), ('operations'), ('flight'),
-    ('finance'), ('commercial'), ('hr'), ('integrations'), ('reports'), ('management')
-  ) AS d(department)
- WHERE u.role = 'back_office'
-ON CONFLICT DO NOTHING;
+WITH backfilled AS (
+  INSERT INTO operator_department_members (user_id, department)
+  SELECT u.id, d.department
+    FROM users u
+    CROSS JOIN (VALUES
+      ('product-contracts'), ('distribution-pricing'), ('reservations'), ('operations'), ('flight'),
+      ('finance'), ('commercial'), ('hr'), ('integrations'), ('reports'), ('management')
+    ) AS d(department)
+   WHERE u.role = 'back_office'
+  ON CONFLICT DO NOTHING
+  RETURNING user_id, department
+)
+INSERT INTO audit_logs (actor_id, agency_id, action, entity_type, entity_id, before, after)
+SELECT u.id, u.agency_id, 'operator.departments.backfilled', 'operator_permission', u.id::text,
+       NULL, jsonb_build_object('departments', jsonb_agg(b.department ORDER BY b.department))
+  FROM backfilled b
+  JOIN users u ON u.id = b.user_id
+ GROUP BY u.id, u.agency_id;

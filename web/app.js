@@ -3639,13 +3639,6 @@ async function agencies() {
       ]),
     ]),
     el("label", {}, [
-      node("span", "Departmanlar (operatör için en az bir tane)"),
-      el("select", { name: "departments", multiple: true, size: "6" },
-        operatorDepartments
-          .filter(([id]) => id !== "dashboard")
-          .map(([id, label]) => el("option", { value: id.replace(/^soon-/, ""), text: label }))),
-    ]),
-    el("label", {}, [
       node("span", "Acente"),
       el("select", { name: "agencyId" }, [
         el("option", { value: "", text: "Platform / acente yok" }),
@@ -3662,12 +3655,6 @@ async function agencies() {
     if (["system_admin", "back_office"].includes(body.role))
       delete body.agencyId;
     else if (!body.agencyId) return message("Bu rol için acente seçin.");
-    if (body.role === "back_office") {
-      const chosen = [...userForm.querySelectorAll('select[name="departments"] option:checked')]
-        .map((o) => o.value);
-      if (!chosen.length) return message("Operatör için en az bir departman seçin.");
-      body.departments = chosen;
-    } else delete body.departments;
     try {
       await api("/api/admin/users", { method: "POST", body });
       await go("agencies");
