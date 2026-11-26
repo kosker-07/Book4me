@@ -38,7 +38,7 @@ const iso = (value: unknown): string | null => {
 const isDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 
 const JOB_COLUMNS = `j.id, j.source, j.booking_id AS "bookingId", j.transfer_booking_id AS "transferBookingId",
-  j.direction, j.airport, j.region, j.hotel_name AS "hotel", j.flight_number AS "flightNumber",
+  j.direction, j.service_date AS "serviceDate", j.airport, j.region, j.hotel_name AS "hotel", j.flight_number AS "flightNumber",
   j.flight_at AS "flightAt", j.pickup_at AS "pickupAt", j.pickup_source AS "pickupSource",
   j.pickup_review AS "pickupReview", j.from_point AS "fromPoint", j.to_point AS "toPoint",
   j.pax_adult AS "paxAdult", j.pax_child AS "paxChild", j.pax_infant AS "paxInfant",
@@ -222,13 +222,18 @@ transferOpsRouter.post("/api/transfer-ops/jobs", ...access, h(async (req, res) =
     const minutes = await suggestionMinutes(client, owner, airport, region);
     const suggested = suggestedPickup({ direction, flightAt }, typeof minutes === "number" ? minutes : null);
     const pickupAt = manualPickup ?? suggested;
+    // A job always belongs to a service date: explicit, else the flight day, else the pick-up day.
+    const serviceDate = isDate(body.serviceDate) ? body.serviceDate
+      : flightAt ? flightAt.slice(0, 10)
+      : pickupAt ? new Date(pickupAt).toISOString().slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
     const row = (await client.query(
-      `INSERT INTO transfer_ops_jobs(owner_agency_id, source, booking_id, direction, airport, region, hotel_name,
+      `INSERT INTO transfer_ops_jobs(owner_agency_id, source, booking_id, direction, airport, region, service_date, hotel_name,
          flight_number, flight_at, pickup_at, pickup_source, from_point, to_point,
          pax_adult, pax_child, pax_infant, luggage, service_class, guest_name, guest_phone, note, created_by)
-       VALUES ($1,'manual',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+       VALUES ($1,'manual',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
        RETURNING id`,
-      [owner, bookingId, direction, airport, region, text(body.hotelName, 160),
+      [owner, bookingId, direction, airport, region, serviceDate, text(body.hotelName, 160),
         flightNumber, flightAt, pickupAt, manualPickup ? "manual" : "suggested",
         fromPoint, toPoint, paxAdult, paxChild, paxInfant, luggage, serviceClass,
         text(body.guestName, 160), text(body.guestPhone, 40), text(body.note, 1000), req.auth!.sub])).rows[0];
@@ -261,7 +266,7 @@ transferOpsRouter.get("/api/transfer-ops/board", ...access, h(async (req, res) =
        LEFT JOIN transfer_crew d ON d.id = j.driver_id
        LEFT JOIN transfer_crew g ON g.id = j.greeter_id
       WHERE ${where.join(" AND ")}
-        AND coalesce(j.flight_at, j.pickup_at)::date = $2::date
+        AND j.service_date = $2::date
       ORDER BY coalesce(j.flight_at, j.pickup_at), j.guest_name`, filters)).rows;
   const groups = (direction: string) => {
     const out = new Map<string, { flightNumber: string | null; flightAt: string | null; items: any[] }>();
@@ -428,7 +433,7 @@ const outputRows = async (req: AuthedRequest) => {
        FROM transfer_ops_jobs j
        LEFT JOIN transfer_vehicles v ON v.id = j.vehicle_id
        LEFT JOIN transfer_crew d ON d.id = j.driver_id
-      WHERE j.owner_agency_id = $1 AND coalesce(j.flight_at, j.pickup_at)::date = $2::date
+      WHERE j.owner_agency_id = $1 AND j.service_date = $2::date
         AND ($3 = '' OR j.airport = $3) AND j.status <> 'cancelled'
       ORDER BY v.plate NULLS LAST, j.pickup_at, j.hotel_name`, [owner, date, airport])).rows;
   return { rows, date };

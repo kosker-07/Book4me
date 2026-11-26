@@ -60,7 +60,7 @@ beforeEach(async () => {
 
 const manualJob = (over: Record<string, unknown> = {}) => ({
   direction: "departure", airport: "AYT", region: "BELEK", hotelName: "Belek Resort",
-  flightNumber: "TK2408", flightAt: "2026-12-01T08:00:00Z",
+  flightNumber: "TK2408", flightAt: "2026-12-01T08:00:00Z", serviceDate: "2026-12-01",
   fromPoint: "Belek Resort", toPoint: "AYT", pax: { adults: 2, children: 1, infants: 0 },
   luggage: 3, serviceClass: "private", guestName: "Ayse Yilmaz", guestPhone: "+90 555 000 00 00",
   note: "Lobby 2", ...over

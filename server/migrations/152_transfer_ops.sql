@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS transfer_ops_jobs (
   booking_id uuid REFERENCES bookings(id) ON DELETE SET NULL,
   transfer_booking_id uuid UNIQUE REFERENCES transfer_bookings(booking_id) ON DELETE CASCADE,
   direction text NOT NULL CHECK (direction IN ('arrival', 'departure', 'inter_hotel')),
+  service_date date NOT NULL DEFAULT CURRENT_DATE,
   airport text NOT NULL DEFAULT '',
   region text NOT NULL DEFAULT '',
   hotel_name text NOT NULL DEFAULT '',
@@ -85,6 +86,8 @@ CREATE TABLE IF NOT EXISTS transfer_ops_jobs (
 CREATE INDEX IF NOT EXISTS transfer_ops_jobs_board_idx
   ON transfer_ops_jobs(owner_agency_id, (coalesce(flight_at, pickup_at)), airport, direction);
 CREATE INDEX IF NOT EXISTS transfer_ops_jobs_vehicle_idx ON transfer_ops_jobs(vehicle_id, flight_at);
+ALTER TABLE transfer_ops_jobs ADD COLUMN IF NOT EXISTS service_date date NOT NULL DEFAULT CURRENT_DATE;
+CREATE INDEX IF NOT EXISTS transfer_ops_jobs_service_date_idx ON transfer_ops_jobs(owner_agency_id, service_date, direction);
 
 CREATE TABLE IF NOT EXISTS transfer_job_status_history (
   id bigserial PRIMARY KEY,
@@ -104,12 +107,14 @@ BEGIN
   SELECT * INTO b FROM bookings WHERE id = NEW.booking_id;
   IF NOT FOUND THEN RETURN NEW; END IF;
   INSERT INTO transfer_ops_jobs(
-    owner_agency_id, source, booking_id, transfer_booking_id, direction, hotel_name,
+    owner_agency_id, source, booking_id, transfer_booking_id, direction, airport, service_date, hotel_name,
     flight_number, flight_at, pickup_at, from_point, to_point,
     pax_adult, pax_child, pax_infant, service_class, guest_name)
   VALUES (
     b.agency_id, 'sale', b.id, NEW.booking_id,
     CASE NEW.direction WHEN 'transfer' THEN 'inter_hotel' ELSE NEW.direction END,
+    CASE NEW.direction WHEN 'arrival' THEN NEW.from_point WHEN 'departure' THEN NEW.to_point ELSE '' END,
+    NEW.transfer_date,
     CASE WHEN NEW.direction = 'arrival' THEN NEW.to_point ELSE NEW.from_point END,
     NEW.flight_number, NEW.flight_at, NEW.pickup_at, NEW.from_point, NEW.to_point,
     NEW.pax_adult, NEW.pax_child, NEW.pax_infant, NEW.service_class,
