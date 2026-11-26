@@ -611,3 +611,26 @@ documents use `server/documents-i18n.ts`, which is a separate dictionary (see `d
   translation, and `tests/e2e/department-menu.e2e.mjs:20-24` asserts the current order.
 - **Server-side text.** Voucher/proforma PDFs and reminder mails are separate dictionaries; they are not
   covered here (see `docs/analysis/VOUCHER-I18N.md`, PR #834, and `docs/analysis/MAIL-I18N.md`, PR #843).
+
+## 13. Base moved after this audit (`b1ff413d` -> `a924b722`)
+
+This table was measured at `b1ff413d`. The base has since taken #714 (search shell and header). Nothing in
+the mapping changes, but two numbers in the header and every `web/app.js` / `web/i18n.js` line in the tables
+belong to `b1ff413d`, so read them against that commit:
+
+| Check | `b1ff413d` (this doc) | `a924b722` (current base) |
+| --- | --- | --- |
+| `web/i18n.js` dictionary size | 285 keys per language | **323** keys per language (four sets still identical) |
+| `web/i18n.js` length | 1141 lines | 1293 lines |
+| `web/app.js` length | 3693 lines | 3727 lines |
+| `web/reports.js`, `web/contract-import.js`, `web/service.js` | 265 / 102 / 182 lines | unchanged |
+
+The 38 new keys are the `hs.*` search-panel keys from #714; they are additive and none of them collides with
+a key proposed here (`grep -c '"department\.' web/i18n.js` = 0 and `grep -c '"crm\.'` = 0 at both commits).
+The 370-row inventory, the 322 proposed keys and the `department.*` finding are therefore still current.
+
+When re-anchoring a line: search the string, do not add a constant offset. `git diff -U0 b1ff413d a924b722`
+shows `web/i18n.js` gaining 38 lines in each of the four language blocks (`@@ -227`, `@@ -487`, `@@ -747`,
+`@@ -1034`), and `web/app.js` changing in three separate places: two insertions near `:63` and `:70` (header
+helpers) and a rewrite inside `function search()` from `:1982` onward. So a citation after `:70` shifts by
++6, one after `:1982` by a different amount, and one before `:63` not at all.
