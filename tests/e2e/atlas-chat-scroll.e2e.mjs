@@ -55,9 +55,10 @@ try {
       const answer = el.querySelector('.ai-chat-answer');
       return {
         drawer: rect(el), box: rect(el.querySelector('textarea')), ask: rect(el.querySelector('button[type=submit]')),
-        answer: rect(answer), answerScrolls: answer.scrollHeight > answer.clientHeight,
+        thread: rect(el.querySelector('.ai-thread')), answer: rect(answer), answerScrolls: answer.scrollHeight > answer.clientHeight,
         answerOverflow: getComputedStyle(answer).overflowY, whiteSpace: getComputedStyle(answer).whiteSpace,
         drawerOverflows: el.scrollHeight > el.clientHeight + 1,
+        threadScrolls: el.querySelector('.ai-thread').scrollHeight > el.querySelector('.ai-thread').clientHeight,
         lines: answer.textContent.split('\n').length,
         viewportHeight: innerHeight, viewportWidth: innerWidth,
       };
@@ -70,16 +71,28 @@ try {
       assert.equal(layout.drawerOverflows, false, `the chat window itself does not scroll at ${at}`);
       assert.ok(inside(layout.box, layout.drawer), `question box visible at ${at}`);
       assert.ok(inside(layout.ask, layout.drawer), `Ask button visible at ${at}`);
-      assert.ok(inside(layout.answer, layout.drawer), `answer area fits in the chat window at ${at}`);
-      assert.ok(layout.answerScrolls && ['auto', 'scroll'].includes(layout.answerOverflow), `long answer scrolls inside its own area at ${at}`);
+      // CHANGED on purpose (owner 26 Nov): the answer is as tall as its text; what must fit in the window is the thread that scrolls it.
+      assert.ok(inside(layout.thread, layout.drawer), `thread fits in the chat window at ${at}`);
+      // CHANGED on purpose (tech lead 26 Nov, owner complaint): the answer has NO inner scroll any more; the thread is the one scroller.
+      assert.ok(!layout.answerScrolls && layout.answerOverflow === 'visible', `the answer does not scroll inside its own area at ${at}`);
+      assert.ok(layout.threadScrolls, `the thread scrolls (one scroll only) at ${at}`);
+      if (viewport.width > 600) {
+        assert.ok(layout.drawer.width >= 479, `chat window is at least 480 px wide at ${at}`);
+        assert.ok(Math.abs(layout.drawer.height - viewport.height * 0.7) <= 2, `chat window is 70% of the screen height at ${at}`);
+      } else {
+        assert.ok(layout.drawer.width >= viewport.width - 1 && layout.drawer.height >= viewport.height - 1, `full-screen sheet at ${at}`);
+      }
       assert.equal(layout.lines, 60, `answer contains all 60 lines at ${at}`);
       assert.match(layout.whiteSpace, /^(pre|pre-wrap|pre-line|break-spaces)$/, `answer renders line breaks at ${at}`);
-      // The answer area can be scrolled to its last line, and the question box is still visible afterwards.
-      const scrolled = await drawer.locator('.ai-chat-answer').evaluate(el => {
+      // The thread (the one scroller) can be scrolled to the last line, the dialog stays fixed, and the question box is still visible afterwards.
+      const scrolled = await drawer.locator('.ai-thread').evaluate(el => {
         el.scrollTop = el.scrollHeight;
         return el.scrollTop > 0 && el.closest('dialog').scrollTop === 0;
       });
-      assert.ok(scrolled, `scrolling the answer leaves the dialog fixed at ${at}`);
+      assert.ok(scrolled, `scrolling the thread leaves the dialog fixed at ${at}`);
+      // owner 26 Nov: after sending, the box is empty and focused
+      assert.equal(await box.inputValue(), '', `the box is empty after sending at ${at}`);
+      assert.equal(await box.evaluate(node => document.activeElement === node), true, `the box is focused after sending at ${at}`);
       assert.ok(await box.isVisible() && await ask.isVisible(), `question box still visible after scrolling at ${at}`);
       const askRequests = [];
       page.on('request', request => {
