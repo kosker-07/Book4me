@@ -62,7 +62,7 @@ export const DEPARTMENT_MODULES = {
     { id: "announcements", route: null },
   ],
   operations: [
-    { id: "transfers", route: null, v1: true },
+    { id: "transfers", route: "transfer-ops", v1: true },
     { id: "tours", route: null },
     { id: "guiding", route: null },
     { id: "guestlists", route: null },
@@ -126,7 +126,7 @@ export const DMC_DEPARTMENT_MODULES = {
     { id: "rebooking", route: null },
   ],
   operations: [
-    { id: "transfers", route: null, v1: true },
+    { id: "transfers", route: "transfer-ops", v1: true },
     { id: "tours", route: null },
     { id: "guiding", route: null },
     { id: "guestlists", route: null },

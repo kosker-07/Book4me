@@ -1180,3 +1180,23 @@ body.app-stage{--glass-blur:20px}
 .trf-booking .pkg-form :is(input,select),[data-testid="trf-flight-card"] .pkg-form :is(input,select){width:100%;min-width:0;box-sizing:border-box}
 .trf-booking .pkg-form button,[data-testid="trf-flight-card"] .pkg-form button{white-space:nowrap;justify-self:start}
 .trf-booking .pkg-form .crm-note{grid-column:1/-1}
+
+/* UI-TRF-2 (#906): transfer operations panel */
+.tops-page{display:grid;gap:var(--space-4)}
+.tops-bar,.tops-inline{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:var(--space-3);align-items:end}
+.tops-bar label,.tops-inline label{min-width:0}
+.tops-bar :is(input,select),.tops-inline :is(input,select){width:100%;min-width:0;box-sizing:border-box}
+.tops-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:var(--space-4)}
+.tops-col h3{margin:var(--space-3) 0 var(--space-2);font-size:var(--text-4)}
+.tops-job{display:grid;gap:var(--space-2);margin-bottom:var(--space-3)}
+.tops-status{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.tops-capacity{display:grid;gap:var(--space-2)}
+.tops-cap-row{display:grid;grid-template-columns:auto auto 1fr;gap:var(--space-3);align-items:center}
+.tops-cap-row.is-over strong{color:var(--danger,#ff6b6b)}
+.tops-meter{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.tops-meter span{display:block;height:100%;background:var(--accent,#d6001c)}
+.tops-downloads{display:flex;flex-wrap:wrap;gap:var(--space-3)}
+.tops-page .product-tabs{flex-wrap:wrap}
+.tops-fold>summary{cursor:pointer;font-weight:600;padding:var(--space-1) 0}
+.tops-fold[open]>summary{margin-bottom:var(--space-2)}
+.tops-bar input[type=checkbox]{width:auto;min-height:0;justify-self:start}

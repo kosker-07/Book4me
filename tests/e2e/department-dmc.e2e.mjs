@@ -55,13 +55,9 @@ try {
     for (const id of ["usersperms", "announcementsinbox"]) { await expect(card(page, id), id + " is listed, muted").toHaveClass(/is-pending/); await expect(card(page, id).getByRole("button")).toHaveCount(0); }
     await expect(card(page, "account").getByRole("button")).toHaveCount(1);
     await page.goto(origin + "/?page=department-operations");
-    await expect(page.locator(".dept-card.is-pending").first(), "Transfers (V1) comes first").toHaveAttribute("data-testid", "department-module-transfers");
-    await expect(card(page, "transfers")).toContainText("V1");
-    // the menu: Operations shows Transfers as a dimmed first entry, not a link
-    const pending = page.getByTestId("nav-pending-transfers");
-    await expect(pending).toBeVisible();
-    await expect(pending).toHaveAttribute("aria-disabled", "true");
-    expect(await pending.evaluate((n) => n.tagName !== "BUTTON" && n.tagName !== "A")).toBe(true);
+    // CHANGED on purpose (#906): Transfers has its screen (operations panel) now, so it is a link in Operations and no longer a dimmed entry
+    await expect(card(page, "transfers").getByRole("button")).toHaveCount(1);
+    await expect(page.getByTestId("nav-pending-transfers")).toHaveCount(0);
     // the department row opens its landing (the menu is no longer a flat list)
     await page.goto(origin + "/?page=dashboard");
     await page.getByTestId("nav-department-finance").locator("summary").click();
@@ -73,7 +69,7 @@ try {
     const page = await open(browser, { role: "system_admin", path: "department-finance" });
     for (const id of ["collections", "statement", "payschedule"]) await expect(card(page, id)).toHaveClass(/is-pending/);
     await page.goto(origin + "/?page=department-operations");
-    await expect(page.getByTestId("nav-pending-transfers")).toBeVisible();
+    await expect(page.getByTestId("nav-pending-transfers")).toHaveCount(0); // CHANGED on purpose (#906)
     await page.close();
   }
   // four languages: no raw keys on the DMC landing pages; Arabic is right to left

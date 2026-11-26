@@ -22,7 +22,7 @@ const origin = "http://127.0.0.1:" + server.address().port;
 const departments = {
   management: ["Management", 7, 5], reservations: ["Reservations", 6, 3] /* CHANGED on purpose (#944): Support is a screen now */, "product-contracts": ["Product & Contracts", 9, 4] /* CHANGED on purpose (#905): Transfer contract upload is a module */,
   "distribution-pricing": ["Distribution & Pricing", 5, 1], finance: ["Finance", 9, 2], commercial: ["Commercial", 8, 4],
-  operations: ["Operations", 6, 0], "soon-flight": ["Flight", 7, 0], integrations: ["Integrations", 7, 2], reports: ["Reports", 7, 1], "soon-hr": ["HR", 4, 0],
+  operations: ["Operations", 6, 1] /* CHANGED on purpose (#906): Transfers is a screen */, "soon-flight": ["Flight", 7, 0], integrations: ["Integrations", 7, 2], reports: ["Reports", 7, 1], "soon-hr": ["HR", 4, 0],
 };
 const proposals = { management: 1, reservations: 1, "product-contracts": 2, finance: 4, integrations: 1, reports: 1 };
 const finance = { tr: ["Finans", "Defter ve bakiyeler"], ar: ["المالية", "دفتر الأستاذ والأرصدة"], ru: ["Финансы", "Книга учёта и балансы"] };
