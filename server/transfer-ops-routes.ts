@@ -86,11 +86,20 @@ const suggestionMinutes = async (db: Cli, owner: string, airport: string, region
     `SELECT minutes_before FROM transfer_pickup_times
       WHERE owner_agency_id = $1 AND airport = $2 AND region = $3`, [owner, airport, region])).rows[0]?.minutes_before ?? null;
 
+/** A departure needs an airport-region value; without one there is no suggestion, never the flight time. */
 const suggestedPickup = (job: { direction: string; flightAt: string | Date | null }, minutes: number | null) => {
   if (!job.flightAt) return null;
   const at = new Date(job.flightAt).getTime();
-  return new Date(job.direction === "departure" && minutes !== null ? at - minutes * 60_000 : at).toISOString();
+  if (job.direction === "departure") return minutes === null ? null : new Date(at - minutes * 60_000).toISOString();
+  return new Date(at).toISOString();
 };
+
+/** Region of the chosen hotel, for a manual job that does not name the region itself (S1-265). */
+const hotelRegion = async (db: Cli, owner: string, hotelName: string) =>
+  (await db.query(
+    `SELECT upper(btrim(location)) AS region FROM hotels
+      WHERE owner_agency_id = $1 AND lower(name) = lower($2)
+      ORDER BY (status = 'active') DESC, created_at DESC LIMIT 1`, [owner, hotelName])).rows[0]?.region ?? "";
 
 const history = (db: Cli, jobId: string, from: string | null, to: string, actor: string, note = "") =>
   db.query(`INSERT INTO transfer_job_status_history(job_id, from_status, to_status, actor_id, note) VALUES ($1,$2,$3,$4,$5)`,
@@ -247,7 +256,8 @@ transferOpsRouter.post("/api/transfer-ops/jobs", ...access, h(async (req, res) =
     if (!exists) throw httpError(404, "NOT_FOUND");
   }
   const airport = text(body.airport, 40).toUpperCase();
-  const region = text(body.region, 80).toUpperCase();
+  const hotelName = text(body.hotelName, 160);
+  const region = text(body.region, 80).toUpperCase() || (hotelName ? await hotelRegion(pool, owner, hotelName) : "");
   const manualPickup = iso(body.pickupAt);
   const created = await withTransaction(async client => {
     const minutes = await suggestionMinutes(client, owner, airport, region);
@@ -264,7 +274,7 @@ transferOpsRouter.post("/api/transfer-ops/jobs", ...access, h(async (req, res) =
          pax_adult, pax_child, pax_infant, luggage, service_class, guest_name, guest_phone, note, created_by)
        VALUES ($1,'manual',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
        RETURNING id`,
-      [owner, bookingId, direction, airport, region, serviceDate, text(body.hotelName, 160),
+      [owner, bookingId, direction, airport, region, serviceDate, hotelName,
         flightNumber, flightAt, pickupAt, manualPickup ? "manual" : "suggested",
         fromPoint, toPoint, paxAdult, paxChild, paxInfant, luggage, serviceClass,
         text(body.guestName, 160), text(body.guestPhone, 40), text(body.note, 1000), req.auth!.sub])).rows[0];
@@ -288,6 +298,7 @@ transferOpsRouter.get("/api/transfer-ops/board", ...access, h(async (req, res) =
   if (text(req.query.type, 20)) { filters.push(text(req.query.type, 20)); where.push(`j.service_class = $${filters.length}`); }
   if (text(req.query.status, 20)) { filters.push(text(req.query.status, 20)); where.push(`j.status = $${filters.length}`); }
   if (bool(req.query.unassigned)) where.push("j.vehicle_id IS NULL AND j.driver_id IS NULL");
+  if (bool(req.query.pickupMissing)) where.push("j.pickup_at IS NULL");
   const rows = (await pool.query(
     `SELECT ${JOB_COLUMNS},
             v.plate, v.vehicle_type AS "vehicleType", v.capacity,

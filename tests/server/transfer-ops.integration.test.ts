@@ -72,6 +72,36 @@ const createJob = async (over: Record<string, unknown> = {}) => {
   return r.body;
 };
 
+// A sold transfer straight in SQL: the sale route needs a signed quote, the trigger is what we check.
+const seedSale = async (over: {
+  from?: string; to?: string; direction?: string; flightAt?: string | null;
+  hotel?: { name: string; region: string } | null; parentBookingId?: string | null;
+} = {}) => {
+  const contractId = randomUUID(), productId = randomUUID(), bookingId = randomUUID();
+  const from = over.from ?? "Belek Resort", to = over.to ?? "AYT";
+  const flightAt = over.flightAt === undefined ? "2026-12-01T08:00:00Z" : over.flightAt;
+  if (over.hotel)
+    await pool.query("INSERT INTO hotels(owner_agency_id, name, location) VALUES ($1,$2,$3)",
+      [w.dmcA, over.hotel.name, over.hotel.region]);
+  await pool.query(`INSERT INTO transfer_contracts(id, owner_agency_id, code, name, currency, cancellation_type)
+    VALUES ($1,$2,$3,'AYT contract','EUR','cancellable')`,
+    [contractId, w.dmcA, "TR-" + randomUUID().slice(0, 8).toUpperCase()]);
+  await pool.query(`INSERT INTO transfer_products(id, transfer_contract_id, from_point, to_point, vehicle_type, capacity,
+      price_minor, valid_from, valid_to, status)
+    VALUES ($1,$2,$3,$4,'VIP Van',6,4500,'2026-01-01','2027-12-31','active')`, [productId, contractId, from, to]);
+  await pool.query(`INSERT INTO bookings(id, booking_no, agency_id, kind, total, currency, status, room_count,
+      guest_first_name, guest_last_name)
+    VALUES ($1,'TR-' || $3,$2,'transfer',45.00,'EUR','approved',1,'Ayse','Yilmaz')`,
+    [bookingId, w.dmcA, randomUUID().slice(0, 8)]);
+  await pool.query(`INSERT INTO transfer_bookings(booking_id, transfer_product_id, transfer_contract_id, direction,
+      transfer_date, from_point, to_point, vehicle_type, service_class, pax_adult, cancellation_type,
+      flight_number, flight_at, parent_booking_id)
+    VALUES ($1,$2,$3,$4,'2026-12-01',$5,$6,'VIP Van','private',2,'cancellable',$7,$8,$9)`,
+    [bookingId, productId, contractId, over.direction ?? "departure", from, to,
+      flightAt === null ? null : "TK2408", flightAt, over.parentBookingId ?? null]);
+  return (await pool.query("SELECT * FROM transfer_ops_jobs WHERE transfer_booking_id = $1", [bookingId])).rows[0];
+};
+
 // S1-269: operations can open a job that did not come from a sale.
 test("S1-269 a manual job is created as planned, stores every field and is audited", { skip }, async () => {
   const job = await createJob();
@@ -89,6 +119,16 @@ test("S1-269 b a manual job without pick-up or drop-off point is refused and wri
   const r = await call("POST", "/api/transfer-ops/jobs", w.t.masterA, manualJob({ toPoint: "" }));
   assert.equal(r.status, 400);
   assert.equal(Number((await pool.query("SELECT count(*) AS n FROM transfer_ops_jobs")).rows[0].n), 0);
+});
+
+// S1-265: a manual job takes the region of the chosen hotel when the form does not name it.
+test("S1-269 c a manual job takes the region of the chosen hotel", { skip }, async () => {
+  await pool.query("INSERT INTO hotels(owner_agency_id, name, location) VALUES ($1,'Kemer Bay','Kemer')", [w.dmcA]);
+  await call("PUT", "/api/transfer-ops/pickup-times", w.t.masterA, { airport: "AYT", region: "KEMER", minutesBefore: 120 });
+  const r = await call("POST", "/api/transfer-ops/jobs", w.t.masterA, manualJob({ region: undefined, hotelName: "Kemer Bay" }));
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.region, "KEMER");
+  assert.equal(new Date(r.body.pickupAt).toISOString(), "2026-12-01T06:00:00.000Z");
 });
 
 // S1-262: a sold transfer becomes an operation job with its flight data.
@@ -111,6 +151,45 @@ test("S1-262 a sold transfer appears as an operation job with its flight", { ski
   assert.equal(board.body.departures[0].flightNumber, "TK2408");
   assert.equal(board.body.departures[0].items[0].source, "sale");
   assert.equal(board.body.departures[0].items[0].guestName, "Ayse Yilmaz");
+});
+
+// S1-265: a sale job takes the region of the hotel the route was priced to/from.
+test("S1-265b a sold transfer takes the pick-up hotel's region and suggests the departure pick-up", { skip }, async () => {
+  await call("PUT", "/api/transfer-ops/pickup-times", w.t.masterA, { airport: "AYT", region: "BELEK", minutesBefore: 180 });
+  const job = await seedSale({ from: "Belek Resort", to: "AYT", hotel: { name: "Belek Resort", region: "Belek" } });
+  assert.equal(job.region, "BELEK");
+  assert.equal(new Date(job.pickup_at).toISOString(), "2026-12-01T05:00:00.000Z");
+  assert.equal(job.pickup_source, "suggested");
+
+  const board = await call("GET", "/api/transfer-ops/board?date=2026-12-01&region=BELEK", w.t.masterA);
+  assert.equal(board.status, 200, JSON.stringify(board.body));
+  assert.equal(board.body.departures[0].items[0].region, "BELEK");
+  assert.equal(board.body.departures[0].items[0].pickupAt, "2026-12-01T05:00:00.000Z");
+});
+
+test("S1-265c a sold transfer with no hotel region keeps an empty pick-up and is listed as missing", { skip }, async () => {
+  await call("PUT", "/api/transfer-ops/pickup-times", w.t.masterA, { airport: "AYT", region: "BELEK", minutesBefore: 180 });
+  const unmapped = await seedSale({ from: "Unmapped Hotel", to: "AYT" });
+  assert.equal(unmapped.region, "");
+  assert.equal(unmapped.pickup_at, null);
+  await seedSale({ from: "Belek Resort", to: "AYT", hotel: { name: "Belek Resort", region: "Belek" } });
+
+  const board = await call("GET", "/api/transfer-ops/board?date=2026-12-01&pickupMissing=1", w.t.masterA);
+  assert.equal(board.status, 200, JSON.stringify(board.body));
+  assert.deepEqual(board.body.departures[0].items.map((j: any) => j.id), [unmapped.id]);
+});
+
+test("S1-265d a departure with no airport-region value never falls back to the flight time", { skip }, async () => {
+  const manual = await createJob({ region: "SIDE" });
+  assert.equal(manual.pickupAt, null);
+  const changed = await call("PATCH", `/api/transfer-ops/jobs/${manual.id}`, w.t.masterA, { flightAt: "2026-12-01T10:00:00Z" });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  assert.equal(changed.body.pickupAt, null, "manual job: no flight-time fallback");
+
+  const sale = await seedSale({ from: "Unmapped Hotel", to: "AYT" });
+  await pool.query("UPDATE transfer_bookings SET flight_at = '2026-12-01T10:00:00Z' WHERE booking_id = $1", [sale.booking_id]);
+  const after = (await pool.query("SELECT pickup_at FROM transfer_ops_jobs WHERE id = $1", [sale.id])).rows[0];
+  assert.equal(after.pickup_at, null, "sale job: no flight-time fallback");
 });
 
 // S1-263: arrivals and departures are grouped by flight; inter-hotel is separate; filters work.
