@@ -14,6 +14,7 @@ import { authenticate, roles, httpError, audit, uuidParam, type AuthedRequest } 
 import { h, rowJson } from "./admin-routes";
 import { hashPassword } from "./security";
 import { UUID_RE } from "./validation";
+import { resolveTxt } from "./domain-verification";
 
 export const onboardingRouter = Router();
 
@@ -138,6 +139,7 @@ const contractJson = (r: any) => ({
   currencies: r.currencies,
   extraTerms: r.extra_terms,
   paymentTerms: r.payment_terms,
+  ownDomainRight: r.own_domain_right === true,
   createdAt: r.created_at
 });
 
@@ -169,8 +171,15 @@ async function readContract(client: { query: (q: string, p?: any[]) => Promise<a
   const paymentTerms = b.paymentTerms === undefined || b.paymentTerms === null ? null : trimmed(b.paymentTerms, 1000);
   if (b.paymentTerms !== undefined && b.paymentTerms !== null && !paymentTerms) fields.paymentTerms = "INVALID";
 
+  // The own-domain right is an explicit boolean; anything else is refused instead of coerced.
+  if (b.ownDomainRight !== undefined && typeof b.ownDomainRight !== "boolean") fields.ownDomainRight = "INVALID";
+  const ownDomainRight = b.ownDomainRight === true;
+
   if (Object.keys(fields).length) throw httpError(400, "INVALID_INPUT", { fields });
-  return { startsOn: startsOn!, endsOn: endsOn!, services: services!, currencies: currencies!, extraTerms, paymentTerms };
+  return {
+    startsOn: startsOn!, endsOn: endsOn!, services: services!, currencies: currencies!,
+    extraTerms, paymentTerms, ownDomainRight
+  };
 }
 
 onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
@@ -188,10 +197,10 @@ onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("s
 
     const id = randomUUID();
     await client.query(
-      `INSERT INTO dmc_contracts(id, agency_id, version, starts_on, ends_on, services, currencies, extra_terms, payment_terms, created_by)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      `INSERT INTO dmc_contracts(id, agency_id, version, starts_on, ends_on, services, currencies, extra_terms, payment_terms, own_domain_right, created_by)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       [id, agencyId, version, contract.startsOn, contract.endsOn, contract.services, contract.currencies,
-       contract.extraTerms, contract.paymentTerms, req.auth!.sub]);
+       contract.extraTerms, contract.paymentTerms, contract.ownDomainRight, req.auth!.sub]);
     const row = (await client.query("SELECT * FROM dmc_contracts WHERE id=$1", [id])).rows[0];
     const after = contractJson(row);
     await syncSignatureGates(client, agencyId); // new version starts unsigned: gates follow the latest version (S1-042c)
@@ -286,7 +295,8 @@ async function contractOfVersion(client: { query: (q: string, p?: any[]) => Prom
 
 /**
  * Mirrors which gates the CURRENT contract version has satisfied. A new version starts with neither
- * signature, so a v1 acceptance never carries over to v2 (S1-042c).
+ * signature, so a v1 acceptance never carries over to v2 (S1-042c). An unsigned version also closes
+ * the panel: panel_open requires both signatures (dmc_onboarding_panel_open_gate).
  */
 async function syncSignatureGates(client: { query: (q: string, p?: any[]) => Promise<any> }, agencyId: string) {
   await client.query(
@@ -298,8 +308,48 @@ async function syncSignatureGates(client: { query: (q: string, p?: any[]) => Pro
        contract_signed_dmc = EXISTS (
          SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
           WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
-            AND s.side = 'dmc')
+            AND s.side = 'dmc'),
+       panel_open = CASE WHEN EXISTS (
+         SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
+          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
+            AND s.side = 'bed4book') AND EXISTS (
+         SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
+          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
+            AND s.side = 'dmc') THEN panel_open ELSE false END
      WHERE agency_id = $1`, [agencyId]);
+}
+
+/** True when the latest contract version gives the own-domain right. The right travels with versions. */
+async function ownDomainRightOfLatest(client: { query: (q: string, p?: any[]) => Promise<any> }, agencyId: string) {
+  const r = await client.query(
+    "SELECT own_domain_right FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC LIMIT 1", [agencyId]);
+  return r.rows[0]?.own_domain_right === true;
+}
+
+const HOST_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+const HOSTNAME_RE = new RegExp(`^(?=.{4,253}$)(?:${HOST_LABEL}\\.)+[a-z]{2,63}$`);
+
+/** Lower-cases a request hostname and rejects anything that is not a public DNS name. */
+function normaliseOwnDomain(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const host = value.trim().toLowerCase();
+  if (!HOSTNAME_RE.test(host)) return null;
+  if (host === "bed4book.com" || host.endsWith(".bed4book.com")) return null;
+  return host;
+}
+
+/**
+ * The one function that decides which address a DMC is reached on. Suspended DMCs get none at all;
+ * the own domain needs the contract right, the operator switch and a TXT proof, all three.
+ */
+export function chooseAddress(
+  active: boolean,
+  subdomain: string,
+  ownDomain: { right: boolean; enabled: boolean; verified: boolean; domain: string | null },
+): string | null {
+  if (!active) return null;
+  if (ownDomain.right && ownDomain.enabled && ownDomain.verified && ownDomain.domain) return ownDomain.domain;
+  return subdomain + ".bed4book.com";
 }
 
 // The BED4BOOK side of the chain is the platform operator, or the parent DMC signing for its own
@@ -413,12 +463,123 @@ onboardingRouter.get("/api/operator/dmcs/:id", authenticate, roles("system_admin
   const id = uuidParam(req);
   await requireVisibleDmc(req, id, true);
   const r = await pool.query(
-    `SELECT a.id, a.name, a.package_id, o.admin_email, o.subdomain,
-            o.contract_signed_bed4book, o.contract_signed_dmc, o.documents_approved, o.admin_approved, o.panel_open
+    `SELECT a.id, a.name, a.package_id, a.active, o.admin_email, o.subdomain,
+            o.own_domain, o.own_domain_enabled, o.own_domain_verified_at,
+            o.contract_signed_bed4book, o.contract_signed_dmc, o.documents_approved, o.admin_approved, o.panel_open,
+            COALESCE((SELECT c.own_domain_right FROM dmc_contracts c
+                       WHERE c.agency_id = a.id ORDER BY c.version DESC LIMIT 1), false) AS own_domain_right
        FROM agencies a JOIN dmc_onboarding o ON o.agency_id = a.id WHERE a.id=$1`, [id]);
   if (!r.rows[0]) throw httpError(404, "NOT_FOUND");
   const row = r.rows[0];
-  res.json({ ...row, address: row.subdomain + ".bed4book.com" });
+  const ownDomain = {
+    right: row.own_domain_right === true,
+    enabled: row.own_domain_enabled === true,
+    domain: row.own_domain ?? null,
+    verified: row.own_domain_verified_at != null
+  };
+  res.json({ ...row, address: chooseAddress(row.active === true, row.subdomain, ownDomain), ownDomain });
+}));
+
+// ---------------------------------------------------------------------------
+// S1-048: the DMC own-domain right.
+//
+// The operator (system_admin) owns the per-DMC switch; the DMC writes the hostname and proves control
+// of it with a TXT record at _bed4book.<domain>. The address handed out is decided in one place
+// (chooseAddress above): the right from the current contract version, the switch and the proof must
+// all be true, otherwise the standard <slug>.bed4book.com address stays.
+// ---------------------------------------------------------------------------
+
+const OWN_DOMAIN_RECORD_PREFIX = "_bed4book.";
+const OWN_DOMAIN_TOKEN_PREFIX = "bed4book-domain-verification=";
+
+/** The caller's own DMC onboarding row, or 404 for anyone who is not a DMC (a sub-agency included). */
+async function requireOwnDmc(agencyId: string | null) {
+  if (!agencyId) throw httpError(404, "NOT_FOUND");
+  const r = await pool.query(
+    `SELECT o.* FROM dmc_onboarding o JOIN agencies a ON a.id = o.agency_id
+      WHERE o.agency_id = $1 AND a.type = 'master'`, [agencyId]);
+  if (!r.rows[0]) throw httpError(404, "NOT_FOUND");
+  return r.rows[0];
+}
+
+onboardingRouter.post("/api/operator/dmcs/:id/own-domain/enable", authenticate, roles("system_admin"), h(async (req, res) => {
+  const id = uuidParam(req);
+  const row = await withTransaction(async client => {
+    const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [id]);
+    if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+    if (!(await ownDomainRightOfLatest(client, id))) throw httpError(409, "OWN_DOMAIN_NOT_IN_CONTRACT");
+    const updated = (await client.query(
+      "UPDATE dmc_onboarding SET own_domain_enabled=true WHERE agency_id=$1 RETURNING *", [id])).rows[0];
+    await audit(client, req.auth!.sub, id, "dmc.own_domain.enabled", "agency", id,
+      { targetAgencyId: id, after: { enabled: true } });
+    return updated;
+  });
+  res.json({ enabled: true, domain: row.own_domain ?? null, verified: row.own_domain_verified_at != null });
+}));
+
+onboardingRouter.post("/api/operator/dmcs/:id/own-domain/disable", authenticate, roles("system_admin"), h(async (req, res) => {
+  const id = uuidParam(req);
+  await withTransaction(async client => {
+    const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [id]);
+    if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+    await client.query("UPDATE dmc_onboarding SET own_domain_enabled=false WHERE agency_id=$1", [id]);
+    await audit(client, req.auth!.sub, id, "dmc.own_domain.disabled", "agency", id,
+      { targetAgencyId: id, after: { enabled: false } });
+  });
+  res.json({ enabled: false });
+}));
+
+onboardingRouter.put("/api/dmc/own-domain", authenticate, roles("master_agency", "sub_agency"), h(async (req, res) => {
+  const dmc = await requireOwnDmc(req.auth!.agencyId);
+  const domain = normaliseOwnDomain(req.body?.domain);
+  if (!domain) throw httpError(400, "INVALID_DOMAIN");
+
+  const token = "b4b-" + randomUUID().replace(/-/g, "");
+  await withTransaction(async client => {
+    try {
+      await client.query(
+        `UPDATE dmc_onboarding SET own_domain=$2, own_domain_token=$3, own_domain_verified_at=NULL
+          WHERE agency_id=$1`, [dmc.agency_id, domain, token]);
+    } catch (e: any) {
+      if (e?.code === "23505") throw httpError(409, "DOMAIN_TAKEN");
+      throw e;
+    }
+    await audit(client, req.auth!.sub, dmc.agency_id, "dmc.own_domain.set", "agency", dmc.agency_id,
+      { targetAgencyId: dmc.agency_id, after: { domain } });
+  });
+
+  res.json({
+    domain,
+    verified: false,
+    token,
+    record: { name: OWN_DOMAIN_RECORD_PREFIX + domain, value: OWN_DOMAIN_TOKEN_PREFIX + token }
+  });
+}));
+
+onboardingRouter.post("/api/dmc/own-domain/verify", authenticate, roles("master_agency", "sub_agency"), h(async (req, res) => {
+  const dmc = await requireOwnDmc(req.auth!.agencyId);
+  if (!dmc.own_domain || !dmc.own_domain_token) throw httpError(409, "OWN_DOMAIN_NOT_SET");
+
+  const hostname = OWN_DOMAIN_RECORD_PREFIX + dmc.own_domain;
+  const expected = OWN_DOMAIN_TOKEN_PREFIX + dmc.own_domain_token;
+  let records: string[][] = [];
+  try {
+    records = await resolveTxt(hostname);
+  } catch {
+    records = [];
+  }
+  if (!records.some(chunks => chunks.join("") === expected)) throw httpError(409, "OWN_DOMAIN_NOT_VERIFIED");
+
+  const verifiedAt = await withTransaction(async client => {
+    const updated = (await client.query(
+      "UPDATE dmc_onboarding SET own_domain_verified_at=now() WHERE agency_id=$1 RETURNING own_domain_verified_at",
+      [dmc.agency_id])).rows[0];
+    await audit(client, req.auth!.sub, dmc.agency_id, "dmc.own_domain.verified", "agency", dmc.agency_id,
+      { targetAgencyId: dmc.agency_id, after: { domain: dmc.own_domain, verified: true } });
+    return updated.own_domain_verified_at;
+  });
+
+  res.json({ verified: true, domain: dmc.own_domain, verifiedAt });
 }));
 
 // ---------------------------------------------------------------------------
