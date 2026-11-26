@@ -13,7 +13,7 @@ Kod kanıtı (base'de yok, PR'larda):
 - Sözleşme: PR #369 (`server/migrations/098_transfer_contracts.sql`) + PR #696 (`S1-200..203` rota testleri).
 - Satış: PR **#933** (`feature/trf-sale-1`) — `server/transfer-sale-routes.ts`, `server/transfer-sale.ts`,
   `server/transfer-contract-routes.ts`, `server/transfer-scope.ts`, migration `146_transfer_sale.sql`.
-- Operasyon: PR **#943** (`feature/trf-ops-1`) — `server/transfer-ops-routes.ts`, migration `152_transfer_ops.sql`.
+- Operasyon: PR **#943** (`feature/trf-ops-1`) — `server/transfer-ops-routes.ts`, migrations `153_transfer_ops.sql` + `157_transfer_ops_pickup_region.sql`.
   **#943, #933'ün üzerine kurulu** (aynı commit'leri taşır): önce #933, sonra #943 birleşir.
 
 Ekranlar: #905 (UI-TRF-1 satış) ve #906 (UI-TRF-2 operasyon) — ikisi de yazılmadı.
@@ -309,7 +309,7 @@ Pilot raporunda her satır "kaydedildi / yapılmadı / sonra" olarak işaretleni
 | rezervasyon, kredi, bağlı satış, idempotency | `transfer-sale-routes.ts:91-198` | `trf-sale-1` S1-261a-e |
 | uçuş sonradan ekleme/değiştirme + denetim | `transfer-sale-routes.ts:201-227` | `trf-sale-1` S1-262a-c |
 | eksik uçuş listesi | `transfer-sale-routes.ts:235-270` | `trf-sale-1` S1-262c |
-| satıştan otomatik iş kaydı | `server/migrations/152_transfer_ops.sql:103-128` | `transfer-ops` S1-262 |
+| satıştan otomatik iş kaydı | `server/migrations/153_transfer_ops.sql:103-128` | `transfer-ops` S1-262 |
 | günlük pano gruplama + süzgeçler | `server/transfer-ops-routes.ts:248-285` | `transfer-ops` S1-263 |
 | atama, kapasite 409, çakışma uyarısı | `transfer-ops-routes.ts:335-383` | `transfer-ops` S1-264 |
 | alınış önerisi, elle değer, "review" | `transfer-ops-routes.ts:286-334` | `transfer-ops` S1-265 |
