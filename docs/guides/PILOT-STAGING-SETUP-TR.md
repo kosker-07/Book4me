@@ -5,6 +5,7 @@ altsına yayın yapılsın ve alt acente aramasında teklif dönsün. Kaynak: #8
 (`docs/analysis/STAGING-CHECK-V1-LOGIN.md`, PR #822) bulguları **F5** (alt acente araması 0 teklif) ve
 **F6** (pilot DMC yalnız Dashboard / My Sub-agencies / Management görüyor). Teşhis tablosu ve H1-H8
 hipotezleri: `docs/analysis/PILOT-ZERO-OFFERS.md` §5; teklif yolunun kısa listesi aynı dosyada §6.
+Satır referansları base `a39becf4` (2026-11-26) içindir: #1000 `onboarding-routes.ts:207` altına 40 satır ekledi, `:534` -> `:574`.
 
 Kurallar:
 
@@ -53,7 +54,7 @@ ON CONFLICT DO NOTHING;
 
 Panel kapalıysa önce onboarding: `dmc_onboarding` satırında iki imza + `documents_approved >= 4` +
 `admin_approved` + `panel_open` (`server/http.ts:104-142` gate'i). Onay:
-`POST /api/operator/dmcs/:id/approve` (`server/onboarding-routes.ts:534`).
+`POST /api/operator/dmcs/:id/approve` (`server/onboarding-routes.ts:574`).
 **Kanıt:** DMC girişi 403 `DMC_PANEL_CLOSED` döndürmüyor.
 
 ---
@@ -182,7 +183,7 @@ operatör menüsünü görüyor.
 | Adım | Davranış | Kod | Test |
 | --- | --- | --- | --- |
 | 1 | Modül matrisi fail-closed | `server/permissions.ts:63`, `:68-78` | `f1-permissions.test.ts`, `f2-package-matrix.integration.test.ts` |
-| 1 | Panel kapalı gate'i + onboarding | `server/http.ts:104-142`, `onboarding-routes.ts:534` | `dmc-gates.integration.test.ts`, `dmc-onboarding.integration.test.ts` |
+| 1 | Panel kapalı gate'i + onboarding | `server/http.ts:104-142`, `onboarding-routes.ts:574` | `dmc-gates.integration.test.ts`, `dmc-onboarding.integration.test.ts` |
 | 2 | 96 saat kur penceresi, CLI | `server/fx.ts:9-14`, `cli/import-ecb-rates.ts:2-6` | `fx-cache.test.ts` |
 | 3 | Sözleşme içe aktarma | `contract-import-routes.ts:40,63,71` | `contract-import.integration.test.ts` |
 | 3 | Şart zorunluluğu | `admin-routes.ts:538-543`, `dmc-routes.ts:118` | `rate-plan-terms.test.ts`, `publication-selector.test.ts` |

@@ -1,6 +1,7 @@
 # PILOT-ZERO-OFFERS — why a pilot sub-agency search returns 0 offers, and why the pilot DMC sees no modules
 
 **Status:** analysis, docs only. **Base:** `d7d9b233` (`claude/clever-thompson-awnwcc`).
+**Re-anchor:** `onboarding-routes.ts` refs are quoted at base `a39becf4` (2026-11-26); #1000 inserted 40 lines at `:207`, so `:534-556` is `:574-596` today.
 **Source:** Claude-PC staging login check #811 / PR #822, results F5 and F6 FAIL.
 **Scope:** V1 — hotel search and DMC onboarding. No file outside `docs/analysis/` is touched.
 **Companion docs:** `PILOT_DATA_V1.md` (§5, seed prerequisites), `PILOT_ACCEPT.md` (scenarios S01–S08, S10),
@@ -227,7 +228,7 @@ full package alone would not light up an `agent`-gated item either.
 `dmc_onboarding` row with every gate false and **no** `package_id` / `contract_services` assignment.
 `panel_open` can only become true through the approval endpoint, which requires two signatures and four
 approved documents (`server/migrations/076_dmc_onboarding.sql:21`, `:28-31`,
-`server/onboarding-routes.ts:534-556`).
+`server/onboarding-routes.ts:574-596`).
 
 On the package side the admin API can **read** packages and **set** their module matrix but cannot create a
 package: `GET /api/admin/packages` (`server/admin-routes.ts:664`), `PUT /api/admin/packages/:id/modules`

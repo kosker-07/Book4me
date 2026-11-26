@@ -3,6 +3,7 @@
 Kapsam: **S1.5** (`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` satır **92**, test ID satır **103**:
 `S1-040..S1-048`) + **S1.26 / S1-257** (operatörün açtığı alt acente). V1 kapsamı: DMC ve alt acente
 onboarding'i. Bu doküman **yalnızca senaryo ve kanıt**tır; spec, sunucu veya web kodu değişmez.
+Satır referansları base `a39becf4` (2026-11-26) içindir: #1000 `server/onboarding-routes.ts:207` altına 40 satır ekledi, 207 sonrası tüm `:NNN` referansları +40 kaydı (ör. `:433` -> `:473`, `:562` -> `:602`).
 
 Format `docs/pilot/PILOT_TRF_SCENARIOS.md` (PR #945), `docs/pilot/PILOT_OWN_SCENARIOS.md` (PR #955) ve
 `docs/pilot/PILOT_FIN_SCENARIOS.md` (PR #958) ile aynıdır.
@@ -82,7 +83,7 @@ elle koşulur.
 - İlk kayıt `version=1`, `dmc.contract.saved` audit satırı; panel hâlâ KAPALI.
 - Geçersiz gövde `400 INVALID_INPUT` + `fields` döner, hiçbir satır yazılmaz.
 - İkinci kayıt `version=2`; v1 okunabilir kalır, böylece imza bir sürüme bağlanabilir.
-- Yeni sürüm imzasız başlar: `syncSignatureGates` kapıları son sürüme taşır (`:197`, `:291-300`).
+- Yeni sürüm imzasız başlar: `syncSignatureGates` kapıları son sürüme taşır (`:197`, `:331-340`).
 **Bugün:** PASS-READY.
 
 ## S63 — İki imza (S1-042)
@@ -95,9 +96,9 @@ elle koşulur.
 4. İki taraf da aynı sürümü ikinci kez imzalamayı dener.
 
 **Beklenen:**
-- Adım 1: `409 BED4BOOK_SIGNATURE_REQUIRED` (`:359`).
+- Adım 1: `409 BED4BOOK_SIGNATURE_REQUIRED` (`:399`).
 - Adım 2: `dmc_signatures` satırı `side='bed4book'`; panel KAPALI.
-- Adım 3: `language` ∈ {en,tr,ar,ru} zorunlu (`:349-352`), yoksa `400 INVALID_INPUT`; kabul kutusu
+- Adım 3: `language` ∈ {en,tr,ar,ru} zorunlu (`:389-391`), yoksa `400 INVALID_INPUT`; kabul kutusu
   işaretlenmeden imza yok. Başarılı kayıt `side='dmc'`, `accepted=true`.
 - Adım 4: `409 ALREADY_SIGNED`.
 - Kapalı panelde yalnız iki uç erişilebilir: `POST /api/dmc/contracts/:version/sign` ve
@@ -109,16 +110,16 @@ elle koşulur.
 **Başlangıç:** iki imzası tamam DMC.
 **Adımlar:**
 1. DMCA sırayla `signed_contract`, `company_info`, `tax_certificate`, `bank_info` yükler
-   (`POST /api/operator/dmcs/:id/documents`, `:460`).
+   (`POST /api/operator/dmcs/:id/documents`, `:500`).
 2. Bilinmeyen tip (`"other"`) gönderilir.
 3. OP bir belgeyi gerekçe vermeden reddeder; sonra gerekçeyle reddeder.
 4. Reddedilen belge yeniden yüklenir; OP diğer üçünü onaylar.
 
 **Beklenen:**
-- Dört belge `pending`; bilinmeyen tip `400 INVALID_INPUT {fields:{type:"INVALID"}}` (`:465-467`).
-- Gerekçesiz ret `400 INVALID_INPUT {fields:{reason:"REQUIRED"}}` (`:495-496`); gerekçeli ret yalnız o
+- Dört belge `pending`; bilinmeyen tip `400 INVALID_INPUT {fields:{type:"INVALID"}}` (`:505-507`).
+- Gerekçesiz ret `400 INVALID_INPUT {fields:{reason:"REQUIRED"}}` (`:535-536`); gerekçeli ret yalnız o
   belgeyi `rejected` yapar, `dmc.document.rejected` audit'i yazar.
-- Yeniden yükleme aynı slota döner: `pending`, `reason=NULL` (`:477-480`).
+- Yeniden yükleme aynı slota döner: `pending`, `reason=NULL` (`:517-520`).
 - ret sonrası panel KAPALI kalır; `documents_approved` 4 olana kadar admin onayı 409 alır.
 **Bugün:** PASS-READY.
 
@@ -131,7 +132,7 @@ elle koşulur.
 3. PEER aynı uç ile onay denemesi yapar.
 
 **Beklenen:**
-- Adım 1: `409 ONBOARDING_GATES_INCOMPLETE` (`:562`); hiçbir alan değişmez.
+- Adım 1: `409 ONBOARDING_GATES_INCOMPLETE` (`:602`); hiçbir alan değişmez.
 - Adım 2: `admin_approved=true`, `panel_open=true` tek UPDATE'te; `dmc_onboarding.admin_approved` audit'i.
 - DB kısıtı kapıyı korur: `CHECK (NOT panel_open OR (contract_signed_bed4book AND contract_signed_dmc AND
   documents_approved = 4 AND admin_approved))` (`076_dmc_onboarding.sql:27-30`).
@@ -192,7 +193,7 @@ düzeltilmesi mi. Pilot için FAIL yazılmaz; PARTIAL olarak raporlanır.
   `DMC_PANEL_CLOSED`.
 - İmza sırası: önce ebeveyn (BED4BOOK tarafı = ebeveyn DMC), sonra çocuk; ters sıra `409
   BED4BOOK_SIGNATURE_REQUIRED`, ikinci imza `409 ALREADY_SIGNED`.
-- Belge kararını yalnız ebeveyn DMC verir (`:488`); dört onay + ebeveyn admin onayı paneli açar (`:524`).
+- Belge kararını yalnız ebeveyn DMC verir (`:528`); dört onay + ebeveyn admin onayı paneli açar (`:595`).
 - PEER her çocuk onboarding ucunda `404 NOT_FOUND`.
 - Ebeveyn askısı çocuk oturumunu düşürür; resume çocuk panelini açmaz.
 **Bugün:** PASS-READY (`tests/server/subagency-onboarding.integration.test.ts`).
@@ -214,7 +215,7 @@ olmayabilir; **staging'de ölçülmesi gereken** bir maddedir. Sızıntı görü
 ## S70 — Panel adresi / kendi alan adı (S1-048) — BLOCKED-NOT-BUILT
 
 **Adımlar:**
-1. DMC oluşturulurken `subdomain` verilir; `GET /api/operator/dmcs/:id` ile `address` okunur (`:412`).
+1. DMC oluşturulurken `subdomain` verilir; `GET /api/operator/dmcs/:id` ile `address` okunur (`:452`).
 2. Sözleşmeye kendi alan adı hakkı yazılır ve operatör anahtarı aranır.
 3. Doğrulanmamış alan adı ile giriş denenir.
 
@@ -255,13 +256,13 @@ listesi/onay kuyruğu ekranı yok. Pilot UI turu #908 merge edilmeden koşulamaz
 | --- | --- | --- |
 | DMC oluşturma, kapalı başlangıç | `server/onboarding-routes.ts:60-75` | `dmc-onboarding.integration.test.ts:45/79/101` |
 | Sözleşme v1/v2, audit | `server/onboarding-routes.ts:176-205` | `dmc-contract.integration.test.ts:63/92/115/131` |
-| Ebeveyn imzası zorunlu | `:291-300`, `:359` | `dmc-signatures.integration.test.ts:80` |
-| DMC kabulü + dil | `:340-380` | `dmc-signatures.integration.test.ts:112` |
-| ALREADY_SIGNED / dar muafiyet | `:352`, `server/http.ts:106-109` | `dmc-signatures.integration.test.ts:161/193` |
-| Dört belge tipi | `server/onboarding-routes.ts:433` | `dmc-documents.integration.test.ts:64` |
-| Gerekçeli ret | `:494-505` | `dmc-documents.integration.test.ts:90` |
-| Yeniden yükleme tek slot | `:475-482` | `dmc-documents.integration.test.ts:125` |
-| Son admin kapısı | `:534-566` | `dmc-admin-gate.integration.test.ts:75/98/116` |
+| Ebeveyn imzası zorunlu | `:331-340`, `:399` | `dmc-signatures.integration.test.ts:80` |
+| DMC kabulü + dil | `:380-420` | `dmc-signatures.integration.test.ts:112` |
+| ALREADY_SIGNED / dar muafiyet | `:400`, `server/http.ts:106-109` | `dmc-signatures.integration.test.ts:161/193` |
+| Dört belge tipi | `server/onboarding-routes.ts:473` | `dmc-documents.integration.test.ts:64` |
+| Gerekçeli ret | `:530-545` | `dmc-documents.integration.test.ts:90` |
+| Yeniden yükleme tek slot | `:515-522` | `dmc-documents.integration.test.ts:125` |
+| Son admin kapısı | `:574-606` | `dmc-admin-gate.integration.test.ts:75/98/116` |
 | Panel açma DB kısıtı | `server/migrations/076_dmc_onboarding.sql:27-30` | `dmc-onboarding.integration.test.ts:79` |
 | Askı / resume | `server/admin-routes.ts:819/842` | `dmc-admin-gate.integration.test.ts:135/163/172/222/251` |
 | Süre kapısı | `server/http.ts:126-130` | `dmc-gates.integration.test.ts:136/146/155/167` |
