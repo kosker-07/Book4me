@@ -4,8 +4,8 @@ Scope: the nine Package 1 areas named in #1008 — shell, Commercial + CRM, sear
 dashboard, AI Center, DMC onboarding, plus the audit and language rungs that sit on top of them.
 This is a readiness check, not the owner yes/no list (#828).
 
-Data: REST only, snapshot base `a39becf4` (2026-11-26T14:15Z), **re-read at 17:52Z** (§2 rows and
-§3/§4 carry the 17:52Z check-run state; a `re-running` / `queued` / `none run` cell means no
+Data: REST only, snapshot base `a39becf4` (2026-11-26T14:15Z), **re-read at 17:40Z** (§2 rows and
+§3/§4 carry the 17:40Z check-run state; a `re-running` / `queued` / `none run` cell means no
 conclusion on the head yet, not a failure). Per PR: live head, `mergeable`,
 `changed_files`, the `web` / `server` check-runs **on that head**, and whether the body carries
 screenshots, a "Skills used" section and a spec table. Nothing here is taken from a PR description;
@@ -65,14 +65,14 @@ So "ready" here means "ready to merge into the trunk", and only three items are 
 
 1. **#714** (search results) — web green, no conflict, four children waiting.
 2. **#812** (search + filters) — web and server both green; it is the cheapest first merge.
-3. **#871** (Commercial + CRM) — web and server both green at 17:52Z (the server job was red at
+3. **#871** (Commercial + CRM) — web and server both green at 17:40Z (the server job was red at
    14:15Z), clean, but it sits on #756 and cannot land before it.
 
 Everything below #756 waits on the shell.
 
 ## 4. The gate moved: one PR is red, one is mid-run, the rest are green
 
-At 14:15Z three heads carried a red `server` job. At 17:52Z the picture changed:
+At 14:15Z three heads carried a red `server` job. At 17:40Z the picture changed:
 
 - **#778 is red on both jobs** (`939793f5`). That is worse than at 14:15Z and it is the only PR in
   the set with a red `server` conclusion. It also has a REJECTED verdict, so the fix is a code change
@@ -129,7 +129,7 @@ reviewable.
 ## 8. Sources
 
 - PR facts: `repos/kosker-07/Book4me/pulls/<n>`, `.../files`, `.../commits/<sha>/check-runs`, at
-  14:15-14:20Z on 2026-11-26, **re-read at 17:52Z** for the heads and check-run conclusions in §2-§4.
+  14:15-14:20Z on 2026-11-26, **re-read at 17:40Z** for the heads and check-run conclusions in §2-§4.
 - Stack: each PR's `base.ref` field, not the brief. `#946` is `ui/claude-pc-lang-1` based on
   `ui/claude-pc-audit-1`; `#959` is based on `ui/claude-pc-lang-1`.
 - Issue→PR map for the task numbers in #1008: #716→#756, #730→#812, #721→#778, #732→#894,
