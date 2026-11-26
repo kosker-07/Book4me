@@ -888,3 +888,6 @@ body.app-stage{--glass-blur:20px}
 .filter-panel .filter-group legend{float:none;width:auto}
 .filter-panel .filter-range input{text-align:start}
 .filter-panel .filter-option[hidden]{display:none}
+
+/* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
+.sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
