@@ -163,6 +163,10 @@ transferContractRouter.post("/api/transfers/import/:id/confirm", ...managers, h(
   const imp = (await pool.query(`SELECT * FROM contract_imports WHERE id = $1 AND kind = 'transfer' AND ${s.sql}`, [id, ...s.params])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
+  // S1-045b: a scope narrowing is effective at once, so re-check it before the confirm writes drafts.
+  await requireTransferScope(imp.owner_agency_id);
+  const preview = imp.preview;
+  if (!preview || typeof preview !== "object" || Array.isArray(preview)) throw httpError(409, "IMPORT_INVALID");
   const errors: Record<string, string> = {};
   if (!TRANSFER_CANCELLATION_TYPES.includes(b.cancellationType)) errors.cancellationType = "NO_SHOW_OR_CANCELLABLE_OR_PARTIALLY_CANCELLABLE";
   if (b.cancellationPolicy !== undefined && b.cancellationPolicy !== null
@@ -171,7 +175,7 @@ transferContractRouter.post("/api/transfers/import/:id/confirm", ...managers, h(
   if (b.code !== undefined && !/^[A-Z0-9_-]{1,40}$/.test(String(b.code))) errors.code = "A_Z_0_9_DASH_UNDERSCORE";
   if (Object.keys(errors).length) throw httpError(400, "INVALID_TRANSFER_CONTRACT", { fields: errors });
 
-  const plans: TransferPlan[] = imp.preview.contracts ?? [];
+  const plans: TransferPlan[] = Array.isArray(preview.contracts) ? preview.contracts : [];
   const dmcContractId = await scopeContractId(imp.owner_agency_id);
   const base = b.code ?? ("XLS-T-" + String(imp.file_sha256).slice(0, 12).toUpperCase());
   const name = (b.name ?? imp.file_name ?? "Transfer Excel import").trim().slice(0, 200) || "Transfer Excel import";

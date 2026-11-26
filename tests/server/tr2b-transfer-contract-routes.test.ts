@@ -277,3 +277,30 @@ test("S1-203 d another DMC's contract and import answer exactly like a missing o
   assert.equal(foreignConfirm.status, 404, "the foreign import is not readable, not just not confirmable");
   assert.equal(await transfers(), 1, "the foreign confirm wrote nothing");
 });
+
+// S1-045b: narrowing the scope after preview is effective at once, so the confirm must re-check it and
+// write nothing. A staged preview that is not an object can never be planned, so it answers 409.
+test("S1-203 e a scope dropped after preview refuses the confirm with 403 and writes no contract", { skip }, async () => {
+  const pre = await call("POST", "/api/transfers/import/preview", w.t.masterA, BOOK());
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  await pool.query("UPDATE agencies SET contract_services = ARRAY['hotel'] WHERE id = $1", [w.dmcA]);
+  const r = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterA, { cancellationType: "cancellable" });
+  assert.deepEqual([r.status, r.body.error], [403, "TRANSFER_SCOPE_MISSING"]);
+  assert.equal(await transfers(), 0, "the refused confirm writes no contract");
+  assert.equal(await products(), 0, "the refused confirm writes no product");
+  assert.equal((await pool.query("SELECT status FROM contract_imports")).rows[0].status, "preview", "the preview stays open");
+});
+
+test("S1-201 e a preview that is null or not an object answers 409 IMPORT_INVALID", { skip }, async () => {
+  const uid = (await pool.query("SELECT id FROM users WHERE agency_id = $1 AND role = 'master_agency'", [w.dmcA])).rows[0].id;
+  for (const [preview, sha] of [["null", "a"], ['"nope"', "b"], ["[]", "c"]] as const) {
+    const id = randomUUID();
+    await pool.query(
+      "INSERT INTO contract_imports(id,owner_agency_id,uploaded_by,file_sha256,preview,kind) VALUES ($1,$2,$3,$4,$5::jsonb,'transfer')",
+      [id, w.dmcA, uid, sha.repeat(64).slice(0, 64), preview]);
+    const r = await call("POST", `/api/transfers/import/${id}/confirm`, w.t.masterA, { cancellationType: "cancellable" });
+    assert.deepEqual([r.status, r.body.error], [409, "IMPORT_INVALID"], preview);
+  }
+  assert.equal(await transfers(), 0);
+});
+
