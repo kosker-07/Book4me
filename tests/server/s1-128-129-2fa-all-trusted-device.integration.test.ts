@@ -20,8 +20,8 @@ const agencies:string[]=[];
 const sha=(v:string)=>createHash("sha256").update(v).digest("hex");
 
 const json=async(r:Response)=>{const t=await r.text();try{return JSON.parse(t)}catch{return {raw:t.slice(0,300)}}};
-const post=async(path:string,body:unknown,token?:string,cookie?:string)=>{
-  const r=await fetch(base+path,{method:"POST",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{}),...(cookie?{cookie}:{})},body:JSON.stringify(body)});
+const post=async(path:string,body:unknown,token?:string,cookie?:string,extra?:Record<string,string>)=>{
+  const r=await fetch(base+path,{method:"POST",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{}),...(cookie?{cookie}:{}),...extra},body:JSON.stringify(body)});
   return {status:r.status,body:await json(r),headers:r.headers};
 };
 const put=async(path:string,body:unknown,token?:string)=>{
@@ -124,14 +124,16 @@ test("S1-129a verify issues an HttpOnly 72 h device cookie and stores only its h
   const raw=setCookie(response.headers,DEVICE_COOKIE)!;
   assert.match(raw,/HttpOnly/i);
   assert.match(raw,/SameSite=Strict/i);
-  // Secure is set only over TLS, the same rule the session cookie follows.
+  assert.doesNotMatch(raw,/; Secure/,"plain http must not mark the device cookie Secure");
+  // Over TLS the same route must mark the cookie Secure; the header is the only trusted signal here.
   const httpsUser=await makeUser("master_agency",dmc);
-  const {issueTrustedDevice}=await import("../../server/trusted-device");
-  let secureHeader="";
-  await issueTrustedDevice(pool,{id:httpsUser.id,token_version:0},
-    {secure:false,headers:{"x-forwarded-proto":"https"}} as any,
-    {append:(_k:string,v:string)=>{secureHeader=v}} as any);
-  assert.match(secureHeader,/; Secure/);
+  const httpsChallenge=(await challengeFor(httpsUser)).challenge;
+  const httpsEnrol=await post("/api/auth/2fa/enrol",{challenge:httpsChallenge});
+  const {totp:totpCode}=await import("../../server/totp-routes");
+  const httpsVerify=await post("/api/auth/2fa/verify",{challenge:httpsChallenge,code:totpCode(httpsEnrol.body.secret)},
+    undefined,undefined,{"x-forwarded-proto":"https"});
+  assert.equal(httpsVerify.status,200);
+  assert.match(setCookie(httpsVerify.headers,DEVICE_COOKIE)!,/; Secure/);
   const maxAge=Number(/Max-Age=(\d+)/i.exec(raw)?.[1]);
   assert.equal(maxAge,DEVICE_TTL_SECONDS,"72 h trusted device");
   const stored=await pool.query("SELECT device_hash,expires_at FROM trusted_devices WHERE user_id=$1",[u.id]);
