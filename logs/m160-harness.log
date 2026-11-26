@@ -1,0 +1,10 @@
+nohup: ignoring input
+AFFECTED: 1/1 [M160]
+SELECT M160: full-sweep
+baseline: tests=716 pass=716 fail=0
+| Mutation | Geçici hata | Beklenen kırmızı | Gerçek kırmızı | Sonuç |
+|---|---|---|---|---|
+| M160 | A disabled API customer still authenticates: the customer-active check is dropped from the key lookup | S4-006e | S4-006e, S4-006e a disabled customer account answers 401 even when its key row is still active | YAKALANDI |
+
+all mutated files restored: git diff --quiet HEAD -- server/booking-transition.ts server/pricing.ts server/app.ts server/http.ts server/validation.ts server/admin-routes.ts server/eligibility.ts server/ai/center-routes.ts server/ai/tools/platform.ts server/quotes.ts server/ai/jobs.ts server/ai/store.ts server/ai/owner-notify.ts server/security.ts server/fx.ts server/dmc-routes.ts server/voucher.ts server/proforma.ts server/password-reset-routes.ts server/audit-read-routes.ts server/permissions.ts server/totp-routes.ts server/onboarding-routes.ts server/workspace-routes.ts server/payment-schedule.ts server/language-routes.ts server/suppliers/hotelbeds/content-sync.ts server/suppliers/hotelbeds/test-bookings.ts server/suppliers/recovery.ts server/suppliers/circuit-breaker.ts server/ai/approvals.ts server/cancel-penalty-routes.ts server/query-log.ts server/crm/pipeline.ts server/crm/reminders.ts server/ai/agents/runner.ts server/outbound-api.ts → clean
+final run (no mutation): tests=716 pass=716 fail=0
