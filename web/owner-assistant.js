@@ -47,7 +47,7 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
     send.disabled = true;
     form.classList.add('has-thread'); // the starter chips make room for the conversation
     const mine = el('div', 'ai-msg ai-msg-user');
-    mine.append(el('p', undefined, text));
+    mine.append(el('p', undefined, text.trim()));
     place(mine);
     const reply = el('div', 'ai-msg ai-msg-agent');
     reply.setAttribute('aria-busy', 'true');
@@ -92,8 +92,8 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
   }
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const text = question.value.trim();
-    if (busy || !text) return;
+    const text = question.value; // sent as typed (#647 behaviour); a blank question is never sent
+    if (busy || !text.trim()) return;
     question.value = '';
     ask(text);
   });
