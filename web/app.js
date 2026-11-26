@@ -15,6 +15,7 @@ import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations, labelled, input } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
+import { renderCrmReminders } from "./crm-reminders.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
 const applyLoginTranslations = () => {
@@ -137,7 +138,7 @@ const operatorDepartments = [
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution", "markets"]],
   ["finance", "Finance", ["finance", "currencies"]],
-  ["commercial", "Commercial", ["agencies"]],
+  ["commercial", "Commercial", ["agencies", "crm-reminders"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["soon-flight", "Flight"],
   ["integrations", "Integrations"],
@@ -151,6 +152,7 @@ const dmcDepartments = [
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies"],
+  ["commercial", "Commercial", ["crm-reminders"]],
   ["management", "Management", ["account", "ai-center"]],
   ["reports", "Reports"],
 ];
@@ -620,7 +622,9 @@ function adminNav() {
     extra.push(
       ["distribution", "Pazar yeri dağıtımı"],
     );
-  if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"]);
+  if (isOperator() || isDmc()) {
+    extra.push(["ai-center", "AI Center"], ["crm-reminders", "Reminders"]);
+  }
   if (isDmc())
     extra.push(
       ["dmc-subagencies", "Alt acentelerim"],
@@ -704,6 +708,7 @@ function nav() {
     group.open = active || expanded.has(testid);
     group.append(summary);
     for (const route of routes) {
+      if (route === "crm-reminders") group.append(node("span", t("nav.crm"), "nav-crm-label"));
       const testid = id === "commercial" ? "nav-commercial-" + route : undefined;
       group.append(navButton(route, navLabel(route, items.get(route)), testid));
     }
@@ -771,6 +776,8 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
         errText,
         download,
       });
+    if (id === "crm-reminders" && (isOperator() || isDmc()))
+      return await renderCrmReminders({ root: view(), el, node, btn, api });
     if (id === "query-log" && session.user?.role === "system_admin")
       return await renderQueryLog({ root: view(), el, node, btn, api });
     if (id === "integrations")
