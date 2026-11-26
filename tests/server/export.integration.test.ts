@@ -311,3 +311,58 @@ test("S1-115i ledger report: csv has one row per ledger line of the book, pdf re
   const pdf = await request("GET", "/api/finance/ledger?format=pdf", w.t.masterA!);
   assert.equal(pdf.buf.subarray(0, 4).toString("latin1"), "%PDF");
 });
+
+// ---------------------------------------------------------------- S1-115j/k/l: a file has no page, no silent cut, no broken number
+test("S1-115j audit export ignores the screen pagination: 60 filtered rows all leave the file", { skip }, async () => {
+  const w = await world();
+  const actor = (await pool.query("SELECT id FROM users WHERE email = 'exp-masterA@test.local'")).rows[0].id;
+  await pool.query(`INSERT INTO audit_logs(actor_id, agency_id, action, entity_type, entity_id)
+    SELECT $1, $2, 'bulk.audit.test', 'booking', 'bulk-' || n FROM generate_series(1, 60) n`, [actor, w.a]);
+  const json = await request("GET", "/api/admin/audit?action=bulk.audit.test", w.t.admin!);
+  assert.equal(json.json.items.length, 50, "the screen stays one page of 50");
+  assert.equal(json.json.total, 60);
+
+  const csv = await request("GET", "/api/admin/audit?action=bulk.audit.test&format=csv", w.t.admin!);
+  assert.equal(csv.status, 200, JSON.stringify(csv.json));
+  const rows = csvRows(csv.buf.toString("utf8"));
+  assert.equal(rows.length - 1, 60, "the export carries every filtered row, not one page");
+
+  const xlsx = await request("GET", "/api/admin/audit?action=bulk.audit.test&format=xlsx", w.t.admin!);
+  assert.ok(xlsxText(xlsx.buf).includes("bulk-60"), "the workbook carries the page beyond 50");
+});
+
+test("S1-115k ledger export over the row cap is a 413, not a file that looks complete", { skip }, async () => {
+  const w = await world();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`WITH e AS (
+        INSERT INTO ledger_entries(book_owner_id, kind, currency, description)
+        SELECT $1, 'booking', 'EUR', 'bulk ' || n FROM generate_series(1, 2501) n RETURNING id)
+      INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit)
+      SELECT id, 'sub', $1, 1, 0 FROM e
+      UNION ALL SELECT id, 'platform_revenue', NULL, 0, 1 FROM e`, [w.a]);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM ledger_lines")).rows[0].n, 5002);
+  const r = await request("GET", "/api/finance/ledger?format=csv", w.t.masterA!);
+  assert.equal(r.status, 413, JSON.stringify(r.json));
+  assert.equal(r.json.error, "EXPORT_TOO_LARGE");
+});
+
+test("S1-115l balances CSV keeps a negative balance as a number, not a formula guard", { skip }, async () => {
+  const w = await world();
+  const entry = randomUUID();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO ledger_entries(id, book_owner_id, kind, currency, description) VALUES ($1,$2,'booking','EUR','Negative balance')", [entry, w.a]);
+    await client.query("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1,'sub',$2,0,120),($1,'platform_revenue',NULL,120,0)", [entry, w.a]);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  const csv = await request("GET", "/api/finance/balances?format=csv", w.t.masterA!);
+  assert.equal(csv.status, 200, JSON.stringify(csv.json));
+  const rows = csvRows(csv.buf.toString("utf8"));
+  const sub = rows.find(r => r[rows[0]!.indexOf("party_kind")] === "sub")!;
+  assert.equal(sub[rows[0]!.indexOf("balance")], "-120.00");
+});

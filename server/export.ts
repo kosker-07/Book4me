@@ -31,9 +31,16 @@ export function exportFilters(q: Record<string, unknown>) {
   return out;
 }
 
+/** Hard row cap for one export. A longer result is refused with 413, never cut into a file that looks complete. */
+export const EXPORT_MAX_ROWS = 5000;
+export function assertExportSize(rows: unknown[]): void {
+  if (rows.length > EXPORT_MAX_ROWS) throw httpError(413, "EXPORT_TOO_LARGE");
+}
+
+const NUMERIC = /^[+-]?\d+(\.\d+)?$/;
 const csvCell = (v: unknown) => {
   let s = v === null || v === undefined ? "" : v instanceof Date ? v.toISOString() : typeof v === "object" ? JSON.stringify(v) : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;          // no spreadsheet formulas from data
+  if (!NUMERIC.test(s) && /^[=+\-@\t\r]/.test(s)) s = "'" + s;   // no spreadsheet formulas from data
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 

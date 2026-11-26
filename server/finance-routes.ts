@@ -6,7 +6,7 @@ import { pool } from "./db";
 import { AuthedRequest, httpError, isPlatformWide } from "./http";
 import { h, managers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
-import { exportFilters, exportFormat, exportRows } from "./export";
+import { assertExportSize, EXPORT_MAX_ROWS, exportFilters, exportFormat, exportRows } from "./export";
 
 export const financeRouter = Router();
 
@@ -43,9 +43,12 @@ financeRouter.get("/api/finance/ledger", ...managers, h(async (req, res) => {
        LEFT JOIN agencies pa ON pa.id = l.party_agency_id LEFT JOIN bookings b ON b.id = e.booking_id
       WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND ($2::uuid IS NULL OR l.party_agency_id = $2)
         AND ($3::date IS NULL OR e.posted_at >= $3::date) AND ($4::date IS NULL OR e.posted_at < $4::date + 1)
-      ORDER BY e.posted_at, e.id, l.id LIMIT 5000`, [s.book, s.onlyParty, d.from, d.to])).rows;
-  if (format) return exportRows(req, res, { name: "ledger", columns: LEDGER_EXPORT_COLUMNS,
-    rows: rows.map(r => ({ ...r, currency: String(r.currency).trim() })), format, filters: exportFilters(q) });
+      ORDER BY e.posted_at, e.id, l.id LIMIT ${format ? EXPORT_MAX_ROWS + 1 : EXPORT_MAX_ROWS}`, [s.book, s.onlyParty, d.from, d.to])).rows;
+  if (format) {
+    assertExportSize(rows);
+    return exportRows(req, res, { name: "ledger", columns: LEDGER_EXPORT_COLUMNS,
+      rows: rows.map(r => ({ ...r, currency: String(r.currency).trim() })), format, filters: exportFilters(q) });
+  }
   const entries: any[] = [];
   for (const r of rows) {
     let e = entries[entries.length - 1];
