@@ -8,7 +8,7 @@ Code read on the transfer branches, because transfer has **0 files on base**:
 - `feature/trf-sale-1` @ `9dd423f7` (line offsets differ by 4 in `transfer-sale-routes.ts`)
 
 Spec lines are from `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` at base (394 lines):
-S1.2 department table line 16 (rows 20-27), S1.2b line 45, S1.23 line 320, S1.27 line 363,
+S1.2 department table line 16 (rows 21-29), S1.2b line 45, S1.23 line 320, S1.27 line 363,
 §7 outputs line 387, **§8 authority and scope line 390** (text on 391-392), acceptance line 393,
 test IDs line 394.
 
@@ -43,11 +43,11 @@ agency list `GET /api/agency/bookings` (`server/app.ts:992` at base) joins `hote
   transfer menüsünü, aramayı ve API'yi göremez (S1.5, S1.6). Her taraf yalnız kendi transfer
   operasyonunu görür; yabancı kayıt 404 döner (S1.1)." So the gate is **contract scope + package
   module**, and the visibility rule is *own data only, foreign id = 404*.
-- **S1.2 (line 23, Operations):** "Uçuş saatleriyle transferler (uçuş takibi uyarıları, S1.17 F4)".
+- **S1.2 (line 24, Operations):** "Uçuş saatleriyle transferler (uçuş takibi uyarıları, S1.17 F4)".
   Transfer appears in the spec **only** in the Operations row: the Distribution & Pricing row
   (line 22) lists marketplace distribution, visibility rules, margins, currency price chain and
   price benchmark - no transfer sales.
-- **S1.2b point 4 (line 51):** an unauthorised department's screen is hidden **and its API call is
+- **S1.2b point 4 (line 50):** an unauthorised department's screen is hidden **and its API call is
   rejected**; S1-018 pins it: "yetkisiz departman API çağrısı reddedilir, yabancı kayıt 404
   eşdeğerliği korunur".
 - **S1-268 (line 394):** the DMC without transfer scope or module cannot reach it; foreign record 404.
@@ -83,7 +83,7 @@ agency list `GET /api/agency/bookings` (`server/app.ts:992` at base) joins `hote
    view, and `GET /api/agency/bookings` cannot show transfer rows at all. This is a product decision,
    not a bug.
 7. **Menu placement contradicts the task brief.** The brief says transfer sales sit under
-   Distribution & Pricing; the spec has transfer only under Operations (S1.2 line 23). Both screens
+   Distribution & Pricing; the spec has transfer only under Operations (S1.2 line 24). Both screens
    are unreachable today (placeholder only), so the decision is free - but it must be written down.
 
 ## 4. Proposed spec sentence for S1.27 §8
@@ -110,7 +110,7 @@ git show origin/feature/trf-cancel-1:server/transfer-sale-routes.ts | grep -nE "
 git show origin/feature/trf-cancel-1:server/transfer-ops-routes.ts | sed -n '13p;29,33p'
 git show origin/feature/trf-cancel-1:server/transfer-sale.ts | sed -n '99,116p'
 git show origin/claude/clever-thompson-awnwcc:server/app.ts | sed -n '1109p'
-git show origin/claude/clever-thompson-awnwcc:docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md | sed -n '22,23p;51p;390,394p'
+git show origin/claude/clever-thompson-awnwcc:docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md | sed -n '21,24p;50p;390,394p'
 ```
 
 Route line numbers move when a neighbouring route is added; re-read before quoting them in a later
