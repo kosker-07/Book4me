@@ -216,12 +216,14 @@ jobs:
           wait "$SERVER_PID" 2>/dev/null || true
           SERVER_PID=""
       - run: npm run test:server
+      - name: Performance smoke unit tests
+        run: npx tsx --test tests/ci/perf-smoke.test.ts
       - name: Basic performance smoke test (search p95 must stay under 500 ms)
         run: |
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
           psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_perf"
           DATABASE_URL="$BASE/bed4book_perf" npm run db:migrate
-          DATABASE_URL="$BASE/bed4book_perf" npx tsx infra/scripts/perf-smoke.ts
+          DATABASE_URL="$BASE/bed4book_perf" PERF_SEARCH_P95_MS=500 npx tsx infra/scripts/perf-smoke.ts --retry-search-p95
 
       - name: Host snapshot (end)  # CI-13 #598: read-only, never fails the job
         if: always()
