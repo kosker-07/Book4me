@@ -1608,5 +1608,56 @@
     "  if (isPlatformWide(req.auth!.role) && req.auth!.agencyId) return;"
    ]
   ]
+ },
+ {
+  "id": "M264",
+  "what": "Beş yanlış deneme sınırı kaldırılır: kod yanlış denemelerden sonra da geçerli kalır",
+  "expect": [
+   "S1-127 the sixth wrong attempt invalidates the code"
+  ],
+  "tests": [
+   "tests/server/email-otp.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/email-otp-routes.ts",
+    "  await pool.query(\n    \"UPDATE email_otp_challenges SET attempts=attempts+1, used_at=CASE WHEN attempts+1 >= $2 THEN now() ELSE used_at END WHERE id=$1\",\n    [c.id, MAX_ATTEMPTS]);",
+    "  await pool.query(\n    \"UPDATE email_otp_challenges SET attempts=attempts+1 WHERE id=$1\",\n    [c.id]);"
+   ]
+  ]
+ },
+ {
+  "id": "M265",
+  "what": "Tek kullanımlık koruması kaldırılır: kullanılmış kod ikinci kez de kabul edilir",
+  "expect": [
+   "S1-127 a 6-digit code is mailed, valid 10 minutes, stored only as a hash and never returned"
+  ],
+  "tests": [
+   "tests/server/email-otp.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/email-otp-routes.ts",
+    "const consumed = (await pool.query(\"UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id\", [c.id]))",
+    "const consumed = (await pool.query(\"UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 RETURNING id\", [c.id]))"
+   ]
+  ]
+ },
+ {
+  "id": "M266",
+  "what": "60 saniyelik yeniden gönderme penceresi kaldırılır: art arda gönderim serbest kalır",
+  "expect": [
+   "S1-127 resend is limited to once per 60 s and five per hour"
+  ],
+  "tests": [
+   "tests/server/email-otp.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/email-otp-routes.ts",
+    "    if (recent.minute > 0) throw httpError(429, \"OTP_RESEND_TOO_SOON\", { code: \"OTP_RESEND_TOO_SOON\" });\n",
+    ""
+   ]
+  ]
  }
 ]

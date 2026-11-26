@@ -48,6 +48,20 @@ test("F4 explicit false does not enforce",{skip},async()=>{
  delete process.env.TOTP_ENFORCE;
 });
 
+// S1.12 a damaged stored secret must be a wrong code, not a crash: the route stays 401 and the user can recover.
+test("F4 a corrupted stored secret is rejected, not a server error",{skip},async()=>{
+ process.env.TOTP_ENFORCE="true";
+ const {hashPassword}=await import("../../server/security");
+ const {issueTotpChallenge}=await import("../../server/totp-routes");
+ const id=randomUUID(),mail=id+"@f4.local";
+ await pool.query("INSERT INTO users(id,email,password_hash,role,totp_enabled,totp_secret_enc) VALUES($1,$2,$3,'system_admin',true,'not-a-secret')",
+   [id,mail,hashPassword("test-password-123")]);
+ const challenge=issueTotpChallenge(id,0);
+ const verify=await post("/api/auth/2fa/verify",{challenge,code:"123456"});
+ assert.equal(verify.status,401,"a corrupted secret must reject the code, got "+verify.status);
+ delete process.env.TOTP_ENFORCE;
+});
+
 // S1.12 recovery codes are single-use even when two requests race with the same code: the consume is one
 // conditional UPDATE, so the database decides the winner rather than a check-then-write in application code.
 test("F4 concurrent recovery with the same code succeeds exactly once",{skip},async()=>{

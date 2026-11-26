@@ -1,4 +1,4 @@
--- Migration 140 — OTP-1 (#890): e-mail OTP as the second factor next to TOTP (S1.12 / S1-127, S1-128).
+-- Migration 148 — OTP-1 (#890): e-mail OTP as the second factor next to TOTP (S1.12 / S1-127, S1-128).
 -- second_factor is the user's preferred method; it only decides the default the login screen offers.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS second_factor text NOT NULL DEFAULT 'totp';
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_second_factor_supported;
@@ -15,3 +15,10 @@ CREATE TABLE IF NOT EXISTS email_otp_challenges (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS email_otp_challenges_user_idx ON email_otp_challenges (user_id, created_at DESC);
+
+-- The last send per user. The upsert on this row serializes concurrent sends, so two requests cannot both
+-- pass the resend window or the hourly limit. No explicit row lock is used anywhere in server code.
+CREATE TABLE IF NOT EXISTS email_otp_send_claims (
+  user_id      uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  last_sent_at timestamptz NOT NULL
+);

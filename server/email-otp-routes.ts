@@ -2,13 +2,13 @@
 // The code lives only as a SHA-256 hash in email_otp_challenges; the plain code exists only inside the mail.
 import { Router } from "express";
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
-import { pool } from "./db";
+import { pool, withTransaction } from "./db";
 import { audit, httpError, AuthedRequest, sessionSecret, setSessionCookie } from "./http";
 import { issueTrustedDevice, revokeTrustedDevices } from "./trusted-device";
 import { issueSession, BROWSER_SESSION_MAX_SECONDS } from "./security";
 import { enqueueMail } from "./mail/outbox";
 import { emailOtpCode } from "./mail/templates";
-import { issueTotpChallenge, readPendingChallenge, checkTotpCode } from "./totp-routes";
+import { issueTotpChallengeAt, readPendingChallenge, checkTotpCode } from "./totp-routes";
 
 export const emailOtpRouter = Router();
 
@@ -38,6 +38,19 @@ const newestChallenge = async (userId: string) => (await pool.query(
     WHERE user_id=$1 AND used_at IS NULL AND expires_at > now()
     ORDER BY created_at DESC, id DESC LIMIT 1`, [userId])).rows[0];
 
+// One shared 5-wrong rule for every code entry point: the fifth failure kills the challenge.
+const bumpEmailAttempt = async (c: { id: string; attempts: number } | undefined) => {
+  if (!c) return 0;
+  await pool.query(
+    "UPDATE email_otp_challenges SET attempts=attempts+1, used_at=CASE WHEN attempts+1 >= $2 THEN now() ELSE used_at END WHERE id=$1",
+    [c.id, MAX_ATTEMPTS]);
+  return c.attempts + 1;
+};
+
+const recentTotpFailures = async (userId: string) => (await pool.query(
+  "SELECT count(*)::int AS n FROM totp_attempts WHERE user_id=$1 AND NOT success AND attempted_at > now() - interval '15 minutes'",
+  [userId])).rows[0].n as number;
+
 const startSession = (req: AuthedRequest, res: any, u: any) => {
   const token = issueSession({ sub: u.id, role: u.role, agencyId: u.agency_id, ver: u.token_version }, sessionSecret());
   setSessionCookie(req, res, issueSession({ sub: u.id, role: u.role, agencyId: u.agency_id, ver: u.token_version,
@@ -48,21 +61,29 @@ const startSession = (req: AuthedRequest, res: any, u: any) => {
 
 emailOtpRouter.post("/api/auth/2fa/email/send", handler(async (req, res) => {
   const u = await userFor(req.body?.challenge);
-  const recent = (await pool.query(
-    `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS hour,
-            count(*) FILTER (WHERE created_at > now() - interval '${RESEND_WINDOW_SECONDS} seconds')::int AS minute
-       FROM email_otp_challenges WHERE user_id=$1 AND created_at > now() - interval '1 hour'`, [u.id])).rows[0];
-  if (recent.minute > 0) throw httpError(429, "OTP_RESEND_TOO_SOON", { code: "OTP_RESEND_TOO_SOON" });
-  if (recent.hour >= HOURLY_LIMIT) throw httpError(429, "OTP_HOURLY_LIMIT", { code: "OTP_HOURLY_LIMIT" });
-  // A new code supersedes every earlier unused one: only the newest mail can be used.
-  await pool.query("UPDATE email_otp_challenges SET used_at=now() WHERE user_id=$1 AND used_at IS NULL", [u.id]);
-  const code = String(randomInt(0, 1000000)).padStart(6, "0");
-  await pool.query(
-    `INSERT INTO email_otp_challenges(user_id, code_hash, expires_at) VALUES ($1,$2,now() + make_interval(secs => $3))`,
-    [u.id, sha(code), CODE_TTL_SECONDS]);
-  // Platform auth mail: it must never depend on a DMC's mail settings being configured.
-  await enqueueMail(pool, { tenantId: null, kind: "auth_email_otp", to: u.email, functionName: "noreply",
-    mail: emailOtpCode({ code, minutes: CODE_TTL_MINUTES, language: u.language }) });
+  await withTransaction(async db => {
+    // Serialize the sends per user without explicit locks: the upsert takes the claim row, and a second
+    // request waits on it until this transaction commits, then fails its own WHERE and gets 429.
+    const claim = await db.query(
+      `INSERT INTO email_otp_send_claims(user_id, last_sent_at) VALUES ($1, now())
+       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()
+       WHERE email_otp_send_claims.last_sent_at < now() - interval '${RESEND_WINDOW_SECONDS} seconds'
+       RETURNING user_id`, [u.id]);
+    if (claim.rowCount === 0) throw httpError(429, "OTP_RESEND_TOO_SOON", { code: "OTP_RESEND_TOO_SOON" });
+    const sent = (await db.query(
+      "SELECT count(*)::int AS n FROM email_otp_challenges WHERE user_id=$1 AND created_at > now() - interval '1 hour'",
+      [u.id])).rows[0].n;
+    if (sent >= HOURLY_LIMIT) throw httpError(429, "OTP_HOURLY_LIMIT", { code: "OTP_HOURLY_LIMIT" });
+    // A new code supersedes every earlier unused one: only the newest mail can be used.
+    await db.query("UPDATE email_otp_challenges SET used_at=now() WHERE user_id=$1 AND used_at IS NULL", [u.id]);
+    const code = String(randomInt(0, 1000000)).padStart(6, "0");
+    await db.query(
+      `INSERT INTO email_otp_challenges(user_id, code_hash, expires_at) VALUES ($1,$2,now() + make_interval(secs => $3))`,
+      [u.id, sha(code), CODE_TTL_SECONDS]);
+    // Platform auth mail: it must never depend on a DMC's mail settings being configured.
+    await enqueueMail(db, { tenantId: null, kind: "auth_email_otp", to: u.email, functionName: "noreply",
+      mail: emailOtpCode({ code, minutes: CODE_TTL_MINUTES, language: u.language }) });
+  });
   await audit(pool, u.id, u.agency_id, "auth.otp_sent", "user", u.id, { after: { expiresIn: CODE_TTL_SECONDS } });
   res.json({ ok: true, expiresIn: CODE_TTL_SECONDS });
 }));
@@ -74,10 +95,8 @@ emailOtpRouter.post("/api/auth/2fa/email/verify", handler(async (req, res) => {
   const ok = !!c && /^\d{6}$/.test(code) && sameHash(String(c.code_hash), sha(code));
   if (!ok) {
     // The attempt counter is advanced by the UPDATE; the fifth wrong attempt also kills the code.
-    if (c) await pool.query(
-      "UPDATE email_otp_challenges SET attempts=attempts+1, used_at=CASE WHEN attempts+1 >= $2 THEN now() ELSE used_at END WHERE id=$1",
-      [c.id, MAX_ATTEMPTS]);
-    await audit(pool, u.id, u.agency_id, "auth.otp_failed", "user", u.id, { after: { attempts: (c?.attempts ?? 0) + 1 } });
+    const attempts = await bumpEmailAttempt(c);
+    await audit(pool, u.id, u.agency_id, "auth.otp_failed", "user", u.id, { after: { attempts } });
     throw httpError(401, "INVALID_OTP_CODE");
   }
   // Single use is enforced by the UPDATE itself, so two concurrent verifies cannot both win.
@@ -103,6 +122,9 @@ emailOtpRouter.put("/api/auth/2fa/method", handler(async (req, res) => {
   const code = String(req.body?.code || "");
   if (!/^\d{6}$/.test(code)) throw httpError(401, "INVALID_2FA_CODE");
   const c = await newestChallenge(u.id);
+  // Same 5-wrong rule as /email/verify and the TOTP limiter: after the limit even the right code is refused.
+  if ((c && c.attempts >= MAX_ATTEMPTS) || (await recentTotpFailures(u.id)) >= MAX_ATTEMPTS)
+    throw httpError(429, "TOO_MANY_2FA_ATTEMPTS");
   let verified = false;
   if (c && sameHash(String(c.code_hash), sha(code))) {
     verified = (await pool.query("UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id", [c.id]))
@@ -110,7 +132,13 @@ emailOtpRouter.put("/api/auth/2fa/method", handler(async (req, res) => {
     if (verified) await audit(pool, u.id, u.agency_id, "auth.otp_verified", "user", u.id);
   }
   if (!verified && checkTotpCode(u.totp_secret_enc, code)) verified = true;
-  if (!verified) throw httpError(401, "INVALID_2FA_CODE");
+  if (!verified) {
+    // Count the failure on both paths: the e-mail challenge advances, and the TOTP limiter records it too.
+    const attempts = await bumpEmailAttempt(c);
+    await pool.query("INSERT INTO totp_attempts(user_id,success) VALUES($1,false)", [u.id]);
+    await audit(pool, u.id, u.agency_id, "auth.otp_failed", "user", u.id, { after: { attempts } });
+    throw httpError(401, "INVALID_2FA_CODE");
+  }
   if (method === "totp" && !u.totp_enabled) throw httpError(409, "2FA_NOT_ENABLED");
   await pool.query("UPDATE users SET second_factor=$2 WHERE id=$1", [u.id, method]);
   await revokeTrustedDevices(pool, u.id);
@@ -121,6 +149,8 @@ emailOtpRouter.put("/api/auth/2fa/method", handler(async (req, res) => {
 
 // The login gate asked for a challenged password step; hand out a fresh challenge for the chosen method.
 emailOtpRouter.post("/api/auth/2fa/email/challenge", handler(async (req, res) => {
+  const p = readPendingChallenge(String(req.body?.challenge || ""));
   const u = await userFor(req.body?.challenge);
-  res.json({ challenge: issueTotpChallenge(u.id, u.token_version), methods: ["email", "totp"], secondFactor: u.second_factor });
+  // Reissue with the original expiry: this route must not extend the pre-auth window.
+  res.json({ challenge: issueTotpChallengeAt(u.id, u.token_version, p.expires), methods: ["email", "totp"], secondFactor: u.second_factor });
 }));

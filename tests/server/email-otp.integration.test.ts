@@ -70,7 +70,7 @@ before(async()=>{
   subId=await makeUser(subEmail,"master_agency",sub,"tr");
 });
 after(async()=>{if(!skip){server.close();await pool.end()}});
-beforeEach(async()=>{if(!skip){await pool.query("DELETE FROM email_outbox WHERE to_address IN ($1,$2)",[adminEmail,subEmail]);await pool.query("DELETE FROM email_otp_challenges WHERE user_id IN ($1,$2)",[adminId,subId])}});
+beforeEach(async()=>{if(!skip){await pool.query("DELETE FROM email_outbox WHERE to_address IN ($1,$2)",[adminEmail,subEmail]);await pool.query("DELETE FROM email_otp_challenges WHERE user_id IN ($1,$2)",[adminId,subId]);await pool.query("DELETE FROM email_otp_send_claims WHERE user_id IN ($1,$2)",[adminId,subId]);await pool.query("DELETE FROM totp_attempts WHERE user_id IN ($1,$2)",[adminId,subId])}});
 
 test("S1-127 a 6-digit code is mailed, valid 10 minutes, stored only as a hash and never returned", {skip}, async()=>{
   const challenge=await challengeFor(adminEmail);
@@ -118,7 +118,10 @@ test("S1-127 resend is limited to once per 60 s and five per hour", {skip}, asyn
   const again=await post("/api/auth/2fa/email/send",{challenge});
   assert.equal(again.status,429);
   assert.equal(again.body.code,"OTP_RESEND_TOO_SOON");
-  const age=()=>pool.query("UPDATE email_otp_challenges SET created_at=created_at-interval '61 seconds' WHERE user_id=$1",[adminId]);
+  const age=async()=>{
+    await pool.query("UPDATE email_otp_challenges SET created_at=created_at-interval '61 seconds' WHERE user_id=$1",[adminId]);
+    await pool.query("UPDATE email_otp_send_claims SET last_sent_at=last_sent_at-interval '61 seconds' WHERE user_id=$1",[adminId]);
+  };
   for(let i=2;i<=5;i++){
     await age();
     assert.equal((await post("/api/auth/2fa/email/send",{challenge})).status,200,`send ${i} of 5`);
@@ -139,6 +142,35 @@ test("S1-127 the mail is sent in the user's language", {skip}, async()=>{
   const {row}=await lastCode(trEmail);
   assert.match(row.subject,/doğrulama|kod/i,"Turkish user must get a Turkish subject");
   assert.match(row.text_body,/kod/i);
+});
+
+test("S1-127 an unknown mail language falls back to English and Arabic is right-to-left", {skip}, async()=>{
+  const {emailOtpCode}=await import("../../server/mail/templates");
+  // inherited Object keys must not be treated as a language
+  const fallback=emailOtpCode({code:"123456",minutes:10,language:"constructor"});
+  assert.match(fallback.subject,/BED4BOOK verification code/,"an unknown language must fall back to English");
+  const ar=emailOtpCode({code:"123456",minutes:10,language:"ar"});
+  assert.match(ar.html,/dir="rtl"/,"Arabic mail must be right-to-left");
+});
+
+test("S1-127 the method-challenge route keeps the login challenge expiry", {skip}, async()=>{
+  const challenge=await challengeFor(adminEmail);
+  const r=await post("/api/auth/2fa/email/challenge",{challenge});
+  assert.equal(r.status,200);
+  assert.deepEqual(r.body.methods,["email","totp"]);
+  const exp=(t:string)=>JSON.parse(Buffer.from(t.split(".")[0]!,"base64url").toString("utf8")).expires;
+  assert.equal(exp(r.body.challenge),exp(challenge),"reissuing the challenge must not extend the pre-auth window");
+});
+
+test("S1-127 two concurrent sends cannot both pass the limit", {skip}, async()=>{
+  const challenge=await challengeFor(adminEmail);
+  const [a,b]=await Promise.all([
+    post("/api/auth/2fa/email/send",{challenge}),
+    post("/api/auth/2fa/email/send",{challenge}),
+  ]);
+  assert.deepEqual([a.status,b.status].sort(),[200,429],"exactly one concurrent send wins");
+  const count=await pool.query("SELECT count(*)::int AS n FROM email_outbox WHERE to_address=$1",[adminEmail]);
+  assert.equal(count.rows[0].n,1,"only the winning send enqueues a mail");
 });
 
 test("S1-128 a DMC admin logs in with e-mail OTP instead of TOTP", {skip}, async()=>{
@@ -166,6 +198,19 @@ test("S1-128 switching the second-factor method needs a current verification", {
   assert.equal(row.rows[0].second_factor,"email");
   const audited=await pool.query("SELECT action FROM audit_logs WHERE entity_id=$1 AND action='auth.2fa_method_changed' ORDER BY id DESC LIMIT 1",[adminId]);
   assert.equal(audited.rows.length,1);
+});
+
+test("S1-128 the method switch locks after five wrong codes", {skip}, async()=>{
+  const challenge=await challengeFor(adminEmail);
+  assert.equal((await post("/api/auth/2fa/email/send",{challenge})).status,200);
+  const {code}=await lastCode(adminEmail);
+  const wrong=code==="000000"?"000001":"000000";
+  for(let i=0;i<5;i++){
+    const r=await put("/api/auth/2fa/method",{method:"email",challenge,code:wrong});
+    assert.equal(r.status,401,`wrong attempt ${i+1} is refused`);
+  }
+  const sixth=await put("/api/auth/2fa/method",{method:"email",challenge,code});
+  assert.equal(sixth.status,429,"the sixth attempt is locked even with the right code");
 });
 
 test("S1-128 recovery codes keep working for an e-mail OTP user", {skip}, async()=>{
