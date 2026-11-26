@@ -1,0 +1,10 @@
+nohup: ignoring input
+AFFECTED: 3/3 [M72,M186,M187]
+SELECT M72: full-sweep
+SELECT M186: full-sweep
+SELECT M187: full-sweep
+baseline: tests=713 pass=713 fail=0
+| Mutation | Geçici hata | Beklenen kırmızı | Gerçek kırmızı | Sonuç |
+|---|---|---|---|---|
+| M72 | DMC credit available balance ignores the open exposure: available reports the full limit instead of limit minus exposure | S1-030b | S1-030b, S1-030b exposure is the open snapshot value of the DMC and its sub-agencies, converted to the credit currency | YAKALANDI |
+| M186 | DMC credit read drops the system-operator check: any authenticated agent can read another agency's credit line | S1-030d | S1-030d, S1-030d only the system operator reads or writes the credit line | YAKALANDI |
