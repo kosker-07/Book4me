@@ -358,6 +358,11 @@ test("S1-268b platform-wide fleet writes require ownerAgencyId", { skip }, async
 // S1-267: the guest, the selling agency and the hotel side hear the new pick-up time through the outbox.
 test("S1-267b a pick-up time change enqueues the guest, agency and supplier notice", { skip }, async () => {
   const hotel = randomUUID(), room = randomUUID(), rate = randomUUID(), booking = randomUUID();
+  // The seller is a sub-agency of the operator, so its master address differs from the operator's.
+  const seller = randomUUID();
+  await seedAgency(seller, "Alpha Travel", "sub", w.dmcA, ["hotel"]);
+  await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'sub_agency',$4)",
+    [randomUUID(), "trf-ops-seller@test.local", hashPassword("integration-password-1"), seller]);
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'Notice Hotel','Antalya','active')", [hotel, w.dmcA]);
   await pool.query("INSERT INTO rooms(id,hotel_id,name) VALUES($1,$2,'Double')", [room, hotel]);
   await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency) VALUES($1,$2,'BB','EUR')", [rate, room]);
@@ -366,6 +371,8 @@ test("S1-267b a pick-up time change enqueues the guest, agency and supplier noti
     VALUES($1,$2,$3,$4,$5,CURRENT_DATE+30,CURRENT_DATE+32,1,100,'EUR','pending','Ayse','Yilmaz','ayse@example.com')`,
     [booking, `TRF-${booking.slice(0, 8)}`, w.dmcA, hotel, rate]);
   const job = await createJob({ bookingId: booking });
+  // Move the sale to the sub-agency after the job exists: the notice follows the current seller.
+  await pool.query("UPDATE bookings SET agency_id = $2 WHERE id = $1", [booking, seller]);
   const assigned = await call("POST", `/api/transfer-ops/jobs/${job.id}/assign`, w.t.masterA,
     { supplier: { name: "Belek Transfers", contact: "ops@belek-transfers.example" } });
   assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
@@ -375,7 +382,7 @@ test("S1-267b a pick-up time change enqueues the guest, agency and supplier noti
     `SELECT kind, to_address, status FROM email_outbox
       WHERE idempotency_key LIKE $1 ORDER BY idempotency_key`, [`transfer-pickup:${job.id}:%`]);
   assert.deepEqual(mail.rows.map((r: any) => r.to_address).sort(),
-    ["ayse@example.com", "ops@belek-transfers.example", "trf-ops-masterA@test.local"]);
+    ["ayse@example.com", "ops@belek-transfers.example", "trf-ops-seller@test.local"]);
   assert.ok(mail.rows.every((r: any) => r.kind === "transfer_pickup_time"));
 });
 
@@ -390,6 +397,8 @@ test("S1-267c a failing outbox insert still commits the pick-up change", { skip 
     VALUES($1,$2,$3,$4,$5,CURRENT_DATE+30,CURRENT_DATE+32,1,100,'EUR','pending','Ayse','Yilmaz','boom@example.com')`,
     [booking, `TRF-${booking.slice(0, 8)}`, w.dmcA, hotel, rate]);
   const job = await createJob({ bookingId: booking });
+  await pool.query(`DROP TRIGGER IF EXISTS trf_pickup_mail_boom ON email_outbox`);
+  await pool.query("DROP FUNCTION IF EXISTS trf_pickup_mail_boom()");
   await pool.query(`CREATE OR REPLACE FUNCTION trf_pickup_mail_boom() RETURNS trigger LANGUAGE plpgsql AS
     $fn$ BEGIN RAISE EXCEPTION 'outbox down'; END $fn$`);
   await pool.query(`CREATE TRIGGER trf_pickup_mail_boom BEFORE INSERT ON email_outbox
@@ -406,6 +415,25 @@ test("S1-267c a failing outbox insert still commits the pick-up change", { skip 
     await pool.query("DROP TRIGGER IF EXISTS trf_pickup_mail_boom ON email_outbox");
     await pool.query("DROP FUNCTION IF EXISTS trf_pickup_mail_boom()");
   }
+});
+
+// S1-267: an owner whose agency has no mail tenant must not lose the pick-up edit either.
+test("S1-267d an owner without a mail tenant still commits the pick-up change", { skip }, async () => {
+  const legacy = randomUUID(); // a sub-agency without a parent: no tenant to resolve
+  await seedAgency(legacy, "Legacy Sub", "sub", null, ["transfer"]);
+  const created = await call("POST", "/api/transfer-ops/jobs", w.t.admin, { ...manualJob(), ownerAgencyId: legacy });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const assigned = await call("POST", `/api/transfer-ops/jobs/${created.body.id}/assign`, w.t.admin,
+    { supplier: { name: "Belek Transfers", contact: "ops@belek-transfers.example" } });
+  assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
+  const changed = await call("PATCH", `/api/transfer-ops/jobs/${created.body.id}`, w.t.admin, { pickupAt: "2026-12-01T06:15:00Z" });
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  assert.equal(changed.body.pickupAt, "2026-12-01T06:15:00.000Z");
+  const stored = await pool.query("SELECT pickup_at AS \"pickupAt\" FROM transfer_ops_jobs WHERE id = $1", [created.body.id]);
+  assert.equal(new Date(stored.rows[0].pickupAt).toISOString(), "2026-12-01T06:15:00.000Z");
+  const mail = await pool.query("SELECT count(*)::int AS n FROM email_outbox WHERE idempotency_key LIKE $1",
+    [`transfer-pickup:${created.body.id}:%`]);
+  assert.equal(mail.rows[0].n, 0);
 });
 
 // S1-264: a driver slot takes a driver and a greeter slot takes a greeter.

@@ -143,10 +143,11 @@ const pickupRecipients = async (db: Cli, jobId: string) => (await db.query(
 const notifyPickupChanged = async (db: Cli, jobId: string, owner: string, pickupAt: string, review: boolean) => {
   const recipients = (await pickupRecipients(db, jobId)).filter(r => EMAIL_RE.test(r.email));
   if (recipients.length === 0) return;
-  const tenantId = await tenantOf(db as any, owner);
   const line = `Your transfer pick-up time is ${pickupAt}${review ? " (the flight changed; the operation will confirm)" : ""}.`;
   await db.query("SAVEPOINT pickup_mail");
   try {
+    // An owner with no mail tenant (a legacy sub-agency without a parent) fails here, not on the edit.
+    const tenantId = await tenantOf(db as any, owner);
     for (const r of recipients)
       await enqueueMail(db as any, {
         tenantId, kind: "transfer_pickup_time", to: r.email,
