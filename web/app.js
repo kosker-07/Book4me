@@ -142,7 +142,7 @@ const operatorDepartments = [
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "currencies"]],
-  ["commercial", "Commercial", [], "soon"],
+  ["commercial", "Commercial", ["agencies"]], // DMC Management (dmcmgmt) is the agencies and users screen; CRM joins in #871
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["soon-flight", "Flight", [], "soon"],
   ["integrations", "Integrations", ["integrations", "query-log"]],
@@ -751,6 +751,9 @@ function nav() {
     for (const [id, label] of items) root.append(navButton(id, navLabel(id, label)));
     return;
   }
+  // the first department that lists a route is its home (Management for agencies); the same route elsewhere is only a shortcut
+  const homeOf = new Map();
+  for (const [id, , routes] of groups) for (const route of routes ?? []) if (!homeOf.has(route)) homeOf.set(route, id);
 
   for (const [id, label, routes, soon] of groups) {
     if (soon && isOperator()) {
@@ -786,7 +789,7 @@ function nav() {
     summary.append(navIcon(id), node("span", groupLabel, "nav-label"));
     summary.title = groupLabel;
     const landing = "department-" + id;
-    const active = routes.includes(page) || page === landing;
+    const active = routes.some((route) => route === page && homeOf.get(route) === id) || page === landing;
     summary.classList.toggle("active", active);
     group.open = active || expanded.has(testid) || document.body.classList.contains("sidebar-rail");
     if (isOperator()) {
@@ -799,8 +802,12 @@ function nav() {
     }
     group.append(summary);
     for (const route of routes) {
+      const shared = homeOf.get(route) !== id; // a route listed in two departments is highlighted only where it lives
       const testid = id === "commercial" ? "nav-commercial-" + route : undefined;
-      group.append(navButton(route, navLabel(route, items.get(route)), testid));
+      const text = id === "commercial" && route === "agencies" ? t("mod.dmcmgmt") : navLabel(route, items.get(route));
+      const row = navButton(route, text, testid);
+      if (shared) { row.classList.remove("active"); row.removeAttribute("aria-current"); }
+      group.append(row);
     }
     root.append(group);
   }
