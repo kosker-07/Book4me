@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/email-otp-routes.ts",
-      "    if (recent.minute > 0) throw httpError(429, \"OTP_RESEND_TOO_SOON\", { code: \"OTP_RESEND_TOO_SOON\" });\n",
-      ""
+      "       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()\n       WHERE email_otp_send_claims.last_sent_at < now() - interval '${RESEND_WINDOW_SECONDS} seconds'\n",
+      "       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()\n"
     ]
   ]
 };
