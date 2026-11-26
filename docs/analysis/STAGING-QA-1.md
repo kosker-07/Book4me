@@ -6,9 +6,9 @@ Run: 2026-11-26T23:33 UTC on `https://bed4book-api-staging.up.railway.app` (the 
 
 | PASS | PARTIAL | FAIL | BLOCKED |
 |---|---|---|---|
-| 22 | 5 | 1 | 11 |
+| 29 | 10 | 1 | 11 |
 
-Counts are checks (a scenario has one to six checks, table in section 4). Two more FAILs come from the UI pass (section 3). Logins available: **operator (system_admin)** and **sub-agency**; the **DMC login was rejected (401 INVALID_CREDENTIALS)**, so every DMC step is BLOCKED, and with one sub-agency and no second tenant the cross-tenant checks are BLOCKED too.
+Counts are checks (a scenario has one to six checks, tables in sections 4 and 7): first pass 22/5/1/11, DMC pass 7/5/0/0 (PASS/PARTIAL/FAIL/BLOCKED). Two more FAILs come from the UI pass (section 3). Logins: **operator (system_admin)**, **sub-agency** and, from the second pass, **DMC (master_agency)**. The DMC login first failed (401) because my script read the password with a stray suffix from the chat message; the owner re-sent it and the DMC checks were run afterwards (section 7). The staging data has **one active DMC** (the second master agency is switched off), so cross-DMC isolation stays BLOCKED.
 
 ## 2. FAILs, sorted by pilot impact
 
@@ -72,17 +72,17 @@ Screenshots with e-mail addresses replaced are in `docs/analysis/staging-qa-1/`.
 | S08f | Operator cancels the approved booking | OP | **PASS** | HTTP 200  | S1-113 |
 | S11a | Ledger readable; cancellation appends reversal lines | OP | **PARTIAL** | ledger HTTP 200/200, lines 0 -> 0; balances HTTP 200/200 | S1-094 |
 | S11b | No update or delete path for a ledger line | OP | **PASS** | PATCH 404, DELETE 404 | S1-103 |
-| S11c | DMC sees only its own book | DMC | **BLOCKED** | DMC login rejected (401 INVALID_CREDENTIALS): no DMC session; scope not testable | S1-094 |
+| S11c | DMC sees only its own book | DMC | **BLOCKED** | DMC login failed in the first pass (read error); see S11d in section 7 | S1-094 |
 | S12 | Payment schedule on a screen/route | OP | **FAIL** | routes probed: 404/404/404 (404 = not built; doc: S1-102 is not pilot-ready) | S1-102 |
 | S14a | Sub-agency is refused operator screens | SUB | **PASS** | operator list:403 back office bookings:403 audit:403 ledger:403 | S1-010 |
 | S15a | Unknown/foreign booking id answers 404 | SUB | **PASS** | HTTP 404 | S1-002 |
-| S15b | Cross-tenant reads between two DMCs / two sub-agencies | SUB+DMC | **BLOCKED** | Only one sub-agency login and no DMC login available; two-tenant comparison not possible. | S1-003 |
+| S15b | Cross-tenant reads between two DMCs / two sub-agencies | SUB+DMC | **BLOCKED** | Staging has one active DMC and one sub-agency login: a two-tenant comparison is not possible (see S15c/S15d in section 7 for the single-tenant scope checks). | S1-003 |
 | S16 | Second factor at login | OP,DMC | **BLOCKED** | Staging login returns no twoFactorRequired (enforcement off); enrolment and second step not exercisable without changing env. UI for the second step is in PR #1158 (not on staging). | S1-122 |
 | S17 | Audit log shows the test booking actions | OP | **PASS** | HTTP 200, 20 row(s) read, booking/status entries visible: true | S1-124 |
 | S18 | ATLAS 'Bugünün özeti' (first answer time, status) | OP | **PASS** | HTTP 200, 4791 ms, status=done, answer length=1119 | S1-191 |
 | S01a | Malformed contract file is refused, nothing written | OP | **PASS** | HTTP 422 | S1-021 |
 | S01b | Sample contract previews (preview only, NOT confirmed) | OP | **PASS** | HTTP 201  hotels=1 | S1-021 |
-| S01c | Import confirm / DMC-only visibility | DMC | **BLOCKED** | Confirm would publish a hotel on staging (not allowed here); DMC and second DMC logins missing. | S1-021 |
+| S01c | Import confirm / DMC-only visibility | DMC | **BLOCKED** | Confirm would publish a hotel on staging (not allowed here); second DMC is switched off on staging; DMC part see section 7. | S1-021 |
 | S03 | SPO ownership and 10% rule | DMC | **BLOCKED** | Needs the DMC login and creates offers (settings); read-only rule. | S1-021 |
 | S04 | Stop-sale via rate plan active flag | DMC | **BLOCKED** | Changes a real rate plan; read-only rule and no DMC login. | S1-021 |
 | S09 | DMC and sub-agency onboarding | OP,DMC | **BLOCKED** | Creates a tenant, contract versions and documents on staging; outside 'test bookings only'. | S1-040..047 |
@@ -101,6 +101,28 @@ Bookings created through the normal API as the sub-agency, guest surname TEST, e
 ## 6. How it was run
 
 A local script on the owner's PC (not committed) called the API with the sub-agency and operator logins and a Playwright pass drove the UI; passwords came from the owner's chat through the process environment and were never printed or written. The scenario ids and spec ids follow PILOT-ACCEPT §3.
+
+
+## 7. Second pass: DMC login (27 Nov)
+
+Read-only calls as the DMC admin plus one contract **preview** (never confirmed). Nothing was created or changed.
+
+| Check | Scenario | Role | Verdict | Evidence | Spec |
+|---|---|---|---|---|---|
+| S09b | DMC panel is open with its contracted modules | DMC | **PASS** | HTTP 200, modules on: - | S1-044 |
+| S09c | DMC lists its own sub-agencies only | DMC | **PASS** | HTTP 200, 2 sub-agencies (operator sees 2 in total) | S1-046 |
+| S01d | DMC sees only its own hotels | DMC | **PASS** | HTTP 200, 15 hotel(s) of the 15 on staging, foreign-owned in the list: 0 | S1-021 |
+| S01e | DMC: malformed contract refused, sample previews (NOT confirmed) | DMC | **PASS** | malformed HTTP 422, sample preview HTTP 201  (owner = the DMC itself, no owner choice sent) | S1-021 |
+| S03b | SPO: DMC can read its offers (no offer created) | DMC | **PARTIAL** | first own hotel: 4 rate plan(s), special offers read: 0. Creating or changing an offer was not done (read-only rule) | S1-021 |
+| S15c | DMC reads bookings of its own tenant only | DMC | **PASS** | list HTTP 200: 6 booking(s) vs operator 6; unknown id -> HTTP 404 | S1-002 |
+| S14b | DMC refused operator screens; agency list limited to its own tree | DMC | **PASS** | agencies:200 audit:403 dmcs:404 platform-settings:403; agencies visible to the DMC: 3 of 4 | S1-010 |
+| S11d | DMC ledger and balances (its own book) | DMC | **PARTIAL** | ledger HTTP 200 (0 lines), balances HTTP 200; the book is empty here, so scope is not provable with data | S1-094 |
+| S10b | DMC credit approval queue reachable | DMC | **PARTIAL** | HTTP 200, 0 request(s); no over-limit booking exists to approve and limits were not changed | S1-032 |
+| S17b | DMC audit view | DMC | **PASS** | HTTP 200, 50 row(s) | S1-124 |
+| S15d | Sub-agency of this DMC vs another tenant | DMC+SUB | **PARTIAL** | the sub-agency login belongs to this DMC's tree; with one DMC login the other-DMC comparison is still not possible | S1-003 |
+| S18b | ATLAS as a DMC admin | DMC | **PARTIAL** | HTTP 404, 76 ms, status=NOT_FOUND | S1-191 |
+
+Notes: the DMC owns all 15 hotels on staging, so "sees only its own hotels" is true but proves little; its booking list equals the operator's six because the test sub-agency sits in its tree. **ATLAS answers 404 for the DMC admin** (it answered for the operator): to confirm against the spec whether a DMC admin should have ATLAS (S1-191 is the operator wording). Still not run, by the read-only rule: S03/S04 write steps (offer, stop-sale), S09 creation of tenants, S10 over-limit booking (no limit data, limits must not be changed).
 
 ---
 
