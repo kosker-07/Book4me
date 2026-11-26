@@ -98,7 +98,7 @@ liste 1000 satırla sınırlı.
 Release günü (`release_days`) gece bazında saklanıyor (`server/migrations/022_occupancy_pricing.sql:9`),
 arama yanıtında `rel` olarak dönüyor (`server/app.ts:269`) ve import/ takvim yazımıyla giriliyor
 (`server/contract-import-routes.ts:124-127`). **Düzeltme (26 Kasım 2026): release aramada UYGULANIR.**
-`stayRestriction()` (`server/app.ts:321-327`) varış gecesinin `rel` değerini okur; `daysBetween(today, checkIn) < rel` ise `RELEASE_PASSED` döner ve arama filtresi bu sonucu kullanır (`server/app.ts:484`). Aynı kontrol teklif/draft tazelemesinde (`currentTotalMinor`, `:735`) ve rezervasyonda (`reserveNights`, `:695`) yeniden çalışır, `409 STAY_RESTRICTED` üretir. Tek istisna `revalidateContract()` (`:646-647`) yalnız `MAX_STAY` bakar. Test: arama tarafı `occupancy-booking.integration.test.ts:81` (X11) ile korunuyor; teklif/rezervasyon tarafında `RELEASE_PASSED`/`MIN_STAY` için ID'li test yok (öneri: `HINV-REL-2`, `HINV-MIN-2`).
+`stayRestriction()` (`server/app.ts:321-327`) varış gecesinin `rel` değerini okur; `daysBetween(today, checkIn) < rel` ise `RELEASE_PASSED` döner ve arama filtresi bu sonucu kullanır (`server/app.ts:484`). Aynı kontrol teklif/draft tazelemesinde (`currentTotalMinor`, `:735`) ve rezervasyonda (`reserveNights`, `:695`) yeniden çalışır, `409 STAY_RESTRICTED` üretir; ancak `:735` `max_stay_nights` argümanını geçmez, orada üst sınır sözleşme değeri değil 21 gece varsayılanıdır. Tek istisna `revalidateContract()` (`:646-647`) yalnız `MAX_STAY` bakar. Test: arama tarafı `occupancy-booking.integration.test.ts:81` (X11) ile korunuyor; teklif/rezervasyon tarafında `RELEASE_PASSED`/`MIN_STAY` için ID'li test yok (öneri: `HINV-REL-2`, `HINV-MIN-2`).
 
 ## S87 — Aşırı satış reddi
 
