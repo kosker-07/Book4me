@@ -60,15 +60,15 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
       if (currentContext) body.context = currentContext;
       const data = await api('/api/ai/assistant/ask', { method: 'POST', body });
       // base: each status has its own translated text; the model's answer is rendered as safe markdown (#830) and labelled beside it
-      let text = data.answer;
-      if (!text) {
-        if (data.status === 'disabled') text = t('ai.assistant.disabled');
-        else if (data.error === 'AI_NOT_CONFIGURED') text = t('ai.assistant.notConfigured');
-        else if (typeof data.error === 'string' && data.error.startsWith('AI_PROVIDER_')) text = t('ai.assistant.providerError');
-        else text = t(data.status === 'failed' ? 'ai.assistant.failed' : 'ai.assistant.noResponse');
+      let shown = data.answer;
+      if (!shown) {
+        if (data.status === 'disabled') shown = t('ai.assistant.disabled');
+        else if (data.error === 'AI_NOT_CONFIGURED') shown = t('ai.assistant.notConfigured');
+        else if (typeof data.error === 'string' && data.error.startsWith('AI_PROVIDER_')) shown = t('ai.assistant.providerError');
+        else shown = t(data.status === 'failed' ? 'ai.assistant.failed' : 'ai.assistant.noResponse');
       }
       const answer = el('div', 'ai-chat-answer');
-      answer.append(renderMarkdown(text));
+      answer.append(renderMarkdown(shown));
       if (data.answer) {
         const holder = el('div', 'ai-answer');
         holder.append(el('p', 'ai-answer-label', t('ai.answer.label')), answer);

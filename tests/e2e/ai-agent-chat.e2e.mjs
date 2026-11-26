@@ -72,7 +72,7 @@ try {
     await expect(drawer.getByRole("button", { name: "Ask", exact: true })).toBeDisabled();
     await expect(drawer.locator(".ai-msg-user")).toHaveText("Daily brief");
     const reply = drawer.locator(".ai-msg-agent");
-    await expect(reply.locator(".ai-chat-answer .ai-answer-label")).toHaveText("AI-generated answer");
+    await expect(reply.locator(".ai-answer .ai-answer-label")).toHaveText("AI-generated answer");
     await expect(reply.locator(".ai-chat-answer strong")).toHaveText("Done.");
     await expect(reply.locator(".ai-msg-name")).toHaveText("ATLAS");
     await expect(reply.locator(".ai-msg-mark svg")).toHaveCount(1);
