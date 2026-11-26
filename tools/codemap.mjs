@@ -13,7 +13,10 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "docs", "CODEMAP.md");
 const SIZE_LIMIT = 150 * 1024;
-const EXPORT_CAP = 45;
+// web/ and src/ are legacy UI/demo trees. Their per-file declaration lists cost the
+// most bytes and the least lookup value, so each file keeps its first entries plus a
+// count. Server routes and modules are never capped: workers need every path:line.
+const LIST_CAP = 10;
 
 const rel = (p) => relative(ROOT, p).split("\\").join("/");
 
@@ -256,7 +259,7 @@ function workflows() {
 }
 
 // -------------------------------------------------------------------- render
-function build({ compact }) {
+function build() {
   const routes = apiRoutes();
   const modules = serverModules();
   const { perFile: migs, tableIndex } = migrations();
@@ -291,14 +294,9 @@ function build({ compact }) {
   // 2. Server modules
   L.push("## Server modules", "", "Exported functions, consts, classes, types and interfaces.", "");
   for (const [file, exports] of [...modules.entries()].sort()) {
-    const many = compact && exports.length > EXPORT_CAP;
-    const shown = many ? exports.slice(0, 10) : exports;
-    const label = many
-      ? ` (${exports.length} exports — first 10 shown, function list capped for size)`
-      : exports.length ? ` (${exports.length})` : "";
-    L.push(`### ${file}${label}`, "");
+    L.push(`### ${file}${exports.length ? ` (${exports.length})` : ""}`, "");
     if (!exports.length) L.push("- _no named exports_");
-    for (const e of shown) L.push(`- \`${e.name}\` — ${file}:${e.line}`);
+    for (const e of exports) L.push(`- \`${e.name}\` — ${file}:${e.line}`);
     L.push("");
   }
 
@@ -325,11 +323,12 @@ function build({ compact }) {
 
   // 4. Web UI + demo
   for (const [title, map] of [["Web UI (web/)", web], ["Demo app (src/)", src]]) {
-    L.push(`## ${title}`, "", "Top-level declarations; view names where present.", "");
+    L.push(`## ${title}`, "", `Top-level declarations; view names where present. Each file lists at most ${LIST_CAP} declarations.`, "");
     for (const [file, info] of [...map.entries()].sort()) {
-      const many = compact && info.decls.length > EXPORT_CAP;
-      const shown = many ? info.decls.slice(0, 10) : info.decls;
-      const label = many ? ` (${info.decls.length} declarations — first 10 shown)` : "";
+      const shown = info.decls.slice(0, LIST_CAP);
+      const label = info.decls.length > LIST_CAP
+        ? ` (${info.decls.length} declarations — first ${LIST_CAP} shown)`
+        : ` (${info.decls.length} declarations)`;
       L.push(`### ${file}${label}`, "");
       if (info.views.length) L.push(`- views: ${info.views.join(", ")}`);
       for (const d of shown) L.push(`- \`${d.name}\` — ${file}:${d.line}`);
@@ -373,16 +372,17 @@ function build({ compact }) {
   return { body, counts, sha, generated };
 }
 
-const mode = process.argv.includes("--check") ? "check" : "write";
+const mode = process.argv.includes("--check")
+  ? "check"
+  : process.argv.includes("--stdout")
+    ? "stdout"
+    : "write";
 
 try {
-  let out = build({ compact: false });
-  if (Buffer.byteLength(out.body) > SIZE_LIMIT) {
-    out = build({ compact: true });
-    out.body = out.body.replace(
-      "Every entry is `path:line`.",
-      "Every entry is `path:line`. Function lists for files with more than " + EXPORT_CAP + " exports are capped (first 10 shown)."
-    );
+  const out = build();
+  if (mode === "stdout") {
+    process.stdout.write(out.body);
+    process.exit(0);
   }
   if (mode === "check") {
     const c = out.counts;
@@ -390,6 +390,10 @@ try {
     console.log(`routes=${c.routes} (files ${c.routeFiles}) modules=${c.modules} exports=${c.exports}`);
     console.log(`migrations=${c.migrations} tables=${c.tables} web=${c.webFiles} src=${c.srcFiles} tests=${c.tests} workflows=${c.workflows}`);
     console.log(`rendered=${out.body.length} bytes`);
+    if (out.body.length > SIZE_LIMIT) {
+      console.error(`codemap rendered ${out.body.length} bytes, over the ${SIZE_LIMIT} byte limit`);
+      process.exit(1);
+    }
     process.exit(0);
   }
   mkdirSync(dirname(OUT), { recursive: true });
