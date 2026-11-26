@@ -3,7 +3,7 @@
 // book, only its own lines — never the counterpart DMC or BED4BOOK's margin. Sub-agencies have no access.
 import { Router } from "express";
 import { pool } from "./db";
-import { AuthedRequest, httpError, isPlatformWide } from "./http";
+import { AuthedRequest, authenticate, httpError, isPlatformWide, roles } from "./http";
 import { h, managers } from "./admin-routes";
 import { audit } from "./http";
 import { renderStatementCsv, renderStatementPdf, statementDescription, type StatementRow } from "./statement";
@@ -84,13 +84,13 @@ const STATEMENT_OPENING = `SELECT e.currency, round(sum(l.debit) - sum(l.credit)
       WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND l.party_agency_id = $2 AND e.posted_at < $3::date
       GROUP BY e.currency, cur.minor_units`;
 
-async function buildStatement(req: AuthedRequest) {
-  const s = await scopeOf(req), d = dates(req);
+async function buildStatement(req: AuthedRequest, force?: { book: string; party: string }) {
+  const s: Scope = force ? { book: force.book, onlyParty: force.party } : await scopeOf(req), d = dates(req);
   const cur = typeof req.query.currency === "string" && req.query.currency ? req.query.currency.trim().toUpperCase() : null;
   if (cur !== null) {
     if (!/^[A-Z]{3}$/.test(cur) || !(await pool.query("SELECT 1 FROM currencies WHERE code = $1", [cur])).rowCount) throw httpError(400, "INVALID_CURRENCY");
   }
-  const party = typeof req.query.party === "string" && req.query.party ? req.query.party : "";
+  const party = force?.party ?? (typeof req.query.party === "string" && req.query.party ? req.query.party : "");
   if (!party) throw httpError(400, "VALIDATION_FAILED", { fields: { party: "REQUIRED" } });
   if (!UUID_RE.test(party)) throw httpError(400, "VALIDATION_FAILED", { fields: { party: "INVALID_UUID" } });
   // Visible from this book: the caller's own agency, a sub it owns, or any party the book already has a line for.
@@ -112,6 +112,9 @@ async function buildStatement(req: AuthedRequest) {
     if (!byCurrency.has(c)) byCurrency.set(c, { opening: Number(openingOf.get(c) ?? "0"), run: Number(openingOf.get(c) ?? "0"), movements: [] });
     return byCurrency.get(c)!;
   };
+  // A currency with an opening balance is a statement even when the period has no movement: an account that
+  // opens at 500,00 and closes at 500,00 is still the document the party asked for.
+  for (const c of openingOf.keys()) if (cur === null || c === cur) acc(c);
   for (const r of rows) {
     const st = acc(String(r.currency).trim());
     st.run += Number(r.debit) - Number(r.credit);
@@ -126,21 +129,44 @@ async function buildStatement(req: AuthedRequest) {
   return { book: s.book ?? "operator", docLang: head.document_language, statements };
 }
 
-financeRouter.get("/api/finance/statement", ...managers, h(async (req, res) => {
-  const { book, statements, docLang } = await buildStatement(req);
+// S1-109 scope. A sub-agency has no book of its own and is excluded from `managers`, so this route lists it
+// explicitly: it reads only its own DMC's book, for its own agency. `?book` and a foreign `?party` answer
+// exactly like a missing resource; every other role keeps the ledger scope of scopeOf() unchanged.
+const statementReaders = [authenticate, roles("system_admin", "back_office", "master_agency", "sub_agency")] as const;
+
+async function statementScope(req: AuthedRequest): Promise<{ book: string; party: string } | null> {
+  if (req.auth!.role !== "sub_agency") return null;
+  const party = typeof req.query.party === "string" ? req.query.party : "";
+  const book = typeof req.query.book === "string" ? req.query.book : "";
+  if ((book && book !== "own") || (party && party !== req.auth!.agencyId)) throw httpError(404, "NOT_FOUND");
+  const parent = (await pool.query("SELECT parent_agency_id FROM agencies WHERE id = $1", [req.auth!.agencyId])).rows[0]?.parent_agency_id;
+  if (!parent) throw httpError(404, "NOT_FOUND");
+  return { book: parent, party: req.auth!.agencyId! };
+}
+
+financeRouter.get("/api/finance/statement", ...statementReaders, h(async (req, res) => {
   const format = typeof req.query.format === "string" ? req.query.format : "";
+  if (format !== "" && format !== "csv" && format !== "pdf") throw httpError(400, "INVALID_FORMAT");
+  const { book, statements, docLang } = await buildStatement(req, (await statementScope(req)) ?? undefined);
+  await sendStatement(req, res, format, book, statements, docLang);
+}));
+
+/** One statement per currency as JSON; CSV/PDF download of the first one, audited (S1-109). */
+async function sendStatement(req: AuthedRequest, res: import("express").Response, format: string, book: string,
+                             statements: Awaited<ReturnType<typeof buildStatement>>["statements"], docLang: string) {
   if (!format) return res.json({ book, statements });
   const one = statements[0];
   if (!one) throw httpError(404, "NOT_FOUND");
   const tag = `${one.partyName.replace(/[^A-Za-z0-9]+/g, "-")}-${one.currency}`;
-  if (format !== "csv" && format !== "pdf") throw httpError(400, "INVALID_FORMAT");
   const pdf = format === "pdf" ? await renderStatementPdf(one, new Date(), docLang) : null;
   await audit(pool, req.auth!.sub, req.auth!.agencyId ?? null, "finance.statement_downloaded", "agency", one.partyId,
     { after: { format, currency: one.currency, from: one.from, to: one.to, docLang, movements: one.movements.length } });
   if (pdf) {
+    res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="statement-${tag}.pdf"`);
-    return res.type("application/pdf").send(pdf);
+    return res.send(pdf);
   }
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="statement-${tag}.csv"`);
-  res.type("text/csv; charset=utf-8").send(renderStatementCsv(one));
-}));
+  res.send(renderStatementCsv(one));
+}

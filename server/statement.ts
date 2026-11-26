@@ -95,8 +95,9 @@ export function renderStatementPdf(s: Statement, issuedAt: Date, docLang?: strin
     doc.font("bold").fontSize(16).fillColor("#000000").text(L("statementPdfTitle"), 50, doc.y);
     doc.font("regular").fontSize(9).fillColor("#444444").text(L("headerLine"), 50);
     doc.moveDown(1);
-    for (const [label, value] of [[L("statementParty"), s.partyName], [L("statementPeriod"), period],
-      [L("statementCurrency"), s.currency], [L("seller"), "BED4BOOK"]]) {
+    const meta: [string, string][] = [[L("statementParty"), s.partyName], [L("statementPeriod"), period],
+      [L("statementCurrency"), s.currency], [L("seller"), "BED4BOOK"]];
+    for (const [label, value] of meta) {
       const y = doc.y;
       doc.font("bold").fontSize(10).fillColor("#000000").text(label, 50, y, { width: 150 });
       doc.font("regular").fontSize(10).text(value, 210, y, { width: 335 });
