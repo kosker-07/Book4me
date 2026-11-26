@@ -33,7 +33,7 @@ Earlier string set for the #859 screens: `docs/analysis/CRM-I18N.md` (PR #869, u
 | `crm.360.openInCrm` | CRM'de aç | Open in CRM | فتح في CRM | Открыть в CRM | cross-link, keeps CRM Latin |
 | `crm.360.noData` | Henüz veri yok | No data yet | لا توجد بيانات بعد | Данных пока нет | empty state |
 | `crm.360.notAvailable` | Bu blok yakında | Coming soon | قريبًا | Скоро | section not built yet |
-| `crm.360.scopeNote` | Yalnız kendi alt acentelerinizi görürsünüz | You only see your own sub-agencies | ترى وكالاتك الفرعية فقط | Вы видите только свои субагентства | S1-187 identity rule |
+| `crm.360.scopeNote` | Yalnız kendi alt acentelerinizi görürsünüz | You only see your own sub-agencies | ترى وكالاتك الفرعية فقط | Вы видите только свои субагентства | S1-180 scope rule (other DMC record = 404) |
 
 ## 2. Cases block on the booking detail and Reservations → Support (S1-185)
 
