@@ -200,6 +200,10 @@ test("S1-253 operator sale targets exclude DMC sub-agencies and include operator
   const own = await request("POST", "/api/admin/publications", w.t.office,
     { ratePlanId: p.plan, agencyId: w.sub.op, markupType: "percent", markupValue: 10 });
   assert.equal(own.status, 201, JSON.stringify(own.body));
+  // BED4BOOK does not buy from itself: the operator's own product has no market target.
+  const market = await request("POST", "/api/admin/publications", w.t.office,
+    { ratePlanId: p.plan, agencyId: w.platform.id, platformMarginPercent: 10 });
+  assert.equal(market.status, 404, "BED4BOOK is not a buyer of its own product");
 });
 
 /** S1-254 (PR-B) — a DMC opens its product to the market, deactivates it, and stock rules follow. */
@@ -247,6 +251,58 @@ test("S1-254 DMC market publication: deactivation stops new sales, existing book
   // A foreign seller cannot deactivate it.
   const foreign = await request("PATCH", `/api/admin/publications/${market.id}`, w.t.masterB, { active: false });
   assert.equal(foreign.status, 404, "a foreign seller cannot touch another seller's publication");
+});
+
+/**
+ * S1-254 (review) — the publication API opens the whole market: one hotel-scoped allow rule, no
+ * agency_hotel_sales row keyed by the BED4BOOK record, and the owner keeps control of the switch.
+ */
+test("S1-254 market target on the publication API writes one allow rule and no BED4BOOK sale row", { skip }, async () => {
+  const w = await seed();
+  const p = await loadProduct(w.t.masterA, "Market Opened Product");
+  assert.equal((await activation(p.hotel, w.t.masterA)).status, 200, "the owner opens its own product for sale");
+  const opened = await request("POST", "/api/admin/publications", w.t.masterA,
+    { ratePlanId: p.plan, agencyId: w.platform.id, platformMarginPercent: 10 });
+  assert.equal(opened.status, 201, JSON.stringify(opened.body));
+  assert.equal(opened.body.source, "market");
+  assert.equal(opened.body.agency_id, w.platform.id, "the market publication is named after BED4BOOK");
+  assert.equal((await pool.query("SELECT 1 FROM agency_hotel_sales WHERE agency_id = $1", [w.platform.id])).rowCount, 0,
+    "the BED4BOOK record never appears as a buyer in agency_hotel_sales");
+  const rules = await pool.query("SELECT seller_agency_id, buyer_agency_id, hotel_id, effect, active, platform_margin_percent FROM marketplace_distribution_rules");
+  assert.equal(rules.rowCount, 1, "one rule opens the whole market");
+  assert.equal(rules.rows[0].seller_agency_id, w.dmc.a);
+  assert.equal(rules.rows[0].buyer_agency_id, null, "buyer null: every other DMC buys");
+  assert.equal(rules.rows[0].hotel_id, p.hotel, "the rule is scoped to this hotel");
+  assert.equal(rules.rows[0].effect, "allow");
+  assert.equal(rules.rows[0].active, true);
+  assert.equal(Number(rules.rows[0].platform_margin_percent), 10);
+  // Only the intended buyers see it: another DMC's sub-agency, not the seller's own sub-agency.
+  const search = (token: string) => request("POST", "/api/agency/searches", token, {
+    checkIn, checkOut, rooms: 1, adults: 2, children: 0, childAges: [],
+    roomOccupancies: [{ adults: 2, children: 0, childAges: [] }], nationalities: ["TR"] });
+  const market = await search(w.t.subB);
+  assert.equal(market.status, 200, JSON.stringify(market.body));
+  assert.ok(market.body.results.find((x: any) => x.hotel.id === p.hotel), "a product open to the market reaches other DMCs");
+  const inside = await search(w.t.subA);
+  assert.equal(inside.status, 200, JSON.stringify(inside.body));
+  assert.ok(!inside.body.results.find((x: any) => x.hotel.id === p.hotel), "the seller's own sub-agency buys through publications, not the market");
+  // Posting the same target again edits the rule in place.
+  const again = await request("POST", "/api/admin/publications", w.t.masterA,
+    { ratePlanId: p.plan, agencyId: w.platform.id, platformMarginPercent: 12 });
+  assert.equal(again.status, 201, JSON.stringify(again.body));
+  assert.equal(again.body.id, opened.body.id, "the same market publication is reused");
+  const after = await pool.query("SELECT count(*)::int AS n, max(platform_margin_percent) AS margin FROM marketplace_distribution_rules");
+  assert.equal(after.rows[0].n, 1);
+  assert.equal(Number(after.rows[0].margin), 12);
+  // The owner switches the market off; new sales stop and the rule is kept for the record.
+  const off = await request("PATCH", `/api/admin/publications/${opened.body.id}`, w.t.masterA, { active: false });
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  const stopped = await search(w.t.subB);
+  assert.ok(!stopped.body.results.find((x: any) => x.hotel.id === p.hotel), "a closed market publication is not offered");
+  // The platform margin is mandatory for the market target.
+  const noMargin = await request("POST", "/api/admin/publications", w.t.masterA,
+    { ratePlanId: p.plan, agencyId: w.platform.id });
+  assert.equal(noMargin.status, 400, "the platform margin is required to open a product to the market");
 });
 
 /** S1-255 (PR-B) — a BED4BOOK owned product runs the correct price chain, margin, report and current account. */
@@ -346,8 +402,10 @@ test("S1-257 operator-created sub-agency is BED4BOOK parented, invisible to any 
   }
   // A DMC cannot re-parent or edit it.
   assert.equal((await request("PATCH", `/api/admin/agencies/${w.sub.op}`, w.t.masterA, { active: false })).status, 404);
-  // The operator can: onboarding (edit), and credit-limit approval belongs to the operator.
-  assert.equal((await request("PATCH", `/api/admin/agencies/${w.sub.op}`, w.t.office, { name: "Operator Sub Renamed" })).status, 200);
+  // A parent does not rename the sub-agency it did not open.
+  assert.equal((await request("PATCH", `/api/admin/agencies/${w.sub.a}`, w.t.masterA, { name: "Renamed By Parent" })).status, 403);
+  // The operator can: onboarding (edit an in-scope field), and credit-limit approval belongs to the operator.
+  assert.equal((await request("PATCH", `/api/admin/agencies/${w.sub.op}`, w.t.office, { documentLanguage: "en" })).status, 200);
   const p = await loadProduct(w.t.office, "Operator Owned Product");
   assert.equal((await activation(p.hotel, w.t.office)).status, 200, "operator puts its own product on sale");
   const pub = await request("POST", "/api/admin/publications", w.t.office,
@@ -382,4 +440,30 @@ test("S1-257 operator-created sub-agency is BED4BOOK parented, invisible to any 
   assert.equal(approved.body.status, "pending");
   const final = (await pool.query("SELECT status FROM bookings WHERE id=$1", [bookingId])).rows[0].status;
   assert.equal(final, "pending", "the operator's approval takes the booking");
+});
+
+/** S1-255 — the BED4BOOK owner record is seeded once and no request renames, suspends or deletes it. */
+test("S1-255 BED4BOOK owner record cannot be renamed, suspended or deleted through the API", { skip }, async () => {
+  const w = await seed();
+  assert.equal((await request("PATCH", `/api/admin/agencies/${w.platform.id}`, w.t.office, { name: "Not BED4BOOK" })).status, 403);
+  assert.equal((await request("PATCH", `/api/admin/agencies/${w.platform.id}`, w.t.office, { active: false })).status, 403);
+  assert.equal((await request("POST", `/api/admin/agencies/${w.platform.id}/suspend`, w.t.office, { reason: "tidy up" })).status, 403);
+  // There is no agency delete route at all.
+  assert.equal((await request("DELETE", `/api/admin/agencies/${w.platform.id}`, w.t.office)).status, 404);
+  const row = (await pool.query("SELECT name, active, parent_agency_id, is_platform_owner FROM agencies WHERE id = $1", [w.platform.id])).rows[0];
+  assert.deepEqual(row, { name: "BED4BOOK", active: true, parent_agency_id: null, is_platform_owner: true },
+    "the seeded owner record is untouched");
+  // The API reads the record, it never recreates it: with the flag cleared, creating a sub-agency reports
+  // the record missing instead of seeding a second one.
+  // The row guard blocks the flip, as migration 153 intends; step behind it for this one fixture write.
+  await pool.query("ALTER TABLE agencies DISABLE TRIGGER guard_platform_owner_row");
+  try {
+    await pool.query("UPDATE agencies SET is_platform_owner = false WHERE id = $1", [w.platform.id]);
+  } finally {
+    await pool.query("ALTER TABLE agencies ENABLE TRIGGER guard_platform_owner_row");
+  }
+  const missing = await request("POST", "/api/admin/agencies", w.t.office, { name: "Operator Sub Three", type: "sub" });
+  assert.equal(missing.status, 500, "a missing BED4BOOK record is reported as missing");
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM agencies WHERE is_platform_owner")).rows[0].n, 0,
+    "no request recreates the owner record; migration 153 is its only writer");
 });

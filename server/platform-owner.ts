@@ -10,19 +10,12 @@ export interface PlatformOwnerRow { id: string; name: string; active: boolean }
 /**
  * The single BED4BOOK owner record, or null on a database that has not run migration 153.
  *
- * A database migrated by 153 always has the row. This function restores it when something removed
- * it afterwards (the integration suites TRUNCATE agencies between tests, and a row trigger cannot
- * see a TRUNCATE). The unique index on is_platform_owner keeps the record single under a race.
+ * Read-only by design: migration 153 seeds the record and no request may create, delete or re-parent
+ * it. Recreating a missing row here would hide exactly the deletion the owner decision forbids, so a
+ * caller that needs the record reports PLATFORM_OWNER_MISSING instead.
  */
 export async function platformOwnerAgency(client = pool): Promise<PlatformOwnerRow | null> {
-  const select = "SELECT id, name, active FROM agencies WHERE is_platform_owner";
-  const existing = (await client.query(select)).rows[0];
-  if (existing) return existing;
-  await client.query(`INSERT INTO agencies(name, type, parent_agency_id, active, is_platform_owner)
-    SELECT 'BED4BOOK', 'master', NULL, true, true
-    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)
-    ON CONFLICT ((CASE WHEN is_platform_owner THEN 1 END)) DO NOTHING`);
-  return (await client.query(select)).rows[0] ?? null;
+  return (await client.query("SELECT id, name, active FROM agencies WHERE is_platform_owner")).rows[0] ?? null;
 }
 
 /**

@@ -73,7 +73,7 @@ const PUBLICATION_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id FROM agency_
                          JOIN rooms r ON r.id = rp.room_id JOIN hotels h ON h.id = r.hotel_id WHERE s.id = $1`;
 
 /** Current state of one row as JSON, for audit before/after values. Never selects password hashes. */
-const AUDITED_TABLES = new Set(["hotels", "rooms", "rate_plans", "agency_hotel_sales", "agencies", "users", "hotel_contracts", "market_groups"]);
+const AUDITED_TABLES = new Set(["hotels", "rooms", "rate_plans", "agency_hotel_sales", "agencies", "users", "hotel_contracts", "market_groups", "marketplace_distribution_rules"]);
 export async function rowJson(client: { query: PoolClient["query"] }, table: string, id: string) {
   if (!AUDITED_TABLES.has(table)) throw new Error(`rowJson: table ${table} not allowed`);
   const r = (await client.query(`SELECT to_jsonb(t) - 'password_hash' AS j FROM ${table} t WHERE id = $1`, [id])).rows[0];
@@ -567,15 +567,47 @@ async function requirePublishableRatePlan(ratePlanId: string) {
 const MARKUP_TYPES = ["percent", "fixed"];
 const validMarkup = (type: unknown, value: unknown) =>
   MARKUP_TYPES.includes(type as string) && typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= (type === "percent" ? 1000 : 1e9);
+/** A marketplace sell margin, same shape as the distribution-rule input (server/distribution-routes.ts). */
+const validMargin = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100 && Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-7;
 
 adminRouter.post("/api/admin/publications", ...managers, h(async (req, res) => {
-  const { ratePlanId, agencyId, markupType, markupValue } = req.body || {};
-  if (typeof ratePlanId !== "string" || typeof agencyId !== "string" || !validMarkup(markupType, markupValue)) throw httpError(400, "INVALID_PUBLICATION");
+  const { ratePlanId, agencyId, markupType, markupValue, platformMarginPercent } = req.body || {};
+  if (typeof ratePlanId !== "string" || typeof agencyId !== "string") throw httpError(400, "INVALID_PUBLICATION");
   if (!UUID_RE.test(ratePlanId)) throw httpError(404, "NOT_FOUND");
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, ratePlanId);
-  if (!hasAtMostDecimals(markupValue, markupType === "fixed" ? await currencyDigitsOfRatePlan(ratePlanId) : 3))
-    throw httpError(400, "INVALID_PUBLICATION", { reason: "MARKUP_PRECISION" });
+  // S1-254: the BED4BOOK record is the market, not a buyer agency. Opening a product to the whole market
+  // writes one allow rule for this hotel; an agency_hotel_sales row keyed by BED4BOOK would never be read.
+  const platform = await platformOwnerAgency();
+  const market = Boolean(platform) && agencyId === platform!.id;
+  if (market) {
+    // BED4BOOK does not buy from itself (S1-253); the market target belongs to the DMCs it sells to.
+    if (owner.owner_agency_id === platform!.id) throw httpError(404, "NOT_FOUND");
+    if (!validMargin(platformMarginPercent)) throw httpError(400, "INVALID_PUBLICATION", { reason: "PLATFORM_MARGIN_REQUIRED" });
+  } else {
+    if (!validMarkup(markupType, markupValue)) throw httpError(400, "INVALID_PUBLICATION");
+    if (!hasAtMostDecimals(markupValue, markupType === "fixed" ? await currencyDigitsOfRatePlan(ratePlanId) : 3))
+      throw httpError(400, "INVALID_PUBLICATION", { reason: "MARKUP_PRECISION" });
+  }
   await requirePublishableRatePlan(ratePlanId);
+  if (market) {
+    const row = await withTransaction(async client => {
+      const r = (await client.query(
+        `INSERT INTO marketplace_distribution_rules(seller_agency_id, buyer_agency_id, hotel_id, effect, active, note, created_by, platform_margin_percent)
+         VALUES ($1, NULL, $2, 'allow', true, '', $3, $4)
+         ON CONFLICT (seller_agency_id,
+                      coalesce(buyer_agency_id, '00000000-0000-0000-0000-000000000000'::uuid),
+                      coalesce(hotel_id, '00000000-0000-0000-0000-000000000000'::uuid))
+         DO UPDATE SET active = true, platform_margin_percent = EXCLUDED.platform_margin_percent, updated_at = now()
+         RETURNING id, active`,
+        [owner.owner_agency_id, owner.hotel_id, req.auth!.sub, platformMarginPercent])).rows[0];
+      await audit(client, req.auth!.sub, owner.owner_agency_id, "publication.market_updated", "distribution_rule", r.id,
+        { targetAgencyId: owner.owner_agency_id, after: await rowJson(client, "marketplace_distribution_rules", r.id) });
+      return { id: r.id, agency_id: platform!.id, agency_name: platform!.name, rate_plan_id: null,
+               markup_type: "percent", markup_value: 0, active: r.active, source: "market" };
+    });
+    return res.status(201).json(row);
+  }
   await assertSaleTarget(req.auth!.role, owner.owner_agency_id, ratePlanId, agencyId);
   const row = await withTransaction(async client => {
     const r = (await client.query(
@@ -704,9 +736,10 @@ async function publicationHierarchy(ratePlanId: string, targetAgencyId: string, 
 }
 /**
  * S1-252/S1-253: the product may be opened for sale only to the seller's own buyers. A DMC targets its
- * own sub-agencies or the BED4BOOK market; the operator targets the sub-agencies it opened itself. Any
- * other target is a foreign identity and answers 404. Legacy operator publication of a DMC-owned product
- * keeps its cross-DMC behaviour and the 409 hierarchy guard.
+ * own sub-agencies; the operator targets the sub-agencies it opened itself. Any other target is a
+ * foreign identity and answers 404. The BED4BOOK market is not an agency target: the publication route
+ * turns it into a marketplace_distribution_rules allow rule before this check. Legacy operator
+ * publication of a DMC-owned product keeps its cross-DMC behaviour and the 409 hierarchy guard.
  */
 async function assertSaleTarget(role: Role, ownerAgencyId: string, ratePlanId: string, targetAgencyId: string) {
   const platform = await platformOwnerAgency();
@@ -725,8 +758,7 @@ async function assertSaleTarget(role: Role, ownerAgencyId: string, ratePlanId: s
     return;
   }
   const own = target.type === "sub" && target.parent_agency_id === ownerAgencyId;
-  const market = Boolean(platform) && target.id === platform!.id;
-  if (!own && !market) throw httpError(404, "NOT_FOUND");
+  if (!own) throw httpError(404, "NOT_FOUND");
   if (!target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
 }
 
@@ -851,11 +883,18 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
   const id = uuidParam(req), b = req.body || {};
   const selfMarkup = req.auth!.role === "master_agency" && id === req.auth!.agencyId;
   const agency = await hierarchyAgency(req, id, selfMarkup);
+  // S1.26: the BED4BOOK record exists only as migration 153 seeds it. No request renames, deactivates
+  // or re-parents it, and no agency delete route exists.
+  if ((await pool.query("SELECT is_platform_owner FROM agencies WHERE id = $1", [id])).rows[0]?.is_platform_owner)
+    throw httpError(403, "PLATFORM_OWNER_PROTECTED");
   // A master DMC may edit its own marketplace markup, and nothing else.
   if (selfMarkup && (b.marketplaceMarkupPercent === undefined ||
       Object.keys(b).some(key => key !== "marketplaceMarkupPercent")))
     throw httpError(403, "FORBIDDEN");
-  if (req.auth!.role === "master_agency" && b.parentAgencyId !== undefined) throw httpError(403, "FORBIDDEN");
+  // A DMC may switch one of its own sub-agencies off, and nothing else: the name and the parent of a
+  // sub-agency belong to the party that opened it, not to the parent.
+  if (req.auth!.role === "master_agency" && (b.parentAgencyId !== undefined || b.name !== undefined))
+    throw httpError(403, "FORBIDDEN");
   if (b.active !== undefined && typeof b.active !== "boolean") throw httpError(400, "ACTIVE_REQUIRED");
   if (b.parentAgencyId !== undefined) {
     if (agency.type !== "sub") throw httpError(400, "INVALID_PARENT");
@@ -918,6 +957,8 @@ adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "agencies", id);
     if (!before) throw httpError(404, "NOT_FOUND");
+    // S1.26: the platform owner record is never suspended; ownership has no other anchor.
+    if (before.is_platform_owner) throw httpError(403, "PLATFORM_OWNER_PROTECTED");
     const result = (await client.query(
       `UPDATE agencies SET active=false, suspension_reason=$2, suspended_at=now()
         WHERE id=$1 RETURNING id, name, type, active, suspension_reason, suspended_at`,
