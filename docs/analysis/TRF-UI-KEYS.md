@@ -1,8 +1,8 @@
 # TRF-UI-KEYS — UI-TRF-1 (#905 / PR #1059) metin anahtarları ve dört dil denetimi
 
-Kapsam: PR #1059 (UI-TRF-1) head `b0ae0784`, tabanı `ui/claude-pc-crm-2` @ `6b216d12`; karşılaştırma tabanı repo base `a39becf4`. Bu dosya yalnız denetimdir, kod değiştirmez.
+Kapsam: PR #1059 (UI-TRF-1) head `b0ae0784`, tabanı `ui/claude-pc-crm-2` @ `6b216d12`; karşılaştırma tabanı repo base `a39becf4`. Bu dosya yalnız denetimdir, kod değiştirmez. Denetim head'i `b0ae0784`; 26 Kasım 2026 akşamı PR head'i `81c77286` ve aradaki tek fark `tests/e2e/compact-five-tabs.e2e.mjs` (+13). `web/i18n.js` değişmediği için anahtar tablosu aynen geçerli.
 
-**Yöntem.** `web/i18n.js` dosyasının PR tabanı (`6b216d12`) ve head (`b0ae0784`) sürümleri `gh api contents` ile alınıp node ile import edildi; sözlükler anahtar bazında karşılaştırıldı. Sonuç: her dilde 1074 anahtar, silinen 0, eklenen **74 x 4 dil** (en/tr/ar/ru kümeleri birebir aynı). Metinlerin kullanımı `web/transfer.js` (196 satır, hepsi `t()` ile) ve `web/app.js` diff'i üzerinden kontrol edildi; #915 tablosundaki 166 `trf.*` anahtarı referans alındı.
+**Yöntem.** `web/i18n.js` dosyasının PR tabanı (`6b216d12`) ve head (`b0ae0784`) sürümleri `gh api contents` ile alınıp node ile import edildi; sözlükler anahtar bazında karşılaştırıldı. Sonuç: her dilde 1074 anahtar, silinen 0, eklenen **74 x 4 dil** (en/tr/ar/ru kümeleri birebir aynı). Metinlerin kullanımı `web/transfer.js` (196 satır, hepsi `t()` ile) ve `web/app.js` diff'i üzerinden kontrol edildi; #915 tablosundaki 166 `trf.*` anahtarı referans alındı. Not: `web/transfer.js` ve `tests/e2e/transfer-ui|department-landing|department-dmc` dosyaları PR #1059 ile gelen yeni dosyalardır, base `a39becf4` üzerinde yoktur; denetim #1059 head'i üzerinde yapıldı.
 
 ## 1. Anahtar tablosu (74 x 4 dil)
 
@@ -108,6 +108,6 @@ AR/RTL notu: `web/styles.css` yeni blok `padding-inline-start` kullanıyor ve `l
 | test | ne kanıtlıyor |
 | --- | --- |
 | `tests/e2e/transfer-ui.e2e.mjs` (PR #1059, +100) | dört ekran: yükleme, arama, rezervasyon, uçuş kartı |
-| `tests/e2e/department-landing.e2e.mjs` | menüye `transfer-contracts` girişi (1 satır güncellendi) |
-| `tests/e2e/department-dmc.e2e.mjs` | DMC menüsünde aynı giriş |
+| `tests/e2e/department-landing.e2e.mjs` (PR #1059, yeni dosya) | menüye `transfer-contracts` girişi (1 satır güncellendi) |
+| `tests/e2e/department-dmc.e2e.mjs` (PR #1059, yeni dosya) | DMC menüsünde aynı giriş |
 | dil kapsamı | `tests/e2e/ui-shots.e2e.mjs` 136 PNG üretir; bu PR'da dil bazlı metin testi yok - FAIL #2 bu yüzden yakalanmıyor |
