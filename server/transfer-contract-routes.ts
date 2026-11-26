@@ -9,7 +9,7 @@ import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, managers } from "./admin-routes";
 import { importOwnerFor, importScope } from "./contract-import-routes";
-import { TRANSFER_CANCELLATION_TYPES, validateTransferContract } from "./validation";
+import { TRANSFER_CANCELLATION_TYPES, UUID_RE, validateTransferContract } from "./validation";
 import { hasTransferScope, transferScope } from "./transfer-scope";
 import { readTransferGridPreview } from "./contract-import/transfer-reader";
 import { planTransfers, TransferPlan, transferRowCount } from "./contract-import/transfer-plan";
@@ -111,6 +111,65 @@ transferContractRouter.get("/api/admin/transfers/contracts", ...managers, h(asyn
 transferContractRouter.get("/api/admin/transfers/contracts/:id", ...managers, h(async (req, res) => {
   const row = await contractRow(req, uuidParam(req, "TRANSFER_CONTRACT_NOT_FOUND"));
   res.json({ ...row, products: await productsOf(row.id) });
+}));
+
+// S1-254: publish or withdraw a transfer contract and its products. The sale reads only active rows, so
+// these two routes are the only way a contract reaches the market. Activating a contract never activates
+// its draft products.
+const TRANSFER_STATUSES = ["active", "inactive"] as const;
+type TransferStatus = typeof TRANSFER_STATUSES[number];
+
+function statusInput(body: any): TransferStatus {
+  const status = body?.status;
+  if (!TRANSFER_STATUSES.includes(status)) throw httpError(400, "VALIDATION_FAILED", { fields: { status: "ACTIVE_OR_INACTIVE" } });
+  return status;
+}
+
+function checkTransition(from: string, to: TransferStatus) {
+  const allowed = (from === "draft" && to === "active") || (from === "active" && to === "inactive")
+    || (from === "inactive" && to === "active");
+  if (!allowed) throw httpError(409, "INVALID_TRANSITION");
+}
+
+transferContractRouter.patch("/api/admin/transfers/contracts/:id/status", ...managers, h(async (req, res) => {
+  const id = uuidParam(req, "TRANSFER_CONTRACT_NOT_FOUND");
+  const status = statusInput(req.body);
+  const row = await contractRow(req, id);
+  checkTransition(row.status, status);
+  if (status === "active" && !(await pool.query(
+    "SELECT 1 FROM transfer_products WHERE transfer_contract_id = $1 LIMIT 1", [id])).rowCount)
+    throw httpError(409, "TRANSFER_CONTRACT_EMPTY");
+  const updated = await withTransaction(async (client) => {
+    const next = (await client.query(
+      "UPDATE transfer_contracts SET status = $2, updated_at = now() WHERE id = $1 AND status = $3 RETURNING *",
+      [id, status, row.status])).rows[0];
+    if (!next) throw httpError(409, "INVALID_TRANSITION");
+    await audit(client, req.auth!.sub, row.owner_agency_id, "transfer_contract.status_changed", "transfer_contract", id,
+      { targetAgencyId: row.owner_agency_id, before: { status: row.status }, after: { status } });
+    return next;
+  });
+  res.json(updated);
+}));
+
+transferContractRouter.patch("/api/admin/transfers/contracts/:id/products/:productId/status", ...managers, h(async (req, res) => {
+  const contract = await contractRow(req, uuidParam(req, "TRANSFER_CONTRACT_NOT_FOUND"));
+  const productId = String(req.params.productId || "");
+  if (!UUID_RE.test(productId)) throw httpError(404, "TRANSFER_PRODUCT_NOT_FOUND");
+  const status = statusInput(req.body);
+  const product = (await pool.query(
+    "SELECT id, status FROM transfer_products WHERE id = $1 AND transfer_contract_id = $2", [productId, contract.id])).rows[0];
+  if (!product) throw httpError(404, "TRANSFER_PRODUCT_NOT_FOUND");
+  checkTransition(product.status, status);
+  const updated = await withTransaction(async (client) => {
+    const next = (await client.query(
+      "UPDATE transfer_products SET status = $2, updated_at = now() WHERE id = $1 AND status = $3 RETURNING *",
+      [productId, status, product.status])).rows[0];
+    if (!next) throw httpError(409, "INVALID_TRANSITION");
+    await audit(client, req.auth!.sub, contract.owner_agency_id, "transfer_product.status_changed", "transfer_product", productId,
+      { targetAgencyId: contract.owner_agency_id, before: { status: product.status }, after: { status } });
+    return next;
+  });
+  res.json(updated);
 }));
 
 // S1-201: Excel upload. Preview stages the plan and writes nothing else; confirm writes one draft contract
