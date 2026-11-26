@@ -18,6 +18,33 @@ export function approverAllowed(approval: { owner_only?: boolean | null }, role:
   return role !== undefined && (OWNER_ROLES as readonly string[]).includes(role);
 }
 
+/** A pooled handle can open a transaction; a caller's client is already inside one (and owns `release`). */
+interface ClientLike { query: Db["query"]; release?: () => void }
+const connectable = (db: Db): (() => Promise<ClientLike>) | null => {
+  const candidate = db as Db & { connect?: unknown; release?: unknown };
+  return typeof candidate.connect === "function" && typeof candidate.release !== "function"
+    ? () => (candidate as unknown as { connect: () => Promise<ClientLike> }).connect()
+    : null;
+};
+
+/** The queue state and the payment it closes must land together: a crash between the two writes would
+ *  leave a rejected approval with a payment waiting in 'pending_approval' forever. */
+async function inTransaction<T>(db: Db, work: (q: Db) => Promise<T>): Promise<T> {
+  const connect = connectable(db);
+  if (!connect) return work(db);
+  const client = await connect();
+  const handle: Db = { query: (sql, params) => client.query(sql, params) };
+  try {
+    await client.query("BEGIN");
+    const result = await work(handle);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release?.(); }
+}
+
 /** A refused or expired pay-out approval closes its payment. 'rejected' is terminal and posts no entry,
  *  so the money never waits in 'pending_approval' after the owner has said no (or the window closed). */
 async function closePaymentApproval(db: Db, approval: Approval, reason: string, userId: string) {
@@ -39,18 +66,24 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
   const count = async () => Number((await db.query("SELECT count(*) AS n FROM approval_votes WHERE approval_id = $1 AND decision = 'approve'", [id])).rows[0].n);
   if (a.state !== "pending") return { state: a.state as Decision["state"], approvals: await count(), required };
   if (new Date(a.expires_at) <= now) {
-    await db.query("UPDATE approval_queue SET state = 'expired', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
-    await closePaymentApproval(db, a, "expired", voter);
+    await inTransaction(db, async (q) => {
+      await q.query("UPDATE approval_queue SET state = 'expired', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
+      await closePaymentApproval(q, a, "expired", voter);
+    });
     return { state: "expired", approvals: await count(), required };
   }
   const handler = handlers.get(a.action);
   if (decision === "approve" && !handler) throw new Error("NO_HANDLER_FOR_ACTION");
-  await db.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING", [id, voter, decision]);
+  const vote = (q: Db) => q.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING", [id, voter, decision]);
   if (decision === "reject") {
-    await db.query("UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
-    await closePaymentApproval(db, a, "rejected_by_owner", voter);
+    await inTransaction(db, async (q) => {
+      await vote(q);
+      await q.query("UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
+      await closePaymentApproval(q, a, "rejected_by_owner", voter);
+    });
     return { state: "rejected", approvals: await count(), required };
   }
+  await vote(db);
   const approvals = await count();
   if (approvals < required) return { state: "pending", approvals, required };
   // The claim is one statement: it only succeeds while the item is pending AND nobody has voted to reject, so a
@@ -61,8 +94,10 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
   if (!claimed) {
     const cur = (await db.query("SELECT state, EXISTS (SELECT 1 FROM approval_votes WHERE approval_id = $1 AND decision = 'reject') AS rejected FROM approval_queue WHERE id = $1", [id])).rows[0];
     if (cur?.state === "pending" && cur.rejected) {
-      await db.query("UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
-      await closePaymentApproval(db, a, "rejected_by_owner", voter);
+      await inTransaction(db, async (q) => {
+        await q.query("UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
+        await closePaymentApproval(q, a, "rejected_by_owner", voter);
+      });
       return { state: "rejected", approvals, required };
     }
     return { state: (cur?.state ?? "approved") as Decision["state"], approvals, required };

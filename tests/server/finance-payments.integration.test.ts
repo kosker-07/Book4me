@@ -322,6 +322,35 @@ test("S1-107h: a payment state moves only posted -> reversed or pending_approval
   }
 });
 
+test("S1-107i: a crash while closing a rejected pay-out rolls the approval back, so both writes land together", { skip }, async () => {
+  const w = await soldWorld();
+  const pending = await pay(w.t.admin!, { partyId: w.a, direction: "out", amount: "1500.00", currency: "EUR", prepayment: true });
+  assert.equal(pending.status, 202, JSON.stringify(pending.body));
+  const { decideApproval } = await import("../../server/ai/approvals");
+  const admin = (await pool.query("SELECT id FROM users WHERE email = 'pay-admin@test.local'")).rows[0].id;
+  // A pooled handle that dies on the payment write: without one transaction the queue row stays 'rejected'
+  // while the payment waits in 'pending_approval' forever.
+  const crashing = {
+    query: (sql: string, params?: any[]) => pool.query(sql, params),
+    connect: async () => {
+      const client = await pool.connect();
+      return {
+        query: (sql: string, params?: any[]) =>
+          /UPDATE payments SET state = 'rejected'/.test(sql) ? Promise.reject(new Error("simulated crash")) : client.query(sql, params),
+        release: () => client.release()
+      };
+    }
+  };
+  await assert.rejects(decideApproval(crashing as any, pending.body.approvalId, admin, "reject"), /simulated crash/);
+  assert.equal((await pool.query("SELECT state FROM approval_queue WHERE id = $1", [pending.body.approvalId])).rows[0].state, "pending", "the rejection rolls back with the payment close");
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM approval_votes WHERE approval_id = $1", [pending.body.approvalId])).rows[0].n, 0, "the vote rolls back too");
+  assert.equal((await pool.query("SELECT state FROM payments WHERE id = $1", [pending.body.id])).rows[0].state, "pending_approval");
+  // The same decision goes through once the write succeeds, on the real pool.
+  assert.equal((await decideApproval(pool, pending.body.approvalId, admin, "reject")).state, "rejected");
+  assert.equal((await pool.query("SELECT state FROM payments WHERE id = $1", [pending.body.id])).rows[0].state, "rejected");
+  assert.equal((await pool.query("SELECT state FROM approval_queue WHERE id = $1", [pending.body.approvalId])).rows[0].state, "rejected");
+});
+
 test("S1-107c: an approval re-checks the open balance and refuses an expired approval", { skip }, async () => {
   const w = await soldWorld();
   const original = (await pool.query("SELECT payout_approval_threshold_eur FROM platform_settings WHERE id = 1")).rows[0].payout_approval_threshold_eur;
