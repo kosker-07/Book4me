@@ -39,6 +39,10 @@ near-duplicate CRM string set. One decision is needed before either lands: keep 
 and rewrite the #951 table, or rename the UI keys to the table. The shipped names are already in a
 merged-stack branch and are cheaper to promote; recommendation in §7.
 
+Re-checked against the head dictionary: **0 of the 47 table names exist at `f046d9fb`**. At head
+`support.*` is exactly the 11 keys shipped here and `cases.*` exactly the 8 shipped here, so the
+mismatch cannot be explained by an earlier key of the same name.
+
 ## 2. The 29 keys #959 ships
 
 `used in #959` = file:line at head. `4/4` = the key exists with a non-empty value in en, tr, ar, ru.
