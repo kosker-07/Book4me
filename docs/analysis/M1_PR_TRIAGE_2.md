@@ -1,6 +1,6 @@
 # M1 PR triage 2 — every open PR at base `a39becf4`
 
-Snapshot: 2026-11-26T18:45Z. Base `a39becf4` (`claude/clever-thompson-awnwcc`). Refresh of
+Snapshot: 2026-11-26T18:34Z (data collected 18:32-18:34Z). Base `a39becf4` (`claude/clever-thompson-awnwcc`). Refresh of
 `docs/analysis/M1_PR_TRIAGE.md` (#1007 / PR #1017). Docs only; no code, no spec file touched.
 
 ## 1. Scope, source and method
