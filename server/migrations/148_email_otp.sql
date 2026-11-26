@@ -1,4 +1,4 @@
--- Migration 140 — OTP-1 (#890): e-mail OTP as the second factor next to TOTP (S1.12 / S1-127, S1-128).
+-- Migration 148 — OTP-1 (#890): e-mail OTP as the second factor next to TOTP (S1.12 / S1-127, S1-128).
 -- second_factor is the user's preferred method; it only decides the default the login screen offers.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS second_factor text NOT NULL DEFAULT 'totp';
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_second_factor_supported;

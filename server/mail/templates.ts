@@ -13,8 +13,8 @@ export function assertSafeTemplateData(data: unknown, path = "data"): void {
 }
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
-const wrap = (title: string, lines: string[]) => ({
-  html: `<div style="font-family:Arial,sans-serif;max-width:560px"><h2>${esc(title)}</h2>${lines.map(l => `<p>${esc(l)}</p>`).join("")}<p style="color:#666">BED4BOOK</p></div>`,
+const wrap = (title: string, lines: string[], dir?: "rtl") => ({
+  html: `<div${dir ? ` dir="${dir}"` : ""} style="font-family:Arial,sans-serif;max-width:560px"><h2>${esc(title)}</h2>${lines.map(l => `<p>${esc(l)}</p>`).join("")}<p style="color:#666">BED4BOOK</p></div>`,
   text: `${title}\n\n${lines.join("\n")}\n\nBED4BOOK`
 });
 
@@ -60,6 +60,8 @@ const OTP_COPY: Record<string, OtpCopy> = {
 
 export function emailOtpCode(data: { code: string; minutes: number; language?: string | null }): Rendered {
   assertSafeTemplateData(data);
-  const copy = OTP_COPY[String(data.language || "en").toLowerCase()] ?? OTP_COPY.en!;
-  return { subject: copy.subject, ...wrap(copy.title, [copy.intro(data.minutes), data.code, copy.ignore]) };
+  const lang = String(data.language || "en").toLowerCase();
+  // Own-property check: a value such as 'constructor' or 'toString' must fall back to English, not throw.
+  const copy = Object.prototype.hasOwnProperty.call(OTP_COPY, lang) ? OTP_COPY[lang]! : OTP_COPY.en!;
+  return { subject: copy.subject, ...wrap(copy.title, [copy.intro(data.minutes), data.code, copy.ignore], lang === "ar" ? "rtl" : undefined) };
 }
