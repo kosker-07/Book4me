@@ -345,6 +345,15 @@ Arama ekranı (S1.16 sekmeleri) ve arama motoru aşağıdaki kurallara uyar:
 - **İlk arama sonuçları 3–5 saniye** içinde gelir (performans hedefleri PRODUCTION_READINESS ve S4.7 ile birlikte izlenir).
 **Test ID:** S1-210 ikamet ülkesi milliyetten ayrı saklanır ve fiyat uygunluğunda milliyet kuralı bozulmaz; S1-211 6. oda reddedilir; S1-212 giriş 15:00 kuralı ve önceki gece istisnası; S1-213 21 gece varsayılan sınırı ve kontrat istisnası; S1-214 çocuk fiyatı kontrat yaş bantlarıyla hesaplanır; S1-215 ilk sonuçlar hedef süre içinde döner (CI ölçümü).
 
+## S1.24b Misafir satışında acente kârı (owner kararı, 26 Kasım 2026)
+Acente kendi son kullanıcısına (misafir) satış yaparken arama ekranında **kendi kârını yüzde olarak** ekleyebilir:
+- Arama ekranında (Oteller, Uçuşlar, Paketler, Transfer, Turlar sekmelerinin hepsinde) bir **"Müşteri kârı %"** alanı bulunur. Değer 0 ile 100 arasında, en fazla iki ondalık olur. Kullanıcı başına son değer hatırlanır; acente yöneticisi acente için varsayılan değer koyabilir.
+- Alan doluysa sonuçlar **müşteri fiyatı** (acentenin net fiyatı × (1 + %)) ile gösterilir. "Net fiyatı gizle" düğmesi acentenin net fiyatını ve kâr tutarını ekrandan kaldırır; misafirin yanında ekran açıkken kullanılır.
+- Misafire giden teklif/fiyat dökümü (PDF, e-posta, paylaşım bağlantısı) yalnız müşteri fiyatını gösterir; acentenin net fiyatı ve kâr tutarı hiçbir misafir belgesinde yer almaz.
+- Rezervasyonda kullanılan yüzde ve müşteri fiyatı rezervasyon kaydına acentenin kendi bilgisi olarak yazılır. **Kredi, defter, fatura ve BED4BOOK'a ödenen tutar acentenin net fiyatıdır**; acente kârı BED4BOOK fiyat zincirine (S1.10) girmez ve üst seviyeler (DMC, operatör) bu kârı göremez (S1.8 gizlilik).
+- Acente raporları (satış, kâr) bu kaydı kullanır; S1-118/119 dışa aktarımı acente kendi kapsamında alabilir.
+**Test ID:** S1-270 alan beş sekmede var, 0–100 dışı ve 2 ondalıktan fazlası reddedilir; S1-271 müşteri fiyatı = net × (1 + %) ve kuruş yuvarlaması tutarlı; S1-272 "net fiyatı gizle" net ve kâr tutarını ekrandan kaldırır; S1-273 misafir teklif PDF/e-postasında net ve kâr yok; S1-274 rezervasyonda kredi/defter/fatura net fiyatla, yüzde ve müşteri fiyatı kayıtta; S1-275 üst seviye (DMC/operatör) API ve ekranda acente kârını göremez; S1-276 kullanıcı son değeri ve acente varsayılanı hatırlanır.
+
 ## S1.25 Kurumsal site (owner kararları, 25–26 Kasım 2026)
 **Amaç:** Kurumsal site (`corporate-site/`) ticari tanıtım yapar ve aramalarda öne çıkar; acente ve DMC'yi kayıt / girişe yönlendirir.
 - **Tek görünüm:** Site, onaylı uygulama arayüzüyle (Liquid Glass) aynı görsel dili kullanır: aynı renk ve cam değişkenleri, aynı başlık ve dalga, aynı yazı tipi, düğme ve kart biçimleri, orijinal logo. İki site arasında görünür fark olmaz.
