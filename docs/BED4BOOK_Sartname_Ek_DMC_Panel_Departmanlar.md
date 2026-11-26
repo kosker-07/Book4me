@@ -318,6 +318,7 @@ Kaynaklar: webbeds.com, Tourplan (GetApp, Tourism Update), lemax.net, ejuniper.c
 **Test ID (departman alanları):** S1-198 her S1.2 departmanının giriş sayfası vardır ve tablodaki bütün alt modülleri listeler (yapılmamışlar sönük, tıklanmaz); S1-199 departman izleme ekranları kullanıcı kapsamında doğru sayıları gösterir ve her sayı filtreli listeye açılır.
 
 ## S1.23 Transfer sözleşmesi yükleme (owner kararı, 16 Kasım 2026; 18 Kasım ilkeleriyle)
+**V1 (owner kararı, 26 Kasım 2026):** Transfer sözleşmesi yükleme, transfer satışı ve transfer operasyon paneli V1 kapsamındadır; satış ve operasyon kuralları S1.27'dedir.
 **Karar:** Transferler de otel yüklemesiyle aynı mantıkta, **sözleşmeye dayalı manuel yükleme** ile sisteme girer: transfer sözleşmesi yüklenir, transfer ürünleri (güzergâh, araç tipi, kapasite, fiyat, geçerlilik dönemi) sözleşmeden tanımlanır. Paketler (S1.16) transferleri buradan seçer; Operations transfer operasyonunu ve uçuş saati eşleşmesini yürütür (S1.9, S1.17 F4).
 **Kurallar:**
 - Giriş formla ve Excel'le yapılır; Excel'i sistemin kendi kodu okur, AI yalnız istisnalarda devreye girer ve kullanıcı onayı ister; hatalı satır yayına çıkmaz (otel ve uçuş yükleyicisiyle aynı ilke, S1.17 F2).
@@ -358,3 +359,36 @@ Arama ekranı (S1.16 sekmeleri) ve arama motoru aşağıdaki kurallara uyar:
 
 **Kabul kriterleri:** Yükleme formlarında sahip seçimi yoktur; operatör ürünü BED4BOOK'a, DMC ürünü DMC'ye yazılır; herkes satışa açarken yalnız kendi alıcılarını görür; pazardan pasife alma yeni satışı durdurur.
 **Test ID:** S1-250 operatör yüklemesi BED4BOOK sahipli, formda ve API'de sahip seçimi yok; S1-251 DMC yüklemesi kendine, gönderilen başka sahip yok sayılır; S1-252 DMC satışa açma hedefleri yalnız BED4BOOK + kendi alt acenteleri, yabancı hedef 404; S1-253 operatör satışa açma listesinde DMC'nin alt acenteleri yok, operatörün kendi alt acenteleri var; S1-254 DMC pazara açar / pasife alır, pasifte yeni satış yok, mevcut rezervasyon korunur; S1-255 BED4BOOK sahipli üründe fiyat zinciri, marj, rapor ve cari doğru; S1-256 mevcut otellerin sahibi geçişte değişmez; S1-257 operatörün açtığı alt acentenin ebeveyni BED4BOOK'tur: onboarding, kredi limiti ve limit aşımı onayı operatördedir, hiçbir DMC onu göremez (404).
+
+## S1.27 Transfer satışı ve transfer operasyon paneli — V1 (owner kararı, 26 Kasım 2026)
+**Karar:** Transfer **V1 kapsamındadır**: transfer sözleşmesi yükleme (S1.23), fiyatlı transfer satışı (arama sekmesi **Transfer**, S1.16) ve transfer operasyon paneli (Operations). Tur satışı, uçuş paketi ve canlı uçuş takibi (S1.17 F4) V1 sonrasında kalır. Ürün sahipliği ve satışa açma kuralları S1.26 ile aynıdır; pazar ve kimlik gizliliği S1.8 geçerlidir.
+
+**1. Transfer satışı**
+- Arama: alınış ve bırakış (havalimanı / bölge / otel), tarih, kişi sayısı (yetişkin / çocuk / bebek). Sonuç: araç tipi, kapasite, özel / paylaşımlı / VIP, fiyat (fiyat zinciri ve markup otel ile aynı kurallarla), iptal koşulu (S1.23).
+- Rezervasyon: transfer tek başına veya bir otel rezervasyonuna bağlı satılır. Kredi, defter, proforma ve voucher kuralları otel rezervasyonuyla aynıdır (S1.4, S1.9); voucher'da güzergâh, tarih, uçuş ve kişi sayısı yer alır.
+- **Uçuş bilgisi:** havalimanı içeren her transferde uçuş numarası ve uçuş tarihi / saati alanı vardır. Acente rezervasyon sırasında girer veya **sonradan ekler / değiştirir**; her değişiklik denetim kaydına yazılır ve operasyon ekranında işaretlenir. Uçuş bilgisi eksik transferler operasyon ekranında "uçuş bilgisi bekleniyor" olarak ayrı görünür.
+
+**2. Transfer kaydı (operasyon)**
+Alanlar: yön (**geliş / dönüş / ara transfer**), havalimanı, uçuş no, uçuş tarihi ve saati, alınış ve bırakış noktası (otel), kişi sayısı (yetişkin / çocuk / bebek), bagaj, tip (özel / paylaşımlı / VIP), misafir adı ve telefonu, not, bağlı rezervasyon. Operasyon, satıştan gelmeyen transfer için **elle kayıt** açabilir.
+
+**3. Günlük operasyon ekranı**
+Tarih ve havalimanı seçilir; **Gelişler** ve **Dönüşler** iki sütunda, uçuşa göre gruplu listelenir (uçuş no, saat, otel / bölge, kişi sayısı, durum). Ara transferler ayrı bölümdedir. Süzgeçler: bölge, otel, tip, durum, atanmamışlar.
+
+**4. Araç, şoför ve karşılama görevlisi**
+- Operasyonu yürüten taraf (operatör kendi transferleri, DMC kendi transferleri için) araç (plaka, tip, kapasite), şoför ve karşılama görevlisi listesini sistemde tutar ve atar. İsterse bir **tedarikçi** seçer; o durumda yalnız tedarikçi adı ve iletişimi tutulur.
+- Bir uçuşun yolcuları birden çok araca bölünebilir; bir araca birden çok rezervasyon atanabilir (paylaşımlı). **Kapasite aşımı kaydedilmez**, uyarı verilir. Aynı araç / şoför çakışan saatte ikinci işe atanırsa uyarı verilir.
+
+**5. Alınış saati**
+Her havalimanı–bölge çifti için "uçuştan kaç dakika önce otelden alınır" değeri tanımlanır. Dönüş transferinde sistem alınış saatini bu değerden **önerir**; operasyon elle değiştirebilir, değiştiren ve zaman denetime yazılır. Gelişte karşılama saati uçuşun iniş saatidir. Uçuş saati değişirse öneri yeniden hesaplanır ve elle girilmiş saat "gözden geçir" olarak işaretlenir; otomatik üzerine yazılmaz.
+
+**6. Durumlar**
+`planlandı → araç atandı → yolda → misafir alındı → tamamlandı`; ayrıca `gelmedi (no-show)` ve `iptal`. Her geçiş kullanıcı ve zamanla kaydedilir. No-show ve iptalin ücret etkisi fiyatı yükleyenin koşuluna göredir (S1.23).
+
+**7. Çıktılar ve bildirimler**
+Şoför listesi (araç bazında yolcu, otel, saat, telefon, not), otel bazında alınış saati listesi, karşılama tabelası (misafir adı), günlük transfer raporu (yapılan, gelmeyen, sorun notu). Hepsi indirilebilir (S1-115..117). Alınış saati misafire / acenteye ve otele e-posta ile bildirilir (S1.9 tedarikçi e-postaları). Şoför / rehber mobil uygulaması ve QR okutma V1 sonrasındadır.
+
+**8. Yetki ve kapsam**
+Sözleşmesinde Transfer kapsamı ve paketinde transfer modülü olmayan DMC transfer menüsünü, aramayı ve API'yi göremez (S1.5, S1.6). Her taraf yalnız kendi transfer operasyonunu görür; yabancı kayıt 404 döner (S1.1).
+
+**Kabul kriterleri:** Transfer aranır, fiyatlanır, rezerve edilir ve voucher üretilir; uçuş bilgisi sonradan eklenip değiştirilebilir; günlük ekranda gelişler ve dönüşler uçuşa göre gruplanır; kapasite aşılamaz; alınış saati önerilir ve elle düzeltilebilir; listeler indirilebilir.
+**Test ID:** S1-260 transfer arama ve fiyat zinciri; S1-261 transfer rezervasyonu: kredi, defter, proforma, voucher; iptal koşulu yükleyenin koşuluyla; S1-262 uçuş bilgisi sonradan eklenir / değişir, denetime yazılır, eksik olanlar ayrı listelenir; S1-263 günlük ekran: geliş / dönüş sütunları, uçuşa göre gruplama, süzgeçler; S1-264 araç / şoför / görevli atama, bir uçuş birden çok araca bölünür, kapasite aşımı reddedilir, çakışma uyarısı; S1-265 alınış saati önerisi havalimanı–bölge değerinden, elle düzeltme korunur, uçuş değişince "gözden geçir"; S1-266 durum geçişleri ve no-show; S1-267 şoför listesi, otel alınış listesi, tabela ve günlük rapor indirilebilir, e-posta bildirimi; S1-268 Transfer kapsamı / modülü olmayan DMC erişemez, yabancı kayıt 404; S1-269 elle açılan transfer kaydı.
