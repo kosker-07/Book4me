@@ -1161,23 +1161,23 @@
    ]
   ]
  },
-{
- "id": "M71",
- "what": "Credit reject approves the booking instead (ledger posts before approval)",
- "expect": [
-  "S1-034a"
- ],
- "tests": [
-  "tests/server/dmc-credit.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/app.ts",
-   "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
-   "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
+ {
+  "id": "M71",
+  "what": "Credit reject approves the booking instead (ledger posts before approval)",
+  "expect": [
+   "S1-034a"
+  ],
+  "tests": [
+   "tests/server/dmc-credit.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
+    "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
+   ]
   ]
- ]
-},
+ },
  {
   "id": "M74",
   "what": "S1.11 master agency scope no longer includes its sub-agencies",
@@ -1313,8 +1313,7 @@
     "      WHERE false AND l.entity_type = 'booking' AND l.entity_id = $1::text"
    ]
   ]
- }
-,
+ },
  {
   "id": "M82",
   "what": "Candidate search drifts from the J13d EXPLAIN diagnostic: loadCandidates appends a trailing space to LOAD_CANDIDATES_SQL, so the profiled text is no longer the product's query text",
@@ -1365,8 +1364,7 @@
     "    // (mutant) M87: the incremental lastUpdateTime cursor is no longer sent"
    ]
   ]
- }
-,
+ },
  {
   "id": "M88",
   "what": "The 24 h auto-cancel cutoff becomes 48 h: a forgotten Hotelbeds test booking stays live at the supplier for a second night",
@@ -1381,7 +1379,6 @@
     "server/suppliers/hotelbeds/test-bookings.ts",
     "const MAX_AGE_MS = 24 * 60 * 60 * 1000;",
     "const MAX_AGE_MS = 48 * 60 * 60 * 1000;"
-
    ]
   ]
  },
@@ -1399,11 +1396,9 @@
     "server/suppliers/recovery.ts",
     "    if (now.getTime() - new Date(row.created_at).getTime() < windowMs) {",
     "      if (now.getTime() - new Date(row.created_at).getTime() < 0) {"
-
    ]
   ]
- }
-,
+ },
  {
   "id": "M89",
   "what": "The S4-016 operator gate disappears: a sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
@@ -1421,177 +1416,214 @@
    ]
   ]
  },
-{
- "id": "M93",
- "what": "The owner-only approval check always passes: a back-office user can approve a loss-making action",
- "expect": [
-  "S1-204"
- ],
- "tests": [
-  "tests/server/ai-ma1.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/approvals.ts",
-   "  if (!approval.owner_only) return true;",
-   "  if (true) return true; // (mutant) M93: owner-only guard removed"
+ {
+  "id": "M93",
+  "what": "The owner-only approval check always passes: a back-office user can approve a loss-making action",
+  "expect": [
+   "S1-204"
+  ],
+  "tests": [
+   "tests/server/ai-ma1.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/approvals.ts",
+    "  if (!approval.owner_only) return true;",
+    "  if (true) return true; // (mutant) M93: owner-only guard removed"
+   ]
   ]
- ]
-},
-{
- "id": "M94",
- "what": "The cancel-quote scope drops the agency filter for a sub agency: a foreign tenant reads another agency's cancellation fee instead of 404",
- "expect": [
-  "S4.10 cancel-quote is tenant scoped: another agency gets 404, never the fee"
- ],
- "tests": [
-  "tests/server/cancel-penalty.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/cancel-penalty-routes.ts",
-   "return { sql: \"b.agency_id = $2\", params: [auth.agencyId] as unknown[] };",
-   "return { sql: \"true\", params: [auth.agencyId] as unknown[] };"
+ },
+ {
+  "id": "M94",
+  "what": "The cancel-quote scope drops the agency filter for a sub agency: a foreign tenant reads another agency's cancellation fee instead of 404",
+  "expect": [
+   "S4.10 cancel-quote is tenant scoped: another agency gets 404, never the fee"
+  ],
+  "tests": [
+   "tests/server/cancel-penalty.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/cancel-penalty-routes.ts",
+    "return { sql: \"b.agency_id = $2\", params: [auth.agencyId] as unknown[] };",
+    "return { sql: \"true\", params: [auth.agencyId] as unknown[] };"
+   ]
   ]
- ]
-},
-{
- "id": "M95",
- "what": "Query-log read loses its operator-only guard: a DMC or sub-agency token reads the system-wide search log",
- "expect": [
-  "S4-017-6"
- ],
- "tests": [
-  "tests/server/query-log.test.ts"
- ],
- "edits": [
-  [
-   "server/query-log.ts",
-   "queryLogRouter.get(\"/api/admin/query-log\", authenticate, roles(\"system_admin\"), h(async (req, res) => {",
-   "queryLogRouter.get(\"/api/admin/query-log\", authenticate, h(async (req, res) => {"
+ },
+ {
+  "id": "M95",
+  "what": "Query-log read loses its operator-only guard: a DMC or sub-agency token reads the system-wide search log",
+  "expect": [
+   "S4-017-6"
+  ],
+  "tests": [
+   "tests/server/query-log.test.ts"
+  ],
+  "edits": [
+   [
+    "server/query-log.ts",
+    "queryLogRouter.get(\"/api/admin/query-log\", authenticate, roles(\"system_admin\"), h(async (req, res) => {",
+    "queryLogRouter.get(\"/api/admin/query-log\", authenticate, h(async (req, res) => {"
+   ]
   ]
- ]
-},
-{
- "id": "M104",
- "what": "CRM reminder mail falls back to platform mail instead of the DMC transport: enqueueMail gets no tenant",
- "expect": [
-  "S1-184c"
- ],
- "tests": [
-  "tests/server/crm3-reminders.test.ts"
- ],
- "edits": [
-  [
-   "server/crm/reminders.ts",
-   "        await enqueueMail(db, { tenantId: tenant, kind: rendered.kind, to: u.email, mail: rendered.mail,",
-   "        await enqueueMail(db, { tenantId: null, kind: rendered.kind, to: u.email, mail: rendered.mail,"
+ },
+ {
+  "id": "M104",
+  "what": "CRM reminder mail falls back to platform mail instead of the DMC transport: enqueueMail gets no tenant",
+  "expect": [
+   "S1-184c"
+  ],
+  "tests": [
+   "tests/server/crm3-reminders.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/reminders.ts",
+    "        await enqueueMail(db, { tenantId: tenant, kind: rendered.kind, to: u.email, mail: rendered.mail,",
+    "        await enqueueMail(db, { tenantId: null, kind: rendered.kind, to: u.email, mail: rendered.mail,"
+   ]
   ]
- ]
-},
-{
-"id": "M105",
- "what": "Contract maximum-stay override ignored: every contract falls back to the 21-night default",
- "expect": [
-  "X13"
- ],
- "tests": [
-  "tests/server/occupancy-booking.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/app.ts",
-   "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
-   "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
+ },
+ {
+  "id": "M105",
+  "what": "Contract maximum-stay override ignored: every contract falls back to the 21-night default",
+  "expect": [
+   "X13"
+  ],
+  "tests": [
+   "tests/server/occupancy-booking.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
+    "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
+   ]
   ]
- ]
-},
-{
- "id": "M101",
- "what": "The lost-reason check disappears: an opportunity is lost without a reason (or 'other' without a note) and the book loses why the deal died",
- "expect": [
-  "S1-182: lost needs a reason from the fixed list, and 'other' needs a note"
- ],
- "tests": [
-  "tests/server/crm2-pipeline.test.ts"
- ],
- "edits": [
-  [
-   "server/crm/pipeline.ts",
-   "  if (stageChanged && b.stage === \"lost\") {\n    // lost is reachable only from an open stage; a won deal and a lost deal are both terminal.\n    if (!(OPEN_STAGES as readonly string[]).includes(current.stage)) throw httpError(400, \"INVALID_TRANSITION\");\n    if (b.lostReason === undefined) throw httpError(400, \"LOST_REASON_REQUIRED\");\n    if (b.lostReason === \"other\" && !(typeof b.lostNote === \"string\" && b.lostNote.trim()))\n      throw httpError(400, \"LOST_NOTE_REQUIRED\");\n  } else if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, \"INVALID_TRANSITION\");",
-   "  if (stageChanged && NEXT_STAGE[current.stage] !== b.stage && b.stage !== \"lost\") throw httpError(400, \"INVALID_TRANSITION\");"
+ },
+ {
+  "id": "M101",
+  "what": "The lost-reason check disappears: an opportunity is lost without a reason (or 'other' without a note) and the book loses why the deal died",
+  "expect": [
+   "S1-182: lost needs a reason from the fixed list, and 'other' needs a note"
+  ],
+  "tests": [
+   "tests/server/crm2-pipeline.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/pipeline.ts",
+    "  if (stageChanged && b.stage === \"lost\") {\n    // lost is reachable only from an open stage; a won deal and a lost deal are both terminal.\n    if (!(OPEN_STAGES as readonly string[]).includes(current.stage)) throw httpError(400, \"INVALID_TRANSITION\");\n    if (b.lostReason === undefined) throw httpError(400, \"LOST_REASON_REQUIRED\");\n    if (b.lostReason === \"other\" && !(typeof b.lostNote === \"string\" && b.lostNote.trim()))\n      throw httpError(400, \"LOST_NOTE_REQUIRED\");\n  } else if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, \"INVALID_TRANSITION\");",
+    "  if (stageChanged && NEXT_STAGE[current.stage] !== b.stage && b.stage !== \"lost\") throw httpError(400, \"INVALID_TRANSITION\");"
+   ]
   ]
- ]
-},
-{
- "id": "M113",
- "what": "Supplier recovery rejects the booking without writing its system booking status history row",
- "expect": [
-  "S48B-01"
- ],
- "tests": [
-  "tests/server/supplier-booking-state.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/suppliers/recovery.ts",
-   "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`",
-   "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
+ },
+ {
+  "id": "M113",
+  "what": "Supplier recovery rejects the booking without writing its system booking status history row",
+  "expect": [
+   "S48B-01"
+  ],
+  "tests": [
+   "tests/server/supplier-booking-state.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/recovery.ts",
+    "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`",
+    "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
+   ]
   ]
- ]
-},
-{
- "id": "M92",
- "what": "The supplier circuit breaker never opens: consecutive failures keep calling Hotelbeds and the search pays the supplier timeout every time",
- "expect": [
-  "S4-002"
- ],
- "tests": [
-  "tests/server/supplier-circuit-breaker.test.ts",
-  "tests/server/hotelbeds-search.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/suppliers/circuit-breaker.ts",
-   "    if (failures >= failureThreshold) {",
-   "    if (failures >= failureThreshold && false) {"
+ },
+ {
+  "id": "M92",
+  "what": "The supplier circuit breaker never opens: consecutive failures keep calling Hotelbeds and the search pays the supplier timeout every time",
+  "expect": [
+   "S4-002"
+  ],
+  "tests": [
+   "tests/server/supplier-circuit-breaker.test.ts",
+   "tests/server/hotelbeds-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/circuit-breaker.ts",
+    "    if (failures >= failureThreshold) {",
+    "    if (failures >= failureThreshold && false) {"
+   ]
   ]
- ]
-},
-{
- "id": "M115",
- "what": "Platform budget gate ignored: a run past the token ceiling or EUR cap still calls the model",
- "expect": [
-  "GL5-1",
-  "GL5-1b",
-  "GL5-5"
- ],
- "tests": [
-  "tests/server/gl5-ai-budget-caps.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/agents/runner.ts",
-   "  if (budget.halted) {",
-   "  if (false && budget.halted) {"
+ },
+ {
+  "id": "M115",
+  "what": "Platform budget gate ignored: a run past the token ceiling or EUR cap still calls the model",
+  "expect": [
+   "GL5-1",
+   "GL5-1b",
+   "GL5-5"
+  ],
+  "tests": [
+   "tests/server/gl5-ai-budget-caps.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/runner.ts",
+    "  if (budget.halted) {",
+    "  if (false && budget.halted) {"
+   ]
   ]
- ]
-},
-{
- "id": "M149",
- "what": "Book scope check dropped: an approval can send a CRM draft into another DMC's book",
- "expect": [
-  "B4: an approval cannot send a draft into another DMC's book (S1-206, mutation guard)"
- ],
- "tests": [
-  "tests/server/ag8-4care-drafts.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/tools/care-handlers.ts",
-   "          AND ($2::uuid IS NULL OR a.id = $2::uuid OR a.parent_agency_id = $2::uuid)",
-   "          AND ($2::uuid IS NULL OR a.id IS NOT NULL)"
+ },
+ {
+  "id": "M149",
+  "what": "Book scope check dropped: an approval can send a CRM draft into another DMC's book",
+  "expect": [
+   "B4: an approval cannot send a draft into another DMC's book (S1-206, mutation guard)"
+  ],
+  "tests": [
+   "tests/server/ag8-4care-drafts.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/tools/care-handlers.ts",
+    "          AND ($2::uuid IS NULL OR a.id = $2::uuid OR a.parent_agency_id = $2::uuid)",
+    "          AND ($2::uuid IS NULL OR a.id IS NOT NULL)"
+   ]
   ]
- ]
-}
+ },
+ {
+  "id": "M182",
+  "what": "Hatırlatma kuralı uçlarındaki modül kapısını kaldır: kapalı CRM yeniden rol + tenant ile açılır",
+  "expect": [
+   "S1-011c: a closed CRM module closes the reminder rules for that DMC, read and write",
+   "S1-013c: a module the package switched off is closed for its agencies, including open sessions",
+   "S1-013c: the operator toggle is per agency - closing CRM for DMC A leaves DMC B open",
+   "S1-011c: a contract without CRM closes the module even when package and toggle are open"
+  ],
+  "tests": [
+   "tests/server/s1-011-013-module-gate.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm-routes.ts",
+    "  if (!(await crmAllowed(req.auth!.agencyId, req.auth!.role, req.auth!.sub)))\n    throw httpError(403, \"CRM_NOT_ENABLED\");\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M183",
+  "what": "Operatör de DMC sözleşmesine sokulur: platform kuralları modül kapısına takılır",
+  "expect": [
+   "S1-011c: the operator is not inside a DMC contract and keeps the platform rules"
+  ],
+  "tests": [
+   "tests/server/s1-011-013-module-gate.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm-routes.ts",
+    "  if (isPlatformWide(req.auth!.role)) return;",
+    "  if (isPlatformWide(req.auth!.role) && req.auth!.agencyId) return;"
+   ]
+  ]
+ }
 ]
