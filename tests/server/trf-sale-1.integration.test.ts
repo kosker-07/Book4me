@@ -239,6 +239,17 @@ test("S1-261b a transfer sold with bookingId is attached to that hotel booking a
   assert.equal(foreign.status, 404);
 });
 
+test("S1-261b2 a malformed bookingId is 404, never a 500 from the uuid cast", async () => {
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, w.productOneWay)[0];
+  for (const bad of ["not-a-uuid", "-".repeat(36)]) {
+    const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
+      { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 }, bookingId: bad }, { "Idempotency-Key": randomUUID() });
+    assert.equal(b.status, 404, `${bad}: ${JSON.stringify(b.body)}`);
+    assert.equal(b.body?.error, "BOOKING_NOT_FOUND");
+  }
+});
+
 test("S1-261c a transfer sale over the credit limit waits for approval like a hotel sale", async () => {
   await pool.query("UPDATE agencies SET credit_limit_eur=10 WHERE id=$1", [w.subA]);
   const s = await search(w.tok.subA);
@@ -314,6 +325,27 @@ test("S1-261g an over-limit transfer appears in the DMC approval queue and appro
   assert.equal(approved.body.status, "pending");
   const after = (await pool.query("SELECT status FROM bookings WHERE id=$1", [b.body.id])).rows[0];
   assert.equal(after.status, "pending");
+});
+
+test("S1-261j an over-limit transfer can be rejected by its DMC, not only approved", async () => {
+  await pool.query("UPDATE agencies SET credit_limit_eur=10 WHERE id=$1", [w.subA]);
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, w.productOneWay)[0];
+  const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
+    { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 } }, { "Idempotency-Key": randomUUID() });
+  assert.equal(b.status, 201, JSON.stringify(b.body));
+  assert.equal(b.body.status, "awaiting_credit_approval");
+
+  const rejected = await call("POST", `/api/dmc/credit-approvals/${b.body.id}/reject`, w.tok.masterA);
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.status, "rejected");
+  const after = (await pool.query("SELECT status FROM bookings WHERE id=$1", [b.body.id])).rows[0];
+  assert.equal(after.status, "rejected");
+
+  // A rejected transfer cannot be approved afterwards; it is out of the queue.
+  const queue = await call("GET", "/api/dmc/credit-approvals", w.tok.masterA);
+  assert.equal(queue.status, 200, JSON.stringify(queue.body));
+  assert.ok(!(queue.body?.items ?? []).some((x: any) => x.id === b.body.id), "the rejected transfer left the queue");
 });
 
 test("S1-261i concurrent transfer sales cannot both pass a credit limit that fits only one", async () => {

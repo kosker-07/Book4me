@@ -2,14 +2,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { transferCancellationText, transferFlightText, transferPassengersText } from "../../server/transfer-document";
+import { t } from "../../server/documents-i18n";
+
+const label = (lang: "en" | "tr" | "ar" | "ru") => (key: string, params?: Record<string, string>) => t(lang, key, params);
 
 test("transfer documents show the saved cancellation type together with its policy", () => {
-  const text = transferCancellationText("cancellable", { freeUntilHours: 24, percents: [100, 50, 0] });
+  const text = transferCancellationText("cancellable", { freeUntilHours: 24, percents: [100, 50, 0] }, label("en"));
   assert.equal(text, "cancellable · free until 24 h before · penalties 100/50/0%");
 });
 
 test("transfer documents mark missing terms instead of printing an empty line", () => {
-  assert.equal(transferCancellationText(null, null), "Terms not defined");
+  assert.equal(transferCancellationText(null, null, label("en")), "Terms not defined");
+});
+
+test("transfer cancellation terms follow the document language (AR and RU, not English)", () => {
+  assert.equal(transferCancellationText("cancellable", { freeUntilHours: 24 }, label("ar")),
+    "cancellable · مجاناً حتى 24 ساعة قبل");
+  assert.equal(transferCancellationText("cancellable", { percents: [100, 50] }, label("ru")),
+    "cancellable · штрафы 100/50%");
+  assert.equal(transferCancellationText(null, null, label("ru")), "Условия не определены");
+  assert.equal(transferCancellationText(null, null, label("tr")), "Koşullar tanımlı değil");
 });
 
 test("the flight line never ends with a dangling separator", () => {

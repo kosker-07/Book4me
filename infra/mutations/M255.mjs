@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/transfer-sale-routes.ts",
-      "    const awaitingApproval = await creditExceeded(client, agencyId, total, \"1\");",
+      "    const awaitingApproval = await creditExceeded(client, agencyId, total, fx.payment.eurPerUnit);",
       "    const awaitingApproval = false;"
     ]
   ]

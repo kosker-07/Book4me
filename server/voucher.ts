@@ -95,7 +95,7 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
       [L("service"), `${tr.vehicleType} · ${tr.serviceClass}`],
       [L("flight"), transferFlightText(tr.flightNumber, tr.flightAt, L("flightMissing"))],
       [L("passengers"), transferPassengersText(tr.adults, tr.children, tr.infants, L)],
-      [L("cancellation"), transferCancellationText(v.cancellationType, v.cancellationPolicy)],
+      [L("cancellation"), transferCancellationText(v.cancellationType, v.cancellationPolicy, L)],
       [L("guest"), v.guestName],
       [L("agency"), v.agencyName],
       [L("operationNote"), v.operationNote || "—"]
