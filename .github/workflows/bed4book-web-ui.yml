@@ -18,6 +18,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/bed4book-web-ui.yml"
+      - "infra/scripts/assert-no-skips.mjs"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -28,6 +29,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/bed4book-web-ui.yml"
+      - "infra/scripts/assert-no-skips.mjs"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -124,17 +126,30 @@ jobs:
           for i in $(seq 1 40); do curl -fsS "$BASE_URL/ready" && break; sleep 0.5; done
           curl -fsS "$BASE_URL/ready" | grep -q '"database":"up"'
       - name: Browser checks (login, admin pages, mobile menu)
-        run: node tests/e2e/admin-login.e2e.mjs
+        shell: bash
+        run: node --test --test-reporter=tap tests/e2e/admin-login.e2e.mjs | node infra/scripts/assert-no-skips.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
-        run: node tests/e2e/header-scroll-stability.e2e.mjs
+        shell: bash
+        run: node --test --test-reporter=tap tests/e2e/header-scroll-stability.e2e.mjs | node infra/scripts/assert-no-skips.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)
         run: node tests/e2e/mobile-audit.e2e.mjs
       - name: S1.16 Packages search browser checks (S1-160a..d)
-        run: node tests/e2e/packages-search.e2e.mjs
+        shell: bash
+        run: node --test --test-reporter=tap tests/e2e/packages-search.e2e.mjs | node infra/scripts/assert-no-skips.mjs
       - name: Five-tab compact search browser checks (#243 desktop/mobile)
-        run: node tests/e2e/compact-five-tabs.e2e.mjs
+        shell: bash
+        run: node --test --test-reporter=tap tests/e2e/compact-five-tabs.e2e.mjs | node infra/scripts/assert-no-skips.mjs
       - name: Finance read-only browser checks
-        run: node tests/ui-flow.js --finance-only
+        shell: bash
+        run: |
+          node --test-reporter=tap --input-type=module -e '
+            import { execFileSync } from "node:child_process";
+            import { test } from "node:test";
+
+            test("Finance read-only browser checks", () => {
+              execFileSync(process.execPath, ["tests/ui-flow.js", "--finance-only"], { stdio: "inherit" });
+            });
+          ' | node infra/scripts/assert-no-skips.mjs
       - name: UI screenshot sheet (4 languages x desktop/mobile; observational)
         if: always() && github.event_name == 'pull_request'
         continue-on-error: true
