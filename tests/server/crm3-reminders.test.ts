@@ -43,6 +43,7 @@ after(async () => { if (!skip && server) { server.close(); await pool.end(); } }
 beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE crm_reminders, crm_reminder_rules, dmc_contracts, email_outbox, tenant_mail_settings,
+    packages, package_modules, agency_module_toggles,
     bookings, rate_plans, rooms, hotels, audit_logs, agencies, users CASCADE`);
 });
 
@@ -56,6 +57,13 @@ async function world() {
   await pool.query(
     "INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,'DMC A','master',NULL),($2,'DMC B','master',NULL),($3,'Sub A','sub',$1),($4,'Sub B','sub',$2)",
     [dmcA, dmcB, subA, subB]);
+  // S1-011: a DMC reaches CRM only through an entitled package, a contract scope and an open toggle.
+  const pkg = id();
+  await pool.query("INSERT INTO packages(id,name) VALUES($1,'CRM package')", [pkg]);
+  await pool.query("UPDATE agencies SET package_id=$1, contract_services='{hotel,crm}' WHERE id IN ($2,$3)", [pkg, dmcA, dmcB]);
+  await pool.query("INSERT INTO package_modules(package_id,module,enabled) VALUES($1,'crm',true)", [pkg]);
+  await pool.query("INSERT INTO agency_module_toggles(agency_id,module,enabled) VALUES($1,'crm',true),($2,'crm',true)", [dmcA, dmcB]);
+  await pool.query("INSERT INTO department_permissions(role,module) VALUES('master_agency','crm') ON CONFLICT DO NOTHING");
   const mkUser = async (role: string, agencyId: string | null, prefix: string): Promise<User> => {
     const uid = id(), email = `${prefix}@crm3.test`;
     await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,$5)",
