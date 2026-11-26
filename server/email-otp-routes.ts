@@ -4,6 +4,7 @@ import { Router } from "express";
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { pool } from "./db";
 import { audit, httpError, AuthedRequest, sessionSecret, setSessionCookie } from "./http";
+import { issueTrustedDevice, revokeTrustedDevices } from "./trusted-device";
 import { issueSession, BROWSER_SESSION_MAX_SECONDS } from "./security";
 import { enqueueMail } from "./mail/outbox";
 import { emailOtpCode } from "./mail/templates";
@@ -16,7 +17,8 @@ const CODE_TTL_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 const RESEND_WINDOW_SECONDS = 60;
 const HOURLY_LIMIT = 5;
-const gated = (role: string) => ["system_admin", "back_office", "master_agency"].includes(role);
+// S1-128: the second step is mandatory for every role, including sub-agency users.
+const gated = (role: string) => !!role;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const sameHash = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const handler = (fn: (req: AuthedRequest, res: any) => Promise<void>) =>
@@ -89,6 +91,7 @@ emailOtpRouter.post("/api/auth/2fa/email/verify", handler(async (req, res) => {
   }
   await audit(pool, u.id, u.agency_id, "auth.otp_verified", "user", u.id);
   await audit(pool, u.id, u.agency_id, "auth.login", "user", u.id);
+  await issueTrustedDevice(pool, u, req, res);
   startSession(req, res, u);
 }));
 
@@ -110,6 +113,7 @@ emailOtpRouter.put("/api/auth/2fa/method", handler(async (req, res) => {
   if (!verified) throw httpError(401, "INVALID_2FA_CODE");
   if (method === "totp" && !u.totp_enabled) throw httpError(409, "2FA_NOT_ENABLED");
   await pool.query("UPDATE users SET second_factor=$2 WHERE id=$1", [u.id, method]);
+  await revokeTrustedDevices(pool, u.id);
   await audit(pool, u.id, u.agency_id, "auth.2fa_method_changed", "user", u.id,
     { before: { secondFactor: u.second_factor }, after: { secondFactor: method } });
   res.json({ ok: true, secondFactor: method });

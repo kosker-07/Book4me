@@ -17,6 +17,7 @@ import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPl
 import { adminRouter } from "./admin-routes";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
+import { hasTrustedDevice, revokeTrustedDevices } from "./trusted-device";
 import { emailOtpRouter } from "./email-otp-routes";
 import { auditReadRouter } from "./audit-read-routes";
 import { contractRouter } from "./contract-routes";
@@ -136,12 +137,15 @@ app.post("/api/auth/login", async (req, res, next) => {
       && (!user.agency_id || (user.agency_active && user.parent_agency_active !== false));
     await pool.query("INSERT INTO login_attempts(email_lower, ip, success) VALUES ($1,$2,$3)", [email, ip, allowed]);
     if (!allowed) return res.status(401).json({ error: "INVALID_CREDENTIALS" });
-    // A 2FA-gated login is not complete until the second factor passes: audit the password step only.
-    if (process.env.TOTP_ENFORCE === "true" && ["system_admin","back_office","master_agency"].includes(user.role)) {
-      await audit(pool, user.id, user.agency_id, "auth.password_verified", "user", user.id);
-      return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,
-        methods:user.second_factor==="email"?["email","totp"]:["totp","email"],secondFactor:user.second_factor,
-        challenge:issueTotpChallenge(user.id,user.token_version)});
+    // S1-128: every role needs a second factor. S1-129: a browser verified within 72 h skips the step.
+    if (process.env.TOTP_ENFORCE === "true") {
+      if (!(await hasTrustedDevice(pool, req, user))) {
+        await audit(pool, user.id, user.agency_id, "auth.password_verified", "user", user.id);
+        return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,
+          methods:user.second_factor==="email"?["email","totp"]:["totp","email"],secondFactor:user.second_factor,
+          challenge:issueTotpChallenge(user.id,user.token_version)});
+      }
+      await audit(pool, user.id, user.agency_id, "auth.trusted_device_used", "user", user.id);
     }
     await audit(pool, user.id, user.agency_id, "auth.login", "user", user.id);
     const token = issueSession({ sub: user.id, role: user.role, agencyId: user.agency_id, ver: user.token_version }, sessionSecret());
@@ -151,17 +155,18 @@ app.post("/api/auth/login", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-// Logout revokes every session of the user (token_version is bumped).
+// Logout revokes every session of the user (token_version is bumped) and every trusted device (S1-129).
 app.post("/api/auth/logout", authenticate, async (req: AuthedRequest, res, next) => {
   try {
     await pool.query("UPDATE users SET token_version = token_version + 1 WHERE id = $1", [req.auth!.sub]);
+    await revokeTrustedDevices(pool, req.auth!.sub);
     await audit(pool, req.auth!.sub, req.auth!.agencyId, "auth.logout", "user", req.auth!.sub);
     clearSessionCookie(req, res);
     res.json({ ok: true });
   } catch (error) { next(error); }
 });
 
-// Change password for the currently authenticated user. Invalidates all existing sessions.
+// Change password for the currently authenticated user. Invalidates all existing sessions and trusted devices.
 app.post("/api/auth/change-password", authenticate, async (req: AuthedRequest, res, next) => {
   try {
     const currentPassword = req.body?.currentPassword;
@@ -178,6 +183,7 @@ app.post("/api/auth/change-password", authenticate, async (req: AuthedRequest, r
       "UPDATE users SET password_hash = $1, token_version = token_version + 1, force_password_change = false WHERE id = $2 AND password_hash = $3",
       [hashPassword(newPassword), req.auth!.sub, user.password_hash]);
     if (!updated.rowCount) return res.status(401).json({ error: "INVALID_CURRENT_PASSWORD" });
+    await revokeTrustedDevices(pool, req.auth!.sub);
     res.json({ ok: true, sessionsRevoked: true });
   } catch (error) { next(error); }
 });

@@ -124,7 +124,14 @@ test("S1-129a verify issues an HttpOnly 72 h device cookie and stores only its h
   const raw=setCookie(response.headers,DEVICE_COOKIE)!;
   assert.match(raw,/HttpOnly/i);
   assert.match(raw,/SameSite=Strict/i);
-  assert.match(raw,/Secure/i);
+  // Secure is set only over TLS, the same rule the session cookie follows.
+  const httpsUser=await makeUser("master_agency",dmc);
+  const {issueTrustedDevice}=await import("../../server/trusted-device");
+  let secureHeader="";
+  await issueTrustedDevice(pool,{id:httpsUser.id,token_version:0},
+    {secure:false,headers:{"x-forwarded-proto":"https"}} as any,
+    {append:(_k:string,v:string)=>{secureHeader=v}} as any);
+  assert.match(secureHeader,/; Secure/);
   const maxAge=Number(/Max-Age=(\d+)/i.exec(raw)?.[1]);
   assert.equal(maxAge,DEVICE_TTL_SECONDS,"72 h trusted device");
   const stored=await pool.query("SELECT device_hash,expires_at FROM trusted_devices WHERE user_id=$1",[u.id]);
