@@ -105,12 +105,18 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         // placeholder screens ("Yakında") are never rendered as clickable items; the department itself stays, muted
         assert.equal(await page.getByTestId("nav-soon-transfer").count(), 0);
         assert.equal(await page.getByTestId("nav-soon-tour").count(), 0);
-        assert.equal(await page.getByTestId("nav-department-operations").getAttribute("aria-disabled"), "true");
+        // CHANGED on purpose (tech lead 26 Nov, #756 follow-up items 2 and 4): Operations used to be one disabled row. It is now a DMC area with a landing page
+        // and its first module, Transfers (V1), is the dimmed, non-clickable entry: the muted state moved from the department to the module that has no screen.
+        assert.equal(await page.getByTestId("nav-pending-transfers").getAttribute("aria-disabled"), "true");
+        assert.equal(await page.getByTestId("nav-department-operations").count(), 1);
       }
 
       if (modules?.finance) {
         await t.test("DMC uses the sidebar to reach its sub-agencies and credit approvals", async () => {
           assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
+          // CHANGED on purpose (tech lead 26 Nov, #756 follow-up item 2): My Sub-agencies is a department area now (landing page + its module), not a flat item:
+          // open the area first, then the module link.
+          await page.getByTestId("nav-department-dmc-subagencies").locator("summary").click();
           const subagencies = page.getByTestId("nav-dmc-subagencies");
           await subagencies.click();
           assert.equal(await subagencies.getAttribute("aria-current"), "page");

@@ -1110,3 +1110,5 @@ body.app-stage{--glass-blur:20px}
 .ai-chat-floating > form.card.ai-chat > .ai-thread{container-type:size}
 .ai-chat-floating .ai-thread .ai-chat-answer{flex:none;min-height:0;max-height:max(7rem,calc(100cqh - 3.5rem));overflow-y:auto;white-space:pre-wrap}
 .ai-chat-floating .ai-thread .ai-chat-answer :is(p,h3,h4,ul,ol){white-space:normal}
+/* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
+.sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
