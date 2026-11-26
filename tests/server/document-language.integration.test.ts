@@ -2,6 +2,9 @@
 // DL1: PATCH + validation. DL2: voucher language. DL3: proforma language + seller hidden.
 import { pdfText } from "../helpers/pdf-text";
 import { VALID_TERMS } from "./fixtures/rate-plan-terms";
+import { ratePlanTermsText } from "../../server/rate-plan-terms";
+import { renderVoucher } from "../../server/voucher";
+import { t } from "../../server/documents-i18n";
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -189,4 +192,82 @@ test("DL3 proforma language + seller hidden", {skip}, async () => {
   proformaText = await pdfText(Buffer.from(await reissue.arrayBuffer()));
   assert.ok(proformaText.includes("Kontrat tutarı"),"proforma TR label missing:\n"+proformaText);
   assert.ok(!proformaText.includes("DMC A"),"seller DMC name must not appear in proforma:");
+});
+
+// S1-072: the cancellation/payment paragraph and the status must follow the document language.
+// The paragraph is built by ratePlanTermsText(); today it ignores the language and returns Turkish only.
+const TERMS_CASES = {
+  en: "Free cancellation until 7 days before check-in",
+  tr: "Girişten 7 gün öncesine kadar ücretsiz iptal",
+  ar: "إلغاء مجاني حتى 7 يومًا قبل الوصول",
+  ru: "Бесплатная отмена не позднее чем за 7 дн. до заезда",
+} as const;
+
+test("S1-072v1 cancellation/payment sentence differs per document language (EN/TR/AR/RU)", {skip}, () => {
+  const { cancellationPolicy, paymentTerms } = VALID_TERMS;
+  const terms = (lang: string) =>
+    (ratePlanTermsText as unknown as (c: unknown, p: unknown, l: string) => string)(cancellationPolicy, paymentTerms, lang);
+
+  for (const [lang, expected] of Object.entries(TERMS_CASES)) {
+    const text = terms(lang);
+    assert.ok(text.includes(expected), `${lang} terms missing ${JSON.stringify(expected)} — got ${JSON.stringify(text)}`);
+  }
+  // No Turkish word or character may leak into EN or RU.
+  for (const lang of ["en", "ru"] as const) {
+    const text = terms(lang);
+    assert.doesNotMatch(text, /Giriş|iptal|Ödeme|ceza|ücretsiz/i, `${lang} terms contain Turkish: ${text}`);
+    assert.doesNotMatch(text, /[çğıöşü]/i, `${lang} terms contain Turkish characters: ${text}`);
+  }
+  const all = (["en", "tr", "ar", "ru"] as const).map(terms);
+  assert.equal(new Set(all).size, 4, "terms sentence must differ per language: " + JSON.stringify(all));
+});
+
+// Every fixed text the voucher PDF prints. AR/RU must carry a real translation, not an English copy.
+// `footer` is a brand-only string and stays Latin in every language by design (analysis §2).
+const VOUCHER_KEYS = [
+  "pdfTitleVoucher", "pdfSubjectVoucher", "headerLine", "docTitleVoucher",
+  "bookingNo", "status", "statusApproved", "hotel", "location", "checkIn", "checkOut",
+  "nights", "room", "board", "cancellation", "guest", "occupancy", "perRoom", "roomNo",
+  "adult", "child", "nationality", "agency", "operationNote", "clientReference",
+  "customerReference", "issued", "footer",
+];
+const BRAND_ONLY = new Set(["footer"]);
+
+test("S1-072v2 AR/RU dictionary has every voucher key and no English copy", {skip}, () => {
+  for (const lang of ["ar", "ru"] as const) {
+    for (const key of VOUCHER_KEYS) {
+      const value = t(lang, key);
+      assert.notEqual(value, key, `${lang}.${key} is missing (fell back to the key itself)`);
+      if (!BRAND_ONLY.has(key)) {
+        assert.notEqual(value, t("en", key), `${lang}.${key} is still an English copy: ${JSON.stringify(value)}`);
+      }
+    }
+  }
+});
+
+const STATUS_LABELS: [string, string][] = [
+  ["draft", "Draft"],
+  ["awaiting_credit_approval", "Awaiting credit approval"],
+  ["pending", "Pending"],
+  ["rejected", "Rejected"],
+  ["cancelled", "Cancelled"],
+];
+const voucherFor = (status: string, docLang = "en"): any => ({
+  bookingNo: "B-1", status, hotelName: "Test Hotel", hotelLocation: "Antalya",
+  checkIn: "2026-12-01", checkOut: "2026-12-02", nights: 1, roomName: "Standard",
+  board: "BB", rooms: 1, roomOccupancies: null,
+  cancellationPolicy: VALID_TERMS.cancellationPolicy, paymentTerms: VALID_TERMS.paymentTerms,
+  guestName: "Test Guest", adults: 2, children: 0, childAges: [], nationality: "TR",
+  operationNote: null, agencyName: "Test Agency", issuedAt: new Date("2026-11-11T12:00:00Z"), docLang,
+});
+
+test("S1-072v3 status prints as a label, not the raw code (voucher, EN + TR)", {skip}, async () => {
+  for (const [code, label] of STATUS_LABELS) {
+    const text = await pdfText(await renderVoucher(voucherFor(code)));
+    assert.ok(text.includes(label), `voucher ${code} must show ${JSON.stringify(label)}:\n${text}`);
+    assert.ok(!new RegExp(`\\b${code}\\b`).test(text), `voucher ${code} must not show the raw code:\n${text}`);
+  }
+  const tr = await pdfText(await renderVoucher(voucherFor("pending", "tr")));
+  assert.ok(tr.includes("Beklemede"), "TR voucher pending status must be a label:\n" + tr);
+  assert.ok(!/\bpending\b/.test(tr), "TR voucher must not show the raw pending code:\n" + tr);
 });
