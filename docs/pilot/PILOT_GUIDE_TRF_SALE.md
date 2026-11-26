@@ -164,6 +164,8 @@
    **Görmeniz gereken:** transfer satırı satış raporunda/envanterde görünmez; bu sorgular `hotels` iç birleşimini korur (S1-261e).
 
 **Bugün:** #1026 merge edilmeden transfer satırı listede görünmez (liste `JOIN hotels` kullanır).
+PR #1026 hâlâ **draft** (head `080b2a81`), yani staging'de bugün transfer satırı bu listede
+görünmez; senaryoyu listede değil, doğrudan rezervasyon ID'siyle deneyin.
 
 ---
 
