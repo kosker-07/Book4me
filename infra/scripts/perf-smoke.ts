@@ -44,6 +44,20 @@ async function main() {
   const day = (o: number) => new Date(Date.now() + o * 86400000).toISOString().slice(0, 10);
   const stay = (i: number) => ({ checkIn: day(31 + (i % 20)), checkOut: day(34 + (i % 20)), rooms: 1, adults: 2, children: 0, childAges: [], roomOccupancies: [{ adults: 2, children: 0, childAges: [] }], nationalities: ["TR"] });
 
+  const warmupSearches = Number(process.env.PERF_WARMUP ?? 20);
+  if (!Number.isSafeInteger(warmupSearches) || warmupSearches < 0)
+    throw new Error("PERF_WARMUP must be a non-negative integer");
+  const warmupMs: number[] = [];
+  for (let offset = 0; offset < warmupSearches; offset += CONCURRENCY)
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, warmupSearches - offset) }, async (_, k) => {
+      const t = performance.now();
+      const r = await post("/api/agency/searches", stay(offset + k), token);
+      warmupMs.push(performance.now() - t);
+      if (r.status !== 200) throw new Error(`warm-up search failed ${r.status}`);
+      await r.json();
+    }));
+  console.log(`search warm-up: ${warmupMs.length ? stats(warmupMs) : "n=0"}`);
+
   const searchMs: number[] = []; let results = 0;
   for (let w = 0; w < SEARCHES / CONCURRENCY; w++)
     await Promise.all(Array.from({ length: CONCURRENCY }, async (_, k) => {
