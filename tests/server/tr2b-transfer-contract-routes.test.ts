@@ -196,6 +196,18 @@ test("S1-201 d upload errors: empty body 400, non-zip 422, a workbook with no tr
   assert.equal(await count("SELECT count(*) AS n FROM contract_imports"), 0, "a rejected upload stages nothing");
 });
 
+test("S1-201 g a transfer import stays out of the hotel list and the hotel confirm cannot see it", { skip }, async () => {
+  const pre = await call("POST", "/api/transfers/import/preview", w.t.masterA, BOOK());
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const list = await call("GET", "/api/contracts/imports", w.t.masterA);
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body.items, [], "a transfer import must not appear as a hotel import");
+  const viaHotel = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, {});
+  assert.equal(viaHotel.status, 404, "the hotel confirm path must not reach a transfer import");
+  assert.equal(await count("SELECT count(*) AS n FROM contract_imports WHERE kind='transfer' AND status='confirmed'"), 0);
+});
+
+
 // ---------------------------------------------------------------------------------------------
 // S1-202: the cancellation type and the validity of every product are exactly what the uploader set.
 // ---------------------------------------------------------------------------------------------

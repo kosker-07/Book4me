@@ -49,7 +49,7 @@ contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(a
   if (!plans.length) throw httpError(422, "NO_HOTELS_FOUND", { skipped: grid.skipped });
   if (rowCount(plans) > MAX_ROWS_PER_IMPORT) throw httpError(413, "TOO_MANY_NIGHTS");
   const sha = createHash("sha256").update(file).digest("hex");
-  const done = (await pool.query("SELECT id FROM contract_imports WHERE owner_agency_id = $1 AND file_sha256 = $2 AND status = 'confirmed'", [owner, sha])).rows[0];
+  const done = (await pool.query("SELECT id FROM contract_imports WHERE owner_agency_id = $1 AND file_sha256 = $2 AND kind = 'hotel' AND status = 'confirmed'", [owner, sha])).rows[0];
   if (done) throw httpError(409, "DUPLICATE_IMPORT", { importId: done.id });
   let fileName = String(req.headers["x-file-name"] ?? "");
   try { fileName = decodeURIComponent(fileName); } catch { /* keep as sent */ }
@@ -64,13 +64,13 @@ contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, re
   const s = importScope(req);
   const rows = (await pool.query(
     `SELECT id, owner_agency_id, file_name, status, created_at, confirmed_at, result FROM contract_imports
-      WHERE ${s.sql === "true" ? "true" : "owner_agency_id = $1"} ORDER BY created_at DESC LIMIT 100`, s.sql === "true" ? [] : s.params)).rows;
+      WHERE kind = 'hotel' AND ${s.sql === "true" ? "true" : "owner_agency_id = $1"} ORDER BY created_at DESC LIMIT 100`, s.sql === "true" ? [] : s.params)).rows;
   res.json({ items: rows });
 }));
 
 contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(async (req, res) => {
   const id = uuidParam(req, "IMPORT_NOT_FOUND"), s = importScope(req), b = req.body || {};
-  const imp = (await pool.query(`SELECT * FROM contract_imports WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows[0];
+  const imp = (await pool.query(`SELECT * FROM contract_imports WHERE id = $1 AND kind = 'hotel' AND ${s.sql}`, [id, ...s.params])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
   const errors: Record<string, string> = {};

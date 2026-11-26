@@ -4,6 +4,7 @@
 import { currencyOf } from "./grid-reader";
 import { MAX_ROWS_PER_IMPORT } from "./plan";
 import { isCalendarDate } from "../validation";
+import { CURRENCIES } from "../reference";
 
 export interface TransferRow {
   from?: unknown; to?: unknown; vehicle?: unknown; capacity?: unknown; price?: unknown;
@@ -32,10 +33,17 @@ const integer = (v: unknown): number | null => {
   const n = typeof v === "number" ? v : Number(text(v).replace(",", "."));
   return Number.isSafeInteger(n) ? n : null;
 };
-const money = (v: unknown): number | null => {
+const money = (v: unknown, digits: number): number | null => {
+  if (typeof v === "string" && !v.trim()) return null;
+  if (v === null || v === undefined || typeof v === "object") return null;
   const n = typeof v === "number" ? v : Number(text(v).replace(",", "."));
-  return Number.isFinite(n) ? Math.round(n * 100) : null;
+  if (!Number.isFinite(n)) return null;
+  const minor = Math.round(n * 10 ** digits);
+  return Number.isSafeInteger(minor) ? minor : null;
 };
+
+/** A blank currency cell stays blank: never assume EUR for a transfer price. */
+const transferCurrency = (raw: string) => (raw ? currencyOf(raw) : "");
 
 /** Validates one row. Returns the planned product, or the reason it is skipped. */
 function planRow(row: TransferRow): TransferPlannedProduct | { code: string; message: string } {
@@ -45,10 +53,11 @@ function planRow(row: TransferRow): TransferPlannedProduct | { code: string; mes
   if (!vehicleType) return { code: "VEHICLE_REQUIRED", message: "Araç tipi boş" };
   const capacity = integer(row.capacity);
   if (capacity === null || capacity < 1 || capacity > 100) return { code: "CAPACITY_OUT_OF_RANGE", message: "Kapasite 1-100 aralığında olmalı" };
-  const priceMinor = money(row.price);
+  const currency = transferCurrency(text(row.currency));
+  const meta = CURRENCIES[currency];
+  if (!meta) return { code: "INVALID_CURRENCY", message: "Para birimi desteklenmiyor" };
+  const priceMinor = money(row.price, meta.minorUnits);
   if (priceMinor === null || priceMinor < 0) return { code: "INVALID_PRICE", message: "Fiyat negatif olamaz" };
-  const currency = currencyOf(text(row.currency));
-  if (!/^[A-Z]{3}$/.test(currency)) return { code: "INVALID_CURRENCY", message: "Para birimi okunamadı" };
   const validFrom = text(row.validFrom), validTo = text(row.validTo);
   if (!isCalendarDate(validFrom)) return { code: "INVALID_VALID_FROM", message: "Geçerlilik başlangıcı geçersiz" };
   if (!isCalendarDate(validTo)) return { code: "INVALID_VALID_TO", message: "Geçerlilik bitişi geçersiz" };
@@ -74,8 +83,9 @@ export function planTransfers(rows: TransferRow[]): TransferPlanResult {
       skipped.push({ sheet, row: line, code: planned.code, message: planned.message });
       continue;
     }
-    const currency = currencyOf(text(row.currency));
-    const key = [currency, planned.from, planned.to, planned.vehicleType, planned.validFrom].join("|");
+    const currency = transferCurrency(text(row.currency));
+    // JSON keeps `|` inside a route name from colliding with the tuple separator.
+    const key = JSON.stringify([currency, planned.from, planned.to, planned.vehicleType, planned.validFrom]);
     if (seen.has(key)) {
       skipped.push({ sheet, row: line, code: "DUPLICATE_ROUTE_ROW", message: "Aynı güzergâh ve başlangıç iki kez" });
       continue;

@@ -2,7 +2,7 @@
 // Reuses the zip walk and cell map from grid-reader.ts; only header detection is transfer-specific.
 // The exact Excel template is TR1 QUESTION 10 (open), so the header aliases below are the only
 // assumption: one row per (route, vehicle, window), matched by label, never by column position.
-import { asDate, currencyOf, parseSheets, type GridWarning, type Sheet } from "./grid-reader";
+import { asDate, parseSheets, type GridWarning, type Sheet } from "./grid-reader";
 import type { TransferRow } from "./transfer-plan";
 
 export interface TransferGridPreview {
@@ -75,7 +75,8 @@ export function readTransferGridPreview(file: Buffer): TransferGridPreview {
       rows.push({
         from: read(row, "from"), to: read(row, "to"), vehicle: read(row, "vehicle"),
         capacity: capacity ?? read(row, "capacity"), price: price ?? read(row, "price"),
-        currency: currencyOf(read(row, "currency")),
+        // Raw cell: the planner owns currency normalisation and never assumes EUR for a blank cell.
+        currency: read(row, "currency"),
         validFrom: asDate(read(row, "validFrom")) ?? "",
         validTo: asDate(read(row, "validTo")) ?? "",
         sheet: sheet.name, row
