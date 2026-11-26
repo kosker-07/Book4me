@@ -3,7 +3,7 @@
 Kapsam: **S1.2b** — operatör personel yapısı, departman yetkileri ve yetki şablonları
 (`docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` satır **45**, `**Test ID:**` satır **55**:
 `S1-014`, `S1-016`, `S1-017`, `S1-018`; DMC tarafı S1.2b §6). Girdi: #857 PERM-MATRIX
-(`docs/analysis/PERM-MATRIX.md`) rol × modül matrisi. Format: PR #945 (`PILOT_TRF_SCENARIOS.md`).
+(`docs/analysis/PERM-MATRIX.md`, PR #860) rol × modül matrisi. Format: PR #945 (`PILOT_TRF_SCENARIOS.md`).
 
 Docs only; spec, sunucu veya web kodu değişmez.
 
@@ -20,7 +20,7 @@ Base: `93b06085`. Etiketler: **PASS-READY** (base'de kod + test var), **PARTIAL*
 | SA | `sub_agency` | DMC ekranlarına erişemez |
 | PEER | başka DMC | Yabancı kayıt 404 eşdeğerliği |
 
-Başlangıç verisi: pilot dataset (`docs/analysis/PILOT_DATA_V1.md` §5.7). Yetki girdileri dört katman:
+Başlangıç verisi: pilot dataset (`docs/analysis/PILOT_DATA_V1.md`, PR #755, §5.7). Yetki girdileri dört katman:
 sözleşme kapsamı (`agencies.contract_services`), paket (`packages`/`package_modules`), rol şablonu
 (`department_permissions`), acente anahtarı (`agency_module_toggles`); beşinci katman kişiye özel
 `user_permissions` (yalnız izin kaldırma).
