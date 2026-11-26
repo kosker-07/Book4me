@@ -2,6 +2,7 @@ import { VALID_TERMS } from "./fixtures/rate-plan-terms";
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 
@@ -102,4 +103,59 @@ test("R5c unread first reminder => the due-day reminder goes; a cancelled bookin
   await pool.query("TRUNCATE booking_reminders, email_outbox");
   await pool.query("UPDATE bookings SET status='cancelled' WHERE id=$1", [w.booking]);
   assert.equal(await rem.planReminders(pool), 0, "cancelled bookings are not planned");
+});
+
+// S1-138 / RR-S1-09: reminders are e-mail only, and a repeated job run never sends twice.
+const secondUser = async (agencyId: string, email = "second@sub.test") => {
+  const id = randomUUID();
+  await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id,active) VALUES ($1,$2,$3,'sub_agency',$4,true)",
+    [id, email, hashPassword("integration-password-2"), agencyId]);
+  return id;
+};
+const channelCounts = async () => {
+  const n = async (table: string) => Number((await pool.query(`SELECT count(*) AS n FROM ${table}`)).rows[0].n);
+  return { outbox: await n("email_outbox"), notifications: await n("owner_notifications"),
+    deliveries: await n("owner_notification_deliveries"), rules: await n("notify_rules") };
+};
+
+test("S1-138a every reminder leaves through email_outbox, no second channel receives it", { skip }, async () => {
+  const w = await bookedWorld();
+  await secondUser(w.sub);
+  await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id,active) VALUES ($1,'inactive@sub.test',$2,'sub_agency',$3,false)",
+    [randomUUID(), hashPassword("integration-password-3"), w.sub]);
+  const before = await channelCounts();
+  await rem.planReminders(pool);
+  assert.equal(await rem.sendDueReminders(pool, dayDate(23)), 1);
+  const after = await channelCounts();
+  assert.deepEqual({ ...after, outbox: 0 }, { ...before, outbox: 0 }, "no push/SMS/webhook/notification writer was reached");
+  assert.equal(after.outbox - before.outbox, 2, "one queued mail per active agency user");
+  const rows = (await pool.query("SELECT kind, to_address FROM email_outbox ORDER BY to_address")).rows;
+  assert.deepEqual(rows, [{ kind: "payment_reminder", to_address: "agent@sub.test" },
+    { kind: "payment_reminder", to_address: "second@sub.test" }], "inactive users get no mail");
+});
+
+test("S1-138b no second channel writer is reachable from the reminder job", () => {
+  const src = readFileSync(new URL("../../server/booking-reminders.ts", import.meta.url), "utf8");
+  assert.match(src, /from "\.\/mail\/outbox"/);
+  assert.match(src, /enqueueMail/);
+  for (const channel of ["sms", "push", "webhook", "telegram", "whatsapp", "slack", "twilio", "fcm", "apns", "smtp", "nodemailer"]) {
+    assert.doesNotMatch(src, new RegExp(`\\b${channel}\\b`, "i"), `${channel} must not be wired into the reminder job`);
+  }
+  assert.doesNotMatch(src, /\bfetch\s*\(|node:http|axios/i, "the job performs no direct outbound call");
+  const writes = [...src.matchAll(/\b(?:insert\s+into|update)\s+([a-z_]+)/gi)].map(m => m[1].toLowerCase());
+  assert.ok(writes.length > 0);
+  assert.deepEqual([...new Set(writes)].sort(), ["booking_reminders"], "the job updates only its own state; mail is queued by enqueueMail");
+});
+
+test("S1-138c a repeated job run sends once; idempotency key is reminder:<reminder id>:<user id>", { skip }, async () => {
+  const w = await bookedWorld();
+  await secondUser(w.sub);
+  await rem.planReminders(pool);
+  assert.equal(await rem.sendDueReminders(pool, dayDate(23)), 1);
+  assert.equal(await rem.sendDueReminders(pool, dayDate(23)), 0, "second run claims nothing");
+  const r = (await pool.query("SELECT id FROM booking_reminders WHERE kind='payment_due_soon'")).rows[0];
+  const users = (await pool.query("SELECT id FROM users WHERE agency_id=$1 AND active ORDER BY email", [w.sub])).rows.map(x => x.id as string);
+  const keys = (await pool.query("SELECT idempotency_key FROM email_outbox ORDER BY idempotency_key")).rows.map(x => x.idempotency_key as string);
+  assert.deepEqual(keys, users.map(u => `reminder:${r.id}:${u}`).sort());
+  assert.equal(new Set(keys).size, keys.length, "no recipient or reminder is queued twice");
 });
