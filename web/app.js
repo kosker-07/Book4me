@@ -133,17 +133,13 @@ const navAdmin = [
 ];
 const operatorDepartments = [
   ["dashboard", "Panel"],
-  ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
+  ["management", "Management", ["agencies", "platform-settings", "account", "ai-center"]],
+  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets", "distribution", "integrations"]],
   ["reservations", "Reservations", ["bookings", "search"]],
-  ["product-contracts", "Product & Contracts", ["hotels", "contract-import"]],
-  ["distribution-pricing", "Distribution & Pricing", ["distribution", "markets"]],
-  ["finance", "Finance", ["finance", "currencies"]],
-  ["commercial", "Commercial", ["agencies"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
-  ["soon-flight", "Flight"],
-  ["integrations", "Integrations"],
-  ["reports", "Reports"],
-  ["soon-hr", "HR"],
+  ["finance", "Finance", ["finance", "currencies"]],
+  ["soon-flight", "Flights"],
+  ["commercial", "Commercial", ["agencies"]],
 ];
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
@@ -588,12 +584,7 @@ const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
 const isDmc = () => session.user?.role === "master_agency";
 const departments = () => {
-  if (isOperator()) {
-    if (session.user.role !== "system_admin") return operatorDepartments;
-    return operatorDepartments.map((department) =>
-      department[0] === "reports" ? [...department, ["reports", "query-log"]] : department,
-    );
-  }
+  if (isOperator()) return operatorDepartments;
   if (isAgency()) {
     return navAgency.filter(([id]) => id !== "soon-my-products" || canLoadProducts);
   }
@@ -632,7 +623,6 @@ function adminNav() {
 function navigation() {
   const items = new Map(isAgency() ? navAgency : adminNav());
   const groups = departments()
-    .filter(([id]) => id !== "integrations" || items.has(id))
     .map(([id, label, routes]) => [
       id,
       label,
@@ -664,7 +654,8 @@ function openLocation() {
     ? groups.some(([id, , routes]) => routes ? routes.includes(route) : id === route)
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
-  if (!allowed || (detail && !recordId)) return go(start, "replaceState");
+  const operatorReport = isOperator() && items.has(route) && ["reports", "query-log"].includes(route);
+  if ((!allowed && !operatorReport) || (detail && !recordId)) return go(start, "replaceState");
   return go(requested, "replaceState", recordId,
     route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
 }
@@ -687,13 +678,13 @@ function nav() {
   root.replaceChildren();
   const { items, groups } = navigation();
   if (!groups.length) {
-    for (const [id, label] of items) root.append(navButton(id, navLabel(id, label)));
+    for (const [id, label] of items) root.append(navButton(id, navLabel("agency." + id, label)));
     return;
   }
 
   for (const [id, label, routes] of groups) {
     if (!routes) {
-      const labelKey = id === "dashboard" && isOperator() ? id : "department." + id;
+      const labelKey = id === "dashboard" ? id : "department." + id;
       root.append(navButton(id, navLabel(labelKey, label)));
       continue;
     }
@@ -745,7 +736,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     id;
   const department = departments().find(([route]) => route === id)?.[1];
   const title = department
-    ? navLabel("department." + id, department)
+    ? navLabel(id === "dashboard" ? id : "department." + id, department)
     : navLabel(id, fallbackTitle);
   departmentDrawer?.close();
   setAssistantContext(route, record);

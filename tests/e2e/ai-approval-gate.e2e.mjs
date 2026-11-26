@@ -70,7 +70,7 @@ try {
       await management.locator("summary").click();
       await management.getByTestId("nav-ai-center").click();
       await page.waitForLoadState("networkidle");
-      await page.locator(".tabs button", { hasText: "Approvals" }).click();
+      await page.getByTestId("ai-tab-approvals").click();
       await page.getByText("E2E approval").waitFor({ state: "visible" });
       assert.deepEqual(errors, [], `${name}: browser errors`);
       return page;
@@ -86,13 +86,13 @@ try {
   assert.equal(await boPage.getByTestId("ai-approve").count(), 1, "back_office must see Approve");
   assert.equal(await boPage.getByTestId("ai-reject").count(), 1, "back_office must see Reject");
   assert.equal(await boPage.getByTestId("ai-agent-save").count(), 0, "back_office must not see the agent Save button");
-  await boPage.locator(".tabs button", { hasText: "Agents" }).click();
+  await boPage.getByTestId("ai-tab-agents").click();
   await boPage.waitForLoadState("networkidle");
   assert.equal(await boPage.getByTestId("ai-agent-save").count(), 0, "back_office must not see agent Save on the Agents tab");
-  await boPage.locator(".tabs button", { hasText: "Approvals" }).click();
+  await boPage.getByTestId("ai-tab-approvals").click();
   await boPage.getByText("E2E approval").waitFor({ state: "visible" });
   await boPage.getByTestId("ai-reject").click();
-  await boPage.getByText("No pending approvals").waitFor({ state: "visible" });
+  await boPage.getByTestId("ai-approvals-empty").waitFor({ state: "visible" });
   const decided = await db.query("SELECT state FROM approval_queue WHERE id=$1", [approvalId]);
   assert.equal(decided.rows[0].state, "rejected", "the back_office decision must actually land");
   console.log("ok - back_office approval gate");
