@@ -159,7 +159,8 @@ HTTP body only if the server ever separates the codes.
 
 - The answer form is a **public** page. It inherits the buyer DMC's brand, but it must set
   `dir="rtl"` on its own root when the locale is Arabic: the page is not inside `#app`, so the
-  `setLanguage()` side effect in `web/i18n.js:1095` does not reach it.
+  `setLanguage()` side effect in `web/i18n.js:1103` does not reach it (`:1095` is a RU
+  dictionary value after the two `ai.assistant.*` keys landed).
 - Score scale 1-5 reads right-to-left in AR. Render the five options in a row with logical
   properties (`inline-start` / `inline-end`), not `left` / `right`, so 1 sits at the start of the
   reading direction. Do not reverse the array in JS: the value order stays 1 to 5.
