@@ -4,6 +4,7 @@ import {randomBytes} from "node:crypto";
 import {withTransaction} from "./db";
 import {authenticate,roles,uuidParam,httpError,audit} from "./http";
 import {hashPassword} from "./security";
+import {requireDepartment} from "./operator-departments";
 import {h} from "./admin-routes";
 export const passwordResetRouter=Router();
 // S1-123: one scope fragment for the list and the reset, so the two cannot drift.
@@ -40,5 +41,6 @@ passwordResetRouter.get("/api/dmc/users",authenticate,roles("master_agency"),h(a
  });
  res.json({items});
 }));
-passwordResetRouter.post("/api/admin/users/:id/reset-password",authenticate,roles("system_admin","back_office"),h((req,res)=>reset(req,res,true)));
+// S1-018: the operator reset path only targets master-agency (DMC) users, so it belongs to Commercial.
+passwordResetRouter.post("/api/admin/users/:id/reset-password",authenticate,roles("system_admin","back_office"),requireDepartment("commercial","commercial","edit"),h((req,res)=>reset(req,res,true)));
 passwordResetRouter.post("/api/dmc/users/:id/reset-password",authenticate,roles("master_agency"),h((req,res)=>reset(req,res,false)));

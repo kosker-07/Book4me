@@ -82,7 +82,8 @@ const ROUTES: Record<GatedDepartment, Route[]> = {
     ["GET", "/api/admin/agencies/" + MISSING],
     ["PATCH", "/api/admin/agencies/" + MISSING, {}],
     ["POST", "/api/admin/agencies/" + MISSING + "/suspend", {}],
-    ["GET", "/api/crm/reminder-rules"]
+    ["GET", "/api/crm/reminder-rules"],
+    ["POST", "/api/admin/users/" + MISSING + "/reset-password", {}]
   ],
   management: [
     ["GET", "/api/admin/users"],
