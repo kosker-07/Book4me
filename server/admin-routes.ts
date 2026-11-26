@@ -11,7 +11,10 @@ import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from ".
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
-import { isOperatorDepartment, requireDepartment, requireUserDepartment } from "./operator-departments";
+import {
+  canOperator, isOperatorAction, isOperatorDepartment, loadOperatorAccess, OPERATOR_DEPARTMENTS,
+  OperatorAction, requireDepartment
+} from "./operator-departments";
 
 import { authenticateSupport } from "./support-mode";
 export const adminRouter = Router();
@@ -23,6 +26,32 @@ export const h = (fn: Handler) => async (req: AuthedRequest, res: Response, next
   try { await fn(req, res); } catch (error) { next(error); }
 };
 const settingsKeys = ["legal_name","address","tax_office","tax_number","phone","email"] as const;
+
+/** S1-018: `/api/admin/users*` splits by the target user. An operator without an agency is
+ *  Management; an agency-bound (DMC or sub-agency) user is Commercial. An unknown target falls back
+ *  to Management, and the handler still answers 404. */
+const targetDepartment = async (userId?: string, agencyId?: unknown) => {
+  const target = userId
+    ? (await pool.query("SELECT agency_id FROM users WHERE id::text = $1", [userId])).rows[0]?.agency_id
+    : typeof agencyId === "string" ? agencyId : null;
+  if (!target) return "management" as const;
+  const agency = (await pool.query("SELECT type FROM agencies WHERE id::text = $1", [target])).rows[0];
+  return agency ? "commercial" as const : "management" as const;
+};
+
+const requireUserDepartment = (action: "view" | "edit" = "view") =>
+  async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    try {
+      if (!req.auth) return res.status(403).json({ error: "FORBIDDEN" });
+      if (req.auth.role !== "back_office") return next();
+      const userId = typeof req.params?.id === "string" ? req.params.id : undefined;
+      const department = await targetDepartment(userId, (req.body as { agencyId?: unknown } | undefined)?.agencyId);
+      const access = await loadOperatorAccess(req.auth.sub);
+      if (!canOperator(access, department, department, action))
+        return res.status(403).json({ error: "DEPARTMENT_FORBIDDEN", department });
+      next();
+    } catch (error) { next(error); }
+  };
 const settingsLimits: Record<string,number> = {legal_name:200,address:1000,tax_office:200,tax_number:40,phone:40,email:254};
 adminRouter.get("/api/admin/platform-settings",authenticate,roles("system_admin","back_office"), requireDepartment("management", "management", "view"),h(async (_req,res)=>{
   const row=(await pool.query("SELECT legal_name,address,tax_office,tax_number,phone,email,updated_at,updated_by FROM platform_settings WHERE id=1")).rows[0];
@@ -925,3 +954,131 @@ adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "m
   });
   res.json(row);
 }));
+
+// S1.2b / S1-017: Management -> Users and permissions. Read and write operator department membership,
+// the department permission template and per-user overrides. system_admin only; every change is audited
+// with before/after. The effective permission itself lives in operator-departments.ts.
+const operatorAdmins = [authenticate, roles("system_admin")] as const;
+const MODULE_RE = /^[a-z][a-z0-9_]{0,39}$/;
+
+interface PermissionInput { module: string; action: OperatorAction; allowed: boolean }
+
+function permissionList(body: unknown): PermissionInput[] {
+  const raw = (body as { permissions?: unknown })?.permissions;
+  if (!Array.isArray(raw) || !raw.length) throw httpError(400, "PERMISSIONS_REQUIRED");
+  const seen = new Set<string>();
+  return raw.map((row: any) => {
+    const module = row?.module, action = row?.action, allowed = row?.allowed ?? true;
+    if (typeof module !== "string" || !MODULE_RE.test(module) || typeof action !== "string" || !isOperatorAction(action)
+        || typeof allowed !== "boolean") throw httpError(400, "INVALID_PERMISSION");
+    const key = `${module}:${action}`;
+    if (seen.has(key)) throw httpError(400, "DUPLICATE_PERMISSION");
+    seen.add(key);
+    return { module, action, allowed };
+  });
+}
+
+function departmentParam(req: AuthedRequest): string {
+  const department = String(req.params.department || "");
+  if (!isOperatorDepartment(department)) throw httpError(404, "NOT_FOUND");
+  return department;
+}
+
+async function operatorUser(client: any, id: string) {
+  const user = (await client.query("SELECT id, role FROM users WHERE id = $1", [id])).rows[0];
+  if (!user) throw httpError(404, "NOT_FOUND");
+  if (user.role !== "back_office") throw httpError(400, "NOT_AN_OPERATOR_USER");
+  return user;
+}
+
+adminRouter.get("/api/admin/operator/departments", ...operatorAdmins, h(async (_req, res) => {
+  const items = (await pool.query(
+    "SELECT department, module, action, allowed FROM operator_departments ORDER BY department, module, action")).rows;
+  res.json({ departments: OPERATOR_DEPARTMENTS, items });
+}));
+
+adminRouter.put("/api/admin/operator/departments/:department", ...operatorAdmins, h(async (req, res) => {
+  const department = departmentParam(req), permissions = permissionList(req.body);
+  const after = await withTransaction(async client => {
+    const before = (await client.query(
+      "SELECT module, action, allowed FROM operator_departments WHERE department = $1 ORDER BY module, action",
+      [department])).rows;
+    for (const p of permissions)
+      await client.query(
+        `INSERT INTO operator_departments(department, module, action, allowed) VALUES ($1,$2,$3,$4)
+           ON CONFLICT (department, module, action) DO UPDATE SET allowed = EXCLUDED.allowed`,
+        [department, p.module, p.action, p.allowed]);
+    const after = (await client.query(
+      "SELECT module, action, allowed FROM operator_departments WHERE department = $1 ORDER BY module, action",
+      [department])).rows;
+    await audit(client, req.auth!.sub, null, "operator.template_updated", "operator_permission", department,
+      { before, after });
+    return after;
+  });
+  res.json({ department, items: after });
+}));
+
+adminRouter.put("/api/admin/operator/users/:id/departments", ...operatorAdmins, h(async (req, res) => {
+  const id = uuidParam(req);
+  const raw = (req.body || {}).departments;
+  if (!Array.isArray(raw) || raw.some(d => typeof d !== "string" || !isOperatorDepartment(d)))
+    throw httpError(400, "INVALID_DEPARTMENTS");
+  const departments = [...new Set(raw as string[])].sort();
+  const after = await withTransaction(async client => {
+    await operatorUser(client, id);
+    const before = (await client.query(
+      "SELECT department FROM operator_department_members WHERE user_id = $1 ORDER BY department", [id]))
+      .rows.map((r: any) => r.department);
+    await client.query("DELETE FROM operator_department_members WHERE user_id = $1", [id]);
+    for (const department of departments)
+      await client.query("INSERT INTO operator_department_members(user_id, department) VALUES ($1,$2)", [id, department]);
+    await audit(client, req.auth!.sub, null, "operator.departments_updated", "operator_permission", id,
+      { before, after: departments });
+    return departments;
+  });
+  res.json({ userId: id, departments: after });
+}));
+
+adminRouter.get("/api/admin/operator/users/:id", ...operatorAdmins, h(async (req, res) => {
+  const id = uuidParam(req);
+  await operatorUser(pool, id);
+  const departments = (await pool.query(
+    "SELECT department FROM operator_department_members WHERE user_id = $1 ORDER BY department", [id]))
+    .rows.map((r: any) => r.department);
+  const items = (await pool.query(
+    `SELECT department, module, action, allowed FROM operator_permission_overrides
+      WHERE user_id = $1 ORDER BY department, module, action`, [id])).rows;
+  res.json({ userId: id, departments, items });
+}));
+
+adminRouter.put("/api/admin/operator/users/:id/overrides", ...operatorAdmins, h(async (req, res) => {
+  const id = uuidParam(req);
+  const raw = (req.body || {}).overrides;
+  if (!Array.isArray(raw)) throw httpError(400, "OVERRIDES_REQUIRED");
+  const rows: (PermissionInput & { department: string })[] = raw.map((row: any) => {
+    if (typeof row?.department !== "string" || !isOperatorDepartment(row.department))
+      throw httpError(400, "INVALID_OVERRIDE");
+    const [permission] = permissionList({ permissions: [row] });
+    if (!permission) throw httpError(400, "INVALID_PERMISSION");
+    return { department: row.department, ...permission };
+  });
+  const after = await withTransaction(async client => {
+    await operatorUser(client, id);
+    const before = (await client.query(
+      `SELECT department, module, action, allowed FROM operator_permission_overrides
+        WHERE user_id = $1 ORDER BY department, module, action`, [id])).rows;
+    await client.query("DELETE FROM operator_permission_overrides WHERE user_id = $1", [id]);
+    for (const row of rows)
+      await client.query(
+        `INSERT INTO operator_permission_overrides(user_id, department, module, action, allowed)
+         VALUES ($1,$2,$3,$4,$5)`, [id, row.department, row.module, row.action, row.allowed]);
+    const after = (await client.query(
+      `SELECT department, module, action, allowed FROM operator_permission_overrides
+        WHERE user_id = $1 ORDER BY department, module, action`, [id])).rows;
+    await audit(client, req.auth!.sub, null, "operator.overrides_updated", "operator_permission", id,
+      { before, after });
+    return after;
+  });
+  res.json({ userId: id, items: after });
+}));
+

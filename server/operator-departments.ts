@@ -85,29 +85,3 @@ export const requireDepartment = (department: OperatorDepartment, module: string
       next();
     } catch (error) { next(error); }
   };
-
-/** S1-018 binding: `/api/admin/users*` splits by the target user. Operator staff (no agency) are
- *  Management; an agency-bound (DMC or sub-agency) user is Commercial. An unknown target falls back to
- *  Management, and the handler still answers 404. */
-const targetDepartment = async (userId?: string, agencyId?: unknown): Promise<OperatorDepartment> => {
-  const target = userId
-    ? (await pool.query("SELECT agency_id FROM users WHERE id::text = $1", [userId])).rows[0]?.agency_id
-    : typeof agencyId === "string" ? agencyId : null;
-  if (!target) return "management";
-  const agency = (await pool.query("SELECT type FROM agencies WHERE id::text = $1", [target])).rows[0];
-  return agency ? "commercial" : "management";
-};
-
-export const requireUserDepartment = (action: OperatorAction = "view") =>
-  async (req: AuthedRequest, res: Response, next: NextFunction) => {
-    try {
-      if (!req.auth) return res.status(403).json({ error: "FORBIDDEN" });
-      if (req.auth.role !== "back_office") return next();
-      const userId = typeof req.params?.id === "string" ? req.params.id : undefined;
-      const department = await targetDepartment(userId, (req.body as { agencyId?: unknown } | undefined)?.agencyId);
-      const access = await loadOperatorAccess(req.auth.sub);
-      if (!canOperator(access, department, department, action))
-        return res.status(403).json({ error: "DEPARTMENT_FORBIDDEN", department });
-      next();
-    } catch (error) { next(error); }
-  };
