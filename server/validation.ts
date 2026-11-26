@@ -62,10 +62,10 @@ export function validateStay(body: any, errors: FieldErrors, today = new Date().
 
 export interface Occupancy { adults: number; children: number; childAges: number[] }
 
-/** S1.2b (SRCH-3.2-flex): optional flexDays 0..3. Absent means 0; anything else is a field error. */
-/** Widest flex window the search may ask for (SRCH-3.2-flex). */
+/** Widest flex window the search may ask for (S1.2b / SRCH-3.2-flex). */
 export const MAX_FLEX_DAYS = 3;
 
+/** Optional flexDays 0..3. Absent means 0; anything else is a field error. */
 export function validateFlexDays(body: any, errors: FieldErrors): number {
   const raw = body?.flexDays;
   if (raw === undefined) return 0;
