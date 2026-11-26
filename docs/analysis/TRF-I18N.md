@@ -468,3 +468,138 @@ cells carry one form only.
 - It does not touch `server/` or `web/` logic.
 - It does not claim test coverage that does not exist. Section 4 states 0 of 14 IDs are tested at
   base `40e3fecb` and names the open PRs or server tasks that will carry each test.
+
+## 8. Alignment with UI-TRF-1 (#1059) - key names the shipped screen uses
+
+**Decision:** one screen must not carry two key sets. This section is authoritative for the screens
+UI-TRF-1 (#1059, branch `ui/claude-pc-trf-1` @ `b0ae0784`) actually renders. Section 3 above keeps the
+original proposal for the operations panel (#906); where the two disagree, the name in section 8 wins
+for sale/contract/load screens.
+
+Method: `web/i18n.js` at the #1059 head minus `web/i18n.js` at its own base (`6b216d12`, the
+`ui/claude-pc-crm-2` stack parent) = **74 added keys, 4 languages each, 0 removed**. Each UI key was
+matched to a section 3 row by its Turkish text (exact, then fuzzy on TR and EN). Result:
+
+- **31** UI keys are renames of a section 3 key (same string, different name).
+- **43** UI keys have no section 3 row at all: the screen shipped text the #915 table never listed.
+- **137** of the 165 section 3 keys are not used by UI-TRF-1 yet; they stay in the table as
+  "for #906" (operations panel) and must not be deleted.
+
+Spec: S1.23 (line 320, S1-200..S1-203), S1.27 (line 363, S1-260..S1-269).
+
+### 8.1 Renames - use the UI key (31)
+
+Of the 31 renamed pairs, **13** carry identical AR and RU text and **18** carry a differing AR or RU cell; the code column names the language so the table row can be corrected to the #1059 value.
+
+| UI key (#1059) | Section 3 key (old) | TR | EN | AR | RU | value drift |
+| --- | --- | --- | --- | --- | --- | --- |
+| `trf.load.preview` | `trf.ops.pickupReview` | Önizle | Preview | معاينة | Предпросмотр | differs: AR/RU |
+| `trf.load.col.status` | `trf.ops.status` | Durum | Status | الحالة | Статус | same |
+| `trf.load.col.date` | `trf.sale.voucher.date` | Tarih | Date | التاريخ | Дата | same |
+| `trf.col.from` | `trf.contract.from` | Nereden | From | من | Откуда | same |
+| `trf.col.to` | `trf.contract.to` | Nereye | To | إلى | Куда | same |
+| `trf.col.vehicle` | `trf.contract.vehicle` | Araç | Vehicle | المركبة | Транспорт | differs: RU |
+| `trf.col.capacity` | `trf.contract.capacity` | Kapasite | Capacity | السعة | Вместимость | same |
+| `trf.col.price` | `trf.sale.price` | Fiyat | Price | السعر | Цена | same |
+| `trf.load.cancelType` | `trf.sale.cancelPolicy` | İptal koşulu | Cancellation terms | شروط الإلغاء | Условия отмены | same |
+| `trf.cancel.partially_cancellable` | `trf.contract.cancel.partial` | Kısmen iptal edilebilir | Partly cancellable | قابل للإلغاء جزئيًا | Частичная отмена | differs: AR/RU |
+| `trf.class.private` | `trf.contract.class.private` | Özel | Private | خاص | Индивидуальный | same |
+| `trf.class.shared` | `trf.contract.class.shared` | Paylaşımlı | Shared | مشترك | Групповой | same |
+| `trf.class.vip` | `trf.contract.class.vip` | VIP | VIP | كبار الشخصيات | VIP | differs: AR |
+| `trf.search.aria` | `trf.sale.submit` | Transfer arama | Transfer search | بحث النقل | Поиск трансфера | differs: AR/RU |
+| `trf.search.go` | `trf.sale.submit` | Transfer ara | Search transfers | ابحث عن نقل | Найти трансфер | differs: AR |
+| `trf.search.pickup` | `trf.sale.pickupPoint` | Alış noktası | Pick-up | نقطة الاستلام | Место подачи | differs: AR/RU |
+| `trf.search.dropoff` | `trf.sale.dropoffPoint` | Bırakış noktası | Drop-off | نقطة التوصيل | Место высадки | differs: AR/RU |
+| `trf.search.date` | `trf.sale.voucher.date` | Tarih | Date | التاريخ | Дата | same |
+| `trf.search.adults` | `trf.sale.adults` | Yetişkin | Adults | بالغون | Взрослые | differs: AR |
+| `trf.search.children` | `trf.sale.children` | Çocuk | Children | أطفال | Дети | differs: AR |
+| `trf.search.infants` | `trf.sale.infants` | Bebek | Infants | رضّع | Младенцы | differs: AR |
+| `trf.booking.direction` | `trf.sale.direction` | Yön | Direction | الاتجاه | Направление | same |
+| `trf.booking.flightAt` | `trf.sale.flightDate` | Uçuş tarihi ve saati | Flight date and time | تاريخ الرحلة ووقتها | Дата и время рейса | same |
+| `trf.booking.confirm` | `trf.sale.confirm` | Rezervasyonu onayla | Confirm booking | تأكيد الحجز | Подтвердить бронь | differs: RU |
+| `trf.dir.arrival` | `trf.ops.direction.arrival` | Geliş | Arrival | وصول | Прилёт | differs: RU |
+| `trf.dir.departure` | `trf.ops.direction.departure` | Gidiş | Departure | مغادرة | Вылет | differs: RU |
+| `trf.flight.set` | `trf.sale.voucher.flight` | Uçuş | Flight | الرحلة | Рейс | same |
+| `trf.flight.add` | `trf.sale.flight.add` | Uçuş bilgisi ekle | Add flight info | أضف بيانات الرحلة | Добавить данные рейса | differs: AR |
+| `trf.flight.change` | `trf.sale.flight.change` | Uçuş bilgisini değiştir | Change flight info | غيّر بيانات الرحلة | Изменить данные рейса | differs: AR |
+| `mod.transferload` | `trf.contract.title` | Transfer sözleşmesi yükle | Transfer contract upload | رفع عقد النقل | Загрузка контракта на трансферы | differs: AR/RU |
+| `nav.transfer-contracts` | `trf.contract.title` | Transfer sözleşmesi yükle | Transfer contract upload | رفع عقد النقل | Загрузка контракта на трансферы | differs: AR/RU |
+
+Value drift is empty ("same") on every renamed pair except where marked: a differing AR or RU cell
+means the #1059 screen would render text the table does not describe, so the table row must take the
+#1059 value.
+
+### 8.2 UI keys with no row in section 3 (43)
+
+These render today and the #915 table has no counterpart. Add them to the transfer set with the
+values below; they are not new text, they are text the table missed.
+
+| UI key (#1059) | TR | EN | AR | RU |
+| --- | --- | --- | --- | --- |
+| `trf.download` | CSV indir | Download CSV | تنزيل CSV | Скачать CSV |
+| `trf.notConnected` | Henüz bağlı değil: transfer hizmeti bu sunucuda kullanılamıyor. | Not connected yet: the transfer service is not available on this server. | غير متصل بعد: خدمة النقل غير متاحة على هذا الخادم. | Пока не подключено: сервис трансферов недоступен на этом сервере. |
+| `trf.load.lead` | Transfer fiyat tablonuzu (.xlsx) yükleyin. Kaydetmeden önce neyin anlaşıldığını ve hangi satırların atlandığını görürsünüz. | Upload your transfer price sheet (.xlsx). You see what was understood and which rows were skipped before anything is saved. | ارفع جدول أسعار النقل (.xlsx). سترى ما تم فهمه والصفوف المتخطاة قبل الحفظ. | Загрузите таблицу цен на трансферы (.xlsx). До сохранения вы увидите, что распознано и какие строки пропущены. |
+| `trf.load.file` | Fiyat tablosu | Price sheet | جدول الأسعار | Таблица цен |
+| `trf.load.found` | {n} sözleşme bulundu | {n} contract(s) found | تم العثور على {n} عقد | Найдено контрактов: {n} |
+| `trf.load.products` | ürün | products | منتج | продуктов |
+| `trf.load.skipped` | Atlanan satırlar | Skipped rows | الصفوف المتخطاة | Пропущенные строки |
+| `trf.load.row` | satır | row | صف | строка |
+| `trf.load.history` | Önceki yüklemeler | Earlier uploads | عمليات الرفع السابقة | Предыдущие загрузки |
+| `trf.load.noHistory` | Henüz yükleme yok. | No uploads yet. | لا توجد عمليات رفع بعد. | Загрузок пока нет. |
+| `trf.load.col.file` | Dosya | File | الملف | Файл |
+| `trf.col.class` | Sınıf | Class | الفئة | Класс |
+| `trf.col.cancellation` | İptal | Cancellation | الإلغاء | Отмена |
+| `trf.load.confirm` | Sözleşmeyi kaydet | Save contract | حفظ العقد | Сохранить контракт |
+| `trf.load.done` | Transfer sözleşmesi kaydedildi. | The transfer contract was saved. | تم حفظ عقد النقل. | Контракт на трансферы сохранён. |
+| `trf.cancel.cancellable` | İptal edilebilir | Cancellable | قابل للإلغاء | Отмена возможна |
+| `trf.cancel.no_show` | Gelmeme kuralı | No-show rules | قاعدة عدم الحضور | Правило неявки |
+| `trf.error.generic` | İşlem başarısız. Tekrar deneyin. | The request failed. Try again. | فشل الطلب. حاول مرة أخرى. | Запрос не выполнен. Повторите. |
+| `trf.error.FLIGHT_PAIR_REQUIRED` | Uçuş numarası ve saati birlikte girilir: ikisini de doldurun ya da ikisini de boş bırakın. | Flight number and flight time go together: fill both or leave both empty. | رقم الرحلة ووقتها يُدخلان معًا: املأ الاثنين أو اتركهما فارغين. | Номер и время рейса указываются вместе: заполните оба поля или оставьте пустыми. |
+| `trf.error.NO_TRANSFERS_FOUND` | Dosyada transfer satırı bulunamadı. | No transfer rows were found in the file. | لم يتم العثور على صفوف نقل في الملف. | В файле не найдено строк с трансферами. |
+| `trf.error.INVALID_XLSX` | Dosya okunabilir bir .xlsx değil. | The file is not a readable .xlsx. | الملف ليس .xlsx قابلًا للقراءة. | Файл не является читаемым .xlsx. |
+| `trf.error.FILE_REQUIRED` | Önce bir dosya seçin. | Choose a file first. | اختر ملفًا أولًا. | Сначала выберите файл. |
+| `trf.error.DUPLICATE_IMPORT` | Bu dosya daha önce yüklenip kaydedilmiş. | This file was already uploaded and saved. | تم رفع هذا الملف وحفظه سابقًا. | Этот файл уже был загружен и сохранён. |
+| `trf.error.TOO_MANY_ROWS` | Dosyada çok fazla satır var. | The file has too many rows. | الملف يحتوي على صفوف كثيرة جدًا. | В файле слишком много строк. |
+| `trf.error.FILE_TOO_LARGE` | Dosya çok büyük. | The file is too large. | الملف كبير جدًا. | Файл слишком большой. |
+| `trf.error.CONTRACT_CHANGED` | Sözleşme değişti; yeniden arayın. | The contract changed; search again. | تغيّر العقد؛ ابحث مرة أخرى. | Контракт изменился; повторите поиск. |
+| `trf.error.PRODUCT_NOT_PUBLISHED` | Bu teklif artık yok; yeniden arayın. | This offer is no longer available; search again. | لم يعد هذا العرض متاحًا؛ ابحث مرة أخرى. | Предложение больше недоступно; повторите поиск. |
+| `trf.search.none` | Bu güzergâh ve tarih için transfer yok. | No transfers for this route and date. | لا توجد رحلات نقل لهذا المسار والتاريخ. | Нет трансферов на этот маршрут и дату. |
+| `trf.book` | Rezervasyon yap | Book | احجز | Забронировать |
+| `trf.booking.title` | Misafir ve uçuş | Guest and flight | الضيف والرحلة | Гость и рейс |
+| `trf.booking.first` | Ad | First name | الاسم | Имя |
+| `trf.booking.last` | Soyad | Last name | اللقب | Фамилия |
+| `trf.booking.email` | E-posta | E-mail | البريد الإلكتروني | Эл. почта |
+| `trf.booking.phone` | Telefon | Phone | الهاتف | Телефон |
+| `trf.booking.flightNo` | Uçuş numarası | Flight number | رقم الرحلة | Номер рейса |
+| `trf.booking.flightLater` | Uçuş bilgisi boş bırakılıp sonra eklenebilir; rezervasyonda “uçuş bilgisi eksik” görünür. | Flight details may be left empty and added later; the booking then shows “flight info missing”. | يمكن ترك بيانات الرحلة فارغة وإضافتها لاحقًا؛ سيظهر في الحجز «بيانات الرحلة ناقصة». | Данные рейса можно оставить пустыми и добавить позже; в брони будет «нет данных о рейсе». |
+| `trf.booking.done` | Rezervasyon oluşturuldu | Booking created | تم إنشاء الحجز | Бронь создана |
+| `trf.booking.no` | Rezervasyon no | Booking no | رقم الحجز | № брони |
+| `trf.booking.open` | Rezervasyonu aç (voucher orada) | Open booking (voucher is there) | افتح الحجز (القسيمة هناك) | Открыть бронь (ваучер там) |
+| `trf.dir.transfer` | Noktalar arası | Transfer between places | بين الأماكن | Между точками |
+| `trf.flight.title` | Uçuş bilgisi | Flight information | معلومات الرحلة | Данные рейса |
+| `trf.flight.missing` | Uçuş bilgisi eksik | Flight info missing | بيانات الرحلة ناقصة | Нет данных о рейсе |
+| `trf.list.name` | Transfer: {from} → {to} | Transfer: {from} → {to} | نقل: {from} ← {to} | Трансфер: {from} → {to} |
+
+### 8.3 Section 3 keys unused by UI-TRF-1 (137) - for #906
+
+Kept unchanged for the operations panel. Do not delete them and do not rename them to a `trf.*` name
+that UI-TRF-1 already uses with different text. Areas covered: contract upload result,
+ops board, vehicle/crew assignment, pickup list, outputs, voucher and status chain.
+
+### 8.4 Text on the screen with no key
+
+The 43 keys in 8.2 are keyed but absent from the table. Separately, any literal still painted in
+`web/` has no key at all; that list is posted on #905 (comment, 26 Nov 18:30Z) so Claude-PC can
+replace it. This document does not change `web/`.
+
+### 8.5 Counts to keep in sync
+
+| Set | Count |
+| --- | --- |
+| Section 3 keys (#915 proposal) | 165 |
+| UI-TRF-1 added keys (#1059) | 74 |
+| Renames (UI key wins) | 31 |
+| UI keys absent from section 3 | 43 |
+| Section 3 keys unused by UI-TRF-1 | 137 |
+| Union of both key sets after 8.1 | 165 + 43 = 208 |
+
