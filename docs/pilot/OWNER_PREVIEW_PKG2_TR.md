@@ -1,0 +1,43 @@
+# OWNER PREVIEW PACKAGE 2 — numaralı inceleme sayfası (TR)
+
+Nasıl cevaplanır: her maddenin sonundaki kutuya `n ✓` (onay) veya `n ✗ <eksik>` yaz.
+Durum 2026-11-26 15:55 UTC, base `a39becf4`. Kaynak: #1025 `PKG2_READINESS.md`. Paket 2 hedefi 21 Aralık.
+Kapsam: izinler, audit, ekstre + duyurular, dışa aktarım, OTP/2FA, sahiplik, CRM. Önizlemesi olmayan maddede tek satır: "henüz önizleme yok — PR bekleniyor".
+
+## 1. İzinler: departman üyeliği, şablon, kişiye özel izin
+Henüz önizleme yok — PR bekleniyor (#883). Sunucu tarafı PR #985 incelemede, kabul edilmedi.
+Spec S1.2b: "Etkili izin = sözleşme kapsamı ∩ paket ∩ operatör anahtarı ∩ ((departman şablonu ∪ kişiye özel ek izinler) − kişiye özel kaldırmalar)". Test S1-014, S1-016, S1-018.
+
+## 2. Audit log ekranı — PR #909
+Ekran: `docs/ui-reference/audit-log-1/after/tr-1440-dark.jpg` · web yeşil; base'e 6 birleştirme uzakta.
+Spec S1.2b: "Management → **Audit log** ekranı operatör kapsamındaki kayıtları filtreyle gösterir". Test S1-017.
+Bak: kim / ne zaman / önce–sonra sütunları var mı, filtre çalışıyor mu, DMC yalnız kendi kaydını mı görüyor?
+Cevap: 2 ✓ / 2 ✗ <neden>
+
+## 3. Hesap ekstresi + B2B duyurular
+Henüz önizleme yok — PR bekleniyor (#887). Ekstre sunucusunun PR'ı yok; duyuru PR #901 reddedildi.
+Spec S1.9: "Finance: Tahsilatlar, tek fatura, ön ödeme ve bakiye blokajı … bankalar/ekstreler …"; duyuru kuralı S1-019: hedef kitle, okundu bilgisi, DMC yalnız kendi alt acentelerine. Test S1-108, S1-109, S1-019.
+
+## 4. Dışa aktarım (Excel / CSV / PDF)
+Henüz önizleme yok — PR bekleniyor (#889). Sunucu PR #920 kabul edildi, birleşme bekliyor.
+Spec S1.11: "Her rapor ve her liste ekranı indirilebilir … Biçimler: **Excel (.xlsx) ve CSV** her listede; **PDF** raporlarda ve belgelerde." Test S1-115, S1-116, S1-117.
+
+## 5. OTP giriş adımı ve 2FA yöntemi
+Henüz önizleme yok — PR bekleniyor (#891). Sunucu PR #928 kabul edildi; #932 (tüm roller + 72 saat) karar bekliyor.
+Spec S1.12: "İki adımlı doğrulama (2FA) her kullanıcı için zorunludur … 6 haneli kod, 10 dakika geçerli, tek kullanımlık … 72 saat cihaz güveni". Test S1-127, S1-128, S1-129.
+
+## 6. Ürün sahipliği ve satışa açma
+Henüz önizleme yok — PR bekleniyor (#898). Sunucu PR #961 reddedildi, düzeltme gerekiyor.
+Spec S1.26: "Ürünü kim yüklediyse sahibi odur; yükleme sırasında sahip seçilmez" ve "DMC kendi ürünü için iki tür hedef görür: BED4BOOK ve kendi açtığı alt acenteler". Test S1-250..S1-257.
+
+## 7. CRM: müşteri kaydı ve rezervasyon üzerinde — PR #959
+Ekran görüntüsü yok (PR #959 henüz eklemedi) · web yeşil; base'e 8 birleştirme uzakta, ayrıca reddedilmiş durumda.
+Spec S1.21: "CRM ilk ticari sürümde (V1) yer alır; önce arayüz (Commercial → CRM: satış hattı, hatırlatma kuralları), sunucusu olmayan bölümler (müşteri 360, vakalar, memnuniyet) sunucu uçları gelene kadar 'yakında' olarak gösterilir."
+Bak (ekran gelince): "yakında" etiketi doğru bölümlerde mi, müşteri 360 kartı doğru veriyi mi gösteriyor? Test S1-180..S1-187.
+Cevap: 7 ✓ / 7 ✗ <neden>
+
+## Cevap biçimi
+Tek satır yeterli. Örnek:
+`1 ✗ önizleme yok · 2 ✓ · 3 ✗ önizleme yok · 4 ✗ önizleme yok · 5 ✗ önizleme yok · 6 ✗ önizleme yok · 7 ✗ ekran görüntüsü yok`
+
+Not: 21 Aralık'ta gerçekçi önizleme dışa aktarım + OTP + (PR #985 sonrası) izinler. Ekstre, duyuru, sahiplik ve CRM-2 düzeltme turu veya birleştirme treni bekliyor.
