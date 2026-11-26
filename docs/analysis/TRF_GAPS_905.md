@@ -36,7 +36,7 @@ booking must be findable to cancel, voucher or ask for support). That is why a p
 the issue instead of a claim that the spec already covers it.
 
 **What the code does today.** The sale writes one `bookings` row with `kind = 'transfer'` and
-`hotel_id = NULL` (`feature/trf-sale-1:server/transfer-sale-routes.ts:173-176`). Both existing
+`hotel_id = NULL` (`feature/trf-sale-1:server/transfer-sale-routes.ts:172-178`). Both existing
 booking lists inner-join hotels:
 
 - sub-agency: `FROM bookings b JOIN hotels h ON h.id = b.hotel_id`
@@ -101,7 +101,7 @@ silent empty answer meets while returning nothing useful. No line asks for a sil
 reading is that the price chain must be correct or say why it is not.
 
 **What the code does today.**
-`transfer-sale-routes.ts:65-70`:
+`transfer-sale-routes.ts:68-70`:
 
 ```
 const fxRates = await loadCachedFreshRates(pool);
@@ -186,7 +186,7 @@ driven by the same scope check.
 | Claim | Where |
 |---|---|
 | No transfer code on base | `git ls-tree -r origin/claude/clever-thompson-awnwcc server \| grep -c transfer` = 0 |
-| Transfer sale writes `kind='transfer'`, `hotel_id=NULL` | `feature/trf-sale-1:server/transfer-sale-routes.ts:173-176` |
+| Transfer sale writes `kind='transfer'`, `hotel_id=NULL` | `feature/trf-sale-1:server/transfer-sale-routes.ts:172-178` |
 | Agency list inner-joins hotels | `server/app.ts:996-998` |
 | Back-office list inner-joins hotels | `server/app.ts:1150` |
 | Dedicated list exists, no caller | `transfer-sale-routes.ts:265`, `grep -rn "/api/transfer/bookings" web/` = 0 |
@@ -194,7 +194,7 @@ driven by the same scope check.
 | Hotel penalty route to mirror | `server/cancel-penalty-routes.ts:28` |
 | Ops status can set `iptal` | `transfer-ops-routes.ts:434` |
 | No contract PATCH/DELETE | `transfer-contract-routes.ts` route list `:65`, `:100`, `:111`, `:118`, `:150`, `:161` |
-| Stale FX drops offers | `transfer-sale-routes.ts:65-70` |
+| Stale FX drops offers | `transfer-sale-routes.ts:68-70` |
 | Board filters, no bookingId | `transfer-ops-routes.ts:294-300` |
 | Region free text (3 writers) | `transfer-ops-routes.ts:100-102`, `:212`, `:260` |
 | Role split sale vs ops | `transfer-sale-routes.ts:51`, `:98`, `:231`, `:265`; `transfer-ops-routes.ts:13` |
