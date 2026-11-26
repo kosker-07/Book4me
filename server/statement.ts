@@ -48,7 +48,22 @@ export function statementDescription(kind: string, description: string | null, b
   return bookingNo ? `${bookingNo} — ${label}` : label;
 }
 
-const trunc = (s: string, n: number) => (s.length > n - 1 ? `${s.slice(0, n - 1)}…` : s);
+/** Amount in the currency's own minor units, e.g. 110.25 KWD is 110250 (3 units), 1100 JPY is 1100 (0 units).
+ *  The running balance never goes through a float: a two-decimal rendering of a three-decimal ledger is a mismatch. */
+export function formatMinor(minor: bigint, units: number): string {
+  const neg = minor < 0n, abs = neg ? -minor : minor;
+  const digits = abs.toString().padStart(units + 1, "0");
+  const whole = units > 0 ? digits.slice(0, -units) : digits;
+  const frac = units > 0 ? "." + digits.slice(-units) : "";
+  return (neg ? "-" : "") + whole + frac;
+}
+
+/** A4 is 595.28 pt wide with a 50 pt margin, so the content box ends at 545.28 pt. */
+export const STATEMENT_PDF_COLUMNS: readonly { key: string; x: number; w: number }[] = [
+  { key: "statementColDate", x: 50, w: 62 }, { key: "statementColRef", x: 118, w: 92 },
+  { key: "statementColDesc", x: 216, w: 176 }, { key: "statementColDebit", x: 396, w: 48 },
+  { key: "statementColCredit", x: 448, w: 48 }, { key: "statementColBalance", x: 500, w: 45 }
+];
 
 /** Fixed CSV contract (S1-109): one header line, these eight columns in this order, CRLF, UTF-8 BOM.
  *  The opening and closing rows carry the carried-in and carried-out totals for the page currency. */
@@ -108,20 +123,25 @@ export function renderStatementPdf(s: Statement, issuedAt: Date, docLang?: strin
     }
     doc.moveDown(1);
 
-    const COLS = [{ k: L("statementColDate"), x: 50, w: 70 }, { k: L("statementColRef"), x: 122, w: 100 },
-      { k: L("statementColDesc"), x: 224, w: 190 }, { k: L("statementColDebit"), x: 416, w: 70 },
-      { k: L("statementColCredit"), x: 488, w: 70 }, { k: L("statementColBalance"), x: 558, w: 67 }];
+    const COLS = STATEMENT_PDF_COLUMNS.map(c => ({ k: L(c.key), x: c.x, w: c.w }));
+    // Nothing wraps in a table cell (lineBreak: false), so cut each value to the cell width or it overruns.
+    const fit = (text: string, width: number) => {
+      if (doc.widthOfString(text) <= width) return text;
+      let cut = text;
+      while (cut.length > 1 && doc.widthOfString(cut + "…") > width) cut = cut.slice(0, -1);
+      return cut + "…";
+    };
     const line = (cells: string[], bold: boolean) => {
       if (doc.y > 760) { doc.addPage(); headerRow(); }
       const y = doc.y;
       doc.font(bold ? "bold" : "regular").fontSize(9).fillColor("#000000");
-      cells.forEach((c, i) => doc.text(c, COLS[i]!.x, y, { width: COLS[i]!.w, align: i >= 3 ? "right" : "left", lineBreak: false }));
+      cells.forEach((c, i) => doc.text(fit(c, COLS[i]!.w), COLS[i]!.x, y, { width: COLS[i]!.w, align: i >= 3 ? "right" : "left", lineBreak: false }));
       doc.y = y + 13;
     };
     const headerRow = () => line(COLS.map(c => c.k), true);
     headerRow();
-    line(["", "", L("statementOpening"), "", "", s.opening, ].slice(0, 6), true);
-    for (const m of s.movements) line([m.date, trunc(m.ref, 22), trunc(m.description, 44), m.debit, m.credit, m.balance], false);
+    line(["", "", L("statementOpening"), "", "", s.opening], true);
+    for (const m of s.movements) line([m.date, m.ref, m.description, m.debit, m.credit, m.balance], false);
     line(["", "", L("statementClosing"), "", "", s.closing], true);
 
     doc.moveDown(2);

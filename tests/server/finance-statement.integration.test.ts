@@ -170,6 +170,8 @@ test("S1-109a scope: own book 200, another book/party 404 like a missing id, sub
   assert.equal(sub.body.book, B);
   assert.equal(sub.body.party.id, SUB);
   assert.equal((await json(`/api/finance/statement?party=${A}`, "subB")).status, 404);
+  assert.equal((await json(`/api/finance/statement?book=operator`, "subB")).status, 404);
+  assert.equal((await json(`/api/finance/statement?book=${A}`, "subB")).status, 404);
 });
 
 test("S1-109b operator can read a DMC book, a sub account in it and the operator book", { skip }, async () => {
@@ -295,4 +297,146 @@ test("S1-109h downloads are audited; a refused statement writes no audit row", {
   assert.equal(rows[0].after.book, "operator");
   assert.equal(rows[0].after.movements, 3);
   assert.equal(rows[0].after.currency, "EUR");
+});
+
+// ---------------------------------------------------------------- review fixes (PR #1093 REJECTED @ 2c5be84c)
+// S1-108: the running balance must match the ledger exactly, in the currency's own minor units.
+test("S1-108k KWD keeps three decimals on the opening, every movement and the closing", { skip }, async () => {
+  await postEntry({ id: `${P}00000000e040`, date: "2026-02-01", currency: "KWD",
+    lines: [{ party: B, debit: 1.005 }, { kind: "platform_revenue", credit: 1.005 }] });
+  await postEntry({ id: `${P}00000000e041`, date: "2026-03-02", currency: "KWD",
+    lines: [{ party: B, credit: 0.25 }, { kind: "platform_revenue", debit: 0.25 }] });
+  await postEntry({ id: `${P}00000000e042`, date: "2026-03-03", currency: "KWD",
+    lines: [{ party: B, credit: 0.5 }, { kind: "platform_revenue", debit: 0.5 }] });
+  await postEntry({ id: `${P}00000000e043`, date: "2026-03-04", currency: "KWD",
+    lines: [{ party: B, credit: 0.255 }, { kind: "platform_revenue", debit: 0.255 }] });
+  const { status, body } = await json(`/api/finance/statement?book=operator&party=${B}&currency=KWD&from=2026-03-01&to=2026-03-31`);
+  assert.equal(status, 200);
+  assert.equal(body.currency, "KWD");
+  assert.equal(body.opening.balance, "1.005");
+  assert.equal(body.rows.length, 3);
+  assert.equal(body.rows[0].debit, "0.000");
+  assert.equal(body.rows[0].credit, "0.250");
+  assert.deepEqual(body.rows.map((r: any) => r.balance), ["0.755", "0.255", "0.000"]);
+  assert.equal(body.closing.balance, "0.000");
+  const ledger = (await pool.query(
+    `SELECT round(sum(l.debit) - sum(l.credit), 3)::text AS balance FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+      WHERE e.currency = 'KWD' AND l.party_agency_id = $1 AND e.posted_at < '2026-04-01'`, [B])).rows;
+  assert.equal(ledger[0].balance, body.closing.balance);
+});
+
+test("S1-108l a reversal returns the page to its opening in EUR, KWD and JPY", { skip }, async () => {
+  for (const [currency, amount, opening] of [["EUR", 110, "110.00"], ["KWD", 110.25, "110.250"], ["JPY", 1100, "1100"]] as const) {
+    await pool.query("TRUNCATE ledger_lines, ledger_entries RESTART IDENTITY CASCADE");
+    const pre = `${P}00000000${currency === "EUR" ? "e050" : currency === "KWD" ? "e051" : "e052"}`;
+    const credit = `${P}00000000${currency === "EUR" ? "e060" : currency === "KWD" ? "e061" : "e062"}`;
+    const back = `${P}00000000${currency === "EUR" ? "e070" : currency === "KWD" ? "e071" : "e072"}`;
+    await postEntry({ id: pre, date: "2026-02-01", currency, lines: [{ party: C, debit: amount }, { kind: "platform_revenue", credit: amount }] });
+    await postEntry({ id: credit, date: "2026-03-02", currency, lines: [{ party: C, credit: amount }, { kind: "platform_revenue", debit: amount }] });
+    await postEntry({ id: back, date: "2026-03-20", currency, kind: "reversal", reverses: credit,
+      lines: [{ party: C, debit: amount }, { kind: "platform_revenue", credit: amount }] });
+    const { status, body } = await json(`/api/finance/statement?book=operator&party=${C}&currency=${currency}&from=2026-03-01&to=2026-03-31`);
+    assert.equal(status, 200, currency);
+    assert.equal(body.opening.balance, opening, currency);
+    assert.equal(body.rows.length, 2, currency);
+    assert.equal(body.rows[0].balance, currency === "JPY" ? "0" : currency === "KWD" ? "0.000" : "0.00", currency);
+    assert.equal(body.rows[1].balance, opening, currency);
+    assert.equal(body.closing.balance, opening, currency);
+  }
+});
+
+test("S1-108m a JPY page prints whole yen and never invents decimals", { skip }, async () => {
+  await postEntry({ id: `${P}00000000e080`, date: "2026-02-01", currency: "JPY",
+    lines: [{ party: C, debit: 1100 }, { kind: "platform_revenue", credit: 1100 }] });
+  await postEntry({ id: `${P}00000000e081`, date: "2026-03-02", currency: "JPY",
+    lines: [{ party: C, credit: 300 }, { kind: "platform_revenue", debit: 300 }] });
+  await postEntry({ id: `${P}00000000e082`, date: "2026-03-05", currency: "JPY",
+    lines: [{ party: C, debit: 1250 }, { kind: "platform_revenue", credit: 1250 }] });
+  const { status, body } = await json(`/api/finance/statement?book=operator&party=${C}&currency=JPY&from=2026-03-01&to=2026-03-31`);
+  assert.equal(status, 200);
+  assert.equal(body.opening.balance, "1100");
+  assert.deepEqual(body.rows.map((r: any) => [r.debit, r.credit, r.balance]), [["0", "300", "800"], ["1250", "0", "2050"]]);
+  assert.equal(body.closing.balance, "2050");
+});
+
+// S1-109: scope, paging and output.
+test("S1-109i the default currency is the one that moved in the period, not the alphabetically first", { skip }, async () => {
+  await postEntry({ id: `${P}00000000e090`, date: "2026-01-10", currency: "EUR",
+    lines: [{ party: C, credit: 5 }, { kind: "platform_revenue", debit: 5 }] });
+  await postEntry({ id: `${P}00000000e091`, date: "2026-03-05", currency: "USD",
+    lines: [{ party: C, credit: 7 }, { kind: "platform_revenue", debit: 7 }] });
+  const { status, body } = await json(`/api/finance/statement?book=operator&party=${C}&from=2026-03-01&to=2026-03-31`);
+  assert.equal(status, 200);
+  assert.equal(body.currency, "USD");
+  assert.equal(body.rows.length, 1);
+  assert.equal(body.closing.balance, "-7.00");
+});
+
+test("S1-109j paging is explicit, the closing covers the whole period and downloads refuse a partial set", { skip }, async () => {
+  for (const [i, amount] of [10, 20, 30].entries()) {
+    await postEntry({ id: `${P}00000000e0${9}${i}`, date: `2026-03-0${i + 1}`, currency: "EUR",
+      lines: [{ party: C, credit: amount }, { kind: "platform_revenue", debit: amount }] });
+  }
+  const first = await json(`/api/finance/statement?book=operator&party=${C}&from=2026-03-01&to=2026-03-31&limit=2`);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.rows.length, 2);
+  assert.equal(first.body.meta.total, 3);
+  assert.equal(first.body.meta.count, 2);
+  assert.equal(first.body.meta.truncated, true);
+  assert.equal(first.body.meta.next, "2");
+  assert.equal(first.body.rows[1].balance, "-30.00");
+  assert.equal(first.body.closing.balance, "-60.00");         // the whole period, not the page
+  const second = await json(`/api/finance/statement?book=operator&party=${C}&from=2026-03-01&to=2026-03-31&limit=2&offset=2`);
+  assert.equal(second.status, 200);
+  assert.equal(second.body.rows.length, 1);
+  assert.equal(second.body.rows[0].balance, "-60.00");        // running balance continues across pages
+  assert.equal(second.body.meta.truncated, false);
+  assert.equal(second.body.meta.next, null);
+  assert.equal(second.body.closing.balance, "-60.00");
+  const full = await json(`/api/finance/statement?book=operator&party=${C}&from=2026-03-01&to=2026-03-31`);
+  assert.equal(full.body.rows.length, 3);
+  assert.equal(full.body.meta.truncated, false);
+  const capped = await get(`/api/finance/statement?book=operator&party=${C}&from=2026-03-01&to=2026-03-31&limit=2&format=csv`, "admin");
+  assert.equal(capped.status, 422);
+  assert.equal(capped.body!.error, "STATEMENT_TOO_LARGE");
+  assert.equal(capped.body!.total, 3);
+  for (const p of ["limit=0", "limit=5001", "limit=abc", "offset=-1"]) {
+    const r = await json(`/api/finance/statement?book=operator&party=${C}&${p}`);
+    assert.equal(r.status, 400, p);
+    assert.equal(r.body.error, "VALIDATION_FAILED", p);
+  }
+});
+
+test("S1-109k a DMC reads its own account in the operator book, never another party's", { skip }, async () => {
+  await postEntry({ id: `${P}00000000e0a0`, date: "2026-02-01",
+    lines: [{ party: B, debit: 50 }, { kind: "platform_revenue", credit: 50 }] });
+  const own = await json("/api/finance/statement?book=operator&from=2026-03-01&to=2026-03-31", "masterB");
+  assert.equal(own.status, 200);
+  assert.equal(own.body.book, "operator");
+  assert.equal(own.body.party.id, B);
+  assert.equal(own.body.opening.balance, "50.00");
+  assert.equal((await json(`/api/finance/statement?book=operator&party=${B}`, "masterB")).status, 200);
+  const foreign = await json(`/api/finance/statement?book=operator&party=${A}`, "masterB");
+  const missing = await json(`/api/finance/statement?book=operator&party=${randomUUID()}`, "masterB");
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(foreign.body, missing.body);
+  assert.equal((await json("/api/finance/statement?book=operator&party=not-a-uuid", "masterB")).status, 400);
+});
+
+test("S1-109l PDF columns stay inside the A4 content box and KWD prints three decimals", { skip }, async () => {
+  const { STATEMENT_PDF_COLUMNS } = await import("../../server/statement");
+  assert.ok(STATEMENT_PDF_COLUMNS.length >= 6);
+  for (const c of STATEMENT_PDF_COLUMNS) {
+    assert.ok(c.x >= 50, `${c.key} starts before the left margin`);
+    assert.ok(c.x + c.w <= 545.28, `${c.key} ends at ${c.x + c.w} pt, past the 545.28 pt content box`);
+  }
+  await postEntry({ id: `${P}00000000e0b0`, date: "2026-03-02", currency: "KWD",
+    lines: [{ party: B, debit: 1.005 }, { kind: "platform_revenue", credit: 1.005 }] });
+  const r = await request("GET", `/api/finance/statement?book=operator&party=${B}&currency=KWD&format=pdf`, "admin");
+  assert.equal(r.status, 200);
+  const { pdfText } = await import("../helpers/pdf-text");
+  const text = await pdfText(Buffer.from(await r.res.arrayBuffer()));
+  for (const needle of ["1.005", "KWD", "Beta", "Opening balance", "Closing balance"]) {
+    assert.ok(text.includes(needle), `PDF text is missing ${needle}: ${text.slice(0, 400)}`);
+  }
 });
