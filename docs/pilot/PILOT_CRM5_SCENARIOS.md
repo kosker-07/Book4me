@@ -38,23 +38,23 @@ the eight are API-level or DB-level checks by design.
 | S185 | Tek kullanim ve 1-5 dogrulamasi | Ayni token, sonra bozuk token | Ikinci POST; `score:0`; `score:6`; gecersiz UUID token | Sirasiyla 409 `SURVEY_ALREADY_ANSWERED`, 400 `INVALID_SURVEY_RESPONSE` (iki kez), 400 `INVALID_SURVEY_TOKEN`; ekran `crm.survey.invalidLink` | S1-188, §:283 | PASS-READY (API) |
 | S186 | Tek yanit, konu basina bir puan uretir | Booking'de `hotel_id`, `agency_id`, otelin `owner_agency_id` ve `supplier_bookings` satiri var; ikinci booking dogrudan (tedarikci satiri yok) | Iki booking'i yanitla; `crm_score_events` oku | Ilkinde 4 satir (hotel, agency, dmc, supplier), ikincisinde 3 satir (supplier yok) | S1-188, §:283 | PASS-READY (API) |
 | S187 | Dusuk puan uyarisi bir kez acilir | `singleLow=3` | `score:2` ile yanitla; ayni gun ikinci bir daveti yanitla; `crm_score_alerts` oku | Her konu icin bir `single_low` satiri; ayni gun ikinci uyari yok (`event_key` UNIQUE) | S1-188, §:283 | PASS-READY (API) |
-| S188 | Gorunurluk (S1-187) ve kalici dusuk puan | Dort oturum: operator, DMC, baska DMC, sub-agency; ayni ay icinde 3 dusuk yanit | `GET /api/crm/scores?kind=dmc` (sonra supplier, hotel); sonra `persistent_low` satirini oku | DMC kendi DMC puanini 200, supplier puanini 403 `OPERATOR_ONLY`, baska DMC'yi 404 `SCORE_NOT_FOUND`; 3 yanit sonrasi ayda bir `persistent_low` | S1-187 + S1-188, §:283 | PARTIAL |
+| S188 | Gorunurluk (S1-187) ve kalici dusuk puan | Dort oturum: operator, DMC, baska DMC, sub-agency; ayni ay icinde 3 dusuk yanit | Sirasiyla `GET /api/crm/scores?subjectKind=hotel&subjectId=<DMC'nin oteli>`, ayni cagri baska DMC'nin oteliyle, `?subjectKind=dmc&subjectId=<kendi>`, `?subjectKind=supplier&subjectId=<...>`, sonra liste cagrisi (`subjectKind` ve `subjectId` bos); sonra `persistent_low` satirini oku | Kendi otel 200 `{responses, average, lowResponses}`; baska DMC'nin oteli 404 `SCORE_NOT_FOUND`; `dmc`/`supplier`/`agency` turleri 403 `OPERATOR_ONLY`; parametresiz liste yalniz operator 200, DMC 403; 3 yanit + ortalama <= `singleLow` sonrasi ayda bir `persistent_low` | S1-187 + S1-188, §:283 | PASS-READY (API) |
 
 ## Verdict summary
 
 | Verdict | Count | Scenarios |
 |---|---|---|
-| PASS-READY (API-level, no UI needed) | 7 | S181-S187 |
-| PARTIAL | 1 | S188 |
+| PASS-READY (API-level, no UI needed) | 8 | S181-S188 |
+| PARTIAL | 0 | — |
 | BLOCKED-NOT-BUILT | 0 | — |
 
-S188 is PARTIAL for two reasons that are rule questions, not test defects:
-
-- at #671's head `assertCanRead` lets a non-platform caller read **only** `kind='dmc'` on its own
-  tenant, so a DMC asking for **its own hotel score** gets 404 `SCORE_NOT_FOUND`, although
-  `docs/analysis/CRM5_surveys.md` §2 assigns that score to the hotel's owner;
-- the "3 dusuk yanit" leg needs three accepted answers inside one UTC month on the same subject,
-  which is data setup, not a click path.
+S188 moved from PARTIAL to PASS-READY on #671 head `d691750f` (checked 2026-11-26). The earlier
+version of this set was written against `26508617`, where `assertCanRead` let a non-platform caller
+read only `kind='dmc'` and a DMC asking for **its own hotel score** got 404. Current rule, verbatim
+from the doc comment above `assertCanRead` in `server/crm/scores.ts`: supplier, DMC and agency scores are
+operator-only (403) and a DMC reads the hotel score of a hotel it owns, with 404 for anyone else's
+hotel. The "3 dusuk yanit" leg is data setup (three accepted answers in one UTC month), not a click
+path: seed the three invitations in the same month.
 
 ## What a pilot tester cannot see yet
 
