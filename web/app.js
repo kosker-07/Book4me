@@ -15,6 +15,7 @@ import { customer360Panel, customer360Screen } from "./customer360.js";
 import { renderSupport, casesCard } from "./support.js";
 import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
+import { transferContracts, transferSearchPanel, transferFlightCard } from "./transfer.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
 import { renderDmcManagement } from "./dmc-management.js";
@@ -130,6 +131,7 @@ const navAdmin = [
   ["bookings", "Rezervasyonlar"],
   ["hotels", "Oteller"],
   ["contract-import", "Sözleşme yükle"],
+  ["transfer-contracts", "Transfer sözleşmesi yükle"],
   ["markets", "Pazarlar"],
   ["agencies", "Acenteler ve kullanıcılar"],
   ["currencies", "Para birimleri ve kurlar"],
@@ -147,7 +149,7 @@ const operatorDepartments = [
   ["dashboard", "Panel"],
   ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "audit-log", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
-  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
+  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "currencies"]],
   ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360"]], // DMC Management (#896) first, then the CRM screens
@@ -159,7 +161,7 @@ const operatorDepartments = [
 ];
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
-  ["my-products", "My Products", ["hotels", "contract-import"]],
+  ["my-products", "My Products", ["hotels", "contract-import", "transfer-contracts"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
@@ -171,6 +173,7 @@ const dmcDepartments = [
 const dmcRouteModules = {
   hotels: "hotel",
   "contract-import": "hotel",
+  "transfer-contracts": "transfer",
   bookings: "reservations",
   search: "reservations",
   support: "reservations",
@@ -726,6 +729,7 @@ const NAV_ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   bookings: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   hotels: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 11h4a1 1 0 0 1 1 1v9M2 21h20M8 8h3M8 12h3M8 16h3"/>',
+  "transfer-contracts": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
   "contract-import": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-6m-3 3 3-3 3 3"/>',
   markets: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   agencies: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
@@ -953,6 +957,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "bookings") return await bookings(filters);
     if (id === "dashboard") return await dashboard();
     if (id === "hotels") return await hotels();
+    if (id === "transfer-contracts") return await transferContracts({ view, api, message });
     if (id === "contract-import")
       return await contractImport({
         view,
@@ -1193,7 +1198,7 @@ async function bookings(filters) {
     const tr = el("tr", { testid: "booking-row" });
     for (const x of [
       b.booking_no,
-      b.hotel_name,
+      b.hotel_name || (b.kind === "transfer" ? t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") : ""),
       dateTR(b.check_in),
       statusTR[b.status] || b.status,
       money(b.total, b.currency),
@@ -1340,7 +1345,7 @@ async function renderBookingDetail(id) {
   clear();
   const d = el("div", {}, [
     node("p", "Rezervasyon: " + String(b.booking_no || b.id)),
-    node("p", "Otel: " + String(b.hotel_name || "")),
+    b.kind === "transfer" ? node("p", t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") + (b.transfer_date ? " · " + dateTR(b.transfer_date) : "")) : node("p", "Otel: " + String(b.hotel_name || "")),
     node("p", "Durum: " + (statusTR[b.status] || b.status)),
     node("p", "Konaklama: " + dateTR(b.check_in) + " – " + dateTR(b.check_out)),
     node("p", "Toplam: " + money(b.total, b.currency)),
@@ -1462,6 +1467,7 @@ async function renderBookingDetail(id) {
       ),
     ),
     bookingNotesCard(b, id),
+    ...(b.kind === "transfer" ? [transferFlightCard({ booking: b, api, message, reload: () => renderBookingDetail(id) })] : []),
     casesCard(), // UI-CRM-2: the booking's cases (muted until the cases service is merged)
   );
 }
@@ -2036,7 +2042,7 @@ function productTabs(hotelPanel) {
     ["hotels", t("hs.tab.hotels"), hotelPanel],
     ["flights", t("hs.tab.flights"), compactProductPanel("flights", t("hs.tab.flights"), [[t("l10n.departure"), "origin", "search"], [t("l10n.arrival"), "destination", "search"], [t("l10n.outbound"), "departure", "date"], [t("l10n.return"), "return", "date"], ["Yolcu", "passengers", "number"]])],
     ["packages", t("hs.tab.packages"), packagesPanel()],
-    ["transfer", t("hs.tab.transfer"), compactProductPanel("transfer", t("hs.tab.transfer"), [[t("l10n.pickUpPoint"), "pickup"], [t("l10n.dropOffPoint"), "dropoff"], [t("l10n.date"), "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
+    ["transfer", t("hs.tab.transfer"), transferSearchPanel({ api, message, openBooking: (id) => bookingDetail(id) })],
     ["tours", t("hs.tab.tours"), compactProductPanel("tours", t("hs.tab.tours"), [[t("l10n.regionTour"), "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
   ].filter(([id]) => id !== "flights" || flightVisible());
   const built = items.map(([id, label, panel]) => {

@@ -20,7 +20,7 @@ const origin = "http://127.0.0.1:" + server.address().port;
 
 // department id -> [English name, number of modules for system_admin (spec S1.2 lists), built modules]
 const departments = {
-  management: ["Management", 7, 5], reservations: ["Reservations", 6, 3] /* CHANGED on purpose (#944): Support is a screen now */, "product-contracts": ["Product & Contracts", 8, 3],
+  management: ["Management", 7, 5], reservations: ["Reservations", 6, 3] /* CHANGED on purpose (#944): Support is a screen now */, "product-contracts": ["Product & Contracts", 9, 4] /* CHANGED on purpose (#905): Transfer contract upload is a module */,
   "distribution-pricing": ["Distribution & Pricing", 5, 1], finance: ["Finance", 9, 2], commercial: ["Commercial", 8, 4],
   operations: ["Operations", 6, 0], "soon-flight": ["Flight", 7, 0], integrations: ["Integrations", 7, 2], reports: ["Reports", 7, 1], "soon-hr": ["HR", 4, 0],
 };

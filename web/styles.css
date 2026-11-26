@@ -1170,3 +1170,14 @@ body.app-stage{--glass-blur:20px}
 .support-bar{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:end;margin:var(--space-3) 0}
 .support-bar label{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5)}
 .cases-card .crm-note{margin-top:var(--space-2)}
+
+/* UI-TRF-1 (#905): transfer loading, search results, booking */
+.trf-page{display:grid;gap:var(--space-3);max-width:960px}
+.trf-results{margin-top:var(--space-4);display:grid;gap:var(--space-3)}
+.trf-skipped ul{margin:var(--space-2) 0 0;padding-inline-start:1.2em}
+.trf-history{margin-top:var(--space-4)}
+.trf-booking .pkg-form,[data-testid="trf-flight-card"] .pkg-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--space-3);align-items:end}
+.trf-booking .pkg-form label,[data-testid="trf-flight-card"] .pkg-form label{min-width:0}
+.trf-booking .pkg-form :is(input,select),[data-testid="trf-flight-card"] .pkg-form :is(input,select){width:100%;min-width:0;box-sizing:border-box}
+.trf-booking .pkg-form button,[data-testid="trf-flight-card"] .pkg-form button{white-space:nowrap;justify-self:start}
+.trf-booking .pkg-form .crm-note{grid-column:1/-1}

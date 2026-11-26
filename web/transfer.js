@@ -1,0 +1,196 @@
+// UI-TRF-1 (#905): transfers in V1 (spec S1.23, S1.27 §1). Contract loading (form-less: Excel upload + preview + confirm), search tab + booking,
+// flight info on the booking. Endpoints are those of feature/trf-sale-1 (not on the base yet): when a call fails, the screen says so and nothing is invented.
+import { t } from "./i18n.js";
+
+const make = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = String(text); if (cls) n.className = cls; return n; };
+const field = (label, control) => { const l = make("label"); l.append(make("span", label), control); return l; };
+const input = (name, type = "text", testid) => { const i = make("input"); i.name = name; i.type = type; if (testid) i.dataset.testid = testid; return i; };
+const money = (minor, currency) => {
+  try { const f = new Intl.NumberFormat(undefined, { style: "currency", currency }); return f.format(Number(minor) / 10 ** f.resolvedOptions().maximumFractionDigits); } catch { return String(minor) + " " + currency; }
+};
+const amount = (value, currency) => { try { return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(Number(value)); } catch { return value + " " + currency; } };
+const fail = (error) => (error?.code || error?.message || "ERROR");
+
+// Download control for lists (CSV built in the page: no server call, no new dependency)
+export function csvButton(rows, header, filename) {
+  const b = make("button", t("trf.download"), "ghost sm"); b.type = "button"; b.dataset.testid = "trf-download";
+  b.addEventListener("click", () => {
+    const esc = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+    const text = [header, ...rows].map((r) => r.map(esc).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob(["﻿" + text], { type: "text/csv" }));
+    const a = make("a"); a.href = url; a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  return b;
+}
+
+// ---- 1. Contract loading (Product & Contracts / My Products) ----
+async function upload(file) {
+  const res = await fetch("/api/transfers/import/preview", { method: "POST", body: file, cache: "no-store", credentials: "same-origin",
+    headers: { "Content-Type": "application/octet-stream", "X-Requested-With": "bed4book", "X-File-Name": encodeURIComponent(file.name).slice(0, 200) } });
+  let data = {}; try { data = await res.json(); } catch { /* empty body */ }
+  if (!res.ok) { const e = new Error(data.error || "HTTP_" + res.status); e.code = data.error || "HTTP_" + res.status; e.skipped = data.skipped; throw e; }
+  return data;
+}
+
+export async function transferContracts({ view, api, message }) {
+  const page = make("section", undefined, "trf-page"); page.dataset.testid = "transfer-contracts";
+  page.append(make("p", t("trf.load.lead"), "crm-note"));
+  const file = input("file", "file", "trf-file"); file.accept = ".xlsx";
+  const go = make("button", t("trf.load.preview"), "primary"); go.type = "button"; go.dataset.testid = "trf-preview"; go.disabled = true;
+  file.addEventListener("change", () => { go.disabled = !file.files?.length; });
+  const result = make("div"); result.dataset.testid = "trf-preview-result";
+  const history = make("section", undefined, "trf-history"); history.dataset.testid = "trf-imports";
+  page.append(field(t("trf.load.file"), file), go, result, history);
+  view().append(page);
+
+  const skippedList = (skipped = []) => {
+    if (!skipped.length) return null;
+    const box = make("div", undefined, "trf-skipped"); box.dataset.testid = "trf-skipped";
+    box.append(make("h3", t("trf.load.skipped") + " (" + skipped.length + ")"));
+    const ul = make("ul"); for (const s of skipped) ul.append(make("li", [s.sheet, s.row ? t("trf.load.row") + " " + s.row : "", s.code].filter(Boolean).join(" · ")));
+    box.append(ul); return box;
+  };
+  async function loadHistory() {
+    try {
+      const data = await api("/api/transfers/imports");
+      history.replaceChildren(make("h3", t("trf.load.history")));
+      const items = data.items ?? [];
+      if (!items.length) { history.append(make("p", t("trf.load.noHistory"), "crm-note")); return; }
+      const table = make("table", undefined, "list"); const head = make("tr");
+      for (const k of ["file", "status", "date"]) head.append(make("th", t("trf.load.col." + k)));
+      table.append(head);
+      for (const i of items) { const tr = make("tr"); tr.append(make("td", i.file_name), make("td", i.status), make("td", String(i.created_at ?? "").slice(0, 10))); table.append(tr); }
+      const scroll = make("div", undefined, "scroll"); scroll.append(table); history.append(scroll,
+        csvButton(items.map((i) => [i.file_name, i.status, String(i.created_at ?? "").slice(0, 10)]), ["file", "status", "date"], "transfer-imports.csv"));
+    } catch { history.replaceChildren(make("p", t("trf.notConnected"), "crm-note")); }
+  }
+  go.addEventListener("click", async () => {
+    message(""); result.replaceChildren();
+    try {
+      const data = await upload(file.files[0]);
+      const box = make("div"); box.append(make("h3", t("trf.load.found").replace("{n}", data.contracts?.length ?? 0)));
+      for (const c of data.contracts ?? []) {
+        const card = make("article", undefined, "card"); card.dataset.testid = "trf-contract";
+        card.append(make("h4", c.currency + " · " + c.productCount + " " + t("trf.load.products") + " · " + (c.validFrom ?? "") + " – " + (c.validTo ?? "")));
+        const table = make("table", undefined, "list"); const head = make("tr");
+        for (const k of ["from", "to", "vehicle", "capacity", "price"]) head.append(make("th", t("trf.col." + k)));
+        table.append(head);
+        for (const p of c.products ?? []) { const tr = make("tr"); tr.append(make("td", p.from), make("td", p.to), make("td", p.vehicleType), make("td", p.capacity), make("td", money(p.priceMinor, c.currency))); table.append(tr); }
+        const scroll = make("div", undefined, "scroll"); scroll.append(table); card.append(scroll); box.append(card);
+      }
+      const skipped = skippedList(data.skipped); if (skipped) box.append(skipped);
+      // S1-202: the cancellation type is the uploader's choice
+      const type = make("select"); type.dataset.testid = "trf-cancellation";
+      for (const v of ["cancellable", "partially_cancellable", "no_show"]) { const o = make("option", t("trf.cancel." + v)); o.value = v; type.append(o); }
+      const confirm = make("button", t("trf.load.confirm"), "primary"); confirm.type = "button"; confirm.dataset.testid = "trf-confirm";
+      confirm.addEventListener("click", async () => {
+        try { await api("/api/transfers/import/" + encodeURIComponent(data.importId) + "/confirm", { method: "POST", body: { cancellationType: type.value } });
+          result.replaceChildren(make("p", t("trf.load.done"), "crm-note")); file.value = ""; go.disabled = true; loadHistory(); }
+        catch (error) { message(t("trf.error." + fail(error)) === "trf.error." + fail(error) ? t("trf.error.generic") : t("trf.error." + fail(error))); }
+      });
+      box.append(field(t("trf.load.cancelType"), type), confirm);
+      result.append(box);
+    } catch (error) {
+      const code = fail(error); const key = "trf.error." + code;
+      message(t(key) === key ? t("trf.error.generic") : t(key));
+      const skipped = skippedList(error.skipped); if (skipped) result.append(skipped);
+    }
+  });
+  loadHistory();
+}
+
+// ---- 2. Search tab + 3. booking ----
+export function transferSearchPanel({ api, message, openBooking }) {
+  const panel = make("section", undefined, "compact-product-panel hidden"); panel.id = "product-transfer";
+  const form = make("form", undefined, "compact-product-form pkg-form"); form.setAttribute("aria-label", t("trf.search.aria")); form.dataset.testid = "transfer-search";
+  const pickup = input("pickup", "text", "trf-pickup"), dropoff = input("dropoff", "text", "trf-dropoff"), date = input("date", "date", "trf-date");
+  const adults = input("adults", "number", "trf-adults"), children = input("children", "number"), infants = input("infants", "number");
+  adults.min = "1"; adults.value = "2"; children.min = "0"; children.value = "0"; infants.min = "0"; infants.value = "0";
+  for (const i of [pickup, dropoff, date, adults]) i.required = true;
+  const submit = make("button", t("trf.search.go"), "primary"); submit.type = "submit"; submit.dataset.testid = "trf-search-go";
+  form.append(field(t("trf.search.pickup"), pickup), field(t("trf.search.dropoff"), dropoff), field(t("trf.search.date"), date),
+    field(t("trf.search.adults"), adults), field(t("trf.search.children"), children), field(t("trf.search.infants"), infants), submit);
+  const out = make("div", undefined, "trf-results"); out.dataset.testid = "trf-results";
+  panel.append(form, out);
+  const pax = () => ({ adults: Number(adults.value), children: Number(children.value), infants: Number(infants.value) });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault(); message(""); out.replaceChildren();
+    try {
+      const data = await api("/api/transfer/search", { method: "POST", body: { from: pickup.value.trim(), to: dropoff.value.trim(), date: date.value, pax: pax() } });
+      const offers = data.offers ?? [];
+      if (!offers.length) { out.append(make("p", t("trf.search.none"), "crm-note")); return; }
+      const table = make("table", undefined, "list"); const head = make("tr");
+      for (const k of ["vehicle", "capacity", "class", "price", "cancellation", ""]) head.append(make("th", k ? t("trf.col." + k) : ""));
+      table.append(head);
+      for (const o of offers) {
+        const tr = make("tr"); tr.dataset.testid = "trf-offer";
+        const book = make("button", t("trf.book"), "ghost sm"); book.type = "button"; book.dataset.testid = "trf-book";
+        book.addEventListener("click", () => bookingForm(o));
+        const cell = make("td"); cell.append(book);
+        tr.append(make("td", o.vehicleType), make("td", o.capacity), make("td", t("trf.class." + o.serviceClass) === "trf.class." + o.serviceClass ? o.serviceClass : t("trf.class." + o.serviceClass)),
+          make("td", amount(o.total, o.currency)), make("td", t("trf.cancel." + o.cancellationType) === "trf.cancel." + o.cancellationType ? String(o.cancellationType) : t("trf.cancel." + o.cancellationType)), cell);
+        table.append(tr);
+      }
+      const scroll = make("div", undefined, "scroll"); scroll.append(table);
+      const slot = make("div", undefined, "trf-booking"); slot.dataset.testid = "trf-booking";
+      out.append(scroll, csvButton(offers.map((o) => [o.from, o.to, o.vehicleType, o.capacity, o.serviceClass, o.total, o.currency]), ["from", "to", "vehicle", "capacity", "class", "total", "currency"], "transfer-offers.csv"), slot);
+    } catch (error) { const key = "trf.error." + fail(error); message(t(key) === key ? t("trf.error.generic") : t(key)); out.append(make("p", t("trf.notConnected"), "crm-note")); }
+  });
+
+  function bookingForm(offer) {
+    const box = out.querySelector(".trf-booking"); box.replaceChildren(make("h3", t("trf.booking.title")));
+    const f = make("form", undefined, "pkg-form"); f.dataset.testid = "trf-booking-form";
+    const first = input("firstName"), last = input("lastName"), email = input("email", "email"), phone = input("phone", "tel");
+    const direction = make("select"); for (const v of ["arrival", "departure", "transfer"]) { const o = make("option", t("trf.dir." + v)); o.value = v; direction.append(o); }
+    const flightNo = input("flightNo", "text", "trf-flight-number"), flightAt = input("flightAt", "datetime-local", "trf-flight-at");
+    const hint = make("p", t("trf.booking.flightLater"), "crm-note"); hint.dataset.testid = "trf-flight-later";
+    // ux guideline "inline error connected to the field": the pair error sits under the flight fields and is announced
+    const pairError = make("p", "", "crm-note"); pairError.id = "trf-flight-error"; pairError.setAttribute("role", "alert"); pairError.dataset.testid = "trf-flight-error";
+    flightNo.setAttribute("aria-describedby", "trf-flight-error"); flightAt.setAttribute("aria-describedby", "trf-flight-error");
+    const send = make("button", t("trf.booking.confirm"), "primary"); send.type = "submit"; send.dataset.testid = "trf-booking-send";
+    f.append(field(t("trf.booking.first"), first), field(t("trf.booking.last"), last), field(t("trf.booking.email"), email), field(t("trf.booking.phone"), phone),
+      field(t("trf.booking.direction"), direction), field(t("trf.booking.flightNo"), flightNo), field(t("trf.booking.flightAt"), flightAt), pairError, hint, send);
+    const key = crypto.randomUUID();
+    f.addEventListener("submit", async (event) => {
+      event.preventDefault(); message("");
+      pairError.textContent = "";
+      if (Boolean(flightNo.value.trim()) !== Boolean(flightAt.value)) { pairError.textContent = t("trf.error.FLIGHT_PAIR_REQUIRED"); message(t("trf.error.FLIGHT_PAIR_REQUIRED")); return; }
+      const body = { quoteId: offer.quoteId, pax: pax(), direction: direction.value, guest: { firstName: first.value.trim(), lastName: last.value.trim(), email: email.value.trim(), phone: phone.value.trim() } };
+      if (flightNo.value.trim()) body.flight = { number: flightNo.value.trim(), at: new Date(flightAt.value).toISOString() };
+      send.disabled = true;
+      try {
+        const r = await api("/api/transfer/bookings", { method: "POST", headers: { "Idempotency-Key": key }, body });
+        box.replaceChildren(make("h3", t("trf.booking.done")));
+        const info = make("div", undefined, "card"); info.dataset.testid = "trf-confirmation";
+        info.append(make("p", t("trf.booking.no") + ": " + r.bookingNo), make("p", amount(r.total, r.currency)),
+          make("p", r.transfer?.flightNumber ? t("trf.flight.set") + ": " + r.transfer.flightNumber : t("trf.flight.missing"), r.transfer?.flightNumber ? "" : "crm-badge"));
+        const open = make("button", t("trf.booking.open"), "ghost"); open.type = "button"; open.dataset.testid = "trf-open-booking";
+        open.addEventListener("click", () => openBooking(r.id)); info.append(open); box.append(info);
+      } catch (error) { send.disabled = false; const k = "trf.error." + fail(error); message(t(k) === k ? t("trf.error.generic") : t(k)); }
+    });
+    box.append(f);
+  }
+  return panel;
+}
+
+// ---- 4. Flight info on the booking detail ----
+export function transferFlightCard({ booking, api, message, reload }) {
+  const flight = booking.transfer ?? {};
+  const has = Boolean(flight.flightNumber ?? booking.flight_number);
+  const card = make("article", undefined, "card"); card.dataset.testid = "trf-flight-card";
+  card.append(make("h2", t("trf.flight.title")));
+  if (!has) { const badge = make("p", t("trf.flight.missing"), "crm-badge"); badge.dataset.testid = "trf-flight-missing"; card.append(badge); }
+  else card.append(make("p", (flight.flightNumber ?? booking.flight_number) + " · " + String(flight.flightAt ?? booking.flight_at ?? "").replace("T", " ").slice(0, 16)));
+  const f = make("form", undefined, "pkg-form");
+  const no = input("flightNumber", "text", "trf-edit-number"), at = input("flightAt", "datetime-local", "trf-edit-at");
+  no.required = at.required = true;
+  const save = make("button", t(has ? "trf.flight.change" : "trf.flight.add"), "primary"); save.type = "submit"; save.dataset.testid = "trf-flight-save";
+  f.append(field(t("trf.booking.flightNo"), no), field(t("trf.booking.flightAt"), at), save);
+  f.addEventListener("submit", async (event) => {
+    event.preventDefault(); message("");
+    try { await api("/api/transfer/bookings/" + encodeURIComponent(booking.id) + "/flight", { method: "PATCH", body: { flightNumber: no.value.trim(), flightAt: new Date(at.value).toISOString() } }); reload(); }
+    catch (error) { const k = "trf.error." + fail(error); message(t(k) === k ? t("trf.error.generic") : t(k)); }
+  });
+  card.append(f); return card;
+}
