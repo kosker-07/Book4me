@@ -35,9 +35,12 @@ on:
       - "tests/ci/**"
       - ".github/workflows/bed4book-v1-server.yml"
 
+# CI-16 (issue #639): the group carries the event, so a push on the base ref can never cancel a running
+# schedule/dispatch sweep (run 45342530452 lost ~25 shards that way). Sweeps also do not cancel each other:
+# a cancelled sweep is a red nightly. Push and PR runs keep cancelling their own older runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
 
 # GitHub-hosted runners and production (Railway) run in UTC; the self-hosted laptop is Europe/Istanbul.
 env:
@@ -46,7 +49,7 @@ env:
 jobs:
   server:
     # 35 min cancelled test:server at 33.5 / 30 min (runs 45326944152, 45323500055) while a quiet
-    # pool passed the same job in 31.1 min (#608). The shard cap stays 75; the pool is the cause.
+    # pool passed the same job in 31.1 min (#608). The mutation shard cap is 120 (CI-16); the pool is the cause.
     timeout-minutes: 60
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     services:
@@ -58,7 +61,9 @@ jobs:
           POSTGRES_DB: bed4book_test
         ports:
           - 5432
+        # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd "pg_isready -U bed4book -d bed4book_test"
           --health-interval 5s
           --health-timeout 5s
@@ -85,6 +90,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # CI-15: this Postgres is a throwaway container, so it drops durability to stop the laptop disk
+      # saturation (100% busy, thousands of small fsync writes from TRUNCATE). The script refuses any
+      # non-local host, so it can never reach staging or production.
+      - name: Turn fsync off on the local CI Postgres (CI-15)
+        run: bash scripts/ci-pg-tune.sh "$DATABASE_URL"
+
       - name: Install dependencies (npm ci, retried on ETXTBSY)
         shell: bash
         # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
@@ -174,10 +185,36 @@ jobs:
       - name: Compiled server smoke test (dist build, fonts bundled, /ready)
         run: |
           node -e "require('./dist-server/server/voucher').renderVoucher({bookingNo:'B4B-SMOKE',status:'approved',hotelName:'Ş',hotelLocation:'İ',checkIn:'2030-01-01',checkOut:'2030-01-02',nights:1,roomName:'R',board:'B',rooms:1,guestName:'Ğ',adults:2,children:0,childAges:[],nationality:'TR',operationNote:'n',agencyName:'a',issuedAt:new Date()}).then(b=>{if(b.subarray(0,5).toString()!=='%PDF-')process.exit(1);console.log('voucher bytes',b.length)})"
-          PORT=3999 node dist-server/server/app.js & echo $! > server.pid
-          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:3999/ready && break; sleep 0.5; done
-          curl -fsS http://127.0.0.1:3999/ready | grep -q '"database":"up"'
-          kill "$(cat server.pid)"
+          # CI-29 #829: pick a free port per job so parallel server jobs cannot collide.
+          SMOKE_PORT=""
+          SERVER_PID=""
+          ok=0
+          trap 'if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; fi' EXIT
+          for attempt in $(seq 1 10); do
+            SMOKE_PORT="$(node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close();})")"
+            PORT="$SMOKE_PORT" node dist-server/server/app.js > server.log 2>&1 &
+            SERVER_PID=$!
+            ok=0
+            for i in $(seq 1 20); do
+              if curl -fsS "http://127.0.0.1:${SMOKE_PORT}/ready" > ready.json 2>/dev/null && kill -0 "$SERVER_PID" 2>/dev/null; then ok=1; break; fi
+              if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
+              sleep 0.5
+            done
+            if [ "$ok" -eq 1 ]; then break; fi
+            kill "$SERVER_PID" 2>/dev/null || true
+            wait "$SERVER_PID" 2>/dev/null || true
+            SERVER_PID=""
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "Compiled server did not become ready on a free port"
+            cat server.log || true
+            exit 1
+          fi
+          grep -q '"database":"up"' ready.json
+          echo "Compiled server smoke OK on port ${SMOKE_PORT}"
+          kill "$SERVER_PID" 2>/dev/null || true
+          wait "$SERVER_PID" 2>/dev/null || true
+          SERVER_PID=""
       - run: npm run test:server
       - name: Basic performance smoke test (search p95 must stay under 500 ms)
         run: |
@@ -209,7 +246,9 @@ jobs:
           POSTGRES_DB: bed4book_test
         ports:
           - 5432
+        # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd "pg_isready -U bed4book -d bed4book_test"
           --health-interval 5s
           --health-timeout 5s
@@ -236,6 +275,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # CI-15: perf stays durable on purpose. The p95 gate must keep the fsync cost that production
+      # pays; with fsync=off the numbers would only get better, which would quietly weaken the gate.
       - name: Install dependencies (npm ci, retried on ETXTBSY)
         shell: bash
         # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
@@ -294,9 +335,9 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           SHARDS_INPUT: ${{ inputs.shards }}
         run: |
-          # CI-5: at most 3 mutation IDs per shard. mutation-check runs one full server suite per mutant, so a
-          # shard costs 3 x one suite plus the install step. CI-13 (issue #598) measured what that means on this
-          # host: every shard hit its 75-min cap while max-parallel was 10. Selection is unchanged:
+          # CI-5/CI-16: at most 2 mutation IDs per shard. mutation-check runs one full server suite per mutant, so a
+          # shard costs 2 x one suite plus the install step. CI-13 (issue #598) measured what that means on this
+          # host: every 3-ID shard hit its 75-min cap while max-parallel was 10 (CI-16 then cut it to 2 IDs). Selection is unchanged:
           # the planner still asks mutation-check.mjs --list-json (with --affected on PRs).
           # CI-13: a cancelled shard can be re-run alone through workflow_dispatch input `shards` (empty = all).
           # A dispatch still runs the server baseline first (the mutation gate below), so a shard re-run costs
@@ -314,14 +355,17 @@ jobs:
           ' "$(cat /tmp/shard-selection.json)"
 
   mutation:
-    # A shard is 3 mutants x one full server suite each, plus the install step, and the host speed decides how
-    # long one suite takes. Shard size x suite time x host speed must fit the 75-min cap below.
-    timeout-minutes: 75
-    # Pushes to base run the server job only; the full sweep runs weekly (schedule) or on demand (owner order 18 Nov).
+    # A shard is 2 mutants x one full server suite each, plus the install step, and the host speed decides how
+    # long one suite takes. Shard size x suite time x host speed must fit the 120-min cap below.
+    # CI-16 (issue #639): at 3 IDs and a 75-min cap every shard ended exactly at the cap (run 45343283773,
+    # 28/28 cancelled, 3 x ~23 min + ~6 min install = 75). Two IDs cost ~52 min, so the cap is 120 and a shard
+    # keeps >20% headroom even when the pool is slower than measured. tests/ci/ci16-sweep-cap.test.mjs holds it.
+    timeout-minutes: 120
+    # Pushes to base run the server job only; the full sweep runs nightly (schedule) or on demand (owner order 18 Nov).
     # CI-4 (owner order 18 Nov 23:06): mutation is too heavy for every push/PR (a full sweep locks the self-hosted runners).
-    # CI-5: shard count is ceil(affected/3). CI-13 (issue #598) is why the cap is 75 and not less: full sweeps
-    # 45106266596 and 45186726981 lost every shard to this cap while 10 shards shared the pool, so the wave
-    # is 3 and the shard duration is measured (see strategy below), never guessed.
+    # CI-5/CI-16: shard count is ceil(affected/2). CI-13 (issue #598) is why the cap was raised: full sweeps
+    # 45106266596 and 45186726981 lost every shard to this cap while shards shared the pool, so the wave
+    # is sized from the measured shard duration (see strategy below), never guessed.
     # CI-13: the self-hosted pool is shared with every other worker lane, so the registered runner count is not
     # the free capacity (20 runners registered, 13 busy at 2026-11-24 04:31Z). Only the shard durations in the
     # run summary say what fits; the wave is never raised from a runner count.
@@ -334,10 +378,12 @@ jobs:
     strategy:
       fail-fast: false
       # CI-13 (issue #598): base run 45186726981 cancelled shards 1-20 ten at a time at the 75-min cap, so 10
-      # parallel shards is above the real free capacity of the shared self-hosted pool. Wave 1 runs 3 shards;
-      # raise this only when the run summary shows a shard finishing well under the cap (3 -> 5 -> ...).
+      # parallel shards of 3 is above the real free capacity of the shared self-hosted pool.
+      # CI-16 (issue #639): 2-ID shards at wave 8 = 16 concurrent suites, half of the 30 that failed, and
+      # ceil(87/2)=44 shards / 8 = 6 waves x ~52 min = ~5.2 h, inside the 6-h sweep budget. Raise the wave only when the
+      # run summary shows shards finishing well under the 120-min cap.
       # CI-9 stays: every shard is preserved, none is dropped.
-      max-parallel: 3
+      max-parallel: 8
       matrix:
         shard: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
     services:
@@ -349,7 +395,9 @@ jobs:
           POSTGRES_DB: postgres
         ports:
           - 5432
+        # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd "pg_isready -U bed4book -d postgres"
           --health-interval 5s
           --health-timeout 5s
@@ -378,6 +426,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # CI-15: this Postgres is a throwaway container, so it drops durability to stop the laptop disk
+      # saturation (100% busy, thousands of small fsync writes from TRUNCATE). The script refuses any
+      # non-local host, so it can never reach staging or production.
+      - name: Turn fsync off on the local CI Postgres (CI-15)
+        run: bash scripts/ci-pg-tune.sh "$DATABASE_URL"
+
       - name: Install dependencies (npm ci, retried on ETXTBSY)
         shell: bash
         # ETXTBSY: on the self-hosted runners a half-written esbuild binary can still be busy when the
@@ -431,7 +485,7 @@ jobs:
           fi
           minutes=$(( ($(date -u +%s) - started + 59) / 60 ))
           {
-            echo "- duration: ${minutes} min (cap 75 min)"
+            echo "- duration: ${minutes} min (cap 120 min)"
             echo "- result: $([ "$status" -eq 0 ] && echo green || echo red)"
           } >> "$GITHUB_STEP_SUMMARY"
           echo "CI-13 shard ${SHARD_INDEX}/${SHARD_TOTAL} ${MUTATION_ONLY}: ${minutes} min, exit ${status}"
@@ -465,6 +519,21 @@ jobs:
             echo "Every selected mutation shard succeeded"
           fi
           echo "mutation-final PASS (no redundant full test suite)"
+
+  docker-volume-guard:
+    # CI-14: one Postgres per job and per shard. A leak shows up as dangling anonymous volumes a few
+    # runs later, so the guard runs with the nightly burst and never on a PR.
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    needs: [mutation-final]
+    timeout-minutes: 5
+    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dangling Docker volume guard (CI-14, read-only)
+        shell: bash
+        env:
+          DOCKER_VOLUME_LIMIT: ${{ vars.DOCKER_VOLUME_LIMIT || 50 }}
+        run: bash scripts/check-docker-volume-leak.sh
 
   nightly-alert:
     # CI-6 (owner order v2 §6): a red nightly is seen by nobody today. This job opens or updates ONE

@@ -42,7 +42,7 @@ const isLostReason = (v: unknown): boolean => typeof v === "string" && (LOST_REA
 type Db = { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
 
 /** Resolves the CRM module for one DMC through the shared permission matrix. */
-async function crmAllowed(agencyId: string | null, role: string, userId: string): Promise<boolean> {
+export async function crmAllowed(agencyId: string | null, role: string, userId: string): Promise<boolean> {
   if (!agencyId) return false;
   const row = (await pool.query(PERMISSION_SQL, [agencyId, role, userId, ["crm"]])).rows[0];
   return row ? fromRow(row) : false;
