@@ -41,6 +41,9 @@ export const DEPARTMENT_MODULES = {
   ],
   finance: [
     { id: "ledger", route: "finance" },
+    { id: "collections", route: null },
+    { id: "statement", route: null },
+    { id: "payschedule", route: null },
     { id: "fx", route: "currencies" },
     { id: "credit", route: null },
     { id: "invoices", route: null },
@@ -58,7 +61,7 @@ export const DEPARTMENT_MODULES = {
     { id: "announcements", route: null },
   ],
   operations: [
-    { id: "transfers", route: null },
+    { id: "transfers", route: null, v1: true },
     { id: "tours", route: null },
     { id: "guiding", route: null },
     { id: "guestlists", route: null },
@@ -101,6 +104,58 @@ export const DEPARTMENT_MODULES = {
 };
 
 
+// DMC panel (S1.3, S1.2b section 6): the same rule, "every department its own area with all its sub-modules".
+// A route that the DMC's menu does not offer (module switched off, screen of a later task) is listed as not connected.
+export const DMC_DEPARTMENT_MODULES = {
+  "my-products": [
+    { id: "hotels", route: "hotels" },
+    { id: "contractimport", route: "contract-import" },
+    { id: "rooms", route: null },
+    { id: "rateplans", route: null },
+    { id: "allotment", route: null },
+    { id: "exceptions", route: null },
+  ],
+  reservations: [
+    { id: "bookings", route: "bookings" },
+    { id: "search", route: "search" },
+    { id: "support", route: null },
+    { id: "voucher", route: null },
+    { id: "proforma", route: null },
+    { id: "rebooking", route: null },
+  ],
+  operations: [
+    { id: "transfers", route: null, v1: true },
+    { id: "tours", route: null },
+    { id: "guiding", route: null },
+    { id: "guestlists", route: null },
+    { id: "suppliers", route: null },
+    { id: "reminders", route: null },
+  ],
+  finance: [
+    { id: "ledger", route: "finance" },
+    { id: "creditapprovals", route: "dmc-approvals" },
+    { id: "collections", route: null },
+    { id: "statement", route: null },
+    { id: "payschedule", route: null },
+  ],
+  "dmc-subagencies": [{ id: "subagencies", route: "dmc-subagencies" }],
+  commercial: [
+    { id: "crmpipeline", route: "crm-pipeline" },
+    { id: "crmreminders", route: "crm-reminders" },
+    { id: "crm360", route: "crm-360" },
+  ],
+  management: [
+    { id: "account", route: "account" },
+    { id: "aicenter", route: "ai-center" },
+    { id: "audit", route: "audit-log" },
+    { id: "usersperms", route: null },
+    { id: "announcementsinbox", route: null },
+  ],
+  reports: [{ id: "reports", route: "reports" }],
+};
+
+export const v1Modules = (department, dmc = false) => ((dmc ? DMC_DEPARTMENT_MODULES : DEPARTMENT_MODULES)[department] ?? []).filter((m) => m.v1);
+
 // Suggestions found in the research (docs/design/shell-research.md). They are NOT in the specification: they are listed apart,
 // clearly marked, never counted, never clickable, so the owner and the tech lead can decide which ones go into the spec.
 export const PROPOSED_MODULES = {
@@ -124,11 +179,12 @@ const make = (tag, text, cls) => {
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ""));
 
 // Renders the landing page of one department. `available(route)` tells which routes the current role may open.
-export function renderDepartmentLanding({ view, department, available, open, isSystemAdmin }) {
+export function renderDepartmentLanding({ view, department, available, open, isSystemAdmin, dmc = false }) {
   const root = view();
-  const modules = (DEPARTMENT_MODULES[department] ?? []).filter((m) => !m.adminOnly || isSystemAdmin);
+  const modules = ((dmc ? DMC_DEPARTMENT_MODULES : DEPARTMENT_MODULES)[department] ?? []).filter((m) => !m.adminOnly || isSystemAdmin);
   const connected = modules.filter((m) => m.route && available(m.route));
-  const pending = modules.filter((m) => !(m.route && available(m.route)));
+  const pending = modules.filter((m) => !(m.route && available(m.route))).sort((a, b) => Number(!!b.v1) - Number(!!a.v1));
+  // (a V1 module without a screen is listed first among the not-connected ones)
   const page = make("section", undefined, "dept-landing");
   page.dataset.testid = "department-landing";
   page.dataset.department = department;
@@ -152,7 +208,8 @@ export function renderDepartmentLanding({ view, department, available, open, isS
         button.addEventListener("click", () => open(module.route));
         item.append(button);
       } else {
-        item.append(make("p", t("dept.notConnected"), "dept-state"));
+        item.append(make("p", t(module.v1 ? "dept.v1Soon" : "dept.notConnected"), "dept-state"));
+        if (module.v1) item.dataset.v1 = "true";
       }
       grid.append(item);
     }
