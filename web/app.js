@@ -14,6 +14,7 @@ import { crmPipeline, crmReminders, crmCustomer360 } from "./crm.js";
 import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
+import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations, labelled, input } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
@@ -569,6 +570,7 @@ async function showAuthenticatedApp() {
         return;
       }
     }
+    // TODO(#405): Add DMC contract review and signing when the DMC-scoped read endpoint lands.
   }
   setAuth(true);
   if (!dmcContractLanding) void refreshAgentCapabilities();
@@ -625,6 +627,7 @@ function adminNav() {
     extra.push(
       ["platform-settings", "Şirket bilgileri"],
       ["query-log", "Sorgu kayıtları"],
+      ["dmcs", "DMCs"],
       ["integrations", "Entegrasyonlar"],
     );
   if (isOperator())
@@ -661,6 +664,8 @@ function navigation() {
 }
 const detailRoutes = new Map([
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
+  ["dmc-detail", { parent: "dmcs", render: (id) =>
+    dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go }) }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
@@ -890,6 +895,8 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
       return await renderQueryLog({ root: view(), el, node, btn, api });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
+    if (id === "dmcs")
+      return await openDmcForm({ api, el, node, card, view, field, go });
     if (id === "dmc-subagencies")
       return await dmcSubagencies({ view, card, btn, api, message, errText });
     if (id === "dmc-approvals")
