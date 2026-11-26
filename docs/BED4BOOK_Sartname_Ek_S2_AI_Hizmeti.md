@@ -64,6 +64,22 @@
 
 **Test kimlikleri:** `S2-A3-T01` çapraz tenant erişim reddi; `S2-A3-T02` approval olmadan yazma engeli; `S2-A3-T03` redaksiyon ve gizli kimlik testi; `S2-A3-T04` onay reddi/audit; `S2-A3-T05` AI arızasında booking pozitif kontrol; `S2-A3-M01` approval gate kaldırma mutasyonu **YAKALANDI**.
 
+## A3a — Operatör ATLAS'ı: bulup getirme ve kendi inisiyatifiyle işlem (owner kararı, 26 Kasım 2026; V1)
+Bu bölüm **yalnız operatörün ATLAS'ı** için A3'teki "bütün yazma aksiyonları onaya tabidir" kuralının yerine geçer. DMC agent'larının özerklik ayarları A5–A9 ile V1 sonrasında gelir.
+
+**1. Bulup getirme:** Kullanıcı ATLAS'tan sistemdeki herhangi bir bilgiyi istediğinde (rezervasyon, otel, kontrat, fiyat, kontenjan, acente, cari / defter, kredi, CRM, vaka, audit, sorgu kayıtları, raporlar) ATLAS arar ve sonucu düz metin, liste veya istenirse PDF / Excel dosya (S1-118/119) olarak verir. Tek sınır sorunun sahibinin yetkisi ve kapsamıdır (owner için sınır yoktur); yabancı kiracı verisi asla gelmez. Bulamazsa bulamadığını söyler, veri uydurmaz.
+
+**2. Kendi inisiyatifiyle işlem:** ATLAS izleme sırasında yakaladığı işi **sormadan kendisi yapar**:
+- K1 / K2 (A5): stop-sale koyma / kaldırma, kontenjan ve release ayarı;
+- K3 (A5): SPO, promosyon, erken rezervasyon, fiyat planı, marj / markup değişikliği — owner'ın tanımladığı **sınır** içinde (asgari: aksiyon başına en büyük fiyat / marj değişim yüzdesi, günlük aksiyon sayısı, yalnız geçerli kontrat dönemi); sınır dışı veya sınırı tanımsız aksiyon onaya düşer;
+- operasyonel işler: uyarı, takip e-postası, vaka açma / atama / yükseltme, rapor ve özet.
+
+**3. Her zaman owner onayı (hiçbir ayarda otomatik olmaz):** kredi (limit, limit aşımı onayı, vade), para hareketi (tahsilat, ödeme, iade, tazminat, ceza affı), defter / finans kayıtları, zarar doğuran her işlem (S1-174, A5 K4). ATLAS bunları hazırlar ve onay kuyruğuna koyar; onaysız hiçbir şey yapmaz.
+
+**4. Güvence:** Mimari değişmez: ATLAS veritabanına doğrudan yazmaz; her aksiyon onay kuyruğuna kayıt olarak düşer ve owner'ın açtığı **politika onayı** ile deterministik servis tarafından uygulanır. Her otomatik aksiyon: audit ("ATLAS, owner politikası, kaynak: ..."), owner'a bildirim, **tek tıkla geri alma** (arada yapılan rezervasyonlar bozulmaz), günlük özet. **Acil durdurma:** tek tıkla ATLAS'ın bütün otomatik işleri durur ve her şey onaya döner. AI kapalı, kota dolu veya sağlayıcı hatalıysa otomatik aksiyon uygulanmaz. Kimlik gizliliği ve redaksiyon kuralları aynen geçerlidir.
+
+**Test kimlikleri:** `S2-A3a-T01` bulup getirme: kapsam içindeki her veri türünde sonuç, yabancı kiracı yok, sonuç yoksa "bulunamadı"; `S2-A3a-T02` K1 / K2 aksiyonu sormadan uygulanır, audit + bildirim + geri alma üretir; `S2-A3a-T03` K3 aksiyonu sınır içinde otomatik, sınır dışında / sınır tanımsızken onaya düşer; `S2-A3a-T04` kredi, para, defter ve zarar aksiyonları her durumda onay ister, onaysız uygulanmaz; `S2-A3a-T05` acil durdurma sonrası hiçbir aksiyon otomatik uygulanmaz; `S2-A3a-T06` geri alma önceki durumu kurar, arada yapılan rezervasyonu bozmaz; `S2-A3a-T07` AI kapalı / kota dolu iken otomatik aksiyon uygulanmaz.
+
 ## A4 — Sağlayıcıdan bağımsız, ücretli Model Router
 
 **Gereksinimler**
