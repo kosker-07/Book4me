@@ -3,7 +3,7 @@
 Snapshot: 2026-11-26T18:34Z (data collected 18:32-18:34Z). Base `a39becf4` (`claude/clever-thompson-awnwcc`). Refresh of
 `docs/analysis/M1_PR_TRIAGE.md` (#1007 / PR #1017). Docs only; no code, no spec file touched.
 
-## 0. Refreshed 2026-11-26T23:45Z — superseded counts
+## 0. Refreshed 2026-11-26T23:38Z — superseded counts
 
 `docs/analysis/M1_TRIAGE_3.md` (PR #1169, issue #1167) is the current snapshot. It measures the same rows at base
 `a924b72` and keeps this doc's scope keywords, so the two are comparable one row at a time. Headline delta:
