@@ -80,6 +80,18 @@ const crewOr404 = async (db: Cli, table: "transfer_vehicles" | "transfer_crew", 
   return row;
 };
 
+/** S1-264: a retired vehicle or crew member cannot be assigned to a new job. */
+const activeOr409 = <T extends { active: boolean }>(row: T): T => {
+  if (!row.active) throw httpError(409, "RESOURCE_INACTIVE");
+  return row;
+};
+
+/** S1-264: a driver slot takes a driver, a greeter slot takes a greeter. */
+const crewOfRole = <T extends { role: string }>(row: T, role: "driver" | "greeter"): T => {
+  if (row.role !== role) throw httpError(400, "CREW_ROLE_MISMATCH", { expected: role, actual: row.role });
+  return row;
+};
+
 /** Minutes before the flight for this airport-region pair (S1-265). */
 const suggestionMinutes = async (db: Cli, owner: string, airport: string, region: string) =>
   (await db.query(
@@ -105,20 +117,46 @@ const history = (db: Cli, jobId: string, from: string | null, to: string, actor:
   db.query(`INSERT INTO transfer_job_status_history(job_id, from_status, to_status, actor_id, note) VALUES ($1,$2,$3,$4,$5)`,
     [jobId, from, to, actor, note]);
 
-/** S1-267: the guest is told the new pick-up time through the existing mail outbox; no address, no mail. */
+/**
+ * S1-267 / §7: the pick-up time change reaches the guest, the selling agency and the hotel/supplier
+ * through the existing mail outbox. Each party gets its own row; a party without an address gets none.
+ * The hotel side uses the supplier contact stored on the job (S1.27 §4), the only external address in
+ * the model; a mail failure is rolled back to a savepoint so the pick-up edit still commits.
+ */
+const EMAIL_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
+const pickupRecipients = async (db: Cli, jobId: string) => (await db.query(
+  `SELECT 'guest' AS party, b.guest_email AS email
+     FROM transfer_ops_jobs j JOIN bookings b ON b.id = j.booking_id
+    WHERE j.id = $1 AND b.guest_email IS NOT NULL AND b.guest_email <> ''
+   UNION ALL
+   SELECT 'agency' AS party, u.email
+     FROM transfer_ops_jobs j JOIN bookings b ON b.id = j.booking_id
+     JOIN LATERAL (SELECT email FROM users WHERE agency_id = b.agency_id AND active
+                    ORDER BY (role = 'master_agency') DESC, created_at LIMIT 1) u ON true
+    WHERE j.id = $1
+   UNION ALL
+   SELECT 'supplier' AS party, j.supplier_contact
+     FROM transfer_ops_jobs j
+    WHERE j.id = $1 AND j.supplier_contact IS NOT NULL AND j.supplier_contact <> ''`, [jobId])).rows as
+  { party: string; email: string }[];
+
 const notifyPickupChanged = async (db: Cli, jobId: string, owner: string, pickupAt: string, review: boolean) => {
-  const to = (await db.query(
-    `SELECT b.guest_email AS email FROM transfer_ops_jobs j JOIN bookings b ON b.id = j.booking_id WHERE j.id = $1`,
-    [jobId])).rows[0]?.email;
-  if (!to) return;
+  const recipients = (await pickupRecipients(db, jobId)).filter(r => EMAIL_RE.test(r.email));
+  if (recipients.length === 0) return;
+  const tenantId = await tenantOf(db as any, owner);
   const line = `Your transfer pick-up time is ${pickupAt}${review ? " (the flight changed; the operation will confirm)" : ""}.`;
+  await db.query("SAVEPOINT pickup_mail");
   try {
-    await enqueueMail(db as any, {
-      tenantId: await tenantOf(db as any, owner), kind: "transfer_pickup_time", to,
-      idempotencyKey: `transfer-pickup:${jobId}:${pickupAt}`,
-      mail: { subject: "Transfer pick-up time", text: line, html: `<p>${line}</p>` }
-    });
-  } catch { /* a mail problem must not fail the pick-up edit */ }
+    for (const r of recipients)
+      await enqueueMail(db as any, {
+        tenantId, kind: "transfer_pickup_time", to: r.email,
+        idempotencyKey: `transfer-pickup:${jobId}:${pickupAt}:${r.party}`,
+        mail: { subject: "Transfer pick-up time", text: line, html: `<p>${line}</p>` }
+      });
+  } catch {
+    // A mail problem must not fail the pick-up edit: undo just the mail writes.
+    await db.query("ROLLBACK TO SAVEPOINT pickup_mail");
+  }
 };
 
 const TRANSITIONS: Record<string, string[]> = {
@@ -389,13 +427,15 @@ transferOpsRouter.post("/api/transfer-ops/jobs/:id/assign", ...access, h(async (
     if (body.vehicleId !== undefined) {
       if (body.vehicleId === null) vehicleId = null;
       else {
-        const vehicle = await crewOr404(client, "transfer_vehicles", body.vehicleId, owner);
+        const vehicle = activeOr409(await crewOr404(client, "transfer_vehicles", body.vehicleId, owner));
         if (Number(vehicle.capacity) < pax) throw httpError(409, "CAPACITY_EXCEEDED");
         vehicleId = vehicle.id;
       }
     }
-    if (body.driverId !== undefined) driverId = body.driverId === null ? null : (await crewOr404(client, "transfer_crew", body.driverId, owner)).id;
-    if (body.greeterId !== undefined) greeterId = body.greeterId === null ? null : (await crewOr404(client, "transfer_crew", body.greeterId, owner)).id;
+    if (body.driverId !== undefined) driverId = body.driverId === null ? null
+      : crewOfRole(activeOr409(await crewOr404(client, "transfer_crew", body.driverId, owner)), "driver").id;
+    if (body.greeterId !== undefined) greeterId = body.greeterId === null ? null
+      : crewOfRole(activeOr409(await crewOr404(client, "transfer_crew", body.greeterId, owner)), "greeter").id;
     const anchor = job.flightAt ?? job.pickupAt;
     if (anchor && (vehicleId || driverId)) {
       const clash = (await client.query(
