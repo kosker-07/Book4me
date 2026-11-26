@@ -151,10 +151,21 @@ adminRouter.get("/api/admin/hotels/:id", ...supportManagers, h(async (req, res) 
   const ratePlans = (await pool.query(
     "SELECT rp.* FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = $1 ORDER BY rp.board_name", [id])).rows;
   const publications = (await pool.query(
-    `SELECT s.id, s.agency_id, a.name AS agency_name, s.rate_plan_id, s.markup_type, s.markup_value, s.active
+    `SELECT s.id, s.agency_id, a.name AS agency_name, s.rate_plan_id, s.markup_type, s.markup_value, s.active, 'publication'::text AS source
        FROM agency_hotel_sales s JOIN agencies a ON a.id = s.agency_id JOIN rate_plans rp ON rp.id = s.rate_plan_id
        JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = $1 AND ($2::boolean OR a.parent_agency_id = $3)`, [id, isPlatformWide(req.auth!.role), req.auth!.agencyId])).rows;
-  res.json({ ...hotel, rooms, ratePlans, publications });
+  // S1-254: the market is a buyer too. A DMC product opened to the market is one allow rule; the owner sees it
+  // next to its normal publications and can switch it off in place.
+  const marketPublications = (await pool.query(
+    `SELECT d.id, coalesce(d.buyer_agency_id, po.id) AS agency_id, coalesce(b.name, po.name) AS agency_name,
+            NULL::uuid AS rate_plan_id, 'percent'::text AS markup_type, 0::numeric AS markup_value,
+            d.active, 'market'::text AS source
+       FROM marketplace_distribution_rules d
+       LEFT JOIN agencies b ON b.id = d.buyer_agency_id
+       LEFT JOIN agencies po ON po.is_platform_owner
+      WHERE d.effect = 'allow' AND d.seller_agency_id = $2 AND (d.hotel_id IS NULL OR d.hotel_id = $1)
+      ORDER BY agency_name, d.id`, [id, hotel.owner_agency_id])).rows;
+  res.json({ ...hotel, rooms, ratePlans, publications: [...publications, ...marketPublications] });
 }));
 
 adminRouter.delete("/api/admin/hotels/:id", ...managers, h(async (req, res) => {
@@ -600,6 +611,27 @@ adminRouter.patch("/api/admin/publications/:id", ...managers, h(async (req, res)
   const id = uuidParam(req), b = req.body || {};
   if (!optBool(b.active) || ((b.markupType !== undefined || b.markupValue !== undefined) && !validMarkup(b.markupType, b.markupValue)))
     throw httpError(400, "INVALID_PUBLICATION");
+  // S1-254: a market publication is a distribution rule, not an agency_hotel_sales row. Its owner switches the
+  // product on or off for the whole market; nobody switches it for another seller (404, S1.1).
+  const isPublication = (await pool.query("SELECT 1 FROM agency_hotel_sales WHERE id = $1", [id])).rowCount === 1;
+  if (!isPublication) {
+    if (b.active === undefined || b.markupType !== undefined || b.markupValue !== undefined) throw httpError(400, "INVALID_PUBLICATION");
+    const rule = (await pool.query(
+      `SELECT d.id, d.seller_agency_id, d.buyer_agency_id, d.active FROM marketplace_distribution_rules d
+        WHERE d.id = $1 AND d.effect = 'allow'`, [id])).rows[0];
+    if (!rule || (!isPlatformWide(req.auth!.role) && rule.seller_agency_id !== req.auth!.agencyId)) throw httpError(404, "NOT_FOUND");
+    const row = await withTransaction(async client => {
+      const before = (await client.query("SELECT id, seller_agency_id, buyer_agency_id, hotel_id, effect, active FROM marketplace_distribution_rules WHERE id = $1", [id])).rows[0];
+      await client.query("UPDATE marketplace_distribution_rules SET active = $2, updated_at = now() WHERE id = $1", [id, b.active]);
+      const po = (await client.query("SELECT id, name FROM agencies WHERE is_platform_owner")).rows[0];
+      const buyer = rule.buyer_agency_id ? (await client.query("SELECT name FROM agencies WHERE id = $1", [rule.buyer_agency_id])).rows[0] : null;
+      await audit(client, req.auth!.sub, rule.seller_agency_id, "publication.market_updated", "distribution_rule", id,
+        { targetAgencyId: rule.seller_agency_id, before, after: { ...before, active: b.active } });
+      return { id, agency_id: rule.buyer_agency_id ?? po?.id ?? null, agency_name: buyer?.name ?? po?.name ?? null,
+               rate_plan_id: null, markup_type: "percent", markup_value: 0, active: b.active, source: "market" };
+    });
+    return res.json(row);
+  }
   const owner = await ownedHotel(pool, req, PUBLICATION_SQL, id);
   if (b.active === true) {
     const rp = (await pool.query("SELECT rate_plan_id FROM agency_hotel_sales WHERE id = $1", [id])).rows[0]?.rate_plan_id;

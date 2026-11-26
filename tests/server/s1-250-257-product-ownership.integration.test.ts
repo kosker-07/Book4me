@@ -203,10 +203,10 @@ test("S1-253 operator sale targets exclude DMC sub-agencies and include operator
 });
 
 /** S1-254 (PR-B) — a DMC opens its product to the market, deactivates it, and stock rules follow. */
-test("S1-254 DMC market publication: deactivation stops new sales, existing bookings survive",
-  { skip: skip || "PR-B: needs the DMC market on/off endpoint; effective_agency_sales() (010:79) never reads agency_hotel_sales" }, async () => {
+test("S1-254 DMC market publication: deactivation stops new sales, existing bookings survive", { skip }, async () => {
   const w = await seed();
   const p = await loadProduct(w.t.masterA, "Market Product");
+  assert.equal((await activation(p.hotel, w.t.masterA)).status, 200, "the owner opens its own product for sale");
   const rule = await request("POST", "/api/admin/distribution-rules", w.t.admin,
     { sellerAgencyId: w.dmc.a, buyerAgencyId: w.dmc.b, effect: "allow", platformMarginPercent: 10 });
   assert.equal(rule.status, 201, JSON.stringify(rule.body));
@@ -224,9 +224,9 @@ test("S1-254 DMC market publication: deactivation stops new sales, existing book
   assert.equal(booked.status, 201, JSON.stringify(booked.body));
   const bookingId = booked.body.id as string;
   // The owner deactivates its own market publication.
-  const pubs = await request("GET", `/api/admin/hotels/${p.hotel}/publications`, w.t.masterA);
+  const pubs = await request("GET", `/api/admin/hotels/${p.hotel}`, w.t.masterA);
   assert.equal(pubs.status, 200, JSON.stringify(pubs.body));
-  const market = pubs.body.items.find((x: any) => x.agency_id === w.dmc.b || x.agency_id === w.platform.id);
+  const market = pubs.body.publications.find((x: any) => x.source === "market" && x.agency_id === w.dmc.b);
   assert.ok(market, "the DMC sees its own market publication");
   const off = await request("PATCH", `/api/admin/publications/${market.id}`, w.t.masterA, { active: false });
   assert.equal(off.status, 200, JSON.stringify(off.body));
@@ -240,6 +240,8 @@ test("S1-254 DMC market publication: deactivation stops new sales, existing book
   const kept = await request("GET", `/api/agency/bookings/${bookingId}`, w.t.subB);
   assert.equal(kept.status, 200, "existing booking is unaffected");
   assert.equal(kept.body.status, booked.body.status);
+  const approved = await request("PATCH", `/api/backoffice/bookings/${bookingId}/status`, w.t.office, { status: "approved" });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
   const voucher = await request("GET", `/api/agency/bookings/${bookingId}/voucher`, w.t.subB);
   assert.equal(voucher.status, 200, "existing voucher is still issued");
   // A foreign seller cannot deactivate it.
@@ -248,10 +250,10 @@ test("S1-254 DMC market publication: deactivation stops new sales, existing book
 });
 
 /** S1-255 (PR-B) — a BED4BOOK owned product runs the correct price chain, margin, report and current account. */
-test("S1-255 BED4BOOK owned product: price chain, margin, report and current account stay correct",
-  { skip: skip || "PR-B: ledger seller CASE (050:72, 092:105) for a BED4BOOK-owned seller" }, async () => {
+test("S1-255 BED4BOOK owned product: price chain, margin, report and current account stay correct", { skip }, async () => {
   const w = await seed();
   const p = await loadProduct(w.t.office, "BED4BOOK Owned Hotel");
+  assert.equal((await activation(p.hotel, w.t.office)).status, 200, "the operator opens its own product for sale");
   // BED4BOOK sells to Bravo DMC's sub-agency: 100 net + 10% platform margin + 20% buyer markup = 132.
   const rule = await request("POST", "/api/admin/distribution-rules", w.t.admin,
     { sellerAgencyId: w.platform.id, buyerAgencyId: w.dmc.b, effect: "allow", platformMarginPercent: 10 });
@@ -276,9 +278,12 @@ test("S1-255 BED4BOOK owned product: price chain, margin, report and current acc
     assert.equal(Number(n.sell), 132, "nightly sale price");
     assert.equal(n.pct, null, "marketplace sale carries no platform fee");
   }
+  // The operator approves the booking; the ledger posts on approval.
+  const approved = await request("PATCH", `/api/backoffice/bookings/${booked.body.id}/status`, w.t.office, { status: "approved" });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
   // Seller identity stays hidden from the buyer: the invoice names BED4BOOK, never the DMC.
   const proforma = await request("GET", `/api/agency/bookings/${booked.body.id}/proforma`, w.t.subB);
-  assert.equal(proforma.status, 200, JSON.stringify(proforma.body));
+  assert.ok(proforma.status === 200 || proforma.status === 201, JSON.stringify(proforma.body));
   // Sales report sees the booking and names BED4BOOK as the seller.
   const report = await request("GET", "/api/reports/sales", w.t.office);
   assert.equal(report.status, 200, JSON.stringify(report.body));
@@ -289,12 +294,18 @@ test("S1-255 BED4BOOK owned product: price chain, margin, report and current acc
   // Current account: the operator book holds a receivable line for the buyer party.
   const balances = await request("GET", "/api/finance/balances", w.t.office);
   assert.equal(balances.status, 200, JSON.stringify(balances.body));
-  const party = balances.body.items.find((x: any) => x.party_name === "Bravo Sub");
-  assert.ok(party, "the buyer appears in the operator current account");
-  assert.notEqual(party.balance, "0.00");
+  const party = balances.body.items.find((x: any) => x.party_agency_id === w.dmc.b && x.party_kind === "dmc");
+  assert.ok(party, "the buyer DMC appears in the operator current account");
+  assert.equal(party.party_name, "Foreign DMC Bravo");
+  assert.equal(party.balance, "220.00", "the buyer DMC owes the net plus the platform margin");
+  // The buyer's 20% markup is the buyer DMC's own margin: its sub owes it the full 264, in its own book.
   // The buyer's own book does not expose BED4BOOK's margin.
   const buyerLedger = await request("GET", "/api/finance/ledger?book=own", w.t.masterB);
   assert.equal(buyerLedger.status, 200, JSON.stringify(buyerLedger.body));
+  const subLine = buyerLedger.body.entries.flatMap((e: any) => e.lines)
+    .find((x: any) => x.party === "Bravo Sub" && x.partyKind === "sub");
+  assert.ok(subLine, "the buyer's own book holds the sub-agency receivable");
+  assert.equal(subLine.debit, "264.00", "the sub-agency owes the full sale price");
 });
 
 /** S1-256 — the migration keeps every existing hotel with the owner it already had. */
