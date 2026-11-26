@@ -460,6 +460,34 @@ body.department-session .b4b-nav-link{display:none}
 .ai-chat-floating header { flex-wrap: wrap; }
 .ai-chat-floating .card { background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 
+.ai-chat-drawer.ai-chat-floating[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ai-chat-floating > header { flex: none; }
+.ai-chat-floating > form.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+}
+.ai-chat-floating > form.card > :not(.ai-chat-answer) { flex: none; }
+.ai-chat-floating > form.card > button[type=submit] { align-self: flex-start; }
+.ai-chat-floating .ai-chat-answer {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ai-chat-drawer .ai-chat-answer {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .compact-room-details .room-row{flex-wrap:wrap}
 .compact-room-details .room-row label{min-width:0}
 .hotel-search-toolbar .compact-room-details .room-row input{width:5rem}
@@ -945,3 +973,6 @@ body.app-stage{--glass-blur:20px}
 .filter-panel .filter-group legend{float:none;width:auto}
 .filter-panel .filter-range input{text-align:start}
 .filter-panel .filter-option[hidden]{display:none}
+
+/* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
+.sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
