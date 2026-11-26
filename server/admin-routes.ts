@@ -628,7 +628,11 @@ adminRouter.get("/api/admin/publication-agencies", ...supportManagers, h(async (
 
 // One hierarchy scope gate for agency and user management. Out-of-scope IDs are 404.
 async function hierarchyAgency(req: AuthedRequest, agencyId: string, allowSelf = false) {
-  const agency = (await pool.query("SELECT id, type, parent_agency_id, active FROM agencies WHERE id::text = $1", [agencyId])).rows[0];
+  const agency = (await pool.query(
+    `SELECT id, type, parent_agency_id, active,
+            CASE WHEN $2::boolean THEN package_id END AS package_id,
+            CASE WHEN $2::boolean THEN contract_services END AS contract_services
+       FROM agencies WHERE id::text = $1`, [agencyId, isPlatformWide(req.auth!.role)])).rows[0];
   if (!agency || (req.auth!.role === "master_agency" &&
     !(agency.type === "sub" && agency.parent_agency_id === req.auth!.agencyId) &&
     !(allowSelf && agency.id === req.auth!.agencyId))) throw httpError(404, "NOT_FOUND");
@@ -707,6 +711,49 @@ adminRouter.put("/api/admin/agencies/:id/modules", authenticate, roles("system_a
     return rows;
   });
   res.json({ id, modules: out });
+}));
+
+// S1.6, S1-050, S1-051, S1-053: the operator sets a master agency's package and the services in its
+// contract from the UI. These are the first two inputs of the resolver in permissions.ts, so writing
+// them here is what lets an onboarded DMC open any module at all; the resolver stays the only reader,
+// which is why a service removed here closes an already-open session on its next request. The operator
+// toggle stays the third gate (S1-013: Flight is opened per agency, never by the package alone).
+const planBody = (body: unknown) => {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw httpError(400, "INVALID_PLAN");
+  const keys = Object.keys(body);
+  if (keys.some(k => k !== "packageId" && k !== "contractServices")) throw httpError(400, "INVALID_PLAN");
+  const { packageId, contractServices } = body as { packageId?: unknown; contractServices?: unknown };
+  if (packageId === undefined && contractServices === undefined) throw httpError(400, "INVALID_PLAN");
+  if (packageId !== undefined && packageId !== null && (typeof packageId !== "string" || !UUID_RE.test(packageId)))
+    throw httpError(404, "NOT_FOUND");
+  if (contractServices !== undefined && (!Array.isArray(contractServices) ||
+      contractServices.some(m => !MODULES.includes(m as Module)))) throw httpError(400, "INVALID_MODULES");
+  return {
+    packageId: packageId === undefined ? undefined : packageId as string | null,
+    contractServices: contractServices === undefined ? undefined : [...new Set(contractServices as string[])]
+  };
+};
+
+adminRouter.put("/api/admin/agencies/:id/plan", authenticate, roles("system_admin","back_office"), h(async (req, res) => {
+  const id = uuidParam(req), plan = planBody(req.body);
+  const out = await withTransaction(async client => {
+    const agency = (await client.query(
+      "SELECT id, type, package_id, contract_services FROM agencies WHERE id = $1", [id])).rows[0];
+    if (!agency) throw httpError(404, "NOT_FOUND");
+    if (agency.type !== "master") throw httpError(400, "INVALID_AGENCY");
+    if (plan.packageId && !(await client.query("SELECT 1 FROM packages WHERE id = $1", [plan.packageId])).rows[0])
+      throw httpError(404, "NOT_FOUND");
+    const before = { packageId: agency.package_id, contractServices: agency.contract_services };
+    const after = {
+      packageId: plan.packageId === undefined ? agency.package_id : plan.packageId,
+      contractServices: plan.contractServices === undefined ? agency.contract_services : plan.contractServices
+    };
+    await client.query("UPDATE agencies SET package_id = $1, contract_services = $2 WHERE id = $3",
+      [after.packageId, after.contractServices, id]);
+    await audit(client, req.auth!.sub, id, "agency.plan_updated", "agency", id, { targetAgencyId: id, before, after });
+    return { id, ...after };
+  });
+  res.json(out);
 }));
 
 adminRouter.get("/api/admin/agencies/:id", ...supportManagers, h(async (req, res) => {
