@@ -21,7 +21,7 @@ const origin = "http://127.0.0.1:" + server.address().port;
 // department id -> [English name, number of modules for system_admin (spec S1.2 lists), built modules]
 const departments = {
   management: ["Management", 7, 4], reservations: ["Reservations", 6, 2], "product-contracts": ["Product & Contracts", 8, 3],
-  "distribution-pricing": ["Distribution & Pricing", 5, 1], finance: ["Finance", 6, 2], commercial: ["Commercial", 8, 4],
+  "distribution-pricing": ["Distribution & Pricing", 5, 1], finance: ["Finance", 9, 2], commercial: ["Commercial", 8, 4],
   operations: ["Operations", 6, 0], "soon-flight": ["Flight", 7, 0], integrations: ["Integrations", 7, 2], reports: ["Reports", 7, 1], "soon-hr": ["HR", 4, 0],
 };
 const proposals = { management: 1, reservations: 1, "product-contracts": 2, finance: 4, integrations: 1, reports: 1 };
@@ -111,10 +111,11 @@ try {
   await expect(page.getByTestId("department-landing")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll at 390px").toBe(true);
   await page.close();
-  // a DMC keeps its own menu (S1.3): no landing pages there
+  // CHANGED on purpose (tech lead 26 Nov, #756 follow-up item 2): this line used to say "a DMC has no landing pages". S1.3 / S1.2b section 6
+  // and the owner's rule ("every department its own area with all its sub-modules") apply to the DMC panel too, so a DMC department row opens its landing page.
   page = await open({ role: "master_agency" });
   await page.getByTestId("nav-department-finance").locator("summary").click().catch(() => {});
-  expect(await page.getByTestId("department-landing").count()).toBe(0);
+  await expect(page.getByTestId("department-landing")).toBeVisible();
   await page.close();
   console.log("ok - #756 department areas: every S1.2 department has a landing page with all modules (en/tr/ar/ru, RTL, 390px)");
 } finally {
