@@ -226,4 +226,4 @@ panelde ceza önizlemesi yok (S122).
 
 - Rezervasyon, voucher ve proforma uçlarının rol matrisi: `docs/pilot/PILOT_PERM_SCENARIOS.md` (PR #963).
 - CRM tarafındaki müşteri 360 ve vaka senaryoları: `docs/pilot/PILOT_CRM2_SCENARIOS.md` (PR #973).
-- İptal cezası ve müdahale davranışı: `docs/analysis/PILOT_ACCEPT.md` (PR #764).
+- İptal cezası ve müdahale davranışı: `docs/analysis/PILOT-ACCEPT.md` (PR #764).
