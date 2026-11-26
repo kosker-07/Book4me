@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -73,6 +74,7 @@ beforeEach(async () => {
   ] as const)
     await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES($1,$2,$3,$4)",
       [email, hashPassword(PW), role, agency]);
+  await grantAllDepartments(pool);
   // S1-113b: an explicit grant of exactly one action, and nothing else.
   await pool.query(`INSERT INTO user_intervention_permissions(user_id, action, granted)
     SELECT id, 'price_correction', true FROM users WHERE email = 'bo-price@test.local'`);

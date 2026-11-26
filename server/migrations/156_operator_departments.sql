@@ -46,3 +46,16 @@ SELECT d.department, d.module, a.action
   ) AS d(department, module)
   CROSS JOIN (VALUES ('view'), ('create'), ('edit'), ('approve'), ('export')) AS a(action)
 ON CONFLICT DO NOTHING;
+
+-- S1-018 fail-closed: every operator that exists today keeps the pre-S1.2b all-department access, but
+-- explicitly. After this migration no membership row means no department. New operator users receive
+-- their departments from POST /api/admin/users (departments[] is required for role back_office).
+INSERT INTO operator_department_members (user_id, department)
+SELECT u.id, d.department
+  FROM users u
+  CROSS JOIN (VALUES
+    ('product-contracts'), ('distribution-pricing'), ('reservations'), ('operations'), ('flight'),
+    ('finance'), ('commercial'), ('hr'), ('integrations'), ('reports'), ('management')
+  ) AS d(department)
+ WHERE u.role = 'back_office'
+ON CONFLICT DO NOTHING;

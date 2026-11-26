@@ -1610,7 +1610,7 @@
   ]
  },
  {
-  "id": "M184",
+  "id": "M280",
   "what": "Per-user revocation is ignored: a revoked operator keeps the department template grant",
   "expect": [
    "S1-016: template + per-user override resolve together and a revocation always wins"
@@ -1627,7 +1627,7 @@
   ]
  },
  {
-  "id": "M185",
+  "id": "M281",
   "what": "Department gate removed: a back-office operator reaches every department route",
   "expect": [
    "S1-014: a Finance-only operator gets Finance, is refused Reservations/Commercial, and /api/me lists one department",

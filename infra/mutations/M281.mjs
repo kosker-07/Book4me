@@ -1,6 +1,6 @@
 // Mutation M185 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
- "id": "M185",
+ "id": "M281",
  "what": "Department gate removed: a back-office operator reaches every department route",
  "expect": [
   "S1-014: a Finance-only operator gets Finance, is refused Reservations/Commercial, and /api/me lists one department",

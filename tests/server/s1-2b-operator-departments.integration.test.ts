@@ -157,3 +157,51 @@ test("S1-018: an unauthorised department is refused and an authorised one keeps 
   const notAdmin = await call("GET", "/api/admin/operator/departments", undefined, finance);
   assert.equal(notAdmin.status, 403, "only a system_admin may read the templates");
 });
+
+test("S1-018: no membership row means no department, and the write routes are gated too", { skip }, async () => {
+  const orphan = await login("dept-owner@test.local"); // system_admin keeps full access
+  assert.equal((await call("GET", "/api/backoffice/bookings", undefined, orphan)).status, 200);
+
+  await pool.query("UPDATE users SET role = 'back_office' WHERE id = $1", [ids.owner]);
+  const unassigned = await login("dept-owner@test.local");
+  const me = await call("GET", "/api/me", undefined, unassigned);
+  assert.equal(me.status, 200, JSON.stringify(me.body));
+  assert.deepEqual(me.body.departments, [], "no membership row is no department, not all departments");
+  assert.deepEqual(me.body.modules, []);
+  assert.equal((await call("GET", "/api/backoffice/bookings", undefined, unassigned)).status, 403);
+  assert.equal((await call("GET", "/api/finance/balances", undefined, unassigned)).status, 403);
+  assert.equal((await call("GET", "/api/admin/agencies", undefined, unassigned)).status, 403);
+
+  await member(ids.finance, "finance");
+  const finance = await login("dept-finance@test.local");
+  const suspended = await call("POST", `/api/admin/agencies/${randomUUID()}/suspend`, { reason: "x" }, finance);
+  assert.equal(suspended.status, 403, JSON.stringify(suspended.body));
+  assert.equal(suspended.body.error, "DEPARTMENT_FORBIDDEN", "approving a suspension is Commercial, not Finance");
+  for (const [method, path, body] of [
+    ["PATCH", `/api/backoffice/bookings/${randomUUID()}/status`, { status: "approved" }],
+    ["PATCH", `/api/backoffice/bookings/${randomUUID()}/note`, { note: "x" }],
+    ["POST", `/api/backoffice/bookings/${randomUUID()}/interventions`, { action: "takeover" }],
+    ["POST", `/api/backoffice/bookings/${randomUUID()}/proforma/reissue`, { reason: "x" }]
+  ] as const)
+    assert.equal((await call(method, path, body, finance)).status, 403, `${method} ${path} is Reservations`);
+});
+
+test("S1-018: a new operator user needs at least one department and starts with no other", { skip }, async () => {
+  const token = await login("dept-admin@test.local");
+  const email = `dept-new-${randomUUID()}@test.local`;
+  const missing = await call("POST", "/api/admin/users", { email, password: PW, role: "back_office" }, token);
+  assert.equal(missing.status, 400, JSON.stringify(missing.body));
+  assert.equal(missing.body.error, "DEPARTMENTS_REQUIRED");
+  const unknown = await call("POST", "/api/admin/users", { email, password: PW, role: "back_office", departments: ["nope"] }, token);
+  assert.equal(unknown.status, 400);
+  const created = await call("POST", "/api/admin/users", { email, password: PW, role: "back_office", departments: ["finance", "finance"] }, token);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.deepEqual(created.body.departments, ["finance"], "duplicates collapse");
+
+  const newToken = await login(email);
+  const me = await call("GET", "/api/me", undefined, newToken);
+  assert.deepEqual(me.body.departments, ["finance"]);
+  assert.deepEqual(me.body.modules, ["finance"]);
+  assert.equal((await call("GET", "/api/finance/ledger", undefined, newToken)).status, 200);
+  assert.equal((await call("GET", "/api/backoffice/bookings", undefined, newToken)).status, 403);
+});

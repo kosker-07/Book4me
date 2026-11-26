@@ -4,6 +4,7 @@ import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { OPERATOR_DEPARTMENTS } from "./fixtures/operator-departments";
 import type { Server } from "node:http";
 
 const DB_URL = process.env.DATABASE_URL;
@@ -72,7 +73,7 @@ async function setupTwoDMCs() {
   const SA = await agency("DMC-A Sub", "sub", M1);
   const SB = await agency("DMC-B Sub", "sub", M2);
   const user = async (email: string, role: string, agencyId: string | null) => {
-    const r = await call("POST", "/api/admin/users", { email, password: PW, role, agencyId }, admin);
+    const r = await call("POST", "/api/admin/users", { email, password: PW, role, agencyId, ...(role === "back_office" ? { departments: [...OPERATOR_DEPARTMENTS] } : {}) }, admin);
     assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.id as string;
   };
   await user("m1@test.local", "master_agency", M1);

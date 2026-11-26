@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -62,6 +63,7 @@ beforeEach(async () => {
   ] as const)
     await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES($1,$2,$3,$4)",
       [email, hashPassword(PW), role, agency]);
+  await grantAllDepartments(pool);
   // The back-office user holds every intervention grant: S1-112 is about what history shows, not about RBAC.
   await pool.query(`INSERT INTO user_intervention_permissions(user_id, action, granted)
     SELECT id, a, true FROM users CROSS JOIN (VALUES ('takeover'),('price_correction'),('penalty_waiver'),('supplier_change')) AS v(a)

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 import { VALID_TERMS } from "./fixtures/rate-plan-terms";
 
 // Destructive fixtures: CI supplies a disposable PostgreSQL database.
@@ -53,6 +54,7 @@ beforeEach(async () => {
     assert.equal(login.status,200,JSON.stringify(login));
     tokens[name] = (login.body as {token:string}).token;
   }
+  await grantAllDepartments(pool);
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'J16b Hotel','Antalya','active')",[ids.hotel,ids.a]);
   await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES($1,$2,'Standard',2,0)",[ids.room,ids.hotel]);
   await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES($1,$2,'AI','EUR',$3::jsonb,$4::jsonb)",

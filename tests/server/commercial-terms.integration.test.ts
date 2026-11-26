@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { VALID_TERMS } from "./fixtures/rate-plan-terms";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -72,6 +73,7 @@ async function seed(): Promise<World> {
     await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,NULL)",
       [userId, `terms-${key}@test.local`, hashPassword(PW), role]);
     w.t[key] = issueSession({ sub: userId, role: role as any, agencyId: null, ver: 0 }, process.env.SESSION_SECRET!);
+  await grantAllDepartments(pool);
   }
   for (const k of ["a", "b"] as const) {
     const created = await request("POST", "/api/admin/agencies", w.t.admin, { name: `Commercial DMC ${k.toUpperCase()}`, type: "master" });

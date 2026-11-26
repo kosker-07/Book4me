@@ -11,7 +11,7 @@ import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from ".
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
-import { requireDepartment } from "./operator-departments";
+import { isOperatorDepartment, requireDepartment } from "./operator-departments";
 
 import { authenticateSupport } from "./support-mode";
 
@@ -695,7 +695,7 @@ adminRouter.put("/api/admin/packages/:id/modules", authenticate, roles("system_a
 // F2 (S1.3, S1.6, S1-013): operator per-agency module toggle, operator role only. Flight/HR/benchmark
 // default to off; the resolver treats an absent row for a non-gated module as open. A DMC (master_agency)
 // may never widen its own or its sub-agencies' scope, so the route stays platform-only.
-adminRouter.put("/api/admin/agencies/:id/modules", authenticate, roles("system_admin","back_office"), h(async (req, res) => {
+adminRouter.put("/api/admin/agencies/:id/modules", authenticate, roles("system_admin","back_office"), requireDepartment("commercial", "commercial", "edit"), h(async (req, res) => {
   const id = uuidParam(req), entries = moduleToggles(req.body);
   const out = await withTransaction(async client => {
     if (!(await client.query("SELECT 1 FROM agencies WHERE id = $1", [id])).rows[0]) throw httpError(404, "NOT_FOUND");
@@ -756,7 +756,7 @@ adminRouter.post("/api/admin/agencies", authenticate, roles("system_admin", "mas
   res.status(201).json({ id, name: name.trim(), type, parentAgencyId });
 }));
 
-adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin", "back_office", "master_agency"), h(async (req, res) => {
+adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin", "back_office", "master_agency"), requireDepartment("commercial", "commercial", "edit"), h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   const selfMarkup = req.auth!.role === "master_agency" && id === req.auth!.agencyId;
   const agency = await hierarchyAgency(req, id, selfMarkup);
@@ -817,7 +817,7 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
 // O5 (S1-046): one-click suspension of a DMC. `active` stays the single state flag; `suspension_reason`
 // and `suspended_at` are the audit-facing detail, cleared on resume. Platform operators only: a master
 // DMC must not suspend itself or a peer, and a sub-agency never suspends anything.
-adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_admin", "back_office"), h(async (req, res) => {
+adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_admin", "back_office"), requireDepartment("commercial", "commercial", "approve"), h(async (req, res) => {
   const id = uuidParam(req);
   const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
   if (!reason || reason.length > 500) throw httpError(400, "SUSPENSION_REASON_REQUIRED");
@@ -840,7 +840,7 @@ adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_
   res.json(row);
 }));
 
-adminRouter.post("/api/admin/agencies/:id/resume", authenticate, roles("system_admin", "back_office"), h(async (req, res) => {
+adminRouter.post("/api/admin/agencies/:id/resume", authenticate, roles("system_admin", "back_office"), requireDepartment("commercial", "commercial", "approve"), h(async (req, res) => {
   const id = uuidParam(req);
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "agencies", id);
@@ -860,6 +860,16 @@ adminRouter.post("/api/admin/agencies/:id/resume", authenticate, roles("system_a
 }));
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** S1-018: a new operator starts with at least one department; no membership means no department. */
+function operatorDepartments(body: unknown): string[] {
+  const raw = (body as { departments?: unknown })?.departments;
+  if (!Array.isArray(raw) || !raw.length
+      || raw.some(d => typeof d !== "string" || !isOperatorDepartment(d)))
+    throw httpError(400, "DEPARTMENTS_REQUIRED", { fields: { departments: "REQUIRED" } });
+  return [...new Set(raw as string[])].sort();
+}
+
 adminRouter.post("/api/admin/users", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
   const { email, password, role, agencyId } = req.body || {};
   if (typeof email !== "string" || !EMAIL_RE.test(email.trim()) || typeof password !== "string" || password.length < 12
@@ -879,16 +889,19 @@ adminRouter.post("/api/admin/users", authenticate, roles("system_admin", "master
     if (role === "sub_agency" && (agency.type !== "sub" || agency.parent_agency_id !== req.auth!.agencyId))
       throw httpError(404, "NOT_FOUND");
   }
+  const departments = role === "back_office" ? operatorDepartments(req.body) : [];
   const id = randomUUID();
   await withTransaction(async client => {
     const dup = await client.query("SELECT 1 FROM users WHERE lower(email) = lower($1)", [email.trim()]);
     if (dup.rowCount) throw httpError(409, "EMAIL_ALREADY_EXISTS");
     await client.query("INSERT INTO users(id, email, password_hash, role, agency_id) VALUES ($1,$2,$3,$4,$5)",
       [id, email.trim().toLowerCase(), hashPassword(password), role, platform ? null : agencyId]);
+    for (const department of departments)
+      await client.query("INSERT INTO operator_department_members(user_id, department) VALUES ($1,$2)", [id, department]);
     await audit(client, req.auth!.sub, platform ? null : agencyId, "user.created", "user", id,
-      { targetAgencyId: platform ? null : agencyId, after: await rowJson(client, "users", id) });
+      { targetAgencyId: platform ? null : agencyId, after: { ...(await rowJson(client, "users", id)), departments } });
   });
-  res.status(201).json({ id, email: email.trim().toLowerCase(), role, agencyId: platform ? null : agencyId });
+  res.status(201).json({ id, email: email.trim().toLowerCase(), role, agencyId: platform ? null : agencyId, departments });
 }));
 
 adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {

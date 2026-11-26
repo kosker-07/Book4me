@@ -1,5 +1,6 @@
 import { pdfText } from "../helpers/pdf-text";
 import { VALID_TERMS } from "./fixtures/rate-plan-terms";
+import { OPERATOR_DEPARTMENTS } from "./fixtures/operator-departments";
 // End-to-end v1 flows through the HTTP API only (management → publication → search → booking → Back Office
 // → voucher), drafts, management authorization, vouchers, login hardening and the admin CLI.
 // Required: DATABASE_URL pointing to a THROWAWAY database (every test truncates all tables).
@@ -68,7 +69,7 @@ async function setupViaApi() {
   const M1 = await agency("Ana Acente Bir", "master"), M2 = await agency("Ana Acente İki", "master");
   const SA = await agency("Alt Acente A", "sub", M1), SB = await agency("Alt Acente B", "sub", M2);
   const user = async (email: string, role: string, agencyId: string | null) => {
-    const r = await call("POST", "/api/admin/users", { email, password: PW, role, agencyId }, admin); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.id as string; };
+    const r = await call("POST", "/api/admin/users", { email, password: PW, role, agencyId, ...(role === "back_office" ? { departments: [...OPERATOR_DEPARTMENTS] } : {}) }, admin); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.id as string; };
   await user("bo@test.local", "back_office", null);
   await user("m1@test.local", "master_agency", M1);
   await user("m2@test.local", "master_agency", M2);

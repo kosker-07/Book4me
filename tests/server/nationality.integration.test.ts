@@ -6,6 +6,7 @@ import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 import type { Server } from "node:http";
 
 const DB_URL = process.env.DATABASE_URL;
@@ -183,6 +184,7 @@ beforeEach(async () => {
   const users: [string, string, string | null][] = [["admin", "system_admin", null], ["bo", "back_office", null], ["m1", "master_agency", M1],
     ["m2", "master_agency", M2], ["a", "sub_agency", SA], ["b", "sub_agency", SB]];
   await seedAndAssert(users);
+  await grantAllDepartments(pool);
   for (const [n] of users) {
     const r = await call("POST", "/api/auth/login", { email: `${n}@test.local`, password: "integration-password-1" });
     if (r.status !== 200) {

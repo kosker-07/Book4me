@@ -21,36 +21,37 @@ export const isOperatorAction = (value: string): value is OperatorAction =>
   (OPERATOR_ACTIONS as readonly string[]).includes(value);
 
 export interface OperatorAccess {
-  /** Departments the user is a member of. */
+  /** Departments the user is a member of. No membership means no department (fail-closed). */
   departments: string[];
   /** Template and per-user grants, keyed by department\0module\0action. */
   template: Set<string>;
   grants: Set<string>;
   /** Per-user revocations. Checked before any grant, so a revocation always wins. */
   revokes: Set<string>;
-  /** Transitional: a back-office user with no membership row keeps the pre-S1.2b all-department access.
-   *  Users created through the admin API after this migration always receive at least one membership. */
-  legacy: boolean;
 }
 
 const key = (department: string, module: string, action: string) => `${department}\u0000${module}\u0000${action}`;
+const parseKey = (k: string) => k.split("\u0000") as [string, string, string];
 
 /** One module action for one operator user. Missing inputs mean "no". */
 export function canOperator(access: OperatorAccess, department: string, module: string, action: string): boolean {
-  if (access.legacy) return true;
   if (!access.departments.includes(department)) return false;
   const k = key(department, module, action);
   if (access.revokes.has(k)) return false;
   return access.template.has(k) || access.grants.has(k);
 }
 
-/** Modules the user may view in any assigned department, in spec order and deduplicated. */
-export function visibleOperatorModules(access: OperatorAccess, allModules: readonly string[]): string[] {
-  if (access.legacy) return [...allModules];
+/** Module names the user may view in an assigned department, in alphabetical order. The department
+ *  template defines its own module vocabulary (for example `commercial`, `operations`), so this is
+ *  deliberately not limited to the platform MODULES catalogue. */
+export function visibleOperatorModules(access: OperatorAccess): string[] {
   const visible = new Set<string>();
-  for (const module of allModules)
-    if (access.departments.some(d => canOperator(access, d, module, "view"))) visible.add(module);
-  return allModules.filter(m => visible.has(m));
+  for (const department of access.departments)
+    for (const source of [access.template, access.grants])
+      for (const [dep, module, action] of [...source].map(parseKey))
+        if (dep === department && action === "view" && canOperator(access, department, module, "view"))
+          visible.add(module);
+  return [...visible].sort();
 }
 
 export async function loadOperatorAccess(userId: string): Promise<OperatorAccess> {
@@ -63,13 +64,11 @@ export async function loadOperatorAccess(userId: string): Promise<OperatorAccess
     pool.query("SELECT department, module, action, allowed FROM operator_permission_overrides WHERE user_id = $1", [userId])
   ]);
   const departments = (members.rows as { department: string }[]).map(r => r.department).sort();
-  if (!departments.length)
-    return { departments: [], template: new Set(), grants: new Set(), revokes: new Set(), legacy: true };
   const granted = new Set((template.rows as any[]).map(r => key(r.department, r.module, r.action)));
   const grants = new Set<string>(), revokes = new Set<string>();
   for (const row of overrides.rows as any[])
     (row.allowed ? grants : revokes).add(key(row.department, row.module, row.action));
-  return { departments, template: granted, grants, revokes, legacy: false };
+  return { departments, template: granted, grants, revokes };
 }
 
 /** Per-request department gate for a route group. Owner / system_admin is never restricted; DMC roles are
