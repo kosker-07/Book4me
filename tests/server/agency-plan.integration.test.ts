@@ -157,6 +157,40 @@ test("AP-4: Flight stays closed without its per-agency toggle row (S1-013)", { s
   assert.equal((await permissions(admin)).modules.flight, true, "the operator toggle opens it");
 });
 
+test("AP-6: a concurrent package edit and service edit both survive", { skip }, async () => {
+  const token = await login("plan-operator@test.local");
+  // Hold the agency row so both PUTs read it before either can write. A route that writes both
+  // columns from its own snapshot then loses one edit; writing only the sent column keeps both.
+  const holder = await pool.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM agencies WHERE id = $1 FOR UPDATE", [ids.dmcA]);
+    const pending = Promise.all([
+      plan(token, { packageId: ids.pkgA }),
+      plan(token, { contractServices: ["hotel", "transfer"] })
+    ]);
+    for (let i = 0; i < 100; i++) {
+      const waiting = (await pool.query(
+        `SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rows[0].n;
+      if (waiting >= 2) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+      if (i === 99) assert.fail("the two plan writes never reached the locked row");
+    }
+    await holder.query("COMMIT");
+    const [pkg, services] = await pending;
+    assert.equal(pkg.status, 200, JSON.stringify(pkg.body));
+    assert.equal(services.status, 200, JSON.stringify(services.body));
+  } finally {
+    holder.release();
+  }
+
+  const fetched = await call("GET", `/api/admin/agencies/${ids.dmcA}`, undefined, token);
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.body.package_id, ids.pkgA, "the package edit is not lost");
+  assert.deepEqual(fetched.body.contract_services, ["hotel", "transfer"], "the service edit is not lost");
+});
+
 test("AP-5: the change is audited with before and after", { skip }, async () => {
   const token = await login("plan-operator@test.local");
   assert.equal((await plan(token, { packageId: ids.pkgA, contractServices: ["hotel", "transfer"] })).status, 200);

@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/admin-routes.ts",
-      "    await client.query(\"UPDATE agencies SET package_id = $1, contract_services = $2 WHERE id = $3\",\n      [after.packageId, after.contractServices, id]);",
-      "    await client.query(\"UPDATE agencies SET package_id = $1 WHERE id = $2\",\n      [after.packageId, id]);"
+      "    if (plan.contractServices !== undefined) { values.push(plan.contractServices); columns.push(`contract_services = $${values.length}`); }",
+      "    if (plan.contractServices !== undefined) { values.push(agency.contract_services); columns.push(`contract_services = $${values.length}`); }"
     ]
   ]
 };

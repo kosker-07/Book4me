@@ -743,15 +743,21 @@ adminRouter.put("/api/admin/agencies/:id/plan", authenticate, roles("system_admi
     if (agency.type !== "master") throw httpError(400, "INVALID_AGENCY");
     if (plan.packageId && !(await client.query("SELECT 1 FROM packages WHERE id = $1", [plan.packageId])).rows[0])
       throw httpError(404, "NOT_FOUND");
-    const before = { packageId: agency.package_id, contractServices: agency.contract_services };
-    const after = {
-      packageId: plan.packageId === undefined ? agency.package_id : plan.packageId,
-      contractServices: plan.contractServices === undefined ? agency.contract_services : plan.contractServices
-    };
-    await client.query("UPDATE agencies SET package_id = $1, contract_services = $2 WHERE id = $3",
-      [after.packageId, after.contractServices, id]);
-    await audit(client, req.auth!.sub, id, "agency.plan_updated", "agency", id, { targetAgencyId: id, before, after });
-    return { id, ...after };
+    // Write only the columns the operator sent. Two operators editing the package and the services
+    // at the same time then both survive; writing the whole row from one snapshot loses one edit.
+    const columns: string[] = [], values: unknown[] = [];
+    if (plan.packageId !== undefined) { values.push(plan.packageId); columns.push(`package_id = $${values.length}`); }
+    if (plan.contractServices !== undefined) { values.push(plan.contractServices); columns.push(`contract_services = $${values.length}`); }
+    values.push(id);
+    await client.query(`UPDATE agencies SET ${columns.join(", ")} WHERE id = $${values.length}`, values);
+    const after = (await client.query(
+      "SELECT package_id, contract_services FROM agencies WHERE id = $1", [id])).rows[0];
+    await audit(client, req.auth!.sub, id, "agency.plan_updated", "agency", id, {
+      targetAgencyId: id,
+      before: { packageId: agency.package_id, contractServices: agency.contract_services },
+      after: { packageId: after.package_id, contractServices: after.contract_services }
+    });
+    return { id, packageId: after.package_id, contractServices: after.contract_services };
   });
   res.json(out);
 }));
