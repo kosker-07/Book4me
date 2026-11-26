@@ -882,7 +882,7 @@ $("loginForm").onsubmit = async (e) => {
     // S1.12: when the server asks for a second factor, the login form gives way to the second step (code, recovery code, first-time enrolment)
     await signIn(f.get("email"), f.get("password"), (challenge) => {
       form.hidden = true;
-      return runSecondStep({ api, host: form.parentElement, ...challenge });
+      return runSecondStep({ api, host: form.parentElement, email: f.get("email"), ...challenge });
     });
     form.hidden = false;
     form.reset();

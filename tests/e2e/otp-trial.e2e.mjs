@@ -31,6 +31,8 @@ async function open(browser, { login, language = "en", width = 1440 } = {}) {
     if (pathname === "/api/auth/session") return J(authed ? { ...profile, authenticated: true } : { authenticated: false });
     if (pathname === "/api/me") return authed ? J(profile) : J({ error: "UNAUTHENTICATED" }, 401);
     if (pathname === "/api/auth/login") { if (!login.twoFactorRequired) authed = true; return J(login.twoFactorRequired ? login : { token: "t", user: { id: "u", email: "a@example.test", role: "system_admin" } }); }
+    if (pathname === "/api/auth/2fa/email/send") return login.sendError ? J({ error: login.sendError }, 429) : J({ ok: true, expiresIn: 600 });
+    if (pathname === "/api/auth/2fa/email/verify") { if (body.code === "123456") { authed = true; return J({ token: "t", user: { id: "u", email: "a@example.test", role: "system_admin" } }); } return J({ error: "INVALID_OTP_CODE" }, 401); }
     if (pathname === "/api/auth/2fa/enrol") return login.expired ? J({ error: "INVALID_2FA_CHALLENGE" }, 401) : J({ secret: "JBSWY3DPEHPK3PXP", otpauthUri: "otpauth://totp/BED4BOOK:a@example.test?secret=JBSWY3DPEHPK3PXP&issuer=BED4BOOK" });
     if (pathname === "/api/auth/2fa/verify") {
       if (login.expired) return J({ error: "INVALID_2FA_CHALLENGE" }, 401);
@@ -60,6 +62,36 @@ try {
   await expect(page.locator("#app")).toBeVisible();
   await expect(page.getByTestId("otp-step")).toHaveCount(0);
   await page.close();
+  // enforce ON with the e-mail code (owner's choice, server #928): masked address, sent on entry, resend with a countdown, wrong code, then a pasted code logs in
+  page = await open(browser, { login: gate({ methods: ["email", "totp"], secondFactor: "email" }) });
+  await signIn(page);
+  await expect(page.getByTestId("otp-step")).toContainText("a•••@example.test");
+  await expect.poll(() => calls.some((c) => c.pathname === "/api/auth/2fa/email/send" && c.body.challenge === "ch1")).toBe(true);
+  await expect(page.getByTestId("otp-resend")).toBeDisabled();
+  await expect(page.getByTestId("otp-resend")).toContainText("Send again in");
+  await typeCode(page, "000000");
+  await expect(page.getByTestId("otp-error")).toContainText("wrong or has expired");
+  await page.getByTestId("otp-box-0").focus();
+  await page.evaluate(() => { const box = document.querySelector('[data-testid="otp-box-0"]'); const dt = new DataTransfer(); dt.setData("text", "123456"); box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); });
+  await expect(page.locator("#app")).toBeVisible();
+  expect(calls.filter((c) => c.pathname === "/api/auth/2fa/email/verify").pop().body).toEqual({ challenge: "ch1", code: "123456" });
+  await page.close();
+  // a first-time account: the e-mail code comes first, the authenticator app is the second method (QR enrolment on request)
+  page = await open(browser, { login: gate({ enrolRequired: true, methods: ["email", "totp"], secondFactor: "totp" }) });
+  await signIn(page);
+  await expect(page.getByTestId("otp-step")).toContainText("a•••@example.test");
+  await expect(page.getByTestId("otp-use-app")).toHaveCount(0);
+  await page.getByTestId("otp-setup-app").click();
+  await expect(page.getByTestId("otp-qr")).toBeVisible();
+  await page.getByTestId("otp-use-email").click();
+  await expect(page.getByTestId("otp-resend")).toBeVisible();
+  await page.close();
+  // resend too soon: the code was already sent, the countdown runs
+  page = await open(browser, { login: gate({ methods: ["email", "totp"], secondFactor: "email", sendError: "OTP_RESEND_TOO_SOON" }) });
+  await signIn(page);
+  await expect(page.getByTestId("otp-resend")).toContainText("Send again in");
+  await page.close();
+  // enforce ON, enrolled, a server without the e-mail method (no methods in the login): the app code step as before
   // enforce ON, enrolled: the code step sends the challenge and the code; a wrong code says so and clears the boxes
   page = await open(browser, { login: gate() });
   await signIn(page);

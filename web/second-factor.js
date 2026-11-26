@@ -1,13 +1,16 @@
 // UI-OTP-1 minimum for the staging trial of mandatory 2FA (#891, spec S1.12). Routes: the base server/totp-routes.ts only (/api/auth/2fa/enrol, /verify, /recover).
 // With TOTP_ENFORCE=true the login returns { twoFactorRequired, enrolRequired, challenge } and no token: this screen collects the app code (or a recovery code),
 // and, when enrolRequired, enrols the authenticator first (QR + secret, then a confirming code) and shows the recovery codes once.
-// The e-mail code method is the stacked PR (needs #928). With enforcement off the login never reaches this file.
+// Lead/owner 26 Nov: the owner logs in with a code the system SENDS (e-mail, server task #928: /api/auth/2fa/email/send|verify, login returns methods + secondFactor);
+// the authenticator app is the second method. The e-mail path is used when the login says so (methods contains "email"); a server without #928 gets the app path as before.
+// With enforcement off the login never reaches this file.
 import { t } from "./i18n.js";
 
 const make = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = String(text); if (cls) n.className = cls; return n; };
 const tr = (key, fallback) => { const v = t(key); return v === key ? fallback : v; };
 const errorText = (e) => tr("otp.error." + (e?.code || e?.message), t("otp.error.generic"));
 const post = (api, path, body) => api(path, { method: "POST", body });
+export const maskEmail = (email) => { const [local = "", domain = ""] = String(email).split("@"); return (local[0] ?? "") + "•••@" + domain; };
 
 // six boxes: type, paste a whole code, backspace/arrows; onComplete fires with all six digits
 export function codeBoxes({ label, onComplete }) {
@@ -40,11 +43,14 @@ function drawQr(canvas, uri, qrcode) {
 }
 
 // Resolves with the final login response; rejects with code CANCELLED (back to the password) or INVALID_2FA_CHALLENGE (the challenge expired).
-export function runSecondStep({ api, host, challenge, enrolRequired }) {
+export function runSecondStep({ api, host, email, challenge, enrolRequired, methods, secondFactor }) {
   return new Promise((resolve, reject) => {
+    const emailAvailable = Array.isArray(methods) && methods.includes("email");
+    const appAvailable = !enrolRequired;
+    let timer = null;
     const panel = make("section", undefined, "otp-step"); panel.dataset.testid = "otp-step"; host.append(panel);
-    const finish = (data) => { panel.remove(); resolve(data); };
-    const cancel = (code = "CANCELLED") => { panel.remove(); reject(Object.assign(new Error(code), { code })); };
+    const finish = (data) => { clearInterval(timer); panel.remove(); resolve(data); };
+    const cancel = (code = "CANCELLED") => { clearInterval(timer); panel.remove(); reject(Object.assign(new Error(code), { code })); };
     const failWith = (err) => (e) => { if (e?.code === "INVALID_2FA_CHALLENGE") cancel("INVALID_2FA_CHALLENGE"); else err.textContent = errorText(e); };
     const errorLine = () => { const p = make("p", "", "otp-error"); p.setAttribute("role", "alert"); p.dataset.testid = "otp-error"; return p; };
     const backButton = () => { const b = make("button", t("otp.backToPassword"), "ghost sm"); b.type = "button"; b.dataset.testid = "otp-back"; b.addEventListener("click", () => cancel()); return b; };
@@ -63,11 +69,38 @@ export function runSecondStep({ api, host, challenge, enrolRequired }) {
       return { nodes: [make("p", lead, "otp-lead"), boxes.el, err, go], focus: () => boxes.focus() };
     }
 
+    // the e-mail code: sent on entry, masked address, resend with a countdown (server window 60 s, 5 per hour)
+    function showEmailStep() {
+      clearInterval(timer);
+      panel.replaceChildren(make("h2", t("otp.title")));
+      const info = make("p", "", "crm-note"); info.dataset.testid = "otp-info";
+      const err = errorLine(); const fail = failWith(err);
+      const resend = make("button", "", "ghost sm"); resend.type = "button"; resend.dataset.testid = "otp-resend";
+      let left = 0;
+      const draw = () => { resend.disabled = left > 0; resend.textContent = left > 0 ? t("otp.resendIn").replace("{n}", left) : t("otp.resend"); };
+      const countdown = (s) => { left = s; draw(); clearInterval(timer); if (s > 0) timer = setInterval(() => { left -= 1; draw(); if (left <= 0) clearInterval(timer); }, 1000); };
+      const send = async () => {
+        err.textContent = "";
+        try { await post(api, "/api/auth/2fa/email/send", { challenge }); info.textContent = t("otp.sent"); countdown(60); }
+        catch (e) { if (e?.code === "OTP_RESEND_TOO_SOON") { info.textContent = t("otp.sent"); countdown(60); } else { fail(e); countdown(e?.code === "OTP_HOURLY_LIMIT" ? 3600 : 0); } }
+      };
+      resend.addEventListener("click", send);
+      const form = codeForm(t("otp.emailLead").replace("{to}", maskEmail(email)), t("otp.emailLabel"), async (code) => finish(await post(api, "/api/auth/2fa/email/verify", { challenge, code })));
+      const links = make("div", undefined, "otp-links");
+      const link = (testid, key, fn) => { const b = make("button", t(key), "ghost sm"); b.type = "button"; b.dataset.testid = testid; b.addEventListener("click", fn); links.append(b); };
+      if (appAvailable) { link("otp-use-app", "otp.useApp", showCodeStep); link("otp-use-recovery", "otp.useRecovery", showRecovery); }
+      else link("otp-setup-app", "otp.setupApp", showEnrolment);
+      links.append(backButton());
+      panel.append(form.nodes[0], info, ...form.nodes.slice(1), resend, links); form.focus(); draw(); send();
+    }
     function showCodeStep() {
+      clearInterval(timer);
       panel.replaceChildren(make("h2", t("otp.title")));
       const form = codeForm(t("otp.appLead"), t("otp.appLabel"), async (code) => finish(await post(api, "/api/auth/2fa/verify", { challenge, code })));
       const recovery = make("button", t("otp.useRecovery"), "ghost sm"); recovery.type = "button"; recovery.dataset.testid = "otp-use-recovery"; recovery.addEventListener("click", showRecovery);
-      const links = make("div", undefined, "otp-links"); links.append(recovery, backButton());
+      const links = make("div", undefined, "otp-links"); links.append(recovery);
+      if (emailAvailable) { const b = make("button", t("otp.useEmail"), "ghost sm"); b.type = "button"; b.dataset.testid = "otp-use-email"; b.addEventListener("click", showEmailStep); links.append(b); }
+      links.append(backButton());
       panel.append(...form.nodes, links); form.focus();
     }
     function showRecovery() {
@@ -91,7 +124,10 @@ export function runSecondStep({ api, host, challenge, enrolRequired }) {
         const data = await post(api, "/api/auth/2fa/verify", { challenge, code });
         if (Array.isArray(data.recoveryCodes) && data.recoveryCodes.length) showRecoveryCodes(data); else finish(data);
       });
-      panel.append(canvas, secret, ...form.nodes, backButton()); form.focus();
+      const tail = make("div", undefined, "otp-links");
+      if (emailAvailable) { const b = make("button", t("otp.useEmailInstead"), "ghost sm"); b.type = "button"; b.dataset.testid = "otp-use-email"; b.addEventListener("click", showEmailStep); tail.append(b); }
+      tail.append(backButton());
+      panel.append(canvas, secret, ...form.nodes, tail); form.focus();
     }
     // the recovery codes are shown once, then the user continues into the app
     function showRecoveryCodes(data) {
@@ -101,6 +137,9 @@ export function runSecondStep({ api, host, challenge, enrolRequired }) {
       const go = make("button", t("otp.continue"), "primary"); go.type = "button"; go.dataset.testid = "otp-continue"; go.addEventListener("click", () => finish(data));
       panel.append(ul, go);
     }
-    if (enrolRequired) showEnrolment(); else showCodeStep();
+    // the e-mail code comes first when the server offers it (owner's choice); then the app code; a first-time account without an e-mail path enrols the app
+    if (emailAvailable && (secondFactor === "email" || enrolRequired || !appAvailable)) showEmailStep();
+    else if (enrolRequired) showEnrolment();
+    else showCodeStep();
   });
 }
