@@ -12,6 +12,7 @@ import { validateRatePlanTerms } from "./validation";
 import { readGridPreview } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, planHotel, rowCount } from "./contract-import/plan";
 import { UUID_RE } from "./validation";
+import { requireDepartment } from "./operator-departments";
 
 export const contractImportRouter = Router();
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -37,7 +38,7 @@ function summarize(plans: HotelPlan[]) {
   }));
 }
 
-contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(async (req, res) => {
+contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, requireDepartment("product-contracts", "hotel", "create"), h(async (req, res) => {
   const owner = await ownerFor(req, req.query.ownerAgencyId);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
@@ -60,7 +61,7 @@ contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(a
   res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500) });
 }));
 
-contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, res) => {
+contractImportRouter.get("/api/contracts/imports", ...managers, requireDepartment("product-contracts", "hotel", "view"), h(async (req, res) => {
   const s = scope(req);
   const rows = (await pool.query(
     `SELECT id, owner_agency_id, file_name, status, created_at, confirmed_at, result FROM contract_imports
@@ -68,7 +69,7 @@ contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, re
   res.json({ items: rows });
 }));
 
-contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(async (req, res) => {
+contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, requireDepartment("product-contracts", "hotel", "edit"), h(async (req, res) => {
   const id = uuidParam(req, "IMPORT_NOT_FOUND"), s = scope(req), b = req.body || {};
   const imp = (await pool.query(`SELECT * FROM contract_imports WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");

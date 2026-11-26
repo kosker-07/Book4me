@@ -54,7 +54,6 @@ import { LOGIN_WINDOW_MINUTES, loginThrottled, parseTrustProxy } from "./login-g
 import { currentContext, requestContext } from "./context";
 import { supportRouter, trackSupportRequest } from "./support-mode";
 import { INTERVENTION_ACTIONS, INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
-
 registerPlatformApprovalHandlers();
 const app = express();
 app.disable("x-powered-by");
@@ -1178,7 +1177,7 @@ app.get("/api/backoffice/bookings/:id", ...backoffice, requireDepartment("reserv
   } catch (error) { next(error); }
 });
 
-app.get("/api/backoffice/hotels", ...backoffice, async (req: AuthedRequest, res, next) => {
+app.get("/api/backoffice/hotels", ...backoffice, requireDepartment("product-contracts", "hotel", "view"), async (req: AuthedRequest, res, next) => {
   try {
     const platform = isPlatformWide(req.auth!.role);
     const result = await pool.query(
@@ -1192,7 +1191,7 @@ app.get("/api/backoffice/hotels", ...backoffice, async (req: AuthedRequest, res,
 
 // Hotel room inventory overview. Platform operators see all hotels; DMCs see only their own.
 // Deliberately read-only: changing inventory or prices requires separate validated workflows.
-app.get("/api/backoffice/hotels/:id/rooms", ...backoffice, async (req: AuthedRequest, res, next) => {
+app.get("/api/backoffice/hotels/:id/rooms", ...backoffice, requireDepartment("product-contracts", "hotel", "view"), async (req: AuthedRequest, res, next) => {
   try {
     const hotelId = uuidParam(req, "HOTEL_NOT_FOUND");
     const platform = isPlatformWide(req.auth!.role);
@@ -1457,7 +1456,7 @@ app.get("/api/agency/bookings/:id/voucher", authenticate, roles("sub_agency"), r
   try { await sendVoucher(req, res, "b.agency_id = $2", [req.auth!.agencyId]); } catch (error) { next(error); }
 });
 
-app.get("/api/backoffice/bookings/:id/voucher", ...backoffice, async (req: AuthedRequest, res, next) => {
+app.get("/api/backoffice/bookings/:id/voucher", ...backoffice, requireDepartment("reservations", "reservations", "export"), async (req: AuthedRequest, res, next) => {
   try { const scope = backofficeScope(req); await sendVoucher(req, res, withParamIndex(scope.sql, 2), scope.params); }
   catch (error) { next(error); }
 });
@@ -1549,7 +1548,7 @@ app.get("/api/agency/bookings/:id/proforma", authenticate, roles("sub_agency"), 
   catch (error) { next(error); }
 });
 
-app.get("/api/backoffice/bookings/:id/proforma", ...backoffice, async (req: AuthedRequest, res, next) => {
+app.get("/api/backoffice/bookings/:id/proforma", ...backoffice, requireDepartment("reservations", "reservations", "export"), async (req: AuthedRequest, res, next) => {
   try { const scope = backofficeScope(req); sendProforma(res, await issueProforma(uuidParam(req, "BOOKING_NOT_FOUND"), req.auth!.sub, withParamIndex(scope.sql, 2), scope.params, null, req.auth!.role, req.auth!.agencyId)); }
   catch (error) { next(error); }
 });
@@ -1562,7 +1561,7 @@ app.post("/api/backoffice/bookings/:id/proforma/reissue", authenticate, roles("s
   } catch (error) { next(error); }
 });
 
-app.get("/api/backoffice/bookings/:id/proformas", ...backoffice, async (req: AuthedRequest, res, next) => {
+app.get("/api/backoffice/bookings/:id/proformas", ...backoffice, requireDepartment("reservations", "reservations", "view"), async (req: AuthedRequest, res, next) => {
   try {
     const scope = backofficeScope(req), bookingId = uuidParam(req, "BOOKING_NOT_FOUND");
     if (!(await bookingDetail(bookingId, withParamIndex(scope.sql, 2), scope.params))) return res.status(404).json({ error: "BOOKING_NOT_FOUND" });

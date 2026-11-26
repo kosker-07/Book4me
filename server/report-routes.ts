@@ -8,6 +8,7 @@ import { pool, withTransaction } from "./db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
 import { h, supportManagers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
+import { requireDepartment } from "./operator-departments";
 
 export const reportRouter = Router();
 const STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
@@ -63,7 +64,7 @@ function delta(current: any[], previous: any[]) {
   return { bookings: c.bookings - p.bookings, countedBookings: c.countedBookings - p.countedBookings, totalEur: (eur / 100).toFixed(2) };
 }
 
-reportRouter.get("/api/reports/sales", ...supportManagers, h(async (req, res) => {
+reportRouter.get("/api/reports/sales", ...supportManagers, requireDepartment("reports", "reports", "view"), h(async (req, res) => {
   const q = req.query as Record<string, unknown>;
   const f = filters(q), compare = String(q.compare ?? "") === "1";
   if (compare && (!f.from || !f.to)) throw httpError(400, "INVALID_REPORT_FILTER");
@@ -78,7 +79,7 @@ const csvCell = (v: unknown) => {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;          // no spreadsheet formulas from data
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
-reportRouter.get("/api/reports/sales.csv", ...supportManagers, h(async (req, res) => {
+reportRouter.get("/api/reports/sales.csv", ...supportManagers, requireDepartment("reports", "reports", "export"), h(async (req, res) => {
   const rows = await salesRows(req, filters(req.query as Record<string, unknown>));
   const cols = ["booking_no", "status", "check_in", "check_out", "room_count", "hotel_name", "seller", "buyer", "total", "currency", "total_eur", "created_at"];
   const body = [cols.join(","), ...rows.map(r => cols.map(c => csvCell(r[c])).join(","))].join("\r\n") + "\r\n";

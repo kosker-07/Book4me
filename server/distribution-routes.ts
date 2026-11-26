@@ -8,6 +8,7 @@ import { pool, withTransaction } from "./db";
 import { audit, authenticate, httpError, roles, uuidParam } from "./http";
 import { UUID_RE } from "./validation";
 import { h } from "./admin-routes";
+import { requireDepartment } from "./operator-departments";
 
 export const distributionRouter = Router();
 
@@ -35,12 +36,12 @@ const optionalId = (v: unknown, code: string): string | null => {
   return v;
 };
 
-distributionRouter.get("/api/admin/distribution-rules", ...operators, h(async (_req, res) => {
+distributionRouter.get("/api/admin/distribution-rules", ...operators, requireDepartment("distribution-pricing", "distribution", "view"), h(async (_req, res) => {
   const items = (await pool.query(`${RULE_SQL} ORDER BY s.name, b.name NULLS FIRST, ht.name NULLS FIRST, d.id`)).rows;
   res.json({ items });
 }));
 
-distributionRouter.post("/api/admin/distribution-rules", ...operators, h(async (req, res) => {
+distributionRouter.post("/api/admin/distribution-rules", ...operators, requireDepartment("distribution-pricing", "distribution", "create"), h(async (req, res) => {
   const b = req.body || {};
   if (typeof b.sellerAgencyId !== "string" || !UUID_RE.test(b.sellerAgencyId) || !EFFECTS.includes(b.effect)
       || (b.platformMarginPercent !== undefined && !validPercent(b.platformMarginPercent))
@@ -83,7 +84,7 @@ distributionRouter.post("/api/admin/distribution-rules", ...operators, h(async (
   }
 }));
 
-distributionRouter.patch("/api/admin/distribution-rules/:id", ...operators, h(async (req, res) => {
+distributionRouter.patch("/api/admin/distribution-rules/:id", ...operators, requireDepartment("distribution-pricing", "distribution", "edit"), h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   const sets: string[] = [], values: unknown[] = [];
   if (b.effect !== undefined) {
@@ -124,7 +125,7 @@ distributionRouter.patch("/api/admin/distribution-rules/:id", ...operators, h(as
   res.json(row);
 }));
 
-distributionRouter.delete("/api/admin/distribution-rules/:id", ...operators, h(async (req, res) => {
+distributionRouter.delete("/api/admin/distribution-rules/:id", ...operators, requireDepartment("distribution-pricing", "distribution", "edit"), h(async (req, res) => {
   const id = uuidParam(req);
   await withTransaction(async client => {
     const before = await ruleById(client, id);

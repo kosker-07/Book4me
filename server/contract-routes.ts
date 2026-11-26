@@ -18,6 +18,7 @@ import { isCountryCode } from "./reference";
 import { evaluateContract, NationalityRule } from "./eligibility";
 import { parseMinor } from "./pricing";
 import { invalidateFreshRatesCache } from "./fx";
+import { requireDepartment } from "./operator-departments";
 
 export const contractRouter = Router();
 
@@ -41,7 +42,7 @@ async function rulesOf(contractId: string): Promise<NationalityRule[]> {
 }
 
 // ---------------------------------------------------------------- contracts
-contractRouter.post("/api/admin/hotels/:id/contracts", ...managers, h(async (req, res) => {
+contractRouter.post("/api/admin/hotels/:id/contracts", ...managers, requireDepartment("product-contracts", "hotel", "create"), h(async (req, res) => {
   const hotelId = uuidParam(req), b = req.body || {};
   if (typeof b.code !== "string" || !CODE_RE.test(b.code) || typeof b.name !== "string" || !b.name.trim() || b.name.length > 200
       || typeof b.currency !== "string" || !optDate(b.validFrom) || !optDate(b.validTo)
@@ -61,7 +62,7 @@ contractRouter.post("/api/admin/hotels/:id/contracts", ...managers, h(async (req
   res.status(201).json(await rowJson(pool, "hotel_contracts", id));
 }));
 
-contractRouter.get("/api/admin/hotels/:id/contracts", ...managers, h(async (req, res) => {
+contractRouter.get("/api/admin/hotels/:id/contracts", ...managers, requireDepartment("product-contracts", "hotel", "view"), h(async (req, res) => {
   const hotelId = uuidParam(req);
   await ownedHotel(pool, req, HOTEL_SQL, hotelId);
   const items = (await pool.query(
@@ -71,7 +72,7 @@ contractRouter.get("/api/admin/hotels/:id/contracts", ...managers, h(async (req,
   res.json({ items });
 }));
 
-contractRouter.get("/api/admin/contracts/:id", ...managers, h(async (req, res) => {
+contractRouter.get("/api/admin/contracts/:id", ...managers, requireDepartment("product-contracts", "hotel", "view"), h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, CONTRACT_SQL, id);
   const contract = (await pool.query("SELECT * FROM hotel_contracts WHERE id = $1", [id])).rows[0];
@@ -81,7 +82,7 @@ contractRouter.get("/api/admin/contracts/:id", ...managers, h(async (req, res) =
   res.json({ ...contract, ratePlans, nationalityRules: await rulesOf(id) });
 }));
 
-contractRouter.patch("/api/admin/contracts/:id", ...managers, h(async (req, res) => {
+contractRouter.patch("/api/admin/contracts/:id", ...managers, requireDepartment("product-contracts", "hotel", "edit"), h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   if ("currency" in b || "hotelId" in b || "code" in b) throw httpError(400, "IMMUTABLE_FIELD");
   if ((b.name !== undefined && (typeof b.name !== "string" || !b.name.trim())) || !optDate(b.validFrom) || !optDate(b.validTo)
@@ -106,7 +107,7 @@ contractRouter.patch("/api/admin/contracts/:id", ...managers, h(async (req, res)
 }));
 
 // Move a rate plan into this contract (same hotel and currency, enforced in the database as well).
-contractRouter.post("/api/admin/contracts/:id/rate-plans", ...managers, h(async (req, res) => {
+contractRouter.post("/api/admin/contracts/:id/rate-plans", ...managers, requireDepartment("product-contracts", "hotel", "create"), h(async (req, res) => {
   const id = uuidParam(req), ratePlanId = req.body?.ratePlanId;
   if (typeof ratePlanId !== "string" || !UUID_RE.test(ratePlanId)) throw httpError(400, "RATE_PLAN_REQUIRED");
   const owner = await ownedHotel(pool, req, CONTRACT_SQL, id);
@@ -133,7 +134,7 @@ contractRouter.post("/api/admin/contracts/:id/rate-plans", ...managers, h(async 
 }));
 
 // ---------------------------------------------------------------- nationality rules
-contractRouter.post("/api/admin/contracts/:id/nationality-rules", ...managers, h(async (req, res) => {
+contractRouter.post("/api/admin/contracts/:id/nationality-rules", ...managers, requireDepartment("product-contracts", "hotel", "create"), h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   const country = typeof b.countryCode === "string" ? b.countryCode.trim().toUpperCase() : undefined;
   if (!["include", "exclude"].includes(b.ruleType) || (country === undefined) === (b.marketGroupId === undefined)
@@ -154,7 +155,7 @@ contractRouter.post("/api/admin/contracts/:id/nationality-rules", ...managers, h
   res.status(201).json({ id: ruleId, contractId: id, ruleType: b.ruleType, countryCode: country ?? null, marketGroupId: b.marketGroupId ?? null });
 }));
 
-contractRouter.delete("/api/admin/nationality-rules/:id", ...managers, h(async (req, res) => {
+contractRouter.delete("/api/admin/nationality-rules/:id", ...managers, requireDepartment("product-contracts", "hotel", "edit"), h(async (req, res) => {
   const id = uuidParam(req);
   const owner = await ownedHotel(pool, req, RULE_SQL, id);
   await withTransaction(async client => {
@@ -166,7 +167,7 @@ contractRouter.delete("/api/admin/nationality-rules/:id", ...managers, h(async (
 }));
 
 // Exclusion-first preview for the admin UI: which nationalities may book this contract, and why.
-contractRouter.get("/api/admin/contracts/:id/eligibility", ...managers, h(async (req, res) => {
+contractRouter.get("/api/admin/contracts/:id/eligibility", ...managers, requireDepartment("product-contracts", "hotel", "view"), h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, CONTRACT_SQL, id);
   const list = String(req.query.nationalities ?? "").split(",").map(x => x.trim().toUpperCase()).filter(Boolean);
@@ -178,7 +179,7 @@ contractRouter.get("/api/admin/contracts/:id/eligibility", ...managers, h(async 
 const validCountries = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length > 0 && v.length <= 249 && v.every(c => typeof c === "string" && isCountryCode(c.trim().toUpperCase()));
 
-contractRouter.post("/api/admin/market-groups", ...platformWriters, h(async (req, res) => {
+contractRouter.post("/api/admin/market-groups", ...platformWriters, requireDepartment("product-contracts", "hotel", "create"), h(async (req, res) => {
   const b = req.body || {};
   if (typeof b.code !== "string" || !CODE_RE.test(b.code) || typeof b.name !== "string" || !b.name.trim() || !validCountries(b.countries))
     throw httpError(400, "INVALID_MARKET_GROUP");
@@ -191,7 +192,7 @@ contractRouter.post("/api/admin/market-groups", ...platformWriters, h(async (req
   res.status(201).json({ id, code: b.code, name: b.name.trim(), countries });
 }));
 
-contractRouter.put("/api/admin/market-groups/:id/countries", ...platformWriters, h(async (req, res) => {
+contractRouter.put("/api/admin/market-groups/:id/countries", ...platformWriters, requireDepartment("product-contracts", "hotel", "edit"), h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   if (!validCountries(b.countries)) throw httpError(400, "INVALID_MARKET_GROUP");
   const countries = [...new Set(b.countries.map((c: string) => c.trim().toUpperCase()))].sort() as string[];
@@ -205,7 +206,7 @@ contractRouter.put("/api/admin/market-groups/:id/countries", ...platformWriters,
   res.json({ id, countries });
 }));
 
-contractRouter.get("/api/admin/market-groups", ...managers, h(async (_req, res) => {
+contractRouter.get("/api/admin/market-groups", ...managers, requireDepartment("product-contracts", "hotel", "view"), h(async (_req, res) => {
   const items = (await pool.query(
     `SELECT g.id, g.code, g.name, coalesce(array_agg(m.country_code ORDER BY m.country_code) FILTER (WHERE m.country_code IS NOT NULL), '{}') AS countries
        FROM market_groups g LEFT JOIN market_group_members m ON m.group_id = g.id GROUP BY g.id ORDER BY g.code`)).rows;
@@ -213,7 +214,7 @@ contractRouter.get("/api/admin/market-groups", ...managers, h(async (_req, res) 
 }));
 
 // ---------------------------------------------------------------- currencies and exchange rates
-contractRouter.get("/api/admin/currencies", ...managers, h(async (_req, res) => {
+contractRouter.get("/api/admin/currencies", ...managers, requireDepartment("product-contracts", "hotel", "view"), h(async (_req, res) => {
   res.json({ items: (await pool.query("SELECT code, name, minor_units, active FROM currencies ORDER BY code")).rows });
 }));
 
@@ -231,7 +232,7 @@ contractRouter.patch("/api/admin/currencies/:code", authenticate, roles("system_
   res.json(row);
 }));
 
-contractRouter.get("/api/admin/fx-rates", ...managers, h(async (_req, res) => {
+contractRouter.get("/api/admin/fx-rates", ...managers, requireDepartment("product-contracts", "hotel", "view"), h(async (_req, res) => {
   const items = (await pool.query(
     `SELECT f.currency, f.eur_per_unit::text AS eur_per_unit, f.source, f.valid_at, f.history_id,
             round(extract(epoch FROM now() - f.valid_at) / 3600, 1)::float8 AS age_hours
@@ -241,7 +242,7 @@ contractRouter.get("/api/admin/fx-rates", ...managers, h(async (_req, res) => {
 
 /** Records rates from an approved source (manual entry for currencies the ECB does not publish). Each rate is
  *  "EUR per one unit". Existing bookings are unaffected: they reference the history row they were priced with. */
-contractRouter.post("/api/admin/fx-rates", ...platformWriters, h(async (req, res) => {
+contractRouter.post("/api/admin/fx-rates", ...platformWriters, requireDepartment("product-contracts", "hotel", "create"), h(async (req, res) => {
   const b = req.body || {};
   const validAt = b.validAt === undefined ? new Date() : new Date(b.validAt);
   if (typeof b.source !== "string" || !b.source.trim() || b.source.length > 100 || !Array.isArray(b.rates) || !b.rates.length

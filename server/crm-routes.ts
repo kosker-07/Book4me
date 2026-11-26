@@ -9,6 +9,7 @@ import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, ro
 import { h } from "./admin-routes";
 import { crmAllowed } from "./crm/pipeline";
 import { MAX_DAYS, MIN_DAYS, TRIGGERS, Trigger } from "./crm/reminders";
+import { requireDepartment } from "./operator-departments";
 
 export const crmRouter = Router();
 
@@ -29,7 +30,7 @@ const validDays = (v: unknown): v is number => Number.isInteger(v) && (v as numb
 const scopedRule = async (client: { query: (...a: any[]) => Promise<any> }, id: string, owner: string | null) =>
   (await client.query(`SELECT ${RULE_COLUMNS} FROM crm_reminder_rules WHERE id = $1 AND owner_agency_id IS NOT DISTINCT FROM $2`, [id, owner])).rows[0];
 
-crmRouter.get("/api/crm/reminder-rules", ...access, h(async (req, res) => {
+crmRouter.get("/api/crm/reminder-rules", ...access, requireDepartment("commercial", "commercial", "view"), h(async (req, res) => {
   await requireCrmModule(req);
   const owner = scopeOf(req.auth!);
   const rows = (await pool.query(
@@ -37,7 +38,7 @@ crmRouter.get("/api/crm/reminder-rules", ...access, h(async (req, res) => {
   res.json({ items: rows });
 }));
 
-crmRouter.post("/api/crm/reminder-rules", ...access, h(async (req, res) => {
+crmRouter.post("/api/crm/reminder-rules", ...access, requireDepartment("commercial", "commercial", "create"), h(async (req, res) => {
   await requireCrmModule(req);
   const body = req.body || {};
   if (!validTrigger(body.trigger) || !validDays(body.daysBefore)
@@ -60,7 +61,7 @@ crmRouter.post("/api/crm/reminder-rules", ...access, h(async (req, res) => {
   res.status(201).json(row);
 }));
 
-crmRouter.put("/api/crm/reminder-rules/:id", ...access, h(async (req, res) => {
+crmRouter.put("/api/crm/reminder-rules/:id", ...access, requireDepartment("commercial", "commercial", "edit"), h(async (req, res) => {
   await requireCrmModule(req);
   const id = uuidParam(req, "NOT_FOUND");
   const body = req.body || {};
@@ -90,7 +91,7 @@ crmRouter.put("/api/crm/reminder-rules/:id", ...access, h(async (req, res) => {
   res.json(updated);
 }));
 
-crmRouter.delete("/api/crm/reminder-rules/:id", ...access, h(async (req, res) => {
+crmRouter.delete("/api/crm/reminder-rules/:id", ...access, requireDepartment("commercial", "commercial", "edit"), h(async (req, res) => {
   await requireCrmModule(req);
   const id = uuidParam(req, "NOT_FOUND");
   const owner = scopeOf(req.auth!);

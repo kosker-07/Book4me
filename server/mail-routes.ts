@@ -7,6 +7,7 @@ import { decryptSecret, encryptSecret } from "./mail/crypto";
 import { verifySvix } from "./mail/svix";
 import { handleInbound } from "./mail/inbound";
 import { PLATFORM_DOMAIN } from "./mail/addresses";
+import { requireDepartment } from "./operator-departments";
 
 export const mailRouter = Router();
 const MAIL_ROLES = roles("system_admin", "back_office", "master_agency");
@@ -46,7 +47,7 @@ for (const [path, table, cols, order] of [
   ["/api/mail/outbox", "email_outbox", "id, kind, function_name, to_address, subject, status, attempts, last_error, created_at, sent_at", "created_at"],
   ["/api/mail/inbox", "email_inbox", "id, to_address, from_address, subject, function_name, status, body_status, received_at", "received_at"]
 ] as const) {
-  mailRouter.get(path, authenticate, MAIL_ROLES, h(async (req, res) => {
+  mailRouter.get(path, authenticate, MAIL_ROLES, requireDepartment("management", "management", "view"), h(async (req, res) => {
     const { where, params } = scope(req as AuthedRequest);
     const status = typeof req.query.status === "string" ? req.query.status : "";
     const extra = status ? ` AND status = $${params.length + 1}` : "";
@@ -55,7 +56,7 @@ for (const [path, table, cols, order] of [
   }));
 }
 
-mailRouter.get("/api/mail/inbox/:id", authenticate, MAIL_ROLES, h(async (req, res) => {
+mailRouter.get("/api/mail/inbox/:id", authenticate, MAIL_ROLES, requireDepartment("management", "management", "view"), h(async (req, res) => {
   const id = uuidParam(req);
   const { where, params } = scope(req as AuthedRequest);
   const row = (await pool.query(`SELECT id, to_address, from_address, subject, text_body, html, function_name, status, body_status, received_at FROM email_inbox WHERE id = $${params.length + 1} AND ${where}`, [...params, id])).rows[0];
@@ -64,7 +65,7 @@ mailRouter.get("/api/mail/inbox/:id", authenticate, MAIL_ROLES, h(async (req, re
 }));
 
 // Platform admin: delivery counters per DMC, never any content.
-mailRouter.get("/api/mail/counters", authenticate, roles("system_admin", "back_office"), h(async (_req, res) => {
+mailRouter.get("/api/mail/counters", authenticate, roles("system_admin", "back_office"), requireDepartment("management", "management", "view"), h(async (_req, res) => {
   const rows = (await pool.query(
     `SELECT a.id AS tenant_id, a.name, count(*) FILTER (WHERE o.status = 'sent')::int AS sent, count(*) FILTER (WHERE o.status = 'failed')::int AS failed
        FROM agencies a JOIN email_outbox o ON o.tenant_id = a.id WHERE a.type = 'master' GROUP BY a.id, a.name ORDER BY a.name`)).rows;
