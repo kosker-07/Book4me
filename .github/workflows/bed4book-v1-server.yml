@@ -220,8 +220,27 @@ jobs:
         run: |
           BASE="postgres://bed4book:bed4book@localhost:${PGPORT}"
           psql "$BASE/bed4book_test" -c "CREATE DATABASE bed4book_perf"
-          DATABASE_URL="$BASE/bed4book_perf" npm run db:migrate
-          DATABASE_URL="$BASE/bed4book_perf" npx tsx infra/scripts/perf-smoke.ts
+          export DATABASE_URL="$BASE/bed4book_perf"
+          npm run db:migrate
+          # CI-23 #1013: one perf measurement at a time, and only on an idle host.
+          # A loaded laptop is a runner problem (owner rule F7), never a p95 verdict.
+          flock -w 1200 /tmp/bed4book-perf.lock bash -euo pipefail -c '
+            deadline=$(( $(date +%s) + 900 ))
+            while true; do
+              load1=$(cut -d" " -f1 /proc/loadavg)
+              cpus=$(nproc)
+              echo "perf-host: 1-min load ${load1}, ${cpus} CPUs, $(date -u +%FT%TZ)"
+              if awk -v l="$load1" -v c="$cpus" "BEGIN { exit !(l < c) }"; then break; fi
+              if [ "$(date +%s)" -ge "$deadline" ]; then
+                echo "HOST BUSY: 1-min load average ${load1} >= nproc ${cpus} after 15 min; perf not measured" >&2
+                exit 1
+              fi
+              sleep 15
+            done
+            uptime
+            npx tsx infra/scripts/perf-smoke.ts
+            uptime
+          '
 
       - name: Host snapshot (end)  # CI-13 #598: read-only, never fails the job
         if: always()
