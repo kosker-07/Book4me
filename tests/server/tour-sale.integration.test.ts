@@ -327,6 +327,40 @@ test("S1-305d a 0-minor-unit currency charges the cancel fee from the minor amou
   "the response and the ledger agree in yen");
 });
 
+test("S1-305e a 3-minor-unit currency charges and posts the fee with three decimals (KWD)", async () => {
+  if (skip) return;
+  const w = await seed();
+  const d = day(2);
+  await tour(w.dmc, [d]);
+  const offer = (await search(w.t.sub, { date: d, adults: 2 })).body.results[0];
+  const booked = await book(w.t.sub, offer.quoteId);
+  await approve(w, booked.body.bookingId);
+  // KWD has 1,000 fils: 10.80 KWD is 10,800 minor units and its 50% fee is 5.400, never 540.
+  await pool.query("UPDATE bookings SET currency = 'KWD', total = 10.80 WHERE id = $1", [booked.body.bookingId]);
+  await pool.query("UPDATE tour_bookings SET currency = 'KWD', minor_units = 3 WHERE booking_id = $1", [booked.body.bookingId]);
+  const r = await request("POST", `/api/agency/tour-bookings/${booked.body.bookingId}/cancel`, w.t.sub);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.fee, "5.400", "50% of 10.800 KWD");
+  assert.equal(r.body.currency, "KWD");
+  const penalty = (await pool.query(
+    `SELECT e.book_owner_id, l.party_kind, l.party_agency_id, l.debit::text AS debit, l.credit::text AS credit
+       FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+      WHERE e.booking_id = $1 AND e.kind = 'booking_cancel_penalty' ORDER BY l.id`, [booked.body.bookingId])).rows;
+  assert.deepEqual(penalty, [
+    { book_owner_id: w.dmc, party_kind: "sub", party_agency_id: w.sub, debit: "5.400", credit: "0" },
+    { book_owner_id: w.dmc, party_kind: "dmc", party_agency_id: w.dmc, debit: "0", credit: "5.400" }],
+  "the response and the ledger agree in fils");
+});
+
+test("S1-305f the tour net is converted with the currency exponent, never a literal 100", async () => {
+  const { tourNetMinor } = await import("../../server/tour-sale");
+  const row = { adult_price: "45.00", infant_price: "5.00", child_bands: [{ minAge: 2, maxAge: 11, price: "20.00" }] };
+  assert.equal(tourNetMinor(row, 2, [8], 0, 2), 11000, "110.00 EUR is 11,000 cents");
+  assert.equal(tourNetMinor(row, 2, [8], 0, 0), 110, "110 yen is 110 minor units");
+  assert.equal(tourNetMinor(row, 2, [8], 0, 3), 110000, "110.000 KWD is 110,000 fils");
+  assert.equal(tourNetMinor(row, 2, [8], 1, 0), 115, "the infant adds 5 yen, not 500");
+});
+
 test("S1-303k a party outside the tour's min and max pax is neither offered nor booked", async () => {
   if (skip) return;
   const w = await seed();

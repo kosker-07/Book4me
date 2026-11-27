@@ -11,7 +11,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { creditExceeded } from "./credit";
 import { CURRENCIES } from "./reference";
 import { FxRate, loadFreshRates } from "./fx";
-import { formatMinor, priceMarketplaceChain } from "./pricing";
+import { formatMinor, parseMinor, priceMarketplaceChain } from "./pricing";
 import { TourQuoteFacts } from "./quotes";
 import { isDate, TourCancellationInput } from "./tours";
 
@@ -45,14 +45,14 @@ export function tourSealVisible(specialOffer: boolean, ownerAgencyId: string, bu
   return specialOffer === true && ownerAgencyId === buyerDmcId;
 }
 
-export function tourNetMinor(row: { adult_price: string; infant_price: string; child_bands: any }, adults: number, childAges: number[], infants: number): number {
-  let minor = Number(row.adult_price) * adults * 100;
+export function tourNetMinor(row: { adult_price: string; infant_price: string; child_bands: any }, adults: number, childAges: number[], infants: number, digits = 2): number {
+  let minor = parseMinor(row.adult_price, digits) * adults;
   for (const age of childAges) {
     const band = (Array.isArray(row.child_bands) ? row.child_bands : []).find((b: any) => age >= Number(b.minAge) && age <= Number(b.maxAge));
     if (!band) throw httpError(409, "CHILD_AGE_OUT_OF_RANGE", { age });
-    minor += Number(band.price) * 100;
+    minor += parseMinor(band.price, digits);
   }
-  if (infants) minor += Number(row.infant_price) * infants * 100;
+  if (infants) minor += parseMinor(row.infant_price, digits) * infants;
   return minor;
 }
 
@@ -145,7 +145,7 @@ export async function searchTours(db: Db, scope: TourScope, input: TourSearchInp
     if (!rate) continue; // no fresh FX row: the offer cannot be priced, so it is hidden, never guessed
     const minorUnits = CURRENCIES[currency]?.minorUnits ?? 2;
     if (minorUnits !== 2) continue; // tour prices are stored with two decimals; other scales are a product decision
-    const net = tourNetMinor(r, input.adults, input.childAges, input.infants);
+    const net = tourNetMinor(r, input.adults, input.childAges, input.infants, minorUnits);
     const chain = priceMarketplaceChain(net, String(r.margin_percent ?? 0), scope.markupPercent, 2);
     offers.push({
       tourId: String(r.tour_id), departureId: String(r.departure_id), date: String(r.date), name: String(r.name),
