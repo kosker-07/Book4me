@@ -131,6 +131,18 @@ test("S1-091c the Tour module gate still closes the voucher sale", { skip }, asy
   assert.equal(r.body.error, "TOUR_NOT_ENABLED");
 });
 
+test("S1-091c-b a role without the tour department permission is refused", { skip }, async () => {
+  await pool.query("DELETE FROM department_permissions WHERE role = 'master_agency' AND module = 'tour'");
+  try {
+    const r = await call("POST", `/api/tour-ops/departures/${w.dep}/vouchers`, w.t.dmc,
+      { voucherNo: "V-3002", amountMinor: 1000, currency: "EUR" });
+    assert.equal(r.status, 403, JSON.stringify(r.body));
+    assert.equal(r.body.error, "TOUR_NOT_ENABLED");
+  } finally {
+    await pool.query("INSERT INTO department_permissions(role,module) VALUES('master_agency','tour') ON CONFLICT DO NOTHING");
+  }
+});
+
 test("S1-091d guide cash is collected, handed over and the open balance follows", { skip }, async () => {
   const before = await ledgerCount(w.booking);
   const collect = await call("POST", `/api/tour-ops/departures/${w.dep}/guide-cash`, w.t.dmc,
