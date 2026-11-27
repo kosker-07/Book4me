@@ -1953,5 +1953,22 @@
     "  if (job.direction === \"departure\") return new Date(at - (minutes ?? 0) * 60_000).toISOString();"
    ]
   ]
+ },
+ {
+  "id": "M291",
+  "what": "Pasif transfer ürünü satışta kalır (S1-254)",
+  "expect": [
+   "S1-254t-b withdrawing a product empties the search and refuses an older quote, the existing booking stays"
+  ],
+  "tests": [
+   "tests/server/trf-publish-1.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/transfer-sale.ts",
+    "      WHERE c.owner_agency_id = $1 AND p.status = 'active'",
+    "      WHERE c.owner_agency_id = $1"
+   ]
+  ]
  }
 ]
