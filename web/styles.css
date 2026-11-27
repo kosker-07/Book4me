@@ -1452,15 +1452,19 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 @media(max-width:900px){.lf-panel{position:static;max-height:none}}
 
 /* UI-ATLAS-AUTO (#1127): ATLAS did feed, policy, emergency stop */
+:root{--red-pressed:#b40d18}
 .atl-state{margin:0 0 12px;padding:8px 12px;border-radius:8px;font-weight:700;border:1px solid var(--glass-edge,var(--line));background:var(--glass-fill,rgba(255,255,255,.06))}
-.atl-state[data-state=off]{border-color:#e30613}
+.atl-state[data-state=off]{border-color:var(--red)}
 .atl-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0 0 10px}.atl-bar>label{display:grid;gap:4px;min-width:180px}
 .atl-muted{opacity:.8}
 .atl-undo{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .atl-class,.atl-never{margin:0 0 14px;display:grid;gap:10px}.atl-class h3,.atl-never h3,.atl-stop h3{margin:0}.atl-class>.primary{justify-self:start}
 .atl-never ul{margin:0;padding-inline-start:20px}
-.atl-stop{margin:24px 0 0;border:2px solid #e30613;display:grid;gap:10px}
+.atl-stop{margin:24px 0 0;border:2px solid var(--red);display:grid;gap:10px}
 .atl-stop-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.atl-stop-actions button.danger{background:#b40d18;color:#fff;border:1px solid #b40d18;min-height:44px;padding:0 18px;font-weight:700}
+.atl-stop-actions button.danger{background:var(--red-pressed);color:#fff;border:1px solid var(--red-pressed);min-height:44px;padding:0 18px;font-weight:700}
 @media(max-width:600px){.atl-bar>label{min-width:0;flex:1 1 100%}}
 [data-testid=market-closed-note]{grid-column:1/-1;margin:0}
+.lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+.lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+.atlas-did-badge{position:absolute;inset-block-end:-4px;inset-inline-start:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--red-pressed);color:#fff;font-size:11px;font-weight:800;line-height:20px;text-align:center;border:2px solid #0b0d12}

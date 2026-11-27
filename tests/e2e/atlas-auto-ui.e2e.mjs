@@ -49,8 +49,9 @@ try {
   await context.addInitScript(() => { try { localStorage.setItem("bed4book.language", "en"); localStorage.setItem("b4b-lang", "en"); } catch {} });
   { const { page, calls, urls } = await open(context, "system_admin");
     await expect(page.getByTestId("atl-state")).toContainText("K1, K2"); // K3 has no row yet: off by default
+    await expect(page.getByTestId("atlas-did-badge")).toHaveText("1"); // the ATLAS icon shows how many automatic actions can still be undone (state=available)
     await page.getByRole("tab", { name: "ATLAS did" }).click();
-    await expect(page.getByTestId("atl-row")).toHaveCount(3); await expect(page.getByTestId("atl-feed")).toContainText("Can be undone"); await expect(page.getByTestId("atl-feed")).toContainText("DEPENDENT_BOOKINGS");
+    await expect(page.getByTestId("atl-row")).toHaveCount(3); await expect(page.getByTestId("atl-feed")).toContainText("Can be undone"); await expect(page.getByTestId("atl-feed")).toContainText("bookings depend on it"); /* CHANGED on purpose (#1127 review): the refusal code is readable text, never the raw code */ await expect(page.getByTestId("atl-feed")).not.toContainText("DEPENDENT_BOOKINGS"); await expect(page.getByTestId("atl-feed")).toContainText("Closed a stop-sale"); await expect(page.getByTestId("atl-feed")).not.toContainText("setStopSale"); await expect(page.getByTestId("atl-feed")).not.toContainText("1970");
     await expect(page.locator("body")).toContainText("not in the API yet"); // before -> after and why stay muted
     await expect(page.getByTestId("atl-undo")).toHaveCount(1); // only the available one
     // undo: confirm first; a refused undo shows the dependent bookings
@@ -61,7 +62,7 @@ try {
     await page.getByTestId("atl-feed-state").selectOption("refused"); await expect(page.getByTestId("atl-row")).toHaveCount(1); expect(urls.some((x) => x.includes("/api/ai/atlas/undo?state=refused"))).toBe(true);
     // download of the feed (S1-115)
     await page.getByTestId("atl-feed-state").selectOption(""); const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("atl-download").click()]);
-    const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n").length).toBe(4); expect(text).toContain("setAllotment");
+    const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n").length).toBe(4); expect(text).toContain("Changed an allotment"); /* CHANGED on purpose (#1127 review): the label, not the code */
     // policy
     await page.getByRole("tab", { name: "ATLAS policy" }).click();
     await expect(page.getByTestId("atl-never")).toContainText("Credit"); await expect(page.getByTestId("atl-never").locator("input")).toHaveCount(0); // money, credit, finance: not switchable
@@ -79,7 +80,7 @@ try {
   { const { page } = await open(context, "system_admin", { connected: false }); await expect(page.getByTestId("atl-state")).toContainText("Not connected yet"); await page.getByRole("tab", { name: "ATLAS did" }).click(); await expect(page.getByTestId("atl-muted")).toContainText("Not connected yet"); await page.close(); }
   { // back office: reads the feed, cannot undo, has no policy or stop
     const { page } = await open(context, "back_office"); await page.getByRole("tab", { name: "ATLAS did" }).click(); await expect(page.getByTestId("atl-row")).toHaveCount(3); await expect(page.getByTestId("atl-undo")).toHaveCount(0);
-    await expect(page.getByRole("tab", { name: "ATLAS policy" })).toHaveCount(0); await expect(page.getByTestId("atl-state")).toHaveCount(0); await page.close(); }
+    await expect(page.getByRole("tab", { name: "ATLAS policy" })).toHaveCount(0); await expect(page.getByTestId("atl-state")).toBeVisible(); /* CHANGED on purpose (#1127 review): back office reads the state line too */ await page.close(); }
   { // a DMC sees none of it
     const { page } = await open(context, "master_agency"); await page.locator("#view").waitFor(); await page.waitForTimeout(600); await expect(page.getByRole("tab", { name: "ATLAS did" })).toHaveCount(0); await expect(page.getByTestId("atl-state")).toHaveCount(0); await page.close(); }
   await context.close();
