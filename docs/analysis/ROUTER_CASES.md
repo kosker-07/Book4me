@@ -17,9 +17,9 @@ exists at this head; **untested** = code path exists but no test in this PR cove
 | Closed paid-provider set (`anthropic`, `deepseek`) and guard | `server/ai/router.ts:11-12` |
 | Catalogue table, CHECK on the id, no key column | `server/migrations/169_ai_providers.sql:3-12`, seed `:15-17` |
 | Route record on the run (`provider`, `attempts`) | `169_ai_providers.sql:20-21`, write `router.ts:232-235` |
-| Cheap-to-expensive walk with abort, timeout, quality gate | `router.ts:119-166` |
-| Eligibility filter (enabled, paid, `[startTier, maxTier]`) | `router.ts:93-100` |
-| Tier helpers (`tierForModel`, `highestTier`) | `router.ts:180-191` |
+| Cheap-to-expensive walk with abort, timeout, quality gate | `router.ts:119-161` |
+| Eligibility filter (enabled, paid, `[startTier, maxTier]`) | `router.ts:93-99` |
+| Tier helpers (`tierForModel`, `highestTier`) | `router.ts:180-192` |
 | Operator get/put provider list, no key field | `center-routes.ts:243-256` |
 | Routed client for every agent entry point | `router.ts:260-287`, `:289-323` |
 | Per-call price by the provider that answered | `model.ts` `ModelReply.provider`, `store.ts` `addUsage(..., provider)` |
@@ -28,7 +28,7 @@ exists at this head; **untested** = code path exists but no test in this PR cove
 
 | ID | Case | Input / trigger | Expected (spec) | Observed at `84e6d0a1` | Verdict | Test |
 | --- | --- | --- | --- | --- | --- | --- |
-| RC01 | Cheapest first | both providers enabled, both healthy | AC01 line 77: cost order, single router | `eligibleProviders` sorts by `cost_rank`, then `sort_order`, then id (`router.ts:93-100`); the cheap one wins | PASS | S2-A4-AC01 (`ai-router.integration.test.ts:72`) |
+| RC01 | Cheapest first | both providers enabled, both healthy | AC01 line 77: cost order, single router | `eligibleProviders` sorts by `cost_rank`, then `sort_order`, then id (`router.ts:93-99`); the cheap one wins | PASS | S2-A4-AC01 (`ai-router.integration.test.ts:72`) |
 | RC02 | Disabled cheapest provider | `deepseek` disabled | AC01: only enabled providers | disabled row filtered out, `anthropic` answers | PASS | AC01 second block (`:84-90`) |
 | RC03 | Provider down (error) | cheap provider throws `AI_PROVIDER_500` | AC02 line 78: escalate on error | next eligible provider answers, attempt 1 `ok:false` with the error | PASS | AC02 (`:101`) |
 | RC04 | Provider timeout | cheap provider never answers, `timeoutMs: 25` | AC02: escalate on timeout | abort fires, attempt error `AI_TIMEOUT`, next provider answers | PASS | AC02 (`:114-123`), AC02c (`:164`) |
