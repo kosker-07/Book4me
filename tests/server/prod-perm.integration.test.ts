@@ -53,6 +53,13 @@ const movePlan = (id: string, ratePlanId: string, token: string) =>
     paymentTerms: { dueDaysBeforeCheckIn: 7 },
   });
 const imports = (token: string) => api("GET", "/api/contracts/imports", token);
+const hotelsList = (token: string) => api("GET", "/api/admin/hotels", token);
+const hotelRead = (id: string, token: string) => api("GET", `/api/admin/hotels/${id}`, token);
+const offersList = (hotelId: string, token: string) => api("GET", `/api/admin/hotels/${hotelId}/special-offers`, token);
+const calendar = (ratePlanId: string, token: string) => api("GET", `/api/admin/rate-plans/${ratePlanId}/calendar`, token);
+const contractsList = (hotelId: string, token: string) => api("GET", `/api/admin/hotels/${hotelId}/contracts`, token);
+const contractRead = (id: string, token: string) => api("GET", `/api/admin/contracts/${id}`, token);
+const eligibility = (id: string, token: string) => api("GET", `/api/admin/contracts/${id}/eligibility?nationalities=DE`, token);
 
 before(async () => {
   if (skip) return;
@@ -177,3 +184,59 @@ test("S1-344a flag on cannot touch BED4BOOK-owned hotel", { skip }, async () => 
   assert.equal(await count("SELECT count(*) AS n FROM hotel_stop_sales WHERE hotel_id = $1", [hPlatform]), 0);
   assert.equal(await count("SELECT count(*) AS n FROM hotel_contracts WHERE hotel_id = $1", [hPlatform]), platformBefore);
 });
+
+// ---------------------------------------------------------------- S1-347e
+test("S1-347e flag on: sub-agency reads what it loaded on the parent DMC", { skip }, async () => {
+  const loaded = await hotel("Loaded For Read", tokenSubOn);
+  assert.equal(loaded.status, 201, JSON.stringify(loaded.body));
+
+  const list = await hotelsList(tokenSubOn);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  assert.deepEqual(list.body.items.map((row: any) => row.id).sort(), [h1, loaded.body.id].sort(),
+    "the list is the parent DMC's scope only");
+
+  assert.equal((await hotelRead(h1, tokenSubOn)).status, 200, "parent DMC hotel detail");
+  assert.equal((await hotelRead(loaded.body.id, tokenSubOn)).status, 200, "the hotel the sub-agency loaded");
+  assert.equal((await offersList(h1, tokenSubOn)).status, 200);
+  assert.equal((await calendar(plan1, tokenSubOn)).status, 200);
+  assert.equal((await contractsList(h1, tokenSubOn)).status, 200);
+  assert.equal((await contractRead(contract1, tokenSubOn)).status, 200);
+  assert.equal((await eligibility(contract1, tokenSubOn)).status, 200);
+});
+
+// ---------------------------------------------------------------- S1-347f
+test("S1-347f flag off still answers 403 on every product read", { skip }, async () => {
+  assert.equal((await hotelsList(tokenSubOff)).status, 403);
+  assert.equal((await hotelRead(h1, tokenSubOff)).status, 403);
+  assert.equal((await offersList(h1, tokenSubOff)).status, 403);
+  assert.equal((await calendar(plan1, tokenSubOff)).status, 403);
+  assert.equal((await contractsList(h1, tokenSubOff)).status, 403);
+  assert.equal((await contractRead(contract1, tokenSubOff)).status, 403);
+  assert.equal((await eligibility(contract1, tokenSubOff)).status, 403);
+});
+
+// ---------------------------------------------------------------- S1-347g
+test("S1-347g flag on: foreign and BED4BOOK-owned records answer 404 on read", { skip }, async () => {
+  const foreignContract = randomUUID(), platformContract = randomUUID();
+  const plan2 = randomUUID(), planPlatform = randomUUID();
+  const room2 = randomUUID(), roomPlatform = randomUUID();
+  await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES($1,$2,'Standard',2,0),($3,$4,'Standard',2,0)",
+    [room2, h2, roomPlatform, hPlatform]);
+  await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency) VALUES($1,$2,'BB','EUR'),($3,$4,'BB','EUR')",
+    [plan2, room2, planPlatform, roomPlatform]);
+  await pool.query("INSERT INTO hotel_contracts(id,hotel_id,code,name,currency) VALUES($1,$2,'C2','Foreign Contract','EUR'),($3,$4,'C3','Platform Contract','EUR')",
+    [foreignContract, h2, platformContract, hPlatform]);
+
+  assert.equal((await hotelRead(h2, tokenSubOn)).status, 404);
+  assert.equal((await hotelRead(hPlatform, tokenSubOn)).status, 404);
+  assert.equal((await offersList(h2, tokenSubOn)).status, 404);
+  assert.equal((await offersList(hPlatform, tokenSubOn)).status, 404);
+  assert.equal((await calendar(plan2, tokenSubOn)).status, 404);
+  assert.equal((await calendar(planPlatform, tokenSubOn)).status, 404);
+  assert.equal((await contractsList(h2, tokenSubOn)).status, 404);
+  assert.equal((await contractsList(hPlatform, tokenSubOn)).status, 404);
+  assert.equal((await contractRead(foreignContract, tokenSubOn)).status, 404);
+  assert.equal((await contractRead(platformContract, tokenSubOn)).status, 404);
+  assert.equal((await eligibility(foreignContract, tokenSubOn)).status, 404);
+});
+

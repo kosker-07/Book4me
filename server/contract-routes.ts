@@ -13,7 +13,7 @@ import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, authenticate, httpError, roles, uuidParam } from "./http";
-import { h, HOTEL_SQL, managers, ownedHotel, productWriters, RATE_PLAN_SQL, rowJson } from "./admin-routes";
+import { h, HOTEL_SQL, managers, ownedHotel, productReaders, productWriters, RATE_PLAN_SQL, rowJson } from "./admin-routes";
 import { isCalendarDate, UUID_RE, validateRatePlanTerms } from "./validation";
 import { isCountryCode } from "./reference";
 import { evaluateContract, NationalityRule } from "./eligibility";
@@ -62,7 +62,7 @@ contractRouter.post("/api/admin/hotels/:id/contracts", ...productWriters, h(asyn
   res.status(201).json(await rowJson(pool, "hotel_contracts", id));
 }));
 
-contractRouter.get("/api/admin/hotels/:id/contracts", ...managers, h(async (req, res) => {
+contractRouter.get("/api/admin/hotels/:id/contracts", ...productReaders, h(async (req, res) => {
   const hotelId = uuidParam(req);
   await ownedHotel(pool, req, HOTEL_SQL, hotelId);
   const items = (await pool.query(
@@ -72,7 +72,7 @@ contractRouter.get("/api/admin/hotels/:id/contracts", ...managers, h(async (req,
   res.json({ items });
 }));
 
-contractRouter.get("/api/admin/contracts/:id", ...managers, h(async (req, res) => {
+contractRouter.get("/api/admin/contracts/:id", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, CONTRACT_SQL, id);
   const contract = (await pool.query("SELECT * FROM hotel_contracts WHERE id = $1", [id])).rows[0];
@@ -167,7 +167,7 @@ contractRouter.delete("/api/admin/nationality-rules/:id", ...productWriters, h(a
 }));
 
 // Exclusion-first preview for the admin UI: which nationalities may book this contract, and why.
-contractRouter.get("/api/admin/contracts/:id/eligibility", ...managers, h(async (req, res) => {
+contractRouter.get("/api/admin/contracts/:id/eligibility", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, CONTRACT_SQL, id);
   const list = String(req.query.nationalities ?? "").split(",").map(x => x.trim().toUpperCase()).filter(Boolean);
