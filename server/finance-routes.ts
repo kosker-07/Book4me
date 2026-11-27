@@ -99,8 +99,8 @@ financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
   // so a filtered balance is the sum of exactly the filtered lines.
   const scope = `e.book_owner_id IS NOT DISTINCT FROM $1 AND ($2::uuid IS NULL OR l.party_agency_id = $2)
         AND ($3::date IS NULL OR e.posted_at >= $3::date) AND ($4::date IS NULL OR e.posted_at < $4::date + 1)
-        AND ($5::text IS NULL OR e.kind = $5) AND ($6::text IS NULL OR e.currency = $6)`;
-  const params = [s.book, s.onlyParty, d.from, d.to, f.kind, f.currency];
+        AND ($5::text IS NULL OR e.currency = $5) AND ($6::text IS NULL OR e.kind = $6)`;
+  const params = [s.book, s.onlyParty, d.from, d.to, f.currency, f.kind];
   const rows = (await pool.query(
     `SELECT l.party_kind, l.party_agency_id, ${PARTY} AS party_name, e.currency,
             round(sum(l.debit), cur.minor_units)::text AS debit, round(sum(l.credit), cur.minor_units)::text AS credit,
