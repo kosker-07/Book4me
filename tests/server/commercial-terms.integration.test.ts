@@ -41,6 +41,10 @@ beforeEach(async () => {
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers,
     market_groups, fx_rate_history, proforma_counters CASCADE`);
+  // S1.26: TRUNCATE removed the BED4BOOK owner record migration 153 seeds; restore it.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
   await pool.query(`INSERT INTO platform_settings(id,legal_name,address,tax_office,tax_number)
     VALUES (1,'BED4BOOK Turizm A.Ş.','Antalya, TR','Antalya Kurumlar','1234567890')
     ON CONFLICT (id) DO UPDATE SET legal_name=EXCLUDED.legal_name,address=EXCLUDED.address,
@@ -87,7 +91,8 @@ async function seed(): Promise<World> {
     w.t[key] = issueSession({ sub: userId, role, agencyId, ver: 0 }, process.env.SESSION_SECRET!);
   }
   for (const k of ["a", "b"] as const) {
-    const sub = await request("POST", "/api/admin/agencies", w.t.admin, { name: `Commercial Sub ${k.toUpperCase()}`, type: "sub", parentAgencyId: w.dmc[k] });
+    // S1-257: the DMC opens its own buyer; the operator cannot parent a sub-agency under a DMC.
+    const sub = await request("POST", "/api/admin/agencies", w.t[k === "a" ? "masterA" : "masterB"], { name: `Commercial Sub ${k.toUpperCase()}`, type: "sub" });
     assert.equal(sub.status, 201, JSON.stringify(sub.body));
     w.sub[k] = sub.body.id;
     const room = id();
