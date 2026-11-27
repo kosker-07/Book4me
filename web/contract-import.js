@@ -78,8 +78,8 @@ function showPreview(ctx,root,data){
   const terms=termsForm();
   const save=btn('Onayla ve kaydet',async()=>{const hotels=checks.filter(c=>c.checked).map(c=>Number(c.dataset.index));if(!hotels.length)return message('En az bir otel seçin.');
     save.disabled=true;try{const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels}});
-      root.replaceChildren(card('Kaydedildi',done(r)));message('')}catch(e){say(ctx,e)}finally{save.disabled=false}},true,'import-confirm');
-  root.append(card('Önizleme · '+data.hotels.length+' otel',(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped);return d})()),
+      root.replaceChildren(card(t('ci.saved'),done(r)));message('')}catch(e){say(ctx,e)}finally{save.disabled=false}},true,'import-confirm');
+  root.append(card(t('ci.preview')+' · '+t('ci.hotelsN').replace('{n}',data.hotels.length),(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped);return d})()),
     card('İptal ve ödeme koşulları (zorunlu, tüm fiyat planlarına uygulanır)',(()=>{const d=node('div');d.append(terms.box,save);return d})()));
 }
 
@@ -95,18 +95,18 @@ async function history(ctx){
   const {view,card,api}=ctx;
   let items=[];try{items=(await api('/api/contracts/imports')).items||[]}catch{return}
   if(!items.length)return;
-  const tbl=node('table',undefined,'list');tbl.dataset.testid='import-history';const head=node('tr');for(const x of['Dosya',t("l10n.status"),t("l10n.date"),'Sonuç'])head.append(node('th',x));
+  const tbl=node('table',undefined,'list');tbl.dataset.testid='import-history';const head=node('tr');for(const x of[t('ci.file'),t("l10n.status"),t("l10n.date"),t('ci.result')])head.append(node('th',x));
   const hotelsOf=i=>(i.result?.hotels??[]).map(h=>h.name??h.hotel_name??'').join(' ');
   const draw=rows=>{tbl.replaceChildren(head);
     for(const i of rows.slice(0,20)){const tr=node('tr');tr.dataset.testid='import-row';const name=i.file_name;
-      tr.append(node('td',name||'—'),node('td',i.status==='confirmed'?'Kaydedildi':'Önizleme'),node('td',dateTR(String(i.created_at))),node('td',i.result?i.result.hotels.length+' otel':'—'));tbl.append(tr)}};
+      tr.append(node('td',name||'—'),node('td',i.status==='confirmed'?t('ci.saved'):t('ci.preview')),node('td',dateTR(String(i.created_at))),node('td',i.result?t('ci.hotelsN').replace('{n}',i.result.hotels.length):'—'));tbl.append(tr)}};
   // #1207 part E: shared filter panel (hotel, period, status). Exception count is not on the list rows: marked "server filter missing".
   const panel=listFilter({id:'imp',userId:ctx.session?.user?.id??'me',
     dateTypes:[{key:'created_at',label:t('l10n.date')}],
-    fields:[{key:'status',label:t('l10n.status'),type:'select',options:[['confirmed','Kaydedildi'],['preview','Önizleme']],match:(i,v)=>(i.status==='confirmed')===(v==='confirmed')},
-      {key:'hotel',label:t('lf.hotel'),type:'text',get:hotelsOf},{key:'exceptions',label:t('lf.exceptions'),type:'text',serverMissing:true}],
+    fields:[{key:'status',label:t('l10n.status'),type:'select',options:[['confirmed',t('ci.saved')],['preview',t('ci.preview')]],match:(i,v)=>(i.status==='confirmed')===(v==='confirmed')},
+      {key:'hotel',label:t('lf.hotel'),type:'text',get:hotelsOf},{key:'exceptions',label:t('lf.exceptions'),type:'text',serverMissing:'#1286'}],
     search:i=>`${i.file_name??''} ${hotelsOf(i)}`,
-    csv:{name:'contract-imports.csv',columns:[{key:'file_name',label:'Dosya'},{label:t('l10n.status'),get:i=>i.status==='confirmed'?'Kaydedildi':'Önizleme'},{label:t('l10n.date'),get:i=>String(i.created_at??'').slice(0,10)},{label:'Sonuç',get:i=>i.result?i.result.hotels.length+' otel':''}]},
+    csv:{name:'contract-imports.csv',columns:[{key:'file_name',label:t('ci.file')},{label:t('l10n.status'),get:i=>i.status==='confirmed'?t('ci.saved'):t('ci.preview')},{label:t('l10n.date'),get:i=>String(i.created_at??'').slice(0,10)},{label:t('ci.result'),get:i=>i.result?t('ci.hotelsN').replace('{n}',i.result.hotels.length):''}]},
     onChange:()=>draw(panel.apply(items))});
   draw(panel.apply(items));
   const w=node('div',undefined,'scroll');w.append(tbl);const lay=node('div',undefined,'lf-layout');lay.append(panel.el,w);view().append(card('Son yüklemeler',lay));

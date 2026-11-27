@@ -35,7 +35,7 @@ try {
     await page.getByTestId("lf-f-location").fill("antalya"); await expect(rows).toHaveCount(2);
     await page.getByTestId("lf-f-status").selectOption("active"); await expect(rows).toHaveCount(1); await expect(page.getByTestId("hotel-row-h1")).toBeVisible();
     await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-f-owner").fill("demo"); await expect(rows).toHaveCount(2);
-    for (const k of ["stars", "sale_target", "contract_valid", "stop_sale"]) { await expect(page.getByTestId("lf-missing-" + k)).toBeVisible(); await expect(page.getByTestId("lf-f-" + k)).toBeDisabled(); }
+    for (const k of ["owner_type", "stars", "sale_target", "contract_valid", "stop_sale"]) { await expect(page.getByTestId("lf-missing-" + k)).toContainText("#1286"); await expect(page.getByTestId("lf-missing-" + k)).toBeVisible(); await expect(page.getByTestId("lf-f-" + k)).toBeDisabled(); }
     await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-q").fill("bodrum");
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
     const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n").length).toBe(2); expect(text).toContain("Bodrum Bay"); expect(text).not.toContain("Rixos");

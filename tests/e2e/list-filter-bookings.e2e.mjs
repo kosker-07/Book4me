@@ -42,7 +42,7 @@ try {
     await page.getByTestId("lf-datetype").selectOption("created_at"); await expect(rows).toHaveCount(0);
     await page.getByTestId("lf-clear").click();
     // fields the rows do not carry are shown but marked, and never filter
-    for (const k of ["region", "supplier", "payment"]) { await expect(page.getByTestId("lf-missing-" + k)).toBeVisible(); await expect(page.getByTestId("lf-f-" + k)).toBeDisabled(); }
+    for (const k of ["region", "supplier", "payment"]) { await expect(page.getByTestId("lf-missing-" + k)).toContainText("#1286"); await expect(page.getByTestId("lf-missing-" + k)).toBeVisible(); await expect(page.getByTestId("lf-f-" + k)).toBeDisabled(); }
     expect(page.url()).not.toContain("bk.q");
     await page.waitForLoadState("networkidle"); await page.getByTestId("lf-q").fill("BK-3"); await expect.poll(() => page.url()).toContain("bk.q=BK-3");
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);

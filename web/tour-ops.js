@@ -11,6 +11,7 @@
 // Resources are the transfer store's (a guide is a greeter row with languages + licence): GET|POST /api/transfer-ops/{crew,vehicles}.
 // No endpoint, so kept muted and said so: open / close a departure, below-minimum cancel / merge.
 import { t } from "./i18n.js";
+import { boardTools } from "./list-filter.js";
 
 const make = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = String(text); if (cls) n.className = cls; return n; };
 const tid = (n, id) => { n.dataset.testid = id; return n; };
@@ -58,7 +59,14 @@ export async function tourOps({ view, api, message, download, session }) {
     const picker = await ownerPicker();
     bar.append(...(picker ? [picker] : []), field(t("tops.date"), date), field(t("tops.region"), region), field(t("tro.language"), language), field(t("tops.statusLabel"), status), field(t("tops.unassigned"), unassigned), go);
     const out = tid(make("div"), "tro-board");
-    root.append(bar, make("p", t("tro.mutedParts"), "crm-note tro-muted-note"), out);
+    // #1207 E (lead's answer (a)): the board keeps its own server-side bar; saved filters, clear-all and Download of the shown rows are added
+    let shownRows = [];
+    const barValues = () => ({ date: date.value, region: region.value, language: language.value, status: status.value, unassigned: unassigned.checked });
+    const setBar = (v) => { date.value = v.date ?? today(); region.value = v.region ?? ""; language.value = v.language ?? ""; status.value = v.status ?? ""; unassigned.checked = !!v.unassigned; load(); };
+    const tools = boardTools({ id: "tour-board", userId: session?.user?.id ?? "me", read: barValues, apply: setBar, reset: () => setBar({}), rows: () => shownRows,
+      csv: { name: "tour-board.csv", columns: [{ label: t("tops.date"), get: (d) => d.departDate }, { label: t("tro.col.start"), get: (d) => d.startTime ?? "" }, { label: t("tro.col.tour"), get: (d) => d.tourName }, { label: t("tops.region"), get: (d) => d.region },
+        { label: t("tro.pax"), get: (d) => `${d.pax ?? 0}/${d.capacity ?? 0}` }, { label: t("tops.statusLabel"), get: (d) => tr("tro.status.", d.status) }, { label: t("tro.guide"), get: (d) => d.guide?.name ?? "" }, { label: t("tops.driver"), get: (d) => d.driver?.name ?? "" }, { label: t("tops.vehicle"), get: (d) => d.vehicle?.plate ?? "" }, { label: t("tops.supplier"), get: (d) => d.supplier?.name ?? "" }] } });
+    root.append(bar, tools, make("p", t("tro.mutedParts"), "crm-note tro-muted-note"), out);
     async function load() {
       if (operator && !owner) { out.replaceChildren(tid(make("p", t("tro.pickDmcFirst"), "crm-note"), "tro-pick-first")); return; }
       const params = { date: date.value }; if (region.value.trim()) params.region = region.value.trim(); if (language.value.trim()) params.language = language.value.trim(); if (status.value) params.status = status.value; if (unassigned.checked) params.unassigned = "true";
@@ -67,6 +75,7 @@ export async function tourOps({ view, api, message, download, session }) {
       await loadResources();
       out.replaceChildren();
       const items = data.items ?? [];
+      shownRows = items;
       const head = tid(make("p", t("tro.count").replace("{n}", items.length).replace("{date}", data.date ?? date.value), "tro-count"), "tro-count"); out.append(head);
       if (!items.length) { out.append(make("p", t("tro.none"), "crm-note")); return; }
       const cols = make("div", undefined, "tro-cols"); for (const d of items) cols.append(card(d)); out.append(cols);

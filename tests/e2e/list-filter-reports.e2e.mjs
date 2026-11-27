@@ -31,10 +31,12 @@ try {
       return J({ items: [] }); });
     await page.goto(origin + "/?page=reports");
     const rows = page.getByTestId("report-table").locator("tr"); await expect(rows).toHaveCount(3); await expect(page.getByTestId("lf-count")).toContainText("2 of 2");
-    await page.getByTestId("lf-f-currency").fill("usd"); await expect(rows).toHaveCount(2); await expect(page.getByTestId("lf-count")).toContainText("1 of 2");
+    await expect(page.getByTestId("report-totals-note")).toHaveCount(0); // no filter active: the cards are the table's own totals
+    await page.getByTestId("lf-f-currency").fill("usd"); await expect(rows).toHaveCount(2);
+    await expect(page.getByTestId("report-totals-note")).toContainText("all rows"); // filtered: the cards still show the server totals for ALL rows, and say so await expect(page.getByTestId("lf-count")).toContainText("1 of 2");
     await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-f-party").fill("agency a"); await expect(rows).toHaveCount(2);
     expect(queries.length).toBe(1); // the panel refines the returned rows; it does not re-query the server
-    for (const k of ["region", "product_type"]) { await expect(page.getByTestId("lf-missing-" + k)).toBeVisible(); await expect(page.getByTestId("lf-f-" + k)).toBeDisabled(); }
+    for (const k of ["region", "product_type"]) { await expect(page.getByTestId("lf-missing-" + k)).toContainText("#1287"); await expect(page.getByTestId("lf-missing-" + k)).toBeVisible(); await expect(page.getByTestId("lf-f-" + k)).toBeDisabled(); }
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
     const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n").length).toBe(2); expect(text).toContain("R-1"); expect(text).not.toContain("R-2");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "reports " + width).toBe(true); await ctx.close();

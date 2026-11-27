@@ -59,6 +59,12 @@ try {
     expect(urls.some((x) => x.includes("ownerAgencyId"))).toBe(false); // a DMC never names an owner
     // filters go to the server
     await page.getByTestId("tro-status-filter").selectOption("guide_assigned"); await page.getByRole("button", { name: "Refresh" }).click(); await expect(deps).toHaveCount(1); await page.getByTestId("tro-status-filter").selectOption(""); await page.getByTestId("tro-unassigned").check(); await page.getByRole("button", { name: "Refresh" }).click(); await expect(deps).toHaveCount(1); await page.getByTestId("tro-unassigned").uncheck(); await page.getByRole("button", { name: "Refresh" }).click(); await expect(deps).toHaveCount(2);
+    // #1207 E (lead's answer (a)): the board's own bar stays; saved filters, clear-all and Download of the rows shown are added
+    await page.getByTestId("tro-status-filter").selectOption("guide_assigned"); await page.getByRole("button", { name: "Refresh" }).click(); await expect(page.getByTestId("tro-dep")).toHaveCount(1);
+    await page.getByTestId("bt-name").fill("Guided only"); await page.getByTestId("bt-save").click(); await expect(page.getByTestId("bt-saved-item")).toHaveCount(1);
+    const [dlb] = await Promise.all([page.waitForEvent("download"), page.getByTestId("bt-download").click()]); const textb = (await (await import("node:fs/promises")).readFile(await dlb.path(), "utf8")).replace("\ufeff", ""); expect(textb.split("\r\n").length).toBe(2); expect(textb).toContain("Boat trip"); expect(textb).not.toContain("Pamukkale");
+    await page.getByTestId("bt-clear").click(); await expect(page.getByTestId("tro-status-filter")).toHaveValue(""); await expect(page.getByTestId("tro-dep")).toHaveCount(2); await page.getByTestId("bt-saved-use").click(); await expect(page.getByTestId("tro-status-filter")).toHaveValue("guide_assigned"); await expect(page.getByTestId("tro-dep")).toHaveCount(1);
+    await page.getByTestId("bt-clear").click(); await expect(page.getByTestId("tro-dep")).toHaveCount(2);
     // assignment: guide, vehicle, supplier; an overlap warns; the body is the contract shape
     const first = deps.first(); await first.getByTestId("tro-guide").selectOption(G1); await first.getByTestId("tro-vehicle").selectOption(V2); await first.getByTestId("tro-supplier").fill("Acme Tours"); await first.getByTestId("tro-supplier-contact").fill("ops@acme.test");
     await first.getByRole("button", { name: "Assign" }).click(); await expect(page.getByTestId("tro-dep").first().getByTestId("tro-assigned")).toContainText("Ayse Guide");

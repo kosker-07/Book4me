@@ -34,7 +34,7 @@ try {
     await page.getByTestId("lf-f-status").selectOption("confirmed"); await expect(rows).toHaveCount(2);
     await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-f-hotel").fill("calista"); await expect(rows).toHaveCount(1);
     await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-from").fill("2026-11-15"); await page.getByTestId("lf-to").fill("2026-11-30"); await expect(rows).toHaveCount(2);
-    await expect(page.getByTestId("lf-missing-exceptions")).toBeVisible(); await expect(page.getByTestId("lf-f-exceptions")).toBeDisabled();
+    await expect(page.getByTestId("lf-missing-exceptions")).toContainText("#1286"); await expect(page.getByTestId("lf-missing-exceptions")).toBeVisible(); await expect(page.getByTestId("import-history")).not.toContainText(/Kaydedildi|Önizleme/); // no hard-coded Turkish in an English page await expect(page.getByTestId("lf-f-exceptions")).toBeDisabled();
     await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-q").fill("bodrum");
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
     const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n").length).toBe(2); expect(text).toContain("bodrum.xlsx"); expect(text).not.toContain("rixos");
