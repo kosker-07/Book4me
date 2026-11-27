@@ -30,7 +30,7 @@ async function open(context, role, route, { connected = true, items = base, lang
     if (u.pathname === "/api/auth/session") return J({ ...profile, authenticated: true }); if (u.pathname === "/api/me") return J(profile);
     if (u.pathname === "/api/dmc/permissions") return J({ modules: { hotel: true, reservations: true } });
     if (u.pathname === "/api/ai/dev-requests" && method === "GET") return connected ? J({ items: role === "master_agency" ? data.filter((x) => x.tenant_id === "t1") : data }) : J({ error: "NOT_FOUND" }, 404);
-    if (u.pathname === "/api/ai/dev-requests/report") return role === "master_agency" ? J({ error: "NOT_FOUND" }, 404) : J({ total: data.length, by_module: [{ module: "reports", count: 2 }, { module: "finance", count: 1 }], by_requester: [] });
+    if (u.pathname === "/api/ai/dev-requests/report") return role === "master_agency" ? J({ error: "NOT_FOUND" }, 404) : J({ total: data.length, by_module: [{ module: "reports", count: 2 }, { module: "finance", count: 1 }], by_requester: [{ requested_by: "u1", email: "owner@example.test", count: 2 }] });
     if (u.pathname.endsWith("/decision") && method === "POST") {
       const id = u.pathname.split("/").at(-2); if (failDecision) return J({ error: failDecision }, failDecision === "ALREADY_DECIDED" ? 409 : 400);
       const row = data.find((x) => x.id === id); row.state = body.decision === "approve" ? "approved" : "rejected"; row.docs_pr_required = body.decision === "approve"; row.decision_reason = body.reason ?? null; return J(row);
@@ -49,12 +49,17 @@ try {
     const rows = page.getByTestId("dr-row"); await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText("Received"); await expect(rows.nth(1)).toContainText("Rejected"); await expect(rows.nth(1)).toContainText("Already planned in the roadmap");
     await expect(page.locator("#view")).not.toContainText("Weekly digest"); // another company's request is not shown
-    await expect(page.getByTestId("dr-approve")).toHaveCount(0); await page.close(); }
+    await expect(page.getByTestId("dr-approve")).toHaveCount(0);
+    // S1-115 on the requester list (added after the review): the shared filter and a Download with formatted values
+    await page.getByTestId("lf-q").fill("pdf"); await expect(rows).toHaveCount(1);
+    const [dlm] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
+    const textm = (await (await import("node:fs/promises")).readFile(await dlm.path(), "utf8")).replace("\ufeff", ""); expect(textm.split("\r\n").length).toBe(2); expect(textm).toContain("Export to PDF"); expect(textm).not.toMatch(/\d{4}-\d{2}-\d{2}T/); expect(textm).toContain("Reports"); expect(textm).not.toContain(",reports,");
+    await page.close(); }
   { const { page } = await open(context, "master_agency", "my-requests", { items: [] }); await expect(page.getByTestId("dr-empty")).toContainText("no requests"); await page.close(); }
   { const { page } = await open(context, "master_agency", "my-requests", { connected: false }); await expect(page.getByTestId("dr-muted")).toContainText("Not connected yet"); await page.close(); }
   { // owner: all companies, report, actions, filters, download
     const { page, calls } = await open(context, "system_admin", "dev-requests");
-    const rows = page.getByTestId("dr-row"); await expect(rows).toHaveCount(3); await expect(page.getByTestId("dr-report")).toContainText("3 requests"); await expect(page.getByTestId("dr-report")).toContainText("reports: 2");
+    const rows = page.getByTestId("dr-row"); await expect(rows).toHaveCount(3); await expect(page.getByTestId("dr-report")).toContainText("3 requests"); await expect(page.getByTestId("dr-report")).toContainText("Reports: 2"); /* module ids shown as labels (changed with the review) */
     await expect(page.getByTestId("dr-offer")).toBeDisabled(); // no endpoint yet: muted
     await expect(page.locator("th", { hasText: "ATLAS summary" })).toHaveCount(0); await expect(page.locator("th", { hasText: "Class" })).toHaveCount(0); // DEV-REQ-2 columns only when the data has them
     await expect(rows.nth(2)).toContainText("docs PR comes first");
@@ -66,11 +71,13 @@ try {
     // filters + download of the filtered rows
     await page.getByTestId("lf-f-module").selectOption("reports"); await expect(rows).toHaveCount(2); await page.getByTestId("lf-f-state").selectOption("rejected"); await expect(rows).toHaveCount(1);
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
-    const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n").length).toBe(2); expect(text).toContain("Export to PDF"); expect(text).not.toContain("Weekly digest");
+    const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n").length).toBe(2); expect(text).toContain("Export to PDF"); expect(text).not.toContain("Weekly digest"); expect(text).toContain("owner@example.test"); expect(text).not.toContain(",u1"); expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}T/); /* e-mail, not the id; formatted date */
     await page.close(); }
   { // approve; an already decided request is shown as such
     const { page, calls } = await open(context, "back_office", "dev-requests"); await page.getByTestId("dr-approve").click(); await expect(page.locator("body")).toContainText("Approved.");
     expect(calls.at(-1).body).toEqual({ decision: "approve" }); await expect(page.getByTestId("dr-row").first()).toContainText("docs PR comes first"); await page.close(); }
+  { // "any user" (S1.20): a sub-agency and the operator reach the requester screen too
+    for (const role of ["sub_agency", "system_admin"]) { const { page } = await open(context, role, "my-requests"); await expect(page.getByTestId("dr-row").first()).toBeVisible(); await expect(page.getByTestId("dr-approve")).toHaveCount(0); await expect(page.locator("[data-testid=nav-my-requests]").first()).toBeAttached(); await page.close(); } }
   { const { page } = await open(context, "system_admin", "dev-requests", { failDecision: "ALREADY_DECIDED" }); await page.getByTestId("dr-approve").click(); await expect(page.getByTestId("dr-error")).toContainText("already decided"); await page.close(); }
   { // DEV-REQ-2 data: the class, count and ATLAS summary columns appear
     const rich = base.map((x, i) => ({ ...x, class: i === 0 ? "platform" : "dmc", count: i + 1, atlas_summary: "ATLAS: seen 3 times" }));

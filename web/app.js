@@ -138,6 +138,7 @@ const navAgency = [
   ["bookings", "Reservations"],
   ["statement", "Account statement"],
   ["soon-balance", "Finance"],
+  ["my-requests", "Requests"], // #1131: any user sees what it asked for
   ["account", "Account"],
 ];
 const navAdmin = [
@@ -163,7 +164,7 @@ const navAdmin = [
 ];
 const operatorDepartments = [
   ["dashboard", "Panel"],
-  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "module-prices", "account", "ai-center", "dev-requests", "audit-log", "soon-brand"]],
+  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "module-prices", "account", "ai-center", "dev-requests", "my-requests", "audit-log", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "tour-contracts", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
@@ -687,7 +688,7 @@ function adminNav() {
   if (isOperator() || isDmc()) extra.push(["statement", "Hesap ekstresi"], ["announcements", "Duyurular"]);
   if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"], ["support", "Destek"]);
   if (isOperator()) extra.push(["dev-requests", t("nav.dev-requests")]); // #1131: owner side of the development request box
-  if (isDmc()) extra.push(["my-requests", t("nav.my-requests")]); // #1131: requester side
+  if (isOperator() || isDmc()) extra.push(["my-requests", t("nav.my-requests")]); // #1131: requester side, for any user (S1.20)
   // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
   if (isOperator() || (isDmc() && dmcModules.crm === true))
     extra.push(["crm-pipeline", "Satış hattı"], ["crm-reminders", "Hatırlatma kuralları"], ["crm-360", "Müşteri 360"]);
@@ -991,7 +992,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
         session,
       });
     if (id === "dev-requests" && isOperator()) return await devRequestViews({ api, message, go }).owner(view(), { canDecide: true, userId: session.user?.id ?? "me" });
-    if (id === "my-requests" && !isOperator()) return await devRequestViews({ api, message, go }).mine(view());
+    if (id === "my-requests") return await devRequestViews({ api, message, go }).mine(view(), { userId: session.user?.id ?? "me", operator: isOperator() });
     if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message });
     if (id === "query-log" && session.user?.role === "system_admin")
       return await renderQueryLog({ root: view(), el, node, btn, api });
