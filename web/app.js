@@ -8,7 +8,8 @@ import {
   resetSession,
   errText,
 } from "./service.js";
-import { t, setLanguage, getLanguage, hydrateLanguage } from "./i18n.js";
+import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
+import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
 import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
@@ -18,9 +19,13 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
-const applyLoginTranslations = () => {
+const applyTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
+  for (const e of document.querySelectorAll("[data-i18n-label]"))
+    e.setAttribute("aria-label", t(e.dataset.i18nLabel));
+  for (const button of document.querySelectorAll("#userMenuPanel [data-language]"))
+    button.setAttribute("aria-pressed", String(button.dataset.language === getLanguage()));
 };
 setLanguage();
 const $ = (id) => document.getElementById(id),
@@ -78,12 +83,11 @@ const message = (s) => {
   t.textContent = s;
   show("toast", !!s);
 };
-const roleNames = {
-  system_admin: "Sistem yöneticisi",
-  back_office: "Operasyon",
-  master_agency: "Ana acente",
-  sub_agency: "Acente",
-};
+function roleName(role) {
+  const key = "role." + role;
+  const label = t(key);
+  return label === key ? role : label;
+}
 const dateTR = (s) =>
   typeof s === "string" && /^\d{4}-\d\d-\d\d/.test(s)
     ? s.slice(8, 10) + "." + s.slice(5, 7) + "." + s.slice(0, 4)
@@ -135,15 +139,15 @@ const operatorDepartments = [
   ["dashboard", "Panel"],
   ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search"]],
-  ["product-contracts", "Product & Contracts", ["hotels", "contract-import"]],
-  ["distribution-pricing", "Distribution & Pricing", ["distribution", "markets"]],
+  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
+  ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "currencies"]],
-  ["commercial", "Commercial", ["agencies"]],
+  ["commercial", "Commercial", ["agencies"]], // DMC Management (dmcmgmt) is the agencies and users screen; CRM joins in #871
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
-  ["soon-flight", "Flight"],
-  ["integrations", "Integrations"],
-  ["reports", "Reports"],
-  ["soon-hr", "HR"],
+  ["soon-flight", "Flight", [], "soon"],
+  ["integrations", "Integrations", ["integrations", "query-log"]],
+  ["reports", "Reports", ["reports"]],
+  ["soon-hr", "HR", [], "soon"],
 ];
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
@@ -151,9 +155,9 @@ const dmcDepartments = [
   ["reservations", "Reservations", ["bookings", "search"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
-  ["dmc-subagencies", "My Sub-agencies"],
+  ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
   ["management", "Management", ["account", "ai-center"]],
-  ["reports", "Reports"],
+  ["reports", "Reports", ["reports"]],
 ];
 const dmcRouteModules = {
   hotels: "hotel",
@@ -566,15 +570,21 @@ async function showAuthenticatedApp() {
   return openLocation();
 }
 function setAuth(ok) {
+  document.body.classList.toggle("app-stage", !!ok && !dmcContractLanding);
+  applyTranslations();
   document.body.classList.toggle("department-session", !!ok && departments().length > 0);
   show("login", !ok);
   show("app", ok);
-  show("logout", ok);
+  show("userMenu", ok);
+  if (!ok) {
+    hydrateLanguage();
+    $("userMenuPanel").hidden = true;
+    $("userMenuToggle").setAttribute("aria-expanded", "false");
+    $("userMenuStatus").textContent = "";
+  }
+  applyTranslations();
   show("headerNav", ok && !dmcContractLanding);
   $("menuToggle").classList.toggle("hidden", !ok || dmcContractLanding);
-  $("userBadge").textContent = ok
-    ? roleNames[session.user.role] || session.user.role
-    : "";
   if (ok && !dmcContractLanding) nav();
   else {
     capabilityCheck++;
@@ -588,12 +598,7 @@ const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
 const isDmc = () => session.user?.role === "master_agency";
 const departments = () => {
-  if (isOperator()) {
-    if (session.user.role !== "system_admin") return operatorDepartments;
-    return operatorDepartments.map((department) =>
-      department[0] === "reports" ? [...department, ["reports", "query-log"]] : department,
-    );
-  }
+  if (isOperator()) return operatorDepartments;
   if (isAgency()) {
     return navAgency.filter(([id]) => id !== "soon-my-products" || canLoadProducts);
   }
@@ -603,7 +608,7 @@ const departments = () => {
       return !module || dmcModules[module] === true;
     };
     return dmcDepartments
-      .map(([id, label, routes]) => [id, label, routes?.filter(enabled)])
+      .map(([id, label, routes, soon]) => [id, label, routes?.filter(enabled), soon])
       .filter(([id, , routes]) => routes ? routes.length > 0 : enabled(id));
   }
   return [];
@@ -629,15 +634,21 @@ function adminNav() {
     );
   return [...navAdmin.slice(0, 7), ...extra, ...navAdmin.slice(7)];
 }
+// Items that only say "Yakında" do nothing: they are not shown (owner report 25 Nov). Groups left empty disappear with them.
+const placeholder = (items, id) => /Yakında/.test(items.get(id) ?? "");
 function navigation() {
-  const items = new Map(isAgency() ? navAgency : adminNav());
+  const all = new Map(isAgency() ? navAgency : adminNav());
+  const items = new Map([...all].filter(([id]) => !placeholder(all, id)));
+  // Departments the specification defines (S1.2) stay in the menu even when none of their screens is built yet:
+  // they are shown muted and not clickable ("soon"); no dead placeholder screens are reachable.
   const groups = departments()
-    .filter(([id]) => id !== "integrations" || items.has(id))
-    .map(([id, label, routes]) => [
-      id,
-      label,
-      routes?.filter((route) => items.has(route)),
-    ]);
+    .filter(([id, , routes, soon]) => soon || (!placeholder(all, id) && (routes || items.has(id))))
+    .map(([id, label, routes, soon]) => {
+      const kept = routes?.filter((route) => items.has(route));
+      const onlyPlaceholders = Boolean(routes?.length) && !kept.length && routes.every((route) => placeholder(all, route));
+      return [id, label, kept, soon || onlyPlaceholders ? "soon" : undefined];
+    })
+    .filter(([, , routes, soon]) => soon || !routes || routes.length > 0);
   return { items, groups };
 }
 const detailRoutes = new Map([
@@ -662,6 +673,7 @@ function openLocation() {
   const { items, groups } = navigation();
   const allowed = groups.length
     ? groups.some(([id, , routes]) => routes ? routes.includes(route) : id === route)
+      || ((isOperator() || isDmc()) && isDepartmentRoute(route) && groups.some(([id]) => id === departmentOfRoute(route)))
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
@@ -669,15 +681,65 @@ function openLocation() {
     route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
 }
 function navLabel(id, fallback) {
-  const key = "nav." + id;
+  const key = id.startsWith("nav.") || id.startsWith("department.") ? id : "nav." + id;
   const label = t(key);
   return label === key ? fallback : label;
 }
+const NAV_ICONS = {
+  commercial: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  flight: '<path d="M2 16l20-6-20-6 3 6-3 6zM5 10h8"/>',
+  hr: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17.5" cy="9" r="2.4"/><path d="M16.5 14.2c2.6.2 4.5 2.2 4.5 4.8"/>',
+  dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  bookings: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  hotels: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 11h4a1 1 0 0 1 1 1v9M2 21h20M8 8h3M8 12h3M8 16h3"/>',
+  "contract-import": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-6m-3 3 3-3 3 3"/>',
+  markets: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  agencies: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+  currencies: '<circle cx="12" cy="12" r="9"/><path d="M14.8 9a3.2 3.2 0 0 0-5.6 1c0 3 5.6 1.5 5.6 4.5a3.2 3.2 0 0 1-5.6 1M12 6.5v1.2m0 8.6v1.2"/>',
+  account: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
+  finance: '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/>',
+  reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  "platform-settings": '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  "query-log": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  integrations: '<path d="M9 7V3m6 4V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/>',
+  distribution: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6m-7.6 6 7.6 3.6"/>',
+  "ai-center": '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+  "dmc-subagencies": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+  "dmc-approvals": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  "my-products": '<path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>',
+  management: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  reservations: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  "product-contracts": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  "distribution-pricing": '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6m-7.6 6 7.6 3.6"/>',
+  operations: '<path d="M3 16V6a1 1 0 0 1 1-1h10v11M14 9h4l3 3v4h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>',
+};
+function navIcon(id) {
+  const holder = node("span", undefined, "nav-ico");
+  holder.setAttribute("aria-hidden", "true");
+  const key = id.replace(/^soon-/, "");
+  holder.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+    + (NAV_ICONS[id] ?? NAV_ICONS[key] ?? '<circle cx="12" cy="12" r="2.5"/>') + "</svg>";
+  return holder;
+}
 function navButton(id, label, testid = "nav-" + id) {
-  const button = btn(label, () => go(id), false, testid);
+  const button = btn("", () => go(id), false, testid);
+  button.replaceChildren(navIcon(id), node("span", label, "nav-label"));
+  button.title = label;
   button.classList.toggle("active", id === page);
   if (id === page) button.setAttribute("aria-current", "page");
   return button;
+}
+function departmentScreen(department) {
+  const { items } = navigation();
+  renderDepartmentLanding({
+    view,
+    department,
+    available: (route) => items.has(route),
+    open: (route) => go(route),
+    isSystemAdmin: session.user?.role === "system_admin",
+    dmc: isDmc(),
+  });
 }
 function nav() {
   const root = $("navItems");
@@ -690,8 +752,54 @@ function nav() {
     for (const [id, label] of items) root.append(navButton(id, navLabel(id, label)));
     return;
   }
+  // the first department that lists a route is its home (Management for agencies); the same route elsewhere is only a shortcut
+  const homeOf = new Map();
+  for (const [id, , routes] of groups) for (const route of routes ?? []) if (!homeOf.has(route)) homeOf.set(route, id);
 
-  for (const [id, label, routes] of groups) {
+  for (const [id, label, routes, soon] of groups) {
+    if (soon && (isOperator() || isDmc())) {
+      // a department without a built screen still has its landing page (the list of its modules)
+      const landing = "department-" + id;
+      const pendingV1 = v1Modules(id, isDmc());
+      if (pendingV1.length) {
+        // V1 module without a screen (Transfers): shown dimmed as the first entry of its department
+        const testid = "nav-department-" + id;
+        const group = el("details", { cls: "nav-department", testid });
+        const summary = node("summary");
+        const groupLabel = navLabel("department." + id, label);
+        summary.append(navIcon(id), node("span", groupLabel, "nav-label"));
+        summary.classList.toggle("active", page === landing);
+        group.open = page === landing || document.body.classList.contains("sidebar-rail");
+        summary.addEventListener("click", (event) => { event.preventDefault(); if (page === landing) group.open = !group.open; else go(landing); });
+        group.append(summary);
+        for (const module of pendingV1) {
+          const row = el("div", { cls: "nav-pending", testid: "nav-pending-" + module.id });
+          row.setAttribute("aria-disabled", "true");
+          row.title = t("dept.v1Soon");
+          row.append(node("span", t("mod." + module.id), "nav-label"), node("span", " · " + t("dept.v1Soon"), "sr-only"));
+          group.append(row);
+        }
+        root.append(group);
+        continue;
+      }
+      const row = btn("", () => go(landing), false, "nav-department-" + id);
+      row.classList.add("nav-department-link");
+      row.replaceChildren(navIcon(id), node("span", navLabel("department." + id, label), "nav-label"));
+      row.classList.toggle("active", page === landing);
+      if (page === landing) row.setAttribute("aria-current", "page");
+      root.append(row);
+      continue;
+    }
+    if (soon) {
+      const row = el("div", { cls: "nav-department nav-soon-dept", testid: "nav-department-" + id });
+      row.setAttribute("aria-disabled", "true");
+      const rowLabel = navLabel("department." + id, label);
+      row.title = t("nav.notConnected");
+      // not hover-only: the explanation is also real text for keyboard, touch and screen reader users
+      row.append(navIcon(id), node("span", rowLabel, "nav-label"), node("span", " · " + t("nav.notConnected"), "sr-only"));
+      root.append(row);
+      continue;
+    }
     if (!routes) {
       const labelKey = id === "dashboard" && isOperator() ? id : "department." + id;
       root.append(navButton(id, navLabel(labelKey, label)));
@@ -699,14 +807,30 @@ function nav() {
     }
     const testid = "nav-department-" + id;
     const group = el("details", { cls: "nav-department", testid });
-    const summary = node("summary", navLabel("department." + id, label));
-    const active = routes.includes(page);
+    const summary = node("summary");
+    const groupLabel = navLabel("department." + id, label);
+    summary.append(navIcon(id), node("span", groupLabel, "nav-label"));
+    summary.title = groupLabel;
+    const landing = "department-" + id;
+    const active = routes.some((route) => route === page && homeOf.get(route) === id) || page === landing;
     summary.classList.toggle("active", active);
-    group.open = active || expanded.has(testid);
+    group.open = active || expanded.has(testid) || document.body.classList.contains("sidebar-rail");
+    if (isOperator() || isDmc()) {
+      // operator and DMC: the department row opens its landing page; on the landing page itself it folds / unfolds the group
+      summary.addEventListener("click", (event) => {
+        event.preventDefault();
+        if (page === landing) group.open = !group.open;
+        else go(landing);
+      });
+    }
     group.append(summary);
     for (const route of routes) {
+      const shared = homeOf.get(route) !== id; // a route listed in two departments is highlighted only where it lives
       const testid = id === "commercial" ? "nav-commercial-" + route : undefined;
-      group.append(navButton(route, navLabel(route, items.get(route)), testid));
+      const text = id === "commercial" && route === "agencies" ? t("mod.dmcmgmt") : navLabel(route, items.get(route));
+      const row = navButton(route, text, testid);
+      if (shared) { row.classList.remove("active"); row.removeAttribute("aria-current"); }
+      group.append(row);
     }
     root.append(group);
   }
@@ -731,8 +855,12 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   }
   if (url.href !== location.href) history[historyMethod](null, "", url);
   page = id;
-  $("sidebar").classList.remove("open");
-  $("menuToggle").setAttribute("aria-expanded", "false");
+  // tapping a department row on a phone opens its group inside the drawer (the landing page renders behind it); any other
+  // navigation closes the drawer
+  if (!isDepartmentRoute(id)) {
+    $("sidebar").classList.remove("open");
+    $("menuToggle").setAttribute("aria-expanded", "false");
+  }
   nav();
   clear();
   const titleElement = $("pageTitle");
@@ -744,18 +872,16 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     { voucher: "Voucher ve proforma", support: "Destek" }[id] ||
     id;
   const department = departments().find(([route]) => route === id)?.[1];
-  const title = department
-    ? navLabel("department." + id, department)
-    : navLabel(id, fallbackTitle);
+  const landing = isDepartmentRoute(id) ? departmentOfRoute(id) : null;
+  const title = landing
+    ? navLabel("department." + landing, departments().find(([route]) => route === landing)?.[1] ?? landing)
+    : department
+      ? navLabel("department." + id, department)
+      : navLabel(id, fallbackTitle);
   departmentDrawer?.close();
   setAssistantContext(route, record);
   renderAgentTriggers();
   titleElement.textContent = title;
-  const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
-  document.querySelectorAll("[data-go]").forEach((el) => {
-    if (el.dataset.go === headerKey) el.setAttribute("aria-current", "page");
-    else el.removeAttribute("aria-current");
-  });
   try {
     if (detail) return await detail.render(record);
     if (id === "finance")
@@ -780,6 +906,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
       return await dmcSubagencies({ view, card, btn, api, message, errText });
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
+    if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
     if (id.startsWith("soon-")) return soon(title);
     if (id === "account") return account();
     if (id === "search") return search();
@@ -865,14 +992,27 @@ $("menuToggle").onclick = () => {
   const open = $("sidebar").classList.toggle("open");
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
-applyLoginTranslations();
-document.getElementById("headerNav")?.addEventListener("click", (event) => {
-  const trigger = event.target.closest("[data-go]");
-  if (!trigger || !session.user) return;
-  const dest = trigger.dataset.go;
-  if (dest === "balance") return go(isAgency() ? "soon-balance" : "finance");
-  return go(dest);
-});
+applyTranslations();
+const languageButtons = [...$("userMenuPanel").querySelectorAll("[data-language]")];
+for (const button of languageButtons) {
+  button.addEventListener("click", async () => {
+    if (button.dataset.language === getLanguage()) return;
+    const status = $("userMenuStatus");
+    status.textContent = "";
+    for (const choice of languageButtons) choice.disabled = true;
+    try {
+      await saveLanguage(button.dataset.language, api);
+      applyTranslations();
+      await openLocation();
+    } catch (error) {
+      if (error.status === 401) fail(error);
+      else status.textContent = t("top.languageError");
+    } finally {
+      for (const choice of languageButtons) choice.disabled = false;
+      if (!$("userMenuPanel").hidden && document.activeElement === document.body) button.focus();
+    }
+  });
+}
 $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
   message("");
@@ -3591,7 +3731,7 @@ async function agencies() {
     const tr = el("tr");
     for (const x of [
       u.email,
-      roleNames[u.role] || u.role,
+      roleName(u.role),
       agencyNames.get(u.agency_id) || "Platform",
       u.active ? "Aktif" : "Pasif",
     ])
@@ -3695,7 +3835,7 @@ async function agencies() {
         ...(session.user.role === "system_admin"
           ? ["system_admin", "back_office", "master_agency", "sub_agency"]
           : ["master_agency", "sub_agency"]
-        ).map((role) => el("option", { value: role, text: roleNames[role] })),
+        ).map((role) => el("option", { value: role, text: roleName(role) })),
       ]),
     ]),
     el("label", {}, [
@@ -3751,3 +3891,22 @@ window.addEventListener("popstate", () => {
 restoreSession().then((ok) => {
   if (ok) return showAuthenticatedApp();
 });
+
+// Collapsible icon rail for the sidebar (desktop width). The choice is kept in this browser only.
+(() => {
+  const toggle = $("sidebarCollapse");
+  if (!toggle) return;
+  const apply = (rail) => {
+    document.body.classList.toggle("sidebar-rail", rail);
+    toggle.setAttribute("aria-pressed", String(rail));
+    if (rail) for (const group of document.querySelectorAll("#navItems details")) group.open = true;
+  };
+  let saved = false;
+  try { saved = localStorage.getItem("b4b-sidebar") === "rail"; } catch {}
+  apply(saved);
+  toggle.addEventListener("click", () => {
+    const rail = !document.body.classList.contains("sidebar-rail");
+    try { localStorage.setItem("b4b-sidebar", rail ? "rail" : "open"); } catch {}
+    apply(rail);
+  });
+})();
