@@ -1,12 +1,11 @@
 # Gate map 3 — seven pre-live gates, evidence refresh at `ea40bd9c`
 
-Snapshot: 2026-11-27T16:05Z. Base `ea40bd9c` (`claude/clever-thompson-awnwcc`, merge of #1243).
-Refresh of `GATE_MAP_2.md` (#1078 / PR #1083), which was measured at `a39becf4` on 26 Nov.
-Docs only. One token moved this round (gate 5); every other row is unchanged or names the delta.
+Snapshot: 2026-11-27T16:05Z. Base `ea40bd9c` (merge of #1243). Refresh of `GATE_MAP_2.md`
+(#1078 / PR #1083, measured at `a39becf4` on 26 Nov). Docs only; one token moved (gate 5).
 
-Source of the gate list: `docs/PRODUCTION_READINESS.md` §6 (7 gate lines, tokens GREEN / AMBER /
-PENDING / BLOCKED, one `as of` stamp each). Contract test: `tests/ci/gl6-readiness-gates.test.mjs`
-(GL6-1..GL6-6, all six passed in the newest nightly).
+Source of the gate list: `docs/PRODUCTION_READINESS.md` §6 (7 gate lines, one `as of` stamp each).
+Contract test: `tests/ci/gl6-readiness-gates.test.mjs` (GL6-1..GL6-6, all six passed in the newest
+nightly).
 
 ## 1. Summary
 
@@ -36,10 +35,10 @@ Today's base merges: #1048 (`f14524e5`, mutation wave 9), #1212 (`bd522a26`, cod
 (`ea40bd9c`, CI-24 sweep keeps room for 30 more mutants).
 
 - Base `70b7f32a`: server 46006959692, web 46006959626, codemap 46006959592 — all `success`.
-- Base `ea40bd9c`: server 46026552182 and codemap 46026552371 — both `success`. No web run: the
-  merge touches `tests/ci` + `infra` only, which the web workflow does not select.
-- Push runs execute the `server` job only; `mutation`, `mutation-final` and `perf` are `skipped`.
-  Mutation evidence therefore comes from nightlies, not from today's pushes.
+  Base `ea40bd9c`: server 46026552182 and codemap 46026552371 — both `success`; no web run because
+  that merge touches only `tests/ci` + `infra`, which the web workflow does not select.
+- Push runs execute the `server` job only (`mutation`, `mutation-final`, `perf` are `skipped`), so
+  mutation evidence comes from nightlies, not from today's pushes.
 
 Newest scheduled server run: **45941719358**, 2026-11-27T04:44Z, head `8b5858ba`, `failure`.
 
@@ -47,10 +46,8 @@ Newest scheduled server run: **45941719358**, 2026-11-27T04:44Z, head `8b5858ba`
   `mutation-final` failed as the aggregator; `perf` passed.
 - Failing step: `server` -> **`CI policy contracts (tests/ci, no database)`**, one test:
   `CODEMAP-2: --check renders under the 150 KB limit` — "rendered size out of range: 153876"
-  (`tests/ci/codemap.test.mjs:25`, limit `150 * 1024` = 153,600). This is a codemap-size breach,
-  not a product regression.
-- Every later step in that job was skipped, including migrations, the restore drill and
-  `npm run test:server`.
+  (`tests/ci/codemap.test.mjs:25`, limit `150 * 1024` = 153,600). A codemap-size breach, not a
+  product regression; every later step in that job was skipped (migrations, drill, `test:server`).
 - At base `ea40bd9c` the rendered codemap is **152,429 bytes**, so CODEMAP-2 passes today with
   **1,171 bytes of headroom**. The next docs merge that adds sections can break it again; the
   durable fix is a codemap cap or a limit change, not a re-refresh.
@@ -59,19 +56,15 @@ Nightly before that: **45756750260** (26 Nov 04:40Z, `40e3fecb`) — `server` pa
 `Backup -> restore drill` step; the failure was mutation shard `mutation (17, M35,M36)` (45 shards
 in the plan, 43 green). Newest fully green nightly remains **44454990711** (2026-11-19).
 
-Second, separate signal: the scheduled **CI-12 stale-run janitor** workflow has failed on every
-scheduled run since 26 Nov (45812937998, 45893026343, 45933876823, 46002322456). It does not gate
-product code, but it is a red scheduled job the owner will see.
+Second signal: the scheduled **CI-12 stale-run janitor** workflow failed on every scheduled run since
+26 Nov (45812937998, 45893026343, 45933876823, 46002322456). It gates no product code but is red.
 
 ## 4. Owner actions, in order
 
-1. Merge #423 — closes gate 5's remaining step (green 100x5 already proven at its head).
-2. Undraft and fix conflicts on #422 — the only thing standing between AMBER and GREEN on gate 6
-   apart from the rollback rehearsal.
-3. Close the evidence-complete P0 items (#14 #16 #17 #18 #191 #196) and keep #59/#60 as umbrellas.
-4. Decide gate 4's wording (add M39 or reword) and gate 7's owner decisions.
+1. Merge #423 (gate 5's green 100x5 already exists at its head); fix conflicts and undraft #422.
+2. Close the evidence-complete P0 items (#14 #16 #17 #18 #191 #196), keep #59/#60 as umbrellas.
+3. Decide gate 4's wording (add M39 or reword) and gate 7's owner decisions; rehearse rollback.
 
 ## 5. Graphify
 
-Expected on a docs-only diff: "Skipped - only changes documentation", gate PASS, advisory on the
-blast radius. Recorded on the PR body with the reviewed commit.
+Expected on a docs-only diff: "Skipped - only changes documentation", gate PASS, advisory on the blast radius. Recorded on the PR body with the reviewed commit.
