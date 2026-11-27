@@ -133,6 +133,8 @@ BEGIN
     ELSE PERFORM public.ledger_post_booking(NEW.id); END IF;
   ELSIF OLD.status = 'approved' AND NEW.status IN ('cancelled','rejected') THEN
     PERFORM public.ledger_reverse_booking(NEW.id, NEW.status);
+    -- Keep 092/154's penalty: replacing this function must not drop a cancellation charge.
+    IF NEW.status = 'cancelled' THEN PERFORM public.ledger_post_cancel_penalty(NEW.id, now()); END IF;
   END IF;
   RETURN NULL;
 END $$;
