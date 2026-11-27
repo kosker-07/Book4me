@@ -18,10 +18,10 @@ const server = createServer(async (request, response) => {
 await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
 const agents = ["owner-assistant", "4guard"].map((id, i) => ({ id, enabled: i === 0, tokens_today: 10, last_run_status: "completed", model: "m", daily_token_budget: 1000 }));
 const expected = {
-  en: { tabs: ["Agents", "Approvals", "Runs", "Notify rules", "Agent settings"], approve: "Approve", empty: "No pending approvals", save: "Save", high: "High risk" },
-  tr: { tabs: ["Ajanlar", "Onaylar", "Çalışmalar", "Bildirim kuralları", "Asistan ayarları"], approve: "Onayla", empty: "Bekleyen onay yok", save: "Kaydet", high: "Yüksek risk" },
-  ar: { tabs: ["المساعدون", "الموافقات", "عمليات التشغيل", "قواعد الإشعارات", "إعدادات المساعدين"], approve: "موافقة", empty: "لا توجد موافقات معلّقة", save: "حفظ", high: "مخاطرة عالية" },
-  ru: { tabs: ["Агенты", "Согласования", "Запуски", "Правила уведомлений", "Настройки агентов"], approve: "Согласовать", empty: "Нет ожидающих согласований", save: "Сохранить", high: "Высокий риск" },
+  en: { tabs: ["Agents", "Approvals", "Runs", "Notify rules", "Agent settings", "AI per DMC", "Usage", "Providers"] /* CHANGED on purpose (#1200): three operator tabs */, approve: "Approve", empty: "No pending approvals", save: "Save", high: "High risk" },
+  tr: { tabs: ["Ajanlar", "Onaylar", "Çalışmalar", "Bildirim kuralları", "Asistan ayarları", "DMC bazlı AI", "Kullanım", "Sağlayıcılar"], approve: "Onayla", empty: "Bekleyen onay yok", save: "Kaydet", high: "Yüksek risk" },
+  ar: { tabs: ["المساعدون", "الموافقات", "عمليات التشغيل", "قواعد الإشعارات", "إعدادات المساعدين", "الذكاء الاصطناعي لكل DMC", "الاستخدام", "المزوّدون"], approve: "موافقة", empty: "لا توجد موافقات معلّقة", save: "حفظ", high: "مخاطرة عالية" },
+  ru: { tabs: ["Агенты", "Согласования", "Запуски", "Правила уведомлений", "Настройки агентов", "ИИ по DMC", "Расход", "Провайдеры"], approve: "Согласовать", empty: "Нет ожидающих согласований", save: "Сохранить", high: "Высокий риск" },
 };
 let browser;
 try {

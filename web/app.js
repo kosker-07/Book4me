@@ -959,7 +959,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "finance")
       return await finance({ view, api, session, message, errText });
     if (id === "ai-center")
-      return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities });
+      return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities, go });
     if (id === "reports")
       return await reports({
         view,

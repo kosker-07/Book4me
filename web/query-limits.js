@@ -16,7 +16,7 @@ const intOrNull = (text) => { const s = String(text).trim(); if (s === "") retur
 export const FIELDS = ["perMinute", "daily", "allowRegions", "denyRegions", "allowHotels", "denyHotels", "cacheFirst"];
 
 // the bar for one usage figure: width = the server's percentage, the 80 % mark is a fixed tick (the warning threshold of S4-055)
-function usageBar(pct, testid) {
+export function usageBar(pct, testid) {
   const wrap = make("div", undefined, "ql-bar"); wrap.dataset.testid = testid;
   if (pct === null || pct === undefined || !Number.isFinite(Number(pct))) { wrap.classList.add("is-empty"); wrap.append(make("span", t("ql.noData"), "ql-bar-text")); return wrap; }
   const p = Math.max(0, Math.min(100, Number(pct)));
