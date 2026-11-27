@@ -997,7 +997,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "hotels") return await hotels();
     if (id === "transfer-contracts") return await transferContracts({ view, api, message });
     if (id === "tour-contracts") return await tourContracts({ view, api, message });
-    if (id === "transfer-ops") return await transferOps({ view, api, message, download });
+    if (id === "transfer-ops") return await transferOps({ view, api, message, download, session });
     if (id === "module-prices" && session.user?.role === "system_admin") return await moduleMatrix({ view, api, message, go });
     if (id === "users-permissions") return await usersPermissions({ view, api, session, message, go });
     if (id === "statement") return await statementScreen({ view, api, session, message, download });
@@ -1279,9 +1279,9 @@ async function bookings(filters) {
       { key: "status", label: t("l10n.status"), type: "select", options: statuses },
       { key: "hotel_name", label: t("columns.hotel"), type: "text", get: nameOf },
       { key: "agency", label: t("lf.agency"), type: "text", get: (b) => `${b.seller ?? ""} ${b.buyer ?? ""}` },
-      { key: "region", label: t("lf.region"), type: "text", serverMissing: true },
-      { key: "supplier", label: t("lf.supplier"), type: "text", serverMissing: true },
-      { key: "payment", label: t("lf.payment"), type: "text", serverMissing: true },
+      { key: "region", label: t("lf.region"), type: "text", serverMissing: "#1286" },
+      { key: "supplier", label: t("lf.supplier"), type: "text", serverMissing: "#1286" },
+      { key: "payment", label: t("lf.payment"), type: "text", serverMissing: "#1286" },
     ],
     search: (b) => `${b.booking_no} ${nameOf(b)} ${b.seller ?? ""} ${b.buyer ?? ""}`,
     csv: { name: "bookings.csv", columns: [
@@ -2960,10 +2960,11 @@ async function hotels() {
       { key: "location", label: t("lf.region"), type: "text" },
       { key: "status", label: t("l10n.status"), type: "select", options: statuses },
       { key: "owner", label: t("columns.owner"), type: "text", get: (h) => h.owner_agency_name || "" },
-      { key: "stars", label: t("lf.stars"), type: "text", serverMissing: true },
-      { key: "sale_target", label: t("lf.saleTarget"), type: "text", serverMissing: true },
-      { key: "contract_valid", label: t("lf.contractValid"), type: "text", serverMissing: true },
-      { key: "stop_sale", label: t("lf.stopSale"), type: "text", serverMissing: true },
+      { key: "owner_type", label: t("lf.ownerType"), type: "text", serverMissing: "#1286" },
+      { key: "stars", label: t("lf.stars"), type: "text", serverMissing: "#1286" },
+      { key: "sale_target", label: t("lf.saleTarget"), type: "text", serverMissing: "#1286" },
+      { key: "contract_valid", label: t("lf.contractValid"), type: "text", serverMissing: "#1286" },
+      { key: "stop_sale", label: t("lf.stopSale"), type: "text", serverMissing: "#1286" },
     ],
     search: (h) => `${h.name} ${h.location ?? ""} ${h.owner_agency_name ?? ""}`,
     csv: { name: "hotels.csv", columns: [

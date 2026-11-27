@@ -187,6 +187,7 @@ jobs:
           node tests/e2e/list-filter-hotels.e2e.mjs
           node tests/e2e/list-filter-imports.e2e.mjs
           node tests/e2e/list-filter-finance.e2e.mjs
+          node tests/e2e/list-filter-boards.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)
