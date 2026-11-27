@@ -13,6 +13,8 @@ const ACTION_CLASSES: Record<string, AtlasPolicyClass> = {
   // K1: operational and stop-sale work with no price effect.
   setStopSale: "K1", removeStopSale: "K1", flagBooking: "K1",
   openCase: "K1", assignCase: "K1", escalateCase: "K1", sendFollowUp: "K1",
+  // S4.15 query limits are a quota setting, not a price: K1 (S2 A3a T11).
+  setQueryLimits: "K1",
   // K2: allotment and release.
   setAllotment: "K2", setRelease: "K2",
   // K3: price, margin, promotion and plan work inside the owner's limits.

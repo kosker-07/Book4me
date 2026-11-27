@@ -13,6 +13,7 @@ import {
 } from "../../server/ai/atlas-policy";
 import { runAgent, type Agent } from "../../server/ai/runtime";
 import { registerPlatformApprovalHandlers } from "../../server/ai/tools/handlers";
+import { applyQueryLimits, forwardQueryLimitWarning, registerQueryLimitPort } from "../../server/ai/query-limits";
 
 const url = process.env.DATABASE_URL;
 if (!url && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -236,4 +237,54 @@ test("S2-A3a-T10b: open with scope=market touches only the DMC's own product rul
   assert.equal((await stateOf(id)).state, "approved");
   assert.equal(await ruleActive(market), true);
   assert.equal(await ruleActive(dist), false, "the BED4BOOK distribution side is out of scope");
+});
+
+// T11: S4.15 query limits. #1194 QUERY-LIMIT-1 owns the settings store, so the test plugs an in-memory port
+// into the same seam the real API will use.
+const memoryLimits = new Map<string, { perHour: number; perDay: number }>();
+const memoryPort = {
+  read: async (_db: unknown, agencyId: string) => memoryLimits.get(agencyId) ?? null,
+  write: async (_db: unknown, agencyId: string, next: { perHour: number; perDay: number }) => { memoryLimits.set(agencyId, next); },
+};
+
+test("S2-A3a-T11a: an owner command sets query limits and undo restores them", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  registerQueryLimitPort(memoryPort);
+  memoryLimits.set(dmc1, { perHour: 60, perDay: 600 });
+
+  const id = await enqueue("setQueryLimits", { agencyId: dmc1, limits: { perHour: 120, perDay: 1200 } });
+  const row = await stateOf(id);
+  assert.equal(row.state, "approved");
+  assert.equal(row.action_class, "K1");
+  assert.equal(row.command_source, "owner_command");
+  assert.deepEqual(memoryLimits.get(dmc1), { perHour: 120, perDay: 1200 });
+
+  const undo = (await db.query("SELECT id FROM atlas_undo WHERE approval_id=$1", [id])).rows[0];
+  assert.equal((await undoAtlasAction(db, undo.id, user1)).state, "undone");
+  assert.deepEqual(memoryLimits.get(dmc1), { perHour: 60, perDay: 600 }, "undo restores the exact previous limits");
+  registerQueryLimitPort(null);
+});
+
+test("S2-A3a-T11b: bad limits are refused, and 80 % usage warns the owner once per hour", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  await assert.rejects(() => applyQueryLimits(db, dmc1, { perHour: 10, perDay: 5 }), /cannot be below/);
+  await assert.rejects(() => applyQueryLimits(db, dmc1, { perHour: 0, perDay: 5 }), /positive whole number/);
+  registerQueryLimitPort(memoryPort);
+  memoryLimits.set(dmc1, { perHour: 100, perDay: 1000 });
+
+  assert.equal(await forwardQueryLimitWarning(db, dmc1, 79), null, "below 80 % stays quiet");
+  const first = await forwardQueryLimitWarning(db, dmc1, 85);
+  assert.match(String(first), /85 % of the hourly limit/);
+  await forwardQueryLimitWarning(db, dmc1, 90);
+  const warnings = (await db.query("SELECT count(*)::int AS n FROM owner_notifications WHERE function_name='query_limits'")).rows[0].n;
+  assert.equal(warnings, 1, "one warning per agency per hour");
+  registerQueryLimitPort(null);
+});
+
+test("S2-A3a-T11c: without the #1194 settings store a limit command refuses instead of pretending", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  registerQueryLimitPort(null);
+  await assert.rejects(() => applyQueryLimits(db, dmc1, { perHour: 10, perDay: 20 }), /not connected yet/);
+  const id = await enqueue("setQueryLimits", { agencyId: dmc1, limits: { perHour: 10, perDay: 20 } });
+  assert.notEqual((await stateOf(id)).state, "approved", "a failed handler never marks the command approved");
 });

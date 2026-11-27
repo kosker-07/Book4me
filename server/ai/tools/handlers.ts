@@ -1,5 +1,6 @@
 import { registerApprovalHandler } from "../approvals";
 import { registerAtlasUndo } from "../atlas-policy";
+import { applyQueryLimits, captureQueryLimits, restoreQueryLimits } from "../query-limits";
 import type { Db } from "../store";
 import { transition } from "../../booking-transition";
 import type { PoolClient } from "pg";
@@ -86,12 +87,12 @@ export function registerPlatformApprovalHandlers(): void {
     if (scope !== "distribution") {
       const market = await db.query(`UPDATE marketplace_distribution_rules SET active=$2, updated_at=now()
         WHERE seller_agency_id=$1 AND effect='allow'`, [agencyId, open]);
-      changed += market.rowCount ?? 0;
+      changed += (market as { rowCount?: number }).rowCount ?? 0;
     }
     if (scope !== "market") {
       const dist = await db.query(`UPDATE marketplace_distribution_rules SET active=$2, updated_at=now()
         WHERE buyer_agency_id=$1 AND effect='allow'`, [agencyId, open]);
-      changed += dist.rowCount ?? 0;
+      changed += (dist as { rowCount?: number }).rowCount ?? 0;
     }
     return changed ? `sale ${open ? "opened" : "closed"} (${changed} rules)` : "no rules to change";
   };
@@ -111,6 +112,20 @@ export function registerPlatformApprovalHandlers(): void {
   registerApprovalHandler("openDmcForSale", setDmcSale(true));
   registerAtlasUndo("closeDmcForSale", saleUndo);
   registerAtlasUndo("openDmcForSale", saleUndo);
+  const queryLimitUndo = {
+    capture: async (db: Db, a: { payload: any }) => captureQueryLimits(db, uuid(a.payload.agencyId)),
+    undo: async (db: Db, row: any) => {
+      const agencyId = String(row.payload?.agencyId ?? "");
+      if (!agencyId) return;
+      await restoreQueryLimits(db, agencyId, row.before_state?.limits ?? null);
+    },
+  };
+  registerApprovalHandler("setQueryLimits", async (db, a) => {
+    const agencyId = uuid(a.payload.agencyId);
+    const { after } = await applyQueryLimits(db, agencyId, a.payload.limits);
+    return `query limits set to ${after.perHour}/hour and ${after.perDay}/day`;
+  });
+  registerAtlasUndo("setQueryLimits", queryLimitUndo);
   registerApprovalHandler("requestRefund", async (db, a, approverId) => {
     platform(a.tenant_id);
     const bookingId = uuid(a.payload.bookingId), currency = text(a.payload.currency,3).toUpperCase(), reason = text(a.payload.reason,500);
