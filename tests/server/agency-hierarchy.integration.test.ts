@@ -28,6 +28,10 @@ beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
+  // S1.26: TRUNCATE removed the BED4BOOK owner record migration 153 seeds; restore it.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
 });
 test("two-DMC agency/user isolation, parent enforcement, platform role denial and publication isolation", {skip}, async () => {
   const {issueSession} = await import("../../server/security");
@@ -62,7 +66,15 @@ test("two-DMC agency/user isolation, parent enforcement, platform role denial an
   assert.equal(created.status,201);
   assert.equal(created.body.parentAgencyId,ma);
   assert.equal((await pool.query("SELECT parent_agency_id FROM agencies WHERE id=$1",[created.body.id])).rows[0].parent_agency_id,ma);
-  assert.equal((await request("POST","/api/admin/agencies",admin,{name:"No parent",type:"sub"})).status,400);
+  // S1-257: an operator-opened sub-agency hangs off the BED4BOOK record even without an explicit parent.
+  const noParent = await request("POST","/api/admin/agencies",admin,{name:"No parent",type:"sub"});
+  assert.equal(noParent.status,201, JSON.stringify(noParent.body));
+  const bed4book = (await pool.query("SELECT id FROM agencies WHERE is_platform_owner")).rows[0].id;
+  assert.equal(noParent.body.parentAgencyId, bed4book);
+  // A supplied DMC parent is ignored: the operator's sub-agency always hangs off BED4BOOK.
+  const supplied = await request("POST","/api/admin/agencies",admin,{name:"Supplied parent",type:"sub",parentAgencyId:ma});
+  assert.equal(supplied.status,201, JSON.stringify(supplied.body));
+  assert.equal(supplied.body.parentAgencyId, bed4book);
   for (const path of ["/api/admin/agencies","/api/admin/users"]) {
     assert.equal((await request("GET",path,sub)).status,403);
     assert.equal((await request("POST",path,sub,{})).status,403);
@@ -100,7 +112,9 @@ test("two-DMC agency/user isolation, parent enforcement, platform role denial an
     assert.equal(response.status,409,JSON.stringify(response.body));
     assert.equal(response.body.error,"TARGET_NOT_IN_HIERARCHY");
   }
-  assert.equal((await request("POST","/api/admin/publications",a,{ratePlanId:rp,agencyId:sb,markupType:"percent",markupValue:10})).status,409);
+  // S1-252: a seller may open its product only to its own buyers. A foreign sub-agency is an unknown
+  // identity, so the answer is 404, not the old hierarchy 409.
+  assert.equal((await request("POST","/api/admin/publications",a,{ratePlanId:rp,agencyId:sb,markupType:"percent",markupValue:10})).status,404);
   // Platform may publish across DMCs; master agencies may not.
   const valid = await request("POST","/api/admin/publications",admin,{ratePlanId:rp,agencyId:sb,markupType:"percent",markupValue:10});
   assert.equal(valid.status,201,JSON.stringify(valid.body));

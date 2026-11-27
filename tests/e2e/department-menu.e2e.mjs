@@ -17,6 +17,7 @@ const scenarios = [
   {
     name: "S1-010 operator departments",
     role: "system_admin",
+    // S1.2: all departments of the specification stay in the menu; the ones without a built screen are muted (not clickable).
     expected: [
       "Dashboard", "Management", "Reservations", "Product & Contracts",
       "Distribution & Pricing", "Finance", "Commercial", "Operations",
@@ -91,7 +92,7 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
       const items = page.locator("#navItems > :visible");
       await items.first().waitFor({ state: "visible" });
       const labels = await items.evaluateAll((entries) => entries.map((item) =>
-        (item.querySelector("summary") || item).innerText.trim(),
+        (item.querySelector("summary") || item.querySelector(".nav-label") || item).innerText.trim(),
       ));
 
       await t.test("visible top-level labels match the spec in order", () => assert.deepEqual(labels, expected));
@@ -100,14 +101,22 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
       }
 
-      if (modules && !modules.transfer) {
+      if (modules) {
+        // placeholder screens ("Yakında") are never rendered as clickable items; the department itself stays, muted
         assert.equal(await page.getByTestId("nav-soon-transfer").count(), 0);
-        assert.equal(await page.getByTestId("nav-soon-tour").count(), 1);
+        assert.equal(await page.getByTestId("nav-soon-tour").count(), 0);
+        // CHANGED on purpose (tech lead 26 Nov, #756 follow-up items 2 and 4): Operations used to be one disabled row. It is now a DMC area with a landing page
+        // and its first module, Transfers (V1), is the dimmed, non-clickable entry: the muted state moved from the department to the module that has no screen.
+        assert.equal(await page.getByTestId("nav-pending-transfers").getAttribute("aria-disabled"), "true");
+        assert.equal(await page.getByTestId("nav-department-operations").count(), 1);
       }
 
       if (modules?.finance) {
         await t.test("DMC uses the sidebar to reach its sub-agencies and credit approvals", async () => {
           assert.equal(await page.locator("#headerNav [data-go]:visible").count(), 0);
+          // CHANGED on purpose (tech lead 26 Nov, #756 follow-up item 2): My Sub-agencies is a department area now (landing page + its module), not a flat item:
+          // open the area first, then the module link.
+          await page.getByTestId("nav-department-dmc-subagencies").locator("summary").click();
           const subagencies = page.getByTestId("nav-dmc-subagencies");
           await subagencies.click();
           assert.equal(await subagencies.getAttribute("aria-current"), "page");
