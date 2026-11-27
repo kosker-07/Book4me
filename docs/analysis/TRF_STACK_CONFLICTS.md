@@ -134,7 +134,7 @@ and for ops.
 ## 8. Re-measure after the stack heads moved
 
 The two heads advanced while this doc was being written: `#1128` `2eb0fa24` -> `fb8f261d`,
-`#1011` `aca64b2c` -> `0987cc1e` (2026-11-27T23:47Z, read over REST). Every number above still holds:
+`#1011` `aca64b2c` -> `0987cc1e` (2026-11-27T23:44Z, read over REST). Every number above still holds:
 
 | check | at the new heads |
 |---|---|
