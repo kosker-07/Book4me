@@ -19,9 +19,9 @@
 Everything below follows R6 and R7: before each block Claude reads the whole spec for it, lists spec-vs-screen gaps, then assigns tasks with rule numbers.
 1. **Production first** — PRODUCTION_READINESS §6 gates (J11a, tenant 404 sweep, 100x5 oversell, backup/restore and rollback, production DB/mail/AI budget/domain). Phase 9. Production setup by the owner follows the dates already set.
 2. **AI Center** — finish AG1..AG3 on the #294 runtime, plus S2 A1/A2/A4 (per-DMC AI on/off, quota, tier, metering, paid model router) in V1; A3 after V1.
-3. **Interface** — S1.28 §4 and S1.11: top bar identical to the corporate site, one language selector, compact tables, search/filter/pagination on every page, department landing pages (S1.22 #13), departments per S1.28 §2. U1..U7.
-4. **First start order inside these blocks:** DMC area (S1.1, S1.26), opening a DMC (O1..O7, S1-040..047, S1-289, S1-290), authorisation (F1, F2, S1.2b, S1.6), internal staff and staff permissions (S1.28 §1, S1-281).
-5. **Separate big job, later:** Finance foundation and module prices — MF1..MF4 (S1.28 §3b..3e, S1-293..303; Phase 4 C3..C5). Not started before blocks 1..3 are done.
+3. **Interface** — S1.30 §4 and S1.11: top bar identical to the corporate site, one language selector, compact tables, search/filter/pagination on every page, department landing pages (S1.22 #13), departments per S1.30 §2. U1..U7.
+4. **First start order inside these blocks:** DMC area (S1.1, S1.26), opening a DMC (O1..O7, S1-040..047, S1-329, S1-330), authorisation (F1, F2, S1.2b, S1.6), internal staff and staff permissions (S1.30 §1, S1-321).
+5. **Separate big job, later:** Finance foundation and module prices — MF1..MF4 (S1.30 §3b..3e, S1-333..303; Phase 4 C3..C5). Not started before blocks 1..3 are done.
 
 ### Phase 0 — finish what is in flight (now)
 #65 sync → #48 sync → #75 (i18n, app.js) · #77 J22 · #52 · #69 · #80 J16b · #81 J23 · J16c · J24 proforma issuer check (409 if incomplete) · S1 follow-up: contract = reader's chosen language, document_language = voucher/proforma.
