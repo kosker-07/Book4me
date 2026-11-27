@@ -67,13 +67,8 @@ export async function contractImport(ctx){
   form.append(file.l,node('p',t("l10n.aPreviewIsShownFirst"),'muted small'));
   const go=node('button',t("l10n.preview"),'primary');go.type='submit';go.dataset.testid='import-preview-btn';form.append(go);
   const result=node('div');
-  // The server (contract-import-routes.ts ownerFor) still asks a platform user for the owning DMC on the preview request. S1.26 says the operator has no owner choice and the
-  // owner is BED4BOOK, so the form shows "BED4BOOK" and sends the platform owner agency's id itself; a DMC sends nothing (the server uses its own agency). No picker, nothing for the user to choose.
-  let platformOwnerId=null;
-  if(platform){try{platformOwnerId=((await api('/api/admin/agencies')).items||[]).find(a=>a.type==='master'&&a.name==='BED4BOOK')?.id??null}catch{platformOwnerId=null}}
   form.onsubmit=async ev=>{ev.preventDefault();message('');result.replaceChildren();const f=file.i.files?.[0];if(!f)return message(errorText.FILE_REQUIRED);
-    if(platform&&!platformOwnerId)return message(errorText.OWNER_AGENCY_REQUIRED);
-    go.disabled=true;try{showPreview(ctx,result,await upload(f,platformOwnerId))}catch(e){say(ctx,e)}finally{go.disabled=false}};
+    go.disabled=true;try{showPreview(ctx,result,await upload(f))}catch(e){say(ctx,e)}finally{go.disabled=false}};
   view().append(card(t("l10n.uploadContractExcel"),form),result);
   await history(ctx);
 }
