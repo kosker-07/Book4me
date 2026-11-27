@@ -110,10 +110,18 @@ before(async () => {
   base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
 });
 
+const clearLimitState = async () => {
+  await db.query("DELETE FROM supplier_query_limits").catch(() => undefined);
+  await db.query("DELETE FROM supplier_query_usage_minute").catch(() => undefined);
+  await db.query("DELETE FROM supplier_query_usage_day").catch(() => undefined);
+  await db.query("DELETE FROM owner_notifications WHERE event_key LIKE 'supplier_limit:%'").catch(() => undefined);
+};
+
 after(async () => {
   if (skip) return;
   setHotelbedsClientForTests(null);
   server.close();
+  await clearLimitState();
   await db.end();
 });
 
@@ -123,10 +131,7 @@ beforeEach(async () => {
   await db.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales,
     bookings, booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates,
     login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
-  await db.query("DELETE FROM supplier_query_limits").catch(() => undefined);
-  await db.query("DELETE FROM supplier_query_usage_minute").catch(() => undefined);
-  await db.query("DELETE FROM supplier_query_usage_day").catch(() => undefined);
-  await db.query("DELETE FROM owner_notifications WHERE event_key LIKE 'supplier_limit:%'").catch(() => undefined);
+  await clearLimitState();
 
   agency = randomUUID(); subAgency = randomUUID(); hotel = randomUUID(); plan = randomUUID();
   const secret = process.env.SESSION_SECRET!;
