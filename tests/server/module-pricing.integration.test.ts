@@ -150,6 +150,26 @@ test("S1-054c: every package and per-DMC price change is audited with before and
   assert.equal(Number(ag.after.crm.successFeePct), 7);
 });
 
+test("S1-054d: the price panel enabled flag equals module access (no row means closed)", { skip }, async () => {
+  // `hotel` is seeded enabled_default=true, but the package has no hotel row yet.
+  const before = await packagePrices();
+  assert.equal(before.hotel.enabled, false, "a missing package row is closed, not the catalogue default");
+
+  const { effectivePermission } = await import("../../server/permissions");
+  const access = (packageEnabled: boolean) => effectivePermission("hotel", {
+    contractServices: ["hotel"], packageModuleEnabled: packageEnabled, roleTemplate: ["hotel"], agencyToggleEnabled: true
+  });
+  assert.equal(access(before.hotel.enabled), false, "the panel value matches the access resolver");
+
+  assert.equal((await call("PUT", `/api/admin/packages/${packageId}/module-prices`, adminToken, {
+    modules: { hotel: { enabled: true, priceType: "free" } }
+  })).status, 200);
+  const after = await packagePrices();
+  assert.equal(after.hotel.enabled, true);
+  assert.equal(access(after.hotel.enabled), true, "the panel value matches the access resolver");
+});
+
+
 // ---------------------------------------------------------------- S1-055 seeded catalogue
 test("S1-055a: crm, transfer, hr and tour are seeded free; rate_relay is seeded success_fee", { skip }, async () => {
   const { rows } = await pool.query(
@@ -184,6 +204,25 @@ test("S1-055c: the RateRelay success fee percentage comes from the price row, ne
   const p = await resolveModulePrice(pool, { packageId, agencyId: dmcId, module: "rate_relay" });
   assert.equal(p.priceType, "success_fee");
   assert.equal(p.successFeePct, 12.5);
+});
+
+test("S1-055d: a success-fee price without a percentage is refused, never saved silently", { skip }, async () => {
+  for (const priceType of ["success_fee", "monthly_plus_success_fee"] as const) {
+    const body = priceType === "monthly_plus_success_fee"
+      ? { enabled: true, priceType, monthlyAmount: 50 }
+      : { enabled: true, priceType };
+    const r = await call("PUT", `/api/admin/packages/${packageId}/module-prices`, adminToken, {
+      modules: { rate_relay: body }
+    });
+    assert.equal(r.status, 400, `${priceType} without a pct is refused`);
+    assert.equal(r.body.error, "INVALID_PRICE");
+  }
+  // The seeded catalogue row keeps its null pct until an operator sets one.
+  const cat = (await pool.query("SELECT price_type, success_fee_pct FROM module_price_catalogue WHERE module = 'rate_relay'")).rows[0];
+  assert.equal(cat.price_type, "success_fee");
+  assert.equal(cat.success_fee_pct, null, "the seeded catalogue row is untouched");
+  const pm = (await pool.query("SELECT count(*)::int AS n FROM package_modules WHERE package_id = $1 AND module = 'rate_relay'", [packageId])).rows[0];
+  assert.equal(pm.n, 0, "a refused save writes no package row");
 });
 
 // ---------------------------------------------------------------- S1-056 rebooking success fee

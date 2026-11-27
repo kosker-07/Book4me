@@ -7,6 +7,7 @@
 // S1-056: a confirmed rebooking is charged a success fee in the DMC's own book. A pending, failed,
 // cancelled or reverted rebooking posts nothing, and one rebooking is charged at most once.
 import { httpError } from "./http";
+import { formatMinor, parseMinor } from "./pricing";
 
 export const PRICE_TYPES = ["free", "monthly", "success_fee", "monthly_plus_success_fee"] as const;
 export type PriceType = (typeof PRICE_TYPES)[number];
@@ -56,7 +57,9 @@ function mapPrice(module: string, row: any): ModulePrice {
     monthlyAmount: num(rawMonthly),
     successFeePct: num(rawPct),
     currency: text(rawCurrency) ?? "EUR",
-    enabled: row.pkg_enabled == null ? Boolean(row.enabled_default) : Boolean(row.pkg_enabled),
+    // Access uses COALESCE(package_modules.enabled, false); a missing row is closed, not the
+    // catalogue default, so the panel must report that same value.
+    enabled: Boolean(row.pkg_enabled),
     source
   };
 }
@@ -116,10 +119,11 @@ export function parsePriceFields(raw: unknown): PriceFields {
   } else if (b.monthlyAmount !== undefined && b.monthlyAmount !== null) throw httpError(400, "INVALID_PRICE");
 
   let successFeePct: number | null = null;
-  if (allowsPct && b.successFeePct !== undefined && b.successFeePct !== null) {
+  if (allowsPct) {
+    // A success-fee type always needs a valid percentage; saving one without it would price nothing.
     successFeePct = toNumber(b.successFeePct);
     if (!Number.isFinite(successFeePct) || successFeePct <= 0 || successFeePct > 100) throw httpError(400, "INVALID_PRICE");
-  } else if (!allowsPct && b.successFeePct !== undefined && b.successFeePct !== null) throw httpError(400, "INVALID_PRICE");
+  } else if (b.successFeePct !== undefined && b.successFeePct !== null) throw httpError(400, "INVALID_PRICE");
 
   const currency = b.currency === undefined || b.currency === null ? "EUR" : String(b.currency).toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw httpError(400, "INVALID_PRICE");
@@ -174,9 +178,11 @@ export async function postRebookingSuccessFee(client: Queryable, input: Rebookin
 
   const currency = String(input.currency || "").toUpperCase();
   const minorRow = (await client.query("SELECT minor_units FROM currencies WHERE code = $1", [currency])).rows[0];
-  const factor = 10 ** (minorRow ? Number(minorRow.minor_units) : 2);
-  const fee = Math.round((input.saving * input.pct / 100) * factor) / factor;
-  if (!(fee > 0)) return { posted: false, reason: "NO_FEE" };
+  const digits = minorRow ? Number(minorRow.minor_units) : 2;
+  // Compute in the currency's minor units as integers, then format back to a major-unit decimal.
+  const feeMinor = Math.round(parseMinor(input.saving, digits) * input.pct / 100);
+  if (!(feeMinor > 0)) return { posted: false, reason: "NO_FEE" };
+  const feeText = formatMinor(feeMinor, digits);
 
   const entry = (await client.query(
     `INSERT INTO ledger_entries(book_owner_id, kind, currency, description, rebooking_ref)
@@ -188,6 +194,6 @@ export async function postRebookingSuccessFee(client: Queryable, input: Rebookin
 
   await client.query(
     `INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES
-       ($1, 'dmc', $2, $3, 0), ($1, 'platform_revenue', NULL, 0, $3)`, [entry.id, input.bookOwnerId, fee]);
-  return { posted: true, entryId: entry.id, fee };
+       ($1, 'dmc', $2, $3, 0), ($1, 'platform_revenue', NULL, 0, $3)`, [entry.id, input.bookOwnerId, feeText]);
+  return { posted: true, entryId: entry.id, fee: Number(feeText) };
 }
