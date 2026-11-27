@@ -78,7 +78,7 @@ beforeEach(async () => {
   // A sub-agency booking sold on the DMC's hotel, a DMC booking, and a foreign tenant booking.
   subBooking = id(); dmcBooking = id(); otherBooking = id();
   const ins = (bid: string, agency: string, hotel: string, no: string) => db.query(
-    "INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,status,check_in,check_out,total,currency,guest_first_name,guest_last_name) VALUES($1,$2,$3,$4,$5,'pending',$6,$7,100,'EUR','A','B')",
+    "INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,status,check_in,check_out,total,currency,guest_first_name,guest_last_name,room_count) VALUES($1,$2,$3,$4,$5,'pending',$6,$7,100,'EUR','A','B',1)",
     [bid, no, agency, hotel, rate, day, day]);
   await ins(subBooking, sub, dmcHotel, "AT-SUB");
   await ins(dmcBooking, dmc, dmcHotel, "AT-DMC");
