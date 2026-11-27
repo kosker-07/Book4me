@@ -13,6 +13,7 @@ import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
 import { platformOwnerAgency } from "./platform-owner";
 import { dailyRangeUpsertSql, reservedAboveAllotment } from "./inventory-daily";
+import { insertStopSale, stopSaleInput } from "./hotel-stop-sales";
 
 import { authenticateSupport } from "./support-mode";
 
@@ -562,27 +563,15 @@ async function ownedStopSale(hotelId: string, stopSaleId: string) {
 
 adminRouter.post("/api/admin/hotels/:id/stop-sales", ...managers, h(async (req, res) => {
   const hotelId = uuidParam(req), b = req.body || {};
-  const { roomId, fromDate, toDate } = b;
-  if (!isCalendarDate(fromDate) || !isCalendarDate(toDate) || toDate < fromDate) throw httpError(400, "INVALID_DATE_RANGE");
-  if (!text(b.reason, 500)) throw httpError(400, "STOP_SALE_REASON_REQUIRED");
-  if (roomId !== undefined && roomId !== null && (typeof roomId !== "string" || !UUID_RE.test(roomId)))
-    throw httpError(400, "INVALID_ROOM");
+  const input = stopSaleInput(b.roomId, b.fromDate, b.toDate, b.reason);
   const owner = await ownedHotel(pool, req, HOTEL_SQL, hotelId);
-  if (roomId) {
-    const room = await pool.query("SELECT 1 FROM rooms WHERE id = $1 AND hotel_id = $2", [roomId, hotelId]);
-    if (!room.rowCount) throw httpError(404, "NOT_FOUND");
-  }
-  const id = randomUUID();
   const row = await withTransaction(async client => {
-    const inserted = (await client.query(
-      `INSERT INTO hotel_stop_sales(id, hotel_id, room_id, from_date, to_date, reason, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [id, hotelId, roomId || null, fromDate, toDate, b.reason.trim(), req.auth!.sub])).rows[0];
-    await audit(client, req.auth!.sub, owner.owner_agency_id, "stop_sale.created", "stop_sale", id,
-      { after: { hotelId, roomId: roomId || null, fromDate, toDate, reason: b.reason.trim() } });
+    const inserted = await insertStopSale(client, hotelId, input, req.auth!.sub);
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "stop_sale.created", "stop_sale", inserted.id,
+      { after: { hotelId, ...input } });
     return inserted;
   });
-  res.status(201).json(stopSaleJson({ ...row, from_date: fromDate, to_date: toDate }));
+  res.status(201).json(stopSaleJson(row));
 }));
 
 adminRouter.get("/api/admin/hotels/:id/stop-sales", ...supportManagers, h(async (req, res) => {

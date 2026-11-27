@@ -193,5 +193,36 @@ export function atlasTools(db: Db): AgentTool[] {
     },
     summarize: (input: any) => `Set allotment ${input?.allotment} from ${input?.dateFrom} to ${input?.dateTo}`,
     async run(): Promise<string> { throw new Error("APPROVAL_REQUIRED"); },
+  }, {
+    name: "setStopSale",
+    description: "Stop sales for one room, or every room, of a hotel over an inclusive date range. The owner's approval is always needed.",
+    risk: "medium",
+    input_schema: {
+      type: "object",
+      properties: {
+        hotelId: { type: "string", description: "Hotel id" },
+        roomId: { type: "string", description: "Room id; leave it out to stop every room of the hotel" },
+        dateFrom: { type: "string", format: "date", description: "First stopped night (inclusive)" },
+        dateTo: { type: "string", format: "date", description: "Last stopped night (inclusive)" },
+        reason: { type: "string", minLength: 1, maxLength: 500, description: "Why sales are stopped" },
+      },
+      required: ["hotelId", "dateFrom", "dateTo", "reason"],
+      additionalProperties: false,
+    },
+    validate(input: any): void {
+      const v = input ?? {};
+      if (typeof v.hotelId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v.hotelId))
+        throw new Error("INVALID_ID");
+      if (v.roomId !== undefined && (typeof v.roomId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v.roomId)))
+        throw new Error("INVALID_ID");
+      for (const key of ["dateFrom", "dateTo"]) {
+        if (typeof v[key] !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v[key]) || Number.isNaN(Date.parse(v[key])))
+          throw new Error("INVALID_DATE");
+      }
+      if (v.dateTo < v.dateFrom) throw new Error("INVALID_DATE_RANGE");
+      if (typeof v.reason !== "string" || !v.reason.trim() || v.reason.trim().length > 500) throw new Error("INVALID_REASON");
+    },
+    summarize: (input: any) => `Stop sales from ${input?.dateFrom} to ${input?.dateTo}`,
+    async run(): Promise<string> { throw new Error("APPROVAL_REQUIRED"); },
   }];
 }

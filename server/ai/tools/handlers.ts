@@ -2,6 +2,7 @@ import { registerApprovalHandler } from "../approvals";
 import { registerAtlasUndo } from "../atlas-policy";
 import { applyQueryLimits, captureQueryLimits, restoreQueryLimits } from "../query-limits";
 import { applyAllotmentRange, captureAllotmentRange, restoreAllotmentRange } from "../../inventory-daily";
+import { deleteStopSales, insertStopSale, stopSaleIds, stopSaleInput } from "../../hotel-stop-sales";
 import type { Db } from "../store";
 import { transition } from "../../booking-transition";
 import type { PoolClient } from "pg";
@@ -33,6 +34,12 @@ const assertRatePlanInTenant = async (db: Db, ratePlanId: string, tenantId: stri
   const row = (await db.query(
     `SELECT rp.id FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN hotels h ON h.id = r.hotel_id
       WHERE rp.id = $1 AND ($2::uuid IS NULL OR h.owner_agency_id = $2)`, [ratePlanId, tenantId])).rows[0];
+  if (!row) throw new Error("NOT_FOUND");
+};
+/** A tenant may only stop sales of its own hotels. */
+const assertHotelInTenant = async (db: Db, hotelId: string, tenantId: string | null): Promise<void> => {
+  const row = (await db.query("SELECT id FROM hotels WHERE id = $1 AND ($2::uuid IS NULL OR owner_agency_id = $2)",
+    [hotelId, tenantId])).rows[0];
   if (!row) throw new Error("NOT_FOUND");
 };
 
@@ -88,6 +95,26 @@ export function registerPlatformApprovalHandlers(): void {
       return captureAllotmentRange(db, ratePlanId, dateFrom, dateTo);
     },
     undo: async (db, row) => { await restoreAllotmentRange(db, row.before_state as any); },
+  });
+  // K1: stop sales for one room, or every room, of a hotel over an inclusive range. The rows are the only
+  // state (inventory_daily is never written), so undo deletes exactly the rows this action created.
+  const stopSaleRange = (a: { payload: any }) => ({
+    hotelId: uuid(a.payload.hotelId),
+    input: stopSaleInput(a.payload.roomId, isoDate(a.payload.dateFrom), isoDate(a.payload.dateTo), a.payload.reason),
+  });
+  registerApprovalHandler("setStopSale", async (db, a) => {
+    const { hotelId, input } = stopSaleRange(a);
+    await assertHotelInTenant(db, hotelId, a.tenant_id);
+    await insertStopSale(db, hotelId, input, null);
+    return `stop sale ${input.fromDate} to ${input.toDate}`;
+  });
+  registerAtlasUndo("setStopSale", {
+    capture: async (db, a) => ({ stopSaleIds: await stopSaleIds(db, uuid(a.payload.hotelId)) }),
+    undo: async (db, row) => {
+      const before = new Set<string>(((row.before_state as any)?.stopSaleIds ?? []).map(String));
+      const after: string[] = Array.isArray((row.after_state as any)?.stopSaleIds) ? (row.after_state as any).stopSaleIds : [];
+      await deleteStopSales(db, after.filter(id => !before.has(String(id))));
+    },
   });
   // Undo of an automatic flag removes exactly the flags this action created (after - before), so flags
   // from other actions, including later ones, stay in place.
