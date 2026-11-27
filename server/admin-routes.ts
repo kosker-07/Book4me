@@ -35,7 +35,7 @@ export async function productParentAgencyId(req: AuthedRequest): Promise<string 
 
 /** Product write guard: the DMC admin on its own tenant, plus a sub-agency whose parent allowed loading. */
 export const productWriters = [authenticate, (req: AuthedRequest, res: Response, next: NextFunction) => {
-  if (req.auth?.role === "master_agency") return next();
+  if (isPlatformWide(req.auth!.role) || req.auth!.role === "master_agency") return next();
   productParentAgencyId(req).then(
     parentId => (parentId ? next() : res.status(403).json({ error: "FORBIDDEN" })),
     next);
