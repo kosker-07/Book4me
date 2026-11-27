@@ -111,6 +111,7 @@ export async function api(
       "reason",
       "days",
       "max",
+      "bookingIds", // #1127: an undo refused because of dependent bookings lists them
     ])
       if (data[k] !== undefined) err[k] = data[k];
     throw err;

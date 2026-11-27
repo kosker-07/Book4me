@@ -77,8 +77,8 @@ try {
   for (const [language, width] of [["tr", 1440], ["ar", 1440], ["ru", 1440], ["en", 390]]) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale: language });
     await ctx.addInitScript((l) => { try { localStorage.setItem("bed4book.language", l); localStorage.setItem("b4b-lang", l); } catch {} }, language);
-    const { page } = await open(ctx, "system_admin", { language }); await page.locator("[role=tab]").nth(5).click(); await expect(page.getByTestId("aip-dmc-" + D1)).toBeVisible();
-    for (const i of [5, 6, 7]) { await page.locator("[role=tab]").nth(i).click(); await page.waitForTimeout(300); await expect(page.locator("#view")).not.toContainText(/\baip\.[a-zA-Z]/); }
+    const { page } = await open(ctx, "system_admin", { language }); await page.locator("[role=tab]").nth(7).click(); /* CHANGED on purpose (#1127): two ATLAS tabs come before the package tabs */ await expect(page.getByTestId("aip-dmc-" + D1)).toBeVisible();
+    for (const i of [7, 8, 9]) { await page.locator("[role=tab]").nth(i).click(); await page.waitForTimeout(300); await expect(page.locator("#view")).not.toContainText(/\baip\.[a-zA-Z]/); }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), language + " " + width).toBe(true); await ctx.close();
   }
   console.log("ok - AI package: per-DMC settings (read-only price, quota bar), usage (alerts, platform apart, no data), providers, DMC own quota only, 4 languages, 390 px");
