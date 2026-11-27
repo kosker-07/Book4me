@@ -10,13 +10,13 @@ the journal topology; this file is the exponent arithmetic behind it.
 | --- | --- |
 | Base | `claude/clever-thompson-awnwcc` @ `83bcbe5e` (measured 2026-11-27T19:40Z) |
 | Tour code | PR #1221 `feature/tour-1` @ `c2446194` (open, not on base) |
-| Sale offer math | `server/tour-sale.ts:47-56` (literal `* 100` at `:49`, `:53`, `:55`) |
+| Sale offer math | `server/tour-sale.ts:48-56` (literal `* 100` at `:49`, `:53`, `:55`) |
 | Cancel fee | `server/tour-sale.ts:246-273` (`* 100` at `:261`) |
 | Exponent source (tour) | `CURRENCIES[currency]?.minorUnits ?? 2` (`:146`, `:260`) — in-code map, not the DB row |
 | Exponent source (hotel) | `server/app.ts:356` `SELECT code, minor_units FROM currencies WHERE code = $1 AND active` |
 | Helpers | `server/pricing.ts:8` `parseMinor`, `:16` `formatMinor` |
 | Seed | `server/migrations/005_currencies_fx_precision.sql:272` EUR 2, `:277` JPY 0, `:283` KWD 3 |
-| Spec | S1.29 is not on base. It lives on PR #1120 `docs/spec-atlas-export` in `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md`: heading at line 430 at `f539f477` and still at line 430 at the current head `708b8202`; the money rule is §2 (line 443: credit, ledger, proforma and voucher follow the hotel rules) |
+| Spec | S1.29 is not on base. It lives on PR #1120 `docs/spec-atlas-export` in `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md`: heading at line 430 at `f539f477` and still at line 430 at the current head `708b8202`; the money rule is §2: price chain at 444, credit / ledger / proforma / voucher at 445, agency customer markup at 447 (at head `708b8202`; one line lower at `f539f477`) |
 
 ## 2. The arithmetic contract
 
