@@ -139,6 +139,7 @@ const navAgency = [
   ["bookings", "Reservations"],
   ["statement", "Account statement"],
   ["soon-balance", "Finance"],
+  ["my-requests", "Requests"], // #1131: any user sees what it asked for
   ["account", "Account"],
 ];
 const navAdmin = [
@@ -164,7 +165,7 @@ const navAdmin = [
 ];
 const operatorDepartments = [
   ["dashboard", "Panel"],
-  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "module-prices", "account", "ai-center", "dev-requests", "audit-log", "soon-brand"]],
+  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "module-prices", "account", "ai-center", "dev-requests", "my-requests", "audit-log", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "tour-contracts", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
@@ -479,6 +480,12 @@ atlasBadge.className = "atlas-pending-badge";
 atlasBadge.hidden = true;
 atlasBadge.setAttribute("aria-hidden", "true");
 atlasTrigger.append(atlasBadge);
+const atlasDidBadge = document.createElement("span"); // #1127: how many automatic actions can still be undone (the feed's "can be undone" count)
+atlasDidBadge.className = "atlas-did-badge";
+atlasDidBadge.hidden = true;
+atlasDidBadge.dataset.testid = "atlas-did-badge";
+atlasDidBadge.setAttribute("aria-hidden", "true");
+atlasTrigger.append(atlasDidBadge);
 let atlasDrawer;
 let departmentDrawer;
 let capabilityCheck = 0;
@@ -522,6 +529,7 @@ async function refreshAgentCapabilities() {
     : []);
   renderAgentTriggers();
   atlasBadge.hidden = true;
+  atlasDidBadge.hidden = true;
   atlasTrigger.setAttribute("aria-label", "ATLAS");
   if (user?.role !== "system_admin" || !enabledAgents.has(atlas.id)) return;
   const approvals = await api("/api/ai/approvals?state=pending").catch(() => null);
@@ -532,6 +540,12 @@ async function refreshAgentCapabilities() {
   const critical = pending.some(item => item.risk === "high");
   atlasBadge.classList.toggle("critical", critical);
   if (pending.length) atlasTrigger.setAttribute("aria-label", `ATLAS · ${t("ai.pending")} · ${pending.length}`);
+  const did = await api("/api/ai/atlas/undo?state=available").catch(() => null); // 404 until the server of #1172 is merged: no badge
+  if (check !== capabilityCheck || session.user !== user) return;
+  const done = did?.items?.length ?? 0;
+  atlasDidBadge.hidden = done === 0;
+  atlasDidBadge.textContent = done > 99 ? "99+" : String(done);
+  if (done) atlasTrigger.setAttribute("aria-label", `${atlasTrigger.getAttribute("aria-label")} · ${t("atl.badge").replace("{n}", done)}`);
 }
 
 function assistantContext() {
@@ -675,7 +689,7 @@ function adminNav() {
   if (isOperator() || isDmc()) extra.push(["statement", "Hesap ekstresi"], ["announcements", "Duyurular"]);
   if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"], ["support", "Destek"]);
   if (isOperator()) extra.push(["dev-requests", t("nav.dev-requests")]); // #1131: owner side of the development request box
-  if (isDmc()) extra.push(["my-requests", t("nav.my-requests")]); // #1131: requester side
+  if (isOperator() || isDmc()) extra.push(["my-requests", t("nav.my-requests")]); // #1131: requester side, for any user (S1.20)
   // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
   if (isOperator() || (isDmc() && dmcModules.crm === true))
     extra.push(["crm-pipeline", "Satış hattı"], ["crm-reminders", "Hatırlatma kuralları"], ["crm-360", "Müşteri 360"]);
@@ -980,7 +994,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
         session,
       });
     if (id === "dev-requests" && isOperator()) return await devRequestViews({ api, message, go }).owner(view(), { canDecide: true, userId: session.user?.id ?? "me" });
-    if (id === "my-requests" && !isOperator()) return await devRequestViews({ api, message, go }).mine(view());
+    if (id === "my-requests") return await devRequestViews({ api, message, go }).mine(view(), { userId: session.user?.id ?? "me", operator: isOperator() });
     if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message });
     if (id === "query-log" && session.user?.role === "system_admin")
       return await renderQueryLog({ root: view(), el, node, btn, api });
@@ -1006,7 +1020,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "hotels") return await hotels();
     if (id === "transfer-contracts") return await transferContracts({ view, api, message });
     if (id === "tour-contracts") return await tourContracts({ view, api, message });
-    if (id === "transfer-ops") return await transferOps({ view, api, message, download });
+    if (id === "transfer-ops") return await transferOps({ view, api, message, download, session });
     if (id === "tour-ops") return await tourOps({ view, api, message, download, session });
     if (id === "module-prices" && session.user?.role === "system_admin") return await moduleMatrix({ view, api, message, go });
     if (id === "users-permissions") return await usersPermissions({ view, api, session, message, go });
@@ -1283,15 +1297,15 @@ async function bookings(filters) {
   // #1207 part E: the shared filter panel. Only fields the rows really carry filter here; the rest are marked "server filter missing".
   const statuses = [...new Set(bookingRows.map((b) => b.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
   const panel = listFilter({
-    id: "bk", userId: session.user?.id ?? "me",
+    id: "bk", pagination: "#1286", userId: session.user?.id ?? "me",
     dateTypes: [{ key: "check_in", label: t("lf.checkIn") }, { key: "check_out", label: t("lf.checkOut") }, { key: "created_at", label: t("lf.booked") }],
     fields: [
       { key: "status", label: t("l10n.status"), type: "select", options: statuses },
       { key: "hotel_name", label: t("columns.hotel"), type: "text", get: nameOf },
       { key: "agency", label: t("lf.agency"), type: "text", get: (b) => `${b.seller ?? ""} ${b.buyer ?? ""}` },
-      { key: "region", label: t("lf.region"), type: "text", serverMissing: true },
-      { key: "supplier", label: t("lf.supplier"), type: "text", serverMissing: true },
-      { key: "payment", label: t("lf.payment"), type: "text", serverMissing: true },
+      { key: "region", label: t("lf.region"), type: "text", serverMissing: "#1286" },
+      { key: "supplier", label: t("lf.supplier"), type: "text", serverMissing: "#1286" },
+      { key: "payment", label: t("lf.payment"), type: "text", serverMissing: "#1286" },
     ],
     search: (b) => `${b.booking_no} ${nameOf(b)} ${b.seller ?? ""} ${b.buyer ?? ""}`,
     csv: { name: "bookings.csv", columns: [
@@ -2965,15 +2979,16 @@ async function hotels() {
   // #1207 part E: shared filter panel. Fields the list rows do not carry are marked "server filter missing".
   const statuses = [...new Set(items.map((h) => h.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
   const panel = listFilter({
-    id: "ht", userId: session.user?.id ?? "me",
+    id: "ht", pagination: "#1286", userId: session.user?.id ?? "me",
     fields: [
       { key: "location", label: t("lf.region"), type: "text" },
       { key: "status", label: t("l10n.status"), type: "select", options: statuses },
       { key: "owner", label: t("columns.owner"), type: "text", get: (h) => h.owner_agency_name || "" },
-      { key: "stars", label: t("lf.stars"), type: "text", serverMissing: true },
-      { key: "sale_target", label: t("lf.saleTarget"), type: "text", serverMissing: true },
-      { key: "contract_valid", label: t("lf.contractValid"), type: "text", serverMissing: true },
-      { key: "stop_sale", label: t("lf.stopSale"), type: "text", serverMissing: true },
+      { key: "owner_type", label: t("lf.ownerType"), type: "text", serverMissing: "#1286" },
+      { key: "stars", label: t("lf.stars"), type: "text", serverMissing: "#1286" },
+      { key: "sale_target", label: t("lf.saleTarget"), type: "text", serverMissing: "#1286" },
+      { key: "contract_valid", label: t("lf.contractValid"), type: "text", serverMissing: "#1286" },
+      { key: "stop_sale", label: t("lf.stopSale"), type: "text", serverMissing: "#1286" },
     ],
     search: (h) => `${h.name} ${h.location ?? ""} ${h.owner_agency_name ?? ""}`,
     csv: { name: "hotels.csv", columns: [
@@ -3471,7 +3486,7 @@ async function publicationEditor(hotelId, plan, publications) {
     const state = rows.find((x) => x.source === "market");
     const send = btn(t("own.marketOpenBtn"), () => {}, true, "market-open");
     send.type = "submit";
-    const closedNote = node("p", t("own.marketClosedNote"), "muted small"); closedNote.dataset.testid = "market-closed-note"; // S1-254: new sales stop, existing bookings stay
+    const closedNote = node("p", t("own.marketClosedNote"), "market-closed-note muted small"); closedNote.dataset.testid = "market-closed-note"; // S1-254: new sales stop, existing bookings stay
     form.append(node("h3", t("own.market")), node("p", t(state ? (state.active ? "own.marketOpen" : "own.marketClosed") : "own.marketNever"), "muted"),
       ...(state && !state.active ? [closedNote] : []),
       el("label", {}, [node("span", t("own.margin")), margin]), send);

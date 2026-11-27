@@ -58,7 +58,7 @@ export async function finance({view,api,session,message,errText}) {
       // #1207 part E: shared filter panel over the ledger lines (counterparty, movement type, currency). The date range and the book stay the server filters above.
       const lines=[];
       for(const e of ledger.entries)for(const x of e.lines)lines.push({date:new Date(e.postedAt).toLocaleDateString('en-GB'),posted:String(e.postedAt??'').slice(0,10),bookingNo:e.bookingNo||'—',description:e.description||e.kind,kind:e.kind||'',party:x.party||x.partyKind||'',debit:x.debit,credit:x.credit,currency:e.currency});
-      const kinds=[...new Set(lines.map(r=>r.kind).filter(Boolean))].map(v=>[v,v]);
+      const kindLabel=v=>{const k='fin.kind.'+v;const x=tt(k);return x===k?v:x};const kinds=[...new Set(lines.map(r=>r.kind).filter(Boolean))].map(v=>[v,kindLabel(v)]);
       const wrapper=make('div',undefined,ledgerSection);wrapper.className='lf-layout';
       const l=table(make('div',undefined,wrapper),[tt('fin.date'),tt('fin.booking'),tt('fin.description'),tt('fin.party'),tt('fin.debit'),tt('fin.credit')]);
       const draw=rows=>{l.replaceChildren();for(const r of rows){

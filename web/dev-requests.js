@@ -18,6 +18,8 @@ const errorText = (e) => tr("dr.error." + code(e), t("dr.error.generic"));
 const nil = (v) => v === null || v === undefined || v === "";
 const when = (iso, withTime = true) => { try { return new Date(iso).toLocaleString(getLanguage() === "ar" ? "ar-u-nu-latn" : getLanguage(), withTime ? { dateStyle: "short", timeStyle: "short" } : { dateStyle: "short" }); } catch { return String(iso ?? ""); } };
 const stateLabel = (s) => tr("dr.state." + s, s);
+// module ids come from the assistants: show a label (a known menu / department name, else the id made readable), never the raw id
+const moduleLabel = (id) => { for (const k of ["mod.", "nav.", "department."]) { const v = t(k + id); if (v !== k + id) return v; } return String(id ?? "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase()); };
 // pending is "received" for the requester; approved means queued behind a docs PR (R1)
 const stateChip = (r) => { const chip = make("span", stateLabel(r.state), "chip" + (r.state === "rejected" ? " chip-bad" : "")); chip.dataset.testid = "dr-state"; chip.dataset.state = r.state; return chip; };
 
@@ -25,24 +27,36 @@ export function devRequestViews({ api, message, go }) {
   const say = (e) => message(errorText(e));
   const load = async () => { const d = await api("/api/ai/dev-requests"); return Array.isArray(d) ? d : (d?.items ?? []); };
 
-  // ---------- requester: own requests and their state ----------
-  async function mine(root) {
-    root.replaceChildren(make("h2", t("dr.myTitle")), make("p", t("dr.myIntro"), "crm-note"), make("p", t("aip.loading"), "crm-note"));
+  // ---------- requester: own requests and their state (any user), with the shared filter and Download (S1-115) ----------
+  async function mine(root, { userId = "me", operator = false } = {}) {
+    const title = () => make("h2", t("dr.myTitle"));
+    root.replaceChildren(title(), make("p", t("dr.myIntro"), "crm-note"), make("p", t("aip.loading"), "crm-note"));
     let items;
     try { items = await load(); }
-    catch (e) { root.replaceChildren(make("h2", t("dr.myTitle")), tid(make("p", e?.status === 404 ? t("dr.notConnected") : errorText(e), "crm-note"), "dr-muted")); return; }
-    root.replaceChildren(make("h2", t("dr.myTitle")), make("p", t("dr.myIntro"), "crm-note"));
+    catch (e) { root.replaceChildren(title(), tid(make("p", e?.status === 404 ? t("dr.notConnected") : errorText(e), "crm-note"), "dr-muted")); return; }
+    if (operator) items = items.filter((r) => r.requested_by === userId); // the operator's screen for everything is "Development requests"; here only what this user asked
+    root.replaceChildren(title(), make("p", t("dr.myIntro"), "crm-note"));
     if (!items.length) { root.append(tid(make("p", t("dr.noMine"), "crm-note"), "dr-empty")); return; }
     const table = tid(make("table", undefined, "list"), "dr-mine"); const head = make("tr");
     for (const k of ["when", "module", "what", "state", "reason"]) head.append(make("th", t("dr.col." + k)));
-    table.append(head);
-    for (const r of items) {
-      const row = tid(make("tr"), "dr-row"); const state = make("td"); state.append(stateChip(r));
-      if (r.state === "approved" && r.docs_pr_required) state.append(make("div", t("dr.docsFirst"), "small muted"));
-      row.append(make("td", when(r.created_at)), make("td", r.module), make("td", r.what), state, make("td", r.state === "rejected" ? (nil(r.decision_reason) ? "—" : r.decision_reason) : "—"));
-      table.append(row);
-    }
-    const scroll = make("div", undefined, "scroll"); scroll.append(table); root.append(scroll);
+    const draw = (rows) => {
+      table.replaceChildren(head);
+      for (const r of rows) {
+        const row = tid(make("tr"), "dr-row"); const state = make("td"); state.append(stateChip(r));
+        if (r.state === "approved" && r.docs_pr_required) state.append(make("div", t("dr.docsFirst"), "small muted"));
+        row.append(make("td", when(r.created_at)), make("td", moduleLabel(r.module)), make("td", r.what), state, make("td", r.state === "rejected" ? (nil(r.decision_reason) ? "—" : r.decision_reason) : "—"));
+        table.append(row);
+      }
+    };
+    const panel = listFilter({
+      id: "drm", userId, dateTypes: [{ key: "created_at", label: t("dr.col.when") }],
+      fields: [{ key: "state", label: t("dr.col.state"), type: "select", options: [...new Set(items.map((r) => r.state))].map((v) => [v, stateLabel(v)]) }, { key: "module", label: t("dr.col.module"), type: "select", options: [...new Set(items.map((r) => r.module))].sort().map((v) => [v, moduleLabel(v)]) }],
+      search: (r) => `${r.module} ${moduleLabel(r.module)} ${r.what} ${r.why}`,
+      csv: { name: "my-requests.csv", columns: [{ label: t("dr.col.when"), get: (r) => when(r.created_at) }, { label: t("dr.col.module"), get: (r) => moduleLabel(r.module) }, { label: t("dr.col.what"), get: (r) => r.what }, { label: t("dr.col.why"), get: (r) => r.why }, { label: t("dr.col.state"), get: (r) => stateLabel(r.state) }, { label: t("dr.col.reason"), get: (r) => r.decision_reason ?? "" }] },
+      onChange: () => draw(panel.apply(items)),
+    });
+    const scroll = make("div", undefined, "scroll"); scroll.append(table);
+    const layout = make("div", undefined, "lf-layout"); layout.append(panel.el, scroll); root.append(layout); draw(panel.apply(items));
   }
 
   // ---------- owner: all tenants, decide, filter, download ----------
@@ -54,10 +68,13 @@ export function devRequestViews({ api, message, go }) {
     root.replaceChildren(make("h2", t("dr.ownerTitle")), make("p", t("dr.ownerIntro"), "crm-note"));
     // the operator report: requests per module (the "count" of the lead's list until DEV-REQ-2 adds its own)
     const reportBox = tid(make("div", undefined, "dr-report"), "dr-report"); root.append(reportBox);
-    api("/api/ai/dev-requests/report").then((rep) => {
-      if (!rep) return; reportBox.append(make("strong", t("dr.reportTotal").replace("{n}", rep.total ?? items.length)));
-      const ul = make("ul", undefined, "dr-modules"); for (const m of rep.by_module ?? []) ul.append(make("li", `${m.module}: ${m.count}`)); reportBox.append(ul);
-    }).catch(() => { /* the report is optional: the list works without it */ });
+    const names = new Map(); // requester id -> e-mail (the operator report carries it)
+    try { const rep = await api("/api/ai/dev-requests/report"); if (rep) {
+      for (const x of rep.by_requester ?? []) if (x.requested_by && x.email) names.set(x.requested_by, x.email);
+      reportBox.append(make("strong", t("dr.reportTotal").replace("{n}", rep.total ?? items.length)));
+      const ul = make("ul", undefined, "dr-modules"); for (const m of rep.by_module ?? []) ul.append(make("li", `${moduleLabel(m.module)}: ${m.count}`)); reportBox.append(ul);
+    } } catch { /* the report is optional: the list works without it */ }
+    const who = (r) => r.requested_by_email ?? names.get(r.requested_by) ?? r.requested_by ?? "—";
     if (!items.length) { root.append(tid(make("p", t("dr.noAll"), "crm-note"), "dr-empty")); return; }
     // DEV-REQ-2 columns exist only when the data carries them
     const has = (k) => items.some((r) => !nil(r[k]));
@@ -68,7 +85,7 @@ export function devRequestViews({ api, message, go }) {
       for (const r of rows) {
         const row = tid(make("tr"), "dr-row"); row.dataset.id = r.id;
         const state = make("td"); state.append(stateChip(r)); if (!nil(r.decision_reason)) state.append(make("div", r.decision_reason, "small muted"));
-        const cell = { when: () => make("td", when(r.created_at, false)), module: () => make("td", r.module), class: () => make("td", tr("dr.class." + r.class, r.class ?? "—")), what: () => { const td = make("td"); td.append(make("strong", r.what), make("div", r.why, "small muted"), make("div", t("dr.col.requester") + ": " + (r.requested_by_email ?? r.requested_by ?? "—"), "small muted")); return td; },
+        const cell = { when: () => make("td", when(r.created_at, false)), module: () => make("td", moduleLabel(r.module)), class: () => make("td", tr("dr.class." + r.class, r.class ?? "—")), what: () => { const td = make("td"); td.append(make("strong", r.what), make("div", r.why, "small muted"), make("div", t("dr.col.requester") + ": " + who(r), "small muted")); return td; },
           count: () => make("td", nil(r.count) ? "—" : r.count), summary: () => make("td", r.atlas_summary ?? "—"), state: () => state, actions: () => actions(r, row) };
         for (const k of cols) row.append(cell[k]()); table.append(row);
       }
@@ -99,14 +116,14 @@ export function devRequestViews({ api, message, go }) {
       return td;
     };
     const stateOptions = [...new Set(items.map((r) => r.state))].map((v) => [v, stateLabel(v)]);
-    const moduleOptions = [...new Set(items.map((r) => r.module))].sort().map((v) => [v, v]);
+    const moduleOptions = [...new Set(items.map((r) => r.module))].sort().map((v) => [v, moduleLabel(v)]);
     const panel = listFilter({
       id: "dr", userId,
       dateTypes: [{ key: "created_at", label: t("dr.col.when") }],
       fields: [{ key: "state", label: t("dr.col.state"), type: "select", options: stateOptions }, { key: "module", label: t("dr.col.module"), type: "select", options: moduleOptions },
         ...(has("class") ? [{ key: "class", label: t("dr.col.class"), type: "select", options: [["platform", t("dr.class.platform")], ["dmc", t("dr.class.dmc")]] }] : [])],
       search: (r) => `${r.module} ${r.what} ${r.why} ${r.requested_by ?? ""}`,
-      csv: { name: "development-requests.csv", columns: [{ key: "created_at", label: t("dr.col.when") }, { key: "module", label: t("dr.col.module") }, { key: "what", label: t("dr.col.what") }, { key: "why", label: t("dr.col.why") }, { label: t("dr.col.state"), get: (r) => stateLabel(r.state) }, { key: "decision_reason", label: t("dr.col.reason") }, { key: "requested_by", label: t("dr.col.requester") }] },
+      csv: { name: "development-requests.csv", columns: [{ label: t("dr.col.when"), get: (r) => when(r.created_at) }, { label: t("dr.col.module"), get: (r) => moduleLabel(r.module) }, { label: t("dr.col.what"), get: (r) => r.what }, { label: t("dr.col.why"), get: (r) => r.why }, { label: t("dr.col.state"), get: (r) => stateLabel(r.state) }, { label: t("dr.col.reason"), get: (r) => r.decision_reason ?? "" }, { label: t("dr.col.requester"), get: who }] },
       onChange: () => redraw(),
     });
     const redraw = () => draw(panel.apply(items));

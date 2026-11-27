@@ -2,6 +2,7 @@
 // Endpoints: /api/transfer-ops/* of feature/trf-sale-1. Nothing is invented: a missing endpoint shows "not connected yet"; there is no supplier list endpoint,
 // so the supplier is typed per job and the suppliers screen is shown muted.
 import { t } from "./i18n.js";
+import { boardTools } from "./list-filter.js";
 
 const make = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = String(text); if (cls) n.className = cls; return n; };
 const field = (label, control) => { const l = make("label"); l.append(make("span", label), control); return l; };
@@ -17,7 +18,7 @@ const tr = (prefix, key, fallback) => { const k = prefix + key; const v = t(k); 
 const NEXT = { planned: ["vehicle_assigned", "en_route", "cancelled"], vehicle_assigned: ["en_route", "cancelled", "no_show"], en_route: ["picked_up", "no_show", "cancelled"], picked_up: ["completed", "no_show"], completed: [], no_show: [], cancelled: [] };
 const STATUSES = Object.keys(NEXT);
 
-export async function transferOps({ view, api, message, download }) {
+export async function transferOps({ view, api, message, download, session }) {
   const page = make("section", undefined, "tops-page"); page.dataset.testid = "transfer-ops";
   const tabs = make("div", undefined, "product-tabs"); tabs.setAttribute("role", "tablist");
   const body = make("div", undefined, "tops-body");
@@ -42,7 +43,14 @@ export async function transferOps({ view, api, message, download }) {
     bar.append(field(t("tops.date"), date), field(t("tops.airport"), airport), field(t("tops.region"), region), field(t("tops.hotel"), hotel), field(t("tops.type"), type),
       field(t("tops.statusLabel"), status), field(t("tops.unassigned"), unassigned), go);
     const out = make("div"); out.dataset.testid = "tops-board";
-    root.append(bar, out);
+    // #1207 E (lead's answer (a)): the board keeps its own server-side bar; only the missing S1-111 / S1-115 pieces are added: saved filters, clear-all, Download of the rows shown
+    let shownRows = [];
+    const barValues = () => ({ date: date.value, airport: airport.value, region: region.value, hotel: hotel.value, type: type.value, status: status.value, unassigned: unassigned.checked });
+    const setBar = (v) => { date.value = v.date ?? today(); airport.value = v.airport ?? ""; region.value = v.region ?? ""; hotel.value = v.hotel ?? ""; type.value = v.type ?? ""; status.value = v.status ?? ""; unassigned.checked = !!v.unassigned; load(); };
+    const tools = boardTools({ id: "transfer-board", userId: session?.user?.id ?? "me", read: barValues, apply: setBar, reset: () => setBar({}), rows: () => shownRows,
+      csv: { name: "transfer-board.csv", columns: [{ label: t("tops.col.guest"), get: (j) => j.guestName }, { label: t("tops.hotel"), get: (j) => j.hotel || j.region }, { label: t("tops.col.route"), get: (j) => [j.fromPoint, j.toPoint].filter(Boolean).join(" > ") },
+        { label: t("tops.pax"), get: (j) => (j.paxAdult ?? 0) + (j.paxChild ?? 0) + (j.paxInfant ?? 0) }, { label: t("tops.statusLabel"), get: (j) => tr("tops.status.", j.status) }, { label: t("tops.pickup"), get: (j) => j.pickupAt ?? "" }] } });
+    root.append(bar, tools, out);
 
     async function load() {
       const q = new URLSearchParams({ date: date.value });
@@ -53,6 +61,7 @@ export async function transferOps({ view, api, message, download }) {
       await loadResources();
       out.replaceChildren();
       const all = [...(data.arrivals ?? []), ...(data.departures ?? []), ...(data.interHotel ?? [])].flatMap((g) => g.items ?? []);
+      shownRows = all;
       // capacity bar per vehicle: seats used by the day's jobs against the vehicle's capacity (S1-264)
       const used = new Map();
       for (const j of all) if (j.vehicleId) used.set(j.vehicleId, { plate: j.plate, capacity: Number(j.capacity), pax: (used.get(j.vehicleId)?.pax ?? 0) + j.paxAdult + j.paxChild + j.paxInfant });
