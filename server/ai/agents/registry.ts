@@ -27,6 +27,7 @@ export const TOOL_RISKS = {
   listDmcCredit: "low",
   listCriticalAllotment: "low",
   getFinanceSummary: "low",
+  findRecord: "low",
   draftReply: "medium",
   flagBooking: "medium",
   requestRefund: "high",
