@@ -17,6 +17,7 @@ import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
+import { saleTargetParentId } from "./platform-owner";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
 import { auditReadRouter } from "./audit-read-routes";
@@ -38,6 +39,8 @@ import { workspaceRouter } from "./workspace-routes";
 import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
 import { crmRouter as crmPipelineRouter, startCrmStallWorker } from "./crm/pipeline";
+import { tourRouter } from "./tour-routes";
+import { tourSaleRouter } from "./tour-sale-routes";
 import { startMailWorker } from "./mail/worker";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
@@ -227,6 +230,8 @@ app.use(hotelbedsSmokeRouter);
 app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
 app.use(crmPipelineRouter);
+app.use(tourRouter);
+app.use(tourSaleRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
 app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
@@ -908,22 +913,32 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
 // ---------------------------------------------------------------------------------------------
 const OWN_SUB = "b.agency_id IN (SELECT id FROM agencies WHERE type = 'sub' AND parent_agency_id = $X)";
 
-app.get("/api/dmc/credit-approvals", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+// S1-257: the operator handles the credit of the sub-agencies it opened, exactly like a DMC handles its own.
+// saleTargetParentId resolves the caller's buyer scope (DMC -> itself, operator -> BED4BOOK).
+async function creditScope(req: AuthedRequest): Promise<string> {
+  const scope = await saleTargetParentId(req.auth!.role, req.auth!.agencyId);
+  if (!scope) throw httpError(404, "NOT_FOUND");
+  return scope;
+}
+const creditApprovers = roles("system_admin", "back_office", "master_agency");
+
+app.get("/api/dmc/credit-approvals", authenticate, creditApprovers, async (req: AuthedRequest, res, next) => {
   try {
+    const scope = await creditScope(req);
     const result = await pool.query(
       `SELECT b.id, b.booking_no, b.kind, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at,
               h.name AS hotel_name, t.from_point, t.to_point, t.transfer_date::text AS transfer_date, a.name AS agency_name
          FROM bookings b LEFT JOIN hotels h ON h.id = b.hotel_id
               LEFT JOIN transfer_bookings t ON t.booking_id = b.id JOIN agencies a ON a.id = b.agency_id
         WHERE b.status = 'awaiting_credit_approval' AND ${OWN_SUB.replace("$X", "$1")}
-        ORDER BY b.created_at, b.id`, [req.auth!.agencyId]);
+        ORDER BY b.created_at, b.id`, [scope]);
     res.json({ items: result.rows });
   } catch (error) { next(error); }
 });
 
-app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+app.post("/api/dmc/credit-approvals/:id/approve", authenticate, creditApprovers, async (req: AuthedRequest, res, next) => {
   try {
-    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = req.auth!.agencyId!;
+    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = await creditScope(req);
     const result = await withTransaction(async client => {
       const b = (await client.query(
         `UPDATE bookings b SET status = 'pending', submitted_at = now(), updated_at = now()
@@ -977,9 +992,9 @@ app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_ag
   } catch (error) { next(error); }
 });
 
-app.post("/api/dmc/credit-approvals/:id/reject", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+app.post("/api/dmc/credit-approvals/:id/reject", authenticate, creditApprovers, async (req: AuthedRequest, res, next) => {
   try {
-    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = req.auth!.agencyId!;
+    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = await creditScope(req);
     const result = await withTransaction(async client => {
       const from = await transition(client, {
         bookingId, to: "rejected", from: ["awaiting_credit_approval"], scopeSql: OWN_SUB.replace("$X", "$4"), scopeParams: [dmcId],

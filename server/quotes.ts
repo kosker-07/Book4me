@@ -46,7 +46,27 @@ export interface QuotePayload {
   supplierCancellationPolicy?: unknown[];
   /** LOG1a lookup: query_log row of the search that produced this quote. */
   searchId?: string;
+  /** TOUR-1 (§2): a tour offer is signed with the same token, so the price cannot be edited by the client. */
+  kind?: "tour";
+  tour?: TourQuoteFacts;
   exp: number; // unix seconds — price validity, not an inventory hold
+}
+
+/** Everything a tour booking revalidates before it writes. Amounts are minor units in `currency`. */
+export interface TourQuoteFacts {
+  tourId: string;
+  departureId: string;
+  date: string;
+  adults: number;
+  children: number;
+  childAges: number[];
+  infants: number;
+  language: string | null;
+  pickupHotelId: string | null;
+  pickupRegion: string | null;
+  netMinor: number;
+  platformMarginPercent: string;
+  buyerMarkupPercent: string;
 }
 
 const encryptionKey = (secret: string) => createHash("sha256").update("bed4book-quote-enc:" + secret).digest();

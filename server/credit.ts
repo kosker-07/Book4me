@@ -1,8 +1,7 @@
-// Shared credit-limit rule for every sale that writes a booking_price_snapshots row.
-// Hotel and transfer sales must use this one query so the two can never drift apart (S1-261).
+// Credit exposure shared by hotel, transfer and tour sales.
 import type { PoolClient } from "pg";
 
-/** True when a configured credit limit (EUR) would be exceeded by adding this sale to the agency's open
+/** True when a configured credit limit (EUR) would be exceeded by adding this booking to the sub-agency's open
  *  exposure (pending + approved bookings, valued at their frozen payment amount and EUR rate). No limit: false. */
 export async function creditExceeded(client: Pick<PoolClient, "query">, agencyId: string, paymentAmount: string, paymentEurPerUnit: string) {
   const r = await client.query(
