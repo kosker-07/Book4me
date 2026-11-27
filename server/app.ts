@@ -7,11 +7,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { bootstrapAdmin } from "./bootstrap-admin";
 import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword } from "./security";
-import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
+import { Candidate, chooseWinners, convertMinor, customerPriceMinor, formatMinor, isCustomerMarkupPct, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
+import { enqueueMail, tenantOf } from "./mail/outbox";
+import { bookingConfirmation } from "./mail/templates";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
@@ -421,8 +423,17 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     if (nat.missing) return res.status(400).json({ error: "NATIONALITY_REQUIRED" });
     if (!stay || !nat.nationalities) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
     const nationalities = nat.nationalities;
+    // S1.24b: the agency's own markup for its guest. Optional, validated before any query, never clamped.
+    const rawMarkup = req.body?.customerMarkupPct;
+    if (rawMarkup !== undefined && !isCustomerMarkupPct(rawMarkup)) {
+      errors.customerMarkupPct = "MARKUP_PCT";
+      return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
+    }
+    const customerMarkupPct = rawMarkup === undefined ? null : rawMarkup as number;
     // S4-016: only the platform operator may search someone else's inventory and add supplier TEST offers.
     const operator = req.auth!.role === "system_admin";
+    // The operator is the parent level: it never receives an agency's customer price or margin (S1-274).
+    if (operator && customerMarkupPct !== null) return res.status(403).json({ error: "CUSTOMER_MARKUP_NOT_ALLOWED" });
     const requestedScope = req.body?.agencyId;
     if (!operator && !req.auth!.agencyId) return res.status(403).json({ error: "AGENCY_CONTEXT_REQUIRED" });
     if (operator && requestedScope !== undefined && requestedScope !== null
@@ -533,7 +544,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           agencyId: agencyId ?? "", ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
           ruleIds: matches.map(m => m.ruleId), totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
-          paymentFxRateId: payFx.historyId, searchId: logId
+          paymentFxRateId: payFx.historyId, searchId: logId, customerMarkupPct
         }, sessionSecret());
       signingMs += performance.now() - signStart;
       return {
@@ -547,6 +558,10 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         nights: w.nights.map((n, i) => ({ date: n.date, price: formatMinor(w.nightSellMinor[i]!, digits), ...(n.roomNetPrices ? { allRooms: true } : {}) })),
         total: formatMinor(w.totalMinor, digits),
         currency: w.currency,
+        // S1.24b: the agency's own customer price; the platform charge and credit keep using `total`.
+        ...(customerMarkupPct === null ? {} : {
+          customerPrice: formatMinor(customerPriceMinor(w.totalMinor, customerMarkupPct), digits), customerMarkupPct
+        }),
         payment: { currency: pay.code, total: formatMinor(paymentAmountMinor, pay.minorUnits) },
         ...(pay.code !== w.currency ? { fx: { from: w.currency, to: pay.code, fromEurPerUnit: contractFx.eurPerUnit,
                                              toEurPerUnit: payFx.eurPerUnit, validAt: [contractFx.validAt, payFx.validAt].filter(Boolean) } } : {})
@@ -567,6 +582,12 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       minSellPrice: priceRange.min, maxSellPrice: priceRange.max, sellCurrency: priceRange.currency,
       durationMs: Math.round(performance.now() - logStartedAt), errorCode: null
     });
+    // S1-275: remember the last value this user typed so the next search form can prefill it.
+    if (customerMarkupPct !== null && req.auth!.role === "sub_agency" && req.auth!.sub)
+      await pool.query(
+        `INSERT INTO user_customer_markup (user_id, pct) VALUES ($1, $2)
+         ON CONFLICT (user_id) DO UPDATE SET pct = EXCLUDED.pct, updated_at = now()`,
+        [req.auth!.sub, customerMarkupPct]);
     res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });
   } catch (error) {
     recordQueryLog({
@@ -779,7 +800,11 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   const otherGuests = occupancy ? validateOtherGuests(req.body?.otherGuests, occupancy, errors) : null;
   if (!req.body?.quoteId) errors.quoteId = "REQUIRED";
   if (req.body?.draft !== undefined && typeof req.body.draft !== "boolean") errors.draft = "BOOLEAN";
+  // S1.24b: optional, but identical rules to search — 0–100 with two decimals, never clamped.
+  const rawMarkup = req.body?.customerMarkupPct;
+  if (rawMarkup !== undefined && !isCustomerMarkupPct(rawMarkup)) errors.customerMarkupPct = "MARKUP_PCT";
   if (!guest || !occupancy || !otherGuests || Object.keys(errors).length) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
+  const bodyMarkup = rawMarkup === undefined ? null : rawMarkup as number;
   const { adults, children, childAges } = occupancy;
   const asDraft = req.body.draft === true;
 
@@ -800,8 +825,13 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   const nationalities = [guest.nationality];
   if (nationalities.join(",") !== [...q.nationalities].sort().join(","))
     return res.status(409).json({ error: "QUOTE_NATIONALITY_MISMATCH" });
+  // S1.24b: the percentage is signed into the quote. A booking may send the same value or none; it may
+  // never raise or drop it. The signed value is what the booking stores and what the guest is charged.
+  const quoteMarkup = q.customerMarkupPct ?? null;
+  if (bodyMarkup !== null && bodyMarkup !== quoteMarkup) return res.status(409).json({ error: "CUSTOMER_MARKUP_MISMATCH" });
+  const customerPrice = quoteMarkup === null ? null : formatMinor(customerPriceMinor(q.totalMinor, quoteMarkup), q.minorUnits);
 
-  const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft })).digest("hex");
+  const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft, customerMarkupPct: quoteMarkup })).digest("hex");
   try {
     const result = await withTransaction(async client => {
       // Claim the idempotency key first. A concurrent request with the same key waits on the unique
@@ -848,10 +878,12 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       const quotedTotal = formatMinor(q.totalMinor, q.minorUnits);
       await client.query(
         `INSERT INTO bookings(id, booking_no, agency_id, hotel_id, rate_plan_id, check_in, check_out, room_count, total, quoted_total, currency, status,
-                              submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, guest_nationality, adults, children, child_ages, operation_note, room_occupancies)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb)`,
+                              submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, guest_nationality, adults, children, child_ages, operation_note, room_occupancies,
+                              customer_markup_pct, customer_price)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22,$23)`,
         [bookingId, bookingNo, agencyId, sale.hotelId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, quotedTotal, q.currency, status,
-         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies)]);
+         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies),
+         quoteMarkup, customerPrice]);
       if (!asDraft && !awaitingApproval) await reserveNights(client, bookingId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.totalMinor, q.roomOccupancies);
       else if ((await currentTotalMinor(client, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.roomOccupancies)) !== q.totalMinor) throw httpError(409, "PRICE_CHANGED");
       const guests = [{ firstName: guest.firstName, lastName: guest.lastName, type: "adult", age: null as number | null, nationality: guest.nationality, isLead: true },
@@ -869,7 +901,19 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
                  fxRateId: q.fxRateId, paymentCurrency: q.paymentCurrency, paymentAmount: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits),
                  paymentFxRateId: q.paymentFxRateId } });
       const response = { id: bookingId, bookingNo, status, total: quotedTotal, currency: q.currency,
-                         payment: { currency: q.paymentCurrency, total: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits) } };
+                         payment: { currency: q.paymentCurrency, total: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits) },
+                         ...(customerPrice === null ? {} : { customerPrice, customerMarkupPct: quoteMarkup }) };
+      // S1-276: a booking the agency sold at its own customer price sends the guest that price, never the net.
+      // A booking at the plain net price sends no confirmation document.
+      if (customerPrice !== null && !asDraft) {
+        const hotelName = (await client.query("SELECT name FROM hotels WHERE id = $1", [sale.hotelId])).rows[0].name;
+        await enqueueMail(client, {
+          tenantId: await tenantOf(client, agencyId), kind: "booking_confirmation", to: guest.email,
+          mail: bookingConfirmation({ reference: bookingNo, guestName: `${guest.firstName} ${guest.lastName}`, hotelName,
+            checkIn: q.checkIn, checkOut: q.checkOut, total: customerPrice, currency: q.currency }),
+          idempotencyKey: `booking_confirmation:${bookingId}`
+        });
+      }
       await client.query("UPDATE idempotency_keys SET response=$3::jsonb WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey, JSON.stringify(response)]);
       return { status: 201, body: response };
     }, agencyId);
@@ -988,11 +1032,53 @@ app.post("/api/dmc/credit-approvals/:id/reject", authenticate, roles("master_age
   } catch (error) { next(error); }
 });
 
+// S1.24b: the agency's customer markup defaults. The last typed value is per user; the default is one value
+// for the whole agency tenant (the master DMC), so every user of it is prefilled the same way.
+async function markupSettings(agencyId: string, userId: string) {
+  const tenant = (await pool.query(
+    "SELECT CASE WHEN type = 'master' THEN id ELSE parent_agency_id END AS tenant FROM agencies WHERE id = $1", [agencyId])).rows[0]?.tenant ?? null;
+  const user = (await pool.query("SELECT pct::float8 AS pct FROM user_customer_markup WHERE user_id = $1", [userId])).rows[0];
+  const def = tenant ? (await pool.query("SELECT customer_markup_default_pct::float8 AS pct FROM agencies WHERE id = $1", [tenant])).rows[0] : null;
+  return { tenant, userPct: user?.pct ?? null, defaultPct: def?.pct ?? null };
+}
+
+app.get("/api/agency/markup-settings", authenticate, roles("sub_agency", "master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+  try {
+    const s = await markupSettings(req.auth!.agencyId!, req.auth!.sub);
+    res.json({ userPct: s.userPct, defaultPct: s.defaultPct });
+  } catch (error) { next(error); }
+});
+
+app.put("/api/agency/markup-settings", authenticate, roles("sub_agency", "master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+  try {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const errors: FieldErrors = {};
+    const unknown = Object.keys(body).filter(k => k !== "userPct" && k !== "defaultPct");
+    if (unknown.length) for (const k of unknown) errors[k] = "UNKNOWN";
+    if (body.userPct !== undefined && !isCustomerMarkupPct(body.userPct)) errors.userPct = "MARKUP_PCT";
+    if (body.defaultPct !== undefined && !isCustomerMarkupPct(body.defaultPct)) errors.defaultPct = "MARKUP_PCT";
+    if (!unknown.length && body.userPct === undefined && body.defaultPct === undefined) errors.body = "EMPTY";
+    if (Object.keys(errors).length) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
+    if (body.userPct !== undefined)
+      await pool.query(
+        `INSERT INTO user_customer_markup (user_id, pct) VALUES ($1, $2)
+         ON CONFLICT (user_id) DO UPDATE SET pct = EXCLUDED.pct, updated_at = now()`, [req.auth!.sub, body.userPct]);
+    if (body.defaultPct !== undefined) {
+      const s = await markupSettings(req.auth!.agencyId!, req.auth!.sub);
+      if (!s.tenant) return res.status(400).json({ error: "AGENCY_DEFAULT_REQUIRES_TENANT" });
+      await pool.query("UPDATE agencies SET customer_markup_default_pct = $2 WHERE id = $1", [s.tenant, body.defaultPct]);
+    }
+    const s = await markupSettings(req.auth!.agencyId!, req.auth!.sub);
+    res.json({ userPct: s.userPct, defaultPct: s.defaultPct });
+  } catch (error) { next(error); }
+});
+
 // Sub-agency: own bookings only.
 app.get("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
     const result = await pool.query(
-      `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency, b.created_at, h.name AS hotel_name
+      `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency, b.created_at, h.name AS hotel_name,
+              b.customer_markup_pct::float8 AS "customerMarkupPct", b.customer_price::text AS "customerPrice"
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id
         WHERE b.agency_id = $1 ORDER BY b.created_at DESC LIMIT 500`, [req.auth!.agencyId]);
     res.json({ items: result.rows });
@@ -1008,7 +1094,8 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
             (SELECT sb.client_reference FROM supplier_bookings sb WHERE sb.booking_id = b.id ORDER BY sb.created_at LIMIT 1) AS client_reference,
             (SELECT sb.customer_ref FROM supplier_bookings sb WHERE sb.booking_id = b.id ORDER BY sb.created_at LIMIT 1) AS customer_ref,
             h.name AS hotel_name, h.location AS hotel_location, r.name AS room_name, rp.board_name, rp.cancellation_policy, rp.payment_terms,
-            h.owner_agency_id AS hotel_owner_agency_id, a.parent_agency_id AS agency_parent_id
+            h.owner_agency_id AS hotel_owner_agency_id, a.parent_agency_id AS agency_parent_id,
+            b.customer_markup_pct::float8 AS "customerMarkupPct", b.customer_price::text AS "customerPrice"
        FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
        JOIN rate_plans rp ON rp.id = b.rate_plan_id JOIN rooms r ON r.id = rp.room_id
       WHERE b.id = $1 AND ${scopeSql}`, [bookingId, ...scopeParams])).rows[0];
@@ -1068,10 +1155,13 @@ async function bookingPayments(bookingId: string, req: AuthedRequest) {
 // withheld too, so nothing identifies the seller DMC. Hierarchy columns are internal and never returned.
 async function visibleBooking(detail: any, req: AuthedRequest) {
   // S1-113: supplier identity and the intervening operator are internal to BED4BOOK, never returned here.
-  const { hotel_owner_agency_id: owner, agency_parent_id: parent,
+  // S1.24b: the agency's customer price is its own commercial secret — only the selling agency sees it.
+  const { hotel_owner_agency_id: owner, agency_parent_id: parent, customerMarkupPct, customerPrice,
           supplier_agency_id: _supplier, taken_over_by: _takeover, penalty_waived_by: _waiver, ...rest } = detail;
   const role = req.auth!.role;
-  if (role !== "master_agency" && role !== "sub_agency") return rest;
+  const customer = (role === "sub_agency" || role === "master_agency") && detail.agency_id === req.auth!.agencyId
+    ? { customerMarkupPct: customerMarkupPct ?? null, customerPrice: customerPrice ?? null } : {};
+  if (role !== "master_agency" && role !== "sub_agency") return { ...rest, ...customer };
   const { agency_id, priceSnapshot, ...safe } = rest;
   // S1-112: a DMC learns that something happened on its booking, not who did it or which supplier
   // was behind a marketplace sale. Status rows and audit rows are sanitised the same way.
@@ -1093,8 +1183,8 @@ async function visibleBooking(detail: any, req: AuthedRequest) {
     if (owner !== viewerDmc) { delete snapshot.contract_code; delete snapshot.contract_name; }
   }
   if (role === "master_agency")
-    return { ...safe, history, priceSnapshot: snapshot, agency_name: parent === req.auth!.agencyId ? detail.agency_name : "BED4BOOK" };
-  return { ...safe, history, priceSnapshot: snapshot };
+    return { ...safe, ...customer, history, priceSnapshot: snapshot, agency_name: parent === req.auth!.agencyId ? detail.agency_name : "BED4BOOK" };
+  return { ...safe, ...customer, history, priceSnapshot: snapshot };
 }
 
 app.get("/api/agency/bookings/:id", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {

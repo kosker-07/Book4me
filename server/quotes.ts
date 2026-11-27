@@ -46,6 +46,8 @@ export interface QuotePayload {
   supplierCancellationPolicy?: unknown[];
   /** LOG1a lookup: query_log row of the search that produced this quote. */
   searchId?: string;
+  /** S1.24b: the agency's own customer markup, frozen here so a booking cannot change it. */
+  customerMarkupPct?: number | null;
   exp: number; // unix seconds — price validity, not an inventory hold
 }
 

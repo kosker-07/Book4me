@@ -41,7 +41,7 @@ async function world(opts: { markupPercent?: number; prices?: number[] } = {}) {
     await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,$2,$3,$4)", [agencyId, name, type, parent]);
   const t: Record<string, string> = {};
   for (const [key, role, agencyId] of [["masterA", "master_agency", a], ["subA", "sub_agency", subA], ["subOther", "sub_agency", other],
-    ["backoffice", "back_office", a], ["operator", "system_admin", null]] as const) {
+    ["backoffice", "back_office", null], ["operator", "system_admin", null]] as const) {
     const uid = id();
     await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,$5)", [uid, `cm-${key}@test.local`, hashPassword("integration-password-1"), role, agencyId]);
     t[key] = issueSession({ sub: uid, role, agencyId, ver: 0 }, process.env.SESSION_SECRET!);
@@ -114,6 +114,9 @@ test("S1-273 credit, ledger and booking total stay at the net price; the booking
   assert.equal(booked.body.customerMarkupPct, 15);
   const row = (await pool.query("SELECT total::text AS total, customer_markup_pct::text AS pct, customer_price::text AS price FROM bookings WHERE id=$1", [booked.body.id])).rows[0];
   assert.deepEqual(row, { total: "220.00", pct: "15.00", price: "253.00" });
+  // Approving the booking posts the money chain; it must use the net price, never the customer price.
+  const approved = await request("PATCH", `/api/backoffice/bookings/${booked.body.id}/status`, w.t.backoffice, { status: "approved" });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
   const ledger = (await pool.query(
     `SELECT coalesce(sum(l.debit),0)::text AS debit FROM ledger_entries e JOIN ledger_lines l ON l.entry_id=e.id
       WHERE e.booking_id=$1 AND l.party_kind='sub'`, [booked.body.id])).rows[0];
