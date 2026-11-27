@@ -1,6 +1,6 @@
-// Mutation M280 — the search offer hands the platform margin to the sub-agency (S1-258 privacy leak).
+// Mutation M318 — the search offer hands the platform margin to the sub-agency (S1-258 privacy leak).
 export default {
-  "id": "M280",
+  "id": "M318",
   "what": "Arama yanıtı platform marjını alt acenteye sızdırır (S1-258)",
   "expect": [
     "S1-258b a sub-agency response never carries the BED4BOOK net or the platform margin"

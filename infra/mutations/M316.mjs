@@ -1,6 +1,6 @@
-// Mutation M278 — the Special Offer seal lands on the BED4BOOK product instead of the DMC's own product (S1-259).
+// Mutation M316 — the Special Offer seal lands on the BED4BOOK product instead of the DMC's own product (S1-259).
 export default {
-  "id": "M278",
+  "id": "M316",
   "what": "Özel Teklif mührü BED4BOOK ürününe basılır, DMC'nin kendi ürününe basılmaz (S1-259)",
   "expect": [
     "S1-259a a DMC-own product published to its own sub-agency carries the Special Offer seal in search"

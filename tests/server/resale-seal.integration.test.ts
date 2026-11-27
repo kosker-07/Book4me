@@ -201,3 +201,12 @@ test("S1-259f a BED4BOOK sale carries no seal, even when the client asks for it"
   assert.notEqual(b4b.booking.specialOffer, true, "no seal on a BED4BOOK booking");
   assert.doesNotMatch(b4b.text, /special offer/i, "proforma has no seal text");
 });
+
+test("S1-259g an ar proforma prints the seal in its own language, never in English", { skip }, async () => {
+  const w = await seed();
+  await openOwnDirect(w);
+  await pool.query("UPDATE agencies SET document_language='ar' WHERE id=$1", [w.sub.a]);
+  const own = await bookAndProforma(w.t.subA, (await search(w.t.subA)).results.find((x: any) => x.hotel.id === w.own.hotel).quoteId);
+  assert.equal(own.booking.specialOffer, true, "the seal is still on the booking");
+  assert.doesNotMatch(own.text, /Exclusive product of the selling agency|special offer/i, "ar proforma does not print the English seal text");
+});

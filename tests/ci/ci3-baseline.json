@@ -1683,7 +1683,7 @@
  ]
 },
 {
- "id": "M278",
+ "id": "M316",
  "what": "Özel Teklif mührü BED4BOOK ürününe basılır, DMC'nin kendi ürününe basılmaz (S1-259)",
  "expect": [
   "S1-259a a DMC-own product published to its own sub-agency carries the Special Offer seal in search"
@@ -1700,7 +1700,7 @@
  ]
 },
 {
- "id": "M279",
+ "id": "M317",
  "what": "Rezervasyon kaydı mührü düşürür: yanıt ve belgeler mührü taşımaz (S1-259)",
  "expect": [
   "S1-259e a DMC-own sale carries the seal in the booking response and on the proforma"
@@ -1717,7 +1717,7 @@
  ]
 },
 {
- "id": "M280",
+ "id": "M318",
  "what": "Arama yanıtı platform marjını alt acenteye sızdırır (S1-258)",
  "expect": [
   "S1-258b a sub-agency response never carries the BED4BOOK net or the platform margin"
