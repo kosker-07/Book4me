@@ -1,6 +1,6 @@
 # TRF-STACK-CONFLICTS — #1128 and #1011 stacked on feature/trf-sale-1
 
-Task: #1378. Docs only, no code changes. Measured 2026-11-27 23:52Z.
+Task: #1378. Docs only, no code changes. Measured 2026-11-27 23:39Z.
 
 Heads: `feature/trf-sale-1` `81a58fdc` (base of both PRs), `feature/trf-scope-1` `fb8f261d`
 (PR #1128), `feature/trf-ops-2` `0987cc1e` (PR #1011). Both PRs already declare
