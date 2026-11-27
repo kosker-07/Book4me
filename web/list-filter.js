@@ -1,7 +1,7 @@
 // UI-DEPT-2 part E (#1207, S1-111 / S1-115): one reusable filter panel for every list and report screen.
 // Same look as the search filter panel (own .lf-panel classes: the search panel's mobile sheet rules do not apply to list screens). Covers: date range, free text, status/select/number fields of the screen,
 // saved filters per user, clear-all, result count, filter state in the URL (shareable), and a CSV download of the FILTERED rows.
-// Honest rules: a field flagged `serverMissing` stays in the panel with a "server filter missing" note and is NOT applied on the client;
+// Honest rules: a field flagged `serverMissing` (true, or the server task as a string, e.g. "#1286") stays in the panel with a "server filter missing (#task)" note and is NOT applied on the client;
 // over 500 rows the client never filters silently (a note says so), as ordered by the lead.
 // field: { key, label, type: "select"|"text"|"number"|"bool", options?: [[value,label]], serverMissing?, get?: (row)=>value, match?: (row, value)=>boolean }
 // date: { key, label, get? } (one date range; several date types become a select "dateType" with the options listed in `dateTypes`).
@@ -89,7 +89,7 @@ export function downloadCsv(name, text) {
 }
 
 // the panel. `onChange(values)` after every edit; `count(n)` updates the result line. Saved filters live in localStorage per user + screen (no API yet: noted in the PR).
-export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onChange, csv, search, location = window.location }) {
+export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onChange, csv, search, pagination, location = window.location }) {
   const prefix = id;
   const storeKey = `b4b-filters:${userId}:${id}`;
   let values = fromParams(location.search, prefix, fields);
@@ -125,7 +125,7 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
     controls[f.key] = el;
     const row = labelled(f.label, el);
     if (f.type === "bool") row.classList.add("lf-check");
-    if (f.serverMissing) { el.disabled = true; row.append(make("small", { cls: "muted lf-missing", text: t("lf.serverMissing"), testid: "lf-missing-" + f.key })); }
+    if (f.serverMissing) { el.disabled = true; row.append(make("small", { cls: "muted lf-missing", text: t("lf.serverMissing") + (typeof f.serverMissing === "string" ? " (" + f.serverMissing + ")" : ""), testid: "lf-missing-" + f.key })); }
     fieldBox.append(row);
   }
   if (fields.length) group("fields", t("lf.fields"), fieldBox);
@@ -161,7 +161,8 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
   const clear = make("button", { type: "button", cls: "ghost", text: t("lf.clear"), testid: "lf-clear" });
   clear.addEventListener("click", () => { values = emptyValues(); if (dateTypes.length) values.dateType = dateTypes[0].key; sync(); changed(); });
   const dl = make("button", { type: "button", cls: "primary", text: t("lf.download"), testid: "lf-download" }); dl.hidden = !csv;
-  aside.append(make("div", { cls: "lf-foot" }, [countLine, note, dl, clear]));
+  const pager = pagination ? make("p", { cls: "muted lf-note", text: t("lf.paginationMuted").replace("{task}", pagination), testid: "lf-pagination" }) : null; // no pagination contract on the list endpoint: muted, naming the server task
+  aside.append(make("div", { cls: "lf-foot" }, [countLine, note, ...(pager ? [pager] : []), dl, clear]));
 
   let shown = [];
   function sync() {
@@ -186,4 +187,34 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
   dl.addEventListener("click", () => { if (csv) downloadCsv(csv.name ?? id + ".csv", toCsv(shown, csv.columns)); });
   sync();
   return { el: aside, apply, get values() { return values; }, get shown() { return shown; }, isActive: () => isActive(values) };
+}
+
+// For screens that keep their OWN server-side filter bar (the transfer and tour boards, #1207 E decision (a)): only the missing S1-111 / S1-115 pieces.
+// Saved filters (the bar's values under a name, per user and screen), clear-all, and Download of the rows the board shows now.
+// read() returns the bar's values (a plain object), apply(values) puts them back and reloads, reset() clears the bar; rows() are the rows on screen.
+export function boardTools({ id, userId = "me", read, apply, reset, rows, csv }) {
+  const storeKey = `b4b-board-filters:${userId}:${id}`;
+  const box = make("div", { cls: "lf-board-tools", testid: "bt-" + id });
+  const name = make("input", { type: "text", testid: "bt-name" }); name.maxLength = 40; name.autocomplete = "off"; name.setAttribute("aria-label", t("lf.saveName"));
+  const save = make("button", { type: "button", cls: "ghost sm", text: t("lf.save"), testid: "bt-save" });
+  const clear = make("button", { type: "button", cls: "ghost sm", text: t("lf.clear"), testid: "bt-clear" });
+  const dl = make("button", { type: "button", cls: "ghost sm", text: t("lf.download"), testid: "bt-download" });
+  const list = make("ul", { cls: "lf-saved-list", testid: "bt-saved-list" });
+  const readSaved = () => safeJson(localStorage.getItem(storeKey), []);
+  const writeSaved = (l) => { try { localStorage.setItem(storeKey, JSON.stringify(l)); } catch { /* private window: saved filters do not persist */ } };
+  const draw = () => {
+    list.replaceChildren();
+    for (const sv of readSaved()) {
+      const li = make("li", { testid: "bt-saved-item" });
+      const use = make("button", { type: "button", cls: "ghost sm", text: sv.name, testid: "bt-saved-use" }); use.addEventListener("click", () => apply(sv.values));
+      const del = make("button", { type: "button", cls: "ghost sm", text: "×", testid: "bt-saved-del" }); del.setAttribute("aria-label", t("lf.delete").replace("{name}", sv.name));
+      del.addEventListener("click", () => { writeSaved(readSaved().filter((x) => x.name !== sv.name)); draw(); });
+      li.append(use, del); list.append(li);
+    }
+  };
+  save.addEventListener("click", () => { const n = name.value.trim(); if (!n) return; writeSaved([...readSaved().filter((x) => x.name !== n), { name: n, values: read() }]); name.value = ""; draw(); });
+  clear.addEventListener("click", () => reset());
+  dl.addEventListener("click", () => downloadCsv(csv.name ?? id + ".csv", toCsv(rows(), csv.columns)));
+  box.append(name, save, clear, dl, list); draw();
+  return box;
 }

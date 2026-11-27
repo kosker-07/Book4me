@@ -20,11 +20,11 @@ export async function reports(ctx){
   const panel=listFilter({id:'rp',userId:ctx.session?.user?.id??'me',
     fields:[{key:'hotel_name',label:t('lf.hotel'),type:'text'},{key:'party',label:t('lf.agency'),type:'text',get:b=>`${b.seller??''} ${b.buyer??''}`},
       {key:'currency',label:t('lf.currency'),type:'text',get:b=>String(b.currency??'').trim()},
-      {key:'region',label:t('lf.region'),type:'text',serverMissing:true},{key:'product_type',label:t('lf.productType'),type:'text',serverMissing:true}],
+      {key:'region',label:t('lf.region'),type:'text',serverMissing:'#1287'},{key:'product_type',label:t('lf.productType'),type:'text',serverMissing:'#1287'}],
     search:b=>`${b.booking_no} ${b.hotel_name} ${b.seller??''} ${b.buyer??''}`,
-    csv:{name:'bed4book-report-filtered.csv',columns:[{key:'booking_no',label:'No'},{key:'hotel_name',label:'Otel'},{key:'check_in',label:'Giriş',get:b=>String(b.check_in??'').slice(0,10)},{key:'check_out',label:'Çıkış',get:b=>String(b.check_out??'').slice(0,10)},{key:'seller',label:'Satıcı'},{key:'buyer',label:'Alıcı'},{key:'total',label:'Tutar',get:b=>`${b.total} ${String(b.currency??'').trim()}`.trim()}]},
+    csv:{name:'bed4book-report-filtered.csv',columns:[{key:'booking_no',label:t('rp.col.no')},{key:'hotel_name',label:t('lf.hotel')},{key:'check_in',label:t('lf.checkIn'),get:b=>String(b.check_in??'').slice(0,10)},{key:'check_out',label:t('lf.checkOut'),get:b=>String(b.check_out??'').slice(0,10)},{key:'seller',label:t('rp.col.seller')},{key:'buyer',label:t('rp.col.buyer')},{key:'total',label:t('rp.col.amount'),get:b=>`${b.total} ${String(b.currency??'').trim()}`.trim()}]},
     onChange:()=>{if(last)drawOut()}});
-  const drawOut=()=>{out.replaceChildren();render(out,{...last,items:panel.apply(last.items)})};
+  const drawOut=()=>{out.replaceChildren();const rows=panel.apply(last.items);render(out,{...last,items:rows},panel.isActive());};
   const run=async()=>{message('');out.replaceChildren();try{last=await api('/api/reports/sales'+qs());drawOut()}catch(e){message(e.code==='INVALID_REPORT_FILTER'?'Filtre geçersiz.':errText(e))}};
   const actions=node('div',undefined,'actions');
   actions.append(btn(t("l10n.showReport"),run,true,'report-run'),btn('CSV indir',async()=>{try{await download('/api/reports/sales.csv'+qs(),'bed4book-sales.csv')}catch(e){message(errText(e))}},false,'report-csv'));
@@ -34,14 +34,15 @@ export async function reports(ctx){
   await run();
 }
 
-function render(root,r){
+function render(root,r,filtered){
   const tot=r.totals,sum=node('div',undefined,'grid');
   for(const[label,value]of[[t("l10n.booking"),tot.bookings],[t("l10n.countedExcludingCancelledRejected"),tot.countedBookings],[t("l10n.totalEur"),tot.totalEur]]){const c=node('div',undefined,'card');c.append(node('div',label,'muted small'),node('div',value,'metric'));sum.append(c)}
+  if(filtered){const n=node('p',t('lf.totalsAllRows'),'crm-note');n.dataset.testid='report-totals-note';root.append(n)} // the cards are the server's totals for ALL rows: said, never summed on the client
   root.append(sum);
   if(t.missingRate)root.append(node('p',t.missingRate+' rezervasyonun kur bilgisi yok; EUR toplamına girmedi.','danger small'));
   if(!r.items.length){root.append(node('p',t("l10n.noBookingsMatchTheseFilters"),'empty'));return}
   const w=node('div',undefined,'scroll'),tb=node('table',undefined,'list');tb.dataset.testid='report-table';const head=node('tr');
-  for(const x of['No',t("l10n.status"),'Giriş','Çıkış','Otel','Satıcı','Alıcı','Tutar','EUR'])head.append(node('th',x));tb.append(head);
+  for(const x of[t('rp.col.no'),t("l10n.status"),t('lf.checkIn'),t('lf.checkOut'),t('lf.hotel'),t('rp.col.seller'),t('rp.col.buyer'),t('rp.col.amount'),'EUR'])head.append(node('th',x));tb.append(head);
   for(const b of r.items){const tr=node('tr');tr.append(node('td',b.booking_no),node('td',statusTR[b.status]||b.status),node('td',dateTR(b.check_in)),node('td',dateTR(b.check_out)),
     node('td',b.hotel_name),node('td',b.seller),node('td',b.buyer),node('td',b.total+' '+String(b.currency).trim()),node('td',b.total_eur??'—'));tb.append(tr)}
   w.append(tb);root.append(w);

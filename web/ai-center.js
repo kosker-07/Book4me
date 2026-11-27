@@ -100,7 +100,7 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange,g
   const body=add(root,'div');
   const error=e=>message(errText(e));
   const atl=atlasAutoViews({api,message,canWrite}); // #1127: ATLAS did feed + undo, policy, emergency stop
-  if (canWrite) atl.mountState(stateHost).catch(()=>{});
+  if (canWrite || session.user?.role==='back_office') atl.mountState(stateHost).catch(()=>{}); // same role set as the routes' readers: the owner and back office
   const pk=aiPackageViews({api,message,go}); // #1200: package, usage and provider panels (operator), own quota (DMC)
   function pendingApprovals() {
     return api('/api/ai/approvals?state=pending');

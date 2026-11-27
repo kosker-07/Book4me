@@ -90,5 +90,14 @@ try {
     await expect(p.getByTestId("owner-readonly")).not.toContainText(/own\./);
     await p.close();
   }
+  // S1-254 note in every language (added after the review: it was asserted in English only)
+  const noteIn = {};
+  for (const language of ["en", "tr", "ar", "ru"]) {
+    const p3 = await open(browser, { role: "master_agency", language, path: "hotel-detail&id=h1" }); await p3.getByTestId("plan-pubs-p1").click();
+    const shown = (await p3.getByTestId("market-closed-note").innerText()).trim();
+    const expected = await p3.evaluate(async () => (await import("/i18n.js")).t("own.marketClosedNote"));
+    expect(expected).not.toBe("own.marketClosedNote"); expect(shown).toBe(expected); noteIn[language] = shown; await p3.close();
+  }
+  expect(new Set(Object.values(noteIn)).size).toBe(4); // four real translations, not one string four times
   console.log("ok - owner is shown not chosen; open for sale: market + own sub-agencies");
 } finally { await browser?.close(); server.close(); }
