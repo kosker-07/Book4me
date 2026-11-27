@@ -74,7 +74,8 @@ export async function runDeskAgent(
     dailyTokenBudget: Number(row.daily_token_budget),
   }, deskTools(db));
   // Every 4DESK agent goes through the one paid router; an explicit key/model stays an override.
-  const routed = options.model || options.apiKey ? null : routedAgentModel(db);
+  // The agent row's model sets the run's tier cap: a DMC run never escalates above the tier it was configured for.
+  const routed = options.model || options.apiKey ? null : routedAgentModel(db, { capModel: String(row.model) });
   const model: ModelClient = options.model
     ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
   const store = pgRunStore(db);

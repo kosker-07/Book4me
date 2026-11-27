@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { issueSession } from "../../server/security";
 import {
-  routeCall, eligibleProviders, parseProviderSettings, listProviders, recordRoute, createRoutedModelClient, routedAgentModel,
+  routeCall, eligibleProviders, parseProviderSettings, listProviders, recordRoute, createRoutedModelClient, routedAgentModel, tierForModel,
   NoProviderError, AllProvidersFailedError, type ProviderRecord,
 } from "../../server/ai/router";
 import type { ModelClient, ModelReply } from "../../server/ai/model";
@@ -148,6 +148,66 @@ test("S2-A4-AC02b the DMC max tier is never exceeded", async () => {
     routeCall(request, { providers: [anthropic], maxTier: 1, clientFor: p => client(async () => ok(p.model)) }),
     NoProviderError,
   );
+});
+
+test("S2-A4-AC02c a timed-out provider call is cancelled before the fallback starts", async () => {
+  const signals: Record<string, AbortSignal | undefined> = {};
+  const result = await routeCall(request, {
+    providers: [deepseek, anthropic],
+    maxTier: 2,
+    timeoutMs: 25,
+    clientFor: p => p.id === "deepseek"
+      ? {
+        complete: (req: any) => {
+          signals[p.id] = req.signal;
+          // The provider honours the abort signal, so a cancelled call never bills a reply.
+          return new Promise<ModelReply>((_, reject) => {
+            req.signal?.addEventListener("abort", () => reject(new Error("AI_ABORTED")));
+          });
+        },
+      }
+      : client(async () => ok(p.model)),
+  });
+  assert.equal(result.provider, "anthropic");
+  assert.equal(result.attempts[0].error, "AI_TIMEOUT");
+  assert.equal(result.attempts[0].timedOut, true);
+  assert.equal(signals.deepseek?.aborted, true, "the timed-out request is aborted, not left running");
+});
+
+test("S2-A4-AC02e a provider that answers after its timeout keeps its usage on the attempt", async () => {
+  let release: ((reply: ModelReply) => void) | null = null;
+  const result = await routeCall(request, {
+    providers: [deepseek, anthropic],
+    maxTier: 2,
+    timeoutMs: 20,
+    clientFor: p => p.id === "deepseek"
+      // Ignores the aborts signal and answers late, as a provider that already billed the call would.
+      ? client(() => new Promise<ModelReply>(resolve => { release = resolve; }))
+      : client(async () => ok(p.model)),
+  });
+  assert.equal(result.provider, "anthropic");
+  release!(ok("deepseek-chat"));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(result.attempts[0].lateReply, true);
+  assert.equal(result.attempts[0].inputTokens, 7);
+  assert.equal(result.attempts[0].outputTokens, 3);
+});
+
+test("S2-A4-AC02f the DMC cap follows the model the agent row names", async () => {
+  assert.equal(tierForModel([deepseek, anthropic], "deepseek-chat"), 1);
+  assert.equal(tierForModel([deepseek, anthropic], "claude-sonnet-5-5"), 2);
+  assert.equal(tierForModel([deepseek, anthropic], "not-a-catalogue-model"), undefined);
+  assert.equal(tierForModel([{ ...deepseek, enabled: false }, anthropic], "deepseek-chat"), undefined, "a disabled provider grants no cap");
+
+  // A DMC run configured for the cheap model never escalates onto the expensive one.
+  const tried: string[] = [];
+  const capped = await routeCall(request, {
+    providers: [deepseek, anthropic],
+    maxTier: tierForModel([deepseek, anthropic], "deepseek-chat")!,
+    clientFor: p => client(async () => { tried.push(p.id); throw new Error("AI_PROVIDER_500"); }),
+  }).catch(e => e);
+  assert.ok(capped instanceof AllProvidersFailedError);
+  assert.deepEqual(tried.slice(-1), ["deepseek"]);
 });
 
 // --- S2 A4-05: the escalation trail lives on the run -----------------------------------------------------

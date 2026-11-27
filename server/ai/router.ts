@@ -31,6 +31,12 @@ export interface Attempt {
   ok: boolean;
   escalated: boolean;
   error?: string;
+  /** The provider ran past the router timeout; its request was cancelled before the next attempt. */
+  timedOut?: boolean;
+  /** Tokens billed by a provider call that answered only after its timeout (late usage still costs money). */
+  inputTokens?: number;
+  outputTokens?: number;
+  lateReply?: boolean;
 }
 
 export interface RouteOptions {
@@ -62,10 +68,10 @@ export class AllProvidersFailedError extends Error {
   }
 }
 
-async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string, onTimeout?: () => void): Promise<T> {
   let timer: any;
   const timeout = new Promise<T>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(label)), ms);
+    timer = setTimeout(() => { onTimeout?.(); reject(new Error(label)); }, ms);
     // Do not keep the process alive for a timeout that already lost the race.
     if (timer && typeof timer.unref === "function") timer.unref();
   });
@@ -110,17 +116,32 @@ export async function routeCall(req: RouterRequest, opts: RouteOptions): Promise
   for (const provider of candidates) {
     const escalated = index > 0;
     index++;
+    // One controller per attempt: a timeout cancels the provider request instead of leaving it billable.
+    const controller = new AbortController();
+    let failedAttempt: Attempt | null = null;
     try {
       // The catalogue owns the model for each provider: the request's agent-row id never reaches a foreign API.
-      const reply = await withTimeout(opts.clientFor(provider).complete({ ...req, model: provider.model }), timeoutMs, "AI_TIMEOUT");
+      const pending = opts.clientFor(provider).complete({ ...req, model: provider.model, signal: controller.signal });
+      // A provider that answers only after the timeout was still billed; keep its usage on that attempt.
+      void pending.then(reply => {
+        if (failedAttempt?.error === "AI_TIMEOUT") {
+          failedAttempt.inputTokens = reply.inputTokens;
+          failedAttempt.outputTokens = reply.outputTokens;
+          failedAttempt.lateReply = true;
+        }
+      }, () => { /* the cancellation itself is not an attempt */ });
+      const reply = await withTimeout(pending, timeoutMs, "AI_TIMEOUT", () => controller.abort());
       if (opts.accept && !opts.accept(reply)) throw new Error("AI_LOW_CONFIDENCE");
       const attempt: Attempt = { provider: provider.id, tier: provider.tier, costRank: provider.costRank, ok: true, escalated };
       attempts.push(attempt);
       await notifyAttempt(opts.onAttempt, attempt);
       return { reply: { ...reply, model: reply.model ?? provider.model, provider: provider.id }, provider: provider.id, attempts };
     } catch (error) {
-      lastError = String((error as Error)?.message ?? error).slice(0, 300);
+      // A call we cancelled is a timeout, whatever the client's abort error says.
+      lastError = controller.signal.aborted ? "AI_TIMEOUT" : String((error as Error)?.message ?? error).slice(0, 300);
       const attempt: Attempt = { provider: provider.id, tier: provider.tier, costRank: provider.costRank, ok: false, escalated, error: lastError };
+      if (lastError === "AI_TIMEOUT") attempt.timedOut = true;
+      failedAttempt = attempt;
       attempts.push(attempt);
       await notifyAttempt(opts.onAttempt, attempt);
     }
@@ -142,6 +163,15 @@ export async function listProviders(db: Db): Promise<ProviderRecord[]> {
   const { rows } = await db.query(
     "SELECT id, model, tier, cost_rank, sort_order, enabled FROM ai_providers ORDER BY cost_rank, sort_order, id");
   return rows.map(mapProvider);
+}
+
+/** The tier of the provider whose model the agent row names; that model is the run's intended cap. */
+export function tierForModel(providers: ProviderRecord[], model: string): number | undefined {
+  const wanted = model.trim().toLowerCase();
+  const tiers = providers
+    .filter(p => p.enabled && isPaidProvider(p.id) && p.model.trim().toLowerCase() === wanted)
+    .map(p => p.tier);
+  return tiers.length ? Math.max(...tiers) : undefined;
 }
 
 /** Highest enabled tier, the platform default cap when no DMC tier is known yet. */
@@ -195,6 +225,11 @@ export async function recordRoute(db: Db, runId: string, result: { provider: Pai
 
 export interface RoutedClientOptions {
   maxTier?: number;
+  /**
+   * The model the agent row names for this run. Its provider tier becomes the run's cap, so a DMC run never
+   * escalates above the tier it was configured for. An explicit `maxTier` still wins.
+   */
+  capModel?: string;
   startTier?: number;
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
@@ -219,7 +254,7 @@ export function createRoutedModelClient(db: Db, options: RoutedClientOptions = {
       if (!providers.some(p => isPaidProvider(p.id))) return createModelClient(env, options.fetchImpl).complete(req);
       const result = await routeCall(req, {
         providers,
-        maxTier: options.maxTier ?? highestTier(providers),
+        maxTier: options.maxTier ?? (options.capModel ? tierForModel(providers, options.capModel) : undefined) ?? highestTier(providers),
         startTier: options.startTier,
         // A per-provider client keeps the key lookup and the model-family guard in one place.
         clientFor: p => createModelClient({ ...env, AI_PROVIDER: p.id, AI_MODEL: p.model }, options.fetchImpl),

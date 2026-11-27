@@ -4,7 +4,9 @@ export interface ToolSpec { name: string; description: string; input_schema: Rec
 export type Block = { type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: any } | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean };
 export interface Message { role: "user" | "assistant"; content: string | Block[] }
 export interface ModelReply { content: Block[]; stopReason: string; inputTokens: number; outputTokens: number; /** Model actually sent to the provider (may differ from the requested id). */ model?: string; /** Paid provider that answered (set by the router); metering prices by it, not by a global default. */ provider?: "anthropic" | "deepseek" }
-export interface ModelClient { complete(req: { model: string; system: string; messages: Message[]; tools: ToolSpec[]; maxTokens: number }): Promise<ModelReply> }
+/** One model request. `signal` lets the router cancel a provider call that ran past its timeout. */
+export interface CompleteRequest { model: string; system: string; messages: Message[]; tools: ToolSpec[]; maxTokens: number; signal?: AbortSignal }
+export interface ModelClient { complete(req: CompleteRequest): Promise<ModelReply> }
 
 /** Safe fallback when neither the operator (AI_MODEL) nor the agent row names a model. */
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
@@ -35,13 +37,14 @@ export class AnthropicClient implements ModelClient {
     if (!apiKey) throw new Error("AI_NOT_CONFIGURED");
     this.apiKey = apiKey; this.fetchImpl = fetchImpl; this.defaultModel = modelForProvider("anthropic", defaultModel);
   }
-  async complete(req: { model: string; system: string; messages: Message[]; tools: ToolSpec[]; maxTokens: number }): Promise<ModelReply> {
+  async complete(req: CompleteRequest): Promise<ModelReply> {
     // The provider never receives another provider's model id; a seeded "deepseek-chat" falls back to ours.
     const model = isDeepSeekModel(req.model) ? this.defaultModel : req.model;
     const res = await this.fetchImpl("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": this.apiKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model, max_tokens: req.maxTokens, system: req.system, messages: req.messages, ...(req.tools.length ? { tools: req.tools } : {}) })
+      body: JSON.stringify({ model, max_tokens: req.maxTokens, system: req.system, messages: req.messages, ...(req.tools.length ? { tools: req.tools } : {}) }),
+      signal: req.signal,
     });
     if (!res.ok) throw new Error(`AI_PROVIDER_${res.status}`);
     const body = await res.json() as any;
@@ -89,7 +92,7 @@ export class DeepSeekClient implements ModelClient {
     this.defaultModel = modelForProvider("deepseek", String(options.defaultModel ?? ""));
   }
 
-  async complete(req: { model: string; system: string; messages: Message[]; tools: ToolSpec[]; maxTokens: number }): Promise<ModelReply> {
+  async complete(req: CompleteRequest): Promise<ModelReply> {
     // DeepSeek rejects Anthropic ids with HTTP 400; an agent row seeded with one must not break the chat.
     const model = isDeepSeekModel(req.model) ? req.model : this.defaultModel;
     const body: Record<string, unknown> = {
@@ -104,6 +107,7 @@ export class DeepSeekClient implements ModelClient {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
       body: JSON.stringify(body),
+      signal: req.signal,
     });
     if (!res.ok) throw new Error(`AI_PROVIDER_${res.status}`);
     const json = await res.json() as any;
