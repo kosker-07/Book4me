@@ -12,6 +12,7 @@ import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
 import { platformOwnerAgency } from "./platform-owner";
+import { hotelListPage, hotelListQuery } from "./hotel-list";
 
 import { authenticateSupport } from "./support-mode";
 import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
@@ -103,20 +104,19 @@ function patchSet(fields: Record<string, unknown>, columns: Record<string, strin
 }
 
 // List hotels visible to the caller: platform-wide or owned by their agency.
+// S1-111: filters and paging narrow that scope; no paging parameter keeps the old row cap.
+const LEGACY_ADMIN_HOTEL_LIMIT = 5000;
 adminRouter.get("/api/admin/hotels", ...supportManagers, h(async (req, res) => {
-  const result = await pool.query(
-    `SELECT h.id, h.name, h.location, h.category, h.status, h.created_at, h.updated_at,
-            h.owner_agency_id, a.name AS owner_agency_name, a.type AS owner_agency_type,
-            (SELECT count(*)::int FROM rooms r WHERE r.hotel_id = h.id) AS room_count,
-            (SELECT count(*)::int FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = h.id) AS rate_plan_count,
-            (SELECT count(*)::int FROM agency_hotel_sales s JOIN rate_plans rp ON rp.id = s.rate_plan_id
-              JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = h.id AND s.active) AS publication_count
-       FROM hotels h JOIN agencies a ON a.id = h.owner_agency_id
-      WHERE $1::boolean OR h.owner_agency_id = $2
-      ORDER BY h.name`,
-    [isPlatformWide(req.auth!.role), req.auth!.agencyId]
-  );
-  res.json({ items: result.rows });
+  const q = hotelListQuery(req.query as Record<string, unknown>, LEGACY_ADMIN_HOTEL_LIMIT);
+  res.json(await hotelListPage(
+    `h.id, h.name, h.location, h.category, h.status, h.created_at, h.updated_at,
+     h.owner_agency_id, a.name AS owner_agency_name, a.type AS owner_agency_type,
+     (SELECT count(*)::int FROM rooms r WHERE r.hotel_id = h.id) AS room_count,
+     (SELECT count(*)::int FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = h.id) AS rate_plan_count,
+     (SELECT count(*)::int FROM agency_hotel_sales s JOIN rate_plans rp ON rp.id = s.rate_plan_id
+       JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = h.id AND s.active) AS publication_count`,
+    "$1::boolean OR h.owner_agency_id = $2",
+    [isPlatformWide(req.auth!.role), req.auth!.agencyId], q));
 }));
 
 // S1.26 (S1-250/S1-251): whoever loads a product owns it. A DMC upload belongs to the uploading DMC; an
