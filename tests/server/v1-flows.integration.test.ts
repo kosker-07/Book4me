@@ -55,21 +55,26 @@ beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
+  // S1.26: TRUNCATE removed the BED4BOOK owner record migration 153 seeds; restore it.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
   await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES ('admin@test.local',$1,'system_admin',NULL)", [hashPassword(PW)]);
 });
 
 /** Builds the whole catalogue through the API, as the specification's user journeys describe. */
 async function setupViaApi() {
   const admin = await token("admin@test.local");
-  const agency = async (name: string, type: string, parentAgencyId?: string) => {
-    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parentAgencyId ? { parentAgencyId } : {}) }, admin); assert.equal(r.status, 201); return r.body.id as string; };
+  const agency = async (name: string, type: string, parentAgencyId?: string, actor = admin) => {
+    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parentAgencyId ? { parentAgencyId } : {}) }, actor); assert.equal(r.status, 201); return r.body.id as string; };
   const M1 = await agency("Ana Acente Bir", "master"), M2 = await agency("Ana Acente İki", "master");
-  const SA = await agency("Alt Acente A", "sub", M1), SB = await agency("Alt Acente B", "sub", M2);
   const user = async (email: string, role: string, agencyId: string | null) => {
     const r = await call("POST", "/api/admin/users", { email, password: PW, role, agencyId }, admin); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.id as string; };
   await user("bo@test.local", "back_office", null);
   await user("m1@test.local", "master_agency", M1);
   await user("m2@test.local", "master_agency", M2);
+  // S1-257: each DMC opens its own buyer; the operator cannot parent a sub-agency under a DMC.
+  const SA = await agency("Alt Acente A", "sub", undefined, await token("m1@test.local")), SB = await agency("Alt Acente B", "sub", undefined, await token("m2@test.local"));
   await user("a@test.local", "sub_agency", SA);
   await user("b@test.local", "sub_agency", SB);
   const t = { admin, bo: await token("bo@test.local"), m1: await token("m1@test.local"), m2: await token("m2@test.local"), a: await token("a@test.local"), b: await token("b@test.local") };
@@ -206,32 +211,51 @@ test("C1 management: master agency manages only its own hotels; sub-agency has n
   assert.equal((await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.SB, markupType: "fixed", markupValue: 5 }, s.t.m2)).status, 404);
   assert.equal(await count("SELECT count(*)::int AS c FROM rooms"), 1, "no room was created by unauthorized callers");
   assert.equal((await call("PATCH", `/api/admin/hotels/${s.hotelId}`, { status: "active" }, s.t.bo)).status, 200, "Back Office manages platform-wide");
+  // S1-253: the operator opens only the sub-agencies it opened itself. A DMC's sub-agency is a foreign
+  // identity for the operator's own product, so the target is a 404 rather than a publication.
   const cross = await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.SB, markupType: "fixed", markupValue: 5 }, s.t.bo);
-  assert.equal(cross.status, 201);
+  assert.equal(cross.status, 404, "the operator never opens a DMC product to a DMC sub-agency");
   const sibling = await call("POST", "/api/admin/agencies", { name: "M1 ikinci alt acente", type: "sub", parentAgencyId: s.M1 }, s.t.admin);
   assert.equal(sibling.status, 201);
+  assert.notEqual(sibling.body.parentAgencyId, s.M1, "a platform-opened sub-agency hangs off BED4BOOK (S1-257)");
   const siblingUser = await call("POST", "/api/admin/users", { email: "m1-sibling@test.local", password: PW, role: "sub_agency", agencyId: sibling.body.id }, s.t.admin);
   assert.equal(siblingUser.status, 201);
   const siblingToken = await token("m1-sibling@test.local");
   const published = await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: sibling.body.id, markupType: "fixed", markupValue: 5 }, s.t.bo);
-  assert.equal(published.status, 201);
+  assert.equal(published.status, 201, "the operator opens M1's product to the sub-agency the operator opened");
   assert.equal((await search(siblingToken)).body.results[0].total, "210.00"); // (100 + 5) × 2
-  assert.equal((await search(s.t.b)).body.results[0].total, "210.00", "platform publication reaches other DMC");
+  assert.equal((await search(s.t.b)).body.results.length, 0, "another DMC's sub-agency is not reached by the operator's publication");
   assert.equal((await call("POST", "/api/admin/users", { email: "x@test.local", password: PW, role: "sub_agency", agencyId: s.SA }, s.t.bo)).status, 403, "user management is system_admin only");
 });
 
 test("C2 management rules: publication target must be an active sub-agency; allotment cannot drop below reserved; hotel owner must be a master agency", { skip }, async () => {
   const s = await setupViaApi();
   await call("PATCH", `/api/admin/hotels/${s.hotelId}`, { status: "active" }, s.t.m1);
-  assert.equal((await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.M2, markupType: "percent", markupValue: 10 }, s.t.m1)).status, 400);
+  // S1-252: another DMC is a foreign identity, so the answer is 404 rather than the old 400.
+  assert.equal((await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.M2, markupType: "percent", markupValue: 10 }, s.t.m1)).status, 404);
   assert.equal((await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.SB, markupType: "override", markupValue: 10 }, s.t.m1)).status, 400, "no override model");
+  // F6/M17: the system_admin path keeps the cross-DMC behaviour, but the target is still a buyer agency.
+  const toMaster = await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.M2, markupType: "percent", markupValue: 10 }, s.t.admin);
+  assert.equal(toMaster.status, 400);
+  assert.equal(toMaster.body.error, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
+  const retired = await call("POST", "/api/admin/agencies", { name: "Eski Alt Acente" }, s.t.m1);
+  assert.equal(retired.status, 201, JSON.stringify(retired.body));
+  assert.equal((await call("PATCH", `/api/admin/agencies/${retired.body.id}`, { active: false }, s.t.m1)).status, 200);
+  const toRetired = await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: retired.body.id, markupType: "percent", markupValue: 10 }, s.t.admin);
+  assert.equal(toRetired.status, 400);
+  assert.equal(toRetired.body.error, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
   await book(s.t.a, (await search(s.t.a)).body.results[0].quoteId);
   await book(s.t.a, (await search(s.t.a)).body.results[0].quoteId);
   const below = await call("PUT", `/api/admin/rate-plans/${s.ratePlanId}/calendar`, { dateFrom: D1, dateTo: D3, price: 100, allotment: 1 }, s.t.m1);
   assert.equal(below.status, 409);
   assert.equal(below.body.error, "ALLOTMENT_BELOW_RESERVED");
   assert.deepEqual((await pool.query("SELECT allotment FROM inventory_daily WHERE rate_plan_id=$1 ORDER BY stay_date", [s.ratePlanId])).rows.map((r: any) => r.allotment), [3, 3, 3]);
-  assert.equal((await call("POST", "/api/admin/hotels", { name: "Y", location: "Z", ownerAgencyId: s.SA }, s.t.admin)).status, 400);
+  // S1-250: an operator upload ignores ownerAgencyId and belongs to the BED4BOOK record. A sub-agency
+  // can never own a product, but the request is accepted and the owner comes from the caller.
+  const operatorHotel = await call("POST", "/api/admin/hotels", { name: "Y", location: "Z", ownerAgencyId: s.SA }, s.t.admin);
+  assert.equal(operatorHotel.status, 201, JSON.stringify(operatorHotel.body));
+  const platformId = (await pool.query("SELECT id FROM agencies WHERE is_platform_owner")).rows[0].id;
+  assert.equal((await pool.query("SELECT owner_agency_id FROM hotels WHERE id=$1", [operatorHotel.body.id])).rows[0].owner_agency_id, platformId);
   assert.equal((await call("POST", "/api/admin/users", { email: "bo2@test.local", password: PW, role: "back_office", agencyId: s.M1 }, s.t.admin)).status, 400, "Back Office is never bound to an agency");
   assert.equal((await call("POST", "/api/admin/users", { email: "wrong@test.local", password: PW, role: "master_agency", agencyId: s.SA }, s.t.admin)).status, 400, "role must match agency type");
 });
