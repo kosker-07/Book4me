@@ -4,6 +4,7 @@
 // product is opened for sale, each seller sees only its own buyers.
 // Covers S1-250 … S1-257.
 import { VALID_TERMS } from "./fixtures/rate-plan-terms";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -91,6 +92,10 @@ async function seed(): Promise<World> {
       [userId, `own1-${key}@test.local`, hashPassword(PW), role, agencyId]);
     w.t[key] = issueSession({ sub: userId, role, agencyId, ver: 0 }, process.env.SESSION_SECRET!);
   }
+  // S1.2b: this older fixture seeds users with a direct INSERT, so the operator needs every
+  // department to reach reservations, commercial and finance routes; a DMC user is not governed
+  // by operator departments.
+  await grantAllDepartments(pool, "back_office");
   return w;
 }
 
