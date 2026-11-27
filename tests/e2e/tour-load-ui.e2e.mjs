@@ -45,7 +45,7 @@ try {
     const { page, calls } = await open(context, role);
     // list: rows, the seal only from the API flag, toggle sale through PUT with the full tour
     await expect(page.getByTestId("tour-row-t1")).toContainText("Bosphorus Cruise"); await expect(page.getByTestId("tour-row-t2").getByTestId("special-offer-seal")).toHaveText("Special Offer"); await expect(page.getByTestId("tour-row-t1").getByTestId("special-offer-seal")).toHaveCount(0);
-    await page.getByTestId("tour-sale-t1").click(); await expect(page.getByTestId("tour-row-t1")).toContainText("Open");
+    await page.getByTestId("tour-sale-t1").click(); await expect(page.getByTestId("tour-sale-t1")).toHaveText("Close sale"); // the button flips only after the PUT answered
     const put = calls.find((c) => c.method === "PUT"); expect(put.body.saleOpen).toBe(true); expect(put.body.pickupPoints.length).toBe(1);
     // edit: the form is filled from the API; change the name, add a pick-up, a period child band stays; save sends money as strings and no id / seal
     await page.getByTestId("tour-edit-t1").click(); await expect(page.getByTestId("tour-name")).toHaveValue("Bosphorus Cruise"); await expect(page.getByTestId("tour-periods-0-adult")).toHaveValue("45.00"); await expect(page.getByTestId("tour-period-0-band-0-price")).toHaveValue("25.00");

@@ -169,6 +169,10 @@ jobs:
         run: node tests/e2e/staging-fix-2.e2e.mjs
       - name: "Tour loading: list, form, Excel with row errors (#1191 part 1)"
         run: node tests/e2e/tour-load-ui.e2e.mjs
+      - name: "Department pages, filters, day-first dates (#1207)"
+        run: node tests/e2e/dept-2.e2e.mjs
+      - name: "App top bar = site top bar, dark stage in both themes (#1214 B)"
+        run: node tests/e2e/app-bar.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)
