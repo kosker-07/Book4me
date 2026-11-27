@@ -269,6 +269,68 @@ test("S1-261b3 a bookingId that is not a string is refused, never silently dropp
   }
 });
 
+test("S1-261n a KWD (3-decimal) transfer keeps 5.049 in bookings.total, snapshot, sale journal and the percentage cancel penalty", async () => {
+  // Zero margin chain: the exact 5.049 sale price is the value under test (2% + 10% would move it to 5.665).
+  await pool.query("UPDATE marketplace_distribution_rules SET platform_margin_percent=0 WHERE seller_agency_id=$1", [w.dmcA]);
+  await pool.query("UPDATE agencies SET marketplace_markup_percent=0 WHERE id=$1", [w.dmcA]);
+  const { productId } = await kwdTransferProduct();
+
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, productId)[0];
+  assert.ok(o, "the KWD product is offered while a fresh rate exists");
+  assert.equal(o.currency, "KWD");
+  assert.equal(Number(o.total), 5.049, "the quote keeps the third decimal");
+
+  const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
+    { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 } }, { "Idempotency-Key": randomUUID() });
+  assert.equal(b.status, 201, JSON.stringify(b.body));
+
+  const row = (await pool.query(`SELECT b.total::text AS total, b.currency, s.total::text AS snap_total,
+      s.contract_currency, s.contract_minor_units, s.payment_currency, s.payment_minor_units,
+      s.payment_amount::text AS payment_amount, s.markup::text AS markup
+    FROM bookings b JOIN booking_price_snapshots s ON s.booking_id=b.id WHERE b.booking_no=$1`, [b.body.bookingNo])).rows[0];
+  assert.equal(row.currency, "KWD");
+  assert.equal(row.total, "5.049", "bookings.total keeps all three decimals");
+  assert.equal(row.snap_total, "5.049");
+  assert.equal(Number(row.contract_minor_units), 3);
+  assert.equal(Number(row.payment_minor_units), 3);
+  assert.equal(Number(row.payment_amount), 5.049);
+  const markup = JSON.parse(row.markup);
+  assert.equal(markup.net, "5.049");
+  assert.equal(markup.platformMargin, "0.000");
+  assert.equal(markup.buyerMarkup, "0.000");
+
+  const id = (await pool.query("SELECT id FROM bookings WHERE booking_no=$1", [b.body.bookingNo])).rows[0].id;
+  const approve = await call("PATCH", `/api/backoffice/bookings/${id}/status`, w.tok.operator, { status: "approved" });
+  assert.equal(approve.status, 200, JSON.stringify(approve.body));
+
+  const j = await journal(id);
+  assert.equal(j.length, 2, "the operator book and the buyer DMC's own book");
+  for (const e of j) assert.ok(balanced(e), "every entry balances: " + JSON.stringify(e));
+  const op = j.find((e: any) => e.bookOwner === null)!;
+  assert.deepEqual(op.lines, sortLines([["dmc", w.dmcA, 0, 5.049], ["dmc", w.dmcA, 5.049, 0]]),
+    "the sale journal keeps 5.049, not 5.05");
+  const own = j.find((e: any) => e.bookOwner === w.dmcA)!;
+  assert.deepEqual(own.lines, sortLines([["dmc", w.dmcA, 0, 5.049], ["sub", w.subA, 5.049, 0]]));
+
+  // 10% of 5.049 = 0.5049, rounded to the currency's three decimals: 0.505.
+  const quote = await call("GET", `/api/bookings/${id}/cancel-quote`, w.tok.subA);
+  assert.equal(quote.status, 200, JSON.stringify(quote.body));
+  assert.equal(Number(quote.body.sellPrice), 5.049);
+  assert.equal(Number(quote.body.penaltyValue), 10);
+  assert.equal(Number(quote.body.fee), 0.505);
+  assert.equal(quote.body.currency, "KWD");
+
+  const cancel = await call("PATCH", `/api/backoffice/bookings/${id}/status`, w.tok.operator, { status: "cancelled" });
+  assert.equal(cancel.status, 200, JSON.stringify(cancel.body));
+  const penalties = (await journal(id)).filter((e: any) => e.kind === "booking_cancel_penalty");
+  assert.equal(penalties.length, 2, "the operator penalty entry and the buyer DMC's own");
+  const opPenalty = penalties.find((e: any) => e.bookOwner === null)!;
+  assert.deepEqual(opPenalty.lines, sortLines([["dmc", w.dmcA, 0, 0.505], ["dmc", w.dmcA, 0.505, 0]]));
+  const ownPenalty = penalties.find((e: any) => e.bookOwner === w.dmcA)!;
+  assert.deepEqual(ownPenalty.lines, sortLines([["dmc", w.dmcA, 0, 0.505], ["sub", w.subA, 0.505, 0]]));
+});
+
 test("S1-261c a transfer sale over the credit limit waits for approval like a hotel sale", async () => {
   await pool.query("UPDATE agencies SET credit_limit_eur=10 WHERE id=$1", [w.subA]);
   const s = await search(w.tok.subA);
@@ -296,6 +358,21 @@ async function usdTransferProduct(priceMinor = 10000): Promise<{ contractId: str
       price_basis,service_class,valid_from,valid_to,status)
     VALUES ($1,$2,'AYT','BELEK','VIP Van',6,$3,'per_vehicle','private','2027-01-01','2027-12-31','active')`,
     [productId, contractId, priceMinor]);
+  return { contractId, productId };
+}
+
+async function kwdTransferProduct(): Promise<{ contractId: string; productId: string }> {
+  await pool.query("INSERT INTO fx_rates(currency, eur_per_unit, source) VALUES ('KWD', 3.2, 'test')");
+  const contractId = randomUUID(), productId = randomUUID();
+  await pool.query(`INSERT INTO transfer_contracts(id,owner_agency_id,code,name,currency,valid_from,valid_to,
+      cancellation_type,cancellation_policy,status)
+    VALUES ($1,$2,'TR-KWD','Antalya KWD transfers','KWD','2027-01-01','2027-12-31','cancellable',$3::jsonb,'active')`,
+    [contractId, w.dmcA, JSON.stringify({ freeUntilHours: 24000, percents: [10] })]);
+  // 5049 fils = 5.049 KWD, the smallest 3-decimal price a 2-decimal column would lose.
+  await pool.query(`INSERT INTO transfer_products(id,transfer_contract_id,from_point,to_point,vehicle_type,capacity,price_minor,
+      price_basis,service_class,valid_from,valid_to,status)
+    VALUES ($1,$2,'AYT','BELEK','VIP Van',6,5049,'per_vehicle','private','2027-01-01','2027-12-31','active')`,
+    [productId, contractId]);
   return { contractId, productId };
 }
 
