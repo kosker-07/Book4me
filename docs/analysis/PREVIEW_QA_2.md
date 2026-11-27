@@ -252,16 +252,17 @@ Playwright chromium from `node_modules/playwright` on node 24, viewports 1440x90
 `networkidle` + 800-1500 ms settle, DOM reads via `page.evaluate`, transfer via
 `request.sizes()`, language via `context.locale`. Scripts: `/tmp/qa1330.mjs` (base sweep),
 `qa1330b`-`qa1330k` (anchors, header SVG, apply panel, per-locale login, assets). Every claim
-above comes from a JSON dump in this session; the screenshots are the visual record.
+above comes from a JSON dump in this session; the screenshots are the visual record and live
+under `docs/qa/preview-qa-2/screens/` (the report itself sits in `docs/analysis/` as the task asked).
 
 | Screenshot | Shows |
 | --- | --- |
-| `screens/site-home-1440.png` | landing page, TR default, one logo, hero globe, no 3D map block |
-| `screens/site-home-1440-en.png` | same page after clicking EN |
-| `screens/site-home-375.png` | mobile layout, menu closed |
-| `screens/site-ai-1440.png` | AI-First page, 15 product cards |
-| `screens/site-ai-375.png` | AI-First mobile |
-| `screens/site-apply-ar-1440.png` | apply panel in Arabic, RTL |
-| `screens/app-login-1440.png` | login screen, TR browser |
-| `screens/app-login-1440-ar-browser.png` | login screen, AR browser, `dir=rtl` |
-| `screens/app-login-375.png` | login screen at 375px |
+| `docs/qa/preview-qa-2/screens/site-home-1440.png` | landing page, TR default, one logo, hero globe, no 3D map block |
+| `docs/qa/preview-qa-2/screens/site-home-1440-en.png` | same page after clicking EN |
+| `docs/qa/preview-qa-2/screens/site-home-375.png` | mobile layout, menu closed |
+| `docs/qa/preview-qa-2/screens/site-ai-1440.png` | AI-First page, 15 product cards |
+| `docs/qa/preview-qa-2/screens/site-ai-375.png` | AI-First mobile |
+| `docs/qa/preview-qa-2/screens/site-apply-ar-1440.png` | apply panel in Arabic, RTL |
+| `docs/qa/preview-qa-2/screens/app-login-1440.png` | login screen, TR browser |
+| `docs/qa/preview-qa-2/screens/app-login-1440-ar-browser.png` | login screen, AR browser, `dir=rtl` |
+| `docs/qa/preview-qa-2/screens/app-login-375.png` | login screen at 375px |
