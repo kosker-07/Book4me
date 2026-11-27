@@ -118,6 +118,7 @@ Operatör Management ekranında **satırlar modül, sütunlar paket, hücreler c
 | **CRM (S1.21)** | **Şimdilik ücretsiz**; satışa açılması owner kararıyla panelden yapılır |
 | **Transfer satışı ve transfer operasyon paneli (S1.27)** | **Şimdilik ücretsiz**; satışa açılması owner kararıyla panelden yapılır |
 | **HR** | **Şimdilik ücretsiz**; satışa açılması owner kararıyla panelden yapılır |
+| WhatsApp satış kanalı (S1.28, V2) | Ücretli modül; fiyat tipi ve fiyatı owner belirler; Meta mesaj ücretleri DMC'nin Meta hesabından |
 | DMC'ye özel geliştirme (S1.20) | Ücretli, iş bazında owner fiyatı |
 Başarı payı yalnız tamamlanmış ve doğrulanmış işlemden (eski rezervasyon iptal edilip yenisi teyit edildikten sonra) hesaplanır ve DMC defterine ayrı satır olarak yazılır.
 **Test ID:** S1-054 her modül için fiyat tipi ve fiyat paket/DMC bazında saklanır, koddan sabit fiyat okunmaz, değişiklik denetime yazılır; S1-055 ücretsiz modül panelden fiyat girilerek kod değişmeden ücretliye çevrilir; S1-056 Rebooking/RateRelay başarı payı yalnız teyitli yeniden rezervasyonda, doğru yüzdeyle ve ayrı defter satırı olarak hesaplanır; başarısız veya geri alınan işlemde pay oluşmaz.
