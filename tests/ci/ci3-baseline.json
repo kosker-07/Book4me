@@ -1609,20 +1609,42 @@
    ]
   ]
  },
- {
-  "id": "M117",
-  "what": "Guest retention skips the booking_guests name overwrite",
+{
+  "id": "M258",
+  "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
   "expect": [
-   "S1-120a"
+   "S1-250 operator upload is BED4BOOK owned, no owner selection in the API"
   ],
   "tests": [
-   "tests/server/privacy-retention.integration.test.ts"
+   "tests/server/s1-250-257-product-ownership.integration.test.ts"
   ],
   "edits": [
    [
-    "server/privacy/retention.ts",
-    "          \"UPDATE booking_guests SET first_name = $2, last_name = $2 WHERE booking_id = $1\",",
-    "          \"SELECT 1 WHERE $1::uuid IS NOT NULL AND $2::text IS NOT NULL\","
+    "server/admin-routes.ts",
+    "  const platform = await platformOwnerAgency();\n  if (!platform) throw httpError(500, \"PLATFORM_OWNER_MISSING\");\n  return platform.id;",
+    "  const platform = await platformOwnerAgency();\n  const chosen = (req.body || {}).ownerAgencyId;\n  if (typeof chosen === \"string\") return chosen;\n  if (!platform) throw httpError(500, \"PLATFORM_OWNER_MISSING\");\n  return platform.id;"
+   ]
+  ]
+ },
+{
+  "id": "M259",
+  "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
+  "expect": [
+   "S1-253 operator sale targets exclude DMC sub-agencies and include operator sub-agencies"
+  ],
+  "tests": [
+   "tests/server/s1-250-257-product-ownership.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id\",\n      [platform?.id ?? null]);",
+    "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active ORDER BY name, id\");"
+   ],
+   [
+    "server/admin-routes.ts",
+    "      if (target.type !== \"sub\" || target.parent_agency_id !== platform?.id) throw httpError(404, \"NOT_FOUND\");",
+    "      if (target.type !== \"sub\") throw httpError(404, \"NOT_FOUND\");"
    ]
   ]
  },
@@ -1657,6 +1679,24 @@
    "server/onboarding-routes.ts",
    "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
    ""
+  ]
+ ]
+}
+,
+{
+ "id": "M117",
+ "what": "Guest retention skips the booking_guests name overwrite",
+ "expect": [
+  "S1-120a"
+ ],
+ "tests": [
+  "tests/server/privacy-retention.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/privacy/retention.ts",
+   "          \"UPDATE booking_guests SET first_name = $2, last_name = $2 WHERE booking_id = $1\",",
+   "          \"SELECT 1 WHERE $1::uuid IS NOT NULL AND $2::text IS NOT NULL\","
   ]
  ]
 }
