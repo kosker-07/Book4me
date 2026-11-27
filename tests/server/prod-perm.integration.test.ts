@@ -41,6 +41,18 @@ const rule = (contractId: string, token: string) =>
 const hotel = (name: string, token: string) => api("POST", "/api/admin/hotels", token, { name, location: "Antalya" });
 const confirmImport = (importId: string, token: string) =>
   api("POST", `/api/contracts/import/${importId}/confirm`, token, { cancellationPolicy: {}, paymentTerms: {} });
+const contract = (hotelId: string, token: string) => api("POST", `/api/admin/hotels/${hotelId}/contracts`, token, {
+  code: "C" + Math.random().toString(36).slice(2, 8).toUpperCase(), name: "New Contract", currency: "EUR",
+  sellerLegalName: "Seller GmbH",
+});
+const patchContract = (id: string, token: string) => api("PATCH", `/api/admin/contracts/${id}`, token, { name: "Contract Renamed" });
+const movePlan = (id: string, ratePlanId: string, token: string) =>
+  api("POST", `/api/admin/contracts/${id}/rate-plans`, token, {
+    ratePlanId,
+    cancellationPolicy: { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 50, noShowPenaltyType: "nights", noShowPenaltyValue: 1 },
+    paymentTerms: { dueDaysBeforeCheckIn: 7 },
+  });
+const imports = (token: string) => api("GET", "/api/contracts/imports", token);
 
 before(async () => {
   if (skip) return;
@@ -92,6 +104,12 @@ test("S1-347a sub-agency with can_load_products off gets 403 on stop-sale/SPO/im
   assert.equal((await rule(contract1, tokenSubOff)).status, 403);
   assert.equal((await confirmImport(randomUUID(), tokenSubOff)).status, 403);
   assert.equal((await hotel("Sub Off Hotel", tokenSubOff)).status, 403);
+  const contractsBefore = await count("SELECT count(*) AS n FROM hotel_contracts WHERE hotel_id = $1", [h1]);
+  assert.equal((await contract(h1, tokenSubOff)).status, 403);
+  assert.equal((await patchContract(contract1, tokenSubOff)).status, 403);
+  assert.equal((await movePlan(contract1, plan1, tokenSubOff)).status, 403);
+  assert.equal((await imports(tokenSubOff)).status, 403);
+  assert.equal(await count("SELECT count(*) AS n FROM hotel_contracts WHERE hotel_id = $1", [h1]), contractsBefore);
   assert.equal(await count("SELECT count(*) AS n FROM hotel_stop_sales", []), 0);
   assert.equal(await count("SELECT count(*) AS n FROM special_offers", []), 0);
 });
@@ -109,6 +127,14 @@ test("S1-347b flag on: writes land on the parent DMC's hotel only", { skip }, as
 
   const owner = (await pool.query("SELECT owner_agency_id FROM hotels WHERE id = $1", [h.body.id])).rows[0];
   assert.equal(owner.owner_agency_id, dmc1, "a sub-agency loads onto its parent DMC, never itself");
+
+  const c = await contract(h1, tokenSubOn);
+  assert.equal(c.status, 201, JSON.stringify(c.body));
+  assert.equal((await patchContract(contract1, tokenSubOn)).status, 200);
+  assert.equal((await movePlan(contract1, plan1, tokenSubOn)).status, 200);
+  assert.equal((await imports(tokenSubOn)).status, 200);
+  const auditedContract = (await pool.query("SELECT agency_id FROM audit_logs WHERE action = 'contract.created' AND entity_id = $1", [c.body.id])).rows[0];
+  assert.equal(auditedContract.agency_id, dmc1, "the contract audit trail is the parent DMC's");
   const audited = (await pool.query("SELECT agency_id FROM audit_logs WHERE action = 'stop_sale.created' AND entity_id = $1", [ss.body.id])).rows[0];
   assert.equal(audited.agency_id, dmc1, "the audit trail is the parent DMC's");
   assert.equal(await count("SELECT count(*) AS n FROM hotel_stop_sales WHERE hotel_id = $1", [h1]), 1);
@@ -123,6 +149,10 @@ test("S1-347c flag on, another DMC's hotel answers 404", { skip }, async () => {
   assert.equal((await stopSale(h2, tokenSubOn)).status, 404);
   assert.equal((await offer(h2, tokenSubOn)).status, 404);
   assert.equal((await rule(foreignContract, tokenSubOn)).status, 404);
+  const foreignBefore = await count("SELECT count(*) AS n FROM hotel_contracts WHERE hotel_id = $1", [h2]);
+  assert.equal((await contract(h2, tokenSubOn)).status, 404);
+  assert.equal((await patchContract(foreignContract, tokenSubOn)).status, 404);
+  assert.equal(await count("SELECT count(*) AS n FROM hotel_contracts WHERE hotel_id = $1", [h2]), foreignBefore);
   assert.equal(await count("SELECT count(*) AS n FROM hotel_stop_sales WHERE hotel_id = $1", [h2]), 0);
   assert.equal(await count("SELECT count(*) AS n FROM special_offers WHERE hotel_id = $1", [h2]), 0);
   assert.equal(await count("SELECT count(*) AS n FROM contract_nationality_rules WHERE contract_id = $1", [foreignContract]), 0);
@@ -142,5 +172,8 @@ test("S1-347d DMC admin unchanged (regression)", { skip }, async () => {
 test("S1-344a flag on cannot touch BED4BOOK-owned hotel", { skip }, async () => {
   assert.equal((await stopSale(hPlatform, tokenSubOn)).status, 404);
   assert.equal((await offer(hPlatform, tokenSubOn)).status, 404);
+  const platformBefore = await count("SELECT count(*) AS n FROM hotel_contracts WHERE hotel_id = $1", [hPlatform]);
+  assert.equal((await contract(hPlatform, tokenSubOn)).status, 404);
   assert.equal(await count("SELECT count(*) AS n FROM hotel_stop_sales WHERE hotel_id = $1", [hPlatform]), 0);
+  assert.equal(await count("SELECT count(*) AS n FROM hotel_contracts WHERE hotel_id = $1", [hPlatform]), platformBefore);
 });

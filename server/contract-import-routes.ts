@@ -1,13 +1,14 @@
 // Excel contract import. Step 1 (preview): upload the workbook as raw bytes, nothing is written except the stored
 // preview. Step 2 (confirm): with mandatory cancellation and payment terms, hotels/rooms/rate plans/contracts and
 // nightly inventory are created or updated in one transaction. The loader is the platform's own code (no AI).
-// Access: master_agency for its own DMC; system_admin/back_office on behalf of a DMC (ownerAgencyId).
+// Access: master_agency for its own DMC; a sub-agency whose parent DMC has can_load_products (S1-347);
+// system_admin/back_office on behalf of a DMC (ownerAgencyId). The owner is always the parent DMC.
 // Another DMC's import answers exactly like a missing one (404).
 import express, { Router } from "express";
 import { createHash } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
-import { h, managers, productParentAgencyId, productWriters } from "./admin-routes";
+import { h, productParentAgencyId, productWriters } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
 import { readGridPreview } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, planHotel, rowCount } from "./contract-import/plan";
@@ -41,7 +42,7 @@ function summarize(plans: HotelPlan[]) {
   }));
 }
 
-contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(async (req, res) => {
+contractImportRouter.post("/api/contracts/import/preview", ...productWriters, raw, h(async (req, res) => {
   const owner = await ownerFor(req, req.query.ownerAgencyId);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
@@ -64,7 +65,7 @@ contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(a
   res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500) });
 }));
 
-contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, res) => {
+contractImportRouter.get("/api/contracts/imports", ...productWriters, h(async (req, res) => {
   const s = await scope(req);
   const rows = (await pool.query(
     `SELECT id, owner_agency_id, file_name, status, created_at, confirmed_at, result FROM contract_imports
