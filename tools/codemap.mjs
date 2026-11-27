@@ -301,7 +301,7 @@ function build() {
   }
 
   // 3. DB
-  L.push("## Database (server/migrations)", "", `${migs.size} migration files.`, "");
+  L.push("## Database (server/migrations)", "", `${migs.size} migration files. Each table lists at most ${LIST_CAP} columns.`, "");
   for (const [file, tables] of [...migs.entries()].sort()) {
     L.push(`### ${file}`, "");
     if (!tables.size) L.push("- _no schema changes detected_");
@@ -309,7 +309,11 @@ function build() {
       const cols = [...info.columns].sort();
       const alters = [...info.alters].sort();
       const parts = [];
-      if (cols.length) parts.push(`columns: ${cols.join(", ")}`);
+      if (cols.length) {
+        const shown = cols.slice(0, LIST_CAP);
+        const extra = cols.length > LIST_CAP ? ` (+${cols.length - LIST_CAP} more)` : "";
+        parts.push(`columns: ${shown.join(", ")}${extra}`);
+      }
       if (alters.length) parts.push(`other: ${alters.join(", ")}`);
       L.push(`- \`${table}\` — ${parts.join("; ") || "referenced"}`);
     }
