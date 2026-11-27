@@ -284,3 +284,44 @@ test("S2-A4-T05c every model call appends to the run escalation trail", { skip }
   assert.deepEqual(row.attempts.map((a: any) => a.provider), ["deepseek", "anthropic", "deepseek"], "the second call's attempt is kept");
   assert.equal(row.attempts.length, 3, "the trail is the sum of all calls, not only the last one");
 });
+
+test("S2-A4-T05d a run that dies after its model calls still stores its route", { skip }, async () => {
+  // Another suite may leave the agent disabled or a platform cap set; this test owns its preconditions.
+  await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000 WHERE id='support'");
+  await db.query("UPDATE platform_settings SET ai_daily_token_ceiling=NULL, ai_daily_eur_cap=NULL WHERE id=1");
+  await db.query("UPDATE ai_providers SET enabled=false WHERE id='anthropic'");
+  const realFetch = globalThis.fetch;
+  const saved = { key: process.env.DEEPSEEK_API_KEY, provider: process.env.AI_PROVIDER, model: process.env.AI_MODEL };
+  process.env.DEEPSEEK_API_KEY = "sk-deepseek-router-test";
+  delete process.env.AI_PROVIDER;
+  delete process.env.AI_MODEL;
+  globalThis.fetch = (async () => new Response(
+    JSON.stringify({ choices: [{ message: { content: "routed ok" } }] }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  )) as typeof fetch;
+  // Only the terminal status write fails, after the model call and its metering have landed.
+  const flaky = {
+    query: async (sql: string, params?: any[]) => {
+      if (/UPDATE ai_runs SET status/.test(sql)) throw new Error("DB_WRITE_FAILED");
+      return db.query(sql, params);
+    },
+    connect: () => db.connect(),
+  };
+  try {
+    const { runPlatformAgent } = await import("../../server/ai/agents/runner");
+    await assert.rejects(
+      () => runPlatformAgent(flaky as any, "support", { trigger: "router-fail", prompt: "Review today" }),
+      /DB_WRITE_FAILED/,
+    );
+    const run = (await db.query(
+      "SELECT provider, attempts FROM ai_runs WHERE trigger='router-fail' ORDER BY started_at DESC LIMIT 1",
+    )).rows[0];
+    assert.equal(run.provider, "deepseek", "the route survives the failed run");
+    assert.deepEqual(run.attempts.map((a: any) => a.provider), ["deepseek"], "the escalation trail survives too");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (saved.key === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = saved.key;
+    if (saved.provider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = saved.provider;
+    if (saved.model === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = saved.model;
+  }
+});

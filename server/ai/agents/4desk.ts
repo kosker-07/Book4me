@@ -77,7 +77,13 @@ export async function runDeskAgent(
   const routed = options.model || options.apiKey ? null : routedAgentModel(db);
   const model: ModelClient = options.model
     ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
-  const result = await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
-  await routed?.record(result.runId);
-  return result;
+  const store = pgRunStore(db);
+  let runId: string | null = null;
+  // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
+  const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
+  try {
+    return await runAgent({ store: trackingStore, model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+  } finally {
+    if (routed) await routed.record(runId).catch(() => {});
+  }
 }
