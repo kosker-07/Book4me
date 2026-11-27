@@ -83,12 +83,13 @@ ALTER TABLE booking_price_snapshots
 CREATE OR REPLACE FUNCTION ledger_post_tour_booking(p_booking uuid) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
   b record; seller uuid; buyer_dmc uuid; cur char(3);
-  sell numeric; net numeric; margin numeric; fee numeric; market boolean; e uuid;
+  scale numeric; mu integer;
+  sell numeric; net numeric; margin numeric; markup numeric; fee numeric; market boolean; e uuid;
 BEGIN
   IF EXISTS (SELECT 1 FROM public.ledger_entries WHERE booking_id = p_booking AND kind = 'booking'
              AND NOT EXISTS (SELECT 1 FROM public.ledger_entries r WHERE r.reverses_id = ledger_entries.id)) THEN RETURN; END IF;
   SELECT bk.id, bk.booking_no, bk.agency_id, bk.currency, t.owner_agency_id, a.parent_agency_id, a.type,
-         tb.net_minor, tb.platform_margin_minor, tb.platform_fee_minor
+         tb.net_minor, tb.platform_margin_minor, tb.buyer_markup_minor, tb.platform_fee_minor, tb.minor_units
     INTO b FROM public.bookings bk
     JOIN public.tour_bookings tb ON tb.booking_id = bk.id
     JOIN public.tours t ON t.id = tb.tour_id
@@ -97,13 +98,18 @@ BEGIN
   IF b.id IS NULL THEN RETURN; END IF;
   seller := b.owner_agency_id; cur := b.currency;
   buyer_dmc := CASE WHEN b.type = 'sub' THEN b.parent_agency_id ELSE b.agency_id END;
-  sell := b.net_minor + b.platform_margin_minor + b.platform_fee_minor;
-  net := b.net_minor; margin := b.platform_margin_minor; fee := b.platform_fee_minor;
-  market := margin > 0;
-  IF NOT market AND fee = 0 THEN
-    -- A DMC's own tour sold to its own sub-agency: only the sub-agency book moves below.
-    NULL;
-  END IF;
+  -- ledger_lines hold major units; the tour chain is snapshotted in minor units (S1.29 §3).
+  mu := greatest(coalesce(b.minor_units, 2), 0);
+  scale := power(10::numeric, mu);
+  net := round(b.net_minor / scale, mu);
+  margin := round(b.platform_margin_minor / scale, mu);
+  markup := round(b.buyer_markup_minor / scale, mu);
+  fee := round(b.platform_fee_minor / scale, mu);
+  sell := round((b.net_minor + b.platform_margin_minor + b.buyer_markup_minor) / scale, mu);
+  -- Marketplace or own sale is ownership (S1.26), never the margin: a zero-margin cross-DMC
+  -- sale still moves the buyer and the seller, and an own sale posts nothing to the operator book.
+  market := seller IS DISTINCT FROM buyer_dmc;
+  IF net + margin + markup = 0 AND fee = 0 THEN RETURN; END IF;
 
   IF market THEN
     INSERT INTO public.ledger_entries(book_owner_id, booking_id, kind, currency, description)

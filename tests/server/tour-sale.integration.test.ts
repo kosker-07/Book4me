@@ -63,7 +63,8 @@ async function seed(): Promise<World> {
     [w.dmc, w.other, w.sub, w.otherSub]);
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'Pickup Hotel','Antalya','active')", [w.hotel, w.dmc]);
   for (const [key, agencyId, role] of [["dmc", w.dmc, "master_agency"], ["other", w.other, "master_agency"],
-    ["sub", w.sub, "sub_agency"], ["otherSub", w.otherSub, "sub_agency"], ["noTour", w.noTour, "sub_agency"]] as const) {
+    ["sub", w.sub, "sub_agency"], ["otherSub", w.otherSub, "sub_agency"], ["noTour", w.noTour, "sub_agency"],
+    ["admin", null, "system_admin"]] as const) {
     const userId = id();
     await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,$4,$5)",
       [userId, `tour-sale-${key}@test.local`, hashPassword(PW), role, agencyId]);
@@ -324,4 +325,94 @@ test("S1-311a specialOffer reaches the owner's own DMC only", async () => {
   assert.equal(inside.body.results[0].specialOffer, true);
   const outside = await search(w.t.sub, { date: d, adults: 2 });
   assert.equal(outside.body.results[0].specialOffer, false, "a resold tour never leaks the seal");
+});
+
+const approve = (w: World, bookingId: string) =>
+  request("PATCH", `/api/backoffice/bookings/${bookingId}/status`, w.t.admin, { status: "approved" });
+const lines = async (bookingId: string) => (await pool.query(
+  `SELECT e.book_owner_id, e.kind, l.party_kind, l.party_agency_id,
+          l.debit::numeric(14,2)::text AS debit, l.credit::numeric(14,2)::text AS credit
+     FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+    WHERE e.booking_id = $1 ORDER BY (e.book_owner_id IS NOT NULL), l.id`, [bookingId])).rows;
+
+test("S1-303g an own tour sold to the owner's sub-agency posts the full sale in the sub-agency book", async () => {
+  if (skip) return;
+  const w = await seed();
+  const d = day(7);
+  await tour(w.dmc, [d]);
+  const offer = (await search(w.t.sub, { date: d, adults: 2 })).body.results[0];
+  assert.equal(offer.price.total, 10800, "90.00 net + 20% DMC markup");
+  const b = await book(w.t.sub, offer.quoteId);
+  assert.equal((await lines(b.body.bookingId)).length, 0, "a pending sale posts nothing");
+  const r = await approve(w, b.body.bookingId);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(await lines(b.body.bookingId), [
+    { book_owner_id: w.dmc, kind: "booking", party_kind: "sub", party_agency_id: w.sub, debit: "108.00", credit: "0.00" },
+    { book_owner_id: w.dmc, kind: "booking", party_kind: "dmc", party_agency_id: w.dmc, debit: "0.00", credit: "108.00" }]);
+});
+
+test("S1-303h a marketplace tour sale posts buyer cost, seller net and platform margin", async () => {
+  if (skip) return;
+  const w = await seed();
+  const d = day(7);
+  await tour(w.other, [d]);
+  await pool.query(
+    `INSERT INTO marketplace_distribution_rules(seller_agency_id,buyer_agency_id,effect,platform_margin_percent,active)
+     VALUES($1,$2,'allow',10,true)`, [w.other, w.dmc]);
+  const offer = (await search(w.t.sub, { date: d, adults: 2 })).body.results[0];
+  assert.equal(offer.price.total, 11880, "90.00 net + 9.00 margin + 19.80 buyer markup");
+  const b = await book(w.t.sub, offer.quoteId);
+  const r = await approve(w, b.body.bookingId);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(await lines(b.body.bookingId), [
+    { book_owner_id: null, kind: "booking", party_kind: "dmc", party_agency_id: w.dmc, debit: "99.00", credit: "0.00" },
+    { book_owner_id: null, kind: "booking", party_kind: "dmc", party_agency_id: w.other, debit: "0.00", credit: "90.00" },
+    { book_owner_id: null, kind: "booking", party_kind: "platform_revenue", party_agency_id: null, debit: "0.00", credit: "9.00" },
+    { book_owner_id: w.dmc, kind: "booking", party_kind: "sub", party_agency_id: w.sub, debit: "118.80", credit: "0.00" },
+    { book_owner_id: w.dmc, kind: "booking", party_kind: "dmc", party_agency_id: w.dmc, debit: "0.00", credit: "118.80" }]);
+});
+
+test("S1-303i a zero-margin cross-DMC tour sale still moves the buyer and the seller", async () => {
+  if (skip) return;
+  const w = await seed();
+  const d = day(7);
+  await tour(w.other, [d]);
+  await pool.query(
+    `INSERT INTO marketplace_distribution_rules(seller_agency_id,buyer_agency_id,effect,platform_margin_percent,active)
+     VALUES($1,$2,'allow',0,true)`, [w.other, w.dmc]);
+  const offer = (await search(w.t.sub, { date: d, adults: 2 })).body.results[0];
+  assert.equal(offer.price.platformMargin, 0);
+  assert.equal(offer.price.total, 10800, "90.00 net + 18.00 buyer markup");
+  const b = await book(w.t.sub, offer.quoteId);
+  const r = await approve(w, b.body.bookingId);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(await lines(b.body.bookingId), [
+    { book_owner_id: null, kind: "booking", party_kind: "dmc", party_agency_id: w.dmc, debit: "90.00", credit: "0.00" },
+    { book_owner_id: null, kind: "booking", party_kind: "dmc", party_agency_id: w.other, debit: "0.00", credit: "90.00" },
+    { book_owner_id: w.dmc, kind: "booking", party_kind: "sub", party_agency_id: w.sub, debit: "108.00", credit: "0.00" },
+    { book_owner_id: w.dmc, kind: "booking", party_kind: "dmc", party_agency_id: w.dmc, debit: "0.00", credit: "108.00" }]);
+});
+
+test("S1-303j a 0-minor-unit currency posts the minor amount as the major amount", async () => {
+  if (skip) return;
+  const w = await seed();
+  const d = day(7);
+  await tour(w.other, [d]);
+  await pool.query(
+    `INSERT INTO marketplace_distribution_rules(seller_agency_id,buyer_agency_id,effect,platform_margin_percent,active)
+     VALUES($1,$2,'allow',0,true)`, [w.other, w.dmc]);
+  const offer = (await search(w.t.sub, { date: d, adults: 2 })).body.results[0];
+  const b = await book(w.t.sub, offer.quoteId);
+  assert.equal(b.status, 201, JSON.stringify(b.body));
+  // JPY has no minor unit: the same sale snapshotted in yen must post 9000, not 90.00.
+  await pool.query("UPDATE bookings SET currency = 'JPY', total = 10800 WHERE id = $1", [b.body.bookingId]);
+  await pool.query(`UPDATE tour_bookings SET currency = 'JPY', minor_units = 0, net_minor = 9000,
+                      platform_margin_minor = 0, buyer_markup_minor = 1800 WHERE booking_id = $1`, [b.body.bookingId]);
+  const r = await approve(w, b.body.bookingId);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(await lines(b.body.bookingId), [
+    { book_owner_id: null, kind: "booking", party_kind: "dmc", party_agency_id: w.dmc, debit: "9000.00", credit: "0.00" },
+    { book_owner_id: null, kind: "booking", party_kind: "dmc", party_agency_id: w.other, debit: "0.00", credit: "9000.00" },
+    { book_owner_id: w.dmc, kind: "booking", party_kind: "sub", party_agency_id: w.sub, debit: "10800.00", credit: "0.00" },
+    { book_owner_id: w.dmc, kind: "booking", party_kind: "dmc", party_agency_id: w.dmc, debit: "0.00", credit: "10800.00" }]);
 });
