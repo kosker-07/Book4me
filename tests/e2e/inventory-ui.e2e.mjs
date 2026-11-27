@@ -83,14 +83,14 @@ try {
     await expect(page.getByTestId("inv-stop-ss2")).toContainText("Suite");
     await page.getByTestId("inv-stop-lift-ss1").click(); await page.getByTestId("inv-stop-confirm-ss1").click();
     await expect(page.getByTestId("inv-stop-ss1")).toHaveCount(0); expect(calls.some((c) => c.method === "DELETE")).toBe(true);
-    // SPO / EB: create, list, toggle passive; "applies in search after #863" on the operator side only
+    // SPO / EB: create, list, toggle passive (the "after #863" note is gone: #863 is merged)
     await page.getByTestId("inv-tab-spo").click();
     await page.getByTestId("inv-spo-pct").fill("12"); await page.getByTestId("inv-spo-save").click();
     await expect(page.getByTestId("inv-spo-so1")).toContainText("12%");
     const post = calls.find((c) => c.path.endsWith("/special-offers")).body; expect(post).toMatchObject({ pct: 12, active: true }); expect(post.roomIds.sort()).toEqual([ROOM, ROOM2].sort()); expect("amount" in post || "combinable" in post).toBe(false);
     await expect(page.getByTestId("inv-spo-amount")).toBeDisabled(); await expect(page.getByTestId("inv-spo-combinable")).toBeDisabled();
     await page.getByTestId("inv-spo-toggle-so1").click(); await expect(page.getByTestId("inv-spo-so1")).toContainText("passive");
-    await expect(page.getByTestId("inv-spo-863")).toHaveCount(role === "system_admin" ? 1 : 0);
+    await expect(page.getByTestId("inv-spo-863")).toHaveCount(0); // CHANGED on purpose (lead, 27 Nov): #863 is merged (d070ec1d), so the "applies in search after #863" note is gone for every role
     await page.close();
   }
   // stop-sale API not on the build yet: the tab says so and stays muted
