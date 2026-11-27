@@ -3461,7 +3461,9 @@ async function publicationEditor(hotelId, plan, publications) {
     const state = rows.find((x) => x.source === "market");
     const send = btn(t("own.marketOpenBtn"), () => {}, true, "market-open");
     send.type = "submit";
+    const closedNote = node("p", t("own.marketClosedNote"), "muted small"); closedNote.dataset.testid = "market-closed-note"; // S1-254: new sales stop, existing bookings stay
     form.append(node("h3", t("own.market")), node("p", t(state ? (state.active ? "own.marketOpen" : "own.marketClosed") : "own.marketNever"), "muted"),
+      ...(state && !state.active ? [closedNote] : []),
       el("label", {}, [node("span", t("own.margin")), margin]), send);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
