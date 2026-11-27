@@ -1,4 +1,5 @@
 import { t } from "./i18n.js";
+import { listFilter } from "./list-filter.js";
 // Excel contract import screen: choose file -> preview (nothing saved) -> terms + hotel selection -> confirm.
 // No inline styles (CSP style-src 'self'); uses the existing card/list/chip/danger classes.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
@@ -95,8 +96,19 @@ async function history(ctx){
   const {view,card,api}=ctx;
   let items=[];try{items=(await api('/api/contracts/imports')).items||[]}catch{return}
   if(!items.length)return;
-  const tbl=node('table',undefined,'list');const head=node('tr');for(const x of['Dosya',t("l10n.status"),t("l10n.date"),'Sonuç'])head.append(node('th',x));tbl.append(head);
-  for(const i of items.slice(0,20)){const tr=node('tr');const name=i.file_name;
-    tr.append(node('td',name||'—'),node('td',i.status==='confirmed'?'Kaydedildi':'Önizleme'),node('td',dateTR(String(i.created_at))),node('td',i.result?i.result.hotels.length+' otel':'—'));tbl.append(tr)}
-  const w=node('div',undefined,'scroll');w.append(tbl);view().append(card('Son yüklemeler',w));
+  const tbl=node('table',undefined,'list');tbl.dataset.testid='import-history';const head=node('tr');for(const x of['Dosya',t("l10n.status"),t("l10n.date"),'Sonuç'])head.append(node('th',x));
+  const hotelsOf=i=>(i.result?.hotels??[]).map(h=>h.name??h.hotel_name??'').join(' ');
+  const draw=rows=>{tbl.replaceChildren(head);
+    for(const i of rows.slice(0,20)){const tr=node('tr');tr.dataset.testid='import-row';const name=i.file_name;
+      tr.append(node('td',name||'—'),node('td',i.status==='confirmed'?'Kaydedildi':'Önizleme'),node('td',dateTR(String(i.created_at))),node('td',i.result?i.result.hotels.length+' otel':'—'));tbl.append(tr)}};
+  // #1207 part E: shared filter panel (hotel, period, status). Exception count is not on the list rows: marked "server filter missing".
+  const panel=listFilter({id:'imp',userId:ctx.session?.user?.id??'me',
+    dateTypes:[{key:'created_at',label:t('l10n.date')}],
+    fields:[{key:'status',label:t('l10n.status'),type:'select',options:[['confirmed','Kaydedildi'],['preview','Önizleme']],match:(i,v)=>(i.status==='confirmed')===(v==='confirmed')},
+      {key:'hotel',label:t('lf.hotel'),type:'text',get:hotelsOf},{key:'exceptions',label:t('lf.exceptions'),type:'text',serverMissing:true}],
+    search:i=>`${i.file_name??''} ${hotelsOf(i)}`,
+    csv:{name:'contract-imports.csv',columns:[{key:'file_name',label:'Dosya'},{label:t('l10n.status'),get:i=>i.status==='confirmed'?'Kaydedildi':'Önizleme'},{label:t('l10n.date'),get:i=>String(i.created_at??'').slice(0,10)},{label:'Sonuç',get:i=>i.result?i.result.hotels.length+' otel':''}]},
+    onChange:()=>draw(panel.apply(items))});
+  draw(panel.apply(items));
+  const w=node('div',undefined,'scroll');w.append(tbl);const lay=node('div',undefined,'lf-layout');lay.append(panel.el,w);view().append(card('Son yüklemeler',lay));
 }
