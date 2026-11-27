@@ -18,6 +18,7 @@ import { contractImport } from "./contract-import.js";
 import { transferContracts, transferSearchPanel, transferFlightCard } from "./transfer.js";
 import { transferOps } from "./transfer-ops.js";
 import { inventoryTabs } from "./inventory.js";
+import { specialOfferSeal } from "./seal.js";
 import { usersPermissions, OPERATOR_DEPARTMENT_IDS, departmentLabel } from "./users-permissions.js";
 import { statementScreen } from "./statement.js";
 import { announcementsScreen, mountAnnouncementInbox } from "./announcements.js";
@@ -1382,6 +1383,7 @@ async function renderBookingDetail(id) {
   selectedBooking = b;
   clear();
   const d = el("div", {}, [
+    ...[specialOfferSeal(b)].filter(Boolean),
     node("p", "Rezervasyon: " + String(b.booking_no || b.id)),
     b.kind === "transfer" ? node("p", t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") + (b.transfer_date ? " · " + dateTR(b.transfer_date) : "")) : node("p", "Otel: " + String(b.hotel_name || "")),
     node("p", "Durum: " + (statusTR[b.status] || b.status)),
@@ -2438,6 +2440,7 @@ function renderOffers(initial = "") {
         head.append(node("span", "TEST", "chip"));
       }
       head.append(node("h2", o.hotel?.name || t("hs.unknownHotel")));
+      { const seal = specialOfferSeal(o); if (seal) head.append(seal); } // S1-259: only the API flag decides
       if (rating) {
         const s = node("span", "★".repeat(rating), "offer-stars");
         s.setAttribute("role", "img");
@@ -2519,6 +2522,7 @@ function offerDetail(o) {
   clear();
   const box = el("div", {}, [
     node("h2", o.hotel?.name || "Otel"),
+    ...[specialOfferSeal(o)].filter(Boolean),
     node(
       "p",
       "Oda: " + String(o.room?.name || "") + " · " + String(o.board || ""),
@@ -2551,6 +2555,7 @@ function bookingForm(o) {
   quote = o;
   bookingKey = crypto.randomUUID();
   clear();
+  { const seal = specialOfferSeal(o); if (seal) view().append(seal); }
   const form = el("form", {}),
     guestFields = el("div", { cls: "fields" });
   for (const [label, key, type] of [

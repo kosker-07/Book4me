@@ -1305,3 +1305,7 @@ label.perm-check{flex-direction:row;align-items:center;justify-content:flex-star
 .inv-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--glass-line,#2a2d36);border-radius:10px}
 @media(max-width:600px){.inv-form>label,.inv-bar>label{min-width:0;flex:1 1 100%}}
 .inv-weekday{font-size:12px;opacity:.7;padding:0 4px}
+
+/* UI-SEAL-1 (#1188): "Special Offer" seal, brand red on glass; text on a solid-enough fill for contrast */
+.special-offer-seal{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:linear-gradient(135deg,#ef233c,#b3142a);border:1px solid rgba(255,255,255,.28);box-shadow:0 4px 14px rgba(239,35,60,.28);white-space:nowrap}
+.special-offer-seal::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff;opacity:.9}
