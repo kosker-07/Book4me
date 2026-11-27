@@ -27,6 +27,23 @@ export const pgRunStore = (db: Db): RunStore => ({
     const cost = aiCostEur(model, input, output, provider);
     const insert = (q: Db["query"]) => async () => {
       await q("UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1", [runId, input, output]);
+      // S2 A2 (#1198): one meter row per model call. The key is the run and its call number, so a retried
+      // call cannot be counted twice. Billable is the share of the package price this usage consumes; the
+      // provider cost stays operator-only.
+      const run = (await q("SELECT COALESCE(tenant_id, (SELECT id FROM agencies WHERE is_platform_owner)) AS agency_id FROM ai_runs WHERE id = $1", [runId])).rows[0];
+      const agencyId = run?.agency_id ?? null;
+      const pkg = agencyId ? (await q("SELECT monthly_quota, price_amount FROM ai_packages WHERE agency_id = $1", [agencyId])).rows[0] : null;
+      const tokens = input + output;
+      const billable = pkg && Number(pkg.monthly_quota) > 0 && pkg.price_amount !== null
+        ? (tokens * Number(pkg.price_amount)) / Number(pkg.monthly_quota) : null;
+      const seq = Number((await q("SELECT count(*)::int AS n FROM ai_usage_records WHERE idempotency_key LIKE 'run:' || $1::text || ':call:%'", [runId])).rows[0]?.n ?? 0) + 1;
+      await q(
+        `INSERT INTO ai_usage_records(agency_id, agent_id, job, provider, model, tokens_in, tokens_out,
+           cost_eur, billable_eur, status, idempotency_key)
+         SELECT r.tenant_id, r.agent_id, r.trigger, $3, $4, $5, $6, $7, $8, 'done', 'run:' || $1::text || ':call:' || $2
+           FROM ai_runs r WHERE r.id::text = $1::text
+         ON CONFLICT (idempotency_key) DO NOTHING`,
+        [runId, seq, provider, model, input, output, cost, billable]);
       if (!(cost > 0)) return;
       const entry = (await q(
         `INSERT INTO ledger_entries(book_owner_id, kind, currency, description) VALUES ($1, $2, 'EUR', $3) RETURNING id`,
@@ -53,6 +70,26 @@ export const pgRunStore = (db: Db): RunStore => ({
   },
   async finishRun(runId, status, error) {
     await db.query("UPDATE ai_runs SET status = $2, error = $3, finished_at = now() WHERE id = $1", [runId, status, error ?? null]);
+    // S2 A2 (#1198): a halted or failed run also leaves one meter row, so a quota stop and a provider
+    // failure are visible next to normal usage. Tokens stay NULL when the provider never reported them:
+    // an unknown call must not be shown as a free one.
+    if (status === "done") return;
+    const model = resolveModelId();
+    const provider = aiConfig().provider ?? providerOfModel(model);
+    const mapped = status === "quota_exceeded" ? "quota_exceeded" : "failed";
+    // A known zero must stay a zero: when at least one call row exists the provider did report, so the
+    // run total is authoritative (zero included). With no call row the count is unknown and stays NULL.
+    await db.query(
+      `INSERT INTO ai_usage_records(agency_id, agent_id, job, provider, model, tokens_in, tokens_out,
+         status, idempotency_key)
+       SELECT COALESCE(r.tenant_id, (SELECT id FROM agencies WHERE is_platform_owner)), r.agent_id, r.trigger, $3, $4,
+              CASE WHEN EXISTS (SELECT 1 FROM ai_usage_records c WHERE c.idempotency_key LIKE 'run:' || r.id::text || ':call:%')
+                   THEN r.input_tokens END,
+              CASE WHEN EXISTS (SELECT 1 FROM ai_usage_records c WHERE c.idempotency_key LIKE 'run:' || r.id::text || ':call:%')
+                   THEN r.output_tokens END,
+              $2, 'run:' || r.id || ':result'
+         FROM ai_runs r WHERE r.id = $1
+       ON CONFLICT (idempotency_key) DO NOTHING`, [runId, mapped, provider, model]);
   },
   async audit(e) {
     await db.query("INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,$4,$5)", [e.runId, e.agentId, e.tenantId, e.action, JSON.stringify(e.detail)]);
