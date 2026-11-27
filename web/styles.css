@@ -1463,3 +1463,5 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 .atl-stop-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .atl-stop-actions button.danger{background:#b40d18;color:#fff;border:1px solid #b40d18;min-height:44px;padding:0 18px;font-weight:700}
 @media(max-width:600px){.atl-bar>label{min-width:0;flex:1 1 100%}}
+.lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+.lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
