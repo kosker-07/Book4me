@@ -2880,8 +2880,9 @@ async function hotels() {
     "hotel", "location", "status", "rooms", "ratePlans", "publications", "owner", "actions",
   ];
   for (const key of columns) head.append(node("th", t("columns." + key)));
-  table.append(head);
-  for (const h of items) {
+  const draw = (rows) => {
+  table.replaceChildren(head);
+  for (const h of rows) {
     const tr = el("tr", { testid: "hotel-row-" + h.id });
     for (const x of [
       h.name,
@@ -2949,9 +2950,30 @@ async function hotels() {
     tr.append(actions);
     table.append(tr);
   }
+  };
   list.append(table);
+  // #1207 part E: shared filter panel. Fields the list rows do not carry are marked "server filter missing".
+  const statuses = [...new Set(items.map((h) => h.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
+  const panel = listFilter({
+    id: "ht", userId: session.user?.id ?? "me",
+    fields: [
+      { key: "location", label: t("lf.region"), type: "text" },
+      { key: "status", label: t("l10n.status"), type: "select", options: statuses },
+      { key: "owner", label: t("columns.owner"), type: "text", get: (h) => h.owner_agency_name || "" },
+      { key: "stars", label: t("lf.stars"), type: "text", serverMissing: true },
+      { key: "sale_target", label: t("lf.saleTarget"), type: "text", serverMissing: true },
+      { key: "contract_valid", label: t("lf.contractValid"), type: "text", serverMissing: true },
+      { key: "stop_sale", label: t("lf.stopSale"), type: "text", serverMissing: true },
+    ],
+    search: (h) => `${h.name} ${h.location ?? ""} ${h.owner_agency_name ?? ""}`,
+    csv: { name: "hotels.csv", columns: [
+      { key: "name", label: t("columns.hotel") }, { key: "location", label: t("columns.location") }, { label: t("columns.status"), get: (h) => statusTR[h.status] || h.status },
+      { key: "room_count", label: t("columns.rooms") }, { key: "rate_plan_count", label: t("columns.ratePlans") }, { label: t("columns.owner"), get: (h) => h.owner_agency_name || "" }] },
+    onChange: () => draw(panel.apply(items)),
+  });
+  draw(panel.apply(items));
   view().append(card("Oteller (" + items.length + ")",
-    wrap(columnPicker("hotels", table, columns), list),
+    el("div", { cls: "lf-layout" }, [panel.el, wrap(columnPicker("hotels", table, columns), list)]),
   ));
   if (
     ["system_admin", "back_office", "master_agency"].includes(

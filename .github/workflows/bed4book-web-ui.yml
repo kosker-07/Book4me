@@ -179,11 +179,12 @@ jobs:
         run: node tests/e2e/query-limits-ui.e2e.mjs
       - name: "AI package: per-DMC settings, usage, providers, own quota (#1200)"
         run: node tests/e2e/ai-package-ui.e2e.mjs
-      - name: "List filter: component, bookings list, sales report (#1207 part E)"
+      - name: "List filter: component, bookings, sales report, hotels (#1207 part E)"
         run: |
           node tests/e2e/list-filter.e2e.mjs
           node tests/e2e/list-filter-bookings.e2e.mjs
           node tests/e2e/list-filter-reports.e2e.mjs
+          node tests/e2e/list-filter-hotels.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)
