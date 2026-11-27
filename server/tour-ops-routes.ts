@@ -9,7 +9,8 @@ import { authenticate, AuthedRequest, httpError, isPlatformWide, roles } from ".
 import { h } from "./admin-routes";
 import { tourAllowed } from "./tours";
 import {
-  assignDeparture, boardRows, changeStatus, departureOr404, outputRows, queuePickupNotice, statusHistoryRows
+  assignDeparture, boardRows, changeStatus, collectGuideCash, departureOr404, guideCashBalance,
+  mailSupplierSheet, outputRows, queuePickupNotice, recordHandover, sellVoucher, statusHistoryRows, voucherRows
 } from "./tour-ops";
 
 export const tourOpsRouter = Router();
@@ -88,6 +89,58 @@ tourOpsRouter.post("/api/tour-ops/departures/:id/pickup-notice", ...access, h(as
   await requireTourModule(req, owner);
   const id = String(req.params.id);
   const result = await withTransaction(async client => queuePickupNotice(client, { departureId: id, owner }), owner);
+  res.json(result);
+}));
+
+// ---------------------------------------------------------------------------------------------
+// TOUR-OPS-2 (S1.29 §6; S1-091/S1-092): guide voucher sale, guide cash and the supplier sheet.
+// Records only: the sale and the cash never post to the ledger; the ledger stays owner-gated.
+// ---------------------------------------------------------------------------------------------
+tourOpsRouter.post("/api/tour-ops/departures/:id/vouchers", ...access, h(async (req, res) => {
+  const owner = scopeOf(req) ?? ownerFrom(req, { ...(req.body || {}), ...(req.query || {}) });
+  await requireTourModule(req, owner);
+  const id = String(req.params.id);
+  const result = await withTransaction(async client =>
+    sellVoucher(client, { departureId: id, owner, actor: req.auth!.sub!, input: req.body || {} }), owner || undefined);
+  res.json(result);
+}));
+
+tourOpsRouter.get("/api/tour-ops/departures/:id/vouchers", ...access, h(async (req, res) => {
+  const owner = scopeOf(req) ?? ownerFrom(req, req.query);
+  await requireTourModule(req, owner);
+  res.json({ vouchers: await voucherRows(pool, String(req.params.id), owner) });
+}));
+
+tourOpsRouter.post("/api/tour-ops/departures/:id/guide-cash", ...access, h(async (req, res) => {
+  const owner = scopeOf(req) ?? ownerFrom(req, { ...(req.body || {}), ...(req.query || {}) });
+  await requireTourModule(req, owner);
+  const id = String(req.params.id);
+  const result = await withTransaction(async client =>
+    collectGuideCash(client, { departureId: id, owner, actor: req.auth!.sub!, input: req.body || {} }), owner || undefined);
+  res.json(result);
+}));
+
+tourOpsRouter.post("/api/tour-ops/guide-cash/handovers", ...access, h(async (req, res) => {
+  const owner = scopeOf(req) ?? ownerFrom(req, { ...(req.body || {}), ...(req.query || {}) });
+  await requireTourModule(req, owner);
+  const result = await withTransaction(async client =>
+    recordHandover(client, { owner, actor: req.auth!.sub!, input: req.body || {} }), owner || undefined);
+  res.json(result);
+}));
+
+tourOpsRouter.get("/api/tour-ops/guides/:id/cash-balance", ...access, h(async (req, res) => {
+  const owner = scopeOf(req) ?? ownerFrom(req, req.query);
+  await requireTourModule(req, owner);
+  const currency = text(req.query.currency, 3) || "EUR";
+  res.json(await guideCashBalance(pool, String(req.params.id), owner, currency));
+}));
+
+tourOpsRouter.post("/api/tour-ops/departures/:id/supplier-mail", ...access, h(async (req, res) => {
+  const owner = scopeOf(req) ?? ownerFrom(req, { ...(req.body || {}), ...(req.query || {}) });
+  await requireTourModule(req, owner);
+  const id = String(req.params.id);
+  const result = await withTransaction(async client =>
+    mailSupplierSheet(client, { departureId: id, owner, actor: req.auth!.sub! }), owner || undefined);
   res.json(result);
 }));
 

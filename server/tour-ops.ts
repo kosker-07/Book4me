@@ -321,3 +321,160 @@ export async function queuePickupNotice(db: Db, opts: { departureId: string; own
   }
   return { queued: recipients.length };
 }
+
+// ---------------------------------------------------------------------------------------------
+// TOUR-OPS-2 (S1.29 §6; S1-091/S1-092): guide voucher sale, guide cash and the supplier sheet.
+// Records only. Neither a voucher sale nor a cash hand-over posts to the ledger; the ledger stays
+// owner-gated, so the departure read links the existing tour-booking entries and never writes.
+// ---------------------------------------------------------------------------------------------
+const intOrNull = (v: unknown): number | null => {
+  if (typeof v === "number" && Number.isInteger(v)) return v;
+  if (typeof v === "string" && /^-?\d+$/.test(v.trim())) return Number(v.trim());
+  return null;
+};
+
+const currencyOrThrow = (v: unknown): string => {
+  const currency = typeof v === "string" ? v.trim().toUpperCase() : "";
+  if (!/^[A-Z]{3}$/.test(currency)) throw httpError(400, "INVALID_CURRENCY");
+  return currency;
+};
+
+const textOrNull = (v: unknown, max: number): string | null =>
+  typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+
+/** bigint columns arrive as strings from pg; the API answers amounts as numbers. */
+const minorAsNumber = <T extends Record<string, any>>(row: T): T =>
+  ({ ...row, amountMinor: Number(row.amountMinor) });
+
+export interface GuideVoucherRow {
+  id: string; departureId: string; guideId: string | null; voucherNo: string;
+  amountMinor: number; currency: string; note: string | null; soldBy: string | null; soldAt: string;
+}
+
+/** S1-091a/b: record a voucher sale on the caller's own departure. Duplicate number = 409. */
+export async function sellVoucher(db: Db, opts: {
+  departureId: string; owner: string | null; actor: string;
+  input: { voucherNo?: unknown; amountMinor?: unknown; currency?: unknown; guideId?: unknown; note?: unknown };
+}) {
+  const dep = await departureOr404(db, opts.departureId, opts.owner);
+  const owner = dep.ownerAgencyId as string;
+  const voucherNo = textOrNull(opts.input.voucherNo, 60);
+  if (!voucherNo) throw httpError(400, "INVALID_VOUCHER");
+  const amountMinor = intOrNull(opts.input.amountMinor);
+  if (amountMinor === null || amountMinor < 0) throw httpError(400, "INVALID_VOUCHER");
+  const currency = currencyOrThrow(opts.input.currency);
+  let guideId: string | null = null;
+  const rawGuide = opts.input.guideId;
+  if (rawGuide !== undefined && rawGuide !== null && rawGuide !== "")
+    guideId = (await crewOr404(db, String(rawGuide), owner, "greeter")).id;
+
+  const dup = (await db.query(
+    "SELECT 1 FROM tour_guide_vouchers WHERE owner_agency_id = $1 AND voucher_no = $2", [owner, voucherNo])).rows[0];
+  if (dup) throw httpError(409, "VOUCHER_EXISTS");
+
+  const row = (await db.query(
+    `INSERT INTO tour_guide_vouchers(owner_agency_id, departure_id, guide_id, voucher_no, amount_minor, currency, note, sold_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     RETURNING id, departure_id AS "departureId", guide_id AS "guideId", voucher_no AS "voucherNo",
+       amount_minor AS "amountMinor", currency, note, sold_by AS "soldBy", sold_at AS "soldAt"`,
+    [owner, dep.id, guideId, voucherNo, amountMinor, currency, textOrNull(opts.input.note, 500), opts.actor])).rows[0];
+  await audit(db, opts.actor, owner, "tour.voucher.sold", "tour_guide_voucher", row.id,
+    { after: { voucherNo, amountMinor, currency, departureId: dep.id } });
+  return { voucher: minorAsNumber(row) };
+}
+
+/** S1-091b: the voucher list for one departure, scoped to the caller (foreign = 404). */
+export async function voucherRows(db: Db, departureId: string, owner: string | null): Promise<GuideVoucherRow[]> {
+  const dep = await departureOr404(db, departureId, owner);
+  const { rows } = await db.query(
+    `SELECT id, departure_id AS "departureId", guide_id AS "guideId", voucher_no AS "voucherNo",
+       amount_minor AS "amountMinor", currency, note, sold_by AS "soldBy", sold_at AS "soldAt"
+       FROM tour_guide_vouchers WHERE departure_id = $1 ORDER BY sold_at`, [dep.id]);
+  return rows.map(minorAsNumber);
+}
+
+async function cashBalanceRows(db: Db, guideId: string, currency: string) {
+  const r = (await db.query(
+    `SELECT COALESCE(sum(CASE WHEN kind = 'collected' THEN amount_minor END), 0)::bigint AS collected,
+            COALESCE(sum(CASE WHEN kind = 'handover' THEN amount_minor END), 0)::bigint AS handed
+       FROM tour_guide_cash WHERE guide_id = $1 AND currency = $2`, [guideId, currency])).rows[0];
+  const collectedMinor = Number(r.collected);
+  const handedOverMinor = Number(r.handed);
+  return { collectedMinor, handedOverMinor, openMinor: collectedMinor - handedOverMinor };
+}
+
+/** S1-091d: record cash the guide took on a departure. No ledger posting. */
+export async function collectGuideCash(db: Db, opts: {
+  departureId: string; owner: string | null; actor: string;
+  input: { guideId?: unknown; amountMinor?: unknown; currency?: unknown };
+}) {
+  const dep = await departureOr404(db, opts.departureId, opts.owner);
+  const owner = dep.ownerAgencyId as string;
+  const guide = await crewOr404(db, String(opts.input.guideId ?? ""), owner, "greeter");
+  const amountMinor = intOrNull(opts.input.amountMinor);
+  if (amountMinor === null || amountMinor <= 0) throw httpError(400, "INVALID_CASH");
+  const currency = currencyOrThrow(opts.input.currency);
+  const row = (await db.query(
+    `INSERT INTO tour_guide_cash(owner_agency_id, departure_id, guide_id, kind, amount_minor, currency, state, recorded_by)
+     VALUES ($1,$2,$3,'collected',$4,$5,'open',$6)
+     RETURNING id, departure_id AS "departureId", guide_id AS "guideId", kind, amount_minor AS "amountMinor",
+       currency, state, created_at AS "createdAt"`,
+    [owner, dep.id, guide.id, amountMinor, currency, opts.actor])).rows[0];
+  await audit(db, opts.actor, owner, "tour.guide_cash.collected", "tour_departure", dep.id,
+    { after: { guideId: guide.id, amountMinor, currency } });
+  return { entry: minorAsNumber(row) };
+}
+
+/** S1-091d/e: office receipt for guide cash. Cannot exceed the guide's open balance for that currency. */
+export async function recordHandover(db: Db, opts: {
+  owner: string | null; actor: string;
+  input: { guideId?: unknown; currency?: unknown; amountMinor?: unknown; reference?: unknown };
+}) {
+  const owner = opts.owner ?? "";
+  if (!owner) throw httpError(400, "OWNER_AGENCY_REQUIRED");
+  const guide = await crewOr404(db, String(opts.input.guideId ?? ""), owner, "greeter");
+  const amountMinor = intOrNull(opts.input.amountMinor);
+  if (amountMinor === null || amountMinor <= 0) throw httpError(400, "INVALID_CASH");
+  const currency = currencyOrThrow(opts.input.currency);
+  const balance = await cashBalanceRows(db, guide.id, currency);
+  if (amountMinor > balance.openMinor) throw httpError(409, "HANDOVER_EXCEEDS_BALANCE");
+  const row = (await db.query(
+    `INSERT INTO tour_guide_cash(owner_agency_id, departure_id, guide_id, kind, amount_minor, currency, state, handover_ref, recorded_by)
+     VALUES ($1,NULL,$2,'handover',$3,$4,'handed_over',$5,$6)
+     RETURNING id, guide_id AS "guideId", kind, amount_minor AS "amountMinor", currency, state,
+       handover_ref AS "handoverRef", created_at AS "createdAt"`,
+    [owner, guide.id, amountMinor, currency, textOrNull(opts.input.reference, 60), opts.actor])).rows[0];
+  await audit(db, opts.actor, owner, "tour.guide_cash.handed_over", "transfer_crew", guide.id,
+    { after: { amountMinor, currency, reference: textOrNull(opts.input.reference, 60) } });
+  return { handover: minorAsNumber(row) };
+}
+
+/** S1-091d: the guide's open cash balance for one currency, scoped to the operation. */
+export async function guideCashBalance(db: Db, guideId: string, owner: string | null, currency: string) {
+  const ownerId = owner ?? "";
+  if (!ownerId) throw httpError(400, "OWNER_AGENCY_REQUIRED");
+  const guide = await crewOr404(db, guideId, ownerId, "greeter");
+  const cur = currencyOrThrow(currency);
+  return { guideId: guide.id, currency: cur, ...(await cashBalanceRows(db, guide.id, cur)) };
+}
+
+/** S1-092a/b: mail the departure sheet to the tour supplier; no contact is a 409. */
+export async function mailSupplierSheet(db: Db, opts: { departureId: string; owner: string | null; actor: string }) {
+  const dep = await departureOr404(db, opts.departureId, opts.owner);
+  const owner = dep.ownerAgencyId as string;
+  const contact = (await db.query(
+    "SELECT email FROM tour_supplier_contacts WHERE owner_agency_id = $1 ORDER BY created_at LIMIT 1", [owner])).rows[0];
+  if (!contact) throw httpError(409, "NO_SUPPLIER_CONTACT");
+  const tenantId = await tenantOf(db as any, owner);
+  const subject = `Tour departure ${dep.tourName} on ${dep.departDate}`;
+  const text = `${dep.tourName} departs ${dep.departDate} at ${dep.startTime || "see the sheet"} with ${dep.pax} pax.`;
+  await enqueueMail(db as any, {
+    tenantId, kind: "tour_supplier_departure", to: contact.email,
+    idempotencyKey: `tour-supplier-departure:${dep.id}:${contact.email}`,
+    mail: { subject, text, html: `<p>${text}</p>` }
+  });
+  await audit(db, opts.actor, owner, "tour.supplier_mail.sent", "tour_departure", dep.id,
+    { after: { to: contact.email } });
+  return { queued: 1, to: contact.email };
+}
+

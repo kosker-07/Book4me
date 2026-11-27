@@ -73,7 +73,7 @@ beforeEach(async () => {
     [w.otherDep, otherTour]);
   await pool.query(`INSERT INTO bookings(id,booking_no,agency_id,kind,total,currency,status,room_count,
       guest_first_name,guest_last_name,guest_email)
-    VALUES($1,'TO2-' || $2,$3,'tour',120.00,'EUR','confirmed',1,'Ada','Yilmaz','ada@example.com')`,
+    VALUES($1,'TO2-' || $2,$3,'tour',120.00,'EUR','approved',1,'Ada','Yilmaz','ada@example.com')`,
     [w.booking, w.booking.slice(0, 8), w.dmc]);
   await pool.query(`INSERT INTO tour_bookings(booking_id,tour_id,departure_id,tour_date,pax_adult,pax_child,pax_infant,
       currency,net_minor,pickup_hotel_id,pickup_time)
@@ -147,6 +147,19 @@ test("S1-091d guide cash is collected, handed over and the open balance follows"
   assert.equal(await ledgerCount(w.booking), before, "guide cash must not post to the ledger");
 });
 
+test("S1-091e a hand-over cannot exceed the guide's open cash balance", { skip }, async () => {
+  const collect = await call("POST", `/api/tour-ops/departures/${w.dep}/guide-cash`, w.t.dmc,
+    { guideId: w.guide, amountMinor: 3000, currency: "EUR" });
+  assert.equal(collect.status, 200, JSON.stringify(collect.body));
+  const over = await call("POST", "/api/tour-ops/guide-cash/handovers", w.t.dmc,
+    { guideId: w.guide, currency: "EUR", amountMinor: 3001, reference: "OVER" });
+  assert.equal(over.status, 409, JSON.stringify(over.body));
+  assert.equal(over.body.error, "HANDOVER_EXCEEDS_BALANCE");
+  const balance = await call("GET", `/api/tour-ops/guides/${w.guide}/cash-balance?currency=EUR`, w.t.dmc);
+  assert.equal(balance.status, 200, JSON.stringify(balance.body));
+  assert.equal(balance.body.openMinor, 3000, "a refused hand-over must not change the balance");
+});
+
 test("S1-092a/b the departure sheet is mailed to the supplier, and a missing contact is a 409", { skip }, async () => {
   const none = await call("POST", `/api/tour-ops/departures/${w.dep}/supplier-mail`, w.t.dmc, {});
   assert.equal(none.status, 409, JSON.stringify(none.body));
@@ -154,9 +167,9 @@ test("S1-092a/b the departure sheet is mailed to the supplier, and a missing con
   await pool.query("INSERT INTO tour_supplier_contacts(owner_agency_id,name,email) VALUES($1,'Belek Tours','ops@belektur.example')", [w.dmc]);
   const sent = await call("POST", `/api/tour-ops/departures/${w.dep}/supplier-mail`, w.t.dmc, {});
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
-  const mail = await pool.query("SELECT kind, to_email FROM email_outbox ORDER BY created_at DESC LIMIT 1");
+  const mail = await pool.query("SELECT kind, to_address FROM email_outbox ORDER BY created_at DESC LIMIT 1");
   assert.equal(mail.rows[0].kind, "tour_supplier_departure");
-  assert.equal(mail.rows[0].to_email, "ops@belektur.example");
+  assert.equal(mail.rows[0].to_address, "ops@belektur.example");
   const audits = await pool.query("SELECT action FROM audit_logs WHERE entity_id = $1", [w.dep]);
   assert.ok(audits.rows.some((x: any) => x.action === "tour.supplier_mail.sent"), JSON.stringify(audits.rows));
 });
