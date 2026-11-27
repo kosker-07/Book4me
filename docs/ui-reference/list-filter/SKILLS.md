@@ -9,4 +9,4 @@
 ## design-motion-principles
 - Frequency gate: a filter is used often, so no motion at all (no `transition` / `animation` in `.lf-*`); results change instantly.
 ## Screens wired in this PR
-Reservations list (`?page=bookings`), Sales report (`?page=reports`) and Hotels list (`?page=hotels`). Screenshots before / after at 1440 and 390 in this folder. Contracts / imports, transfer and tour boards and finance follow in the next steps of part E.
+Reservations list (`?page=bookings`), Sales report (`?page=reports`) Hotels list (`?page=hotels`) and Contract import history (`?page=contract-import`). Screenshots before / after at 1440 and 390 in this folder. Transfer and tour boards and finance follow in the next steps of part E.
