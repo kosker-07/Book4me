@@ -5,4 +5,5 @@ dist-server/
 !.env.example
 
 # local worker log output
+# local test/CI logs (never commit)
 logs/
