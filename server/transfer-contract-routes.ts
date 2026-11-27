@@ -9,7 +9,7 @@ import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, managers } from "./admin-routes";
 import { importOwnerFor, importScope } from "./contract-import-routes";
-import { TRANSFER_CANCELLATION_TYPES, validateTransferContract } from "./validation";
+import { TRANSFER_CANCELLATION_TYPES, validateTransferCancellationPolicy, validateTransferContract } from "./validation";
 import { hasTransferScope, transferScope } from "./transfer-scope";
 import { readTransferGridPreview } from "./contract-import/transfer-reader";
 import { planTransfers, TransferPlan, transferRowCount } from "./contract-import/transfer-plan";
@@ -165,8 +165,7 @@ transferContractRouter.post("/api/transfers/import/:id/confirm", ...managers, h(
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
   const errors: Record<string, string> = {};
   if (!TRANSFER_CANCELLATION_TYPES.includes(b.cancellationType)) errors.cancellationType = "NO_SHOW_OR_CANCELLABLE_OR_PARTIALLY_CANCELLABLE";
-  if (b.cancellationPolicy !== undefined && b.cancellationPolicy !== null
-    && (typeof b.cancellationPolicy !== "object" || Array.isArray(b.cancellationPolicy))) errors.cancellationPolicy = "MUST_BE_AN_OBJECT";
+  const policy = validateTransferCancellationPolicy(b.cancellationType, b.cancellationPolicy, errors);
   if (b.name !== undefined && (typeof b.name !== "string" || !b.name.trim() || b.name.length > 200)) errors.name = "REQUIRED";
   if (b.code !== undefined && !/^[A-Z0-9_-]{1,40}$/.test(String(b.code))) errors.code = "A_Z_0_9_DASH_UNDERSCORE";
   if (Object.keys(errors).length) throw httpError(400, "INVALID_TRANSFER_CONTRACT", { fields: errors });
@@ -189,7 +188,7 @@ transferContractRouter.post("/api/transfers/import/:id/confirm", ...managers, h(
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'draft',$10::jsonb) RETURNING id`,
         [imp.owner_agency_id, dmcContractId, code, name, plan.currency,
           plan.products.map(p => p.validFrom).sort()[0], plan.products.map(p => p.validTo).sort().at(-1),
-          b.cancellationType, JSON.stringify(b.cancellationPolicy ?? {}),
+          b.cancellationType, JSON.stringify(policy ?? {}),
           JSON.stringify({ source: "transfer_excel", importId: id, fileName: imp.file_name })])).rows[0];
       for (const p of plan.products) {
         await client.query(

@@ -168,7 +168,7 @@ test("S1-201 a preview lists the valid rows and the skipped row, and writes no t
 
 test("S1-201 b confirm writes exactly the three valid products, none for the bad row, and publishes nothing", { skip }, async () => {
   const pre = await call("POST", "/api/transfers/import/preview", w.t.masterA, BOOK());
-  const ok = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterA, { cancellationType: "cancellable" });
+  const ok = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterA, { cancellationType: "cancellable", cancellationPolicy: { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 50 } });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal(await products(), 3, "three valid rows become products");
   assert.equal(await count("SELECT count(*) AS n FROM transfer_products WHERE to_point=''"), 0, "the bad row never becomes a product");
@@ -289,7 +289,7 @@ test("S1-203 c roles: sub-agency 403, platform admin must name the DMC", { skip 
 
 test("S1-203 d another DMC's contract and import answer exactly like a missing one (404)", { skip }, async () => {
   const pre = await call("POST", "/api/transfers/import/preview", w.t.masterA, BOOK());
-  const confirmed = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterA, { cancellationType: "cancellable" });
+  const confirmed = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterA, { cancellationType: "cancellable", cancellationPolicy: { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 50 } });
   assert.equal(confirmed.status, 200);
   const contractId = confirmed.body.contracts[0].id;
 
@@ -302,8 +302,8 @@ test("S1-203 d another DMC's contract and import answer exactly like a missing o
   assert.equal((await call("GET", "/api/admin/transfers/contracts", w.t.masterB)).body.items.length, 0, "another DMC lists nothing");
   assert.equal((await call("GET", "/api/transfers/imports", w.t.masterB)).body.items.length, 0, "another DMC sees no import");
 
-  const foreignConfirm = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterB, { cancellationType: "cancellable" });
-  const missingConfirm = await call("POST", `/api/transfers/import/${randomUUID()}/confirm`, w.t.masterB, { cancellationType: "cancellable" });
+  const foreignConfirm = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterB, { cancellationType: "cancellable", cancellationPolicy: { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 50 } });
+  const missingConfirm = await call("POST", `/api/transfers/import/${randomUUID()}/confirm`, w.t.masterB, { cancellationType: "cancellable", cancellationPolicy: { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 50 } });
   assert.deepEqual([foreignConfirm.status, foreignConfirm.body.error], [missingConfirm.status, missingConfirm.body.error]);
   assert.equal(foreignConfirm.status, 404, "the foreign import is not readable, not just not confirmable");
   assert.equal(await transfers(), 1, "the foreign confirm wrote nothing");

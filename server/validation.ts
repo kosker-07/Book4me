@@ -147,6 +147,39 @@ export function validateOtherGuests(value: unknown, occupancy: Occupancy, errors
 export const TRANSFER_CANCELLATION_TYPES = ["no_show", "cancellable", "partially_cancellable"] as const;
 export type TransferCancellationType = (typeof TRANSFER_CANCELLATION_TYPES)[number];
 
+const TRANSFER_POLICY_KEYS = ["freeUntilDays", "penaltyType", "penaltyValue"] as const;
+
+/** S1-202 c-f: a transfer cancellation policy must be read by the cancel SQL. no_show may be empty;
+ *  cancellable and partially_cancellable need freeUntilDays >= 0, penaltyType in {percent,nights}
+ *  and penaltyValue > 0 (percent capped at 100). Any other key is a field error, so a typo can
+ *  never silently mean "free cancel". Returns the normalised policy, or null with errors filled. */
+export function validateTransferCancellationPolicy(
+  cancellationType: unknown, policy: unknown, errors: FieldErrors = {}): Record<string, unknown> | null {
+  const given = policy === undefined || policy === null ? {} : policy;
+  if (typeof given !== "object" || Array.isArray(given)) { errors.cancellationPolicy = "REQUIRED_OBJECT"; return null; }
+  const p = given as Record<string, unknown>;
+  const key = (field: string) => "cancellationPolicy." + field;
+  const has = (field: string) => Object.prototype.hasOwnProperty.call(p, field);
+  const before = Object.keys(errors).length;
+  for (const field of Object.keys(p))
+    if (!(TRANSFER_POLICY_KEYS as readonly string[]).includes(field)) errors[key(field)] = "UNKNOWN_KEY";
+
+  const needsPenalty = cancellationType === "cancellable" || cancellationType === "partially_cancellable";
+  if (needsPenalty || has("freeUntilDays")) {
+    if (!Number.isInteger(p.freeUntilDays) || (p.freeUntilDays as number) < 0) errors[key("freeUntilDays")] = "INTEGER_AT_LEAST_0";
+  }
+  if (needsPenalty || has("penaltyType")) {
+    if (p.penaltyType !== "percent" && p.penaltyType !== "nights") errors[key("penaltyType")] = "NIGHTS_OR_PERCENT";
+  }
+  if (needsPenalty || has("penaltyValue")) {
+    const value = p.penaltyValue;
+    const valid = typeof value === "number" && Number.isFinite(value) && value > 0
+      && !(p.penaltyType === "percent" && value > 100);
+    if (!valid) errors[key("penaltyValue")] = p.penaltyType === "percent" ? "NUMBER_1_TO_100" : "NUMBER_ABOVE_0";
+  }
+  return Object.keys(errors).length === before ? { ...p } : null;
+}
+
 export interface TransferProductInput {
   from: string; to: string; vehicleType: string; capacity: number; priceMinor: number;
   priceBasis: "per_vehicle"; validFrom: string; validTo: string;
@@ -195,8 +228,7 @@ export function validateTransferContract(
   const validTo = dateError(body?.validTo, "validTo");
   if (validFrom && validTo && validTo < validFrom) errors.validTo = "MUST_NOT_BE_BEFORE_VALID_FROM";
 
-  const policy = body?.cancellationPolicy;
-  if (policy !== undefined && policy !== null && !isObject(policy)) errors.cancellationPolicy = "REQUIRED_OBJECT";
+  const policy = validateTransferCancellationPolicy(cancellationType, body?.cancellationPolicy, errors) ?? {};
 
   const products: TransferProductInput[] = [];
   const rawProducts = body?.products;
@@ -222,7 +254,7 @@ export function validateTransferContract(
   return {
     code: body.code.trim(), name: body.name.trim(), currency,
     cancellationType: cancellationType as TransferCancellationType,
-    cancellationPolicy: isObject(policy) ? { ...policy } : {},
+    cancellationPolicy: policy,
     validFrom: (validFrom as string | null) ?? null, validTo: (validTo as string | null) ?? null,
     products
   };
