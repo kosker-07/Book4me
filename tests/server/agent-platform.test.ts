@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { PLATFORM_AGENTS, TOOL_RISKS, makePlatformAgent, agentSystemPrompt } from "../../server/ai/agents/registry";
 import { platformTools } from "../../server/ai/tools/platform";
 import { YIELD_TOOL_RISKS } from "../../server/ai/tools/yield";
+import { atlasTools } from "../../server/ai/tools/atlas";
 import { atlasActionClass } from "../../server/ai/atlas-policy";
 import { runAgent } from "../../server/ai/runtime";
 import type { ModelClient } from "../../server/ai/model";
@@ -15,7 +16,9 @@ test("AG1: all nine platform agents exist and tool risks are declared", () => {
   assert.equal(PLATFORM_AGENTS.length, 9);
   assert.equal(new Set(PLATFORM_AGENTS.map(a => a.id)).size, 9);
   const tools = platformTools({ query: async () => ({ rows: [] }) });
-  const declared = new Set([...tools.map(t => t.name), ...Object.keys(YIELD_TOOL_RISKS)]);
+  // The owner assistant also gets the ATLAS read tools (tools-map.ts), so their risks are declared here too.
+  const declared = new Set([...tools.map(t => t.name), ...Object.keys(YIELD_TOOL_RISKS),
+    ...atlasTools({ query: async () => ({ rows: [] }) }).map(t => t.name)]);
   assert.deepEqual(new Set(Object.keys(TOOL_RISKS)), declared);
   for (const t of tools) assert.equal(t.risk, TOOL_RISKS[t.name as keyof typeof TOOL_RISKS]);
   for (const name of ["requestRefund","changeBookingStatus"]) assert.equal(TOOL_RISKS[name as keyof typeof TOOL_RISKS], "high");
