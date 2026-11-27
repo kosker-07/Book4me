@@ -357,9 +357,11 @@ jobs:
   mutation:
     # A shard is 2 mutants x one full server suite each, plus the install step, and the host speed decides how
     # long one suite takes. Shard size x suite time x host speed must fit the 120-min cap below.
-    # CI-16 (issue #639): at 3 IDs and a 75-min cap every shard ended exactly at the cap (run 45343283773,
-    # 28/28 cancelled, 3 x ~23 min + ~6 min install = 75). Two IDs cost ~52 min, so the cap is 120 and a shard
-    # keeps >20% headroom even when the pool is slower than measured. tests/ci/ci16-sweep-cap.test.mjs holds it.
+    # CI-16 (issue #639): at 3 IDs and a 75-min cap every shard was cancelled at the cap (run 45343283773),
+    # so the 3-ID shard is gone. CI-24 (#1236) measured the completed sweeps: 45955101152 ran 47 shards in 6
+    # waves of 8 in ~199 min (~33 min per 2-ID shard incl. ~6 min install), nightly 45756750260 in 111 min.
+    # A 2-ID shard keeps >20% headroom under the 120-min cap even when the pool is slower than measured;
+    # tests/ci/ci16-sweep-cap.test.mjs holds it.
     timeout-minutes: 120
     # Pushes to base run the server job only; the full sweep runs nightly (schedule) or on demand (owner order 18 Nov).
     # CI-4 (owner order 18 Nov 23:06): mutation is too heavy for every push/PR (a full sweep locks the self-hosted runners).
@@ -380,9 +382,11 @@ jobs:
       # CI-13 (issue #598): base run 45186726981 cancelled shards 1-20 ten at a time at the 75-min cap, so 10
       # parallel shards of 3 is above the real free capacity of the shared self-hosted pool.
       # CI-16 (issue #639): 2-ID shards at wave 9 = 18 concurrent suites, well under the 30 that failed.
-      # ceil(101/2)=51 shards / 9 = 6 waves x ~52 min = ~5.2 h, inside the 6-h sweep budget; at wave 8 the same
-      # 51 shards need 7 waves = 6.07 h and break tests/ci/ci16-sweep-cap.test.mjs. Raised from 8 on 26 Nov:
-      # nightly 45756750260 ran every 2-ID shard in 16-19 min, well under the 120-min cap.
+      # CI-24 (#1236) measured the completed sweeps: 45955101152 (47 shards, 6 waves of 8, ~199 min) at ~33 min
+      # per 2-ID shard and nightly 45756750260 at 16-19 min each, so the old ~52 min was the cancelled 3-ID cap,
+      # not a real shard. The 6-h sweep budget keeps room for 30 more mutants at wave 9 (CI16-T5); at wave 8 the
+      # same 51 shards need 7 waves over the budget. Raise the wave only when the summary shows shards well under
+      # the 120-min cap.
       # CI-9 stays: every shard is preserved, none is dropped.
       max-parallel: 9
       matrix:
