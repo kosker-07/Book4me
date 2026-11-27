@@ -251,6 +251,73 @@ test("S1-200 f the contract envelope follows the same validity rule", () => {
 });
 
 // ---------------------------------------------------------------------------------------------
+// S1-202 c-f: cancellation policy. S1-202 makes the policy the uploader's choice, but a policy the
+// cancel SQL cannot read must be refused at upload: a typo would otherwise silently mean "free cancel".
+// ---------------------------------------------------------------------------------------------
+const withPolicy = (cancellationType: string, cancellationPolicy: unknown) => ({
+  ...validBody(), cancellationType, cancellationPolicy
+});
+
+test("S1-202 c a no_show contract may leave the policy empty; a non-object policy is refused", () => {
+  const errors: Record<string, string> = {};
+  assert.ok(validateTransferContract(withPolicy("no_show", {}), errors, ["EUR"]), "an empty policy fits no_show");
+  assert.deepEqual(errors, {});
+  const absent: any = withPolicy("no_show", undefined);
+  delete absent.cancellationPolicy;
+  const noField: Record<string, string> = {};
+  assert.ok(validateTransferContract(absent, noField, ["EUR"]), "an absent policy is an empty policy");
+  assert.deepEqual(noField, {});
+  const list: Record<string, string> = {};
+  assert.equal(validateTransferContract(withPolicy("no_show", []), list, ["EUR"]), null);
+  assert.equal(list.cancellationPolicy, "REQUIRED_OBJECT", "an array is not a policy object");
+});
+
+test("S1-202 d cancellable and partially_cancellable name every missing policy field and accept a zero free window", () => {
+  for (const type of ["cancellable", "partially_cancellable"]) {
+    const errors: Record<string, string> = {};
+    assert.equal(validateTransferContract(withPolicy(type, {}), errors, ["EUR"]), null, type + ": an empty policy is refused");
+    for (const field of ["freeUntilDays", "penaltyType", "penaltyValue"])
+      assert.ok(errors["cancellationPolicy." + field], type + " names cancellationPolicy." + field);
+    const zero: Record<string, string> = {};
+    assert.ok(validateTransferContract(withPolicy(type, { freeUntilDays: 0, penaltyType: "nights", penaltyValue: 1 }), zero, ["EUR"]),
+      "0 free days and a 1-night penalty are valid");
+    assert.deepEqual(zero, {});
+  }
+});
+
+test("S1-202 e each policy field is bound: free window integer >= 0, penalty type in the two SQL values, value > 0", () => {
+  const cases: [string, Record<string, unknown>][] = [
+    ["cancellationPolicy.freeUntilDays", { freeUntilDays: -1, penaltyType: "percent", penaltyValue: 10 }],
+    ["cancellationPolicy.freeUntilDays", { freeUntilDays: 1.5, penaltyType: "percent", penaltyValue: 10 }],
+    ["cancellationPolicy.penaltyType", { freeUntilDays: 2, penaltyType: "percentage", penaltyValue: 10 }],
+    ["cancellationPolicy.penaltyValue", { freeUntilDays: 2, penaltyType: "percent", penaltyValue: 0 }],
+    ["cancellationPolicy.penaltyValue", { freeUntilDays: 2, penaltyType: "percent", penaltyValue: 101 }],
+    ["cancellationPolicy.penaltyValue", { freeUntilDays: 2, penaltyType: "nights", penaltyValue: 0 }]
+  ];
+  for (const [field, policy] of cases) {
+    const errors: Record<string, string> = {};
+    assert.equal(validateTransferContract(withPolicy("cancellable", policy), errors, ["EUR"]), null, JSON.stringify(policy));
+    assert.ok(errors[field], field + " is named for " + JSON.stringify(policy));
+  }
+  const full: Record<string, string> = {};
+  assert.ok(validateTransferContract(withPolicy("cancellable", { freeUntilDays: 7, penaltyType: "percent", penaltyValue: 100 }), full, ["EUR"]),
+    "a 100 percent penalty and a 7 day window are valid");
+  assert.deepEqual(full, {});
+  const nights: Record<string, string> = {};
+  assert.ok(validateTransferContract(withPolicy("partially_cancellable", { freeUntilDays: 7, penaltyType: "nights", penaltyValue: 60 }), nights, ["EUR"]),
+    "the 100 cap applies to percent only");
+  assert.deepEqual(nights, {});
+});
+
+test("S1-202 f a key the cancel SQL does not read is a field error, so no typo policy is stored", () => {
+  const errors: Record<string, string> = {};
+  const policy = { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 40, penaltyPercent: 40 };
+  assert.equal(validateTransferContract(withPolicy("cancellable", policy), errors, ["EUR"]), null);
+  assert.ok(errors["cancellationPolicy.penaltyPercent"], "the typo key is named");
+  assert.equal(errors["cancellationPolicy.freeUntilDays"], undefined, "the valid keys stay clean");
+});
+
+// ---------------------------------------------------------------------------------------------
 // S1-201 a, e, f: pure reader/planner. Bad rows are listed in skipped[] and never enter a plan.
 // NOTE: the Excel header template is QUESTION 10 (open). These specs feed rows straight to the
 // planner and only exercise reader input rejection, so no header shape is invented here.

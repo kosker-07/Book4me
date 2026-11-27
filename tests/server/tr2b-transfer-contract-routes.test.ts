@@ -94,7 +94,8 @@ const BOOK = () => workbook([HEADER, ...VALID_ROWS, BAD_ROW]);
 
 const formBody = (over: Record<string, unknown> = {}) => ({
   code: "TR-AYT-1", name: "Antalya transfers 2027", currency: "EUR", cancellationType: "cancellable",
-  cancellationPolicy: { freeUntilDays: 2 }, validFrom: "2027-01-01", validTo: "2027-12-31",
+  cancellationPolicy: { freeUntilDays: 2, penaltyType: "percent", penaltyValue: 50 },
+  validFrom: "2027-01-01", validTo: "2027-12-31",
   products: [
     { from: "AYT", to: "BELEK", vehicleType: "VIP Van", capacity: 6, priceMinor: 4500, validFrom: "2027-01-01", validTo: "2027-12-31" },
     { from: "AYT", to: "KEMER", vehicleType: "Minibus", capacity: 14, priceMinor: 6000, validFrom: "2027-03-01", validTo: "2027-09-30" }
@@ -167,7 +168,7 @@ test("S1-201 a preview lists the valid rows and the skipped row, and writes no t
 
 test("S1-201 b confirm writes exactly the three valid products, none for the bad row, and publishes nothing", { skip }, async () => {
   const pre = await call("POST", "/api/transfers/import/preview", w.t.masterA, BOOK());
-  const ok = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterA, { cancellationType: "cancellable" });
+  const ok = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterA, { cancellationType: "cancellable", cancellationPolicy: { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 50 } });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal(await products(), 3, "three valid rows become products");
   assert.equal(await count("SELECT count(*) AS n FROM transfer_products WHERE to_point=''"), 0, "the bad row never becomes a product");
@@ -240,6 +241,36 @@ test("S1-202 b a missing or unknown cancellation type at confirm answers 400 and
   assert.equal((await pool.query("SELECT status FROM contract_imports")).rows[0].status, "preview", "a rejected confirm leaves the preview open");
 });
 
+test("S1-202 g the form refuses a policy the cancel SQL cannot read and names the field", { skip }, async () => {
+  const cases: [string, Record<string, unknown>][] = [
+    ["cancellationPolicy.penaltyType", { cancellationPolicy: { freeUntilDays: 2, penaltyValue: 50 } }],
+    ["cancellationPolicy.penaltyType", { cancellationPolicy: { freeUntilDays: 2, penaltyType: "percentage", penaltyValue: 50 } }],
+    ["cancellationPolicy.penaltyValue", { cancellationPolicy: { freeUntilDays: 2, penaltyType: "percent", penaltyValue: 0 } }],
+    ["cancellationPolicy.freeUntilDays", { cancellationPolicy: { freeUntilDays: -1, penaltyType: "percent", penaltyValue: 50 } }],
+    ["cancellationPolicy.penaltyAmount", { cancellationPolicy: { freeUntilDays: 2, penaltyType: "percent", penaltyValue: 50, penaltyAmount: 50 } }]
+  ];
+  for (const [field, over] of cases) {
+    const r = await call("POST", "/api/admin/transfers/contracts", w.t.masterA, formBody(over));
+    assert.equal(r.status, 400, field + ": " + JSON.stringify(r.body));
+    assert.equal(r.body.error, "INVALID_TRANSFER_CONTRACT", field);
+    assert.ok(r.body.fields?.[field], field + " is named in fields");
+  }
+  assert.equal(await transfers(), 0, "a refused policy writes no contract");
+  assert.equal(await products(), 0, "a refused policy writes no product");
+});
+
+test("S1-202 h the confirm refuses the same bad policy and leaves the preview open", { skip }, async () => {
+  const pre = await call("POST", "/api/transfers/import/preview", w.t.masterA, BOOK());
+  const bad = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterA, {
+    cancellationType: "cancellable", cancellationPolicy: { freeUntilDays: 3, penaltyType: "percent" } });
+  assert.equal(bad.status, 400, JSON.stringify(bad.body));
+  assert.equal(bad.body.error, "INVALID_TRANSFER_CONTRACT");
+  assert.ok(bad.body.fields?.["cancellationPolicy.penaltyValue"], "the missing value is named");
+  assert.equal(await transfers(), 0);
+  assert.equal(await products(), 0);
+  assert.equal((await pool.query("SELECT status FROM contract_imports")).rows[0].status, "preview", "the upload may be corrected");
+});
+
 // ---------------------------------------------------------------------------------------------
 // S1-203: Transfer scope gate and tenant isolation.
 // ---------------------------------------------------------------------------------------------
@@ -270,7 +301,7 @@ test("S1-203 c roles: sub-agency 403, platform admin must name the DMC", { skip 
 
 test("S1-203 d another DMC's contract and import answer exactly like a missing one (404)", { skip }, async () => {
   const pre = await call("POST", "/api/transfers/import/preview", w.t.masterA, BOOK());
-  const confirmed = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterA, { cancellationType: "cancellable" });
+  const confirmed = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterA, { cancellationType: "cancellable", cancellationPolicy: { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 50 } });
   assert.equal(confirmed.status, 200);
   const contractId = confirmed.body.contracts[0].id;
 
@@ -283,8 +314,8 @@ test("S1-203 d another DMC's contract and import answer exactly like a missing o
   assert.equal((await call("GET", "/api/admin/transfers/contracts", w.t.masterB)).body.items.length, 0, "another DMC lists nothing");
   assert.equal((await call("GET", "/api/transfers/imports", w.t.masterB)).body.items.length, 0, "another DMC sees no import");
 
-  const foreignConfirm = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterB, { cancellationType: "cancellable" });
-  const missingConfirm = await call("POST", `/api/transfers/import/${randomUUID()}/confirm`, w.t.masterB, { cancellationType: "cancellable" });
+  const foreignConfirm = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.masterB, { cancellationType: "cancellable", cancellationPolicy: { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 50 } });
+  const missingConfirm = await call("POST", `/api/transfers/import/${randomUUID()}/confirm`, w.t.masterB, { cancellationType: "cancellable", cancellationPolicy: { freeUntilDays: 3, penaltyType: "percent", penaltyValue: 50 } });
   assert.deepEqual([foreignConfirm.status, foreignConfirm.body.error], [missingConfirm.status, missingConfirm.body.error]);
   assert.equal(foreignConfirm.status, 404, "the foreign import is not readable, not just not confirmable");
   assert.equal(await transfers(), 1, "the foreign confirm wrote nothing");
