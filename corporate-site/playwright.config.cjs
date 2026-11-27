@@ -1,7 +1,7 @@
 const {defineConfig,devices}=require('@playwright/test');
 module.exports=defineConfig({
  testDir:'./tests',
- testMatch:['ai-first-browser.spec.cjs','site-home.spec.cjs'],
+ testMatch:['ai-first-browser.spec.cjs','site-home.spec.cjs','site-apply.spec.cjs'],
  timeout:30000,
  expect:{timeout:10000},
  retries:1,

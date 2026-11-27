@@ -1,0 +1,35 @@
+/* Başvuru Paneli (#912): glass card under the hero; form fields are high-contrast (WCAG AA), the blur is decoration only and is reduced on phones. */
+#apply{padding-block:0 clamp(32px,5vw,64px)}
+.apply{padding:clamp(20px,3vw,36px);display:grid;gap:var(--space-4);max-width:880px;margin-inline:auto}
+.apply-head{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
+.apply-head h2{margin:0}
+.apply-lang{display:flex;gap:var(--space-2)}
+.apply-langbtn{min-width:44px;min-height:44px;border-radius:var(--radius-4);border:1px solid var(--glass-border);background:transparent;color:#fff;font-weight:700;cursor:pointer}
+.apply-langbtn[aria-pressed=true]{background:var(--red);border-color:transparent}
+.apply-lead{margin:0;color:var(--muted)}
+.apply-dots{display:flex;gap:var(--space-3);list-style:none;margin:0;padding:0}
+.apply-dots li{width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.25)}
+.apply-dots li.now{background:var(--red);box-shadow:0 0 0 4px rgba(227,6,19,.25)}
+.apply-dots li.done{background:#fff}
+.apply-body{display:grid;gap:var(--space-4)}
+.apply-body h3{margin:0}
+.apply-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-4)}
+.apply-card{display:grid;gap:var(--space-2);padding:var(--space-5);cursor:pointer;position:relative}
+.apply-card input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.apply-card strong{font-size:1.05rem}
+.apply-card span{color:var(--muted);font-size:.9rem}
+.apply-card:hover,.apply-card:has(input:focus-visible){border-color:#ff8b95}
+fieldset{border:0;margin:0;padding:0;display:grid;gap:var(--space-2)}
+legend{font-weight:700;margin-bottom:var(--space-2)}
+.apply-chips{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.apply-chip{display:inline-flex;align-items:center;min-height:44px;padding:0 var(--space-4);border:1px solid rgba(255,255,255,.4);border-radius:99px;background:#17191f;color:#fff;cursor:pointer}
+.apply-chip input{position:absolute;opacity:0}
+.apply-chip:has(input:checked){background:var(--red);border-color:transparent}
+.apply-chip:has(input:focus-visible){outline:2px solid #ff8b95;outline-offset:2px}
+.apply-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4)}
+.apply-fields label{display:grid;gap:var(--space-1);font-weight:600}
+.apply-fields :is(input,select){min-height:44px;padding:0 var(--space-3);border-radius:var(--radius-3);border:1px solid rgba(255,255,255,.5);background:#101116;color:#fff;font:inherit;box-sizing:border-box;width:100%}
+.apply-fields :is(input,select):focus-visible{outline:2px solid #ff8b95;outline-offset:1px}
+.apply-error{min-height:1.2em;margin:0;color:#ffb3b9;font-weight:600}
+.apply-nav{display:flex;gap:var(--space-3);justify-content:flex-end}
+@media(max-width:700px){.apply-cards,.apply-fields{grid-template-columns:1fr}.apply.glass{-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}.apply-nav .btn{flex:1}}

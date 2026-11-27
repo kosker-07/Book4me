@@ -83,6 +83,10 @@ jobs:
           npx playwright test tests/site-home.spec.cjs --project desktop-chromium --workers 1 --reporter line
           check_server
           npx playwright test tests/site-home.spec.cjs --project mobile-chromium --workers 1 --reporter line
+          check_server
+          npx playwright test tests/site-apply.spec.cjs --project desktop-chromium --workers 1 --reporter line
+          check_server
+          npx playwright test tests/site-apply.spec.cjs --project mobile-chromium --workers 1 --reporter line
       - name: Record browser test result
         if: always()
         run: |
