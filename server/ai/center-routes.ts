@@ -4,6 +4,7 @@ import { audit, authenticate, type AuthedRequest } from "../http";
 import { decideApproval } from "./approvals";
 import { UUID_RE } from "../validation";
 import { aiConfig } from "./model";
+import { listProviders, parseProviderSettings, saveProviderSettings, type ProviderRecord } from "./router";
 
 export const aiCenterRouter = Router();
 aiCenterRouter.use("/api/ai", authenticate, (req: AuthedRequest, res, next) => {
@@ -183,4 +184,21 @@ aiCenterRouter.put("/api/ai/budget", ownerOnly, wrap(async (req: AuthedRequest, 
      RETURNING ai_daily_token_ceiling, ai_daily_eur_cap`, params)).rows[0] ?? {};
   await audit(pool, req.auth!.sub, null, "update", "ai_budget", "platform", { before: budgetView(before), after: budgetView(after) });
   res.json(budgetView(after));
+}));
+
+// S2 A4 — operator provider list. Only the contracted paid providers can be enabled/ordered; there is no key
+// field and no free/BYOK id (parseProviderSettings answers INVALID_AI_SETTING). Owner (system admin) only.
+const providerView = (p: ProviderRecord) => ({ id: p.id, enabled: p.enabled, order: p.sortOrder, costRank: p.costRank });
+
+aiCenterRouter.get("/api/operator/ai/providers", authenticate, ownerOnly, wrap(async (_req: AuthedRequest, res: any) => {
+  res.json((await listProviders(pool)).map(providerView));
+}));
+
+aiCenterRouter.put("/api/operator/ai/providers", authenticate, ownerOnly, wrap(async (req: AuthedRequest, res: any) => {
+  const parsed = parseProviderSettings(req.body);
+  if (parsed.error || !parsed.value) return res.status(400).json({ error: "INVALID_AI_SETTING" });
+  const before = (await listProviders(pool)).map(providerView);
+  const after = (await saveProviderSettings(pool, parsed.value)).map(providerView);
+  await audit(pool, req.auth!.sub, null, "update", "ai_providers", "platform", { before, after });
+  res.json(after);
 }));

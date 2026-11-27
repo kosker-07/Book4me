@@ -1,0 +1,191 @@
+import test, { before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { issueSession } from "../../server/security";
+import {
+  routeCall, eligibleProviders, parseProviderSettings, listProviders, recordRoute,
+  NoProviderError, AllProvidersFailedError, type ProviderRecord,
+} from "../../server/ai/router";
+import type { ModelClient, ModelReply } from "../../server/ai/model";
+
+const url = process.env.DATABASE_URL;
+if (!url && process.env.CI) throw new Error("DATABASE_URL required in CI");
+const skip = url ? false : "DATABASE_URL not set";
+process.env.SESSION_SECRET = process.env.SESSION_SECRET || "ai-router-integration-secret-32-characters";
+
+let db: Pool, server: any, base: string, admin: string;
+
+const deepseek: ProviderRecord = { id: "deepseek", model: "deepseek-chat", tier: 1, costRank: 1, sortOrder: 1, enabled: true };
+const anthropic: ProviderRecord = { id: "anthropic", model: "claude-sonnet-5-5", tier: 2, costRank: 2, sortOrder: 2, enabled: true };
+const ok = (model: string): ModelReply => ({ content: [{ type: "text", text: "ok" }], stopReason: "end_turn", inputTokens: 7, outputTokens: 3, model });
+const client = (fn: () => Promise<ModelReply>): ModelClient => ({ complete: fn });
+const request = { model: "agent-row", system: "s", messages: [{ role: "user" as const, content: "hi" }], tools: [], maxTokens: 16 };
+
+const call = async (path: string, token: string, method = "GET", body?: unknown) => {
+  const r = await fetch(base + path, {
+    method,
+    headers: { "content-type": "application/json", "x-requested-with": "bed4book", authorization: "Bearer " + token },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const raw = await r.text();
+  return { status: r.status, body: raw ? JSON.parse(raw) : null };
+};
+
+before(async () => {
+  if (skip) return;
+  db = new Pool({ connectionString: url });
+  const { default: app } = await import("../../server/app");
+  server = app.listen(0);
+  base = "http://127.0.0.1:" + server.address().port;
+});
+after(async () => {
+  if (skip) return;
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  await db.end();
+});
+beforeEach(async () => {
+  if (skip) return;
+  await db.query("TRUNCATE agencies,users,ai_runs,ai_audit,approval_queue,approval_votes CASCADE");
+  await db.query("TRUNCATE ai_providers CASCADE");
+  await db.query(`INSERT INTO ai_providers(id,model,tier,cost_rank,sort_order,enabled) VALUES
+    ('deepseek','deepseek-chat',1,1,1,true), ('anthropic','claude-sonnet-5-5',2,2,2,true)`);
+  const uid = randomUUID();
+  await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','system_admin',NULL)", [uid, uid + "@test.local"]);
+  admin = issueSession({ sub: uid, role: "system_admin", agencyId: null, ver: 0 }, process.env.SESSION_SECRET!);
+});
+
+// --- S2 A4 acceptance -----------------------------------------------------------------------------------
+
+test("S2-A4-AC01 router uses only enabled paid providers, cheapest first", async () => {
+  const order: string[] = [];
+  const result = await routeCall(request, {
+    providers: [anthropic, deepseek],
+    maxTier: 2,
+    clientFor: p => client(async () => { order.push(p.id); return ok(p.model); }),
+  });
+  assert.equal(result.provider, "deepseek", "the cheaper provider is tried first and wins when it answers");
+  assert.deepEqual(order, ["deepseek"]);
+  assert.deepEqual(eligibleProviders([anthropic, deepseek], 2).map(p => p.id), ["deepseek", "anthropic"]);
+
+  // A disabled cheapest provider is skipped; escalation is not quietly to an unconfigured provider.
+  const disabledCheap = await routeCall(request, {
+    providers: [{ ...deepseek, enabled: false }, anthropic],
+    maxTier: 2,
+    clientFor: p => client(async () => ok(p.model)),
+  });
+  assert.equal(disabledCheap.provider, "anthropic");
+});
+
+test("S2-A4-AC01b free / BYOK providers are refused from the operator list", () => {
+  for (const id of ["openai", "ollama", "free", "bed4book-free", ""]) {
+    assert.equal(parseProviderSettings([{ id, enabled: true, order: 1, costRank: 1 }]).error, "INVALID_AI_SETTING", id + " must not fit");
+  }
+  // No key-shaped field is accepted; there is no key column.
+  assert.equal(parseProviderSettings([{ id: "deepseek", enabled: true, order: 1, costRank: 1, apiKey: "sk-x" }]).error, "INVALID_AI_SETTING");
+  assert.ok(parseProviderSettings([{ id: "deepseek", enabled: true, order: 1, costRank: 1 }]).value);
+});
+
+test("S2-A4-AC02 escalates to the next provider on error and on timeout", async () => {
+  const byError = await routeCall(request, {
+    providers: [deepseek, anthropic],
+    maxTier: 2,
+    clientFor: p => p.id === "deepseek"
+      ? client(async () => { throw new Error("AI_PROVIDER_500"); })
+      : client(async () => ok(p.model)),
+  });
+  assert.equal(byError.provider, "anthropic", "a provider error escalates to the next eligible provider");
+  assert.equal(byError.attempts[0].ok, false);
+  assert.equal(byError.attempts[0].error, "AI_PROVIDER_500");
+  assert.equal(byError.attempts[1].escalated, true);
+
+  const byTimeout = await routeCall(request, {
+    providers: [deepseek, anthropic],
+    maxTier: 2,
+    timeoutMs: 25,
+    clientFor: p => p.id === "deepseek"
+      ? client(() => new Promise<ModelReply>(() => { /* never answers */ }))
+      : client(async () => ok(p.model)),
+  });
+  assert.equal(byTimeout.provider, "anthropic");
+  assert.equal(byTimeout.attempts[0].error, "AI_TIMEOUT");
+
+  // A low-confidence answer (failed quality check) escalates too.
+  const byQuality = await routeCall(request, {
+    providers: [deepseek, anthropic],
+    maxTier: 2,
+    accept: reply => reply.model === "claude-sonnet-5-5",
+    clientFor: p => client(async () => ok(p.model)),
+  });
+  assert.equal(byQuality.provider, "anthropic");
+  assert.equal(byQuality.attempts[0].error, "AI_LOW_CONFIDENCE");
+});
+
+test("S2-A4-AC02b the DMC max tier is never exceeded", async () => {
+  const tried: string[] = [];
+  await assert.rejects(
+    routeCall(request, {
+      providers: [deepseek, anthropic],
+      maxTier: 1,
+      clientFor: p => client(async () => { tried.push(p.id); throw new Error("AI_PROVIDER_500"); }),
+    }),
+    AllProvidersFailedError,
+  );
+  assert.deepEqual(tried, ["deepseek"], "a cap of tier 1 must not escalate to the tier-2 provider");
+
+  // A task type may start higher, but still under the cap.
+  const higherStart = await routeCall(request, {
+    providers: [deepseek, anthropic],
+    maxTier: 2,
+    startTier: 2,
+    clientFor: p => client(async () => ok(p.model)),
+  });
+  assert.equal(higherStart.provider, "anthropic");
+
+  // Fail closed: no eligible provider inside the cap is an explicit error, never a silent free fallback.
+  await assert.rejects(
+    routeCall(request, { providers: [anthropic], maxTier: 1, clientFor: p => client(async () => ok(p.model)) }),
+    NoProviderError,
+  );
+});
+
+// --- S2 A4-05: the escalation trail lives on the run -----------------------------------------------------
+
+test("S2-A4-T05 escalation steps are recorded in ai_runs", { skip }, async () => {
+  const run = (await db.query("INSERT INTO ai_runs(agent_id, trigger) VALUES ('support','router-test') RETURNING id")).rows[0];
+  const result = await routeCall(request, {
+    providers: await listProviders(db),
+    maxTier: 2,
+    clientFor: p => p.id === "deepseek"
+      ? client(async () => { throw new Error("AI_PROVIDER_429"); })
+      : client(async () => ok(p.model)),
+  });
+  await recordRoute(db, run.id, result);
+  const row = (await db.query("SELECT provider, attempts FROM ai_runs WHERE id=$1", [run.id])).rows[0];
+  assert.equal(row.provider, "anthropic");
+  assert.equal(row.attempts.length, 2);
+  assert.deepEqual(row.attempts.map((a: any) => a.provider), ["deepseek", "anthropic"]);
+  assert.equal(row.attempts[1].escalated, true);
+});
+
+// --- Operator route (contract #1200) ---------------------------------------------------------------------
+
+test("S2-A4-T08 operator list enables/orders providers and refuses free/BYOK with 400", { skip }, async () => {
+  const before = await call("/api/operator/ai/providers", admin);
+  assert.equal(before.status, 200);
+  assert.deepEqual(before.body.map((p: any) => p.id).sort(), ["anthropic", "deepseek"]);
+  assert.deepEqual(Object.keys(before.body[0]).sort(), ["costRank", "enabled", "id", "order"], "no key field is exposed");
+
+  const bad = await call("/api/operator/ai/providers", admin, "PUT", [{ id: "openai", enabled: true, order: 1, costRank: 1 }]);
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.error, "INVALID_AI_SETTING");
+
+  const saved = await call("/api/operator/ai/providers", admin, "PUT", [
+    { id: "anthropic", enabled: false, order: 2, costRank: 2 },
+    { id: "deepseek", enabled: true, order: 1, costRank: 1 },
+  ]);
+  assert.equal(saved.status, 200);
+  const rows = await listProviders(db);
+  assert.equal(rows.find(p => p.id === "anthropic")!.enabled, false);
+  assert.equal(rows.find(p => p.id === "deepseek")!.enabled, true);
+});

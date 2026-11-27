@@ -1681,5 +1681,39 @@
    ""
   ]
  ]
+},
+{
+ "id": "M321",
+ "what": "Router walks the provider list most-expensive first, so a paid DMC run starts on the dearest provider (S2 A4)",
+ "expect": [
+  "S2-A4-AC01 router uses only enabled paid providers, cheapest first"
+ ],
+ "tests": [
+  "tests/server/ai-router.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/router.ts",
+   "    .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));",
+   "    .sort((a, b) => b.costRank - a.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));"
+  ]
+ ]
+},
+{
+ "id": "M322",
+ "what": "Router ignores the DMC max tier, so a capped DMC run escalates onto a more expensive provider (S2 A4)",
+ "expect": [
+  "S2-A4-AC02b the DMC max tier is never exceeded"
+ ],
+ "tests": [
+  "tests/server/ai-router.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/router.ts",
+   "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap)",
+   "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from)"
+  ]
+ ]
 }
 ]

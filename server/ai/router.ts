@@ -1,0 +1,215 @@
+// S2 A4 — provider-neutral, paid Model Router.
+// One router for every platform and DMC agent (ATLAS included). It chooses only operator-enabled, contracted
+// paid providers, starts at the cheapest, escalates on failure/timeout/low confidence, and never goes above the
+// DMC/platform max tier. No free model and no BYOK: the provider id is a closed set, enforced here and by a
+// CHECK in migration 169.
+import type { ModelClient, ModelReply, Message, ToolSpec } from "./model";
+import { createModelClient } from "./model";
+import type { Db } from "./store";
+
+export type PaidProviderId = "anthropic" | "deepseek";
+export const PAID_PROVIDERS: readonly PaidProviderId[] = ["anthropic", "deepseek"] as const;
+export const isPaidProvider = (id: unknown): id is PaidProviderId => id === "anthropic" || id === "deepseek";
+
+export interface ProviderRecord {
+  id: PaidProviderId;
+  model: string;
+  /** Capability tier; a higher tier is more capable and usually more expensive. */
+  tier: number;
+  /** Lower is cheaper; the router walks providers in ascending cost_rank. */
+  costRank: number;
+  sortOrder: number;
+  enabled: boolean;
+}
+
+export interface RouterRequest { model: string; system: string; messages: Message[]; tools: ToolSpec[]; maxTokens: number }
+
+export interface Attempt {
+  provider: PaidProviderId;
+  tier: number;
+  costRank: number;
+  ok: boolean;
+  escalated: boolean;
+  error?: string;
+}
+
+export interface RouteOptions {
+  providers: ProviderRecord[];
+  /** DMC (or platform) maximum tier. A provider above it is never chosen, under any condition. */
+  maxTier: number;
+  /** Optional higher starting tier for a task type; still capped by maxTier. */
+  startTier?: number;
+  /** Builds the client for one provider. Injected so tests never touch the network. */
+  clientFor: (provider: ProviderRecord) => ModelClient;
+  /** Quality check; a false answer treats the reply as low confidence and escalates. */
+  accept?: (reply: ModelReply) => boolean;
+  /** Called once per attempt (A2 metering hook). Mocked until #1198 lands. */
+  onAttempt?: (attempt: Attempt) => void | Promise<void>;
+  timeoutMs?: number;
+}
+
+export interface RouteResult { reply: ModelReply; provider: PaidProviderId; attempts: Attempt[] }
+
+export class NoProviderError extends Error {
+  constructor() { super("AI_NO_PROVIDER"); this.name = "NoProviderError"; }
+}
+export class AllProvidersFailedError extends Error {
+  readonly attempts: Attempt[];
+  constructor(lastError: string, attempts: Attempt[]) {
+    super(lastError || "AI_ALL_PROVIDERS_FAILED");
+    this.name = "AllProvidersFailedError";
+    this.attempts = attempts;
+  }
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: any;
+  const timeout = new Promise<T>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(label)), ms);
+    // Do not keep the process alive for a timeout that already lost the race.
+    if (timer && typeof timer.unref === "function") timer.unref();
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Eligible = enabled, a paid contracted provider, inside [startTier, maxTier]; ordered cheapest first. */
+export function eligibleProviders(providers: ProviderRecord[], maxTier: number, startTier = 1): ProviderRecord[] {
+  const from = Math.max(1, Math.trunc(startTier));
+  const cap = Math.max(1, Math.trunc(maxTier));
+  return providers
+    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap)
+    .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+}
+
+/**
+ * Runs one request through the cheap -> expensive ladder. Any error, timeout or failed quality check moves to
+ * the next eligible provider. When none is eligible the call fails closed (NoProviderError) so the caller can
+ * queue the job and alert the operator; when every eligible provider fails it throws AllProvidersFailedError.
+ */
+export async function routeCall(req: RouterRequest, opts: RouteOptions): Promise<RouteResult> {
+  const candidates = eligibleProviders(opts.providers, opts.maxTier, opts.startTier ?? 1);
+  if (candidates.length === 0) throw new NoProviderError();
+  const timeoutMs = opts.timeoutMs ?? 60_000;
+  const attempts: Attempt[] = [];
+  let lastError = "AI_ALL_PROVIDERS_FAILED";
+  let index = 0;
+  for (const provider of candidates) {
+    const escalated = index > 0;
+    index++;
+    try {
+      const reply = await withTimeout(opts.clientFor(provider).complete(req), timeoutMs, "AI_TIMEOUT");
+      if (opts.accept && !opts.accept(reply)) throw new Error("AI_LOW_CONFIDENCE");
+      const attempt: Attempt = { provider: provider.id, tier: provider.tier, costRank: provider.costRank, ok: true, escalated };
+      attempts.push(attempt);
+      await opts.onAttempt?.(attempt);
+      return { reply, provider: provider.id, attempts };
+    } catch (error) {
+      lastError = String((error as Error)?.message ?? error).slice(0, 300);
+      const attempt: Attempt = { provider: provider.id, tier: provider.tier, costRank: provider.costRank, ok: false, escalated, error: lastError };
+      attempts.push(attempt);
+      await opts.onAttempt?.(attempt);
+    }
+  }
+  throw new AllProvidersFailedError(lastError, attempts);
+}
+
+const mapProvider = (row: Record<string, unknown>): ProviderRecord => ({
+  id: String(row.id) as PaidProviderId,
+  model: String(row.model),
+  tier: Number(row.tier),
+  costRank: Number(row.cost_rank),
+  sortOrder: Number(row.sort_order ?? 0),
+  enabled: row.enabled === true,
+});
+
+/** The operator's ordered provider catalogue. */
+export async function listProviders(db: Db): Promise<ProviderRecord[]> {
+  const { rows } = await db.query(
+    "SELECT id, model, tier, cost_rank, sort_order, enabled FROM ai_providers ORDER BY cost_rank, sort_order, id");
+  return rows.map(mapProvider);
+}
+
+/** Highest enabled tier, the platform default cap when no DMC tier is known yet. */
+export function highestTier(providers: ProviderRecord[]): number {
+  const tiers = providers.filter(p => p.enabled && isPaidProvider(p.id)).map(p => p.tier);
+  return tiers.length ? Math.max(...tiers) : 1;
+}
+
+export interface ProviderSetting { id: PaidProviderId; enabled: boolean; order: number; costRank: number }
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+/**
+ * Validates an operator provider order/setting list. Returns INVALID_AI_SETTING for anything that is not a
+ * contracted paid provider, for any key-shaped field (no key column exists), and for malformed rows.
+ */
+export function parseProviderSettings(input: unknown): { error?: string; value?: ProviderSetting[] } {
+  const list = Array.isArray(input) ? input : null;
+  if (!list || list.length === 0) return { error: "INVALID_AI_SETTING" };
+  const seen = new Set<string>();
+  const value: ProviderSetting[] = [];
+  for (const entry of list) {
+    if (!isObject(entry)) return { error: "INVALID_AI_SETTING" };
+    if (Object.keys(entry).some(k => !["id", "enabled", "order", "costRank"].includes(k))) return { error: "INVALID_AI_SETTING" };
+    if (!isPaidProvider(entry.id)) return { error: "INVALID_AI_SETTING" };
+    if (seen.has(entry.id)) return { error: "INVALID_AI_SETTING" };
+    if (typeof entry.enabled !== "boolean" || !isCount(entry.order) || !isCount(entry.costRank)) return { error: "INVALID_AI_SETTING" };
+    seen.add(entry.id);
+    value.push({ id: entry.id, enabled: entry.enabled, order: entry.order, costRank: entry.costRank });
+  }
+  return { value };
+}
+
+/** Persists provider enable/order/cost changes in one statement set; the operator owns the list. */
+export async function saveProviderSettings(db: Db, settings: ProviderSetting[]): Promise<ProviderRecord[]> {
+  for (const s of settings) {
+    await db.query(
+      "UPDATE ai_providers SET enabled=$2, sort_order=$3, cost_rank=$4 WHERE id=$1",
+      [s.id, s.enabled, s.order, s.costRank]);
+  }
+  return listProviders(db);
+}
+
+/** Stores the chosen provider and the escalation trail on the run; ai_runs is the single record. */
+export async function recordRoute(db: Db, runId: string, result: { provider: PaidProviderId; attempts: Attempt[] }): Promise<void> {
+  await db.query("UPDATE ai_runs SET provider=$2, attempts=$3::jsonb WHERE id=$1",
+    [runId, result.provider, JSON.stringify(result.attempts)]);
+}
+
+/**
+ * A ModelClient backed by the router: every complete() call reads the operator's catalogue and walks it.
+ * Used by the three agent entry points so platform and DMC agents share one route.
+ */
+export function createRoutedModelClient(db: Db, options: {
+  maxTier?: number;
+  startTier?: number;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+  accept?: (reply: ModelReply) => boolean;
+  onAttempt?: (attempt: Attempt) => void | Promise<void>;
+  timeoutMs?: number;
+} = {}): ModelClient {
+  return {
+    async complete(req) {
+      const providers = await listProviders(db);
+      const env = options.env ?? process.env;
+      const result = await routeCall(req, {
+        providers,
+        maxTier: options.maxTier ?? highestTier(providers),
+        startTier: options.startTier,
+        // A per-provider client keeps the key lookup and the model-family guard in one place.
+        clientFor: p => createModelClient({ ...env, AI_PROVIDER: p.id, AI_MODEL: p.model }, options.fetchImpl),
+        accept: options.accept,
+        onAttempt: options.onAttempt,
+        timeoutMs: options.timeoutMs,
+      });
+      return result.reply;
+    },
+  };
+}
