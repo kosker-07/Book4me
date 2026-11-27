@@ -161,7 +161,7 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
   const clear = make("button", { type: "button", cls: "ghost", text: t("lf.clear"), testid: "lf-clear" });
   clear.addEventListener("click", () => { values = emptyValues(); if (dateTypes.length) values.dateType = dateTypes[0].key; sync(); changed(); });
   const dl = make("button", { type: "button", cls: "primary", text: t("lf.download"), testid: "lf-download" }); dl.hidden = !csv;
-  aside.append(make("div", { cls: "lf-foot" }, [countLine, note, clear, dl]));
+  aside.append(make("div", { cls: "lf-foot" }, [countLine, note, dl, clear]));
 
   let shown = [];
   function sync() {
