@@ -1127,40 +1127,6 @@
   ]
  },
  {
-  "id": "M66",
-  "what": "Signature version link dropped: the gate follows any signed version, so a v1 acceptance carries onto v2",
-  "expect": [
-   "S1-042c"
-  ],
-  "tests": [
-   "tests/server/dmc-signatures.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/onboarding-routes.ts",
-    "          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)\n            AND s.side = 'dmc')",
-    "          WHERE c.agency_id = $1 AND s.side = 'dmc')"
-   ]
-  ]
- },
- {
-  "id": "M67",
-  "what": "Next-version conflict retry removed: concurrent contract saves surface the unique-version violation instead of taking the next version",
-  "expect": [
-   "S1-042d"
-  ],
-  "tests": [
-   "tests/server/dmc-signatures.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/onboarding-routes.ts",
-    "      if (!versionRace || i >= attempts) throw error;",
-    "      throw error;"
-   ]
-  ]
- },
- {
   "id": "M68",
   "what": "S1.11 search tenant scope dropped: every tenant searches the whole platform",
   "expect": [
@@ -1264,19 +1230,53 @@
   ]
  },
  {
-  "id": "M77",
-  "what": "Booking history keeps only status changes: the audited interventions are dropped from the timeline",
+  "id": "M66",
+  "what": "Signature version link dropped: the gate follows any signed version, so a v1 acceptance carries onto v2",
   "expect": [
-   "S1-112a"
+   "S1-042c"
   ],
   "tests": [
-   "tests/server/booking-history.integration.test.ts"
+   "tests/server/dmc-signatures.integration.test.ts"
   ],
   "edits": [
    [
-    "server/app.ts",
-    "      WHERE l.entity_type = 'booking' AND l.entity_id = $1::text",
-    "      WHERE false AND l.entity_type = 'booking' AND l.entity_id = $1::text"
+    "server/onboarding-routes.ts",
+    "          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)\n            AND s.side = 'dmc')",
+    "          WHERE c.agency_id = $1 AND s.side = 'dmc')"
+   ]
+  ]
+ },
+ {
+  "id": "M67",
+  "what": "Next-version conflict retry removed: concurrent contract saves surface the unique-version violation instead of taking the next version",
+  "expect": [
+   "S1-042d"
+  ],
+  "tests": [
+   "tests/server/dmc-signatures.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "      if (!versionRace || i >= attempts) throw error;",
+    "      throw error;"
+   ]
+  ]
+ },
+ {
+  "id": "M81",
+  "what": "Contract save no longer re-syncs signature gates: an unsigned new version keeps the previous version's contract_signed_* flags",
+  "expect": [
+   "S1-042c"
+  ],
+  "tests": [
+   "tests/server/dmc-signatures.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "    await syncSignatureGates(client, agencyId); // new version starts unsigned: gates follow the latest version (S1-042c)",
+    "    // (mutant) gate sync removed from contract save"
    ]
   ]
  },
@@ -1298,19 +1298,19 @@
   ]
  },
  {
-  "id": "M81",
-  "what": "Contract save no longer re-syncs signature gates: an unsigned new version keeps the previous version's contract_signed_* flags",
+  "id": "M77",
+  "what": "Booking history keeps only status changes: the audited interventions are dropped from the timeline",
   "expect": [
-   "S1-042c"
+   "S1-112a"
   ],
   "tests": [
-   "tests/server/dmc-signatures.integration.test.ts"
+   "tests/server/booking-history.integration.test.ts"
   ],
   "edits": [
    [
-    "server/onboarding-routes.ts",
-    "    await syncSignatureGates(client, agencyId); // new version starts unsigned: gates follow the latest version (S1-042c)",
-    "    // (mutant) gate sync removed from contract save"
+    "server/app.ts",
+    "      WHERE l.entity_type = 'booking' AND l.entity_id = $1::text",
+    "      WHERE false AND l.entity_type = 'booking' AND l.entity_id = $1::text"
    ]
   ]
  },
@@ -1383,23 +1383,6 @@
   ]
  },
  {
-  "id": "M89",
-  "what": "The S4-016 operator gate disappears: a sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
-  "expect": [
-   "S4-016-8"
-  ],
-  "tests": [
-   "tests/server/hotelbeds-search.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/app.ts",
-    "const supplierAsked = operator && req.body?.supplier_test === \"hotelbeds\";",
-    "const supplierAsked = req.body?.supplier_test === \"hotelbeds\";"
-   ]
-  ]
- },
- {
   "id": "M90",
   "what": "Recovery settles a timed-out supplier booking before the 15 minute window: the first not-found lookup fails the booking, rejects it and releases its allotment",
   "expect": [
@@ -1417,20 +1400,19 @@
   ]
  },
  {
-  "id": "M92",
-  "what": "The supplier circuit breaker never opens: consecutive failures keep calling Hotelbeds and the search pays the supplier timeout every time",
+  "id": "M89",
+  "what": "The S4-016 operator gate disappears: a sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
   "expect": [
-   "S4-002"
+   "S4-016-8"
   ],
   "tests": [
-   "tests/server/supplier-circuit-breaker.test.ts",
    "tests/server/hotelbeds-search.integration.test.ts"
   ],
   "edits": [
    [
-    "server/suppliers/circuit-breaker.ts",
-    "    if (failures >= failureThreshold) {",
-    "    if (failures >= failureThreshold && false) {"
+    "server/app.ts",
+    "const supplierAsked = operator && req.body?.supplier_test === \"hotelbeds\";",
+    "const supplierAsked = req.body?.supplier_test === \"hotelbeds\";"
    ]
   ]
  },
@@ -1486,23 +1468,6 @@
   ]
  },
  {
-  "id": "M101",
-  "what": "The lost-reason check disappears: an opportunity is lost without a reason (or 'other' without a note) and the book loses why the deal died",
-  "expect": [
-   "S1-182: lost needs a reason from the fixed list, and 'other' needs a note"
-  ],
-  "tests": [
-   "tests/server/crm2-pipeline.test.ts"
-  ],
-  "edits": [
-   [
-    "server/crm/pipeline.ts",
-    "  if (stageChanged && b.stage === \"lost\") {\n    // lost is reachable only from an open stage; a won deal and a lost deal are both terminal.\n    if (!(OPEN_STAGES as readonly string[]).includes(current.stage)) throw httpError(400, \"INVALID_TRANSITION\");\n    if (b.lostReason === undefined) throw httpError(400, \"LOST_REASON_REQUIRED\");\n    if (b.lostReason === \"other\" && !(typeof b.lostNote === \"string\" && b.lostNote.trim()))\n      throw httpError(400, \"LOST_NOTE_REQUIRED\");\n  } else if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, \"INVALID_TRANSITION\");",
-    "  if (stageChanged && NEXT_STAGE[current.stage] !== b.stage && b.stage !== \"lost\") throw httpError(400, \"INVALID_TRANSITION\");"
-   ]
-  ]
- },
- {
   "id": "M104",
   "what": "CRM reminder mail falls back to platform mail instead of the DMC transport: enqueueMail gets no tenant",
   "expect": [
@@ -1537,6 +1502,23 @@
   ]
  },
  {
+  "id": "M101",
+  "what": "The lost-reason check disappears: an opportunity is lost without a reason (or 'other' without a note) and the book loses why the deal died",
+  "expect": [
+   "S1-182: lost needs a reason from the fixed list, and 'other' needs a note"
+  ],
+  "tests": [
+   "tests/server/crm2-pipeline.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/pipeline.ts",
+    "  if (stageChanged && b.stage === \"lost\") {\n    // lost is reachable only from an open stage; a won deal and a lost deal are both terminal.\n    if (!(OPEN_STAGES as readonly string[]).includes(current.stage)) throw httpError(400, \"INVALID_TRANSITION\");\n    if (b.lostReason === undefined) throw httpError(400, \"LOST_REASON_REQUIRED\");\n    if (b.lostReason === \"other\" && !(typeof b.lostNote === \"string\" && b.lostNote.trim()))\n      throw httpError(400, \"LOST_NOTE_REQUIRED\");\n  } else if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, \"INVALID_TRANSITION\");",
+    "  if (stageChanged && NEXT_STAGE[current.stage] !== b.stage && b.stage !== \"lost\") throw httpError(400, \"INVALID_TRANSITION\");"
+   ]
+  ]
+ },
+ {
   "id": "M113",
   "what": "Supplier recovery rejects the booking without writing its system booking status history row",
   "expect": [
@@ -1550,6 +1532,24 @@
     "server/suppliers/recovery.ts",
     "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`",
     "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
+   ]
+  ]
+ },
+ {
+  "id": "M92",
+  "what": "The supplier circuit breaker never opens: consecutive failures keep calling Hotelbeds and the search pays the supplier timeout every time",
+  "expect": [
+   "S4-002"
+  ],
+  "tests": [
+   "tests/server/supplier-circuit-breaker.test.ts",
+   "tests/server/hotelbeds-search.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/suppliers/circuit-breaker.ts",
+    "    if (failures >= failureThreshold) {",
+    "    if (failures >= failureThreshold && false) {"
    ]
   ]
  },
@@ -1569,28 +1569,6 @@
     "server/ai/agents/runner.ts",
     "  if (budget.halted) {",
     "  if (false && budget.halted) {"
-   ]
-  ]
- },
- {
-  "id": "M119",
-  "what": "RR3 revenue share: the odd minor unit leaks to the DMC (ceil instead of floor) and the operator is treated as a DMC (50/50 instead of 100%)",
-  "expect": [
-   "S1-133"
-  ],
-  "tests": [
-   "tests/server/rr3-revenue-share.test.ts"
-  ],
-  "edits": [
-   [
-    "server/rateRelay/revenueShare.ts",
-    "  if (input.actor === \"OPERATOR\") return { operatorMinor: amountMinor, dmcMinor: 0 };",
-    "  if (input.actor === \"OPERATOR\" && false) return { operatorMinor: amountMinor, dmcMinor: 0 };"
-   ],
-   [
-    "server/rateRelay/revenueShare.ts",
-    "    const dmcMinor = Math.floor(amountMinor / DMC_DIVISOR);",
-    "    const dmcMinor = Math.ceil(amountMinor / DMC_DIVISOR);"
    ]
   ]
  },
@@ -1631,38 +1609,100 @@
    ]
   ]
  },
- {
-  "id": "M276",
-  "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+{
+  "id": "M258",
+  "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
   "expect": [
-   "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+   "S1-250 operator upload is BED4BOOK owned, no owner selection in the API"
   ],
   "tests": [
-   "tests/server/dmc-contract-amend.integration.test.ts"
+   "tests/server/s1-250-257-product-ownership.integration.test.ts"
   ],
   "edits": [
    [
-    "server/onboarding-routes.ts",
-    "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
-    "\n    const prev ="
+    "server/admin-routes.ts",
+    "  const platform = await platformOwnerAgency();\n  if (!platform) throw httpError(500, \"PLATFORM_OWNER_MISSING\");\n  return platform.id;",
+    "  const platform = await platformOwnerAgency();\n  const chosen = (req.body || {}).ownerAgencyId;\n  if (typeof chosen === \"string\") return chosen;\n  if (!platform) throw httpError(500, \"PLATFORM_OWNER_MISSING\");\n  return platform.id;"
    ]
   ]
  },
- {
-  "id": "M277",
-  "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+{
+  "id": "M259",
+  "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
   "expect": [
-   "S1-045b narrowing the scope is effective at once and closes the dropped service"
+   "S1-253 operator sale targets exclude DMC sub-agencies and include operator sub-agencies"
   ],
   "tests": [
-   "tests/server/dmc-contract-amend.integration.test.ts"
+   "tests/server/s1-250-257-product-ownership.integration.test.ts"
   ],
   "edits": [
    [
-    "server/onboarding-routes.ts",
-    "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
-    ""
+    "server/admin-routes.ts",
+    "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id\",\n      [platform?.id ?? null]);",
+    "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active ORDER BY name, id\");"
+   ],
+   [
+    "server/admin-routes.ts",
+    "      if (target.type !== \"sub\" || target.parent_agency_id !== platform?.id) throw httpError(404, \"NOT_FOUND\");",
+    "      if (target.type !== \"sub\") throw httpError(404, \"NOT_FOUND\");"
    ]
   ]
- }
+ },
+{
+ "id": "M276",
+ "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+ "expect": [
+  "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+ ],
+ "tests": [
+  "tests/server/dmc-contract-amend.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
+   "\n    const prev ="
+  ]
+ ]
+},
+{
+ "id": "M277",
+ "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+ "expect": [
+  "S1-045b narrowing the scope is effective at once and closes the dropped service"
+ ],
+ "tests": [
+  "tests/server/dmc-contract-amend.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
+   ""
+  ]
+ ]
+}
+,
+{
+ "id": "M119",
+ "what": "RR3 revenue share: the odd minor unit leaks to the DMC (ceil instead of floor) and the operator is treated as a DMC (50/50 instead of 100%)",
+ "expect": [
+  "S1-133"
+ ],
+ "tests": [
+  "tests/server/rr3-revenue-share.test.ts"
+ ],
+ "edits": [
+  [
+   "server/rateRelay/revenueShare.ts",
+   "  if (input.actor === \"OPERATOR\") return { operatorMinor: amountMinor, dmcMinor: 0 };",
+   "  if (input.actor === \"OPERATOR\" && false) return { operatorMinor: amountMinor, dmcMinor: 0 };"
+  ],
+  [
+   "server/rateRelay/revenueShare.ts",
+   "    const dmcMinor = Math.floor(amountMinor / DMC_DIVISOR);",
+   "    const dmcMinor = Math.ceil(amountMinor / DMC_DIVISOR);"
+  ]
+ ]
+}
 ]
