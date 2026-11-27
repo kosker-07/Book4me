@@ -47,3 +47,9 @@ CREATE TABLE IF NOT EXISTS tour_ops_status_history (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS tour_ops_status_history_dep_idx ON tour_ops_status_history(departure_id, created_at);
+
+-- A tour booking has no contract and no transfer product, so the price-snapshot source check
+-- (146) must accept a tour_booking_id as the third source.
+ALTER TABLE booking_price_snapshots DROP CONSTRAINT IF EXISTS booking_price_snapshots_source_check;
+ALTER TABLE booking_price_snapshots ADD CONSTRAINT booking_price_snapshots_source_check
+  CHECK (contract_id IS NOT NULL OR transfer_product_id IS NOT NULL OR tour_booking_id IS NOT NULL);
