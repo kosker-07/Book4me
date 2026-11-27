@@ -10,6 +10,10 @@
 - Full suite on a fresh isolated DB at `b9b61f2`: 701 tests, 0 fail, 0 skips in ~12 min
   while CI used the shared DB. AI tests must run with `DATABASE_URL` set or they skip.
 
+## CI
+
+- PR branches do not commit `docs/CODEMAP.md`; on a conflict take base's copy (`git checkout origin/<base> -- docs/CODEMAP.md`). The bot refreshes it after each merge.
+
 ## Mutations and the local test run (2026-11-24, #653)
 
 - `infra/mutations/M*` is shared with other checkouts' CI shards. Before adding one, take the
