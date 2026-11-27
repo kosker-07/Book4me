@@ -28,7 +28,7 @@ async function open(browser, { role = "master_agency", language = "en", width = 
     const req = route.request(); if (req.method() !== "GET") calls.push({ method: req.method(), pathname, body: (() => { try { return JSON.parse(req.postData()); } catch { return null; } })() });
     const J = (o) => route.fulfill({ json: o });
     if (pathname === "/api/admin/hotels" && req.method() === "GET") return J({ items: [] });
-    if (pathname === "/api/admin/agencies") return J({ items: [{ id: "m1", name: "Acme DMC", type: "master", active: true }] });
+    if (pathname === "/api/admin/agencies") return J({ items: [{ id: "b4b-owner", name: "BED4BOOK", type: "master", active: true }, { id: "m1", name: "Acme DMC", type: "master", active: true }] });
     if (pathname === "/api/admin/hotels/h1") return J({ id: "h1", name: "Hotel One", location: "Belek", status: "active", rooms: [{ id: "r1", name: "Double" }], ratePlans: [{ id: "p1", room_id: "r1", board_name: "BB", currency: "EUR", active: true, cancellation_policy: { type: "free" }, payment_terms: { type: "on_stay" } }],
       publications: [{ id: "pub1", agency_id: "s1", agency_name: "Sub One", rate_plan_id: "p1", markup_type: "percent", markup_value: 5, active: true, source: "publication" }, { id: "mk1", agency_id: "b4b", agency_name: "BED4BOOK", rate_plan_id: null, markup_type: "percent", markup_value: 0, active: false, source: "market" }] });
     if (pathname === "/api/admin/publication-agencies") return J({ items: role_ === "master_agency" ? [{ id: "s1", name: "Sub One" }, { id: "b4b", name: "BED4BOOK" }] : [{ id: "s1", name: "Sub One" }] });
@@ -59,7 +59,9 @@ try {
   const previewRequest = page.waitForRequest((r) => r.url().includes("/api/contracts/import/preview"));
   await page.locator("input[type=file]").setInputFiles({ name: "contract.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
   await page.getByTestId("import-preview-btn").click();
-  expect(new URL((await previewRequest).url()).search).toBe("");
+  // CHANGED on purpose (CI root cause, reproduced with the real server): the server's ownerFor still answers 400 OWNER_AGENCY_REQUIRED to a platform user without an owner id. S1.26 stays (no picker, the form says BED4BOOK);
+  // the form sends the platform owner agency's id itself. Before this the assertion was an empty query string, which made the real preview fail.
+  expect(new URL((await previewRequest).url()).search).toBe("?ownerAgencyId=b4b-owner");
   await page.close();
   // DMC: owner is its own company; open for sale shows two groups: BED4BOOK market (state text, margin) and own sub-agencies only
   page = await open(browser, { role: "master_agency", path: "hotels" });
