@@ -1,6 +1,6 @@
 # Gate map 3 — seven pre-live gates, evidence refresh at `ea40bd9c`
 
-Snapshot: 2026-11-27T16:05Z. Base `ea40bd9c` (merge of #1243). Refresh of `GATE_MAP_2.md`
+Snapshot: 2026-11-27T15:50Z. Base `ea40bd9c` (merge of #1243). Refresh of `GATE_MAP_2.md`
 (#1078 / PR #1083, measured at `a39becf4` on 26 Nov). Docs only; one token moved (gate 5).
 
 Source of the gate list: `docs/PRODUCTION_READINESS.md` §6 (7 gate lines, one `as of` stamp each).
