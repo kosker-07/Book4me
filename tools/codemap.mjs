@@ -17,6 +17,7 @@ const SIZE_LIMIT = 150 * 1024;
 // most bytes and the least lookup value, so each file keeps its first entries plus a
 // count. Server routes and modules are never capped: workers need every path:line.
 const LIST_CAP = 10;
+const COL_CAP = 6;
 
 const rel = (p) => relative(ROOT, p).split("\\").join("/");
 
@@ -301,7 +302,7 @@ function build() {
   }
 
   // 3. DB
-  L.push("## Database (server/migrations)", "", `${migs.size} migration files. Each table lists at most ${LIST_CAP} columns.`, "");
+  L.push("## Database (server/migrations)", "", `${migs.size} migration files. Each table lists at most ${COL_CAP} columns.`, "");
   for (const [file, tables] of [...migs.entries()].sort()) {
     L.push(`### ${file}`, "");
     if (!tables.size) L.push("- _no schema changes detected_");
@@ -310,8 +311,8 @@ function build() {
       const alters = [...info.alters].sort();
       const parts = [];
       if (cols.length) {
-        const shown = cols.slice(0, LIST_CAP);
-        const extra = cols.length > LIST_CAP ? ` (+${cols.length - LIST_CAP} more)` : "";
+        const shown = cols.slice(0, COL_CAP);
+        const extra = cols.length > COL_CAP ? ` (+${cols.length - COL_CAP} more)` : "";
         parts.push(`columns: ${shown.join(", ")}${extra}`);
       }
       if (alters.length) parts.push(`other: ${alters.join(", ")}`);
