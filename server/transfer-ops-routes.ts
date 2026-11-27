@@ -172,7 +172,7 @@ transferOpsRouter.get("/api/transfer-ops/crew", ...access, h(async (req, res) =>
   const role = text(req.query.role, 20);
   if (role && role !== "driver" && role !== "greeter") throw httpError(400, "VALIDATION_FAILED");
   const rows = (await pool.query(
-    `SELECT id, role, name, phone, active FROM transfer_crew
+    `SELECT id, role, name, phone, languages, licence_no AS "licenceNo", active FROM transfer_crew
       WHERE owner_agency_id = $1 AND ($2 = '' OR role = $2) ORDER BY role, name`,
     [ownerFrom(req, req.query), role])).rows;
   res.json({ items: rows });
@@ -183,11 +183,16 @@ transferOpsRouter.post("/api/transfer-ops/crew", ...access, h(async (req, res) =
   const body = req.body || {};
   const owner = ownerFrom(req, body);
   const role = text(body.role, 20), name = text(body.name, 120), phone = text(body.phone, 40);
+  // S1.29 §4: a greeter row also carries the tour-guide languages and licence number.
+  const languages = Array.isArray(body.languages)
+    ? [...new Set(body.languages.filter((l: unknown) => typeof l === "string").map((l: string) => l.trim().toUpperCase()).filter(Boolean))].slice(0, 20)
+    : [];
+  const licenceNo = text(body.licenceNo, 40);
   if (!["driver", "greeter"].includes(role) || !name) throw httpError(400, "VALIDATION_FAILED");
   const row = await withTransaction(async client => {
     const inserted = (await client.query(
-      `INSERT INTO transfer_crew(owner_agency_id, role, name, phone) VALUES ($1,$2,$3,$4)
-       RETURNING id, role, name, phone`, [owner, role, name, phone])).rows[0];
+      `INSERT INTO transfer_crew(owner_agency_id, role, name, phone, languages, licence_no) VALUES ($1,$2,$3,$4,$5,$6)
+       RETURNING id, role, name, phone, languages, licence_no AS "licenceNo"`, [owner, role, name, phone, languages, licenceNo])).rows[0];
     await audit(client, req.auth!.sub, owner, "transfer_ops.crew.created", "transfer_crew", inserted.id, { after: inserted });
     return inserted;
   });

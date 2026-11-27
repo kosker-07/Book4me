@@ -1,0 +1,323 @@
+// TOUR-OPS-1 (S1.29 §4-§6; S1-308..S1-310): the tour operations data layer.
+//
+// Tour operations read the TOUR-1 tables (tours, tour_departures, tour_bookings, tour_pickups) and
+// reuse the transfer resource store (transfer_crew, transfer_vehicles): a guide is a greeter row with
+// languages and a licence number, so one person serves both lines and no second store exists.
+import { audit, httpError } from "./http";
+import { enqueueMail, tenantOf } from "./mail/outbox";
+
+type Db = { query: (sql: string, params?: unknown[]) => Promise<any> };
+
+export const TOUR_OPS_STATUSES = ["planned", "guide_assigned", "started", "completed", "no_show", "cancelled"] as const;
+export type TourOpsStatus = (typeof TOUR_OPS_STATUSES)[number];
+
+/** S1-309: the chain runs in order; no_show and cancelled end it. */
+export const TOUR_OPS_TRANSITIONS: Record<TourOpsStatus, TourOpsStatus[]> = {
+  planned: ["guide_assigned", "cancelled"],
+  guide_assigned: ["started", "cancelled", "no_show"],
+  started: ["completed", "no_show"],
+  completed: [],
+  no_show: [],
+  cancelled: []
+};
+
+const uuidOk = (v: unknown): v is string =>
+  typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+const DEPARTURE_SQL = `SELECT d.id, d.tour_id AS "tourId", d.depart_date::text AS "departDate", d.capacity, d.booked,
+       d.ops_status AS status, t.owner_agency_id AS "ownerAgencyId", t.name AS "tourName", t.region,
+       to_char(t.start_time, 'HH24:MI') AS "startTime",
+       COALESCE(px.pax, 0)::int AS pax
+  FROM tour_departures d
+  JOIN tours t ON t.id = d.tour_id
+  LEFT JOIN LATERAL (
+    SELECT sum(tb.pax_adult + tb.pax_child + tb.pax_infant) AS pax
+      FROM tour_bookings tb JOIN bookings b ON b.id = tb.booking_id
+     WHERE tb.departure_id = d.id AND b.status NOT IN ('cancelled', 'rejected')) px ON true
+ WHERE d.id = $1 AND ($2::uuid IS NULL OR t.owner_agency_id = $2::uuid)`;
+
+/** A foreign or unknown departure is 404 (S1.29 §7). */
+export async function departureOr404(db: Db, id: string, owner: string | null) {
+  if (!uuidOk(id)) throw httpError(404, "NOT_FOUND");
+  const row = (await db.query(DEPARTURE_SQL, [id, owner])).rows[0];
+  if (!row) throw httpError(404, "NOT_FOUND");
+  return row;
+}
+
+/** One guide/driver/vehicle row from the shared store, scoped to the operation. */
+async function crewOr404(db: Db, id: string, owner: string, role: "greeter" | "driver") {
+  if (!uuidOk(id)) throw httpError(404, "NOT_FOUND");
+  const row = (await db.query(
+    "SELECT id, role, name, phone, languages, licence_no AS \"licenceNo\" FROM transfer_crew WHERE id = $1 AND owner_agency_id = $2 AND role = $3",
+    [id, owner, role])).rows[0];
+  if (!row) throw httpError(404, "NOT_FOUND");
+  return row;
+}
+
+async function vehicleOr404(db: Db, id: string, owner: string) {
+  if (!uuidOk(id)) throw httpError(404, "NOT_FOUND");
+  const row = (await db.query(
+    "SELECT id, plate, vehicle_type AS \"vehicleType\", capacity FROM transfer_vehicles WHERE id = $1 AND owner_agency_id = $2",
+    [id, owner])).rows[0];
+  if (!row) throw httpError(404, "NOT_FOUND");
+  return row;
+}
+
+/**
+ * S1-308b: one resource store, so an overlap is checked across tour departures and transfer jobs.
+ * A tour has no duration window, so the anchor is the start time on the same date and a 2-hour band,
+ * the same band the transfer assignment uses.
+ */
+async function clashWarnings(db: Db, opts: {
+  departureId: string; owner: string; departDate: string; startTime: string | null;
+  guideId?: string | null; driverId?: string | null; vehicleId?: string | null;
+}): Promise<string[]> {
+  const warnings: string[] = [];
+  if (!opts.startTime) return warnings;
+  const { departureId, owner, departDate, startTime, guideId = null, driverId = null, vehicleId = null } = opts;
+
+  const tourClash = (await db.query(
+    `SELECT DISTINCT a2.kind
+       FROM tour_ops_assignments a2
+       JOIN tour_departures d2 ON d2.id = a2.departure_id
+       JOIN tours t2 ON t2.id = d2.tour_id
+      WHERE d2.id <> $1 AND t2.owner_agency_id = $2 AND d2.depart_date = $3::date
+        AND d2.ops_status NOT IN ('completed', 'cancelled')
+        AND t2.start_time IS NOT NULL
+        AND abs(extract(epoch from (t2.start_time - $4::time))) <= 7200
+        AND (($5::uuid IS NOT NULL AND a2.kind = 'guide' AND a2.crew_id = $5::uuid)
+          OR ($6::uuid IS NOT NULL AND a2.kind = 'driver' AND a2.crew_id = $6::uuid)
+          OR ($7::uuid IS NOT NULL AND a2.kind = 'vehicle' AND a2.vehicle_id = $7::uuid))`,
+    [departureId, owner, departDate, startTime, guideId, driverId, vehicleId])).rows.map((r: any) => r.kind);
+
+  const transferClash = (await db.query(
+    `SELECT
+       EXISTS (SELECT 1 FROM transfer_ops_jobs x WHERE x.owner_agency_id = $1 AND x.service_date = $2::date
+         AND x.status NOT IN ('completed', 'cancelled') AND $3::uuid IS NOT NULL AND x.greeter_id = $3::uuid
+         AND COALESCE(x.flight_at, x.pickup_at) IS NOT NULL
+         AND abs(extract(epoch from ((COALESCE(x.flight_at, x.pickup_at) AT TIME ZONE 'UTC')::time - $6::time))) <= 7200) AS guide,
+       EXISTS (SELECT 1 FROM transfer_ops_jobs x WHERE x.owner_agency_id = $1 AND x.service_date = $2::date
+         AND x.status NOT IN ('completed', 'cancelled') AND $4::uuid IS NOT NULL AND x.driver_id = $4::uuid
+         AND COALESCE(x.flight_at, x.pickup_at) IS NOT NULL
+         AND abs(extract(epoch from ((COALESCE(x.flight_at, x.pickup_at) AT TIME ZONE 'UTC')::time - $6::time))) <= 7200) AS driver,
+       EXISTS (SELECT 1 FROM transfer_ops_jobs x WHERE x.owner_agency_id = $1 AND x.service_date = $2::date
+         AND x.status NOT IN ('completed', 'cancelled') AND $5::uuid IS NOT NULL AND x.vehicle_id = $5::uuid
+         AND COALESCE(x.flight_at, x.pickup_at) IS NOT NULL
+         AND abs(extract(epoch from ((COALESCE(x.flight_at, x.pickup_at) AT TIME ZONE 'UTC')::time - $6::time))) <= 7200) AS vehicle`,
+    [owner, departDate, guideId, driverId, vehicleId, startTime])).rows[0] ?? {};
+
+  const hit = new Set<string>([...tourClash]);
+  if (transferClash.guide) hit.add("guide");
+  if (transferClash.driver) hit.add("driver");
+  if (transferClash.vehicle) hit.add("vehicle");
+  if (hit.has("guide")) warnings.push("GUIDE_OVERLAP");
+  if (hit.has("driver")) warnings.push("DRIVER_OVERLAP");
+  if (hit.has("vehicle")) warnings.push("VEHICLE_OVERLAP");
+  return warnings;
+}
+
+export interface AssignmentInput {
+  guideId?: unknown; driverId?: unknown; vehicleId?: unknown;
+  supplier?: { name?: unknown; contact?: unknown } | null;
+}
+
+/** S1-308: assign a guide, a vehicle, a driver or a supplier; over capacity is refused (S1-308c). */
+export async function assignDeparture(db: Db, opts: {
+  departureId: string; owner: string | null; input: AssignmentInput; actor: string;
+}) {
+  const dep = await departureOr404(db, opts.departureId, opts.owner);
+  const owner = dep.ownerAgencyId as string;
+  const input = opts.input ?? {};
+  const updates: { kind: string; crewId?: string; vehicleId?: string; name?: string; contact?: string }[] = [];
+
+  if (input.guideId !== undefined && input.guideId !== null)
+    updates.push({ kind: "guide", crewId: (await crewOr404(db, String(input.guideId), owner, "greeter")).id });
+  if (input.driverId !== undefined && input.driverId !== null)
+    updates.push({ kind: "driver", crewId: (await crewOr404(db, String(input.driverId), owner, "driver")).id });
+  if (input.vehicleId !== undefined && input.vehicleId !== null) {
+    const vehicle = await vehicleOr404(db, String(input.vehicleId), owner);
+    if (Number(vehicle.capacity) < Number(dep.pax)) throw httpError(409, "CAPACITY_EXCEEDED");
+    updates.push({ kind: "vehicle", vehicleId: vehicle.id });
+  }
+  if (input.supplier) {
+    const name = typeof input.supplier.name === "string" ? input.supplier.name.trim().slice(0, 160) : "";
+    const contact = typeof input.supplier.contact === "string" ? input.supplier.contact.trim().slice(0, 160) : "";
+    if (name) updates.push({ kind: "supplier", name, contact });
+  }
+
+  for (const update of updates) {
+    await db.query(
+      `INSERT INTO tour_ops_assignments(departure_id, kind, crew_id, vehicle_id, supplier_name, supplier_contact)
+       VALUES($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (departure_id, kind) DO UPDATE SET crew_id = EXCLUDED.crew_id, vehicle_id = EXCLUDED.vehicle_id,
+         supplier_name = EXCLUDED.supplier_name, supplier_contact = EXCLUDED.supplier_contact, updated_at = now()`,
+      [dep.id, update.kind, update.crewId ?? null, update.vehicleId ?? null, update.name ?? "", update.contact ?? ""]);
+  }
+
+  const assignments = await assignmentRows(db, dep.id);
+  let status = dep.status as TourOpsStatus;
+  if (status === "planned" && assignments.guide) {
+    await db.query("UPDATE tour_departures SET ops_status = 'guide_assigned' WHERE id = $1 AND ops_status = 'planned'", [dep.id]);
+    await statusHistory(db, dep.id, "planned", "guide_assigned", opts.actor, "");
+    status = "guide_assigned";
+  }
+
+  const warnings = await clashWarnings(db, {
+    departureId: dep.id, owner, departDate: dep.departDate, startTime: dep.startTime,
+    guideId: assignments.guide?.id ?? null, driverId: assignments.driver?.id ?? null, vehicleId: assignments.vehicle?.id ?? null
+  });
+  await audit(db, opts.actor, owner, "tour_ops.assignment.updated", "tour_departure", dep.id,
+    { after: { guideId: assignments.guide?.id ?? null, driverId: assignments.driver?.id ?? null,
+      vehicleId: assignments.vehicle?.id ?? null, supplierName: assignments.supplier?.name ?? "",
+      status, warnings } });
+  return { departureId: dep.id, status, ...assignments, warnings };
+}
+
+async function assignmentRows(db: Db, departureId: string) {
+  const rows = (await db.query(
+    `SELECT a.kind, a.crew_id AS "crewId", a.vehicle_id AS "vehicleId", a.supplier_name AS "supplierName",
+            a.supplier_contact AS "supplierContact",
+            c.name AS "crewName", c.phone AS "crewPhone", c.languages, c.licence_no AS "licenceNo",
+            v.plate, v.capacity AS "vehicleCapacity"
+       FROM tour_ops_assignments a
+       LEFT JOIN transfer_crew c ON c.id = a.crew_id
+       LEFT JOIN transfer_vehicles v ON v.id = a.vehicle_id
+      WHERE a.departure_id = $1`, [departureId])).rows;
+  const out: any = { guide: null, vehicle: null, driver: null, supplier: null };
+  for (const row of rows) {
+    if (row.kind === "guide")
+      out.guide = { id: row.crewId, name: row.crewName, phone: row.crewPhone, languages: row.languages ?? [], licenceNo: row.licenceNo };
+    else if (row.kind === "driver") out.driver = { id: row.crewId, name: row.crewName, phone: row.crewPhone };
+    else if (row.kind === "vehicle") out.vehicle = { id: row.vehicleId, plate: row.plate, capacity: row.vehicleCapacity };
+    else if (row.kind === "supplier") out.supplier = { name: row.supplierName, contact: row.supplierContact };
+  }
+  return out;
+}
+
+const statusHistory = (db: Db, departureId: string, from: string | null, to: string, actor: string, note = "") =>
+  db.query("INSERT INTO tour_ops_status_history(departure_id, from_status, to_status, actor_id, note) VALUES($1,$2,$3,$4,$5)",
+    [departureId, from, to, actor, note]);
+
+/** S1-309: one conditional UPDATE on the status that was read, then history + audit in one transaction. */
+export async function changeStatus(db: Db, opts: {
+  departureId: string; owner: string | null; status: string; note?: string; actor: string;
+}) {
+  const dep = await departureOr404(db, opts.departureId, opts.owner);
+  const target = opts.status as TourOpsStatus;
+  const from = dep.status as TourOpsStatus;
+  if (!TOUR_OPS_STATUSES.includes(target)) throw httpError(400, "INVALID_STATUS");
+  if (!TOUR_OPS_TRANSITIONS[from].includes(target))
+    throw httpError(409, "INVALID_TRANSITION", { from, to: target });
+  const moved = await db.query(
+    "UPDATE tour_departures SET ops_status = $2 WHERE id = $1 AND ops_status = $3", [dep.id, target, from]);
+  if (moved.rowCount === 0) throw httpError(409, "CONCURRENT_UPDATE");
+  await statusHistory(db, dep.id, from, target, opts.actor, opts.note ?? "");
+  await audit(db, opts.actor, dep.ownerAgencyId, "tour_ops.status.changed", "tour_departure", dep.id,
+    { before: { status: from }, after: { status: target } });
+  return { departureId: dep.id, status: target };
+}
+
+export async function statusHistoryRows(db: Db, departureId: string) {
+  return (await db.query(
+    `SELECT from_status AS "from", to_status AS "to", actor_id AS "actorId", note, created_at AS "createdAt"
+       FROM tour_ops_status_history WHERE departure_id = $1 ORDER BY created_at, id`, [departureId])).rows;
+}
+
+/** S1-308: the daily board, filtered by region, tour, language, status and unassigned. */
+export async function boardRows(db: Db, owner: string, date: string, filters: {
+  region?: string; tourId?: string; language?: string; status?: string; unassigned?: boolean;
+}) {
+  const params: unknown[] = [owner, date];
+  const where = ["t.owner_agency_id = $1", "d.depart_date = $2::date"];
+  if (filters.region) { params.push(filters.region.toUpperCase()); where.push(`upper(t.region) = $${params.length}`); }
+  if (filters.tourId) { params.push(filters.tourId); where.push(`t.id = $${params.length}::uuid`); }
+  if (filters.status) { params.push(filters.status); where.push(`d.ops_status = $${params.length}`); }
+  if (filters.language) {
+    params.push(filters.language.toUpperCase());
+    where.push(`(EXISTS (SELECT 1 FROM unnest(t.languages) l WHERE upper(l) = $${params.length})
+      OR EXISTS (SELECT 1 FROM tour_bookings tb2 WHERE tb2.departure_id = d.id AND upper(COALESCE(tb2.language, '')) = $${params.length}))`);
+  }
+  if (filters.unassigned) {
+    where.push(`NOT EXISTS (SELECT 1 FROM tour_ops_assignments a3 WHERE a3.departure_id = d.id
+      AND a3.kind IN ('guide', 'vehicle', 'driver', 'supplier'))`);
+  }
+  const rows = (await db.query(
+    `SELECT d.id AS "departureId", d.tour_id AS "tourId", d.depart_date::text AS "departDate", d.capacity, d.booked,
+            d.ops_status AS status, t.name AS "tourName", t.region, to_char(t.start_time, 'HH24:MI') AS "startTime",
+            t.languages, COALESCE(px.pax, 0)::int AS pax
+       FROM tour_departures d
+       JOIN tours t ON t.id = d.tour_id
+       LEFT JOIN LATERAL (
+         SELECT sum(tb.pax_adult + tb.pax_child + tb.pax_infant) AS pax
+           FROM tour_bookings tb JOIN bookings b ON b.id = tb.booking_id
+          WHERE tb.departure_id = d.id AND b.status NOT IN ('cancelled', 'rejected')) px ON true
+      WHERE ${where.join(" AND ")}
+      ORDER BY t.start_time NULLS LAST, t.name, d.id`, params)).rows;
+
+  const pickups = (await db.query(
+    `SELECT tb.departure_id AS "departureId", COALESCE(h.name, tb.pickup_region, '') AS hotel,
+            COALESCE(tb.pickup_time, '') AS "pickupTime",
+            sum(tb.pax_adult + tb.pax_child + tb.pax_infant)::int AS pax
+       FROM tour_bookings tb
+       JOIN bookings b ON b.id = tb.booking_id
+       JOIN tour_departures d ON d.id = tb.departure_id
+       JOIN tours t ON t.id = d.tour_id
+       LEFT JOIN hotels h ON h.id = tb.pickup_hotel_id
+      WHERE t.owner_agency_id = $1 AND d.depart_date = $2::date AND b.status NOT IN ('cancelled', 'rejected')
+      GROUP BY 1, 2, 3 ORDER BY 2, 3`, [owner, date])).rows;
+
+  const items = [];
+  for (const row of rows) {
+    items.push({
+      ...row,
+      ...(await assignmentRows(db, row.departureId)),
+      pickups: pickups.filter((p: any) => p.departureId === row.departureId)
+        .map((p: any) => ({ hotel: p.hotel, pickupTime: p.pickupTime, pax: p.pax }))
+    });
+  }
+  return items;
+}
+
+/** S1-310: the three CSV shapes share one row source so the numbers cannot drift. */
+export async function outputRows(db: Db, owner: string, date: string) {
+  const rows = await boardRows(db, owner, date, {});
+  return rows.map((r: any) => ({
+    departDate: r.departDate, startTime: r.startTime ?? "", tour: r.tourName, region: r.region,
+    capacity: r.capacity, booked: r.booked, pax: r.pax, status: r.status,
+    guide: r.guide?.name ?? "", guidePhone: r.guide?.phone ?? "",
+    vehicle: r.vehicle?.plate ?? "", driver: r.driver?.name ?? "", driverPhone: r.driver?.phone ?? "",
+    supplier: r.supplier?.name ?? ""
+  }));
+}
+
+/**
+ * S1-310: the pick-up time goes to the guest and to the supplier. The trunk has no agency or hotel
+ * e-mail column, so the recipients are the booking guest addresses plus the supplier contact when it
+ * is an address; the route reports how many rows were queued.
+ */
+export async function queuePickupNotice(db: Db, opts: { departureId: string; owner: string | null }) {
+  const dep = await departureOr404(db, opts.departureId, opts.owner);
+  const assignments = await assignmentRows(db, dep.id);
+  const { rows } = await db.query(
+    `SELECT b.guest_email AS email, COALESCE(h.name, tb.pickup_region, '') AS hotel, COALESCE(tb.pickup_time, '') AS "pickupTime"
+       FROM tour_bookings tb
+       JOIN bookings b ON b.id = tb.booking_id
+       LEFT JOIN hotels h ON h.id = tb.pickup_hotel_id
+      WHERE tb.departure_id = $1 AND b.status NOT IN ('cancelled', 'rejected')`, [dep.id]);
+  const recipients: { to: string; hotel: string; pickupTime: string }[] = rows
+    .filter((r: any) => typeof r.email === "string" && /.+@.+/.test(r.email))
+    .map((r: any) => ({ to: r.email, hotel: r.hotel, pickupTime: r.pickupTime }));
+  const supplier = assignments.supplier?.contact ?? "";
+  if (/.+@.+/.test(supplier)) recipients.push({ to: supplier, hotel: "", pickupTime: "" });
+
+  const tenantId = await tenantOf(db as any, dep.ownerAgencyId);
+  for (const recipient of recipients) {
+    const line = `Tour pick-up ${dep.tourName} on ${dep.departDate}${recipient.hotel ? ` at ${recipient.hotel}` : ""}: ${recipient.pickupTime || "see the pick-up list"}.`;
+    await enqueueMail(db as any, {
+      tenantId, kind: "tour_pickup_time", to: recipient.to,
+      idempotencyKey: `tour-pickup:${dep.id}:${recipient.to}`,
+      mail: { subject: "Tour pick-up time", text: line, html: `<p>${line}</p>` }
+    });
+  }
+  return { queued: recipients.length };
+}

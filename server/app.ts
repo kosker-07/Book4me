@@ -40,6 +40,7 @@ import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
 import { crmRouter as crmPipelineRouter, startCrmStallWorker } from "./crm/pipeline";
 import { tourRouter } from "./tour-routes";
+import { tourOpsRouter } from "./tour-ops-routes";
 import { tourSaleRouter } from "./tour-sale-routes";
 import { startMailWorker } from "./mail/worker";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
@@ -231,6 +232,7 @@ app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
 app.use(crmPipelineRouter);
 app.use(tourRouter);
+app.use(tourOpsRouter);
 app.use(tourSaleRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
