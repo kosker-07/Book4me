@@ -17,6 +17,7 @@ import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffer
 import { contractImport } from "./contract-import.js";
 import { transferContracts, transferSearchPanel, transferFlightCard } from "./transfer.js";
 import { transferOps } from "./transfer-ops.js";
+import { inventoryTabs } from "./inventory.js";
 import { usersPermissions, OPERATOR_DEPARTMENT_IDS, departmentLabel } from "./users-permissions.js";
 import { statementScreen } from "./statement.js";
 import { announcementsScreen, mountAnnouncementInbox } from "./announcements.js";
@@ -2957,6 +2958,8 @@ async function renderHotelDetail(id) {
   const rooms = h.rooms || [],
     plans = h.ratePlans || [],
     publications = h.publications || [];
+  // UI-INV-1 (#1185): allotment & price calendar, stop-sale, SPO / EB as tabs of the hotel detail
+  view().append(inventoryTabs({ hotelId: id, rooms, plans, api, message, isSystemAdmin: session.user?.role === "system_admin" }));
   for (const room of rooms) {
     const section = el("div", { cls: "room" }, [
       node(
