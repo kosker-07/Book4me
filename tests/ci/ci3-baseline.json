@@ -1681,5 +1681,39 @@
    ""
   ]
  ]
+},
+{
+ "id": "M272",
+ "what": "Kendi alan adı doğrulanmasa da dağıtılır: adres kuralındaki verified_at koşulu düşürülür",
+ "expect": [
+  "S1-048b: right and switch on, but an unverified domain keeps the standard address"
+ ],
+ "tests": [
+  "tests/server/dmc-own-domain.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "  if (ownDomain.right && ownDomain.enabled && ownDomain.verified && ownDomain.domain) return ownDomain.domain;",
+   "  if (ownDomain.right && ownDomain.enabled && ownDomain.domain) return ownDomain.domain;"
+  ]
+ ]
+},
+{
+ "id": "M273",
+ "what": "Operatör anahtarı sözleşme hakkı olmadan açılır: enable yolundaki own_domain_right koşulu düşürülür",
+ "expect": [
+  "S1-048a: without the contract right the operator switch is refused and the address stays standard"
+ ],
+ "tests": [
+  "tests/server/dmc-own-domain.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    if (!(await ownDomainRightOfLatest(client, id))) throw httpError(409, \"OWN_DOMAIN_NOT_IN_CONTRACT\");",
+   "    // M273: the contract-right check is removed"
+  ]
+ ]
 }
 ]
