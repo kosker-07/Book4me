@@ -336,3 +336,65 @@ test("S4-055b 80 % day warning: one audit per supplier per day, tagged for owner
   await request("POST", SEARCH, operator, searchBody());
   assert.equal((await audits("supplier.limit_warning")).length, 1, "no second warning on the same day");
 });
+
+test("S4-050d day-cap refusal does not use minute capacity: raising the day cap allows the next search", { skip }, async () => {
+  await putLimits("hotelbeds", { perMinute: 2, perDay: 1 });
+  const calls = installMock();
+
+  assert.equal((await request("POST", SEARCH, operator, searchBody())).status, 200);
+  assert.equal(calls.length, 1);
+  const refused = await request("POST", SEARCH, operator, searchBody());
+  assert.equal(refused.status, 200, refused.raw);
+  assert.equal(calls.length, 1, "the day cap skips the supplier");
+  const minute = (await db.query("SELECT count FROM supplier_query_usage_minute WHERE supplier = 'hotelbeds'")).rows[0];
+  assert.equal(Number(minute.count), 1, "the refused search gave back its minute claim");
+
+  await putLimits("hotelbeds", { perDay: 10 });
+  const afterRaise = await request("POST", SEARCH, operator, searchBody());
+  assert.equal(afterRaise.status, 200, afterRaise.raw);
+  assert.equal(calls.length, 2, "the raised day cap is usable inside the same minute");
+  assert.equal(supplierOffers(afterRaise.body).length, 1);
+});
+
+test("S4-051e writing an allow list clears a conflicting deny list, so the destination is queried", { skip }, async () => {
+  const denied = await putLimits("hotelbeds", { denyRegions: ["PMI"] });
+  assert.deepEqual(denied.body.denyRegions, ["PMI"]);
+  const allowed = await putLimits("hotelbeds", { allowRegions: ["PMI"] });
+  assert.equal(allowed.status, 200, allowed.raw);
+  assert.deepEqual(allowed.body.allowRegions, ["PMI"]);
+  assert.deepEqual(allowed.body.denyRegions, [], "the stale deny entry is gone");
+
+  const calls = installMock();
+  const search = await request("POST", SEARCH, operator, searchBody());
+  assert.equal(search.status, 200, search.raw);
+  assert.equal(calls.length, 1, "the allow list wins, the destination is queried");
+  assert.equal(supplierOffers(search.body).length, 1);
+});
+
+test("S4-055c a failed warning audit still notifies the owner; a failed notification releases the day claim", { skip }, async () => {
+  const { deliverDayWarning } = await import("../../server/suppliers/limits");
+  const today = new Date().toISOString().slice(0, 10);
+  await db.query("INSERT INTO supplier_query_usage_day(supplier, day, count, warned) VALUES('hotelbeds', $1::date, 8, true)", [today]);
+  const warned = async () => Boolean((await db.query(
+    "SELECT warned FROM supplier_query_usage_day WHERE supplier = 'hotelbeds' AND day = $1::date", [today])).rows[0].warned);
+  const warning = { used: 8, perDay: 10, recipients: ["owner", "ATLAS"] as ["owner", "ATLAS"] };
+
+  const sent: string[] = [];
+  const delivered = await deliverDayWarning(db, "hotelbeds", today, warning, {
+    audit: () => { throw new Error("audit down"); },
+    notify: async (message) => { sent.push(message); }
+  });
+  assert.equal(delivered, true);
+  assert.equal(sent.length, 1, "an audit failure never stops the owner notification");
+  assert.match(sent[0], /8\/10/);
+  assert.equal(await warned(), true, "a delivered warning stays claimed for the day");
+
+  const retried: string[] = [];
+  const failed = await deliverDayWarning(db, "hotelbeds", today, warning, {
+    audit: async () => undefined,
+    notify: async () => { throw new Error("mail down"); }
+  });
+  assert.equal(failed, false);
+  assert.equal(retried.length, 0);
+  assert.equal(await warned(), false, "a failed notification leaves the warning eligible for retry");
+});

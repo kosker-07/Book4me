@@ -39,7 +39,7 @@ import { ownerAssistantRouter } from "./ai/owner-routes";
 import { onboardingRouter } from "./onboarding-routes";
 import { currentHotelbedsClient, hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
 import { HOTELBEDS_SEARCH_TIMEOUT_MS, searchHotelbedsOffers, type SupplierOfferView } from "./suppliers/hotelbeds/search";
-import { checkSupplierQuery, hotelAllowed } from "./suppliers/limits";
+import { checkSupplierQuery, deliverDayWarning, hotelAllowed } from "./suppliers/limits";
 import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
@@ -458,17 +458,15 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       await audit(pool, req.auth!.sub, agencyId, "supplier.limit_skipped", "supplier", "hotelbeds",
         { after: { reason: supplierGate.reason, destination: supplierDestination } });
     if (supplierGate?.warning) {
-      await audit(pool, req.auth!.sub, agencyId, "supplier.limit_warning", "supplier", "hotelbeds",
-        { after: supplierGate.warning });
       // S4-055: the owner gets a real alert (instant mail or digest), once per supplier per day.
       const day = new Date().toISOString().slice(0, 10);
-      try {
-        await recordOwnerNotification(pool, `supplier_limit:hotelbeds:${day}`,
-          { kind: "alert", function: "suppliers", risk: "medium" },
-          `Hotelbeds daily query cap at ${supplierGate.warning.used}/${supplierGate.warning.perDay} (80 % warning)`);
-      } catch (error) {
-        console.error("supplier limit owner notification failed", error);
-      }
+      const warning = supplierGate.warning;
+      await deliverDayWarning(pool, "hotelbeds", day, warning, {
+        audit: (warning) => audit(pool, req.auth!.sub, agencyId, "supplier.limit_warning", "supplier", "hotelbeds",
+          { after: warning }),
+        notify: (message) => recordOwnerNotification(pool, `supplier_limit:hotelbeds:${day}`,
+          { kind: "alert", function: "suppliers", risk: "medium" }, message)
+      });
     }
     const supplierSearch = supplierAsked && supplierGate?.allowed
       ? searchHotelbedsOffers({

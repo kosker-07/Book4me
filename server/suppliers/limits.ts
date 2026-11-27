@@ -86,7 +86,16 @@ export function parseLimitPatch(body: unknown): { patch?: LimitPatch; fields?: R
   return Object.keys(fields).length ? { fields } : { patch };
 }
 
-export async function writeSupplierLimits(db: Db, supplier: string, patch: LimitPatch): Promise<SupplierLimits> {
+/** An allow list replaces the opposite deny list: a stale deny entry would otherwise win in the gate. */
+const withoutConflictingDeny = (patch: LimitPatch): LimitPatch => {
+  const out = { ...patch };
+  if (out.allowRegions && !out.denyRegions) out.denyRegions = [];
+  if (out.allowHotels && !out.denyHotels) out.denyHotels = [];
+  return out;
+};
+
+export async function writeSupplierLimits(db: Db, supplier: string, input: LimitPatch): Promise<SupplierLimits> {
+  const patch = withoutConflictingDeny(input);
   const columns: string[] = ["supplier"];
   const values: any[] = [supplier];
   const map: Record<keyof LimitPatch, string> = {
@@ -145,7 +154,14 @@ export async function checkSupplierQuery(db: Db, supplier: string, input: { regi
      ON CONFLICT (supplier, day) DO UPDATE SET count = supplier_query_usage_day.count + 1
      WHERE supplier_query_usage_day.count < $3
      RETURNING count`, [supplier, day, cap(limits.perDay)])).rows[0];
-  if (!dayClaim) return { allowed: false, limits, reason: "DAY_CAP" };
+  if (!dayClaim) {
+    // A refused search must not use minute capacity, or an operator who raises the day cap during
+    // the same minute still hits MINUTE_CAP from the refusals.
+    await db.query(
+      "UPDATE supplier_query_usage_minute SET count = count - 1 WHERE supplier = $1 AND window_start = $2 AND count > 0",
+      [supplier, minute]);
+    return { allowed: false, limits, reason: "DAY_CAP" };
+  }
   const counted = Number(dayClaim.count);
   await db.query("DELETE FROM supplier_query_usage_minute WHERE window_start < now() - interval '2 hours'");
 
@@ -157,6 +173,35 @@ export async function checkSupplierQuery(db: Db, supplier: string, input: { regi
     if (claimed) warning = { used: Number(claimed.count), perDay: limits.perDay, recipients: ["owner", "ATLAS"] };
   }
   return { allowed: true, limits, ...(warning ? { warning } : {}) };
+}
+
+export type DayWarning = NonNullable<GateDecision["warning"]>;
+
+/**
+ * Delivers the 80 % day warning that the gate already claimed. A failing audit never stops the owner
+ * notification, and a failing notification releases the claim so a later search that day retries.
+ */
+export async function deliverDayWarning(
+  db: Db, supplier: string, day: string, warning: DayWarning,
+  hooks: { audit: (warning: DayWarning) => Promise<unknown>; notify: (message: string) => Promise<unknown> }
+): Promise<boolean> {
+  try {
+    await hooks.audit(warning);
+  } catch (error) {
+    console.error("supplier limit warning audit failed", error);
+  }
+  try {
+    await hooks.notify(`Hotelbeds daily query cap at ${warning.used}/${warning.perDay} (80 % warning)`);
+    return true;
+  } catch (error) {
+    console.error("supplier limit owner notification failed", error);
+    try {
+      await db.query("UPDATE supplier_query_usage_day SET warned = false WHERE supplier = $1 AND day = $2::date", [supplier, day]);
+    } catch (releaseError) {
+      console.error("supplier limit warning release failed", releaseError);
+    }
+    return false;
+  }
 }
 
 /** Hotel allow/deny list: an empty allow list means every hotel is allowed. */
