@@ -4,9 +4,10 @@ Task #1353. Docs only; no code, test, migration or spec file is touched by this 
 
 | Item | Value |
 | --- | --- |
-| Measured head | PR #933 `feature/trf-sale-1` @ `185178e4` |
+| Measured head | PR #933 `feature/trf-sale-1` @ `6ac1973c` (earlier draft measured `185178e4`) |
 | Base of that head | `claude/clever-thompson-awnwcc` @ `ac7398aa` |
 | Ledger migration | `server/migrations/181_ledger_transfer_branch.sql` |
+| Precision re-check (2026-11-27) | `005_currencies_fx_precision.sql:317-320` widens `bookings.total`/`quoted_total` to `numeric`; sale writes `formatMinor(minor, digits)` (`transfer-sale.ts:78`); ledger `181:135`, cancel quote `181:46` — 3-decimal KWD survives, see F3 |
 | Spec | S1.27 (transfer sale §1/§8), IDs S1-260..S1-262 |
 | Tests on that head | `tests/server/trf-sale-1.integration.test.ts` (S1-260a..d, S1-261a..m, S1-262a..c, S1-268a..c) |
 | Transfer code on base | none — every line citation below is the PR head, never base |
@@ -84,8 +85,11 @@ buyer_cost := net + margin
 sell      := coalesce(bookings.total, buyer_cost + buyerMarkup, 0)
 ```
 
-`sell` is taken from `bookings.total` (`181:135`). That is the one place a currency with three decimals
-loses a digit — see finding F3.
+`sell` is taken from `bookings.total` (`181:135`). The column is plain `numeric`: `001_initial.sql:91`
+creates it as `numeric(14,2)` and `005_currencies_fx_precision.sql:317-320` re-types
+`bookings.total` and `bookings.quoted_total` to `numeric` under the comment "Money precision: up to 3
+decimals". A three-decimal amount such as 5.049 KWD therefore survives intact end to end; the
+earlier "one fils is lost" reading was checked against the column type and does not hold (F3).
 
 ---
 
@@ -218,7 +222,7 @@ distribution rule the entry is 45.00 / 45.00 and the platform books nothing.
 
 ### L04 — Marketplace buy from another DMC (dmcB's sub-agency buys dmcA's product)
 
-**Not reachable at `185178e4`.** `TRANSFER_OFFERS_SQL` filters `c.owner_agency_id = $1` and `$1`
+**Not reachable at `6ac1973c` (nor at `185178e4`).** `TRANSFER_OFFERS_SQL` filters `c.owner_agency_id = $1` and `$1`
 is `scope.sellerAgencyId`, i.e. the buyer's own DMC (`transfer-sale.ts:145-149`, `:151-156`).
 There is no path where a search returns another DMC's product, so the ledger branch that pays a
 seller different from the buyer DMC is code-only. Case is recorded because the task asks for it
@@ -288,10 +292,11 @@ Product `price_minor = 4500` in JPY means **¥4,500**, not ¥45.00. With the sam
 | markup 10 % | 459 | ¥459 |
 | sell | 5049 | ¥5,049 |
 
-Journal is identical in structure to L01 with the JPY figures. `bookings.total numeric(14,2)`
-(`001_initial.sql:91`) stores 5049 exactly, so nothing is lost; only the display width differs.
+Journal is identical in structure to L01 with the JPY figures. `bookings.total` is `numeric`
+(`001_initial.sql:91`, re-typed by `005_currencies_fx_precision.sql:319`) and stores 5049 exactly,
+so nothing is lost; only the display width differs.
 
-### L07 — Three-decimal currency (KWD): the one rounding gap
+### L07 — Three-decimal currency (KWD): precision holds end to end
 
 Not covered by any test. Same construction as L06 with a KWD contract.
 
@@ -303,14 +308,24 @@ Not covered by any test. Same construction as L06 with a KWD contract.
 | markup 10 % | 459 | 0.459 |
 | sell (snapshot `markup.sell` and the quote) | 5049 | **5.049** |
 
-`bookings.total` is `numeric(14,2)` (`001_initial.sql:91`, unchanged by 146), so the insert of
-`5.049` stores **5.05**. `ledger_post_booking` takes `sell := bookings.total` (`181:135`), so the
-own-book credit is 5.05 while the sale response and the snapshot say 5.049. The cancel quote
-rounds `bookings.total` to 3 digits (`181:46`), giving 5.050, and a 100 % penalty is 5.05.
+`bookings.total` is plain `numeric`: `001_initial.sql:91` creates it as `numeric(14,2)`, then
+`005_currencies_fx_precision.sql:317-320` re-types `bookings.total` and `bookings.quoted_total` to
+`numeric` ("Money precision: up to 3 decimals"). The insert already carries three digits, because
+`total` is `transferAmount(priced.totalMinor, digits)` (`transfer-sale-routes.ts:166`) and
+`transferAmount` is `formatMinor(minor, digits)` (`transfer-sale.ts:78`) with `digits` read from
+`currencies.minor_units`. 5.049 KWD therefore stores as 5.049.
 
-Delta: 0.001 KWD (one fils) between the quoted sale and the ledger, and 0.001 between the quoted
-sale and the penalty basis. Hotels carry the same column, so this is not transfer-specific, but a
-transfer is the first product where a per-product 3-decimal price is the normal case.
+Downstream the figure does not move either: the price snapshot column `total` is plain `numeric`
+(`006_contracts_nationality.sql:172`), `ledger_post_booking` takes `sell := bookings.total`
+(`181:135`), and the cancel quote rounds to the currency's digits,
+`round(coalesce(b.total, 0), mu)` (`181:46`), which leaves 5.049. A 100 % penalty is 5.049 too.
+
+Delta: none. Quote, snapshot, ledger and penalty basis all carry 5.049 KWD. Residual risk is
+display-only, plus one unused 2-decimal helper: `asMinor`
+(`transfer-sale.ts:80`, `parseMinor(..., 2)`) would mis-scale a KWD text if a future caller adopts
+it. Note also the stale comment on `transferAmount` - `/** Fixed two-decimal text for API
+responses. */` (`transfer-sale.ts:77`) - which is what made the earlier reading look plausible; the
+function is digit-aware.
 
 ### L08 — Approving twice
 
@@ -382,7 +397,7 @@ tester who cancels a pending transfer and then looks for a penalty entry finds n
 | L04 | +51.48 | -4.68 | -45.00 | -1.80 | unreachable |
 | L05 | +50.49 | -4.59 | platform | -45.90 | unreachable, no test |
 | L06 | +5049 JPY | -4959 | same as buyer | -90 | no test |
-| L07 | +5.05 | -4.96 | same as buyer | -0.09 | no test, 1-fils gap |
+| L07 | +5.049 | -4.959 | same as buyer | -0.090 | no test |
 | L09 | 0 | 0 | 0 | 0 | no test |
 | L10 | +50.49 | -50.49 | 0 | 0 | tested (S1-261l) |
 | L11 | 0 | 0 | 0 | 0 | no test |
@@ -426,11 +441,19 @@ including the seller's own sub-agency. The S1-261k fixture depends on exactly th
 point for VERIFY is that the margin in L01 comes from a market-wide rule, not from an
 inside-DMC concept, so deleting that rule changes the journal to L02.
 
-**F3 — Three-decimal currencies lose a digit at `bookings.total`.**
-`numeric(14,2)` (`001_initial.sql:91`) rounds 5.049 KWD to 5.05, and the ledger takes `sell` from
-that column, so the ledger and the penalty basis disagree with the quote by one fils. Zero-decimal
-currencies are clean (L06). Fix belongs to the code lane (widen the column, or take `sell` from
-`booking_price_snapshots.markup`), not to this document.
+**F3 — Three-decimal currencies: checked, no digit is lost at `bookings.total`.**
+The earlier reading in this document (an insert of 5.049 KWD stored as 5.05) is wrong.
+`001_initial.sql:91` creates `bookings.total` as `numeric(14,2)`, but
+`005_currencies_fx_precision.sql:317-320` re-types `bookings.total` and `bookings.quoted_total` to
+plain `numeric` ("Money precision: up to 3 decimals"). The sale writes the three-decimal string
+(`formatMinor(minor, digits)`, `transfer-sale.ts:78`, `digits` = `minor_units`,
+`transfer-sale-routes.ts:166`), the price snapshot `total` is plain `numeric`
+(`006_contracts_nationality.sql:172`), `ledger_post_booking` takes `sell := bookings.total`
+(`181:135`) and the cancel quote rounds to `minor_units` (`181:46`). 5.049 KWD is therefore the same
+figure in the quote, the snapshot, the ledger and the penalty basis; zero-decimal currencies are
+clean as well (L06). Remaining exposure is display-only, plus the unused 2-decimal helper `asMinor`
+(`transfer-sale.ts:80`) and the stale "two-decimal" comment above `transferAmount` (`:77`). Nothing
+here needs a code change for V1; the note exists so the next reader does not repeat the misreading.
 
 **F4 — The operator-book penalty for an inside-DMC sale is a self-cancelling pair.**
 `ledger_post_cancel_penalty` sets `market := true` for every transfer (`181:223`), so an
