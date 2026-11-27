@@ -45,7 +45,7 @@ sale-1's baseline (100 entries):
 | #1011 trf-ops-2 | 105 | M244, M245, M246, M247, M248, M253, M254, M255, M256, M284, M289 | M85, M227, M228, M258, M259, M369 |
 
 So taking either branch's copy drops six entries that exist on the merge target, including M369,
-which is the newest entry there and belongs to #1362. It also re-introduces ten entries the target
+which is the newest entry there and comes from #1275 (added in 185178e4, retargeted in 6ac1973c). It also re-introduces ten entries the target
 does not carry, so the mutation sweep would try to apply mutations whose files are not on the
 target branch.
 
