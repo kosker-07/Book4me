@@ -1386,3 +1386,13 @@ html[data-theme="light"] body.app-stage{--glass:rgba(255,255,255,.90);--glass-bg
 html body.app-stage header.b4b-header .icon-btn,html body.app-stage header.b4b-header .hdr-lang-btn,html body.app-stage header.b4b-header #menuToggle{color:#fff}
 html[data-theme="light"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.90)}
 @media(prefers-color-scheme:light){html:not([data-theme]) body.app-stage .sidebar,html[data-theme="auto"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.90)}}
+
+/* MARKUP-2 (#1144): customer profit field and the hide-net switch */
+.mk-row{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin:10px 0 0}
+.mk-field{display:grid;gap:4px;font-size:12px;font-weight:600}
+.mk-field input{width:140px;height:44px}
+.mk-toggle{display:inline-flex;gap:8px;align-items:center;font-weight:600}
+.mk-error{color:#ff8993;font-size:13px;min-height:1em}
+.mk-soon{opacity:.6}
+.mk-row .mk-toggle{display:inline-flex;flex-direction:row;align-items:center;gap:10px;align-self:end;min-height:44px}
+.mk-row .mk-toggle input[type="checkbox"]{width:20px;height:20px;min-width:0;padding:0;margin:0}

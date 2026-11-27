@@ -22,6 +22,7 @@ import { specialOfferSeal } from "./seal.js";
 import { moduleMatrix } from "./module-prices.js";
 import { tourContracts, tourFilterPanel } from "./tours.js";
 import { initDateFields } from "./date-fields.js";
+import { markupControls, markupSoon, hideNetState, priceLines } from "./customer-markup.js";
 import { usersPermissions, OPERATOR_DEPARTMENT_IDS, departmentLabel } from "./users-permissions.js";
 import { statementScreen } from "./statement.js";
 import { announcementsScreen, mountAnnouncementInbox } from "./announcements.js";
@@ -905,6 +906,9 @@ function setAssistantContext(screenId, recordId) {
   if (recordId == null) delete context.recordId;
   else context.recordId = recordId;
 }
+// MARKUP-2 (#1144): "Hide net price" is remembered per user; the last searched location lets the results redraw when the switch changes
+let hideNetStore = null, lastSearchLocation = "";
+const hideNet = () => (hideNetStore ??= hideNetState(session.user?.userId ?? session.user?.id));
 let pendingInventoryTab = null; // set by a department module that opens a hotel on one inventory tab (#1207)
 async function go(route, historyMethod = "pushState", recordId = null, filters) {
   const detail = detailRoutes.get(route);
@@ -1399,7 +1403,7 @@ async function renderBookingDetail(id) {
     b.kind === "transfer" ? node("p", t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") + (b.transfer_date ? " · " + dateTR(b.transfer_date) : "")) : node("p", "Otel: " + String(b.hotel_name || "")),
     node("p", "Durum: " + (statusTR[b.status] || b.status)),
     node("p", "Konaklama: " + dateTR(b.check_in) + " – " + dateTR(b.check_out)),
-    node("p", "Toplam: " + money(b.total, b.currency)),
+    ...bookingTotalLines(b),
   ]);
   if (Array.isArray(b.nights))
     for (const n of b.nights)
@@ -2096,6 +2100,7 @@ function productTabs(hotelPanel) {
     ["transfer", t("hs.tab.transfer"), transferSearchPanel({ api, message, openBooking: (id) => bookingDetail(id) })],
     ["tours", t("hs.tab.tours"), (() => { const panel = compactProductPanel("tours", t("hs.tab.tours"), [[t("l10n.regionTour"), "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]]); panel.append(tourFilterPanel()); return panel; })()],
   ].filter(([id]) => id !== "flights" || flightVisible());
+  if (isAgency()) for (const [id, , panel] of items) if (id !== "hotels") panel.append(markupSoon()); // same field, disabled, same "soon" state
   const built = items.map(([id, label, panel]) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -2177,6 +2182,8 @@ function search() {
   });
   form.classList.add("hotel-compact-form");
   form.append(el("div", { cls: "hotel-search-toolbar" }, [fields, roomDetails, natDetails, submit]));
+  const mk = isAgency() ? markupControls({ api, hideNet: hideNet(), onToggle: () => { if (offers.length) renderOffers(lastSearchLocation); } }) : null; // sub-agency only
+  if (mk) form.append(mk.node);
   const canSearchHotelbeds = session.user?.role === "system_admin";
   if (canSearchHotelbeds) {
     form.append(el("label", { cls: "hotelbeds-test-toggle" }, [
@@ -2210,6 +2217,9 @@ function search() {
       return message(t("hs.err.rooms"));
     if (nats.length !== 1 || !/^[A-Z]{2}$/.test(nats[0]))
       return message(t("hs.err.nat"));
+    const customerPct = mk ? mk.value() : null;
+    if (Number.isNaN(customerPct)) return message(t("mk.error.MARKUP_PCT"));
+    lastSearchLocation = String(f.get("location") || "");
     searchRequest = {
       checkIn,
       checkOut,
@@ -2231,6 +2241,7 @@ function search() {
       ...(canSearchHotelbeds && f.get("supplier_test") === "hotelbeds"
         ? { supplier_test: "hotelbeds" }
         : {}),
+      ...(customerPct !== null && customerPct !== undefined ? { customerMarkupPct: customerPct } : {}),
     };
     const result = $("searchResults");
     result.replaceChildren(
@@ -2494,17 +2505,24 @@ function renderOffers(initial = "") {
         meta,
         node("p", payText, "offer-pay"),
       ]);
+      // MARKUP-2: the customer price (API field) leads for a sub-agency; the net line and the profit % disappear while "Hide net price" is on
+      const cust = isAgency() ? priceLines(o, { currency: o.currency, money, hideNet: hideNet().get() }) : null;
       const price = el("div", { cls: "offer-side" }, [
-        node("div", money(o.total, o.currency), "price"),
+        node("div", cust ? cust.main : money(o.total, o.currency), "price"),
       ]);
-      if (n > 0 && Number.isFinite(Number(o.total)))
-        price.append(
-          node("p", tf("hs.perNight", { x: money(Math.round((Number(o.total) / n) * 100) / 100, o.currency) }), "small muted"),
-        );
-      if (o.payment && o.payment.currency !== o.currency)
-        price.append(
-          node("p", tf("hs.payAmount", { x: money(o.payment.total, o.payment.currency) }), "small muted"),
-        );
+      if (cust) {
+        const tag = node("p", t("mk.customerPrice"), "small muted"); tag.dataset.testid = "customer-price-label"; price.append(tag);
+        if (cust.net !== null) { const line = node("p", t("mk.net") + ": " + cust.net + (cust.pct !== null ? " · " + tf("mk.profitPct", { p: cust.pct }) : ""), "small muted"); line.dataset.testid = "net-line"; price.append(line); }
+      } else {
+        if (n > 0 && Number.isFinite(Number(o.total)))
+          price.append(
+            node("p", tf("hs.perNight", { x: money(Math.round((Number(o.total) / n) * 100) / 100, o.currency) }), "small muted"),
+          );
+        if (o.payment && o.payment.currency !== o.currency)
+          price.append(
+            node("p", tf("hs.payAmount", { x: money(o.payment.total, o.payment.currency) }), "small muted"),
+          );
+      }
       price.append(
         el("div", { cls: "offer-actions" }, [
           btn(t("hs.detail"), () => offerDetail(o), false, "result-detail"),
@@ -2529,6 +2547,19 @@ function policy(x) {
       ? "Belirtilmemiş"
       : JSON.stringify(x);
 }
+// MARKUP-2: totals for a sub-agency show the customer price; the net total follows only while "Hide net price" is off
+function totalLines(o, currency) {
+  const cust = isAgency() ? priceLines(o, { currency, money, hideNet: hideNet().get() }) : null;
+  if (!cust) return [node("p", "Toplam: " + money(o.total, currency))];
+  const lines = [node("p", t("mk.customerPrice") + ": " + cust.main)]; lines[0].dataset.testid = "customer-total";
+  if (cust.net !== null) { const net = node("p", t("mk.net") + ": " + cust.net + (cust.pct !== null ? " · " + tf("mk.profitPct", { p: cust.pct }) : "")); net.dataset.testid = "net-total"; lines.push(net); }
+  return lines;
+}
+function bookingTotalLines(b) {
+  const price = b.customerPrice ?? b.customer_price;
+  if (!isAgency() || price === undefined || price === null) return [node("p", "Toplam: " + money(b.total, b.currency))];
+  return totalLines({ total: b.total, customerPrice: price, customerMarkupPct: b.customerMarkupPct ?? b.customer_markup_pct }, b.currency);
+}
 function offerDetail(o) {
   clear();
   const box = el("div", {}, [
@@ -2543,7 +2574,7 @@ function offerDetail(o) {
       "İptal ve ödeme koşulları: " +
         termsText(o.cancellationPolicy, o.paymentTerms),
     ),
-    node("p", "Toplam: " + money(o.total, o.currency)),
+    ...totalLines(o, o.currency),
   ]);
   for (const n of o.nights || [])
     box.append(
@@ -2622,7 +2653,7 @@ function bookingForm(o) {
       "submit-draft-button",
     );
   form.append(
-    node("p", "Toplam: " + money(o.total, o.currency)),
+    ...totalLines(o, o.currency),
     guestFields,
     node("h2", "Diğer misafirler"),
     extras,
