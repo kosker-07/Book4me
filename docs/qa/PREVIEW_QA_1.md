@@ -4,7 +4,7 @@ Task: #1283. Milestone M3. Spec: S1.25 (corporate site) at
 `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:341`, test IDs S1-240..242 at `:346`;
 the "S1.25'e ek" block (Başvuru Paneli) at `:479-483`, test ID S1-331 in the same file.
 
-Measured 2026-11-27 between 16:14Z and 16:40Z, no login used at any step.
+Measured 2026-11-27 between 16:14Z and 16:37Z, no login used at any step.
 
 | Host | Purpose | Served build |
 | --- | --- | --- |
