@@ -167,11 +167,40 @@ test("S1-275 user last value and the agency default are remembered", { skip }, a
   assert.deepEqual((await request("GET", "/api/agency/markup-settings", w.t.subA)).body, { userPct: 7, defaultPct: null });
   assert.equal((await request("PUT", "/api/agency/markup-settings", w.t.subA, { defaultPct: 12 })).status, 200);
   assert.deepEqual((await request("GET", "/api/agency/markup-settings", w.t.subA)).body, { userPct: 7, defaultPct: 12 });
-  assert.deepEqual((await request("GET", "/api/agency/markup-settings", w.t.subOther)).body, { userPct: null, defaultPct: 12 },
-    "the agency default reaches every user of the agency, the last value stays per user");
+  assert.deepEqual((await request("GET", "/api/agency/markup-settings", w.t.subOther)).body, { userPct: null, defaultPct: null },
+    "S1-274b: a sibling sub-agency never inherits another sub-agency's default");
+  assert.deepEqual((await request("GET", "/api/agency/markup-settings", w.t.masterA)).body, { userPct: null, defaultPct: null },
+    "S1-274b: the parent DMC default stays unchanged");
+  assert.equal(Number((await pool.query("SELECT customer_markup_default_pct FROM agencies WHERE id=$1", [w.a])).rows[0].customer_markup_default_pct ?? 0), 0,
+    "S1-274b: the sub-agency default is stored on its own row, never the parent");
   for (const body of [{ defaultPct: 100.01 }, { userPct: 1.234 }, { userPct: -1 }, {}, { pct: 5 }]) {
     assert.equal((await request("PUT", "/api/agency/markup-settings", w.t.subA, body)).status, 400, JSON.stringify(body));
   }
+});
+
+test("S1-276b a credit-approval booking mails the guest only after approval, once", { skip }, async () => {
+  const w = await world();
+  await pool.query("UPDATE agencies SET credit_limit_eur = 100 WHERE id = $1", [w.subA]);
+  const [offer] = await search(w.t.subA, { customerMarkupPct: 15 });
+  const waiting = await book(w.t.subA, { quoteId: offer.quoteId });
+  assert.equal(waiting.status, 201, JSON.stringify(waiting.body));
+  assert.equal(waiting.body.status, "awaiting_credit_approval");
+  assert.equal(Number((await pool.query("SELECT count(*) AS n FROM email_outbox")).rows[0].n), 0, "no guest mail before approval");
+  const approved = await request("POST", `/api/dmc/credit-approvals/${waiting.body.id}/approve`, w.t.masterA);
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  const mails = (await pool.query("SELECT tenant_id, to_address, subject, html, text_body FROM email_outbox")).rows;
+  assert.equal(mails.length, 1, JSON.stringify(mails));
+  assert.equal(mails[0].to_address, "guest@test.local");
+  assert.equal(mails[0].tenant_id, w.a);
+  assert.match(mails[0].text_body, /253\.00 EUR/);
+  assert.doesNotMatch(mails[0].text_body, /220\.00/);
+  assert.equal((await request("POST", `/api/dmc/credit-approvals/${waiting.body.id}/approve`, w.t.masterA)).status, 404);
+  assert.equal(Number((await pool.query("SELECT count(*) AS n FROM email_outbox")).rows[0].n), 1, "the same idempotency key: still one mail");
+  const [second] = await search(w.t.subA, { customerMarkupPct: 15 });
+  const rejected = await book(w.t.subA, { quoteId: second.quoteId });
+  assert.equal(rejected.body.status, "awaiting_credit_approval");
+  assert.equal((await request("POST", `/api/dmc/credit-approvals/${rejected.body.id}/reject`, w.t.masterA)).status, 200);
+  assert.equal(Number((await pool.query("SELECT count(*) AS n FROM email_outbox")).rows[0].n), 1, "a rejected booking never mails the guest");
 });
 
 test("S1-276 the guest confirmation e-mail carries the customer price only", { skip }, async () => {

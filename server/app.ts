@@ -906,7 +906,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
                          ...(customerPrice === null ? {} : { customerPrice, customerMarkupPct: quoteMarkup }) };
       // S1-276: a booking the agency sold at its own customer price sends the guest that price, never the net.
       // A booking at the plain net price sends no confirmation document.
-      if (customerPrice !== null && !asDraft) {
+      if (customerPrice !== null && !asDraft && !awaitingApproval) {
         const hotelName = (await client.query("SELECT name FROM hotels WHERE id = $1", [sale.hotelId])).rows[0].name;
         await enqueueMail(client, {
           tenantId: await tenantOf(client, agencyId), kind: "booking_confirmation", to: guest.email,
@@ -1001,8 +1001,9 @@ app.post("/api/dmc/credit-approvals/:id/approve", authenticate, creditApprovers,
       const b = (await client.query(
         `UPDATE bookings b SET status = 'pending', submitted_at = now(), updated_at = now()
           WHERE b.id = $1 AND b.status = 'awaiting_credit_approval' AND ${OWN_SUB.replace("$X", "$2")}
-        RETURNING b.agency_id, b.rate_plan_id, b.check_in::text AS check_in, b.check_out::text AS check_out, b.room_count,
-                  b.quoted_total::text AS quoted_total, b.currency, b.adults, b.children, b.room_occupancies`, [bookingId, dmcId])).rows[0];
+        RETURNING b.agency_id, b.hotel_id, b.booking_no, b.rate_plan_id, b.check_in::text AS check_in, b.check_out::text AS check_out, b.room_count,
+                  b.quoted_total::text AS quoted_total, b.currency, b.adults, b.children, b.room_occupancies,
+                  b.guest_first_name, b.guest_last_name, b.guest_email, b.customer_price::text AS customer_price`, [bookingId, dmcId])).rows[0];
       if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
       const snap = (await client.query(
         `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id
@@ -1022,6 +1023,16 @@ app.post("/api/dmc/credit-approvals/:id/approve", authenticate, creditApprovers,
         [bookingId, req.auth!.sub]);
       await audit(client, req.auth!.sub, b.agency_id, "booking.credit_approved", "booking", bookingId,
         { targetAgencyId: b.agency_id, before: { status: "awaiting_credit_approval" }, after: { status: "pending" } });
+      // S1-276: the guest confirmation waits for the credit decision; approval sends it, rejection sends nothing.
+      if (b.customer_price !== null) {
+        const hotelName = (await client.query("SELECT name FROM hotels WHERE id = $1", [b.hotel_id])).rows[0].name;
+        await enqueueMail(client, {
+          tenantId: await tenantOf(client, b.agency_id), kind: "booking_confirmation", to: b.guest_email,
+          mail: bookingConfirmation({ reference: b.booking_no, guestName: `${b.guest_first_name} ${b.guest_last_name}`, hotelName,
+            checkIn: b.check_in, checkOut: b.check_out, total: b.customer_price, currency: String(b.currency).trim() }),
+          idempotencyKey: `booking_confirmation:${bookingId}`
+        });
+      }
       return { id: bookingId, status: "pending" };
     }, dmcId);
     res.json(result);
@@ -1043,14 +1054,12 @@ app.post("/api/dmc/credit-approvals/:id/reject", authenticate, creditApprovers, 
   } catch (error) { next(error); }
 });
 
-// S1.24b: the agency's customer markup defaults. The last typed value is per user; the default is one value
-// for the whole agency tenant (the master DMC), so every user of it is prefilled the same way.
+// S1.24b: the agency's customer markup defaults. Both values belong to the caller's own agency: the last
+// typed value is per user, the default is per agency. A sub-agency never writes or reads its parent's row.
 async function markupSettings(agencyId: string, userId: string) {
-  const tenant = (await pool.query(
-    "SELECT CASE WHEN type = 'master' THEN id ELSE parent_agency_id END AS tenant FROM agencies WHERE id = $1", [agencyId])).rows[0]?.tenant ?? null;
   const user = (await pool.query("SELECT pct::float8 AS pct FROM user_customer_markup WHERE user_id = $1", [userId])).rows[0];
-  const def = tenant ? (await pool.query("SELECT customer_markup_default_pct::float8 AS pct FROM agencies WHERE id = $1", [tenant])).rows[0] : null;
-  return { tenant, userPct: user?.pct ?? null, defaultPct: def?.pct ?? null };
+  const def = (await pool.query("SELECT customer_markup_default_pct::float8 AS pct FROM agencies WHERE id = $1", [agencyId])).rows[0];
+  return { userPct: user?.pct ?? null, defaultPct: def?.pct ?? null };
 }
 
 app.get("/api/agency/markup-settings", authenticate, roles("sub_agency", "master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
@@ -1074,11 +1083,8 @@ app.put("/api/agency/markup-settings", authenticate, roles("sub_agency", "master
       await pool.query(
         `INSERT INTO user_customer_markup (user_id, pct) VALUES ($1, $2)
          ON CONFLICT (user_id) DO UPDATE SET pct = EXCLUDED.pct, updated_at = now()`, [req.auth!.sub, body.userPct]);
-    if (body.defaultPct !== undefined) {
-      const s = await markupSettings(req.auth!.agencyId!, req.auth!.sub);
-      if (!s.tenant) return res.status(400).json({ error: "AGENCY_DEFAULT_REQUIRES_TENANT" });
-      await pool.query("UPDATE agencies SET customer_markup_default_pct = $2 WHERE id = $1", [s.tenant, body.defaultPct]);
-    }
+    if (body.defaultPct !== undefined)
+      await pool.query("UPDATE agencies SET customer_markup_default_pct = $2 WHERE id = $1", [req.auth!.agencyId, body.defaultPct]);
     const s = await markupSettings(req.auth!.agencyId!, req.auth!.sub);
     res.json({ userPct: s.userPct, defaultPct: s.defaultPct });
   } catch (error) { next(error); }
