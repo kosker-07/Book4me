@@ -39,6 +39,7 @@ import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { queryLimits } from "./query-limits.js";
 import { listFilter } from "./list-filter.js";
+import { devRequestViews } from "./dev-requests.js";
 import { finance } from "./finance.js";
 import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
@@ -162,7 +163,7 @@ const navAdmin = [
 ];
 const operatorDepartments = [
   ["dashboard", "Panel"],
-  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "module-prices", "account", "ai-center", "audit-log", "soon-brand"]],
+  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "module-prices", "account", "ai-center", "dev-requests", "audit-log", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "tour-contracts", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
@@ -182,7 +183,7 @@ const dmcDepartments = [
   ["finance", "Finance", ["finance", "statement", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
   ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
-  ["management", "Management", ["account", "ai-center", "audit-log", "announcements"]], // a DMC announces to its own sub-agencies from Management (no CRM needed)
+  ["management", "Management", ["account", "ai-center", "my-requests", "audit-log", "announcements"]], // a DMC announces to its own sub-agencies from Management (no CRM needed)
   ["reports", "Reports", ["reports"]],
 ];
 const dmcRouteModules = {
@@ -672,6 +673,8 @@ function adminNav() {
   if (isOperator()) extra.push(["users-permissions", "Kullanıcılar ve yetkiler"]);
   if (isOperator() || isDmc()) extra.push(["statement", "Hesap ekstresi"], ["announcements", "Duyurular"]);
   if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"], ["support", "Destek"]);
+  if (isOperator()) extra.push(["dev-requests", t("nav.dev-requests")]); // #1131: owner side of the development request box
+  if (isDmc()) extra.push(["my-requests", t("nav.my-requests")]); // #1131: requester side
   // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
   if (isOperator() || (isDmc() && dmcModules.crm === true))
     extra.push(["crm-pipeline", "Satış hattı"], ["crm-reminders", "Hatırlatma kuralları"], ["crm-360", "Müşteri 360"]);
@@ -769,6 +772,8 @@ const NAV_ICONS = {
   finance: '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/>',
   reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   "platform-settings": '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  "dev-requests": '<path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/>',
+  "my-requests": '<path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/>',
   "query-limits": '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="M3 8h18" stroke-dasharray="2 3"/>',
   "query-log": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   integrations: '<path d="M9 7V3m6 4V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/>',
@@ -972,6 +977,8 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
         download,
         session,
       });
+    if (id === "dev-requests" && isOperator()) return await devRequestViews({ api, message, go }).owner(view(), { canDecide: true, userId: session.user?.id ?? "me" });
+    if (id === "my-requests" && !isOperator()) return await devRequestViews({ api, message, go }).mine(view());
     if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message });
     if (id === "query-log" && session.user?.role === "system_admin")
       return await renderQueryLog({ root: view(), el, node, btn, api });
