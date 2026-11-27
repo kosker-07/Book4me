@@ -422,3 +422,62 @@ Sözleşmesinde Transfer kapsamı ve paketinde transfer modülü olmayan DMC tra
 
 **Kabul kriterleri:** Transfer aranır, fiyatlanır, rezerve edilir ve voucher üretilir; uçuş bilgisi sonradan eklenip değiştirilebilir; günlük ekranda gelişler ve dönüşler uçuşa göre gruplanır; kapasite aşılamaz; alınış saati önerilir ve elle düzeltilebilir; listeler indirilebilir.
 **Test ID:** S1-260 transfer arama ve fiyat zinciri; S1-261 transfer rezervasyonu: kredi, defter, proforma, voucher; iptal koşulu yükleyenin koşuluyla; S1-262 uçuş bilgisi sonradan eklenir / değişir, denetime yazılır, eksik olanlar ayrı listelenir; S1-263 günlük ekran: geliş / dönüş sütunları, uçuşa göre gruplama, süzgeçler; S1-264 araç / şoför / görevli atama, bir uçuş birden çok araca bölünür, kapasite aşımı reddedilir, çakışma uyarısı; S1-265 alınış saati önerisi havalimanı–bölge değerinden, elle düzeltme korunur, uçuş değişince "gözden geçir"; S1-266 durum geçişleri ve no-show; S1-267 şoför listesi, otel alınış listesi, tabela ve günlük rapor indirilebilir, e-posta bildirimi; S1-268 Transfer kapsamı / modülü olmayan DMC erişemez, yabancı kayıt 404; S1-269 elle açılan transfer kaydı.
+
+## S1.28 WhatsApp satış kanalı — DMC modülü, V2 (owner kararı, 27 Kasım 2026)
+**Karar:** DMC'nin acenteleri otel sorgusu, fiyat, rezervasyon, voucher ve faturayı DMC'nin WhatsApp kanalından yapabilir. Kanal **DMC'nin kontrolündedir**; alışı **acente** yapar. Modül **V2**'dir (açılıştan sonraki ilk modül), V1 kapsamına girmez. Kanal B2B'dir; son müşteri (misafir) kanalı ayrı bir owner kararıdır.
+
+**1. Modül ve ön şartlar**
+- S1.6 matrisinde ayrı modüldür; operatör DMC bazında açar/kapatır, fiyat tipi ve fiyatı owner belirler (S1.6 modül fiyatlandırma). Kapalı DMC'de kanal çalışmaz, webhook mesajları işlenmez.
+- Meta mesaj ücretleri DMC'nin kendi Meta hesabından ödenir; BED4BOOK taşımaz. Yapay zekâ maliyeti S2 kotası ve kademesine tabidir.
+- Ön şart: BED4BOOK Meta **Tech Provider** olur ve işletme doğrulamasını tamamlar. DMC numarasını panelden Meta **Embedded Signup** ile bağlar; BED4BOOK DMC adına numara açmaz.
+- Kanal ajanı S2 ATLAS kurallarına (A3a) bağlı bir kanaldır; ayrı bir agent altyapısı kurulmaz (S2 ilke 7).
+
+**2. DMC kontrolü**
+- Numara DMC'nin numarasıdır. 1. aşamada DMC aynı numarada WhatsApp Business uygulamasını kullanmaya devam edebilir (Meta coexistence).
+- DMC ayarları: çalışma saatleri, teklif geçerlilik süresi (varsayılan 15 dakika), kanalı kullanabilecek acenteler, onay kuralları (S1.28-7), devralma kuralları.
+- DMC personeli bütün sohbetleri panelde canlı izler ve istediği an devralır; devralınan sohbette ajan susar. Ajan anlamadığı durumda iki denemeden sonra sohbeti personele devreder.
+- Raporlar DMC'ye aittir: talep, teklif, rezervasyona dönüş, devralma, mesaj adedi. Operatör DMC'nin sohbet içeriğini görmez (S1.8); yalnız modül kullanım adedini görür.
+
+**3. Acenteyi tanıma**
+- Gelen numara, o DMC'de kayıtlı, aktif ve telefonu doğrulanmış bir acente kullanıcısıyla eşleşirse o kullanıcının yetkileri, fiyat zinciri ve kredisi uygulanır. Bir numara yalnız bir kullanıcıya bağlanır.
+- Eşleşmeyen veya askıdaki acenteye (S1-046) fiyat ve otel bilgisi verilmez; sohbet DMC personeline düşer.
+
+**4. Talep anlama**
+- Okunan alanlar: tarih, bölge veya otel, oda sayısı (**en fazla 5**, S1.24), oda tipi, yetişkin ve çocuk yaşları, milliyet ve ikamet ülkesi, pansiyon. Eksik zorunlu bilgi sorulmadan arama yapılmaz.
+- Diller: TR, EN, AR, RU (S1.7 dil kuralları). Sesli mesaj yazıya çevrilerek işlenebilir; çeviri sonucu acenteye özet olarak gösterilir.
+- Ajan yalnız seyahat ve rezervasyon konularına cevap verir; genel sohbete girmez (Meta Business Solution Terms, "AI Providers": yapay zekâ işin yardımcısıdır, ana ürün değildir).
+
+**5. Teklif**
+- Sonuçlar mevcut arama motorundan ve acentenin fiyat zincirinden gelir; kanal fiyat hesaplamaz. S1.8 gizlilik ve S1.10 zinciri aynen geçerlidir; başka acentenin veya DMC'nin bilgisi sohbete girmez.
+- Teklif geçerlilik süresi dolarsa ya da onay anında fiyat veya müsaitlik değişirse yeniden teklif verilir; eski fiyatla rezervasyon yapılmaz.
+
+**6. Rezervasyon**
+- Ajan önce özet yazar: otel, odalar, misafir adları, pansiyon, tutar, iptal koşulu. Rezervasyon yalnız acentenin bu özete açık **"ONAY"** cevabıyla yapılır.
+- Kredi limitini ve defteri sistem uygular (S1.4, S1.9); ajan kredi kararı vermez (S2 A3a). Limit aşımında rezervasyon yapılmaz, sohbet DMC finansına düşer.
+- Rezervasyon panelden yapılmış gibi kaydedilir; kanal bilgisi (`channel = whatsapp`) ve ilgili mesaj referansı rezervasyona yazılır.
+
+**7. Onay kuralları (DMC ayarı)**
+Varsayılan: acentenin "ONAY"ı yeterlidir. DMC isterse tutar eşiği koyar; eşik üstündeki rezervasyon DMC personeli onayından sonra kesinleşir ve acenteye sohbetten bildirilir.
+
+**8. Belgeler**
+Voucher ve proforma/fatura PDF'leri aynı sohbete gönderilir; bunlar paneldeki belgelerin aynısıdır (S1.4), kanala özel belge üretilmez.
+
+**9. Değişiklik ve iptal**
+Sohbetten gelen iptal veya değişiklik talebinde ajan iptal koşulunu ve cezayı yazar ve "ONAY" ister. Ceza doğuran işlem DMC ayarına göre personel onayına gider.
+
+**10. Mesaj kuralları**
+24 saatlik pencere dışında acenteye yalnız Meta onaylı şablonlarla yazılır (hatırlatma, belge, durum değişikliği). Şablonlar dört dilde hazırlanır.
+
+**11. Kişisel veri ve kayıt**
+- Sohbetler rezervasyona bağlanır ve S1 saklama kurallarına tabidir. KVKK ve Körfez veri koruma yasaları için aydınlatma metni kanal açılışında gösterilir.
+- WhatsApp verisiyle genel yapay zekâ modeli eğitilmez (Meta Business Solution Terms); yalnız BED4BOOK'un kendi kullanımı için ince ayar yapılabilir.
+- Her ajan işlemi denetim kaydına yazılır: kim, ne, hangi mesajdan, hangi teklif.
+
+**12. Aşamalar**
+- **1. aşama — birebir sohbet:** DMC'nin mevcut numarası (coexistence). Not: coexistence açılınca DMC personelinin diğer cihazlardaki WhatsApp Web bağlantıları kopar; personel S1.28-2 panel ekranını kullanır.
+- **2. aşama — gruplar:** Ajan her acente için grup açar ve davet bağlantısı gönderir; mevcut gruplara katılamaz. Meta şartları: grup özelliği coexistence numarasında çalışmaz, bu yüzden DMC'nin yalnız kanala ait **ikinci bir numarası** ve Meta **resmi işletme hesabı** gerekir; grup başına **en fazla 8 kişi**. Grupta düğmeli mesaj yoktur; onay "ONAY" yazılarak verilir. Gruptaki her yazan ayrı ayrı S1.28-3 ile tanınır; tanınmayan kişiye fiyat verilmez.
+
+**13. Kabul ölçüsü**
+Ajanın ilk teklifi, arama motorunun hedef süresine (S1.24) en fazla 5 saniye eklenerek gelir.
+
+**Test ID:** S1-280 modül kapalı DMC'de kanal çalışmaz, webhook işlenmez; S1-281 tanınmayan veya askıdaki acente numarasına fiyat verilmez, sohbet personele düşer; S1-282 bir numara tek kullanıcıya bağlanır; S1-283 6. oda reddedilir; S1-284 eksik çocuk yaşı veya milliyetle arama yapılmaz; S1-285 teklif fiyatı panel fiyatıyla aynıdır, başka acente/DMC bilgisi sızmaz; S1-286 "ONAY" olmadan rezervasyon yapılmaz; S1-287 süresi dolmuş veya fiyatı değişmiş teklifle rezervasyon yapılmaz, yeniden teklif verilir; S1-288 kredi aşımında rezervasyon yapılmaz; S1-289 DMC tutar eşiği üstü personel onayı; S1-290 voucher/fatura PDF'leri paneldekiyle aynıdır; S1-291 devralmada ajan susar, iki başarısız denemede devreder; S1-292 seyahat dışı soruya genel cevap verilmez; S1-293 iptal/değişiklikte koşul ve ceza gösterilir, "ONAY" istenir; S1-294 her işlem denetim kaydında mesaj referansıyla görünür, rezervasyonda `channel = whatsapp`; S1-295 operatör DMC sohbet içeriğini göremez; S1-296 (2. aşama) grupta her yazan ayrı tanınır, 9. katılımcı eklenemez.
