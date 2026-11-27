@@ -175,6 +175,8 @@ jobs:
         run: node tests/e2e/app-bar.e2e.mjs
       - name: "Customer markup: field, customer price, hide net (#1144)"
         run: node tests/e2e/customer-markup.e2e.mjs
+      - name: "Query limits: suppliers, usage bar, history (#1195)"
+        run: node tests/e2e/query-limits-ui.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)

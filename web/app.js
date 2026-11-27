@@ -37,6 +37,7 @@ import { reports, integrations, labelled, input } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
+import { queryLimits } from "./query-limits.js";
 import { finance } from "./finance.js";
 import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
@@ -168,7 +169,7 @@ const operatorDepartments = [
   ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360", "announcements"]], // DMC Management (#896) first, then the CRM screens
   ["operations", "Operations", ["transfer-ops", "soon-tour"]],
   ["soon-flight", "Flight", [], "soon"],
-  ["integrations", "Integrations", ["integrations", "query-log"]],
+  ["integrations", "Integrations", ["integrations", "query-log", "query-limits"]],
   ["reports", "Reports", ["reports"]],
   ["soon-hr", "HR", [], "soon"],
 ];
@@ -659,6 +660,7 @@ function adminNav() {
       ["platform-settings", t("l10n.companyDetails")],
       ["module-prices", t("nav.module-prices")],
       ["query-log", "Sorgu kayıtları"],
+      ["query-limits", t("nav.query-limits")],
       ["dmc-management", "DMC yönetimi"],
       ["integrations", "Entegrasyonlar"],
     );
@@ -766,6 +768,7 @@ const NAV_ICONS = {
   finance: '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/>',
   reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   "platform-settings": '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  "query-limits": '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="M3 8h18" stroke-dasharray="2 3"/>',
   "query-log": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   integrations: '<path d="M9 7V3m6 4V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/>',
   distribution: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6m-7.6 6 7.6 3.6"/>',
@@ -967,6 +970,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
         errText,
         download,
       });
+    if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message });
     if (id === "query-log" && session.user?.role === "system_admin")
       return await renderQueryLog({ root: view(), el, node, btn, api });
     if (id === "integrations")
