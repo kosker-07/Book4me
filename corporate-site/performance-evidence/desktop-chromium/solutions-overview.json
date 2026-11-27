@@ -1,0 +1,10 @@
+{
+  "url": "/ai-first-solutions.html",
+  "navigationDurationMs": 93,
+  "domContentLoadedMs": 92,
+  "lcpMs": 228.89999997615814,
+  "cls": 0,
+  "resourceCount": 2,
+  "transferBytesReported": 900239,
+  "note": "Chromium lab measurement; not a field Core Web Vitals assessment. transferSize can omit cached or cross-origin bytes."
+}\n

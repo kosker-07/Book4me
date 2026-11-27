@@ -1,0 +1,43 @@
+/* Liquid Glass tokens, copied VERBATIM (names and values) from web/styles.css at ui/claude-pc-r1-hotel-search @ 59d4a539 (#714, UI-R1).
+   The site is always dark, so only the dark :root values are copied. corporate-site/tests/site-seo.test.cjs checks every name below against web/styles.css. */
+:root{color-scheme:dark;
+  --red:#e30613;
+  --bg:#0b0d12;
+  --card:#17191f;
+  --line:#35333a;
+  --muted:#adb0ba;
+  --glass:rgba(29,31,40,.68);
+  --glass-surface:var(--glass);
+  --glass-bg:linear-gradient(135deg,rgba(255,255,255,.095),rgba(255,255,255,.018) 60%);
+  --glass-blur:16px;
+  --glass-line:rgba(255,255,255,.17);
+  --glass-border:rgba(255,255,255,.18);
+  --glass-shadow:0 18px 45px rgba(0,0,0,.2);
+  --space-1:4px;
+  --space-2:8px;
+  --space-3:12px;
+  --space-4:16px;
+  --space-5:20px;
+  --space-6:24px;
+  --space-7:32px;
+  --space-8:48px;
+  --radius-1:4px;
+  --radius-2:8px;
+  --radius-3:10px;
+  --radius-4:12px;
+  --radius-5:14px;
+  --radius-6:16px;
+  --radius-7:18px;
+  --radius-8:20px;
+  --radius-9:22px;
+  --text-1:clamp(27px,4vw,39px);
+  --text-2:21px;
+  --text-3:18px;
+  --text-4:14px;
+  --text-5:13px;
+  --text-6:12px;
+  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.18),rgba(255,255,255,.04) 55%),rgba(24,9,12,.62);
+  --glass-edge:rgba(255,255,255,.30);
+  --glass-solid:#1f0b10;
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.40),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.20),transparent 70%),radial-gradient(24% 22% at 58% 46%,rgba(255,80,90,.12),transparent 72%),radial-gradient(18% 16% at 30% 82%,rgba(227,6,19,.14),transparent 72%),linear-gradient(145deg,#26272d 0%,#1a1b20 52%,#202026 100%);
+}
