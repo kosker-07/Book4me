@@ -85,6 +85,16 @@ export function eligibleProviders(providers: ProviderRecord[], maxTier: number, 
     .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
 }
 
+/** A metering hook must never turn a successful, already-paid reply into a second paid call. */
+async function notifyAttempt(hook: RouteOptions["onAttempt"], attempt: Attempt): Promise<void> {
+  if (!hook) return;
+  try {
+    await hook(attempt);
+  } catch (error) {
+    console.warn("ai router: onAttempt hook failed:", String((error as Error)?.message ?? error).slice(0, 300));
+  }
+}
+
 /**
  * Runs one request through the cheap -> expensive ladder. Any error, timeout or failed quality check moves to
  * the next eligible provider. When none is eligible the call fails closed (NoProviderError) so the caller can
@@ -101,17 +111,18 @@ export async function routeCall(req: RouterRequest, opts: RouteOptions): Promise
     const escalated = index > 0;
     index++;
     try {
-      const reply = await withTimeout(opts.clientFor(provider).complete(req), timeoutMs, "AI_TIMEOUT");
+      // The catalogue owns the model for each provider: the request's agent-row id never reaches a foreign API.
+      const reply = await withTimeout(opts.clientFor(provider).complete({ ...req, model: provider.model }), timeoutMs, "AI_TIMEOUT");
       if (opts.accept && !opts.accept(reply)) throw new Error("AI_LOW_CONFIDENCE");
       const attempt: Attempt = { provider: provider.id, tier: provider.tier, costRank: provider.costRank, ok: true, escalated };
       attempts.push(attempt);
-      await opts.onAttempt?.(attempt);
-      return { reply, provider: provider.id, attempts };
+      await notifyAttempt(opts.onAttempt, attempt);
+      return { reply: { ...reply, model: reply.model ?? provider.model, provider: provider.id }, provider: provider.id, attempts };
     } catch (error) {
       lastError = String((error as Error)?.message ?? error).slice(0, 300);
       const attempt: Attempt = { provider: provider.id, tier: provider.tier, costRank: provider.costRank, ok: false, escalated, error: lastError };
       attempts.push(attempt);
-      await opts.onAttempt?.(attempt);
+      await notifyAttempt(opts.onAttempt, attempt);
     }
   }
   throw new AllProvidersFailedError(lastError, attempts);
@@ -217,6 +228,7 @@ export function createRoutedModelClient(db: Db, options: RoutedClientOptions = {
         timeoutMs: options.timeoutMs,
       });
       options.onRoute?.(result);
+      // The reply carries the provider and model that answered, so metering prices this call by them.
       return result.reply;
     },
   };
@@ -227,6 +239,8 @@ export interface RoutedModel { model: ModelClient; record: (runId: string | null
 /** One routed client for an agent entry point; `record` stores the route it took on the finished run. */
 export function routedAgentModel(db: Db, options: RoutedClientOptions = {}): RoutedModel {
   let last: RouteResult | null = null;
-  const model = createRoutedModelClient(db, { ...options, onRoute: result => { last = result; options.onRoute?.(result); } });
-  return { model, record: async runId => { if (runId && last) await recordRoute(db, runId, last); } };
+  // One agent run makes several model calls; the escalation trail on the run is the sum of all of them.
+  const attempts: Attempt[] = [];
+  const model = createRoutedModelClient(db, { ...options, onRoute: result => { last = result; attempts.push(...result.attempts); options.onRoute?.(result); } });
+  return { model, record: async runId => { if (runId && last) await recordRoute(db, runId, { provider: last.provider, attempts }); } };
 }

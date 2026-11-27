@@ -3,7 +3,7 @@
 export interface ToolSpec { name: string; description: string; input_schema: Record<string, unknown> }
 export type Block = { type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: any } | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean };
 export interface Message { role: "user" | "assistant"; content: string | Block[] }
-export interface ModelReply { content: Block[]; stopReason: string; inputTokens: number; outputTokens: number; /** Model actually sent to the provider (may differ from the requested id). */ model?: string }
+export interface ModelReply { content: Block[]; stopReason: string; inputTokens: number; outputTokens: number; /** Model actually sent to the provider (may differ from the requested id). */ model?: string; /** Paid provider that answered (set by the router); metering prices by it, not by a global default. */ provider?: "anthropic" | "deepseek" }
 export interface ModelClient { complete(req: { model: string; system: string; messages: Message[]; tools: ToolSpec[]; maxTokens: number }): Promise<ModelReply> }
 
 /** Safe fallback when neither the operator (AI_MODEL) nor the agent row names a model. */

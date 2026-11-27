@@ -4,10 +4,11 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { issueSession } from "../../server/security";
 import {
-  routeCall, eligibleProviders, parseProviderSettings, listProviders, recordRoute,
+  routeCall, eligibleProviders, parseProviderSettings, listProviders, recordRoute, createRoutedModelClient, routedAgentModel,
   NoProviderError, AllProvidersFailedError, type ProviderRecord,
 } from "../../server/ai/router";
 import type { ModelClient, ModelReply } from "../../server/ai/model";
+import { pgRunStore } from "../../server/ai/store";
 
 const url = process.env.DATABASE_URL;
 if (!url && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -221,4 +222,65 @@ test("S2-A4-AC01c a platform agent runs through the shared router and records th
     if (saved.provider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = saved.provider;
     if (saved.model === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = saved.model;
   }
+});
+
+// --- Review fixes @3ab13cbc: metering by the answering provider, full trail, hook safety ---------------
+
+test("S2-A4-AC02d a throwing metering hook does not escalate to a second paid provider", async () => {
+  const result = await routeCall(request, {
+    providers: [deepseek, anthropic],
+    maxTier: 2,
+    onAttempt: () => { throw new Error("METERING_DOWN"); },
+    clientFor: p => client(async () => ok(p.model)),
+  });
+  assert.equal(result.provider, "deepseek", "the paid reply stands even when the metering hook fails");
+  assert.equal(result.attempts.length, 1, "the failed hook must not be recorded as a second attempt");
+});
+
+test("S2-A4-T05b an escalated reply is priced on the provider that answered", { skip }, async () => {
+  const reply = await createRoutedModelClient(db, {
+    env: { DEEPSEEK_API_KEY: "sk-ds-router-test", ANTHROPIC_API_KEY: "sk-an-router-test" },
+    fetchImpl: (async (url: any) => {
+      if (String(url).includes("deepseek")) return new Response("down", { status: 500 });
+      return new Response(JSON.stringify({
+        content: [{ type: "text", text: "ok" }], stop_reason: "end_turn",
+        usage: { input_tokens: 1_000_000, output_tokens: 1_000_000 },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch,
+  }).complete(request);
+  assert.equal(reply.provider, "anthropic", "the reply names the provider that answered");
+  assert.equal(reply.model, "claude-sonnet-5-5");
+
+  const run = (await db.query("INSERT INTO ai_runs(agent_id, trigger) VALUES ('support','pricing-test') RETURNING id")).rows[0];
+  await pgRunStore(db).addUsage(run.id, reply.inputTokens, reply.outputTokens, reply.model, reply.provider);
+  const entry = (await db.query(
+    `SELECT e.description, l.debit::text AS cost FROM ledger_entries e
+       JOIN ledger_lines l ON l.entry_id = e.id
+      WHERE e.kind = 'ai_cost' AND l.debit > 0
+      ORDER BY e.posted_at DESC LIMIT 1`)).rows[0];
+  assert.match(String(entry.description), /claude-sonnet-5-5/, "the cost row names the model that answered");
+  assert.equal(Number(entry.cost), 18, "1M in + 1M out on the Anthropic price is 18 EUR, never the DeepSeek price");
+});
+
+test("S2-A4-T05c every model call appends to the run escalation trail", { skip }, async () => {
+  let deepseekCalls = 0;
+  const routed = routedAgentModel(db, {
+    env: { DEEPSEEK_API_KEY: "sk-ds-router-test", ANTHROPIC_API_KEY: "sk-an-router-test" },
+    fetchImpl: (async (url: any) => {
+      if (String(url).includes("deepseek")) {
+        deepseekCalls++;
+        if (deepseekCalls === 1) return new Response("boom", { status: 500 });
+        return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 2, output_tokens: 1 } }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch,
+  });
+  await routed.model.complete(request);
+  await routed.model.complete(request);
+  const run = (await db.query("INSERT INTO ai_runs(agent_id, trigger) VALUES ('support','attempts-test') RETURNING id")).rows[0];
+  await routed.record(run.id);
+  const row = (await db.query("SELECT provider, attempts FROM ai_runs WHERE id=$1", [run.id])).rows[0];
+  assert.equal(row.provider, "deepseek", "the last call wins for the provider");
+  assert.deepEqual(row.attempts.map((a: any) => a.provider), ["deepseek", "anthropic", "deepseek"], "the second call's attempt is kept");
+  assert.equal(row.attempts.length, 3, "the trail is the sum of all calls, not only the last one");
 });

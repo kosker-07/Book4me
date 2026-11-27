@@ -20,10 +20,12 @@ export const pgRunStore = (db: Db): RunStore => ({
   async startRun(agentId, tenantId, trigger) {
     return (await db.query("INSERT INTO ai_runs(agent_id, tenant_id, trigger) VALUES ($1,$2,$3) RETURNING id", [agentId, tenantId, trigger])).rows[0].id;
   },
-  async addUsage(runId, input, output, calledModel) {
-    // Price with the model this call used and the provider the operator runs on; AI_MODEL is only a fallback.
+  async addUsage(runId, input, output, calledModel, calledProvider) {
+    // Price with the model and provider this call used; the operator setting and AI_MODEL are only fallbacks.
     const model = calledModel?.trim() || resolveModelId();
-    const provider = aiConfig().provider ?? providerOfModel(model);
+    const provider = calledProvider === "anthropic" || calledProvider === "deepseek"
+      ? calledProvider
+      : aiConfig().provider ?? providerOfModel(model);
     const cost = aiCostEur(model, input, output, provider);
     const insert = (q: Db["query"]) => async () => {
       await q("UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1", [runId, input, output]);
