@@ -252,6 +252,25 @@ test("S1-128 every send, verify and switch is audited", {skip}, async()=>{
   assert.ok(actions.includes("auth.otp_verified"));
 });
 
+// S1-046: the second factor must apply the same agency gate as the password step, at the moment it runs.
+test("S1-046 an agency closed between the password step and the code step gets no session", {skip}, async()=>{
+  const challenge=await challengeFor(adminEmail);
+  assert.equal((await post("/api/auth/2fa/email/send",{challenge})).status,200);
+  const {code}=await lastCode(adminEmail);
+  await pool.query("UPDATE agencies SET active=false WHERE id=$1",[dmc]);
+  try {
+    const verify=await post("/api/auth/2fa/email/verify",{challenge,code});
+    assert.equal(verify.status,401,"a suspended agency ends the login");
+    assert.equal(verify.body.token,undefined,"no session token");
+    assert.equal(cookieOf(verify.headers),null,"no session cookie");
+    assert.equal((await post("/api/auth/2fa/email/send",{challenge})).status,401,"a new code is refused too");
+  } finally {
+    await pool.query("UPDATE agencies SET active=true WHERE id=$1",[dmc]);
+  }
+});
+
+// The parent-DMC branch of the gate is unreachable for a gated role today: master agencies cannot have a
+// parent, and sub_agency is not gated until #932. The check is kept for that follow-up.
 test("S1-127 another tenant cannot use the code and the code never reaches the logs", {skip}, async()=>{
   const challenge=await challengeFor(adminEmail);
   assert.equal((await post("/api/auth/2fa/email/send",{challenge})).status,200);
