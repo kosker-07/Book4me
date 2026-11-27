@@ -58,11 +58,13 @@ export function formatMinor(minor: bigint, units: number): string {
   return (neg ? "-" : "") + whole + frac;
 }
 
-/** A4 is 595.28 pt wide with a 50 pt margin, so the content box ends at 545.28 pt. */
+/** A4 is 595.28 pt wide with a 50 pt margin, so the content box ends at 545.28 pt.
+ *  The Description column gives room to the three amount columns: a money amount is never shortened,
+ *  and a nine-digit KWD balance (e.g. -123456789.123) needs ~81 pt at 9 pt bold. */
 export const STATEMENT_PDF_COLUMNS: readonly { key: string; x: number; w: number }[] = [
-  { key: "statementColDate", x: 50, w: 62 }, { key: "statementColRef", x: 118, w: 92 },
-  { key: "statementColDesc", x: 216, w: 176 }, { key: "statementColDebit", x: 396, w: 48 },
-  { key: "statementColCredit", x: 448, w: 48 }, { key: "statementColBalance", x: 500, w: 45 }
+  { key: "statementColDate", x: 50, w: 56 }, { key: "statementColRef", x: 112, w: 66 },
+  { key: "statementColDesc", x: 184, w: 105 }, { key: "statementColDebit", x: 295, w: 78 },
+  { key: "statementColCredit", x: 377, w: 78 }, { key: "statementColBalance", x: 459, w: 86 }
 ];
 
 /** Fixed CSV contract (S1-109): one header line, these eight columns in this order, CRLF, UTF-8 BOM.
@@ -124,7 +126,8 @@ export function renderStatementPdf(s: Statement, issuedAt: Date, docLang?: strin
     doc.moveDown(1);
 
     const COLS = STATEMENT_PDF_COLUMNS.map(c => ({ k: L(c.key), x: c.x, w: c.w }));
-    // Nothing wraps in a table cell (lineBreak: false), so cut each value to the cell width or it overruns.
+    // Nothing wraps in a table cell (lineBreak: false), so text cells are cut to the cell width or they overrun.
+    // Money is never cut: a shortened amount is a wrong amount, so only Ref (1) and Description (2) go through fit().
     const fit = (text: string, width: number) => {
       if (doc.widthOfString(text) <= width) return text;
       let cut = text;
@@ -135,7 +138,10 @@ export function renderStatementPdf(s: Statement, issuedAt: Date, docLang?: strin
       if (doc.y > 760) { doc.addPage(); headerRow(); }
       const y = doc.y;
       doc.font(bold ? "bold" : "regular").fontSize(9).fillColor("#000000");
-      cells.forEach((c, i) => doc.text(fit(c, COLS[i]!.w), COLS[i]!.x, y, { width: COLS[i]!.w, align: i >= 3 ? "right" : "left", lineBreak: false }));
+      cells.forEach((c, i) => {
+        const text = i === 1 || i === 2 ? fit(c, COLS[i]!.w) : c;
+        doc.text(text, COLS[i]!.x, y, { width: COLS[i]!.w, align: i >= 3 ? "right" : "left", lineBreak: false });
+      });
       doc.y = y + 13;
     };
     const headerRow = () => line(COLS.map(c => c.k), true);

@@ -74,32 +74,31 @@ const STATEMENT_MAX_ROWS = 5000;
 // Rows are paged explicitly (limit/offset) and the running balance continues across pages: the window runs over the
 // whole filtered set, so page 2 starts where page 1 ended. Amounts are integers in the currency's minor units, which
 // keeps a 3-decimal ledger exact (a float plus toFixed(2) does not).
-const STATEMENT_LINES = `SELECT id, kind, reverses_id, description, currency, posted_date, booking_no, debit_minor, credit_minor,
+// Rows, totals and the opening all start from this same per-entry minor amount. Rounding each entry once here and
+// re-rounding the raw sums elsewhere makes a sub-unit page stop reconciling (PR #1093 review, S1-108).
+const statementEntries = (extra: string) => `SELECT e.id, e.kind, e.reverses_id, e.description, e.currency, e.posted_at, b.booking_no,
+            (round(sum(l.debit), $4::int) * power(10::numeric, $4::int))::bigint AS debit_minor,
+            (round(sum(l.credit), $4::int) * power(10::numeric, $4::int))::bigint AS credit_minor
+       FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+       LEFT JOIN bookings b ON b.id = e.booking_id
+      WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND l.party_agency_id = $2 AND e.currency = $3${extra}
+      GROUP BY e.id, e.kind, e.reverses_id, e.description, e.posted_at, b.booking_no, e.currency`;
+const STATEMENT_IN_WINDOW = " AND ($5::date IS NULL OR e.posted_at >= $5::date) AND ($6::date IS NULL OR e.posted_at < $6::date + 1)";
+
+const STATEMENT_LINES = `SELECT id, kind, reverses_id, description, currency, to_char(posted_at, 'YYYY-MM-DD') AS posted_date,
+            booking_no, debit_minor, credit_minor,
             ($9::bigint + sum(debit_minor - credit_minor) OVER (ORDER BY posted_at, id))::bigint AS balance_minor
-       FROM (SELECT e.id::text AS id, e.kind, e.reverses_id, e.description, e.currency, e.posted_at,
-                    to_char(e.posted_at, 'YYYY-MM-DD') AS posted_date, b.booking_no,
-                    (round(sum(l.debit), $6::int) * power(10::numeric, $6::int))::bigint AS debit_minor,
-                    (round(sum(l.credit), $6::int) * power(10::numeric, $6::int))::bigint AS credit_minor
-               FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
-               LEFT JOIN bookings b ON b.id = e.booking_id
-              WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND l.party_agency_id = $2 AND e.currency = $5
-                AND ($3::date IS NULL OR e.posted_at >= $3::date) AND ($4::date IS NULL OR e.posted_at < $4::date + 1)
-              GROUP BY e.id, e.kind, e.reverses_id, e.description, e.posted_at, b.booking_no, e.currency) g
+       FROM (${statementEntries(STATEMENT_IN_WINDOW)}) g
       ORDER BY posted_at, id LIMIT $7::int OFFSET $8::int`;
 
 // Totals over the whole window, never the page: S1-108 binds the closing balance to the ledger, not to the page.
-const STATEMENT_TOTALS = `SELECT count(DISTINCT e.id)::int AS total,
-            (coalesce(sum(l.debit), 0) * power(10::numeric, $6::int))::bigint AS debit_minor,
-            (coalesce(sum(l.credit), 0) * power(10::numeric, $6::int))::bigint AS credit_minor
-       FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
-      WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND l.party_agency_id = $2 AND e.currency = $5
-        AND ($3::date IS NULL OR e.posted_at >= $3::date) AND ($4::date IS NULL OR e.posted_at < $4::date + 1)`;
+const STATEMENT_TOTALS = `SELECT count(*)::int AS total, coalesce(sum(debit_minor), 0)::bigint AS debit_minor,
+            coalesce(sum(credit_minor), 0)::bigint AS credit_minor
+       FROM (${statementEntries(STATEMENT_IN_WINDOW)}) g`;
 
-// Opening balance for the page currency: what the party owed the book before the window.
-const STATEMENT_OPENING = `SELECT ((coalesce(sum(l.debit), 0) - coalesce(sum(l.credit), 0)) * power(10::numeric, $4::int))::bigint AS opening
-       FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
-      WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND l.party_agency_id = $2 AND e.currency = $3
-        AND e.posted_at < $5::date`;
+// Opening balance for the page currency: what the party owed the book before the window, in the same minor amounts.
+const STATEMENT_OPENING = `SELECT coalesce(sum(debit_minor - credit_minor), 0)::bigint AS opening
+       FROM (${statementEntries(" AND e.posted_at < $5::date")}) g`;
 
 // S1-109 scope. A sub-agency reads only its parent's book, for itself. `?book` and a foreign `?party` answer
 // exactly like a missing resource; platform roles keep the operator/DMC book scope, a DMC reads its own book and,
@@ -186,9 +185,9 @@ async function buildStatement(req: AuthedRequest, target: { book: string | null;
   const openingMinor = d.from
     ? BigInt((await pool.query(STATEMENT_OPENING, [s.book, head.id, currency, units, d.from])).rows[0]?.opening ?? 0)
     : 0n;
-  const totals = (await pool.query(STATEMENT_TOTALS, [s.book, head.id, d.from, d.to, currency, units])).rows[0];
+  const totals = (await pool.query(STATEMENT_TOTALS, [s.book, head.id, currency, units, d.from, d.to])).rows[0];
   const rows = (await pool.query(STATEMENT_LINES,
-    [s.book, head.id, d.from, d.to, currency, units, page.limit, page.offset, openingMinor.toString()])).rows;
+    [s.book, head.id, currency, units, d.from, d.to, page.limit, page.offset, openingMinor.toString()])).rows;
   const movements = rows.map(r => ({
     id: r.id, date: r.posted_date, ref: r.booking_no ?? "",
     description: statementDescription(r.kind, r.description, r.booking_no, head.document_language),

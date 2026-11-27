@@ -345,6 +345,29 @@ test("S1-108l a reversal returns the page to its opening in EUR, KWD and JPY", {
   }
 });
 
+test("S1-108n sub-unit lines reconcile: the closing equals the last running balance, on the last page too", { skip }, async () => {
+  // Three 0.005 EUR lines: each entry rounds to 0.01, so opening 0.03 and closing 0.06.
+  // Rounding the raw sums once instead gives 0.02 / 0.04 and the page stops reconciling (S1-108).
+  for (const d of ["1", "2", "3"]) {
+    await postEntry({ id: `${P}00000000e09${d}`, date: `2026-02-0${d}`, currency: "EUR",
+      lines: [{ party: C, debit: 0.005 }, { kind: "platform_revenue", credit: 0.005 }] });
+    await postEntry({ id: `${P}00000000e0a${d}`, date: `2026-03-0${d}`, currency: "EUR",
+      lines: [{ party: C, debit: 0.005 }, { kind: "platform_revenue", credit: 0.005 }] });
+  }
+  const { status, body } = await json(`/api/finance/statement?book=operator&party=${C}&currency=EUR&from=2026-03-01&to=2026-03-31`);
+  assert.equal(status, 200);
+  assert.equal(body.opening.balance, "0.03");
+  assert.deepEqual(body.rows.map((r: any) => r.balance), ["0.04", "0.05", "0.06"]);
+  assert.equal(body.closing.balance, body.rows[body.rows.length - 1].balance);
+  assert.equal(body.closing.balance, "0.06");
+
+  const last = await json(`/api/finance/statement?book=operator&party=${C}&currency=EUR&from=2026-03-01&to=2026-03-31&limit=2&offset=2`);
+  assert.equal(last.status, 200);
+  assert.equal(last.body.rows.length, 1);
+  assert.equal(last.body.rows[0].balance, last.body.closing.balance);
+  assert.equal(last.body.closing.balance, "0.06");
+});
+
 test("S1-108m a JPY page prints whole yen and never invents decimals", { skip }, async () => {
   await postEntry({ id: `${P}00000000e080`, date: "2026-02-01", currency: "JPY",
     lines: [{ party: C, debit: 1100 }, { kind: "platform_revenue", credit: 1100 }] });
@@ -423,20 +446,27 @@ test("S1-109k a DMC reads its own account in the operator book, never another pa
   assert.equal((await json("/api/finance/statement?book=operator&party=not-a-uuid", "masterB")).status, 400);
 });
 
-test("S1-109l PDF columns stay inside the A4 content box and KWD prints three decimals", { skip }, async () => {
+test("S1-109l PDF columns stay inside the A4 content box, KWD prints three decimals and no amount is cut", { skip }, async () => {
   const { STATEMENT_PDF_COLUMNS } = await import("../../server/statement");
   assert.ok(STATEMENT_PDF_COLUMNS.length >= 6);
   for (const c of STATEMENT_PDF_COLUMNS) {
     assert.ok(c.x >= 50, `${c.key} starts before the left margin`);
     assert.ok(c.x + c.w <= 545.28, `${c.key} ends at ${c.x + c.w} pt, past the 545.28 pt content box`);
   }
-  await postEntry({ id: `${P}00000000e0b0`, date: "2026-03-02", currency: "KWD",
+  await postEntry({ id: `${P}00000000e0b0`, date: "2026-02-01", currency: "KWD",
     lines: [{ party: B, debit: 1.005 }, { kind: "platform_revenue", credit: 1.005 }] });
-  const r = await request("GET", `/api/finance/statement?book=operator&party=${B}&currency=KWD&format=pdf`, "admin");
+  // A nine-digit balance in bold (opening/closing) and in a row: an amount is never shortened with an ellipsis.
+  await postEntry({ id: `${P}00000000e0b1`, date: "2026-02-02", currency: "KWD",
+    lines: [{ party: B, debit: 123456789.123 }, { kind: "platform_revenue", credit: 123456789.123 }] });
+  await postEntry({ id: `${P}00000000e0b2`, date: "2026-03-02", currency: "KWD",
+    lines: [{ party: B, debit: 0.001 }, { kind: "platform_revenue", credit: 0.001 }] });
+  const r = await request("GET", `/api/finance/statement?book=operator&party=${B}&currency=KWD&format=pdf&from=2026-03-01&to=2026-03-31`, "admin");
   assert.equal(r.status, 200);
   const { pdfText } = await import("../helpers/pdf-text");
   const text = await pdfText(Buffer.from(await r.res.arrayBuffer()));
-  for (const needle of ["1.005", "KWD", "Beta", "Opening balance", "Closing balance"]) {
+  // 1.005 + 123456789.123 carried in as the (bold) opening, then one 0.001 row.
+  for (const needle of ["123456790.128", "123456790.129", "KWD", "Beta", "Opening balance", "Closing balance"]) {
     assert.ok(text.includes(needle), `PDF text is missing ${needle}: ${text.slice(0, 400)}`);
   }
+  assert.ok(!/\d…/.test(text), "a money amount was shortened with an ellipsis");
 });
