@@ -67,8 +67,8 @@ Senaryolar bu PR'lar merge edildiği gün koşturulacak şekilde yazıldı.
   1 kalkış (kapasite 10). Kredi limiti testin ilk adımında kontrol edilir; limit yoksa S215
   `awaiting_credit_approval` ile durur, bu FAIL değildir.
 - S217 ve S216 aynı yanıtı (`TOUR_SOLD_OUT`) üretir; ayırt etmek için kapanış senaryosunda
-  kalkış `booked < capacity` olmalı. Bu ayrım `docs/analysis/TOUR_CASES.md` TC-29'da kayıtlı.
+  kalkış `booked < capacity` olmalı. Bu ayrım `docs/analysis/TOUR_CASES.md` TC-29'da kayıtlı (PR #1253).
 - S220'nin mühür adımı AR arayüzde de kontrol edilir; mühür metni marka terimi olduğu için
-  çevrilmez (`docs/analysis/TOUR_I18N.md` §6).
+  çevrilmez (`docs/analysis/TOUR_I18N.md` §6, PR #1253).
 - E-posta adımlarında DMC SMTP ayarı yoksa sunucu `NO_DMC_MAIL_SETTINGS` ile atlar; bu durum
   BLOCKED-DATA olarak yazılır, FAIL değil.
