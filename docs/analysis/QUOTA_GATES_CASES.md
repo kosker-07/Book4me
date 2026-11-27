@@ -1,6 +1,6 @@
 # QUOTA-GATES-CASES — the daily tenant quota (#1336) against the monthly package gate (#1230)
 
-Task: #1377. Docs only. Measured 2026-11-27 23:45Z at base `1d24a985` by reading the two
+Task: #1377. Docs only. Measured 2026-11-27 23:36Z at base `1d24a985` by reading the two
 unmerged PR heads:
 
 - #1336 ASSIST-TENANT-1, head `63b54bdb` (`feature/assist-tenant-1`): the tenant personal
