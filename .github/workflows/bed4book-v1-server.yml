@@ -383,7 +383,7 @@ jobs:
       # ceil(87/2)=44 shards / 8 = 6 waves x ~52 min = ~5.2 h, inside the 6-h sweep budget. Raise the wave only when the
       # run summary shows shards finishing well under the 120-min cap.
       # CI-9 stays: every shard is preserved, none is dropped.
-      max-parallel: 8
+      max-parallel: 9
       matrix:
         shard: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
     services:
