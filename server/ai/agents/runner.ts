@@ -41,12 +41,17 @@ export async function runPlatformAgent(
     await store.finishRun(runId, "platform_budget_exceeded", budget.reason ?? undefined);
     return { runId, status: "platform_budget_exceeded", text: "", approvals: [] };
   }
-  // Every platform agent goes through the one paid router; an explicit key/model stays an override.
-  const routed = options.model || options.apiKey ? null : routedAgentModel(db);
-  const model: ModelClient = options.model
-    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
   const store = pgRunStore(db);
   let runId: string | null = null;
+  // Every platform agent goes through the one paid router; an explicit key/model stays an override.
+  // A timed-out provider that answers late is still billed, so meter its tokens on the same run.
+  const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
+    onLateUsage: attempt => runId
+      ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
+      : Promise.resolve(),
+  });
+  const model: ModelClient = options.model
+    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
   // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
   const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
   try {

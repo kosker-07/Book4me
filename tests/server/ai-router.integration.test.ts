@@ -33,6 +33,17 @@ const call = async (path: string, token: string, method = "GET", body?: unknown)
   return { status: r.status, body: raw ? JSON.parse(raw) : null };
 };
 
+/** Polls until a late reply has been written, so the assertions read the stored row and not the in-memory object. */
+const waitFor = async <T>(check: () => Promise<T | null>, ms = 2000): Promise<T> => {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error("timed out waiting for the stored row");
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+};
+
 before(async () => {
   if (skip) return;
   db = new Pool({ connectionString: url });
@@ -174,23 +185,43 @@ test("S2-A4-AC02c a timed-out provider call is cancelled before the fallback sta
   assert.equal(signals.deepseek?.aborted, true, "the timed-out request is aborted, not left running");
 });
 
-test("S2-A4-AC02e a provider that answers after its timeout keeps its usage on the attempt", async () => {
-  let release: ((reply: ModelReply) => void) | null = null;
-  const result = await routeCall(request, {
-    providers: [deepseek, anthropic],
-    maxTier: 2,
+test("S2-A4-AC02e a provider that answers after its timeout is billed to the run", { skip }, async () => {
+  const run = (await db.query("INSERT INTO ai_runs(agent_id, trigger) VALUES ('support','late-usage-test') RETURNING id")).rows[0];
+  const store = pgRunStore(db);
+  let release: ((reply: Response) => void) | null = null;
+  const routed = routedAgentModel(db, {
     timeoutMs: 20,
-    clientFor: p => p.id === "deepseek"
-      // Ignores the aborts signal and answers late, as a provider that already billed the call would.
-      ? client(() => new Promise<ModelReply>(resolve => { release = resolve; }))
-      : client(async () => ok(p.model)),
+    env: { DEEPSEEK_API_KEY: "sk-ds-router-test", ANTHROPIC_API_KEY: "sk-an-router-test" },
+    fetchImpl: (async (url: any) => {
+      // Ignores the abort signal and answers late, as a provider that already billed the call would.
+      if (String(url).includes("deepseek")) return new Promise<Response>(resolve => { release = resolve; });
+      return new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 2, output_tokens: 1 } }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch,
+    onLateUsage: a => store.addUsage(run.id, a.inputTokens ?? 0, a.outputTokens ?? 0, a.model, a.provider),
   });
-  assert.equal(result.provider, "anthropic");
-  release!(ok("deepseek-chat"));
-  await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(result.attempts[0].lateReply, true);
-  assert.equal(result.attempts[0].inputTokens, 7);
-  assert.equal(result.attempts[0].outputTokens, 3);
+  await routed.record(run.id);
+  const reply = await routed.model.complete(request);
+  assert.equal(reply.provider, "anthropic");
+  release!(new Response(JSON.stringify({ choices: [{ message: { content: "late" } }], usage: { prompt_tokens: 7, completion_tokens: 3 } }), { status: 200, headers: { "content-type": "application/json" } }));
+
+  // The late reply lands after the attempt was stored; the run row itself must now carry its usage.
+  const row = await waitFor(async () => {
+    const r = (await db.query("SELECT input_tokens, output_tokens, attempts FROM ai_runs WHERE id=$1", [run.id])).rows[0];
+    return Number(r.input_tokens) > 0 ? r : null;
+  });
+  assert.equal(Number(row.input_tokens), 7, "the aborted call's input tokens are billed to the run");
+  assert.equal(Number(row.output_tokens), 3, "the aborted call's output tokens are billed too");
+  assert.equal(row.attempts[0].lateReply, true, "the stored attempt marks the late reply");
+  assert.equal(row.attempts[0].inputTokens, 7);
+  assert.equal(row.attempts[0].outputTokens, 3);
+
+  const cost = (await db.query(
+    `SELECT e.description, l.debit::text AS cost FROM ledger_entries e
+       JOIN ledger_lines l ON l.entry_id = e.id
+      WHERE e.kind = 'ai_cost' AND l.debit > 0
+      ORDER BY e.posted_at DESC LIMIT 1`)).rows[0];
+  assert.match(String(cost.description), /deepseek-chat/, "the late usage is costed on the provider that billed it");
+  assert.ok(Number(cost.cost) > 0, "the ledger keeps the cost of the timed-out call");
 });
 
 test("S2-A4-AC02f the DMC cap follows the model the agent row names", async () => {

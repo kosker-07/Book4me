@@ -73,13 +73,19 @@ export async function runDeskAgent(
     model: String(row.model),
     dailyTokenBudget: Number(row.daily_token_budget),
   }, deskTools(db));
-  // Every 4DESK agent goes through the one paid router; an explicit key/model stays an override.
-  // The agent row's model sets the run's tier cap: a DMC run never escalates above the tier it was configured for.
-  const routed = options.model || options.apiKey ? null : routedAgentModel(db, { capModel: String(row.model) });
-  const model: ModelClient = options.model
-    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
   const store = pgRunStore(db);
   let runId: string | null = null;
+  // Every 4DESK agent goes through the one paid router; an explicit key/model stays an override.
+  // The agent row's model sets the run's tier cap: a DMC run never escalates above the tier it was configured for.
+  // A timed-out provider that answers late is still billed, so meter its tokens on the same run.
+  const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
+    capModel: String(row.model),
+    onLateUsage: attempt => runId
+      ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
+      : Promise.resolve(),
+  });
+  const model: ModelClient = options.model
+    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
   // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
   const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
   try {

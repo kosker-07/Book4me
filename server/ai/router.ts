@@ -26,6 +26,8 @@ export interface RouterRequest { model: string; system: string; messages: Messag
 
 export interface Attempt {
   provider: PaidProviderId;
+  /** The catalogue model behind this attempt; metering prices a late reply by it. */
+  model?: string;
   tier: number;
   costRank: number;
   ok: boolean;
@@ -51,6 +53,11 @@ export interface RouteOptions {
   accept?: (reply: ModelReply) => boolean;
   /** Called once per attempt (A2 metering hook). Mocked until #1198 lands. */
   onAttempt?: (attempt: Attempt) => void | Promise<void>;
+  /**
+   * Called when a timed-out attempt answers after its timeout, with the tokens the provider already billed.
+   * The attempt row was persisted before that reply arrived, so metering and the run trail need this hook.
+   */
+  onLateUsage?: (attempt: Attempt) => void | Promise<void>;
   timeoutMs?: number;
 }
 
@@ -92,14 +99,17 @@ export function eligibleProviders(providers: ProviderRecord[], maxTier: number, 
 }
 
 /** A metering hook must never turn a successful, already-paid reply into a second paid call. */
-async function notifyAttempt(hook: RouteOptions["onAttempt"], attempt: Attempt): Promise<void> {
+async function notifyHook(hook: ((attempt: Attempt) => void | Promise<void>) | undefined, attempt: Attempt, name: string): Promise<void> {
   if (!hook) return;
   try {
     await hook(attempt);
   } catch (error) {
-    console.warn("ai router: onAttempt hook failed:", String((error as Error)?.message ?? error).slice(0, 300));
+    console.warn(`ai router: ${name} hook failed:`, String((error as Error)?.message ?? error).slice(0, 300));
   }
 }
+
+const notifyAttempt = (hook: RouteOptions["onAttempt"], attempt: Attempt) => notifyHook(hook, attempt, "onAttempt");
+const notifyLateUsage = (hook: RouteOptions["onLateUsage"], attempt: Attempt) => notifyHook(hook, attempt, "onLateUsage");
 
 /**
  * Runs one request through the cheap -> expensive ladder. Any error, timeout or failed quality check moves to
@@ -124,22 +134,23 @@ export async function routeCall(req: RouterRequest, opts: RouteOptions): Promise
       const pending = opts.clientFor(provider).complete({ ...req, model: provider.model, signal: controller.signal });
       // A provider that answers only after the timeout was still billed; keep its usage on that attempt.
       void pending.then(reply => {
-        if (failedAttempt?.error === "AI_TIMEOUT") {
-          failedAttempt.inputTokens = reply.inputTokens;
-          failedAttempt.outputTokens = reply.outputTokens;
-          failedAttempt.lateReply = true;
-        }
+        if (failedAttempt?.error !== "AI_TIMEOUT") return;
+        failedAttempt.inputTokens = reply.inputTokens;
+        failedAttempt.outputTokens = reply.outputTokens;
+        failedAttempt.lateReply = true;
+        // The attempt was persisted before this reply landed, so metering needs its own hook.
+        void notifyLateUsage(opts.onLateUsage, failedAttempt);
       }, () => { /* the cancellation itself is not an attempt */ });
       const reply = await withTimeout(pending, timeoutMs, "AI_TIMEOUT", () => controller.abort());
       if (opts.accept && !opts.accept(reply)) throw new Error("AI_LOW_CONFIDENCE");
-      const attempt: Attempt = { provider: provider.id, tier: provider.tier, costRank: provider.costRank, ok: true, escalated };
+      const attempt: Attempt = { provider: provider.id, model: provider.model, tier: provider.tier, costRank: provider.costRank, ok: true, escalated };
       attempts.push(attempt);
       await notifyAttempt(opts.onAttempt, attempt);
       return { reply: { ...reply, model: reply.model ?? provider.model, provider: provider.id }, provider: provider.id, attempts };
     } catch (error) {
       // A call we cancelled is a timeout, whatever the client's abort error says.
       lastError = controller.signal.aborted ? "AI_TIMEOUT" : String((error as Error)?.message ?? error).slice(0, 300);
-      const attempt: Attempt = { provider: provider.id, tier: provider.tier, costRank: provider.costRank, ok: false, escalated, error: lastError };
+      const attempt: Attempt = { provider: provider.id, model: provider.model, tier: provider.tier, costRank: provider.costRank, ok: false, escalated, error: lastError };
       if (lastError === "AI_TIMEOUT") attempt.timedOut = true;
       failedAttempt = attempt;
       attempts.push(attempt);
@@ -235,6 +246,8 @@ export interface RoutedClientOptions {
   fetchImpl?: typeof fetch;
   accept?: (reply: ModelReply) => boolean;
   onAttempt?: (attempt: Attempt) => void | Promise<void>;
+  /** Late usage from a timed-out provider (see `RouteOptions.onLateUsage`); metering belongs here. */
+  onLateUsage?: (attempt: Attempt) => void | Promise<void>;
   /** Called with the route a successful call took, right before the reply is returned. */
   onRoute?: (result: RouteResult) => void;
   timeoutMs?: number;
@@ -260,6 +273,7 @@ export function createRoutedModelClient(db: Db, options: RoutedClientOptions = {
         clientFor: p => createModelClient({ ...env, AI_PROVIDER: p.id, AI_MODEL: p.model }, options.fetchImpl),
         accept: options.accept,
         onAttempt: options.onAttempt,
+        onLateUsage: options.onLateUsage,
         timeoutMs: options.timeoutMs,
       });
       options.onRoute?.(result);
@@ -274,6 +288,8 @@ export interface RoutedModel { model: ModelClient; record: (runId: string | null
 /** One routed client for an agent entry point; `record` stores the route it took on the finished run. */
 export function routedAgentModel(db: Db, options: RoutedClientOptions = {}): RoutedModel {
   let last: RouteResult | null = null;
+  // The run id arrives with `record`; a late reply can land after it, so keep it for the re-write below.
+  let runId: string | null = null;
   // One agent run makes several model calls; the escalation trail on the run is the sum of all of them.
   const attempts: Attempt[] = [];
   const model = createRoutedModelClient(db, {
@@ -281,15 +297,27 @@ export function routedAgentModel(db: Db, options: RoutedClientOptions = {}): Rou
     // Collect every attempt here, not in `onRoute`: when every provider fails the route never succeeds and
     // `onRoute` never runs, so a success-only hook would drop the whole trail of a failed run.
     onAttempt: async attempt => { attempts.push(attempt); await notifyAttempt(options.onAttempt, attempt); },
+    // A timed-out provider answers after its attempt row was written: meter the tokens, then re-write the trail
+    // so `lateReply` and the billed tokens reach `ai_runs`.
+    onLateUsage: async attempt => {
+      await notifyLateUsage(options.onLateUsage, attempt);
+      if (!runId) return;
+      try {
+        await recordRoute(db, runId, { provider: last?.provider ?? null, attempts });
+      } catch (error) {
+        console.warn("ai router: late usage trail write failed:", String((error as Error)?.message ?? error).slice(0, 300));
+      }
+    },
     onRoute: result => { last = result; options.onRoute?.(result); },
   });
   return {
     model,
-    record: async runId => {
-      if (!runId) return;
+    record: async id => {
+      runId = id;
+      if (!id) return;
       // A call where every provider failed leaves `last` null but still has a trail worth storing.
       if (!last && attempts.length === 0) return;
-      await recordRoute(db, runId, { provider: last?.provider ?? null, attempts });
+      await recordRoute(db, id, { provider: last?.provider ?? null, attempts });
     },
   };
 }
