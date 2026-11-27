@@ -1,6 +1,6 @@
-// Mutation M279 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
+// Mutation M312 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
-  "id": "M279",
+  "id": "M312",
   "what": "Rezervasyon durumu kontrolü kaldırılır: onaysız/iptal rebooking de ücret keser",
   "expect": [
     "S1-056b: no fee unless the new booking is supplier-confirmed",

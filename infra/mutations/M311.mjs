@@ -1,6 +1,6 @@
-// Mutation M278 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
+// Mutation M311 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
-  "id": "M278",
+  "id": "M311",
   "what": "DMC fiyat override'ı yok sayılır: her acente paket fiyatını öder",
   "expect": [
     "S1-054b: a per-DMC override wins over the package price; other DMCs keep the package price"

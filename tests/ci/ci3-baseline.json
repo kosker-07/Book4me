@@ -1683,7 +1683,7 @@
  ]
 },
 {
- "id": "M278",
+ "id": "M311",
  "what": "DMC fiyat override'ı yok sayılır: her acente paket fiyatını öder",
  "expect": [
   "S1-054b: a per-DMC override wins over the package price; other DMCs keep the package price"
@@ -1700,7 +1700,7 @@
  ]
 },
 {
- "id": "M279",
+ "id": "M312",
  "what": "Rezervasyon durumu kontrolü kaldırılır: onaysız/iptal rebooking de ücret keser",
  "expect": [
   "S1-056b: no fee unless the new booking is supplier-confirmed",
