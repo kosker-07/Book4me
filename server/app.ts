@@ -17,6 +17,7 @@ import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
 import { listPage, ListQuery, ListSpec, parseListQuery } from "./list-query";
+import { hotelListPage, hotelListQuery } from "./hotel-list";
 import { saleTargetParentId } from "./platform-owner";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
@@ -1206,6 +1207,7 @@ const backofficeScope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
   : { sql: "EXISTS (SELECT 1 FROM hotels hs WHERE hs.id = b.hotel_id AND hs.owner_agency_id = $X) AND b.status <> 'awaiting_credit_approval'", params: [req.auth!.agencyId] as unknown[] };
 const withParamIndex = (sql: string, index: number) => sql.replace("$X", `$${index}`);
 const backoffice = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
+const LEGACY_BACKOFFICE_HOTEL_LIMIT = 1000;
 
 const BOOKING_LIST_STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
 const BOOKING_DATE_TYPES = ["created", "checkin", "checkout"];
@@ -1294,13 +1296,13 @@ app.get("/api/backoffice/bookings/:id", ...backoffice, async (req: AuthedRequest
 
 app.get("/api/backoffice/hotels", ...backoffice, async (req: AuthedRequest, res, next) => {
   try {
-    const platform = isPlatformWide(req.auth!.role);
-    const result = await pool.query(
-      `SELECT h.id, h.name, h.location, h.category, h.status, h.owner_agency_id, a.name AS owner_agency_name
-         FROM hotels h JOIN agencies a ON a.id = h.owner_agency_id
-        WHERE $1::boolean OR h.owner_agency_id = $2
-        ORDER BY h.name LIMIT 1000`, [platform, req.auth!.agencyId]);
-    res.json({ items: result.rows });
+    // S1-111: the same filters as the admin list; no paging parameter keeps the old LIMIT 1000.
+    const q = hotelListQuery(req.query as Record<string, unknown>, LEGACY_BACKOFFICE_HOTEL_LIMIT);
+    res.json(await hotelListPage(
+      `h.id, h.name, h.location, h.category, h.status, h.owner_agency_id, a.name AS owner_agency_name,
+       h.created_at`,
+      "$1::boolean OR h.owner_agency_id = $2",
+      [isPlatformWide(req.auth!.role), req.auth!.agencyId], q));
   } catch (error) { next(error); }
 });
 
