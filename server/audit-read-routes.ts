@@ -5,7 +5,7 @@ import {pool} from "./db";
 import {authenticate,roles,httpError,AuthedRequest} from "./http";
 import {h} from "./admin-routes";
 import { authenticateSupport } from "./support-mode";
-import { assertExportSize, EXPORT_MAX_ROWS, exportFilters, exportFormat, exportRows } from "./export";
+import { assertExportSize, exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 export const auditReadRouter=Router();
 const AUDIT_EXPORT_COLUMNS = ["id", "created_at", "actor_id", "agency_id", "action", "entity_type", "entity_id", "target_agency_id", "before", "after"];
 /** The audit read query, shared by the screen routes and the report registry (ATLAS-EXPORT-1) so a file
@@ -34,7 +34,7 @@ const get=(scope:"operator"|"dmc"|"agency")=>h(async(req,res)=>{
  const {args,from,select}=auditQuery(scope,q as Record<string,unknown>,req.auth!.agencyId);
  // A file ignores the screen pagination: every filtered row, or a 413 when the set is over the cap.
  if(format){
-  const all=await pool.query(`${select} LIMIT ${EXPORT_MAX_ROWS+1}`,args);
+  const all=await pool.query(`${select} LIMIT ${exportRowCap()+1}`,args);
   assertExportSize(all.rows);
   return exportRows(req,res,{name:"audit",columns:AUDIT_EXPORT_COLUMNS,rows:all.rows,format,filters:exportFilters(q as Record<string,unknown>)});
  }

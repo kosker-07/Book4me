@@ -4,7 +4,7 @@
 import { Router, Response, NextFunction } from "express";
 import { pool } from "./db";
 import { AuthedRequest, authenticate, httpError, roles } from "./http";
-import { assertExportSize, EXPORT_MAX_ROWS, exportFilters, exportFormat, exportRows } from "./export";
+import { assertExportSize, exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 
 export type ActorKind = "api_customer" | "sub_agency" | "dmc" | "operator";
 const ACTOR_KINDS: readonly ActorKind[] = ["api_customer", "sub_agency", "dmc", "operator"];
@@ -106,7 +106,7 @@ queryLogRouter.get("/api/admin/query-log", authenticate, roles("system_admin"), 
   const list = await listQueryLog({
     from, to, actorKind: actorKind as ActorKind | null,
     zeroResult: zeroResult === null ? null : zeroResult === "true",
-    limit: format ? EXPORT_MAX_ROWS + 1 : limit, offset: format ? 0 : offset
+    limit: format ? exportRowCap() + 1 : limit, offset: format ? 0 : offset
   });
   if (format) { assertExportSize(list.items); return exportRows(req, res, {
     name: "query-log", columns: QUERY_LOG_EXPORT_COLUMNS,

@@ -33,8 +33,17 @@ export function exportFilters(q: Record<string, unknown>) {
 
 /** Hard row cap for one export. A longer result is refused with 413, never cut into a file that looks complete. */
 export const EXPORT_MAX_ROWS = 5000;
+let rowCap: number | null = null;
+/** Cap in force. Routes read it per request so a test can prove the wiring without seeding 5,001 rows. */
+export function exportRowCap(): number { return rowCap ?? EXPORT_MAX_ROWS; }
+export function setExportRowCap(value: number | null): void { rowCap = value; }
 export function assertExportSize(rows: unknown[]): void {
-  if (rows.length > EXPORT_MAX_ROWS) throw httpError(413, "EXPORT_TOO_LARGE");
+  if (rows.length > exportRowCap()) throw httpError(413, "EXPORT_TOO_LARGE");
+}
+
+/** Header value for the filters: RFC 9110 forbids CR/LF and non-ASCII in a field value, so JSON goes in base64url. */
+export function exportFiltersHeader(filters: Record<string, string>): string {
+  return Buffer.from(JSON.stringify(filters), "utf8").toString("base64url");
 }
 
 const NUMERIC = /^[+-]?\d+(\.\d+)?$/;
@@ -197,12 +206,14 @@ export async function auditExport(auth: { sub: string; agencyId?: string | null 
 
 /** Serialise once, set provenance headers, append the audit row. The caller has already applied its own scope. */
 export async function exportRows(req: AuthedRequest, res: Response, spec: ExportSpec): Promise<void> {
+  assertExportSize(spec.rows);
   const { body, createdAt, user } = await renderExport(spec, req.auth!.sub);
   await auditExport(req.auth!, spec, user);
   const filename = `bed4book-${spec.name}.${spec.format}`;
   res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
   res.setHeader("X-Export-Name", spec.name);
-  res.setHeader("X-Export-Filters", Object.entries(spec.filters ?? {}).map(([k, v]) => `${k}=${v}`).join("; "));
+  res.setHeader("X-Export-Filters", exportFiltersHeader(spec.filters ?? {}));
+  res.setHeader("X-Export-Filters-Encoding", "base64url-json");
   res.setHeader("X-Export-User", user);
   res.setHeader("X-Export-Created-At", createdAt.toISOString());
   if (spec.format === "csv") res.type("text/csv; charset=utf-8").send(body);

@@ -8,7 +8,7 @@ import { pool, withTransaction } from "./db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
 import { h, supportManagers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
-import { exportFilters, exportFormat, exportRows } from "./export";
+import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 
 export const reportRouter = Router();
 const STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
@@ -23,7 +23,7 @@ export function salesFilters(q: Record<string, unknown>): SalesFilters {
   return f;
 }
 
-export async function salesRows(req: AuthedRequest, f: SalesFilters) {
+export async function salesRows(req: AuthedRequest, f: SalesFilters, cap = MAX_ROWS, tooLarge = "REPORT_TOO_LARGE") {
   const platform = isPlatformWide(req.auth!.role), dmc = req.auth!.agencyId ?? null;
   const rows = (await pool.query(
     `SELECT b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.created_at,
@@ -37,9 +37,9 @@ export async function salesRows(req: AuthedRequest, f: SalesFilters) {
         AND ($1::boolean OR h.owner_agency_id <> $2 OR b.status <> 'awaiting_credit_approval' OR a.parent_agency_id = $2)
         AND ($3::date IS NULL OR b.check_in >= $3::date) AND ($4::date IS NULL OR b.check_in <= $4::date)
         AND ($5::text IS NULL OR b.status = $5) AND ($6::uuid IS NULL OR b.hotel_id = $6)
-      ORDER BY b.check_in, b.booking_no LIMIT ${MAX_ROWS + 1}`,
+      ORDER BY b.check_in, b.booking_no LIMIT ${cap + 1}`,
     [platform, dmc, f.from, f.to, f.status, f.hotelId])).rows;
-  if (rows.length > MAX_ROWS) throw httpError(413, "REPORT_TOO_LARGE");
+  if (rows.length > cap) throw httpError(413, tooLarge);
   return rows;
 }
 
@@ -71,7 +71,8 @@ reportRouter.get("/api/reports/sales", ...supportManagers, h(async (req, res) =>
   const format = exportFormat(q);
   const f = salesFilters(q), compare = String(q.compare ?? "") === "1";
   if (compare && (!f.from || !f.to)) throw httpError(400, "INVALID_REPORT_FILTER");
-  const rows = await salesRows(req, f);
+  // A file reads one row past the cap so an oversized set is refused, never cut into a file that looks complete.
+  const rows = format ? await salesRows(req, f, exportRowCap(), "EXPORT_TOO_LARGE") : await salesRows(req, f);
   if (format) return exportRows(req, res, { name: "sales", columns: SALES_EXPORT_COLUMNS, rows, format, filters: exportFilters(q) });
   if (!compare) return res.json({ items: rows, totals: totals(rows) });
   const previous = await salesRows(req, { ...f, ...previousPeriod(f) });
