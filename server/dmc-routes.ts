@@ -8,6 +8,7 @@ import { fromRow, MODULES, PERMISSION_SQL } from "./permissions";
 
 import { authenticateSupport } from "./support-mode";
 import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
+import { parseListQuery } from "./list-query";
 
 export const dmcRouter = Router();
 const access=[authenticateSupport,roles("master_agency")] as const;
@@ -16,10 +17,12 @@ const SUBAGENCY_EXPORT_COLUMNS = ["id", "name", "active", "parent_agency_id", "c
 
 dmcRouter.get("/api/dmc/subagencies",...access,h(async(req,res)=>{
  const q = req.query as Record<string, unknown>, format = exportFormat(q);
+ const lq = parseListQuery(q, { flags: ["active"] });
+ const active = typeof lq.values.active === "boolean" ? lq.values.active : null;
  const search=typeof req.query.search==="string"?req.query.search.trim():"";
  const result=await pool.query(
-  `SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE type='sub' AND parent_agency_id=$1 AND ($2::text = '' OR name ILIKE '%' || $2 || '%') ORDER BY name,id${format ? ` LIMIT ${exportRowCap() + 1}` : ""}`,
-  [req.auth!.agencyId,search]);
+  `SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE type='sub' AND parent_agency_id=$1 AND ($2::text = '' OR name ILIKE '%' || $2 || '%') AND ($3::boolean IS NULL OR active = $3::boolean) ORDER BY name,id${format ? ` LIMIT ${exportRowCap() + 1}` : ""}`,
+  [req.auth!.agencyId,search,active]);
  if (format) return exportRows(req,res,{name:"subagencies",columns:SUBAGENCY_EXPORT_COLUMNS,rows:result.rows,format,filters:exportFilters(q)});
  res.json({items:result.rows});
 }));

@@ -14,8 +14,13 @@ import { MODULES, Module } from "./permissions";
 import { platformOwnerAgency } from "./platform-owner";
 
 import { authenticateSupport } from "./support-mode";
+import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
+import { parseListQuery } from "./list-query";
 
 export const adminRouter = Router();
+
+const AGENCY_EXPORT_COLUMNS = ["id", "name", "type", "active", "parent_agency_id", "parent_agency_name", "suspension_reason", "suspended_at"];
+const USER_EXPORT_COLUMNS = ["id", "email", "role", "agency_id", "active"];
 
 export const managers = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
 export const supportManagers = [authenticateSupport, managers[1]] as const;
@@ -834,15 +839,21 @@ async function assertSaleTarget(role: Role, ownerAgencyId: string, ratePlanId: s
 
 // Read-only lists for management selectors; never expose password hashes.
 adminRouter.get("/api/admin/agencies", ...supportManagers, h(async (req, res) => {
+  const q = req.query as Record<string, unknown>, format = exportFormat(q);
+  const lq = parseListQuery(q, { enums: { type: ["master", "sub"] }, flags: ["active"] });
+  const types = (lq.values.type as string[] | undefined) ?? null;
+  const active = typeof lq.values.active === "boolean" ? lq.values.active : null;
   const result = await pool.query(
     `SELECT a.id, a.name, a.type, a.active, a.parent_agency_id, p.name AS parent_agency_name,
            a.suspension_reason, a.suspended_at,
            CASE WHEN $1::boolean OR a.id = $2 THEN a.marketplace_markup_percent::text ELSE NULL END AS marketplace_markup_percent,
            CASE WHEN $1::boolean OR a.id = $2 THEN a.platform_fee_percent::text ELSE NULL END AS platform_fee_percent
        FROM agencies a LEFT JOIN agencies p ON p.id = a.parent_agency_id
-      WHERE $1::boolean OR a.parent_agency_id = $2 OR a.id = $2
-      ORDER BY a.name, a.id`,
-    [isPlatformWide(req.auth!.role), req.auth!.agencyId]);
+      WHERE ($1::boolean OR a.parent_agency_id = $2 OR a.id = $2)
+        AND ($3::text[] IS NULL OR a.type = ANY($3::text[])) AND ($4::boolean IS NULL OR a.active = $4::boolean)
+      ORDER BY a.name, a.id${format ? ` LIMIT ${exportRowCap() + 1}` : ""}`,
+    [isPlatformWide(req.auth!.role), req.auth!.agencyId, types, active]);
+  if (format) return exportRows(req, res, { name: "agencies", columns: AGENCY_EXPORT_COLUMNS, rows: result.rows, format, filters: exportFilters(q) });
   res.json({ items: result.rows });
 }));
 
@@ -914,12 +925,20 @@ adminRouter.get("/api/admin/users/:id", ...managers, h(async (req, res) => {
 }));
 
 adminRouter.get("/api/admin/users", ...managers, h(async (req, res) => {
+  const q = req.query as Record<string, unknown>, format = exportFormat(q);
+  const lq = parseListQuery(q, { enums: { role: ["system_admin", "back_office", "master_agency", "sub_agency"] }, ids: ["agencyId"], flags: ["active"] });
+  const roles = (lq.values.role as string[] | undefined) ?? null;
+  const agencyId = (lq.values.agencyId as string | undefined) ?? null;
+  const active = typeof lq.values.active === "boolean" ? lq.values.active : null;
   const result = await pool.query(
     `SELECT u.id, u.email, u.role, u.agency_id, u.active FROM users u
        LEFT JOIN agencies a ON a.id = u.agency_id
-      WHERE $1::boolean OR u.agency_id = $2 OR a.parent_agency_id = $2
-      ORDER BY u.email, u.id`,
-    [isPlatformWide(req.auth!.role), req.auth!.agencyId]);
+      WHERE ($1::boolean OR u.agency_id = $2 OR a.parent_agency_id = $2)
+        AND ($3::text[] IS NULL OR u.role = ANY($3::text[])) AND ($4::uuid IS NULL OR u.agency_id = $4::uuid)
+        AND ($5::boolean IS NULL OR u.active = $5::boolean)
+      ORDER BY u.email, u.id${format ? ` LIMIT ${exportRowCap() + 1}` : ""}`,
+    [isPlatformWide(req.auth!.role), req.auth!.agencyId, roles, agencyId, active]);
+  if (format) return exportRows(req, res, { name: "users", columns: USER_EXPORT_COLUMNS, rows: result.rows, format, filters: exportFilters(q) });
   res.json({ items: result.rows });
 }));
 

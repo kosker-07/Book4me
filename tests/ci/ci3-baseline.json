@@ -1732,5 +1732,56 @@
    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
   ]
  ]
+},
+{
+ "id": "M348",
+ "what": "Ledger kind filter is dropped: the book ignores ?kind= and returns every kind",
+ "expect": [
+  "LF-1 ledger kind and currency narrow the entries; a malformed value is a 400"
+ ],
+ "tests": [
+  "tests/server/list-filter-api.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/finance-routes.ts",
+   "        AND ($5::text IS NULL OR e.kind = $5) AND ($6::text IS NULL OR e.currency = $6)",
+   "        AND ($6::text IS NULL OR e.currency = $6)"
+  ]
+ ]
+},
+{
+ "id": "M349",
+ "what": "Credit approvals drop the requested sub-agency: ?agencyId= of another sub-agency answers its rows",
+ "expect": [
+  "LF-4 credit approvals filter by date range and sub-agency, export follows"
+ ],
+ "tests": [
+  "tests/server/list-filter-api.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "          AND ($2::uuid IS NULL OR b.agency_id = $2)",
+   "          AND ($2::uuid IS NULL OR TRUE)"
+  ]
+ ]
+},
+{
+ "id": "M350",
+ "what": "Admin agency active filter is dropped: ?active=false never hides the live agencies",
+ "expect": [
+  "LF-6 admin agencies filter by type and active; the export matches"
+ ],
+ "tests": [
+  "tests/server/list-filter-api.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/admin-routes.ts",
+   "($4::boolean IS NULL OR a.active = $4::boolean)",
+   "($4::boolean IS NULL OR TRUE)"
+  ]
+ ]
 }
 ]

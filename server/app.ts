@@ -952,14 +952,25 @@ async function creditScope(req: AuthedRequest): Promise<string> {
 }
 const creditApprovers = roles("system_admin", "back_office", "master_agency");
 
+const CREDIT_EXPORT_COLUMNS = ["id", "booking_no", "check_in", "check_out", "total", "currency", "created_at", "hotel_name", "agency_name"];
+
 app.get("/api/dmc/credit-approvals", authenticate, creditApprovers, async (req: AuthedRequest, res, next) => {
   try {
     const scope = await creditScope(req);
+    const q = req.query as Record<string, unknown>, format = exportFormat(q);
+    const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+    const from = str(q.from), to = str(q.to), agencyId = str(q.agencyId);
+    if ((from && !isCalendarDate(from)) || (to && !isCalendarDate(to)) || (from && to && to < from)
+        || (agencyId && !UUID_RE.test(agencyId))) throw httpError(400, "INVALID_FILTER");
+    // S1-111: the filters narrow, they never widen. `agencyId` outside the caller's sub-agencies matches no row.
     const result = await pool.query(
       `SELECT b.id, b.booking_no, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at, h.name AS hotel_name, a.name AS agency_name
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
         WHERE b.status = 'awaiting_credit_approval' AND ${OWN_SUB.replace("$X", "$1")}
-        ORDER BY b.created_at, b.id`, [scope]);
+          AND ($2::uuid IS NULL OR b.agency_id = $2)
+          AND ($3::date IS NULL OR b.created_at >= $3::date) AND ($4::date IS NULL OR b.created_at < $4::date + 1)
+        ORDER BY b.created_at, b.id${format ? ` LIMIT ${exportRowCap() + 1}` : ""}`, [scope, agencyId, from, to]);
+    if (format) return exportRows(req, res, { name: "credit-approvals", columns: CREDIT_EXPORT_COLUMNS, rows: result.rows, format, filters: exportFilters(q) });
     res.json({ items: result.rows });
   } catch (error) { next(error); }
 });

@@ -80,13 +80,19 @@ async function world() {
   return { a, b, subA, subB, h, t };
 }
 
-/** Two balanced entries in the same book: an EUR booking and a USD AI cost. */
+/** Two balanced entries in the same book: an EUR booking and a USD AI cost. One transaction: the balance
+ *  trigger is a deferred constraint trigger, so an entry and its lines must commit together. */
 async function ledger(w: { a: string; subA: string }) {
   const eur = randomUUID(), usd = randomUUID();
-  await pool.query("INSERT INTO ledger_entries(id, book_owner_id, kind, currency, description) VALUES ($1,$2,'booking','EUR','Booking approved')", [eur, w.a]);
-  await pool.query("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1,'sub',$2,100,0),($1,'platform_revenue',NULL,0,100)", [eur, w.subA]);
-  await pool.query("INSERT INTO ledger_entries(id, book_owner_id, kind, currency, description) VALUES ($1,$2,'ai_cost','USD','AI call')", [usd, w.a]);
-  await pool.query("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1,'ai_provider_payable',NULL,3,0),($1,'platform_revenue',NULL,0,3)", [usd]);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO ledger_entries(id, book_owner_id, kind, currency, description) VALUES ($1,$2,'booking','EUR','Booking approved')", [eur, w.a]);
+    await client.query("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1,'sub',$2,100,0),($1,'platform_revenue',NULL,0,100)", [eur, w.subA]);
+    await client.query("INSERT INTO ledger_entries(id, book_owner_id, kind, currency, description) VALUES ($1,$2,'ai_cost','USD','AI call')", [usd, w.a]);
+    await client.query("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1,'ai_provider_payable',NULL,3,0),($1,'platform_revenue',NULL,0,3)", [usd]);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
   return { eur, usd };
 }
 

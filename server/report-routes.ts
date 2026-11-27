@@ -14,12 +14,20 @@ export const reportRouter = Router();
 const STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
 const MAX_ROWS = 5000;
 
-interface Filters { from: string | null; to: string | null; status: string | null; hotelId: string | null }
+interface Filters { from: string | null; to: string | null; status: string | null; hotelId: string | null;
+  agencyId: string | null; region: string | null; productType: string | null; currency: string | null }
+// Every booking on this base is a hotel booking; a transfer or tour product has no booking row here yet, so
+// `productType` compares against the booking's own product and those other values simply match nothing.
+const PRODUCT_TYPES = ["hotel", "transfer", "tour"];
 function filters(q: Record<string, unknown>): Filters {
   const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
-  const f = { from: str(q.from), to: str(q.to), status: str(q.status), hotelId: str(q.hotelId) };
+  const f = { from: str(q.from), to: str(q.to), status: str(q.status), hotelId: str(q.hotelId),
+    agencyId: str(q.agencyId), region: str(q.region), productType: str(q.productType), currency: str(q.currency) };
   if ((f.from && !isCalendarDate(f.from)) || (f.to && !isCalendarDate(f.to)) || (f.from && f.to && f.to < f.from)
-      || (f.status && !STATUSES.includes(f.status)) || (f.hotelId && !UUID_RE.test(f.hotelId))) throw httpError(400, "INVALID_REPORT_FILTER");
+      || (f.status && !STATUSES.includes(f.status)) || (f.hotelId && !UUID_RE.test(f.hotelId))
+      || (f.agencyId && !UUID_RE.test(f.agencyId)) || (f.region && f.region.length > 120)
+      || (f.productType && !PRODUCT_TYPES.includes(f.productType))
+      || (f.currency && !/^[A-Za-z]{3}$/.test(f.currency))) throw httpError(400, "INVALID_REPORT_FILTER");
   return f;
 }
 
@@ -37,8 +45,12 @@ async function salesRows(req: AuthedRequest, f: Filters, cap = MAX_ROWS, tooLarg
         AND ($1::boolean OR h.owner_agency_id <> $2 OR b.status <> 'awaiting_credit_approval' OR a.parent_agency_id = $2)
         AND ($3::date IS NULL OR b.check_in >= $3::date) AND ($4::date IS NULL OR b.check_in <= $4::date)
         AND ($5::text IS NULL OR b.status = $5) AND ($6::uuid IS NULL OR b.hotel_id = $6)
+        AND ($7::uuid IS NULL OR b.agency_id = $7::uuid)
+        AND ($8::text IS NULL OR lower(btrim(h.location)) = lower($8::text))
+        AND ($9::text IS NULL OR $9::text = CASE WHEN b.rate_plan_id IS NOT NULL THEN 'hotel' END)
+        AND ($10::text IS NULL OR upper(btrim(b.currency)) = upper($10::text))
       ORDER BY b.check_in, b.booking_no LIMIT ${cap + 1}`,
-    [platform, dmc, f.from, f.to, f.status, f.hotelId])).rows;
+    [platform, dmc, f.from, f.to, f.status, f.hotelId, f.agencyId, f.region, f.productType, f.currency])).rows;
   if (rows.length > cap) throw httpError(413, tooLarge);
   return rows;
 }
