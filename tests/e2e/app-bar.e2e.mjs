@@ -32,10 +32,13 @@ const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? 
 const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
 try {
   browser = await chromium.launch();
-  for (const theme of ["dark", "light"]) for (const [width, height, logo] of [[1440, 109, 260], [1024, 109, 260], [390, 77, 170]]) {
+  for (const theme of ["dark", "light"]) for (const [width, height, logo] of [[1440, 109, 260], [1024, 109, 260], [390, 77, 138 /* CHANGED on purpose: 138 px on phones <= 480 so logo, menu, search, bell and user fit on one line (the site shows 170 px with fewer controls) */]]) {
     const { page, ctx } = await open(theme, width);
     const m = await page.evaluate(() => { const h = document.querySelector("#appHeader").getBoundingClientRect(), l = document.querySelector("#appHeader .logo-link").getBoundingClientRect(), u = getComputedStyle(document.querySelector("#userMenuToggle")); return { h: Math.round(h.height), logo: Math.round(l.width), user: u.backgroundColor, radius: u.borderRadius }; });
     expect(m.h, theme + " " + width + " header height").toBe(height); expect(m.logo, theme + " " + width + " logo box").toBe(logo); expect(m.user).toBe("rgb(227, 6, 19)"); expect(m.radius).toBe("10px");
+    // every header control sits inside the viewport on one line (no wrapping at 390 px)
+    const fit = await page.evaluate(() => { const w = innerWidth; return [...document.querySelectorAll("#appHeader button:not([hidden]), #appHeader .logo-link")].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return { right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), w }; }); });
+    for (const r of fit) { expect(r.right, theme + " " + width + " control inside the viewport").toBeLessThanOrEqual(r.w); expect(r.top).toBeGreaterThanOrEqual(0); expect(r.bottom).toBeLessThanOrEqual(height); }
     // no shrink on scroll: same height after scrolling
     await page.evaluate(() => { document.body.style.minHeight = "2400px"; window.scrollTo(0, 400); }); await page.waitForTimeout(500);
     expect(await page.evaluate(() => Math.round(document.querySelector("#appHeader").getBoundingClientRect().height)), "no shrink on scroll").toBe(height);
