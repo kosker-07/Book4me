@@ -1,4 +1,5 @@
 import { getLanguage, t } from "./i18n.js";
+import { listFilter } from "./list-filter.js";
 // Sales report (filters, EUR totals, CSV) and, for system_admin, the integration registry. No inline styles.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
 const dateTR=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d/.test(s)?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4):'—';
@@ -13,11 +14,23 @@ export async function reports(ctx){
   const filters=node('div',undefined,'fields');filters.append(labelled(t("l10n.checkInDateFrom"),from),labelled(t("l10n.checkInDateTo"),to),labelled(t("l10n.status"),status));
   const qs=()=>{const p=new URLSearchParams();if(from.value)p.set('from',from.value);if(to.value)p.set('to',to.value);if(status.value)p.set('status',status.value);const s=p.toString();return s?'?'+s:''};
   const out=node('div');
-  const run=async()=>{message('');out.replaceChildren();try{const r=await api('/api/reports/sales'+qs());render(out,r)}catch(e){message(e.code==='INVALID_REPORT_FILTER'?'Filtre geçersiz.':errText(e))}};
+  // #1207 part E: the shared filter panel refines the rows the server returned (date range and status stay server filters above).
+  // Fields the report rows do not carry stay visible and marked "server filter missing". Never filters silently above 500 rows.
+  let last=null;
+  const panel=listFilter({id:'rp',userId:ctx.session?.user?.id??'me',
+    fields:[{key:'hotel_name',label:t('lf.hotel'),type:'text'},{key:'party',label:t('lf.agency'),type:'text',get:b=>`${b.seller??''} ${b.buyer??''}`},
+      {key:'currency',label:t('lf.currency'),type:'text',get:b=>String(b.currency??'').trim()},
+      {key:'region',label:t('lf.region'),type:'text',serverMissing:true},{key:'product_type',label:t('lf.productType'),type:'text',serverMissing:true}],
+    search:b=>`${b.booking_no} ${b.hotel_name} ${b.seller??''} ${b.buyer??''}`,
+    csv:{name:'bed4book-report-filtered.csv',columns:[{key:'booking_no',label:'No'},{key:'hotel_name',label:'Otel'},{key:'check_in',label:'Giriş',get:b=>String(b.check_in??'').slice(0,10)},{key:'check_out',label:'Çıkış',get:b=>String(b.check_out??'').slice(0,10)},{key:'seller',label:'Satıcı'},{key:'buyer',label:'Alıcı'},{key:'total',label:'Tutar',get:b=>`${b.total} ${String(b.currency??'').trim()}`.trim()}]},
+    onChange:()=>{if(last)drawOut()}});
+  const drawOut=()=>{out.replaceChildren();render(out,{...last,items:panel.apply(last.items)})};
+  const run=async()=>{message('');out.replaceChildren();try{last=await api('/api/reports/sales'+qs());drawOut()}catch(e){message(e.code==='INVALID_REPORT_FILTER'?'Filtre geçersiz.':errText(e))}};
   const actions=node('div',undefined,'actions');
   actions.append(btn(t("l10n.showReport"),run,true,'report-run'),btn('CSV indir',async()=>{try{await download('/api/reports/sales.csv'+qs(),'bed4book-sales.csv')}catch(e){message(errText(e))}},false,'report-csv'));
   const box=node('div');box.append(filters,actions);
-  view().append(card(t("l10n.salesReport"),box),out);
+  const layout=node('div',undefined,'lf-layout');layout.append(panel.el,out);
+  view().append(card(t("l10n.salesReport"),box),layout);
   await run();
 }
 

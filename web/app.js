@@ -38,6 +38,7 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { queryLimits } from "./query-limits.js";
+import { listFilter } from "./list-filter.js";
 import { finance } from "./finance.js";
 import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
@@ -969,6 +970,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
         message,
         errText,
         download,
+        session,
       });
     if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message });
     if (id === "query-log" && session.user?.role === "system_admin")
@@ -1251,33 +1253,45 @@ async function bookings(filters) {
   const columns = ["booking", "hotel", "date", "status", "total", "actions"];
   for (const key of columns)
     head.append(node("th", key === "actions" ? "" : t("columns." + key)));
-  table.append(head);
-  for (const b of bookingRows) {
-    const tr = el("tr", { testid: "booking-row" });
-    for (const x of [
-      b.booking_no,
-      b.hotel_name || (b.kind === "transfer" ? t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") : ""),
-      dateTR(b.check_in),
-      statusTR[b.status] || b.status,
-      money(b.total, b.currency),
-    ])
-      tr.append(node("td", x));
-    tr.append(
-      el("td", {}, [
-        btn("Detay", () => bookingDetail(b.id), false, "booking-detail"),
-      ]),
-    );
-    table.append(tr);
-  }
+  const nameOf = (b) => b.hotel_name || (b.kind === "transfer" ? t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") : "");
+  const draw = (rows) => {
+    table.replaceChildren(head);
+    for (const b of rows) {
+      const tr = el("tr", { testid: "booking-row" });
+      for (const x of [b.booking_no, nameOf(b), dateTR(b.check_in), statusTR[b.status] || b.status, money(b.total, b.currency)])
+        tr.append(node("td", x));
+      tr.append(el("td", {}, [btn("Detay", () => bookingDetail(b.id), false, "booking-detail")]));
+      table.append(tr);
+    }
+  };
+  draw(bookingRows);
   list.append(table);
-  view().append(
-    card(
-      t("l10n.bookingRecords"),
-      bookingRows.length
-        ? wrap(columnPicker("bookings", table, columns), list)
-        : node("div", t("l10n.thereAreNoBookingsYet"), "empty"),
-    ),
-  );
+  if (!bookingRows.length) {
+    view().append(card(t("l10n.bookingRecords"), node("div", t("l10n.thereAreNoBookingsYet"), "empty")));
+    return;
+  }
+  // #1207 part E: the shared filter panel. Only fields the rows really carry filter here; the rest are marked "server filter missing".
+  const statuses = [...new Set(bookingRows.map((b) => b.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
+  const panel = listFilter({
+    id: "bk", userId: session.user?.id ?? "me",
+    dateTypes: [{ key: "check_in", label: t("lf.checkIn") }, { key: "check_out", label: t("lf.checkOut") }, { key: "created_at", label: t("lf.booked") }],
+    fields: [
+      { key: "status", label: t("l10n.status"), type: "select", options: statuses },
+      { key: "hotel_name", label: t("columns.hotel"), type: "text", get: nameOf },
+      { key: "agency", label: t("lf.agency"), type: "text", get: (b) => `${b.seller ?? ""} ${b.buyer ?? ""}` },
+      { key: "region", label: t("lf.region"), type: "text", serverMissing: true },
+      { key: "supplier", label: t("lf.supplier"), type: "text", serverMissing: true },
+      { key: "payment", label: t("lf.payment"), type: "text", serverMissing: true },
+    ],
+    search: (b) => `${b.booking_no} ${nameOf(b)} ${b.seller ?? ""} ${b.buyer ?? ""}`,
+    csv: { name: "bookings.csv", columns: [
+      { key: "booking_no", label: t("columns.booking") }, { label: t("columns.hotel"), get: nameOf }, { label: t("columns.date"), get: (b) => String(b.check_in ?? "").slice(0, 10) },
+      { label: t("columns.status"), get: (b) => statusTR[b.status] || b.status }, { label: t("columns.total"), get: (b) => `${b.total} ${String(b.currency ?? "").trim()}`.trim() }] },
+    onChange: () => draw(panel.apply(bookingRows)),
+  });
+  const body = el("div", { cls: "lf-layout" }, [panel.el, wrap(columnPicker("bookings", table, columns), list)]);
+  draw(panel.apply(bookingRows));
+  view().append(card(t("l10n.bookingRecords"), body));
 }
 export function bookingDetail(id) {
   const params = new URLSearchParams(location.search);
