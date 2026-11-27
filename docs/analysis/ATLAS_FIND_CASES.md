@@ -10,13 +10,13 @@ No secret value, token, digest or password hash is reproduced in this document.
 
 - `ATLAS_DATA_KINDS` = 13 kinds, `atlas.ts:6-9`.
 - One SQL builder per kind, `atlas.ts:19-130`; a shared `QueryArgs` = `{query, id, tenantId, limit}` (`:15`).
-- Runtime path, `atlas.ts:145-167`:
+- Runtime path, `atlas.ts:149-167`:
   1. `kind` must be in the list, else `INVALID_KIND` (`:151`).
   2. `id`, when given, must be a lowercase-hex UUID, else `INVALID_ID` (`:152-153`). This validator is shared by every kind.
   3. `tenantId !== null` plus `OPERATOR_ONLY` (`audit`, `query_log`, `:13`) returns an empty "not found" instead of rows (`:155-157`).
   4. `query` is trimmed and cut to 200 chars, `limit` defaults to 20 and clamps to 1..100 (`:158-159`).
   5. `like()` wraps the query in `%…%` and escapes `%` and `_` only (`:17`).
-- Output envelope: `{ kind, found, items }` plus `message: "not found"` on an empty set (`:161-165`). Every kind returns raw DB rows; there is no column allow-list beyond the SELECT itself.
+- Output envelope: `{ kind, found, items }` plus `message: "not found"` on an empty set (`:164-166`). Every kind returns raw DB rows; there is no column allow-list beyond the SELECT itself.
 
 ## 2. Kind table
 
