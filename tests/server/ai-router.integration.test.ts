@@ -325,3 +325,17 @@ test("S2-A4-T05d a run that dies after its model calls still stores its route", 
     if (saved.model === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = saved.model;
   }
 });
+
+test("S2-A4-T05e a run where every provider fails still stores the attempt trail", { skip }, async () => {
+  const routed = routedAgentModel(db, {
+    env: { DEEPSEEK_API_KEY: "sk-ds-router-test", ANTHROPIC_API_KEY: "sk-an-router-test" },
+    fetchImpl: (async () => new Response("down", { status: 500 })) as typeof fetch,
+  });
+  await assert.rejects(() => routed.model.complete(request), AllProvidersFailedError);
+  const run = (await db.query("INSERT INTO ai_runs(agent_id, trigger) VALUES ('support','all-fail-test') RETURNING id")).rows[0];
+  await routed.record(run.id);
+  const row = (await db.query("SELECT provider, attempts FROM ai_runs WHERE id=$1", [run.id])).rows[0];
+  assert.equal(row.provider, null, "no provider answered, so the run names none");
+  assert.deepEqual(row.attempts.map((a: any) => a.provider), ["deepseek", "anthropic"], "every failed attempt is kept");
+  assert.equal(row.attempts.every((a: any) => a.ok === false), true, "the trail records the failures");
+});

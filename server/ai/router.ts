@@ -188,7 +188,7 @@ export async function saveProviderSettings(db: Db, settings: ProviderSetting[]):
 }
 
 /** Stores the chosen provider and the escalation trail on the run; ai_runs is the single record. */
-export async function recordRoute(db: Db, runId: string, result: { provider: PaidProviderId; attempts: Attempt[] }): Promise<void> {
+export async function recordRoute(db: Db, runId: string, result: { provider: PaidProviderId | null; attempts: Attempt[] }): Promise<void> {
   await db.query("UPDATE ai_runs SET provider=$2, attempts=$3::jsonb WHERE id=$1",
     [runId, result.provider, JSON.stringify(result.attempts)]);
 }
@@ -241,6 +241,20 @@ export function routedAgentModel(db: Db, options: RoutedClientOptions = {}): Rou
   let last: RouteResult | null = null;
   // One agent run makes several model calls; the escalation trail on the run is the sum of all of them.
   const attempts: Attempt[] = [];
-  const model = createRoutedModelClient(db, { ...options, onRoute: result => { last = result; attempts.push(...result.attempts); options.onRoute?.(result); } });
-  return { model, record: async runId => { if (runId && last) await recordRoute(db, runId, { provider: last.provider, attempts }); } };
+  const model = createRoutedModelClient(db, {
+    ...options,
+    // Collect every attempt here, not in `onRoute`: when every provider fails the route never succeeds and
+    // `onRoute` never runs, so a success-only hook would drop the whole trail of a failed run.
+    onAttempt: async attempt => { attempts.push(attempt); await notifyAttempt(options.onAttempt, attempt); },
+    onRoute: result => { last = result; options.onRoute?.(result); },
+  });
+  return {
+    model,
+    record: async runId => {
+      if (!runId) return;
+      // A call where every provider failed leaves `last` null but still has a trail worth storing.
+      if (!last && attempts.length === 0) return;
+      await recordRoute(db, runId, { provider: last?.provider ?? null, attempts });
+    },
+  };
 }
