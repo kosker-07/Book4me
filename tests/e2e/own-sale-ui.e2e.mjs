@@ -55,6 +55,11 @@ try {
   await expect(page.getByTestId("import-form")).toBeVisible();
   await expect(page.getByTestId("owner-readonly")).toContainText("BED4BOOK");
   await expect(page.locator("select[name=ownerAgencyId]")).toHaveCount(0);
+  // S1-250/251 (added in the finishing PR): the preview upload sends no owner parameter at all
+  const previewRequest = page.waitForRequest((r) => r.url().includes("/api/contracts/import/preview"));
+  await page.locator("input[type=file]").setInputFiles({ name: "contract.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+  await page.getByTestId("import-preview-btn").click();
+  expect(new URL((await previewRequest).url()).search).toBe("");
   await page.close();
   // DMC: owner is its own company; open for sale shows two groups: BED4BOOK market (state text, margin) and own sub-agencies only
   page = await open(browser, { role: "master_agency", path: "hotels" });
@@ -63,6 +68,7 @@ try {
   await page.goto(origin + "/?page=hotel-detail&id=h1");
   await page.getByTestId("plan-pubs-p1").click();
   await expect(page.getByText("Deactivated for BED4BOOK").first()).toBeVisible(); // the row and the form both say it
+  await expect(page.getByTestId("market-closed-note")).toContainText("existing bookings stay"); // S1-254 (added in the finishing PR)
   const market = page.getByTestId("market-form");
   await expect(market).toContainText("BED4BOOK market");
   await page.getByTestId("market-margin").fill("7.5");
