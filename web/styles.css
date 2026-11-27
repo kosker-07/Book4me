@@ -1404,3 +1404,20 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
   header.b4b-header .topright,header.b4b-header #headerNav{gap:6px}
   header.b4b-header .icon-btn,header.b4b-header #menuToggle{width:38px;height:38px;min-width:38px}
 }
+
+/* UI-QUERY-LIMIT (#1195): supplier limits, usage bar with the 80 % mark, history diff */
+.ql-page{margin:0 0 16px}.ql-page h2{margin:0 0 8px}
+.ql-supplier{margin:0 0 14px;display:grid;gap:12px}.ql-supplier h3{margin:0;text-transform:capitalize}
+.ql-usage{display:grid;gap:6px}
+.ql-bar{position:relative;height:22px;border-radius:6px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);overflow:hidden}
+.ql-bar.is-empty{display:grid;place-items:center}
+.ql-fill{position:absolute;inset-block:0;inset-inline-start:0;background:#2e9f6b}.ql-fill.is-warn{background:#d8891b}.ql-fill.is-full{background:#e30613}
+.ql-mark{position:absolute;inset-block:0;inset-inline-start:80%;width:2px;background:#fff;opacity:.85}
+.ql-bar-text{position:relative;z-index:1;font-size:12px;font-weight:700;padding:0 8px;line-height:20px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.ql-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.ql-fields label{display:grid;gap:4px;font-weight:600;font-size:13px}
+.ql-fields .ql-cache{display:flex;flex-direction:row;align-items:center;gap:10px;align-self:end;min-height:44px}
+.ql-fields .ql-cache input{width:20px;height:20px;min-width:0;padding:0;margin:0}
+.ql-diff{margin:0 0 4px}.ql-old{opacity:.7;text-decoration:line-through}.ql-new{font-weight:700}
+@media(max-width:600px){.ql-fields{grid-template-columns:1fr}}
+.ql-supplier>.primary{justify-self:start}.ql-supplier .mk-error{margin:0}
