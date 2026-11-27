@@ -9,7 +9,7 @@
   (23:00 UTC cron) and on the integration branch, or on demand when a PR carries the label `mutation`
   (affected-only, `--affected $PR_BASE_SHA`); `mutation-plan` follows the same gate. A red nightly
   opens or updates ONE issue `NIGHTLY RED — mutation` (run URL, base sha, escaped IDs) and comments the
-  same summary on Issue #60; a green nightly closes it. Contract: `tests/ci/ci6-nightly-mutation.test.mjs`
+  same summary on Issue #753; a green nightly closes it. Contract: `tests/ci/ci6-nightly-mutation.test.mjs`
   (CI6-T1..T4), details in `docs/analysis/CI6_nightly_mutation.md`.
 - **R5 — Roles:** Jarvis = implementation + all git work (sync, conflicts). ChatGPT = implementation via connector, tests, docs, i18n, CI watching, merge + staging deploy check. Claude = tasks + accept/reject only.
 
@@ -120,7 +120,7 @@ Built ready now, connected later: the first supplier and the first API customer 
 
 ### Later (not v1): PDF/photo OCR (S1-140)
 
-Order: Phase 0 → 1 → 2 → 3 → 4, then 5–8 in parallel where files do not collide, then 9 → 10. Every task posted on Issue #60 uses its ID (F1, U2, O4…).
+Order: Phase 0 → 1 → 2 → 3 → 4, then 5–8 in parallel where files do not collide, then 9 → 10. Every task posted on Issue #753 uses its ID (F1, U2, O4…).
 
 
 ---

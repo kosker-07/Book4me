@@ -550,7 +550,7 @@ jobs:
       - name: Nightly red/green report (NIGHTLY RED issue + #60)
         uses: actions/github-script@v7
         env:
-          TRACKING_ISSUE: "60"
+          TRACKING_ISSUE: "753"
           SERVER_RESULT: ${{ needs.server.result }}
           PLAN_RESULT: ${{ needs.mutation-plan.result }}
           SELECTED: ${{ needs.mutation-plan.outputs.count }}

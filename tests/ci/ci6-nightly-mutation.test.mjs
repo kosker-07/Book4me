@@ -68,7 +68,7 @@ test("CI6-T3: a PR labelled mutation keeps the affected-only path", () => {
     "the shard must use --affected only on pull_request");
 });
 
-test("CI6-T4: a red nightly opens or updates ONE NIGHTLY RED issue and comments on #60; green closes it; never on PRs", () => {
+test("CI6-T4: a red nightly opens or updates ONE NIGHTLY RED issue and comments on #753; green closes it; never on PRs", () => {
   const alert = job("nightly-alert");
   assert.equal(runs("nightly-alert", PR), false, "the alert must never run on an unlabelled PR");
   assert.equal(runs("nightly-alert", PR_LABELLED), false, "the alert must never run on a labelled PR");
@@ -93,8 +93,8 @@ test("CI6-T4: a red nightly opens or updates ONE NIGHTLY RED issue and comments 
   assert.match(script, /state: "open"/, "the alert looks up the open NIGHTLY RED issue");
   assert.match(script, /issues\.createComment\(\{[^}]*issue_number: existing\.number/, "a red run must update the existing issue");
   assert.match(script, /issues\.create\(\{[^}]*title/, "a red run must open the issue when it is missing");
-  assert.match(script, /TRACKING_ISSUE/, "#60 is addressed through one constant");
-  assert.match(alert.steps[0].env?.TRACKING_ISSUE ?? "", /^60$/, "the tracking issue is #60");
+  assert.match(script, /TRACKING_ISSUE/, "#753 is addressed through one constant");
+  assert.match(alert.steps[0].env?.TRACKING_ISSUE ?? "", /^753$/, "the tracking issue is #753");
   assert.match(script, /issues\.update\(\{[^}]*state: "closed"/, "a green nightly must close the issue");
   assert.match(script, /KAÇTI/, "escaped mutations must be named from the shard logs");
   assert.ok(script.includes("(M\\d+)"), "the log scan must extract mutation IDs");
