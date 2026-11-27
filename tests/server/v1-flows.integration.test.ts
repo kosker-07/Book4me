@@ -235,6 +235,16 @@ test("C2 management rules: publication target must be an active sub-agency; allo
   // S1-252: another DMC is a foreign identity, so the answer is 404 rather than the old 400.
   assert.equal((await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.M2, markupType: "percent", markupValue: 10 }, s.t.m1)).status, 404);
   assert.equal((await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.SB, markupType: "override", markupValue: 10 }, s.t.m1)).status, 400, "no override model");
+  // F6/M17: the system_admin path keeps the cross-DMC behaviour, but the target is still a buyer agency.
+  const toMaster = await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: s.M2, markupType: "percent", markupValue: 10 }, s.t.admin);
+  assert.equal(toMaster.status, 400);
+  assert.equal(toMaster.body.error, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
+  const retired = await call("POST", "/api/admin/agencies", { name: "Eski Alt Acente" }, s.t.m1);
+  assert.equal(retired.status, 201, JSON.stringify(retired.body));
+  assert.equal((await call("PATCH", `/api/admin/agencies/${retired.body.id}`, { active: false }, s.t.m1)).status, 200);
+  const toRetired = await call("POST", "/api/admin/publications", { ratePlanId: s.ratePlanId, agencyId: retired.body.id, markupType: "percent", markupValue: 10 }, s.t.admin);
+  assert.equal(toRetired.status, 400);
+  assert.equal(toRetired.body.error, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
   await book(s.t.a, (await search(s.t.a)).body.results[0].quoteId);
   await book(s.t.a, (await search(s.t.a)).body.results[0].quoteId);
   const below = await call("PUT", `/api/admin/rate-plans/${s.ratePlanId}/calendar`, { dateFrom: D1, dateTo: D3, price: 100, allotment: 1 }, s.t.m1);
