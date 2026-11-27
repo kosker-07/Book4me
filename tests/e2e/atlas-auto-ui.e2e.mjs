@@ -88,7 +88,7 @@ try {
     await ctx.addInitScript((l) => { try { localStorage.setItem("bed4book.language", l); localStorage.setItem("b4b-lang", l); } catch {} }, language);
     const { page } = await open(ctx, "system_admin", { language });
     for (const name of [null, null]) { /* tabs are the last two before the package tabs: index by count from the end */ }
-    const tabs = page.locator("[role=tab]"); const count = await tabs.count(); // ... Agent settings, ATLAS did, ATLAS policy, AI per DMC, Usage, Providers
+    const tabs = page.locator("[role=tab]"); await tabs.nth(8).waitFor({ state: "attached" }); const count = await tabs.count(); // wait until the tab list is complete (a slow host counted 0) // ... Agent settings, ATLAS did, ATLAS policy, AI per DMC, Usage, Providers
     await tabs.nth(count - 5).click(); await expect(page.getByTestId("atl-feed")).toBeVisible(); await page.waitForTimeout(300); await expect(page.locator("#view")).not.toContainText(/\batl\.[a-zA-Z]/);
     await tabs.nth(count - 4).click(); await expect(page.getByTestId("atl-stop")).toBeVisible(); await page.waitForTimeout(300); await expect(page.locator("#view")).not.toContainText(/\batl\.[a-zA-Z]/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), language + " " + width).toBe(true); await ctx.close();

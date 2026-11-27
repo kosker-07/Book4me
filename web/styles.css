@@ -1464,3 +1464,7 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 .atl-stop-actions button.danger{background:#b40d18;color:#fff;border:1px solid #b40d18;min-height:44px;padding:0 18px;font-weight:700}
 @media(max-width:600px){.atl-bar>label{min-width:0;flex:1 1 100%}}
 [data-testid=market-closed-note]{grid-column:1/-1;margin:0}
+
+/* UI-DEV-REQ (#1131): requester list and owner list */
+.dr-report{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 0 12px}.dr-modules{list-style:none;display:flex;flex-wrap:wrap;gap:6px 14px;margin:0;padding:0}
+.dr-actions{display:grid;gap:6px;min-width:120px}.dr-reason-box{display:grid;gap:4px;font-weight:600;font-size:13px}.dr-reason-box textarea{width:100%}
