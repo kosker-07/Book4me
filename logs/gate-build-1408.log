@@ -1,4 +1,0 @@
-
-> bed4book-platform@1.0.0 build:server
-> tsc -p tsconfig.server.json && node -e "const fs=require('fs');fs.cpSync('server/assets','dist-server/server/assets',{recursive:true});fs.cpSync('server/migrations','dist-server/server/migrations',{recursive:true})"
-

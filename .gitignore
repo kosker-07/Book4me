@@ -3,3 +3,6 @@ dist-server/
 .env
 .env.*
 !.env.example
+
+# local worker log output
+logs/
