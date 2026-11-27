@@ -9,6 +9,7 @@ export const DEPARTMENT_MODULES = {
     { id: "users", route: "agencies" },
     { id: "permissions", route: "users-permissions" },
     { id: "settings", route: "platform-settings", adminOnly: true },
+    { id: "modprice", route: "module-prices", adminOnly: true },
     { id: "brand", route: null },
     { id: "aicenter", route: "ai-center" },
     { id: "audit", route: "audit-log" },
