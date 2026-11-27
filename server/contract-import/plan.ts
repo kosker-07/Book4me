@@ -2,14 +2,37 @@
 // inventory_daily holds one price per room per night, so the room price for two adults is used
 // (dbl, else pp_dbl x 2). Other occupancy prices are kept on the rate plan for later use.
 import type { GridHotel, GridPeriod } from "./grid-reader";
+import { isCountryCode } from "../reference";
 
 export const MAX_NIGHTS_PER_RANGE = 731;
 export const MAX_ROWS_PER_IMPORT = 300_000;
 
-export interface PlanIssue { room: string; from: string; to: string; code: string }
+export interface PlanIssue { room: string; from: string; to: string; code: string; message?: string }
 export interface RoomPlan { name: string; dates: string[]; prices: string[]; allotments: number[]; occupancy: (Record<string, number> | null)[];
   minStays: (number | null)[]; releases: (number | null)[]; occupancyPrices: Record<string, number>[] }
-export interface HotelPlan { name: string; region: string; concept: string; currency: string; rooms: RoomPlan[]; errors: PlanIssue[]; warnings: PlanIssue[]; validFrom: string | null; validTo: string | null }
+export interface HotelPlan { name: string; region: string; concept: string; currency: string; market: string; rooms: RoomPlan[]; errors: PlanIssue[]; warnings: PlanIssue[]; validFrom: string | null; validTo: string | null }
+
+// Q4 (docs/analysis/P5_hotel_product.md): the MARKET cell names exactly one target. A country code wins
+// over a market group with the same code, so the uploader uses the same precedence as eligibility.ts.
+export interface MarketGroupRef { id: string; code: string; name: string }
+export type MarketResolution =
+  | { kind: "none" }
+  | { kind: "country"; countryCode: string }
+  | { kind: "group"; marketGroupId: string }
+  | { kind: "error"; code: "MARKET_MULTI" | "MARKET_UNKNOWN"; message: string };
+export const MARKET_FORMAT_HINT = "İzin verilen biçim: ISO-2 kod veya pazar grubu adı.";
+const foldMarket = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+
+export function resolveMarket(cell: string, groups: readonly MarketGroupRef[]): MarketResolution {
+  const raw = (cell ?? "").trim();
+  if (!raw) return { kind: "none" };
+  if (/[,;/|]/.test(raw)) return { kind: "error", code: "MARKET_MULTI", message: `MARKET hücresi tek hedef almalı: ${raw}. ${MARKET_FORMAT_HINT}` };
+  const folded = foldMarket(raw);
+  if (folded.length === 2 && isCountryCode(folded)) return { kind: "country", countryCode: folded };
+  const match = groups.find(g => foldMarket(g.code) === folded || foldMarket(g.name) === folded);
+  if (match) return { kind: "group", marketGroupId: match.id };
+  return { kind: "error", code: "MARKET_UNKNOWN", message: `MARKET hücresi tanınmadı: ${raw}. ${MARKET_FORMAT_HINT}` };
+}
 
 const DAY = 86_400_000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -35,7 +58,11 @@ export function nights(from: string, to: string): string[] | null {
 }
 
 export function planHotel(h: GridHotel): HotelPlan {
-  const plan: HotelPlan = { name: h.name.trim(), region: h.region.trim(), concept: h.concept.trim(), currency: h.currency.trim().toUpperCase(), rooms: [], errors: [], warnings: [], validFrom: null, validTo: null };
+  const plan: HotelPlan = { name: h.name.trim(), region: h.region.trim(), concept: h.concept.trim(), currency: h.currency.trim().toUpperCase(),
+    market: (h.market ?? "").trim(), rooms: [], errors: [], warnings: [], validFrom: null, validTo: null };
+  // A separator needs no market-group lookup: one cell names one target (Q4-T7).
+  const multi = resolveMarket(plan.market, []);
+  if (multi.kind === "error" && multi.code === "MARKET_MULTI") plan.errors.push({ room: "", from: "", to: "", code: multi.code, message: multi.message });
   for (const room of h.rooms) {
     const byDate = new Map<string, { price: number; allotment: number; occupancy: Record<string, number>; minStay: number | null; release: number | null }>();
     const occupancyPrices: Record<string, number>[] = [];

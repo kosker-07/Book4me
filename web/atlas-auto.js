@@ -50,10 +50,12 @@ export function atlasAutoViews({ api, message, canWrite }) {
     bar.append(field(t("atl.col.state"), sel), dl); root.append(bar, make("p", t("atl.detailsMissing"), "crm-note atl-muted"));
     const out = tid(make("div"), "atl-feed"); root.append(out);
     let rows = [];
-    const label = (r) => tr("atl.action." + r.action, r.action);
+    const label = (r) => tr("atl.action." + r.action, t("atl.action.other").replace("{code}", r.action));
     const stateOf = (r) => t("atl.state." + r.state);
+    // undo_result is a code string or an object: always readable text, never raw JSON
+    const resultText = (r) => { const v = r.undo_result; if (nil(v)) return ""; const code_ = typeof v === "string" ? v : (v.reason ?? v.state ?? v.error ?? ""); return code_ ? tr("atl.result." + code_, t("atl.result.other")) : t("atl.result.other"); };
     dl.addEventListener("click", () => downloadCsv("atlas-did.csv", toCsv(rows, [
-      { label: t("atl.col.when"), get: (r) => r.created_at }, { label: t("atl.col.action"), get: label }, { label: t("atl.col.state"), get: stateOf }, { label: t("atl.col.undone"), get: (r) => r.undone_at ?? "" }, { label: t("atl.col.result"), get: (r) => (nil(r.undo_result) ? "" : typeof r.undo_result === "string" ? r.undo_result : JSON.stringify(r.undo_result)) }])));
+      { label: t("atl.col.when"), get: (r) => when(r.created_at) }, { label: t("atl.col.action"), get: label }, { label: t("atl.col.state"), get: stateOf }, { label: t("atl.col.undone"), get: (r) => (nil(r.undone_at) ? "" : when(r.undone_at)) }, { label: t("atl.col.result"), get: resultText }])));
     async function load() {
       out.replaceChildren(make("p", t("aip.loading"), "crm-note"));
       let data;
@@ -67,10 +69,10 @@ export function atlasAutoViews({ api, message, canWrite }) {
       for (const r of rows) {
         const row = tid(make("tr"), "atl-row"); row.dataset.state = r.state;
         const state = make("td"); state.append(make("span", stateOf(r), "chip" + (r.state === "refused" ? " chip-bad" : "")));
-        const result = make("td", nil(r.undo_result) ? "—" : typeof r.undo_result === "string" ? r.undo_result : JSON.stringify(r.undo_result));
+        const result = make("td", resultText(r) || "—");
         const act = make("td");
         if (r.state === "available" && canWrite) act.append(undoControl(r, row, load));
-        else if (r.state === "undone") act.append(make("span", t("atl.undoneAt").replace("{when}", when(r.undone_at)), "small muted"));
+        else if (r.state === "undone") act.append(make("span", nil(r.undone_at) ? t("atl.state.undone") : t("atl.undoneAt").replace("{when}", when(r.undone_at)), "small muted")); // no undone time from the server: no 1970 date
         row.append(make("td", when(r.created_at)), make("td", label(r)), state, result, act); table.append(row);
       }
       const scroll = make("div", undefined, "scroll"); scroll.append(table); out.append(scroll);
