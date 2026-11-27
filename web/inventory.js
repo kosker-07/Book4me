@@ -186,8 +186,6 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
       } catch (e) { say(e); }
     });
     root.append(form, make("h3", t("inv.spo.list")), ul);
-    // pricing in search comes with #863: said on the operator side only
-    if (isSystemAdmin) { const p = make("p", t("inv.spo.after863"), "crm-note"); p.dataset.testid = "inv-spo-863"; root.append(p); }
     render();
   }
 
