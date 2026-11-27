@@ -44,7 +44,8 @@ Consequences that matter for the arithmetic:
    (`server/pricing.ts:8`).
 2. **SPO lowers the net before markup and platform fee**: `applyOfferToNet(8000, date, {pct:10}) = 7200`
    (`server/special-offer-pricing.ts:55`; called from `server/app.ts:509-514`). This is exactly S1.30 §2b
-   (spec line 422 on base) and test ID S1-345 (spec line 425).
+   item 2 (spec line 420 on base). That section's only test ID is **S1-344** (line 425) and it covers
+   menu/module connectivity, not the SPO ordering, so no spec ID asserts this rule today.
 3. Markup per night: `nightlySellMinor(net, markup, 2)` (`server/pricing.ts:34`):
    percent → `Math.round(net * (100000 + milliPercent) / 100000)`; fixed → `net + parseMinor(value, 2)`.
 4. Platform fee: `platformFeeMinor(net, "0", 2) = 0` (`server/pricing.ts:189`).
@@ -137,9 +138,9 @@ separate golden row if the owner wants the "SPO before markup" rule proven for a
 | Platform fee helper | `server/pricing.ts:189` |
 | Platform fee column needs a parent agency | `server/app.ts:270` |
 | `agency_hotel_sales` reported as `publication` | `server/migrations/010_distribution_rules.sql:80` |
-| Spec rule (net before markup/fee, highest pct, snapshot) | `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:420-422` (S1.30 §2b) |
-| Spec test ID | same file `:425` (S1-345) |
-| Golden test and fixture | `tests/server/search-perf-golden.integration.test.ts`, `tests/server/fixtures/search-perf-golden.json` |
+| Spec rule (net before markup/fee, highest pct, snapshot) | `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md:420` (S1.30 §2b item 2) |
+| Spec test ID for §2b | same file `:425` (S1-344, menu connectivity - not a pricing test) |
+| Golden test and fixture | `tests/server/search-perf-golden.integration.test.ts`, `tests/server/fixtures/search-perf-golden.json` - both live only on PR #1333's branch, not on base |
 
 ## 9. How to re-derive
 
