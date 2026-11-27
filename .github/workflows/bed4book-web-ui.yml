@@ -161,6 +161,8 @@ jobs:
         run: node tests/e2e/layout-positions.e2e.mjs
       - name: "Inventory tabs: allotment & price, stop-sale, SPO / EB E2E (#1185)"
         run: node tests/e2e/inventory-ui.e2e.mjs
+      - name: "Special Offer seal: API flag only (#1188)"
+        run: node tests/e2e/seal-ui.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)
