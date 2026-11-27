@@ -1,6 +1,6 @@
-// Mutation M279 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
+// Mutation M330 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
-  "id": "M279",
+  "id": "M330",
   "what": "An applied owner command is audited as a policy action: source: owner_command is lost",
   "expect": [
     "S2-A3a-T08a"

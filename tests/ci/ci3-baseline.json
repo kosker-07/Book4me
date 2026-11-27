@@ -1683,7 +1683,7 @@
     ]
   },
   {
-    "id": "M278",
+    "id": "M329",
     "what": "An owner command is recorded as if a policy decided it: the audit no longer shows the owner's own command",
     "expect": [
       "S2-A3a-T08a"
@@ -1700,7 +1700,7 @@
     ]
   },
   {
-    "id": "M279",
+    "id": "M330",
     "what": "An applied owner command is audited as a policy action: source: owner_command is lost",
     "expect": [
       "S2-A3a-T08a"
@@ -1717,7 +1717,7 @@
     ]
   },
   {
-    "id": "M280",
+    "id": "M331",
     "what": "Owner commands go through the agent policy again: the K3 limits are not skipped for the owner",
     "expect": [
       "S2-A3a-T08a",
@@ -1735,7 +1735,7 @@
     ]
   },
   {
-    "id": "M281",
+    "id": "M332",
     "what": "Every run is recorded as a tool call: the owner's command stops being its own approval",
     "expect": [
       "S2-A3a-T08d"

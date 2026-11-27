@@ -1,6 +1,6 @@
-// Mutation M280 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
+// Mutation M331 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
-  "id": "M280",
+  "id": "M331",
   "what": "Owner commands go through the agent policy again: the K3 limits are not skipped for the owner",
   "expect": [
     "S2-A3a-T08a",
