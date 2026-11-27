@@ -1732,5 +1732,39 @@
     "    return { ...o, pct: Number(o.pct) + Number(cur.pct) };"
    ]
   ]
- }
+ },
+{
+ "id": "M351",
+ "what": "DMC AI modülü kapalıyken kapsam kapısı kaldırılır (S1-20b)",
+ "expect": [
+  "S1-20b module off answers 404 NOT_FOUND before any model call"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/owner-routes.ts",
+   "      if(gate!==\"on\") return res.status(404).json({error:\"NOT_FOUND\"});",
+   "      if(false) return res.status(404).json({error:\"NOT_FOUND\"});"
+  ]
+ ]
+},
+{
+ "id": "M352",
+ "what": "Kapsam yüklemi genişletilir: her kiracı her rezervasyonu görür (S1-20c)",
+ "expect": [
+  "S1-20c sub-agency book scope hides another tenant even through a prompt-injection field"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/tools/tenant-assistant.ts",
+   "const BOOK_SCOPE = \"($1::uuid IS NULL OR b.agency_id=$1 OR h.owner_agency_id=$1)\";",
+   "const BOOK_SCOPE = \"($1::uuid IS NULL OR true)\";"
+  ]
+ ]
+}
 ]

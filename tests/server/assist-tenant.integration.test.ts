@@ -98,12 +98,12 @@ test("S1-20a a DMC admin gets an answer and the run is metered to the tenant", {
 });
 
 // ---------------------------------------------------------------- S1-20b module off -> 403 AI_MODULE_OFF
-test("S1-20b module off answers 403 AI_MODULE_OFF before any model call", { skip }, async () => {
+test("S1-20b module off answers 404 NOT_FOUND before any model call", { skip }, async () => {
   await db.query("UPDATE package_modules SET enabled=false");
   assert.equal(await tenantAssistantGate(db, dmc, "master_agency"), "off");
   const res = await req("/api/ai/assistant/ask", "POST", { question: "hello" }, tokens.master_agency);
-  assert.equal(res.status, 403);
-  assert.equal(res.body.error, "AI_MODULE_OFF");
+  assert.equal(res.status, 404);
+  assert.equal(res.body.error, "NOT_FOUND");
   assert.equal((await db.query("SELECT count(*)::int AS n FROM ai_runs")).rows[0].n, 0, "no run may be created while the module is off");
 });
 
