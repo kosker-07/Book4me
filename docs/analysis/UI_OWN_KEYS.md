@@ -165,7 +165,7 @@
 
 ### B1 — BAYAT metin: stop-sale "henüz bağlı değil" diyor, oysa tabanda bağlı
 
-`inv.stop.notConnected` dört dilde "#292 ile gelecek" diyor. #292 **birleşti** ve taban `ae098cda`
+`inv.stop.notConnected` dört dilde "#292 ile gelecek" diyor. #292 **bugün 13:25Z'de birleşti** ve taban `ae098cda`
 üç yolu da taşıyor: `server/admin-routes.ts:580` POST, `:605` GET, `:612` DELETE
 `/api/admin/hotels/:id/stop-sales`, tablo `server/migrations/084_hotel_stop_sales.sql`.
 `web/inventory.js` de bu yolları çağırıyor (`:100`, `:125`, `:137`).
