@@ -47,6 +47,7 @@ interface World { dmc: string; other: string; noTour: string; pkg: string; hotel
 async function seed(): Promise<World> {
   const id = () => randomUUID();
   const w: World = { dmc: id(), other: id(), noTour: id(), pkg: id(), hotel: id(), t: {} as World["t"] };
+  await pool.query("INSERT INTO department_permissions(role,module) VALUES('master_agency','tour') ON CONFLICT DO NOTHING");
   await pool.query("INSERT INTO packages(id,name) VALUES($1,'Tour package')", [w.pkg]);
   await pool.query("INSERT INTO package_modules(package_id,module,enabled) VALUES($1,'tour',true)", [w.pkg]);
   await pool.query(
