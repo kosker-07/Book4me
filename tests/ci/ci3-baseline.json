@@ -1681,5 +1681,40 @@
    ""
   ]
  ]
+},
+{
+ "id": "M278",
+ "what": "DMC fiyat override'ı yok sayılır: her acente paket fiyatını öder",
+ "expect": [
+  "S1-054b: a per-DMC override wins over the package price; other DMCs keep the package price"
+ ],
+ "tests": [
+  "tests/server/module-pricing.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/module-pricing.ts",
+   "  const byAgency = row.ag_type != null;",
+   "  const byAgency = false;"
+  ]
+ ]
+},
+{
+ "id": "M279",
+ "what": "Rezervasyon durumu kontrolü kaldırılır: onaysız/iptal rebooking de ücret keser",
+ "expect": [
+  "S1-056b: no fee unless the new booking is supplier-confirmed",
+  "S1-056c: a failed or reverted rebooking creates no fee"
+ ],
+ "tests": [
+  "tests/server/module-pricing.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/module-pricing.ts",
+   "  if (input.state !== \"confirmed\") return { posted: false, reason: \"NOT_CONFIRMED\" };",
+   "  if (input.state === \"__never__\") return { posted: false, reason: \"NOT_CONFIRMED\" };"
+  ]
+ ]
 }
 ]

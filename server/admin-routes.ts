@@ -11,6 +11,7 @@ import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from ".
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
+import { parseAgencyPriceChanges, parsePackagePriceChanges, resolveAgencyModulePrices, resolvePackageModulePrices } from "./module-pricing";
 import { platformOwnerAgency } from "./platform-owner";
 
 import { authenticateSupport } from "./support-mode";
@@ -808,6 +809,73 @@ adminRouter.put("/api/admin/packages/:id/modules", authenticate, roles("system_a
     const rows = (await client.query("SELECT module, enabled FROM package_modules WHERE package_id = $1 ORDER BY module", [id])).rows;
     await audit(client, req.auth!.sub, null, "package.modules_updated", "package", id, { after: rows });
     return rows;
+  });
+  res.json({ id, modules: out });
+}));
+
+// S1.6 (S1-054, S1-055): module price per package cell. A price is stored on the package x module
+// matrix row together with its enable flag; modules without a row fall back to the seeded catalogue.
+// The operator alone sets it, and every change is audited with before/after.
+adminRouter.get("/api/admin/packages/:id/module-prices", authenticate, roles("system_admin"), h(async (req, res) => {
+  const id = uuidParam(req);
+  if (!(await pool.query("SELECT 1 FROM packages WHERE id = $1", [id])).rows[0]) throw httpError(404, "NOT_FOUND");
+  res.json({ id, modules: await resolvePackageModulePrices(pool, id) });
+}));
+
+adminRouter.put("/api/admin/packages/:id/module-prices", authenticate, roles("system_admin"), h(async (req, res) => {
+  const id = uuidParam(req), entries = parsePackagePriceChanges(req.body);
+  const out = await withTransaction(async client => {
+    if (!(await client.query("SELECT 1 FROM packages WHERE id = $1", [id])).rows[0]) throw httpError(404, "NOT_FOUND");
+    const known = new Set((await client.query("SELECT module FROM module_price_catalogue")).rows.map(r => r.module));
+    if (entries.some(([module]) => !known.has(module))) throw httpError(400, "INVALID_MODULES");
+    const before = await resolvePackageModulePrices(client, id);
+    for (const [module, v] of entries)
+      await client.query(
+        `INSERT INTO package_modules (package_id, module, enabled, price_type, monthly_amount, success_fee_pct, currency)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (package_id, module) DO UPDATE SET enabled = EXCLUDED.enabled,
+             price_type = EXCLUDED.price_type, monthly_amount = EXCLUDED.monthly_amount,
+             success_fee_pct = EXCLUDED.success_fee_pct, currency = EXCLUDED.currency`,
+        [id, module, v.enabled, v.priceType, v.monthlyAmount, v.successFeePct, v.currency]);
+    const after = await resolvePackageModulePrices(client, id);
+    await audit(client, req.auth!.sub, null, "package.module_prices_updated", "package", id, {
+      before: Object.fromEntries(entries.map(([module]) => [module, before[module] ?? null])),
+      after: Object.fromEntries(entries.map(([module]) => [module, after[module]]))
+    });
+    return after;
+  });
+  res.json({ id, modules: out });
+}));
+
+// S1-054: per-DMC price override. Price only: the enable flag stays on the agency toggle route.
+adminRouter.get("/api/admin/agencies/:id/module-prices", authenticate, roles("system_admin"), h(async (req, res) => {
+  const id = uuidParam(req);
+  if (!(await pool.query("SELECT 1 FROM agencies WHERE id = $1", [id])).rows[0]) throw httpError(404, "NOT_FOUND");
+  res.json({ id, modules: await resolveAgencyModulePrices(pool, id) });
+}));
+
+adminRouter.put("/api/admin/agencies/:id/module-prices", authenticate, roles("system_admin"), h(async (req, res) => {
+  const id = uuidParam(req), entries = parseAgencyPriceChanges(req.body);
+  const out = await withTransaction(async client => {
+    if (!(await client.query("SELECT 1 FROM agencies WHERE id = $1", [id])).rows[0]) throw httpError(404, "NOT_FOUND");
+    const known = new Set((await client.query("SELECT module FROM module_price_catalogue")).rows.map(r => r.module));
+    if (entries.some(([module]) => !known.has(module))) throw httpError(400, "INVALID_MODULES");
+    const before = await resolveAgencyModulePrices(client, id);
+    for (const [module, v] of entries)
+      await client.query(
+        `INSERT INTO agency_module_prices (agency_id, module, price_type, monthly_amount, success_fee_pct, currency)
+         VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (agency_id, module) DO UPDATE SET price_type = EXCLUDED.price_type,
+             monthly_amount = EXCLUDED.monthly_amount, success_fee_pct = EXCLUDED.success_fee_pct,
+             currency = EXCLUDED.currency`,
+        [id, module, v.priceType, v.monthlyAmount, v.successFeePct, v.currency]);
+    const after = await resolveAgencyModulePrices(client, id);
+    await audit(client, req.auth!.sub, id, "agency.module_prices_updated", "agency", id, {
+      targetAgencyId: id,
+      before: Object.fromEntries(entries.map(([module]) => [module, before[module] ?? null])),
+      after: Object.fromEntries(entries.map(([module]) => [module, after[module]]))
+    });
+    return after;
   });
   res.json({ id, modules: out });
 }));
