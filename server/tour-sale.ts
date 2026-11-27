@@ -13,7 +13,7 @@ import { CURRENCIES } from "./reference";
 import { FxRate, loadFreshRates } from "./fx";
 import { formatMinor, priceMarketplaceChain } from "./pricing";
 import { TourQuoteFacts } from "./quotes";
-import { TourCancellationInput } from "./tours";
+import { isDate, TourCancellationInput } from "./tours";
 
 export interface TourScope {
   agencyId: string;
@@ -24,7 +24,6 @@ export interface TourScope {
 
 type Db = Pick<PoolClient, "query">;
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const int = (v: unknown): number | null =>
   typeof v === "number" && Number.isInteger(v) ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null;
@@ -88,7 +87,8 @@ export interface TourSearchInput extends TourPax {
 export function parseTourSearch(body: any): { value?: TourSearchInput; fields: Record<string, string> } {
   const fields: Record<string, string> = {};
   const date = text(body?.date);
-  if (!DATE_RE.test(date) || Number.isNaN(Date.parse(date + "T00:00:00Z"))) fields.date = "YYYY-MM-DD";
+  // Round-trip the date: 2027-02-30 parses far enough to reach `$1::date` and then fails as a 500.
+  if (!isDate(date)) fields.date = "YYYY-MM-DD";
   const hotelId = text(body?.hotelId) || null;
   if (hotelId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(hotelId)) fields.hotelId = "A hotel id";
   const language = text(body?.language).toUpperCase() || null;
@@ -127,6 +127,7 @@ export async function searchTours(db: Db, scope: TourScope, input: TourSearchInp
        JOIN tour_departures d ON d.tour_id = t.id AND d.depart_date = $1::date
        JOIN tour_periods p ON p.tour_id = t.id AND $1::date BETWEEN p.from_date AND p.to_date
       WHERE t.active AND t.sale_open AND d.sale_open AND d.booked + $2 <= d.capacity
+        AND $2 BETWEEN t.min_pax AND t.max_pax
         AND extract(isodow from $1::date)::int = ANY(t.operating_days)
         AND (t.owner_agency_id = $3 OR marketplace_applicable_margin(t.owner_agency_id, $3, NULL) IS NOT NULL)
         AND ($4::text IS NULL OR t.region ILIKE '%' || $4 || '%'

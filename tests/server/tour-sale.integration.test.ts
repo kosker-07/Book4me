@@ -281,6 +281,54 @@ test("S1-305b a cancellation releases the seats and charges the uploader's fee",
   assert.equal(again.status, 409, "a cancelled booking cannot be cancelled twice");
 });
 
+test("S1-305c cancelling an approved tour booking posts the uploader's fee to the ledger", async () => {
+  if (skip) return;
+  const w = await seed();
+  const d = day(2);
+  await tour(w.dmc, [d]);
+  const offer = (await search(w.t.sub, { date: d, adults: 2 })).body.results[0];
+  const booked = await book(w.t.sub, offer.quoteId);
+  await approve(w, booked.body.bookingId);
+  const r = await request("POST", `/api/agency/tour-bookings/${booked.body.bookingId}/cancel`, w.t.sub);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.fee, "54.00", "50% of 108.00");
+  const penalty = (await pool.query(
+    `SELECT e.book_owner_id, l.party_kind, l.party_agency_id, l.debit::numeric(14,2)::text AS debit, l.credit::numeric(14,2)::text AS credit
+       FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+      WHERE e.booking_id = $1 AND e.kind = 'booking_cancel_penalty' ORDER BY l.id`, [booked.body.bookingId])).rows;
+  assert.deepEqual(penalty, [
+    { book_owner_id: w.dmc, party_kind: "sub", party_agency_id: w.sub, debit: "54.00", credit: "0.00" },
+    { book_owner_id: w.dmc, party_kind: "dmc", party_agency_id: w.dmc, debit: "0.00", credit: "54.00" }],
+  "an own sale charges the sub in the seller's book");
+});
+
+test("S1-303k a party outside the tour's min and max pax is neither offered nor booked", async () => {
+  if (skip) return;
+  const w = await seed();
+  const d = day(7);
+  const { tourId } = await tour(w.dmc, [d]);
+  await pool.query("UPDATE tours SET max_pax = 3 WHERE id = $1", [tourId]);
+  const below = await search(w.t.sub, { date: d, adults: 1 });
+  assert.equal(below.body.results.length, 0, "the tour needs two passengers at least");
+  const above = await search(w.t.sub, { date: d, adults: 2, childAges: [8, 9] });
+  assert.equal(above.body.results.length, 0, "four passengers exceed the maximum of three");
+  const offer = (await search(w.t.sub, { date: d, adults: 2 })).body.results[0];
+  await pool.query("UPDATE tours SET min_pax = 3 WHERE id = $1", [tourId]);
+  const stale = await book(w.t.sub, offer.quoteId);
+  assert.equal(stale.status, 409, "a quote priced for a now-closed party size is refused");
+  assert.equal(stale.body.error, "TOUR_NOT_AVAILABLE");
+});
+
+test("S1-303l a calendar date that does not exist is a field error, never a database error", async () => {
+  if (skip) return;
+  const w = await seed();
+  await tour(w.dmc, [day(7)]);
+  const r = await search(w.t.sub, { date: "2027-02-30", adults: 2 });
+  assert.equal(r.status, 400, JSON.stringify(r.body));
+  assert.equal(r.body.error, "VALIDATION_FAILED");
+  assert.equal(r.body.fields.date, "YYYY-MM-DD");
+});
+
 test("S1-306a departures are owner-only and capacity cannot drop below booked seats", async () => {
   if (skip) return;
   const w = await seed();
