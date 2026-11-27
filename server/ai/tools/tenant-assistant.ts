@@ -32,11 +32,21 @@ const json = (value: unknown): string => JSON.stringify(value).slice(0, 8000);
 const schema = (properties: Record<string, unknown>, required: string[] = []) =>
   ({ type: "object", properties, required, additionalProperties: false });
 
+// Every tool reads one tenant and never accepts a scope from the model: a missing tenant is a hard stop,
+// not a wildcard (a null context must not widen the query to every booking).
+const tenantOf = (ctx: ToolContext): string => {
+  if (ctx.tenantId === null || ctx.tenantId === undefined || ctx.tenantId === "") throw new Error("TENANT_REQUIRED");
+  return String(ctx.tenantId);
+};
+
 // A row is in the caller's book when they sold it or they own the hotel. $1 is the tenant id.
-const BOOK_SCOPE = "($1::uuid IS NULL OR b.agency_id=$1 OR h.owner_agency_id=$1)";
+// A row the caller only owns (another agency sold it) is theirs to see, but not the seller's price.
+const BOOK_SCOPE = "(b.agency_id=$1 OR h.owner_agency_id=$1)";
 const BOOK_COLUMNS = `b.id AS booking_id, b.booking_no, b.status, b.check_in::text AS check_in,
-  b.check_out::text AS check_out, b.total::text AS total, b.currency,
-  h.name AS hotel_name, a.name AS agency_name`;
+  b.check_out::text AS check_out,
+  CASE WHEN b.agency_id=$1 THEN b.total::text END AS total, b.currency,
+  h.name AS hotel_name,
+  CASE WHEN b.agency_id=$1 THEN a.name END AS agency_name`;
 
 const build = (
   name: keyof typeof TENANT_TOOL_RISKS,
@@ -51,7 +61,7 @@ export function tenantTools(db: Db): AgentTool[] {
       only(object(input), []);
       const rows = (await db.query(
         `SELECT ${BOOK_COLUMNS} FROM bookings b JOIN hotels h ON h.id=b.hotel_id JOIN agencies a ON a.id=b.agency_id
-         WHERE ${BOOK_SCOPE} ORDER BY b.created_at DESC LIMIT 100`, [ctx.tenantId])).rows;
+         WHERE ${BOOK_SCOPE} ORDER BY b.created_at DESC LIMIT 100`, [tenantOf(ctx)])).rows;
       return json(rows);
     }, input => only(object(input), [])),
 
@@ -61,7 +71,7 @@ export function tenantTools(db: Db): AgentTool[] {
       const bookingId = uuid(v.booking_id);
       const row = (await db.query(
         `SELECT ${BOOK_COLUMNS} FROM bookings b JOIN hotels h ON h.id=b.hotel_id JOIN agencies a ON a.id=b.agency_id
-         WHERE b.id=$2 AND ${BOOK_SCOPE}`, [ctx.tenantId, bookingId])).rows[0];
+         WHERE b.id=$2 AND ${BOOK_SCOPE}`, [tenantOf(ctx), bookingId])).rows[0];
       return json(row ?? { error: "NOT_FOUND" });
     }, input => { const v = object(input); only(v, ["booking_id"]); uuid(v.booking_id); }),
 
@@ -71,7 +81,7 @@ export function tenantTools(db: Db): AgentTool[] {
         `SELECT h.id, h.name, h.location FROM hotels h WHERE h.owner_agency_id=$1
          UNION
          SELECT h.id, h.name, h.location FROM hotels h JOIN agency_hotel_sales s ON s.hotel_id=h.id WHERE s.agency_id=$1
-         ORDER BY name LIMIT 200`, [ctx.tenantId])).rows;
+         ORDER BY name LIMIT 200`, [tenantOf(ctx)])).rows;
       return json(rows);
     }, input => only(object(input), [])),
 
@@ -81,14 +91,14 @@ export function tenantTools(db: Db): AgentTool[] {
         `SELECT e.id, e.kind, e.currency, e.description, e.posted_at,
                 COALESCE(SUM(l.debit - l.credit), 0)::text AS amount
          FROM ledger_entries e LEFT JOIN ledger_lines l ON l.entry_id=e.id
-         WHERE e.book_owner_id=$1 GROUP BY e.id ORDER BY e.posted_at DESC LIMIT 100`, [ctx.tenantId])).rows;
+         WHERE e.book_owner_id=$1 GROUP BY e.id ORDER BY e.posted_at DESC LIMIT 100`, [tenantOf(ctx)])).rows;
       return json(rows);
     }, input => only(object(input), [])),
 
     build("tenantSubAgencies", schema({}), async (input, ctx) => {
       only(object(input), []);
       const rows = (await db.query(
-        "SELECT id, name FROM agencies WHERE parent_agency_id=$1 AND type='sub' ORDER BY name", [ctx.tenantId])).rows;
+        "SELECT id, name FROM agencies WHERE parent_agency_id=$1 AND type='sub' ORDER BY name", [tenantOf(ctx)])).rows;
       return json(rows);
     }, input => only(object(input), [])),
 
@@ -96,7 +106,7 @@ export function tenantTools(db: Db): AgentTool[] {
       only(object(input), []);
       const rows = (await db.query(
         "SELECT id, name, stage, next_step FROM crm_opportunities WHERE agency_id=$1 ORDER BY stage_since DESC LIMIT 100",
-        [ctx.tenantId])).rows;
+        [tenantOf(ctx)])).rows;
       return json(rows);
     }, input => only(object(input), [])),
 
@@ -106,7 +116,7 @@ export function tenantTools(db: Db): AgentTool[] {
       only(v, ["request"]);
       const request = typeof v.request === "string" ? v.request.trim() : "";
       if (!request || request.length > 2000) throw new Error("INVALID_INPUT");
-      if (ctx.tenantId === null) throw new Error("TENANT_REQUIRED");
+      tenantOf(ctx);
       await recordOwnerNotification(db, `tenant-dev:${randomUUID()}`,
         { kind: "email", function: "development" }, `DMC development request: ${request}`);
       return json({ status: "SUBMITTED", screen: "/ai-center?tab=development" });

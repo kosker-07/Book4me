@@ -7,6 +7,7 @@ import type { Db } from "../store";
 import { pgRunStore } from "../store";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
+import { fromRow, PERMISSION_SQL } from "../../permissions";
 import { tenantTools, TENANT_TOOL_RISKS } from "../tools/tenant-assistant";
 
 export type TenantGate = "on" | "off" | "locked";
@@ -38,7 +39,7 @@ export async function tenantModuleOwner(db: Db, tenantId: string): Promise<strin
   return null;
 }
 
-export async function tenantAssistantGate(db: Db, tenantId: string, role?: string): Promise<TenantGate> {
+export async function tenantAssistantGate(db: Db, tenantId: string, role?: string, userId?: string | null): Promise<TenantGate> {
   const agency = await agencyRow(db, tenantId);
   if (!agency) return "locked";
   const effective = role ?? (agency.type === "master" ? "master_agency" : agency.type === "sub" ? "sub_agency" : null);
@@ -47,13 +48,11 @@ export async function tenantAssistantGate(db: Db, tenantId: string, role?: strin
   if (!owner) return "locked";
   const agent = (await db.query("SELECT enabled FROM ai_agents WHERE id=$1", [AGENT_ID])).rows[0];
   if (!agent || agent.enabled !== true) return "off";
-  const ownerRow = owner === tenantId ? agency : await agencyRow(db, owner);
-  const pkg = ownerRow?.package_id
-    ? (await db.query("SELECT enabled FROM package_modules WHERE package_id=$1 AND module='agent'", [ownerRow.package_id])).rows[0]
-    : null;
-  const toggle = (await db.query("SELECT enabled FROM agency_module_toggles WHERE agency_id=$1 AND module='agent'", [owner])).rows[0];
-  const on = pkg?.enabled === true || toggle?.enabled === true;
-  return on ? "on" : "off";
+  // The module belongs to the DMC: contract, package and operator toggle come from the owner; the role
+  // template and the caller's own override come from this request. The shared resolver keeps the AND
+  // semantics, so a toggle cannot open a module the package lacks and a denial always wins (F1, S1.6).
+  const permission = (await db.query(PERMISSION_SQL, [owner, effective, userId ?? null, ["agent"]])).rows[0];
+  return permission && fromRow(permission) ? "on" : "off";
 }
 
 /** Today's tokens for the tenant and its direct sub-agencies (the DMC quota is shared). */
@@ -91,14 +90,18 @@ export async function runTenantAssistant(
   if (!row || row.enabled !== true) return { runId: null, status: "disabled", text: "", approvals: [] };
   const quotaOwner = (await tenantModuleOwner(db, tenantId)) ?? tenantId;
   const quota = await tenantQuota(db, quotaOwner);
-  if (quota !== null && (await tenantTokensUsedToday(db, quotaOwner)) >= quota)
+  const used = await tenantTokensUsedToday(db, quotaOwner);
+  if (quota !== null && used >= quota)
     return { runId: null, status: "budget_exceeded", text: "", approvals: [] };
+  const daily = Number(row.daily_token_budget);
+  // One run may not spend past the DMC's daily quota: cap the run budget at what is left today.
+  const runBudget = quota === null ? daily : Math.max(0, Math.min(daily, quota - used));
   const agent = makeTenantAgent({
     enabled: true,
     model: String(row.model),
-    dailyTokenBudget: Number(row.daily_token_budget),
+    dailyTokenBudget: runBudget,
   }, tenantTools(db));
   const model: ModelClient = options.model
-    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
+    ?? createModelClient({ ...process.env, ...(options.apiKey ? { ANTHROPIC_API_KEY: options.apiKey } : {}) });
   return runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
 }

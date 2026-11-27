@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/ai/tools/tenant-assistant.ts",
-      "const BOOK_SCOPE = \"($1::uuid IS NULL OR b.agency_id=$1 OR h.owner_agency_id=$1)\";",
-      "const BOOK_SCOPE = \"($1::uuid IS NULL OR true)\";"
+      "const BOOK_SCOPE = \"(b.agency_id=$1 OR h.owner_agency_id=$1)\";",
+      "const BOOK_SCOPE = \"(b.agency_id IS NOT NULL OR h.owner_agency_id=$1)\";"
     ]
   ]
 };

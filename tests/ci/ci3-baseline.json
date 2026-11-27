@@ -1762,8 +1762,61 @@
  "edits": [
   [
    "server/ai/tools/tenant-assistant.ts",
-   "const BOOK_SCOPE = \"($1::uuid IS NULL OR b.agency_id=$1 OR h.owner_agency_id=$1)\";",
-   "const BOOK_SCOPE = \"($1::uuid IS NULL OR true)\";"
+   "const BOOK_SCOPE = \"(b.agency_id=$1 OR h.owner_agency_id=$1)\";",
+   "const BOOK_SCOPE = \"(b.agency_id IS NOT NULL OR h.owner_agency_id=$1)\";"
+  ]
+ ]
+},
+{
+ "id": "M353",
+ "what": "Modül kapısı AND yerine OR ile açılır: paket kapalıyken operatör anahtarı modülü açar (ASSIST-T6/T7)",
+ "expect": [
+  "S1-20b module off answers 404 NOT_FOUND before any model call",
+  "ASSIST-T6 a package that excludes the module stays closed even with the toggle on",
+  "ASSIST-T7 an operator toggle set off closes a module the package includes"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/tenant.ts",
+   "  return permission && fromRow(permission) ? \"on\" : \"off\";",
+   "  return permission && (permission.package_enabled || permission.agency_toggle !== false) ? \"on\" : \"off\";"
+  ]
+ ]
+},
+{
+ "id": "M354",
+ "what": "Kiracısız bağlam joker sayılır: boş kiracı koruması kaldırılır (ASSIST-T8)",
+ "expect": [
+  "ASSIST-T8 a null-tenant context cannot read anything"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/tools/tenant-assistant.ts",
+   "  if (ctx.tenantId === null || ctx.tenantId === undefined || ctx.tenantId === \"\") throw new Error(\"TENANT_REQUIRED\");",
+   "  if (false) throw new Error(\"TENANT_REQUIRED\");"
+  ]
+ ]
+},
+{
+ "id": "M355",
+ "what": "Başka acentenin satışı sahibine fiyatıyla gösterilir: iade/maskeleme kaldırılır (ASSIST-T9)",
+ "expect": [
+  "ASSIST-T9 a row sold by another agency hides that seller's price and name"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/tools/tenant-assistant.ts",
+   "  CASE WHEN b.agency_id=$1 THEN b.total::text END AS total, b.currency,",
+   "  b.total::text AS total, b.currency,"
   ]
  ]
 }

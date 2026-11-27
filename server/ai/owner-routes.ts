@@ -11,7 +11,7 @@ ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedR
     if(role==="master_agency"||role==="sub_agency"){
       const tenantId=req.auth?.agencyId;
       if(!tenantId) return res.status(404).json({error:"NOT_FOUND"});
-      const gate=await tenantAssistantGate(pool,tenantId,role);
+      const gate=await tenantAssistantGate(pool,tenantId,role,req.auth?.sub);
       if(gate==="locked") return res.status(404).json({error:"NOT_FOUND"});
       // The DMC AI module is off: the assistant does not exist for this tenant, exactly as before S1.20.
       if(gate!=="on") return res.status(404).json({error:"NOT_FOUND"});

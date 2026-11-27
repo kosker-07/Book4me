@@ -20,7 +20,7 @@ process.env.SESSION_SECRET = process.env.SESSION_SECRET || "assist-tenant-secret
 let db: Pool, server: any, base: string;
 const id = () => randomUUID();
 const tokens: Record<string, string> = {};
-let dmc: string, sub: string, other: string, dmcHotel: string, otherHotel: string, dmcBooking: string, otherBooking: string, subBooking: string;
+let dmc: string, sub: string, other: string, dmcHotel: string, otherHotel: string, dmcBooking: string, otherBooking: string, subBooking: string, resaleBooking: string;
 
 async function req(path: string, method = "GET", body?: unknown, token?: string) {
   const res = await fetch(base + path, {
@@ -58,7 +58,9 @@ beforeEach(async () => {
   dmc = id(); sub = id(); other = id();
   await db.query("INSERT INTO packages(id,name) VALUES($1,'DMC AI')", [pkg]);
   await db.query("INSERT INTO package_modules(package_id,module,enabled) VALUES($1,'agent',true)", [pkg]);
-  await db.query("INSERT INTO agencies(id,name,type,parent_agency_id,package_id) VALUES($1,'DMC','master',NULL,$4),($2,'Sub','sub',$1,NULL),($3,'Other','master',NULL,NULL)", [dmc, sub, other, pkg]);
+  // The AI module is a contract service and a role-template grant; only the DMC (owner) needs both.
+  await db.query("INSERT INTO department_permissions(role,module) VALUES('master_agency','agent'),('sub_agency','agent') ON CONFLICT DO NOTHING");
+  await db.query("INSERT INTO agencies(id,name,type,parent_agency_id,package_id,contract_services) VALUES($1,'DMC','master',NULL,$4,'{hotel,reservations,agent}'),($2,'Sub','sub',$1,NULL,'{}'),($3,'Other','master',NULL,NULL,'{}')", [dmc, sub, other, pkg]);
   const users: [string, string, string, string | null][] = [
     [id(), "dmc@assist.test.local", "master_agency", dmc],
     [id(), "sub@assist.test.local", "sub_agency", sub],
@@ -84,6 +86,9 @@ beforeEach(async () => {
   await ins(subBooking, sub, dmcHotel, "AT-SUB");
   await ins(dmcBooking, dmc, dmcHotel, "AT-DMC");
   await ins(otherBooking, other, otherHotel, "AT-OTHER");
+  // A resale: another agency sells on the DMC's hotel. The DMC may see the row, never the seller's price.
+  resaleBooking = id();
+  await ins(resaleBooking, other, dmcHotel, "AT-RESALE");
 });
 
 // ---------------------------------------------------------------- S1-20a DMC admin gets an answer
@@ -159,4 +164,67 @@ test("S1-20f every tenant tool is low risk and listed in TENANT_TOOL_RISKS", { s
     assert.equal(tool.risk, "low", `${tool.name} must be low risk in V1`);
     assert.equal((TENANT_TOOL_RISKS as Record<string, string>)[tool.name], "low");
   }
+});
+
+// ---------------------------------------------------------------- ASSIST-T6 package off + toggle on
+test("ASSIST-T6 a package that excludes the module stays closed even with the toggle on", { skip }, async () => {
+  await db.query("UPDATE package_modules SET enabled=false WHERE module='agent'");
+  await db.query("INSERT INTO agency_module_toggles(agency_id,module,enabled) VALUES($1,'agent',true)", [dmc]);
+  assert.equal(await tenantAssistantGate(db, dmc, "master_agency"), "off");
+  const res = await req("/api/ai/assistant/ask", "POST", { question: "hello" }, tokens.master_agency);
+  assert.equal(res.status, 404);
+  assert.equal(res.body.error, "NOT_FOUND");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM ai_runs")).rows[0].n, 0, "no run while the package excludes the module");
+});
+
+// ---------------------------------------------------------------- ASSIST-T7 package on + toggle off
+test("ASSIST-T7 an operator toggle set off closes a module the package includes", { skip }, async () => {
+  assert.equal(await tenantAssistantGate(db, dmc, "master_agency"), "on");
+  await db.query("INSERT INTO agency_module_toggles(agency_id,module,enabled) VALUES($1,'agent',false)", [dmc]);
+  assert.equal(await tenantAssistantGate(db, dmc, "master_agency"), "off");
+  const res = await req("/api/ai/assistant/ask", "POST", { question: "hello" }, tokens.master_agency);
+  assert.equal(res.status, 404);
+  assert.equal(res.body.error, "NOT_FOUND");
+});
+
+// ---------------------------------------------------------------- ASSIST-T8 a null tenant is not a wildcard
+test("ASSIST-T8 a null-tenant context cannot read anything", { skip }, async () => {
+  const input: Record<string, unknown> = {
+    tenantBookings: {}, tenantBookingDetail: { booking_id: dmcBooking }, tenantHotels: {},
+    tenantLedger: {}, tenantSubAgencies: {}, tenantCrmRecords: {}, requestDevelopment: { request: "a change" },
+  };
+  for (const tool of tenantTools(db)) {
+    await assert.rejects(tool.run(input[tool.name] ?? {}, ctxFor(null)),
+      (e: Error) => e.message === "TENANT_REQUIRED", `${tool.name} must refuse a null tenant`);
+  }
+});
+
+// ---------------------------------------------------------------- ASSIST-T9 resale price hidden
+test("ASSIST-T9 a row sold by another agency hides that seller's price and name", { skip }, async () => {
+  const rows = JSON.parse(await tenantTools(db).find(t => t.name === "tenantBookings")!.run({}, ctxFor(dmc)));
+  const resale = rows.find((r: any) => r.booking_id === resaleBooking);
+  assert.ok(resale, "the owner hotel makes the resale row visible to the DMC");
+  assert.equal(resale.total, null, "another agency's sale price must be hidden");
+  assert.equal(resale.agency_name, null, "another agency's name must be hidden");
+  const own = rows.find((r: any) => r.booking_id === dmcBooking);
+  assert.notEqual(own.total, null, "the DMC still sees its own price");
+  assert.equal(own.agency_name, "DMC");
+  const detail = JSON.parse(await tenantTools(db).find(t => t.name === "tenantBookingDetail")!
+    .run({ booking_id: resaleBooking }, ctxFor(dmc)));
+  assert.equal(detail.total, null);
+  assert.equal(detail.agency_name, null);
+});
+
+// ---------------------------------------------------------------- ASSIST-T10 a run cannot pass the quota
+test("ASSIST-T10 one run cannot spend past the DMC daily quota", { skip }, async () => {
+  await db.query("UPDATE agencies SET ai_daily_token_quota=1000 WHERE id=$1", [dmc]);
+  // 95% spent today by another agent of the same tenant: 50 tokens are left for this run.
+  await db.query("INSERT INTO ai_runs(agent_id,tenant_id,trigger,status,input_tokens,output_tokens) VALUES('reservations',$1,'seed','done',900,50)", [dmc]);
+  assert.equal(await tenantTokensUsedToday(db, dmc), 950);
+  let modelCalls = 0;
+  const result = await runTenantAssistant(db, dmc, { trigger: "assistant", prompt: "spend" }, {
+    model: { complete: async () => { modelCalls++; return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", inputTokens: 30, outputTokens: 30 }; } },
+  });
+  assert.equal(result.status, "budget_exceeded");
+  assert.equal(modelCalls, 1, "the run stops after the first call instead of spending past the remaining 50 tokens");
 });
