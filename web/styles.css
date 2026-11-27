@@ -626,34 +626,202 @@ html[data-theme="light"] #view.hs-stage{--glass-shadow:inset 0 1px 0 var(--glass
   #view.hs-stage #product-hotels>.card:first-child,#view.hs-stage #searchResults .card,#view.hs-stage #searchResults .filters-bar{background:var(--glass-solid)}
 }
 #view.hs-stage *{text-shadow:none}
-/* language switch: plain text row under the menu (concepts have no language buttons at the top of the sidebar); the active language carries the logo red as an underline. html[lang] is set by setLanguage. */
-@media(min-width:851px){.sidebar{display:flex;flex-direction:column}}
-.sidebar .lang-switch{order:2;display:flex;gap:2px;margin:var(--space-4) var(--space-3) var(--space-3);padding:0;border:0;border-radius:0;background:transparent}
-.sidebar .lang-switch .lang-btn{min-width:0;padding:var(--space-2);border:0;border-radius:var(--radius-2);background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--muted);font-size:var(--text-6);font-weight:600;letter-spacing:.04em}
-.sidebar .lang-switch .lang-btn:hover{color:var(--body-text);transform:none;border-color:transparent}
-html[lang="en"] .lang-switch [data-testid="lang-en"],html[lang="tr"] .lang-switch [data-testid="lang-tr"],html[lang="ar"] .lang-switch [data-testid="lang-ar"],html[lang="ru"] .lang-switch [data-testid="lang-ru"]{color:var(--body-text);box-shadow:inset 0 -2px 0 var(--red)}
-
-/* UI-R1c (#709): the owner concepts put dark glass over a full-bleed stage; the owner wants one colour that is a mix of anthracite grey and
-   the logo red (no ribbons). Search screen only (body.hs-page is set by search() and removed by clear()); the header artwork is untouched.
-   Desktop: behind sidebar and content. Mobile: behind the content only, so the sidebar drawer keeps its stacking. */
-@media(min-width:851px){
-  body.hs-page .layout{position:relative;isolation:isolate}
-  body.hs-page .layout::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--stage-bg)}
-  body.hs-page .sidebar{background:linear-gradient(160deg,rgba(255,255,255,.22),rgba(255,255,255,.05) 38%,rgba(255,255,255,.02)),var(--sidebar-base);border-right:1px solid var(--menu-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset -1px 0 0 rgba(255,255,255,.12),inset 0 -40px 60px rgba(227,6,19,.10),0 24px 54px rgba(0,0,0,.40);-webkit-backdrop-filter:blur(28px) saturate(2);backdrop-filter:blur(28px) saturate(2)}
-  body.hs-page .sidebar button:not(.lang-btn),body.hs-page .sidebar .nav-department summary{background:var(--menu-fill);border:1px solid var(--menu-edge);border-radius:var(--radius-5);box-shadow:var(--menu-shadow)}
-  body.hs-page .sidebar button.active,body.hs-page .sidebar button:hover{background:linear-gradient(160deg,rgba(255,255,255,.36),rgba(227,6,19,.28));color:var(--body-text);border-left:3px solid var(--red)}
-  html[data-theme="light"] body.hs-page .sidebar button.active,html[data-theme="light"] body.hs-page .sidebar button:hover{background:linear-gradient(160deg,rgba(255,255,255,.95),rgba(227,6,19,.16))}
+/* UI-R2 (#716): app shell. One anthracite-and-red stage behind the glass on every app screen, a glass sidebar with a quiet list
+   (group label, light hover, one accent for the active item, line icons), a collapsible icon rail, a compact header and floating
+   glass panels. Stage colour: owner wants a mix of anthracite grey and the logo red (no ribbons). */
+:root{
+  --header-h:92px;--header-h-scrolled:68px;--rail-w:72px;
+  --sidebar-base:rgba(26,9,13,.40);
+  --nav-hover:rgba(255,255,255,.09);--nav-active:rgba(255,255,255,.15);
+  --menu-fill:linear-gradient(160deg,rgba(255,255,255,.26),rgba(255,255,255,.07) 55%,rgba(255,255,255,.02));
+  --menu-edge:rgba(255,255,255,.34);--menu-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -10px 16px rgba(0,0,0,.20),0 8px 18px rgba(0,0,0,.30);
 }
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){body.hs-page .sidebar{background:var(--glass-solid)}}
-@media(max-width:850px){#view.hs-stage{background:var(--stage-bg)}}
-
-/* UI-R2 (#709): stronger liquid glass in the menus. The sidebar panel keeps its blur; menu items and product tabs get the glass look
-   (bright top edge, inner and outer shadow, gradient) without any backdrop-filter: small controls get no blur. */
-body.hs-page{--sidebar-base:rgba(26,9,13,.40);--menu-fill:linear-gradient(160deg,rgba(255,255,255,.26),rgba(255,255,255,.07) 55%,rgba(255,255,255,.02));--menu-edge:rgba(255,255,255,.34);--menu-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -10px 16px rgba(0,0,0,.20),0 8px 18px rgba(0,0,0,.30)}
-html[data-theme="light"] body.hs-page{--sidebar-base:rgba(255,255,255,.34);--menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));--menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16)}
-@media(prefers-color-scheme:light){html:not([data-theme]) body.hs-page,html[data-theme="auto"] body.hs-page{--sidebar-base:rgba(255,255,255,.34);--menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));--menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16)}}
+html[data-theme="light"]{
+  --sidebar-base:rgba(255,255,255,.34);--nav-hover:rgba(20,24,34,.07);--nav-active:rgba(227,6,19,.11);
+  --menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));
+  --menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16);
+}
+@media(prefers-color-scheme:light){html:not([data-theme]),html[data-theme="auto"]{
+  --sidebar-base:rgba(255,255,255,.34);--nav-hover:rgba(20,24,34,.07);--nav-active:rgba(227,6,19,.11);
+  --menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));
+  --menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16);
+}}
+@media(max-width:850px){:root{--header-h:76px;--header-h-scrolled:60px}}
+/* compact header: the logo artwork is unchanged, only its box is smaller; panels are no longer clipped */
+header.topbar.b4b-header{height:var(--header-h);min-height:var(--header-h);overflow:visible}
+header.topbar.b4b-header.scrolled{height:var(--header-h-scrolled);min-height:var(--header-h-scrolled)}
+.layout{min-height:calc(100vh - var(--header-h))}
+/* stage behind everything below the header */
+body.app-stage .layout{position:relative;isolation:isolate}
+body.app-stage .layout::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--stage-bg)}
+/* sidebar: glass panel */
+body.app-stage .sidebar{background:linear-gradient(160deg,rgba(255,255,255,.22),rgba(255,255,255,.05) 40%,rgba(255,255,255,.02)),var(--sidebar-base);border-inline-end:1px solid var(--menu-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -40px 60px rgba(227,6,19,.08),0 24px 54px rgba(0,0,0,.38);-webkit-backdrop-filter:blur(28px) saturate(2);backdrop-filter:blur(28px) saturate(2)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){body.app-stage .sidebar{background:var(--glass-solid)}}
+/* sidebar: quiet list (flat rows on the glass; no border, gradient or text-shadow) */
+@media(min-width:851px){.sidebar{display:flex;flex-direction:column}}
+@media(max-width:850px){.sidebar.open{display:flex;flex-direction:column}}
+.sidebar #navItems{display:flex;flex-direction:column;gap:2px;padding:var(--space-2) var(--space-3) var(--space-4)}
+.sidebar #navItems button,.sidebar #navItems summary{display:flex;align-items:center;justify-content:flex-start;gap:var(--space-3);width:100%;min-height:40px;margin:0;padding:0 var(--space-3);border:0;border-inline-start:3px solid transparent;border-radius:var(--radius-3);background:transparent;box-shadow:none;text-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--body-text);font-size:var(--text-4);font-weight:500;text-align:start;transform:none;height:auto}
+.sidebar #navItems button:hover,.sidebar #navItems summary:hover{background:var(--nav-hover);color:var(--body-text)}
+.sidebar #navItems button.active{background:var(--nav-active);border-inline-start-color:var(--red);font-weight:650;color:var(--body-text)}
+.sidebar #navItems summary{margin-top:var(--space-3);color:var(--muted);font-size:var(--text-5);font-weight:700;letter-spacing:.02em;cursor:pointer;list-style:none}
+.sidebar #navItems summary.active{color:var(--body-text)}
+.sidebar #navItems summary::-webkit-details-marker{display:none}
+.sidebar #navItems summary::after{content:"";margin-inline-start:auto;width:7px;height:7px;border-inline-end:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);opacity:.7}
+.sidebar #navItems details[open]>summary::after{transform:rotate(-135deg)}
+.sidebar #navItems summary .nav-ico{display:none}
+.sidebar .nav-ico{display:inline-flex;flex:0 0 auto}
+.sidebar .nav-label{min-width:0;overflow-wrap:anywhere;line-height:1.25;padding-block:8px}
+.sidebar-collapse{display:none}
+@media(min-width:851px){
+  .sidebar .sidebar-collapse{display:inline-flex;align-items:center;justify-content:center;align-self:flex-end;width:36px;min-height:36px;margin:var(--space-3) var(--space-3) 0;padding:0;border:0;border-radius:var(--radius-3);background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--muted);cursor:pointer}
+  .sidebar .sidebar-collapse:hover{background:var(--nav-hover);color:var(--body-text);transform:none}
+  .sidebar-collapse svg{transition:none}
+  body.sidebar-rail .sidebar-collapse svg{transform:scaleX(-1)}
+  html[dir="rtl"] .sidebar-collapse svg{transform:scaleX(-1)}
+  html[dir="rtl"] body.sidebar-rail .sidebar-collapse svg{transform:none}
+  /* icon rail */
+  body.sidebar-rail .sidebar{width:var(--rail-w);min-width:var(--rail-w);flex:0 0 var(--rail-w);overflow:visible}
+  body.sidebar-rail .sidebar .sidebar-collapse{align-self:center;margin-inline:0}
+  body.sidebar-rail .sidebar #navItems{padding-inline:var(--space-2);align-items:center}
+  body.sidebar-rail .sidebar #navItems summary{display:none}
+  body.sidebar-rail .sidebar #navItems .nav-label{display:none}
+  body.sidebar-rail .sidebar #navItems button{width:44px;justify-content:center;padding:0;border-inline-start-width:0}
+  body.sidebar-rail .sidebar #navItems button.active{box-shadow:inset 3px 0 0 var(--red)}
+  html[dir="rtl"] body.sidebar-rail .sidebar #navItems button.active{box-shadow:inset -3px 0 0 var(--red)}
+}
+/* floating panels: fixed to the viewport (header.js places them under their button), glass, above all page content */
+.header-pop,#userMenuPanel.header-pop{position:fixed;top:0;left:0;right:auto;inset-inline:auto;z-index:60;width:min(340px,calc(100vw - 16px));background:var(--glass-fill);border:1px solid var(--glass-edge);border-radius:var(--radius-6);box-shadow:inset 0 1px 0 var(--glass-edge),0 22px 48px rgba(0,0,0,.42);-webkit-backdrop-filter:blur(22px) saturate(1.8);backdrop-filter:blur(22px) saturate(1.8);text-shadow:none}
+#userMenuPanel.header-pop{width:max-content;min-width:220px;max-width:calc(100vw - 16px)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.header-pop,#userMenuPanel.header-pop{background:var(--glass-solid)}}
+/* language list in the user menu: each language in its own name, the active one marked */
+.user-menu-panel .lang-switch{display:flex;flex-direction:column;gap:2px;padding:0;margin:0 0 var(--space-2)}
+.user-menu-panel .lang-switch .lang-btn{display:flex;align-items:center;justify-content:flex-start;width:100%;min-width:0;text-align:start;border:0;border-radius:var(--radius-3);background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--body-text);font-size:var(--text-4);font-weight:500}
+.user-menu-panel .lang-switch .lang-btn:hover{background:var(--nav-hover);transform:none}
+.user-menu-panel .lang-switch .lang-btn[aria-pressed="true"]{background:var(--nav-active);font-weight:650}
+.user-menu-panel .lang-switch .lang-btn[aria-pressed="true"]::after{content:"✓";margin-inline-start:auto;color:var(--red)}
+/* the mobile drawer is an overlay: keep the glass but make it opaque enough to read over the page */
+@media(max-width:850px){
+  body.app-stage .sidebar{--sidebar-base:rgba(24,9,12,.94)}
+  html[data-theme="light"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.94)}
+}
+@media(max-width:850px) and (prefers-color-scheme:light){html:not([data-theme]) body.app-stage .sidebar,html[data-theme="auto"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.94)}}
+/* ATLAS / agent window (#716): a rounded glass window under the header, icon + name as the title */
+.ai-window-title{display:flex;align-items:center;gap:var(--space-3);margin:0;font-size:var(--text-3);letter-spacing:.04em}
+.ai-window-mark{width:32px;height:32px;border-radius:9px;flex:0 0 auto;box-shadow:0 0 0 1px var(--glass-edge,rgba(255,255,255,.2)),0 0 14px rgba(227,6,19,.35)}
+/* #716: the floating ATLAS window keeps the theme-aware glass and bottom-right placement from GL8 (tests/e2e/ai-center-grid.e2e.mjs); only its title changed (icon + name). */
+/* ui-ux-pro-max: touch targets >= 44px on coarse pointers */
+@media(pointer:coarse){.sidebar .sidebar-collapse{width:44px;min-height:44px}.sidebar #navItems button,.sidebar #navItems summary{min-height:44px}.user-menu-panel .lang-switch .lang-btn{min-height:44px}}
+/* product tabs on the search screen keep the glass look without blur (small controls) */
 body.hs-page .product-tabs [role="tab"]:not([aria-selected="true"]){background:var(--menu-fill);border:1px solid var(--menu-edge);box-shadow:var(--menu-shadow)}
 body.hs-page .product-tabs [role="tab"][aria-selected="true"]{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px rgba(0,0,0,.25),0 8px 18px rgba(227,6,19,.35)}
+.user-menu-panel {
+  inset-inline: auto 0;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+}
+.user-menu-panel .lang-switch {
+  padding: 0;
+}
+.user-menu-panel .theme-picker {
+  justify-content: space-between;
+  margin-block: 10px;
+}
+.user-menu-panel .lang-btn,
+.user-menu-panel .theme-picker select,
+.user-menu-panel #logout,
+#userMenuToggle {
+  min-height: 40px;
+}
+.user-menu-panel .lang-btn[aria-pressed="true"] {
+  border-color: var(--red);
+}
+#userMenuStatus:empty {
+  display: none;
+}
+
+/* #716 follow-up: departments from spec S1.2 that have no built screen yet stay visible, muted and not clickable. */
+.sidebar #navItems .nav-soon-dept{display:flex;align-items:center;gap:var(--space-3);min-height:40px;padding:0 var(--space-3);margin-top:var(--space-3);border-radius:var(--radius-3);color:var(--muted);opacity:.5;cursor:not-allowed;font-size:var(--text-5);font-weight:700;letter-spacing:.02em}
+.sidebar #navItems .nav-soon-dept .nav-ico{display:none}
+body.sidebar-rail .sidebar #navItems .nav-soon-dept .nav-ico{display:inline-flex}
+.sidebar #navItems .nav-soon-dept .nav-label{padding-block:8px}
+
+/* Liquid glass v2 (#716 follow-up, owner 25 Nov: "liquid glass istedigim gibi degil"). Closer to concept 04/05:
+   anthracite stage with the logo red only as dust glows (so the blur has something to refract), glass surfaces that float
+   (rounded, edge highlight, soft depth). Large surfaces only; text stays flat and sharp (no text-shadow). */
+body.app-stage{
+  --glass:rgba(30,32,40,.50);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.18),rgba(255,255,255,0) 52%),linear-gradient(135deg,rgba(255,255,255,.07),rgba(255,255,255,.015));
+  --glass-blur:26px;
+  --glass-border:rgba(255,255,255,.22);
+  --glass-shadow:inset 0 1px 0 rgba(255,255,255,.42),inset 0 0 0 1px rgba(255,255,255,.04),inset 0 -26px 40px rgba(0,0,0,.18),0 26px 56px rgba(0,0,0,.46);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.40),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.20),transparent 70%),radial-gradient(24% 22% at 58% 46%,rgba(255,80,90,.12),transparent 72%),radial-gradient(18% 16% at 30% 82%,rgba(227,6,19,.14),transparent 72%),linear-gradient(145deg,#26272d 0%,#1a1b20 52%,#202026 100%);
+}
+html[data-theme="light"] body.app-stage{
+  --glass:rgba(255,255,255,.58);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.85),rgba(255,255,255,0) 55%),linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.2));
+  --glass-border:rgba(255,255,255,.9);
+  --glass-shadow:inset 0 1px 0 #fff,inset 0 -22px 34px rgba(227,6,19,.06),0 22px 48px rgba(70,10,24,.18);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.26),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.12),transparent 70%),linear-gradient(145deg,#eceef2 0%,#f0e6e9 55%,#f4d7db 100%);
+}
+@media(prefers-color-scheme:light){html:not([data-theme]) body.app-stage,html[data-theme="auto"] body.app-stage{
+  --glass:rgba(255,255,255,.58);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.85),rgba(255,255,255,0) 55%),linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.2));
+  --glass-border:rgba(255,255,255,.9);
+  --glass-shadow:inset 0 1px 0 #fff,inset 0 -22px 34px rgba(227,6,19,.06),0 22px 48px rgba(70,10,24,.18);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.26),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.12),transparent 70%),linear-gradient(145deg,#eceef2 0%,#f0e6e9 55%,#f4d7db 100%);
+}}
+body.app-stage .card,body.app-stage .v2-glass{border-radius:22px}
+/* floating glass sidebar on wide screens */
+@media(min-width:851px){
+  body.app-stage .layout{padding:12px 12px 12px 0;gap:0}
+  body.app-stage .sidebar{margin:0 0 0 12px;border:1px solid var(--glass-border);border-radius:24px;height:calc(100dvh - var(--header-h) - 24px);position:sticky;top:calc(var(--header-h-scrolled) + 12px);align-self:flex-start;overflow-y:auto;box-shadow:var(--glass-shadow)}
+}
+@media(prefers-reduced-transparency:reduce){body.app-stage .sidebar{background:var(--glass-solid);-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* #716 owner feedback 2 ("departmanlar yok"): departments are real menu rows again (icon + name + chevron), like concept 04, and all of
+   them fit in the first screen (1440x900) without scrolling the sidebar. Muted ones keep the same row, dimmed. */
+.sidebar #navItems{gap:1px;padding-block:var(--space-1) var(--space-3)}
+.sidebar #navItems summary,.sidebar #navItems .nav-soon-dept{margin-top:0;min-height:36px;color:var(--body-text);font-size:var(--text-4);font-weight:600;letter-spacing:0;text-transform:none}
+.sidebar #navItems summary .nav-ico,.sidebar #navItems .nav-soon-dept .nav-ico{display:inline-flex}
+.sidebar #navItems summary.active{background:var(--nav-active)}
+.sidebar #navItems .nav-soon-dept{opacity:.5}
+.sidebar #navItems button{min-height:34px}
+.sidebar .nav-department button{padding-inline-start:44px}
+.sidebar .sidebar-collapse{margin-block:var(--space-2) 0}
+.sidebar #navItems summary .nav-label,.sidebar #navItems .nav-soon-dept .nav-label{overflow-wrap:normal;word-break:normal;font-size:var(--text-4);line-height:1.2}
+.sidebar #navItems summary{padding-inline:var(--space-2) var(--space-3);gap:var(--space-2)}
+/* ui-ux-pro-max (glassmorphism: blur 10-20px; compact labels stay on one line, no hover-only explanation) */
+body.app-stage{--glass-blur:20px}
+@media(min-width:1100px){.sidebar{width:272px}}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+.sidebar #navItems .nav-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar #navItems button .nav-label{white-space:normal}
+.sidebar #navItems summary .nav-label,.sidebar #navItems .nav-soon-dept .nav-label{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:normal}
+
+/* Department areas (#756 rebuild). Design basis: docs/design/design-system/bed4book (ui-ux-pro-max, persisted) + docs/design/shell-research.md.
+   Dense 8-point grid, glass cards, one action per card, calm motion with a reduced-motion path in the same block (design-motion: Emil primary). */
+.dept-landing{display:grid;gap:var(--space-5);max-width:1200px}
+.dept-fact{margin:0;font-size:var(--text-3);font-weight:650;color:var(--body-text)}
+.dept-block h2{margin:0 0 var(--space-3);font-size:var(--text-4);font-weight:650;color:var(--muted);letter-spacing:.02em}
+.dept-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:var(--space-3)}
+.dept-card{display:flex;flex-direction:column;justify-content:space-between;gap:var(--space-3);min-height:104px;padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,20px));backdrop-filter:blur(var(--glass-blur,20px));text-shadow:none}
+.dept-card h3{margin:0;font-size:var(--text-4);font-weight:650;line-height:1.3}
+.dept-card button{align-self:flex-start;min-height:36px}
+.dept-card.is-pending{opacity:.7}
+.dept-state{margin:0;color:var(--muted);font-size:var(--text-5)}
+@media(pointer:coarse){.dept-card button{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){
+  .dept-card{animation:dept-in .16s cubic-bezier(.2,.8,.2,1) both;transition:background-color .12s ease}
+  .dept-card:not(.is-pending):hover{background-color:var(--row-hover,rgba(255,255,255,.06))}
+  .header-pop:not([hidden]),.user-menu-panel:not([hidden]){animation:pop-in .14s cubic-bezier(.2,.8,.2,1) both;transform-origin:top right}
+  [dir="rtl"] .header-pop:not([hidden]),[dir="rtl"] .user-menu-panel:not([hidden]){transform-origin:top left}
+}
+@keyframes dept-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes pop-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+.sidebar #navItems .nav-department-link{font-weight:600}
+.dept-card.is-proposal{border-style:dashed;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;opacity:.85}
+.dept-proposals>.dept-state{margin:0 0 var(--space-3)}
 
 /* SEARCH-F2 (#730): filter panel (glass), chips, mobile bottom sheet. Logical properties keep it mirrored in RTL. */
 #searchResults .results-layout{display:grid;grid-template-columns:minmax(240px,280px) minmax(0,1fr);gap:var(--space-4);align-items:start}
@@ -697,3 +865,6 @@ body.hs-page .product-tabs [role="tab"][aria-selected="true"]{box-shadow:inset 0
 .filter-panel .filter-group legend{float:none;width:auto}
 .filter-panel .filter-range input{text-align:start}
 .filter-panel .filter-option[hidden]{display:none}
+
+/* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
+.sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
