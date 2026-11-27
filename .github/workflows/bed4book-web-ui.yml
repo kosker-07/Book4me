@@ -165,6 +165,8 @@ jobs:
         run: node tests/e2e/seal-ui.e2e.mjs
       - name: "Module prices: package matrix and DMC override (#1188 part 2)"
         run: node tests/e2e/module-prices-ui.e2e.mjs
+      - name: "Staging fix follow-up: agent list system_admin only, sub-agency menu language (#830)"
+        run: node tests/e2e/staging-fix-2.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)

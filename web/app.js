@@ -506,7 +506,7 @@ async function refreshAgentCapabilities() {
   const check = ++capabilityCheck;
   const user = session.user;
   // /api/ai/agents is operator-only (DMC and sub-agency would just get a 404 on every page)
-  const data = isOperator() ? await api("/api/ai/agents").catch(() => null) : null;
+  const data = session.user?.role === "system_admin" ? await api("/api/ai/agents").catch(() => null) : null; // S1-191: system_admin only, any other role would get a 404 on every page
   if (check !== capabilityCheck || session.user !== user) return;
   enabledAgents = new Set(data?.configured === true
     ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)
