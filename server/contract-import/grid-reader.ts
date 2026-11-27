@@ -13,7 +13,7 @@ export type GridPeriod = GridDateRange & {
   prices: Record<string, number>;
 };
 export type GridRoom = { name: string; periods: GridPeriod[] };
-export type GridHotel = { name: string; region: string; concept: string; currency: string; sheet: string; notes: string[]; rooms: GridRoom[] };
+export type GridHotel = { name: string; region: string; concept: string; currency: string; market: string; sheet: string; notes: string[]; rooms: GridRoom[] };
 export type GridPreview = { hotels: GridHotel[]; skipped: {sheet:string;reason:string}[]; warnings: GridWarning[] };
 type Sheet = { name:string; rows:Map<number,Map<number,string>> };
 type SheetPeriod = Omit<GridPeriod, "allotment" | "prices"> & { col: number };
@@ -98,13 +98,14 @@ function key(label:string):string|null{
 function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
  const ids=[...s.rows.keys()].sort((a,b)=>a-b);
  const blocks=ids.filter(r=>cell(s,r,1)!==""&&/ALLOTMENT/i.test(cell(s,r+1,1)));if(!blocks.length)return null;
- const first=blocks[0]??Infinity;let name="",region="",concept="",currency="EUR";
+ const first=blocks[0]??Infinity;let name="",region="",concept="",currency="EUR",market="";
  for(const r of ids.filter(r=>r<first)){
   const a=cell(s,r,1),b=cell(s,r,2);
   if(/^hotel\s*name/i.test(a))name=b;
   if(/^region/i.test(a))region=b;
   if(/^concept/i.test(a))concept=b;
   if(/^currency/i.test(a))currency=currencyOf(b);
+  if(/^market\b/i.test(a))market=b;
  }
  if(!name)name=ids.filter(r=>r<first).map(r=>cell(s,r,1)).find(v=>/CRYSTAL/i.test(v))??s.name;
  const lines=name.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
@@ -223,7 +224,7 @@ function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
    if(p.prices.dbl===undefined&&p.prices.pax2===undefined&&p.prices.room===undefined)
     warnings.push({sheet:s.name,row:start,code:"NO_BASE_PRICE",message:room.name+": dbl/pax2/room fiyatı bulunamadı"});
   }rooms.push(room);
- }return {name,region,concept,currency,sheet:s.name,notes,rooms};
+ }return {name,region,concept,currency,market:market.trim(),sheet:s.name,notes,rooms};
 }
 export function readGridPreview(file:Buffer):GridPreview{
  const warnings:GridWarning[]=[],hotels:GridHotel[]=[],skipped:GridPreview["skipped"]=[];
