@@ -43,7 +43,7 @@ const applyTranslations = () => {
     e.textContent = t(e.dataset.i18n);
   for (const e of document.querySelectorAll("[data-i18n-label]"))
     e.setAttribute("aria-label", t(e.dataset.i18nLabel));
-  for (const button of document.querySelectorAll("#userMenuPanel [data-language]"))
+  for (const button of document.querySelectorAll("#userMenuPanel [data-language], #headerLang [data-language]"))
     button.setAttribute("aria-pressed", String(button.dataset.language === getLanguage()));
 };
 setLanguage();
@@ -1072,7 +1072,7 @@ $("menuToggle").onclick = () => {
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
 applyTranslations();
-const languageButtons = [...$("userMenuPanel").querySelectorAll("[data-language]")];
+const languageButtons = [...document.querySelectorAll("#userMenuPanel [data-language], #headerLang [data-language]")]; // the header pills (#1214 B) and the user menu share one handler
 for (const button of languageButtons) {
   button.addEventListener("click", async () => {
     if (button.dataset.language === getLanguage()) return;
@@ -1085,7 +1085,7 @@ for (const button of languageButtons) {
       await openLocation();
     } catch (error) {
       if (error.status === 401) fail(error);
-      else status.textContent = t("top.languageError");
+      else { status.textContent = t("top.languageError"); message(t("top.languageError")); }
     } finally {
       for (const choice of languageButtons) choice.disabled = false;
       if (!$("userMenuPanel").hidden && document.activeElement === document.body) button.focus();
