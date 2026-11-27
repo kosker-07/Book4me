@@ -4,6 +4,7 @@ import type { PlatformAgentId } from "./registry";
 import { platformTools } from "../tools/platform";
 import { atlasTools } from "../tools/atlas";
 import { yieldTools } from "../tools/yield";
+import { atlasCommandTools } from "../tools/commands";
 
 // Operator ATLAS adds its search/fetch tool to the read allowlist. flagBooking is the one K1 mutation tool
 // offered directly; the approval path decides it (see server/ai/atlas-policy.ts).
@@ -25,5 +26,5 @@ export function toolsForAgent(id: PlatformAgentId, db: Db): AgentTool[] {
   const names = TOOL_MAP[id];
   if (!names) throw new Error("UNKNOWN_AGENT");
   const tools = platformTools(db).filter(tool => names.includes(tool.name));
-  return id === "owner-assistant" ? [...tools, ...atlasTools(db)] : tools;
+  return id === "owner-assistant" ? [...tools, ...atlasTools(db), ...atlasCommandTools(db)] : tools;
 }

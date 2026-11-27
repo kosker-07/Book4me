@@ -24,6 +24,7 @@ export const TOOL_RISKS = {
   listOpenApprovals: "low",
   getDailyStats: "low",
   listTodayBookings: "low",
+  findRecord: "low",
   listDmcCredit: "low",
   listCriticalAllotment: "low",
   getFinanceSummary: "low",
@@ -31,6 +32,9 @@ export const TOOL_RISKS = {
   flagBooking: "medium",
   requestRefund: "high",
   changeBookingStatus: "high",
+  closeDmcForSale: "medium",
+  openDmcForSale: "medium",
+  setQueryLimits: "medium",
   ...YIELD_TOOL_RISKS,
 } as const satisfies Record<string, Risk>;
 

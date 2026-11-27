@@ -4,6 +4,7 @@
 import type { Db } from "./store";
 import { decideApproval } from "./approvals";
 import { recordOwnerNotification } from "./owner-notify";
+import { commandBinds, parseOwnerCommand } from "./command-text";
 
 export const ATLAS_AGENT_ID = "owner-assistant";
 export const ATLAS_POLICY_CLASSES = ["K1", "K2", "K3"] as const;
@@ -301,7 +302,7 @@ export async function applyAtlasPolicy(
  * The command is its own approval, so the K1/K2/K3 limits, the daily cap and contract-only do not apply.
  * Money, credit, ledger and loss keep the owner's tap: for those this only leaves the record pending.
  */
-export async function applyOwnerCommand(db: Db, approvalId: string, opts: { now?: Date } = {}): Promise<AutoDecision> {
+export async function applyOwnerCommand(db: Db, approvalId: string, opts: { now?: Date; commandText?: string } = {}): Promise<AutoDecision> {
   const now = opts.now ?? new Date();
   try {
     const a = (await db.query(
@@ -321,10 +322,23 @@ export async function applyOwnerCommand(db: Db, approvalId: string, opts: { now?
       const pct = percentOf(payload);
       if (pct !== null && (await lossRisk(db, a.action, payload, pct))) return { auto: false, reason: "OWNER_TAP_REQUIRED" };
     }
+    // The owner's typed text is the command. The approval must name the same action and target, so a tool call
+    // whose action or target came from mail, a document or chat can never ride the owner path.
+    if (typeof opts.commandText === "string") {
+      const parsed = parseOwnerCommand(opts.commandText);
+      const namedAgencyIds = await namedAgencies(db, opts.commandText);
+      if (!commandBinds(a.action, payload, parsed, namedAgencyIds)) return { auto: false, reason: "COMMAND_MISMATCH" };
+    }
+    // Emergency stop turns the operator's own policies off. It does not turn the owner off: the command still
+    // applies, and the audit says the stop was on so nobody mistakes it for policy work.
+    const emergencyStop = (await db.query(
+      `SELECT count(*) > 0 AND NOT EXISTS (SELECT 1 FROM atlas_policy WHERE tenant_id IS NULL AND enabled) AS stopped
+         FROM atlas_policy WHERE tenant_id IS NULL`)).rows[0]?.stopped === true;
 
     const outcome = await inTransaction(db, async tx => {
       const undoSpec = undoHandlers.get(a.action);
       const before = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
+      const impact = await impactSummary(tx, a.action, payload, before);
       const decision = await decideApproval(tx, approvalId, "owner_command", "approve",
         { ownerCommand: true, actionClass, role: "system_admin", now });
       if (!decision || decision.state !== "approved") return { reason: "NOT_APPLIED" } as { undoId?: string; reason?: string };
@@ -335,19 +349,15 @@ export async function applyOwnerCommand(db: Db, approvalId: string, opts: { now?
          ON CONFLICT (approval_id) DO NOTHING RETURNING id`,
         [approvalId, a.action, a.tenant_id, JSON.stringify(payload), JSON.stringify(before ?? {}), JSON.stringify(after ?? {})])).rows[0];
       const id = row?.id ?? (await tx.query("SELECT id FROM atlas_undo WHERE approval_id=$1", [approvalId])).rows[0]?.id;
-      const detail = { approvalId, actionClass, action: a.action, source: "owner_command", undoId: id };
+      const detail = { approvalId, actionClass, action: a.action, source: "owner_command", undoId: id, emergencyStop };
       await tx.query(
         "INSERT INTO ai_audit(run_id,agent_id,tenant_id,action,detail) VALUES($1,$2,$3,$4,$5)",
         [a.run_id, a.agent_id, a.tenant_id, "atlas.owner_command", JSON.stringify(detail)]);
+      // One line the owner can read, written in the same transaction as the change: a failed apply leaves neither.
+      await recordOwnerNotification(tx, "atlas:owner:" + approvalId, { kind: "alert", risk: a.risk }, "Applied your command — " + impact);
       return { undoId: id as string | undefined } as { undoId?: string; reason?: string };
     });
     if (!outcome.undoId) return { auto: false, reason: outcome.reason ?? "NOT_APPLIED" };
-    try {
-      await recordOwnerNotification(db, "atlas:owner:" + approvalId,
-        { kind: "alert", risk: a.risk }, "Applied your command: " + a.action);
-    } catch (error) {
-      console.error("ATLAS owner command notification failed", error);
-    }
     return { auto: true, reason: "OWNER_COMMAND", undoId: outcome.undoId };
   } catch (error) {
     console.error("ATLAS owner command failed", error);
@@ -355,9 +365,55 @@ export async function applyOwnerCommand(db: Db, approvalId: string, opts: { now?
   }
 }
 
-/** The owner may command only from a session that passed 2FA: the target user must have TOTP enabled. */
-export async function ownerCommandAttested(db: Db, userId: string | null | undefined): Promise<boolean> {
+/** Master agencies whose name the owner's text names. Used only to bind a command to its target. */
+async function namedAgencies(db: Db, text: string): Promise<Set<string>> {
+  const ids = new Set<string>();
+  const rows = (await db.query(
+    "SELECT id, lower(name) AS name FROM agencies WHERE type = 'master' AND active AND length(name) >= 3")).rows;
+  const lower = text.toLowerCase();
+  for (const row of rows) if (lower.includes(String(row.name))) ids.add(String(row.id).toLowerCase());
+  return ids;
+}
+
+/** The one-line impact summary: what changes and how many products and rules it touches. */
+async function impactSummary(db: Db, action: string, payload: Record<string, any>, before: any): Promise<string> {
+  if (action === "closeDmcForSale" || action === "openDmcForSale") {
+    const closing = action === "closeDmcForSale";
+    const agencyId = String(payload.agencyId).toLowerCase();
+    const scope = payload.scope === undefined ? "both" : String(payload.scope);
+    const rules = Array.isArray(before?.rules) ? before.rules as any[] : [];
+    const nameRow = (await db.query("SELECT name FROM agencies WHERE id = $1", [agencyId])).rows[0];
+    const name = String(nameRow?.name ?? agencyId).replace(/\s+/g, " ").trim();
+    // The rows the handler will switch: active allow rules on each side, or the inactive ones an open restores.
+    const mine = (r: any) =>
+      r.effect === "allow" && ((scope !== "distribution" && String(r.seller_agency_id) === agencyId)
+        || (scope !== "market" && String(r.buyer_agency_id) === agencyId));
+    const affected = rules.filter(r => mine(r) && !!r.active === closing).length;
+    const products = Number((await db.query(
+      "SELECT count(*)::int AS n FROM agency_hotel_sales WHERE agency_id = $1 AND active", [agencyId])).rows[0]?.n ?? 0);
+    const body = affected
+      ? `${affected} allow rule${affected === 1 ? "" : "s"} ${closing ? "off" : "back on"}`
+      : `already ${closing ? "closed" : "open"}, no change`;
+    return `${action}: ${closing ? "close" : "open"} DMC ${name} for sale — ${body}, ${products} products, 0 bookings touched`;
+  }
+  if (action === "setQueryLimits") {
+    const limits = payload.limits ?? {};
+    return `${action}: query limits ${String(limits.perHour ?? "?")}/hour and ${String(limits.perDay ?? "?")}/day`;
+  }
+  const pct = percentOf(payload);
+  return pct === null
+    ? `${action}: applied`
+    : `${action}: ${pct}% on ${payload.ratePlanId ? String(payload.ratePlanId) : "the target"}`;
+}
+
+/**
+ * The owner may command only from a session that passed 2FA. The session token must carry the
+ * `second_factor` claim set by the TOTP/recovery routes (the same claim name #928/#932 use), and the
+ * user must still be active with TOTP enabled. A password-only session never qualifies.
+ */
+export async function ownerCommandAttested(db: Db, userId: string | null | undefined, secondFactor?: number | null): Promise<boolean> {
   if (!userId) return false;
+  if (secondFactor === null || secondFactor === undefined || !Number.isFinite(Number(secondFactor)) || Number(secondFactor) <= 0) return false;
   const u = (await db.query("SELECT totp_enabled FROM users WHERE id = $1 AND active = true", [userId])).rows[0];
   return u?.totp_enabled === true;
 }

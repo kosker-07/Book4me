@@ -72,46 +72,93 @@ export function registerPlatformApprovalHandlers(): void {
   // (S1.26 item 7); "distribution" switches the BED4BOOK rules this DMC buys through (item 5). The DMC
   // panel, its sub-agency sales and existing bookings are never touched, and undo restores each rule's
   // exact previous active flag.
-  const saleRules = (db: Db, agencyId: string) =>
-    db.query(`SELECT id, active FROM marketplace_distribution_rules
-      WHERE (seller_agency_id=$1 OR buyer_agency_id=$1) AND effect='allow' ORDER BY id`, [agencyId]);
+  const dmcRules = (db: Db, agencyId: string) =>
+    db.query(`SELECT id, seller_agency_id, buyer_agency_id, hotel_id, effect, active
+        FROM marketplace_distribution_rules
+       WHERE seller_agency_id=$1 OR buyer_agency_id=$1 ORDER BY id`, [agencyId]);
   const setDmcSale = (open: boolean) => async (db: Db, a: any) => {
     platform(a.tenant_id);
     const agencyId = uuid(a.payload.agencyId);
-    const agency = (await db.query("SELECT id, is_platform_owner FROM agencies WHERE id=$1", [agencyId])).rows[0];
+    const agency = (await db.query("SELECT id, type, is_platform_owner FROM agencies WHERE id=$1", [agencyId])).rows[0];
     if (!agency) throw new Error("NOT_FOUND");
     if (agency.is_platform_owner) throw new Error("PLATFORM_OWNER_NOT_A_DMC");
+    if (agency.type !== "master") throw new Error("NOT_A_DMC");
     const scope = a.payload.scope === undefined ? "both" : a.payload.scope;
     if (scope !== "market" && scope !== "distribution" && scope !== "both") throw new Error("INVALID_SCOPE");
     let changed = 0;
+    const bump = (r: unknown) => { changed += (r as { rowCount?: number }).rowCount ?? 0; };
+
     if (scope !== "distribution") {
-      const market = await db.query(`UPDATE marketplace_distribution_rules SET active=$2, updated_at=now()
-        WHERE seller_agency_id=$1 AND effect='allow'`, [agencyId, open]);
-      changed += (market as { rowCount?: number }).rowCount ?? 0;
+      // Market side: switch off the allow rules that let this DMC sell its products. Migration 010 keeps one
+      // row per scope (effect and active edited in place), so a deny cannot sit beside an allow; closing
+      // switches the allow rows off and undo restores their exact previous flag.
+      bump(await db.query(
+        `UPDATE marketplace_distribution_rules SET active=$2, updated_at=now()
+          WHERE seller_agency_id=$1 AND effect='allow' AND active=$3`, [agencyId, open, !open]));
     }
     if (scope !== "market") {
-      const dist = await db.query(`UPDATE marketplace_distribution_rules SET active=$2, updated_at=now()
-        WHERE buyer_agency_id=$1 AND effect='allow'`, [agencyId, open]);
-      changed += (dist as { rowCount?: number }).rowCount ?? 0;
+      // BED4BOOK side: switch off the allow rules through which this DMC buys from other sellers.
+      bump(await db.query(
+        `UPDATE marketplace_distribution_rules SET active=$2, updated_at=now()
+          WHERE buyer_agency_id=$1 AND effect='allow' AND active=$3`, [agencyId, open, !open]));
     }
     return changed ? `sale ${open ? "opened" : "closed"} (${changed} rules)` : "no rules to change";
   };
   const saleUndo = {
-    capture: async (db: Db, a: { payload: any }) => ({ rules: (await saleRules(db, uuid(a.payload.agencyId))).rows }),
+    capture: async (db: Db, a: { payload: any }) => ({ rules: (await dmcRules(db, uuid(a.payload.agencyId))).rows }),
     undo: async (db: Db, row: any) => {
-      const before = new Map<string, boolean>(((row.before_state?.rules ?? []) as any[]).map(r => [String(r.id), !!r.active]));
-      const after: any[] = row.after_state?.rules ?? [];
-      const ids = after.map(r => String(r.id)).filter(id => before.has(id));
-      if (!ids.length) return;
-      await db.query(`UPDATE marketplace_distribution_rules d SET active=v.active, updated_at=now()
-        FROM (SELECT * FROM unnest($1::uuid[],$2::boolean[]) AS t(id,active)) v WHERE d.id=v.id`,
-        [ids, ids.map(id => before.get(id))]);
+      const beforeRows = (row.before_state?.rules ?? []) as any[];
+      const before = new Map<string, boolean>(beforeRows.map(r => [String(r.id), !!r.active]));
+      const after = (row.after_state?.rules ?? []) as any[];
+      // Undo removes exactly the rows this command created and restores the exact flag of every row it changed.
+      const created = after.filter(r => !before.has(String(r.id))).map(r => String(r.id));
+      if (created.length) await db.query("DELETE FROM marketplace_distribution_rules WHERE id = ANY($1::uuid[])", [created]);
+      const changed = after.filter(r => before.has(String(r.id)) && before.get(String(r.id)) !== !!r.active);
+      if (changed.length) await db.query(
+        `UPDATE marketplace_distribution_rules d SET active=v.active, updated_at=now()
+           FROM (SELECT * FROM unnest($1::uuid[],$2::boolean[]) AS t(id,active)) v WHERE d.id=v.id`,
+        [changed.map(r => String(r.id)), changed.map(r => before.get(String(r.id)))]);
     },
   };
   registerApprovalHandler("closeDmcForSale", setDmcSale(false));
   registerApprovalHandler("openDmcForSale", setDmcSale(true));
   registerAtlasUndo("closeDmcForSale", saleUndo);
   registerAtlasUndo("openDmcForSale", saleUndo);
+
+  // K3 margin proposals from the DMC's 4YIELD agent carry no agency id (the tenant is the DMC); an owner
+  // command carries the agency explicitly. Both write the one sale row the plan publishes to.
+  const marginTarget = (a: any): string => {
+    const agencyId = typeof a.payload?.agencyId === "string" ? a.payload.agencyId
+      : (typeof a.tenant_id === "string" ? a.tenant_id : null);
+    if (!agencyId) throw new Error("INVALID_AGENCY");
+    return uuid(agencyId);
+  };
+  const captureMargin = async (db: Db, a: any) => {
+    const agencyId = marginTarget(a);
+    const rows = (await db.query(
+      `SELECT id, markup_type, markup_value::text AS markup_value, active FROM agency_hotel_sales
+        WHERE agency_id=$1 AND rate_plan_id=$2`, [agencyId, uuid(a.payload.ratePlanId)])).rows;
+    return { agencyId, rows };
+  };
+  registerApprovalHandler("proposeMarginChange", async (db, a) => {
+    const { agencyId, rows } = await captureMargin(db, a);
+    const pct = Number(a.payload.percent);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 1000) throw new Error("INVALID_PERCENT");
+    if (!rows.length) throw new Error("NOT_FOUND");
+    await db.query(`UPDATE agency_hotel_sales SET markup_type='percent', markup_value=$3, active=true
+       WHERE agency_id=$1 AND rate_plan_id=$2`, [agencyId, uuid(a.payload.ratePlanId), pct]);
+    return `margin set to ${pct}% on rate plan ${String(a.payload.ratePlanId)}`;
+  });
+  registerAtlasUndo("proposeMarginChange", {
+    capture: captureMargin,
+    undo: async (db: Db, row: any) => {
+      for (const r of (row.before_state?.rows ?? []) as any[]) {
+        await db.query(`UPDATE agency_hotel_sales SET markup_type=$2, markup_value=$3, active=$4 WHERE id=$1`,
+          [r.id, r.markup_type, r.markup_value, !!r.active]);
+      }
+    },
+  });
+
   const queryLimitUndo = {
     capture: async (db: Db, a: { payload: any }) => captureQueryLimits(db, uuid(a.payload.agencyId)),
     undo: async (db: Db, row: any) => {

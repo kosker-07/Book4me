@@ -82,10 +82,13 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
   catch (e) {
     // The action did not happen: reopen the item so the next approval retries it, and keep the reason.
     // A policy decision is cleared too, otherwise the row would still claim an ATLAS action that never ran.
-    await db.query(`UPDATE approval_queue SET state = 'pending', decided_at = NULL,
-        decided_actor = NULL, decided_by_policy_id = NULL, action_class = NULL, result = $2
-      WHERE id = $1 AND state = 'approved'`,
-      [id, ("FAILED: " + String((e as Error)?.message ?? e)).slice(0, 500)]);
+    // Inside a caller's transaction the failure may have aborted it; the original error still wins.
+    try {
+      await db.query(`UPDATE approval_queue SET state = 'pending', decided_at = NULL,
+          decided_actor = NULL, decided_by_policy_id = NULL, action_class = NULL, result = $2
+        WHERE id = $1 AND state = 'approved'`,
+        [id, ("FAILED: " + String((e as Error)?.message ?? e)).slice(0, 500)]);
+    } catch { /* the transaction is unusable; the caller rolls back and the row stays pending */ }
     throw e;
   }
   await db.query("UPDATE approval_queue SET result = $2 WHERE id = $1", [id, typeof result === "string" ? result.slice(0, 500) : null]);
