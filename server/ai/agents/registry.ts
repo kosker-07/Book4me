@@ -1,5 +1,6 @@
 // Platform-only agent definitions. All agents start disabled in migration 033.
 import type { Agent, AgentTool, Risk } from "../runtime";
+import { GUARD_TOOL_RISKS } from "../tools/guard";
 import { YIELD_TOOL_RISKS } from "../tools/yield";
 
 export const PLATFORM_AGENTS = [
@@ -11,6 +12,7 @@ export const PLATFORM_AGENTS = [
   { id: "pricing", name: "Pricing & Profit Agent", functionName: "pricing", mailbox: null },
   { id: "operations", name: "Operations Agent", functionName: "operations", mailbox: null },
   { id: "integrations", name: "Integrations Agent", functionName: "integrations", mailbox: null },
+  { id: "4guard", name: "4GUARD — Allotment & Credit Guard", functionName: "operations", mailbox: null },
   { id: "4yield", name: "4YIELD — Price & Margin Suggestions", functionName: "pricing", mailbox: null },
 ] as const;
 
@@ -30,6 +32,7 @@ export const TOOL_RISKS = {
   flagBooking: "medium",
   requestRefund: "high",
   changeBookingStatus: "high",
+  ...GUARD_TOOL_RISKS,
   ...YIELD_TOOL_RISKS,
 } as const satisfies Record<string, Risk>;
 
@@ -42,6 +45,13 @@ const commonPolicy = [
   "Follow owner notification rules. Security mailbox messages go directly to the owner.",
   "If AI is not configured, do not attempt work.",
   "If uncertain, escalate to a human. Never fabricate data or actions.",
+].join("\n");
+
+const guardPolicy = [
+  "You are the allotment and credit guard for the scope you are given.",
+  "Use listGuardBreaches to read the current critical items. A DMC scope covers that DMC and its sub-agencies only; never read another DMC's book.",
+  "Propose stop-sale or credit hold only through proposeStopSale and proposeCreditHold. The owner or DMC admin must approve each proposal.",
+  "Never alter inventory, limits or bookings directly.",
 ].join("\n");
 
 const dmcPolicy = [
@@ -61,8 +71,9 @@ const yieldPolicy = [
 export function agentSystemPrompt(id: PlatformAgentId): string {
   const definition = PLATFORM_AGENTS.find(a => a.id === id);
   if (!definition) throw new Error("UNKNOWN_AGENT");
+  const specific = id === "4guard" ? `\n${guardPolicy}` : "";
   if (id === "4yield") return `You are ${definition.name}.\n${dmcPolicy}\n${yieldPolicy}`;
-  return `You are ${definition.name}.\n${commonPolicy}`;
+  return `You are ${definition.name}.\n${commonPolicy}${specific}`;
 }
 
 export function makePlatformAgent(
