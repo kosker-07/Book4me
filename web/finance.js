@@ -1,4 +1,5 @@
 import { t as tt } from './i18n.js';
+import { listFilter } from './list-filter.js';
 // Read-only ledger and balances UI. Financial posting is exclusively server-side.
 export async function finance({view,api,session,message,errText}) {
   const root=view();root.replaceChildren();
@@ -54,14 +55,23 @@ export async function finance({view,api,session,message,errText}) {
         financialCell(tr,x.balance,x.currency);
       }
       if(!balances.items.length)make('p',tt('fin.noBalances'),balanceSection);
-      const l=table(ledgerSection,[tt('fin.date'),tt('fin.booking'),tt('fin.description'),tt('fin.party'),tt('fin.debit'),tt('fin.credit')]);
-      for(const e of ledger.entries)for(const x of e.lines){
+      // #1207 part E: shared filter panel over the ledger lines (counterparty, movement type, currency). The date range and the book stay the server filters above.
+      const lines=[];
+      for(const e of ledger.entries)for(const x of e.lines)lines.push({date:new Date(e.postedAt).toLocaleDateString('en-GB'),posted:String(e.postedAt??'').slice(0,10),bookingNo:e.bookingNo||'—',description:e.description||e.kind,kind:e.kind||'',party:x.party||x.partyKind||'',debit:x.debit,credit:x.credit,currency:e.currency});
+      const kinds=[...new Set(lines.map(r=>r.kind).filter(Boolean))].map(v=>[v,v]);
+      const wrapper=make('div',undefined,ledgerSection);wrapper.className='lf-layout';
+      const l=table(make('div',undefined,wrapper),[tt('fin.date'),tt('fin.booking'),tt('fin.description'),tt('fin.party'),tt('fin.debit'),tt('fin.credit')]);
+      const draw=rows=>{l.replaceChildren();for(const r of rows){
         const tr=make('tr',undefined,l);
-        cell(tr,new Date(e.postedAt).toLocaleDateString('en-GB'));
-        cell(tr,e.bookingNo||'—');cell(tr,e.description||e.kind);
-        cell(tr,x.party||x.partyKind);
-        financialCell(tr,x.debit,e.currency);financialCell(tr,x.credit,e.currency);
-      }
+        cell(tr,r.date);cell(tr,r.bookingNo);cell(tr,r.description);cell(tr,r.party);
+        financialCell(tr,r.debit,r.currency);financialCell(tr,r.credit,r.currency);
+      }};
+      const panel=listFilter({id:'fin',userId:session.user?.id??'me',
+        fields:[{key:'party',label:tt('fin.party'),type:'text'},{key:'kind',label:tt('lf.movementType'),type:'select',options:kinds},{key:'currency',label:tt('fin.currency'),type:'text'}],
+        search:r=>`${r.bookingNo} ${r.description} ${r.party}`,
+        csv:{name:'ledger-filtered.csv',columns:[{key:'posted',label:tt('fin.date')},{key:'bookingNo',label:tt('fin.booking')},{key:'description',label:tt('fin.description')},{key:'party',label:tt('fin.party')},{key:'debit',label:tt('fin.debit')},{key:'credit',label:tt('fin.credit')},{key:'currency',label:tt('fin.currency')}]},
+        onChange:()=>draw(panel.apply(lines))});
+      wrapper.prepend(panel.el);draw(panel.apply(lines));
       if(!ledger.entries.length)make('p',tt('fin.noEntries'),ledgerSection);
     }catch(e){
       if(loadId!==latestLoad)return;
