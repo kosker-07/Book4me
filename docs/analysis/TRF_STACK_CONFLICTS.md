@@ -141,6 +141,6 @@ The two heads advanced while this doc was being written: `#1128` `2eb0fa24` -> `
 | baseline line counts | 1890 / 1884, unchanged; target `feature/trf-sale-1` `81a58fdc` still 1804 |
 | files changed vs target | 5 per branch (`git diff --name-only origin/feature/trf-sale-1...origin/<branch>`) |
 | mutations added vs target | `M300.mjs` (#1128) and `M289.mjs` (#1011) only, no overlap |
-| conflict set | `tests/ci/ci3-baseline.json` + `docs/CODEMAP.md` |
+| conflict set | #1128: `tests/ci/ci3-baseline.json` only. #1011: `docs/CODEMAP.md` + `tests/ci/ci3-baseline.json` |
 
 So a rebase of either branch onto the target does not change the resolution recipe in sections 4-6.
