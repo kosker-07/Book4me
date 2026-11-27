@@ -2,7 +2,7 @@
 | Line | Evidence |
 |---|---|
 | S1-250 operator "Yeni otel" has no owner field, owner read-only "BED4BOOK" | `own-sale-ui.e2e.mjs` operator block: `owner-readonly` contains BED4BOOK, `select[name=ownerAgencyId]` count 0 (delivered in PR #1119) |
-| S1-250/251 contract import: no owner select, **no owner query parameter** | same test: import form has no select; **added here**: the preview request URL has no query string; dead `ownerAgencyId` argument removed from `contract-import.js` `upload()` |
+| S1-250/251 contract import: no owner select | `own-sale-ui.e2e.mjs`: the import form has no select and says "BED4BOOK". **Correction (CI root cause, reproduced with the real server):** the server's `ownerFor` (`contract-import-routes.ts`) still answers 400 `OWNER_AGENCY_REQUIRED` to a platform user without an owner id, so "the server ignores the parameter" was wrong. The form therefore sends the BED4BOOK platform agency's id itself (a DMC sends nothing); the e2e asserts `?ownerAgencyId=<BED4BOOK id>` for the operator |
 | S1-251 DMC form has no owner field | `own-sale-ui.e2e.mjs` DMC block: owner text "your company", select count 0 |
 | S1-252 DMC open for sale: only BED4BOOK (open / deactivate) + own sub-agencies | same test: market form + sub-agency choice is `["Sub One"]`, BED4BOOK not in it. "Foreign id -> 404" is the server's (OWN-1 #961), not a UI part |
 | S1-253 operator list: marketplace distribution + the sub-agencies it opened; DMC-opened not listed | same test: operator publication editor has no market form (`market-form` count 0) |
