@@ -110,7 +110,7 @@ H2) also match the fixture.
 | Rounding switched to banker's | H1 RP1 05-12 | 91.12; total 258.18 (today 91.13 / 258.19) |
 | Markups swapped (RP1 10 %, RP2 12.5 %) | both H1 totals | 252.45 and 258.19 exchange places |
 | SPO applied after markup (fixed markup case only) | H2 RP3 | unchanged here — H2 has no offer, so this order bug is **not** caught by this seed |
-| Platform fee 5 % added | every total | +5 % per night, so 271.10 / 265.07 / 289.80 in S1 |
+| Platform fee 5 % on the net added | every total | S1 totals 269.67 / 263.93 / 288.75 (fee is a share of the net, not of the sell price) |
 
 The fixed-markup order case and a non-zero platform fee are not covered by this seed. Both are worth a
 separate golden row if the owner wants the "SPO before markup" rule proven for a fixed markup too.
