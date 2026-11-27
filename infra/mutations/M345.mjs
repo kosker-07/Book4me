@@ -1,6 +1,6 @@
-// Mutation M278 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
+// Mutation M345 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
-  "id": "M278",
+  "id": "M345",
   "what": "Import list drops the owner scope, so one DMC reads another DMC's contract imports",
   "expect": [
     "CI5 another DMC sees only its own rows; bad input is 400 INVALID_FILTER"

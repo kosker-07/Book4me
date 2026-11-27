@@ -1734,7 +1734,7 @@
   ]
  },
  {
-  "id": "M278",
+  "id": "M345",
   "what": "Import list drops the owner scope, so one DMC reads another DMC's contract imports",
   "expect": [
    "CI5 another DMC sees only its own rows; bad input is 400 INVALID_FILTER"
@@ -1751,7 +1751,7 @@
   ]
  },
  {
-  "id": "M279",
+  "id": "M346",
   "what": "hasExceptions=false is ignored, so clean imports show up in the exceptions list",
   "expect": [
    "CI4 hasExceptions=true reads plan errors; false is the complement"
@@ -1768,7 +1768,7 @@
   ]
  },
  {
-  "id": "M280",
+  "id": "M347",
   "what": "The from bound is dropped, so the date range only caps the end",
   "expect": [
    "CI2 from/to narrows on created_at"

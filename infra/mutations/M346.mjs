@@ -1,6 +1,6 @@
-// Mutation M279 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
+// Mutation M346 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
-  "id": "M279",
+  "id": "M346",
   "what": "hasExceptions=false is ignored, so clean imports show up in the exceptions list",
   "expect": [
     "CI4 hasExceptions=true reads plan errors; false is the complement"
