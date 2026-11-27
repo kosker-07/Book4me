@@ -424,7 +424,7 @@ Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13
 4. Owner, DMC'nin hangi modülleri kullanabileceğini kısıtlayabilir (S1.6, S1.7).
 
 ### 3b. Paket ve modül fiyatları (owner kararı, 27 Kasım 2026)
-1. Her paketin ve her modülün (eklentinin) **aylık** ve **yıllık** fiyatı vardır; ikisi birlikte tanımlanır. Fiyatlar Finans → **Modül fiyatları** ekranında tutulur. Hangi paketin hangi modülü açtığı (paket × modül matrisi) S1.6 / S1.2'de olduğu gibi Ticari'de kalır.
+1. Her paketin ve her modülün (eklentinin) **aylık** ve **yıllık** fiyatı vardır; ikisi birlikte tanımlanır. Fiyatlar paket ve DMC bazında belirlenebilir; kodda sabit fiyat bulunmaz (S2 ilke 2, S2-A1). Fiyatlar Finans → **Modül fiyatları** ekranında tutulur. Hangi paketin hangi modülü açtığı (paket × modül matrisi) S1.6 / S1.2'de olduğu gibi Ticari'de kalır.
 2. **Ticari** paketi ve modülleri DMC'ye satar; DMC'nin seçtiği dönem (aylık veya yıllık) DMC kaydında tutulur. **Finans** o fiyat ve döneme göre faturayı keser, tahsilatı kaydeder ve deftere yazar (S1.9 tahsilat ve ödeme kaydı kuralları). DMC yalnız kendi paket ve modül ücretini görür; başka DMC'nin fiyatını görmez.
 3. AI paketi ücreti bu kuralla faturalanır; DMC hiçbir yüzeyde AI maliyetini, model fiyatını veya operatör marjını görmez (S1.19).
 4. **Açık owner kararları (kodlanmaz):** yıllık ödemede indirim olup olmadığı; yenileme otomatik mi; ücret ödenmezse paketin ne zaman ve nasıl kapanacağı; para birimi.
