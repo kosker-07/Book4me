@@ -1,6 +1,7 @@
 // PostgreSQL implementation of the runtime's store.
 import type { RunStore } from "./runtime";
 import { recordOwnerNotification } from "./owner-notify";
+import { applyAtlasPolicy } from "./atlas-policy";
 import { aiCostEur, providerOfModel } from "./cost";
 import { aiConfig, resolveModelId } from "./model";
 export interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> }
@@ -112,7 +113,13 @@ export const pgRunStore = (db: Db): RunStore => ({
     const id = (await db.query(
       "INSERT INTO approval_queue(run_id, agent_id, tenant_id, action, payload, summary, risk, amount_eur, owner_only) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
       [a.runId, a.agentId, a.tenantId, a.action, JSON.stringify(a.payload), a.summary.slice(0, 500), a.risk, a.amountEur ?? null, a.ownerOnly === true])).rows[0].id;
+    let automatic = false;
     if (a.tenantId === null) {
+      // ATLAS may decide its own operator work under the owner's policy. A pending row still notifies the owner.
+      try { automatic = (await applyAtlasPolicy(db, id)).auto; }
+      catch (error) { console.error("ATLAS policy application failed", error); }
+    }
+    if (!automatic && a.tenantId === null) {
       try {
         await recordOwnerNotification(db,"approval:"+id,
           {kind:"approval",risk:a.risk,amountEur:a.amountEur},"AI approval pending: "+a.action);

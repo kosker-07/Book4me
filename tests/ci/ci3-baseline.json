@@ -1750,4 +1750,39 @@
    "CASE WHEN NOT ${reported} THEN NULL ELSE r.input_tokens END,"
   ]
  ]
-}]
+},
+ {
+  "id": "M227",
+  "what": "The stay window check is dropped: an offer discounts every night of the stay, not only the nights inside stay_from..stay_to",
+  "expect": [
+   "S1 SPO c — a partial stay window discounts only the nights inside stay_from..stay_to"
+  ],
+  "tests": [
+   "tests/server/special-offer-pricing.test.ts"
+  ],
+  "edits": [
+   [
+    "server/special-offer-pricing.ts",
+    "  if (!inWindow(date, offer.stayFrom, offer.stayTo)) return netMinor;\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M228",
+  "what": "Offers stack instead of the best pct winning: two eligible offers add their percentages together",
+  "expect": [
+   "S1 SPO e — the highest pct wins and a tie goes to the lowest id"
+  ],
+  "tests": [
+   "tests/server/special-offer-pricing.test.ts"
+  ],
+  "edits": [
+   [
+    "server/special-offer-pricing.ts",
+    "    const a = Number(o.pct), b = Number(cur.pct);\n    return a > b || (a === b && o.id < cur.id) ? o : cur;",
+    "    return { ...o, pct: Number(o.pct) + Number(cur.pct) };"
+   ]
+  ]
+ }
+]
