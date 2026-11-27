@@ -49,8 +49,8 @@ Screenshots with e-mail addresses replaced are in `docs/analysis/staging-qa-1/`.
 | Check | Scenario | Role | Verdict | Evidence | Spec |
 |---|---|---|---|---|---|
 | S05a | Search 1 room 2 adults 3 nights | SUB | **PASS** | HTTP 200, 1 offer(s), 81 ms | S1-211 |
-| S05b | 6 rooms rejected | SUB | **PASS** | HTTP 400 VALIDATION_FAILED | S1-213 |
-| S05c | Stay beyond 21 nights | SUB | **PARTIAL** | HTTP 200, 0 offer(s); doc expects 400 unless the contract allows it (no offers is also a refusal in effect) | S1-212 |
+| S05b | 6 rooms rejected | SUB | **PASS** | HTTP 400 VALIDATION_FAILED | S1-211 |
+| S05c | Stay beyond 21 nights | SUB | **PARTIAL** | HTTP 200, 0 offer(s); doc expects 400 unless the contract allows it (no offers is also a refusal in effect) | S1-213 |
 | S05d | Child aged 5 priced by contract age bands | SUB | **BLOCKED** | HTTP 200, 0 offer(s); band correctness not provable from the response | S1-214 |
 | S05e | Result filters (price, board, stars, free cancellation) | SUB | **BLOCKED** | Filter panel (#730/#812) is not on staging's build; no filter UI to run. API search has no filter params. | S1-215 |
 | S06a | Booking 201 with number and status | SUB | **PASS** | HTTP 201 status=pending no=B4B-00000004 | S1-112 |
@@ -146,7 +146,7 @@ the procedure for the next round.
 | --- | --- |
 | Staging is up | `GET https://agent.bed4book.com/ready` -> `200` (0.31 s), `GET /app/` -> `200` (0.23 s), 2026-11-25T17:55Z |
 | Staging serves the base build | `POST /api/auth/login` with a dummy body -> `401 {"error":"INVALID_CREDENTIALS"}`; `GET /api/me` -> `401`. Same `{ error }` envelope as the base branch |
-| The login surface is the app build | `/app/` renders `#login`, `[data-testid=login-email]`, `[data-testid=login-password]`, `[data-testid=login-submit]`, and the four `lang-en|tr|ar|ru` switches |
+| The login surface is the app build | `/app/` renders `#login`, `[data-testid=login-email]`, `[data-testid=login-password]`, `[data-testid=login-submit]`, and the four language switches (`lang-en/tr/ar/ru`) |
 | No credentials are published | `docs/analysis/PILOT_DATA_V1.md` §5.7 lists the seven pilot logins but states "Demo password is set at load time and is not committed". Zero hits for a staging account in `docs/`, `infra/`, #753 and #60 |
 | `/api/health` does not exist | `404` on staging, and the route is absent at base. `/ready` is the health endpoint to quote, not `/api/health` |
 
@@ -264,3 +264,27 @@ Checks re-read: S12, S11a, S13a, S08c, S05c, S02a (server/AI findings), the mixe
 ### 8.2 Net effect on the summary
 
 No new FAIL. One FAIL becomes "merge PR #772" (S12); one becomes a re-read (S11a); two become doc wording (S08c, S05c); one check changes method (S13a compares `X-Proforma-Number` + `X-Proforma-SHA256`, not bytes); one PARTIAL can close (S02a). The two UI items are web-only fixes with named lines (mixed-language labels, the AI-agents fetch), and the DMC ATLAS 404 is a not-built gap under S1.20/S1-173.
+
+### 8.3 Row list of every FAIL, PARTIAL and UI FAIL
+
+One row per first-run FAIL / PARTIAL / UI FAIL, with the class the task asks for. "New task needed" is the only column the DONE report repeats on #753. Spec IDs are the clause test IDs at base `74a76a39` (S1.24 line 339 for S1-211..215, S1.10 line 149 for S1-100..103, S1.11 line 155 for S1-110..114, S1.21 line 253 for S1-170..177, S1.22 line 317 for S1-190..197).
+
+| # | Check | Spec ID | Class | Existing task or PR | New task needed + lane |
+|---|---|---|---|---|---|
+| 1 | S12 payment schedule 404 | S1-102 | not built yet (PR open) | PR #772 `feature/s1-102-payment-schedule` @ `c66031af` | none - merge #772, redeploy, re-run |
+| 2 | S11a ledger 0 -> 0 after approve + cancel | S1-094, S1-103 | not a defect (read scope), re-run needed | none; read `?book=<dmc id>` or log in as the DMC | none now; if still 0 with data, server task (Claude-PC) |
+| 3 | S13a proforma repeat, same size but different bytes | S1-071 | not a defect (method) | none | none - pass condition is identical `X-Proforma-Number` + `X-Proforma-SHA256` |
+| 4 | S08c cancel of an approved booking answers 409, doc expects 404 | S1-113 | not a defect (doc wording) | PILOT-ACCEPT row (#764, folded in #979) | doc fix only, this lane |
+| 5 | S05c 22-night stay answers 200 + 0 offers | S1-213 | not a defect (contract-raised default cap) | none | none - PARTIAL stays until a hotel with a higher limit is tested |
+| 6 | S02a draft allotment | S1-021, S1-033 | not a defect, PARTIAL can close | none | none - follow-up is a product decision (see §8.1 item 6), owner |
+| 7 | UI FAIL: mixed-language sub-agency menu and page title | S1-196, S1-190 | real defect (web only) | #853 WEB-I18N-PARITY, #858 WEB-I18N-STRINGS | web fix: `navLabel("department."+id)` looks up `nav.department.<id>`, a key that does not exist - pass the bare id, Claude-PC |
+| 8 | UI FAIL: `/api/ai/agents` 404 on every sub-agency page | S1-191 (S1-192 hiding) | real defect (web caller) | none | web fix: skip the fetch unless `isOperator()`, Claude-PC |
+| 9 | S18b ATLAS 404 for the DMC admin | S1-173, S1-191 | not built yet (no PR) | none; S1.20 clause is unbuilt | new server + web task, DMC AI autonomy, post-V1 (owner) |
+| 10 | S03b SPO read, 0 offers, nothing created | S1-021 | not a defect (read-only rule, no data) | none | none; the separate "SPO never priced" gap is already reported |
+| 11 | S11d DMC own ledger, 0 lines | S1-094 | not a defect (book has no rows yet) | same re-run rule as row 2 | none |
+| 12 | S10b credit queue reachable, 0 requests | S1-032 | not a defect (precondition missing) | PILOT-SETUP #1072 seeds the over-limit booking | none - pilot data only |
+| 13 | S15d sub-agency vs another DMC tenant | S1-003 | not a defect (one DMC on staging) | PILOT-SETUP #1072 seeds the second DMC | none - pilot data only |
+
+Two spec IDs in the section 4 table were swapped and are corrected in place: S05b (6 rooms rejected) is **S1-211**, not S1-213, and S05c (21-night default) is **S1-213**, not S1-212; S1-212 is the 15:00 check-in rule and no check in this run covers it.
+
+**New task needed: 3 rows** - #7 and #8 are web-only fixes with named lines (Claude-PC lane), #9 is the DMC assistant surface under S1.20 / S1-173 (post-V1, owner decision). Nothing else needs a new task; rows 1-6 and 10-13 are a merge, a re-read, doc wording, a product decision or pilot data.
