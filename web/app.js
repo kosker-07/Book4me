@@ -20,7 +20,8 @@ import { transferOps } from "./transfer-ops.js";
 import { inventoryTabs } from "./inventory.js";
 import { specialOfferSeal } from "./seal.js";
 import { moduleMatrix } from "./module-prices.js";
-import { tourContracts } from "./tours.js";
+import { tourContracts, tourFilterPanel } from "./tours.js";
+import { initDateFields } from "./date-fields.js";
 import { usersPermissions, OPERATOR_DEPARTMENT_IDS, departmentLabel } from "./users-permissions.js";
 import { statementScreen } from "./statement.js";
 import { announcementsScreen, mountAnnouncementInbox } from "./announcements.js";
@@ -799,7 +800,7 @@ function departmentScreen(department) {
     view,
     department,
     available: (route) => items.has(route),
-    open: (route) => go(route),
+    open: (route, tab) => { pendingInventoryTab = tab ?? null; return go(route); },
     isSystemAdmin: session.user?.role === "system_admin",
     dmc: isDmc(),
   });
@@ -904,6 +905,7 @@ function setAssistantContext(screenId, recordId) {
   if (recordId == null) delete context.recordId;
   else context.recordId = recordId;
 }
+let pendingInventoryTab = null; // set by a department module that opens a hotel on one inventory tab (#1207)
 async function go(route, historyMethod = "pushState", recordId = null, filters) {
   const detail = detailRoutes.get(route);
   const id = detail?.parent ?? route;
@@ -2092,7 +2094,7 @@ function productTabs(hotelPanel) {
     ["flights", t("hs.tab.flights"), compactProductPanel("flights", t("hs.tab.flights"), [[t("l10n.departure"), "origin", "search"], [t("l10n.arrival"), "destination", "search"], [t("l10n.outbound"), "departure", "date"], [t("l10n.return"), "return", "date"], ["Yolcu", "passengers", "number"]])],
     ["packages", t("hs.tab.packages"), packagesPanel()],
     ["transfer", t("hs.tab.transfer"), transferSearchPanel({ api, message, openBooking: (id) => bookingDetail(id) })],
-    ["tours", t("hs.tab.tours"), compactProductPanel("tours", t("hs.tab.tours"), [[t("l10n.regionTour"), "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
+    ["tours", t("hs.tab.tours"), (() => { const panel = compactProductPanel("tours", t("hs.tab.tours"), [[t("l10n.regionTour"), "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]]); panel.append(tourFilterPanel()); return panel; })()],
   ].filter(([id]) => id !== "flights" || flightVisible());
   const built = items.map(([id, label, panel]) => {
     const button = document.createElement("button");
@@ -2973,7 +2975,7 @@ async function renderHotelDetail(id) {
     plans = h.ratePlans || [],
     publications = h.publications || [];
   // UI-INV-1 (#1185): allotment & price calendar, stop-sale, SPO / EB as tabs of the hotel detail
-  view().append(inventoryTabs({ hotelId: id, rooms, plans, api, message, isSystemAdmin: session.user?.role === "system_admin" }));
+  view().append(inventoryTabs({ hotelId: id, rooms, plans, api, message, isSystemAdmin: session.user?.role === "system_admin", initialTab: (() => { const tab = pendingInventoryTab; pendingInventoryTab = null; return tab; })() }));
   for (const room of rooms) {
     const section = el("div", { cls: "room" }, [
       node(
@@ -4045,3 +4047,4 @@ restoreSession().then((ok) => {
     apply(rail);
   });
 })();
+initDateFields(); // #1207: day-first date labels in every language

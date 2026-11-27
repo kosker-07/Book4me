@@ -1327,3 +1327,18 @@ label.perm-check{flex-direction:row;align-items:center;justify-content:flex-star
 .tour-group>div+button,.tour-bands>button,.tour-form>.primary{justify-self:start;width:auto}
 .tour-fields>label:has(input[type=checkbox]){display:flex;gap:8px;align-items:center}
 .tour-fields input[type=checkbox]{width:auto;min-width:0}
+
+/* dates: the native input keeps its picker, the day-first label replaces the painted text (web/date-fields.js) */
+.b4b-date{position:relative;display:inline-block;max-width:100%}
+.b4b-date>input[type="date"]{color:transparent;min-width:150px}
+.b4b-date>input[type="date"]::-webkit-datetime-edit{color:transparent}
+.b4b-date>input[type="date"]:focus{color:transparent}
+.b4b-date::after{content:attr(data-text);position:absolute;inset-block:0;inset-inline:12px 40px;display:flex;align-items:center;pointer-events:none;color:var(--text,#f6f6f8);font:inherit;white-space:nowrap;overflow:hidden}
+.b4b-date.is-empty::after{opacity:.55}
+label>.b4b-date,.fields .b4b-date{display:block}
+
+/* #1207 C: filter bars of the Transfer and Turlar search tabs */
+.trf-filters,.tour-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:12px 0}
+.trf-filters>label,.tour-filters>label{display:grid;gap:4px;min-width:150px}
+.tour-filters .crm-note{flex:1 1 100%;margin:0}
+@media(max-width:600px){.trf-filters>label,.tour-filters>label{min-width:0;flex:1 1 100%}}

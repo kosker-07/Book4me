@@ -120,21 +120,43 @@ export function transferSearchPanel({ api, message, openBooking }) {
       const data = await api("/api/transfer/search", { method: "POST", body: { from: pickup.value.trim(), to: dropoff.value.trim(), date: date.value, pax: pax() } });
       const offers = data.offers ?? [];
       if (!offers.length) { out.append(make("p", t("trf.search.none"), "crm-note")); return; }
-      const table = make("table", undefined, "list"); const head = make("tr");
-      for (const k of ["vehicle", "capacity", "class", "price", "cancellation", ""]) head.append(make("th", k ? t("trf.col." + k) : ""));
-      table.append(head);
-      for (const o of offers) {
-        const tr = make("tr"); tr.dataset.testid = "trf-offer";
-        const book = make("button", t("trf.book"), "ghost sm"); book.type = "button"; book.dataset.testid = "trf-book";
-        book.addEventListener("click", () => bookingForm(o));
-        const cell = make("td"); cell.append(book);
-        tr.append(make("td", o.vehicleType), make("td", o.capacity), make("td", t("trf.class." + o.serviceClass) === "trf.class." + o.serviceClass ? o.serviceClass : t("trf.class." + o.serviceClass)),
-          make("td", amount(o.total, o.currency)), make("td", t("trf.cancel." + o.cancellationType) === "trf.cancel." + o.cancellationType ? String(o.cancellationType) : t("trf.cancel." + o.cancellationType)), cell);
-        table.append(tr);
-      }
-      const scroll = make("div", undefined, "scroll"); scroll.append(table);
+      // #1207 C: filter panel like the hotels one, built only from the values of this response (type, vehicle, price, cancellation)
       const slot = make("div", undefined, "trf-booking"); slot.dataset.testid = "trf-booking";
-      out.append(scroll, csvButton(offers.map((o) => [o.from, o.to, o.vehicleType, o.capacity, o.serviceClass, o.total, o.currency]), ["from", "to", "vehicle", "capacity", "class", "total", "currency"], "transfer-offers.csv"), slot);
+      const results = make("div"); results.dataset.testid = "trf-offer-list";
+      const distinct = (key) => [...new Set(offers.map((o) => o[key]).filter((v) => v !== undefined && v !== null && v !== ""))];
+      const bar = make("form", undefined, "trf-filters pkg-form"); bar.dataset.testid = "trf-filters"; bar.addEventListener("submit", (e) => e.preventDefault());
+      const choice = (testid, label, key, labelOf) => { const sel = make("select"); sel.dataset.testid = testid; const all = make("option", t("trf.filter.all")); all.value = ""; sel.append(all); for (const v of distinct(key)) { const o = make("option", labelOf(v)); o.value = String(v); sel.append(o); } bar.append(field(label, sel)); return sel; };
+      const tr_ = (prefix, v) => (t(prefix + v) === prefix + v ? String(v) : t(prefix + v));
+      const typeSel = choice("trf-filter-class", t("trf.col.class"), "serviceClass", (v) => tr_("trf.class.", v));
+      const vehicleSel = choice("trf-filter-vehicle", t("trf.col.vehicle"), "vehicleType", (v) => String(v));
+      const maxPrice = input("maxPrice", "number", "trf-filter-price"); maxPrice.min = "0"; maxPrice.step = "any"; bar.append(field(t("trf.filter.maxPrice"), maxPrice));
+      const cancelSel = choice("trf-filter-cancel", t("trf.col.cancellation"), "cancellationType", (v) => tr_("trf.cancel.", v));
+      const count = make("p", undefined, "crm-note"); count.dataset.testid = "trf-filter-count"; count.setAttribute("role", "status");
+      const clear = make("button", t("trf.filter.clear"), "ghost sm"); clear.type = "button"; clear.dataset.testid = "trf-filter-clear"; bar.append(clear);
+      const draw = () => {
+        const list = offers.filter((o) => (!typeSel.value || String(o.serviceClass) === typeSel.value) && (!vehicleSel.value || String(o.vehicleType) === vehicleSel.value)
+          && (maxPrice.value === "" || Number(o.total) <= Number(maxPrice.value)) && (!cancelSel.value || String(o.cancellationType) === cancelSel.value));
+        count.textContent = t("trf.filter.count").replace("{n}", list.length).replace("{total}", offers.length);
+        results.replaceChildren();
+        if (!list.length) { results.append(make("p", t("trf.filter.none"), "crm-note")); return; }
+        const table = make("table", undefined, "list"); const head = make("tr");
+        for (const k of ["vehicle", "capacity", "class", "price", "cancellation", ""]) head.append(make("th", k ? t("trf.col." + k) : ""));
+        table.append(head);
+        for (const o of list) {
+          const tr = make("tr"); tr.dataset.testid = "trf-offer";
+          const book = make("button", t("trf.book"), "ghost sm"); book.type = "button"; book.dataset.testid = "trf-book";
+          book.addEventListener("click", () => bookingForm(o));
+          const cell = make("td"); cell.append(book);
+          tr.append(make("td", o.vehicleType), make("td", o.capacity), make("td", tr_("trf.class.", o.serviceClass)),
+            make("td", amount(o.total, o.currency)), make("td", tr_("trf.cancel.", o.cancellationType)), cell);
+          table.append(tr);
+        }
+        const scroll = make("div", undefined, "scroll"); scroll.append(table);
+        results.append(scroll, csvButton(list.map((o) => [o.from, o.to, o.vehicleType, o.capacity, o.serviceClass, o.total, o.currency]), ["from", "to", "vehicle", "capacity", "class", "total", "currency"], "transfer-offers.csv"));
+      };
+      for (const c of [typeSel, vehicleSel, cancelSel, maxPrice]) c.addEventListener("input", draw);
+      clear.addEventListener("click", () => { typeSel.value = ""; vehicleSel.value = ""; cancelSel.value = ""; maxPrice.value = ""; draw(); });
+      out.append(bar, count, results, slot); draw();
     } catch (error) { const key = "trf.error." + fail(error); message(t(key) === key ? t("trf.error.generic") : t(key)); out.append(make("p", t("trf.notConnected"), "crm-note")); }
   });
 

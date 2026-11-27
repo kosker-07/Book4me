@@ -15,7 +15,7 @@ const code = (e) => e?.code || e?.message || "ERROR";
 const errorText = (e) => tr("inv.error." + code(e), t("inv.error.generic"));
 const SPO_TYPES = ["early_booking", "last_minute", "long_stay", "honeymoon", "discount"];
 
-export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdmin }) {
+export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdmin, initialTab = null }) {
   const page = make("section", undefined, "inv-page card"); page.dataset.testid = "inventory";
   page.append(make("h2", t("inv.title")));
   const tabs = make("div", undefined, "product-tabs"); tabs.setAttribute("role", "tablist");
@@ -205,6 +205,6 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
     b.addEventListener("keydown", (e) => { const ids = [...buttons.keys()], i = ids.indexOf(id); const k = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (k) { const n = ids[(i + k + ids.length) % ids.length]; buttons.get(n).focus(); show(n); } });
     tabs.append(b);
   }
-  show("calendar");
+  show(TABS.some((x) => x[0] === initialTab) ? initialTab : "calendar");
   return page;
 }
