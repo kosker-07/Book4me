@@ -19,6 +19,27 @@ export const adminRouter = Router();
 
 export const managers = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
 export const supportManagers = [authenticateSupport, managers[1]] as const;
+
+/**
+ * S1-347 (S1.30 §2b.4): the parent DMC through which a sub-agency user may write products, or null when
+ * the sub-agency may not write at all. The parent owns the switch (074) and the scope (S1.26): a product
+ * loaded by a sub-agency lands on the parent DMC, never on the sub-agency itself.
+ */
+export async function productParentAgencyId(req: AuthedRequest): Promise<string | null> {
+  if (req.auth!.role !== "sub_agency" || !req.auth!.agencyId) return null;
+  const row = (await pool.query(
+    "SELECT parent_agency_id FROM agencies WHERE id = $1 AND can_load_products AND parent_agency_id IS NOT NULL",
+    [req.auth!.agencyId])).rows[0];
+  return (row?.parent_agency_id as string | undefined) ?? null;
+}
+
+/** Product write guard: the DMC admin on its own tenant, plus a sub-agency whose parent allowed loading. */
+export const productWriters = [authenticate, (req: AuthedRequest, res: Response, next: NextFunction) => {
+  if (req.auth?.role === "master_agency") return next();
+  productParentAgencyId(req).then(
+    parentId => (parentId ? next() : res.status(403).json({ error: "FORBIDDEN" })),
+    next);
+}] as const;
 type Handler = (req: AuthedRequest, res: Response) => Promise<unknown>;
 export const h = (fn: Handler) => async (req: AuthedRequest, res: Response, next: NextFunction) => {
   try { await fn(req, res); } catch (error) { next(error); }
@@ -62,7 +83,8 @@ const CURRENCY_RE = /^[A-Z]{3}$/;
 export async function ownedHotel(db: { query: PoolClient["query"] }, req: AuthedRequest, sql: string, id: string) {
   const row = (await db.query(sql, [id])).rows[0];
   if (!row) throw httpError(404, "NOT_FOUND");
-  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, "NOT_FOUND");
+  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))
+    throw httpError(404, "NOT_FOUND");
   return row as { owner_agency_id: string; hotel_id: string };
 }
 export const HOTEL_SQL = "SELECT id AS hotel_id, owner_agency_id FROM hotels WHERE id = $1";
@@ -118,6 +140,9 @@ adminRouter.get("/api/admin/hotels", ...supportManagers, h(async (req, res) => {
 // operator upload belongs to the single BED4BOOK owner record (migration 153). ownerAgencyId in the body is
 // never read — a form or API caller cannot move a product onto another agency.
 async function uploadOwnerAgencyId(req: AuthedRequest) {
+  // S1-347: a product-enabled sub-agency loads onto its parent DMC, never onto itself.
+  const parent = await productParentAgencyId(req);
+  if (parent) return parent;
   if (!isPlatformWide(req.auth!.role)) {
     if (typeof req.auth!.agencyId !== "string") throw httpError(400, "OWNER_AGENCY_REQUIRED");
     return req.auth!.agencyId;
@@ -127,7 +152,7 @@ async function uploadOwnerAgencyId(req: AuthedRequest) {
   return platform.id;
 }
 
-adminRouter.post("/api/admin/hotels", ...managers, h(async (req, res) => {
+adminRouter.post("/api/admin/hotels", ...productWriters, h(async (req, res) => {
   const { name, location, category, description, amenities, images, operationalNotes } = req.body || {};
   if (!text(name, 200) || !text(location, 200)) throw httpError(400, "HOTEL_NAME_AND_LOCATION_REQUIRED");
   const ownerAgencyId = await uploadOwnerAgencyId(req);
@@ -207,7 +232,7 @@ adminRouter.delete("/api/admin/hotels/:id", ...managers, h(async (req, res) => {
   res.json(result);
 }));
 
-adminRouter.patch("/api/admin/hotels/:id", ...managers, h(async (req, res) => {
+adminRouter.patch("/api/admin/hotels/:id", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   if (b.status !== undefined && !["draft", "active", "inactive"].includes(b.status)) throw httpError(400, "INVALID_STATUS");
   if ((b.name !== undefined && !text(b.name, 200)) || (b.location !== undefined && !text(b.location, 200))
@@ -225,7 +250,7 @@ adminRouter.patch("/api/admin/hotels/:id", ...managers, h(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------- rooms
-adminRouter.post("/api/admin/hotels/:id/rooms", ...managers, h(async (req, res) => {
+adminRouter.post("/api/admin/hotels/:id/rooms", ...productWriters, h(async (req, res) => {
   const hotelId = uuidParam(req), { name, description, maxAdults, maxChildren } = req.body || {};
   if (!text(name, 100) || !optText(description) || !Number.isInteger(maxAdults) || maxAdults < 1 || maxAdults > 10
       || !Number.isInteger(maxChildren) || maxChildren < 0 || maxChildren > 10) throw httpError(400, "INVALID_ROOM");
@@ -239,7 +264,7 @@ adminRouter.post("/api/admin/hotels/:id/rooms", ...managers, h(async (req, res) 
   res.status(201).json({ id, hotelId, name: name.trim(), maxAdults, maxChildren, active: true });
 }));
 
-adminRouter.delete("/api/admin/rooms/:id", ...managers, h(async (req, res) => {
+adminRouter.delete("/api/admin/rooms/:id", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req);
   const owner = await ownedHotel(pool, req, ROOM_SQL, id);
   // Refuse if there are rate plans or bookings referencing this room.
@@ -258,7 +283,7 @@ adminRouter.delete("/api/admin/rooms/:id", ...managers, h(async (req, res) => {
   res.json({ ok: true, id });
 }));
 
-adminRouter.patch("/api/admin/rooms/:id", ...managers, h(async (req, res) => {
+adminRouter.patch("/api/admin/rooms/:id", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   if ((b.name !== undefined && !text(b.name, 100)) || !optBool(b.active)
       || (b.maxAdults !== undefined && !(Number.isInteger(b.maxAdults) && b.maxAdults >= 1 && b.maxAdults <= 10))
@@ -276,7 +301,7 @@ adminRouter.patch("/api/admin/rooms/:id", ...managers, h(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------- rate plans
-adminRouter.post("/api/admin/rooms/:id/rate-plans", ...managers, h(async (req, res) => {
+adminRouter.post("/api/admin/rooms/:id/rate-plans", ...productWriters, h(async (req, res) => {
   const roomId = uuidParam(req), { boardName, currency, cancellationPolicy, paymentTerms, salesConditions, contractId } = req.body || {};
   if (!text(boardName, 50) || typeof currency !== "string" || !CURRENCY_RE.test(currency)
       || !isObj(salesConditions)) throw httpError(400, "INVALID_RATE_PLAN");
@@ -306,7 +331,7 @@ adminRouter.post("/api/admin/rooms/:id/rate-plans", ...managers, h(async (req, r
   res.status(201).json({ id, roomId, boardName: boardName.trim(), currency, active: true, contractId: contract });
 }));
 
-adminRouter.delete("/api/admin/rate-plans/:id", ...managers, h(async (req, res) => {
+adminRouter.delete("/api/admin/rate-plans/:id", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req);
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, id);
   // Refuse if there are inventory rows or publications referencing this rate plan.
@@ -321,7 +346,7 @@ adminRouter.delete("/api/admin/rate-plans/:id", ...managers, h(async (req, res) 
   res.json({ ok: true, id });
 }));
 
-adminRouter.patch("/api/admin/rate-plans/:id", ...managers, h(async (req, res) => {
+adminRouter.patch("/api/admin/rate-plans/:id", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   if (!optBool(b.active)) throw httpError(400, "INVALID_RATE_PLAN");
   if (b.cancellationPolicy !== undefined || b.paymentTerms !== undefined) {
@@ -410,7 +435,7 @@ adminRouter.get("/api/admin/hotels/:id/special-offers", ...managers, h(async (re
   res.json({ items: rows });
 }));
 
-adminRouter.post("/api/admin/hotels/:id/special-offers", ...managers, h(async (req, res) => {
+adminRouter.post("/api/admin/hotels/:id/special-offers", ...productWriters, h(async (req, res) => {
   const hotelId = uuidParam(req), id = randomUUID();
   const row = await withTransaction(async client => {
     const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
@@ -434,7 +459,7 @@ adminRouter.post("/api/admin/hotels/:id/special-offers", ...managers, h(async (r
   res.status(201).json(row);
 }));
 
-adminRouter.patch("/api/admin/special-offers/:id", ...managers, h(async (req, res) => {
+adminRouter.patch("/api/admin/special-offers/:id", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req);
   const row = await withTransaction(async client => {
     const owner = await ownedSpecialOfferForWrite(client, req, id);
@@ -455,7 +480,7 @@ adminRouter.patch("/api/admin/special-offers/:id", ...managers, h(async (req, re
   res.json(row);
 }));
 
-adminRouter.delete("/api/admin/special-offers/:id", ...managers, h(async (req, res) => {
+adminRouter.delete("/api/admin/special-offers/:id", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req);
   await withTransaction(async client => {
     const owner = await ownedSpecialOfferForWrite(client, req, id);
@@ -467,7 +492,7 @@ adminRouter.delete("/api/admin/special-offers/:id", ...managers, h(async (req, r
 }));
 
 // Daily net price and allotment for one or more inclusive date ranges (bulk upsert).
-adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req, res) => {
+adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req), { dateFrom, dateTo, price, allotment } = req.body || {};
   const extra = req.body?.extra_ranges === undefined ? [] : req.body.extra_ranges;
   if (!Array.isArray(extra)) throw httpError(400, "INVALID_EXTRA_RANGE");
@@ -577,7 +602,7 @@ async function ownedStopSale(hotelId: string, stopSaleId: string) {
   return row;
 }
 
-adminRouter.post("/api/admin/hotels/:id/stop-sales", ...managers, h(async (req, res) => {
+adminRouter.post("/api/admin/hotels/:id/stop-sales", ...productWriters, h(async (req, res) => {
   const hotelId = uuidParam(req), b = req.body || {};
   const { roomId, fromDate, toDate } = b;
   if (!isCalendarDate(fromDate) || !isCalendarDate(toDate) || toDate < fromDate) throw httpError(400, "INVALID_DATE_RANGE");
@@ -609,7 +634,7 @@ adminRouter.get("/api/admin/hotels/:id/stop-sales", ...supportManagers, h(async 
   res.json({ items: rows.map(stopSaleJson) });
 }));
 
-adminRouter.delete("/api/admin/hotels/:id/stop-sales/:stopSaleId", ...managers, h(async (req, res) => {
+adminRouter.delete("/api/admin/hotels/:id/stop-sales/:stopSaleId", ...productWriters, h(async (req, res) => {
   const hotelId = uuidParam(req);
   const rawStopSaleId = String(req.params.stopSaleId || "");
   if (!UUID_RE.test(rawStopSaleId)) throw httpError(404, "NOT_FOUND");

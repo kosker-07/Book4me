@@ -109,8 +109,8 @@ test("S1-347b flag on: writes land on the parent DMC's hotel only", { skip }, as
 
   const owner = (await pool.query("SELECT owner_agency_id FROM hotels WHERE id = $1", [h.body.id])).rows[0];
   assert.equal(owner.owner_agency_id, dmc1, "a sub-agency loads onto its parent DMC, never itself");
-  const audited = (await pool.query("SELECT owner_agency_id FROM audit_log WHERE action = 'stop_sale.created' AND entity_id = $1", [ss.body.id])).rows[0];
-  assert.equal(audited.owner_agency_id, dmc1, "the audit trail is the parent DMC's");
+  const audited = (await pool.query("SELECT agency_id FROM audit_logs WHERE action = 'stop_sale.created' AND entity_id = $1", [ss.body.id])).rows[0];
+  assert.equal(audited.agency_id, dmc1, "the audit trail is the parent DMC's");
   assert.equal(await count("SELECT count(*) AS n FROM hotel_stop_sales WHERE hotel_id = $1", [h1]), 1);
   assert.equal(await count("SELECT count(*) AS n FROM special_offers WHERE hotel_id = $1", [h1]), 1);
   assert.equal(await count("SELECT count(*) AS n FROM contract_nationality_rules WHERE contract_id = $1", [contract1]), 1);

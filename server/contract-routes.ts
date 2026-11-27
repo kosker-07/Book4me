@@ -12,7 +12,7 @@ import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, authenticate, httpError, roles, uuidParam } from "./http";
-import { h, HOTEL_SQL, managers, ownedHotel, RATE_PLAN_SQL, rowJson } from "./admin-routes";
+import { h, HOTEL_SQL, managers, ownedHotel, productWriters, RATE_PLAN_SQL, rowJson } from "./admin-routes";
 import { isCalendarDate, UUID_RE, validateRatePlanTerms } from "./validation";
 import { isCountryCode } from "./reference";
 import { evaluateContract, NationalityRule } from "./eligibility";
@@ -133,7 +133,7 @@ contractRouter.post("/api/admin/contracts/:id/rate-plans", ...managers, h(async 
 }));
 
 // ---------------------------------------------------------------- nationality rules
-contractRouter.post("/api/admin/contracts/:id/nationality-rules", ...managers, h(async (req, res) => {
+contractRouter.post("/api/admin/contracts/:id/nationality-rules", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   const country = typeof b.countryCode === "string" ? b.countryCode.trim().toUpperCase() : undefined;
   if (!["include", "exclude"].includes(b.ruleType) || (country === undefined) === (b.marketGroupId === undefined)
@@ -154,7 +154,7 @@ contractRouter.post("/api/admin/contracts/:id/nationality-rules", ...managers, h
   res.status(201).json({ id: ruleId, contractId: id, ruleType: b.ruleType, countryCode: country ?? null, marketGroupId: b.marketGroupId ?? null });
 }));
 
-contractRouter.delete("/api/admin/nationality-rules/:id", ...managers, h(async (req, res) => {
+contractRouter.delete("/api/admin/nationality-rules/:id", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req);
   const owner = await ownedHotel(pool, req, RULE_SQL, id);
   await withTransaction(async client => {

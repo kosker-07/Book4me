@@ -7,7 +7,7 @@ import express, { Router } from "express";
 import { createHash } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
-import { h, managers } from "./admin-routes";
+import { h, managers, productParentAgencyId, productWriters } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
 import { readGridPreview } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, planHotel, rowCount } from "./contract-import/plan";
@@ -18,6 +18,9 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const raw = express.raw({ type: () => true, limit: MAX_BYTES + 1 });
 
 async function ownerFor(req: AuthedRequest, requested: unknown): Promise<string> {
+  // S1-347: a product-enabled sub-agency uploads into its parent DMC's scope.
+  const parent = await productParentAgencyId(req);
+  if (parent) return parent;
   if (!isPlatformWide(req.auth!.role)) return req.auth!.agencyId!;
   if (typeof requested !== "string" || !UUID_RE.test(requested)) throw httpError(400, "OWNER_AGENCY_REQUIRED");
   const dmc = (await pool.query("SELECT 1 FROM agencies WHERE id = $1 AND type = 'master'", [requested])).rowCount;
@@ -25,8 +28,9 @@ async function ownerFor(req: AuthedRequest, requested: unknown): Promise<string>
   return requested;
 }
 
-const scope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
-  ? { sql: "true", params: [] as unknown[] } : { sql: "owner_agency_id = $2", params: [req.auth!.agencyId] };
+const scope = async (req: AuthedRequest) => isPlatformWide(req.auth!.role)
+  ? { sql: "true", params: [] as unknown[] }
+  : { sql: "owner_agency_id = $2", params: [(await productParentAgencyId(req)) ?? req.auth!.agencyId] };
 
 function summarize(plans: HotelPlan[]) {
   return plans.map((p, index) => ({
@@ -61,15 +65,15 @@ contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(a
 }));
 
 contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, res) => {
-  const s = scope(req);
+  const s = await scope(req);
   const rows = (await pool.query(
     `SELECT id, owner_agency_id, file_name, status, created_at, confirmed_at, result FROM contract_imports
       WHERE ${s.sql === "true" ? "true" : "owner_agency_id = $1"} ORDER BY created_at DESC LIMIT 100`, s.sql === "true" ? [] : s.params)).rows;
   res.json({ items: rows });
 }));
 
-contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(async (req, res) => {
-  const id = uuidParam(req, "IMPORT_NOT_FOUND"), s = scope(req), b = req.body || {};
+contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters, h(async (req, res) => {
+  const id = uuidParam(req, "IMPORT_NOT_FOUND"), s = await scope(req), b = req.body || {};
   const imp = (await pool.query(`SELECT * FROM contract_imports WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
