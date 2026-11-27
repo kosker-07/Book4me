@@ -1285,3 +1285,23 @@ label.perm-check{flex-direction:row;align-items:center;justify-content:flex-star
 .login-apply{margin:var(--space-4) 0 0;text-align:center}
 .login-apply a{color:var(--link,#ff8b95);font-weight:600}
 #loginForgotHelp[hidden]{display:none}
+
+/* UI-INV-1 (#1185): inventory tabs in the hotel detail */
+.inv-page{margin:0 0 16px}.inv-page h2{margin:0 0 12px}
+.inv-bar,.inv-form{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0 0 12px}
+.inv-form>label,.inv-bar>label{display:grid;gap:4px;min-width:150px}
+.inv-form .crm-note{flex:1 1 100%;margin:0}
+.inv-rooms{border:1px solid var(--glass-line,#2a2d36);border-radius:12px;padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 16px;flex:1 1 100%}
+.inv-rooms label{display:inline-flex;gap:6px;align-items:center}
+.inv-muted{opacity:.55}
+.inv-nav{display:flex;gap:12px;align-items:center;margin:0 0 8px}
+.inv-scroll{overflow-x:auto;max-width:100%;margin:0 0 12px}
+.inv-grid{display:grid;grid-template-columns:repeat(7,minmax(104px,1fr));gap:6px;min-width:728px}
+.inv-cell{display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-height:92px;padding:8px;border-radius:10px;border:1px solid var(--glass-line,#2a2d36);background:var(--glass-bg,#12141a);color:inherit;font-size:12px;text-align:start;cursor:pointer}
+.inv-cell.is-empty{visibility:hidden}.inv-cell.is-none{opacity:.5}
+.inv-cell b{font-size:14px}.inv-cell .inv-price{font-weight:600}.inv-cell .inv-left{color:#7ee0a0}
+.inv-cell:focus-visible{outline:2px solid #ef233c;outline-offset:2px}
+.inv-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.inv-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--glass-line,#2a2d36);border-radius:10px}
+@media(max-width:600px){.inv-form>label,.inv-bar>label{min-width:0;flex:1 1 100%}}
+.inv-weekday{font-size:12px;opacity:.7;padding:0 4px}
