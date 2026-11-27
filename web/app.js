@@ -19,6 +19,7 @@ import { transferContracts, transferSearchPanel, transferFlightCard } from "./tr
 import { transferOps } from "./transfer-ops.js";
 import { inventoryTabs } from "./inventory.js";
 import { specialOfferSeal } from "./seal.js";
+import { moduleMatrix } from "./module-prices.js";
 import { usersPermissions, OPERATOR_DEPARTMENT_IDS, departmentLabel } from "./users-permissions.js";
 import { statementScreen } from "./statement.js";
 import { announcementsScreen, mountAnnouncementInbox } from "./announcements.js";
@@ -155,7 +156,7 @@ const navAdmin = [
 ];
 const operatorDepartments = [
   ["dashboard", "Panel"],
-  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "account", "ai-center", "audit-log", "soon-brand"]],
+  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "module-prices", "account", "ai-center", "audit-log", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
@@ -651,6 +652,7 @@ function adminNav() {
   if (session.user?.role === "system_admin")
     extra.push(
       ["platform-settings", t("l10n.companyDetails")],
+      ["module-prices", t("nav.module-prices")],
       ["query-log", "Sorgu kayıtları"],
       ["dmc-management", "DMC yönetimi"],
       ["integrations", "Entegrasyonlar"],
@@ -746,6 +748,7 @@ const NAV_ICONS = {
   hotels: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 11h4a1 1 0 0 1 1 1v9M2 21h20M8 8h3M8 12h3M8 16h3"/>',
   statement: '<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h8"/>',
   announcements: '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
+  "module-prices": '<path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   "users-permissions": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M16 11h6"/>',
   "transfer-ops": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
   "transfer-contracts": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
@@ -978,6 +981,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "hotels") return await hotels();
     if (id === "transfer-contracts") return await transferContracts({ view, api, message });
     if (id === "transfer-ops") return await transferOps({ view, api, message, download });
+    if (id === "module-prices" && session.user?.role === "system_admin") return await moduleMatrix({ view, api, message, go });
     if (id === "users-permissions") return await usersPermissions({ view, api, session, message, go });
     if (id === "statement") return await statementScreen({ view, api, session, message, download });
     if (id === "announcements") return await announcementsScreen({ view, api, session, message });
