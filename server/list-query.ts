@@ -13,6 +13,7 @@ export type ListSpec = {
   dates?: readonly string[];
   enums?: Record<string, readonly string[]>;
   ids?: readonly string[];
+  texts?: readonly string[];
   flags?: readonly string[];
   sort?: readonly string[];
   defaultSort?: string;
@@ -87,6 +88,13 @@ export function parseListQuery(query: Record<string, unknown>, spec: ListSpec = 
     const text = one(query[name]);
     if (!UUID_RE.test(text)) throw invalid();
     values[name] = text;
+  }
+  for (const name of spec.texts ?? []) {
+    if (query[name] === undefined || query[name] === "") continue;
+    if (typeof query[name] !== "string") throw invalid();
+    const text = (query[name] as string).trim();
+    if (text.length > DEFAULT_Q_MAX) throw invalid();
+    if (text) values[name] = text;
   }
   for (const name of spec.flags ?? []) {
     if (query[name] === undefined || query[name] === "") continue;

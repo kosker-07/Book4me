@@ -15,6 +15,7 @@ import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
+import { listPage, ListQuery, ListSpec, parseListQuery } from "./list-query";
 import { saleTargetParentId } from "./platform-owner";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
@@ -1015,11 +1016,8 @@ app.post("/api/dmc/credit-approvals/:id/reject", authenticate, creditApprovers, 
 // Sub-agency: own bookings only.
 app.get("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
-    const result = await pool.query(
-      `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency, b.created_at, h.name AS hotel_name
-         FROM bookings b JOIN hotels h ON h.id = b.hotel_id
-        WHERE b.agency_id = $1 ORDER BY b.created_at DESC LIMIT 500`, [req.auth!.agencyId]);
-    res.json({ items: result.rows });
+    const q = bookingListQuery(req.query as Record<string, unknown>);
+    res.json(await bookingListPage(q, "b.agency_id = $X", [req.auth!.agencyId]));
   } catch (error) { next(error); }
 });
 
@@ -1155,29 +1153,78 @@ const withParamIndex = (sql: string, index: number) => sql.replace("$X", `$${ind
 const backoffice = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
 
 const BOOKING_LIST_STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
-/** S1-114 drill-down filters; validated before any query, like the report filters. */
-function bookingListFilters(q: Record<string, unknown>) {
-  const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
-  const f = { status: str(q.status), from: str(q.from), to: str(q.to) };
-  if ((f.from && !isCalendarDate(f.from)) || (f.to && !isCalendarDate(f.to)) || (f.from && f.to && f.to < f.from)
-      || (f.status && !BOOKING_LIST_STATUSES.includes(f.status))) throw httpError(400, "INVALID_FILTER");
-  return f;
+const BOOKING_DATE_TYPES = ["created", "checkin", "checkout"];
+const BOOKING_DATE_COLUMN: Record<string, string> = { created: "b.created_at::date", checkin: "b.check_in", checkout: "b.check_out" };
+// S1-111: one spec for both booking lists. paymentState is not filtered yet: its allowed value set is
+// undefined and tracked in #1292 (PAYSTATE-1), so the parameter is ignored until then.
+const BOOKING_LIST_SPEC: ListSpec = {
+  enums: { status: BOOKING_LIST_STATUSES, dateType: BOOKING_DATE_TYPES },
+  ids: ["agencyId", "hotelId"],
+  texts: ["region"],
+  sort: ["created_at"],
+  defaultSort: "-created_at"
+};
+
+/** Clients that send no paging parameter used to receive up to 500 rows; keep that cap so nothing disappears. */
+const LEGACY_BOOKING_LIMIT = 500;
+const bookingListQuery = (query: Record<string, unknown>) => parseListQuery(query, {
+  ...BOOKING_LIST_SPEC,
+  defaultLimit: query.limit === undefined && query.offset === undefined && query.cursor === undefined
+    ? LEGACY_BOOKING_LIMIT : undefined
+});
+
+/** Predicate builders; each one binds its own values so the page and count queries can number them independently. */
+function bookingListFilters(q: ListQuery) {
+  const preds: Array<(bind: (value: unknown) => string) => string> = [];
+  const { agencyId, hotelId, region, status, dateType } = q.values;
+  if (agencyId) preds.push(bind => `b.agency_id = ${bind(agencyId)}`);
+  if (hotelId) preds.push(bind => `b.hotel_id = ${bind(hotelId)}`);
+  if (region) preds.push(bind => `lower(h.location) = lower(${bind(region)})`);
+  if (status) preds.push(bind => `b.status = ANY(${bind(status)}::text[])`);
+  if (q.from || q.to) {
+    // Old clients send from/to only; they meant check-in, so check-in stays the default.
+    const column = BOOKING_DATE_COLUMN[(dateType as string[] | undefined)?.[0] ?? "checkin"];
+    if (q.from) preds.push(bind => `${column} >= ${bind(q.from)}::date`);
+    if (q.to) preds.push(bind => `${column} <= ${bind(q.to)}::date`);
+  }
+  return preds;
 }
+
+/** The tenant scope stays in scopeSql; filters only append AND clauses, so filters narrow and never widen. */
+function bookingWhere(scopeSql: string, scopeParams: unknown[], firstIndex: number, preds: ReturnType<typeof bookingListFilters>) {
+  const params = [...scopeParams];
+  const bind = (value: unknown) => { params.push(value); return `$${params.length}`; };
+  const sql = [withParamIndex(scopeSql, firstIndex), ...preds.map(p => p(bind))].join(" AND ");
+  return { sql, params, nextIndex: params.length + 1 };
+}
+
+const BOOKING_LIST_COLUMNS = `b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency, b.created_at, h.name AS hotel_name`;
+
+async function bookingListPage(q: ListQuery, scopeSql: string, scopeParams: unknown[], selectParams: unknown[] = [], backofficeAgency = false) {
+  const preds = bookingListFilters(q);
+  const page = bookingWhere(scopeSql, [...selectParams, ...scopeParams], 1 + selectParams.length, preds);
+  const count = bookingWhere(scopeSql, scopeParams, 1, preds);
+  const dir = q.sort?.dir === "asc" ? "ASC" : "DESC";
+  const agencyName = backofficeAgency
+    ? ", CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name"
+    : "";
+  const joinAgencies = backofficeAgency ? " JOIN agencies a ON a.id = b.agency_id" : "";
+  const rows = await pool.query(
+    `SELECT ${BOOKING_LIST_COLUMNS}${agencyName}
+       FROM bookings b JOIN hotels h ON h.id = b.hotel_id${joinAgencies}
+      WHERE ${page.sql} ORDER BY b.created_at ${dir} LIMIT $${page.nextIndex}::int OFFSET $${page.nextIndex + 1}::int`,
+    [...page.params, q.limit, q.offset]);
+  const total = (await pool.query(
+    `SELECT count(*)::int AS c FROM bookings b JOIN hotels h ON h.id = b.hotel_id${joinAgencies} WHERE ${count.sql}`, count.params)).rows[0].c;
+  return listPage(rows.rows, total, q);
+}
+
 
 app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, res, next) => {
   try {
-    const scope = backofficeScope(req), f = bookingListFilters(req.query as Record<string, unknown>);
-    const base = 3 + scope.params.length;
-    const result = await pool.query(
-      `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at,
-              h.name AS hotel_name, CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name
-         FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
-        WHERE ${withParamIndex(scope.sql, 3)}
-          AND ($${base}::text IS NULL OR b.status = $${base})
-          AND ($${base + 1}::date IS NULL OR b.check_in >= $${base + 1}::date)
-          AND ($${base + 2}::date IS NULL OR b.check_in <= $${base + 2}::date)
-        ORDER BY b.created_at DESC LIMIT 500`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to]);
-    res.json({ items: result.rows });
+    const scope = backofficeScope(req), q = bookingListQuery(req.query as Record<string, unknown>);
+    const selectParams = [isPlatformWide(req.auth!.role), req.auth!.agencyId];
+    res.json(await bookingListPage(q, scope.sql, scope.params, selectParams, true));
   } catch (error) { next(error); }
 });
 
