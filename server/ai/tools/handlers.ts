@@ -73,14 +73,15 @@ export function registerPlatformApprovalHandlers(): void {
   // panel, its sub-agency sales and existing bookings are never touched, and undo restores each rule's
   // exact previous active flag.
   const saleRules = (db: Db, agencyId: string) =>
-    db.query(`SELECT id, active FROM marketplace_distribution_rules
-      WHERE (seller_agency_id=$1 OR buyer_agency_id=$1) AND effect='allow' ORDER BY id`, [agencyId]);
+    db.query(`SELECT id, effect, active FROM marketplace_distribution_rules
+      WHERE (seller_agency_id=$1 OR buyer_agency_id=$1) ORDER BY id`, [agencyId]);
   const setDmcSale = (open: boolean) => async (db: Db, a: any) => {
     platform(a.tenant_id);
     const agencyId = uuid(a.payload.agencyId);
-    const agency = (await db.query("SELECT id, is_platform_owner FROM agencies WHERE id=$1", [agencyId])).rows[0];
+    const agency = (await db.query("SELECT id, type, is_platform_owner FROM agencies WHERE id=$1", [agencyId])).rows[0];
     if (!agency) throw new Error("NOT_FOUND");
     if (agency.is_platform_owner) throw new Error("PLATFORM_OWNER_NOT_A_DMC");
+    if (agency.type !== "master") throw new Error("NOT_A_DMC");
     const scope = a.payload.scope === undefined ? "both" : a.payload.scope;
     if (scope !== "market" && scope !== "distribution" && scope !== "both") throw new Error("INVALID_SCOPE");
     let changed = 0;
@@ -93,6 +94,23 @@ export function registerPlatformApprovalHandlers(): void {
       const dist = await db.query(`UPDATE marketplace_distribution_rules SET active=$2, updated_at=now()
         WHERE buyer_agency_id=$1 AND effect='allow'`, [agencyId, open]);
       changed += (dist as { rowCount?: number }).rowCount ?? 0;
+      // A NULL-buyer allow rule still opens those products to this DMC's sub-agencies (010 effective_agency_sales),
+      // so closing needs an explicit deny for this buyer. Only the deny rows created here are new; undo deletes them.
+      if (!open) {
+        const denied = await db.query(
+          `INSERT INTO marketplace_distribution_rules(seller_agency_id,buyer_agency_id,hotel_id,effect,active,note)
+           SELECT DISTINCT r.seller_agency_id,$1::uuid,NULL::uuid,'deny'::text,true,'closed for sale'::text
+             FROM marketplace_distribution_rules r
+            WHERE r.effect='allow' AND r.active AND r.buyer_agency_id IS NULL AND r.seller_agency_id <> $1
+           ON CONFLICT DO NOTHING`, [agencyId]);
+        changed += (denied as { rowCount?: number }).rowCount ?? 0;
+        const reopened = await db.query(
+          `UPDATE marketplace_distribution_rules d SET active=true, updated_at=now()
+            WHERE d.buyer_agency_id=$1 AND d.hotel_id IS NULL AND d.effect='deny' AND NOT d.active
+              AND d.seller_agency_id IN (SELECT r.seller_agency_id FROM marketplace_distribution_rules r
+                WHERE r.effect='allow' AND r.active AND r.buyer_agency_id IS NULL AND r.seller_agency_id <> $1)`, [agencyId]);
+        changed += (reopened as { rowCount?: number }).rowCount ?? 0;
+      }
     }
     return changed ? `sale ${open ? "opened" : "closed"} (${changed} rules)` : "no rules to change";
   };
@@ -101,6 +119,8 @@ export function registerPlatformApprovalHandlers(): void {
     undo: async (db: Db, row: any) => {
       const before = new Map<string, boolean>(((row.before_state?.rules ?? []) as any[]).map(r => [String(r.id), !!r.active]));
       const after: any[] = row.after_state?.rules ?? [];
+      const created = after.map(r => String(r.id)).filter(id => !before.has(id));
+      if (created.length) await db.query("DELETE FROM marketplace_distribution_rules WHERE id = ANY($1::uuid[])", [created]);
       const ids = after.map(r => String(r.id)).filter(id => before.has(id));
       if (!ids.length) return;
       await db.query(`UPDATE marketplace_distribution_rules d SET active=v.active, updated_at=now()
@@ -126,6 +146,21 @@ export function registerPlatformApprovalHandlers(): void {
     return `query limits set to ${after.perHour}/hour and ${after.perDay}/day`;
   });
   registerAtlasUndo("setQueryLimits", queryLimitUndo);
+  // S2 A3a: a margin proposal changes the publication markup. A 4yield run names its own tenant; an owner
+  // command names the agency, because the platform scope has no tenant.
+  registerApprovalHandler("proposeMarginChange", async (db, a) => {
+    const ratePlanId = uuid(a.payload.ratePlanId);
+    const pct = Number(a.payload.percent);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 1000) throw new Error("INVALID_PERCENT");
+    const agencyId = a.tenant_id ? String(a.tenant_id) : (a.payload.agencyId === undefined ? "" : uuid(a.payload.agencyId));
+    if (!agencyId) throw new Error("AGENCY_REQUIRED");
+    const row = (await db.query(
+      `UPDATE agency_hotel_sales SET markup_type='percent', markup_value=$3
+        WHERE agency_id=$1 AND rate_plan_id=$2 AND active RETURNING id`,
+      [agencyId, ratePlanId, pct])).rows[0];
+    if (!row) throw new Error("NOT_FOUND");
+    return `markup set to ${pct}%`;
+  });
   registerApprovalHandler("requestRefund", async (db, a, approverId) => {
     platform(a.tenant_id);
     const bookingId = uuid(a.payload.bookingId), currency = text(a.payload.currency,3).toUpperCase(), reason = text(a.payload.reason,500);

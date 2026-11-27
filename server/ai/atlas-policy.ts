@@ -321,30 +321,35 @@ export async function applyOwnerCommand(db: Db, approvalId: string, opts: { now?
       const pct = percentOf(payload);
       if (pct !== null && (await lossRisk(db, a.action, payload, pct))) return { auto: false, reason: "OWNER_TAP_REQUIRED" };
     }
+    // The owner command overrides the stop by design; the audit record and the notification must say so.
+    const stopped = await emergencyStopActive(db);
 
     const outcome = await inTransaction(db, async tx => {
       const undoSpec = undoHandlers.get(a.action);
       const before = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
       const decision = await decideApproval(tx, approvalId, "owner_command", "approve",
         { ownerCommand: true, actionClass, role: "system_admin", now });
-      if (!decision || decision.state !== "approved") return { reason: "NOT_APPLIED" } as { undoId?: string; reason?: string };
+      if (!decision || decision.state !== "approved") return { reason: "NOT_APPLIED" } as { undoId?: string; impact?: string; reason?: string };
       const after = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
+      const impact = commandImpact(a.action, payload, before, after);
       const row = (await tx.query(
         `INSERT INTO atlas_undo(approval_id, policy_id, action, tenant_id, payload, before_state, after_state, source)
          VALUES($1,NULL,$2,$3,$4,$5,$6,'owner_command')
          ON CONFLICT (approval_id) DO NOTHING RETURNING id`,
         [approvalId, a.action, a.tenant_id, JSON.stringify(payload), JSON.stringify(before ?? {}), JSON.stringify(after ?? {})])).rows[0];
       const id = row?.id ?? (await tx.query("SELECT id FROM atlas_undo WHERE approval_id=$1", [approvalId])).rows[0]?.id;
-      const detail = { approvalId, actionClass, action: a.action, source: "owner_command", undoId: id };
+      const detail = { approvalId, actionClass, action: a.action, source: "owner_command", undoId: id, impact, emergencyStop: stopped };
       await tx.query(
         "INSERT INTO ai_audit(run_id,agent_id,tenant_id,action,detail) VALUES($1,$2,$3,$4,$5)",
         [a.run_id, a.agent_id, a.tenant_id, "atlas.owner_command", JSON.stringify(detail)]);
-      return { undoId: id as string | undefined } as { undoId?: string; reason?: string };
+      return { undoId: id as string | undefined, impact } as { undoId?: string; impact?: string; reason?: string };
     });
     if (!outcome.undoId) return { auto: false, reason: outcome.reason ?? "NOT_APPLIED" };
     try {
       await recordOwnerNotification(db, "atlas:owner:" + approvalId,
-        { kind: "alert", risk: a.risk }, "Applied your command: " + a.action);
+        { kind: "alert", risk: a.risk },
+        "Applied your command: " + a.action + (outcome.impact && outcome.impact !== a.action ? " — " + outcome.impact : "")
+        + (stopped ? " (emergency stop is on; an owner command still applies)" : ""));
     } catch (error) {
       console.error("ATLAS owner command notification failed", error);
     }
@@ -353,6 +358,36 @@ export async function applyOwnerCommand(db: Db, approvalId: string, opts: { now?
     console.error("ATLAS owner command failed", error);
     return { auto: false, reason: "ERROR" };
   }
+}
+
+/** True while the emergency stop is newer than the last policy enable, so a re-enabled class lifts it. */
+export async function emergencyStopActive(db: Db): Promise<boolean> {
+  const row = (await db.query(
+    `SELECT EXISTS(SELECT 1 FROM atlas_policy_events e
+       WHERE e.event='emergency_stop'
+         AND e.created_at > COALESCE((SELECT max(p.set_at) FROM atlas_policy p WHERE p.enabled), '-infinity'::timestamptz)) AS on`
+  )).rows[0];
+  return row?.on === true;
+}
+
+/** What the owner is told: the change and its counts, not only the action name. */
+function commandImpact(action: string, payload: Record<string, any>, before: any, after: any): string {
+  if (action === "closeDmcForSale" || action === "openDmcForSale") {
+    const prev = new Map<string, boolean>(((before?.rules ?? []) as any[]).map(r => [String(r.id), !!r.active]));
+    const rules = (after?.rules ?? []) as any[];
+    const changed = rules.filter(r => prev.has(String(r.id)) && prev.get(String(r.id)) !== !!r.active).length;
+    const created = rules.filter(r => !prev.has(String(r.id))).length;
+    const verb = action === "closeDmcForSale" ? "closed" : "opened";
+    const parts = [`${verb} ${changed} rule(s) for agency ${String(payload.agencyId ?? "")}`];
+    if (created) parts.push(`${created} deny rule(s) added`);
+    return parts.join("; ");
+  }
+  if (action === "setQueryLimits") {
+    const limits = (payload.limits ?? {}) as Record<string, unknown>;
+    return `query limits ${String(limits.perHour ?? "")}/hour and ${String(limits.perDay ?? "")}/day for agency ${String(payload.agencyId ?? "")}`;
+  }
+  if (action === "proposeMarginChange") return `markup ${String(payload.percent ?? "")}% on rate plan ${String(payload.ratePlanId ?? "")}`;
+  return action;
 }
 
 /** The owner may command only from a session that passed 2FA: the target user must have TOTP enabled. */

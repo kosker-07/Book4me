@@ -167,3 +167,51 @@ export function atlasTools(db: Db): AgentTool[] {
     },
   }];
 }
+
+export const ATLAS_COMMAND_TOOL_RISKS = {
+  closeDmcForSale: "medium",
+  openDmcForSale: "medium",
+  setQueryLimits: "medium",
+} as const;
+
+/** A command tool is medium risk: the runtime queues it and the approval handler applies it. */
+const commandTool = (name: string, description: string, input_schema: Record<string, unknown>): AgentTool => ({
+  name, description, risk: "medium", input_schema,
+  summarize: input => `${name}: ${JSON.stringify(input).slice(0, 200)}`,
+  run: async () => { throw new Error(`APPROVAL_REQUIRED:${name}`); },
+});
+
+const AGENCY_SCOPE = {
+  type: "object",
+  properties: {
+    agencyId: { type: "string", format: "uuid" },
+    scope: { type: "string", enum: ["market", "distribution", "both"] },
+  },
+  required: ["agencyId"],
+  additionalProperties: false,
+};
+
+/**
+ * S2 A3a T10/T11: the owner-command surface. Each call becomes one approval_queue row with
+ * command_source='owner_command', which applyOwnerCommand decides because the owner typed it.
+ */
+export function atlasCommandTools(_db: Db): AgentTool[] {
+  return [
+    commandTool("closeDmcForSale", "Close a DMC for sale: switch its market and BED4BOOK allow rules off and deny its sub-agencies the products other sellers open to everyone.", AGENCY_SCOPE),
+    commandTool("openDmcForSale", "Open a DMC for sale again: switch previously closed allow rules back on.", AGENCY_SCOPE),
+    commandTool("setQueryLimits", "Set the hourly and daily query limits for one agency.", {
+      type: "object",
+      properties: {
+        agencyId: { type: "string", format: "uuid" },
+        limits: {
+          type: "object",
+          properties: { perHour: { type: "integer", minimum: 1 }, perDay: { type: "integer", minimum: 1 } },
+          required: ["perHour", "perDay"],
+          additionalProperties: false,
+        },
+      },
+      required: ["agencyId", "limits"],
+      additionalProperties: false,
+    }),
+  ];
+}
