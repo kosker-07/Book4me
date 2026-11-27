@@ -221,3 +221,38 @@ same exception the AR/RU rules already allow for `B2B`, `DMC` and `VIP`.
 
 No ID-tagged test exists for any of these on base: the whole A3a surface is a spec clause plus the schema work
 in #1120 and the cases in #1134. That is why this doc is the input to #1127 (UI) rather than a test review.
+
+## 12. Server error codes from the autonomy routes (added 2026-11-27, task #1177 review)
+
+Base moved `a924b722` -> `74a76a39`; the dictionary is now **366 keys per language** (measured with a
+real import), so the tables above stay valid but the count line in the header is historical.
+`docs/analysis/ATLAS_AUTO_I18N.md` is still the single deliverable for this surface: #1177 asked for
+the same file on the same branch, so it was folded here instead of opening a second PR.
+
+The undo/policy routes in PR #1172 (`server/ai/center-routes.ts` @ `feature/atlas-auto-1`) answer with
+`{ error: "<CODE>" }`. Table F covers AI-off, quota, provider and load, but not these: the UI has to
+show the route's own code when it comes back from `POST /api/ai/atlas/emergency-stop`,
+`PUT /api/ai/atlas/policies/:class` and `POST /api/ai/atlas/undo/:id`.
+
+| key | EN | TR | AR | RU | route source |
+| --- | --- | --- | --- | --- | --- |
+| `atlasAuto.route.NOT_OWNER` | Only the owner can do this. | Bunu yalnızca sahibi yapabilir. | المالك فقط يستطيع فعل ذلك. | Это может сделать только владелец. | `center-routes.ts:85` 403 |
+| `atlasAuto.route.INVALID_INPUT` | Check the selected class and the values. | Seçilen sınıfı ve değerleri kontrol edin. | تحقق من الفئة والقيم المحددة. | Проверьте выбранный класс и значения. | `:108` 400 |
+| `atlasAuto.route.INVALID_STATE` | That action is no longer available. | Bu işlem artık kullanılamıyor. | هذا الإجراء لم يعد متاحًا. | Это действие больше недоступно. | `:64`, `:129` 400 |
+| `atlasAuto.route.POLICY_CLASS_NOT_AUTOMATIC` | That class can never run automatically. | Bu sınıf hiçbir zaman otomatik çalışamaz. | لا يمكن تشغيل هذه الفئة تلقائيًا أبدًا. | Этот класс никогда не выполняется автоматически. | `:117` 400 |
+| `atlasAuto.route.NO_HANDLER_FOR_ACTION` | ATLAS cannot run this action. | ATLAS bu işlemi çalıştıramaz. | لا يستطيع ATLAS تنفيذ هذا الإجراء. | ATLAS не может выполнить это действие. | `approvals.ts:38` |
+| `atlasAuto.route.POLICY_CANNOT_REJECT` | This policy does not allow a rejection. | Bu politika redde izin vermiyor. | هذه السياسة لا تسمح بالرفض. | Эта политика не допускает отклонения. | `approvals.ts:39` |
+
+Rules for this block:
+
+- One key per code, no generic "something went wrong" fallback in front of them: a refused undo the
+  user understands beats a toast they cannot act on.
+- `atlasAuto.route.INVALID_STATE` is also the answer when the undo row is `refused`, so the UI keeps
+  `atlasAuto.undo.blocked` for the dependency case (409 with the dependent bookings) and uses this key
+  only for a malformed or already-consumed state query.
+- Do not translate the code itself. `NOT_OWNER` etc. stay Latin in every language; only the sentence
+  changes.
+- `POLICY_REQUIRES_SINGLE_APPROVAL` exists in `approvals.ts:30` but no autonomy route returns it, so it
+  is out of scope for this screen (the approval queue owns that message).
+
+Counts with this block: **62 keys** in the `atlasAuto.*` namespace (56 above + 6 here).
