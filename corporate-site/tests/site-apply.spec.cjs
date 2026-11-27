@@ -1,4 +1,4 @@
-// Başvuru Paneli (#912 / #1214): the three-step application on the current home page (a single page with its own TR / EN toggle). The endpoint is mocked; nothing is sent to a real server.
+// Başvuru Paneli (#912 / #1214): the three-step application on the SITE-R2 home (mounted under the hero on / and /en/; the panel has its own four-language switch). The endpoint is mocked; nothing is sent to a real server.
 const { test, expect } = require('@playwright/test');
 const ENDPOINT = 'https://agent.bed4book.com/api/public/applications';
 

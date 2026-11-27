@@ -1,10 +1,10 @@
 {
   "url": "/index.html",
-  "navigationDurationMs": 103,
-  "domContentLoadedMs": 89,
-  "lcpMs": 149.89999997615814,
+  "navigationDurationMs": 102,
+  "domContentLoadedMs": 80,
+  "lcpMs": 95.09999990463257,
   "cls": 0,
-  "resourceCount": 6,
-  "transferBytesReported": 439055,
+  "resourceCount": 8,
+  "transferBytesReported": 459318,
   "note": "Chromium lab measurement; not a field Core Web Vitals assessment. transferSize can omit cached or cross-origin bytes."
 }\n

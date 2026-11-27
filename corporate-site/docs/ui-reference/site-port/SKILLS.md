@@ -1,0 +1,7 @@
+# Site specs ported to the SITE-R2 home (lead's order, 27 Nov 00:32 TRT: "moved to the new home, not dropped")
+- **site-fix.spec.cjs** keeps its intent: no sideways overflow on `/`, `/en/` and the solutions page at 1440 / 1024 / 390; one logo; no 3D map block and (S1.25 §5.3) no network or sample-workflow section; no December 2026 pilot and any pilot date is 12 January 2027; the globe stays off phones and reduced motion (poster stays), a canvas on desktop.
+- **site-apply.spec.cjs** runs unchanged against the home: the application panel (#912) is mounted in `#apply` right under the hero on `/` (TR) and `/en/` (EN); the panel has its own four-language switch (TR / EN / AR / RU, Arabic right to left). S1.25 §5.1 asks for the panel INSIDE the hero beside the globe; here it sits directly below the hero (the hero already holds SITE-R2's quick search). Say if it must move into the hero.
+- **Found by the ported overflow check:** at 1024 px the SITE-R2 header was 42 px wider than the screen. Fixed with tighter nav spacing between 981 and 1180 px (`assets/r2/site-r2.css`); nothing else in SITE-R2 changed.
+- **Result:** the whole corporate suite, 172 specs on desktop and mobile Chromium, passes.
+- Screenshots: `home-apply-1440.jpg`, `home-apply-390.jpg` (full pages; the empty bands are scroll-reveal sections that do not animate in a full-page capture).
+- Skills used: ui-ux-pro-max, taste-skill, design-motion-principles (no new motion). `bed4book-seo` is not installed on this machine, said plainly.

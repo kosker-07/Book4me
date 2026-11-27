@@ -1,8 +1,8 @@
 {
   "url": "/ai-first-solutions.html#hotel-wholesale",
-  "navigationDurationMs": 171,
-  "domContentLoadedMs": 153,
-  "lcpMs": 224.60000002384186,
+  "navigationDurationMs": 123,
+  "domContentLoadedMs": 112,
+  "lcpMs": 151.39999997615814,
   "cls": 0,
   "resourceCount": 3,
   "transferBytesReported": 904591,

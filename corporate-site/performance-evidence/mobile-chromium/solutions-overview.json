@@ -1,8 +1,8 @@
 {
   "url": "/ai-first-solutions.html",
-  "navigationDurationMs": 107,
-  "domContentLoadedMs": 93,
-  "lcpMs": 180.89999997615814,
+  "navigationDurationMs": 32,
+  "domContentLoadedMs": 17,
+  "lcpMs": 78.19999992847443,
   "cls": 0,
   "resourceCount": 2,
   "transferBytesReported": 900239,
