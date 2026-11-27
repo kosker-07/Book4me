@@ -49,7 +49,7 @@ after(async () => { if (skip) return; await new Promise<void>(r => server.close(
 beforeEach(async () => {
   if (skip) return;
   await db.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, bookings, booking_status_history,
-    booking_nights, audit_logs, ai_runs, ai_audit, ai_jobs, approval_queue, owner_notifications,
+    booking_nights, audit_logs, ai_runs, ai_audit, ai_quota_reservations, ai_jobs, approval_queue, owner_notifications,
     owner_notification_deliveries, packages, package_modules, agency_module_toggles CASCADE`);
   // Every case starts with the owner assistant enabled and no platform cap so only the tenant gate decides.
   await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000, model='claude-sonnet-5-5' WHERE id='owner-assistant'");
@@ -227,4 +227,49 @@ test("ASSIST-T10 one run cannot spend past the DMC daily quota", { skip }, async
   });
   assert.equal(result.status, "budget_exceeded");
   assert.equal(modelCalls, 1, "the run stops after the first call instead of spending past the remaining 50 tokens");
+});
+
+// ---------------------------------------------------------------- ASSIST-T11 parallel runs share the quota
+test("ASSIST-T11 parallel DMC and sub-agency runs never exceed the shared quota", { skip }, async () => {
+  await db.query("UPDATE agencies SET ai_daily_token_quota=300 WHERE id=$1", [dmc]);
+  let release!: () => void;
+  const parked = new Promise<void>(r => { release = r; });
+  let modelCalls = 0;
+  const slow: ModelClient = {
+    complete: async () => {
+      modelCalls++;
+      await parked; // hold every accepted run until all claims have committed
+      return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", inputTokens: 100, outputTokens: 0 };
+    },
+  };
+  const runs = [dmc, sub, dmc, sub].map(t =>
+    runTenantAssistant(db, t, { trigger: "assistant", prompt: "parallel" }, { model: slow }));
+  // Claims happen before any model call, so every accepted run is parked here while they all commit.
+  await new Promise(r => setTimeout(r, 150));
+  const open = (await db.query(
+    "SELECT COALESCE(SUM(budget),0)::int AS n FROM ai_quota_reservations WHERE state='reserved'")).rows[0].n;
+  assert.ok(open <= 300, `open reservations ${open} must never exceed the shared quota 300`);
+  release();
+  const results = await Promise.all(runs);
+  assert.equal(results.filter(r => r.status !== "budget_exceeded").length, 1,
+    "only one run may hold the whole remaining allowance");
+  assert.equal(modelCalls, 1, "a run that got no allowance must not call the model");
+  const spent = (await db.query(
+    "SELECT COALESCE(SUM(input_tokens + output_tokens),0)::int AS n FROM ai_runs WHERE tenant_id=$1 OR tenant_id=$2",
+    [dmc, sub])).rows[0].n;
+  assert.ok(spent <= 300, `spent ${spent} must not pass the shared quota`);
+});
+
+// ---------------------------------------------------------------- ASSIST-T12 a failed run releases its claim
+test("ASSIST-T12 a failed run releases its reservation", { skip }, async () => {
+  await db.query("UPDATE agencies SET ai_daily_token_quota=1000 WHERE id=$1", [dmc]);
+  const failing: ModelClient = { complete: async () => { throw new Error("MODEL_DOWN"); } };
+  const failed = await runTenantAssistant(db, dmc, { trigger: "assistant", prompt: "boom" }, { model: failing });
+  assert.equal(failed.status, "failed");
+  const claim = (await db.query(
+    "SELECT state FROM ai_quota_reservations ORDER BY created_at DESC LIMIT 1")).rows[0];
+  assert.ok(claim, "the run must record a reservation before the model call");
+  assert.equal(claim.state, "released", "a failed run must give its allowance back, not hold it all day");
+  const again = await runTenantAssistant(db, dmc, { trigger: "assistant", prompt: "after" }, { model: fakeModel() });
+  assert.equal(again.status, "done", "the released allowance is usable by the next run");
 });

@@ -70,6 +70,67 @@ async function tenantQuota(db: Db, agencyId: string): Promise<number | null> {
   return value === null || value === undefined ? null : Number(value);
 }
 
+interface ClientLike { query: Db["query"]; release?: () => void }
+const connectable = (db: Db): (() => Promise<ClientLike>) | null =>
+  typeof (db as Db & { connect?: unknown }).connect === "function"
+    ? () => (db as unknown as { connect: () => Promise<ClientLike> }).connect()
+    : null;
+
+export interface QuotaClaim { reservationId: string | null; budget: number; quota: number | null }
+
+/**
+ * Claims this run's share of the DMC daily allowance before any model call. The no-op UPDATE takes the
+ * quota owner's row lock, so two claims never read the same remaining allowance; the usage reads run as
+ * separate statements after the lock is granted, so they see a claim committed while this one waited
+ * (the same shape as claimPolicy). `FOR UPDATE` is forbidden repo-wide, so the lock is a no-op write.
+ * Finished runs are counted by their real tokens; a running run is counted by its open reservation, so
+ * the allowance is never counted twice and never handed out twice.
+ */
+export async function reserveTenantQuota(db: Db, tenantId: string, requested: number): Promise<QuotaClaim> {
+  const owner = (await tenantModuleOwner(db, tenantId)) ?? tenantId;
+  const quota = await tenantQuota(db, owner);
+  if (quota === null) return { reservationId: null, budget: requested, quota };
+  const claim = async (q: Db["query"]): Promise<QuotaClaim> => {
+    const locked = await q("UPDATE agencies SET ai_daily_token_quota = ai_daily_token_quota WHERE id = $1 RETURNING id", [owner]);
+    if (locked.rows.length === 0) return { reservationId: null, budget: 0, quota };
+    const used = (await q(
+      `SELECT COALESCE(SUM(r.input_tokens + r.output_tokens), 0) AS n FROM ai_runs r
+       WHERE (r.tenant_id=$1 OR r.tenant_id IN (SELECT id FROM agencies WHERE parent_agency_id=$1))
+         AND r.started_at >= date_trunc('day', now()) AND r.status <> 'running'`, [owner])).rows[0];
+    const reserved = (await q(
+      `SELECT COALESCE(SUM(budget), 0) AS n FROM ai_quota_reservations
+       WHERE quota_owner_id=$1 AND state='reserved' AND created_at >= date_trunc('day', now())`, [owner])).rows[0];
+    const remaining = Math.max(0, quota - Number(used?.n ?? 0) - Number(reserved?.n ?? 0));
+    const budget = Math.max(0, Math.min(requested, remaining));
+    if (budget <= 0) return { reservationId: null, budget: 0, quota };
+    const id = (await q(
+      "INSERT INTO ai_quota_reservations(quota_owner_id, tenant_id, budget) VALUES ($1,$2,$3) RETURNING id",
+      [owner, tenantId, budget])).rows[0].id;
+    return { reservationId: id, budget, quota };
+  };
+  const connect = connectable(db);
+  if (!connect) return claim(db.query);
+  const client = await connect();
+  const clientQuery: Db["query"] = (sql, params) => client.query(sql, params);
+  try {
+    await client.query("BEGIN");
+    const result = await claim(clientQuery);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release?.(); }
+}
+
+/** Gives the unused part of a reservation back. The run's real tokens are in ai_runs by now. */
+export async function releaseTenantQuota(db: Db, reservationId: string | null): Promise<void> {
+  if (!reservationId) return;
+  await db.query(
+    "UPDATE ai_quota_reservations SET state='released', released_at=now() WHERE id=$1 AND state='reserved'",
+    [reservationId]);
+}
+
 function makeTenantAgent(config: { enabled: boolean; model: string; dailyTokenBudget: number }, tools = [] as ReturnType<typeof tenantTools>): Agent {
   for (const tool of tools) {
     if (TENANT_TOOL_RISKS[tool.name as keyof typeof TENANT_TOOL_RISKS] !== tool.risk) throw new Error("INVALID_TOOL_RISK");
@@ -88,20 +149,23 @@ export async function runTenantAssistant(
     return { runId: null, status: "disabled", text: "", approvals: [] };
   const row = (await db.query("SELECT enabled, model, daily_token_budget FROM ai_agents WHERE id=$1", [AGENT_ID])).rows[0];
   if (!row || row.enabled !== true) return { runId: null, status: "disabled", text: "", approvals: [] };
-  const quotaOwner = (await tenantModuleOwner(db, tenantId)) ?? tenantId;
-  const quota = await tenantQuota(db, quotaOwner);
-  const used = await tenantTokensUsedToday(db, quotaOwner);
-  if (quota !== null && used >= quota)
-    return { runId: null, status: "budget_exceeded", text: "", approvals: [] };
   const daily = Number(row.daily_token_budget);
-  // One run may not spend past the DMC's daily quota: cap the run budget at what is left today.
-  const runBudget = quota === null ? daily : Math.max(0, Math.min(daily, quota - used));
+  // One run may not spend past the DMC's daily quota, and two parallel runs may not share the same
+  // remaining allowance: the claim is taken before the run starts and released when it ends.
+  const claim = await reserveTenantQuota(db, tenantId, daily);
+  if (claim.quota !== null && claim.budget <= 0)
+    return { runId: null, status: "budget_exceeded", text: "", approvals: [] };
   const agent = makeTenantAgent({
     enabled: true,
     model: String(row.model),
-    dailyTokenBudget: runBudget,
+    dailyTokenBudget: claim.budget,
   }, tenantTools(db));
   const model: ModelClient = options.model
     ?? createModelClient({ ...process.env, ...(options.apiKey ? { ANTHROPIC_API_KEY: options.apiKey } : {}) });
-  return runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+  try {
+    return await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+  } finally {
+    // The run's real tokens are committed in ai_runs by now; release the rest so the next run can use it.
+    await releaseTenantQuota(db, claim.reservationId).catch(() => {});
+  }
 }
