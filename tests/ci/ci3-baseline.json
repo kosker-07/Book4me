@@ -1684,6 +1684,7 @@
 }
 ,
 {
+<<<<<<< HEAD
  "id": "M260",
  "what": "Güvenilir cihazın 72 saatlik ömrü yok sayılır: süresi dolmuş cihaz ikinci adımı atlar",
  "expect": [
@@ -1697,10 +1698,26 @@
    "server/trusted-device.ts",
    " AND expires_at>now()\",[user.id,hash(parsed.n)]);",
    "\",[user.id,hash(parsed.n)]);"
+=======
+ "id": "M264",
+ "what": "Beş yanlış deneme sınırı kaldırılır: kod yanlış denemelerden sonra da geçerli kalır",
+ "expect": [
+  "S1-127 the sixth wrong attempt invalidates the code"
+ ],
+ "tests": [
+  "tests/server/email-otp.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/email-otp-routes.ts",
+   "  await pool.query(\n    \"UPDATE email_otp_challenges SET attempts=attempts+1, used_at=CASE WHEN attempts+1 >= $2 THEN now() ELSE used_at END WHERE id=$1\",\n    [c.id, MAX_ATTEMPTS]);",
+   "  await pool.query(\n    \"UPDATE email_otp_challenges SET attempts=attempts+1 WHERE id=$1\",\n    [c.id]);"
+>>>>>>> origin/feature/otp-1-email
   ]
  ]
 },
 {
+<<<<<<< HEAD
  "id": "M261",
  "what": "Doğrulanmış cihaz hiç kabul edilmez: çerez doğru olsa da ikinci adım her girişte tekrar istenir",
  "expect": [
@@ -1714,14 +1731,11 @@
    "server/trusted-device.ts",
    "  return row.rowCount===1;",
    "  return false;"
-  ]
- ]
-},
-{
- "id": "M264",
- "what": "Beş yanlış deneme sınırı kaldırılır: kod yanlış denemelerden sonra da geçerli kalır",
+=======
+ "id": "M265",
+ "what": "Tek kullanımlık koruması kaldırılır: kullanılmış kod ikinci kez de kabul edilir",
  "expect": [
-  "S1-127 the sixth wrong attempt invalidates the code"
+  "S1-127 a 6-digit code is mailed, valid 10 minutes, stored only as a hash and never returned"
  ],
  "tests": [
   "tests/server/email-otp.integration.test.ts"
@@ -1729,6 +1743,32 @@
  "edits": [
   [
    "server/email-otp-routes.ts",
+   "const consumed = (await pool.query(\"UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id\", [c.id]))",
+   "const consumed = (await pool.query(\"UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 RETURNING id\", [c.id]))"
+>>>>>>> origin/feature/otp-1-email
+  ]
+ ]
+},
+{
+<<<<<<< HEAD
+ "id": "M264",
+ "what": "Beş yanlış deneme sınırı kaldırılır: kod yanlış denemelerden sonra da geçerli kalır",
+ "expect": [
+  "S1-127 the sixth wrong attempt invalidates the code"
+=======
+ "id": "M266",
+ "what": "60 saniyelik yeniden gönderme penceresi kaldırılır: art arda gönderim serbest kalır",
+ "expect": [
+  "S1-127 resend is limited to once per 60 s and five per hour"
+>>>>>>> origin/feature/otp-1-email
+ ],
+ "tests": [
+  "tests/server/email-otp.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/email-otp-routes.ts",
+<<<<<<< HEAD
    "  await pool.query(\n    \"UPDATE email_otp_challenges SET attempts=attempts+1, used_at=CASE WHEN attempts+1 >= $2 THEN now() ELSE used_at END WHERE id=$1\",\n    [c.id, MAX_ATTEMPTS]);",
    "  await pool.query(\n    \"UPDATE email_otp_challenges SET attempts=attempts+1 WHERE id=$1\",\n    [c.id]);"
   ]
@@ -1767,5 +1807,11 @@
    "       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()\n"
   ]
  ]
+=======
+   "       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()\n       WHERE email_otp_send_claims.last_sent_at < now() - interval '${RESEND_WINDOW_SECONDS} seconds'\n",
+   "       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()\n"
+  ]
+ ]
+>>>>>>> origin/feature/otp-1-email
 }
 ]
