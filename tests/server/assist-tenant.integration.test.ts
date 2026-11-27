@@ -74,12 +74,13 @@ beforeEach(async () => {
   await db.query("INSERT INTO rooms(id,hotel_id,name) VALUES($1,$2,'Double')", [room, dmcHotel]);
   await db.query("INSERT INTO rate_plans(id,room_id,board_name,currency) VALUES($1,$2,'AI','EUR')", [rate, room]);
   const day = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const day2 = new Date(Date.now() + 31 * 86400000).toISOString().slice(0, 10);
   await db.query("INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES($1,$2,100,5)", [rate, day]);
   // A sub-agency booking sold on the DMC's hotel, a DMC booking, and a foreign tenant booking.
   subBooking = id(); dmcBooking = id(); otherBooking = id();
   const ins = (bid: string, agency: string, hotel: string, no: string) => db.query(
     "INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,status,check_in,check_out,total,currency,guest_first_name,guest_last_name,room_count) VALUES($1,$2,$3,$4,$5,'pending',$6,$7,100,'EUR','A','B',1)",
-    [bid, no, agency, hotel, rate, day, day]);
+    [bid, no, agency, hotel, rate, day, day2]);
   await ins(subBooking, sub, dmcHotel, "AT-SUB");
   await ins(dmcBooking, dmc, dmcHotel, "AT-DMC");
   await ins(otherBooking, other, otherHotel, "AT-OTHER");
