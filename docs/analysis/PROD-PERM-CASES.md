@@ -23,9 +23,12 @@ Hücre değerleri: `allow` (işlem geçer) · `403` (kimlik doğru, yetki yok) �
    yazar; platform genişi **BED4BOOK** sahip kaydına yazar. `contract-import-routes.ts:20` `ownerFor`
    aynı mantık. Yani bir alt acente kapıyı geçseydi ürün **alt acentenin** olurdu, ebeveyn DMC'nin
    değil — §2b.4'ün istediği bu değil.
-5. `agencies.can_load_products` yalnız `server/dmc-routes.ts:17/24/53/84` içinde okunur ve yazılır;
-   **hiçbir yazma rotası bu bayrağı yetki için okumaz.** Bugün bayrak sadece menü filtresidir
-   (`web/app.js:603`). Migration 074.
+5. `agencies.can_load_products` base'de yalnız `server/dmc-routes.ts:17/24/53/84` içinde okunur ve
+   yazılır; base'de **hiçbir yazma rotası bu bayrağı yetki için okumaz**, bayrak sadece menü filtresidir
+   (`web/app.js:603`). Migration 074. **`feature/prod-perm-1` @ `07d96d4c` bunu değiştirir:**
+   `productWriters` (`server/admin-routes.ts:37-47`) = platform genişi **veya** `master_agency`
+   **veya** ebeveyni `can_load_products` olan `sub_agency`; ebeveyn `productParentAgencyId` (`:28`)
+   ile çözülür, sahip ve audit ajansı o ebeveyndir (`:144`). Bkz. §9.
 6. Menü: DMC `My Products` (`web/app.js:154`, modül kapısıyla); alt acente `soon-my-products`
    (`:114`), bayrak `true` ise görünür (`:603`) ama `soon-` olduğu için "yakında" ekranı açılır
    (`:910`).
@@ -94,15 +97,16 @@ reddedilir" + S1-347c "yabancı kayıt 404" aynı hücrede çakışırsa yetki k
 
 | Test ID | Hücre | Beklenen |
 | --- | --- | --- |
-| S1-347a | A6 × SPO / stop-sale / import onay / milliyet kuralı | `403` |
+| S1-347a | A6 × stop-sale / SPO / import onay / milliyet kuralı | `403` |
 | S1-347b | A5 × yazma | `allow`; yazılan kayıt **ebeveyn DMC** sahipli otelde |
 | S1-347c | A5 × başka DMC | `404` |
 | S1-347d | A4 × kendi oteli (regresyon) | `allow`, sahip değişmez |
 | S1-344a | A5 × BED4BOOK sahipli otel | `404` |
 
-Yeni test dosyası: `tests/server/prod-perm.integration.test.ts` (PROD-PERM-1'de yazılır).
+Test dosyası `tests/server/prod-perm.integration.test.ts` (`feature/prod-perm-1` @ `07d96d4c`, 5 test,
+hepsi `skip`li iskelet): S1-347a `:89`, S1-347b `:100`, S1-347c `:120`, S1-347d `:132`, S1-344a `:142`.
 Korunacak mevcut testler: `f3-alt-acente`, `stop-sale`, `tenant-404-admin-j16c`,
-`contract-import-market`, `dmc-admin-gate`.
+`contract-import-market`, `dmc-admin-gate`. Kapsam dışı kalan hücreler §9.2'de.
 
 ## 7. Boşluklar ve açık kararlar
 
@@ -147,3 +151,43 @@ Korunacak mevcut testler: `f3-alt-acente`, `stop-sale`, `tenant-404-admin-j16c`,
 | Spec | S1.30 §2b (PR #1244, satır 420-425), S1.26 (satır 349-361) |
 
 Bu doküman kod değiştirmez; PROD-PERM-1'in testleri bu tabloyu birebir izler.
+
+## 9. #1274 incelemesi sonrası hücre düzeltmeleri (REJECTED @ 07d96d4c)
+
+İnceleme dört noktayı reddetti; dördü de bu tablonun hücresini değiştirir. Ölçüm: `feature/prod-perm-1`
+@ `07d96d4c`.
+
+### 9.1 Kapı bugün nerede uygulanıyor
+
+| Rota | Kapı @ 07d96d4c | Kural |
+| --- | --- | --- |
+| `POST /api/admin/hotels` `admin-routes.ts:155`, `PATCH .../hotels/:id` `:235`, `.../rooms` `:253`, `DELETE /api/admin/rooms/:id` `:267` | `productWriters` | doğru |
+| SPO, stop-sale (`:413/437/458`, `:580/612`) | `productWriters` | doğru |
+| Milliyet kuralı ekle/sil (`contract-routes.ts:136/157`) | `productWriters` | doğru |
+| Import **onay** (`contract-import-routes.ts:75`) | `productWriters` | doğru |
+| Import **önizleme** (`contract-import-routes.ts:44`) | **`managers`** | `productWriters` olmalı; onay onsuz erişilemez |
+| `GET` import listesi (`:33` sahiplik filtresi) | **`managers`** | `productWriters` olmalı |
+| Kontrat aç / düzenle / rate-plan (`contract-routes.ts:44/84/109`) | **`managers`** | `productWriters` olmalı, sahip ebeveyn DMC; dosya başlık yorumu da güncellenmeli |
+
+Sonuç: bayrak açık alt acente bugün otel/SPO/stop-sale/milliyet/import-onay yolunda `allow`, ama
+**önizleme ve kontrat yollarında `403`** — §3'teki "A5 → allow" satırı bu hücrelerde henüz geçerli değil.
+Bayrak kapalı alt acente (A6) ise istisnasız `403`: incelemenin istediği "her ürün yazmasında 403" kuralı
+A6 için bugün de sağlanıyor, A5 için sağlanmıyor.
+
+### 9.2 Vaka → test eşlemesi (eksik olanlar işaretli)
+
+| Vaka | Test @ 07d96d4c | Durum |
+| --- | --- | --- |
+| A6 × stop-sale / SPO / import onay / milliyet | S1-347a `:89` | var |
+| A5 × otel yazma, sahip ebeveyn DMC | S1-347b `:100` | var |
+| A5 × başka DMC oteli | S1-347c `:120` | var |
+| A4 × kendi oteli (regresyon) | S1-347d `:132` | var |
+| A5 × BED4BOOK sahipli otel → `404` | S1-344a `:142` | var (inceleme maddesi 4) |
+| A5 × import **önizleme** → `200`, satır sahibi ebeveyn | yok | **eksik** |
+| A5 × `GET` import listesi → `200` | yok | **eksik** |
+| A5 × kontrat aç / düzenle / rate-plan → `200` | yok | **eksik** |
+| A6 × otel aç / kontrat / önizleme → `403` | yok (347a yalnız 4 işlemi kapsar) | **eksik** |
+
+Mutant notu: inceleme maddesi 1, `ownedHotel` koşulu (`admin-routes.ts:86`) değiştiği için CI6'daki
+**M14** ve **M47** yamalarının yeni metne taşınmasını ister (aynı mutasyon: M14 kontrolü kaldırır,
+M47 `false &&`). Vaka tablosunda bu iki satır "mutasyonla kanıtlanır" sayılır, yeni mutasyon açılmaz.
