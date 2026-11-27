@@ -6,9 +6,9 @@ Run: 2026-11-26T23:33 UTC on `https://bed4book-api-staging.up.railway.app` (the 
 
 | PASS | PARTIAL | FAIL | BLOCKED |
 |---|---|---|---|
-| 29 | 10 | 1 | 11 |
+| 29 | 10 | 1 | 6 |
 
-Counts are checks (a scenario has one to six checks, tables in sections 4 and 7): first pass 22/5/1/11, DMC pass 7/5/0/0 (PASS/PARTIAL/FAIL/BLOCKED). Two more FAILs come from the UI pass (section 3). Logins: **operator (system_admin)**, **sub-agency** and, from the second pass, **DMC (master_agency)**. The DMC login first failed (401) because my script read the password with a stray suffix from the chat message; the owner re-sent it and the DMC checks were run afterwards (section 7). The staging data has **one active DMC** (the second master agency is switched off), so cross-DMC isolation stays BLOCKED.
+Counts are checks (a scenario has one to six checks, tables in sections 4 and 7): first pass 22/5/1/11, DMC pass 7/5/0/0 (PASS/PARTIAL/FAIL/BLOCKED). Five first-pass BLOCKED rows (S11c, S01c, S03, S09, S10) were re-run with the DMC login and are marked RERUN in section 4, so BLOCKED fell from 11 to 6 (S05d, S05e, S06c, S15b, S16, S04: filter panel not on staging build, 31-minute wait, two-DMC comparison, second factor off, rate-plan change). Two more FAILs come from the UI pass (section 3). Logins: **operator (system_admin)**, **sub-agency** and, from the second pass, **DMC (master_agency)**. The DMC login first failed (401) because my script read the password with a stray suffix from the chat message; the owner re-sent it and the DMC checks were run afterwards (section 7). The staging data has **one active DMC** (the second master agency is switched off), so cross-DMC isolation stays BLOCKED.
 
 ## 2. FAILs, sorted by pilot impact
 
@@ -72,7 +72,7 @@ Screenshots with e-mail addresses replaced are in `docs/analysis/staging-qa-1/`.
 | S08f | Operator cancels the approved booking | OP | **PASS** | HTTP 200  | S1-113 |
 | S11a | Ledger readable; cancellation appends reversal lines | OP | **PARTIAL** | ledger HTTP 200/200, lines 0 -> 0; balances HTTP 200/200 | S1-094 |
 | S11b | No update or delete path for a ledger line | OP | **PASS** | PATCH 404, DELETE 404 | S1-103 |
-| S11c | DMC sees only its own book | DMC | **BLOCKED** | DMC login failed in the first pass (read error); see S11d in section 7 | S1-094 |
+| S11c | DMC sees only its own book | DMC | **RERUN** (see S11d in section 7) | DMC login failed in the first pass (read error); see S11d in section 7 | S1-094 |
 | S12 | Payment schedule on a screen/route | OP | **FAIL** | routes probed: 404/404/404 (404 = not built; doc: S1-102 is not pilot-ready) | S1-102 |
 | S14a | Sub-agency is refused operator screens | SUB | **PASS** | operator list:403 back office bookings:403 audit:403 ledger:403 | S1-010 |
 | S15a | Unknown/foreign booking id answers 404 | SUB | **PASS** | HTTP 404 | S1-002 |
@@ -82,11 +82,11 @@ Screenshots with e-mail addresses replaced are in `docs/analysis/staging-qa-1/`.
 | S18 | ATLAS 'Bugünün özeti' (first answer time, status) | OP | **PASS** | HTTP 200, 4791 ms, status=done, answer length=1119 | S1-191 |
 | S01a | Malformed contract file is refused, nothing written | OP | **PASS** | HTTP 422 | S1-021 |
 | S01b | Sample contract previews (preview only, NOT confirmed) | OP | **PASS** | HTTP 201  hotels=1 | S1-021 |
-| S01c | Import confirm / DMC-only visibility | DMC | **BLOCKED** | Confirm would publish a hotel on staging (not allowed here); second DMC is switched off on staging; DMC part see section 7. | S1-021 |
-| S03 | SPO ownership and 10% rule | DMC | **BLOCKED** | Needs the DMC login and creates offers (settings); read-only rule. | S1-021 |
+| S01c | Import confirm / DMC-only visibility | DMC | **RERUN** (see S01d/S01e in section 7) | Confirm would publish a hotel on staging (not allowed here); second DMC is switched off on staging; DMC part see section 7. | S1-021 |
+| S03 | SPO ownership and 10% rule | DMC | **RERUN** (see S03b in section 7) | Needs the DMC login and creates offers (settings); read-only rule. | S1-021 |
 | S04 | Stop-sale via rate plan active flag | DMC | **BLOCKED** | Changes a real rate plan; read-only rule and no DMC login. | S1-021 |
-| S09 | DMC and sub-agency onboarding | OP,DMC | **BLOCKED** | Creates a tenant, contract versions and documents on staging; outside 'test bookings only'. | S1-040..047 |
-| S10 | Credit chain (over-limit booking, DMC approval) | SUB,DMC | **BLOCKED** | No limit data known and no DMC login to approve; changing limits is forbidden. | S1-030..035 |
+| S09 | DMC and sub-agency onboarding | OP,DMC | **RERUN** (see S09b/S09c in section 7) | Creates a tenant, contract versions and documents on staging; outside 'test bookings only'. | S1-040..047 |
+| S10 | Credit chain (over-limit booking, DMC approval) | SUB,DMC | **RERUN** (see S10b in section 7) | No limit data known and no DMC login to approve; changing limits is forbidden. | S1-030..035 |
 
 ### Scenarios with no check run
 
