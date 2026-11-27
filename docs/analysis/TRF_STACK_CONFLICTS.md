@@ -130,3 +130,17 @@ and for ops.
 | scope flip | `server/transfer-sale.ts:104`, `:112-113` on `feature/trf-scope-1` |
 | ops gating | `server/transfer-ops-routes.ts:8`, `:29-33` on `feature/trf-ops-2` |
 | new mutation ids | `infra/mutations/M300.mjs` (#1128), `infra/mutations/M289.mjs` (#1011) |
+
+## 8. Re-measure after the stack heads moved
+
+The two heads advanced while this doc was being written: `#1128` `2eb0fa24` -> `fb8f261d`,
+`#1011` `aca64b2c` -> `0987cc1e` (2026-11-27T23:47Z, read over REST). Every number above still holds:
+
+| check | at the new heads |
+|---|---|
+| baseline line counts | 1890 / 1884, unchanged; target `feature/trf-sale-1` `81a58fdc` still 1804 |
+| files changed vs target | 5 per branch (`git diff --name-only origin/feature/trf-sale-1...origin/<branch>`) |
+| mutations added vs target | `M300.mjs` (#1128) and `M289.mjs` (#1011) only, no overlap |
+| conflict set | `tests/ci/ci3-baseline.json` + `docs/CODEMAP.md` |
+
+So a rebase of either branch onto the target does not change the resolution recipe in sections 4-6.
