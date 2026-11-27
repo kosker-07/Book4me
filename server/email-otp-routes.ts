@@ -23,11 +23,17 @@ const handler = (fn: (req: AuthedRequest, res: any) => Promise<void>) =>
   async (req: AuthedRequest, res: any, next: any) => { try { await fn(req, res); } catch (e) { next(e); } };
 
 // The pre-auth challenge carries the user id, token_version and a 5 min expiry; it is not a session.
+// S1-046: the same agency gate as the password step, checked again here — an agency or parent DMC
+// suspended between the two steps must not get a session.
 const userFor = async (challenge: unknown) => {
   const p = readPendingChallenge(String(challenge || ""));
   const u = (await pool.query(
-    "SELECT id,email,role,agency_id,active,token_version,totp_enabled,totp_secret_enc,language,second_factor FROM users WHERE id=$1", [p.id])).rows[0];
+    `SELECT u.id,u.email,u.role,u.agency_id,u.active,u.token_version,u.totp_enabled,u.totp_secret_enc,u.language,u.second_factor,
+            a.active AS agency_active,p.active AS parent_agency_active
+       FROM users u LEFT JOIN agencies a ON a.id=u.agency_id
+       LEFT JOIN agencies p ON p.id=a.parent_agency_id WHERE u.id=$1`, [p.id])).rows[0];
   if (!u || !u.active || u.token_version !== p.ver || !gated(u.role)) throw httpError(401, "INVALID_2FA_CHALLENGE");
+  if (u.agency_id && !(u.agency_active && u.parent_agency_active !== false)) throw httpError(401, "INVALID_2FA_CHALLENGE");
   return u;
 };
 

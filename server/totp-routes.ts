@@ -24,7 +24,18 @@ export const readPendingChallenge=pending;
 const codeFor=(secretEnc:string|null,code:string)=>{if(!secretEnc)return false;try{return valid(dec(secretEnc),code)}catch{return false}};
 export const checkTotpCode=(secretEnc:string|null,code:string)=>codeFor(secretEnc,code);
 const handler=(fn:(req:AuthedRequest,res:any)=>Promise<void>)=>async(req:AuthedRequest,res:any,next:any)=>{try{await fn(req,res)}catch(e){next(e)}};
-const getUser=async(req:AuthedRequest)=>{const p=pending(String(req.body?.challenge||""));const u=(await pool.query("SELECT id,email,role,agency_id,active,token_version,totp_enabled,totp_secret_enc,totp_recovery_hashes FROM users WHERE id=$1",[p.id])).rows[0];if(!u||!u.active||u.token_version!==p.ver||!required(u.role))throw httpError(401,"INVALID_2FA_CHALLENGE");return u};
+// S1-046: the second factor re-checks the agency gate of the password step (own agency and parent DMC).
+const getUser=async(req:AuthedRequest)=>{
+  const p=pending(String(req.body?.challenge||""));
+  const u=(await pool.query(
+    `SELECT u.id,u.email,u.role,u.agency_id,u.active,u.token_version,u.totp_enabled,u.totp_secret_enc,u.totp_recovery_hashes,
+            a.active AS agency_active,p.active AS parent_agency_active
+       FROM users u LEFT JOIN agencies a ON a.id=u.agency_id
+       LEFT JOIN agencies p ON p.id=a.parent_agency_id WHERE u.id=$1`,[p.id])).rows[0];
+  if(!u||!u.active||u.token_version!==p.ver||!required(u.role))throw httpError(401,"INVALID_2FA_CHALLENGE");
+  if(u.agency_id&&!(u.agency_active&&u.parent_agency_active!==false))throw httpError(401,"INVALID_2FA_CHALLENGE");
+  return u;
+};
 const throttle=async(id:string)=>{const r=await pool.query("SELECT count(*)::int AS n FROM totp_attempts WHERE user_id=$1 AND NOT success AND attempted_at>now()-interval '15 minutes'",[id]);if(r.rows[0].n>=5)throw httpError(429,"TOO_MANY_2FA_ATTEMPTS")};
 const record=async(id:string,success:boolean)=>pool.query("INSERT INTO totp_attempts(user_id,success) VALUES($1,$2)",[id,success]);
 // When enforcement is OFF, an authenticated administrator can opt into enrolment.
