@@ -5,6 +5,8 @@
 **Kapsam:** A1–A4; mevcut dört ana şartnameyi değiştirmez. **R1 değişiklik listesine kayıt:** S2 — AI Hizmeti ve Model Router, docs/BED4BOOK_Sartname_Ek_S2_AI_Hizmeti.md (A1–A4), Phase 1 F1/F2 sonrası uygulama.  
 **Uygulama ön koşulu:** Bu ek merge edilecek; Phase 1 F1/F2 tamamlanacak; ardından bağımsız, küçük uygulama PR'ları açılacak.
 
+**V1 kapsamı (owner kararı, 27 Kasım 2026):** **A1** (DMC bazında AI açma/kapatma, kota, kademe, fiyat), **A2** (kullanım ölçümü, idempotent kayıt, %80/%100 uyarıları) ve **A4** (sağlayıcıdan bağımsız Model Router) **V1 kapsamındadır**; operatör ATLAS'ının (A3a) maliyeti de bu ölçüm ve yönlendirmeden geçer. **A3** (DMC'ye izole agent'lar) DMC agent özerkliğiyle (A5–A9) birlikte **V1 sonrasındadır**; pilotta DMC kullanıcıları mevcut kişisel asistanı (S1.20) kullanır. Uygulama mevcut `server/ai` kodu (`budget.ts`, `cost.ts`, `model.ts`, `runtime.ts`, `approvals.ts`) üzerine yapılır; paralel yapı kurulmaz (ilke 7).
+
 ## Bağlayıcı genel ilkeler
 
 1. AI hizmeti BED4BOOK tarafından DMC'lere **satılan, isteğe bağlı bir modüldür**. Operatör her DMC için açabilir/kapatabilir. Mevcut F2 **paket × modül matrisi** ve DMC bazlı yetki/anahtarları genişletilir; paralel AI Service Manager kurulmaz.
