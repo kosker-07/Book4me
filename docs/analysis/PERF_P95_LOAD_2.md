@@ -82,8 +82,10 @@ ceiling at `nproc`, it does not get the host quiet.
 
 ## What this means for SEARCH-PERF-1 (#1312 / PR #1333)
 
-- The p95 reds are **load-sensitive, not a fixed code regression**: the same branch passes and fails
-  across load bands, and the pass/fail line moves with host load, not with the head SHA alone.
+- The p95 reds look **load-sensitive rather than a fixed code regression**: p95 rises ~33% from the
+  quietest to the busiest accepted load band, and the only FAIL is a base push measured at load 14.49.
+  Caveat, stated plainly: no branch in this 30-run window has both a PASS and a FAIL, so this is
+  correlation across runs at different loads, not a same-head A/B swap.
 - The idle guard (load < nproc) already removes the worst contention, yet p95 still climbs by ~33%
   between the quietest and busiest accepted bands. A 500 ms budget measured at load 15 is roughly a
   400 ms budget at load 7.
