@@ -5,6 +5,11 @@ Yalniz dokuman: bu PR `server/` ve `web/` davranisini degistirmez.
 Base notu: tablo ilk `b449f2a4` uzerinde yazildi, `ae098cda` uzerinde yeniden dogrulandi. Arada
 `server/app.ts` (+17 satir, stop-sale) ve `server/admin-routes.ts` degisti, `server/migrations`
 58 -> 59 dosya oldu. TOTP/2FA satirlari kaymadi; yalniz login satiri `:112` -> `:113` oldu.
+Ikinci kayma `83bcbe5e` (27 Kasim, #863 special-offer fiyat snapshot): `server/app.ts` basina
+`app.get("/health", ...)` satiri `:102` olarak eklendi, yani `:102` ve sonrasi +1 kaydi. Bu dokumandaki
+BASE satirlari guncellendi: login `:113` -> `:114`, `TOTP_ENFORCE` `:140` -> `:141`, `/ready` `:102` -> `:103`.
+`server/totp-routes.ts`, `server/security.ts` ve `server/trusted-device.ts` degismedi (blob esit),
+`#932` satirlari kendi PR head'ini gosterir, kaymaz.
 
 Spec: `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` - §S1.12 basligi `:162`, zorunluluk ve
 yontem cumlesi `:163`, kabul kriterleri `:165`, **e-posta OTP** paragrafi `:166`, **72 saat cihaz
@@ -44,11 +49,11 @@ karsilanir; 2FA'siz giris reddedilir."
 
 | Rol | Base `TOTP_ENFORCE=true` | #932 sonrasi | Kanit |
 | --- | --- | --- | --- |
-| `system_admin` | ikinci adim istenir | istenir | `BASE:server/app.ts:140`; `#932:server/app.ts:142` |
+| `system_admin` | ikinci adim istenir | istenir | `BASE:server/app.ts:141`; `#932:server/app.ts:142` |
 | `back_office` | ikinci adim istenir | istenir | ayni |
 | `master_agency` | ikinci adim istenir | istenir | ayni |
 | `sub_agency` | **istenmez** (F4 kurali) | istenir | `BASE:server/totp-routes.ts:8` rol listesi; `#932:server/totp-routes.ts:11` `required=(role)=>!!role` |
-| `TOTP_ENFORCE` kapali | kimse | kimse | `BASE:server/app.ts:140` kosulu `=== "true"` |
+| `TOTP_ENFORCE` kapali | kimse | kimse | `BASE:server/app.ts:141` kosulu `=== "true"` |
 
 Zorunluluk **tek bir env bayragina** bagli: `TOTP_ENFORCE`. Spec "her kullanici icin zorunludur"
 diyor; kodda varsayilan deger kapali. Bu bir uyum degil, **dagitim ayari** farkidir: bayrak acikken
@@ -98,7 +103,7 @@ olmayan bir DMC kullanicisini "authenticator kur" ekranina dusurur. Duzeltme tek
 | M05 | `PUT /api/auth/2fa/method` mevcut 2FA ile | 200 `{ok:true, secondFactor}`; yontem degisir | `#932:server/email-otp-routes.ts:118`, `:151-153` | #928 |
 | M06 | Yontem degistirme, kod yok/yanlis | 401 `INVALID_2FA_CODE`; degisiklik olmaz | `:121-123`, `:143-145` | #928 |
 | M07 | Yontem degistirme, 5 yanlis sonrasi | 429 `TOO_MANY_2FA_ATTEMPTS`, dogru kodla da reddedilir | `:125-127`; test `:203` | #928 |
-| M08 | `TOTP_ENFORCE` kapali | ikinci adim istenmez; S1-128 saglanmaz | `BASE:server/app.ts:140`; test `f4-totp` "enforcement OFF" `tests/server/f4-totp.integration.test.ts:37` | BASE |
+| M08 | `TOTP_ENFORCE` kapali | ikinci adim istenmez; S1-128 saglanmaz | `BASE:server/app.ts:141`; test `f4-totp` "enforcement OFF" `tests/server/f4-totp.integration.test.ts:37` | BASE |
 
 Kanit: `#1158` ekrani `methods` dizisini sunucudan alir (`web/app.js:885`
 `runSecondStep({...challenge})`), yani hangi yontemin aktif oldugunu UI tahmin etmez.
@@ -128,7 +133,7 @@ SameSite=Strict` + HTTPS'te `Secure`), token sunucuda yalniz SHA-256 ozeti olara
 | T14 | Admin `POST /api/admin/users/:id/2fa/disable` | cihaz guveni iptal + `token_version` artar | `#932:server/totp-routes.ts:66`; test `S1-129m` `:291` | #932 |
 | T15 | `token_version` degisti (baska oturum iptali) | cerez gecersiz (`parsed.v !== user.token_version`) | `trusted-device.ts:41` | #932 |
 | T16 | Cihaz token'i log'a / cevap govdesine | yazilmaz | `trusted-device.ts:16-23` (yalniz `device_hash`); test `S1-129j` `:306` | #932 |
-| T17 | 72 saat icinde hareketsizlik 1 saat | oturum yine kapanir: cihaz guveni **idle kuralini kaldirmaz** | Idle `BASE:server/security.ts:5` `IDLE_TTL_SECONDS = 3600`; cihaz yolu yalniz ikinci adimi atlar, `BASE:server/app.ts:113` login + `security.ts:43` oturum omru | BASE |
+| T17 | 72 saat icinde hareketsizlik 1 saat | oturum yine kapanir: cihaz guveni **idle kuralini kaldirmaz** | Idle `BASE:server/security.ts:5` `IDLE_TTL_SECONDS = 3600`; cihaz yolu yalniz ikinci adimi atlar, `BASE:server/app.ts:114` login + `security.ts:43` oturum omru | BASE |
 | T18 | Ayni cihaz, farkli tarayici profili | yeni cihaz sayilir, ikinci adim istenir (cerez yok) | `trusted-device.ts:26-31` (cerez arama) | #932 |
 | T19 | Kullanici guvenilen cihazlari gorur | **YOK** - liste rotasi yok | `#932:server/` icinde `trusted_devices` icin GET/DELETE rota yok | YOK |
 | T20 | Kullanici bir cihazi kaldirir | **YOK** - silme rotasi yok; yalniz toplu iptal fonksiyonlari var | `trusted-device.ts:46` `revokeTrustedDevices`, `:51` `revokeAgencyTrustedDevices` (rota cagirmiyor) | YOK |
@@ -178,7 +183,7 @@ listesi/kaldirma (G2) ve guven audit'i (G3) haric.
 
 | Iddia | Kanit |
 | --- | --- |
-| Zorunluluk 3 rolde, base | `BASE:server/app.ts:140`; `BASE:server/totp-routes.ts:8` |
+| Zorunluluk 3 rolde, base | `BASE:server/app.ts:141`; `BASE:server/totp-routes.ts:8` |
 | Zorunluluk tum roller, #932 | `#932:server/app.ts:142`; `#932:server/totp-routes.ts:11` |
 | Cihaz guveni ikinci adimi atlar | `#932:server/app.ts:143-150` |
 | 72 saat sabiti | `#932:server/trusted-device.ts:9` |
