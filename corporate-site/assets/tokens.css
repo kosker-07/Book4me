@@ -39,5 +39,5 @@
   --glass-fill:linear-gradient(150deg,rgba(255,255,255,.18),rgba(255,255,255,.04) 55%),rgba(24,9,12,.62);
   --glass-edge:rgba(255,255,255,.30);
   --glass-solid:#1f0b10;
-  --stage-bg:radial-gradient(70% 45% at 88% 92%,rgba(227,6,19,.30),transparent 70%),linear-gradient(135deg,#2b2a30 0%,#40292f 40%,#6b141c 78%,#85101a 100%);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.40),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.20),transparent 70%),radial-gradient(24% 22% at 58% 46%,rgba(255,80,90,.12),transparent 72%),radial-gradient(18% 16% at 30% 82%,rgba(227,6,19,.14),transparent 72%),linear-gradient(145deg,#26272d 0%,#1a1b20 52%,#202026 100%);
 }

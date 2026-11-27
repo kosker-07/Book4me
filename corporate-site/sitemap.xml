@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
-    <loc>https://bed4book.com/</loc>
-    <xhtml:link rel="alternate" hreflang="tr" href="https://bed4book.com/"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://bed4book.com/en/"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://bed4book.com/"/>
+    <loc>https://www.bed4book.com/</loc>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://www.bed4book.com/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.bed4book.com/en/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.bed4book.com/"/>
   </url>
   <url>
-    <loc>https://bed4book.com/en/</loc>
-    <xhtml:link rel="alternate" hreflang="tr" href="https://bed4book.com/"/>
-    <xhtml:link rel="alternate" hreflang="en" href="https://bed4book.com/en/"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://bed4book.com/"/>
+    <loc>https://www.bed4book.com/en/</loc>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://www.bed4book.com/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.bed4book.com/en/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.bed4book.com/"/>
   </url>
   <url>
-    <loc>https://bed4book.com/ai-first-solutions.html</loc>
+    <loc>https://www.bed4book.com/ai-first-solutions.html</loc>
   </url>
 </urlset>

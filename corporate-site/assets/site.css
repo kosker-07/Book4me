@@ -99,3 +99,31 @@ footer a:hover{color:#fff}
 @media(max-width:560px){.cards,.services{grid-template-columns:1fr}.atlas{grid-template-columns:1fr}h1{max-width:none}}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){.btn:hover{transform:translateY(-1px)}.glass.card,.services li{transition:border-color .12s ease}.glass.card:hover,.services li:hover{border-color:rgba(255,139,149,.6)}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.b4b-siri-wave{display:none}.topbar,.btn,.skip{transition:none!important}}
+
+/* SITE-R1 rework (#911): the top band IS the app header (web/styles.css: --header-h 92 / 68 scrolled, 76 / 60 on a phone), nav with small sub-labels, outline login + filled demo, language as an icon button */
+:root{--header-h:92px;--header-h-scrolled:68px}
+@media(max-width:850px){:root{--header-h:76px;--header-h-scrolled:60px}}
+header.topbar.b4b-header{height:var(--header-h);min-height:var(--header-h);overflow:visible}
+header.topbar.b4b-header.scrolled{height:var(--header-h-scrolled);min-height:var(--header-h-scrolled)}
+.b4b-nav a{display:inline-flex;flex-direction:column;align-items:center;line-height:1.15}
+.b4b-nav a small{font-size:11px;font-weight:500;color:#adb0ba;text-shadow:none}
+.b4b-nav a[aria-current="page"] small,.b4b-nav a:hover small{color:#ff8993}
+.icon-btn{width:44px;height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.17);background:rgba(29,31,40,.68);color:#f2f2f2;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;list-style:none}
+.icon-btn::-webkit-details-marker{display:none}
+.lang-menu{position:relative}
+.lang-menu .header-pop{position:absolute;top:calc(100% + 8px);inset-inline-end:0;display:flex;gap:6px;padding:10px;border-radius:14px;background:#12141a;border:1px solid rgba(255,255,255,.17);box-shadow:0 18px 45px rgba(0,0,0,.35);z-index:30}
+.lang-menu .header-pop a{padding:6px 12px;border-radius:10px;border:1px solid #2a2d36;color:#f2f2f2;text-decoration:none;font-size:12px;font-weight:700}
+.lang-menu .header-pop a[aria-current="true"]{background:var(--red);border-color:transparent}
+@media(max-width:850px){.topright .demo,.topright .lang-menu{display:none}}
+/* the WebGL globe (assets/globe.js) sits where the SVG poster is; the poster stays until the canvas is live */
+.globe-wrap{position:absolute;inset-inline-end:-6%;top:50%;width:min(560px,100%);aspect-ratio:1;transform:translateY(-50%);pointer-events:none}
+.globe-wrap .globe{position:absolute;inset:0;width:100%;height:100%;transform:none;transition:opacity .4s ease}
+.globe-wrap.is-live .globe{opacity:0}
+.b4b-webgl-globe{position:absolute;inset:0;cursor:grab;touch-action:pan-y;pointer-events:auto}
+.b4b-webgl-globe:active{cursor:grabbing}
+.b4b-webgl-globe canvas{display:block;width:100%;height:100%}
+.quick{z-index:1}
+@media(prefers-reduced-motion:reduce){.globe-wrap .globe{transition:none}}
+/* phone: the header keeps the logo art, the menu button and nothing that covers the logo; the login is in the menu panel and in the hero */
+@media(max-width:600px){.topright .btn.login{display:none}}
+.menu .panel .panel-login{font-weight:700;color:#ff8993}

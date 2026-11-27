@@ -1,0 +1,10 @@
+{
+  "url": "/index.html",
+  "navigationDurationMs": 123,
+  "domContentLoadedMs": 123,
+  "lcpMs": 257.5,
+  "cls": 0,
+  "resourceCount": 8,
+  "transferBytesReported": 575915,
+  "note": "Chromium lab measurement; not a field Core Web Vitals assessment. transferSize can omit cached or cross-origin bytes."
+}\n

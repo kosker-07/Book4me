@@ -27,14 +27,17 @@ test.describe('home pages', () => {
   test('header: one language control, the login action, the catalogue reachable on every width', async ({ page }) => {
     await page.goto('/');
     const phone = (page.viewportSize()?.width ?? 1440) <= 850;
-    await expect(page.locator('.topbar .lang')).toHaveCount(1);
+    await expect(page.locator('.topbar .lang-menu')).toHaveCount(1); // CHANGED on purpose (#911 rework): the language control is an icon button with a small menu, as the app's icon buttons
     if (phone) {
       await page.locator('.menu summary').click();
       const link = page.locator('.menu .panel a', { hasText: 'Çözümler' });
       await expect(link).toBeVisible();
       await link.click();
     } else {
-      await expect(page.locator('.topbar .lang a')).toHaveText(['TR', 'EN']);
+      await page.locator('.topbar .lang-menu summary').click();
+      await expect(page.locator('.topbar .lang-menu .header-pop a')).toHaveText(['TR', 'EN']);
+      await expect(page.locator('.topbar .login')).toHaveClass(/ghost/); // outline login, filled red demo (the concept)
+      await expect(page.locator('.topbar .demo')).toHaveClass(/primary/);
       await page.locator('.b4b-nav a', { hasText: 'Çözümler' }).click();
     }
     await expect(page).toHaveURL(/ai-first-solutions\.html/);
@@ -45,12 +48,25 @@ test.describe('home pages', () => {
     await page.goto('/');
     const phone = (page.viewportSize()?.width ?? 1440) <= 850;
     if (phone) await page.locator('.menu summary').click();
-    await (phone ? page.locator('.panel-lang a[lang=en]') : page.locator('.topbar .lang a[lang=en]')).click();
+    if (!phone) await page.locator('.topbar .lang-menu summary').click();
+    await (phone ? page.locator('.panel-lang a[lang=en]') : page.locator('.topbar .lang-menu a[lang=en]')).click();
     await expect(page).toHaveURL(/\/en\/$/);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     if (phone) await page.locator('.menu summary').click();
-    await (phone ? page.locator('.panel-lang a[lang=tr]') : page.locator('.topbar .lang a[lang=tr]')).click();
+    if (!phone) await page.locator('.topbar .lang-menu summary').click();
+    await (phone ? page.locator('.panel-lang a[lang=tr]') : page.locator('.topbar .lang-menu a[lang=tr]')).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+  });
+
+  test('the original WebGL globe goes live on desktop from our own files; phones and reduced motion keep the SVG poster', async ({ page, browser, baseURL }) => {
+    const external = []; page.on('request', (r) => { if (!r.url().startsWith(baseURL)) external.push(r.url()); });
+    await page.goto('/');
+    const phone = (page.viewportSize()?.width ?? 1440) <= 700;
+    if (phone) { await page.waitForTimeout(3500); await expect(page.locator('.globe-wrap.is-live')).toHaveCount(0); await expect(page.locator('.globe-wrap img.globe')).toBeVisible(); }
+    else { await expect(page.locator('.globe-wrap.is-live canvas')).toHaveCount(1, { timeout: 20000 }); await expect(page.locator('.globe-wrap .globe')).toHaveCSS('opacity', '0'); }
+    expect(external, 'no request leaves the site').toEqual([]);
+    const context = await browser.newContext({ reducedMotion: 'reduce', baseURL }); const calm = await context.newPage(); await calm.goto('/'); await calm.waitForTimeout(3500);
+    await expect(calm.locator('.globe-wrap.is-live')).toHaveCount(0); await expect(calm.locator('.globe-wrap img.globe')).toBeVisible(); await context.close();
   });
 
   test('reduced motion hides the live header wave', async ({ browser, baseURL }) => {
