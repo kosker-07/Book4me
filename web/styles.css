@@ -1464,7 +1464,7 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 .atl-stop-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .atl-stop-actions button.danger{background:var(--red-pressed);color:#fff;border:1px solid var(--red-pressed);min-height:44px;padding:0 18px;font-weight:700}
 @media(max-width:600px){.atl-bar>label{min-width:0;flex:1 1 100%}}
-[data-testid=market-closed-note]{grid-column:1/-1;margin:0}
+.market-closed-note{grid-column:1/-1;margin:0}
 .lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
 .lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
 .atlas-did-badge{position:absolute;inset-block-end:-4px;inset-inline-start:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--red-pressed);color:#fff;font-size:11px;font-weight:800;line-height:20px;text-align:center;border:2px solid #0b0d12}

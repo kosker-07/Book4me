@@ -1286,7 +1286,7 @@ async function bookings(filters) {
   // #1207 part E: the shared filter panel. Only fields the rows really carry filter here; the rest are marked "server filter missing".
   const statuses = [...new Set(bookingRows.map((b) => b.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
   const panel = listFilter({
-    id: "bk", userId: session.user?.id ?? "me",
+    id: "bk", pagination: "#1286", userId: session.user?.id ?? "me",
     dateTypes: [{ key: "check_in", label: t("lf.checkIn") }, { key: "check_out", label: t("lf.checkOut") }, { key: "created_at", label: t("lf.booked") }],
     fields: [
       { key: "status", label: t("l10n.status"), type: "select", options: statuses },
@@ -2968,7 +2968,7 @@ async function hotels() {
   // #1207 part E: shared filter panel. Fields the list rows do not carry are marked "server filter missing".
   const statuses = [...new Set(items.map((h) => h.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
   const panel = listFilter({
-    id: "ht", userId: session.user?.id ?? "me",
+    id: "ht", pagination: "#1286", userId: session.user?.id ?? "me",
     fields: [
       { key: "location", label: t("lf.region"), type: "text" },
       { key: "status", label: t("l10n.status"), type: "select", options: statuses },
@@ -3475,7 +3475,7 @@ async function publicationEditor(hotelId, plan, publications) {
     const state = rows.find((x) => x.source === "market");
     const send = btn(t("own.marketOpenBtn"), () => {}, true, "market-open");
     send.type = "submit";
-    const closedNote = node("p", t("own.marketClosedNote"), "muted small"); closedNote.dataset.testid = "market-closed-note"; // S1-254: new sales stop, existing bookings stay
+    const closedNote = node("p", t("own.marketClosedNote"), "market-closed-note muted small"); closedNote.dataset.testid = "market-closed-note"; // S1-254: new sales stop, existing bookings stay
     form.append(node("h3", t("own.market")), node("p", t(state ? (state.active ? "own.marketOpen" : "own.marketClosed") : "own.marketNever"), "muted"),
       ...(state && !state.active ? [closedNote] : []),
       el("label", {}, [node("span", t("own.margin")), margin]), send);
