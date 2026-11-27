@@ -158,7 +158,12 @@ export async function checkSupplierQuery(db: Db, supplier: string, input: { regi
      ON CONFLICT (supplier, day) DO UPDATE SET count = supplier_query_usage_day.count + 1
      WHERE supplier_query_usage_day.count < $3
      RETURNING count`, [supplier, day, cap(limits.perDay)])).rows[0];
-  if (!dayClaim) return { allowed: false, limits, reason: "DAY_CAP" };
+  if (!dayClaim) {
+    // S4-050e: give the minute slot back so the minute counter equals the queries actually sent.
+    await db.query(`UPDATE supplier_query_usage_minute SET count = count - 1
+      WHERE supplier = $1 AND window_start = $2 AND count > 0`, [supplier, minute]);
+    return { allowed: false, limits, reason: "DAY_CAP" };
+  }
   const counted = Number(dayClaim.count);
   await db.query("DELETE FROM supplier_query_usage_minute WHERE window_start < now() - interval '2 hours'");
 

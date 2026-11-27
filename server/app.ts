@@ -449,12 +449,18 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const supplierGate = supplierAsked
       ? await checkSupplierQuery(pool, "hotelbeds", { region: supplierDestination })
       : null;
+    // S4-050d: a failing audit must never break the search; it is logged and the request continues.
+    const gateAudit = async (action: string, after: Record<string, unknown>) => {
+      try {
+        await audit(pool, req.auth!.sub, agencyId, action, "supplier", "hotelbeds", { after });
+      } catch (error) {
+        console.error("supplier limit audit failed", action, error);
+      }
+    };
     if (supplierGate && !supplierGate.allowed)
-      await audit(pool, req.auth!.sub, agencyId, "supplier.limit_skipped", "supplier", "hotelbeds",
-        { after: { reason: supplierGate.reason, destination: supplierDestination } });
+      await gateAudit("supplier.limit_skipped", { reason: supplierGate.reason, destination: supplierDestination });
     if (supplierGate?.warning) {
-      await audit(pool, req.auth!.sub, agencyId, "supplier.limit_warning", "supplier", "hotelbeds",
-        { after: supplierGate.warning });
+      await gateAudit("supplier.limit_warning", supplierGate.warning);
       // S4-055: the owner gets a real alert (instant mail or digest), once per supplier per day.
       const day = new Date().toISOString().slice(0, 10);
       try {
