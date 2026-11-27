@@ -117,32 +117,36 @@ const minuteStart = (now: Date) => new Date(Math.floor(now.getTime() / 60_000) *
 const dayKey = (now: Date) => now.toISOString().slice(0, 10);
 
 /**
- * Checks region rules and the minute/day caps, then counts the query. A refused query is not counted,
- * so a capped supplier stays capped until the window rolls over. Counts are read before the increment;
- * a concurrent double count can only make the cap one query stricter, never looser.
+ * Checks region rules, then claims a query slot for the minute and for the day. The claim is one
+ * atomic INSERT .. ON CONFLICT DO UPDATE .. WHERE count < cap RETURNING count, so parallel searches
+ * never overrun a cap; no returned row means the cap is reached (MINUTE_CAP / DAY_CAP) and the next
+ * window rolls over. A refused query is not counted.
  */
 export async function checkSupplierQuery(db: Db, supplier: string, input: { region?: string | null; now?: Date } = {}): Promise<GateDecision> {
   const limits = await supplierLimits(db, supplier);
   const region = (input.region ?? "").trim().toUpperCase();
   if (region && limits.denyRegions.includes(region)) return { allowed: false, limits, reason: "REGION_DENIED" };
-  if (region && limits.allowRegions.length && !limits.allowRegions.includes(region))
+  if (limits.allowRegions.length && !limits.allowRegions.includes(region))
     return { allowed: false, limits, reason: "REGION_NOT_ALLOWED" };
 
   const now = input.now ?? new Date();
   const minute = minuteStart(now);
   const day = dayKey(now);
-  const minuteUsed = Number((await db.query(
-    "SELECT count FROM supplier_query_usage_minute WHERE supplier = $1 AND window_start = $2", [supplier, minute])).rows[0]?.count ?? 0);
-  if (limits.perMinute !== null && minuteUsed >= limits.perMinute) return { allowed: false, limits, reason: "MINUTE_CAP" };
-  const dayUsed = Number((await db.query(
-    "SELECT count FROM supplier_query_usage_day WHERE supplier = $1 AND day = $2::date", [supplier, day])).rows[0]?.count ?? 0);
-  if (limits.perDay !== null && dayUsed >= limits.perDay) return { allowed: false, limits, reason: "DAY_CAP" };
-
-  await db.query(`INSERT INTO supplier_query_usage_minute(supplier, window_start, count) VALUES($1,$2,1)
-    ON CONFLICT (supplier, window_start) DO UPDATE SET count = supplier_query_usage_minute.count + 1`, [supplier, minute]);
-  const counted = Number((await db.query(`INSERT INTO supplier_query_usage_day(supplier, day, count) VALUES($1,$2::date,1)
-    ON CONFLICT (supplier, day) DO UPDATE SET count = supplier_query_usage_day.count + 1
-    RETURNING count`, [supplier, day])).rows[0].count);
+  // No cap still needs a scalar for the WHERE clause; integer max keeps the row insert unconditional.
+  const cap = (value: number | null) => value ?? 2_147_483_647;
+  const minuteClaim = (await db.query(
+    `INSERT INTO supplier_query_usage_minute(supplier, window_start, count) VALUES($1,$2,1)
+     ON CONFLICT (supplier, window_start) DO UPDATE SET count = supplier_query_usage_minute.count + 1
+     WHERE supplier_query_usage_minute.count < $3
+     RETURNING count`, [supplier, minute, cap(limits.perMinute)])).rows[0];
+  if (!minuteClaim) return { allowed: false, limits, reason: "MINUTE_CAP" };
+  const dayClaim = (await db.query(
+    `INSERT INTO supplier_query_usage_day(supplier, day, count) VALUES($1,$2::date,1)
+     ON CONFLICT (supplier, day) DO UPDATE SET count = supplier_query_usage_day.count + 1
+     WHERE supplier_query_usage_day.count < $3
+     RETURNING count`, [supplier, day, cap(limits.perDay)])).rows[0];
+  if (!dayClaim) return { allowed: false, limits, reason: "DAY_CAP" };
+  const counted = Number(dayClaim.count);
   await db.query("DELETE FROM supplier_query_usage_minute WHERE window_start < now() - interval '2 hours'");
 
   let warning: GateDecision["warning"];

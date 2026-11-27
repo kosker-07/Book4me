@@ -222,6 +222,23 @@ test("S4-050a minute cap: the second search skips the supplier and still returns
   assert.equal(skipped[0].after.reason, "MINUTE_CAP");
 });
 
+test("S4-050c minute cap is claimed atomically: 12 parallel searches with perMinute=2 make exactly 2 supplier calls", { skip }, async () => {
+  await putLimits("hotelbeds", { perMinute: 2, perDay: 100 });
+  const calls = installMock();
+
+  const results = await Promise.all(Array.from({ length: 12 }, () => request("POST", SEARCH, operator, searchBody())));
+  assert.ok(results.every((r) => r.status === 200), results.map((r) => r.raw).join("\n"));
+  assert.equal(calls.length, 2, "the minute cap is claimed atomically and never overrun");
+  assert.equal(results.filter((r) => supplierOffers(r.body).length === 1).length, 2);
+  assert.equal(results.filter((r) => ownOffers(r.body).length === 1).length, 12, "own rows return on every search");
+
+  const usage = (await db.query("SELECT count FROM supplier_query_usage_minute WHERE supplier = 'hotelbeds'")).rows[0];
+  assert.equal(Number(usage.count), 2, "only accepted queries are counted");
+  const skipped = await audits("supplier.limit_skipped");
+  assert.equal(skipped.length, 10);
+  assert.ok(skipped.every((row) => row.after.reason === "MINUTE_CAP"));
+});
+
 test("S4-050b day cap counts across minutes and is stored in Postgres", { skip }, async () => {
   await putLimits("hotelbeds", { perDay: 1 });
   const calls = installMock();
@@ -265,6 +282,22 @@ test("S4-051b allow region: a destination outside the allow list is not queried"
   const r2 = await request("POST", SEARCH, operator, searchBody({ supplierDestination: "PMI" }));
   assert.equal(calls.length, 1, "the allowed destination is queried");
   assert.equal(supplierOffers(r2.body).length, 1);
+});
+
+test("S4-051d allow region: an empty destination is refused, never treated as allowed", { skip }, async () => {
+  const { checkSupplierQuery } = await import("../../server/suppliers/limits");
+  await putLimits("hotelbeds", { allowRegions: ["MAD"] });
+
+  for (const region of [undefined, null, "", "   "]) {
+    const decision = await checkSupplierQuery(db as any, "hotelbeds", { region });
+    assert.equal(decision.allowed, false, `region ${JSON.stringify(region)} must not pass an allow list`);
+    assert.equal(decision.reason, "REGION_NOT_ALLOWED");
+  }
+  const counted = await db.query("SELECT count FROM supplier_query_usage_day WHERE supplier = 'hotelbeds'");
+  assert.equal(counted.rows.length, 0, "a refused query is not counted");
+
+  const open = await checkSupplierQuery(db as any, "hotelbeds", { region: "MAD" });
+  assert.equal(open.allowed, true);
 });
 
 test("S4-051c hotel deny: allowed hotel list filters supplier offers by hotelCode", { skip }, async () => {

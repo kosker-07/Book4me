@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/suppliers/limits.ts",
-      "if (limits.perMinute !== null && minuteUsed >= limits.perMinute) return { allowed: false, limits, reason: \"MINUTE_CAP\" };",
+      "     WHERE supplier_query_usage_minute.count < $3\n",
       ""
     ]
   ]
