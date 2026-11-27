@@ -9,7 +9,8 @@ export const registerApprovalHandler = (action: string, handler: ApprovalHandler
 
 export interface Decision { state: "pending" | "approved" | "rejected" | "expired"; approvals: number; required: number }
 // policyId means an ATLAS policy decided the item, not a human: no vote row is written and the policy is recorded.
-export interface DecideOptions { role?: string; decidedBy?: string; now?: Date; policyId?: string; actionClass?: string }
+// ownerCommand means the owner's own 2FA-verified command decided it: no vote row, decided_actor='owner_command'.
+export interface DecideOptions { role?: string; decidedBy?: string; now?: Date; policyId?: string; actionClass?: string; ownerCommand?: boolean }
 
 /** Owner-only actions (money out, loss-making) are decided by the system administrator alone. */
 export const OWNER_ROLES = ["system_admin"] as const;
@@ -38,24 +39,27 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
   if (decision === "approve" && !handler) throw new Error("NO_HANDLER_FOR_ACTION");
   if (decision === "reject" && opts.policyId) throw new Error("POLICY_CANNOT_REJECT");
   if (!opts.policyId) {
-    await db.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING", [id, voter, decision]);
+    if (!opts.ownerCommand) {
+      await db.query("INSERT INTO approval_votes(approval_id, user_id, decision) VALUES ($1,$2,$3) ON CONFLICT (approval_id, user_id) DO NOTHING", [id, voter, decision]);
+    }
   }
   if (decision === "reject") {
     await db.query("UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
     return { state: "rejected", approvals: await count(), required };
   }
-  const approvals = opts.policyId ? 0 : await count();
-  if (!opts.policyId && approvals < required) return { state: "pending", approvals, required };
+  const approvals = opts.policyId || opts.ownerCommand ? 0 : await count();
+  if (!opts.policyId && !opts.ownerCommand && approvals < required) return { state: "pending", approvals, required };
   // The claim is one statement: it only succeeds while the item is pending AND nobody has voted to reject, so a
   // rejection that lands concurrently always wins over the last approval.
   const claimed = (await db.query(
     `UPDATE approval_queue SET state = 'approved', decided_at = $2,
-        decided_actor = CASE WHEN $3::text IS NULL THEN decided_actor ELSE 'atlas' END,
+        decided_actor = CASE WHEN $5::boolean THEN 'owner_command'
+                             WHEN $3::text IS NULL THEN decided_actor ELSE 'atlas' END,
         decided_by_policy_id = COALESCE($3::uuid, decided_by_policy_id),
         action_class = COALESCE($4, action_class)
       WHERE id = $1 AND state = 'pending'
         AND NOT EXISTS (SELECT 1 FROM approval_votes WHERE approval_id = $1 AND decision = 'reject') RETURNING id`,
-    [id, now, opts.policyId ?? null, opts.actionClass ?? null])).rows[0];
+    [id, now, opts.policyId ?? null, opts.actionClass ?? null, opts.ownerCommand === true])).rows[0];
   if (!claimed) {
     const cur = (await db.query("SELECT state, EXISTS (SELECT 1 FROM approval_votes WHERE approval_id = $1 AND decision = 'reject') AS rejected FROM approval_queue WHERE id = $1", [id])).rows[0];
     if (cur?.state === "pending" && cur.rejected) {

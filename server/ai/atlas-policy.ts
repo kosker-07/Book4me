@@ -222,6 +222,72 @@ export async function applyAtlasPolicy(db: Db, approvalId: string, opts: { now?:
   }
 }
 
+/**
+ * Decide one pending approval because the owner typed the command in a 2FA-verified session (S2 A3a).
+ * The command is its own approval, so the K1/K2/K3 limits, the daily cap and contract-only do not apply.
+ * Money, credit, ledger and loss keep the owner's tap: for those this only leaves the record pending.
+ */
+export async function applyOwnerCommand(db: Db, approvalId: string, opts: { now?: Date } = {}): Promise<AutoDecision> {
+  const now = opts.now ?? new Date();
+  try {
+    const a = (await db.query(
+      `SELECT id, run_id, agent_id, tenant_id, action, payload, risk, required_approvals, owner_only, state, command_source
+       FROM approval_queue WHERE id = $1`, [approvalId])).rows[0];
+    if (!a || a.state !== "pending") return { auto: false, reason: "NOT_PENDING" };
+    if (a.command_source !== "owner_command") return { auto: false, reason: "NOT_AN_OWNER_COMMAND" };
+    if (a.agent_id !== ATLAS_AGENT_ID) return { auto: false, reason: "NOT_ATLAS" };
+    if (a.tenant_id !== null) return { auto: false, reason: "TENANT_SCOPE" };
+    if (a.owner_only === true) return { auto: false, reason: "OWNER_TAP_REQUIRED" };
+    if (Number(a.required_approvals) !== 1) return { auto: false, reason: "MULTI_APPROVAL" };
+    const actionClass = atlasActionClass(a.action);
+    if (!actionClass) return { auto: false, reason: "OWNER_TAP_REQUIRED" };
+    const payload = payloadOf(a.payload);
+    // A price change that pushes the margin below zero stays a money decision even for the owner.
+    if (actionClass === "K3") {
+      const pct = percentOf(payload);
+      if (pct !== null && (await lossRisk(db, a.action, payload, pct))) return { auto: false, reason: "OWNER_TAP_REQUIRED" };
+    }
+
+    const outcome = await inTransaction(db, async tx => {
+      const undoSpec = undoHandlers.get(a.action);
+      const before = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
+      const decision = await decideApproval(tx, approvalId, "owner_command", "approve",
+        { ownerCommand: true, actionClass, role: "system_admin", now });
+      if (!decision || decision.state !== "approved") return { reason: "NOT_APPLIED" } as { undoId?: string; reason?: string };
+      const after = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
+      const row = (await tx.query(
+        `INSERT INTO atlas_undo(approval_id, policy_id, action, tenant_id, payload, before_state, after_state, source)
+         VALUES($1,NULL,$2,$3,$4,$5,$6,'owner_command')
+         ON CONFLICT (approval_id) DO NOTHING RETURNING id`,
+        [approvalId, a.action, a.tenant_id, JSON.stringify(payload), JSON.stringify(before ?? {}), JSON.stringify(after ?? {})])).rows[0];
+      const id = row?.id ?? (await tx.query("SELECT id FROM atlas_undo WHERE approval_id=$1", [approvalId])).rows[0]?.id;
+      const detail = { approvalId, actionClass, action: a.action, source: "owner_command", undoId: id };
+      await tx.query(
+        "INSERT INTO ai_audit(run_id,agent_id,tenant_id,action,detail) VALUES($1,$2,$3,$4,$5)",
+        [a.run_id, a.agent_id, a.tenant_id, "atlas.owner_command", JSON.stringify(detail)]);
+      return { undoId: id as string | undefined } as { undoId?: string; reason?: string };
+    });
+    if (!outcome.undoId) return { auto: false, reason: outcome.reason ?? "NOT_APPLIED" };
+    try {
+      await recordOwnerNotification(db, "atlas:owner:" + approvalId,
+        { kind: "alert", risk: a.risk }, "Applied your command: " + a.action);
+    } catch (error) {
+      console.error("ATLAS owner command notification failed", error);
+    }
+    return { auto: true, reason: "OWNER_COMMAND", undoId: outcome.undoId };
+  } catch (error) {
+    console.error("ATLAS owner command failed", error);
+    return { auto: false, reason: "ERROR" };
+  }
+}
+
+/** The owner may command only from a session that passed 2FA: the target user must have TOTP enabled. */
+export async function ownerCommandAttested(db: Db, userId: string | null | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const u = (await db.query("SELECT totp_enabled FROM users WHERE id = $1 AND active = true", [userId])).rows[0];
+  return u?.totp_enabled === true;
+}
+
 export interface AtlasPolicyPatch {
   enabled?: boolean; max_pct_change?: number | null; max_actions_per_day?: number | null; contract_only?: boolean;
 }

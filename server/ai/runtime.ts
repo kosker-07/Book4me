@@ -14,14 +14,14 @@ export interface RunStore {
   addUsage(runId: string, input: number, output: number, model?: string): Promise<void>;
   finishRun(runId: string, status: RunStatus, error?: string): Promise<void>;
   audit(entry: { runId: string; agentId: string; tenantId: string | null; action: string; detail: Record<string, unknown> }): Promise<void>;
-  enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
+  enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean; commandSource?: "tool" | "owner_command" }): Promise<string>;
 }
 export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded";
 export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string }
 
 export const MAX_STEPS = 8;
 
-export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
+export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string; /** Set only by the owner's attested command route: the command itself is the approval. */ ownerCommand?: boolean }): Promise<RunResult> {
   if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
   const { store, model } = deps;
   let used = await store.tokensUsedToday(agent.id);
@@ -60,10 +60,12 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
           const amountEur = tool.amountEur?.(call.input);
           // A loss-making action (money out) may only be approved by the owner, never by the back office.
           const ownerOnly = (await tool.ownerOnly?.(call.input)) === true;
-          const id = await store.enqueueApproval({ runId, agentId: agent.id, tenantId: input.tenantId, action: tool.name, payload: call.input, summary: tool.summarize?.(call.input) ?? tool.name, risk: tool.risk, ownerOnly, ...(amountEur === undefined ? {} : { amountEur }) });
+          const id = await store.enqueueApproval({ runId, agentId: agent.id, tenantId: input.tenantId, action: tool.name, payload: call.input, summary: tool.summarize?.(call.input) ?? tool.name, risk: tool.risk, ownerOnly, commandSource: input.ownerCommand === true ? "owner_command" : "tool", ...(amountEur === undefined ? {} : { amountEur }) });
           approvals.push(id);
-          await log("tool.queued_for_approval", { name: tool.name, approvalId: id, risk: tool.risk, ownerOnly });
-          results.push({ type: "tool_result", tool_use_id: call.id, content: "QUEUED_FOR_HUMAN_APPROVAL: not executed. Do not retry; report that it awaits approval." });
+          await log("tool.queued_for_approval", { name: tool.name, approvalId: id, risk: tool.risk, ownerOnly, commandSource: input.ownerCommand === true ? "owner_command" : "tool" });
+          results.push({ type: "tool_result", tool_use_id: call.id, content: input.ownerCommand === true
+            ? "OWNER_COMMAND_RECORDED: the owner's command is its own approval, so it applied at once unless it moves money or credit; for those it waits for the owner's tap. Do not retry."
+            : "QUEUED_FOR_HUMAN_APPROVAL: not executed. Do not retry; report that it awaits approval." });
           continue;
         }
         try {

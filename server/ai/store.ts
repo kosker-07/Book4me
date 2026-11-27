@@ -1,7 +1,7 @@
 // PostgreSQL implementation of the runtime's store.
 import type { RunStore } from "./runtime";
 import { recordOwnerNotification } from "./owner-notify";
-import { applyAtlasPolicy } from "./atlas-policy";
+import { applyAtlasPolicy, applyOwnerCommand } from "./atlas-policy";
 import { aiCostEur, providerOfModel } from "./cost";
 import { aiConfig, resolveModelId } from "./model";
 export interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> }
@@ -59,19 +59,26 @@ export const pgRunStore = (db: Db): RunStore => ({
     await db.query("INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,$4,$5)", [e.runId, e.agentId, e.tenantId, e.action, JSON.stringify(e.detail)]);
   },
   async enqueueApproval(a) {
+    const commandSource = a.commandSource === "owner_command" ? "owner_command" : "tool";
     const id = (await db.query(
-      "INSERT INTO approval_queue(run_id, agent_id, tenant_id, action, payload, summary, risk, amount_eur, owner_only) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
-      [a.runId, a.agentId, a.tenantId, a.action, JSON.stringify(a.payload), a.summary.slice(0, 500), a.risk, a.amountEur ?? null, a.ownerOnly === true])).rows[0].id;
+      "INSERT INTO approval_queue(run_id, agent_id, tenant_id, action, payload, summary, risk, amount_eur, owner_only, command_source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
+      [a.runId, a.agentId, a.tenantId, a.action, JSON.stringify(a.payload), a.summary.slice(0, 500), a.risk, a.amountEur ?? null, a.ownerOnly === true, commandSource])).rows[0].id;
     let automatic = false;
     if (a.tenantId === null) {
-      // ATLAS may decide its own operator work under the owner's policy. A pending row still notifies the owner.
-      try { automatic = (await applyAtlasPolicy(db, id)).auto; }
+      // ATLAS may decide its own operator work under the owner's policy. A direct owner command is its own approval,
+      // so it goes through the owner path instead. A pending row still notifies the owner either way.
+      try {
+        automatic = commandSource === "owner_command"
+          ? (await applyOwnerCommand(db, id)).auto
+          : (await applyAtlasPolicy(db, id)).auto;
+      }
       catch (error) { console.error("ATLAS policy application failed", error); }
     }
     if (!automatic && a.tenantId === null) {
       try {
         await recordOwnerNotification(db,"approval:"+id,
-          {kind:"approval",risk:a.risk,amountEur:a.amountEur},"AI approval pending: "+a.action);
+          {kind:"approval",risk:a.risk,amountEur:a.amountEur},
+          (commandSource === "owner_command" ? "Your command waits for your tap: " : "AI approval pending: ") + a.action);
       } catch (error) {
         console.error("owner notification failed after approval creation", error);
       }
