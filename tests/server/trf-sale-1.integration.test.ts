@@ -61,6 +61,11 @@ beforeEach(async () => {
     bookings, booking_price_snapshots, booking_status_history, proforma_counters, vouchers, audit_logs, idempotency_keys,
     package_modules, packages, agency_module_toggles, fx_rates, fx_rate_history,
     hotels, rooms, rate_plans, agencies, users CASCADE`);
+  // The shared proforma route refuses an issuer with gaps (base gate); this suite never asserts issuer content.
+  await pool.query(`INSERT INTO platform_settings(id,legal_name,address,tax_office,tax_number)
+    VALUES (1,'BED4BOOK Turizm A.Ş.','Antalya, TR','Antalya Kurumlar','1234567890')
+    ON CONFLICT (id) DO UPDATE SET legal_name=EXCLUDED.legal_name,address=EXCLUDED.address,
+      tax_office=EXCLUDED.tax_office,tax_number=EXCLUDED.tax_number`);
 
   const dmcA = randomUUID(), subA = randomUUID(), subNoTransfer = randomUUID(), dmcB = randomUUID();
   const pkgTransfer = randomUUID(), pkgNoTransfer = randomUUID();
