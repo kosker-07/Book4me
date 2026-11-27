@@ -2,7 +2,7 @@
 //
 // Contract the implementation must satisfy (option A of the #1194 A/B question):
 //
-//   store   migration 167: supplier_query_limits(supplier PK, per_minute, per_day, allow_regions,
+//   store   migration 168: supplier_query_limits(supplier PK, per_minute, per_day, allow_regions,
 //           deny_regions, allow_hotels, deny_hotels, cache_first, updated_at) and Postgres usage
 //           counters that survive a restart: supplier_query_usage_minute(supplier, window_start, count)
 //           and supplier_query_usage_day(supplier, day, count, warned).
