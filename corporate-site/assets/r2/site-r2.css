@@ -126,3 +126,13 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:14px 28px;justify-content:space-bet
 .quick-wrap{padding-block:clamp(28px,4vw,56px)}
 .quick-wrap .quick{justify-self:auto;margin-inline:auto;width:min(720px,100%)}
 @media(max-width:900px){.hero-apply{justify-self:stretch;width:100%}}
+
+/* #1300: Arabic is right to left (S1-242). Only the few physical-direction rules need a mirror; the rest uses logical properties. */
+[dir=rtl] .panel{right:auto;left:0}
+[dir=rtl] .fact{border-left:0;padding-left:0;border-right:2px solid var(--red);padding-right:12px}
+[dir=rtl] .nav a::after{transform-origin:right}
+[dir=rtl] .bubble-wrap{right:auto;left:clamp(12px,2vw,24px);justify-items:start}
+[dir=rtl] .quick .tabs,[dir=rtl] .tab-ink{direction:ltr}
+[dir=rtl] .skip{left:auto;right:-999px}[dir=rtl] .skip:focus{left:auto;right:8px} /* the off-screen skip link must not extend the scrollable width to the left in RTL */
+.lang{display:flex;gap:6px;flex-wrap:nowrap}
+@media(min-width:981px) and (max-width:1180px){.bar-right{gap:6px}.lang{gap:4px}.lang a{min-width:32px;height:36px;font-size:11px}.bar-right .btn{padding-inline:12px;font-size:13px}.nav a{padding:6px 6px;font-size:13px}.nav a::after{left:6px;right:6px}} /* four languages in the top bar still fit between 981 and 1180 px */

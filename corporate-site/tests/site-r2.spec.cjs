@@ -15,8 +15,8 @@ for (const [name, url] of [['tr', '/'], ['en', '/en/']]) {
     test('top bar: login outline, demo filled, logo link, language switch reaches the other page', async ({ page }) => {
       await page.goto(url);
       const phone = (page.viewportSize()?.width ?? 1440) <= 980;
-      if (!phone) { await expect(page.locator('.bar .login')).toHaveClass(/ghost/); await expect(page.locator('.bar .demo')).toHaveClass(/primary/); await expect(page.locator('.nav a')).toHaveCount(5); await page.locator('.lang a').click(); }
-      else { await page.locator('.menu summary').click(); await page.locator('.panel a[hreflang]').click(); }
+      if (!phone) { await expect(page.locator('.bar .login')).toHaveClass(/ghost/); await expect(page.locator('.bar .demo')).toHaveClass(/primary/); await expect(page.locator('.nav a')).toHaveCount(5); await page.locator('.lang a[hreflang=' + (name === 'tr' ? 'en' : 'tr') + ']').click(); } // CHANGED on purpose (#1300): four languages, so the switch holds three links; the test still goes to the other of its two pages
+      else { await page.locator('.menu summary').click(); await page.locator('.panel a[hreflang=' + (name === 'tr' ? 'en' : 'tr') + ']').click(); } // CHANGED on purpose (#1300): same, in the menu panel
       await expect(page).toHaveURL(name === 'tr' ? /\/en\/$/ : /\/$/);
     });
     test('quick search: Hotel live, Transfer preview, Flight disabled; submit only hands the search to the panel login', async ({ page }) => {
