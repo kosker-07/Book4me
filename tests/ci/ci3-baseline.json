@@ -1732,5 +1732,56 @@
     "    return { ...o, pct: Number(o.pct) + Number(cur.pct) };"
    ]
   ]
+ },
+ {
+  "id": "M278",
+  "what": "Import list drops the owner scope, so one DMC reads another DMC's contract imports",
+  "expect": [
+   "CI5 another DMC sees only its own rows; bad input is 400 INVALID_FILTER"
+  ],
+  "tests": [
+   "tests/server/list-filter-2.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "  const scopeSql = platform ? \"true\" : \"owner_agency_id = $1\";\n  const scopeParams: unknown[] = platform ? [] : [req.auth!.agencyId];",
+    "  const scopeSql = \"true\";\n  const scopeParams: unknown[] = platform ? [] : [];"
+   ]
+  ]
+ },
+ {
+  "id": "M279",
+  "what": "hasExceptions=false is ignored, so clean imports show up in the exceptions list",
+  "expect": [
+   "CI4 hasExceptions=true reads plan errors; false is the complement"
+  ],
+  "tests": [
+   "tests/server/list-filter-2.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "  if (hasExceptions !== undefined) preds.push(() => hasExceptions ? planErrorsSql : `NOT ${planErrorsSql}`);",
+    "  if (hasExceptions === true) preds.push(() => planErrorsSql);"
+   ]
+  ]
+ },
+ {
+  "id": "M280",
+  "what": "The from bound is dropped, so the date range only caps the end",
+  "expect": [
+   "CI2 from/to narrows on created_at"
+  ],
+  "tests": [
+   "tests/server/list-filter-2.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "  if (q.from) preds.push(bind => `ci.created_at >= ${bind(q.from)}::date`);\n",
+    ""
+   ]
+  ]
  }
 ]
