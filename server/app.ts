@@ -15,6 +15,7 @@ import { signQuote, verifyQuote } from "./quotes";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
+import { saleTargetParentId } from "./platform-owner";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
 import { auditReadRouter } from "./audit-read-routes";
@@ -284,6 +285,11 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
        JOIN agencies oa ON oa.id = h.owner_agency_id AND oa.active
        JOIN inventory_daily d ON d.rate_plan_id = rp.id
             AND d.stay_date >= $2::date AND d.stay_date < $3::date AND d.allotment - d.reserved >= $4
+            -- A stopped night is not offerable, exactly like a night with no allotment. hotel_stop_sales never
+            -- touches inventory_daily, so removing a stop-sale restores the previous state unchanged.
+            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss
+                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)
+                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)
       WHERE s.agency_id = $1 AND s.active
       GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
      HAVING count(*) = $5`;
@@ -691,6 +697,10 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     const updated = await client.query(
       `UPDATE inventory_daily SET reserved = reserved + $3
         WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3
+          -- Same refusal as no allotment: a night stopped after the search must not be sold.
+          AND NOT EXISTS (SELECT 1 FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id
+                           JOIN hotel_stop_sales ss ON ss.hotel_id = r.hotel_id AND (ss.room_id IS NULL OR ss.room_id = r.id)
+                          WHERE rp.id = inventory_daily.rate_plan_id AND $2::date BETWEEN ss.from_date AND ss.to_date)
       RETURNING id, price::text AS price, occupancy_prices, min_stay AS min, release_days AS rel`,
       [ratePlanId, date, rooms]);
     if (updated.rowCount !== 1) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
@@ -731,8 +741,12 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
 /** The current price of the quoted nights without touching inventory (used for drafts). */
 async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn: string, checkOut: string, rooms: number, sale: Sale, occupancies?: RoomOcc[] | null) {
   const rows = (await client.query(
-    `SELECT price::text AS price, occupancy_prices, min_stay AS min, release_days AS rel FROM inventory_daily
-      WHERE rate_plan_id = $1 AND stay_date >= $2::date AND stay_date < $3::date ORDER BY stay_date`,
+    `SELECT price::text AS price, occupancy_prices, min_stay AS min, release_days AS rel FROM inventory_daily d
+      WHERE d.rate_plan_id = $1 AND d.stay_date >= $2::date AND d.stay_date < $3::date
+        AND NOT EXISTS (SELECT 1 FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id
+                         JOIN hotel_stop_sales ss ON ss.hotel_id = r.hotel_id AND (ss.room_id IS NULL OR ss.room_id = r.id)
+                        WHERE rp.id = d.rate_plan_id AND d.stay_date BETWEEN ss.from_date AND ss.to_date)
+      ORDER BY d.stay_date`,
     [ratePlanId, checkIn, checkOut])).rows;
   if (rows.length !== nightsBetween(checkIn, checkOut).length) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
   const restricted = stayRestriction(rows[0], checkIn, checkOut);
@@ -935,20 +949,30 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
 // ---------------------------------------------------------------------------------------------
 const OWN_SUB = "b.agency_id IN (SELECT id FROM agencies WHERE type = 'sub' AND parent_agency_id = $X)";
 
-app.get("/api/dmc/credit-approvals", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+// S1-257: the operator handles the credit of the sub-agencies it opened, exactly like a DMC handles its own.
+// saleTargetParentId resolves the caller's buyer scope (DMC -> itself, operator -> BED4BOOK).
+async function creditScope(req: AuthedRequest): Promise<string> {
+  const scope = await saleTargetParentId(req.auth!.role, req.auth!.agencyId);
+  if (!scope) throw httpError(404, "NOT_FOUND");
+  return scope;
+}
+const creditApprovers = roles("system_admin", "back_office", "master_agency");
+
+app.get("/api/dmc/credit-approvals", authenticate, creditApprovers, async (req: AuthedRequest, res, next) => {
   try {
+    const scope = await creditScope(req);
     const result = await pool.query(
       `SELECT b.id, b.booking_no, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at, h.name AS hotel_name, a.name AS agency_name
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
         WHERE b.status = 'awaiting_credit_approval' AND ${OWN_SUB.replace("$X", "$1")}
-        ORDER BY b.created_at, b.id`, [req.auth!.agencyId]);
+        ORDER BY b.created_at, b.id`, [scope]);
     res.json({ items: result.rows });
   } catch (error) { next(error); }
 });
 
-app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+app.post("/api/dmc/credit-approvals/:id/approve", authenticate, creditApprovers, async (req: AuthedRequest, res, next) => {
   try {
-    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = req.auth!.agencyId!;
+    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = await creditScope(req);
     const result = await withTransaction(async client => {
       const b = (await client.query(
         `UPDATE bookings b SET status = 'pending', submitted_at = now(), updated_at = now()
@@ -980,9 +1004,9 @@ app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_ag
   } catch (error) { next(error); }
 });
 
-app.post("/api/dmc/credit-approvals/:id/reject", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+app.post("/api/dmc/credit-approvals/:id/reject", authenticate, creditApprovers, async (req: AuthedRequest, res, next) => {
   try {
-    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = req.auth!.agencyId!;
+    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = await creditScope(req);
     const result = await withTransaction(async client => {
       const from = await transition(client, {
         bookingId, to: "rejected", from: ["awaiting_credit_approval"], scopeSql: OWN_SUB.replace("$X", "$4"), scopeParams: [dmcId],
