@@ -1609,89 +1609,129 @@
    ]
   ]
  },
- {
-  "id": "M276",
-  "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+{
+  "id": "M258",
+  "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
   "expect": [
-   "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+   "S1-250 operator upload is BED4BOOK owned, no owner selection in the API"
   ],
   "tests": [
-   "tests/server/dmc-contract-amend.integration.test.ts"
+   "tests/server/s1-250-257-product-ownership.integration.test.ts"
   ],
   "edits": [
    [
-    "server/onboarding-routes.ts",
-    "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
-    "\n    const prev ="
+    "server/admin-routes.ts",
+    "  const platform = await platformOwnerAgency();\n  if (!platform) throw httpError(500, \"PLATFORM_OWNER_MISSING\");\n  return platform.id;",
+    "  const platform = await platformOwnerAgency();\n  const chosen = (req.body || {}).ownerAgencyId;\n  if (typeof chosen === \"string\") return chosen;\n  if (!platform) throw httpError(500, \"PLATFORM_OWNER_MISSING\");\n  return platform.id;"
    ]
   ]
  },
- {
-  "id": "M277",
-  "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+{
+  "id": "M259",
+  "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
   "expect": [
-   "S1-045b narrowing the scope is effective at once and closes the dropped service"
+   "S1-253 operator sale targets exclude DMC sub-agencies and include operator sub-agencies"
   ],
   "tests": [
-   "tests/server/dmc-contract-amend.integration.test.ts"
+   "tests/server/s1-250-257-product-ownership.integration.test.ts"
   ],
   "edits": [
    [
-    "server/onboarding-routes.ts",
-    "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
-    ""
+    "server/admin-routes.ts",
+    "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id\",\n      [platform?.id ?? null]);",
+    "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active ORDER BY name, id\");"
+   ],
+   [
+    "server/admin-routes.ts",
+    "      if (target.type !== \"sub\" || target.parent_agency_id !== platform?.id) throw httpError(404, \"NOT_FOUND\");",
+    "      if (target.type !== \"sub\") throw httpError(404, \"NOT_FOUND\");"
    ]
   ]
  },
- {
-  "id": "M264",
-  "what": "Beş yanlış deneme sınırı kaldırılır: kod yanlış denemelerden sonra da geçerli kalır",
-  "expect": [
-   "S1-127 the sixth wrong attempt invalidates the code"
-  ],
-  "tests": [
-   "tests/server/email-otp.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/email-otp-routes.ts",
-    "  await pool.query(\n    \"UPDATE email_otp_challenges SET attempts=attempts+1, used_at=CASE WHEN attempts+1 >= $2 THEN now() ELSE used_at END WHERE id=$1\",\n    [c.id, MAX_ATTEMPTS]);",
-    "  await pool.query(\n    \"UPDATE email_otp_challenges SET attempts=attempts+1 WHERE id=$1\",\n    [c.id]);"
-   ]
+{
+ "id": "M276",
+ "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+ "expect": [
+  "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+ ],
+ "tests": [
+  "tests/server/dmc-contract-amend.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
+   "\n    const prev ="
   ]
- },
- {
-  "id": "M265",
-  "what": "Tek kullanımlık koruması kaldırılır: kullanılmış kod ikinci kez de kabul edilir",
-  "expect": [
-   "S1-127 a 6-digit code is mailed, valid 10 minutes, stored only as a hash and never returned"
-  ],
-  "tests": [
-   "tests/server/email-otp.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/email-otp-routes.ts",
-    "const consumed = (await pool.query(\"UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id\", [c.id]))",
-    "const consumed = (await pool.query(\"UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 RETURNING id\", [c.id]))"
-   ]
+ ]
+},
+{
+ "id": "M277",
+ "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+ "expect": [
+  "S1-045b narrowing the scope is effective at once and closes the dropped service"
+ ],
+ "tests": [
+  "tests/server/dmc-contract-amend.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
+   ""
   ]
- },
- {
-  "id": "M266",
-  "what": "60 saniyelik yeniden gönderme penceresi kaldırılır: art arda gönderim serbest kalır",
-  "expect": [
-   "S1-127 resend is limited to once per 60 s and five per hour"
-  ],
-  "tests": [
-   "tests/server/email-otp.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/email-otp-routes.ts",
-    "       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()\n       WHERE email_otp_send_claims.last_sent_at < now() - interval '${RESEND_WINDOW_SECONDS} seconds'\n",
-    "       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()\n"
-   ]
+ ]
+}
+,
+{
+ "id": "M264",
+ "what": "Beş yanlış deneme sınırı kaldırılır: kod yanlış denemelerden sonra da geçerli kalır",
+ "expect": [
+  "S1-127 the sixth wrong attempt invalidates the code"
+ ],
+ "tests": [
+  "tests/server/email-otp.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/email-otp-routes.ts",
+   "  await pool.query(\n    \"UPDATE email_otp_challenges SET attempts=attempts+1, used_at=CASE WHEN attempts+1 >= $2 THEN now() ELSE used_at END WHERE id=$1\",\n    [c.id, MAX_ATTEMPTS]);",
+   "  await pool.query(\n    \"UPDATE email_otp_challenges SET attempts=attempts+1 WHERE id=$1\",\n    [c.id]);"
   ]
- }
+ ]
+},
+{
+ "id": "M265",
+ "what": "Tek kullanımlık koruması kaldırılır: kullanılmış kod ikinci kez de kabul edilir",
+ "expect": [
+  "S1-127 a 6-digit code is mailed, valid 10 minutes, stored only as a hash and never returned"
+ ],
+ "tests": [
+  "tests/server/email-otp.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/email-otp-routes.ts",
+   "const consumed = (await pool.query(\"UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id\", [c.id]))",
+   "const consumed = (await pool.query(\"UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 RETURNING id\", [c.id]))"
+  ]
+ ]
+},
+{
+ "id": "M266",
+ "what": "60 saniyelik yeniden gönderme penceresi kaldırılır: art arda gönderim serbest kalır",
+ "expect": [
+  "S1-127 resend is limited to once per 60 s and five per hour"
+ ],
+ "tests": [
+  "tests/server/email-otp.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/email-otp-routes.ts",
+   "       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()\n       WHERE email_otp_send_claims.last_sent_at < now() - interval '${RESEND_WINDOW_SECONDS} seconds'\n",
+   "       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()\n"
+  ]
+ ]
+}
 ]
