@@ -6,6 +6,7 @@ import { pgRunStore } from "../../server/ai/store";
 import { registerApprovalHandler } from "../../server/ai/approvals";
 import {
   ATLAS_AGENT_ID,
+  applyAtlasPolicy,
   emergencyStopAtlas,
   registerAtlasUndo,
   setAtlasPolicy,
@@ -213,6 +214,56 @@ test("S2-A3a-T03c: two approvals at cap-1 apply exactly once", { skip }, async (
   ]);
   const states = [(await stateOf(a)).state, (await stateOf(b)).state].sort();
   assert.deepEqual(states, ["approved", "pending"], "the daily cap must hold under concurrency");
+});
+
+// The approval row is inserted without a policy pass so a test can control what commits after the plan.
+const queueOnly = async (action: string, payload: Record<string, unknown> = {}): Promise<string> =>
+  (await db.query(
+    `INSERT INTO approval_queue(run_id,agent_id,tenant_id,action,payload,summary,risk)
+     VALUES($1,$2,NULL,$3,$4,$3,'medium') RETURNING id`,
+    [await newRun(), ATLAS_AGENT_ID, action, JSON.stringify(payload)])).rows[0].id;
+
+test("S2-A3a-T03d: an emergency stop committed after the plan blocks the auto action", { skip }, async () => {
+  registerApprovalHandler("setStopSale", async () => "stop sale set");
+  const id = await queueOnly("setStopSale", { hotelId: hotel1 });
+  const decision = await applyAtlasPolicy(db, id, { afterPlan: async () => { await emergencyStopAtlas(db, user1); } });
+  assert.equal(decision.auto, false, "the stop must win over the plan");
+  assert.equal(decision.reason, "EMERGENCY_STOP");
+  assert.equal((await stateOf(id)).state, "pending");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM atlas_undo")).rows[0].n, 0);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM ai_audit WHERE action='atlas.auto_approved'")).rows[0].n, 0);
+});
+
+test("S2-A3a-T03e: a limit tightened after the plan blocks the auto action", { skip }, async () => {
+  registerApprovalHandler("proposeMarginChange", async () => "margin changed");
+  await setAtlasPolicy(db, "K3", { enabled: true, max_pct_change: 10, max_actions_per_day: 5, contract_only: true }, user1);
+  const id = await queueOnly("proposeMarginChange", { ratePlanId: ratePlan1, percent: 8 });
+  const decision = await applyAtlasPolicy(db, id, {
+    afterPlan: async () => { await setAtlasPolicy(db, "K3", { max_pct_change: 5 }, user1); },
+  });
+  assert.equal(decision.auto, false, "the 8 % change must not pass the tightened 5 % limit");
+  assert.equal(decision.reason, "OUT_OF_LIMITS");
+  assert.equal((await stateOf(id)).state, "pending");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM atlas_undo")).rows[0].n, 0);
+});
+
+test("S2-A3a-T03f: a discount without a price proof fails closed to the owner", { skip }, async () => {
+  registerApprovalHandler("proposeDiscount", async () => "discount set");
+  await setAtlasPolicy(db, "K3", { enabled: true, max_pct_change: 20, max_actions_per_day: 5, contract_only: false }, user1);
+
+  // No agency sale row and no stored price proof: the owner decides.
+  const noProof = await enqueue("proposeDiscount", { ratePlanId: ratePlan2, percent: 5 });
+  assert.equal((await stateOf(noProof)).state, "pending");
+
+  // A malformed id makes the proof query fail; a failure is a loss risk, not an auto action.
+  const badId = await enqueue("proposeDiscount", { ratePlanId: "not-a-uuid", percent: 5 });
+  assert.equal((await stateOf(badId)).state, "pending");
+
+  // With a real net price and markup inside the limit, the same class still auto-applies.
+  await db.query(`INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value,active)
+    VALUES($1,$2,$3,'percent',20,true)`, [dmc1, hotel1, ratePlan1]);
+  const proven = await enqueue("proposeDiscount", { ratePlanId: ratePlan1, percent: 5 });
+  assert.equal((await stateOf(proven)).state, "approved");
 });
 
 test("S2-A3a-T04: credit, money, ledger and loss actions always wait for the owner", { skip }, async () => {
