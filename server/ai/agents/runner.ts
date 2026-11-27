@@ -27,7 +27,7 @@ export async function loadAgent(db: Db, id: PlatformAgentId) {
 export async function runPlatformAgent(
   db: Db,
   id: PlatformAgentId,
-  input: { trigger: string; prompt: string },
+  input: { trigger: string; prompt: string; actor?: { sub: string; role: string; agencyId: string | null } },
   options: { apiKey?: string; model?: ModelClient } = {},
 ): Promise<RunResult> {
   const agent = await loadAgent(db, id);

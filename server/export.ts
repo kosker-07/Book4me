@@ -178,20 +178,31 @@ export interface ExportSpec {
   filters?: Record<string, string>;
 }
 
-/** Serialise once, set provenance headers, append the audit row. The caller has already applied its own scope. */
-export async function exportRows(req: AuthedRequest, res: Response, spec: ExportSpec): Promise<void> {
+/** Serialise one export exactly once. Both the screen download and the assistant file call this. */
+export async function renderExport(spec: ExportSpec, userId: string): Promise<{ body: Buffer; createdAt: Date; user: string }> {
   const createdAt = new Date(), filters = spec.filters ?? {};
-  const user = (await pool.query("SELECT email FROM users WHERE id = $1", [req.auth!.sub])).rows[0]?.email ?? "";
+  const user = (await pool.query("SELECT email FROM users WHERE id = $1", [userId])).rows[0]?.email ?? "";
   const body = spec.format === "csv" ? csvBody(spec.columns, spec.rows)
     : spec.format === "xlsx" ? xlsxBody(spec.name, spec.columns, spec.rows, { filters, user, createdAt })
     : await pdfBody(spec.name, spec.columns, spec.rows, { filters, user, createdAt });
-  await audit(pool, req.auth!.sub, req.auth!.agencyId ?? null, "export.downloaded", spec.entityType ?? spec.name, spec.name, {
-    after: { format: spec.format, user_email: user, filters }
+  return { body, createdAt, user };
+}
+
+/** One `export.downloaded` row for every download, screen or assistant. */
+export async function auditExport(auth: { sub: string; agencyId?: string | null }, spec: ExportSpec, user: string): Promise<void> {
+  await audit(pool, auth.sub, auth.agencyId ?? null, "export.downloaded", spec.entityType ?? spec.name, spec.name, {
+    after: { format: spec.format, user_email: user, filters: spec.filters ?? {} }
   });
+}
+
+/** Serialise once, set provenance headers, append the audit row. The caller has already applied its own scope. */
+export async function exportRows(req: AuthedRequest, res: Response, spec: ExportSpec): Promise<void> {
+  const { body, createdAt, user } = await renderExport(spec, req.auth!.sub);
+  await auditExport(req.auth!, spec, user);
   const filename = `bed4book-${spec.name}.${spec.format}`;
   res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
   res.setHeader("X-Export-Name", spec.name);
-  res.setHeader("X-Export-Filters", Object.entries(filters).map(([k, v]) => `${k}=${v}`).join("; "));
+  res.setHeader("X-Export-Filters", Object.entries(spec.filters ?? {}).map(([k, v]) => `${k}=${v}`).join("; "));
   res.setHeader("X-Export-User", user);
   res.setHeader("X-Export-Created-At", createdAt.toISOString());
   if (spec.format === "csv") res.type("text/csv; charset=utf-8").send(body);

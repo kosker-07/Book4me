@@ -2,6 +2,9 @@ import type { AgentTool, ToolContext } from "../runtime";
 import type { Db } from "../store";
 import { TOOL_RISKS } from "../agents/registry";
 import { requiresApproval, approverFor } from "../../crm-approval";
+import { createReportFile } from "../../export-files";
+import type { Role } from "../../http";
+import type { ExportFormat } from "../../export";
 
 const uuid = (value: unknown): string => {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) throw new Error("INVALID_UUID");
@@ -37,14 +40,14 @@ const validate = (name: keyof typeof TOOL_RISKS, input: unknown): void => {
     draftReply: ["inboxId","toAddress","subject","textBody"],
     flagBooking: ["bookingId","reason"],
     requestRefund: ["bookingId","amount","currency","reason"],
-    changeBookingStatus: ["bookingId","status","reason"],
+    changeBookingStatus: ["bookingId","status","reason"], exportReport: ["report","format"],
   };
   if (Object.keys(v).some(k => !(allowed[name] ?? []).includes(k))) throw new Error("INVALID_INPUT");
   const required: Partial<Record<string, string[]>> = {
     getBooking: ["bookingId"], getAgencySummary: ["agencyId"], getInboxEmail: ["inboxId"],
     draftReply: ["inboxId","toAddress","subject","textBody"],
     flagBooking: ["bookingId","reason"], requestRefund: ["bookingId","amount","currency","reason"],
-    changeBookingStatus: ["bookingId","status","reason"],
+    changeBookingStatus: ["bookingId","status","reason"], exportReport: ["report","format"],
   };
   for (const k of required[name] ?? []) if (v[k] === undefined) throw new Error("INVALID_INPUT");
   for (const k of ["bookingId","agencyId","inboxId"]) if (v[k] !== undefined) uuid(v[k]);
@@ -54,6 +57,11 @@ const validate = (name: keyof typeof TOOL_RISKS, input: unknown): void => {
   for (const k of ["from","to"]) if (v[k] !== undefined && (typeof v[k] !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v[k] as string) || Number.isNaN(Date.parse(v[k] as string)))) throw new Error("INVALID_DATE");
   if (name === "requestRefund" && (typeof v.amount !== "number" || !Number.isFinite(v.amount) || v.amount <= 0 || v.amount > 999999999999.99 || !/^[A-Za-z]{3}$/.test(v.currency as string))) throw new Error("INVALID_AMOUNT");
   if (name === "changeBookingStatus" && !["approved","rejected","cancelled"].includes(v.status as string)) throw new Error("INVALID_STATUS");
+  if (name === "exportReport") {
+    string(v.report, 40);
+    if (!["pdf", "xlsx"].includes(v.format as string)) throw new Error("INVALID_EXPORT_FORMAT");
+    if (v.filters !== undefined && (typeof v.filters !== "object" || Array.isArray(v.filters))) throw new Error("INVALID_INPUT");
+  }
 };
 const build = (name: keyof typeof TOOL_RISKS, input_schema: Record<string, unknown>, run: AgentTool["run"], summarize?: AgentTool["summarize"], amountEur?: AgentTool["amountEur"], ownerOnly?: AgentTool["ownerOnly"]): AgentTool =>
   ({ name, description: name, input_schema, risk: TOOL_RISKS[name], validate: input => validate(name,input), run, ...(summarize ? { summarize } : {}), ...(amountEur ? { amountEur } : {}), ...(ownerOnly ? { ownerOnly } : {}) });
@@ -163,6 +171,23 @@ export function platformTools(db: Db): AgentTool[] {
         (SELECT COUNT(*)::int FROM approval_queue WHERE tenant_id IS NULL AND state='pending') AS pending_approvals`)).rows;
       return json(rows[0]);
     }),
+    build("exportReport", schema({ report: { type: "string", maxLength: 40 }, format: { type: "string", enum: ["pdf", "xlsx"] }, filters: { type: "object" } }, ["report", "format"]),
+      async (input, ctx) => {
+        platform(ctx);
+        if (!ctx.actor) return json({ error: "NO_ACTOR" });
+        const v = object(input);
+        try {
+          return json(await createReportFile({ userId: ctx.actor.sub, role: ctx.actor.role as Role, agencyId: ctx.actor.agencyId },
+            String(v.report).trim(), v.format as ExportFormat, object(v.filters ?? {})));
+        } catch (error: any) {
+          if (error?.status === 403) return json({ error: "REPORT_FORBIDDEN", reason: "Bu raporu görme yetkiniz yok." });
+          if (error?.status === 404) return json({ error: "UNKNOWN_REPORT" });
+          if (error?.status === 413) return json({ error: "REPORT_TOO_LARGE" });
+          if (error?.status === 400) return json({ error: String(error.message) });
+          throw error;
+        }
+      },
+      input => `Export ${object(input).report} as ${object(input).format}`),
     build("draftReply", schema({ inboxId: idField, toAddress: { type: "string", maxLength: 320 }, subject: { type: "string", maxLength: 250 }, textBody: { type: "string", maxLength: 8000 } }, ["inboxId","toAddress","subject","textBody"]),
       async () => { throw new Error("APPROVAL_REQUIRED"); },
       input => `Draft reply for ${string(object(input).toAddress,320)}`),

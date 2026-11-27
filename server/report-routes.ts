@@ -14,8 +14,8 @@ export const reportRouter = Router();
 const STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
 const MAX_ROWS = 5000;
 
-interface Filters { from: string | null; to: string | null; status: string | null; hotelId: string | null }
-function filters(q: Record<string, unknown>): Filters {
+export interface SalesFilters { from: string | null; to: string | null; status: string | null; hotelId: string | null }
+export function salesFilters(q: Record<string, unknown>): SalesFilters {
   const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
   const f = { from: str(q.from), to: str(q.to), status: str(q.status), hotelId: str(q.hotelId) };
   if ((f.from && !isCalendarDate(f.from)) || (f.to && !isCalendarDate(f.to)) || (f.from && f.to && f.to < f.from)
@@ -23,7 +23,7 @@ function filters(q: Record<string, unknown>): Filters {
   return f;
 }
 
-async function salesRows(req: AuthedRequest, f: Filters) {
+export async function salesRows(req: AuthedRequest, f: SalesFilters) {
   const platform = isPlatformWide(req.auth!.role), dmc = req.auth!.agencyId ?? null;
   const rows = (await pool.query(
     `SELECT b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.created_at,
@@ -50,7 +50,7 @@ function totals(rows: any[]) {
 }
 
 /** Equal-length window immediately before [from, to], both dates inclusive. */
-function previousPeriod(f: Filters) {
+function previousPeriod(f: SalesFilters) {
   const iso = (d: Date) => d.toISOString().slice(0, 10);
   const from = new Date(f.from! + "T00:00:00Z"), to = new Date(f.to! + "T00:00:00Z");
   const days = Math.round((to.getTime() - from.getTime()) / 86400000) + 1;
@@ -64,12 +64,12 @@ function delta(current: any[], previous: any[]) {
   return { bookings: c.bookings - p.bookings, countedBookings: c.countedBookings - p.countedBookings, totalEur: (eur / 100).toFixed(2) };
 }
 
-const SALES_EXPORT_COLUMNS = ["booking_no", "status", "check_in", "check_out", "room_count", "created_at", "total", "currency", "hotel_name", "buyer", "seller", "total_eur"];
+export const SALES_EXPORT_COLUMNS = ["booking_no", "status", "check_in", "check_out", "room_count", "created_at", "total", "currency", "hotel_name", "buyer", "seller", "total_eur"];
 
 reportRouter.get("/api/reports/sales", ...supportManagers, h(async (req, res) => {
   const q = req.query as Record<string, unknown>;
   const format = exportFormat(q);
-  const f = filters(q), compare = String(q.compare ?? "") === "1";
+  const f = salesFilters(q), compare = String(q.compare ?? "") === "1";
   if (compare && (!f.from || !f.to)) throw httpError(400, "INVALID_REPORT_FILTER");
   const rows = await salesRows(req, f);
   if (format) return exportRows(req, res, { name: "sales", columns: SALES_EXPORT_COLUMNS, rows, format, filters: exportFilters(q) });
@@ -84,7 +84,7 @@ const csvCell = (v: unknown) => {
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 reportRouter.get("/api/reports/sales.csv", ...supportManagers, h(async (req, res) => {
-  const rows = await salesRows(req, filters(req.query as Record<string, unknown>));
+  const rows = await salesRows(req, salesFilters(req.query as Record<string, unknown>));
   const cols = ["booking_no", "status", "check_in", "check_out", "room_count", "hotel_name", "seller", "buyer", "total", "currency", "total_eur", "created_at"];
   const body = [cols.join(","), ...rows.map(r => cols.map(c => csvCell(r[c])).join(","))].join("\r\n") + "\r\n";
   res.setHeader("Content-Disposition", 'attachment; filename="bed4book-sales.csv"');
