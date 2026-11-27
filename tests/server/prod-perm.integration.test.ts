@@ -1,0 +1,146 @@
+// S1-347 / S1-344 (S1.30 §2b item 4): product writes. The DMC admin and a sub-agency whose parent
+// switched can_load_products on may load products, special offers, stop-sales and market rules inside
+// their own / parent's scope. Every other sub-agency user gets 403; a foreign record answers 404.
+import test, { before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+
+const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
+if (skip && process.env.CI) throw Error("DATABASE_URL required in CI");
+process.env.SESSION_SECRET ||= "prod-perm-tests-secret-at-least-32-characters";
+
+let pool: any, server: Server, base: string;
+let dmc1: string, dmc2: string, platform: string;
+let tokenDmc1: string, tokenDmc2: string;
+let tokenSubOff: string, tokenSubOn: string;
+let h1: string, h2: string, hPlatform: string, room1: string, plan1: string, contract1: string;
+
+async function api(method: string, path: string, token: string, body?: unknown) {
+  const res = await fetch(base + path, {
+    method,
+    headers: { authorization: "Bearer " + token, "content-type": "application/json", "x-requested-with": "bed4book" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const raw = await res.text();
+  let parsed: any = null;
+  try { parsed = raw ? JSON.parse(raw) : null; } catch { parsed = raw; }
+  return { status: res.status, body: parsed };
+}
+
+const stopSale = (hotelId: string, token: string, body: Record<string, unknown> = {}) =>
+  api("POST", `/api/admin/hotels/${hotelId}/stop-sales`, token,
+    { fromDate: "2026-12-01", toDate: "2026-12-02", reason: "maintenance", ...body });
+const offer = (hotelId: string, token: string) => api("POST", `/api/admin/hotels/${hotelId}/special-offers`, token, {
+  type: "discount", pct: 10, minNights: 1, stayFrom: "2026-12-01", stayTo: "2026-12-31",
+  saleFrom: "2026-11-01", saleTo: "2026-11-20", active: true, roomIds: [room1],
+});
+const rule = (contractId: string, token: string) =>
+  api("POST", `/api/admin/contracts/${contractId}/nationality-rules`, token, { ruleType: "exclude", countryCode: "DE" });
+const hotel = (name: string, token: string) => api("POST", "/api/admin/hotels", token, { name, location: "Antalya" });
+const confirmImport = (importId: string, token: string) =>
+  api("POST", `/api/contracts/import/${importId}/confirm`, token, { cancellationPolicy: {}, paymentTerms: {} });
+
+before(async () => {
+  if (skip) return;
+  ({ pool } = await import("../../server/db"));
+  const { default: app } = await import("../../server/app");
+  server = app.listen(0);
+  base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+});
+after(async () => { if (!skip) { server.close(); await pool.end(); } });
+
+beforeEach(async () => {
+  if (skip) return;
+  const { issueSession } = await import("../../server/security");
+  await pool.query("TRUNCATE agencies, users, login_attempts CASCADE");
+  platform = randomUUID(); dmc1 = randomUUID(); dmc2 = randomUUID();
+  const subOff = randomUUID(), subOn = randomUUID(), subForeign = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type,is_platform_owner) VALUES($1,'BED4BOOK','master',true)", [platform]);
+  await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'DMC One','master'),($2,'DMC Two','master')", [dmc1, dmc2]);
+  await pool.query(`INSERT INTO agencies(id,name,type,parent_agency_id,can_load_products) VALUES
+    ($1,'Sub Off','sub',$4,false),($2,'Sub On','sub',$4,true),($3,'Sub Foreign','sub',$5,true)`,
+    [subOff, subOn, subForeign, dmc1, dmc2]);
+  const mkUser = async (role: string, agencyId: string) => {
+    const id = randomUUID();
+    await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x',$3,$4)",
+      [id, id + "@test.local", role, agencyId]);
+    return issueSession({ sub: id, role: role as any, agencyId, ver: 0 }, process.env.SESSION_SECRET!);
+  };
+  tokenDmc1 = await mkUser("master_agency", dmc1);
+  tokenDmc2 = await mkUser("master_agency", dmc2);
+  tokenSubOff = await mkUser("sub_agency", subOff);
+  tokenSubOn = await mkUser("sub_agency", subOn);
+
+  h1 = randomUUID(); h2 = randomUUID(); hPlatform = randomUUID();
+  room1 = randomUUID(); plan1 = randomUUID(); contract1 = randomUUID();
+  await pool.query(`INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES
+    ($1,$4,'Parent DMC Hotel','Antalya','active'),($2,$5,'Foreign DMC Hotel','Bodrum','active'),($3,$6,'BED4BOOK Hotel','Izmir','active')`,
+    [h1, h2, hPlatform, dmc1, dmc2, platform]);
+  await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES($1,$2,'Standard',2,0)", [room1, h1]);
+  await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency) VALUES($1,$2,'BB','EUR')", [plan1, room1]);
+  await pool.query("INSERT INTO hotel_contracts(id,hotel_id,code,name,currency) VALUES($1,$2,'C1','Contract One','EUR')", [contract1, h1]);
+});
+
+const count = async (sql: string, params: unknown[]) => Number((await pool.query(sql, params)).rows[0].n);
+
+// ---------------------------------------------------------------- S1-347a
+test("S1-347a sub-agency with can_load_products off gets 403 on stop-sale/SPO/import confirm/nationality rule", { skip }, async () => {
+  assert.equal((await stopSale(h1, tokenSubOff)).status, 403);
+  assert.equal((await offer(h1, tokenSubOff)).status, 403);
+  assert.equal((await rule(contract1, tokenSubOff)).status, 403);
+  assert.equal((await confirmImport(randomUUID(), tokenSubOff)).status, 403);
+  assert.equal((await hotel("Sub Off Hotel", tokenSubOff)).status, 403);
+  assert.equal(await count("SELECT count(*) AS n FROM hotel_stop_sales", []), 0);
+  assert.equal(await count("SELECT count(*) AS n FROM special_offers", []), 0);
+});
+
+// ---------------------------------------------------------------- S1-347b
+test("S1-347b flag on: writes land on the parent DMC's hotel only", { skip }, async () => {
+  const ss = await stopSale(h1, tokenSubOn);
+  assert.equal(ss.status, 201, JSON.stringify(ss.body));
+  const so = await offer(h1, tokenSubOn);
+  assert.equal(so.status, 201, JSON.stringify(so.body));
+  const nr = await rule(contract1, tokenSubOn);
+  assert.equal(nr.status, 201, JSON.stringify(nr.body));
+  const h = await hotel("Loaded By Sub", tokenSubOn);
+  assert.equal(h.status, 201, JSON.stringify(h.body));
+
+  const owner = (await pool.query("SELECT owner_agency_id FROM hotels WHERE id = $1", [h.body.id])).rows[0];
+  assert.equal(owner.owner_agency_id, dmc1, "a sub-agency loads onto its parent DMC, never itself");
+  const audited = (await pool.query("SELECT owner_agency_id FROM audit_log WHERE action = 'stop_sale.created' AND entity_id = $1", [ss.body.id])).rows[0];
+  assert.equal(audited.owner_agency_id, dmc1, "the audit trail is the parent DMC's");
+  assert.equal(await count("SELECT count(*) AS n FROM hotel_stop_sales WHERE hotel_id = $1", [h1]), 1);
+  assert.equal(await count("SELECT count(*) AS n FROM special_offers WHERE hotel_id = $1", [h1]), 1);
+  assert.equal(await count("SELECT count(*) AS n FROM contract_nationality_rules WHERE contract_id = $1", [contract1]), 1);
+});
+
+// ---------------------------------------------------------------- S1-347c
+test("S1-347c flag on, another DMC's hotel answers 404", { skip }, async () => {
+  const foreignContract = randomUUID();
+  await pool.query("INSERT INTO hotel_contracts(id,hotel_id,code,name,currency) VALUES($1,$2,'C2','Contract Two','EUR')", [foreignContract, h2]);
+  assert.equal((await stopSale(h2, tokenSubOn)).status, 404);
+  assert.equal((await offer(h2, tokenSubOn)).status, 404);
+  assert.equal((await rule(foreignContract, tokenSubOn)).status, 404);
+  assert.equal(await count("SELECT count(*) AS n FROM hotel_stop_sales WHERE hotel_id = $1", [h2]), 0);
+  assert.equal(await count("SELECT count(*) AS n FROM special_offers WHERE hotel_id = $1", [h2]), 0);
+  assert.equal(await count("SELECT count(*) AS n FROM contract_nationality_rules WHERE contract_id = $1", [foreignContract]), 0);
+});
+
+// ---------------------------------------------------------------- S1-347d
+test("S1-347d DMC admin unchanged (regression)", { skip }, async () => {
+  assert.equal((await stopSale(h1, tokenDmc1)).status, 201);
+  assert.equal((await offer(h1, tokenDmc1)).status, 201);
+  assert.equal((await rule(contract1, tokenDmc1)).status, 201);
+  assert.equal((await hotel("Loaded By DMC", tokenDmc1)).status, 201);
+  assert.equal((await stopSale(h2, tokenDmc1)).status, 404);
+  assert.equal((await stopSale(h1, tokenDmc2)).status, 404);
+});
+
+// ---------------------------------------------------------------- S1-344a
+test("S1-344a flag on cannot touch BED4BOOK-owned hotel", { skip }, async () => {
+  assert.equal((await stopSale(hPlatform, tokenSubOn)).status, 404);
+  assert.equal((await offer(hPlatform, tokenSubOn)).status, 404);
+  assert.equal(await count("SELECT count(*) AS n FROM hotel_stop_sales WHERE hotel_id = $1", [hPlatform]), 0);
+});
