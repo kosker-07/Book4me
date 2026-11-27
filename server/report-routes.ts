@@ -8,6 +8,7 @@ import { pool, withTransaction } from "./db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
 import { h, supportManagers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
+import { allSupplierLimits, parseLimitPatch, SUPPLIER_IDS, supplierLimits, writeSupplierLimits } from "./suppliers/limits";
 
 export const reportRouter = Router();
 const STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
@@ -116,6 +117,25 @@ reportRouter.patch("/api/integrations/:id", ...adminOnly, h(async (req, res) => 
     const r = (await client.query(`UPDATE supplier_connections SET status = $2, updated_at = now() WHERE id = $1 RETURNING ${CONN_COLS}`, [id, b.status])).rows[0];
     await audit(client, req.auth!.sub, null, "integration.updated", "supplier_connection", id, { before, after: r });
     return r;
+  });
+  res.json(row);
+}));
+
+// S4.15 (#1194): supplier query limits (S4-050/051). Numbers live in the database, never in code.
+reportRouter.get("/api/operator/integrations/limits", ...adminOnly, h(async (_req, res) => {
+  res.json({ items: await allSupplierLimits(pool) });
+}));
+
+reportRouter.put("/api/operator/integrations/limits/:supplier", ...adminOnly, h(async (req, res) => {
+  const supplier = String(req.params.supplier);
+  if (!(SUPPLIER_IDS as readonly string[]).includes(supplier)) throw httpError(404, "NOT_FOUND");
+  const parsed = parseLimitPatch(req.body);
+  if (parsed.fields) throw httpError(400, "VALIDATION_FAILED", { fields: parsed.fields });
+  const row = await withTransaction(async client => {
+    const before = await supplierLimits(client, supplier);
+    const after = await writeSupplierLimits(client, supplier, parsed.patch!);
+    await audit(client, req.auth!.sub, null, "integration.limits_updated", "supplier", supplier, { before, after });
+    return after;
   });
   res.json(row);
 }));
