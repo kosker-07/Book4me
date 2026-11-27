@@ -308,9 +308,36 @@ test("S4-051c hotel deny: allowed hotel list filters supplier offers by hotelCod
   assert.equal(supplierOffers(r.body).length, 0, "offers outside the allowed hotel list are dropped");
   assert.equal(ownOffers(r.body).length, 1);
 
-  await putLimits("hotelbeds", { denyHotels: ["HBT-PMI-1"] });
+  await putLimits("hotelbeds", { denyHotels: ["HBT-PMI-1"], allowHotels: [] });
   const r2 = await request("POST", SEARCH, operator, searchBody());
   assert.equal(supplierOffers(r2.body).length, 0);
+});
+
+test("S4-051e a deny list over a stored allow list is 400 unless the same body clears the allow list", { skip }, async () => {
+  assert.equal((await putLimits("hotelbeds", { allowRegions: ["MAD"] })).status, 200);
+  const denied = await putLimits("hotelbeds", { denyRegions: ["PMI"] });
+  assert.equal(denied.status, 400, denied.raw);
+  assert.equal(denied.body.fields.lists, "ALLOW_AND_DENY_REGIONS");
+  const refused = await db.query("SELECT allow_regions, deny_regions FROM supplier_query_limits WHERE supplier = 'hotelbeds'");
+  assert.deepEqual(refused.rows[0].allow_regions, ["MAD"], "a refused write changes nothing");
+  assert.deepEqual(refused.rows[0].deny_regions, []);
+
+  const cleared = await putLimits("hotelbeds", { denyRegions: ["PMI"], allowRegions: [] });
+  assert.equal(cleared.status, 200, cleared.raw);
+  assert.deepEqual(cleared.body.allowRegions, []);
+  assert.deepEqual(cleared.body.denyRegions, ["PMI"]);
+  const reverse = await putLimits("hotelbeds", { allowRegions: ["MAD"] });
+  assert.equal(reverse.status, 400, "an allow list over a stored deny list is refused too");
+  assert.equal(reverse.body.fields.lists, "ALLOW_AND_DENY_REGIONS");
+
+  await putLimits("hotelbeds", { allowHotels: ["HBT-PMI-1"], denyRegions: [], allowRegions: [] });
+  const hotelDenied = await putLimits("hotelbeds", { denyHotels: ["HBT-OTHER"] });
+  assert.equal(hotelDenied.status, 400, hotelDenied.raw);
+  assert.equal(hotelDenied.body.fields.lists, "ALLOW_AND_DENY_HOTELS");
+  const hotelCleared = await putLimits("hotelbeds", { denyHotels: ["HBT-OTHER"], allowHotels: [] });
+  assert.equal(hotelCleared.status, 200, hotelCleared.raw);
+  assert.deepEqual(hotelCleared.body.allowHotels, []);
+  assert.deepEqual(hotelCleared.body.denyHotels, ["HBT-OTHER"]);
 });
 
 test("S4-055b 80 % day warning: one audit per supplier per day, tagged for owner and ATLAS", { skip }, async () => {

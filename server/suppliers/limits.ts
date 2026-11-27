@@ -81,9 +81,22 @@ export function parseLimitPatch(body: unknown): { patch?: LimitPatch; fields?: R
     if (typeof source.cacheFirst === "boolean") patch.cacheFirst = source.cacheFirst;
     else fields.cacheFirst = "BOOLEAN";
   }
-  if (patch.allowRegions && patch.denyRegions) fields.lists = "ALLOW_AND_DENY_REGIONS";
-  if (patch.allowHotels && patch.denyHotels) fields.lists = "ALLOW_AND_DENY_HOTELS";
+  if (patch.allowRegions?.length && patch.denyRegions?.length) fields.lists = "ALLOW_AND_DENY_REGIONS";
+  if (patch.allowHotels?.length && patch.denyHotels?.length) fields.lists = "ALLOW_AND_DENY_HOTELS";
   return Object.keys(fields).length ? { fields } : { patch };
+}
+
+/** A stored row and a PUT body must never leave an allow list and a deny list on the same axis (S4-051e). */
+export function storedListConflicts(stored: SupplierLimits, patch: LimitPatch): Record<string, string> | null {
+  for (const [allow, deny, code] of [
+    ["allowRegions", "denyRegions", "ALLOW_AND_DENY_REGIONS"],
+    ["allowHotels", "denyHotels", "ALLOW_AND_DENY_HOTELS"]
+  ] as const) {
+    const nextAllow = patch[allow] ?? stored[allow];
+    const nextDeny = patch[deny] ?? stored[deny];
+    if (nextAllow.length && nextDeny.length) return { lists: code };
+  }
+  return null;
 }
 
 export async function writeSupplierLimits(db: Db, supplier: string, patch: LimitPatch): Promise<SupplierLimits> {

@@ -8,7 +8,7 @@ import { pool, withTransaction } from "./db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
 import { h, supportManagers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
-import { allSupplierLimits, parseLimitPatch, SUPPLIER_IDS, supplierLimits, writeSupplierLimits } from "./suppliers/limits";
+import { allSupplierLimits, parseLimitPatch, storedListConflicts, SUPPLIER_IDS, supplierLimits, writeSupplierLimits } from "./suppliers/limits";
 
 export const reportRouter = Router();
 const STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
@@ -133,6 +133,8 @@ reportRouter.put("/api/operator/integrations/limits/:supplier", ...adminOnly, h(
   if (parsed.fields) throw httpError(400, "VALIDATION_FAILED", { fields: parsed.fields });
   const row = await withTransaction(async client => {
     const before = await supplierLimits(client, supplier);
+    const conflicts = storedListConflicts(before, parsed.patch!);
+    if (conflicts) throw httpError(400, "VALIDATION_FAILED", { fields: conflicts });
     const after = await writeSupplierLimits(client, supplier, parsed.patch!);
     await audit(client, req.auth!.sub, null, "integration.limits_updated", "supplier", supplier, { before, after });
     return after;
