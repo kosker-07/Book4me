@@ -12,6 +12,7 @@ import { validateRatePlanTerms } from "./validation";
 import { readGridPreview } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
 import { UUID_RE } from "./validation";
+import { ListQuery, ListSpec, listPage, parseListQuery } from "./list-query";
 
 export const contractImportRouter = Router();
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -65,12 +66,57 @@ contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(a
   res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500) });
 }));
 
+const IMPORT_LIST_SPEC: ListSpec = {
+  enums: { status: ["preview", "confirmed"] },
+  ids: ["hotelId"],
+  flags: ["hasExceptions"],
+  sort: ["created_at", "status", "file_name"],
+  defaultSort: "-created_at"
+};
+const IMPORT_SORT_COLUMNS: Record<string, string> = { created_at: "ci.created_at", status: "ci.status", file_name: "ci.file_name" };
+const planErrorsSql = `EXISTS (SELECT 1 FROM jsonb_array_elements(ci.preview->'plans') p
+  WHERE jsonb_array_length(coalesce(p->'errors', '[]'::jsonb)) > 0)`;
+// Confirmed imports point at the hotel they wrote; a preview has no ids yet, so it matches by the workbook name.
+const importHotelSql = (id: string) => `(EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(ci.result->'hotels', '[]'::jsonb)) r WHERE r->>'hotelId' = ${id}::text)
+  OR EXISTS (SELECT 1 FROM jsonb_array_elements(ci.preview->'plans') p
+    WHERE lower(p->>'name') = lower(coalesce((SELECT name FROM hotels WHERE id = ${id}::uuid), ''))))`;
+
+function importListFilters(q: ListQuery) {
+  const preds: Array<(bind: (value: unknown) => string) => string> = [];
+  const { status, hotelId, hasExceptions } = q.values;
+  if (q.from) preds.push(bind => `ci.created_at >= ${bind(q.from)}::date`);
+  if (q.to) preds.push(bind => `ci.created_at < (${bind(q.to)}::date + 1)`);
+  if (status) preds.push(bind => `ci.status = ANY(${bind(status)}::text[])`);
+  if (hotelId) preds.push(bind => importHotelSql(bind(hotelId)));
+  if (hasExceptions !== undefined) preds.push(() => hasExceptions ? planErrorsSql : `NOT ${planErrorsSql}`);
+  return preds;
+}
+
+function importWhere(scopeSql: string, scopeParams: unknown[], preds: ReturnType<typeof importListFilters>) {
+  const params = [...scopeParams];
+  const bind = (value: unknown) => { params.push(value); return `$${params.length}`; };
+  return { sql: [`(${scopeSql})`, ...preds.map(p => p(bind))].join(" AND "), params, nextIndex: params.length + 1 };
+}
+
 contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, res) => {
-  const s = scope(req);
+  const platform = isPlatformWide(req.auth!.role);
+  const scopeSql = platform ? "true" : "owner_agency_id = $1";
+  const scopeParams: unknown[] = platform ? [] : [req.auth!.agencyId];
+  // S1-111: filters and paging narrow the owner scope; no paging parameter keeps the old LIMIT 100.
+  const paging = req.query.limit !== undefined || req.query.offset !== undefined || req.query.cursor !== undefined;
+  const q = parseListQuery(req.query as Record<string, unknown>, paging ? IMPORT_LIST_SPEC : { ...IMPORT_LIST_SPEC, defaultLimit: 100 });
+  const preds = importListFilters(q);
+  const page = importWhere(scopeSql, scopeParams, preds);
+  const count = importWhere(scopeSql, scopeParams, preds);
+  const key = IMPORT_SORT_COLUMNS[q.sort?.key ?? "created_at"];
   const rows = (await pool.query(
-    `SELECT id, owner_agency_id, file_name, status, created_at, confirmed_at, result FROM contract_imports
-      WHERE ${s.sql === "true" ? "true" : "owner_agency_id = $1"} ORDER BY created_at DESC LIMIT 100`, s.sql === "true" ? [] : s.params)).rows;
-  res.json({ items: rows });
+    `SELECT ci.id, ci.owner_agency_id, ci.file_name, ci.status, ci.created_at, ci.confirmed_at, ci.result
+       FROM contract_imports ci WHERE ${page.sql}
+      ORDER BY ${key} ${q.sort?.dir === "asc" ? "ASC" : "DESC"}, ci.id
+      LIMIT $${page.nextIndex}::int OFFSET $${page.nextIndex + 1}::int`,
+    [...page.params, q.limit, q.offset])).rows;
+  const total = (await pool.query(`SELECT count(*)::int AS c FROM contract_imports ci WHERE ${count.sql}`, count.params)).rows[0].c;
+  res.json(listPage(rows, total, q));
 }));
 
 contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(async (req, res) => {
