@@ -51,8 +51,8 @@ export function registerPlatformApprovalHandlers(): void {
     const result = await db.query("INSERT INTO ai_booking_flags(booking_id,agent_id,reason) VALUES($1,$2,$3) RETURNING id", [bookingId,a.agent_id,reason]);
     return result.rows[0]?.id;
   });
-  // Undo of an automatic flag removes exactly the flags this agent added after the action, so flags from
-  // earlier runs stay in place.
+  // Undo of an automatic flag removes exactly the flags this action created (after - before), so flags
+  // from other actions, including later ones, stay in place.
   registerAtlasUndo("flagBooking", {
     capture: async (db, a) => {
       const rows = await db.query("SELECT id FROM ai_booking_flags WHERE booking_id=$1 AND agent_id=$2",
@@ -60,10 +60,11 @@ export function registerPlatformApprovalHandlers(): void {
       return { flagIds: rows.rows.map((r: any) => r.id) };
     },
     undo: async (db, row) => {
-      const before = Array.isArray((row.before_state as any)?.flagIds) ? (row.before_state as any).flagIds : [];
-      await db.query(`DELETE FROM ai_booking_flags f USING approval_queue q
-        WHERE q.id=$1 AND f.booking_id=$2 AND f.agent_id=q.agent_id AND f.id <> ALL($3::uuid[])`,
-        [row.approval_id, uuid((row.payload as any)?.bookingId), before]);
+      const before = new Set(Array.isArray((row.before_state as any)?.flagIds) ? (row.before_state as any).flagIds : []);
+      const after = Array.isArray((row.after_state as any)?.flagIds) ? (row.after_state as any).flagIds : [];
+      const created = after.filter((id: unknown) => typeof id === "string" && !before.has(id));
+      if (!created.length) return;
+      await db.query("DELETE FROM ai_booking_flags WHERE id = ANY($1::uuid[])", [created]);
     },
   });
   registerApprovalHandler("requestRefund", async (db, a, approverId) => {

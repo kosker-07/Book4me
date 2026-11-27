@@ -85,6 +85,36 @@ const percentOf = (payload: Record<string, any>): number | null => {
   return null;
 };
 
+/**
+ * A K3 change that lowers the margin below the plan's floor, or sells below net, waits for the owner.
+ * Negative changes always count: a "discount" that raises the magnitude in the other direction is a cut.
+ */
+async function lossRisk(db: Db, action: string, payload: Record<string, any>, pct: number): Promise<boolean> {
+  if (pct < 0) return true;
+  for (const key of ["minMarginPercent", "marginFloorPercent", "floorPercent"]) {
+    const floor = payload[key];
+    if (typeof floor === "number" && Number.isFinite(floor) && pct < floor) return true;
+  }
+  if (action !== "proposeDiscount") return false;
+  try {
+    const ratePlanId = typeof payload.ratePlanId === "string" ? payload.ratePlanId : null;
+    if (!ratePlanId) return false;
+    const stayDate = typeof payload.stayDate === "string" ? payload.stayDate : null;
+    const net = (await db.query(
+      `SELECT price FROM inventory_daily WHERE rate_plan_id=$1${stayDate ? " AND stay_date=$2" : ""}
+       ORDER BY stay_date LIMIT 1`, stayDate ? [ratePlanId, stayDate] : [ratePlanId])).rows[0];
+    const sale = (await db.query(
+      "SELECT markup_type, markup_value FROM agency_hotel_sales WHERE rate_plan_id=$1 AND active LIMIT 1",
+      [ratePlanId])).rows[0];
+    if (!net || !sale) return false;
+    const netPrice = Number(net.price), markup = Number(sale.markup_value);
+    const sell = sale.markup_type === "percent" ? netPrice * (1 + markup / 100) : netPrice + markup;
+    return sell * (1 - pct / 100) < netPrice;
+  } catch {
+    return false;
+  }
+}
+
 async function autoCountToday(db: Db, actionClass: AtlasPolicyClass, now: Date): Promise<number> {
   const n = (await db.query(
     `SELECT count(*) AS n FROM approval_queue
@@ -140,21 +170,26 @@ export async function applyAtlasPolicy(db: Db, approvalId: string, opts: { now?:
     const payload = payloadOf(a.payload);
     if (actionClass === "K3") {
       const pct = percentOf(payload);
-      if (policy.max_pct_change === null || pct === null || pct > Number(policy.max_pct_change))
+      if (pct !== null && (await lossRisk(db, a.action, payload, pct)))
+        return { auto: false, reason: "LOSS_RISK" };
+      // A negative change is a cut; compare its magnitude, not its sign, so it cannot slip under the limit.
+      if (policy.max_pct_change === null || pct === null || Math.abs(pct) > Number(policy.max_pct_change))
         return { auto: false, reason: "OUT_OF_LIMITS" };
       if (policy.max_actions_per_day === null) return { auto: false, reason: "LIMIT_UNDEFINED" };
       if (policy.contract_only === true && !(await contractActive(db, payload, now)))
         return { auto: false, reason: "NO_ACTIVE_CONTRACT" };
     }
-    if (policy.max_actions_per_day !== null
-        && (await autoCountToday(db, actionClass, now)) >= Number(policy.max_actions_per_day))
-      return { auto: false, reason: "DAILY_CAP" };
 
-    const undoSpec = undoHandlers.get(a.action);
-    const undoId = await inTransaction(db, async tx => {
+    const cap = policy.max_actions_per_day === null ? null : Number(policy.max_actions_per_day);
+    // Count and decide under the policy row lock so two approvals at cap-1 cannot both apply.
+    const outcome = await inTransaction(db, async tx => {
+      await tx.query("SELECT id FROM atlas_policy WHERE id=$1 FOR UPDATE", [policy.id]);
+      if (cap !== null && (await autoCountToday(tx, actionClass, now)) >= cap)
+        return { reason: "DAILY_CAP" } as { undoId?: string; reason?: string };
+      const undoSpec = undoHandlers.get(a.action);
       const before = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
       const decision = await decideApproval(tx, approvalId, "policy:" + policy.id, "approve", { policyId: policy.id, actionClass, now });
-      if (!decision || decision.state !== "approved") return null;
+      if (!decision || decision.state !== "approved") return { reason: "NOT_APPLIED" } as { undoId?: string; reason?: string };
       const after = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
       const row = (await tx.query(
         `INSERT INTO atlas_undo(approval_id, policy_id, action, tenant_id, payload, before_state, after_state)
@@ -169,9 +204,10 @@ export async function applyAtlasPolicy(db: Db, approvalId: string, opts: { now?:
       await tx.query(
         "INSERT INTO ai_audit(run_id,agent_id,tenant_id,action,detail) VALUES($1,$2,$3,$4,$5)",
         [a.run_id, a.agent_id, a.tenant_id, "atlas.auto_approved", JSON.stringify(detail)]);
-      return id as string | undefined;
+      return { undoId: id as string | undefined } as { undoId?: string; reason?: string };
     });
-    if (!undoId) return { auto: false, reason: "NOT_APPLIED" };
+    if (!outcome.undoId) return { auto: false, reason: outcome.reason ?? "NOT_APPLIED" };
+    const undoId = outcome.undoId;
 
     try {
       await recordOwnerNotification(db, "atlas:auto:" + approvalId,

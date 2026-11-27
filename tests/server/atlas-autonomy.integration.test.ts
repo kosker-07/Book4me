@@ -12,6 +12,7 @@ import {
   undoAtlasAction,
 } from "../../server/ai/atlas-policy";
 import { atlasTools } from "../../server/ai/tools/atlas";
+import { registerPlatformApprovalHandlers } from "../../server/ai/tools/handlers";
 
 const url = process.env.DATABASE_URL;
 if (!url && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -129,7 +130,7 @@ test("S2-A3a-T01: find and bring every data kind, never a foreign tenant, empty 
   assert.equal(unknown.message, "not found");
 });
 
-test("S2-A3a-T02: K1 and K2 actions apply without asking, with audit, notification and undo", { skip }, async () => {
+test("S2-A3a-T02: K1 auto-applies; the K2 policy path applies the live setAllotment handler", { skip }, async () => {
   const applied: string[] = [];
   registerApprovalHandler("setStopSale", async (_db, a) => { applied.push(String(a.payload.hotelId)); return "stop sale set"; });
   registerApprovalHandler("setAllotment", async (_db, a) => { applied.push(String(a.payload.ratePlanId)); return "allotment set"; });
@@ -183,6 +184,35 @@ test("S2-A3a-T03: K3 applies inside the owner limit and waits outside or without
   await setAtlasPolicy(db, "K3", { max_pct_change: null }, user1);
   const undefinedLimit = await enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: 1 });
   assert.equal((await stateOf(undefinedLimit)).state, "pending", "an undefined limit must fall back to approval");
+});
+
+test("S2-A3a-T03b: a K3 cut waits for the owner even inside the percentage cap", { skip }, async () => {
+  registerApprovalHandler("proposeMarginChange", async () => "margin changed");
+  await setAtlasPolicy(db, "K3", { enabled: true, max_pct_change: 5, max_actions_per_day: 5, contract_only: true }, user1);
+
+  const cut = await enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: -40 });
+  assert.equal((await stateOf(cut)).state, "pending", "a -40 % cut must not pass a 5 % limit");
+  const notified = await db.query("SELECT count(*)::int AS n FROM owner_notifications WHERE event_key=$1",
+    ["approval:" + cut]);
+  assert.equal(notified.rows[0].n, 1, "the owner must be notified of the waiting cut");
+
+  // Magnitude inside the cap but still negative: the margin falls below zero, so it is a loss risk.
+  const smallCut = await enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: -3 });
+  assert.equal((await stateOf(smallCut)).state, "pending", "a negative change is a loss risk, not an auto action");
+});
+
+test("S2-A3a-T03c: two approvals at cap-1 apply exactly once", { skip }, async () => {
+  registerApprovalHandler("proposeMarginChange", async () => "margin changed");
+  await setAtlasPolicy(db, "K3", { enabled: true, max_pct_change: 50, max_actions_per_day: 2, contract_only: true }, user1);
+
+  const first = await enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: 1 });
+  assert.equal((await stateOf(first)).state, "approved");
+  const [a, b] = await Promise.all([
+    enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: 2 }),
+    enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: 3 }),
+  ]);
+  const states = [(await stateOf(a)).state, (await stateOf(b)).state].sort();
+  assert.deepEqual(states, ["approved", "pending"], "the daily cap must hold under concurrency");
 });
 
 test("S2-A3a-T04: credit, money, ledger and loss actions always wait for the owner", { skip }, async () => {
@@ -248,6 +278,22 @@ test("S2-A3a-T06: undo restores the previous state and refuses when a new bookin
   assert.ok(refused.bookingIds && refused.bookingIds.length === 1);
   assert.equal(stopState.get(hotel1), 1, "a refused undo must leave the action in place");
   assert.equal((await db.query("SELECT state FROM atlas_undo WHERE id=$1", [undo2.id])).rows[0].state, "refused");
+});
+
+test("S2-A3a-T06b: undoing one flag keeps a later flag on the same booking", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  const booking = (await db.query("SELECT id FROM bookings WHERE booking_no='SUN-1'")).rows[0].id;
+
+  const first = await enqueue("flagBooking", { bookingId: booking, reason: "first flag" });
+  const second = await enqueue("flagBooking", { bookingId: booking, reason: "second flag" });
+  assert.equal((await stateOf(first)).state, "approved");
+  assert.equal((await stateOf(second)).state, "approved");
+
+  const undoFirst = (await db.query("SELECT id FROM atlas_undo WHERE approval_id=$1", [first])).rows[0];
+  assert.ok(undoFirst, "the first flag must leave an undo row");
+  assert.equal((await undoAtlasAction(db, undoFirst.id, user1)).state, "undone");
+  const remaining = await db.query("SELECT reason FROM ai_booking_flags WHERE booking_id=$1 ORDER BY reason", [booking]);
+  assert.deepEqual(remaining.rows.map((r: any) => r.reason), ["second flag"], "the later flag must stay");
 });
 
 test("S2-A3a-T07: AI disabled or the daily quota spent blocks automatic action", { skip }, async () => {
