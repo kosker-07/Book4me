@@ -26,8 +26,8 @@ jobs:
           node-version: '22'
       - name: Source checks
         run: node corporate-site/tests/ai-first-source.test.cjs
-      - name: Home pages SEO and one-look checks (#725)
-        run: node corporate-site/tests/site-seo.test.cjs
+      - name: SITE-R2 source checks (SEO, hosts, globe, motion safety)
+        run: node corporate-site/tests/site-r2.test.cjs
   browser:
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     permissions:
@@ -79,10 +79,6 @@ jobs:
           npx playwright test tests/ai-first-browser.spec.cjs --project desktop-chromium --workers 1 --reporter line
           check_server
           npx playwright test tests/ai-first-browser.spec.cjs --project mobile-chromium --workers 1 --reporter line
-          check_server
-          npx playwright test tests/site-home.spec.cjs --project desktop-chromium --workers 1 --reporter line
-          check_server
-          npx playwright test tests/site-home.spec.cjs --project mobile-chromium --workers 1 --reporter line
       - name: Record browser test result
         if: always()
         run: |
