@@ -182,23 +182,30 @@ export async function recordRoute(db: Db, runId: string, result: { provider: Pai
     [runId, result.provider, JSON.stringify(result.attempts)]);
 }
 
-/**
- * A ModelClient backed by the router: every complete() call reads the operator's catalogue and walks it.
- * Used by the three agent entry points so platform and DMC agents share one route.
- */
-export function createRoutedModelClient(db: Db, options: {
+export interface RoutedClientOptions {
   maxTier?: number;
   startTier?: number;
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   accept?: (reply: ModelReply) => boolean;
   onAttempt?: (attempt: Attempt) => void | Promise<void>;
+  /** Called with the route a successful call took, right before the reply is returned. */
+  onRoute?: (result: RouteResult) => void;
   timeoutMs?: number;
-} = {}): ModelClient {
+}
+
+/**
+ * A ModelClient backed by the router: every complete() call reads the operator's catalogue and walks it.
+ * Used by the three agent entry points so platform and DMC agents share one route.
+ */
+export function createRoutedModelClient(db: Db, options: RoutedClientOptions = {}): ModelClient {
   return {
     async complete(req) {
       const providers = await listProviders(db);
       const env = options.env ?? process.env;
+      // A database without the operator catalogue (pre-169) keeps the existing aiConfig client. Once any
+      // contracted paid row exists the router owns the call, and a missing eligible provider fails closed.
+      if (!providers.some(p => isPaidProvider(p.id))) return createModelClient(env, options.fetchImpl).complete(req);
       const result = await routeCall(req, {
         providers,
         maxTier: options.maxTier ?? highestTier(providers),
@@ -209,7 +216,17 @@ export function createRoutedModelClient(db: Db, options: {
         onAttempt: options.onAttempt,
         timeoutMs: options.timeoutMs,
       });
+      options.onRoute?.(result);
       return result.reply;
     },
   };
+}
+
+export interface RoutedModel { model: ModelClient; record: (runId: string | null) => Promise<void> }
+
+/** One routed client for an agent entry point; `record` stores the route it took on the finished run. */
+export function routedAgentModel(db: Db, options: RoutedClientOptions = {}): RoutedModel {
+  let last: RouteResult | null = null;
+  const model = createRoutedModelClient(db, { ...options, onRoute: result => { last = result; options.onRoute?.(result); } });
+  return { model, record: async runId => { if (runId && last) await recordRoute(db, runId, last); } };
 }

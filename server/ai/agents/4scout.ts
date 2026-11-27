@@ -3,6 +3,7 @@
 // the approval queue and waits for a human. Run configuration comes from PostgreSQL, never from a caller.
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
+import { routedAgentModel } from "../router";
 import type { Agent, AgentTool, RunResult } from "../runtime";
 import { runAgent } from "../runtime";
 import type { Db } from "../store";
@@ -67,9 +68,13 @@ export async function runScoutAgent(
     model: String(row.model),
     dailyTokenBudget: Number(row.daily_token_budget),
   }, scoutTools(db));
+  // Every 4SCOUT agent goes through the one paid router; an explicit key/model stays an override.
+  const routed = options.model || options.apiKey ? null : routedAgentModel(db);
   const model: ModelClient = options.model
-    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
-  return runAgent({ store: pgRunStore(db), model }, agent, {
+    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
+  const result = await runAgent({ store: pgRunStore(db), model }, agent, {
     tenantId, trigger: input.trigger, prompt: input.prompt,
   });
+  await routed?.record(result.runId);
+  return result;
 }

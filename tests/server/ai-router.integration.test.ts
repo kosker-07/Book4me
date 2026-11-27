@@ -189,3 +189,33 @@ test("S2-A4-T08 operator list enables/orders providers and refuses free/BYOK wit
   assert.equal(rows.find(p => p.id === "anthropic")!.enabled, false);
   assert.equal(rows.find(p => p.id === "deepseek")!.enabled, true);
 });
+
+test("S2-A4-AC01c a platform agent runs through the shared router and records the route", { skip }, async () => {
+  await db.query("UPDATE ai_providers SET enabled=false WHERE id='anthropic'");
+  const calls: { url: string; body: any }[] = [];
+  const realFetch = globalThis.fetch;
+  const saved = { key: process.env.DEEPSEEK_API_KEY, provider: process.env.AI_PROVIDER, model: process.env.AI_MODEL };
+  process.env.DEEPSEEK_API_KEY = "sk-deepseek-router-test";
+  delete process.env.AI_PROVIDER;
+  delete process.env.AI_MODEL;
+  globalThis.fetch = (async (url: any, init: any) => {
+    calls.push({ url: String(url), body: JSON.parse(String(init?.body ?? "{}")) });
+    return new Response(JSON.stringify({ choices: [{ message: { content: "routed ok" } }] }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const { runPlatformAgent } = await import("../../server/ai/agents/runner");
+    const result = await runPlatformAgent(db, "support", { trigger: "router-test", prompt: "Review today" });
+    assert.equal(result.status, "done", String(result.error));
+    assert.equal(calls.length, 1, "the agent must make exactly one model call");
+    assert.equal(calls[0].url, "https://api.deepseek.com/chat/completions", "the enabled cheaper provider is used");
+    assert.equal(calls[0].body.model, "deepseek-chat");
+    const run = (await db.query("SELECT provider, attempts FROM ai_runs WHERE id=$1", [result.runId])).rows[0];
+    assert.equal(run.provider, "deepseek", "the chosen provider is recorded on the run");
+    assert.deepEqual(run.attempts.map((a: any) => a.provider), ["deepseek"], "the escalation trail is recorded");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (saved.key === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = saved.key;
+    if (saved.provider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = saved.provider;
+    if (saved.model === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = saved.model;
+  }
+});

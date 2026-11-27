@@ -6,6 +6,7 @@ import type { Db } from "../store";
 import { pgRunStore } from "../store";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
+import { routedAgentModel } from "../router";
 import { deskTools, DESK_AGENT_ID, DESK_TOOL_RISKS } from "../tools/desk";
 
 export { DESK_AGENT_ID };
@@ -72,7 +73,11 @@ export async function runDeskAgent(
     model: String(row.model),
     dailyTokenBudget: Number(row.daily_token_budget),
   }, deskTools(db));
+  // Every 4DESK agent goes through the one paid router; an explicit key/model stays an override.
+  const routed = options.model || options.apiKey ? null : routedAgentModel(db);
   const model: ModelClient = options.model
-    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
-  return runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
+  const result = await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+  await routed?.record(result.runId);
+  return result;
 }

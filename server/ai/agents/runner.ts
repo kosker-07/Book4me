@@ -4,6 +4,7 @@ import { runAgent } from "../runtime";
 import type { RunResult } from "../runtime";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
+import { routedAgentModel } from "../router";
 import { makePlatformAgent, PLATFORM_AGENTS } from "./registry";
 import type { PlatformAgentId } from "./registry";
 import { toolsForAgent } from "./tools-map";
@@ -40,9 +41,13 @@ export async function runPlatformAgent(
     await store.finishRun(runId, "platform_budget_exceeded", budget.reason ?? undefined);
     return { runId, status: "platform_budget_exceeded", text: "", approvals: [] };
   }
+  // Every platform agent goes through the one paid router; an explicit key/model stays an override.
+  const routed = options.model || options.apiKey ? null : routedAgentModel(db);
   const model: ModelClient = options.model
-    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
-  return runAgent({ store: pgRunStore(db), model }, agent, {
+    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
+  const result = await runAgent({ store: pgRunStore(db), model }, agent, {
     tenantId: null, trigger: input.trigger, prompt: input.prompt,
   });
+  await routed?.record(result.runId);
+  return result;
 }
