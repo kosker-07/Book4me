@@ -14,7 +14,7 @@
 **Test ID:** S1-001 panel kapsamı; S1-002 yabancı/kayıp ID eşdeğer 404; S1-003 liste/arama/rapor tenant izolasyonu; S1-004 voucher/proforma marka ve satıcı; S1-005 API/dosya/bildirim izolasyonu.
 
 ## S1.2 Operatör departmanları ve menü
-Operatör menüsü aşağıdaki departmanlar altında gruplanır; her ekranın görünürlüğü, eylemi ve veri kapsamı ayrı rol/izin denetimine tabidir:
+Operatör menüsü aşağıdaki departmanlar altında gruplanır (27 Kasım 2026 kararlarıyla çelişen yerde **S1.30** geçerlidir); her ekranın görünürlüğü, eylemi ve veri kapsamı ayrı rol/izin denetimine tabidir:
 
 | Departman | Alt modüller |
 | --- | --- |
@@ -44,7 +44,7 @@ Menü ve departman yapısı 18 Kasım 2026'da güncellenmiştir; gerekçe ve do�
 
 ### S1.2b Operatör personel yapısı ve departman yetkileri (owner kararı, 26 Kasım 2026)
 Departmanlar yalnız menü grubu değildir; operatör personeli departmanlara bağlanır ve yetkisi departmandan gelir.
-1. **Departman üyeliği:** Her operatör kullanıcısı bir veya birden fazla S1.2 departmanına (ve gerekirse Reports / Management'a) atanır. Owner ve sistem yöneticisi bütün departmanlara erişir; diğer kullanıcılar yalnız atandığı departmanları görür.
+1. **Departman üyeliği:** Her operatör kullanıcısı bir veya birden fazla S1.2 departmanına (ve gerekirse Reports / Management'a) atanır. Owner bütün departmanlara erişir; diğer kullanıcılar yalnız atandığı departmanları görür. Personel için ayrı bir "Sistem yöneticisi" rolü yoktur: sistem yöneticisi owner'ın kendisidir (S1.30).
 2. **Departman yetki şablonu:** Her departmanın modül bazında eylem şablonu vardır: görüntüle, oluştur, düzenle, onayla, dışa aktar (silme yetkisi ayrıca silme kuralına tabidir — S1.2a önerisi, PR #724). Şablonu Management → Kullanıcılar ve yetkiler ekranında owner / sistem yöneticisi düzenler.
 3. **Kişiye özel izin:** Şablonun üstüne kullanıcı bazında ek izin verilebilir veya şablondaki bir izin kaldırılabilir; çakışmada **kaldırma kazanır**. Etkili izin = sözleşme kapsamı ∩ paket ∩ operatör anahtarı ∩ ((departman şablonu ∪ kişiye özel ek izinler) − kişiye özel kaldırmalar) (S1.7 yetki motoru). Kişiye özel ek izin şablonu genişletir, ama sözleşme kapsamını, paketi ve operatör anahtarını **aşamaz**.
 4. **Sunucu tarafında denetim:** Yetkisiz departmanın ekranı menüde görünmez; API çağrısı reddedilir (yabancı kayıt için S1.1 eşdeğer 404 kuralı korunur). Menü gizlemek tek başına güvenlik değildir. Yetki her istekte okunur; oturumda önbelleklenmez.
@@ -347,7 +347,7 @@ Kaynaklar: webbeds.com, Tourplan (GetApp, Tourism Update), lemax.net, ejuniper.c
 - Giriş formla ve Excel'le yapılır; Excel'i sistemin kendi kodu okur, AI yalnız istisnalarda devreye girer ve kullanıcı onayı ister; hatalı satır yayına çıkmaz (otel ve uçuş yükleyicisiyle aynı ilke, S1.17 F2).
 - Koşulları fiyatı yükleyen belirler: iptal tipi (tam no-show / iptal edilebilir / kısmen iptal edilebilir) ve geçerlilik dönemleri yükleyenin girdiğiyle uygulanır (18 Kasım ilkesi).
 - DMC transfer yükleyebilir ve pazara açabilir; değişmez pazar ve kimlik gizliliği kuralları geçerlidir (S1.8). Sözleşmesinde Transfer kapsamı olmayan DMC yükleyemez (S1.5).
-- **Turlar (owner kararı, 27 Kasım 2026):** tur ürünü yükleme, tur satışı ve tur operasyonu **V1 kapsamındadır**; kurallar S1.29'dadır.
+- **Turlar (owner kararları, 27 Kasım 2026):** tur sözleşmesi / tur ürünü yükleme transfer ile aynı mantıkta, sözleşmeye dayalı yüklemedir; operatörde **Operasyon**, DMC'de kendi Operasyon alanı yükler (S1.30). Tur ürünü yükleme, tur satışı ve tur operasyonu **V1 kapsamındadır**; kurallar S1.29'dadır (S1.27'deki "tur satışı V1 sonrası" notunun yerine geçer).
 **Test ID:** S1-200 transfer sözleşmesi form girişi, zorunlu alan eksikse 400 ve hiçbir şey yazılmaz; S1-201 Excel yükleme: geçerli satırlar yüklenir, hatalı satırlar listelenir ve yayına çıkmaz; S1-202 iptal tipi ve geçerlilik yükleyenin koşuluyla uygulanır; S1-203 Transfer kapsamı olmayan DMC yükleyemez; başka DMC'nin transferi yok gibi 404 döner.
 
 ## S1.24 Arama kuralları (owner kararları, 16 Kasım 2026)
@@ -431,6 +431,7 @@ Sözleşmesinde Transfer kapsamı ve paketinde transfer modülü olmayan DMC tra
 **Karar:** Turlar **V1 kapsamındadır**: tur ürünü yükleme, fiyatlı tur satışı (arama sekmesi **Turlar**, S1.16) ve tur operasyonu (Operations / Guiding, S1.2, S1.9). Mantık transferle aynıdır (S1.23, S1.27); sahiplik ve satışa açma S1.26, gizlilik S1.8 geçerlidir. DMC'nin kendi turu, kendi alt acentelerine "Special Offer" mührüyle görünür (S1.26 madde 9).
 
 **1. Tur ürünü yükleme**
+- **Yeri:** operatörde **Operasyon** departmanı, DMC'de kendi Operasyon alanı (S1.30); tur ve transfer ürünleri / sözleşmeleri Ürün menüsünde yer almaz.
 - Form ve Excel ile girilir; Excel'i sistemin kendi kodu okur, hatalı satır yayına çıkmaz (S1.23 ilkesi).
 - Alanlar: tur adı, bölge, tür (yarım gün / tam gün / çok günlük), çalıştığı günler, başlangıç saati, süre, diller, dahil / hariç hizmetler, özel / grup (paylaşımlı), kalkış başına en az / en çok kişi (kapasite), geçerlilik dönemleri.
 - **Alınış noktaları:** otel veya bölge bazında alınış yeri ve saati.
@@ -530,3 +531,96 @@ Sohbetten gelen iptal veya değişiklik talebinde ajan iptal koşulunu ve cezay�
 Ajanın ilk teklifi, arama motorunun hedef süresine (S1.24) en fazla 5 saniye eklenerek gelir.
 
 **Test ID:** S1-280 modül kapalı DMC'de kanal çalışmaz, webhook işlenmez; S1-281 tanınmayan veya askıdaki acente numarasına fiyat verilmez, sohbet personele düşer; S1-282 bir numara tek kullanıcıya bağlanır; S1-283 6. oda reddedilir; S1-284 eksik çocuk yaşı veya milliyetle arama yapılmaz; S1-285 teklif fiyatı panel fiyatıyla aynıdır, başka acente/DMC bilgisi sızmaz; S1-286 "ONAY" olmadan rezervasyon yapılmaz; S1-287 süresi dolmuş veya fiyatı değişmiş teklifle rezervasyon yapılmaz, yeniden teklif verilir; S1-288 kredi aşımında rezervasyon yapılmaz; S1-289 DMC tutar eşiği üstü personel onayı; S1-290 voucher/fatura PDF'leri paneldekiyle aynıdır; S1-291 devralmada ajan susar, iki başarısız denemede devreder; S1-292 seyahat dışı soruya genel cevap verilmez; S1-293 iptal/değişiklikte koşul ve ceza gösterilir, "ONAY" istenir; S1-294 her işlem denetim kaydında mesaj referansıyla görünür, rezervasyonda `channel = whatsapp`; S1-295 operatör DMC sohbet içeriğini göremez; S1-296 (2. aşama) grupta her yazan ayrı tanınır, 9. katılımcı eklenemez; S1-297 yalnız DMC'nin kendi açtığı alt acente kanalı kullanır, BED4BOOK / başka DMC acentesine fiyat verilmez; S1-298 numara WhatsApp doğrulama koduyla aktif olur, DMC kapatınca veya acente askıya alınınca kanal kapanır; S1-299 kanal rezervasyonu alt acentenin DMC kredisinden ve defterinden düşer, proforma/fatura DMC adına alt acenteye kesilir.
+
+## S1.30 Menü, departman, yetki ve arayüz kuralları (owner kararı, 27 Kasım 2026)
+**Amaç:** Panel menüsünün, departmanların, yetki mantığının ve arayüz kurallarının tek bağlayıcı kaydı. Bu bölüm S1.2, S1.2b, S1.3 ve S1.23 ile çelişen yerde geçerlidir. Kural: **her iş tek yerde durur; aynı işlev ikinci bir menüde tekrar edilmez.**
+
+### 1. Yetki ve personel
+1. Operatör personeli için ayrı sistem rolü yoktur. Operatör kullanıcısının yetkisi departman üyeliğinden ve sayfa izinlerinden gelir (S1.2b). "Sistem yöneticisi", "Ana acente" ve "Acente" rolleri personel rolü olarak kalkar. Sistem yöneticisi owner'ın kendisidir ve her yerde tam yetkilidir.
+2. Owner yetkiyi yöneticilere verir; yöneticiler kendi ekiplerine devam ettirir. Owner isterse ATLAS'a ("şu personele şu yetkiyi ver") söyler; ATLAS yetkiyi hazırlar, owner onaylar, sistem uygular (S1.20 onay kuralı). Yetki ekranı yedek olarak kalır. Her yetki değişikliği audit'e yazılır (S1.2b).
+3. Operatör personelini owner açar ve ilk şifreyi owner verir. Kullanıcılar ve yetkiler ekranı yalnız iç personel içindir; acente ve DMC kullanıcıları orada yönetilmez.
+
+### 2. Operatör menüsü ve departmanlar
+| Departman | Altında olanlar |
+| --- | --- |
+| **Panel** | Ana ekran; en üstte. |
+| **Yönetim** | Kullanıcılar ve yetkiler (yalnız iç personel), Şirket bilgileri, Hesabım, AI Center, Denetim kaydı. "Acenteler ve kullanıcılar" ekranı ve Modül fiyatları bu departmandan kalkar. |
+| **Ürün** (S1.2'de Product & Contracts) | Oteller, odalar, fiyat planları, otel kontratı yükleme (form + Excel), allotment, **Pazarlar**, otel sözleşme yönetimi. **Otelle ilgili her şey burada durur; otel operasyonu bu departmanda döner.** "Ürün ve Sözleşmeler" adlı grup kalkar. |
+| **Dağıtım ve Fiyatlandırma** | S1.2'deki gibi, değişmedi. |
+| **Rezervasyon** | Rezervasyonlar, Otel arama, Destek (vakalar ve SLA), voucher, proforma, Rebooking ve RateRelay. Oteller ve otel sözleşmesi bu departmanda **bulunmaz**. |
+| **Operasyon** | Transfer, Tur, rehberlik, misafir listeleri, servis tedarikçileri; **transfer sözleşmesi yükle ve tur sözleşmesi / tur yükle** (S1.23). Tur ve transfer ürünleri ve sözleşmeleri yalnız burada durur. |
+| **Charter** (S1.2'de Flight) | Ayrı ana başlıktır, Operasyon'un altında değildir. Adı Charter'dır (eski "Uçak" adı kalkar). İçeriği S1.17'dir; uçuş paketi V1 sonrasıdır (S1.27), bu sebeple menüde "yakında" olarak sönük görünür. |
+| **Finans** | Para birimleri ve kurlar, defter, bakiyeler, faturalar, **Modül fiyatları**, satılabilir ürün fiyatlandırma, satış muhasebesi ve komisyonlar. Satılan ürünün hesabı ve komisyonu muhasebe tarafında yapılır. |
+| **Ticari** | DMC Yönetimi; CRM (Satış hattı, Hatırlatma kuralları, Müşteri 360 — kendi alt başlığı altında, DMC Yönetimi'nin içinde değil); Duyurular; Sözleşmeler ve Legal (yalnız DMC ve müşteri sözleşmeleri); **Benim ticari alanım** (her kullanıcının kendi ticari alanı). |
+| **İK, Entegrasyonlar, Raporlar** | S1.2'deki gibi, değişmedi. |
+
+Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13); yapılmamış modül adıyla "yakında" olarak sönük görünür. Gizleme yalnız yetki veya kapalı anahtar sebebiyledir.
+
+### 2b. Ürün departmanı: iki panelde aynı ekranlar (owner kararı, 27 Kasım 2026)
+1. **Aynı ekranlar iki panelde:** Ürün işleri operatörde **Ürün** departmanında, DMC'de **My Products** altında aynı ekranlarla yapılır: oteller, odalar ve pansiyonlar, fiyat planları, kontrat yükleme (form + Excel, istisna kuyruğu), allotment ve release, stop-sale, SPO / erken rezervasyon, Pazarlar, sözleşme yönetimi, satışa açma (S1.26). Fark yalnız veri kapsamıdır: operatör BED4BOOK sahipli ürünleri, DMC kendi ürünlerini görür ve yönetir; yabancı kayıt 404 döner (S1.1, S1.26). Otel detayı içinde çalışan alt modül, departman giriş sayfasında "bağlı" sayılır ve ilgili sekmeyi açar.
+2. **SPO ve erken rezervasyon:** İndirim, gecenin **net fiyatına**, markup ve platform payından **önce** uygulanır (otel kendi kontrat fiyatını düşürür). Uygun tekliflerden **en yüksek yüzde** kazanır, indirimler üst üste binmez. İade edilemez fiyat planına da uygulanır. Arama, teklif ve rezervasyon aynı fonksiyonla hesaplanır; fiyat anlık görüntüsü uygulanan teklifi taşır.
+3. **Stop-sale kapsamı (V1):** oda × tarih aralığı yeterlidir; otel açık kalır, aralık dışı geceler etkilenmez. Fiyat planını pasife alma ayrı ve mevcut davranıştır.
+4. **Yetki:** Ürün yükleme, SPO, stop-sale ve pazar kuralı işlemlerini DMC'de DMC yöneticisi ve `can load products` anahtarı açık alt acente yapar; operatörde Ürün departmanı yetkisi olan kullanıcı yapar (S1.2b). Yetkisiz çağrı reddedilir, yabancı kayıt 404 döner.
+**Test ID:** S1-344 Ürün alt modülleri operatörde ve DMC'de aynı ekranlarla bağlıdır, kapsam sahiplikle sınırlıdır; S1-345 SPO indirimi net fiyata markup ve platform payından önce uygulanır, iade edilemez planda da uygulanır, en yüksek yüzde kazanır; S1-346 stop-sale oda × tarih kapatır, otel açık kalır; S1-347 yetkisiz kullanıcı ürün yükleme, SPO ve stop-sale işlemini yapamaz, yabancı kayıt 404 döner.
+
+### 3. DMC açılışı ve hiyerarşi
+1. Operatör DMC'yi **firma adı, yönetici e-postası ve paket** ile açar (S1.5); form başka alan istemez. Sistem DMC'ye e-posta gönderir. DMC kendi şifresini belirler, kendi onboarding'inde belgelerini yükler ve sözleşmesini doldurur. İki imza, dört onaylı belge ve admin onayı tamamlanana kadar DMC paneli kapalı kalır (S1.5).
+2. Operatör kendi alt acentelerini de açabilir (S1.26). Operatörün açtığını yalnız operatör, DMC'nin açtığını yalnız o DMC yönetir.
+3. **DMC kendi alanında bağımsızdır:** kendi kullanıcılarını, alt acentelerini ve onların yetkilerini kendisi belirler; kendi otel, transfer, tur ve kontrat yükleme alanı vardır (sözleşme kapsamı ve paket sınırında); personelinin yetkisini DMC verir. DMC yalnız kendi operasyonunu görür; operatör verisini, başka DMC'leri ve tedarikçileri görmez (S1.1).
+4. Owner, DMC'nin hangi modülleri kullanabileceğini kısıtlayabilir (S1.6, S1.7).
+
+### 3b. Paket ve modül fiyatları (owner kararı, 27 Kasım 2026)
+1. **DMC sözleşmesi yıllıktır; DMC için aylık sözleşme açılmaz.** Aylık ve yıllık fiyat, DMC'nin satın aldığı **paketler ve modüller (eklentiler: CRM, AI vb.)** içindir: her paketin ve modülün aylık ve yıllık fiyatı vardır, ikisi birlikte tanımlanır. Fiyatlar paket ve DMC bazında belirlenebilir; kodda sabit fiyat bulunmaz (S2 ilke 2, S2-A1). Fiyatlar Finans → **Modül fiyatları** ekranında tutulur. **S1.6 ile ilişki:** S1.6 "Modül fiyatlandırma" bölümü fiyat tipini (ücretsiz / sabit aylık / başarı payı / sabit aylık + başarı payı) ve modül bazında paket ve DMC fiyatını tanımlar; bu bölüm ona **dönem (aylık / yıllık), indirim, yenileme, ödeme bildirimi ve kapanma** kurallarını ekler ve S1.6 ile çelişmez. S1.6'da "şimdilik ücretsiz" yazan modüllerde (CRM, Transfer, HR, Tur) bu bölümün ücret, fatura ve kapanma kuralları owner panelden fiyat girene kadar uygulanmaz. Hangi paketin hangi modülü açtığı (paket × modül matrisi) S1.6 / S1.2'de olduğu gibi Ticari'de kalır.
+2. **Ticari** paketi ve modülleri DMC'ye satar; DMC'nin seçtiği dönem (aylık veya yıllık) DMC kaydında tutulur. **Finans** o fiyat ve döneme göre faturayı keser, tahsilatı kaydeder ve deftere yazar (S1.9 tahsilat ve ödeme kaydı kuralları). DMC yalnız kendi paket ve modül ücretini görür; başka DMC'nin fiyatını görmez.
+3. AI paketi ücreti bu kuralla faturalanır; DMC hiçbir yüzeyde AI maliyetini, model fiyatını veya operatör marjını görmez (S1.19).
+4. **İndirim:** Operatör isterse paket ve DMC bazında indirim uygular (indirim oranı ve kapsamı fiyat kaydında görünür, audit'e yazılır).
+5. **Yenileme:** Sözleşme, taraflardan biri müdahale etmedikçe **otomatik yenilenir**.
+6. **Ödenmeyen ücret (yıllık sözleşme):** Ödeme tarihinden **10 gün önce** DMC'ye ve operatöre bildirim gider. Ödeme tarihinden **5 gün önce** "ödenmezse paket kapanacak" bildirimi gider. Ödeme tarihinde ücret hâlâ ödenmemişse paket **aynı gün kapanır**. Kapanma, S1.5 madde 7'deki askı akışıyla aynı kapıdan yürür; ödeme alınınca yeniden açma, diğer onay şartlarını baypas etmez.
+7. **Para birimi:** Fiyatlar her para biriminde tanımlanabilir. Modül fiyatları ekranında para birimi seçicisi ve para birimine göre filtre bulunur (S1.30 madde 4.3 arama, filtre ve sayfalama kuralı da geçerlidir).
+8. **Aylık paket ve modül ücreti ödenmezse:** 3c'deki bildirim takvimi uygulanır (vadeden 7 gün önce başlayan günlük hatırlatma, kapanma uyarısı); ödeme tarihinde ücret hâlâ ödenmemişse paket **aynı gün kapanır**. Kapanan paket yalnız o paketin modüllerini kapatır, DMC sözleşmesini ve temel rezervasyon işlevlerini kapatmaz (S2 ilke 6).
+
+### 3d. Paket katmanları ve satış stratejisi (owner kararı, 27 Kasım 2026)
+1. Her modül ve eklenti (CRM, AI vb.) için operatör **katmanlı paketler** tanımlar (ör. Ücretsiz, Küçük, Orta, Ultra). Katman adları, sayısı, kotaları, özellik sınırları ve fiyatları operatör ekranından tanımlanır; kodda sabit değildir.
+2. **Ücretsiz paket vardır** ve kısıtlıdır: DMC modülü deneyip beğenirse üst pakete geçer. Ücretsiz paket, AI için ücretsiz model kullanmak demek değildir; sağlayıcı ücretli kalır ve maliyet operatörün Giderler kalemine yazılır (S1.19, S2 ilke 3).
+3. DMC panelinde mevcut paketini, **tüketimini ve kotasını** ve üstündeki paketleri görür; paketler karşılaştırmalı sunulur. Tüketim kota eşiklerinde (%80, %100) uyarı üretir (S2-A2).
+4. Operatör Ticari'de **tüketim ve yenileme listesini** görür: hangi DMC hangi pakette, ne kadar tüketti, hangi paketi yenilenecek, hangisi kotasına yaklaştı. Liste arama, filtre ve sayfalama kurallarına uyar (madde 4.3).
+5. Sistem, paket, katman, kota, fiyat ve dönem verisini bu şekilde operatörün yönetebileceği yapıda tutar; yeni paket veya kampanya kod değişikliği gerektirmez.
+6. **Üst pakete geçiş:** DMC üst paket için istek açar; geçiş **Ticari onayıyla** olur. Onaydan önce paket değişmez; istek, onay veya ret audit'e yazılır ve DMC'ye bildirilir.
+
+### 3c. Ödeme bildirimleri (owner kararı, 27 Kasım 2026)
+1. **Ödemeyle ilgili her kalemde** (paket ve modül ücreti, cari bakiye, rezervasyon ödeme süresi, kredi limiti ödemesi) bildirim zorunludur. Tespiti yapay zekâ yapar (LEDGER ajanı, S1.21 ve iş planı AG4); ödeme vadesi takvimi sistem verisinden okunur, kullanıcı elle takip etmez.
+2. **Muhatap** ödemeyi yapacak taraftır: kişi, şirket, DMC veya alt acente. Bildirim ödeme tarihinden **7 gün önce başlar ve her gün** gider, ödeme yapılana kadar sürer.
+3. Ödenmemesi hâlinde **iptal veya kapanma** doğuran kalemlerde (rezervasyon ödeme süresi, paket ücreti), iptal / kapanma gününden önce "ödeme yapılmazsa iptal olacak (kapanacak), ödeme yapılmalıdır" bildirimi gider. Yıllık paket ücretinde ilk bildirim ödeme tarihinden 10 gün önce, "kapanacak" uyarısı 5 gün önce gider (3b madde 6); 7 günlük günlük hatırlatma da bu sürede çalışır.
+4. Kanal e-postadır ve panel bildirimidir (zil). DMC'nin kendi alt acentesine giden bildirim DMC'nin kendi posta ayarıyla gider (S1.21). Ödeme alındığı anda hatırlatmalar durur.
+5. Gönderilen her bildirim audit'e yazılır (kime, ne zaman, hangi kalem). Bildirim, başka tarafın kimliğini, net fiyatı veya marjı açığa çıkarmaz (S1.1).
+
+### 3e. Fatura, tahsilat ve defter altyapısı (owner kararı, 27 Kasım 2026)
+
+1. **Belge türü:** paket ve modül ücreti için sistem kendi belgesini otomatik keser. BED4BOOK şirketi kurulana kadar bu belge **proforma faturadır** (mevcut proforma altyapısı; resmi fatura değildir, damga eklenmez). Şirket kurulup fatura kesen firma bilgisi (unvan, adres, vergi dairesi, vergi no) platform ayarlarına girildikten sonra aynı akış resmi faturaya geçer; resmi e-fatura (GİB) entegrasyonu ayrı karardır.
+2. **Dönem:** aylık pakete aylık, yıllık pakete yıllık belge; dönem başına tek belge. Numara firma ve yıl bazlıdır; kesilen belge değişmez, düzeltme yeni belge ile yapılır.
+3. **Tahsilat:** Finans "ödeme alındı" kaydını elle girer, kayıt onaya düşer; onaylanınca deftere yazılır ve belge ödendi olur. Kartla online ödeme ve banka ekstresi eşleştirme bu kapsamda değildir.
+4. **Defter:** ödeme, tahsilat ve ücret kayıt türleri ile banka / kasa karşı tarafı eklenir; defter tek bakiye kaynağı kalır, mevcut rezervasyon kayıtları değişmez.
+5. **Vadesi geçen:** vadesi geçen liste ve §3c hatırlatmaları (7 gün önceden günlük, 10 ve 5 gün uyarıları) bu kayıtlardan çalışır.
+6. **Zamanlayıcı:** yenileme, vade günü kapanma ve bildirimler günlük çalışan bir iş ile yürür; her kapanma ve açılma audit'e yazılır.
+7. **Yetki:** Finans uçları `finance` modül yetkisini her istekte denetler; tenant testleri yeşil olmadan merge edilmez.
+8. **Kapsam dışı:** komisyon faturası ve mahsup, alacak yaşlandırma raporu, ülke hesap planı.
+
+**Test ID:** S1-340 belge şirket kurulana kadar proforma olarak kesilir, firma bilgisi girilince resmi faturaya geçer; S1-341 dönem başına tek belge, numara firma ve yıl bazlı, kesilen belge değişmez; S1-342 ödeme kaydı onaysız deftere yazılmaz, onayla defter dengeli yazılır ve belge ödendi olur; S1-343 yetkisiz kullanıcı finans uçlarına erişemez, başka DMC kaydı 404.
+
+### 4. Arayüz kuralları (operatör, DMC ve alt acente panelleri)
+1. **Üst çubuk** www.bed4book.com'un başlığıyla birebir aynıdır (`docs/ui-reference/paketler-arama-v1/` kuralları). Panelin eski üst çubuğu kalkar; bildirim zili, tek global arama, My Work, AI asistan ve kullanıcı menüsü yeni üst çubukta yer alır (S1.11).
+2. **Dil seçici yalnız üst çubukta ve tek tanedir** (TR / EN / AR / RU). Seçim kullanıcı profiline kaydedilir; yoksa tarayıcı dili, yoksa İngilizce; IP ile tespit yoktur (S1.8).
+3. **Tablolar kompakttır:** dev kartlar ve ekranı dolduran formlar kullanılmaz. **Her menü sayfasında arama, filtre ve sayfalama vardır;** sütun seçimi, kayıtlı filtre ve indirme S1.11'e göredir.
+4. **Para birimleri** yalnız Finans içindedir: tek kompakt tablo ve tek bir ekle / etkinleştir paneli. Başka bir menüde para birimi yönetimi bulunmaz.
+5. **Duyurular:** Owner ATLAS'a duyuruyu söyler; ATLAS TR / EN / AR / RU çevirir ve owner onayından sonra yayınlar. Elle giriş için kompakt bir ekran yedek olarak kalır. Hedef, zamanlama ve okundu bilgisi S1.2b'deki gibidir.
+6. **Departman giriş sayfaları** S1.22 madde 13'e göredir.
+
+### 5. Kurumsal site (S1.25'e ek)
+1. **Başvuru Paneli formu** ana sayfanın en üstündeki hero içindedir: dünya küresi ortada ve dönerek durur, başlık küçüktür, form kürenin yanındadır. Tasarım ve renkler korunur.
+2. Hero ve alt bölümlerde global sorular ve arka ofis (back office) mesajı yer alır. "Dönüşü durdur" düğmesi ve "NASA Blue Marble" ibaresi kaldırılır.
+3. "Global bağlantı ağı" ve "Örnek iş akışı" bölümleri kaldırılır. "Yol haritası" kalır. "Hakkımızda" sayfanın en altına taşınır.
+4. "Ekosistem" metni yeniden yazılır; yalnız `AI_FIRST_COMMERCIAL_CLAIMS_AUDIT.md`'de izin verilen iddialar kullanılır (S1.25).
+5. Dil seçici yalnız üst çubukta ve tektir.
+
+**Kabul kriterleri:** Menü bu bölümdeki departmanlara göre görünür; Oteller, otel sözleşmesi ve Pazarlar yalnız Ürün'dedir; hiçbir iş iki menüde yoktur; personel rol listesi yoktur; üst çubuk ve dil seçici kurumsal siteyle aynıdır; her menü sayfasında arama, filtre ve sayfalama vardır.
+**Test ID:** S1-320 operatör menüsü departman ve içerikleri (Ürün'de Oteller / otel sözleşmesi / Pazarlar; Rezervasyon'da Oteller yok; "Ürün ve Sözleşmeler" grubu yok; Charter ayrı ana başlık); S1-321 personel rol seçeneği yok, yetki departman ve sayfa izninden gelir, Yönetim'de acente / DMC kullanıcı yönetimi yok; S1-322 üst çubuk kurumsal siteyle aynı, tek dil seçici, dil sırası profil → tarayıcı → İngilizce; S1-323 her menü sayfasında arama, filtre ve sayfalama, kompakt tablo; S1-324 para birimleri yalnız Finans'ta, tek tablo ve tek panel; S1-325 Modül fiyatları ve satılabilir ürün fiyatlandırma Finans'ta; S1-326 Sözleşmeler ve Legal Ticari'de ve yalnız DMC / müşteri sözleşmeleri; S1-327 Benim ticari alanım kullanıcıya özel; S1-328 duyuru ATLAS ile dört dilde hazırlanır, owner onayıyla yayınlanır, elle ekran yedek; S1-329 DMC açma formu yalnız firma adı, e-posta, paket ister ve DMC e-posta ile kendi şifresini belirler; S1-330 DMC kendi kullanıcı, alt acente ve yükleme alanını yönetir, personel yetkisini DMC verir, başka DMC ve operatör verisi 404; S1-331 kurumsal site: form hero'nun üstünde, küre ortada, kaldırılan bölümler yok, Hakkımızda en altta; S1-332 transfer ve tur sözleşmesi yükleme yalnız Operasyon / DMC Operasyon alanında. S1-333 paket ve modül için aylık ve yıllık fiyat tanımlanır; Ticari satar, Finans seçilen döneme göre fatura keser ve tahsilatı deftere yazar; DMC yalnız kendi ücretini görür. S1-334 operatör indirim uygular ve audit'e yazılır; sözleşme müdahale edilmedikçe otomatik yenilenir; S1-335 yıllık ücret ödenmezse 10 gün ve 5 gün önce bildirim gider, ödeme tarihinde aynı gün kapanır, ödeme sonrası yeniden açma onay şartlarını baypas etmez; S1-338 operatör bir modül için ücretsiz dahil katmanlı paket tanımlar, kota ve fiyat kodsuz değişir; ücretsiz paket kısıtlarına uyar; S1-339 DMC kendi paketini, tüketimini ve üst paketleri görür, operatör Ticari'de tüketim ve yenileme listesini filtreyle görür, kota eşiğinde uyarı gider; aylık paket ödenmezse yalnız o paketin modülleri kapanır; üst pakete geçiş Ticari onayı olmadan uygulanmaz. S1-337 ödeme vadesinden 7 gün önce başlayarak her gün muhataba (kişi, şirket, DMC, alt acente) hatırlatma gider; iptal / kapanma doğuran kalemde iptal gününden önce uyarı gider; ödeme alınınca durur, audit'e yazılır, DMC bildirimi DMC'nin posta ayarıyla gider. S1-336 fiyat her para biriminde tanımlanır, ekranda para birimi seçicisi ve filtresi vardır.
