@@ -1683,6 +1683,23 @@
  ]
 },
 {
+ "id": "M313",
+ "what": "Cancellation term boundary flipped: a departure exactly on the term day is charged nothing (S1-305b loses its fee)",
+ "expect": [
+  "S1-305b"
+ ],
+ "tests": [
+  "tests/server/tour-sale.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-sale.ts",
+   "  const match = sorted.find((t) => daysLeft <= t.daysBefore);",
+   "  const match = sorted.find((t) => daysLeft < t.daysBefore);"
+  ]
+ ]
+},
+{
  "id": "M314",
  "what": "Tour scope gate removed: a DMC without the Tour contract scope loads and reads tours (S1-302a goes green where it must be 403)",
  "expect": [
@@ -1713,40 +1730,6 @@
    "server/tour-sale.ts",
    "      WHERE t.active AND t.sale_open AND d.sale_open AND d.booked + $2 <= d.capacity",
    "      WHERE t.active AND t.sale_open AND d.sale_open AND $2 > 0 AND 0 = 0"
-  ]
- ]
-},
-{
- "id": "M316",
- "what": "Cancellation term boundary flipped: a departure exactly on the term day is charged nothing (S1-305b loses its fee)",
- "expect": [
-  "S1-305b"
- ],
- "tests": [
-  "tests/server/tour-sale.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/tour-sale.ts",
-   "  const match = sorted.find((t) => daysLeft <= t.daysBefore);",
-   "  const match = sorted.find((t) => daysLeft < t.daysBefore);"
-  ]
- ]
-},
-{
- "id": "M317",
- "what": "Special-offer seal leaks to resellers: a cross-DMC tour reports specialOffer (S1-311a goes green where it must be hidden)",
- "expect": [
-  "S1-311a"
- ],
- "tests": [
-  "tests/server/tour-sale.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/tour-sale.ts",
-   "      specialOffer: tourSealVisible(r.special_offer === true, String(r.owner_agency_id), scope.buyerDmcId),",
-   "      specialOffer: r.special_offer === true,"
   ]
  ]
 }

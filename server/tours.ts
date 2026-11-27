@@ -32,7 +32,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const int = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) ? v : typeof v === "string" && /^-?\d+$/.test(v.trim()) ? Number(v.trim()) : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-const isDate = (v: string) => DATE_RE.test(v) && !Number.isNaN(Date.parse(v + "T00:00:00Z"));
+const isDate = (v: string) => {
+  if (!DATE_RE.test(v)) return false;
+  const date = new Date(v + "T00:00:00Z");
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === v;
+};
 
 /** True when the caller's DMC may use Tour at all: contract scope, package, role template, toggle, user row. */
 export async function tourAllowed(agencyId: string | null, role: string, userId: string | null): Promise<boolean> {
@@ -77,6 +81,7 @@ export function parseTourInput(body: any): { value?: TourInput; fields: FieldErr
   const rawPeriods = Array.isArray(src.periods) ? src.periods : [];
   const periods: TourPeriodInput[] = [];
   if (!rawPeriods.length) fields.periods = "At least one price period";
+  else if (rawPeriods.length > 50) fields.periods = "At most 50 periods";
   rawPeriods.slice(0, 50).forEach((p: any, i: number) => {
     const from = text(p?.from), to = text(p?.to), currency = text(p?.currency).toUpperCase();
     const adult = num(p?.adult), infant = num(p?.infant ?? 0);
@@ -149,6 +154,28 @@ export async function insertTour(client: PoolClient, ownerAgencyId: string, inpu
 /** Writes one tour in its own transaction; the single-tour form route uses this. */
 export function createTour(ownerAgencyId: string, input: TourInput, actorId: string): Promise<string> {
   return withTransaction((client) => insertTour(client, ownerAgencyId, input, actorId), ownerAgencyId);
+}
+
+/** Replaces one tour and its children in one transaction, auditing the before and after shapes. */
+export async function updateTour(ownerAgencyId: string, tourId: string, input: TourInput, actorId: string): Promise<void> {
+  await withTransaction(async (client) => {
+    const before = await tourJson(client, tourId);
+    const { rowCount } = await client.query(
+      `UPDATE tours SET name=$3, region=$4, kind=$5, duration_minutes=$6, operating_days=$7::int[], start_time=$8::time,
+              languages=$9::text[], included=$10, excluded=$11, min_pax=$12, max_pax=$13, private_tour=$14,
+              special_offer=$15, updated_at=now()
+        WHERE id=$1 AND owner_agency_id=$2`,
+      [tourId, ownerAgencyId, input.name, input.region, input.kind, input.durationMinutes, input.operatingDays,
+       input.startTime, input.languages, input.included, input.excluded, input.minPax, input.maxPax,
+       input.privateTour, input.specialOffer]
+    );
+    if (!rowCount) throw httpError(404, "NOT_FOUND");
+    await client.query("DELETE FROM tour_periods WHERE tour_id=$1", [tourId]);
+    await client.query("DELETE FROM tour_pickups WHERE tour_id=$1", [tourId]);
+    await client.query("DELETE FROM tour_cancellation_terms WHERE tour_id=$1", [tourId]);
+    await writeChildren(client, tourId, input);
+    await audit(client, actorId, ownerAgencyId, "tour.updated", "tour", tourId, { before, after: await tourJson(client, tourId) });
+  }, ownerAgencyId);
 }
 
 async function writeChildren(client: PoolClient, tourId: string, input: TourInput) {

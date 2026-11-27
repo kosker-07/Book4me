@@ -1,6 +1,6 @@
-// Mutation M316 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
+// Mutation M313 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
-  "id": "M316",
+  "id": "M313",
   "what": "Cancellation term boundary flipped: a departure exactly on the term day is charged nothing (S1-305b loses its fee)",
   "expect": [
     "S1-305b"

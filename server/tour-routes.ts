@@ -9,23 +9,33 @@ import express, { Router } from "express";
 import { pool, withTransaction } from "./db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide } from "./http";
 import { h } from "./admin-routes";
-import { MAX_TOURS_PER_IMPORT, createTour, insertTour, parseTourInput, tourAllowed, tourJson, visibleTour } from "./tours";
+import { MAX_TOURS_PER_IMPORT, createTour, insertTour, parseTourInput, tourAllowed, tourJson, updateTour, visibleTour } from "./tours";
 import { readTourWorkbook } from "./tour-import/excel-reader";
+import { platformOwnerAgency } from "./platform-owner";
 
 export const tourRouter = Router();
 const access = [authenticate] as const;
 const MAX_BYTES = 10 * 1024 * 1024;
 const raw = express.raw({ type: () => true, limit: MAX_BYTES + 1 });
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-/** The agency a call works for: the caller's own, or the one a platform-wide caller names. */
-function scopeOf(req: AuthedRequest, source: any): string {
-  const role = req.auth!.role;
+/** The agency a read works for: the caller's own, or the DMC a platform-wide caller names. */
+function readScope(req: AuthedRequest, source: any): string {
   const named = text(source?.ownerAgencyId) || text(req.query.ownerAgencyId);
-  if (!isPlatformWide(role)) return req.auth!.agencyId ?? "";
+  if (!isPlatformWide(req.auth!.role)) return req.auth!.agencyId ?? "";
   if (!named) throw httpError(400, "OWNER_AGENCY_REQUIRED");
+  if (!UUID_RE.test(named)) throw httpError(400, "INVALID_OWNER_AGENCY");
   return named;
+}
+
+/** The agency a write belongs to: the caller's own, or BED4BOOK for a platform-wide caller (S1.26). */
+async function writeScope(req: AuthedRequest): Promise<string> {
+  if (!isPlatformWide(req.auth!.role)) return req.auth!.agencyId ?? "";
+  const platform = await platformOwnerAgency();
+  if (!platform) throw httpError(409, "PLATFORM_OWNER_MISSING");
+  return platform.id;
 }
 
 async function requireTour(req: AuthedRequest, agencyId: string) {
@@ -35,7 +45,7 @@ async function requireTour(req: AuthedRequest, agencyId: string) {
 }
 
 tourRouter.post("/api/admin/tours", ...access, h(async (req, res) => {
-  const owner = scopeOf(req, req.body);
+  const owner = await writeScope(req);
   await requireTour(req, owner);
   const parsed = parseTourInput(req.body);
   if (!parsed.value) return res.status(400).json({ error: "TOUR_INVALID", fields: parsed.fields });
@@ -43,8 +53,21 @@ tourRouter.post("/api/admin/tours", ...access, h(async (req, res) => {
   res.status(201).json({ tour: await tourJson(pool, id) });
 }));
 
+tourRouter.put("/api/admin/tours/:id", ...access, h(async (req, res) => {
+  const id = String(req.params.id);
+  const owner = await writeScope(req);
+  if (!UUID_RE.test(id)) throw httpError(404, "NOT_FOUND");
+  const existing = await tourJson(pool, id);
+  if (!existing || existing.owner_agency_id !== owner) throw httpError(404, "NOT_FOUND");
+  await requireTour(req, owner);
+  const parsed = parseTourInput(req.body);
+  if (!parsed.value) return res.status(400).json({ error: "TOUR_INVALID", fields: parsed.fields });
+  await updateTour(owner, id, parsed.value, req.auth!.sub);
+  res.json({ tour: await tourJson(pool, id) });
+}));
+
 tourRouter.get("/api/admin/tours", ...access, h(async (req, res) => {
-  const owner = scopeOf(req, req.query);
+  const owner = readScope(req, req.query);
   await requireTour(req, owner);
   const { rows } = await pool.query(
     `SELECT id FROM tours WHERE owner_agency_id = $1 AND ($2::boolean IS NULL OR active = $2) ORDER BY name`,
@@ -60,14 +83,11 @@ tourRouter.get("/api/admin/tours/:id", ...access, h(async (req, res) => {
 }));
 
 tourRouter.post("/api/admin/tours/import/preview", ...access, raw, h(async (req, res) => {
-  const owner = scopeOf(req, req.query);
+  const owner = await writeScope(req);
   await requireTour(req, owner);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   const { rows, error } = readTourWorkbook(file);
-  if (error) {
-    const status = error === "UNSUPPORTED_FORMAT" || error === "NO_ROWS" || error === "TOO_MANY_ROWS" ? 400 : 400;
-    return res.status(status).json({ error });
-  }
+  if (error) return res.status(400).json({ error });
   const preview = {
     rows: rows.map((r) => ({
       row: r.row, input: r.input,
@@ -87,7 +107,7 @@ tourRouter.post("/api/admin/tours/import/preview", ...access, raw, h(async (req,
 }));
 
 tourRouter.post("/api/admin/tours/import/:id/confirm", ...access, h(async (req, res) => {
-  const owner = scopeOf(req, req.body);
+  const owner = await writeScope(req);
   await requireTour(req, owner);
   const id = String(req.params.id);
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw httpError(404, "NOT_FOUND");

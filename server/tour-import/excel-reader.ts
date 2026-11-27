@@ -33,8 +33,17 @@ export function rowToTour(cells: Record<string, string>) {
     name: cells.name ?? "", region: cells.region ?? "", kind: (cells.kind || "half_day").toLowerCase().replace(/\s+/g, "_"),
     durationMinutes: cells.durationMinutes ?? "", languages: langs,
     minPax: cells.minPax ?? "1", maxPax: cells.maxPax ?? "50",
-    periods: [{ from: cells.from ?? "", to: cells.to ?? "", currency: (cells.currency || "EUR").toUpperCase(), adult: cells.adult ?? "", infant: cells.infant ?? "0" }]
+    periods: [{ from: excelDate(cells.from), to: excelDate(cells.to), currency: (cells.currency || "EUR").toUpperCase(), adult: cells.adult ?? "", infant: cells.infant ?? "0" }]
   };
+}
+
+/** Excel keeps dates as a day serial; convert one to YYYY-MM-DD and pass text through unchanged. */
+function excelDate(value: string | undefined): string {
+  const v = (value ?? "").trim();
+  if (!/^\d+(?:\.\d+)?$/.test(v)) return v;
+  const days = Math.floor(Number(v));
+  if (!Number.isFinite(days) || days <= 0) return v;
+  return new Date(Date.UTC(1899, 11, 30) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 export function readTourWorkbook(file: Buffer): { rows: TourPreviewRow[]; error?: string } {
@@ -46,7 +55,7 @@ export function readTourWorkbook(file: Buffer): { rows: TourPreviewRow[]; error?
   const strings = shared ? [...shared.toString().matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map((m) => texts(m[1] ?? "").join("")) : [];
   const raw = [...sheet.toString().matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)].map((m, i) => {
     const cells: Record<string, string> = {};
-    for (const c of (m[2] ?? "").matchAll(/<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+    for (const c of (m[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const col = /\br="([A-Z]+)\d+"/.exec(c[1] ?? "")?.[1];
       if (!col) continue;
       const value = /<v>([\s\S]*?)<\/v>/.exec(c[2] || "")?.[1];
