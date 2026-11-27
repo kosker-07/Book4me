@@ -197,3 +197,16 @@ Not written here (this lane is docs only). Per case a `tests/server/*.integratio
 - boundary dates C05-C09 — the due date itself and the next day, using the four `payment-schedule.test.ts` dates.
 
 No test on base covers `paymentState` (`git grep -c paymentState -- tests` = 0).
+
+## 8. Spec anchors
+
+Read in `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` at base `580da820`:
+
+- `S1.9` (line 126) — operations, flight and finance detail; the ledger and collections live here.
+- `S1.30` (line 396) — menu, department, permission and UI rules; item 7 (`:440`) says prices may be
+  defined per currency and the module-price screen needs a currency selector and filter, so a
+  `paymentState` badge must print its own currency and must not mix currencies (D2).
+- Test IDs (line 487): `S1-324` currency stays in Finance with one table and one panel, `S1-337`
+  payment-due reminders go to the payer from 7 days before the due date, every day, and stop when the
+  payment arrives. `S1-337` is the consumer of this state: `overdue` and `partial` are the rows that
+  should receive the reminder, and a reversal that reopens a paid booking must restart it.
