@@ -9,9 +9,8 @@ const errorText={INVALID_XLSX:'Dosya okunamadı. Geçerli bir .xlsx sözleşme d
 const issueText={NO_ROOM_PRICE:'Çift kişilik oda fiyatı yok',INVALID_DATE_RANGE:'Geçersiz tarih aralığı',OVERLAPPING_PERIOD_LAST_WINS:'Dönemler çakışıyor, sonraki dönem geçerli',INVALID_CURRENCY:'Para birimi okunamadı',NO_HOTEL_NAME:'Otel adı okunamadı'};
 const dateTR=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d/.test(s)?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4):'—';
 
-async function upload(file,ownerAgencyId){ // a platform user sends the BED4BOOK owner agency (the server's ownerFor asks for it); a DMC sends nothing and the server uses its own agency
-  const q=ownerAgencyId?'?ownerAgencyId='+encodeURIComponent(ownerAgencyId):'';
-  const res=await fetch('/api/contracts/import/preview'+q,{method:'POST',body:file,cache:'no-store',credentials:'same-origin',
+async function upload(file){ // S1-250/251: the owner comes from who uploads; the server derives it (OWN-2, PR #1265), so no owner id is sent. Until #1265 is merged a platform user's preview answers 400 OWNER_AGENCY_REQUIRED on the current base.
+  const res=await fetch('/api/contracts/import/preview',{method:'POST',body:file,cache:'no-store',credentials:'same-origin',
     headers:{'Content-Type':'application/octet-stream','X-Requested-With':'bed4book','X-File-Name':encodeURIComponent(file.name).slice(0,200)}});
   let data={};try{data=await res.json()}catch{}
   if(!res.ok){const e=new Error(data.error||'HTTP_'+res.status);e.code=data.error||'HTTP_'+res.status;e.status=res.status;e.fields=data.fields;throw e}
@@ -67,13 +66,8 @@ export async function contractImport(ctx){
   form.append(file.l,node('p',t("l10n.aPreviewIsShownFirst"),'muted small'));
   const go=node('button',t("l10n.preview"),'primary');go.type='submit';go.dataset.testid='import-preview-btn';form.append(go);
   const result=node('div');
-  // The server (contract-import-routes.ts ownerFor) still asks a platform user for the owning DMC on the preview request. S1.26 says the operator has no owner choice and the
-  // owner is BED4BOOK, so the form shows "BED4BOOK" and sends the platform owner agency's id itself; a DMC sends nothing (the server uses its own agency). No picker, nothing for the user to choose.
-  let platformOwnerId=null;
-  if(platform){try{platformOwnerId=((await api('/api/admin/agencies')).items||[]).find(a=>a.type==='master'&&a.name==='BED4BOOK')?.id??null}catch{platformOwnerId=null}}
   form.onsubmit=async ev=>{ev.preventDefault();message('');result.replaceChildren();const f=file.i.files?.[0];if(!f)return message(errorText.FILE_REQUIRED);
-    if(platform&&!platformOwnerId)return message(errorText.OWNER_AGENCY_REQUIRED);
-    go.disabled=true;try{showPreview(ctx,result,await upload(f,platformOwnerId))}catch(e){say(ctx,e)}finally{go.disabled=false}};
+    go.disabled=true;try{showPreview(ctx,result,await upload(f))}catch(e){say(ctx,e)}finally{go.disabled=false}};
   view().append(card(t("l10n.uploadContractExcel"),form),result);
   await history(ctx);
 }
