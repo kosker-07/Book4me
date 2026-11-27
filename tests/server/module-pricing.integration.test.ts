@@ -334,6 +334,52 @@ test("S1-056f: the new ledger kind keeps every earlier kind", { skip }, async ()
     `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
       WHERE conrelid = 'public.ledger_entries'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%kind%'`);
   const def = rows.map((r: any) => r.def).join(" ");
-  for (const kind of ["booking", "reversal", "ai_cost", "booking_cancel_penalty", "rebooking_success_fee"])
+  for (const kind of ["booking", "reversal", "ai_cost", "booking_cancel_penalty", "payment", "rebooking_success_fee"])
     assert.ok(def.includes(`'${kind}'`), `kind check keeps ${kind}: ${def}`);
+});
+
+test("S1-056h: a rolled-back post leaves no orphan entry, and the retry with the same ref succeeds", { skip }, async () => {
+  const pct = await configuredPct(10);
+  const { postRebookingSuccessFee } = await pricing();
+  const ref = randomUUID();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const first = await postRebookingSuccessFee(client, {
+      bookOwnerId: dmcId, currency: "EUR", saving: 200, pct, rebookingRef: ref, state: "confirmed"
+    });
+    assert.equal(first.posted, true);
+    await client.query("ROLLBACK");
+  } finally { client.release(); }
+  assert.equal((await feeRows(ref)).entries.length, 0, "a failure before commit leaves nothing");
+  assert.equal((await feeRows(ref)).lines.length, 0);
+
+  const retry = await tx(c => postRebookingSuccessFee(c, {
+    bookOwnerId: dmcId, currency: "EUR", saving: 200, pct, rebookingRef: ref, state: "confirmed"
+  }));
+  assert.equal(retry.posted, true, JSON.stringify(retry));
+  const { entries, lines } = await feeRows(ref);
+  assert.equal(entries.length, 1, "the retry posts once");
+  assert.equal(lines.length, 2, "the retry posts its two lines with the entry");
+});
+
+test("S1-056g: the kind check keeps 'payment' (#913) next to the new success-fee kind (#1217)", { skip }, async () => {
+  const pct = await configuredPct(10);
+  const { postRebookingSuccessFee } = await pricing();
+  const fee = await tx(c => postRebookingSuccessFee(c, {
+    bookOwnerId: dmcId, currency: "EUR", saving: 200, pct, rebookingRef: randomUUID(), state: "confirmed"
+  }));
+  assert.equal(fee.posted, true, JSON.stringify(fee));
+
+  const payment = randomUUID();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO ledger_entries(id, book_owner_id, kind, currency, description) VALUES ($1,$2,'payment','EUR','prepayment')", [payment, dmcId]);
+    await client.query("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1,'dmc',$2,100,0),($1,'platform_revenue',NULL,0,100)", [payment, dmcId]);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+
+  const rows = (await pool.query("SELECT kind FROM ledger_entries WHERE id IN ($1,$2) ORDER BY kind", [payment, fee.entryId])).rows;
+  assert.deepEqual(rows.map((r: any) => r.kind), ["payment", "rebooking_success_fee"]);
 });

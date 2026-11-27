@@ -8,8 +8,10 @@
 -- RateRelay/rebooking, which starts as `success_fee` and off. No amount is seeded: the owner sets
 -- monthly amounts and success-fee percentages through the panel/API.
 --
--- S1-056 needs one more ledger kind. Keep every earlier kind (091 `ai_cost`, 092 `booking_cancel_penalty`)
--- by matching the check by definition, exactly like 092 does.
+-- S1-056 needs one more ledger kind. Keep every earlier kind (091 `ai_cost`, 092
+-- `booking_cancel_penalty`, 143 `payment` from #913) by matching the check by definition, exactly
+-- like 092 does. 'payment' is listed even though 143 is not on this branch yet: 143 runs before
+-- 163 on a merged base, and dropping it here would break every payment posting.
 
 CREATE TABLE IF NOT EXISTS module_price_catalogue (
   module text PRIMARY KEY,
@@ -84,4 +86,4 @@ BEGIN
   END LOOP;
 END $$;
 ALTER TABLE ledger_entries ADD CONSTRAINT ledger_entries_kind_check
-  CHECK (kind IN ('booking','reversal','ai_cost','booking_cancel_penalty','rebooking_success_fee'));
+  CHECK (kind IN ('booking','reversal','ai_cost','booking_cancel_penalty','payment','rebooking_success_fee'));

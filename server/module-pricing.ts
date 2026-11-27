@@ -184,16 +184,23 @@ export async function postRebookingSuccessFee(client: Queryable, input: Rebookin
   if (!(feeMinor > 0)) return { posted: false, reason: "NO_FEE" };
   const feeText = formatMinor(feeMinor, digits);
 
-  const entry = (await client.query(
-    `INSERT INTO ledger_entries(book_owner_id, kind, currency, description, rebooking_ref)
-     VALUES ($1, 'rebooking_success_fee', $2, $3, $4)
-     ON CONFLICT (rebooking_ref) WHERE kind = 'rebooking_success_fee' DO NOTHING
-     RETURNING id`,
-    [input.bookOwnerId, currency, input.description ?? "Rebooking success fee", input.rebookingRef])).rows[0];
-  if (!entry) return { posted: false, reason: "ALREADY_POSTED" };
-
-  await client.query(
-    `INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES
-       ($1, 'dmc', $2, $3, 0), ($1, 'platform_revenue', NULL, 0, $3)`, [entry.id, input.bookOwnerId, feeText]);
-  return { posted: true, entryId: entry.id, fee: Number(feeText) };
+  // One statement: the entry and both lines commit together or not at all, so a failure can never
+  // leave a fee entry without its lines (and a retry with the same ref is safe).
+  const row = (await client.query(
+    `WITH entry AS (
+       INSERT INTO ledger_entries(book_owner_id, kind, currency, description, rebooking_ref)
+       VALUES ($1, 'rebooking_success_fee', $2, $3, $4)
+       ON CONFLICT (rebooking_ref) WHERE kind = 'rebooking_success_fee' DO NOTHING
+       RETURNING id
+     ), lines AS (
+       INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit)
+       SELECT id, 'dmc', $1, $5::numeric, 0::numeric FROM entry
+       UNION ALL
+       SELECT id, 'platform_revenue', NULL, 0::numeric, $5::numeric FROM entry
+       RETURNING entry_id
+     )
+     SELECT DISTINCT entry_id AS id FROM lines`,
+    [input.bookOwnerId, currency, input.description ?? "Rebooking success fee", input.rebookingRef, feeText])).rows[0];
+  if (!row) return { posted: false, reason: "ALREADY_POSTED" };
+  return { posted: true, entryId: row.id, fee: Number(feeText) };
 }
