@@ -182,6 +182,25 @@ test("S1-129d a forged or unknown device cookie cannot skip the second step", {s
   }
 });
 
+test("S1-129n a non-ASCII or malformed signature returns false and never throws", {skip}, async()=>{
+  const dmc=await makeAgency("master",null);
+  const u=await makeUser("master_agency",dmc);
+  const {device}=await enrolAndVerify(u);
+  const payload=device!.split(".")[0]!;
+  const forged=[
+    // same character length as a base64url HMAC (43), but twice the UTF-8 byte length
+    `${payload}.${"ü".repeat(43)}`,
+    `${payload}.${"é".repeat(43)}`,
+    `${payload}.${"A".repeat(43)}`,
+    "!!!.not-a-signature",
+  ];
+  for(const cookie of forged){
+    const login=await post("/api/auth/login",{email:u.email,password:u.password},undefined,`${DEVICE_COOKIE}=${cookie}`);
+    assert.notEqual(login.status,500,`malformed cookie must not throw: ${cookie.slice(-8)}`);
+    assert.equal(login.body.twoFactorRequired,true,`malformed cookie must not pass: ${cookie.slice(-8)}`);
+  }
+});
+
 test("S1-129e password change revokes the trusted device", {skip}, async()=>{
   const dmc=await makeAgency("master",null);
   const u=await makeUser("master_agency",dmc);
