@@ -155,6 +155,8 @@ jobs:
         run: node tests/e2e/atlas-export-ui.e2e.mjs
       - name: "Login second step and security method E2E (#891)"
         run: node tests/e2e/otp-ui.e2e.mjs
+      - name: "Login card: remember me, forgot password, apply link E2E (#912)"
+        run: node tests/e2e/login-card.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)

@@ -1079,6 +1079,13 @@ for (const button of languageButtons) {
     }
   });
 }
+// "Remember me" keeps the e-mail address in this browser only (never the password); "Forgot password" explains who resets it (no self-service route exists)
+{
+  const form = $("loginForm"), remembered = (() => { try { return localStorage.getItem("b4b-remember-email") || ""; } catch { return ""; } })();
+  if (remembered) { form.elements.namedItem("email").value = remembered; form.elements.namedItem("remember").checked = true; }
+  const forgot = form.querySelector("[data-testid=login-forgot]"), help = $("loginForgotHelp");
+  forgot.addEventListener("click", () => { help.hidden = !help.hidden; forgot.setAttribute("aria-expanded", String(!help.hidden)); });
+}
 $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
   message("");
@@ -1091,6 +1098,7 @@ $("loginForm").onsubmit = async (e) => {
       return runSecondStep({ api, host: form.parentElement, email: f.get("email"), ...challenge });
     });
     form.hidden = false;
+    try { if (f.get("remember")) localStorage.setItem("b4b-remember-email", String(f.get("email"))); else localStorage.removeItem("b4b-remember-email"); } catch { /* storage blocked: nothing is remembered */ }
     form.reset();
     await showAuthenticatedApp();
   } catch (err) {
