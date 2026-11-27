@@ -18,6 +18,8 @@ const ACTION_CLASSES: Record<string, AtlasPolicyClass> = {
   // K3: price, margin, promotion and plan work inside the owner's limits.
   proposeMarginChange: "K3", proposeDiscount: "K3", setSpo: "K3",
   setPromotion: "K3", setEarlyBooking: "K3", setPricePlan: "K3",
+  // Distribution plan work: closing or opening a DMC for sale (S2 A3a T10).
+  closeDmcForSale: "K3", openDmcForSale: "K3",
 };
 
 // These never become automatic, whatever policy exists. The regex is the second line of defence for

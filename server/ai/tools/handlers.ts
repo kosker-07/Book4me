@@ -67,6 +67,50 @@ export function registerPlatformApprovalHandlers(): void {
       await db.query("DELETE FROM ai_booking_flags WHERE id = ANY($1::uuid[])", [created]);
     },
   });
+  // S2 A3a T10: close/open a DMC for sale. "market" switches the rules that sell this DMC's products
+  // (S1.26 item 7); "distribution" switches the BED4BOOK rules this DMC buys through (item 5). The DMC
+  // panel, its sub-agency sales and existing bookings are never touched, and undo restores each rule's
+  // exact previous active flag.
+  const saleRules = (db: Db, agencyId: string) =>
+    db.query(`SELECT id, active FROM marketplace_distribution_rules
+      WHERE (seller_agency_id=$1 OR buyer_agency_id=$1) AND effect='allow' ORDER BY id`, [agencyId]);
+  const setDmcSale = (open: boolean) => async (db: Db, a: any) => {
+    platform(a.tenant_id);
+    const agencyId = uuid(a.payload.agencyId);
+    const agency = (await db.query("SELECT id, is_platform_owner FROM agencies WHERE id=$1", [agencyId])).rows[0];
+    if (!agency) throw new Error("NOT_FOUND");
+    if (agency.is_platform_owner) throw new Error("PLATFORM_OWNER_NOT_A_DMC");
+    const scope = a.payload.scope === undefined ? "both" : a.payload.scope;
+    if (scope !== "market" && scope !== "distribution" && scope !== "both") throw new Error("INVALID_SCOPE");
+    let changed = 0;
+    if (scope !== "distribution") {
+      const market = await db.query(`UPDATE marketplace_distribution_rules SET active=$2, updated_at=now()
+        WHERE seller_agency_id=$1 AND effect='allow'`, [agencyId, open]);
+      changed += market.rowCount ?? 0;
+    }
+    if (scope !== "market") {
+      const dist = await db.query(`UPDATE marketplace_distribution_rules SET active=$2, updated_at=now()
+        WHERE buyer_agency_id=$1 AND effect='allow'`, [agencyId, open]);
+      changed += dist.rowCount ?? 0;
+    }
+    return changed ? `sale ${open ? "opened" : "closed"} (${changed} rules)` : "no rules to change";
+  };
+  const saleUndo = {
+    capture: async (db: Db, a: { payload: any }) => ({ rules: (await saleRules(db, uuid(a.payload.agencyId))).rows }),
+    undo: async (db: Db, row: any) => {
+      const before = new Map<string, boolean>(((row.before_state?.rules ?? []) as any[]).map(r => [String(r.id), !!r.active]));
+      const after: any[] = row.after_state?.rules ?? [];
+      const ids = after.map(r => String(r.id)).filter(id => before.has(id));
+      if (!ids.length) return;
+      await db.query(`UPDATE marketplace_distribution_rules d SET active=v.active, updated_at=now()
+        FROM (SELECT * FROM unnest($1::uuid[],$2::boolean[]) AS t(id,active)) v WHERE d.id=v.id`,
+        [ids, ids.map(id => before.get(id))]);
+    },
+  };
+  registerApprovalHandler("closeDmcForSale", setDmcSale(false));
+  registerApprovalHandler("openDmcForSale", setDmcSale(true));
+  registerAtlasUndo("closeDmcForSale", saleUndo);
+  registerAtlasUndo("openDmcForSale", saleUndo);
   registerApprovalHandler("requestRefund", async (db, a, approverId) => {
     platform(a.tenant_id);
     const bookingId = uuid(a.payload.bookingId), currency = text(a.payload.currency,3).toUpperCase(), reason = text(a.payload.reason,500);

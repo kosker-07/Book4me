@@ -12,6 +12,7 @@ import {
   undoAtlasAction,
 } from "../../server/ai/atlas-policy";
 import { runAgent, type Agent } from "../../server/ai/runtime";
+import { registerPlatformApprovalHandlers } from "../../server/ai/tools/handlers";
 
 const url = process.env.DATABASE_URL;
 if (!url && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -182,4 +183,57 @@ test("S2-A3a-T08e: only a 2FA-attested session may command", { skip }, async () 
 
   const refused = await db.query("SELECT count(*)::int AS n FROM approval_queue");
   assert.equal(refused.rows[0].n, 0, "no record is written for an unattested command");
+});
+
+// T10: close/open a DMC for sale touches only the allow rules around that DMC, leaves the panel, the
+// sub-agency sales and the bookings alone, and undo restores each rule's exact previous flag.
+const addRule = async (seller: string, buyer: string | null, effect = "allow", active = true, hotel: string | null = null): Promise<string> =>
+  (await db.query(`INSERT INTO marketplace_distribution_rules(seller_agency_id,buyer_agency_id,hotel_id,effect,active)
+    VALUES($1,$2,$3,$4,$5) RETURNING id`, [seller, buyer, hotel, effect, active])).rows[0].id;
+const ruleActive = async (id: string): Promise<boolean> =>
+  (await db.query("SELECT active FROM marketplace_distribution_rules WHERE id=$1", [id])).rows[0].active;
+
+test("S2-A3a-T10a: close a DMC for sale switches its market and BED4BOOK allow rules off, undo restores them", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  const dmc2 = randomUUID();
+  await db.query(`INSERT INTO agencies(id,name,type) VALUES($1,'Other DMC','master')`, [dmc2]);
+  const hotel2 = randomUUID();
+  await db.query(`INSERT INTO hotels(id,owner_agency_id,name,location) VALUES($1,$2,'Other Hotel','Izmir')`, [hotel2, dmc2]);
+  await db.query(`INSERT INTO dmc_onboarding(agency_id,admin_email,subdomain,panel_open) VALUES($1,'a@b.c','sun',false)`, [dmc1]);
+  const market = await addRule(dmc1, dmc2);            // dmc1 sells its products to dmc2 (item 7)
+  const dist = await addRule(dmc2, dmc1);              // dmc1 buys through BED4BOOK distribution (item 5)
+  const deny = await addRule(dmc2, dmc1, "deny", true, hotel2); // an explicit deny is not ours to switch
+  const before = (await db.query("SELECT count(*)::int AS n FROM bookings")).rows[0].n;
+
+  const id = await enqueue("closeDmcForSale", { agencyId: dmc1 });
+  const row = await stateOf(id);
+  assert.equal(row.state, "approved", "the owner's command applies at once");
+  assert.equal(row.decided_actor, "owner_command");
+  assert.equal(row.action_class, "K3");
+  assert.equal(await ruleActive(market), false);
+  assert.equal(await ruleActive(dist), false);
+  assert.equal(await ruleActive(deny), true, "deny rules are left as they are");
+  assert.equal((await db.query("SELECT panel_open FROM dmc_onboarding WHERE agency_id=$1", [dmc1])).rows[0].panel_open, false);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM bookings")).rows[0].n, before, "bookings stay intact");
+  const audit = await db.query("SELECT detail FROM ai_audit WHERE action='atlas.owner_command'");
+  assert.equal(audit.rows[0].detail.source, "owner_command");
+
+  const undo = (await db.query("SELECT id FROM atlas_undo WHERE approval_id=$1", [id])).rows[0];
+  assert.equal((await undoAtlasAction(db, undo.id, user1)).state, "undone");
+  assert.equal(await ruleActive(market), true, "undo restores the exact previous state");
+  assert.equal(await ruleActive(dist), true);
+  assert.equal(await ruleActive(deny), true);
+});
+
+test("S2-A3a-T10b: open with scope=market touches only the DMC's own product rules", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  const dmc2 = randomUUID();
+  await db.query(`INSERT INTO agencies(id,name,type) VALUES($1,'Other DMC','master')`, [dmc2]);
+  const market = await addRule(dmc1, dmc2, "allow", false);
+  const dist = await addRule(dmc2, dmc1, "allow", false);
+
+  const id = await enqueue("openDmcForSale", { agencyId: dmc1, scope: "market" });
+  assert.equal((await stateOf(id)).state, "approved");
+  assert.equal(await ruleActive(market), true);
+  assert.equal(await ruleActive(dist), false, "the BED4BOOK distribution side is out of scope");
 });
