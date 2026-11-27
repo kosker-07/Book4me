@@ -308,9 +308,81 @@ test("S4-051c hotel deny: allowed hotel list filters supplier offers by hotelCod
   assert.equal(supplierOffers(r.body).length, 0, "offers outside the allowed hotel list are dropped");
   assert.equal(ownOffers(r.body).length, 1);
 
-  await putLimits("hotelbeds", { denyHotels: ["HBT-PMI-1"] });
+  await putLimits("hotelbeds", { denyHotels: ["HBT-PMI-1"], allowHotels: [] });
   const r2 = await request("POST", SEARCH, operator, searchBody());
   assert.equal(supplierOffers(r2.body).length, 0);
+});
+
+test("S4-051e a deny list over a stored allow list is 400 unless the same body clears the allow list", { skip }, async () => {
+  assert.equal((await putLimits("hotelbeds", { allowRegions: ["MAD"] })).status, 200);
+  const denied = await putLimits("hotelbeds", { denyRegions: ["PMI"] });
+  assert.equal(denied.status, 400, denied.raw);
+  assert.equal(denied.body.fields.lists, "ALLOW_AND_DENY_REGIONS");
+  const refused = await db.query("SELECT allow_regions, deny_regions FROM supplier_query_limits WHERE supplier = 'hotelbeds'");
+  assert.deepEqual(refused.rows[0].allow_regions, ["MAD"], "a refused write changes nothing");
+  assert.deepEqual(refused.rows[0].deny_regions, []);
+
+  const cleared = await putLimits("hotelbeds", { denyRegions: ["PMI"], allowRegions: [] });
+  assert.equal(cleared.status, 200, cleared.raw);
+  assert.deepEqual(cleared.body.allowRegions, []);
+  assert.deepEqual(cleared.body.denyRegions, ["PMI"]);
+  const reverse = await putLimits("hotelbeds", { allowRegions: ["MAD"] });
+  assert.equal(reverse.status, 400, "an allow list over a stored deny list is refused too");
+  assert.equal(reverse.body.fields.lists, "ALLOW_AND_DENY_REGIONS");
+
+  await putLimits("hotelbeds", { allowHotels: ["HBT-PMI-1"], denyRegions: [], allowRegions: [] });
+  const hotelDenied = await putLimits("hotelbeds", { denyHotels: ["HBT-OTHER"] });
+  assert.equal(hotelDenied.status, 400, hotelDenied.raw);
+  assert.equal(hotelDenied.body.fields.lists, "ALLOW_AND_DENY_HOTELS");
+  const hotelCleared = await putLimits("hotelbeds", { denyHotels: ["HBT-OTHER"], allowHotels: [] });
+  assert.equal(hotelCleared.status, 200, hotelCleared.raw);
+  assert.deepEqual(hotelCleared.body.allowHotels, []);
+  assert.deepEqual(hotelCleared.body.denyHotels, ["HBT-OTHER"]);
+});
+
+test("S4-050d an audit failure in the search gate is logged and the search still returns 200 with own rows", { skip }, async () => {
+  await putLimits("hotelbeds", { perMinute: 1 });
+  installMock();
+  const first = await request("POST", SEARCH, operator, searchBody());
+  assert.equal(first.status, 200, first.raw);
+  assert.equal((await audits("supplier.limit_skipped")).length, 0);
+
+  await db.query(`CREATE FUNCTION deny_supplier_audit() RETURNS trigger AS $$
+    BEGIN
+      IF NEW.action LIKE 'supplier.limit_%' THEN RAISE EXCEPTION 'audit log unavailable'; END IF;
+      RETURN NEW;
+    END $$ LANGUAGE plpgsql`);
+  await db.query("CREATE TRIGGER deny_supplier_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION deny_supplier_audit()");
+  const logged: string[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => { logged.push(args.map(String).join(" ")); };
+  try {
+    const second = await request("POST", SEARCH, operator, searchBody());
+    assert.equal(second.status, 200, "a broken audit must never break the search: " + second.raw);
+    assert.equal(supplierOffers(second.body).length, 0, "the capped supplier is still skipped");
+    assert.equal(ownOffers(second.body).length, 1, "our own rows are still returned");
+  } finally {
+    console.error = original;
+    await db.query("DROP TRIGGER IF EXISTS deny_supplier_audit ON audit_logs");
+    await db.query("DROP FUNCTION IF EXISTS deny_supplier_audit()");
+  }
+  assert.ok(logged.some((line) => line.includes("supplier limit audit failed")), logged.join("\n"));
+});
+
+test("S4-050e a day-cap refusal gives the minute slot back so the minute count equals queries sent", { skip }, async () => {
+  const { checkSupplierQuery } = await import("../../server/suppliers/limits");
+  await putLimits("hotelbeds", { perMinute: 2, perDay: 1 });
+  const first = await checkSupplierQuery(db as any, "hotelbeds", { now: new Date("2027-03-01T10:00:05Z") });
+  assert.equal(first.allowed, true);
+  const refused = await checkSupplierQuery(db as any, "hotelbeds", { now: new Date("2027-03-01T10:00:09Z") });
+  assert.equal(refused.allowed, false);
+  assert.equal(refused.reason, "DAY_CAP");
+  const minute = await db.query("SELECT count FROM supplier_query_usage_minute WHERE supplier = 'hotelbeds'");
+  assert.equal(Number(minute.rows[0].count), 1, "only the query actually sent is counted for the minute");
+  const counted = await db.query("SELECT count FROM supplier_query_usage_day WHERE supplier = 'hotelbeds' AND day = '2027-03-01'");
+  assert.equal(Number(counted.rows[0].count), 1, "a refused query is not counted for the day");
+  const nextDay = await checkSupplierQuery(db as any, "hotelbeds", { now: new Date("2027-03-02T10:00:05Z") });
+  assert.equal(nextDay.allowed, true, "the next day still has its own slot");
 });
 
 test("S4-055b 80 % day warning: one audit per supplier per day, tagged for owner and ATLAS", { skip }, async () => {

@@ -81,9 +81,22 @@ export function parseLimitPatch(body: unknown): { patch?: LimitPatch; fields?: R
     if (typeof source.cacheFirst === "boolean") patch.cacheFirst = source.cacheFirst;
     else fields.cacheFirst = "BOOLEAN";
   }
-  if (patch.allowRegions && patch.denyRegions) fields.lists = "ALLOW_AND_DENY_REGIONS";
-  if (patch.allowHotels && patch.denyHotels) fields.lists = "ALLOW_AND_DENY_HOTELS";
+  if (patch.allowRegions?.length && patch.denyRegions?.length) fields.lists = "ALLOW_AND_DENY_REGIONS";
+  if (patch.allowHotels?.length && patch.denyHotels?.length) fields.lists = "ALLOW_AND_DENY_HOTELS";
   return Object.keys(fields).length ? { fields } : { patch };
+}
+
+/** A stored row and a PUT body must never leave an allow list and a deny list on the same axis (S4-051e). */
+export function storedListConflicts(stored: SupplierLimits, patch: LimitPatch): Record<string, string> | null {
+  for (const [allow, deny, code] of [
+    ["allowRegions", "denyRegions", "ALLOW_AND_DENY_REGIONS"],
+    ["allowHotels", "denyHotels", "ALLOW_AND_DENY_HOTELS"]
+  ] as const) {
+    const nextAllow = patch[allow] ?? stored[allow];
+    const nextDeny = patch[deny] ?? stored[deny];
+    if (nextAllow.length && nextDeny.length) return { lists: code };
+  }
+  return null;
 }
 
 export async function writeSupplierLimits(db: Db, supplier: string, patch: LimitPatch): Promise<SupplierLimits> {
@@ -145,7 +158,12 @@ export async function checkSupplierQuery(db: Db, supplier: string, input: { regi
      ON CONFLICT (supplier, day) DO UPDATE SET count = supplier_query_usage_day.count + 1
      WHERE supplier_query_usage_day.count < $3
      RETURNING count`, [supplier, day, cap(limits.perDay)])).rows[0];
-  if (!dayClaim) return { allowed: false, limits, reason: "DAY_CAP" };
+  if (!dayClaim) {
+    // S4-050e: give the minute slot back so the minute counter equals the queries actually sent.
+    await db.query(`UPDATE supplier_query_usage_minute SET count = count - 1
+      WHERE supplier = $1 AND window_start = $2 AND count > 0`, [supplier, minute]);
+    return { allowed: false, limits, reason: "DAY_CAP" };
+  }
   const counted = Number(dayClaim.count);
   await db.query("DELETE FROM supplier_query_usage_minute WHERE window_start < now() - interval '2 hours'");
 
