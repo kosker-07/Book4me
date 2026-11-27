@@ -191,6 +191,9 @@ test("S2-A4-T08 operator list enables/orders providers and refuses free/BYOK wit
 });
 
 test("S2-A4-AC01c a platform agent runs through the shared router and records the route", { skip }, async () => {
+  // Another suite may leave the agent disabled or a platform cap set; this test owns its preconditions.
+  await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000 WHERE id='support'");
+  await db.query("UPDATE platform_settings SET ai_daily_token_ceiling=NULL, ai_daily_eur_cap=NULL WHERE id=1");
   await db.query("UPDATE ai_providers SET enabled=false WHERE id='anthropic'");
   const calls: { url: string; body: any }[] = [];
   const realFetch = globalThis.fetch;
