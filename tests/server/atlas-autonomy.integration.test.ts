@@ -202,16 +202,42 @@ test("S2-A3a-T03b: a K3 cut waits for the owner even inside the percentage cap",
   assert.equal((await stateOf(smallCut)).state, "pending", "a negative change is a loss risk, not an auto action");
 });
 
+// Waits until a claim is blocked on the policy row lock that another claim holds.
+const waitForBlockedClaim = async (): Promise<void> => {
+  for (let i = 0; i < 300; i++) {
+    const n = (await db.query(
+      `SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE state = 'active' AND wait_event_type = 'Lock' AND query LIKE 'UPDATE atlas_policy%'`)).rows[0].n;
+    if (n > 0) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error("the second claim never blocked on the policy row lock");
+};
+
 test("S2-A3a-T03c: two approvals at cap-1 apply exactly once", { skip }, async () => {
   registerApprovalHandler("proposeMarginChange", async () => "margin changed");
   await setAtlasPolicy(db, "K3", { enabled: true, max_pct_change: 50, max_actions_per_day: 2, contract_only: true }, user1);
 
   const first = await enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: 1 });
   assert.equal((await stateOf(first)).state, "approved");
-  const [a, b] = await Promise.all([
-    enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: 2 }),
-    enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: 3 }),
-  ]);
+
+  // Hold claim A after it took the policy row lock (it has counted the cap), let B reach its own claim
+  // and block, then release A. B must count after the wait and see A's committed row.
+  const a = await queueOnly("proposeMarginChange", { ratePlanId: ratePlan1, percent: 2 });
+  const b = await queueOnly("proposeMarginChange", { ratePlanId: ratePlan1, percent: 3 });
+  let releaseA!: () => void, claimedA!: () => void;
+  const aMayFinish = new Promise<void>(resolve => { releaseA = resolve; });
+  const aClaimed = new Promise<void>(resolve => { claimedA = resolve; });
+  const aRun = applyAtlasPolicy(db, a, { afterClaim: async () => { claimedA(); await aMayFinish; } });
+  await aClaimed;
+  const bRun = applyAtlasPolicy(db, b);
+  await waitForBlockedClaim();
+  releaseA();
+
+  const [decisionA, decisionB] = await Promise.all([aRun, bRun]);
+  assert.equal(decisionA.auto, true, "the first claim at cap-1 applies");
+  assert.equal(decisionB.auto, false, "the second claim at cap must not apply");
+  assert.equal(decisionB.reason, "DAILY_CAP");
   const states = [(await stateOf(a)).state, (await stateOf(b)).state].sort();
   assert.deepEqual(states, ["approved", "pending"], "the daily cap must hold under concurrency");
 });

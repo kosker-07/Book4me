@@ -134,9 +134,14 @@ const uuidish = (value: unknown): string | null =>
     ? value : null;
 
 /**
- * The authoritative gate: one statement re-reads the policy row, the emergency stop, the AI budget, the
- * daily cap and the K3 limits, so a stop or a tightened limit committed after the plan cannot be bypassed.
- * The no-op UPDATE takes the policy row lock, which serialises two claims that would both fit under the cap.
+ * The authoritative gate: one statement re-reads the policy row, the emergency stop, the AI budget and
+ * the K3 limits, so a stop or a tightened limit committed after the plan cannot be bypassed. The no-op
+ * UPDATE also takes the policy row lock, which serialises two claims that would both fit under the cap.
+ *
+ * The daily cap is counted in a separate statement after that lock is granted. A sub-select inside the
+ * locking UPDATE keeps the snapshot from before the lock wait (READ COMMITTED re-checks only the target
+ * row), so two claims at cap-1 would both pass; the extra statement takes a fresh snapshot and sees the
+ * claim that committed while this one waited.
  * No `FOR UPDATE` is used anywhere (standing owner rule).
  */
 async function claimPolicy(
@@ -154,28 +159,31 @@ async function claimPolicy(
              WHERE a.id = $3 AND a.enabled
                AND COALESCE((SELECT SUM(r.input_tokens + r.output_tokens) FROM ai_runs r
                      WHERE r.agent_id = a.id AND r.started_at >= date_trunc('day', now())), 0) < a.daily_token_budget)
-       AND (p.max_actions_per_day IS NULL OR p.max_actions_per_day > (
-             SELECT count(*) FROM approval_queue q
-              WHERE q.action_class = $1 AND q.decided_by_policy_id IS NOT NULL
-                AND q.decided_at >= date_trunc('day', $4::timestamptz)))
        AND ($1 <> 'K3' OR p.max_actions_per_day IS NOT NULL)
-       AND ($1 <> 'K3' OR (p.max_pct_change IS NOT NULL AND $5::numeric IS NOT NULL
-             AND abs($5::numeric) <= p.max_pct_change))
+       AND ($1 <> 'K3' OR (p.max_pct_change IS NOT NULL AND $4::numeric IS NOT NULL
+             AND abs($4::numeric) <= p.max_pct_change))
        AND EXISTS (SELECT 1 FROM approval_queue q
-             WHERE q.id = $9::uuid AND q.state = 'pending' AND q.decided_by_policy_id IS NULL)
+             WHERE q.id = $8::uuid AND q.state = 'pending' AND q.decided_by_policy_id IS NULL)
        AND ($1 <> 'K3' OR p.contract_only = false
          OR EXISTS (SELECT 1 FROM contract_rate_plans crp JOIN hotel_contracts hc ON hc.id = crp.contract_id
-              WHERE crp.rate_plan_id = $6::uuid AND hc.status = 'active'
-                AND (hc.valid_from IS NULL OR hc.valid_from <= $7::date)
-                AND (hc.valid_to IS NULL OR hc.valid_to >= $7::date))
+              WHERE crp.rate_plan_id = $5::uuid AND hc.status = 'active'
+                AND (hc.valid_from IS NULL OR hc.valid_from <= $6::date)
+                AND (hc.valid_to IS NULL OR hc.valid_to >= $6::date))
          OR EXISTS (SELECT 1 FROM hotel_contracts hc
-              WHERE hc.id = $8::uuid AND hc.status = 'active'
-                AND (hc.valid_from IS NULL OR hc.valid_from <= $7::date)
-                AND (hc.valid_to IS NULL OR hc.valid_to >= $7::date)))
-     RETURNING p.id`,
-    [args.actionClass, args.policyId, args.agentId, args.now, args.pct,
+              WHERE hc.id = $7::uuid AND hc.status = 'active'
+                AND (hc.valid_from IS NULL OR hc.valid_from <= $6::date)
+                AND (hc.valid_to IS NULL OR hc.valid_to >= $6::date)))
+     RETURNING p.id, p.max_actions_per_day`,
+    [args.actionClass, args.policyId, args.agentId, args.pct,
       args.ratePlanId, date, args.contractId, args.approvalId])).rows[0];
-  return row?.id ?? null;
+  if (!row) return null;
+  // Second statement, same transaction: new snapshot, so a claim that committed while this one blocked
+  // on the row lock above is counted.
+  if (row.max_actions_per_day !== null) {
+    const used = await autoCountToday(db, args.actionClass, args.now);
+    if (used >= Number(row.max_actions_per_day)) return null;
+  }
+  return row.id;
 }
 
 /** Reads the reason for a refused claim. It must never change the decision, only describe it. */
@@ -203,7 +211,8 @@ async function refusalReason(db: Db, policyId: string, actionClass: AtlasPolicyC
  * ATLAS is off, the quota is spent, the class has no policy, or the action is outside its limits.
  */
 export async function applyAtlasPolicy(
-  db: Db, approvalId: string, opts: { now?: Date; afterPlan?: () => Promise<void> } = {},
+  db: Db, approvalId: string,
+  opts: { now?: Date; afterPlan?: () => Promise<void>; afterClaim?: () => Promise<void> } = {},
 ): Promise<AutoDecision> {
   const now = opts.now ?? new Date();
   try {
@@ -238,6 +247,7 @@ export async function applyAtlasPolicy(
         ratePlanId: uuidish(payload.ratePlanId), contractId: uuidish(payload.contractId),
       });
       if (!claimed) return { reason: "CLAIM_REFUSED" } as { undoId?: string; reason?: string };
+      if (opts.afterClaim) await opts.afterClaim();
       const undoSpec = undoHandlers.get(a.action);
       const before = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
       const decision = await decideApproval(tx, approvalId, "policy:" + policy.id, "approve", { policyId: policy.id, actionClass, now });
