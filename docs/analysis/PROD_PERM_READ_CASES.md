@@ -14,9 +14,9 @@ sub-agency that loads products), IDs **S1-347e..g**. Parent clause S1-347a..d is
 | Piece | Where | Behaviour |
 | --- | --- | --- |
 | `productParentAgencyId` | `server/admin-routes.ts:28-34` | reads the caller's own `agencies` row: `can_load_products` must be true **and** `parent_agency_id` must be non-null, else `null` |
-| `productReaders` | `server/admin-routes.ts:44-50` | platform-wide (`system_admin`, `back_office`) or `master_agency` pass; anyone else passes only when `productParentAgencyId` is non-null, else **403 `FORBIDDEN`** |
-| `ownedHotel` scope | `server/admin-routes.ts:84-90` | 404 when the row is missing **or** its `owner_agency_id` is neither the parent id nor the caller's agency |
-| Support-mode auth | `server/support-mode.ts:90-104` | an operator support session is rewritten to `role: master_agency`, `agencyId: <tenant>`; session SQL (`:58-67`) only accepts `agencies.type='master'` and `active` tenants |
+| `productReaders` | `server/admin-routes.ts:44-49` | platform-wide (`system_admin`, `back_office`) or `master_agency` pass; anyone else passes only when `productParentAgencyId` is non-null, else **403 `FORBIDDEN`** |
+| `ownedHotel` scope | `server/admin-routes.ts:89-95` | 404 when the row is missing **or** its `owner_agency_id` is neither the parent id nor the caller's agency |
+| Support-mode auth | `server/support-mode.ts:90-103` | an operator support session is rewritten to `role: master_agency`, `agencyId: <tenant>`; session SQL (`:56-65`) only accepts `agencies.type='master'` and `active` tenants |
 | Audit | `server/support-mode.ts:73` | every support request writes `support.request` with the method and path (no body) |
 
 Seven read endpoints move from `managers` to `productReaders`:
@@ -30,7 +30,7 @@ Seven read endpoints move from `managers` to `productReaders`:
 7. `GET /api/admin/contracts/:id/eligibility` (`contract-routes.ts:170`)
 
 Writes are unchanged: every `POST/PUT/PATCH/DELETE` keeps `productWriters` / `managers`
-(`admin-routes.ts:34-40`, `contract-routes.ts` write routes).
+(`admin-routes.ts:36-42`, `contract-routes.ts` write routes).
 
 ## 2. Case table
 
@@ -58,7 +58,7 @@ with `can_load_products` on, **S-** = sub-agency with the flag off.
 | R17 | any read | support session | sub-agency tenant | not offered | session SQL requires `agencies.type='master'` | N/A | untested |
 | R18 | rooms + publications inside the detail | S+ | parent hotel | 200 | they are part of the `GET /api/admin/hotels/:id` body (`admin-routes.ts:201`), so they inherit the new guard; there is no separate rooms GET route | PASS | untested |
 | R19 | publication agencies list | S+ | — | unclear | `GET /api/admin/publication-agencies` keeps `supportManagers` (`admin-routes.ts:797`), so a flagged sub gets 403 on the list of agencies it could publish to | PARTIAL | untested |
-| R20 | imports echo | S+ | — | 200 | `GET /api/contracts/imports` uses `productWriters` (`contract-import-routes.ts:73`), which accepts the same parent scope | PASS | untested |
+| R20 | imports echo | S+ | — | 200 | `GET /api/contracts/imports` uses `productWriters` (`contract-import-routes.ts:68`), which accepts the same parent scope | PASS | untested |
 | R21 | write routes | S+ | parent hotel | refused (S1-347a..d) | `productWriters` unchanged; the read fix does not widen writes | PASS | S1-344a..g |
 | R22 | dangling parent | S+ | parent deleted/inactive | must not read | `productParentAgencyId` (`:28-34`) checks only the sub's own flag and a non-null parent id: no join to `agencies` for `active`/`type='master'`, so a sub whose parent is suspended still reads that parent's hotels | **FAIL (edge)** | untested |
 | R23 | 404 leaks nothing | S+ | foreign id | identical body for "does not exist" and "not yours" | both paths throw `httpError(404, "NOT_FOUND")` | PASS | S1-347g |
