@@ -35,7 +35,8 @@ async function signIn(page, email, password) {
 
 async function run(name, contextOptions, body, allowConsole) {
   const browser = await chromium.launch();
-  const context = await browser.newContext(contextOptions);
+  // the product tabs are translated now (hs.tab.*): these assertions are Turkish, so run in tr-TR like admin-login does (J20)
+  const context = await browser.newContext({ locale: "tr-TR", ...contextOptions });
   const page = await context.newPage();
   const errors = watchErrors(page, allowConsole);
   try {
@@ -59,7 +60,8 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   await page.getByTestId("nav-search").click();
   await page.waitForLoadState("networkidle");
 
-  const tabs = ["Oteller", "Paketler", "Transfer", "Turlar", "Uçuşlar"];
+  // owner decision 26 Nov: Hotels | Flights | Packages | Transfer | Tours
+  const tabs = ["Oteller", "Uçuşlar", "Paketler", "Transfer", "Turlar"];
   for (const t of tabs) {
     await page.getByRole("tab", { name: t }).waitFor({ state: "visible" });
   }
@@ -88,6 +90,22 @@ await run("S1-160b max 5 rooms", { viewport: { width: 1440, height: 900 } }, asy
   assert.match((await page.locator("#product-packages").getByText(/en fazla 5|maksimum 5/i).textContent()) || "", /5/);
 });
 
+async function assertSettledHeaderHeight(page, header, label, matchesHeight) {
+  let previousHeight;
+  let height;
+  const deadline = Date.now() + 2000;
+  do {
+    height = await header.evaluate(el => el.getBoundingClientRect().height);
+    // The previous scroll state's height can repeat before the transition starts.
+    if (height === previousHeight && matchesHeight(height)) return;
+    previousHeight = height;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await page.waitForTimeout(Math.min(50, remaining));
+  } while (Date.now() < deadline);
+  assert.fail(`${label} height ${height} did not settle at the expected height within 2 s`);
+}
+
 // S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 72 px; back at the top it is >= 144 px (desktop 1440x900).
 await run("S1-160c header scroll shrink", { viewport: { width: 1440, height: 900 } }, async page => {
   await signIn(page, EMAIL, PASSWORD);
@@ -102,13 +120,9 @@ await run("S1-160c header scroll shrink", { viewport: { width: 1440, height: 900
     document.body.style.minHeight = "2400px";
     window.scrollTo(0, 400);
   });
-  await page.waitForTimeout(300);
-  const midH = await header.evaluate(el => el.getBoundingClientRect().height);
-  assert.ok(Math.abs(midH - 72) < 4, `scrolled height ${midH}`);
+  await assertSettledHeaderHeight(page, header, "scrolled", height => Math.abs(height - 72) < 4);
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(300);
-  const endH = await header.evaluate(el => el.getBoundingClientRect().height);
-  assert.ok(endH >= 144, `restored height ${endH}`);
+  await assertSettledHeaderHeight(page, header, "restored", height => height >= 144);
 });
 
 // S1-160d: UI follows the S1-072 language order; ar is RTL (dir=rtl on the root).

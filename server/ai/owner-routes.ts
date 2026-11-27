@@ -17,6 +17,6 @@ ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedR
     if(result.runId)
       await recordConversationTurn(pool,{agentId:"owner-assistant",tenantId:null,actor:req.auth.sub,
         channel:"chat",runId:result.runId,text:question.trim()});
-    res.json({runId:result.runId,status:result.status,answer:result.text});
+    res.json({runId:result.runId,status:result.status,answer:result.text,...(result.error?{error:result.error}:{})});
   }catch(e){next(e)}
 });

@@ -55,7 +55,9 @@ jobs:
           POSTGRES_DB: bed4book_e2e
         ports:
           - 5432
+        # CI-14: postgres declares VOLUME /var/lib/postgresql/data; tmpfs keeps every job volume-free.
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd "pg_isready -U bed4book -d bed4book_e2e"
           --health-interval 5s
           --health-timeout 5s
@@ -87,6 +89,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # CI-15: the e2e Postgres is a throwaway container; drop durability so the laptop disk is not
+      # pinned at 100% by small fsync writes. The script refuses any non-local host.
+      - name: Turn fsync off on the local CI Postgres (CI-15)
+        run: bash scripts/ci-pg-tune.sh "$DATABASE_URL"
       - name: Parse every browser module (web/*.js)
         run: |
           mkdir -p /tmp/webcheck
@@ -119,17 +125,14 @@ jobs:
           curl -fsS "$BASE_URL/ready" | grep -q '"database":"up"'
       - name: Browser checks (login, admin pages, mobile menu)
         run: node tests/e2e/admin-login.e2e.mjs
+      - name: Search product tabs E2E (owner order 26 Nov)
+        run: node tests/e2e/search-tabs.e2e.mjs
+      - name: Search filter panel E2E (#730)
+        run: node tests/e2e/search-filters.e2e.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
         run: node tests/e2e/header-scroll-stability.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)
         run: node tests/e2e/mobile-audit.e2e.mjs
-      - name: Upload J23 screenshots and per-page report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: j23-mobile-audit
-          path: j23-screenshots/
-          if-no-files-found: warn
       - name: S1.16 Packages search browser checks (S1-160a..d)
         run: node tests/e2e/packages-search.e2e.mjs
       - name: Five-tab compact search browser checks (#243 desktop/mobile)
@@ -140,6 +143,15 @@ jobs:
         if: always() && github.event_name == 'pull_request'
         continue-on-error: true
         run: node tests/e2e/ui-shots.e2e.mjs
+      - name: Upload J23 screenshots and per-page report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: j23-mobile-audit
+          path: j23-screenshots/
+          if-no-files-found: warn
+          retention-days: 3
       - name: Upload UI screenshot sheet
         id: uishots
         if: always() && github.event_name == 'pull_request'
@@ -149,7 +161,7 @@ jobs:
           name: ui-screenshots
           path: ui-shots/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
       - name: Link the screenshot sheet on the PR
         if: always() && github.event_name == 'pull_request' && steps.uishots.outputs.artifact-url != ''
         continue-on-error: true
@@ -170,8 +182,10 @@ jobs:
         run: cat server.log || true
       - name: Upload failure screenshots
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: e2e-screenshots
           path: e2e-*.png
           if-no-files-found: ignore
+          retention-days: 3
