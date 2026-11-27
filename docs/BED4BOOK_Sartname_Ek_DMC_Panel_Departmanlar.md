@@ -14,7 +14,7 @@
 **Test ID:** S1-001 panel kapsamı; S1-002 yabancı/kayıp ID eşdeğer 404; S1-003 liste/arama/rapor tenant izolasyonu; S1-004 voucher/proforma marka ve satıcı; S1-005 API/dosya/bildirim izolasyonu.
 
 ## S1.2 Operatör departmanları ve menü
-Operatör menüsü aşağıdaki departmanlar altında gruplanır; her ekranın görünürlüğü, eylemi ve veri kapsamı ayrı rol/izin denetimine tabidir:
+Operatör menüsü aşağıdaki departmanlar altında gruplanır (27 Kasım 2026 kararlarıyla çelişen yerde **S1.28** geçerlidir); her ekranın görünürlüğü, eylemi ve veri kapsamı ayrı rol/izin denetimine tabidir:
 
 | Departman | Alt modüller |
 | --- | --- |
@@ -44,7 +44,7 @@ Menü ve departman yapısı 18 Kasım 2026'da güncellenmiştir; gerekçe ve do�
 
 ### S1.2b Operatör personel yapısı ve departman yetkileri (owner kararı, 26 Kasım 2026)
 Departmanlar yalnız menü grubu değildir; operatör personeli departmanlara bağlanır ve yetkisi departmandan gelir.
-1. **Departman üyeliği:** Her operatör kullanıcısı bir veya birden fazla S1.2 departmanına (ve gerekirse Reports / Management'a) atanır. Owner ve sistem yöneticisi bütün departmanlara erişir; diğer kullanıcılar yalnız atandığı departmanları görür.
+1. **Departman üyeliği:** Her operatör kullanıcısı bir veya birden fazla S1.2 departmanına (ve gerekirse Reports / Management'a) atanır. Owner bütün departmanlara erişir; diğer kullanıcılar yalnız atandığı departmanları görür. Personel için ayrı bir "Sistem yöneticisi" rolü yoktur: sistem yöneticisi owner'ın kendisidir (S1.28).
 2. **Departman yetki şablonu:** Her departmanın modül bazında eylem şablonu vardır: görüntüle, oluştur, düzenle, onayla, dışa aktar (silme yetkisi ayrıca silme kuralına tabidir — S1.2a önerisi, PR #724). Şablonu Management → Kullanıcılar ve yetkiler ekranında owner / sistem yöneticisi düzenler.
 3. **Kişiye özel izin:** Şablonun üstüne kullanıcı bazında ek izin verilebilir veya şablondaki bir izin kaldırılabilir; çakışmada **kaldırma kazanır**. Etkili izin = sözleşme kapsamı ∩ paket ∩ operatör anahtarı ∩ ((departman şablonu ∪ kişiye özel ek izinler) − kişiye özel kaldırmalar) (S1.7 yetki motoru). Kişiye özel ek izin şablonu genişletir, ama sözleşme kapsamını, paketi ve operatör anahtarını **aşamaz**.
 4. **Sunucu tarafında denetim:** Yetkisiz departmanın ekranı menüde görünmez; API çağrısı reddedilir (yabancı kayıt için S1.1 eşdeğer 404 kuralı korunur). Menü gizlemek tek başına güvenlik değildir. Yetki her istekte okunur; oturumda önbelleklenmez.
@@ -324,7 +324,7 @@ Kaynaklar: webbeds.com, Tourplan (GetApp, Tourism Update), lemax.net, ejuniper.c
 - Giriş formla ve Excel'le yapılır; Excel'i sistemin kendi kodu okur, AI yalnız istisnalarda devreye girer ve kullanıcı onayı ister; hatalı satır yayına çıkmaz (otel ve uçuş yükleyicisiyle aynı ilke, S1.17 F2).
 - Koşulları fiyatı yükleyen belirler: iptal tipi (tam no-show / iptal edilebilir / kısmen iptal edilebilir) ve geçerlilik dönemleri yükleyenin girdiğiyle uygulanır (18 Kasım ilkesi).
 - DMC transfer yükleyebilir ve pazara açabilir; değişmez pazar ve kimlik gizliliği kuralları geçerlidir (S1.8). Sözleşmesinde Transfer kapsamı olmayan DMC yükleyemez (S1.5).
-- Turların ürün ve satış kuralları S1.9 Operations altında kalır. **Açık owner kararı:** tur sözleşmesi yükleme henüz kararlaştırılmadı; Faz 5 başlarken veya iş bitiminde owner'a hatırlatılır, o zamana kadar inşa edilmez.
+- Turların ürün ve satış kuralları S1.9 Operations altında kalır. **Owner kararı (27 Kasım 2026):** tur sözleşmesi yükleme kararlaştırıldı: transfer ile aynı mantıkta, sözleşmeye dayalı yüklemedir; operatörde Operasyon, DMC'de kendi Operasyon alanı yükler (S1.28). Tur satışı V1 sonrasındadır (S1.27); yükleme ekranının inşa sırası iş planındadır.
 **Test ID:** S1-200 transfer sözleşmesi form girişi, zorunlu alan eksikse 400 ve hiçbir şey yazılmaz; S1-201 Excel yükleme: geçerli satırlar yüklenir, hatalı satırlar listelenir ve yayına çıkmaz; S1-202 iptal tipi ve geçerlilik yükleyenin koşuluyla uygulanır; S1-203 Transfer kapsamı olmayan DMC yükleyemez; başka DMC'nin transferi yok gibi 404 döner.
 
 ## S1.24 Arama kuralları (owner kararları, 16 Kasım 2026)
@@ -392,3 +392,51 @@ Sözleşmesinde Transfer kapsamı ve paketinde transfer modülü olmayan DMC tra
 
 **Kabul kriterleri:** Transfer aranır, fiyatlanır, rezerve edilir ve voucher üretilir; uçuş bilgisi sonradan eklenip değiştirilebilir; günlük ekranda gelişler ve dönüşler uçuşa göre gruplanır; kapasite aşılamaz; alınış saati önerilir ve elle düzeltilebilir; listeler indirilebilir.
 **Test ID:** S1-260 transfer arama ve fiyat zinciri; S1-261 transfer rezervasyonu: kredi, defter, proforma, voucher; iptal koşulu yükleyenin koşuluyla; S1-262 uçuş bilgisi sonradan eklenir / değişir, denetime yazılır, eksik olanlar ayrı listelenir; S1-263 günlük ekran: geliş / dönüş sütunları, uçuşa göre gruplama, süzgeçler; S1-264 araç / şoför / görevli atama, bir uçuş birden çok araca bölünür, kapasite aşımı reddedilir, çakışma uyarısı; S1-265 alınış saati önerisi havalimanı–bölge değerinden, elle düzeltme korunur, uçuş değişince "gözden geçir"; S1-266 durum geçişleri ve no-show; S1-267 şoför listesi, otel alınış listesi, tabela ve günlük rapor indirilebilir, e-posta bildirimi; S1-268 Transfer kapsamı / modülü olmayan DMC erişemez, yabancı kayıt 404; S1-269 elle açılan transfer kaydı.
+
+## S1.28 Menü, departman, yetki ve arayüz kuralları (owner kararı, 27 Kasım 2026)
+**Amaç:** Panel menüsünün, departmanların, yetki mantığının ve arayüz kurallarının tek bağlayıcı kaydı. Bu bölüm S1.2, S1.2b, S1.3 ve S1.23 ile çelişen yerde geçerlidir. Kural: **her iş tek yerde durur; aynı işlev ikinci bir menüde tekrar edilmez.**
+
+### 1. Yetki ve personel
+1. Operatör personeli için ayrı sistem rolü yoktur. Operatör kullanıcısının yetkisi departman üyeliğinden ve sayfa izinlerinden gelir (S1.2b). "Sistem yöneticisi", "Ana acente" ve "Acente" rolleri personel rolü olarak kalkar. Sistem yöneticisi owner'ın kendisidir ve her yerde tam yetkilidir.
+2. Owner yetkiyi yöneticilere verir; yöneticiler kendi ekiplerine devam ettirir. Owner isterse ATLAS'a ("şu personele şu yetkiyi ver") söyler; ATLAS yetkiyi hazırlar, owner onaylar, sistem uygular (S1.20 onay kuralı). Yetki ekranı yedek olarak kalır. Her yetki değişikliği audit'e yazılır (S1.2b).
+3. Operatör personelini owner açar ve ilk şifreyi owner verir. Kullanıcılar ve yetkiler ekranı yalnız iç personel içindir; acente ve DMC kullanıcıları orada yönetilmez.
+
+### 2. Operatör menüsü ve departmanlar
+| Departman | Altında olanlar |
+| --- | --- |
+| **Panel** | Ana ekran; en üstte. |
+| **Yönetim** | Kullanıcılar ve yetkiler (yalnız iç personel), Şirket bilgileri, Hesabım, AI Center, Denetim kaydı. "Acenteler ve kullanıcılar" ekranı ve Modül fiyatları bu departmandan kalkar. |
+| **Ürün** (S1.2'de Product & Contracts) | Oteller, odalar, fiyat planları, otel kontratı yükleme (form + Excel), allotment, **Pazarlar**, otel sözleşme yönetimi. **Otelle ilgili her şey burada durur; otel operasyonu bu departmanda döner.** "Ürün ve Sözleşmeler" adlı grup kalkar. |
+| **Dağıtım ve Fiyatlandırma** | S1.2'deki gibi, değişmedi. |
+| **Rezervasyon** | Rezervasyonlar, Otel arama, Destek (vakalar ve SLA), voucher, proforma, Rebooking ve RateRelay. Oteller ve otel sözleşmesi bu departmanda **bulunmaz**. |
+| **Operasyon** | Transfer, Tur, rehberlik, misafir listeleri, servis tedarikçileri; **transfer sözleşmesi yükle ve tur sözleşmesi / tur yükle** (S1.23). Tur ve transfer ürünleri ve sözleşmeleri yalnız burada durur. |
+| **Charter** (S1.2'de Flight) | Ayrı ana başlıktır, Operasyon'un altında değildir. Adı Charter'dır (eski "Uçak" adı kalkar). İçeriği S1.17'dir; uçuş paketi V1 sonrasıdır (S1.27), bu sebeple menüde "yakında" olarak sönük görünür. |
+| **Finans** | Para birimleri ve kurlar, defter, bakiyeler, faturalar, **Modül fiyatları**, satılabilir ürün fiyatlandırma, satış muhasebesi ve komisyonlar. Satılan ürünün hesabı ve komisyonu muhasebe tarafında yapılır. |
+| **Ticari** | DMC Yönetimi; CRM (Satış hattı, Hatırlatma kuralları, Müşteri 360 — kendi alt başlığı altında, DMC Yönetimi'nin içinde değil); Duyurular; Sözleşmeler ve Legal (yalnız DMC ve müşteri sözleşmeleri); **Benim ticari alanım** (her kullanıcının kendi ticari alanı). |
+| **İK, Entegrasyonlar, Raporlar** | S1.2'deki gibi, değişmedi. |
+
+Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13); yapılmamış modül adıyla "yakında" olarak sönük görünür. Gizleme yalnız yetki veya kapalı anahtar sebebiyledir.
+
+### 3. DMC açılışı ve hiyerarşi
+1. Operatör DMC'yi **firma adı, yönetici e-postası ve paket** ile açar (S1.5); form başka alan istemez. Sistem DMC'ye e-posta gönderir. DMC kendi şifresini belirler, kendi onboarding'inde belgelerini yükler ve sözleşmesini doldurur. İki imza, dört onaylı belge ve admin onayı tamamlanana kadar DMC paneli kapalı kalır (S1.5).
+2. Operatör kendi alt acentelerini de açabilir (S1.26). Operatörün açtığını yalnız operatör, DMC'nin açtığını yalnız o DMC yönetir.
+3. **DMC kendi alanında bağımsızdır:** kendi kullanıcılarını, alt acentelerini ve onların yetkilerini kendisi belirler; kendi otel, transfer, tur ve kontrat yükleme alanı vardır (sözleşme kapsamı ve paket sınırında); personelinin yetkisini DMC verir. DMC yalnız kendi operasyonunu görür; operatör verisini, başka DMC'leri ve tedarikçileri görmez (S1.1).
+4. Owner, DMC'nin hangi modülleri kullanabileceğini kısıtlayabilir (S1.6, S1.7).
+
+### 4. Arayüz kuralları (operatör, DMC ve alt acente panelleri)
+1. **Üst çubuk** www.bed4book.com'un başlığıyla birebir aynıdır (`docs/ui-reference/paketler-arama-v1/` kuralları). Panelin eski üst çubuğu kalkar; bildirim zili, tek global arama, My Work, AI asistan ve kullanıcı menüsü yeni üst çubukta yer alır (S1.11).
+2. **Dil seçici yalnız üst çubukta ve tek tanedir** (TR / EN / AR / RU). Seçim kullanıcı profiline kaydedilir; yoksa tarayıcı dili, yoksa İngilizce; IP ile tespit yoktur (S1.8).
+3. **Tablolar kompakttır:** dev kartlar ve ekranı dolduran formlar kullanılmaz. **Her menü sayfasında arama, filtre ve sayfalama vardır;** sütun seçimi, kayıtlı filtre ve indirme S1.11'e göredir.
+4. **Para birimleri** yalnız Finans içindedir: tek kompakt tablo ve tek bir ekle / etkinleştir paneli. Başka bir menüde para birimi yönetimi bulunmaz.
+5. **Duyurular:** Owner ATLAS'a duyuruyu söyler; ATLAS TR / EN / AR / RU çevirir ve owner onayından sonra yayınlar. Elle giriş için kompakt bir ekran yedek olarak kalır. Hedef, zamanlama ve okundu bilgisi S1.2b'deki gibidir.
+6. **Departman giriş sayfaları** S1.22 madde 13'e göredir.
+
+### 5. Kurumsal site (S1.25'e ek)
+1. **Başvuru Paneli formu** ana sayfanın en üstündeki hero içindedir: dünya küresi ortada ve dönerek durur, başlık küçüktür, form kürenin yanındadır. Tasarım ve renkler korunur.
+2. Hero ve alt bölümlerde global sorular ve arka ofis (back office) mesajı yer alır. "Dönüşü durdur" düğmesi ve "NASA Blue Marble" ibaresi kaldırılır.
+3. "Global bağlantı ağı" ve "Örnek iş akışı" bölümleri kaldırılır. "Yol haritası" kalır. "Hakkımızda" sayfanın en altına taşınır.
+4. "Ekosistem" metni yeniden yazılır; yalnız `AI_FIRST_COMMERCIAL_CLAIMS_AUDIT.md`'de izin verilen iddialar kullanılır (S1.25).
+5. Dil seçici yalnız üst çubukta ve tektir.
+
+**Kabul kriterleri:** Menü bu bölümdeki departmanlara göre görünür; Oteller, otel sözleşmesi ve Pazarlar yalnız Ürün'dedir; hiçbir iş iki menüde yoktur; personel rol listesi yoktur; üst çubuk ve dil seçici kurumsal siteyle aynıdır; her menü sayfasında arama, filtre ve sayfalama vardır.
+**Test ID:** S1-280 operatör menüsü departman ve içerikleri (Ürün'de Oteller / otel sözleşmesi / Pazarlar; Rezervasyon'da Oteller yok; "Ürün ve Sözleşmeler" grubu yok; Charter ayrı ana başlık); S1-281 personel rol seçeneği yok, yetki departman ve sayfa izninden gelir, Yönetim'de acente / DMC kullanıcı yönetimi yok; S1-282 üst çubuk kurumsal siteyle aynı, tek dil seçici, dil sırası profil → tarayıcı → İngilizce; S1-283 her menü sayfasında arama, filtre ve sayfalama, kompakt tablo; S1-284 para birimleri yalnız Finans'ta, tek tablo ve tek panel; S1-285 Modül fiyatları ve satılabilir ürün fiyatlandırma Finans'ta; S1-286 Sözleşmeler ve Legal Ticari'de ve yalnız DMC / müşteri sözleşmeleri; S1-287 Benim ticari alanım kullanıcıya özel; S1-288 duyuru ATLAS ile dört dilde hazırlanır, owner onayıyla yayınlanır, elle ekran yedek; S1-289 DMC açma formu yalnız firma adı, e-posta, paket ister ve DMC e-posta ile kendi şifresini belirler; S1-290 DMC kendi kullanıcı, alt acente ve yükleme alanını yönetir, personel yetkisini DMC verir, başka DMC ve operatör verisi 404; S1-291 kurumsal site: form hero'nun üstünde, küre ortada, kaldırılan bölümler yok, Hakkımızda en altta; S1-292 transfer ve tur sözleşmesi yükleme yalnız Operasyon / DMC Operasyon alanında.

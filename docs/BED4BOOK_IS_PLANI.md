@@ -12,6 +12,8 @@
   same summary on Issue #60; a green nightly closes it. Contract: `tests/ci/ci6-nightly-mutation.test.mjs`
   (CI6-T1..T4), details in `docs/analysis/CI6_nightly_mutation.md`.
 - **R5 — Roles:** Jarvis = implementation + all git work (sync, conflicts). ChatGPT = implementation via connector, tests, docs, i18n, CI watching, merge + staging deploy check. Claude = tasks + accept/reject only.
+- **R6 — Read before you plan (owner order, 27 Nov 2026):** Before opening any task, Claude reads the whole spec for the department or area concerned: every document in R1 and its addenda, including `docs/analysis/`, `docs/design/` and `docs/ui-reference/`. Claude never says "read" for a file it did not read in full. The decisions already taken for that area go into the task text, and every gap between spec and screen is listed. If the spec is missing something, Claude asks the owner directly; nothing is invented and nothing outside the spec is built.
+- **R7 — Acceptance list per task (27 Nov 2026):** Every task and PR names its spec rules by section and test ID (R2) and carries, for each rule, a staging screenshot or a test that proves it. The test checks the page contents (search, filter, pagination, top bar, one language selector), not only top-level menu names. A rule that cannot be tested is marked "manual check" and Claude checks it on staging before the PR is accepted. A PR that misses a listed rule is returned.
 
 ### Phase 0 — finish what is in flight (now)
 #65 sync → #48 sync → #75 (i18n, app.js) · #77 J22 · #52 · #69 · #80 J16b · #81 J23 · J16c · J24 proforma issuer check (409 if incomplete) · S1 follow-up: contract = reader's chosen language, document_language = voucher/proforma.
