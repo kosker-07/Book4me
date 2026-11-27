@@ -156,7 +156,20 @@ test("S1-259a a DMC-own product published to its own sub-agency carries the Spec
   const offer = offerOf(seen, w.own.hotel);
   assert.ok(offer, "own product offered to the sub-agency");
   assert.equal(Number(offer.total), 230, "10% markup plus 5% platform fee on the net");
-  assert.equal(offer.specialOffer, true, "seal on a DMC-own product sold to its own sub-agency");
+  assert.equal(offer.specialOfferSeal, true, "seal on a DMC-own product sold to its own sub-agency");
+});
+
+test("S1-259h a sealed sale with an active SPO returns both keys", { skip }, async () => {
+  const w = await seed();
+  await openOwnDirect(w);
+  const offerId = randomUUID();
+  await pool.query(`INSERT INTO special_offers(id,hotel_id,type,pct,min_nights,stay_from,stay_to,sale_from,sale_to,active)
+    VALUES ($1,$2,'early_booking',10,2,$3,$4,$5,$6,true)`, [offerId, w.own.hotel, checkIn, checkOut, day(-1), day(1)]);
+  const seen = await search(w.t.subA);
+  const offer = offerOf(seen, w.own.hotel);
+  assert.ok(offer, "own product offered to the sub-agency");
+  assert.equal(offer.specialOfferSeal, true, "the seal key survives the SPO");
+  assert.deepEqual(offer.specialOffer, { id: offerId, type: "early_booking", pct: 10 }, "the SPO object keeps its own key");
 });
 
 test("S1-259b a BED4BOOK product never carries the Special Offer seal", { skip }, async () => {
@@ -164,8 +177,8 @@ test("S1-259b a BED4BOOK product never carries the Special Offer seal", { skip }
   await openB4bToDmcA(w);
   await openOwnDirect(w);
   const seen = await search(w.t.subA);
-  assert.notEqual(offerOf(seen, w.b4b.hotel)?.specialOffer, true, "no seal on the BED4BOOK product");
-  assert.equal(offerOf(seen, w.own.hotel)?.specialOffer, true, "seal stays on the DMC's own product");
+  assert.notEqual(offerOf(seen, w.b4b.hotel)?.specialOfferSeal, true, "no seal on the BED4BOOK product");
+  assert.equal(offerOf(seen, w.own.hotel)?.specialOfferSeal, true, "seal stays on the DMC's own product");
 });
 
 test("S1-259c a DMC-own product opened to the market carries no seal for the buying DMC", { skip }, async () => {
@@ -174,21 +187,21 @@ test("S1-259c a DMC-own product opened to the market carries no seal for the buy
   const seen = await search(w.t.subB);
   const offer = offerOf(seen, w.own.hotel);
   assert.ok(offer, "the buying DMC's sub-agency sees the market-opened product");
-  assert.notEqual(offer.specialOffer, true, "no seal on a market-opened product");
+  assert.notEqual(offer.specialOfferSeal, true, "no seal on a market-opened product");
 });
 
-test("S1-259d the server decides the seal: a client-sent specialOffer is ignored", { skip }, async () => {
+test("S1-259d the server decides the seal: a client-sent seal flag is ignored", { skip }, async () => {
   const w = await seed();
   await openB4bToDmcA(w);
-  const seen = await search(w.t.subA, { specialOffer: true, results: [{ specialOffer: true }] });
-  assert.notEqual(offerOf(seen, w.b4b.hotel)?.specialOffer, true, "a client cannot add the seal");
+  const seen = await search(w.t.subA, { specialOffer: true, specialOfferSeal: true, results: [{ specialOffer: true, specialOfferSeal: true }] });
+  assert.notEqual(offerOf(seen, w.b4b.hotel)?.specialOfferSeal, true, "a client cannot add the seal");
 });
 
 test("S1-259e a DMC-own sale carries the seal in the booking response and on the proforma", { skip }, async () => {
   const w = await seed();
   await openOwnDirect(w);
   const own = await bookAndProforma(w.t.subA, (await search(w.t.subA)).results.find((x: any) => x.hotel.id === w.own.hotel).quoteId);
-  assert.equal(own.booking.specialOffer, true, "booking response carries the seal");
+  assert.equal(own.booking.specialOfferSeal, true, "booking response carries the seal");
   assert.match(own.text, /special offer/i, "proforma names the seal");
   assert.ok(!/BED4BOOK net|net price|platform margin/i.test(own.text), "proforma shows no net or margin");
 });
@@ -198,7 +211,7 @@ test("S1-259f a BED4BOOK sale carries no seal, even when the client asks for it"
   await openB4bToDmcA(w);
   const offer = (await search(w.t.subA, { specialOffer: true })).results.find((x: any) => x.hotel.id === w.b4b.hotel);
   const b4b = await bookAndProforma(w.t.subA, offer.quoteId);
-  assert.notEqual(b4b.booking.specialOffer, true, "no seal on a BED4BOOK booking");
+  assert.notEqual(b4b.booking.specialOfferSeal, true, "no seal on a BED4BOOK booking");
   assert.doesNotMatch(b4b.text, /special offer/i, "proforma has no seal text");
 });
 
@@ -207,6 +220,6 @@ test("S1-259g an ar proforma prints the seal in its own language, never in Engli
   await openOwnDirect(w);
   await pool.query("UPDATE agencies SET document_language='ar' WHERE id=$1", [w.sub.a]);
   const own = await bookAndProforma(w.t.subA, (await search(w.t.subA)).results.find((x: any) => x.hotel.id === w.own.hotel).quoteId);
-  assert.equal(own.booking.specialOffer, true, "the seal is still on the booking");
+  assert.equal(own.booking.specialOfferSeal, true, "the seal is still on the booking");
   assert.doesNotMatch(own.text, /Exclusive product of the selling agency|special offer/i, "ar proforma does not print the English seal text");
 });

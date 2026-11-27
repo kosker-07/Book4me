@@ -566,8 +566,8 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         nights: w.nights.map((n, i) => ({ date: n.date, price: formatMinor(w.nightSellMinor[i]!, digits), ...(n.roomNetPrices ? { allRooms: true } : {}) })),
         total: formatMinor(w.totalMinor, digits),
         currency: w.currency,
-        ...(row.special_offer_seal ? { specialOffer: true }
-          : w.specialOffer ? { specialOffer: w.specialOffer } : {}),
+        ...(row.special_offer_seal ? { specialOfferSeal: true } : {}),
+        ...(w.specialOffer ? { specialOffer: w.specialOffer } : {}),
         payment: { currency: pay.code, total: formatMinor(paymentAmountMinor, pay.minorUnits) },
         ...(pay.code !== w.currency ? { fx: { from: w.currency, to: pay.code, fromEurPerUnit: contractFx.eurPerUnit,
                                              toEurPerUnit: payFx.eurPerUnit, validAt: [contractFx.validAt, payFx.validAt].filter(Boolean) } } : {})
@@ -941,7 +941,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
                  fxRateId: q.fxRateId, paymentCurrency: q.paymentCurrency, paymentAmount: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits),
                  paymentFxRateId: q.paymentFxRateId } });
       const response = { id: bookingId, bookingNo, status, total: quotedTotal, currency: q.currency,
-                         ...(sale.specialOfferSeal ? { specialOffer: true } : {}),
+                         ...(sale.specialOfferSeal ? { specialOfferSeal: true } : {}),
                          payment: { currency: q.paymentCurrency, total: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits) } };
       await client.query("UPDATE idempotency_keys SET response=$3::jsonb WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey, JSON.stringify(response)]);
       return { status: 201, body: response };
