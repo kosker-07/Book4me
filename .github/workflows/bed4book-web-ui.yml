@@ -191,6 +191,8 @@ jobs:
         run: node tests/e2e/atlas-auto-ui.e2e.mjs
       - name: "Development requests: requester list, owner decisions (#1131)"
         run: node tests/e2e/dev-requests-ui.e2e.mjs
+      - name: "Tour operations: board, assign, status, guides, downloads (#1191 part 3)"
+        run: node tests/e2e/tour-ops-ui.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)

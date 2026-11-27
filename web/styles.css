@@ -1468,3 +1468,9 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 /* UI-DEV-REQ (#1131): requester list and owner list */
 .dr-report{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 0 12px}.dr-modules{list-style:none;display:flex;flex-wrap:wrap;gap:6px 14px;margin:0;padding:0}
 .dr-actions{display:grid;gap:6px;min-width:120px}.dr-reason-box{display:grid;gap:4px;font-weight:600;font-size:13px}.dr-reason-box textarea{width:100%}
+
+/* UI-TOUR-1 part 3 (#1191): tour operations board (twin of the transfer board) */
+.tro-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px}
+.tro-pickups{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:13px}
+.tro-hist{margin:6px 0 0;padding-inline-start:18px;font-size:12px}
+.tro-muted-note{margin:0 0 10px}

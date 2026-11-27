@@ -40,6 +40,7 @@ import { renderQueryLog } from "./query-log.js";
 import { queryLimits } from "./query-limits.js";
 import { listFilter } from "./list-filter.js";
 import { devRequestViews } from "./dev-requests.js";
+import { tourOps } from "./tour-ops.js";
 import { finance } from "./finance.js";
 import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
@@ -153,7 +154,7 @@ const navAdmin = [
   ["currencies", "Para birimleri ve kurlar"],
   ["account", "Hesabım"],
   ["transfer-ops", "Transfer operasyonu"],
-  ["soon-tour", "Tur · Yakında"],
+  ["tour-ops", "Tur operasyonu"],
   ["soon-flight", "Uçak · Yakında"],
   ["finance", "Cari"],
   ["reports", "Raporlar"],
@@ -169,7 +170,7 @@ const operatorDepartments = [
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "statement", "currencies"]],
   ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360", "announcements"]], // DMC Management (#896) first, then the CRM screens
-  ["operations", "Operations", ["transfer-ops", "soon-tour"]],
+  ["operations", "Operations", ["transfer-ops", "tour-ops"]],
   ["soon-flight", "Flight", [], "soon"],
   ["integrations", "Integrations", ["integrations", "query-log", "query-limits"]],
   ["reports", "Reports", ["reports"]],
@@ -179,7 +180,7 @@ const dmcDepartments = [
   ["dashboard", "Dashboard"],
   ["my-products", "My Products", ["hotels", "contract-import", "transfer-contracts", "tour-contracts"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
-  ["operations", "Operations", ["transfer-ops", "soon-tour"]],
+  ["operations", "Operations", ["transfer-ops", "tour-ops"]],
   ["finance", "Finance", ["finance", "statement", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
   ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
@@ -196,7 +197,7 @@ const dmcRouteModules = {
   search: "reservations",
   support: "reservations",
   "transfer-ops": "transfer",
-  "soon-tour": "tour",
+  "tour-ops": "tour",
   finance: "finance",
   "dmc-approvals": "finance",
   "crm-pipeline": "crm",
@@ -761,6 +762,7 @@ const NAV_ICONS = {
   announcements: '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
   "module-prices": '<path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   "users-permissions": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M16 11h6"/>',
+  "tour-ops": '<path d="M12 21s-6-5.2-6-10a6 6 0 0 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
   "transfer-ops": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
   "tour-contracts": '<path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
   "transfer-contracts": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
@@ -1005,6 +1007,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "transfer-contracts") return await transferContracts({ view, api, message });
     if (id === "tour-contracts") return await tourContracts({ view, api, message });
     if (id === "transfer-ops") return await transferOps({ view, api, message, download });
+    if (id === "tour-ops") return await tourOps({ view, api, message, download, session });
     if (id === "module-prices" && session.user?.role === "system_admin") return await moduleMatrix({ view, api, message, go });
     if (id === "users-permissions") return await usersPermissions({ view, api, session, message, go });
     if (id === "statement") return await statementScreen({ view, api, session, message, download });
