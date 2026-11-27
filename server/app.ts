@@ -249,6 +249,7 @@ interface CandidateRow {
   hotel_id: string; hotel_name: string; hotel_group_key: string | null; location: string; category: string | null;
   markup_type: "percent" | "fixed"; markup_value: string;
   source: string; platform_margin_percent: string; buyer_markup_percent: string; platform_fee_percent: string;
+  special_offer_seal: boolean;
   nights: { date: string; price: string; occ: OccupancyPrices | null; min: number | null; rel: number | null }[];
 }
 
@@ -267,6 +268,7 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
               ELSE '0' END AS buyer_markup_percent,
             CASE WHEN s.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id
               THEN coalesce(parent.platform_fee_percent, 0)::text ELSE '0' END AS platform_fee_percent,
+            (s.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id AND NOT oa.is_platform_owner) AS special_offer_seal,
             json_agg(json_build_object('date', d.stay_date::text, 'price', d.price::text, 'occ', d.occupancy_prices, 'min', d.min_stay, 'rel', d.release_days) ORDER BY d.stay_date) AS nights
        FROM effective_agency_sales($1) s
        JOIN agencies sa ON sa.id = s.agency_id AND sa.active
@@ -283,7 +285,7 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
        JOIN inventory_daily d ON d.rate_plan_id = rp.id
             AND d.stay_date >= $2::date AND d.stay_date < $3::date AND d.allotment - d.reserved >= $4
       WHERE s.agency_id = $1 AND s.active
-      GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
+      GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id, oa.is_platform_owner
      HAVING count(*) = $5`;
 
 /** Runs LOAD_CANDIDATES_SQL: params are (agencyId, checkIn, checkOut, rooms, nights). */
@@ -548,6 +550,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         nights: w.nights.map((n, i) => ({ date: n.date, price: formatMinor(w.nightSellMinor[i]!, digits), ...(n.roomNetPrices ? { allRooms: true } : {}) })),
         total: formatMinor(w.totalMinor, digits),
         currency: w.currency,
+        ...(row.special_offer_seal ? { specialOffer: true } : {}),
         payment: { currency: pay.code, total: formatMinor(paymentAmountMinor, pay.minorUnits) },
         ...(pay.code !== w.currency ? { fx: { from: w.currency, to: pay.code, fromEurPerUnit: contractFx.eurPerUnit,
                                              toEurPerUnit: payFx.eurPerUnit, validAt: [contractFx.validAt, payFx.validAt].filter(Boolean) } } : {})
@@ -596,6 +599,7 @@ interface Sale {
   markup: Markup; currency: string; minorUnits: number; hotelId: string; maxAdults: number; maxChildren: number;
   contractId: string; contractCode: string; contractName: string; sellerLegalName: string; maxStayNights: number | null;
   source: string; platformMarginPercent: string; buyerMarkupPercent: string; platformFeePercent: string;
+  specialOfferSeal: boolean;
 }
 
 /** The agency's active publication of exactly this rate plan, or 404. */
@@ -610,7 +614,8 @@ async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: s
             CASE WHEN s.source = 'distribution_rule' THEN parent.marketplace_markup_percent::text
               ELSE '0' END AS buyer_markup_percent,
             CASE WHEN s.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id
-              THEN coalesce(parent.platform_fee_percent, 0)::text ELSE '0' END AS platform_fee_percent
+              THEN coalesce(parent.platform_fee_percent, 0)::text ELSE '0' END AS platform_fee_percent,
+            (s.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id AND NOT oa.is_platform_owner) AS special_offer_seal
        FROM effective_agency_sales($1) s
        JOIN agencies sa ON sa.id = s.agency_id AND sa.active
        JOIN agencies buyer ON buyer.id = s.agency_id
@@ -631,7 +636,7 @@ async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: s
     contractId: row.contract_id, contractCode: row.contract_code, contractName: row.contract_name, sellerLegalName: row.seller_legal_name,
     maxStayNights: row.max_stay_nights === null ? null : Number(row.max_stay_nights),
     source: row.source, platformMarginPercent: row.platform_margin_percent, buyerMarkupPercent: row.buyer_markup_percent,
-    platformFeePercent: row.platform_fee_percent
+    platformFeePercent: row.platform_fee_percent, specialOfferSeal: row.special_offer_seal === true
   };
 }
 
@@ -849,10 +854,12 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       const quotedTotal = formatMinor(q.totalMinor, q.minorUnits);
       await client.query(
         `INSERT INTO bookings(id, booking_no, agency_id, hotel_id, rate_plan_id, check_in, check_out, room_count, total, quoted_total, currency, status,
-                              submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, guest_nationality, adults, children, child_ages, operation_note, room_occupancies)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb)`,
+                              submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, guest_nationality, adults, children, child_ages, operation_note, room_occupancies,
+                              special_offer_seal)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22)`,
         [bookingId, bookingNo, agencyId, sale.hotelId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, quotedTotal, q.currency, status,
-         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies)]);
+         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies),
+         sale.specialOfferSeal]);
       if (!asDraft && !awaitingApproval) await reserveNights(client, bookingId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.totalMinor, q.roomOccupancies);
       else if ((await currentTotalMinor(client, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.roomOccupancies)) !== q.totalMinor) throw httpError(409, "PRICE_CHANGED");
       const guests = [{ firstName: guest.firstName, lastName: guest.lastName, type: "adult", age: null as number | null, nationality: guest.nationality, isLead: true },
@@ -870,6 +877,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
                  fxRateId: q.fxRateId, paymentCurrency: q.paymentCurrency, paymentAmount: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits),
                  paymentFxRateId: q.paymentFxRateId } });
       const response = { id: bookingId, bookingNo, status, total: quotedTotal, currency: q.currency,
+                         ...(sale.specialOfferSeal ? { specialOffer: true } : {}),
                          payment: { currency: q.paymentCurrency, total: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits) } };
       await client.query("UPDATE idempotency_keys SET response=$3::jsonb WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey, JSON.stringify(response)]);
       return { status: 201, body: response };
@@ -1015,7 +1023,7 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
     `SELECT b.id, b.booking_no, b.status, b.agency_id, a.name AS agency_name, a.document_language AS document_language,
             b.hotel_id, b.rate_plan_id, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency,
             b.guest_first_name, b.guest_last_name, b.guest_email, b.guest_phone, b.guest_nationality,
-            b.adults, b.children, b.child_ages, b.room_occupancies, b.operation_note, b.created_at, b.updated_at,
+            b.adults, b.children, b.child_ages, b.room_occupancies, b.operation_note, b.special_offer_seal, b.created_at, b.updated_at,
             (SELECT sb.client_reference FROM supplier_bookings sb WHERE sb.booking_id = b.id ORDER BY sb.created_at LIMIT 1) AS client_reference,
             (SELECT sb.customer_ref FROM supplier_bookings sb WHERE sb.booking_id = b.id ORDER BY sb.created_at LIMIT 1) AS customer_ref,
             h.name AS hotel_name, h.location AS hotel_location, r.name AS room_name, rp.board_name, rp.cancellation_policy, rp.payment_terms,
@@ -1437,7 +1445,7 @@ async function sendVoucher(req: AuthedRequest, res: Response, scopeSql: string, 
     roomName: b.room_name, board: b.board_name, rooms: b.room_count, roomOccupancies: b.room_occupancies,
     cancellationPolicy: b.cancellation_policy, paymentTerms: b.payment_terms,
     guestName: `${b.guest_first_name} ${b.guest_last_name}`, adults: b.adults, children: b.children, childAges: b.child_ages,
-    nationality: b.guest_nationality, operationNote: b.operation_note, agencyName: (await visibleBooking(b, req)).agency_name,
+    nationality: b.guest_nationality, operationNote: b.operation_note, agencyName: (await visibleBooking(b, req)).agency_name, specialOfferSeal: b.special_offer_seal === true,
     clientReference: b.client_reference, customerReference: b.customer_ref,
     issuedAt: new Date(), docLang: b.document_language
   });
@@ -1507,6 +1515,7 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
         roomName: b.room_name, board: b.board_name, rooms: b.room_count, roomOccupancies: b.room_occupancies,
         cancellationPolicy: b.cancellation_policy, paymentTerms: b.payment_terms,
         guests: b.guests.map((g: any) => ({ name: `${g.first_name} ${g.last_name}`, type: g.type, age: g.age, nationality: String(g.nationality).trim() })),
+        specialOfferSeal: b.special_offer_seal === true,
         contractCode: snap.contract_code, contractCurrency, contractAmount: snap.total, paymentCurrency, paymentAmount: snap.payment_amount,
         fx: paymentCurrency === contractCurrency ? null : { contractEurPerUnit: snap.eur_per_unit, paymentEurPerUnit: snap.payment_eur_per_unit,
                                                             source: snap.fx_source, validAt: snap.fx_valid_at ? new Date(snap.fx_valid_at).toISOString() : null },

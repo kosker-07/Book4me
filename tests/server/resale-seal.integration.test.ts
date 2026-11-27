@@ -120,7 +120,7 @@ async function bookAndProforma(token: string, quoteId: string) {
   const booked = await book(token, quoteId);
   assert.equal(booked.status, 201, JSON.stringify(booked.body));
   const proforma = await request("GET", `/api/agency/bookings/${booked.body.id}/proforma`, token);
-  assert.equal(proforma.status, 200, "proforma status " + proforma.status);
+  assert.equal(proforma.status, 201, "first proforma issue is 201, got " + proforma.status);
   return { booking: booked.body as any, text: await pdfText(proforma.raw!) };
 }
 
@@ -184,18 +184,20 @@ test("S1-259d the server decides the seal: a client-sent specialOffer is ignored
   assert.notEqual(offerOf(seen, w.b4b.hotel)?.specialOffer, true, "a client cannot add the seal");
 });
 
-test("S1-259e booking response and proforma PDF carry the seal for a DMC-own sale, not for a BED4BOOK sale", { skip }, async () => {
+test("S1-259e a DMC-own sale carries the seal in the booking response and on the proforma", { skip }, async () => {
   const w = await seed();
   await openOwnDirect(w);
   const own = await bookAndProforma(w.t.subA, (await search(w.t.subA)).results.find((x: any) => x.hotel.id === w.own.hotel).quoteId);
   assert.equal(own.booking.specialOffer, true, "booking response carries the seal");
   assert.match(own.text, /special offer/i, "proforma names the seal");
   assert.ok(!/BED4BOOK net|net price|platform margin/i.test(own.text), "proforma shows no net or margin");
+});
 
-  const w2 = await seed();
-  await openB4bToDmcA(w2);
-  const b4bOffer = (await search(w2.t.subA, { specialOffer: true })).results.find((x: any) => x.hotel.id === w2.b4b.hotel);
-  const b4b = await bookAndProforma(w2.t.subA, b4bOffer.quoteId);
+test("S1-259f a BED4BOOK sale carries no seal, even when the client asks for it", { skip }, async () => {
+  const w = await seed();
+  await openB4bToDmcA(w);
+  const offer = (await search(w.t.subA, { specialOffer: true })).results.find((x: any) => x.hotel.id === w.b4b.hotel);
+  const b4b = await bookAndProforma(w.t.subA, offer.quoteId);
   assert.notEqual(b4b.booking.specialOffer, true, "no seal on a BED4BOOK booking");
   assert.doesNotMatch(b4b.text, /special offer/i, "proforma has no seal text");
 });

@@ -1681,5 +1681,56 @@
    ""
   ]
  ]
+},
+{
+ "id": "M278",
+ "what": "Özel Teklif mührü BED4BOOK ürününe basılır, DMC'nin kendi ürününe basılmaz (S1-259)",
+ "expect": [
+  "S1-259a a DMC-own product published to its own sub-agency carries the Special Offer seal in search"
+ ],
+ "tests": [
+  "tests/server/resale-seal.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "            (s.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id AND NOT oa.is_platform_owner) AS special_offer_seal,\n",
+   "            (s.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id AND oa.is_platform_owner) AS special_offer_seal,\n"
+  ]
+ ]
+},
+{
+ "id": "M279",
+ "what": "Rezervasyon kaydı mührü düşürür: yanıt ve belgeler mührü taşımaz (S1-259)",
+ "expect": [
+  "S1-259e a DMC-own sale carries the seal in the booking response and on the proforma"
+ ],
+ "tests": [
+  "tests/server/resale-seal.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "         sale.specialOfferSeal]);",
+   "         false]);"
+  ]
+ ]
+},
+{
+ "id": "M280",
+ "what": "Arama yanıtı platform marjını alt acenteye sızdırır (S1-258)",
+ "expect": [
+  "S1-258b a sub-agency response never carries the BED4BOOK net or the platform margin"
+ ],
+ "tests": [
+  "tests/server/resale-seal.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "        total: formatMinor(w.totalMinor, digits),\n        currency: w.currency,\n",
+   "        total: formatMinor(w.totalMinor, digits),\n        platformMargin: row.platform_margin_percent,\n        currency: w.currency,\n"
+  ]
+ ]
 }
 ]
