@@ -13,9 +13,12 @@ import { readWorkflow, evaluateIf, eventContext } from "./workflow-model.mjs";
 const WORKFLOW = ".github/workflows/bed4book-v1-server.yml";
 const SCRIPT = "infra/scripts/mutation-shard-plan.mjs";
 
-// Measured cost on the shared self-hosted pool: one mutation is one full server suite (~23 min at the
-// contended rate that cancelled run 45343283773), plus the install step every shard pays once.
-const PER_MUTANT_MINUTES = 23;
+// Measured cost on the shared self-hosted pool. The old 23 min came from 3-ID shards that were cancelled at
+// the 75-min cap under 30-way contention, not from a shard that ran to completion. CI-24 (#1236) measured the
+// completed sweeps instead: run 45955101152 ran 47 shards in 6 waves of 8 in ~199 min (~33 min per 2-ID shard),
+// and nightly 45756750260 ran every 2-ID shard in 16-19 min (111 min total). Worst case 199/6 = ~33 min per
+// shard; with the ~6 min install that is ~13.6 min per mutant, rounded up to 15 for every shard.
+const PER_MUTANT_MINUTES = 15;
 const INSTALL_MINUTES = 6;
 const MIN_HEADROOM = 0.2;
 const SWEEP_BUDGET_MINUTES = 6 * 60;
@@ -94,4 +97,16 @@ test("CI16-T4: the smaller shard drops no mutant and keeps every ID exactly once
   assert.equal(assigned.length, ids.count, "the sweep must run every selected mutant exactly once");
   assert.equal(new Set(assigned).size, ids.count, "an ID is assigned twice");
   assert.ok(ids.shards.every(shard => shard.only.split(",").length <= 2), "a shard carries more than 2 IDs");
+});
+
+test("CI16-T5: the sweep keeps room for 30 more mutants", () => {
+  const sweep = plan();
+  const parallel = Number(mutation().strategy?.["max-parallel"]);
+  assert.ok(Number.isInteger(parallel) && parallel >= 1,
+    `max-parallel must be a number, got ${mutation().strategy?.["max-parallel"]}`);
+  const waves = Math.floor(SWEEP_BUDGET_MINUTES / shardMinutes(sweep.chunk));
+  const capacity = parallel * waves * sweep.chunk;
+  const headroom = capacity - sweep.count;
+  assert.ok(headroom >= 30,
+    `the ${SWEEP_BUDGET_MINUTES}-min budget fits ${capacity} mutants (${parallel} shards x ${waves} waves x ${sweep.chunk}), only ${headroom} above the current ${sweep.count}; need room for 30 more`);
 });
