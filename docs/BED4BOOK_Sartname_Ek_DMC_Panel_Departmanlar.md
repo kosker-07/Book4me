@@ -439,9 +439,11 @@ Sözleşmesinde Transfer kapsamı ve paketinde transfer modülü olmayan DMC tra
 - DMC personeli bütün sohbetleri panelde canlı izler ve istediği an devralır; devralınan sohbette ajan susar. Ajan anlamadığı durumda iki denemeden sonra sohbeti personele devreder.
 - Raporlar DMC'ye aittir: talep, teklif, rezervasyona dönüş, devralma, mesaj adedi. Operatör DMC'nin sohbet içeriğini görmez (S1.8); yalnız modül kullanım adedini görür.
 
-**3. Acenteyi tanıma**
-- Gelen numara, o DMC'de kayıtlı, aktif ve telefonu doğrulanmış bir acente kullanıcısıyla eşleşirse o kullanıcının yetkileri, fiyat zinciri ve kredisi uygulanır. Bir numara yalnız bir kullanıcıya bağlanır.
-- Eşleşmeyen veya askıdaki acenteye (S1-046) fiyat ve otel bilgisi verilmez; sohbet DMC personeline düşer.
+**3. Acente açılışı ve tanıma**
+- Kanalı yalnız **DMC'nin kendisinin açtığı alt acenteler** kullanır (S1.26 sahiplik kuralı). BED4BOOK'un acenteleri, başka DMC'nin acenteleri ve kayıtsız numaralar bu kanaldan fiyat ve otel bilgisi alamaz; sohbet DMC personeline düşer.
+- Açılış: DMC panelinde alt acentesi için kanalı açar ve acentenin yetkili kullanıcılarının telefon numaralarını girer. Sistem her numaraya WhatsApp'tan doğrulama kodu gönderir; kullanıcı kodu onaylayınca numara aktif olur. Bir numara yalnız bir kullanıcıya bağlanır.
+- DMC bir numarayı veya acentenin bütün kanalını istediği an kapatır. Alt acente askıya alınınca (S1-046) kanal da otomatik kapanır.
+- Gelen numara aktif bir numarayla eşleşirse o kullanıcının yetkileri, fiyat zinciri ve kredisi uygulanır; eşleşmezse fiyat verilmez.
 
 **4. Talep anlama**
 - Okunan alanlar: tarih, bölge veya otel, oda sayısı (**en fazla 5**, S1.24), oda tipi, yetişkin ve çocuk yaşları, milliyet ve ikamet ülkesi, pansiyon. Eksik zorunlu bilgi sorulmadan arama yapılmaz.
@@ -460,8 +462,10 @@ Sözleşmesinde Transfer kapsamı ve paketinde transfer modülü olmayan DMC tra
 **7. Onay kuralları (DMC ayarı)**
 Varsayılan: acentenin "ONAY"ı yeterlidir. DMC isterse tutar eşiği koyar; eşik üstündeki rezervasyon DMC personeli onayından sonra kesinleşir ve acenteye sohbetten bildirilir.
 
-**8. Belgeler**
-Voucher ve proforma/fatura PDF'leri aynı sohbete gönderilir; bunlar paneldeki belgelerin aynısıdır (S1.4), kanala özel belge üretilmez.
+**8. Faturalama ve belgeler**
+- Kanaldan yapılan rezervasyon **alt acentenin adına** açılır ve **DMC'deki kredisinden ve defterinden** düşer.
+- Proforma ve fatura **DMC adına, alt acenteye** kesilir; voucher ile birlikte aynı sohbete PDF olarak gönderilir. Bunlar paneldeki belgelerin aynısıdır (S1.4); kanala özel belge üretilmez.
+- DMC ile BED4BOOK arasındaki hesap normal fiyat zinciriyle (S1.10) yürür; alt acente bunu görmez.
 
 **9. Değişiklik ve iptal**
 Sohbetten gelen iptal veya değişiklik talebinde ajan iptal koşulunu ve cezayı yazar ve "ONAY" ister. Ceza doğuran işlem DMC ayarına göre personel onayına gider.
@@ -481,4 +485,4 @@ Sohbetten gelen iptal veya değişiklik talebinde ajan iptal koşulunu ve cezay�
 **13. Kabul ölçüsü**
 Ajanın ilk teklifi, arama motorunun hedef süresine (S1.24) en fazla 5 saniye eklenerek gelir.
 
-**Test ID:** S1-280 modül kapalı DMC'de kanal çalışmaz, webhook işlenmez; S1-281 tanınmayan veya askıdaki acente numarasına fiyat verilmez, sohbet personele düşer; S1-282 bir numara tek kullanıcıya bağlanır; S1-283 6. oda reddedilir; S1-284 eksik çocuk yaşı veya milliyetle arama yapılmaz; S1-285 teklif fiyatı panel fiyatıyla aynıdır, başka acente/DMC bilgisi sızmaz; S1-286 "ONAY" olmadan rezervasyon yapılmaz; S1-287 süresi dolmuş veya fiyatı değişmiş teklifle rezervasyon yapılmaz, yeniden teklif verilir; S1-288 kredi aşımında rezervasyon yapılmaz; S1-289 DMC tutar eşiği üstü personel onayı; S1-290 voucher/fatura PDF'leri paneldekiyle aynıdır; S1-291 devralmada ajan susar, iki başarısız denemede devreder; S1-292 seyahat dışı soruya genel cevap verilmez; S1-293 iptal/değişiklikte koşul ve ceza gösterilir, "ONAY" istenir; S1-294 her işlem denetim kaydında mesaj referansıyla görünür, rezervasyonda `channel = whatsapp`; S1-295 operatör DMC sohbet içeriğini göremez; S1-296 (2. aşama) grupta her yazan ayrı tanınır, 9. katılımcı eklenemez.
+**Test ID:** S1-280 modül kapalı DMC'de kanal çalışmaz, webhook işlenmez; S1-281 tanınmayan veya askıdaki acente numarasına fiyat verilmez, sohbet personele düşer; S1-282 bir numara tek kullanıcıya bağlanır; S1-283 6. oda reddedilir; S1-284 eksik çocuk yaşı veya milliyetle arama yapılmaz; S1-285 teklif fiyatı panel fiyatıyla aynıdır, başka acente/DMC bilgisi sızmaz; S1-286 "ONAY" olmadan rezervasyon yapılmaz; S1-287 süresi dolmuş veya fiyatı değişmiş teklifle rezervasyon yapılmaz, yeniden teklif verilir; S1-288 kredi aşımında rezervasyon yapılmaz; S1-289 DMC tutar eşiği üstü personel onayı; S1-290 voucher/fatura PDF'leri paneldekiyle aynıdır; S1-291 devralmada ajan susar, iki başarısız denemede devreder; S1-292 seyahat dışı soruya genel cevap verilmez; S1-293 iptal/değişiklikte koşul ve ceza gösterilir, "ONAY" istenir; S1-294 her işlem denetim kaydında mesaj referansıyla görünür, rezervasyonda `channel = whatsapp`; S1-295 operatör DMC sohbet içeriğini göremez; S1-296 (2. aşama) grupta her yazan ayrı tanınır, 9. katılımcı eklenemez; S1-297 yalnız DMC'nin kendi açtığı alt acente kanalı kullanır, BED4BOOK / başka DMC acentesine fiyat verilmez; S1-298 numara WhatsApp doğrulama koduyla aktif olur, DMC kapatınca veya acente askıya alınınca kanal kapanır; S1-299 kanal rezervasyonu alt acentenin DMC kredisinden ve defterinden düşer, proforma/fatura DMC adına alt acenteye kesilir.
