@@ -118,6 +118,7 @@ Operatör Management ekranında **satırlar modül, sütunlar paket, hücreler c
 | **CRM (S1.21)** | **Şimdilik ücretsiz**; satışa açılması owner kararıyla panelden yapılır |
 | **Transfer satışı ve transfer operasyon paneli (S1.27)** | **Şimdilik ücretsiz**; satışa açılması owner kararıyla panelden yapılır |
 | **HR** | **Şimdilik ücretsiz**; satışa açılması owner kararıyla panelden yapılır |
+| **Tur satışı ve tur operasyonu (S1.29)** | **Şimdilik ücretsiz**; satışa açılması owner kararıyla panelden yapılır |
 | WhatsApp satış kanalı (S1.28, V2) | Ücretli modül; fiyat tipi ve fiyatı owner belirler; Meta mesaj ücretleri DMC'nin Meta hesabından |
 | DMC'ye özel geliştirme (S1.20) | Ücretli, iş bazında owner fiyatı |
 Başarı payı yalnız tamamlanmış ve doğrulanmış işlemden (eski rezervasyon iptal edilip yenisi teyit edildikten sonra) hesaplanır ve DMC defterine ayrı satır olarak yazılır.
@@ -346,7 +347,7 @@ Kaynaklar: webbeds.com, Tourplan (GetApp, Tourism Update), lemax.net, ejuniper.c
 - Giriş formla ve Excel'le yapılır; Excel'i sistemin kendi kodu okur, AI yalnız istisnalarda devreye girer ve kullanıcı onayı ister; hatalı satır yayına çıkmaz (otel ve uçuş yükleyicisiyle aynı ilke, S1.17 F2).
 - Koşulları fiyatı yükleyen belirler: iptal tipi (tam no-show / iptal edilebilir / kısmen iptal edilebilir) ve geçerlilik dönemleri yükleyenin girdiğiyle uygulanır (18 Kasım ilkesi).
 - DMC transfer yükleyebilir ve pazara açabilir; değişmez pazar ve kimlik gizliliği kuralları geçerlidir (S1.8). Sözleşmesinde Transfer kapsamı olmayan DMC yükleyemez (S1.5).
-- Turların ürün ve satış kuralları S1.9 Operations altında kalır. **Açık owner kararı:** tur sözleşmesi yükleme henüz kararlaştırılmadı; Faz 5 başlarken veya iş bitiminde owner'a hatırlatılır, o zamana kadar inşa edilmez.
+- **Turlar (owner kararı, 27 Kasım 2026):** tur ürünü yükleme, tur satışı ve tur operasyonu **V1 kapsamındadır**; kurallar S1.29'dadır.
 **Test ID:** S1-200 transfer sözleşmesi form girişi, zorunlu alan eksikse 400 ve hiçbir şey yazılmaz; S1-201 Excel yükleme: geçerli satırlar yüklenir, hatalı satırlar listelenir ve yayına çıkmaz; S1-202 iptal tipi ve geçerlilik yükleyenin koşuluyla uygulanır; S1-203 Transfer kapsamı olmayan DMC yükleyemez; başka DMC'nin transferi yok gibi 404 döner.
 
 ## S1.24 Arama kuralları (owner kararları, 16 Kasım 2026)
@@ -394,7 +395,7 @@ Acente kendi son kullanıcısına (misafir) satış yaparken arama ekranında **
 **Test ID:** S1-250 operatör yüklemesi BED4BOOK sahipli, formda ve API'de sahip seçimi yok; S1-251 DMC yüklemesi kendine, gönderilen başka sahip yok sayılır; S1-252 DMC satışa açma hedefleri yalnız BED4BOOK + kendi alt acenteleri, yabancı hedef 404; S1-253 operatör satışa açma listesinde DMC'nin alt acenteleri yok, operatörün kendi alt acenteleri var; S1-254 DMC pazara açar / pasife alır, pasifte yeni satış yok, mevcut rezervasyon korunur; S1-255 BED4BOOK sahipli üründe fiyat zinciri, marj, rapor ve cari doğru; S1-256 mevcut otellerin sahibi geçişte değişmez; S1-257 operatörün açtığı alt acentenin ebeveyni BED4BOOK'tur: onboarding, kredi limiti ve limit aşımı onayı operatördedir, hiçbir DMC onu göremez (404). S1-258 DMC'ye açılan BED4BOOK ürünü DMC'nin alt acentesinin aramasında çıkar, fiyat BED4BOOK → DMC (markup) → alt acente zinciriyle hesaplanır, alt acente BED4BOOK net ve marjını görmez; S1-259 DMC'nin kendi ürünü yalnız kendi alt acentesine "Special Offer" mührüyle gösterilir (panel, arama, PDF, WhatsApp); BED4BOOK ürününde mühür yok; pazardaki diğer acenteler aynı üründe mühür görmez; istemci mührü değiştiremez.
 
 ## S1.27 Transfer satışı ve transfer operasyon paneli — V1 (owner kararı, 26 Kasım 2026)
-**Karar:** Transfer **V1 kapsamındadır**: transfer sözleşmesi yükleme (S1.23), fiyatlı transfer satışı (arama sekmesi **Transfer**, S1.16) ve transfer operasyon paneli (Operations). Tur satışı, uçuş paketi ve canlı uçuş takibi (S1.17 F4) V1 sonrasında kalır. Ürün sahipliği ve satışa açma kuralları S1.26 ile aynıdır; pazar ve kimlik gizliliği S1.8 geçerlidir.
+**Karar:** Transfer **V1 kapsamındadır**: transfer sözleşmesi yükleme (S1.23), fiyatlı transfer satışı (arama sekmesi **Transfer**, S1.16) ve transfer operasyon paneli (Operations). Uçuş paketi ve canlı uçuş takibi (S1.17 F4) V1 sonrasında kalır; **tur satışı ve operasyonu 27 Kasım owner kararıyla V1'e alınmıştır (S1.29)**. Ürün sahipliği ve satışa açma kuralları S1.26 ile aynıdır; pazar ve kimlik gizliliği S1.8 geçerlidir.
 
 **1. Transfer satışı**
 - Arama: alınış ve bırakış (havalimanı / bölge / otel), tarih, kişi sayısı (yetişkin / çocuk / bebek). Sonuç: araç tipi, kapasite, özel / paylaşımlı / VIP, fiyat (fiyat zinciri ve markup otel ile aynı kurallarla), iptal koşulu (S1.23).
@@ -408,7 +409,7 @@ Alanlar: yön (**geliş / dönüş / ara transfer**), havalimanı, uçuş no, u�
 Tarih ve havalimanı seçilir; **Gelişler** ve **Dönüşler** iki sütunda, uçuşa göre gruplu listelenir (uçuş no, saat, otel / bölge, kişi sayısı, durum). Ara transferler ayrı bölümdedir. Süzgeçler: bölge, otel, tip, durum, atanmamışlar.
 
 **4. Araç, şoför ve karşılama görevlisi**
-- Operasyonu yürüten taraf (operatör kendi transferleri, DMC kendi transferleri için) araç (plaka, tip, kapasite), şoför ve karşılama görevlisi listesini sistemde tutar ve atar. İsterse bir **tedarikçi** seçer; o durumda yalnız tedarikçi adı ve iletişimi tutulur.
+- Operasyonu yürüten taraf (operatör kendi transferleri, DMC kendi transferleri için) araç (plaka, tip, kapasite), şoför ve karşılama görevlisi listesini sistemde tutar ve atar. **Karşılama görevlisi**, havalimanında misafiri karşılayan kişidir (owner'ın "rehber" dediği kişi, 27 Kasım 2026); tur rehberi listesiyle aynı kişi kaydı kullanılabilir (S1.29). İsterse bir **tedarikçi** seçer; o durumda yalnız tedarikçi adı ve iletişimi tutulur.
 - Bir uçuşun yolcuları birden çok araca bölünebilir; bir araca birden çok rezervasyon atanabilir (paylaşımlı). **Kapasite aşımı kaydedilmez**, uyarı verilir. Aynı araç / şoför çakışan saatte ikinci işe atanırsa uyarı verilir.
 
 **5. Alınış saati**
@@ -425,6 +426,47 @@ Sözleşmesinde Transfer kapsamı ve paketinde transfer modülü olmayan DMC tra
 
 **Kabul kriterleri:** Transfer aranır, fiyatlanır, rezerve edilir ve voucher üretilir; uçuş bilgisi sonradan eklenip değiştirilebilir; günlük ekranda gelişler ve dönüşler uçuşa göre gruplanır; kapasite aşılamaz; alınış saati önerilir ve elle düzeltilebilir; listeler indirilebilir.
 **Test ID:** S1-260 transfer arama ve fiyat zinciri; S1-261 transfer rezervasyonu: kredi, defter, proforma, voucher; iptal koşulu yükleyenin koşuluyla; S1-262 uçuş bilgisi sonradan eklenir / değişir, denetime yazılır, eksik olanlar ayrı listelenir; S1-263 günlük ekran: geliş / dönüş sütunları, uçuşa göre gruplama, süzgeçler; S1-264 araç / şoför / görevli atama, bir uçuş birden çok araca bölünür, kapasite aşımı reddedilir, çakışma uyarısı; S1-265 alınış saati önerisi havalimanı–bölge değerinden, elle düzeltme korunur, uçuş değişince "gözden geçir"; S1-266 durum geçişleri ve no-show; S1-267 şoför listesi, otel alınış listesi, tabela ve günlük rapor indirilebilir, e-posta bildirimi; S1-268 Transfer kapsamı / modülü olmayan DMC erişemez, yabancı kayıt 404; S1-269 elle açılan transfer kaydı.
+
+## S1.29 Tur ürünü, tur satışı ve tur operasyonu — V1 (owner kararı, 27 Kasım 2026)
+**Karar:** Turlar **V1 kapsamındadır**: tur ürünü yükleme, fiyatlı tur satışı (arama sekmesi **Turlar**, S1.16) ve tur operasyonu (Operations / Guiding, S1.2, S1.9). Mantık transferle aynıdır (S1.23, S1.27); sahiplik ve satışa açma S1.26, gizlilik S1.8 geçerlidir. DMC'nin kendi turu, kendi alt acentelerine "Special Offer" mührüyle görünür (S1.26 madde 9).
+
+**1. Tur ürünü yükleme**
+- Form ve Excel ile girilir; Excel'i sistemin kendi kodu okur, hatalı satır yayına çıkmaz (S1.23 ilkesi).
+- Alanlar: tur adı, bölge, tür (yarım gün / tam gün / çok günlük), çalıştığı günler, başlangıç saati, süre, diller, dahil / hariç hizmetler, özel / grup (paylaşımlı), kalkış başına en az / en çok kişi (kapasite), geçerlilik dönemleri.
+- **Alınış noktaları:** otel veya bölge bazında alınış yeri ve saati.
+- **Fiyat:** dönem bazında yetişkin / çocuk / bebek fiyatı. Çocuk yaş bantlarını yükleyen belirler.
+- İptal tipi ve koşulları fiyatı yükleyen belirler (18 Kasım ilkesi).
+- Operatör yüklerse ürün BED4BOOK'undur, DMC yüklerse kendisinin (S1.26). Sözleşmesinde **Tour** kapsamı olmayan DMC yükleyemez (S1.5).
+
+**2. Tur satışı**
+- Arama: tarih, bölge veya otel, kişi sayısı (çocuk yaşlarıyla), dil.
+- Sonuç: tur, tarih ve saat, alınış yeri ve saati, dil, fiyat (fiyat zinciri ve markup otelle aynı kurallarla, S1.10), iptal koşulu, kalan kapasite.
+- Rezervasyon tek başına veya bir otel rezervasyonuna bağlı yapılır. Kredi, defter, proforma ve voucher kuralları otelle aynıdır (S1.4, S1.9).
+- Voucher'da tur, tarih, alınış yeri ve saati, dil, kişi sayısı ve misafir adları yer alır.
+- Acentenin müşteri kârı % alanı turlarda da çalışır (S1.24b).
+
+**3. Kalkışlar ve kapasite**
+- Her tur ve tarih bir **kalkış**tır ve kapasitesi vardır. Kapasite dolunca yeni satış yapılmaz. Eşzamanlı satışta kapasite aşılmaz (otel kontenjanıyla aynı kilit ilkesi).
+- Operations tur veya kalkış bazında satışı açar / kapatır (S1.9). Kapalı kalkışta yeni satış ve voucher yapılmaz; önceki kayıtlar izlenebilir kalır.
+- En az kişi sayısına ulaşmayan kalkış için operasyon "iptal et" veya "birleştir" kararı verir. İptalde acenteye ve otele e-posta gider; ücret etkisi yükleyenin koşuluna göredir.
+
+**4. Tur operasyonu (Operations / Guiding)**
+- **Günlük tur ekranı:** Tarih seçilir; kalkışlar, kişi sayıları ve otel bazında alınış listesi görünür. Süzgeçler: bölge, tur, dil, durum, atanmamışlar.
+- **Atama:**
+  - Rehber atanır. Rehber listesinde ad, diller, telefon ve lisans no tutulur; aynı kişi transferde karşılama görevlisi olabilir (S1.27 §4).
+  - Araç ve şoför transfer kaynaklarından atanır.
+  - Aynı rehber, araç veya şoför çakışan saatte ikinci işe atanırsa uyarı verilir. Kapasite aşımı kaydedilmez.
+  - İstenirse bir tedarikçi seçilir; o durumda yalnız tedarikçi adı ve iletişimi tutulur.
+- **Durumlar:** `planlandı → rehber atandı → başladı → tamamlandı`; ayrıca `gelmedi (no-show)` ve `iptal`. Her geçiş kullanıcı ve zamanla kaydedilir.
+- **Rehberin voucher ile satışı ve rehber kasası** S1.9'daki gibidir: V1'de panelden girilir; rehber mobil uygulaması V1 sonrasındadır.
+
+**5. Çıktılar ve bildirimler**
+Rehber listesi (kalkış bazında misafir, otel, alınış saati, telefon, not), otel bazında alınış listesi ve günlük tur raporu (yapılan, gelmeyen, sorun notu) indirilebilir (S1-115..117). Alınış saati acenteye ve otele e-postayla bildirilir (S1.9).
+
+**6. Yetki ve kapsam**
+Sözleşmesinde Tour kapsamı ve paketinde tur modülü olmayan DMC tur menüsünü, aramayı ve API'yi göremez (S1.5, S1.6). Her taraf yalnız kendi tur operasyonunu görür; yabancı kayıt 404 döner (S1.1).
+
+**Test ID:** S1-300 tur ürünü form girişi, zorunlu alan eksikse 400 ve hiçbir şey yazılmaz; S1-301 Excel yükleme: hatalı satır yayına çıkmaz; S1-302 Tour kapsamı olmayan DMC yükleyemez, yabancı tur 404; S1-303 tur arama ve fiyat zinciri (yetişkin / çocuk yaş bandı / bebek, markup); S1-304 tur rezervasyonu: kredi, defter, proforma, voucher alanları; S1-305 kapasite dolunca satış yok, eşzamanlı satışta aşım yok; S1-306 Operations kalkış satışını kapatınca yeni satış ve voucher engellenir; S1-307 en az kişi altı kalkış iptali e-posta ve yükleyen koşuluyla ücret; S1-308 rehber, araç ve şoför ataması, çakışma uyarısı; S1-309 durum geçişleri ve no-show denetime yazılır; S1-310 rehber listesi, alınış listesi ve günlük rapor indirilebilir, alınış e-postası; S1-311 DMC'nin kendi turu yalnız kendi alt acentesine "Special Offer" mührüyle görünür.
 
 ## S1.28 WhatsApp satış kanalı — DMC modülü, V2 (owner kararı, 27 Kasım 2026)
 **Karar:** DMC'nin acenteleri otel sorgusu, fiyat, rezervasyon, voucher ve faturayı DMC'nin WhatsApp kanalından yapabilir. Kanal **DMC'nin kontrolündedir**; alışı **acente** yapar. Modül **V2**'dir (açılıştan sonraki ilk modül), V1 kapsamına girmez. Kanal B2B'dir; son müşteri (misafir) kanalı ayrı bir owner kararıdır.
