@@ -25,11 +25,11 @@ string, or sends a JSON number above 2^53, breaks that test's contract.
 ## 2. Endpoints
 
 All routes are mounted with `authenticate` + `roles("system_admin", "back_office",
-"master_agency")` (`tour-ops-routes.ts:19`). Every route then runs the Tour module gate
-`requireTourModule` (`:36`), which answers `403 TOUR_NOT_ENABLED`.
+"master_agency")` (`tour-ops-routes.ts:18`). Every route then runs the Tour module gate
+`requireTourModule` (`:33-37`), which answers `403 TOUR_NOT_ENABLED`.
 
 A platform-wide caller (`system_admin`, `back_office`) must name the DMC: `ownerAgencyId` in the
-query for `GET` and in the body for `POST` (`ownerFrom`, `:27`). An agency caller must not send it.
+query for `GET` and in the body for `POST` (`ownerFrom`, `:24-27`). An agency caller must not send it.
 A foreign departure or a foreign guide answers `404` (`departureOr404`, `crewOr404`).
 
 ### 2.1 Board and departures
@@ -56,7 +56,7 @@ illegal move is `409 INVALID_TRANSITION` with `{ from, to }` (`tour-ops.ts:208`,
 `amountMinor` **string**, `currency`, `note` (nullable), `soldBy` (nullable), `soldAt`.
 Ordered by `sold_at` ascending.
 
-Rules from `sellVoucher` (`tour-ops.ts:359`):
+Rules from `sellVoucher` (`tour-ops.ts:360`):
 
 - `voucherNo` empty or whitespace -> `400 INVALID_VOUCHER`.
 - `amountMinor` not an integer string, or negative -> `400 INVALID_VOUCHER`. Zero is allowed.
@@ -110,7 +110,7 @@ Responses are `text/csv` downloads. A UI that fetches them with `fetch()` must s
 
 ## 3. Input validation the UI must mirror
 
-Server contract for `amountMinor` (`minorOrNull`, `tour-ops.ts:331-339`):
+Server contract for `amountMinor` (`minorOrNull`, `tour-ops.ts:332-339`):
 
 - Accepts a JSON number **only** if it is a safe integer; otherwise it is treated as invalid.
 - Accepts a string that matches `^-?\d{1,19}$` after trimming.
@@ -251,3 +251,12 @@ S1-092a/b `:223` (supplier mail, missing contact 409).
 No test covers the UI formatting rules in section 4. A UI test that should exist with UI-TOUR-1:
 one departure with a JPY voucher, a KWD hand-over and a HUF balance, rendered in all four
 languages, asserting the exact strings from 4.2 and the 100x HUF case.
+
+## 8. Citation pass (2026-11-27)
+
+Five `path:line` citations were re-read on PR #1273 head `f4412b33` after the first push and
+tightened to the line that carries the claim: the shared access array is `tour-ops-routes.ts:18`
+(not 19), `requireTourModule` `:33-37`, `ownerFrom` `:24-27`, `sellVoucher` `:360` (359 is its
+doc comment), `minorOrNull` `:332-339` (331 is the `MINOR_MAX` comment). Every other cited range
+already resolved: `cashBalanceRows` 406-413 returns the `"0"` triple, the hand-over UPDATE is
+455-465, and `GuideVoucherRow` starts at 354.
