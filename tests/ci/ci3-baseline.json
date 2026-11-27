@@ -1953,5 +1953,56 @@
    "      WHERE t.active AND t.sale_open AND d.sale_open AND $2 > 0 AND 0 = 0"
   ]
  ]
+},
+{
+ "id": "M333",
+ "what": "Tour vehicle capacity is not checked: a bus smaller than the booked pax is assigned (S1-308c goes green where it must be 409)",
+ "expect": [
+  "S1-308c"
+ ],
+ "tests": [
+  "tests/server/tour-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-ops.ts",
+   "    if (Number(vehicle.capacity) < Number(dep.pax)) throw httpError(409, \"CAPACITY_EXCEEDED\");",
+   "    if (false) throw httpError(409, \"CAPACITY_EXCEEDED\");"
+  ]
+ ]
+},
+{
+ "id": "M334",
+ "what": "Tour status chain is not enforced: planned jumps straight to started (S1-309a goes green where it must be 409)",
+ "expect": [
+  "S1-309a"
+ ],
+ "tests": [
+  "tests/server/tour-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-ops.ts",
+   "  if (!TOUR_OPS_TRANSITIONS[from].includes(target))\n    throw httpError(409, \"INVALID_TRANSITION\", { from, to: target });",
+   "  if (false)\n    throw httpError(409, \"INVALID_TRANSITION\", { from, to: target });"
+  ]
+ ]
+},
+{
+ "id": "M335",
+ "what": "Pick-up notice skips the supplier: only the guest gets the mail (S1-310c goes green where it must queue two)",
+ "expect": [
+  "S1-310c"
+ ],
+ "tests": [
+  "tests/server/tour-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-ops.ts",
+   "  if (/.+@.+/.test(supplier)) recipients.push({ to: supplier, hotel: \"\", pickupTime: \"\" });",
+   "  if (false) recipients.push({ to: supplier, hotel: \"\", pickupTime: \"\" });"
+  ]
+ ]
 }
 ]

@@ -26,8 +26,9 @@ test("CI13-T1: the sweep runs in a runner-sized wave and never fails fast", () =
   // Run 45186726981 cancelled shards 1-20 (grouped 10 at a time) at the 75-min cap, so 10 shards of 3 is above
   // the measured capacity. CI-16 sizes the wave from the 2-ID shard cost (9 shards x 2 = 18 concurrent suites,
   // well under the 30 that failed). Raised from 8 to 9 on 26 Nov: nightly 45756750260 ran every 2-ID shard in
-  // 16-19 min, well under the 120-min cap, and 51 shards at wave 8 need 7 waves over the 6-h budget.
-  assert.ok(parallel <= 9, `max-parallel ${parallel} is above the CI-16 wave of 9`);
+  // 16-19 min, well under the 120-min cap. Raised to 10 on 27 Nov: 55 shards at wave 9 need 7 waves
+  // (364 min) over the 6-h budget, 10 x 2 = 20 concurrent suites stays under the 30 that failed.
+  assert.ok(parallel <= 10, `max-parallel ${parallel} is above the CI-16 wave of 10`);
 });
 
 test("CI13-T2: each shard records its own duration in the job summary and keeps its exit status", () => {
