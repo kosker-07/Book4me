@@ -1450,3 +1450,16 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 .lf-panel{position:sticky;top:calc(var(--header-h-scrolled,68px) + var(--space-3));max-height:calc(100dvh - var(--header-h-scrolled,68px) - var(--space-5));overflow-y:auto;padding:var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:var(--radius-5);background:var(--glass-fill,rgba(255,255,255,.06));box-shadow:var(--glass-shadow,none);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);text-shadow:none}
 .lf-head{display:flex;align-items:center;gap:var(--space-2)}.lf-head h2{margin:0;font-size:var(--text-3)}
 @media(max-width:900px){.lf-panel{position:static;max-height:none}}
+
+/* UI-ATLAS-AUTO (#1127): ATLAS did feed, policy, emergency stop */
+.atl-state{margin:0 0 12px;padding:8px 12px;border-radius:8px;font-weight:700;border:1px solid var(--glass-edge,var(--line));background:var(--glass-fill,rgba(255,255,255,.06))}
+.atl-state[data-state=off]{border-color:#e30613}
+.atl-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0 0 10px}.atl-bar>label{display:grid;gap:4px;min-width:180px}
+.atl-muted{opacity:.8}
+.atl-undo{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.atl-class,.atl-never{margin:0 0 14px;display:grid;gap:10px}.atl-class h3,.atl-never h3,.atl-stop h3{margin:0}.atl-class>.primary{justify-self:start}
+.atl-never ul{margin:0;padding-inline-start:20px}
+.atl-stop{margin:24px 0 0;border:2px solid #e30613;display:grid;gap:10px}
+.atl-stop-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.atl-stop-actions button.danger{background:#b40d18;color:#fff;border:1px solid #b40d18;min-height:44px;padding:0 18px;font-weight:700}
+@media(max-width:600px){.atl-bar>label{min-width:0;flex:1 1 100%}}
