@@ -34,8 +34,9 @@ export const hasTrustedDevice=async(pool:{query:(...a:any[])=>Promise<any>},req:
   if(!raw)return false;
   const [payload,sig]=raw.split(".");
   if(!payload||!sig)return false;
-  const expected=sign(payload);
-  if(sig.length!==expected.length||!timingSafeEqual(Buffer.from(sig),Buffer.from(expected)))return false;
+  const expected=Buffer.from(sign(payload),"utf8");
+  const given=Buffer.from(sig,"utf8");
+  if(given.length!==expected.length||!timingSafeEqual(given,expected))return false;
   let parsed:{u?:string,v?:number,n?:string};
   try{parsed=JSON.parse(Buffer.from(payload,"base64url").toString("utf8"))}catch{return false}
   if(parsed.u!==user.id||parsed.v!==user.token_version||typeof parsed.n!=="string")return false;
