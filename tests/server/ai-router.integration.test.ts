@@ -207,7 +207,9 @@ test("S2-A4-AC02e a provider that answers after its timeout is billed to the run
   // The late reply lands after the attempt was stored; the run row itself must now carry its usage.
   const row = await waitFor(async () => {
     const r = (await db.query("SELECT input_tokens, output_tokens, attempts FROM ai_runs WHERE id=$1", [run.id])).rows[0];
-    return Number(r.input_tokens) > 0 ? r : null;
+    // Tokens are written before the trail re-write, so wait for both or the read races the second update.
+    const late = Array.isArray(r.attempts) && r.attempts[0]?.lateReply === true;
+    return Number(r.input_tokens) > 0 && late ? r : null;
   });
   assert.equal(Number(row.input_tokens), 7, "the aborted call's input tokens are billed to the run");
   assert.equal(Number(row.output_tokens), 3, "the aborted call's output tokens are billed too");
