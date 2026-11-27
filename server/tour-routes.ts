@@ -126,8 +126,10 @@ tourRouter.post("/api/admin/tours/import/:id/confirm", ...access, h(async (req, 
     for (const row of valid) ids.push(await insertTour(client, owner, row.input, req.auth!.sub));
     await client.query("UPDATE tour_imports SET result = $2::jsonb WHERE id = $1",
       [id, JSON.stringify({ created: ids.length, tourIds: ids })]);
+    // The audit row commits with the claim and the inserts: a failed audit must not leave published
+    // tours the caller cannot retry (the claim already moved the preview to confirmed).
+    await audit(client, req.auth!.sub, owner, "tour.import.confirmed", "tour_import", id, { after: { created: ids.length } });
     return ids;
   }, owner);
-  await audit(pool, req.auth!.sub, owner, "tour.import.confirmed", "tour_import", id, { after: { created: created.length } });
   res.json({ created: created.length, tourIds: created });
 }));

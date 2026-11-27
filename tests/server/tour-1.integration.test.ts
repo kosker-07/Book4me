@@ -258,6 +258,29 @@ test("S1-301d a numeric Excel date serial becomes a calendar date on confirm", a
   assert.equal(p.t, "2027-12-31");
 });
 
+test("S1-301e confirm writes its audit row inside the publishing transaction", async () => {
+  if (skip) return;
+  const w = await seed();
+  const file = workbook([
+    TOUR_HEADERS,
+    ["Audited Tour", "Antalya", "half_day", "180", "EN", "2", "20", "2027-01-01", "2027-12-31", "EUR", "45", "0"]
+  ]);
+  const preview = await upload("/api/admin/tours/import/preview", w.t.dmc, file);
+  const r = await request("POST", `/api/admin/tours/import/${preview.body.importId}/confirm`, w.t.dmc, {});
+  assert.equal(r.status, 200);
+  const rows = (await pool.query(
+    "SELECT entity_id::text AS id, after FROM audit_logs WHERE action = 'tour.import.confirmed'"
+  )).rows;
+  assert.equal(rows.length, 1, "exactly one audit row per confirmed import");
+  assert.equal(rows[0].id, preview.body.importId);
+  assert.equal(Number(rows[0].after.created), 1, "the audit row carries the same count as the response");
+  const again = await request("POST", `/api/admin/tours/import/${preview.body.importId}/confirm`, w.t.dmc, {});
+  assert.equal(again.status, 404, "a retry cannot publish twice");
+  assert.equal(Number((await pool.query(
+    "SELECT count(*) FROM audit_logs WHERE action = 'tour.import.confirmed'"
+  )).rows[0].count), 1, "the refused retry writes no audit row");
+});
+
 test("S1-302c a platform-wide create cannot choose the owner: BED4BOOK holds the tour", async () => {
   if (skip) return;
   const w = await seed();
