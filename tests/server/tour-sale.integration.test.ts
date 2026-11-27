@@ -302,6 +302,31 @@ test("S1-305c cancelling an approved tour booking posts the uploader's fee to th
   "an own sale charges the sub in the seller's book");
 });
 
+test("S1-305d a 0-minor-unit currency charges the cancel fee from the minor amount (JPY)", async () => {
+  if (skip) return;
+  const w = await seed();
+  const d = day(2);
+  await tour(w.dmc, [d]);
+  const offer = (await search(w.t.sub, { date: d, adults: 2 })).body.results[0];
+  const booked = await book(w.t.sub, offer.quoteId);
+  await approve(w, booked.body.bookingId);
+  // JPY has no minor unit: 10,800 yen is 10,800 minor units, not 1,080,000.
+  await pool.query("UPDATE bookings SET currency = 'JPY', total = 10800 WHERE id = $1", [booked.body.bookingId]);
+  await pool.query("UPDATE tour_bookings SET currency = 'JPY', minor_units = 0 WHERE booking_id = $1", [booked.body.bookingId]);
+  const r = await request("POST", `/api/agency/tour-bookings/${booked.body.bookingId}/cancel`, w.t.sub);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.fee, "5400", "50% of 10,800 yen");
+  assert.equal(r.body.currency, "JPY");
+  const penalty = (await pool.query(
+    `SELECT e.book_owner_id, l.party_kind, l.party_agency_id, l.debit::numeric(14,2)::text AS debit, l.credit::numeric(14,2)::text AS credit
+       FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+      WHERE e.booking_id = $1 AND e.kind = 'booking_cancel_penalty' ORDER BY l.id`, [booked.body.bookingId])).rows;
+  assert.deepEqual(penalty, [
+    { book_owner_id: w.dmc, party_kind: "sub", party_agency_id: w.sub, debit: "5400.00", credit: "0.00" },
+    { book_owner_id: w.dmc, party_kind: "dmc", party_agency_id: w.dmc, debit: "0.00", credit: "5400.00" }],
+  "the response and the ledger agree in yen");
+});
+
 test("S1-303k a party outside the tour's min and max pax is neither offered nor booked", async () => {
   if (skip) return;
   const w = await seed();

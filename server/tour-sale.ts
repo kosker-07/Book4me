@@ -258,7 +258,7 @@ export async function cancelTourBooking(agencyId: string, bookingId: string, act
     const daysLeft = Math.ceil((Date.parse(b.tour_date + "T00:00:00Z") - Date.now()) / 86400000);
     const pct = cancellationFeePercent(b.cancellation_terms ?? [], daysLeft);
     const digits = CURRENCIES[String(b.currency).trim()]?.minorUnits ?? 2;
-    const totalMinor = Math.round(Number(b.total) * 100);
+    const totalMinor = Math.round(Number(b.total) * 10 ** digits);
     const feeMinor = Math.round(totalMinor * pct / 100);
     const updated = await client.query(
       "UPDATE bookings SET status = 'cancelled', updated_at = now() WHERE id = $1 AND status = $2 RETURNING id", [bookingId, b.status]);
