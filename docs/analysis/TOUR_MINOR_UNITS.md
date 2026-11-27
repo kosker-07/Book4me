@@ -16,7 +16,7 @@ the journal topology; this file is the exponent arithmetic behind it.
 | Exponent source (hotel) | `server/app.ts:356` `SELECT code, minor_units FROM currencies WHERE code = $1 AND active` |
 | Helpers | `server/pricing.ts:8` `parseMinor`, `:16` `formatMinor` |
 | Seed | `server/migrations/005_currencies_fx_precision.sql:272` EUR 2, `:277` JPY 0, `:283` KWD 3 |
-| Spec | S1.29 exists only on PR #1120 `docs/spec-atlas-export` @ `f539f477`, section at line 430; the money rule is §2 (line 443: credit, ledger, proforma and voucher follow the hotel rules) |
+| Spec | S1.29 is not on base. It lives on PR #1120 `docs/spec-atlas-export` in `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md`: heading at line 430 at `f539f477` and still at line 430 at the current head `708b8202`; the money rule is §2 (line 443: credit, ledger, proforma and voucher follow the hotel rules) |
 
 ## 2. The arithmetic contract
 
@@ -81,7 +81,7 @@ exponent.
 | Tour set-sale-open | `400 UNSUPPORTED_CURRENCY_SCALE` when `digits !== 2` (`tour-sale.ts:213`) |
 | Tour exponent lookup | falls back to 2 when the code is absent from the in-code `CURRENCIES` map (`:146`, `:260`), so a DB currency missing from the map is silently treated as 2 |
 | Hotel search (same base) | scale-agnostic: `cur.minor_units` is joined (`server/app.ts:259`, `:292`), carried on the offer (`:349`), read per code (`:356`) and used for parse/format (`:502-505`). Hotels sell JPY and KWD today |
-| Web display | `web/app.js:1340-1343` divides by the CLDR `maximumFractionDigits`, not the DB exponent; HUF (DB 2, CLDR 0) prints 100x. Reported as a separate defect in `TOUR_OPS_2_UI_CONTRACT.md` (PR #1315) |
+| Web display | `web/app.js:1339-1342` (CLDR read at `:1341`) divides by the CLDR `maximumFractionDigits`, not the DB exponent; HUF (DB 2, CLDR 0) prints 100x. Reported as a separate defect in `TOUR_OPS_2_UI_CONTRACT.md` (PR #1315) |
 
 So the refusal is tour-only and it is silent on search. That is why no test ever caught D1: no JPY tour can
 be sold, so only the unit-level path was wrong and untested.
