@@ -20,6 +20,7 @@ import { transferOps } from "./transfer-ops.js";
 import { inventoryTabs } from "./inventory.js";
 import { specialOfferSeal } from "./seal.js";
 import { moduleMatrix } from "./module-prices.js";
+import { tourContracts } from "./tours.js";
 import { usersPermissions, OPERATOR_DEPARTMENT_IDS, departmentLabel } from "./users-permissions.js";
 import { statementScreen } from "./statement.js";
 import { announcementsScreen, mountAnnouncementInbox } from "./announcements.js";
@@ -141,6 +142,7 @@ const navAdmin = [
   ["hotels", "Oteller"],
   ["contract-import", "Sözleşme yükle"],
   ["transfer-contracts", "Transfer sözleşmesi yükle"],
+  ["tour-contracts", "Tur yükle"],
   ["markets", "Pazarlar"],
   ["agencies", "Acenteler ve kullanıcılar"],
   ["currencies", "Para birimleri ve kurlar"],
@@ -158,7 +160,7 @@ const operatorDepartments = [
   ["dashboard", "Panel"],
   ["management", "Management", ["agencies", "users-permissions", "platform-settings", "module-prices", "account", "ai-center", "audit-log", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
-  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "markets"]],
+  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "tour-contracts", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "statement", "currencies"]],
   ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360", "announcements"]], // DMC Management (#896) first, then the CRM screens
@@ -170,7 +172,7 @@ const operatorDepartments = [
 ];
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
-  ["my-products", "My Products", ["hotels", "contract-import", "transfer-contracts"]],
+  ["my-products", "My Products", ["hotels", "contract-import", "transfer-contracts", "tour-contracts"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["operations", "Operations", ["transfer-ops", "soon-tour"]],
   ["finance", "Finance", ["finance", "statement", "dmc-approvals"]],
@@ -183,6 +185,7 @@ const dmcRouteModules = {
   hotels: "hotel",
   "contract-import": "hotel",
   "transfer-contracts": "transfer",
+  "tour-contracts": "tour",
   statement: "finance",
   bookings: "reservations",
   search: "reservations",
@@ -751,6 +754,7 @@ const NAV_ICONS = {
   "module-prices": '<path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   "users-permissions": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M16 11h6"/>',
   "transfer-ops": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
+  "tour-contracts": '<path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
   "transfer-contracts": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
   "contract-import": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-6m-3 3 3-3 3 3"/>',
   markets: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
@@ -980,6 +984,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "dashboard") return await dashboard();
     if (id === "hotels") return await hotels();
     if (id === "transfer-contracts") return await transferContracts({ view, api, message });
+    if (id === "tour-contracts") return await tourContracts({ view, api, message });
     if (id === "transfer-ops") return await transferOps({ view, api, message, download });
     if (id === "module-prices" && session.user?.role === "system_admin") return await moduleMatrix({ view, api, message, go });
     if (id === "users-permissions") return await usersPermissions({ view, api, session, message, go });
