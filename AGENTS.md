@@ -21,3 +21,7 @@
 - On the WSL laptop `node tests/unit.js` has 4 pre-existing failures: the sample-data
   folder `../../paket/book4me-ai-devir-paketi/ornek-veriler` is not checked out here
   (3 reader tests + OCR). Compare counts, not just the exit code.
+
+## CI
+
+- PR branches do not commit `docs/CODEMAP.md`; on a conflict take base's copy (`git checkout origin/<base> -- docs/CODEMAP.md`). The bot refreshes it after each merge.
