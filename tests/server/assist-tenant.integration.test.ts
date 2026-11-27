@@ -20,6 +20,7 @@ process.env.SESSION_SECRET = process.env.SESSION_SECRET || "assist-tenant-secret
 let db: Pool, server: any, base: string;
 const id = () => randomUUID();
 const tokens: Record<string, string> = {};
+let dmcUser: string;
 let dmc: string, sub: string, other: string, dmcHotel: string, otherHotel: string, dmcBooking: string, otherBooking: string, subBooking: string, resaleBooking: string;
 
 async function req(path: string, method = "GET", body?: unknown, token?: string) {
@@ -67,6 +68,7 @@ beforeEach(async () => {
     [id(), "admin@assist.test.local", "system_admin", null],
   ];
   for (const [uid, email, role, agency] of users) {
+    if (role === "master_agency") dmcUser = uid;
     await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,$4,$5)", [uid, email, hashPassword("assist-test-pass-1"), role, agency]);
     tokens[role] = issueSession({ sub: uid, role: role as any, agencyId: agency, ver: 0 }, process.env.SESSION_SECRET!);
   }
@@ -272,4 +274,24 @@ test("ASSIST-T12 a failed run releases its reservation", { skip }, async () => {
   assert.equal(claim.state, "released", "a failed run must give its allowance back, not hold it all day");
   const again = await runTenantAssistant(db, dmc, { trigger: "assistant", prompt: "after" }, { model: fakeModel() });
   assert.equal(again.status, "done", "the released allowance is usable by the next run");
+});
+
+// ---------------------------------------------------------------- ASSIST-T13 platform-wide spend is not the tenant's budget
+test("ASSIST-T13 platform-wide spend of the agent id does not stop a tenant run", { skip }, async () => {
+  await db.query("UPDATE agencies SET ai_daily_token_quota=300 WHERE id=$1", [dmc]);
+  // The platform owner assistant already spent 10,000 tokens today; that is not the DMC's allowance.
+  await db.query("INSERT INTO ai_runs(agent_id,tenant_id,trigger,status,input_tokens,output_tokens) VALUES('owner-assistant',NULL,'seed','done',9000,1000)");
+  const first = await runTenantAssistant(db, dmc, { trigger: "assistant", prompt: "hi" }, { model: fakeModel() });
+  assert.equal(first.status, "done", "a platform-wide spend must not consume the DMC claim");
+  const second = await runTenantAssistant(db, sub, { trigger: "assistant", prompt: "hi" }, { model: fakeModel() });
+  assert.equal(second.status, "done", "DMC A spending its claim never blocks DMC B's sub-agency");
+});
+
+// ---------------------------------------------------------------- ASSIST-T14 per-user deny wins
+test("ASSIST-T14 a per-user deny closes the assistant when package and role allow it", { skip }, async () => {
+  assert.equal(await tenantAssistantGate(db, dmc, "master_agency", dmcUser), "on");
+  await db.query("INSERT INTO user_permissions(user_id,module,allowed) VALUES($1,'agent',false)", [dmcUser]);
+  assert.equal(await tenantAssistantGate(db, dmc, "master_agency", dmcUser), "off");
+  const res = await req("/api/ai/assistant/ask", "POST", { question: "hello" }, tokens.master_agency);
+  assert.equal(res.status, 404);
 });

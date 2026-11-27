@@ -1,7 +1,7 @@
 // #1291 ASSIST-TENANT-1: the personal assistant for a DMC admin (master_agency) and a sub_agency.
 // It answers inside the caller's own book, only while the DMC AI module is on, and stops at the
 // per-tenant daily token quota. V1 is read-only: every tool is low risk (S1.20, S2 A3a).
-import type { Agent, RunResult } from "../runtime";
+import type { Agent, RunResult, RunStore } from "../runtime";
 import { runAgent } from "../runtime";
 import type { Db } from "../store";
 import { pgRunStore } from "../store";
@@ -138,6 +138,28 @@ function makeTenantAgent(config: { enabled: boolean; model: string; dailyTokenBu
   return { id: AGENT_ID, system: SYSTEM, enabled: config.enabled, model: config.model, dailyTokenBudget: config.dailyTokenBudget, tools };
 }
 
+
+/**
+ * The run budget is this run's own claim, not the platform-wide spend of the agent id: `runAgent`
+ * counts `tokensUsedToday(agent.id)` across every tenant, which would stop a tenant run at once when
+ * the platform owner assistant already spent its daily budget. The wrapper keeps the cap on the claim.
+ */
+function scopeStoreToRun(store: RunStore, db: Db): RunStore {
+  let runId: string | null = null;
+  return {
+    ...store,
+    async startRun(agentId, tenantId, trigger) {
+      runId = await store.startRun(agentId, tenantId, trigger);
+      return runId;
+    },
+    async tokensUsedToday() {
+      if (!runId) return 0;
+      const row = (await db.query("SELECT COALESCE(SUM(input_tokens + output_tokens), 0) AS n FROM ai_runs WHERE id=$1", [runId])).rows[0];
+      return Number(row?.n ?? 0);
+    },
+  };
+}
+
 export async function runTenantAssistant(
   db: Db,
   tenantId: string,
@@ -163,7 +185,7 @@ export async function runTenantAssistant(
   const model: ModelClient = options.model
     ?? createModelClient({ ...process.env, ...(options.apiKey ? { ANTHROPIC_API_KEY: options.apiKey } : {}) });
   try {
-    return await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
   } finally {
     // The run's real tokens are committed in ai_runs by now; release the rest so the next run can use it.
     await releaseTenantQuota(db, claim.reservationId).catch(() => {});
