@@ -165,5 +165,33 @@ export function atlasTools(db: Db): AgentTool[] {
       if (!rows.length) out.message = "not found";
       return JSON.stringify(out);
     },
+  }, {
+    name: "setAllotment",
+    description: "Set the daily allotment of one rate plan for a date range. The owner's approval is always needed; a price is never invented.",
+    risk: "medium",
+    input_schema: {
+      type: "object",
+      properties: {
+        ratePlanId: { type: "string", description: "Rate plan id" },
+        dateFrom: { type: "string", format: "date", description: "First night (inclusive)" },
+        dateTo: { type: "string", format: "date", description: "Last night (inclusive)" },
+        allotment: { type: "integer", minimum: 0, maximum: 10000, description: "Rooms open for sale each night" },
+      },
+      required: ["ratePlanId", "dateFrom", "dateTo", "allotment"],
+      additionalProperties: false,
+    },
+    validate(input: any): void {
+      const v = input ?? {};
+      if (typeof v.ratePlanId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v.ratePlanId))
+        throw new Error("INVALID_ID");
+      for (const key of ["dateFrom", "dateTo"]) {
+        if (typeof v[key] !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v[key]) || Number.isNaN(Date.parse(v[key])))
+          throw new Error("INVALID_DATE");
+      }
+      if (v.dateTo < v.dateFrom) throw new Error("INVALID_DATE_RANGE");
+      if (!Number.isInteger(v.allotment) || v.allotment < 0 || v.allotment > 10000) throw new Error("INVALID_ALLOTMENT");
+    },
+    summarize: (input: any) => `Set allotment ${input?.allotment} from ${input?.dateFrom} to ${input?.dateTo}`,
+    async run(): Promise<string> { throw new Error("APPROVAL_REQUIRED"); },
   }];
 }

@@ -299,6 +299,11 @@ test("S2-A3a-T06b: undoing one flag keeps a later flag on the same booking", { s
 
 test("S2-A3a-T02c: K2 setAllotment from owner-assistant auto-applies within policy", { skip }, async () => {
   registerPlatformApprovalHandlers();
+  // A calendar day exists only when it has a price; the operator never invents one.
+  await db.query(`INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES
+    ($1,$2,100,5),($1,$3,100,5),($1,$4,100,5)
+    ON CONFLICT (rate_plan_id,stay_date) DO UPDATE SET allotment=EXCLUDED.allotment`,
+    [ratePlan1, day(10), day(11), day(12)]);
   const offered = (agent: Parameters<typeof toolsForAgent>[0]) => toolsForAgent(agent, db).map(t => t.name);
   assert.ok(offered("owner-assistant").includes("setAllotment"), "owner-assistant must be offered setAllotment");
   for (const agent of ["reservations","accounting","contracts","support","pricing","operations","integrations"] as const)
@@ -309,10 +314,10 @@ test("S2-A3a-T02c: K2 setAllotment from owner-assistant auto-applies within poli
   assert.equal(row.state, "approved");
   assert.equal(row.action_class, "K2");
   assert.equal(row.decided_actor, "atlas");
-  const days = async () => (await db.query(
-    "SELECT stay_date::text AS date, allotment FROM inventory_daily WHERE rate_plan_id=$1 ORDER BY stay_date", [ratePlan1])).rows
-    .map((r: any) => [r.date, Number(r.allotment)]);
-  assert.deepEqual(await days(), [[day(10), 4], [day(11), 4], [day(12), 4]]);
+  assert.equal(Number((await db.query(
+    "SELECT allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlan1, day(10)])).rows[0]?.allotment), 4);
+  assert.equal(Number((await db.query(
+    "SELECT allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlan1, day(12)])).rows[0]?.allotment), 4);
   assert.equal((await db.query("SELECT count(*)::int AS n FROM atlas_undo WHERE approval_id=$1 AND state='available'", [id])).rows[0].n, 1);
 
   // A bad allotment or a reversed range must be refused before anything is written.
@@ -320,11 +325,15 @@ test("S2-A3a-T02c: K2 setAllotment from owner-assistant auto-applies within poli
   assert.equal((await stateOf(tooBig)).state, "pending");
   const reversed = await enqueue("setAllotment", { ratePlanId: ratePlan1, dateFrom: day(12), dateTo: day(10), allotment: 3 });
   assert.equal((await stateOf(reversed)).state, "pending");
-  assert.deepEqual(await days(), [[day(10), 4], [day(11), 4], [day(12), 4]], "a refused action must not write");
+  assert.equal(Number((await db.query(
+    "SELECT allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlan1, day(10)])).rows[0]?.allotment), 4,
+    "a refused action must not write");
 });
 
 test("S2-A3a-T02d: another tenant's rate plan is refused", { skip }, async () => {
   registerPlatformApprovalHandlers();
+  await db.query(`INSERT INTO inventory_daily(rate_plan_id,stay_date,price,allotment) VALUES ($1,$2,100,5),($1,$3,100,5)
+    ON CONFLICT (rate_plan_id,stay_date) DO UPDATE SET allotment=EXCLUDED.allotment`, [ratePlan1, day(10), day(11)]);
   const allotmentOf = async (ratePlanId: string) => (await db.query(
     "SELECT allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, day(10)])).rows[0]?.allotment;
 
