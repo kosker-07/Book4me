@@ -1,6 +1,6 @@
 # Gate map 3 — seven pre-live gates, evidence refresh at `ea40bd9c`
 
-Snapshot: 2026-11-27T15:50Z. Base `ea40bd9c` (merge of #1243). Refresh of `GATE_MAP_2.md`
+Snapshot: 2026-11-27T15:50Z, re-anchored 2026-11-27T19:55Z at base `83bcbe5e`. Base `ea40bd9c` (merge of #1243). Refresh of `GATE_MAP_2.md`
 (#1078 / PR #1083, measured at `a39becf4` on 26 Nov). Docs only; one token moved (gate 5).
 
 Source of the gate list: `docs/PRODUCTION_READINESS.md` §6 (7 gate lines, one `as of` stamp each).
@@ -26,7 +26,7 @@ nightly).
 | 4 | Tenant 404 sweep J16, finance tenant J8a, M37-M40 mutation evidence | GREEN | `tenant-404-sweep`, `tenant-404-booking`, `tenant-404-admin-j16c`, `finance-tenant`; baseline holds M37, M38, M40. **M39 is still not in `tests/ci/ci3-baseline.json`** (grep count 0). | add M39 or reword the gate to M37/M38/M40 |
 | 5 | 100 concurrent requests over five allotments: no oversell, stable price snapshot | AMBER | PR #423 (`feature/l2-gl3-oversell-100x5`) is OPEN, non-draft, MERGEABLE, **ACCEPTED** (Claude, 2026-11-26 @ `d091a637`); head `15f2b5bf` adds `tests/server/oversell-100x5.integration.test.ts` and its `server` job passed (9m02s, run 45787986062) on real PG. Not merged yet. | merge #423; the green 100x5 run already exists at its head |
 | 6 | Backup/restore drill plus credentials, monitoring, alerting, rollback rehearsal | AMBER | drill step green in the 26 Nov nightly server job (run 45756750260); the 27 Nov nightly skipped it because the CI policy step failed first (see §3). PR #422 (weekly schedule + artifact + alert) is now a **draft and CONFLICTING**, so it cannot be merged as-is. Credential rotation, prod monitoring and rollback rehearsal unrehearsed. | fix #422 conflicts and undraft it; rehearse rollback with the owner |
-| 7 | Separate production DB, outbound mail, AI budget caps, health checks, domain ownership | BLOCKED | `/ready` is `server/app.ts:102` and still probes only `SELECT 1`; GL1 startup/env checks remain issue #411 with no PR on base; prod DB, outbound mail, AI caps and `agent.bed4book.com` ownership are owner decisions | owner authorization; not closable from the repo |
+| 7 | Separate production DB, outbound mail, AI budget caps, health checks, domain ownership | BLOCKED | `/ready` is `server/app.ts:103` and still probes only `SELECT 1`; GL1 startup/env checks remain issue #411 with no PR on base; prod DB, outbound mail, AI caps and `agent.bed4book.com` ownership are owner decisions | owner authorization; not closable from the repo |
 
 ## 3. CI evidence and one live CI defect
 
@@ -68,3 +68,12 @@ Second signal: the scheduled **CI-12 stale-run janitor** workflow failed on ever
 ## 5. Graphify
 
 Expected on a docs-only diff: "Skipped - only changes documentation", gate PASS, advisory on the blast radius. Recorded on the PR body with the reviewed commit.
+
+## 6. Base move after the snapshot
+
+`83bcbe5e` (27 Nov, #863 special-offer price snapshot) inserted `app.get("/health", ...)` as
+`server/app.ts:102`, so every line from `:102` down shifted by +1: `/ready` is now `:103`.
+The seven tokens in section 1 were re-read against `docs/PRODUCTION_READINESS.md` section 6 at
+`83bcbe5e`: six still match the base file; gate 5 stays AMBER here because #423 is ACCEPTED and
+unmerged while the base line still says PENDING. Only the line number moved in this pass.
+No `web/` or `server/` behaviour changed for any gate row.
