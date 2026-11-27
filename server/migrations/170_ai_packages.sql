@@ -14,9 +14,9 @@ CREATE TABLE IF NOT EXISTS ai_packages (
   updated_by uuid REFERENCES users(id)
 );
 
--- A2: one record per model run. The idempotency key is the retry guard: a retried run keeps the same
--- key, so the meter never counts the same call twice. Usage that the provider did not report is NULL,
--- never zero, so an unknown call is not shown as a free one.
+-- A2: one record per model call. The call rows carry run_id + call_no and the unique pair is the retry
+-- guard: a repeated write of the same call is a no-op, and no key text is scanned to find the next number.
+-- Usage that the provider did not report is NULL, never zero, so an unknown call is not shown as a free one.
 CREATE TABLE IF NOT EXISTS ai_usage_records (
   id bigserial PRIMARY KEY,
   agency_id uuid REFERENCES agencies(id) ON DELETE SET NULL,
@@ -30,8 +30,16 @@ CREATE TABLE IF NOT EXISTS ai_usage_records (
   billable_eur numeric(14,6) CHECK (billable_eur IS NULL OR billable_eur >= 0),
   status text NOT NULL CHECK (status IN ('done','failed','timeout','quota_exceeded')),
   idempotency_key text NOT NULL UNIQUE,
+  run_id uuid,
+  call_no int,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- The file is re-runnable: a database that applied the first version of it gets the two call columns here.
+ALTER TABLE ai_usage_records ADD COLUMN IF NOT EXISTS run_id uuid;
+ALTER TABLE ai_usage_records ADD COLUMN IF NOT EXISTS call_no int;
+ALTER TABLE ai_usage_records DROP CONSTRAINT IF EXISTS ai_usage_records_call_no_check;
+ALTER TABLE ai_usage_records ADD CONSTRAINT ai_usage_records_call_no_check CHECK (call_no IS NULL OR call_no > 0);
+CREATE UNIQUE INDEX IF NOT EXISTS ai_usage_records_run_call ON ai_usage_records (run_id, call_no);
 CREATE INDEX IF NOT EXISTS ai_usage_records_agency_time ON ai_usage_records (agency_id, created_at DESC);
 
 -- One 80 % and one 100 % alert per agency per month: the primary key is the duplicate guard.

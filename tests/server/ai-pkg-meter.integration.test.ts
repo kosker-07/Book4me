@@ -9,7 +9,7 @@ import { issueSession } from "../../server/security";
 import { pgRunStore } from "../../server/ai/store";
 import { runAgent } from "../../server/ai/runtime";
 import {
-  quotaExceeded, recordAiUsage, usedPct, readAiPackage, listAiUsage,
+  quotaExceeded, recordAiUsage, usedPct, readAiPackage, listAiUsage, monthlyTokens,
 } from "../../server/ai/package";
 
 const url = process.env.DATABASE_URL;
@@ -207,9 +207,43 @@ test("A2-T06b a provider report of zero tokens on a failed run stays zero", { sk
   const runId = await runRow(masterId, 0, 0);
   await pgRunStore(db).addUsage(runId, 0, 0, "claude-sonnet-5-5");
   await pgRunStore(db).finishRun(runId, "failed", "AI_STREAM_CUT");
-  const rows = (await db.query("SELECT tokens_in FROM ai_usage_records WHERE agency_id = $1 ORDER BY id", [masterId])).rows;
-  // The call row reports a known zero; the result row repeats the same known zero, not null.
-  assert.deepEqual(rows.map(r => r.tokens_in), ["0", "0"]);
+  const rows = (await db.query("SELECT tokens_in, call_no FROM ai_usage_records WHERE run_id = $1 ORDER BY id", [runId])).rows;
+  // The call row is the report and keeps the known zero; the result row is a marker and does not repeat it.
+  assert.deepEqual(rows.map(r => r.tokens_in), ["0", null]);
+  assert.equal(rows[0].call_no, 1);
+  assert.equal(rows[1].call_no, null);
+});
+
+test("A2-T07 a platform run meters its call under the platform owner", { skip }, async () => {
+  const ownerId = (await db.query(
+    `INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+     SELECT 'BED4BOOK','master',NULL,true,true WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)
+     RETURNING id`)).rows[0].id;
+  // A platform (ATLAS) run has no tenant: the platform owner pays for it, so its meter must see the call.
+  const runId = await runRow(null, 0, 0);
+  await pgRunStore(db).addUsage(runId, 40, 10, "claude-sonnet-5-5");
+  const call = (await db.query("SELECT agency_id, tokens_in, tokens_out FROM ai_usage_records WHERE run_id = $1 AND call_no IS NOT NULL", [runId])).rows[0];
+  assert.equal(call.agency_id, ownerId);
+  assert.equal(await monthlyTokens(db, ownerId), 50);
+});
+
+test("A2-T08 a failed run after two calls counts the calls only, never the run total twice", { skip }, async () => {
+  const runId = await runRow(masterId, 0, 0);
+  const store = pgRunStore(db);
+  await store.addUsage(runId, 100, 20, "claude-sonnet-5-5");
+  await store.addUsage(runId, 50, 10, "deepseek-chat");
+  await store.finishRun(runId, "failed", "AI_PROVIDER_500");
+  const rows = (await db.query("SELECT tokens_in, tokens_out, model, provider, call_no FROM ai_usage_records WHERE run_id = $1 ORDER BY id", [runId])).rows;
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.slice(0, 2).map(r => [Number(r.tokens_in), Number(r.tokens_out)]), [[100, 20], [50, 10]]);
+  assert.deepEqual(rows.slice(0, 2).map(r => r.call_no), [1, 2]);
+  // The result row is a marker: no tokens (the call rows hold them) and the last model the run actually called.
+  assert.equal(rows[2].tokens_in, null);
+  assert.equal(rows[2].tokens_out, null);
+  assert.equal(rows[2].model, "deepseek-chat");
+  assert.equal(rows[2].provider, "deepseek");
+  const total = (await db.query("SELECT SUM(tokens_in + tokens_out)::int AS n FROM ai_usage_records WHERE run_id = $1", [runId])).rows[0].n;
+  assert.equal(total, 180);
 });
 
 test("A2-AC06 80 % and 100 % alerts fire once per month, never twice", { skip }, async () => {

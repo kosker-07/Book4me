@@ -26,28 +26,38 @@ export const pgRunStore = (db: Db): RunStore => ({
     const provider = aiConfig().provider ?? providerOfModel(model);
     const cost = aiCostEur(model, input, output, provider);
     const insert = (q: Db["query"]) => async () => {
-      await q("UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1", [runId, input, output]);
-      // S2 A2 (#1198): one meter row per model call. The key is the run and its call number, so a retried
-      // call cannot be counted twice. Billable is the share of the package price this usage consumes; the
-      // provider cost stays operator-only.
-      const run = (await q("SELECT COALESCE(tenant_id, (SELECT id FROM agencies WHERE is_platform_owner)) AS agency_id FROM ai_runs WHERE id = $1", [runId])).rows[0];
+      // The UPDATE also takes the run row lock, so two calls of one run cannot take the same call number.
+      // The meter agency is the tenant, or the platform owner for a platform (ATLAS) run with no tenant.
+      const run = (await q(
+        `UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1
+         RETURNING COALESCE(tenant_id, (SELECT id FROM agencies WHERE is_platform_owner)) AS agency_id`,
+        [runId, input, output])).rows[0];
       const agencyId = run?.agency_id ?? null;
       const pkg = agencyId ? (await q("SELECT monthly_quota, price_amount FROM ai_packages WHERE agency_id = $1", [agencyId])).rows[0] : null;
       const tokens = input + output;
       const billable = pkg && Number(pkg.monthly_quota) > 0 && pkg.price_amount !== null
         ? (tokens * Number(pkg.price_amount)) / Number(pkg.monthly_quota) : null;
-      const seq = Number((await q("SELECT count(*)::int AS n FROM ai_usage_records WHERE idempotency_key LIKE 'run:' || $1::text || ':call:%'", [runId])).rows[0]?.n ?? 0) + 1;
+      // One meter row per model call, keyed by the run and its call number: the unique pair is the retry
+      // guard. Billable is the share of the package price this usage consumes; provider cost stays
+      // operator-only. A repeated write of the same call writes nothing and pays nothing twice.
+      const callNo = Number((await q(
+        "SELECT COALESCE(max(call_no), 0) + 1 AS n FROM ai_usage_records WHERE run_id = $1", [runId])).rows[0]?.n ?? 1);
       await q(
         `INSERT INTO ai_usage_records(agency_id, agent_id, job, provider, model, tokens_in, tokens_out,
-           cost_eur, billable_eur, status, idempotency_key)
-         SELECT r.tenant_id, r.agent_id, r.trigger, $3, $4, $5, $6, $7, $8, 'done', 'run:' || $1::text || ':call:' || $2
-           FROM ai_runs r WHERE r.id::text = $1::text
-         ON CONFLICT (idempotency_key) DO NOTHING`,
-        [runId, seq, provider, model, input, output, cost, billable]);
+           cost_eur, billable_eur, status, idempotency_key, run_id, call_no)
+         SELECT COALESCE(r.tenant_id, (SELECT id FROM agencies WHERE is_platform_owner)), r.agent_id, r.trigger,
+                $2, $3, $4, $5, $6, $7, 'done', 'run:' || r.id::text || ':call:' || $8::int, r.id, $8::int
+           FROM ai_runs r WHERE r.id = $1
+         ON CONFLICT DO NOTHING`,
+        [runId, provider, model, input, output, cost, billable, callNo]);
       if (!(cost > 0)) return;
+      // The entry names the run and the call, so a retried call finds its entry and is not paid twice.
       const entry = (await q(
-        `INSERT INTO ledger_entries(book_owner_id, kind, currency, description) VALUES ($1, $2, 'EUR', $3) RETURNING id`,
-        [null, "ai_cost", `AI cost ${model}: ${input} in / ${output} out tokens`])).rows[0];
+        `INSERT INTO ledger_entries(book_owner_id, kind, currency, description)
+         SELECT $1, $2, 'EUR', $3
+          WHERE NOT EXISTS (SELECT 1 FROM ledger_entries WHERE kind = $2 AND description = $3)
+         RETURNING id`,
+        [null, "ai_cost", `AI cost ${model}: ${input} in / ${output} out tokens (run ${runId} call ${callNo})`])).rows[0];
       if (!entry) return;
       // AI spend is a cost owed to the provider, not revenue: debit expense, credit ai_provider_payable.
       // Both are platform-level parties, so the operator book keeps the entry balanced and platform_revenue stays untouched.
@@ -70,24 +80,28 @@ export const pgRunStore = (db: Db): RunStore => ({
   },
   async finishRun(runId, status, error) {
     await db.query("UPDATE ai_runs SET status = $2, error = $3, finished_at = now() WHERE id = $1", [runId, status, error ?? null]);
-    // S2 A2 (#1198): a halted or failed run also leaves one meter row, so a quota stop and a provider
-    // failure are visible next to normal usage. Tokens stay NULL when the provider never reported them:
-    // an unknown call must not be shown as a free one.
     if (status === "done") return;
-    const model = resolveModelId();
-    const provider = aiConfig().provider ?? providerOfModel(model);
+    // S2 A2 (#1198): a halted or failed run also leaves one meter row, so a quota stop and a provider
+    // failure are visible next to normal usage, and it repeats the model/provider the run last called.
+    const last = (await db.query(
+      "SELECT model, provider FROM ai_usage_records WHERE run_id = $1 AND call_no IS NOT NULL ORDER BY call_no DESC LIMIT 1",
+      [runId])).rows[0];
+    const model = last?.model ?? resolveModelId();
+    const provider = last?.provider ?? aiConfig().provider ?? providerOfModel(model);
     const mapped = status === "quota_exceeded" ? "quota_exceeded" : "failed";
-    // A known zero must stay a zero: when at least one call row exists the provider did report, so the
-    // run total is authoritative (zero included). With no call row the count is unknown and stays NULL.
+    // The result row is a marker, not a second copy of the run: the call rows already hold the tokens, so
+    // copying the run totals here would count a failed run twice. Only a run with no call row keeps its
+    // totals (a run started before the meter knew call rows); with no call row and no total the count is
+    // unknown and stays NULL, never a zero that reads as a free call.
+    const calls = "EXISTS (SELECT 1 FROM ai_usage_records c WHERE c.run_id = r.id AND c.call_no IS NOT NULL)";
+    const reported = "(r.input_tokens + r.output_tokens) > 0";
     await db.query(
       `INSERT INTO ai_usage_records(agency_id, agent_id, job, provider, model, tokens_in, tokens_out,
-         status, idempotency_key)
+         status, idempotency_key, run_id)
        SELECT COALESCE(r.tenant_id, (SELECT id FROM agencies WHERE is_platform_owner)), r.agent_id, r.trigger, $3, $4,
-              CASE WHEN EXISTS (SELECT 1 FROM ai_usage_records c WHERE c.idempotency_key LIKE 'run:' || r.id::text || ':call:%')
-                   THEN r.input_tokens END,
-              CASE WHEN EXISTS (SELECT 1 FROM ai_usage_records c WHERE c.idempotency_key LIKE 'run:' || r.id::text || ':call:%')
-                   THEN r.output_tokens END,
-              $2, 'run:' || r.id || ':result'
+              CASE WHEN ${calls} OR NOT ${reported} THEN NULL ELSE r.input_tokens END,
+              CASE WHEN ${calls} OR NOT ${reported} THEN NULL ELSE r.output_tokens END,
+              $2, 'run:' || r.id || ':result', r.id
          FROM ai_runs r WHERE r.id = $1
        ON CONFLICT (idempotency_key) DO NOTHING`, [runId, mapped, provider, model]);
   },
