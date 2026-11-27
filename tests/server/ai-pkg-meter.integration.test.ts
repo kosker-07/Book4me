@@ -47,7 +47,7 @@ after(async () => { if (skip) return; await new Promise<void>(r => server.close(
 
 beforeEach(async () => {
   if (skip) return;
-  await db.query("TRUNCATE agencies,users,ai_runs,ai_audit,approval_queue,ai_packages,ai_usage_records,ai_quota_alerts,ai_agents,audit_logs CASCADE");
+  await db.query("TRUNCATE agencies,users,ai_runs,ai_audit,approval_queue,ai_packages,ai_usage_records,ai_quota_alerts,audit_logs CASCADE");
   masterId = randomUUID(); childId = randomUUID();
   const ids = { admin: randomUUID(), bo: randomUUID(), dmc: randomUUID(), sub: randomUUID() };
   adminId = ids.admin;
@@ -63,7 +63,7 @@ beforeEach(async () => {
     issueSession({ sub: id, role, agencyId, ver: 0 }, process.env.SESSION_SECRET!);
   admin = token(ids.admin, "system_admin", null); bo = token(ids.bo, "back_office", null);
   dmc = token(ids.dmc, "master_agency", masterId); sub = token(ids.sub, "sub_agency", childId);
-  await db.query("INSERT INTO ai_agents(id,name,function_name,model,enabled) VALUES('4desk','4Desk','desk','claude-sonnet-5-5',true)");
+  await db.query("INSERT INTO ai_agents(id,name,function_name,model,enabled) VALUES('4desk','4Desk','desk','claude-sonnet-5-5',true) ON CONFLICT (id) DO UPDATE SET enabled=true");
 });
 
 const runRow = async (agencyId: string | null, tokensIn: number, tokensOut: number) => {
