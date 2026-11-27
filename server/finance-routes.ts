@@ -93,18 +93,21 @@ const BALANCE_EXPORT_COLUMNS = ["party_kind", "party_agency_id", "party_name", "
 
 financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
   const q = req.query as Record<string, unknown>, format = exportFormat(q);
-  const s = await scopeOf(req), f = ledgerFilters(q);
+  const s = await scopeOf(req), f = ledgerFilters(q), d = dates(req);
   const lq = format ? null : parseListQuery(q, { defaultLimit: LIST_MAX_LIMIT, maxLimit: LIST_MAX_LIMIT });
+  // Same scope as the ledger: the book, the party restriction, the date range and the kind/currency filters,
+  // so a filtered balance is the sum of exactly the filtered lines.
   const scope = `e.book_owner_id IS NOT DISTINCT FROM $1 AND ($2::uuid IS NULL OR l.party_agency_id = $2)
-        AND ($3::text IS NULL OR e.currency = $3)`;
-  const params = [s.book, s.onlyParty, f.currency];
+        AND ($3::date IS NULL OR e.posted_at >= $3::date) AND ($4::date IS NULL OR e.posted_at < $4::date + 1)
+        AND ($5::text IS NULL OR e.kind = $5) AND ($6::text IS NULL OR e.currency = $6)`;
+  const params = [s.book, s.onlyParty, d.from, d.to, f.kind, f.currency];
   const rows = (await pool.query(
     `SELECT l.party_kind, l.party_agency_id, ${PARTY} AS party_name, e.currency,
             round(sum(l.debit), cur.minor_units)::text AS debit, round(sum(l.credit), cur.minor_units)::text AS credit,
             round(sum(l.debit) - sum(l.credit), cur.minor_units)::text AS balance, count(*) OVER () AS total
        FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id JOIN currencies cur ON cur.code = e.currency LEFT JOIN agencies pa ON pa.id = l.party_agency_id
       WHERE ${scope}
-      GROUP BY l.party_kind, l.party_agency_id, pa.name, e.currency, cur.minor_units ORDER BY party_name, e.currency${lq ? " LIMIT $4 OFFSET $5" : ` LIMIT ${exportRowCap() + 1}`}`,
+      GROUP BY l.party_kind, l.party_agency_id, pa.name, e.currency, cur.minor_units ORDER BY party_name, e.currency${lq ? " LIMIT $7 OFFSET $8" : ` LIMIT ${exportRowCap() + 1}`}`,
     lq ? [...params, lq.limit, lq.offset] : params)).rows;
   const items = rows.map(r => ({ party_kind: r.party_kind, party_agency_id: r.party_agency_id, party_name: r.party_name,
     currency: String(r.currency).trim(), debit: r.debit, credit: r.credit, balance: r.balance }));

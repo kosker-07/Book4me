@@ -171,6 +171,23 @@ test("LF-3 filtered balances export carries exactly the filtered rows", { skip }
   assert.ok(!csv.buf.toString("utf8").includes("EUR"), "an unfiltered currency leaked into the file");
 });
 
+test("LF-3b balances honour kind and the date range, and the export follows", { skip }, async () => {
+  const w = await world();
+  await ledger(w);
+  const ai = await request("GET", "/api/finance/balances?kind=ai_cost", w.t.masterA!);
+  assert.equal(ai.json.items.length, 2);
+  assert.ok(ai.json.items.every((x: any) => x.currency === "USD"));
+  const booking = await request("GET", "/api/finance/balances?kind=booking", w.t.masterA!);
+  assert.ok(booking.json.items.every((x: any) => x.currency === "EUR"));
+  assert.equal((await request("GET", `/api/finance/balances?from=${day(0)}`, w.t.masterA!)).json.items.length, 4);
+  assert.equal((await request("GET", `/api/finance/balances?to=${day(-1)}`, w.t.masterA!)).json.items.length, 0);
+  assert.equal((await request("GET", "/api/finance/balances?from=2026-13-01", w.t.masterA!)).status, 400);
+  const csv = await request("GET", "/api/finance/balances?kind=ai_cost&format=csv", w.t.masterA!);
+  assert.equal(csv.status, 200, JSON.stringify(csv.json));
+  assert.equal(csvRows(csv.buf.toString("utf8")).length - 1, ai.json.items.length);
+  assert.ok(!csv.buf.toString("utf8").includes("EUR"), "an unfiltered kind leaked into the file");
+});
+
 test("LF-4 credit approvals filter by date range and sub-agency, export follows", { skip }, async () => {
   const w = await world();
   await pool.query("UPDATE bookings SET status = 'awaiting_credit_approval' WHERE agency_id = $1", [w.subA]);
