@@ -1,5 +1,5 @@
 export default {
- "id": "M310",
+ "id": "M342",
  "what": "Başvuru durum değiştirme uç noktası system_admin rol denetimini kaybeder (S1.25)",
  "expect": [
   "SITE-APPLY-T4 operator list and status change need system_admin and the change is audited"

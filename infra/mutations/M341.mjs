@@ -1,5 +1,5 @@
 export default {
- "id": "M309",
+ "id": "M341",
  "what": "Herkese açık başvuru uç noktası IP başına pencere sınırını uygulamaz (S1.25 başvuru paneli)",
  "expect": [
   "SITE-APPLY-T3 more applications from one IP than the window allows answer 429"
