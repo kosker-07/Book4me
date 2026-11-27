@@ -100,9 +100,10 @@ async function lossRisk(db: Db, action: string, payload: Record<string, any>, pc
     if (typeof floor === "number" && Number.isFinite(floor) && pct < floor) return true;
   }
   if (action !== "proposeDiscount") return false;
+  // Fail closed: without a price proof the discount could sell below net, so the owner decides.
   try {
     const ratePlanId = typeof payload.ratePlanId === "string" ? payload.ratePlanId : null;
-    if (!ratePlanId) return false;
+    if (!ratePlanId) return true;
     const stayDate = typeof payload.stayDate === "string" ? payload.stayDate : null;
     const net = (await db.query(
       `SELECT price FROM inventory_daily WHERE rate_plan_id=$1${stayDate ? " AND stay_date=$2" : ""}
@@ -110,12 +111,13 @@ async function lossRisk(db: Db, action: string, payload: Record<string, any>, pc
     const sale = (await db.query(
       "SELECT markup_type, markup_value FROM agency_hotel_sales WHERE rate_plan_id=$1 AND active LIMIT 1",
       [ratePlanId])).rows[0];
-    if (!net || !sale) return false;
+    if (!net || !sale) return true;
     const netPrice = Number(net.price), markup = Number(sale.markup_value);
+    if (!Number.isFinite(netPrice) || !Number.isFinite(markup)) return true;
     const sell = sale.markup_type === "percent" ? netPrice * (1 + markup / 100) : netPrice + markup;
     return sell * (1 - pct / 100) < netPrice;
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -127,31 +129,95 @@ async function autoCountToday(db: Db, actionClass: AtlasPolicyClass, now: Date):
   return Number(n);
 }
 
-async function contractActive(db: Db, payload: Record<string, any>, now: Date): Promise<boolean> {
-  const date = now.toISOString().slice(0, 10);
-  if (typeof payload.ratePlanId === "string") {
-    const row = (await db.query(
-      `SELECT 1 FROM contract_rate_plans crp JOIN hotel_contracts hc ON hc.id = crp.contract_id
-       WHERE crp.rate_plan_id = $1 AND hc.status = 'active'
-         AND (hc.valid_from IS NULL OR hc.valid_from <= $2::date)
-         AND (hc.valid_to IS NULL OR hc.valid_to >= $2::date) LIMIT 1`, [payload.ratePlanId, date])).rows[0];
-    if (row) return true;
+/**
+ * A K3 claim checks the contract inside claimPolicy, so an expired contract cannot be re-armed by a
+ * plan read that happened before the expiry committed.
+ */
+const uuidish = (value: unknown): string | null =>
+  typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+    ? value : null;
+
+/**
+ * The authoritative gate: one statement re-reads the policy row, the emergency stop, the AI budget and
+ * the K3 limits, so a stop or a tightened limit committed after the plan cannot be bypassed. The no-op
+ * UPDATE also takes the policy row lock, which serialises two claims that would both fit under the cap.
+ *
+ * The daily cap is counted in a separate statement after that lock is granted. A sub-select inside the
+ * locking UPDATE keeps the snapshot from before the lock wait (READ COMMITTED re-checks only the target
+ * row), so two claims at cap-1 would both pass; the extra statement takes a fresh snapshot and sees the
+ * claim that committed while this one waited.
+ * No `FOR UPDATE` is used anywhere (standing owner rule).
+ */
+async function claimPolicy(
+  db: Db,
+  args: { policyId: string; approvalId: string; actionClass: AtlasPolicyClass; agentId: string; now: Date; pct: number | null;
+    ratePlanId: string | null; contractId: string | null },
+): Promise<string | null> {
+  const date = args.now.toISOString().slice(0, 10);
+  const row = (await db.query(
+    `UPDATE atlas_policy p SET set_at = p.set_at
+     WHERE p.id = $2 AND p.tenant_id IS NULL AND p.action_class = $1 AND p.enabled
+       AND NOT EXISTS (SELECT 1 FROM atlas_policy_events e
+             WHERE e.event = 'emergency_stop' AND e.created_at >= p.set_at)
+       AND EXISTS (SELECT 1 FROM ai_agents a
+             WHERE a.id = $3 AND a.enabled
+               AND COALESCE((SELECT SUM(r.input_tokens + r.output_tokens) FROM ai_runs r
+                     WHERE r.agent_id = a.id AND r.started_at >= date_trunc('day', now())), 0) < a.daily_token_budget)
+       AND ($1 <> 'K3' OR p.max_actions_per_day IS NOT NULL)
+       AND ($1 <> 'K3' OR (p.max_pct_change IS NOT NULL AND $4::numeric IS NOT NULL
+             AND abs($4::numeric) <= p.max_pct_change))
+       AND EXISTS (SELECT 1 FROM approval_queue q
+             WHERE q.id = $8::uuid AND q.state = 'pending' AND q.decided_by_policy_id IS NULL)
+       AND ($1 <> 'K3' OR p.contract_only = false
+         OR EXISTS (SELECT 1 FROM contract_rate_plans crp JOIN hotel_contracts hc ON hc.id = crp.contract_id
+              WHERE crp.rate_plan_id = $5::uuid AND hc.status = 'active'
+                AND (hc.valid_from IS NULL OR hc.valid_from <= $6::date)
+                AND (hc.valid_to IS NULL OR hc.valid_to >= $6::date))
+         OR EXISTS (SELECT 1 FROM hotel_contracts hc
+              WHERE hc.id = $7::uuid AND hc.status = 'active'
+                AND (hc.valid_from IS NULL OR hc.valid_from <= $6::date)
+                AND (hc.valid_to IS NULL OR hc.valid_to >= $6::date)))
+     RETURNING p.id, p.max_actions_per_day`,
+    [args.actionClass, args.policyId, args.agentId, args.pct,
+      args.ratePlanId, date, args.contractId, args.approvalId])).rows[0];
+  if (!row) return null;
+  // Second statement, same transaction: new snapshot, so a claim that committed while this one blocked
+  // on the row lock above is counted.
+  if (row.max_actions_per_day !== null) {
+    const used = await autoCountToday(db, args.actionClass, args.now);
+    if (used >= Number(row.max_actions_per_day)) return null;
   }
-  if (typeof payload.contractId === "string") {
-    const row = (await db.query(
-      `SELECT 1 FROM hotel_contracts hc WHERE hc.id = $1 AND hc.status = 'active'
-         AND (hc.valid_from IS NULL OR hc.valid_from <= $2::date)
-         AND (hc.valid_to IS NULL OR hc.valid_to >= $2::date) LIMIT 1`, [payload.contractId, date])).rows[0];
-    if (row) return true;
+  return row.id;
+}
+
+/** Reads the reason for a refused claim. It must never change the decision, only describe it. */
+async function refusalReason(db: Db, policyId: string, actionClass: AtlasPolicyClass, agentId: string, now: Date): Promise<string> {
+  try {
+    const policy = (await db.query(
+      "SELECT enabled, max_pct_change, max_actions_per_day FROM atlas_policy WHERE id=$1", [policyId])).rows[0];
+    if (!policy) return "POLICY_OFF";
+    const stopped = (await db.query(
+      `SELECT 1 FROM atlas_policy_events e JOIN atlas_policy p ON p.id=$1
+        WHERE e.event='emergency_stop' AND e.created_at >= p.set_at LIMIT 1`, [policyId])).rows[0];
+    if (stopped) return "EMERGENCY_STOP";
+    if (policy.enabled !== true) return "POLICY_OFF";
+    if (!(await aiAvailable(db, agentId))) return "AI_UNAVAILABLE";
+    if (policy.max_actions_per_day === null) return "LIMIT_UNDEFINED";
+    if ((await autoCountToday(db, actionClass, now)) >= Number(policy.max_actions_per_day)) return "DAILY_CAP";
+    return "OUT_OF_LIMITS";
+  } catch {
+    return "NOT_APPLIED";
   }
-  return false;
 }
 
 /**
  * Decide one pending approval by owner policy. Returns auto:false (and leaves the row untouched) whenever
  * ATLAS is off, the quota is spent, the class has no policy, or the action is outside its limits.
  */
-export async function applyAtlasPolicy(db: Db, approvalId: string, opts: { now?: Date } = {}): Promise<AutoDecision> {
+export async function applyAtlasPolicy(
+  db: Db, approvalId: string,
+  opts: { now?: Date; afterPlan?: () => Promise<void>; afterClaim?: () => Promise<void> } = {},
+): Promise<AutoDecision> {
   const now = opts.now ?? new Date();
   try {
     const a = (await db.query(
@@ -165,35 +231,32 @@ export async function applyAtlasPolicy(db: Db, approvalId: string, opts: { now?:
     const actionClass = atlasActionClass(a.action);
     if (!actionClass) return { auto: false, reason: "CLASS_NOT_AUTOMATIC" };
 
+    const payload = payloadOf(a.payload);
+    const pct = actionClass === "K3" ? percentOf(payload) : null;
+
+    // The plan: cheap local checks and the one price proof. Nothing here decides; claimPolicy does.
     const policy = (await db.query(
       `SELECT id, enabled, max_pct_change, max_actions_per_day, contract_only
        FROM atlas_policy WHERE tenant_id IS NULL AND action_class = $1`, [actionClass])).rows[0];
-    if (!policy || policy.enabled !== true) return { auto: false, reason: "POLICY_OFF" };
-    if (!(await aiAvailable(db, a.agent_id))) return { auto: false, reason: "AI_UNAVAILABLE" };
-
-    const payload = payloadOf(a.payload);
+    if (!policy) return { auto: false, reason: "POLICY_OFF" };
     if (actionClass === "K3") {
-      const pct = percentOf(payload);
       if (pct !== null && (await lossRisk(db, a.action, payload, pct)))
         return { auto: false, reason: "LOSS_RISK" };
-      // A negative change is a cut; compare its magnitude, not its sign, so it cannot slip under the limit.
-      if (policy.max_pct_change === null || pct === null || Math.abs(pct) > Number(policy.max_pct_change))
-        return { auto: false, reason: "OUT_OF_LIMITS" };
-      if (policy.max_actions_per_day === null) return { auto: false, reason: "LIMIT_UNDEFINED" };
-      if (policy.contract_only === true && !(await contractActive(db, payload, now)))
-        return { auto: false, reason: "NO_ACTIVE_CONTRACT" };
     }
+    if (opts.afterPlan) await opts.afterPlan();
 
-    const cap = policy.max_actions_per_day === null ? null : Number(policy.max_actions_per_day);
-    // Count and decide under the policy row lock so two approvals at cap-1 cannot both apply.
     const outcome = await inTransaction(db, async tx => {
-      await tx.query("SELECT id FROM atlas_policy WHERE id=$1 FOR UPDATE", [policy.id]);
-      if (cap !== null && (await autoCountToday(tx, actionClass, now)) >= cap)
-        return { reason: "DAILY_CAP" } as { undoId?: string; reason?: string };
+      const claimed = await claimPolicy(tx, {
+        policyId: policy.id, approvalId, actionClass, agentId: a.agent_id, now, pct,
+        ratePlanId: uuidish(payload.ratePlanId), contractId: uuidish(payload.contractId),
+      });
+      if (!claimed) return { reason: "CLAIM_REFUSED" } as { undoId?: string; reason?: string };
+      if (opts.afterClaim) await opts.afterClaim();
       const undoSpec = undoHandlers.get(a.action);
       const before = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
       const decision = await decideApproval(tx, approvalId, "policy:" + policy.id, "approve", { policyId: policy.id, actionClass, now });
-      if (!decision || decision.state !== "approved") return { reason: "NOT_APPLIED" } as { undoId?: string; reason?: string };
+      if (!decision || decision.state !== "approved" || decision.claimed !== true)
+        return { reason: "NOT_APPLIED" } as { undoId?: string; reason?: string };
       const after = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
       const row = (await tx.query(
         `INSERT INTO atlas_undo(approval_id, policy_id, action, tenant_id, payload, before_state, after_state)
@@ -210,7 +273,14 @@ export async function applyAtlasPolicy(db: Db, approvalId: string, opts: { now?:
         [a.run_id, a.agent_id, a.tenant_id, "atlas.auto_approved", JSON.stringify(detail)]);
       return { undoId: id as string | undefined } as { undoId?: string; reason?: string };
     });
-    if (!outcome.undoId) return { auto: false, reason: outcome.reason ?? "NOT_APPLIED" };
+    if (!outcome.undoId) {
+      const current = (await db.query("SELECT state FROM approval_queue WHERE id=$1", [approvalId])).rows[0];
+      const reason = current && current.state !== "pending" ? "NOT_APPLIED"
+        : outcome.reason === "CLAIM_REFUSED"
+          ? await refusalReason(db, policy.id, actionClass, a.agent_id, now)
+          : outcome.reason ?? "NOT_APPLIED";
+      return { auto: false, reason };
+    }
     const undoId = outcome.undoId;
 
     try {

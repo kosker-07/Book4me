@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { pgRunStore } from "../../server/ai/store";
-import { registerApprovalHandler } from "../../server/ai/approvals";
+import { decideApproval, registerApprovalHandler } from "../../server/ai/approvals";
 import {
   ATLAS_AGENT_ID,
+  applyAtlasPolicy,
   emergencyStopAtlas,
   registerAtlasUndo,
   setAtlasPolicy,
@@ -201,18 +202,113 @@ test("S2-A3a-T03b: a K3 cut waits for the owner even inside the percentage cap",
   assert.equal((await stateOf(smallCut)).state, "pending", "a negative change is a loss risk, not an auto action");
 });
 
+// Waits until a claim is blocked on the policy row lock that another claim holds.
+const waitForBlockedClaim = async (): Promise<void> => {
+  for (let i = 0; i < 300; i++) {
+    const n = (await db.query(
+      `SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE state = 'active' AND wait_event_type = 'Lock' AND query LIKE 'UPDATE atlas_policy%'`)).rows[0].n;
+    if (n > 0) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error("the second claim never blocked on the policy row lock");
+};
+
 test("S2-A3a-T03c: two approvals at cap-1 apply exactly once", { skip }, async () => {
   registerApprovalHandler("proposeMarginChange", async () => "margin changed");
   await setAtlasPolicy(db, "K3", { enabled: true, max_pct_change: 50, max_actions_per_day: 2, contract_only: true }, user1);
 
   const first = await enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: 1 });
   assert.equal((await stateOf(first)).state, "approved");
-  const [a, b] = await Promise.all([
-    enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: 2 }),
-    enqueue("proposeMarginChange", { ratePlanId: ratePlan1, percent: 3 }),
-  ]);
+
+  // Hold claim A after it took the policy row lock (it has counted the cap), let B reach its own claim
+  // and block, then release A. B must count after the wait and see A's committed row.
+  const a = await queueOnly("proposeMarginChange", { ratePlanId: ratePlan1, percent: 2 });
+  const b = await queueOnly("proposeMarginChange", { ratePlanId: ratePlan1, percent: 3 });
+  let releaseA!: () => void, claimedA!: () => void;
+  const aMayFinish = new Promise<void>(resolve => { releaseA = resolve; });
+  const aClaimed = new Promise<void>(resolve => { claimedA = resolve; });
+  const aRun = applyAtlasPolicy(db, a, { afterClaim: async () => { claimedA(); await aMayFinish; } });
+  await aClaimed;
+  const bRun = applyAtlasPolicy(db, b);
+  await waitForBlockedClaim();
+  releaseA();
+
+  const [decisionA, decisionB] = await Promise.all([aRun, bRun]);
+  assert.equal(decisionA.auto, true, "the first claim at cap-1 applies");
+  assert.equal(decisionB.auto, false, "the second claim at cap must not apply");
+  assert.equal(decisionB.reason, "DAILY_CAP");
   const states = [(await stateOf(a)).state, (await stateOf(b)).state].sort();
   assert.deepEqual(states, ["approved", "pending"], "the daily cap must hold under concurrency");
+});
+
+// The approval row is inserted without a policy pass so a test can control what commits after the plan.
+const queueOnly = async (action: string, payload: Record<string, unknown> = {}): Promise<string> =>
+  (await db.query(
+    `INSERT INTO approval_queue(run_id,agent_id,tenant_id,action,payload,summary,risk)
+     VALUES($1,$2,NULL,$3,$4,$3,'medium') RETURNING id`,
+    [await newRun(), ATLAS_AGENT_ID, action, JSON.stringify(payload)])).rows[0].id;
+
+test("S2-A3a-T03d: an emergency stop committed after the plan blocks the auto action", { skip }, async () => {
+  registerApprovalHandler("setStopSale", async () => "stop sale set");
+  const id = await queueOnly("setStopSale", { hotelId: hotel1 });
+  const decision = await applyAtlasPolicy(db, id, { afterPlan: async () => { await emergencyStopAtlas(db, user1); } });
+  assert.equal(decision.auto, false, "the stop must win over the plan");
+  assert.equal(decision.reason, "EMERGENCY_STOP");
+  assert.equal((await stateOf(id)).state, "pending");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM atlas_undo")).rows[0].n, 0);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM ai_audit WHERE action='atlas.auto_approved'")).rows[0].n, 0);
+});
+
+test("S2-A3a-T03e: a limit tightened after the plan blocks the auto action", { skip }, async () => {
+  registerApprovalHandler("proposeMarginChange", async () => "margin changed");
+  await setAtlasPolicy(db, "K3", { enabled: true, max_pct_change: 10, max_actions_per_day: 5, contract_only: true }, user1);
+  const id = await queueOnly("proposeMarginChange", { ratePlanId: ratePlan1, percent: 8 });
+  const decision = await applyAtlasPolicy(db, id, {
+    afterPlan: async () => { await setAtlasPolicy(db, "K3", { max_pct_change: 5 }, user1); },
+  });
+  assert.equal(decision.auto, false, "the 8 % change must not pass the tightened 5 % limit");
+  assert.equal(decision.reason, "OUT_OF_LIMITS");
+  assert.equal((await stateOf(id)).state, "pending");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM atlas_undo")).rows[0].n, 0);
+});
+
+test("S2-A3a-T03f: a discount without a price proof fails closed to the owner", { skip }, async () => {
+  registerApprovalHandler("proposeDiscount", async () => "discount set");
+  await setAtlasPolicy(db, "K3", { enabled: true, max_pct_change: 20, max_actions_per_day: 5, contract_only: false }, user1);
+
+  // No agency sale row and no stored price proof: the owner decides.
+  const noProof = await enqueue("proposeDiscount", { ratePlanId: ratePlan2, percent: 5 });
+  assert.equal((await stateOf(noProof)).state, "pending");
+
+  // A malformed id makes the proof query fail; a failure is a loss risk, not an auto action.
+  const badId = await enqueue("proposeDiscount", { ratePlanId: "not-a-uuid", percent: 5 });
+  assert.equal((await stateOf(badId)).state, "pending");
+
+  // With a real net price and markup inside the limit, the same class still auto-applies.
+  await db.query(`INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value,active)
+    VALUES($1,$2,$3,'percent',20,true)`, [dmc1, hotel1, ratePlan1]);
+  const proven = await enqueue("proposeDiscount", { ratePlanId: ratePlan1, percent: 5 });
+  assert.equal((await stateOf(proven)).state, "approved");
+});
+
+test("S2-A3a-T03g: a human approval that lands after the plan stays the human's action", { skip }, async () => {
+  let applied = 0;
+  registerApprovalHandler("flagBooking", async () => { applied++; return "flagged"; });
+  const id = await queueOnly("flagBooking", { bookingId: hotel1 });
+  const decision = await applyAtlasPolicy(db, id, {
+    afterPlan: async () => {
+      const human = await decideApproval(db, id, user1, "approve", { role: "system_admin" });
+      assert.equal(human?.state, "approved");
+    },
+  });
+  assert.equal(decision.auto, false, "ATLAS must not adopt the administrator's approval");
+  assert.equal(decision.reason, "NOT_APPLIED");
+  assert.equal(applied, 1, "the action ran once, through the human decision");
+  const row = await stateOf(id);
+  assert.equal(row.decided_by_policy_id, null, "no policy may be credited");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM atlas_undo WHERE approval_id=$1", [id])).rows[0].n, 0);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM ai_audit WHERE action='atlas.auto_approved'")).rows[0].n, 0);
 });
 
 test("S2-A3a-T04: credit, money, ledger and loss actions always wait for the owner", { skip }, async () => {
