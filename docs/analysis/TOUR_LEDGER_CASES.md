@@ -7,7 +7,7 @@ Non-code: this file is the deliverable.
 
 | Item | Value |
 | --- | --- |
-| Base | `claude/clever-thompson-awnwcc` @ `184a0e56` (measured 2026-11-27T19:2xZ) |
+| Base | `claude/clever-thompson-awnwcc` @ `184a0e56` (measured 2026-11-27T19:02Z) |
 | Tour code | PR #1221 `feature/tour-1` @ `cef5cda3` (open, not on base) |
 | Ledger posting | `server/migrations/165_tour_sale.sql` (branch only) |
 | Cancel fee | `server/tour-sale.ts:248-273` (branch only) |
