@@ -179,3 +179,50 @@ test("S1-119d the link stops working when it expires", { skip }, async () => {
   assert.equal(file.status, 410);
   assert.equal(file.json.error, "EXPORT_LINK_EXPIRED");
 });
+
+// ---------------------------------------------------------------- S1-119e/f/g: review fixes
+test("S1-119e the tool accepts a filter object and the file carries the filtered rows", { skip }, async () => {
+  const w = await world();
+  // The runtime validates the input before it runs the tool: `filters` must be an allowed key.
+  assert.doesNotThrow(() => tool().validate({ report: "sales", format: "xlsx", filters: { from: day(30), to: day(60) } }));
+  assert.throws(() => tool().validate({ report: "sales", format: "xlsx", filters: "this month" }), /INVALID_INPUT/);
+
+  const card = await ask(w, "masterA", { report: "sales", format: "xlsx", filters: { from: day(30), to: day(60) } });
+  assert.equal(card.error, undefined, JSON.stringify(card));
+  const screen = await request("GET", `/api/reports/sales?from=${day(30)}&to=${day(60)}`, w.t.masterA!);
+  assert.equal(card.rowCount, screen.json.items.length, "filtered file equals the filtered screen");
+  assert.ok(card.rowCount >= 2);
+  assert.equal(card.filters.from, day(30));
+  assert.equal(card.filters.to, day(60));
+
+  const none = await ask(w, "masterA", { report: "sales", format: "xlsx", filters: { from: day(1), to: day(2) } });
+  assert.equal(none.error, undefined, JSON.stringify(none));
+  assert.equal(none.rowCount, 0, "the filter really narrows the rows");
+  assert.equal(none.filters.from, day(1));
+
+  const file = await download(card.downloadUrl, w.t.masterA!);
+  assert.equal(file.status, 200);
+  assert.match(file.type, /spreadsheetml/);
+});
+
+test("S1-119f a prototype name is not a report and never stores a file", { skip }, async () => {
+  const w = await world();
+  const card = await ask(w, "masterA", { report: "toString", format: "xlsx", filters: {} });
+  assert.equal(card.error, "UNKNOWN_REPORT");
+  assert.equal((await exportFiles()).length, 0);
+  assert.equal((await exportsAudit()).length, 0);
+});
+
+test("S1-119g a new file prunes links that died over a day ago", { skip }, async () => {
+  const w = await world();
+  await pool.query(
+    `INSERT INTO export_files(token_digest,user_id,agency_id,name,format,filters,row_count,content_type,body,created_at,expires_at)
+     VALUES('stale-digest',$1,$2,'sales','xlsx','{}'::jsonb,0,'text/csv','x'::bytea,now()-interval '3 days',now()-interval '2 days')`,
+    [w.uid.masterA, w.a]);
+  assert.equal((await exportFiles()).length, 1);
+  const card = await ask(w, "masterA", { report: "sales", format: "xlsx", filters: {} });
+  assert.equal(card.error, undefined, JSON.stringify(card));
+  const rows = await exportFiles();
+  assert.equal(rows.length, 1, "the stale link is pruned and only the new file remains");
+  assert.notEqual(rows[0].token_digest, "stale-digest");
+});

@@ -32,6 +32,8 @@ export async function createReportFile(scope: ReportScope, report: string, forma
   const { body, createdAt, user } = await renderExport(spec, scope.userId);
   const token = "b4b_export_" + randomBytes(24).toString("base64url");
   const expiresAt = new Date(createdAt.getTime() + EXPORT_LINK_TTL_SECONDS * 1000);
+  // Each new file prunes links that died over a day ago, so the table does not grow without bound.
+  await pool.query("DELETE FROM export_files WHERE expires_at < now() - interval '1 day'");
   await pool.query(
     `INSERT INTO export_files (token_digest, user_id, agency_id, name, format, filters, row_count, content_type, body, created_at, expires_at)
      VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11)`,

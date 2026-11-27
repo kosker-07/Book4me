@@ -48,7 +48,7 @@ export const EXPORT_REPORTS: Record<string, ReportDefinition> = {
 
 /** One report, scoped and gated, ready to serialise. Throws 404 for an unknown name, 403 outside the role gate. */
 export async function exportReport(report: string, scope: ReportScope, format: ExportFormat, q: Record<string, unknown>): Promise<ReportFile> {
-  const def = EXPORT_REPORTS[report];
+  const def = Object.hasOwn(EXPORT_REPORTS, report) ? EXPORT_REPORTS[report] : undefined;
   if (!def) throw httpError(404, "UNKNOWN_REPORT");
   if (!def.roles.includes(scope.role)) throw httpError(403, "REPORT_FORBIDDEN");
   const { columns, rows, filters } = await def.run(scope, q);
