@@ -1474,3 +1474,8 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 .tro-pickups{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:13px}
 .tro-hist{margin:6px 0 0;padding-inline-start:18px;font-size:12px}
 .tro-muted-note{margin:0 0 10px}
+
+/* UI-TOUR-1 part 2 (#1191): Turlar search results */
+.tsr-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}.tsr-offer{display:grid;gap:6px}.tsr-offer h4{margin:0}
+.tsr-price{margin:0;font-weight:800;font-size:18px}.tsr-summary{display:grid;gap:4px}.tsr-booking{margin-top:12px}
+.tsr-summary{grid-column:1/-1}

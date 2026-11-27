@@ -41,6 +41,7 @@ import { queryLimits } from "./query-limits.js";
 import { listFilter } from "./list-filter.js";
 import { devRequestViews } from "./dev-requests.js";
 import { tourOps } from "./tour-ops.js";
+import { attachTourSearch } from "./tour-search.js";
 import { finance } from "./finance.js";
 import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
@@ -2126,7 +2127,7 @@ function productTabs(hotelPanel) {
     ["flights", t("hs.tab.flights"), compactProductPanel("flights", t("hs.tab.flights"), [[t("l10n.departure"), "origin", "search"], [t("l10n.arrival"), "destination", "search"], [t("l10n.outbound"), "departure", "date"], [t("l10n.return"), "return", "date"], ["Yolcu", "passengers", "number"]])],
     ["packages", t("hs.tab.packages"), packagesPanel()],
     ["transfer", t("hs.tab.transfer"), transferSearchPanel({ api, message, openBooking: (id) => bookingDetail(id) })],
-    ["tours", t("hs.tab.tours"), (() => { const panel = compactProductPanel("tours", t("hs.tab.tours"), [[t("l10n.regionTour"), "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]]); panel.append(tourFilterPanel()); return panel; })()],
+    ["tours", t("hs.tab.tours"), (() => { const panel = compactProductPanel("tours", t("hs.tab.tours"), [[t("l10n.regionTour"), "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]]); panel.append(tourFilterPanel()); attachTourSearch({ panel, api, message, openBooking: (id) => bookingDetail(id) }); return panel; })()],
   ].filter(([id]) => id !== "flights" || flightVisible());
   if (isAgency()) for (const [id, , panel] of items) if (id !== "hotels") panel.append(markupSoon()); // same field, disabled, same "soon" state
   const built = items.map(([id, label, panel]) => {
