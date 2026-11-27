@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { pgRunStore } from "../../server/ai/store";
-import { registerApprovalHandler } from "../../server/ai/approvals";
+import { decideApproval, registerApprovalHandler } from "../../server/ai/approvals";
 import {
   ATLAS_AGENT_ID,
   applyAtlasPolicy,
@@ -264,6 +264,25 @@ test("S2-A3a-T03f: a discount without a price proof fails closed to the owner", 
     VALUES($1,$2,$3,'percent',20,true)`, [dmc1, hotel1, ratePlan1]);
   const proven = await enqueue("proposeDiscount", { ratePlanId: ratePlan1, percent: 5 });
   assert.equal((await stateOf(proven)).state, "approved");
+});
+
+test("S2-A3a-T03g: a human approval that lands after the plan stays the human's action", { skip }, async () => {
+  let applied = 0;
+  registerApprovalHandler("flagBooking", async () => { applied++; return "flagged"; });
+  const id = await queueOnly("flagBooking", { bookingId: hotel1 });
+  const decision = await applyAtlasPolicy(db, id, {
+    afterPlan: async () => {
+      const human = await decideApproval(db, id, user1, "approve", { role: "system_admin" });
+      assert.equal(human?.state, "approved");
+    },
+  });
+  assert.equal(decision.auto, false, "ATLAS must not adopt the administrator's approval");
+  assert.equal(decision.reason, "NOT_APPLIED");
+  assert.equal(applied, 1, "the action ran once, through the human decision");
+  const row = await stateOf(id);
+  assert.equal(row.decided_by_policy_id, null, "no policy may be credited");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM atlas_undo WHERE approval_id=$1", [id])).rows[0].n, 0);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM ai_audit WHERE action='atlas.auto_approved'")).rows[0].n, 0);
 });
 
 test("S2-A3a-T04: credit, money, ledger and loss actions always wait for the owner", { skip }, async () => {

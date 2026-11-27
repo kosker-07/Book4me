@@ -141,7 +141,7 @@ const uuidish = (value: unknown): string | null =>
  */
 async function claimPolicy(
   db: Db,
-  args: { policyId: string; actionClass: AtlasPolicyClass; agentId: string; now: Date; pct: number | null;
+  args: { policyId: string; approvalId: string; actionClass: AtlasPolicyClass; agentId: string; now: Date; pct: number | null;
     ratePlanId: string | null; contractId: string | null },
 ): Promise<string | null> {
   const date = args.now.toISOString().slice(0, 10);
@@ -161,6 +161,8 @@ async function claimPolicy(
        AND ($1 <> 'K3' OR p.max_actions_per_day IS NOT NULL)
        AND ($1 <> 'K3' OR (p.max_pct_change IS NOT NULL AND $5::numeric IS NOT NULL
              AND abs($5::numeric) <= p.max_pct_change))
+       AND EXISTS (SELECT 1 FROM approval_queue q
+             WHERE q.id = $9::uuid AND q.state = 'pending' AND q.decided_by_policy_id IS NULL)
        AND ($1 <> 'K3' OR p.contract_only = false
          OR EXISTS (SELECT 1 FROM contract_rate_plans crp JOIN hotel_contracts hc ON hc.id = crp.contract_id
               WHERE crp.rate_plan_id = $6::uuid AND hc.status = 'active'
@@ -172,7 +174,7 @@ async function claimPolicy(
                 AND (hc.valid_to IS NULL OR hc.valid_to >= $7::date)))
      RETURNING p.id`,
     [args.actionClass, args.policyId, args.agentId, args.now, args.pct,
-      args.ratePlanId, date, args.contractId])).rows[0];
+      args.ratePlanId, date, args.contractId, args.approvalId])).rows[0];
   return row?.id ?? null;
 }
 
@@ -232,14 +234,15 @@ export async function applyAtlasPolicy(
 
     const outcome = await inTransaction(db, async tx => {
       const claimed = await claimPolicy(tx, {
-        policyId: policy.id, actionClass, agentId: a.agent_id, now, pct,
+        policyId: policy.id, approvalId, actionClass, agentId: a.agent_id, now, pct,
         ratePlanId: uuidish(payload.ratePlanId), contractId: uuidish(payload.contractId),
       });
       if (!claimed) return { reason: "CLAIM_REFUSED" } as { undoId?: string; reason?: string };
       const undoSpec = undoHandlers.get(a.action);
       const before = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
       const decision = await decideApproval(tx, approvalId, "policy:" + policy.id, "approve", { policyId: policy.id, actionClass, now });
-      if (!decision || decision.state !== "approved") return { reason: "NOT_APPLIED" } as { undoId?: string; reason?: string };
+      if (!decision || decision.state !== "approved" || decision.claimed !== true)
+        return { reason: "NOT_APPLIED" } as { undoId?: string; reason?: string };
       const after = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
       const row = (await tx.query(
         `INSERT INTO atlas_undo(approval_id, policy_id, action, tenant_id, payload, before_state, after_state)
@@ -257,9 +260,11 @@ export async function applyAtlasPolicy(
       return { undoId: id as string | undefined } as { undoId?: string; reason?: string };
     });
     if (!outcome.undoId) {
-      const reason = outcome.reason === "CLAIM_REFUSED"
-        ? await refusalReason(db, policy.id, actionClass, a.agent_id, now)
-        : outcome.reason ?? "NOT_APPLIED";
+      const current = (await db.query("SELECT state FROM approval_queue WHERE id=$1", [approvalId])).rows[0];
+      const reason = current && current.state !== "pending" ? "NOT_APPLIED"
+        : outcome.reason === "CLAIM_REFUSED"
+          ? await refusalReason(db, policy.id, actionClass, a.agent_id, now)
+          : outcome.reason ?? "NOT_APPLIED";
       return { auto: false, reason };
     }
     const undoId = outcome.undoId;

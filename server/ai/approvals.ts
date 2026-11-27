@@ -7,7 +7,8 @@ export type ApprovalHandler = (db: Db, approval: Approval, approverId: string) =
 const handlers = new Map<string, ApprovalHandler>();
 export const registerApprovalHandler = (action: string, handler: ApprovalHandler) => { handlers.set(action, handler); };
 
-export interface Decision { state: "pending" | "approved" | "rejected" | "expired"; approvals: number; required: number }
+export interface Decision { state: "pending" | "approved" | "rejected" | "expired"; approvals: number; required: number;
+  claimed?: boolean }
 // policyId means an ATLAS policy decided the item, not a human: no vote row is written and the policy is recorded.
 export interface DecideOptions { role?: string; decidedBy?: string; now?: Date; policyId?: string; actionClass?: string }
 
@@ -29,7 +30,15 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
   // A policy path never collects votes, so it may only decide a single-approval item.
   if (opts.policyId && required !== 1) throw new Error("POLICY_REQUIRES_SINGLE_APPROVAL");
   const count = async () => Number((await db.query("SELECT count(*) AS n FROM approval_votes WHERE approval_id = $1 AND decision = 'approve'", [id])).rows[0].n);
-  if (a.state !== "pending") return { state: a.state as Decision["state"], approvals: await count(), required };
+  // A policy path never votes, so a row finished by a human (or another actor) is not its own claim:
+  // the caller must not record an ATLAS action or an undo entry for work it did not apply.
+  if (a.state !== "pending") {
+    if (opts.policyId) {
+      const own = (await db.query("SELECT 1 FROM approval_queue WHERE id = $1 AND decided_by_policy_id = $2", [id, opts.policyId])).rows[0];
+      if (!own) return { state: a.state as Decision["state"], approvals: await count(), required, claimed: false };
+    }
+    return { state: a.state as Decision["state"], approvals: await count(), required };
+  }
   if (new Date(a.expires_at) <= now) {
     await db.query("UPDATE approval_queue SET state = 'expired', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
     return { state: "expired", approvals: await count(), required };
@@ -62,7 +71,7 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
       await db.query("UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'", [id, now]);
       return { state: "rejected", approvals, required };
     }
-    return { state: (cur?.state ?? "approved") as Decision["state"], approvals, required };
+    return { state: (cur?.state ?? "approved") as Decision["state"], approvals, required, claimed: false };
   }
   let result: string | void;
   try { result = await handler!(db, a, userId); }
@@ -76,5 +85,6 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
     throw e;
   }
   await db.query("UPDATE approval_queue SET result = $2 WHERE id = $1", [id, typeof result === "string" ? result.slice(0, 500) : null]);
-  return { state: "approved", approvals, required };
+  // Only a policy claim reports the flag, so human callers keep their existing result shape.
+  return { state: "approved", approvals, required, ...(opts.policyId ? { claimed: true } : {}) };
 }
