@@ -257,6 +257,18 @@ test("S1-261b2 a malformed bookingId is 404, never a 500 from the uuid cast", as
   }
 });
 
+test("S1-261b3 a bookingId that is not a string is refused, never silently dropped", async () => {
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, w.productOneWay)[0];
+  for (const bad of [12345, true, { id: randomUUID() }, [randomUUID()]]) {
+    const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
+      { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 }, bookingId: bad }, { "Idempotency-Key": randomUUID() });
+    assert.equal(b.status, 400, `${JSON.stringify(bad)}: ${JSON.stringify(b.body)}`);
+    assert.equal(b.body?.error, "VALIDATION_FAILED");
+    assert.equal(b.body?.fields?.bookingId, "STRING");
+  }
+});
+
 test("S1-261c a transfer sale over the credit limit waits for approval like a hotel sale", async () => {
   await pool.query("UPDATE agencies SET credit_limit_eur=10 WHERE id=$1", [w.subA]);
   const s = await search(w.tok.subA);
