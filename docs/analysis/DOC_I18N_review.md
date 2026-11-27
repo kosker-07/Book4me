@@ -3,6 +3,7 @@
 Docs-only review for #520, S1 follow-up to the language rule of Proje_Sartnamesi
 (contract in the reader's chosen language; `agencies.document_language` for voucher and
 proforma). No `server/` or `web/` change. Base: `claude/clever-thompson-awnwcc` @ `39ea41e`.
+`onboarding-routes.ts` refs are re-anchored to base `a39becf4` (2026-11-26): #1000 inserted 40 lines at `:207`, so the pre-#1000 numbers `:225-250` / `:337-366` are `:265-290` / `:377-406` today.
 
 ## Spec and existing test mapping
 
@@ -31,7 +32,7 @@ Read-only inspection of:
   `proforma.ts:10-11`);
 - `server/migrations/070_agency_document_language.sql` — `document_language` accepts
   `en|tr|ar|ru`, default `en`;
-- `server/onboarding-routes.ts:225-250` + `server/migrations/079_dmc_contract.sql` — the
+- `server/onboarding-routes.ts:265-290` + `server/migrations/079_dmc_contract.sql` — the
   DMC contract side of the rule.
 
 Key counts were extracted with a small parser over the four dictionary blocks and
@@ -141,7 +142,7 @@ dictionary; a `TR:`/`EN:` entry means that language changes too.
 ## 5. The contract half of the rule is not implemented
 
 `dmc_signatures.language` records which language the DMC signatory chose
-(`onboarding-routes.ts:337-366`), and `GET /api/operator/dmcs/:id/contracts/:version`
+(`onboarding-routes.ts:377-406`), and `GET /api/operator/dmcs/:id/contracts/:version`
 returns the contract. But `dmc_contracts` stores only term dates, services, currencies and
 free-text `extra_terms`/`payment_terms` (`079_dmc_contract.sql:9-30`). There is no
 translated contract template and no per-language contract body. So "the contract in the
