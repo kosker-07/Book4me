@@ -448,6 +448,19 @@ Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13
 4. Kanal e-postadır ve panel bildirimidir (zil). DMC'nin kendi alt acentesine giden bildirim DMC'nin kendi posta ayarıyla gider (S1.21). Ödeme alındığı anda hatırlatmalar durur.
 5. Gönderilen her bildirim audit'e yazılır (kime, ne zaman, hangi kalem). Bildirim, başka tarafın kimliğini, net fiyatı veya marjı açığa çıkarmaz (S1.1).
 
+### 3e. Fatura, tahsilat ve defter altyapısı (owner kararı, 27 Kasım 2026)
+
+1. **Belge türü:** paket ve modül ücreti için sistem kendi belgesini otomatik keser. BED4BOOK şirketi kurulana kadar bu belge **proforma faturadır** (mevcut proforma altyapısı; resmi fatura değildir, damga eklenmez). Şirket kurulup fatura kesen firma bilgisi (unvan, adres, vergi dairesi, vergi no) platform ayarlarına girildikten sonra aynı akış resmi faturaya geçer; resmi e-fatura (GİB) entegrasyonu ayrı karardır.
+2. **Dönem:** aylık pakete aylık, yıllık pakete yıllık belge; dönem başına tek belge. Numara firma ve yıl bazlıdır; kesilen belge değişmez, düzeltme yeni belge ile yapılır.
+3. **Tahsilat:** Finans "ödeme alındı" kaydını elle girer, kayıt onaya düşer; onaylanınca deftere yazılır ve belge ödendi olur. Kartla online ödeme ve banka ekstresi eşleştirme bu kapsamda değildir.
+4. **Defter:** ödeme, tahsilat ve ücret kayıt türleri ile banka / kasa karşı tarafı eklenir; defter tek bakiye kaynağı kalır, mevcut rezervasyon kayıtları değişmez.
+5. **Vadesi geçen:** vadesi geçen liste ve §3c hatırlatmaları (7 gün önceden günlük, 10 ve 5 gün uyarıları) bu kayıtlardan çalışır.
+6. **Zamanlayıcı:** yenileme, vade günü kapanma ve bildirimler günlük çalışan bir iş ile yürür; her kapanma ve açılma audit'e yazılır.
+7. **Yetki:** Finans uçları `finance` modül yetkisini her istekte denetler; tenant testleri yeşil olmadan merge edilmez.
+8. **Kapsam dışı:** komisyon faturası ve mahsup, alacak yaşlandırma raporu, ülke hesap planı.
+
+**Test ID:** S1-300 belge şirket kurulana kadar proforma olarak kesilir, firma bilgisi girilince resmi faturaya geçer; S1-301 dönem başına tek belge, numara firma ve yıl bazlı, kesilen belge değişmez; S1-302 ödeme kaydı onaysız deftere yazılmaz, onayla defter dengeli yazılır ve belge ödendi olur; S1-303 yetkisiz kullanıcı finans uçlarına erişemez, başka DMC kaydı 404.
+
 ### 4. Arayüz kuralları (operatör, DMC ve alt acente panelleri)
 1. **Üst çubuk** www.bed4book.com'un başlığıyla birebir aynıdır (`docs/ui-reference/paketler-arama-v1/` kuralları). Panelin eski üst çubuğu kalkar; bildirim zili, tek global arama, My Work, AI asistan ve kullanıcı menüsü yeni üst çubukta yer alır (S1.11).
 2. **Dil seçici yalnız üst çubukta ve tek tanedir** (TR / EN / AR / RU). Seçim kullanıcı profiline kaydedilir; yoksa tarayıcı dili, yoksa İngilizce; IP ile tespit yoktur (S1.8).
