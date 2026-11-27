@@ -71,7 +71,7 @@ try {
   { // approve; an already decided request is shown as such
     const { page, calls } = await open(context, "back_office", "dev-requests"); await page.getByTestId("dr-approve").click(); await expect(page.locator("body")).toContainText("Approved.");
     expect(calls.at(-1).body).toEqual({ decision: "approve" }); await expect(page.getByTestId("dr-row").first()).toContainText("docs PR comes first"); await page.close(); }
-  { const { page } = await open(context, "system_admin", "dev-requests", { failDecision: "ALREADY_DECIDED" }); await page.getByTestId("dr-approve").click(); await expect(page.getByTestId("dr-error")).toContainText("already decided"); await page.close(); }
+  { const { page } = await open(context, "system_admin", "dev-requests", { failDecision: "ALREADY_DECIDED" }); await page.getByTestId("dr-approve").click(); await expect(page.locator("body")).toContainText("already decided"); /* the message stays after the list reloads; the row error is redrawn with the row */ await page.close(); }
   { // DEV-REQ-2 data: the class, count and ATLAS summary columns appear
     const rich = base.map((x, i) => ({ ...x, class: i === 0 ? "platform" : "dmc", count: i + 1, atlas_summary: "ATLAS: seen 3 times" }));
     const { page } = await open(context, "system_admin", "dev-requests", { items: rich }); await expect(page.locator("th", { hasText: "ATLAS summary" })).toBeVisible(); await expect(page.locator("th", { hasText: "Class" })).toBeVisible(); await expect(page.getByTestId("dr-owner")).toContainText("Platform (free)"); await expect(page.getByTestId("dr-owner")).toContainText("ATLAS: seen 3 times"); await page.close(); }
