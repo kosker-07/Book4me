@@ -7,11 +7,12 @@ import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { hashPassword } from "./security";
 import { revokeAgencyTrustedDevices, revokeTrustedDevices } from "./trusted-device";
-import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
+import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles, uuidParam } from "./http";
 import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
+import { platformOwnerAgency } from "./platform-owner";
 
 import { authenticateSupport } from "./support-mode";
 
@@ -73,7 +74,7 @@ const PUBLICATION_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id FROM agency_
                          JOIN rooms r ON r.id = rp.room_id JOIN hotels h ON h.id = r.hotel_id WHERE s.id = $1`;
 
 /** Current state of one row as JSON, for audit before/after values. Never selects password hashes. */
-const AUDITED_TABLES = new Set(["hotels", "rooms", "rate_plans", "agency_hotel_sales", "agencies", "users", "hotel_contracts", "market_groups"]);
+const AUDITED_TABLES = new Set(["hotels", "rooms", "rate_plans", "agency_hotel_sales", "agencies", "users", "hotel_contracts", "market_groups", "marketplace_distribution_rules"]);
 export async function rowJson(client: { query: PoolClient["query"] }, table: string, id: string) {
   if (!AUDITED_TABLES.has(table)) throw new Error(`rowJson: table ${table} not allowed`);
   const r = (await client.query(`SELECT to_jsonb(t) - 'password_hash' AS j FROM ${table} t WHERE id = $1`, [id])).rows[0];
@@ -114,13 +115,23 @@ adminRouter.get("/api/admin/hotels", ...supportManagers, h(async (req, res) => {
   res.json({ items: result.rows });
 }));
 
+// S1.26 (S1-250/S1-251): whoever loads a product owns it. A DMC upload belongs to the uploading DMC; an
+// operator upload belongs to the single BED4BOOK owner record (migration 153). ownerAgencyId in the body is
+// never read — a form or API caller cannot move a product onto another agency.
+async function uploadOwnerAgencyId(req: AuthedRequest) {
+  if (!isPlatformWide(req.auth!.role)) {
+    if (typeof req.auth!.agencyId !== "string") throw httpError(400, "OWNER_AGENCY_REQUIRED");
+    return req.auth!.agencyId;
+  }
+  const platform = await platformOwnerAgency();
+  if (!platform) throw httpError(500, "PLATFORM_OWNER_MISSING");
+  return platform.id;
+}
+
 adminRouter.post("/api/admin/hotels", ...managers, h(async (req, res) => {
   const { name, location, category, description, amenities, images, operationalNotes } = req.body || {};
   if (!text(name, 200) || !text(location, 200)) throw httpError(400, "HOTEL_NAME_AND_LOCATION_REQUIRED");
-  const ownerAgencyId = isPlatformWide(req.auth!.role) ? req.body?.ownerAgencyId : req.auth!.agencyId;
-  if (typeof ownerAgencyId !== "string") throw httpError(400, "OWNER_AGENCY_REQUIRED");
-  const owner = (await pool.query("SELECT type, active FROM agencies WHERE id::text = $1", [ownerAgencyId])).rows[0];
-  if (!owner || owner.type !== "master" || !owner.active) throw httpError(400, "OWNER_MUST_BE_ACTIVE_MASTER_AGENCY");
+  const ownerAgencyId = await uploadOwnerAgencyId(req);
   const id = randomUUID();
   await withTransaction(async client => {
     await client.query(
@@ -129,7 +140,8 @@ adminRouter.post("/api/admin/hotels", ...managers, h(async (req, res) => {
       [id, ownerAgencyId, name.trim(), location.trim(), category || null, description || "", JSON.stringify(amenities || []), JSON.stringify(images || []), operationalNotes || ""]);
     await audit(client, req.auth!.sub, ownerAgencyId, "hotel.created", "hotel", id, { after: await rowJson(client, "hotels", id) });
   });
-  res.status(201).json({ id, ownerAgencyId, name: name.trim(), status: "draft" });
+  // S1-250: the upload response exposes no owner selection; ownership is derived from the caller.
+  res.status(201).json({ id, name: name.trim(), status: "draft" });
 }));
 
 adminRouter.get("/api/admin/hotels/:id", ...supportManagers, h(async (req, res) => {
@@ -140,10 +152,21 @@ adminRouter.get("/api/admin/hotels/:id", ...supportManagers, h(async (req, res) 
   const ratePlans = (await pool.query(
     "SELECT rp.* FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = $1 ORDER BY rp.board_name", [id])).rows;
   const publications = (await pool.query(
-    `SELECT s.id, s.agency_id, a.name AS agency_name, s.rate_plan_id, s.markup_type, s.markup_value, s.active
+    `SELECT s.id, s.agency_id, a.name AS agency_name, s.rate_plan_id, s.markup_type, s.markup_value, s.active, 'publication'::text AS source
        FROM agency_hotel_sales s JOIN agencies a ON a.id = s.agency_id JOIN rate_plans rp ON rp.id = s.rate_plan_id
        JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = $1 AND ($2::boolean OR a.parent_agency_id = $3)`, [id, isPlatformWide(req.auth!.role), req.auth!.agencyId])).rows;
-  res.json({ ...hotel, rooms, ratePlans, publications });
+  // S1-254: the market is a buyer too. A DMC product opened to the market is one allow rule; the owner sees it
+  // next to its normal publications and can switch it off in place.
+  const marketPublications = (await pool.query(
+    `SELECT d.id, coalesce(d.buyer_agency_id, po.id) AS agency_id, coalesce(b.name, po.name) AS agency_name,
+            NULL::uuid AS rate_plan_id, 'percent'::text AS markup_type, 0::numeric AS markup_value,
+            d.active, 'market'::text AS source
+       FROM marketplace_distribution_rules d
+       LEFT JOIN agencies b ON b.id = d.buyer_agency_id
+       LEFT JOIN agencies po ON po.is_platform_owner
+      WHERE d.effect = 'allow' AND d.seller_agency_id = $2 AND (d.hotel_id IS NULL OR d.hotel_id = $1)
+      ORDER BY agency_name, d.id`, [id, hotel.owner_agency_id])).rows;
+  res.json({ ...hotel, rooms, ratePlans, publications: [...publications, ...marketPublications] });
 }));
 
 adminRouter.delete("/api/admin/hotels/:id", ...managers, h(async (req, res) => {
@@ -545,18 +568,48 @@ async function requirePublishableRatePlan(ratePlanId: string) {
 const MARKUP_TYPES = ["percent", "fixed"];
 const validMarkup = (type: unknown, value: unknown) =>
   MARKUP_TYPES.includes(type as string) && typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= (type === "percent" ? 1000 : 1e9);
+/** A marketplace sell margin, same shape as the distribution-rule input (server/distribution-routes.ts). */
+const validMargin = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100 && Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-7;
 
 adminRouter.post("/api/admin/publications", ...managers, h(async (req, res) => {
-  const { ratePlanId, agencyId, markupType, markupValue } = req.body || {};
-  if (typeof ratePlanId !== "string" || typeof agencyId !== "string" || !validMarkup(markupType, markupValue)) throw httpError(400, "INVALID_PUBLICATION");
+  const { ratePlanId, agencyId, markupType, markupValue, platformMarginPercent } = req.body || {};
+  if (typeof ratePlanId !== "string" || typeof agencyId !== "string") throw httpError(400, "INVALID_PUBLICATION");
   if (!UUID_RE.test(ratePlanId)) throw httpError(404, "NOT_FOUND");
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, ratePlanId);
-  if (!hasAtMostDecimals(markupValue, markupType === "fixed" ? await currencyDigitsOfRatePlan(ratePlanId) : 3))
-    throw httpError(400, "INVALID_PUBLICATION", { reason: "MARKUP_PRECISION" });
+  // S1-254: the BED4BOOK record is the market, not a buyer agency. Opening a product to the whole market
+  // writes one allow rule for this hotel; an agency_hotel_sales row keyed by BED4BOOK would never be read.
+  const platform = await platformOwnerAgency();
+  const market = Boolean(platform) && agencyId === platform!.id;
+  if (market) {
+    // BED4BOOK does not buy from itself (S1-253); the market target belongs to the DMCs it sells to.
+    if (owner.owner_agency_id === platform!.id) throw httpError(404, "NOT_FOUND");
+    if (!validMargin(platformMarginPercent)) throw httpError(400, "INVALID_PUBLICATION", { reason: "PLATFORM_MARGIN_REQUIRED" });
+  } else {
+    if (!validMarkup(markupType, markupValue)) throw httpError(400, "INVALID_PUBLICATION");
+    if (!hasAtMostDecimals(markupValue, markupType === "fixed" ? await currencyDigitsOfRatePlan(ratePlanId) : 3))
+      throw httpError(400, "INVALID_PUBLICATION", { reason: "MARKUP_PRECISION" });
+  }
   await requirePublishableRatePlan(ratePlanId);
-  const target = (await pool.query("SELECT type, active FROM agencies WHERE id::text = $1", [agencyId])).rows[0];
-  if (!target || target.type !== "sub" || !target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
-  await publicationHierarchy(ratePlanId, agencyId, req.auth!.role === "master_agency");
+  if (market) {
+    const row = await withTransaction(async client => {
+      const r = (await client.query(
+        `INSERT INTO marketplace_distribution_rules(seller_agency_id, buyer_agency_id, hotel_id, effect, active, note, created_by, platform_margin_percent)
+         VALUES ($1, NULL, $2, 'allow', true, '', $3, $4)
+         ON CONFLICT (seller_agency_id,
+                      coalesce(buyer_agency_id, '00000000-0000-0000-0000-000000000000'::uuid),
+                      coalesce(hotel_id, '00000000-0000-0000-0000-000000000000'::uuid))
+         DO UPDATE SET active = true, platform_margin_percent = EXCLUDED.platform_margin_percent, updated_at = now()
+         RETURNING id, active`,
+        [owner.owner_agency_id, owner.hotel_id, req.auth!.sub, platformMarginPercent])).rows[0];
+      await audit(client, req.auth!.sub, owner.owner_agency_id, "publication.market_updated", "distribution_rule", r.id,
+        { targetAgencyId: owner.owner_agency_id, after: await rowJson(client, "marketplace_distribution_rules", r.id) });
+      return { id: r.id, agency_id: platform!.id, agency_name: platform!.name, rate_plan_id: null,
+               markup_type: "percent", markup_value: 0, active: r.active, source: "market" };
+    });
+    return res.status(201).json(row);
+  }
+  await assertSaleTarget(req.auth!.role, owner.owner_agency_id, ratePlanId, agencyId);
   const row = await withTransaction(async client => {
     const r = (await client.query(
       `INSERT INTO agency_hotel_sales(agency_id, hotel_id, rate_plan_id, markup_type, markup_value, active)
@@ -591,6 +644,27 @@ adminRouter.patch("/api/admin/publications/:id", ...managers, h(async (req, res)
   const id = uuidParam(req), b = req.body || {};
   if (!optBool(b.active) || ((b.markupType !== undefined || b.markupValue !== undefined) && !validMarkup(b.markupType, b.markupValue)))
     throw httpError(400, "INVALID_PUBLICATION");
+  // S1-254: a market publication is a distribution rule, not an agency_hotel_sales row. Its owner switches the
+  // product on or off for the whole market; nobody switches it for another seller (404, S1.1).
+  const isPublication = (await pool.query("SELECT 1 FROM agency_hotel_sales WHERE id = $1", [id])).rowCount === 1;
+  if (!isPublication) {
+    if (b.active === undefined || b.markupType !== undefined || b.markupValue !== undefined) throw httpError(400, "INVALID_PUBLICATION");
+    const rule = (await pool.query(
+      `SELECT d.id, d.seller_agency_id, d.buyer_agency_id, d.active FROM marketplace_distribution_rules d
+        WHERE d.id = $1 AND d.effect = 'allow'`, [id])).rows[0];
+    if (!rule || (!isPlatformWide(req.auth!.role) && rule.seller_agency_id !== req.auth!.agencyId)) throw httpError(404, "NOT_FOUND");
+    const row = await withTransaction(async client => {
+      const before = (await client.query("SELECT id, seller_agency_id, buyer_agency_id, hotel_id, effect, active FROM marketplace_distribution_rules WHERE id = $1", [id])).rows[0];
+      await client.query("UPDATE marketplace_distribution_rules SET active = $2, updated_at = now() WHERE id = $1", [id, b.active]);
+      const po = (await client.query("SELECT id, name FROM agencies WHERE is_platform_owner")).rows[0];
+      const buyer = rule.buyer_agency_id ? (await client.query("SELECT name FROM agencies WHERE id = $1", [rule.buyer_agency_id])).rows[0] : null;
+      await audit(client, req.auth!.sub, rule.seller_agency_id, "publication.market_updated", "distribution_rule", id,
+        { targetAgencyId: rule.seller_agency_id, before, after: { ...before, active: b.active } });
+      return { id, agency_id: rule.buyer_agency_id ?? po?.id ?? null, agency_name: buyer?.name ?? po?.name ?? null,
+               rate_plan_id: null, markup_type: "percent", markup_value: 0, active: b.active, source: "market" };
+    });
+    return res.json(row);
+  }
   const owner = await ownedHotel(pool, req, PUBLICATION_SQL, id);
   if (b.active === true) {
     const rp = (await pool.query("SELECT rate_plan_id FROM agency_hotel_sales WHERE id = $1", [id])).rows[0]?.rate_plan_id;
@@ -617,13 +691,32 @@ adminRouter.patch("/api/admin/publications/:id", ...managers, h(async (req, res)
 
 // Active sub-agencies eligible for publication selectors. Master agencies only see
 // sub-agencies already associated with hotels they own through publications.
+// S1.26 (S1-252/S1-253): each seller selects only its own buyers. A DMC sees its own sub-agencies plus
+// the BED4BOOK market for a DMC-owned product; the operator (back_office) sees only the sub-agencies it
+// opened itself, for every product. A DMC's sub-agency is never an operator target (S1-253). system_admin
+// keeps the legacy hierarchy view for its technical tooling.
 adminRouter.get("/api/admin/publication-agencies", ...supportManagers, h(async (req, res) => {
   const ratePlanId = req.query.ratePlanId;
   if (typeof ratePlanId !== "string" || !UUID_RE.test(ratePlanId)) throw httpError(400, "RATE_PLAN_REQUIRED");
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, ratePlanId);
-  const result = await pool.query(
-    "SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id IS NOT NULL AND ($1::boolean OR parent_agency_id = $2) ORDER BY name, id",
-    [isPlatformWide(req.auth!.role), owner.owner_agency_id]);
+  const platform = await platformOwnerAgency();
+  const platformWide = isPlatformWide(req.auth!.role);
+  const operator = req.auth!.role === "back_office";
+  let result;
+  if (operator || (platformWide && platform && owner.owner_agency_id === platform.id)) {
+    result = await pool.query(
+      "SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id",
+      [platform?.id ?? null]);
+  } else if (platformWide) {
+    result = await pool.query(
+      "SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id IS NOT NULL ORDER BY name, id");
+  } else {
+    result = await pool.query(
+      `SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1
+       UNION ALL SELECT id, name FROM agencies WHERE $2::boolean AND id = $3
+       ORDER BY name, id`,
+      [owner.owner_agency_id, Boolean(platform), platform?.id ?? null]);
+  }
   res.json({ items: result.rows });
 }));
 
@@ -643,6 +736,34 @@ async function publicationHierarchy(ratePlanId: string, targetAgencyId: string, 
       WHERE a.id::text = $1 AND rp.id = $2`, [targetAgencyId, ratePlanId])).rows[0];
   if (!row || !row.parent_agency_id || (restrictToOwner && row.parent_agency_id !== row.owner_agency_id))
     throw httpError(409, "TARGET_NOT_IN_HIERARCHY");
+}
+/**
+ * S1-252/S1-253: the product may be opened for sale only to the seller's own buyers. A DMC targets its
+ * own sub-agencies; the operator (back_office) targets the sub-agencies it opened itself, whoever owns
+ * the product. Any other target is a foreign identity and answers 404, so a DMC's sub-agency can never
+ * be opened to an operator. The BED4BOOK market is not an agency target: the publication route turns it
+ * into a marketplace_distribution_rules allow rule before this check. system_admin keeps the legacy
+ * cross-DMC behaviour and the 409 hierarchy guard for its technical tooling.
+ */
+async function assertSaleTarget(role: Role, ownerAgencyId: string, ratePlanId: string, targetAgencyId: string) {
+  const platform = await platformOwnerAgency();
+  const target = (await pool.query(
+    "SELECT id, type, active, parent_agency_id FROM agencies WHERE id::text = $1", [targetAgencyId])).rows[0];
+  if (!target) throw httpError(404, "NOT_FOUND");
+  if (isPlatformWide(role)) {
+    if (role === "back_office" || ownerAgencyId === platform?.id) {
+      // Only the sub-agencies the operator opened, which hang off BED4BOOK (S1-253).
+      if (target.type !== "sub" || target.parent_agency_id !== platform?.id) throw httpError(404, "NOT_FOUND");
+      if (!target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
+      return;
+    }
+    if (!target || target.type !== "sub" || !target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
+    await publicationHierarchy(ratePlanId, targetAgencyId, false);
+    return;
+  }
+  const own = target.type === "sub" && target.parent_agency_id === ownerAgencyId;
+  if (!own) throw httpError(404, "NOT_FOUND");
+  if (!target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
 }
 
 // Read-only lists for management selectors; never expose password hashes.
@@ -736,11 +857,19 @@ adminRouter.get("/api/admin/users", ...managers, h(async (req, res) => {
   res.json({ items: result.rows });
 }));
 
-adminRouter.post("/api/admin/agencies", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
+adminRouter.post("/api/admin/agencies", authenticate, roles("system_admin", "back_office", "master_agency"), h(async (req, res) => {
   const { name } = req.body || {};
   const type = req.auth!.role === "master_agency" ? "sub" : req.body?.type;
-  const parentAgencyId = req.auth!.role === "master_agency" ? req.auth!.agencyId : req.body?.parentAgencyId ?? null;
+  let parentAgencyId = req.auth!.role === "master_agency" ? req.auth!.agencyId : req.body?.parentAgencyId ?? null;
   if (!text(name, 200) || !["master", "sub"].includes(type)) throw httpError(400, "INVALID_AGENCY");
+  // A back-office user runs the operator's onboarding: it opens sub-agencies only, never a DMC.
+  if (req.auth!.role === "back_office" && type !== "sub") throw httpError(403, "FORBIDDEN");
+  // S1-257: a sub-agency the operator opens always hangs off the BED4BOOK record, never off a DMC.
+  if (isPlatformWide(req.auth!.role) && type === "sub") {
+    const platform = await platformOwnerAgency();
+    if (!platform) throw httpError(500, "PLATFORM_OWNER_MISSING");
+    parentAgencyId = platform.id;
+  }
   if (type === "master" && parentAgencyId !== null) throw httpError(400, "INVALID_PARENT");
   if (type === "sub" && parentAgencyId === null) throw httpError(400, "PARENT_AGENCY_REQUIRED", { fields: { parentAgencyId: "REQUIRED" } });
   if (parentAgencyId !== null) {
@@ -760,11 +889,18 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
   const id = uuidParam(req), b = req.body || {};
   const selfMarkup = req.auth!.role === "master_agency" && id === req.auth!.agencyId;
   const agency = await hierarchyAgency(req, id, selfMarkup);
+  // S1.26: the BED4BOOK record exists only as migration 153 seeds it. No request renames, deactivates
+  // or re-parents it, and no agency delete route exists.
+  if ((await pool.query("SELECT is_platform_owner FROM agencies WHERE id = $1", [id])).rows[0]?.is_platform_owner)
+    throw httpError(403, "PLATFORM_OWNER_PROTECTED");
   // A master DMC may edit its own marketplace markup, and nothing else.
   if (selfMarkup && (b.marketplaceMarkupPercent === undefined ||
       Object.keys(b).some(key => key !== "marketplaceMarkupPercent")))
     throw httpError(403, "FORBIDDEN");
-  if (req.auth!.role === "master_agency" && b.parentAgencyId !== undefined) throw httpError(403, "FORBIDDEN");
+  // A DMC may switch one of its own sub-agencies off, and nothing else: the name and the parent of a
+  // sub-agency belong to the party that opened it, not to the parent.
+  if (req.auth!.role === "master_agency" && b.parentAgencyId !== undefined)
+    throw httpError(403, "FORBIDDEN");
   if (b.active !== undefined && typeof b.active !== "boolean") throw httpError(400, "ACTIVE_REQUIRED");
   if (b.parentAgencyId !== undefined) {
     if (agency.type !== "sub") throw httpError(400, "INVALID_PARENT");
@@ -793,7 +929,8 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
   }
   if (b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))
     throw httpError(400, "INVALID_DOCUMENT_LANGUAGE");
-  if (b.active === undefined && b.parentAgencyId === undefined && !hasFinancial && b.documentLanguage === undefined)
+  if (b.active === undefined && b.parentAgencyId === undefined && !hasFinancial &&
+      b.documentLanguage === undefined)
     throw httpError(400, "INVALID_AGENCY");
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "agencies", id);
@@ -824,6 +961,8 @@ adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "agencies", id);
     if (!before) throw httpError(404, "NOT_FOUND");
+    // S1.26: the platform owner record is never suspended; ownership has no other anchor.
+    if (before.is_platform_owner) throw httpError(403, "PLATFORM_OWNER_PROTECTED");
     const result = (await client.query(
       `UPDATE agencies SET active=false, suspension_reason=$2, suspended_at=now()
         WHERE id=$1 RETURNING id, name, type, active, suspension_reason, suspended_at`,
