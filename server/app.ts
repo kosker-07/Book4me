@@ -29,7 +29,7 @@ import { financeRouter } from "./finance-routes";
 import { cancelPenaltyRouter } from "./cancel-penalty-routes";
 import { aiCenterRouter } from "./ai/center-routes";
 import { reportRouter } from "./report-routes";
-import { exportFilters, exportFormat, exportRows } from "./export";
+import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 import { workspaceRouter } from "./workspace-routes";
 import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
@@ -1180,7 +1180,7 @@ app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, re
           AND ($${base}::text IS NULL OR b.status = $${base})
           AND ($${base + 1}::date IS NULL OR b.check_in >= $${base + 1}::date)
           AND ($${base + 2}::date IS NULL OR b.check_in <= $${base + 2}::date)
-        ORDER BY b.created_at DESC LIMIT 500`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to]);
+        ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to]);
     if (format) return exportRows(req, res, { name: "bookings", columns: BOOKING_EXPORT_COLUMNS, rows: result.rows, format, filters: exportFilters(q) });
     res.json({ items: result.rows });
   } catch (error) { next(error); }

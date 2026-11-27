@@ -366,3 +366,49 @@ test("S1-115l balances CSV keeps a negative balance as a number, not a formula g
   const sub = rows.find(r => r[rows[0]!.indexOf("party_kind")] === "sub")!;
   assert.equal(sub[rows[0]!.indexOf("balance")], "-120.00");
 });
+
+test("S1-115m X-Export-Filters is base64url JSON, safe for Turkish, Arabic and CR/LF filters", { skip }, async () => {
+  const w = await world();
+  for (const action of ["İptal işlemı", "إلغاء الحجز", "line\r\nbreak"]) {
+    const csv = await request("GET", `/api/admin/audit?format=csv&action=${encodeURIComponent(action)}`, w.t.admin!);
+    assert.equal(csv.status, 200, JSON.stringify(csv.json));
+    assert.equal(csv.headers.get("x-export-filters-encoding"), "base64url-json");
+    const raw = csv.headers.get("x-export-filters")!;
+    assert.match(raw, /^[A-Za-z0-9_-]+$/, "the header carries no raw user text");
+    assert.equal(JSON.parse(Buffer.from(raw, "base64url").toString("utf8")).action, action);
+  }
+});
+
+test("S1-115n every export route refuses a set over the cap instead of cutting the file", { skip }, async () => {
+  const w = await world();
+  const entry = randomUUID();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO ledger_entries(id, book_owner_id, kind, currency, description) VALUES ($1,$2,'booking','EUR','cap test')", [entry, w.a]);
+    await client.query("INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit) VALUES ($1,'sub',$2,100,0),($1,'platform_revenue',NULL,0,100)", [entry, w.a]);
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  await pool.query("INSERT INTO crm_opportunities(id, agency_id, account_agency_id, name, stage) VALUES ($1,$2,$3,'Cap test','meeting')", [randomUUID(), w.a, w.b]);
+  await pool.query("INSERT INTO query_log(id, actor_kind, result_count) VALUES ($1,'sub_agency',1)", [randomUUID()]);
+
+  const { setExportRowCap } = await import("../../server/export");
+  const routes: [string, string][] = [
+    ["/api/reports/sales", w.t.masterA!],
+    ["/api/backoffice/bookings", w.t.admin!],
+    ["/api/dmc/subagencies", w.t.masterA!],
+    ["/api/crm/opportunities", w.t.admin!],
+    ["/api/admin/audit", w.t.admin!],
+    ["/api/admin/query-log", w.t.admin!],
+    ["/api/finance/ledger", w.t.masterA!],
+    ["/api/finance/balances", w.t.masterA!]
+  ];
+  setExportRowCap(0);
+  try {
+    for (const [path, token] of routes) {
+      const r = await request("GET", `${path}?format=csv`, token);
+      assert.equal(r.status, 413, `${path} answered ${r.status}: ${JSON.stringify(r.json)}`);
+      assert.equal(r.json.error, "EXPORT_TOO_LARGE", path);
+    }
+  } finally { setExportRowCap(null); }
+});
