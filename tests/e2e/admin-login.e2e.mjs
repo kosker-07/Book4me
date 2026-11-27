@@ -100,6 +100,7 @@ await run("desktop admin login and pages", { viewport: { width: 1366, height: 90
   await page.waitForLoadState("networkidle");
   assert.equal(await toastText(page), "", "no error toast after reload");
 
+  await page.getByTestId("user-menu-toggle").click();
   await page.locator("#logout").click();
   await page.locator("#login").waitFor({ state: "visible" });
   // After logout a reload stays on the login form.
@@ -124,7 +125,9 @@ await run("mobile admin login and menu", { ...devices["iPhone 13"] }, async page
 
 // 4) Appearance: system preference, explicit override, persistence across reload and logout.
 await run("theme system light dark persistence", { viewport: { width: 1280, height: 800 }, colorScheme: "light" }, async page => {
-  await page.goto(BASE + "/app/");
+  await signIn(page, EMAIL, PASSWORD);
+  const menu = page.getByTestId("user-menu-toggle");
+  await menu.click();
   const selector = page.locator("#themeMode");
   await selector.waitFor();
   assert.equal(await selector.inputValue(), "auto");
@@ -134,14 +137,15 @@ await run("theme system light dark persistence", { viewport: { width: 1280, heig
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
   assert.equal(await page.locator("html").evaluate(n => getComputedStyle(n).colorScheme), "dark");
   await page.reload();
+  await menu.click();
   assert.equal(await selector.inputValue(), "dark", "manual theme survives reload");
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
-  await signIn(page, EMAIL, PASSWORD);
-  await page.locator("#app").waitFor({ state: "visible" });
-  assert.equal(await selector.inputValue(), "dark", "theme survives login");
   await page.locator("#logout").click();
   await page.locator("#login").waitFor({ state: "visible" });
-  assert.equal(await selector.inputValue(), "dark", "theme survives logout");
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark", "theme survives logout");
+  await signIn(page, EMAIL, PASSWORD);
+  await menu.click();
+  assert.equal(await selector.inputValue(), "dark", "theme survives login");
   await selector.selectOption("light");
   assert.equal(await page.locator("html").evaluate(n => getComputedStyle(n).colorScheme), "light");
   await selector.selectOption("auto");
