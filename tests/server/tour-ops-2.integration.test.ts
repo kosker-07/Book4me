@@ -45,7 +45,7 @@ let w: World;
 
 beforeEach(async () => {
   if (skip) return;
-  await pool.query(`TRUNCATE tour_guide_vouchers, tour_guide_cash, tour_supplier_contacts,
+  await pool.query(`TRUNCATE tour_guide_vouchers, tour_guide_cash, tour_guide_cash_balances, tour_supplier_contacts,
     tour_ops_status_history, tour_ops_assignments, tour_departures, tour_bookings, tours,
     booking_price_snapshots, bookings, ledger_lines, ledger_entries, agencies, users, hotels,
     transfer_crew, packages, package_modules, agency_module_toggles, audit_logs, email_outbox CASCADE`);
@@ -99,7 +99,7 @@ test("S1-091a a voucher sold on a departure is recorded, audited and writes no l
     { voucherNo: "V-1001", amountMinor: 4500, currency: "EUR", guideId: w.guide, note: "Old town entry" });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.voucher.voucherNo, "V-1001");
-  assert.equal(r.body.voucher.amountMinor, 4500);
+  assert.equal(r.body.voucher.amountMinor, "4500");
   const rows = await pool.query("SELECT voucher_no, amount_minor, currency, departure_id FROM tour_guide_vouchers WHERE owner_agency_id = $1", [w.dmc]);
   assert.equal(rows.rowCount, 1);
   assert.equal(rows.rows[0].departure_id, w.dep);
@@ -150,12 +150,12 @@ test("S1-091d guide cash is collected, handed over and the open balance follows"
   assert.equal(collect.status, 200, JSON.stringify(collect.body));
   const balance = await call("GET", `/api/tour-ops/guides/${w.guide}/cash-balance?currency=EUR`, w.t.dmc);
   assert.equal(balance.status, 200, JSON.stringify(balance.body));
-  assert.equal(balance.body.openMinor, 5000);
+  assert.equal(balance.body.openMinor, "5000");
   const hand = await call("POST", "/api/tour-ops/guide-cash/handovers", w.t.dmc,
     { guideId: w.guide, currency: "EUR", amountMinor: 5000, reference: "OFFICE-1" });
   assert.equal(hand.status, 200, JSON.stringify(hand.body));
   const after = await call("GET", `/api/tour-ops/guides/${w.guide}/cash-balance?currency=EUR`, w.t.dmc);
-  assert.equal(after.body.openMinor, 0);
+  assert.equal(after.body.openMinor, "0");
   assert.equal(await ledgerCount(w.booking), before, "guide cash must not post to the ledger");
 });
 
@@ -169,7 +169,55 @@ test("S1-091e a hand-over cannot exceed the guide's open cash balance", { skip }
   assert.equal(over.body.error, "HANDOVER_EXCEEDS_BALANCE");
   const balance = await call("GET", `/api/tour-ops/guides/${w.guide}/cash-balance?currency=EUR`, w.t.dmc);
   assert.equal(balance.status, 200, JSON.stringify(balance.body));
-  assert.equal(balance.body.openMinor, 3000, "a refused hand-over must not change the balance");
+  assert.equal(balance.body.openMinor, "3000", "a refused hand-over must not change the balance");
+});
+
+test("S1-091f two concurrent hand-overs cannot spend the same guide cash twice", { skip }, async () => {
+  const collect = await call("POST", `/api/tour-ops/departures/${w.dep}/guide-cash`, w.t.dmc,
+    { guideId: w.guide, amountMinor: 5000, currency: "EUR" });
+  assert.equal(collect.status, 200, JSON.stringify(collect.body));
+  const [a, b] = await Promise.all([
+    call("POST", "/api/tour-ops/guide-cash/handovers", w.t.dmc,
+      { guideId: w.guide, currency: "EUR", amountMinor: 3000, reference: "RACE-A" }),
+    call("POST", "/api/tour-ops/guide-cash/handovers", w.t.dmc,
+      { guideId: w.guide, currency: "EUR", amountMinor: 3000, reference: "RACE-B" })
+  ]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409], JSON.stringify([a.body, b.body]));
+  const refused = a.status === 409 ? a : b;
+  assert.equal(refused.body.error, "HANDOVER_EXCEEDS_BALANCE");
+  const balance = await call("GET", `/api/tour-ops/guides/${w.guide}/cash-balance?currency=EUR`, w.t.dmc);
+  assert.equal(balance.body.openMinor, "2000", "only one hand-over may leave the open balance");
+  const rows = await pool.query(
+    "SELECT count(*)::int AS n FROM tour_guide_cash WHERE guide_id = $1 AND kind = 'handover'", [w.guide]);
+  assert.equal(rows.rows[0].n, 1, "the refused hand-over must not leave a receipt row");
+});
+
+test("S1-091g minor units above 2^53 stay exact from input to answer to hand-over", { skip }, async () => {
+  const big = "9007199254740993"; // 2^53 + 1, not representable as a JS number
+  const voucher = await call("POST", `/api/tour-ops/departures/${w.dep}/vouchers`, w.t.dmc,
+    { voucherNo: "V-BIG", amountMinor: big, currency: "EUR" });
+  assert.equal(voucher.status, 200, JSON.stringify(voucher.body));
+  assert.equal(voucher.body.voucher.amountMinor, big);
+  const stored = await pool.query(
+    "SELECT amount_minor::text AS amount FROM tour_guide_vouchers WHERE voucher_no = 'V-BIG'");
+  assert.equal(stored.rows[0].amount, big);
+  const collect = await call("POST", `/api/tour-ops/departures/${w.dep}/guide-cash`, w.t.dmc,
+    { guideId: w.guide, amountMinor: big, currency: "EUR" });
+  assert.equal(collect.status, 200, JSON.stringify(collect.body));
+  assert.equal(collect.body.entry.amountMinor, big);
+  const balance = await call("GET", `/api/tour-ops/guides/${w.guide}/cash-balance?currency=EUR`, w.t.dmc);
+  assert.equal(balance.body.openMinor, big);
+  const hand = await call("POST", "/api/tour-ops/guide-cash/handovers", w.t.dmc,
+    { guideId: w.guide, currency: "EUR", amountMinor: big, reference: "BIG" });
+  assert.equal(hand.status, 200, JSON.stringify(hand.body));
+  assert.equal(hand.body.handover.amountMinor, big);
+  const after = await call("GET", `/api/tour-ops/guides/${w.guide}/cash-balance?currency=EUR`, w.t.dmc);
+  assert.equal(after.body.openMinor, "0");
+  // A JSON number above MAX_SAFE_INTEGER cannot be exact, so it is refused instead of rounded.
+  const unsafe = await call("POST", "/api/tour-ops/guide-cash/handovers", w.t.dmc,
+    { guideId: w.guide, currency: "EUR", amountMinor: 9007199254740992 });
+  assert.equal(unsafe.status, 400, JSON.stringify(unsafe.body));
+  assert.equal(unsafe.body.error, "INVALID_CASH");
 });
 
 test("S1-092a/b the departure sheet is mailed to the supplier, and a missing contact is a 409", { skip }, async () => {

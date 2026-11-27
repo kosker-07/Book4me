@@ -327,10 +327,15 @@ export async function queuePickupNotice(db: Db, opts: { departureId: string; own
 // Records only. Neither a voucher sale nor a cash hand-over posts to the ledger; the ledger stays
 // owner-gated, so the departure read links the existing tour-booking entries and never writes.
 // ---------------------------------------------------------------------------------------------
-const intOrNull = (v: unknown): number | null => {
-  if (typeof v === "number" && Number.isInteger(v)) return v;
-  if (typeof v === "string" && /^-?\d+$/.test(v.trim())) return Number(v.trim());
-  return null;
+/** Minor units stay exact end to end: a bigint is parsed, compared and answered as a string. */
+const MINOR_MAX = 9223372036854775807n;
+const minorOrNull = (v: unknown): string | null => {
+  const raw = typeof v === "number" ? (Number.isSafeInteger(v) ? String(v) : "")
+    : typeof v === "string" ? v.trim() : "";
+  if (!/^-?\d{1,19}$/.test(raw)) return null;
+  const n = BigInt(raw);
+  if (n < -MINOR_MAX || n > MINOR_MAX) return null;
+  return n.toString();
 };
 
 const currencyOrThrow = (v: unknown): string => {
@@ -342,13 +347,13 @@ const currencyOrThrow = (v: unknown): string => {
 const textOrNull = (v: unknown, max: number): string | null =>
   typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
 
-/** bigint columns arrive as strings from pg; the API answers amounts as numbers. */
-const minorAsNumber = <T extends Record<string, any>>(row: T): T =>
-  ({ ...row, amountMinor: Number(row.amountMinor) });
+/** bigint columns arrive as strings from pg; the API answers minor units as strings too. */
+const minorAsString = <T extends Record<string, any>>(row: T): T =>
+  ({ ...row, amountMinor: String(row.amountMinor) });
 
 export interface GuideVoucherRow {
   id: string; departureId: string; guideId: string | null; voucherNo: string;
-  amountMinor: number; currency: string; note: string | null; soldBy: string | null; soldAt: string;
+  amountMinor: string; currency: string; note: string | null; soldBy: string | null; soldAt: string;
 }
 
 /** S1-091a/b: record a voucher sale on the caller's own departure. Duplicate number = 409. */
@@ -360,8 +365,8 @@ export async function sellVoucher(db: Db, opts: {
   const owner = dep.ownerAgencyId as string;
   const voucherNo = textOrNull(opts.input.voucherNo, 60);
   if (!voucherNo) throw httpError(400, "INVALID_VOUCHER");
-  const amountMinor = intOrNull(opts.input.amountMinor);
-  if (amountMinor === null || amountMinor < 0) throw httpError(400, "INVALID_VOUCHER");
+  const amountMinor = minorOrNull(opts.input.amountMinor);
+  if (amountMinor === null || BigInt(amountMinor) < 0n) throw httpError(400, "INVALID_VOUCHER");
   const currency = currencyOrThrow(opts.input.currency);
   let guideId: string | null = null;
   const rawGuide = opts.input.guideId;
@@ -380,7 +385,7 @@ export async function sellVoucher(db: Db, opts: {
     [owner, dep.id, guideId, voucherNo, amountMinor, currency, textOrNull(opts.input.note, 500), opts.actor])).rows[0];
   await audit(db, opts.actor, owner, "tour.voucher.sold", "tour_guide_voucher", row.id,
     { after: { voucherNo, amountMinor, currency, departureId: dep.id } });
-  return { voucher: minorAsNumber(row) };
+  return { voucher: minorAsString(row) };
 }
 
 /** S1-091b: the voucher list for one departure, scoped to the caller (foreign = 404). */
@@ -390,17 +395,22 @@ export async function voucherRows(db: Db, departureId: string, owner: string | n
     `SELECT id, departure_id AS "departureId", guide_id AS "guideId", voucher_no AS "voucherNo",
        amount_minor AS "amountMinor", currency, note, sold_by AS "soldBy", sold_at AS "soldAt"
        FROM tour_guide_vouchers WHERE departure_id = $1 ORDER BY sold_at`, [dep.id]);
-  return rows.map(minorAsNumber);
+  return rows.map(minorAsString);
 }
 
+/**
+ * S1-091d/e: the per-guide/currency balance row is the contended state. Both writes touch it inside
+ * the caller's transaction, so two concurrent hand-overs serialize on this row and cannot both pass
+ * the open-balance check. Amounts stay bigint strings end to end.
+ */
 async function cashBalanceRows(db: Db, guideId: string, currency: string) {
-  const r = (await db.query(
-    `SELECT COALESCE(sum(CASE WHEN kind = 'collected' THEN amount_minor END), 0)::bigint AS collected,
-            COALESCE(sum(CASE WHEN kind = 'handover' THEN amount_minor END), 0)::bigint AS handed
-       FROM tour_guide_cash WHERE guide_id = $1 AND currency = $2`, [guideId, currency])).rows[0];
-  const collectedMinor = Number(r.collected);
-  const handedOverMinor = Number(r.handed);
-  return { collectedMinor, handedOverMinor, openMinor: collectedMinor - handedOverMinor };
+  const row = (await db.query(
+    `SELECT collected_minor::text AS "collectedMinor",
+            handed_over_minor::text AS "handedOverMinor",
+            (collected_minor - handed_over_minor)::text AS "openMinor"
+       FROM tour_guide_cash_balances WHERE guide_id = $1 AND currency = $2`,
+    [guideId, currency])).rows[0];
+  return row ?? { collectedMinor: "0", handedOverMinor: "0", openMinor: "0" };
 }
 
 /** S1-091d: record cash the guide took on a departure. No ledger posting. */
@@ -411,9 +421,16 @@ export async function collectGuideCash(db: Db, opts: {
   const dep = await departureOr404(db, opts.departureId, opts.owner);
   const owner = dep.ownerAgencyId as string;
   const guide = await crewOr404(db, String(opts.input.guideId ?? ""), owner, "greeter");
-  const amountMinor = intOrNull(opts.input.amountMinor);
-  if (amountMinor === null || amountMinor <= 0) throw httpError(400, "INVALID_CASH");
+  const amountMinor = minorOrNull(opts.input.amountMinor);
+  if (amountMinor === null || BigInt(amountMinor) <= 0n) throw httpError(400, "INVALID_CASH");
   const currency = currencyOrThrow(opts.input.currency);
+  // Raise the collected total first: the upsert creates the balance row or adds to it atomically.
+  await db.query(
+    `INSERT INTO tour_guide_cash_balances(guide_id, currency, collected_minor, handed_over_minor)
+     VALUES ($1,$2,$3::bigint,0)
+     ON CONFLICT (guide_id, currency) DO UPDATE
+       SET collected_minor = tour_guide_cash_balances.collected_minor + EXCLUDED.collected_minor`,
+    [guide.id, currency, amountMinor]);
   const row = (await db.query(
     `INSERT INTO tour_guide_cash(owner_agency_id, departure_id, guide_id, kind, amount_minor, currency, state, recorded_by)
      VALUES ($1,$2,$3,'collected',$4,$5,'open',$6)
@@ -422,7 +439,7 @@ export async function collectGuideCash(db: Db, opts: {
     [owner, dep.id, guide.id, amountMinor, currency, opts.actor])).rows[0];
   await audit(db, opts.actor, owner, "tour.guide_cash.collected", "tour_departure", dep.id,
     { after: { guideId: guide.id, amountMinor, currency } });
-  return { entry: minorAsNumber(row) };
+  return { entry: minorAsString(row) };
 }
 
 /** S1-091d/e: office receipt for guide cash. Cannot exceed the guide's open balance for that currency. */
@@ -433,11 +450,19 @@ export async function recordHandover(db: Db, opts: {
   const owner = opts.owner ?? "";
   if (!owner) throw httpError(400, "OWNER_AGENCY_REQUIRED");
   const guide = await crewOr404(db, String(opts.input.guideId ?? ""), owner, "greeter");
-  const amountMinor = intOrNull(opts.input.amountMinor);
-  if (amountMinor === null || amountMinor <= 0) throw httpError(400, "INVALID_CASH");
+  const amountMinor = minorOrNull(opts.input.amountMinor);
+  if (amountMinor === null || BigInt(amountMinor) <= 0n) throw httpError(400, "INVALID_CASH");
   const currency = currencyOrThrow(opts.input.currency);
-  const balance = await cashBalanceRows(db, guide.id, currency);
-  if (amountMinor > balance.openMinor) throw httpError(409, "HANDOVER_EXCEEDS_BALANCE");
+  // One conditional UPDATE on the balance row: the row lock makes concurrent hand-overs contend, so
+  // the open balance cannot be spent twice. No row updated = no balance row or not enough cash.
+  const held = (await db.query(
+    `UPDATE tour_guide_cash_balances
+        SET handed_over_minor = handed_over_minor + $3::bigint
+      WHERE guide_id = $1 AND currency = $2
+        AND collected_minor - handed_over_minor >= $3::bigint
+      RETURNING (collected_minor - handed_over_minor)::text AS "openMinor"`,
+    [guide.id, currency, amountMinor])).rows[0];
+  if (!held) throw httpError(409, "HANDOVER_EXCEEDS_BALANCE");
   const row = (await db.query(
     `INSERT INTO tour_guide_cash(owner_agency_id, departure_id, guide_id, kind, amount_minor, currency, state, handover_ref, recorded_by)
      VALUES ($1,NULL,$2,'handover',$3,$4,'handed_over',$5,$6)
@@ -446,7 +471,7 @@ export async function recordHandover(db: Db, opts: {
     [owner, guide.id, amountMinor, currency, textOrNull(opts.input.reference, 60), opts.actor])).rows[0];
   await audit(db, opts.actor, owner, "tour.guide_cash.handed_over", "transfer_crew", guide.id,
     { after: { amountMinor, currency, reference: textOrNull(opts.input.reference, 60) } });
-  return { handover: minorAsNumber(row) };
+  return { handover: minorAsString(row) };
 }
 
 /** S1-091d: the guide's open cash balance for one currency, scoped to the operation. */

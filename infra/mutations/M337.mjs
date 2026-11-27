@@ -1,13 +1,13 @@
 export default {
   id: "M337",
-  what: "Guide cash hand-over skips the open-balance check, so the office can receipt more than the guide holds (S1-091e)",
-  expect: ["S1-091e"],
+  what: "Guide cash hand-over skips the open-balance guard, so the office can receipt more than the guide holds (S1-091e, S1-091f)",
+  expect: ["S1-091e", "S1-091f"],
   tests: ["tests/server/tour-ops-2.integration.test.ts"],
   edits: [
     [
       "server/tour-ops.ts",
-      "  if (amountMinor > balance.openMinor) throw httpError(409, \"HANDOVER_EXCEEDS_BALANCE\");",
-      "  if (false) throw httpError(409, \"HANDOVER_EXCEEDS_BALANCE\");"
+      "        AND collected_minor - handed_over_minor >= $3::bigint",
+      "        AND $3::bigint > 0"
     ]
   ]
 };
