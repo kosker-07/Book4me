@@ -105,7 +105,7 @@ function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
   if(/^region/i.test(a))region=b;
   if(/^concept/i.test(a))concept=b;
   if(/^currency/i.test(a))currency=currencyOf(b);
-  if(/^market\b/i.test(a))market=b;
+  if(/^market\b/i.test(a)&&b.trim()!=="")market=b;
  }
  if(!name)name=ids.filter(r=>r<first).map(r=>cell(s,r,1)).find(v=>/CRYSTAL/i.test(v))??s.name;
  const lines=name.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);

@@ -112,6 +112,11 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(as
       if (market.kind === "country" || market.kind === "group") {
         const countryCode = market.kind === "country" ? market.countryCode : null;
         const marketGroupId = market.kind === "group" ? market.marketGroupId : null;
+        // A later import of the same contract replaces the earlier market: keep exactly one include rule (Q4-T1b).
+        await client.query(
+          `DELETE FROM contract_nationality_rules WHERE contract_id = $1 AND rule_type = 'include'
+             AND NOT (country_code IS NOT DISTINCT FROM $2::char(2) AND market_group_id IS NOT DISTINCT FROM $3::uuid)`,
+          [contract.id, countryCode, marketGroupId]);
         const existing = await client.query(
           `SELECT id FROM contract_nationality_rules WHERE contract_id = $1 AND rule_type = 'include'
              AND country_code IS NOT DISTINCT FROM $2::char(2) AND market_group_id IS NOT DISTINCT FROM $3::uuid`,

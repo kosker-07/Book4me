@@ -206,3 +206,36 @@ test("Q4-T7 a multi-value MARKET cell is a row error that names the allowed form
   assert.equal(ok.body.skipped.find((s: any) => s.name === "HOTEL MULTI").reason, "INVALID_MARKET");
   assert.deepEqual((await pool.query("SELECT name FROM hotels")).rows.map((r: any) => r.name), ["HOTEL FR"]);
 });
+
+test("Q4-T1b a re-import with a new MARKET replaces the old include rule: one FR rule", { skip }, async () => {
+  const { ok } = await importWorkbook(w.t.masterA, marketFile("DE"));
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const [first] = (await pool.query("SELECT * FROM contract_imports")).rows;
+  const [contract] = (await pool.query("SELECT id FROM hotel_contracts")).rows;
+  // The contract code is the upload hash, so this second upload re-imports the same contract with a new
+  // market. The earlier upload record is dropped because one file hash may be confirmed only once.
+  await pool.query("DELETE FROM contract_imports WHERE id = $1", [first.id]);
+  const preview = { ...first.preview, plans: first.preview.plans.map((p: any) => ({ ...p, market: "FR" })) };
+  const second = (await pool.query(
+    "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+    [first.owner_agency_id, first.uploaded_by, "contract-fr.xlsx", first.file_sha256, JSON.stringify(preview)])).rows[0].id;
+  const again = await call("POST", `/api/contracts/import/${second}/confirm`, w.t.masterA, terms);
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  const rules = await rulesWithContract();
+  assert.equal(rules.length, 1, "the stale DE rule is gone");
+  assert.equal(String(rules[0].country_code).trim(), "FR");
+  assert.equal(rules[0].contract_id, contract.id, "the same contract was reused");
+  assert.equal((await eligibility(w.t.masterA, rules[0].contract_id, "FR")).body.eligible, true);
+  assert.equal((await eligibility(w.t.masterA, rules[0].contract_id, "DE")).body.eligible, false);
+});
+
+test("Q4-T8 a blank second MARKET row keeps the first value", { skip }, async () => {
+  const rows = hotelSheet("S1", "DE", "HOTEL BLANK");
+  rows.splice(1, 0, ["MARKET", ""]);
+  const { pre, ok } = await importWorkbook(w.t.masterA, workbook([{ name: "S1", rows }]));
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(pre.body.hotels[0].market, "DE");
+  const rules = await rulesWithContract();
+  assert.equal(rules.length, 1);
+  assert.equal(String(rules[0].country_code).trim(), "DE");
+});
