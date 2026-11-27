@@ -1421,3 +1421,15 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 .ql-diff{margin:0 0 4px}.ql-old{opacity:.7;text-decoration:line-through}.ql-new{font-weight:700}
 @media(max-width:600px){.ql-fields{grid-template-columns:1fr}}
 .ql-supplier>.primary{justify-self:start}.ql-supplier .mk-error{margin:0}
+
+/* UI-AI-PKG (#1200): package / usage / provider panels in the AI Center */
+.aip-head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:0 0 12px}
+.aip-dmc{margin:0 0 14px;display:grid;gap:12px}.aip-dmc h3{margin:0}
+.aip-quota{display:grid;grid-template-columns:minmax(120px,220px) 1fr;gap:10px;align-items:center;margin:0 0 6px}
+.aip-price{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;align-self:end}
+.aip-filter{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0 0 14px}.aip-filter>label{display:grid;gap:4px;min-width:150px}
+.aip-alerts ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.aip-own{margin:0 0 14px;display:grid;gap:8px}.aip-own h3{margin:0}
+.aip-billable{margin:0;font-weight:700}
+@media(max-width:600px){.aip-quota{grid-template-columns:1fr}.aip-filter>label{min-width:0;flex:1 1 100%}}
+.aip-dmc>.primary{justify-self:start}

@@ -1,6 +1,7 @@
 import { ownerAssistantWidget } from './owner-assistant.js';
 import { agents as agentList, agentIcon } from './ai-agent-icons.js';
 import { getLanguage, t } from './i18n.js';
+import { aiPackageViews } from './ai-package.js';
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);return e};
 const add=(parent,tag,text)=>{const e=node(tag,text);parent.append(e);return e};
 const button=(parent,text,fn)=>{const e=add(parent,'button',text);e.type='button';e.addEventListener('click',fn);return e};
@@ -87,7 +88,7 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
   return { id, open, close };
 }
 
-export async function aiCenter({view,api,message,session,errText,onAgentChange}) {
+export async function aiCenter({view,api,message,session,errText,onAgentChange,go}) {
   const root=view();
   const isDmc=session.user?.role==='master_agency';
   const canWrite=session.user?.role==='system_admin';
@@ -96,6 +97,7 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
   const tabs=add(root,'div');tabs.className='tabs';
   const body=add(root,'div');
   const error=e=>message(errText(e));
+  const pk=aiPackageViews({api,message,go}); // #1200: package, usage and provider panels (operator), own quota (DMC)
   function pendingApprovals() {
     return api('/api/ai/approvals?state=pending');
   }
@@ -370,6 +372,7 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
   if (!isDmc) {
     const views = [['ai.tab.agents', agents], ['ai.tab.approvals', approvals], ['ai.tab.runs', runs], ['ai.tab.rules', rules]];
     if (canWrite) views.push(['ai.settings', settings]);
+    if (canWrite) views.push(['aip.tab.dmcs', async () => { body.replaceChildren(); await pk.dmcs(body); }], ['aip.tab.usage', async () => { body.replaceChildren(); await pk.usage(body); }], ['aip.tab.providers', async () => { body.replaceChildren(); await pk.providers(body); }]);
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', t('ai.settings'));
     const tabButtons = [];
@@ -395,6 +398,7 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange})
     });
   } else {
     tabs.hidden = true;
+    const ownBox = document.createElement('div'); root.insertBefore(ownBox, body); pk.own(ownBox).catch(() => {}); // the DMC sees only its own quota and billable usage
   }
   await agents();
 }
