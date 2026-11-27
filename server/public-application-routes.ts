@@ -5,7 +5,7 @@
 // Only this POST answers the corporate-site origin (CORPORATE_SITE_ORIGIN); no other route gets CORS.
 
 import { Router, type Request, type Response } from "express";
-import { pool } from "./db";
+import { pool, withTransaction } from "./db";
 import { authenticate, roles, audit, uuidParam } from "./http";
 import type { AuthedRequest } from "./http";
 import { h } from "./admin-routes";
@@ -157,10 +157,12 @@ publicApplicationRouter.patch("/api/operator/applications/:id", authenticate, ro
   const before = (await pool.query("SELECT status FROM public_applications WHERE id = $1", [id])).rows[0];
   if (!before) return res.status(404).json({ error: "NOT_FOUND" });
 
-  await pool.query("UPDATE public_applications SET status = $2, note = $3, updated_at = now() WHERE id = $1",
-    [id, status, note]);
-  await audit(pool, req.auth!.sub, null, "application.status_changed", "public_application", id,
-    { before: { status: before.status }, after: { status, note } });
+  await withTransaction(async client => {
+    await client.query("UPDATE public_applications SET status = $2, note = $3, updated_at = now() WHERE id = $1",
+      [id, status, note]);
+    await audit(client, req.auth!.sub, null, "application.status_changed", "public_application", id,
+      { before: { status: before.status }, after: { status, note } });
+  });
 
   res.json({ id, status, note });
 }));

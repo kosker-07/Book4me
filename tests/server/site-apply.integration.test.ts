@@ -146,6 +146,35 @@ test("SITE-APPLY-T4 operator list and status change need system_admin and the ch
  assert.equal(a.rows[0].before.status,"new");
  assert.equal(a.rows[0].after.status,"contacted");
 });
+test("SITE-APPLY-T4b status change and its audit row land together",{skip},async()=>{
+ const created=await call("/api/public/applications",null,valid());
+ const id=created.body.id;
+ // Make only the audit INSERT fail, so the PATCH must roll its UPDATE back with it.
+ await pool.query(`CREATE FUNCTION t4b_fail_audit() RETURNS trigger AS $$
+   BEGIN IF NEW.action='application.status_changed' THEN RAISE EXCEPTION 't4b forced audit failure'; END IF; RETURN NEW; END;
+   $$ LANGUAGE plpgsql`);
+ await pool.query(`CREATE TRIGGER t4b_fail_audit BEFORE INSERT ON audit_logs
+   FOR EACH ROW EXECUTE FUNCTION t4b_fail_audit()`);
+ try{
+  const p=await call("/api/operator/applications/"+id,operator,{status:"contacted",note:"rolled back too"},"PATCH");
+  assert.ok(p.status>=500,"failed audit must not answer 2xx, got "+p.status);
+  const row=(await pool.query("SELECT status,note FROM public_applications WHERE id=$1",[id])).rows[0];
+  assert.equal(row.status,"new","status changed while its audit row was rejected");
+  assert.equal(row.note,null,"note changed while its audit row was rejected");
+  const a=await pool.query("SELECT 1 FROM audit_logs WHERE entity_id=$1 AND action='application.status_changed'",[id]);
+  assert.equal(a.rowCount,0);
+ }finally{
+  await pool.query("DROP TRIGGER t4b_fail_audit ON audit_logs");
+  await pool.query("DROP FUNCTION t4b_fail_audit()");
+ }
+ const ok=await call("/api/operator/applications/"+id,operator,{status:"contacted",note:"called again"},"PATCH");
+ assert.equal(ok.status,200,ok.text);
+ const row=(await pool.query("SELECT status,note FROM public_applications WHERE id=$1",[id])).rows[0];
+ assert.equal(row.status,"contacted");
+ assert.equal(row.note,"called again");
+ const a=await pool.query("SELECT 1 FROM audit_logs WHERE entity_id=$1 AND action='application.status_changed'",[id]);
+ assert.equal(a.rowCount,1);
+});
 
 test("SITE-APPLY-T5 CORS answers only the corporate-site origin and only on the public POST",{skip},async()=>{
  process.env.CORPORATE_SITE_ORIGIN=CORP;
