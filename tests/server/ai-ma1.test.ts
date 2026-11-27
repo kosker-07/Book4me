@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { platformTools } from "../../server/ai/tools/platform";
 import { TOOL_RISKS, makePlatformAgent } from "../../server/ai/agents/registry";
+import { atlasActionClass } from "../../server/ai/atlas-policy";
 import { runAgent } from "../../server/ai/runtime";
 import type { AgentTool, RunStore } from "../../server/ai/runtime";
 import type { ModelClient } from "../../server/ai/model";
@@ -27,9 +28,9 @@ test("MA1-A: the owner's read tools exist, are low risk, and refuse a DMC tenant
     assert.equal(TOOL_RISKS[name as keyof typeof TOOL_RISKS], "low");
     await assert.rejects(tool!.run({}, { ...ctx, tenantId: id }), /PLATFORM_ONLY/);
   }
-  // The owner assistant gets all of them and stays read-only.
+  // The owner assistant gets all of them, plus only the policy-decided K1-K3 actions.
   const owner = makePlatformAgent("owner-assistant", { enabled: true, model: "m", dailyTokenBudget: 1 }, tools);
-  assert.ok(owner.tools.every(t => t.risk === "low"));
+  assert.ok(owner.tools.every(t => t.risk === "low" || atlasActionClass(t.name) !== null));
   for (const name of readTools) assert.ok(owner.tools.some(t => t.name === name));
 });
 
