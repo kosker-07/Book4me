@@ -118,3 +118,11 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:14px 28px;justify-content:space-bet
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}.js .reveal{opacity:1;transform:none}.rule::after{display:none}.flow-draw{stroke-dashoffset:0}.node circle{transform:none}}
 
 .hero-copy{min-width:0}
+
+/* #1300: the application panel sits IN the hero beside the globe (S1.25 Ek 5.1); the quick search is the section right below the hero */
+.hero-apply{position:relative;justify-self:end;width:min(480px,100%)}
+.hero-apply #apply-title,.hero-apply h2{font-size:clamp(18px,2vw,22px)}
+.hero-apply .apply{max-width:none;margin:0}
+.quick-wrap{padding-block:clamp(28px,4vw,56px)}
+.quick-wrap .quick{justify-self:auto;margin-inline:auto;width:min(720px,100%)}
+@media(max-width:900px){.hero-apply{justify-self:stretch;width:100%}}

@@ -23,13 +23,13 @@ for (const url of ['/', '/en/']) {
     expect(errors, 'no script error').toEqual([]);
   });
 }
-// was: "the pilot is 12 January 2027 everywhere". The SITE-R2 home carries no pilot claim at all; what must hold is that no stale December 2026 pilot and no pilot date other than 12 January 2027 appears.
-for (const url of ['/', '/en/']) {
-  test('home ' + url + ': no December 2026 pilot; any pilot date is 12 January 2027', async ({ page }) => {
+// was: "the pilot is 12 January 2027 everywhere". The roadmap (kept by S1.25 Ek 5.3) carries the pilot date: 12 Ocak 2027 / 12 January 2027, and no stale December 2026 pilot appears anywhere.
+for (const [url, date] of [['/', '12 Ocak 2027'], ['/en/', '12 January 2027']]) {
+  test('home ' + url + ': the roadmap shows the pilot on ' + date + ' and no December 2026 pilot is left', async ({ page }) => {
     await page.goto(url); await page.waitForTimeout(1000);
+    await expect(page.locator('#roadmap')).toContainText(date);
     const text = await page.locator('body').innerText();
     expect(text).not.toMatch(/Aralık 2026 · Otel pilotu|Pilot hedefi · Aralık 2026|December 2026/);
-    for (const m of text.matchAll(/pilot[^.\n]{0,80}/gi)) expect(m[0], 'a pilot mention carries the date 12 Ocak 2027 / 12 January 2027').toMatch(/12 Ocak 2027|12 January 2027|^pilot$/i);
   });
 }
 // was: "the globe is not started on phones or with reduced motion (the poster stays); on desktop it goes live". Same rule in globe-r2.js: no canvas on phones / reduced motion, the poster image stays; a canvas on desktop.

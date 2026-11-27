@@ -5,3 +5,11 @@
 - **Result:** the whole corporate suite, 172 specs on desktop and mobile Chromium, passes.
 - Screenshots: `home-apply-1440.jpg`, `home-apply-390.jpg` (full pages; the empty bands are scroll-reveal sections that do not animate in a full-page capture).
 - Skills used: ui-ux-pro-max, taste-skill, design-motion-principles (no new motion). `bed4book-seo` is not installed on this machine, said plainly.
+
+## #1300 SITE-QA-FIX-1, first part (PREVIEW-QA-3 findings 1, 3, 4, 5; the AR / RU pages follow)
+- **Unknown paths are a 404** (nginx `try_files $uri $uri/ =404`, branded `404.html`, `noindex`); no fallback to the home page. Test: `tests/site-404.test.cjs`. `/ar/`, `/ru/` and `/en/ai-first-solutions.html` answer 404 until they are built.
+- **15 product anchors**: each product detail is the element with its own id and is scrolled into view (`ai-first-solutions.html` `route()`); `tests/site-anchors.spec.cjs` clicks all 15.
+- **Application panel in the hero beside the globe** (S1.25 Ek 5.1): `.hero #apply`; the quick search moved to the section directly below the hero. Screenshots `hero-apply-1440.png`, `hero-apply-390.png` (first screen).
+- **Layout 5.3**: roadmap block back (pilot 12 Ocak 2027 / 12 January 2027, planning targets), About (`#why`) is the last section and last in the nav; section order asserted in `tests/site-layout.spec.cjs`. The roadmap's "Ocak 2027 · İlk ticari açılış" date is still the open question to the owner.
+- `contactPoint` in the Organization JSON-LD is an array (schema.org allows both; the SEO test reads `[0].email`).
+- Known and not mine: `tests/site-seo.test.cjs` (SITE-R1) fails on the SITE-R2 home before and after this change (it expects the old `header.topbar`); it is not in the corporate QA workflow.
