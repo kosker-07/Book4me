@@ -10,6 +10,10 @@
 - Full suite on a fresh isolated DB at `b9b61f2`: 701 tests, 0 fail, 0 skips in ~12 min
   while CI used the shared DB. AI tests must run with `DATABASE_URL` set or they skip.
 
+## CI
+
+- PR branches do not commit `docs/CODEMAP.md`; on a conflict take base's copy (`git checkout origin/<base> -- docs/CODEMAP.md`). The bot refreshes it after each merge.
+
 ## COV-CASE S1-185/186/187 (#694) DONE, 2026-11-25 10:07Z
 
 - Branch `test/s1-185-187-case-coverage` @ `6df8d99`, PR #698 READY, base
