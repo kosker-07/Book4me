@@ -8,6 +8,7 @@ import {
   resetSession,
   errText,
 } from "./service.js";
+import { exportControl } from "./export-control.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
 import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
 import { crmPipeline, crmReminders } from "./crm.js";
@@ -992,7 +993,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   try {
     if (detail) return await detail.render(record);
     if (id === "finance")
-      return await finance({ view, api, session, message, errText });
+      return await finance({ view, api, session, message, errText, download });
     if (id === "ai-center")
       return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities, go });
     if (id === "reports")
@@ -1010,18 +1011,18 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "my-requests") return await devRequestViews({ api, message, go }).mine(view(), { userId: session.user?.id ?? "me", operator: isOperator() });
     if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message });
     if (id === "query-log" && session.user?.role === "system_admin")
-      return await renderQueryLog({ root: view(), el, node, btn, api });
+      return await renderQueryLog({ root: view(), el, node, btn, api, download });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
-    if (id === "audit-log") return await renderAuditLog({ view, api, role: session.user?.role, go });
+    if (id === "audit-log") return await renderAuditLog({ view, api, role: session.user?.role, go, download });
     if (id === "dmc-management")
       return await renderDmcManagement({ view, api, go, openForm: (host) => openDmcForm({ api, el, node, card, view: host, field, go }) });
     if (id === "dmc-subagencies")
-      return await dmcSubagencies({ view, card, btn, api, message, errText });
+      return await dmcSubagencies({ view, card, btn, api, message, errText, download });
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
-    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
+    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message, download });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
     if (id === "crm-360") return await customer360Screen({ view, api, session, go });
     if (id === "support") return renderSupport({ view });
@@ -1328,7 +1329,9 @@ async function bookings(filters) {
   });
   const body = el("div", { cls: "lf-layout" }, [panel.el, wrap(columnPicker("bookings", table, columns), list)]);
   draw(panel.apply(bookingRows));
-  view().append(card(t("l10n.bookingRecords"), body));
+  // UI-EXPORT-1 (#889): Download of the bookings the server lists for these filters (status, check-in range). Only the operator side has the export route.
+  const exporter = isAgency() ? null : exportControl({ path: bookingBase(), params: () => Object.fromEntries(filters ?? []), name: "bed4book-bookings", formats: ["xlsx", "csv", "pdf"], download, message, errText, testid: "bookings-export" });
+  view().append(card(t("l10n.bookingRecords"), exporter ? wrap(exporter, body) : body));
 }
 export function bookingDetail(id) {
   const params = new URLSearchParams(location.search);

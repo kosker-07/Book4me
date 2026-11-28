@@ -1535,3 +1535,7 @@ table.compact .chip{min-height:18px;padding:0 7px}
 #toast.toast-ok{position:fixed;inset:auto 16px 16px auto;z-index:80;width:auto;max-width:260px;margin:0;padding:6px 12px;font-size:var(--text-5);border-radius:10px;pointer-events:none;animation:toast-in .15s ease-out}
 @keyframes toast-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){#toast.toast-ok{animation:none}}
+/* UI-EXPORT-1 (#889): the shared Download control. Tokens only, no colours; it wraps on a phone. */
+.export-control{display:inline-flex;align-items:center;flex-wrap:wrap;gap:var(--space-2,6px)}
+.export-control .export-btn{min-height:var(--d-btn-h,28px);padding:0 var(--space-3,10px)}
+.export-control .export-label{margin-inline-end:2px}

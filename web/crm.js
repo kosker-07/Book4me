@@ -3,6 +3,7 @@
 // (customer 360, cases, satisfaction) are listed, never faked.
 // Design basis (ui-ux-pro-max searches, see the PR): no drag-only moves (WCAG 2.5.7) -> a button moves a card; status is never colour
 // alone -> stalled items carry text; "lost" needs a reason -> a dialog with a required reason; errors sit next to their field.
+import { exportControl } from "./export-control.js";
 import { t } from "./i18n.js";
 
 const STAGES = ["lead", "meeting", "offer", "agreement", "active_customer", "lost"];
@@ -68,7 +69,7 @@ function dialog({ title, body, confirmLabel, onConfirm }) {
   return box;
 }
 
-export async function crmPipeline({ view, api, session, message }) {
+export async function crmPipeline({ view, api, session, message, download }) {
   const root = view();
   const canWrite = session.user?.role === "master_agency";
   const live = make("p", undefined, "crm-live");
@@ -100,6 +101,8 @@ export async function crmPipeline({ view, api, session, message }) {
     if (!canWrite) page.append(make("p", t("crm.viewOnly"), "crm-note"));
     if (canWrite) page.append(addForm());
     page.append(live);
+    // UI-EXPORT-1 (#889): Download of the pipeline the server shows this user (the list has no filters yet, so the file is the whole visible pipeline)
+    if (download) page.append(exportControl({ path: "/api/crm/opportunities", params: () => ({}), name: "bed4book-crm-pipeline", formats: ["xlsx", "csv", "pdf"], download, message, errText: crmError, testid: "crm-export" }));
     if (!items.length) page.append(make("p", t("crm.empty"), "crm-empty"));
     const board = make("div", undefined, "crm-board");
     for (const stage of STAGES) {

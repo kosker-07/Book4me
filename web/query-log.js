@@ -1,3 +1,4 @@
+import { exportControl } from "./export-control.js";
 import { getLanguage, t } from "./i18n.js";
 
 const PAGE_SIZE = 50;
@@ -8,7 +9,7 @@ const COLUMNS = [
 ];
 const label = (key) => t("queryLog." + key);
 
-export async function renderQueryLog({ root, el, node, btn, api }) {
+export async function renderQueryLog({ root, el, node, btn, api, download }) {
   const dateLabel = (name) => el("label", {}, [
     node("span", label(name)),
     el("input", { name, type: "date" }),
@@ -38,7 +39,10 @@ export async function renderQueryLog({ root, el, node, btn, api }) {
   const next = btn(label("next"), () => load(offset + PAGE_SIZE));
   const count = node("span", "", "small muted");
   const pagination = el("div", { cls: "actions row hidden" }, [previous, count, next]);
-  root.append(form, output, pagination);
+  // UI-EXPORT-1 (#889): Download of every row the applied filters match (the server answers 413 over its row cap)
+  const exportNote = node("p", "", "muted small"); exportNote.setAttribute("role", "status");
+  const exporter = download ? exportControl({ path: "/api/admin/query-log", params: () => Object.fromEntries(filters), name: "bed4book-query-log", formats: ["xlsx", "csv", "pdf"], download, message: (m) => { exportNote.textContent = m; }, testid: "query-log-export" }) : null;
+  root.append(form, ...(exporter ? [exporter, exportNote] : []), output, pagination);
 
   const number = new Intl.NumberFormat(getLanguage());
   const dateTime = new Intl.DateTimeFormat(getLanguage(), {

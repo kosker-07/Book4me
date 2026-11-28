@@ -107,7 +107,8 @@ try {
     assert.ok(await panel.getByTestId("tour-search").locator("input").count()>=3);
     assert.equal(await panel.locator(".compact-product-filters select").count(),0);
    } else {
-    const form=panel.locator("form");
+    // CHANGED on purpose (selector only, UI-TOUR-1 part 1): the Tours tab now also holds the disabled tour-filters form, so the search form is picked by its class
+    const form=panel.locator("form.compact-product-form");
     assert.ok(await form.locator("input").count()>=3);
     // #730: no hard-coded filter selects for products without a service behind them; only the honest "not connected" state.
     assert.equal(await panel.locator(".compact-product-filters select").count(),0);

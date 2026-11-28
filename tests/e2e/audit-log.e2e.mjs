@@ -68,7 +68,8 @@ try {
     await expect(page.getByTestId("audit-row")).toHaveCount(25);
     expect(calls.at(-1).q.limit + "/" + calls.at(-1).q.offset, "page size resets to the first page").toBe("25/0");
     expect((await page.locator("time").first().textContent()).includes("2026"), "time is locale formatted with its year").toBe(true);
-    expect(await page.getByText(/csv/i).count(), "the API has no export, so no export control").toBe(0);
+    // CHANGED on purpose (UI-EXPORT-1 #889): REP-EXPORT-1 put ?format=csv|xlsx|pdf on the audit route, so the screen now HAS the shared export control (the old line asserted "the API has no export").
+    await expect(page.getByTestId("audit-export").locator("button")).toHaveCount(3);
     expect(await page.getByRole("columnheader", { name: "Department" }).count(), "no department data, so no department column").toBe(0);
     await page.close();
   }
