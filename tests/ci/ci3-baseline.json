@@ -1784,4 +1784,56 @@
   ]
  ]
 }
+,
+{
+ "id": "M238",
+ "what": "Yayın penceresi kapısı kaldırılır: henüz yayınlanmamış duyuru görünür olur",
+ "expect": [
+  "S1 ANN c — publish and expire windows hold"
+ ],
+ "tests": [
+  "tests/server/announcements.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/announcement-routes.ts",
+   "const LIVE = \"a.publish_at <= now() AND (a.expires_at IS NULL OR a.expires_at > now()) AND a.archived_at IS NULL\";",
+   "const LIVE = \"(a.expires_at IS NULL OR a.expires_at > now()) AND a.archived_at IS NULL\";"
+  ]
+ ]
+},
+{
+ "id": "M239",
+ "what": "DMC hedef kapsamı gevşetilir: herhangi bir alt acente hedeflenebilir",
+ "expect": [
+  "S1 ANN b — a DMC may target only its own sub-agencies"
+ ],
+ "tests": [
+  "tests/server/announcements.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/announcement-routes.ts",
+   "      \"SELECT count(*)::int AS n FROM agencies WHERE parent_agency_id = $1 AND id = ANY($2::uuid[])\",",
+   "      \"SELECT count(*)::int AS n FROM agencies WHERE parent_agency_id IS NOT NULL AND id = ANY($2::uuid[])\","
+  ]
+ ]
+},
+{
+ "id": "M253",
+ "what": "all_dmc alt acentelere sızar: alt acente tüm DMC duyurusunu görür",
+ "expect": [
+  "S1 ANN h — an all-DMC post never reaches a sub-agency"
+ ],
+ "tests": [
+  "tests/server/announcements.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/announcement-routes.ts",
+   "    parts.push(\"a.audience_type = 'all_sub'\");",
+   "    parts.push(\"a.audience_type IN ('all_dmc', 'all_sub')\");"
+  ]
+ ]
+}
 ]
