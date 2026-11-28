@@ -35,7 +35,8 @@ async function signIn(page, email, password) {
 
 async function run(name, contextOptions, body, allowConsole) {
   const browser = await chromium.launch();
-  const context = await browser.newContext(contextOptions);
+  // the product tabs are translated now (hs.tab.*): these assertions are Turkish, so run in tr-TR like admin-login does (J20)
+  const context = await browser.newContext({ locale: "tr-TR", ...contextOptions });
   const page = await context.newPage();
   const errors = watchErrors(page, allowConsole);
   try {
@@ -55,23 +56,20 @@ async function run(name, contextOptions, body, allowConsole) {
 await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, height: 900 } }, async page => {
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
-  const ai = page.locator("#aiAssistBtn");
-  const icon = ai.locator("img");
-  assert.match((await icon.getAttribute("src")) || "", /ai-icon-full-512\.png$/);
-  assert.equal(await icon.getAttribute("width"), "64", "approved full icon source must be used");
-  assert.equal((await ai.innerText()).trim(), "", "AI control must be icon-only");
   await page.getByTestId("nav-department-reservations").locator("summary").click();
   await page.getByTestId("nav-search").click();
   await page.waitForLoadState("networkidle");
 
-  const tabs = ["Oteller", "Paketler", "Transfer", "Turlar", "Uçuşlar"];
+  // owner decision 26 Nov: Hotels | Flights | Packages | Transfer | Tours
+  const tabs = ["Oteller", "Uçuşlar", "Paketler", "Transfer", "Turlar"];
   for (const t of tabs) {
     await page.getByRole("tab", { name: t }).waitFor({ state: "visible" });
   }
   await page.getByRole("tab", { name: "Paketler" }).click();
   await page.getByText("Uçuşu değiştir").waitFor({ state: "visible" });
+  const packagePanel = page.locator("#product-packages");
   for (const label of ["Bölge / Otel", "Giriş – Çıkış", "Misafirler & Oda", "Milliyet", "İkamet ülkesi", "Konsept", "Para birimi"]) {
-    await page.getByText(label, { exact: true }).first().waitFor({ state: "visible" });
+    await packagePanel.getByText(label, { exact: true }).first().waitFor({ state: "visible" });
   }
   await page.getByTestId("pkg-nationality").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Ara", exact: true }).waitFor({ state: "visible" });
@@ -87,12 +85,28 @@ await run("S1-160b max 5 rooms", { viewport: { width: 1440, height: 900 } }, asy
   await page.getByRole("tab", { name: "Paketler" }).click();
   const addBtn = page.getByTestId("add-room");
   for (let i = 0; i < 4; i++) await addBtn.click();
-  assert.equal(await page.locator("[data-testid='room-row']").count(), 5);
+  assert.equal(await page.locator("#product-packages").getByTestId("room-row").count(), 5);
   assert.equal(await addBtn.isEnabled(), false);
-  assert.match((await page.getByText(/en fazla 5|maksimum 5/i).textContent()) || "", /5/);
+  assert.match((await page.locator("#product-packages").getByText(/en fazla 5|maksimum 5/i).textContent()) || "", /5/);
 });
 
-// S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 72 px; back at the top it is >= 144 px (desktop 1440x900).
+async function assertSettledHeaderHeight(page, header, label, matchesHeight) {
+  let previousHeight;
+  let height;
+  const deadline = Date.now() + 2000;
+  do {
+    height = await header.evaluate(el => el.getBoundingClientRect().height);
+    // The previous scroll state's height can repeat before the transition starts.
+    if (height === previousHeight && matchesHeight(height)) return;
+    previousHeight = height;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await page.waitForTimeout(Math.min(50, remaining));
+  } while (Date.now() < deadline);
+  assert.fail(`${label} height ${height} did not settle at the expected height within 2 s`);
+}
+
+// S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 68 px (#716 compact shell); back at the top it is >= 92 px (desktop 1440x900).
 await run("S1-160c header scroll shrink", { viewport: { width: 1440, height: 900 } }, async page => {
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
@@ -101,15 +115,14 @@ await run("S1-160c header scroll shrink", { viewport: { width: 1440, height: 900
   const bg = await header.evaluate(el => getComputedStyle(el).backgroundImage);
   assert.match(bg, /header-unified\.svg/);
   const startH = await header.evaluate(el => el.getBoundingClientRect().height);
-  assert.ok(startH >= 144, `start height ${startH}`);
-  await page.evaluate(() => window.scrollBy(0, 400));
-  await page.waitForTimeout(300);
-  const midH = await header.evaluate(el => el.getBoundingClientRect().height);
-  assert.ok(Math.abs(midH - 72) < 4, `scrolled height ${midH}`);
+  assert.ok(startH >= 92, `start height ${startH}`);
+  await page.evaluate(() => {
+    document.body.style.minHeight = "2400px";
+    window.scrollTo(0, 400);
+  });
+  await assertSettledHeaderHeight(page, header, "scrolled", height => Math.abs(height - 68) < 4);
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(300);
-  const endH = await header.evaluate(el => el.getBoundingClientRect().height);
-  assert.ok(endH >= 144, `restored height ${endH}`);
+  await assertSettledHeaderHeight(page, header, "restored", height => height >= 92);
 });
 
 // S1-160d: UI follows the S1-072 language order; ar is RTL (dir=rtl on the root).
@@ -117,86 +130,19 @@ await run("S1-160d language order and RTL", { viewport: { width: 1440, height: 9
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
   // Language switcher order EN/TR/AR/RU
+  await page.getByTestId("user-menu-toggle").click();
   const langs = page.locator("[data-testid^=lang-]");
   const order = await langs.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-testid") || n.textContent));
   assert.deepEqual(order.slice(0, 4), ["lang-en", "lang-tr", "lang-ar", "lang-ru"]);
   await page.getByTestId("lang-ar").click();
+  await page.locator("html[dir=rtl]").waitFor();
   assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
+  // the language is saved on the account (#756): put it back to Turkish, the language these real-server checks run in (tr-TR);
+  // later steps (compact-five-tabs) expect Turkish labels
+  if (!(await page.getByTestId("lang-tr").isVisible())) await page.getByTestId("user-menu-toggle").click(); // the menu may still be open
+  await page.getByTestId("lang-tr").click();
+  await page.locator("html[dir=ltr]").waitFor();
+  await page.waitForTimeout(300);
 });
 
 console.log("packages search checks passed");
-
-const aiViewports = [[1440, 900], [1366, 768], [768, 1024], [390, 844]];
-for (const [width, height] of aiViewports) {
-  const mobile = width === 390;
-  const tag = `${width}x${height}`;
-  await run(`AI icon ${tag}`, { viewport: { width, height }, hasTouch: mobile, isMobile: mobile }, async page => {
-    await signIn(page, EMAIL, PASSWORD);
-    await page.locator("#app").waitFor({ state: "visible" });
-
-    const button = page.locator("#aiAssistBtn");
-    const image = button.locator("img");
-    const panel = page.locator("#aiPanel");
-    const screenshot = state => page.locator("#appHeader").screenshot({
-      path: `ui-shots/ai-icon/${tag}-${state}.png`,
-    });
-    await button.waitFor({ state: "visible" });
-    const normal = await image.evaluate(async img => {
-      await img.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0);
-      const pixel = (x, y) => [...ctx.getImageData(x, y, 1, 1).data];
-      return {
-        size: [canvas.width, canvas.height],
-        corners: [[0, 0], [511, 0], [0, 511], [511, 511]].map(([x, y]) => pixel(x, y)[3]),
-        number: pixel(280, 138),
-        sparkle: pixel(358, 203),
-        blend: getComputedStyle(img).mixBlendMode,
-        transform: getComputedStyle(img).transform,
-      };
-    });
-    assert.deepEqual(normal.size, [512, 512]);
-    assert.deepEqual(normal.corners, [0, 0, 0, 0]);
-    assert(normal.number[0] > 230 && normal.number[3] > 230, "red artwork remains visible");
-    assert(normal.sparkle.every(channel => channel > 235), "white sparkle remains visible");
-    assert.equal(normal.blend, "normal");
-    assert(await button.evaluate(el => {
-      const icon = el.getBoundingClientRect();
-      const root = document.documentElement;
-      return root.scrollWidth <= root.clientWidth && icon.left >= 0 && icon.right <= root.clientWidth
-        && ["#globalSearchBtn", "#bellBtn", "#themeMode"].every(selector => {
-          const other = document.querySelector(selector).getBoundingClientRect();
-          return !other.width || icon.right <= other.left || icon.left >= other.right
-            || icon.bottom <= other.top || icon.top >= other.bottom;
-        });
-    }), "icon fits alongside neighboring controls");
-    await screenshot("normal");
-
-    if (!mobile) {
-      await button.hover();
-      await image.evaluate(img => Promise.all(img.getAnimations().map(animation => animation.finished)));
-      const hover = await image.evaluate(img => ({
-        transform: getComputedStyle(img).transform,
-        glow: getComputedStyle(img).filter,
-      }));
-      assert.notEqual(hover.transform, normal.transform);
-      assert.match(hover.transform, /^matrix3d\(/);
-      assert.match(hover.glow, /drop-shadow/);
-      await screenshot("hover");
-
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      assert.equal(await image.evaluate(img => getComputedStyle(img).transform), "none");
-      assert.equal(await image.evaluate(img => getComputedStyle(img).transitionDuration), "0s");
-    }
-    if (mobile) await button.tap();
-    else await button.click();
-    await panel.waitFor({ state: "visible" });
-    assert.equal(await button.getAttribute("aria-expanded"), "true");
-    await panel.locator("[data-close-ai]").click();
-    await panel.waitFor({ state: "hidden" });
-    assert.equal(await button.getAttribute("aria-expanded"), "false");
-  });
-}

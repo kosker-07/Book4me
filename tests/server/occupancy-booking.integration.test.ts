@@ -51,7 +51,8 @@ async function world() {
   await pool.query("UPDATE rooms SET max_adults = 3, max_children = 2");
   const plan = (await pool.query("SELECT p.id FROM rate_plans p JOIN rooms r ON r.id = p.room_id WHERE r.name LIKE 'STANDARD ROOM LAND VIEW%'")).rows[0].id;
   assert.equal((await request("POST", "/api/admin/publications", t.admin!, { ratePlanId: plan, agencyId: sub, markupType: "percent", markupValue: 0 })).status, 201);
-  return { t, plan };
+  const contract = (await pool.query("SELECT hc.id FROM hotel_contracts hc JOIN contract_rate_plans crp ON crp.contract_id = hc.id WHERE crp.rate_plan_id = $1", [plan])).rows[0].id;
+  return { t, plan, contract };
 }
 const search = async (token: string, rooms: { adults: number; childAges: number[] }[], checkIn = "2027-03-06", checkOut = "2027-03-09") => {
   const adults = rooms.reduce((s, r) => s + r.adults, 0), ages = rooms.flatMap(r => r.childAges);
@@ -78,6 +79,45 @@ test("X11 min stay and release from the contract", { skip }, async () => {
   assert.equal((await search(w.t.sub!, [{ adults: 2, childAges: [] }], "2027-03-06", "2027-03-09")).length, 1);
   await pool.query("UPDATE inventory_daily SET release_days = 365 WHERE rate_plan_id = $1", [w.plan]);
   assert.equal((await search(w.t.sub!, [{ adults: 2, childAges: [] }])).length, 0, "inside the release period: closed");
+});
+
+test("X13 default 21-night maximum stay and contract override (S1-213)", { skip }, async () => {
+  const w = await world();
+  const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+  const fillNights = (from: string, nights: number) => pool.query(
+    `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, min_stay, release_days, occupancy_prices)
+     SELECT $1, d::date, 120.00, 4, 3, 1,
+            (SELECT occupancy_prices FROM inventory_daily WHERE rate_plan_id = $1 ORDER BY stay_date LIMIT 1)
+       FROM unnest($2::text[]) d
+     ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET allotment = 4, reserved = 0`,
+    [w.plan, Array.from({ length: nights }, (_, i) => addDays(from, i))]);
+  const checkIn = "2027-03-06";
+  const offers = async (nights: number) => search(w.t.sub!, [{ adults: 2, childAges: [] }], checkIn, addDays(checkIn, nights));
+  await pool.query("UPDATE hotel_contracts SET valid_to = '2027-05-31' WHERE id = $1", [w.contract]);
+  await fillNights(checkIn, 29);
+
+  assert.equal((await offers(21)).length, 1, "21 nights fit the default maximum");
+  assert.equal((await offers(22)).length, 0, "22 nights exceed the 21-night default");
+
+  await pool.query("UPDATE hotel_contracts SET max_stay_nights = 28 WHERE id = $1", [w.contract]);
+  assert.equal((await offers(22)).length, 1, "22 nights fit the 28-night contract override");
+  assert.equal((await offers(28)).length, 1, "28 nights fit the 28-night contract override");
+  assert.equal((await offers(29)).length, 0, "29 nights exceed the 28-night contract override");
+
+  // Booking revalidation enforces the same rule after the offer is selected.
+  const bookStay = (quoteId: string) => request("POST", "/api/agency/bookings", w.t.sub!, { quoteId,
+    guest: { firstName: "Test", lastName: "Guest", adults: 2, children: 0, childAges: [], email: "g@test.local", phone: "+905551112233", nationality: "TR" },
+    otherGuests: [{ firstName: "Second", lastName: "Guest", type: "adult", nationality: "TR" }],
+    operationNote: "Late arrival" });
+  const [quoted] = await offers(28);
+  assert.ok(quoted, "a 28-night offer is quoted under the override");
+  assert.equal((await bookStay(quoted.quoteId)).status, 201, "booking a 28-night stay under the override succeeds");
+  const [stale] = await offers(28);
+  await pool.query("UPDATE hotel_contracts SET max_stay_nights = NULL WHERE id = $1", [w.contract]);
+  const refused = await bookStay(stale.quoteId);
+  assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  assert.equal(refused.body.error, "STAY_RESTRICTED");
+  assert.equal(refused.body.reason, "MAX_STAY");
 });
 
 test("X12 booking two rooms with different occupancies: one night row per room, exact total, stock released on cancel", { skip }, async () => {

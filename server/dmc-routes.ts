@@ -7,15 +7,20 @@ import { validateRatePlanTerms } from "./validation";
 import { fromRow, MODULES, PERMISSION_SQL } from "./permissions";
 
 import { authenticateSupport } from "./support-mode";
+import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 
 export const dmcRouter = Router();
 const access=[authenticateSupport,roles("master_agency")] as const;
 
+const SUBAGENCY_EXPORT_COLUMNS = ["id", "name", "active", "parent_agency_id", "can_load_products", "credit_limit_eur"];
+
 dmcRouter.get("/api/dmc/subagencies",...access,h(async(req,res)=>{
+ const q = req.query as Record<string, unknown>, format = exportFormat(q);
  const search=typeof req.query.search==="string"?req.query.search.trim():"";
  const result=await pool.query(
-  "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE type='sub' AND parent_agency_id=$1 AND ($2::text = '' OR name ILIKE '%' || $2 || '%') ORDER BY name,id",
+  `SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE type='sub' AND parent_agency_id=$1 AND ($2::text = '' OR name ILIKE '%' || $2 || '%') ORDER BY name,id${format ? ` LIMIT ${exportRowCap() + 1}` : ""}`,
   [req.auth!.agencyId,search]);
+ if (format) return exportRows(req,res,{name:"subagencies",columns:SUBAGENCY_EXPORT_COLUMNS,rows:result.rows,format,filters:exportFilters(q)});
  res.json({items:result.rows});
 }));
 
@@ -26,18 +31,38 @@ dmcRouter.get("/api/dmc/subagencies/:id",...access,h(async(req,res)=>{
  res.json(result.rows[0]);
 }));
 
+// S1-047 / O6: a sub-agency is created CLOSED. Supplying `adminEmail` also opens its onboarding record
+// (no user is created here: /api/admin/users does that), so the parent DMC can run the same chain as a
+// DMC — parent signature, child signature, four documents, parent admin approval — before the child
+// reaches its panel. Without `adminEmail` the record is absent and the child works exactly as before.
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** The child's address: name slug plus a short id slice, so two children never collide. */
+const childSubdomain = (name: string, id: string) => {
+  const slug = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50).replace(/-+$/g, "");
+  return (slug || "sub") + "-" + id.replace(/-/g, "").slice(0, 8);
+};
+
 dmcRouter.post("/api/dmc/subagencies",...access,h(async(req,res)=>{
  const body=req.body||{},name=body.name;
+ const adminEmail=body.adminEmail===undefined?null:(typeof body.adminEmail==="string"?body.adminEmail.trim().toLowerCase():null);
  // F3 (S1.3, S1-022): an alt acente may be created with product-loading already allowed.
- if(typeof name!=="string"||!name.trim()||name.length>200||Object.keys(body).some(k=>k!=="name"&&k!=="canLoadProducts")
-    ||(body.canLoadProducts!==undefined&&typeof body.canLoadProducts!=="boolean"))
+ if(typeof name!=="string"||!name.trim()||name.length>200||Object.keys(body).some(k=>k!=="name"&&k!=="canLoadProducts"&&k!=="adminEmail")
+    ||(body.canLoadProducts!==undefined&&typeof body.canLoadProducts!=="boolean")
+    ||(body.adminEmail!==undefined&&(!adminEmail||adminEmail.length>254||!EMAIL_RE.test(adminEmail))))
   throw httpError(400,"INVALID_SUBAGENCY");
  const id=randomUUID(),clean=name.trim(),canLoad=body.canLoadProducts===true;
+ const subdomain=adminEmail?childSubdomain(clean,id):null;
  await withTransaction(async client=>{
   await client.query("INSERT INTO agencies(id,name,type,parent_agency_id,can_load_products) VALUES($1,$2,'sub',$3,$4)",[id,clean,req.auth!.agencyId,canLoad]);
+  if(adminEmail){
+   await client.query("INSERT INTO dmc_onboarding(agency_id,admin_email,subdomain) VALUES($1,$2,$3)",[id,adminEmail,subdomain]);
+  }
   await audit(client,req.auth!.sub,id,"agency.created","agency",id,{targetAgencyId:id,after:await rowJson(client,"agencies",id)});
  });
- res.status(201).json({id,name:clean,active:true,can_load_products:canLoad});
+ res.status(201).json({id,name:clean,active:true,can_load_products:canLoad,
+   admin_email:adminEmail,subdomain,address:subdomain?subdomain+".bed4book.com":null,panel_open:adminEmail?false:null});
 }));
 
 dmcRouter.patch("/api/dmc/subagencies/:id",...access,h(async(req,res)=>{

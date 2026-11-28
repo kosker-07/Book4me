@@ -8,15 +8,24 @@ import {
   resetSession,
   errText,
 } from "./service.js";
-import { t, setLanguage } from "./i18n.js";
+import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
+import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
+import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
+import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
-import { reports, integrations } from "./reports.js";
-import { aiCenter } from "./ai-center.js";
+import { reports, integrations, labelled, input } from "./reports.js";
+import { aiCenter, createAgentDrawer } from "./ai-center.js";
+import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
+import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
-const applyLoginTranslations = () => {
+const applyTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
+  for (const e of document.querySelectorAll("[data-i18n-label]"))
+    e.setAttribute("aria-label", t(e.dataset.i18nLabel));
+  for (const button of document.querySelectorAll("#userMenuPanel [data-language]"))
+    button.setAttribute("aria-pressed", String(button.dataset.language === getLanguage()));
 };
 setLanguage();
 const $ = (id) => document.getElementById(id),
@@ -57,23 +66,28 @@ const field = (label, name, type = "text", value = "", testid) =>
       required: !["search", "number"].includes(type),
     }),
   ]);
+const tf = (key, vars = {}) =>
+  t(key).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
 const card = (title, content) =>
   el("section", { cls: "card" }, [node("h2", title), content]);
 const wrap = (...children) => el("div", {}, children);
 const show = (id, yes) => $(id).classList.toggle("hidden", !yes);
 const view = () => $("view");
-const clear = () => view().replaceChildren();
+const clear = () => {
+  document.body.classList.remove("hs-page");
+  view().classList.remove("hs-stage");
+  view().replaceChildren();
+};
 const message = (s) => {
   const t = $("toast");
   t.textContent = s;
   show("toast", !!s);
 };
-const roleNames = {
-  system_admin: "Sistem yöneticisi",
-  back_office: "Operasyon",
-  master_agency: "Ana acente",
-  sub_agency: "Acente",
-};
+function roleName(role) {
+  const key = "role." + role;
+  const label = t(key);
+  return label === key ? role : label;
+}
 const dateTR = (s) =>
   typeof s === "string" && /^\d{4}-\d\d-\d\d/.test(s)
     ? s.slice(8, 10) + "." + s.slice(5, 7) + "." + s.slice(0, 4)
@@ -122,17 +136,18 @@ const navAdmin = [
   ["soon-brand", "Platform markası · Yakında"],
 ];
 const operatorDepartments = [
-  ["product-contracts", "Product & Contracts", ["hotels", "contract-import"]],
-  ["distribution-pricing", "Distribution & Pricing", ["distribution", "markets"]],
+  ["dashboard", "Panel"],
+  ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search"]],
-  ["operations", "Operations", ["soon-transfer", "soon-tour"]],
-  ["soon-flight", "Flight"],
+  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
+  ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "currencies"]],
-  ["commercial", "Commercial", ["agencies"]],
-  ["soon-hr", "HR"],
-  ["integrations", "Integrations"],
-  ["reports", "Reports"],
-  ["management", "Management", ["dashboard", "agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
+  ["commercial", "Commercial", ["agencies"]], // DMC Management (dmcmgmt) is the agencies and users screen; CRM joins in #871
+  ["operations", "Operations", ["soon-transfer", "soon-tour"]],
+  ["soon-flight", "Flight", [], "soon"],
+  ["integrations", "Integrations", ["integrations", "query-log"]],
+  ["reports", "Reports", ["reports"]],
+  ["soon-hr", "HR", [], "soon"],
 ];
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
@@ -140,9 +155,9 @@ const dmcDepartments = [
   ["reservations", "Reservations", ["bookings", "search"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
-  ["dmc-subagencies", "My Sub-agencies"],
-  ["management", "Management", ["account"]],
-  ["reports", "Reports"],
+  ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
+  ["management", "Management", ["account", "ai-center"]],
+  ["reports", "Reports", ["reports"]],
 ];
 const dmcRouteModules = {
   hotels: "hotel",
@@ -412,45 +427,172 @@ function fail(e) {
   }
   message(errText(e));
 }
+const atlas = aiAgents.find(agent => agent.id === "owner-assistant");
+const atlasTrigger = $("aiAssistBtn");
+const departmentTrigger = $("departmentAgentBtn");
+const screenAgents = new Map([
+  ["bookings", "DESK"], ["booking-detail", "DESK"],
+  ["finance", "LEDGER"], ["soon-balance", "LEDGER"],
+  ["distribution", "YIELD"], ["hotels", "YIELD"], ["hotel-detail", "YIELD"],
+  ["integrations", "LINK"], ["search", "SCOUT"],
+  ["contract-detail", "GUARD"], ["dmc-approvals", "GUARD"],
+]);
+atlasTrigger.innerHTML = agentIcon(atlas, undefined, "header-atlas-frame");
+document.body.append(atlasTrigger);
+const atlasBadge = document.createElement("span");
+atlasBadge.className = "atlas-pending-badge";
+atlasBadge.hidden = true;
+atlasBadge.setAttribute("aria-hidden", "true");
+atlasTrigger.append(atlasBadge);
+let atlasDrawer;
+let departmentDrawer;
+let capabilityCheck = 0;
+let enabledAgents = new Set();
+
+function setAgentVisible(trigger, visible) {
+  trigger.hidden = !visible;
+  trigger.classList.toggle("hidden", !visible);
+}
+
+function departmentAgent(screenId) {
+  if (screenId === "search" && !isOperator()) return;
+  return aiAgents.find(agent => agent.name === screenAgents.get(screenId));
+}
+
+function renderAgentTriggers() {
+  const showAtlas = session.user?.role === "system_admin" && enabledAgents.has(atlas.id);
+  setAgentVisible(atlasTrigger, showAtlas);
+  if (!showAtlas) atlasDrawer?.close({ preserve: true });
+  else if (!atlasTrigger.classList.contains("ai-chat-open")) openAtlas(true);
+
+  const agent = departmentAgent($("pageTitle").dataset.screenId);
+  const visible = Boolean(agent && enabledAgents.has(agent.id));
+  setAgentVisible(departmentTrigger, visible);
+  if (!visible) {
+    departmentDrawer?.close();
+    return;
+  }
+  departmentTrigger.setAttribute("aria-label", "4" + agent.name);
+  departmentTrigger.innerHTML = agentIcon(agent, undefined, "department-agent-frame");
+}
+
+async function refreshAgentCapabilities() {
+  const check = ++capabilityCheck;
+  const user = session.user;
+  const data = await api("/api/ai/agents").catch(() => null);
+  if (check !== capabilityCheck || session.user !== user) return;
+  enabledAgents = new Set(data?.configured === true
+    ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)
+    : []);
+  renderAgentTriggers();
+  atlasBadge.hidden = true;
+  atlasTrigger.setAttribute("aria-label", "4ATLAS");
+  if (user?.role !== "system_admin" || !enabledAgents.has(atlas.id)) return;
+  const approvals = await api("/api/ai/approvals?state=pending").catch(() => null);
+  if (check !== capabilityCheck || session.user !== user) return;
+  const pending = approvals?.items ?? [];
+  atlasBadge.hidden = pending.length === 0;
+  atlasBadge.textContent = pending.length > 99 ? "99+" : String(pending.length);
+  const critical = pending.some(item => item.risk === "high");
+  atlasBadge.classList.toggle("critical", critical);
+  if (pending.length) atlasTrigger.setAttribute("aria-label", `4ATLAS · ${t("ai.pending")} · ${pending.length}`);
+}
+
+function assistantContext() {
+  const { screenId, recordId } = $("pageTitle").dataset;
+  if (!screenId) return;
+  const context = { screenId };
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recordId)) {
+    context.recordId = recordId;
+  }
+  return context;
+}
+
+function openAtlas(restore = false) {
+  if (atlasTrigger.hidden || !assistantContext()) return;
+  const user = session.user;
+  const storageKey = user?.id ? "bed4book.atlas." + JSON.stringify([user.agencyId, user.id]) : undefined;
+  atlasDrawer ??= createAgentDrawer({
+    parent: document.body, id: "header-atlas-drawer", api, message, errText, floating: true,
+  });
+  atlasDrawer.open(atlas, atlasTrigger, {
+    context: assistantContext, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts"], storageKey, restore,
+  });
+}
+atlasTrigger.setAttribute("aria-expanded", "false");
+atlasTrigger.addEventListener("click", () => openAtlas());
+
+departmentTrigger.addEventListener("click", () => {
+  const context = assistantContext();
+  if (departmentTrigger.hidden || !context) return;
+  const agent = departmentAgent(context.screenId);
+  if (!agent || !enabledAgents.has(agent.id)) return;
+  departmentDrawer ??= createAgentDrawer({
+    parent: document.body, id: "department-agent-drawer", api, message, errText,
+  });
+  departmentDrawer.open(agent, departmentTrigger, { context, prompts: ["ai.prompt." + agent.name] });
+});
+
+let dmcContractLanding = false;
+const isDmcContractGate = (error) =>
+  error.status === 403 && ["DMC_PANEL_CLOSED", "DMC_CONTRACT_OUT_OF_TERM"].includes(error.code);
+
 async function showAuthenticatedApp() {
   dmcModules = {};
+  dmcContractLanding = false;
   canLoadProducts = false;
-  if (isAgency()) {
-    try {
-      const profile = await api("/api/me");
-      canLoadProducts = profile.canLoadProducts === true;
-    } catch (error) {
-      if (error.status === 401) {
-        fail(error);
-        return;
-      }
+  hydrateLanguage();
+  try {
+    const profile = await api("/api/me");
+    hydrateLanguage(profile.language);
+    canLoadProducts = isAgency() && profile.canLoadProducts === true;
+  } catch (error) {
+    if (error.status === 401) {
+      fail(error);
+      return;
     }
   }
   if (isDmc()) {
     try {
+      await api("/api/me");
       const permissions = await api("/api/dmc/permissions");
       dmcModules = permissions.modules || {};
     } catch (error) {
-      if (error.status === 401) {
+      if (isDmcContractGate(error)) dmcContractLanding = true;
+      else if (error.status === 401) {
         fail(error);
         return;
       }
     }
   }
   setAuth(true);
+  if (!dmcContractLanding) void refreshAgentCapabilities();
   return openLocation();
 }
 function setAuth(ok) {
+  document.body.classList.toggle("app-stage", !!ok && !dmcContractLanding);
+  applyTranslations();
   document.body.classList.toggle("department-session", !!ok && departments().length > 0);
   show("login", !ok);
   show("app", ok);
-  show("logout", ok);
-  show("headerNav", ok);
-  $("menuToggle").classList.toggle("hidden", !ok);
-  $("userBadge").textContent = ok
-    ? roleNames[session.user.role] || session.user.role
-    : "";
-  if (ok) nav();
+  show("userMenu", ok);
+  if (!ok) {
+    hydrateLanguage();
+    $("userMenuPanel").hidden = true;
+    $("userMenuToggle").setAttribute("aria-expanded", "false");
+    $("userMenuStatus").textContent = "";
+  }
+  applyTranslations();
+  show("headerNav", ok && !dmcContractLanding);
+  $("menuToggle").classList.toggle("hidden", !ok || dmcContractLanding);
+  if (ok && !dmcContractLanding) nav();
+  else {
+    capabilityCheck++;
+    enabledAgents.clear();
+    atlasBadge.hidden = true;
+    atlasTrigger.setAttribute("aria-label", "4ATLAS");
+    renderAgentTriggers();
+  }
 }
 const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
@@ -466,7 +608,7 @@ const departments = () => {
       return !module || dmcModules[module] === true;
     };
     return dmcDepartments
-      .map(([id, label, routes]) => [id, label, routes?.filter(enabled)])
+      .map(([id, label, routes, soon]) => [id, label, routes?.filter(enabled), soon])
       .filter(([id, , routes]) => routes ? routes.length > 0 : enabled(id));
   }
   return [];
@@ -477,13 +619,14 @@ function adminNav() {
   if (session.user?.role === "system_admin")
     extra.push(
       ["platform-settings", "Şirket bilgileri"],
+      ["query-log", "Sorgu kayıtları"],
       ["integrations", "Entegrasyonlar"],
     );
   if (isOperator())
     extra.push(
       ["distribution", "Pazar yeri dağıtımı"],
-      ["ai-center", "AI Center"],
     );
+  if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"]);
   if (isDmc())
     extra.push(
       ["dmc-subagencies", "Alt acentelerim"],
@@ -491,15 +634,21 @@ function adminNav() {
     );
   return [...navAdmin.slice(0, 7), ...extra, ...navAdmin.slice(7)];
 }
+// Items that only say "Yakında" do nothing: they are not shown (owner report 25 Nov). Groups left empty disappear with them.
+const placeholder = (items, id) => /Yakında/.test(items.get(id) ?? "");
 function navigation() {
-  const items = new Map(isAgency() ? navAgency : adminNav());
+  const all = new Map(isAgency() ? navAgency : adminNav());
+  const items = new Map([...all].filter(([id]) => !placeholder(all, id)));
+  // Departments the specification defines (S1.2) stay in the menu even when none of their screens is built yet:
+  // they are shown muted and not clickable ("soon"); no dead placeholder screens are reachable.
   const groups = departments()
-    .filter(([id]) => id !== "integrations" || items.has(id))
-    .map(([id, label, routes]) => [
-      id,
-      label,
-      routes?.filter((route) => items.has(route)),
-    ]);
+    .filter(([id, , routes, soon]) => soon || (!placeholder(all, id) && (routes || items.has(id))))
+    .map(([id, label, routes, soon]) => {
+      const kept = routes?.filter((route) => items.has(route));
+      const onlyPlaceholders = Boolean(routes?.length) && !kept.length && routes.every((route) => placeholder(all, route));
+      return [id, label, kept, soon || onlyPlaceholders ? "soon" : undefined];
+    })
+    .filter(([, , routes, soon]) => soon || !routes || routes.length > 0);
   return { items, groups };
 }
 const detailRoutes = new Map([
@@ -508,6 +657,14 @@ const detailRoutes = new Map([
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
 function openLocation() {
+  if (dmcContractLanding) {
+    const title = $("pageTitle");
+    title.textContent = "";
+    delete title.dataset.screenId;
+    delete title.dataset.recordId;
+    clear();
+    return renderDmcContractSign({ view: view(), api, el, fail });
+  }
   const params = new URLSearchParams(location.search);
   const requested = params.get("page");
   const detail = detailRoutes.get(requested);
@@ -516,21 +673,73 @@ function openLocation() {
   const { items, groups } = navigation();
   const allowed = groups.length
     ? groups.some(([id, , routes]) => routes ? routes.includes(route) : id === route)
+      || ((isOperator() || isDmc()) && isDepartmentRoute(route) && groups.some(([id]) => id === departmentOfRoute(route)))
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
-  return go(requested, "replaceState", recordId);
+  return go(requested, "replaceState", recordId,
+    route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
 }
 function navLabel(id, fallback) {
-  const key = "nav." + id;
+  const key = id.startsWith("nav.") || id.startsWith("department.") ? id : "nav." + id;
   const label = t(key);
   return label === key ? fallback : label;
 }
+const NAV_ICONS = {
+  commercial: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  flight: '<path d="M2 16l20-6-20-6 3 6-3 6zM5 10h8"/>',
+  hr: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17.5" cy="9" r="2.4"/><path d="M16.5 14.2c2.6.2 4.5 2.2 4.5 4.8"/>',
+  dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  bookings: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  hotels: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 11h4a1 1 0 0 1 1 1v9M2 21h20M8 8h3M8 12h3M8 16h3"/>',
+  "contract-import": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-6m-3 3 3-3 3 3"/>',
+  markets: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  agencies: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+  currencies: '<circle cx="12" cy="12" r="9"/><path d="M14.8 9a3.2 3.2 0 0 0-5.6 1c0 3 5.6 1.5 5.6 4.5a3.2 3.2 0 0 1-5.6 1M12 6.5v1.2m0 8.6v1.2"/>',
+  account: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
+  finance: '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/>',
+  reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  "platform-settings": '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  "query-log": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  integrations: '<path d="M9 7V3m6 4V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/>',
+  distribution: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6m-7.6 6 7.6 3.6"/>',
+  "ai-center": '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+  "dmc-subagencies": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+  "dmc-approvals": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  "my-products": '<path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>',
+  management: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  reservations: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  "product-contracts": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  "distribution-pricing": '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6m-7.6 6 7.6 3.6"/>',
+  operations: '<path d="M3 16V6a1 1 0 0 1 1-1h10v11M14 9h4l3 3v4h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>',
+};
+function navIcon(id) {
+  const holder = node("span", undefined, "nav-ico");
+  holder.setAttribute("aria-hidden", "true");
+  const key = id.replace(/^soon-/, "");
+  holder.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+    + (NAV_ICONS[id] ?? NAV_ICONS[key] ?? '<circle cx="12" cy="12" r="2.5"/>') + "</svg>";
+  return holder;
+}
 function navButton(id, label, testid = "nav-" + id) {
-  const button = btn(label, () => go(id), false, testid);
+  const button = btn("", () => go(id), false, testid);
+  button.replaceChildren(navIcon(id), node("span", label, "nav-label"));
+  button.title = label;
   button.classList.toggle("active", id === page);
   if (id === page) button.setAttribute("aria-current", "page");
   return button;
+}
+function departmentScreen(department) {
+  const { items } = navigation();
+  renderDepartmentLanding({
+    view,
+    department,
+    available: (route) => items.has(route),
+    open: (route) => go(route),
+    isSystemAdmin: session.user?.role === "system_admin",
+    dmc: isDmc(),
+  });
 }
 function nav() {
   const root = $("navItems");
@@ -543,22 +752,85 @@ function nav() {
     for (const [id, label] of items) root.append(navButton(id, navLabel(id, label)));
     return;
   }
+  // the first department that lists a route is its home (Management for agencies); the same route elsewhere is only a shortcut
+  const homeOf = new Map();
+  for (const [id, , routes] of groups) for (const route of routes ?? []) if (!homeOf.has(route)) homeOf.set(route, id);
 
-  for (const [id, label, routes] of groups) {
+  for (const [id, label, routes, soon] of groups) {
+    if (soon && (isOperator() || isDmc())) {
+      // a department without a built screen still has its landing page (the list of its modules)
+      const landing = "department-" + id;
+      const pendingV1 = v1Modules(id, isDmc());
+      if (pendingV1.length) {
+        // V1 module without a screen (Transfers): shown dimmed as the first entry of its department
+        const testid = "nav-department-" + id;
+        const group = el("details", { cls: "nav-department", testid });
+        const summary = node("summary");
+        const groupLabel = navLabel("department." + id, label);
+        summary.append(navIcon(id), node("span", groupLabel, "nav-label"));
+        summary.classList.toggle("active", page === landing);
+        group.open = page === landing || document.body.classList.contains("sidebar-rail");
+        summary.addEventListener("click", (event) => { event.preventDefault(); if (page === landing) group.open = !group.open; else go(landing); });
+        group.append(summary);
+        for (const module of pendingV1) {
+          const row = el("div", { cls: "nav-pending", testid: "nav-pending-" + module.id });
+          row.setAttribute("aria-disabled", "true");
+          row.title = t("dept.v1Soon");
+          row.append(node("span", t("mod." + module.id), "nav-label"), node("span", " · " + t("dept.v1Soon"), "sr-only"));
+          group.append(row);
+        }
+        root.append(group);
+        continue;
+      }
+      const row = btn("", () => go(landing), false, "nav-department-" + id);
+      row.classList.add("nav-department-link");
+      row.replaceChildren(navIcon(id), node("span", navLabel("department." + id, label), "nav-label"));
+      row.classList.toggle("active", page === landing);
+      if (page === landing) row.setAttribute("aria-current", "page");
+      root.append(row);
+      continue;
+    }
+    if (soon) {
+      const row = el("div", { cls: "nav-department nav-soon-dept", testid: "nav-department-" + id });
+      row.setAttribute("aria-disabled", "true");
+      const rowLabel = navLabel("department." + id, label);
+      row.title = t("nav.notConnected");
+      // not hover-only: the explanation is also real text for keyboard, touch and screen reader users
+      row.append(navIcon(id), node("span", rowLabel, "nav-label"), node("span", " · " + t("nav.notConnected"), "sr-only"));
+      root.append(row);
+      continue;
+    }
     if (!routes) {
-      root.append(navButton(id, navLabel("department." + id, label)));
+      const labelKey = id === "dashboard" && isOperator() ? id : "department." + id;
+      root.append(navButton(id, navLabel(labelKey, label)));
       continue;
     }
     const testid = "nav-department-" + id;
     const group = el("details", { cls: "nav-department", testid });
-    const summary = node("summary", navLabel("department." + id, label));
-    const active = routes.includes(page);
+    const summary = node("summary");
+    const groupLabel = navLabel("department." + id, label);
+    summary.append(navIcon(id), node("span", groupLabel, "nav-label"));
+    summary.title = groupLabel;
+    const landing = "department-" + id;
+    const active = routes.some((route) => route === page && homeOf.get(route) === id) || page === landing;
     summary.classList.toggle("active", active);
-    group.open = active || expanded.has(testid);
+    group.open = active || expanded.has(testid) || document.body.classList.contains("sidebar-rail");
+    if (isOperator() || isDmc()) {
+      // operator and DMC: the department row opens its landing page; on the landing page itself it folds / unfolds the group
+      summary.addEventListener("click", (event) => {
+        event.preventDefault();
+        if (page === landing) group.open = !group.open;
+        else go(landing);
+      });
+    }
     group.append(summary);
     for (const route of routes) {
+      const shared = homeOf.get(route) !== id; // a route listed in two departments is highlighted only where it lives
       const testid = id === "commercial" ? "nav-commercial-" + route : undefined;
-      group.append(navButton(route, navLabel(route, items.get(route)), testid));
+      const text = id === "commercial" && route === "agencies" ? t("mod.dmcmgmt") : navLabel(route, items.get(route));
+      const row = navButton(route, text, testid);
+      if (shared) { row.classList.remove("active"); row.removeAttribute("aria-current"); }
+      group.append(row);
     }
     root.append(group);
   }
@@ -569,20 +841,26 @@ function setAssistantContext(screenId, recordId) {
   if (recordId == null) delete context.recordId;
   else context.recordId = recordId;
 }
-async function go(route, historyMethod = "pushState", recordId = null) {
+async function go(route, historyMethod = "pushState", recordId = null, filters) {
   const detail = detailRoutes.get(route);
   const id = detail?.parent ?? route;
   const url = new URL(location.href);
   const record = recordId == null ? null : String(recordId);
-  if (url.searchParams.get("page") !== route || url.searchParams.get("id") !== record) {
-    url.searchParams.set("page", route);
-    if (record === null) url.searchParams.delete("id");
-    else url.searchParams.set("id", record);
-    history[historyMethod](null, "", url);
+  url.searchParams.set("page", route);
+  if (record === null) url.searchParams.delete("id");
+  else url.searchParams.set("id", record);
+  for (const key of ["status", "from", "to"]) {
+    if (filters?.has(key)) url.searchParams.set(key, filters.get(key));
+    else url.searchParams.delete(key);
   }
+  if (url.href !== location.href) history[historyMethod](null, "", url);
   page = id;
-  $("sidebar").classList.remove("open");
-  $("menuToggle").setAttribute("aria-expanded", "false");
+  // tapping a department row on a phone opens its group inside the drawer (the landing page renders behind it); any other
+  // navigation closes the drawer
+  if (!isDepartmentRoute(id)) {
+    $("sidebar").classList.remove("open");
+    $("menuToggle").setAttribute("aria-expanded", "false");
+  }
   nav();
   clear();
   const titleElement = $("pageTitle");
@@ -594,22 +872,22 @@ async function go(route, historyMethod = "pushState", recordId = null) {
     { voucher: "Voucher ve proforma", support: "Destek" }[id] ||
     id;
   const department = departments().find(([route]) => route === id)?.[1];
-  const title = department
-    ? navLabel("department." + id, department)
-    : navLabel(id, fallbackTitle);
+  const landing = isDepartmentRoute(id) ? departmentOfRoute(id) : null;
+  const title = landing
+    ? navLabel("department." + landing, departments().find(([route]) => route === landing)?.[1] ?? landing)
+    : department
+      ? navLabel("department." + id, department)
+      : navLabel(id, fallbackTitle);
+  departmentDrawer?.close();
   setAssistantContext(route, record);
+  renderAgentTriggers();
   titleElement.textContent = title;
-  const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
-  document.querySelectorAll("[data-go]").forEach((el) => {
-    if (el.dataset.go === headerKey) el.setAttribute("aria-current", "page");
-    else el.removeAttribute("aria-current");
-  });
   try {
     if (detail) return await detail.render(record);
     if (id === "finance")
       return await finance({ view, api, session, message, errText });
     if (id === "ai-center")
-      return await aiCenter({ view, api, message, session, errText });
+      return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities });
     if (id === "reports")
       return await reports({
         view,
@@ -620,16 +898,19 @@ async function go(route, historyMethod = "pushState", recordId = null) {
         errText,
         download,
       });
+    if (id === "query-log" && session.user?.role === "system_admin")
+      return await renderQueryLog({ root: view(), el, node, btn, api });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
     if (id === "dmc-subagencies")
       return await dmcSubagencies({ view, card, btn, api, message, errText });
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
+    if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
     if (id.startsWith("soon-")) return soon(title);
     if (id === "account") return account();
     if (id === "search") return search();
-    if (id === "bookings") return await bookings();
+    if (id === "bookings") return await bookings(filters);
     if (id === "dashboard") return await dashboard();
     if (id === "hotels") return await hotels();
     if (id === "contract-import")
@@ -711,14 +992,27 @@ $("menuToggle").onclick = () => {
   const open = $("sidebar").classList.toggle("open");
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
-applyLoginTranslations();
-document.getElementById("headerNav")?.addEventListener("click", (event) => {
-  const trigger = event.target.closest("[data-go]");
-  if (!trigger || !session.user) return;
-  const dest = trigger.dataset.go;
-  if (dest === "balance") return go(isAgency() ? "soon-balance" : "finance");
-  return go(dest);
-});
+applyTranslations();
+const languageButtons = [...$("userMenuPanel").querySelectorAll("[data-language]")];
+for (const button of languageButtons) {
+  button.addEventListener("click", async () => {
+    if (button.dataset.language === getLanguage()) return;
+    const status = $("userMenuStatus");
+    status.textContent = "";
+    for (const choice of languageButtons) choice.disabled = true;
+    try {
+      await saveLanguage(button.dataset.language, api);
+      applyTranslations();
+      await openLocation();
+    } catch (error) {
+      if (error.status === 401) fail(error);
+      else status.textContent = t("top.languageError");
+    } finally {
+      for (const choice of languageButtons) choice.disabled = false;
+      if (!$("userMenuPanel").hidden && document.activeElement === document.body) button.focus();
+    }
+  });
+}
 $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
   message("");
@@ -729,6 +1023,12 @@ $("loginForm").onsubmit = async (e) => {
     form.reset();
     await showAuthenticatedApp();
   } catch (err) {
+    // Sign-in verifies the user via /api/me, which is itself gated during onboarding.
+    if (isDmcContractGate(err) && await restoreSession() && isDmc()) {
+      form.reset();
+      await showAuthenticatedApp();
+      return;
+    }
     message(errText(err));
   }
 };
@@ -762,35 +1062,102 @@ async function account() {
   };
   view().append(card("Hesap güvenliği", form));
 }
-async function dashboard() {
-  const data = await api("/api/backoffice/bookings");
-  bookingRows = Array.isArray(data.items) ? data.items : [];
-  const statuses = [...new Set(bookingRows.map((b) => b.status))];
-  const grid = el("div", { cls: "grid" }, [
-    metric("Listelenen rezervasyon", bookingRows.length),
-    ...statuses.map((s) =>
-      metric(s, bookingRows.filter((b) => b.status === s).length),
-    ),
-  ]);
-  view().append(
-    card(
-      "Gerçek rezervasyon verileri",
-      wrap(
-        grid,
-        node(
-          "p",
-          "Sayılar API tarafından döndürülen en fazla 500 rezervasyona aittir.",
-          "muted small",
-        ),
-      ),
-    ),
-  );
+function bookingFilters(source) {
+  const filters = new URLSearchParams();
+  for (const key of ["status", "from", "to"]) {
+    const value = source.get(key);
+    if (value) filters.set(key, value);
+  }
+  return filters;
 }
-function metric(label, value) {
-  return el("div", { cls: "card" }, [
-    node("div", label, "eyebrow"),
-    node("div", value, "metric"),
+
+const withFilters = (path, filters) => filters?.size ? path + "?" + filters : path;
+
+async function dashboard() {
+  const from = input("from", "date");
+  const to = input("to", "date");
+  const period = el("div", { cls: "fields" }, [
+    labelled(t("dashboard.checkInFrom"), from),
+    labelled(t("dashboard.checkInTo"), to),
   ]);
+  const periodFilters = () => {
+    const filters = new URLSearchParams();
+    if (from.value) filters.set("from", from.value);
+    if (to.value) filters.set("to", to.value);
+    return filters;
+  };
+  const exportCsv = btn(t("dashboard.csv"), async () => {
+    if (!validPeriod()) return;
+    try {
+      await download(withFilters("/api/reports/sales.csv", periodFilters()), "bed4book-sales.csv");
+    } catch (err) {
+      message(errText(err));
+    }
+  }, false, "dashboard-csv");
+  const validPeriod = () => {
+    const valid = !from.value || !to.value || from.value <= to.value;
+    to.setCustomValidity(valid ? "" : t("dashboard.invalidPeriod"));
+    return to.reportValidity();
+  };
+  const grid = el("div", { cls: "grid" });
+  const statuses = new Set();
+  let revision = 0;
+
+  async function refresh() {
+    const current = ++revision;
+    grid.replaceChildren();
+    if (!validPeriod()) return;
+    const filters = periodFilters();
+    try {
+      const data = await api(withFilters(bookingBase(), filters));
+      if (!grid.isConnected || current !== revision) return;
+      const rows = Array.isArray(data.items) ? data.items : [];
+      for (const row of rows) statuses.add(row.status);
+      const makeTile = (status, label, count) => {
+        const scoped = new URLSearchParams(filters);
+        if (status) scoped.set("status", status);
+        const delta = node("span", "", "dash-delta small");
+        const tile = el("button", {
+          cls: "card dash-tile", type: "button", testid: "dash-metric-" + (status || "all"),
+          onClick: () => go("bookings", "pushState", null, scoped),
+        }, [node("span", label, "eyebrow"), node("span", count, "metric"), delta]);
+        if (filters.has("from") && filters.has("to")) {
+          const comparison = new URLSearchParams(scoped);
+          comparison.set("compare", "1");
+          api(withFilters("/api/reports/sales", comparison)).then((report) => {
+            const change = report.delta?.bookings;
+            if (Number.isFinite(change)) {
+              delta.textContent = t("dashboard.previousPeriod") + ": " + (change > 0 ? "+" : "") + change;
+              delta.classList.toggle("danger", change < 0);
+            }
+          }).catch((err) => {
+            if (tile.isConnected && current === revision) message(errText(err));
+          });
+        }
+        return tile;
+      };
+      grid.replaceChildren(
+        makeTile(null, t("dashboard.listed"), rows.length),
+        ...Array.from(statuses, (status) =>
+          makeTile(status, t("booking.status." + status), rows.filter((row) => row.status === status).length)),
+      );
+    } catch (err) {
+      if (grid.isConnected && current === revision) {
+        grid.replaceChildren();
+        message(errText(err));
+      }
+    }
+  }
+
+  from.addEventListener("change", refresh);
+  to.addEventListener("change", refresh);
+  view().append(card(t("dashboard.title"), wrap(
+    period,
+    el("div", { cls: "actions" }, [exportCsv]),
+    grid,
+    node("p", t("dashboard.listLimit"), "muted small"),
+  )));
+  await refresh();
 }
 function columnPicker(list, table, columns) {
   const user = session.user;
@@ -841,8 +1208,8 @@ function columnPicker(list, table, columns) {
   return picker;
 }
 
-async function bookings() {
-  const data = await api(bookingBase());
+async function bookings(filters) {
+  const data = await api(withFilters(bookingBase(), filters));
   bookingRows = Array.isArray(data.items) ? data.items : [];
   const list = el("div", { cls: "scroll" }),
     table = el("table", { cls: "list" }),
@@ -878,9 +1245,124 @@ async function bookings() {
     ),
   );
 }
-function bookingDetail(id) {
-  return go("booking-detail", "pushState", id);
+export function bookingDetail(id) {
+  const params = new URLSearchParams(location.search);
+  const filters = !isAgency() && page === "bookings" ? bookingFilters(params) : undefined;
+  return go("booking-detail", "pushState", id, filters);
 }
+function bookingNotesCard(booking, id) {
+  const note = booking.operation_note || "";
+  const content = wrap();
+  const showNote = () => {
+    const text = node("p", note || t("booking.notes.empty"));
+    text.style.whiteSpace = "pre-wrap";
+    content.replaceChildren(text);
+    if (isOperator()) {
+      content.append(btn(t("booking.notes.edit"), editNote));
+    }
+  };
+  const editNote = () => {
+    const maxLength = 2000;
+    const input = el("textarea", {
+      value: note,
+      placeholder: t("booking.notes.placeholder"),
+      rows: 4,
+    });
+    const count = node("output");
+    const error = node("p", "");
+    error.setAttribute("role", "alert");
+    const cancel = btn(t("booking.notes.cancel"), showNote);
+    const save = btn(t("booking.notes.save"), async () => {
+      save.disabled = cancel.disabled = input.disabled = true;
+      error.textContent = "";
+      try {
+        await api("/api/backoffice/bookings/" + encodeURIComponent(id) + "/note", {
+          method: "PATCH",
+          body: { note: input.value },
+        });
+        if (content.isConnected) await bookingDetail(id);
+      } catch (e) {
+        if (e.status === 401) fail(e);
+        else error.textContent = errText(e);
+      } finally {
+        cancel.disabled = input.disabled = false;
+        updateCount();
+      }
+    }, true);
+    const updateCount = () => {
+      const length = [...input.value.trim()].length;
+      count.textContent = length + " / " + maxLength;
+      save.disabled = length > maxLength;
+    };
+    input.addEventListener("input", updateCount);
+    updateCount();
+    content.replaceChildren(
+      el("label", {}, [node("span", t("booking.notes.label")), input]),
+      count,
+      error,
+      el("div", { cls: "actions" }, [save, cancel]),
+    );
+    input.focus();
+  };
+  showNote();
+  return card(t("booking.notes.title"), content);
+}
+function bookingEventTime(date) {
+  const formatter = new Intl.DateTimeFormat(getLanguage(), { dateStyle: "medium", timeStyle: "short" });
+  return el("time", { dateTime: date, text: formatter.format(new Date(date)) });
+}
+
+function bookingHistory(history = []) {
+  const events = history.map((event) => {
+    const label = event.kind === "status"
+      ? [event.from_status, event.to_status].filter(Boolean).map((status) => t("booking.status." + status)).join(" → ")
+      : t(event.action === "booking.note_updated" ? "booking.notes.updated" : event.action);
+    return el("li", {}, [
+      node("strong", label),
+      node("span", " · "),
+      bookingEventTime(event.created_at),
+    ]);
+  });
+  return el("section", { testid: "booking-history" }, [
+    node("h3", t("booking.history")),
+    events.length ? el("ol", {}, events) : node("p", t("booking.historyEmpty"), "muted"),
+  ]);
+}
+
+function bookingPayments(payments = []) {
+  const section = el("section", { testid: "booking-payments" }, [node("h3", t("booking.payments"))]);
+  if (!payments.length) {
+    section.append(el("p", { cls: "muted", text: t("booking.paymentsEmpty"), testid: "booking-payments-empty" }));
+    return section;
+  }
+
+  const formatMinor = (amount, currency) => {
+    const format = new Intl.NumberFormat(getLanguage(), { style: "currency", currency });
+    return format.format(amount / 10 ** format.resolvedOptions().maximumFractionDigits);
+  };
+  const balances = new Map();
+  const rows = payments.map(({ date, amountMinor, currency, reversal }) => {
+    balances.set(currency, (balances.get(currency) ?? 0) + amountMinor);
+    return el("tr", {}, [
+      el("td", {}, [bookingEventTime(date)]),
+      node("td", t(reversal ? "booking.reversal" : "booking.charge")),
+      node("td", formatMinor(amountMinor, currency)),
+    ]);
+  });
+  const heading = ["booking.date", "booking.paymentType", "booking.amount"]
+    .map((key) => el("th", { text: t(key), scope: "col" }));
+  section.append(
+    el("div", { cls: "scroll" }, [
+      el("table", { cls: "list" }, [el("thead", {}, [el("tr", {}, heading)]), el("tbody", {}, rows)]),
+    ]),
+    el("p", { testid: "booking-payment-balance" }, [
+      node("strong", t("booking.balance")),
+      node("span", " · " + Array.from(balances, ([currency, amount]) => formatMinor(amount, currency)).join(" · ")),
+    ]),
+  );
+  return section;
+}
+
 async function renderBookingDetail(id) {
   const b = await api(bookingBase() + "/" + encodeURIComponent(id));
   selectedBooking = b;
@@ -1010,10 +1492,14 @@ async function renderBookingDetail(id) {
       "Rezervasyon detayı",
       wrap(
         d,
+        bookingHistory(b.history),
+        bookingPayments(b.payments),
         acts,
-        btn("Listeye dön", () => go("bookings")),
+        btn("Listeye dön", () => go("bookings", "pushState", null,
+          isAgency() ? undefined : bookingFilters(new URLSearchParams(location.search)))),
       ),
     ),
+    bookingNotesCard(b, id),
   );
 }
 async function pdf(id, type) {
@@ -1150,7 +1636,7 @@ function packageResults() {
   return section;
 }
 // Shared date-range picker: two months, keyboard-accessible native buttons, no fabricated availability.
-function bed4bookDateRange(input, { onChange } = {}) {
+function bed4bookDateRange(input, { checkIn, checkOut } = {}) {
   input.readOnly = true;
   input.placeholder = "Giriş – Çıkış seçin";
   const host = input.closest("label");
@@ -1169,6 +1655,15 @@ function bed4bookDateRange(input, { onChange } = {}) {
   todayDate.setHours(0, 0, 0, 0);
   const iso = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
   const fmt = date => date.toLocaleDateString("tr-TR", {day:"numeric",month:"short"});
+  const setRange = (from, to) => {
+    input.dataset.checkin = iso(from);
+    input.dataset.checkout = iso(to);
+    input.value = fmt(from) + " – " + fmt(to) + " · " +
+      nights(input.dataset.checkin, input.dataset.checkout) + " gece";
+  };
+  if (checkIn && checkOut) {
+    setRange(new Date(checkIn + "T00:00:00"), new Date(checkOut + "T00:00:00"));
+  }
   const render = () => {
     // Focus can shift while a selected day is being re-rendered. Avoid
     // replaceChildren on a live focused subtree (Chromium blur reentrancy).
@@ -1203,12 +1698,11 @@ function bed4bookDateRange(input, { onChange } = {}) {
         if(start&&date.getTime()===start.getTime())button.classList.add("selected");
         button.onclick=()=>{
           if(!start||date<=start){start=date;render();return;}
-          const count=Math.round((Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())-Date.UTC(start.getFullYear(),start.getMonth(),start.getDate()))/86400000);
-          input.value=fmt(start)+" – "+fmt(date)+" · "+count+" gece";
-          input.dataset.checkin=iso(start);input.dataset.checkout=iso(date);
-          popup.hidden=true;start=null;
-          input.dispatchEvent(new Event("change",{bubbles:true}));
-          if(onChange)onChange(input.dataset.checkin,input.dataset.checkout);
+          setRange(start, date);
+          popup.hidden = true;
+          start = null;
+          input.focus({ preventScroll: true });
+          input.dispatchEvent(new Event("change", { bubbles: true }));
         };
         grid.append(button);
       }
@@ -1286,6 +1780,110 @@ function attachSearchSuggestions(input, category) {
   document.addEventListener("pointerdown", e => {if (!label.contains(e.target)) hide();});
 }
 
+function residenceCountryField(testid) {
+  const label = field("İkamet ülkesi", "residenceCountry", "text", "", testid);
+  const input = label.querySelector("input");
+  input.required = false;
+  input.maxLength = 2;
+  input.pattern = "[A-Za-z]{2}";
+  input.autocomplete = "country";
+  input.title = "İki harfli ISO ülke kodu";
+  return label;
+}
+
+function stayRoomPicker(rooms, prefix, expanded = false) {
+  const guests = document.createElement("details");
+  guests.open = expanded;
+  const guestLabel = document.createElement("summary");
+  guestLabel.textContent = "Misafirler & Oda";
+  const list = document.createElement("div");
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "ghost";
+  add.dataset.testid = prefix === "pkg" ? "add-room" : "search-rooms";
+  add.textContent = "Oda ekle";
+  const note = document.createElement("p");
+  note.className = "small";
+  function renderRooms() {
+    // A focused child-count input can dispatch blur/change while being removed.
+    // Move focus outside the room subtree before clearing it, and avoid
+    // replaceChildren's re-entrant removal path in Chromium.
+    if (list.contains(document.activeElement)) add.focus({ preventScroll: true });
+    list.textContent = "";
+    rooms.forEach((room, index) => {
+      if (!Array.isArray(room.ages)) room.ages = [];
+      const row = document.createElement("div");
+      row.className = "room-row";
+      row.dataset.testid = "room-row";
+      row.append(node("span", "Oda " + (index + 1)));
+      const numberField = (caption, value, min, max, kind, callback) => {
+        const wrapper = document.createElement("label");
+        wrapper.textContent = caption;
+        const input = document.createElement("input");
+        input.type = "number"; input.min = String(min); input.max = String(max);
+        input.value = String(value); input.required = true;
+        if (prefix === "search") input.dataset.testid = "search-" + kind + (index ? "-" + index : "");
+        input.addEventListener("change", () => {
+          const n = Number(input.value);
+          if (!Number.isInteger(n) || n < min || n > max) return;
+          callback(n);
+        });
+        wrapper.append(input);
+        return wrapper;
+      };
+      row.append(numberField("Yetişkin", room.adults, 1, 10, "adults", n => {room.adults=n; updateSummary();}));
+      row.append(numberField("Çocuk", room.ages.length, 0, 9, "children", n => {
+        room.ages = Array.from({length:n},(_,i)=>room.ages[i] ?? null);
+        renderRooms();
+      }));
+      room.ages.forEach((age,i)=>{
+        const wrapper=document.createElement("label");
+        wrapper.textContent="Çocuk "+(i+1)+" yaşı";
+        const select=document.createElement("select");
+        select.name = prefix + "-room-" + index + "-age-" + i;
+        if (prefix === "search") select.dataset.testid = "search-child-age-" + index + "-" + i;
+        select.required=true;
+        select.append(new Option("Yaş seçin",""));
+        for(let n=0;n<=17;n++)select.append(new Option(String(n),String(n)));
+        select.value=age===null?"":String(age);
+        select.addEventListener("change",()=>{room.ages[i]=select.value===""?null:Number(select.value);});
+        wrapper.append(select);row.append(wrapper);
+      });
+      if (rooms.length > 1) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "ghost";
+        remove.textContent = "Kaldır";
+        remove.addEventListener("click", () => {
+          rooms.splice(index, 1);
+          renderRooms();
+        });
+        row.append(remove);
+      }
+      list.append(row);
+    });
+    updateSummary();
+  }
+  function updateSummary() {
+    const maxed = rooms.length >= 5;
+    add.disabled = maxed;
+    const adults=rooms.reduce((sum,r)=>sum+r.adults,0);
+    const children=rooms.reduce((sum,r)=>sum+r.ages.length,0);
+    guestLabel.textContent = "Misafirler & Oda";
+    note.textContent = rooms.length+" oda · "+adults+" yetişkin · "+children+" çocuk"+(maxed ? " · En fazla 5 oda." : "");
+  }
+  add.addEventListener("click", () => {
+    if (rooms.length >= 5) return;
+    rooms.push({ adults: 2, ages: [] });
+    renderRooms();
+  });
+  guests.append(guestLabel, list, add, note);
+  guests.className = "compact-room-details";
+  guests.addEventListener("invalid", () => { guests.open = true; }, true);
+  renderRooms();
+  return guests;
+}
+
 function packagesPanel() {
   const rooms = [{ adults: 2, ages: [] }];
   const panel = document.createElement("div");
@@ -1319,87 +1917,8 @@ function packagesPanel() {
   // Mount the field before initializing its calendar: the popup anchor needs a parent.
   form.append(dates);
   bed4bookDateRange(dates.querySelector("input"));
-  const guests = document.createElement("div");
-  const guestLabel = document.createElement("span");
-  guestLabel.textContent = "Misafirler & Oda";
-  const list = document.createElement("div");
-  const add = document.createElement("button");
-  add.type = "button";
-  add.className = "ghost";
-  add.dataset.testid = "add-room";
-  add.textContent = "Oda ekle";
-  const note = document.createElement("p");
-  note.className = "small";
-  function renderRooms() {
-    // A focused child-count input can dispatch blur/change while being removed.
-    // Move focus outside the room subtree before clearing it, and avoid
-    // replaceChildren's re-entrant removal path in Chromium.
-    if (list.contains(document.activeElement)) add.focus({ preventScroll: true });
-    list.textContent = "";
-    rooms.forEach((room, index) => {
-      if (!Array.isArray(room.ages)) room.ages = [];
-      const row = document.createElement("div");
-      row.className = "room-row";
-      row.dataset.testid = "room-row";
-      row.append(node("span", "Oda " + (index + 1)));
-      const numberField = (caption, value, min, max, callback) => {
-        const wrapper = document.createElement("label");
-        wrapper.textContent = caption;
-        const input = document.createElement("input");
-        input.type = "number"; input.min = String(min); input.max = String(max);
-        input.value = String(value); input.required = true;
-        input.addEventListener("change", () => {
-          const n = Number(input.value);
-          if (!Number.isInteger(n) || n < min || n > max) return;
-          callback(n);
-        });
-        wrapper.append(input);
-        return wrapper;
-      };
-      row.append(numberField("Yetişkin", room.adults, 1, 10, n => {room.adults=n; renderRooms();}));
-      row.append(numberField("Çocuk", room.ages.length, 0, 9, n => {
-        room.ages = Array.from({length:n},(_,i)=>room.ages[i] ?? null);
-        renderRooms();
-      }));
-      room.ages.forEach((age,i)=>{
-        const wrapper=document.createElement("label");
-        wrapper.textContent="Çocuk "+(i+1)+" yaşı";
-        const select=document.createElement("select");
-        select.name="pkg-room-"+index+"-age-"+i;
-        select.required=true;
-        select.append(new Option("Yaş seçin",""));
-        for(let n=0;n<=17;n++)select.append(new Option(String(n),String(n)));
-        select.value=age===null?"":String(age);
-        select.addEventListener("change",()=>{room.ages[i]=select.value===""?null:Number(select.value);});
-        wrapper.append(select);row.append(wrapper);
-      });
-      if (rooms.length > 1) {
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "ghost";
-        remove.textContent = "Kaldır";
-        remove.addEventListener("click", () => {
-          rooms.splice(index, 1);
-          renderRooms();
-        });
-        row.append(remove);
-      }
-      list.append(row);
-    });
-    const maxed = rooms.length >= 5;
-    add.disabled = maxed;
-    const adults=rooms.reduce((sum,r)=>sum+r.adults,0);
-    const children=rooms.reduce((sum,r)=>sum+r.ages.length,0);
-    guestLabel.textContent="Misafirler & Oda";
-    note.textContent = rooms.length+" oda · "+adults+" yetişkin · "+children+" çocuk"+(maxed ? " · En fazla 5 oda." : "");
-  }
-  add.addEventListener("click", () => {
-    if (rooms.length >= 5) return;
-    rooms.push({ adults: 2, ages: [] });
-    renderRooms();
-  });
-  guests.append(guestLabel, list, add, note);
-  guests.className = "pkg-rooms";
+  const guests = stayRoomPicker(rooms, "pkg", true);
+  guests.classList.add("pkg-rooms");
   const submit = document.createElement("button");
   submit.type = "submit";
   submit.className = "primary";
@@ -1408,7 +1927,7 @@ function packagesPanel() {
     region,
     dates.closest(".b4b-date-anchor"),
     selectBox("Milliyet", "pkg-nationality"),
-    selectBox("İkamet ülkesi", "pkg-residence"),
+    residenceCountryField("pkg-residence"),
     selectBox("Konsept", "pkg-board"),
     selectBox("Para birimi", "pkg-currency"),
     submit,
@@ -1422,7 +1941,6 @@ function packagesPanel() {
       status.textContent =
         "Paket arama servisi bağlı değil. Sonuç uydurulmaz.";
   });
-  renderRooms();
   const results = packageResults();
   const filters = results.querySelector("aside");
   const searchRow = document.createElement("div");
@@ -1519,22 +2037,6 @@ function compactProductPanel(kind, label, fields) {
       form.append(control);
     }
   }
-  const filters = document.createElement("div");
-  filters.className = "compact-product-filters";
-  filters.setAttribute("aria-label", label + " filtreleri");
-  const filterDefinitions = kind === "transfer"
-    ? [["Araç tipi", "vehicle", ["Sedan", "Minivan", "Minibüs"]], ["Transfer tipi", "transferType", ["Tek yön", "Gidiş-dönüş"]]]
-    : kind === "tours"
-      ? [["Tur tipi", "tourType", ["Özel", "Grup"]], ["Dil", "language", ["Türkçe", "English", "العربية", "Русский"]]]
-      : [["Kabin", "cabin", ["Ekonomi", "Premium Ekonomi", "Business", "First"]], ["Aktarma", "stops", ["Aktarmasız", "En fazla 1 aktarma"]]];
-  for (const [caption, name, choices] of filterDefinitions) {
-    const select = document.createElement("select");
-    select.name = kind + "-" + name;
-    select.setAttribute("aria-label", caption);
-    select.append(new Option(caption + ": Tümü", ""));
-    for (const choice of choices) select.append(new Option(choice, choice));
-    filters.append(select);
-  }
   const searchButton = document.createElement("button");
   searchButton.type = "submit";
   searchButton.className = "primary";
@@ -1542,7 +2044,7 @@ function compactProductPanel(kind, label, fields) {
   form.append(searchButton);
   const row = document.createElement("div");
   row.className = "compact-product-row pkg-search-row";
-  row.append(form, filters);
+  row.append(form);
   const results = document.createElement("div");
   results.className = "compact-product-results";
   results.setAttribute("role", "status");
@@ -1554,19 +2056,26 @@ function compactProductPanel(kind, label, fields) {
   panel.append(row, results);
   return panel;
 }
+// Flights is shown only where Flight is switched on: operators always, a DMC when its Flight module is on, a sub-agency when the API says so.
+function flightVisible() {
+  if (isOperator()) return true;
+  if (isDmc()) return dmcModules.flight === true;
+  return session.user?.modules?.flight === true;
+}
 function productTabs(hotelPanel) {
   const tabs = document.createElement("div");
   tabs.className = "product-tabs";
   tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "Ürün türü");
+  tabs.setAttribute("aria-label", t("hs.tab.aria"));
   const panels = document.createElement("div");
+  // Owner decision 26 Nov (replaces spec S1.16): Hotels | Flights | Packages | Transfer | Tours. Hotels stays the default.
   const items = [
-    ["hotels", "Oteller", hotelPanel],
-    ["packages", "Paketler", packagesPanel()],
-    ["transfer", "Transfer", compactProductPanel("transfer", "Transfer", [["Alış noktası", "pickup"], ["Bırakış noktası", "dropoff"], ["Tarih", "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
-    ["tours", "Turlar", compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
-    ["flights", "Uçuşlar", compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
-  ];
+    ["hotels", t("hs.tab.hotels"), hotelPanel],
+    ["flights", t("hs.tab.flights"), compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
+    ["packages", t("hs.tab.packages"), packagesPanel()],
+    ["transfer", t("hs.tab.transfer"), compactProductPanel("transfer", "Transfer", [["Alış noktası", "pickup"], ["Bırakış noktası", "dropoff"], ["Tarih", "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
+    ["tours", t("hs.tab.tours"), compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
+  ].filter(([id]) => id !== "flights" || flightVisible());
   const built = items.map(([id, label, panel]) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -1591,10 +2100,12 @@ function productTabs(hotelPanel) {
     body.setAttribute("aria-labelledby", button.id);
     if (id !== "hotels") body.classList.add("hidden");
     button.setAttribute("aria-selected", id === "hotels" ? "true" : "false");
+    button.tabIndex = id === "hotels" ? 0 : -1;
     button.addEventListener("click", () => {
       for (const item of built) {
         const on = item.id === id;
         item.button.setAttribute("aria-selected", on ? "true" : "false");
+        item.button.tabIndex = on ? 0 : -1;
         item.body.classList.toggle("hidden", !on);
       }
     });
@@ -1602,166 +2113,63 @@ function productTabs(hotelPanel) {
     panels.append(body);
     return { id, button, body };
   });
+  // keyboard order follows the visual order; the arrows mirror in right-to-left (ui-ux-pro-max: keep tab order aligned with visual order)
+  tabs.addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key] * (document.documentElement.dir === "rtl" ? -1 : 1);
+    const current = built.findIndex((item) => item.button === document.activeElement);
+    if (current < 0 || (!step && event.key !== "Home" && event.key !== "End")) return;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? built.length - 1 : (current + step + built.length) % built.length;
+    event.preventDefault();
+    built[next].button.focus();
+    built[next].button.click();
+  });
   return el("div", {}, [tabs, panels]);
 }
 function search() {
   const form = el("form", { id: "searchForm" }),
     fields = el("div", { cls: "fields" });
   const loc = field(
-      "Lokasyon / otel adı (sonuçlarda filtrelenir)",
+      t("hs.location"),
       "location",
       "search",
       "",
       "search-location",
     ),
-    ci = field(
-      "Giriş tarihi",
-      "checkIn",
-      "date",
-      plus(today(), 1),
-      "search-checkin",
-    ),
-    co = field(
-      "Çıkış tarihi",
-      "checkOut",
-      "date",
-      plus(today(), 4),
-      "search-checkout",
-    );
-  fields.append(loc, ci, co);
+    dates = field(t("hs.dates"), "stay", "text", "", "search-dates");
+  const stay = dates.querySelector("input");
+  fields.append(loc, dates, residenceCountryField("search-residence"));
+  loc.querySelector("input").placeholder = t("hs.locationHint");
   attachSearchSuggestions(loc.querySelector("input"), "destination");
-  const stayInfo = node("p", "3 gece", "muted");
-  const roomRoot = el("div", { id: "roomRoot" }),
-    natRoot = el("div", { id: "natRoot" });
-  const count = el("p", { cls: "muted" });
-  const update = () => {
-    const data = new FormData(form),
-      a = data.get("checkIn"),
-      b = data.get("checkOut");
-    stayInfo.textContent = Number.isFinite(nights(a, b))
-      ? nights(a, b) + " gece"
-      : "Tarih seçin";
-    count.textContent =
-      searchRooms.length +
-      " oda · " +
-      searchRooms.reduce((n, r) => n + r.adults, 0) +
-      " yetişkin · " +
-      searchRooms.reduce((n, r) => n + r.ages.length, 0) +
-      " çocuk";
-    renderNats(natRoot);
-    if (typeof syncSummaries === "function") syncSummaries();
-  };
-  ci.querySelector("input").addEventListener("change", update);
-  co.querySelector("input").addEventListener("change", update);
-  function renderRooms() {
-    roomRoot.replaceChildren();
-    searchRooms.forEach((r, i) => {
-      const section = el("div", { cls: "room" }, [
-        node("h3", "Oda " + (i + 1)),
-      ]);
-      const adults = field(
-        "Yetişkin",
-        "adults",
-        "number",
-        r.adults,
-        i === 0 ? "search-adults" : "search-adults-" + i,
-      );
-      const ai = adults.querySelector("input");
-      ai.min = 1;
-      ai.max = 10;
-      ai.onchange = () => {
-        r.adults = Number(ai.value);
-        update();
-      };
-      const kids = field(
-        "Çocuk",
-        "children",
-        "number",
-        r.ages.length,
-        i === 0 ? "search-children" : "search-children-" + i,
-      );
-      const ki = kids.querySelector("input");
-      ki.min = 0;
-      ki.max = 9;
-      ki.onchange = () => {
-        const n = Number(ki.value);
-        if (!Number.isInteger(n) || n < 0 || n > 9)
-          return message("Çocuk sayısı 0–9 olmalı.");
-        r.ages = Array.from({ length: n }, (_, k) => r.ages[k] ?? 8);
-        renderRooms();
-      };
-      section.append(adults, kids);
-      r.ages.forEach((age, k) => {
-        const ageField = field(
-          "Çocuk " + (k + 1) + " yaşı (0–17)",
-          "age",
-          "number",
-          age,
-          "search-child-age-" + i + "-" + k,
-        );
-        const inp = ageField.querySelector("input");
-        inp.min = 0;
-        inp.max = 17;
-        inp.onchange = () => {
-          r.ages[k] = Number(inp.value);
-        };
-        section.append(ageField);
-      });
-      if (searchRooms.length > 1)
-        section.append(
-          btn("Odayı kaldır", () => {
-            searchRooms.splice(i, 1);
-            renderRooms();
-          }),
-        );
-      roomRoot.append(section);
-    });
-    update();
-  }
-  const add = btn(
-    "+ Oda ekle",
-    () => {
-      if (searchRooms.length >= 10) return message("En fazla 10 oda.");
-      searchRooms.push({ adults: 2, ages: [] });
-      renderRooms();
-    },
-    false,
-    "search-rooms",
-  );
+  bed4bookDateRange(stay, { checkIn: plus(today(), 1), checkOut: plus(today(), 4) });
+  const roomDetails = stayRoomPicker(searchRooms, "search");
+  const natRoot = el("div", { id: "natRoot" });
+  renderNats(natRoot);
+  const natSummary = node("summary", t("hs.nationality") + ": TR");
+  const natDetails = el("details", { cls: "compact-nationality-details" }, [natSummary, natRoot]);
+  natRoot.addEventListener("input", (event) => {
+    natSummary.textContent = t("hs.nationality") + ": " + (event.target.value.trim().toUpperCase() || "TR");
+  });
   const submit = el("button", {
-    text: "Otelleri ara",
+    text: t("hs.search"),
     cls: "primary",
     type: "submit",
     testid: "search-submit",
   });
-  // Keep room occupancy and nationality functional without occupying the full page.
-  const roomDetails = el("details", { cls: "compact-room-details" });
-  const roomSummary = node("summary", "Misafirler ve oda");
-  roomDetails.append(roomSummary, add, roomRoot);
-  const natDetails = el("details", { cls: "compact-nationality-details" });
-  natDetails.append(node("summary", "Milliyet: TR"), natRoot);
-  const compactBar = el("div", { cls: "hotel-search-toolbar" }, [
-    fields, roomDetails, natDetails, submit,
-  ]);
   form.classList.add("hotel-compact-form");
-  form.append(compactBar, stayInfo, count);
-  const originalUpdate = update;
-  // Summaries reflect the actual search state and remain accessible via details.
-  const syncSummaries = () => {
-    roomSummary.textContent = count.textContent || "Misafirler ve oda";
-    const nationality = natRoot.querySelector("input")?.value?.trim().toUpperCase() || "TR";
-    natDetails.querySelector("summary").textContent = "Milliyet: " + nationality;
-  };
-  const nationalityObserver = () => syncSummaries();
-  natRoot.addEventListener("input", nationalityObserver);
-  roomDetails.addEventListener("toggle", syncSummaries);
-  syncSummaries();
+  form.append(el("div", { cls: "hotel-search-toolbar" }, [fields, roomDetails, natDetails, submit]));
+  const canSearchHotelbeds = session.user?.role === "system_admin";
+  if (canSearchHotelbeds) {
+    form.append(el("label", { cls: "hotelbeds-test-toggle" }, [
+      el("input", { type: "checkbox", name: "supplier_test", value: "hotelbeds" }),
+      node("span", t("hotelbeds.searchToggle")),
+    ]));
+  }
   form.onsubmit = async (e) => {
     e.preventDefault();
     message("");
     const f = new FormData(form),
-      checkIn = f.get("checkIn"),
-      checkOut = f.get("checkOut"),
+      checkIn = stay.dataset.checkin,
+      checkOut = stay.dataset.checkout,
       num = nights(checkIn, checkOut),
       adults = searchRooms.reduce((n, r) => n + r.adults, 0),
       childAges = searchRooms.flatMap((r) => r.ages),
@@ -1769,7 +2177,7 @@ function search() {
         x.value.trim().toUpperCase(),
       );
     if (checkIn < today() || !Number.isInteger(num) || num < 1 || num > 60)
-      return message("Konaklama 1–60 gece olmalı; tarih geçmişte olamaz.");
+      return message(t("hs.err.stay"));
     if (
       searchRooms.some(
         (r) =>
@@ -1779,11 +2187,9 @@ function search() {
           r.ages.some((a) => !Number.isInteger(a) || a < 0 || a > 17),
       )
     )
-      return message(
-        "Her odada en az bir yetişkin olmalı; oda kapasitesi ve çocuk yaşlarını kontrol edin.",
-      );
+      return message(t("hs.err.rooms"));
     if (nats.length !== 1 || !/^[A-Z]{2}$/.test(nats[0]))
-      return message("Ailenin tamamı için iki harfli tek milliyet kodu girin.");
+      return message(t("hs.err.nat"));
     searchRequest = {
       checkIn,
       checkOut,
@@ -1802,10 +2208,13 @@ function search() {
         .slice(0, 100),
       limit: 50,
       page: 1,
+      ...(canSearchHotelbeds && f.get("supplier_test") === "hotelbeds"
+        ? { supplier_test: "hotelbeds" }
+        : {}),
     };
     const result = $("searchResults");
     result.replaceChildren(
-      node("div", "Gerçek müsaitlik sorgulanıyor…", "card"),
+      node("div", t("hs.searching"), "card"),
     );
     submit.disabled = true;
     try {
@@ -1817,28 +2226,29 @@ function search() {
       searchPagination = data.pagination || null;
       renderOffers(String(f.get("location") || ""));
     } catch (err) {
-      result.replaceChildren(node("div", "Arama başarısız.", "card"));
+      result.replaceChildren(node("div", t("hs.failed"), "card"));
       fail(err);
     } finally {
       submit.disabled = false;
     }
   };
+  document.body.classList.add("hs-page");
+  view().classList.add("hs-stage");
   view().append(
     productTabs(
       el("div", { id: "product-hotels" }, [
-        card("Otel arama", form),
+        card(t("hs.title"), form),
         el("section", { id: "searchResults" }),
       ]),
     ),
   );
-  renderRooms();
 }
 function renderNats(root) {
   const old = root.querySelector("input")?.value || "TR";
   root.replaceChildren();
   const grid = el("div", { cls: "fields" });
   const f = field(
-    "Ailenin milliyeti (ISO ülke kodu)",
+    t("hs.natLabel"),
     "nationality",
     "text",
     old,
@@ -1869,71 +2279,66 @@ async function loadMoreOffers() {
   renderOffers("");
 }
 
+let filterMemo = null;
 function renderOffers(initial = "") {
   const root = $("searchResults");
   root.replaceChildren();
-  const filters = el("div", { cls: "card filters" }),
-    controls = el("div", { cls: "fields" });
+  const bar = el("div", { cls: "filters-bar" });
+  const count = el("div", { cls: "count" });
+  count.setAttribute("role", "status");
+  count.setAttribute("aria-atomic", "true");
+  bar.append(count);
   const location = field(
-    "Otel / lokasyon",
+    t("hs.filter.location"),
     "location",
     "search",
     initial,
     "filter-location",
   );
-  controls.append(location);
+  bar.append(location);
+  // Filters and sort live in the URL and survive a new search for the same destination ("" = load more / same search).
+  const destination = initial.trim().toLocaleLowerCase("tr");
+  if (initial !== "" && filterMemo && filterMemo.destination !== destination) filterMemo = null;
+  const state = filterMemo?.state ?? fromParams(new URLSearchParams(window.location.search));
+  filterMemo = { destination: initial === "" ? filterMemo?.destination ?? destination : destination, state };
+  const factsList = offers.map(factsOf);
+  const factsOfOffer = new Map(offers.map((o, i) => [o, factsList[i]]));
   const sort = el("select", { testid: "sort-select" });
-  for (const [v, t] of [
-    ["low", "Fiyat artan"],
-    ["high", "Fiyat azalan"],
-    ["name", "Otel adı"],
-  ])
-    sort.append(el("option", { value: v, text: t }));
-  controls.append(el("label", {}, [node("span", "Sıralama"), sort]));
-  const cats = [
-      ...new Set(
-        offers
-          .map((o) => o.hotel?.category)
-          .filter((x) => x !== null && x !== undefined),
-      ),
-    ],
-    boards = [...new Set(offers.map((o) => o.board).filter(Boolean))];
-  const makeSelect = (label, values, testid) => {
-    const s = el("select", { testid });
-    s.append(el("option", { value: "", text: "Tümü" }));
-    for (const v of values)
-      s.append(el("option", { value: String(v), text: String(v) }));
-    controls.append(el("label", {}, [node("span", label), s]));
-    return s;
-  };
-  const category = cats.length
-      ? makeSelect("Kategori", cats, "filter-category")
-      : null,
-    board = boards.length
-      ? makeSelect("Pansiyon", boards, "filter-board")
-      : null;
-  const amounts = offers.map((o) => Number(o.total)).filter(Number.isFinite);
-  let maxPrice = null;
-  const currencies = [...new Set(offers.map((o) => o.currency))];
-  if (amounts.length && currencies.length === 1) {
-    const f = field(
-      "Azami toplam fiyat (teklif para biriminde)",
-      "price",
-      "number",
-      "",
-      "filter-price",
-    );
-    maxPrice = f.querySelector("input");
-    maxPrice.min = 0;
-    controls.append(f);
-  }
-  filters.append(controls);
+  const sortOptions = [["rec", "hs.sort.rec"], ["low", "hs.sort.low"], ["high", "hs.sort.high"]];
+  if (factsList.some((f) => f.star !== null)) sortOptions.push(["stars", "hs.sort.stars"]);
+  sortOptions.push(["name", "hs.sort.name"]);
+  if (factsList.some((f) => f.dist !== null)) sortOptions.push(["distance", "hs.sort.distance"]);
+  for (const [v, key] of sortOptions) sort.append(el("option", { value: v, text: t(key) }));
+  if (!sortOptions.some(([v]) => v === state.sort)) state.sort = "rec";
+  sort.value = state.sort;
+  sort.addEventListener("change", () => { state.sort = sort.value; paint(); });
+  bar.append(el("label", {}, [node("span", t("hs.sort")), sort]));
+  const toggle = el("button", { type: "button", cls: "ghost filter-toggle", testid: "filter-toggle" });
+  toggle.setAttribute("aria-expanded", "false");
+  bar.append(toggle);
+  const chips = el("div", { cls: "filter-chips" });
+  chips.setAttribute("role", "group");
+  chips.setAttribute("aria-label", t("hs.f.active"));
   const list = el("div");
-  root.append(filters, list);
-if (searchPagination?.hasMore)
-    root.append(
+  let panel;
+  const backdrop = el("div", { cls: "filter-backdrop" });
+  const setSheet = (open) => {
+    panel.aside.classList.toggle("open", open);
+    backdrop.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    if (open) panel.aside.querySelector("input,button")?.focus();
+    else if (document.activeElement && panel.aside.contains(document.activeElement)) toggle.focus();
+  };
+  let visible = offers.length;
+  panel = createFilterPanel({ offers, state, money, onChange: () => paint(), onClose: () => setSheet(false), resultCount: () => visible });
+  backdrop.addEventListener("click", () => setSheet(false));
+  panel.aside.addEventListener("keydown", (event) => { if (event.key === "Escape" && panel.aside.classList.contains("open")) { event.stopPropagation(); setSheet(false); } });
+  toggle.addEventListener("click", () => setSheet(!panel.aside.classList.contains("open")));
+  const main = el("div", { cls: "results-main" }, [bar, chips, list]);
+  if (searchPagination?.hasMore)
+    main.append(
       btn(
-        "Daha fazla göster",
+        t("hs.more"),
         async () => {
           try {
             await loadMoreOffers();
@@ -1945,98 +2350,155 @@ if (searchPagination?.hasMore)
         "search-load-more",
       ),
     );
+  root.append(el("div", { cls: "results-layout" }, [panel.aside, main]), backdrop);
+  const unspecified = (x) =>
+    x === null || x === undefined ? t("hs.unspecified") : policy(x);
+  const tag = (text, title) => {
+    const s = node("span", text, "tag");
+    s.title = title ?? text;
+    return s;
+  };
+  const stars = (c) => {
+    const n = Number(c);
+    return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0;
+  };
+  const part = (text) => node("bdi", text);
+  function renderChips() {
+    chips.replaceChildren();
+    const items = [];
+    const unit = [...new Set(offers.map((o) => o.currency).filter(Boolean))].length === 1 ? offers[0]?.currency : "";
+    if (state.min !== "" || state.max !== "") items.push([(state.min || "0") + " – " + (state.max || "∞") + " " + unit, () => { state.min = ""; state.max = ""; }]);
+    if (state.free) items.push([t("hs.f.free"), () => { state.free = false; }]);
+    for (const key of state.boards) items.push([factsList.find((f) => f.boardKey === key)?.boardLabel || key, () => state.boards.delete(key)]);
+    for (const n of [...state.stars].sort((x, y) => y - x)) items.push(["★".repeat(n), () => state.stars.delete(n)]);
+    for (const v of state.types) items.push([v, () => state.types.delete(v)]);
+    for (const key of state.amenities) items.push([t("hs.am." + key), () => state.amenities.delete(key)]);
+    if (state.dist !== "") items.push([t("hs.f.distance") + " ≤ " + state.dist, () => { state.dist = ""; }]);
+    for (const [text, remove] of items) {
+      const chip = el("button", { type: "button", cls: "filter-chip", testid: "filter-chip" }, [node("span", text), node("span", "×")]);
+      chip.setAttribute("aria-label", tf("hs.f.remove", { x: text }));
+      chip.addEventListener("click", () => { remove(); paint(); });
+      chips.append(chip);
+    }
+    if (items.length) {
+      chips.append(btn(t("hs.f.clear"), () => { resetState(state); paint(); }, false, "filter-clear"));
+    }
+    chips.hidden = !items.length;
+    toggle.textContent = t("hs.f.open") + (items.length ? " (" + items.length + ")" : "");
+  }
+  function syncUrl() {
+    const url = new URL(window.location.href);
+    for (const key of FILTER_PARAMS) url.searchParams.delete(key);
+    for (const [key, value] of toParams(state)) url.searchParams.set(key, value);
+    window.history.replaceState(window.history.state, "", url);
+  }
   function paint() {
     list.replaceChildren();
     const q = location
       .querySelector("input")
       .value.trim()
       .toLocaleLowerCase("tr");
-    const filtered = offers.filter(
-      (o) =>
-        (String(o.hotel?.name || "") + " " + String(o.hotel?.location || ""))
-          .toLocaleLowerCase("tr")
-          .includes(q) &&
-        (!category ||
-          !category.value ||
-          String(o.hotel?.category) === category.value) &&
-        (!board || !board.value || String(o.board) === board.value) &&
-        (!maxPrice ||
-          !maxPrice.value ||
-          Number(o.total) <= Number(maxPrice.value)),
+    const filtered = sortOffers(
+      offers.filter(
+        (o) =>
+          (String(o.hotel?.name || "") + " " + String(o.hotel?.location || ""))
+            .toLocaleLowerCase("tr")
+            .includes(q) && matches(factsOfOffer.get(o), state, null),
+      ),
+      factsOfOffer,
+      state.sort,
     );
-    filtered.sort((a, b) =>
-      a.currency !== b.currency
-        ? String(a.currency).localeCompare(String(b.currency))
-        : sort.value === "name"
-          ? String(a.hotel?.name).localeCompare(String(b.hotel?.name), "tr")
-          : (Number(a.total) - Number(b.total)) *
-            (sort.value === "high" ? -1 : 1),
-    );
+    visible = filtered.length;
+    sort.value = state.sort;
+    count.textContent = tf("hs.countOf", { n: filtered.length, total: offers.length });
+    panel.update();
+    renderChips();
+    syncUrl();
     if (!filtered.length) {
-      list.append(node("div", "Bu koşullarda sonuç bulunamadı.", "card empty"));
+      list.append(
+        el("div", { cls: "card empty" }, [
+          node("div", t("hs.empty")),
+          node("p", t("hs.emptyHint"), "small"),
+        ]),
+      );
       return;
     }
     for (const o of filtered) {
-      const details = el("div", {}, [
-        node("h2", o.hotel?.name || "Otel"),
-        node("p", String(o.hotel?.location || "Konum belirtilmemiş")),
-        node(
-          "p",
-          "Kategori: " +
-            String(o.hotel?.category ?? "Belirtilmemiş") +
-            " · Oda: " +
-            String(o.room?.name || "") +
-            " · Pansiyon: " +
-            String(o.board || ""),
-        ),
-        node(
-          "p",
-          dateTR(o.checkIn) +
-            " – " +
-            dateTR(o.checkOut) +
-            " · " +
-            nights(o.checkIn, o.checkOut) +
-            " gece · " +
-            o.rooms +
-            " oda · " +
-            searchRequest.adults +
-            " yetişkin · " +
-            searchRequest.children +
-            " çocuk",
-        ),
-        node("p", "İptal koşulu: " + policy(o.cancellationPolicy)),
-        node("p", "Ödeme koşulu: " + policy(o.paymentTerms)),
+      const n = nights(o.checkIn, o.checkOut);
+      const rating = stars(o.hotel?.category);
+      const head = el("div", { cls: "offer-head" });
+      if (searchRequest.supplier_test === "hotelbeds" && o.source === "supplier") {
+        head.append(node("span", "TEST", "chip"));
+      }
+      head.append(node("h2", o.hotel?.name || t("hs.unknownHotel")));
+      if (rating) {
+        const s = node("span", "★".repeat(rating), "offer-stars");
+        s.setAttribute("role", "img");
+        s.setAttribute("aria-label", tf("hs.stars", { n: rating }));
+        head.append(s);
+      }
+      const chips = el("div", { cls: "offer-chips" });
+      if (o.board) chips.append(tag(String(o.board)));
+      if (!rating && o.hotel?.category !== null && o.hotel?.category !== undefined)
+        chips.append(tag(t("hs.category") + ": " + String(o.hotel.category)));
+      const facts = factsOfOffer.get(o);
+      const cancel =
+        facts.freeDays === null
+          ? unspecified(o.cancellationPolicy)
+          : facts.freeDays > 0
+            ? tf("hs.cancel.freeUntil", { n: facts.freeDays })
+            : t("hs.cancel.none");
+      chips.append(tag(cancel));
+      const dueDays = o.paymentTerms?.dueDaysBeforeCheckIn;
+      const payText = Number.isInteger(dueDays) && dueDays >= 0
+        ? tf("hs.pay.due", { n: dueDays })
+        : tf("hs.payment", { x: unspecified(o.paymentTerms) });
+      const meta = el("p", { cls: "offer-meta" });
+      const bits = [
+        dateTR(o.checkIn) + " – " + dateTR(o.checkOut),
+        tf("hs.nightsN", { n }),
+        tf("hs.roomsN", { n: o.rooms }),
+        tf("hs.adultsN", { n: searchRequest.adults }),
+        tf("hs.childrenN", { n: searchRequest.children }),
+      ];
+      bits.forEach((b, i) => {
+        if (i) meta.append(" · ");
+        meta.append(part(b));
+      });
+      const main = el("div", { cls: "offer-main" }, [
+        head,
+        node("p", String(o.hotel?.location || t("hs.noLocation")), "offer-loc"),
+        node("p", String(o.room?.name || ""), "offer-room"),
+        chips,
+        meta,
+        node("p", payText, "offer-pay"),
       ]);
-      const price = el("div", {}, [
+      const price = el("div", { cls: "offer-side" }, [
         node("div", money(o.total, o.currency), "price"),
-        node(
-          "p",
-          o.payment && o.payment.currency !== o.currency
-            ? "Ödeme: " + money(o.payment.total, o.payment.currency)
-            : "",
-          "small",
-        ),
       ]);
-      const detail = btn(
-        "Teklif detayı",
-        () => offerDetail(o),
-        false,
-        "result-detail",
-      );
+      if (n > 0 && Number.isFinite(Number(o.total)))
+        price.append(
+          node("p", tf("hs.perNight", { x: money(Math.round((Number(o.total) / n) * 100) / 100, o.currency) }), "small muted"),
+        );
+      if (o.payment && o.payment.currency !== o.currency)
+        price.append(
+          node("p", tf("hs.payAmount", { x: money(o.payment.total, o.payment.currency) }), "small muted"),
+        );
       price.append(
-        detail,
-        btn("Rezervasyon", () => bookingForm(o), true, "book-button"),
+        el("div", { cls: "offer-actions" }, [
+          btn(t("hs.detail"), () => offerDetail(o), false, "result-detail"),
+          btn(t("hs.book"), () => bookingForm(o), true, "book-button"),
+        ]),
       );
       list.append(
         el("article", { cls: "card offer result", testid: "result-card" }, [
-          details,
+          main,
           price,
         ]),
       );
     }
   }
-  for (const inp of controls.querySelectorAll("input,select"))
-    inp.addEventListener("input", paint);
+  location.querySelector("input").addEventListener("input", paint);
   paint();
 }
 function policy(x) {
@@ -2264,6 +2726,33 @@ function editor(
   };
   return card(title, form);
 }
+function interventionRightsEditor(path, rights) {
+  const form = el("form");
+  const toggles = ["takeover", "price_correction", "penalty_waiver", "supplier_change"].map(action => {
+    const input = el("input", { type: "checkbox", name: action, checked: rights[action] });
+    form.append(el("label", { cls: "intervention-right" }, [input, node("span", t("intervention." + action))]));
+    return input;
+  });
+  const save = el("button", { text: t("intervention.save"), type: "submit", cls: "primary" });
+  form.append(save);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    save.disabled = true;
+    try {
+      await api(path, {
+        method: "PUT",
+        body: Object.fromEntries(toggles.map(input => [input.name, input.checked])),
+      });
+      if (form.isConnected) message(t("intervention.saved"));
+    } catch (error) {
+      if (form.isConnected) fail(error);
+    } finally {
+      save.disabled = false;
+    }
+  };
+  return card(t("intervention.title"), form);
+}
+
 const numKeys =
   (...keys) =>
   (raw) => {
@@ -3242,14 +3731,14 @@ async function agencies() {
     const tr = el("tr");
     for (const x of [
       u.email,
-      roleNames[u.role] || u.role,
+      roleName(u.role),
       agencyNames.get(u.agency_id) || "Platform",
       u.active ? "Aktif" : "Pasif",
     ])
       tr.append(node("td", x));
     tr.append(
       el("td", {}, [
-        btn("Düzenle", () => {
+        btn("Düzenle", async () => {
           clear();
           view().append(
             editor(
@@ -3271,6 +3760,17 @@ async function agencies() {
               (raw) => ({ active: raw.active === "true" }),
             ),
           );
+          if (session.user.role === "system_admin" &&
+              ["system_admin", "back_office"].includes(u.role)) {
+            const detail = view().firstElementChild;
+            const path = "/api/operator/users/" + encodeURIComponent(u.id) + "/intervention-rights";
+            try {
+              const rights = await api(path);
+              if (detail.isConnected) view().append(interventionRightsEditor(path, rights));
+            } catch (error) {
+              if (detail.isConnected) fail(error);
+            }
+          }
         }),
       ]),
     );
@@ -3335,7 +3835,7 @@ async function agencies() {
         ...(session.user.role === "system_admin"
           ? ["system_admin", "back_office", "master_agency", "sub_agency"]
           : ["master_agency", "sub_agency"]
-        ).map((role) => el("option", { value: role, text: roleNames[role] })),
+        ).map((role) => el("option", { value: role, text: roleName(role) })),
       ]),
     ]),
     el("label", {}, [
@@ -3391,3 +3891,22 @@ window.addEventListener("popstate", () => {
 restoreSession().then((ok) => {
   if (ok) return showAuthenticatedApp();
 });
+
+// Collapsible icon rail for the sidebar (desktop width). The choice is kept in this browser only.
+(() => {
+  const toggle = $("sidebarCollapse");
+  if (!toggle) return;
+  const apply = (rail) => {
+    document.body.classList.toggle("sidebar-rail", rail);
+    toggle.setAttribute("aria-pressed", String(rail));
+    if (rail) for (const group of document.querySelectorAll("#navItems details")) group.open = true;
+  };
+  let saved = false;
+  try { saved = localStorage.getItem("b4b-sidebar") === "rail"; } catch {}
+  apply(saved);
+  toggle.addEventListener("click", () => {
+    const rail = !document.body.classList.contains("sidebar-rail");
+    try { localStorage.setItem("b4b-sidebar", rail ? "rail" : "open"); } catch {}
+    apply(rail);
+  });
+})();

@@ -3,10 +3,11 @@ import { pgRunStore } from "../store";
 import { runAgent } from "../runtime";
 import type { RunResult } from "../runtime";
 import type { ModelClient } from "../model";
-import { AnthropicClient } from "../model";
+import { createModelClient } from "../model";
 import { makePlatformAgent, PLATFORM_AGENTS } from "./registry";
 import type { PlatformAgentId } from "./registry";
 import { toolsForAgent } from "./tools-map";
+import { checkPlatformBudget } from "../budget";
 
 /** Configuration always comes from PostgreSQL, not user-supplied agent settings. */
 export async function loadAgent(db: Db, id: PlatformAgentId) {
@@ -31,10 +32,16 @@ export async function runPlatformAgent(
 ): Promise<RunResult> {
   const agent = await loadAgent(db, id);
   if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
-  const apiKey = options.apiKey ?? process.env.ANTHROPIC_API_KEY ?? "";
-  const model: ModelClient = options.model ?? (apiKey
-    ? new AnthropicClient(apiKey)
-    : { complete: async () => { throw new Error("AI_NOT_CONFIGURED"); } });
+  // The platform caps gate every run before any model call; per-agent budgets are checked inside runAgent.
+  const budget = await checkPlatformBudget(db);
+  if (budget.halted) {
+    const store = pgRunStore(db);
+    const runId = await store.startRun(id, null, input.trigger);
+    await store.finishRun(runId, "platform_budget_exceeded", budget.reason ?? undefined);
+    return { runId, status: "platform_budget_exceeded", text: "", approvals: [] };
+  }
+  const model: ModelClient = options.model
+    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
   return runAgent({ store: pgRunStore(db), model }, agent, {
     tenantId: null, trigger: input.trigger, prompt: input.prompt,
   });

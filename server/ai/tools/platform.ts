@@ -1,6 +1,7 @@
 import type { AgentTool, ToolContext } from "../runtime";
 import type { Db } from "../store";
 import { TOOL_RISKS } from "../agents/registry";
+import { requiresApproval, approverFor } from "../../crm-approval";
 
 const uuid = (value: unknown): string => {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) throw new Error("INVALID_UUID");
@@ -28,17 +29,18 @@ const idField = { type: "string", format: "uuid" };
 const textField = { type: "string", maxLength: 500 };
 const validate = (name: keyof typeof TOOL_RISKS, input: unknown): void => {
   const v = object(input);
-  const allowed: Record<keyof typeof TOOL_RISKS, string[]> = {
+  const allowed: Record<string, string[]> = {
     getBooking: ["bookingId"], listBookings: ["status","from","to","limit"],
     getAgencySummary: ["agencyId"], getInboxEmail: ["inboxId"],
     listOpenApprovals: ["limit"], getDailyStats: [],
+    listTodayBookings: [], listDmcCredit: [], listCriticalAllotment: ["threshold"], getFinanceSummary: [],
     draftReply: ["inboxId","toAddress","subject","textBody"],
     flagBooking: ["bookingId","reason"],
     requestRefund: ["bookingId","amount","currency","reason"],
     changeBookingStatus: ["bookingId","status","reason"],
   };
-  if (Object.keys(v).some(k => !allowed[name].includes(k))) throw new Error("INVALID_INPUT");
-  const required: Partial<Record<keyof typeof TOOL_RISKS, string[]>> = {
+  if (Object.keys(v).some(k => !(allowed[name] ?? []).includes(k))) throw new Error("INVALID_INPUT");
+  const required: Partial<Record<string, string[]>> = {
     getBooking: ["bookingId"], getAgencySummary: ["agencyId"], getInboxEmail: ["inboxId"],
     draftReply: ["inboxId","toAddress","subject","textBody"],
     flagBooking: ["bookingId","reason"], requestRefund: ["bookingId","amount","currency","reason"],
@@ -53,8 +55,8 @@ const validate = (name: keyof typeof TOOL_RISKS, input: unknown): void => {
   if (name === "requestRefund" && (typeof v.amount !== "number" || !Number.isFinite(v.amount) || v.amount <= 0 || v.amount > 999999999999.99 || !/^[A-Za-z]{3}$/.test(v.currency as string))) throw new Error("INVALID_AMOUNT");
   if (name === "changeBookingStatus" && !["approved","rejected","cancelled"].includes(v.status as string)) throw new Error("INVALID_STATUS");
 };
-const build = (name: keyof typeof TOOL_RISKS, input_schema: Record<string, unknown>, run: AgentTool["run"], summarize?: AgentTool["summarize"], amountEur?: AgentTool["amountEur"]): AgentTool =>
-  ({ name, description: name, input_schema, risk: TOOL_RISKS[name], validate: input => validate(name,input), run, ...(summarize ? { summarize } : {}), ...(amountEur ? { amountEur } : {}) });
+const build = (name: keyof typeof TOOL_RISKS, input_schema: Record<string, unknown>, run: AgentTool["run"], summarize?: AgentTool["summarize"], amountEur?: AgentTool["amountEur"], ownerOnly?: AgentTool["ownerOnly"]): AgentTool =>
+  ({ name, description: name, input_schema, risk: TOOL_RISKS[name], validate: input => validate(name,input), run, ...(summarize ? { summarize } : {}), ...(amountEur ? { amountEur } : {}), ...(ownerOnly ? { ownerOnly } : {}) });
 
 /** The platform operator may read every BED4BOOK booking, but never DMC-private mail or credentials. */
 export function platformTools(db: Db): AgentTool[] {
@@ -111,6 +113,48 @@ export function platformTools(db: Db): AgentTool[] {
       return json((await db.query(`SELECT id,agent_id,action,summary,risk,amount_eur,created_at
         FROM approval_queue WHERE tenant_id IS NULL AND state='pending' ORDER BY created_at DESC LIMIT $1`, [limit])).rows);
     }),
+    build("listTodayBookings", schema({}), async (input, ctx) => {
+      platform(ctx); object(input);
+      const rows = (await db.query(`SELECT ${bookingColumns} ${bookingJoin}
+        WHERE b.check_in = CURRENT_DATE OR b.check_out = CURRENT_DATE
+        ORDER BY b.check_in, b.booking_no LIMIT 100`)).rows;
+      return json({ bookings: rows.map(r => bookingSafe(r as Record<string, unknown>)) });
+    }),
+    build("listDmcCredit", schema({}), async (input, ctx) => {
+      platform(ctx); object(input);
+      const rows = (await db.query(`SELECT d.id AS dmc_id, d.name,
+          COALESCE(SUM(a.credit_limit_eur), 0)::text AS credit_limit_eur,
+          COALESCE(SUM(x.open_eur), 0)::text AS open_eur
+        FROM agencies d JOIN agencies a ON a.parent_agency_id = d.id
+        LEFT JOIN LATERAL (
+          SELECT SUM(b.total) AS open_eur FROM bookings b
+           WHERE b.agency_id = a.id AND b.currency = 'EUR'
+             AND b.status IN ('pending','approved','awaiting_credit_approval')) x ON true
+        WHERE d.parent_agency_id IS NULL AND d.type = 'master'
+        GROUP BY d.id, d.name ORDER BY d.name`)).rows;
+      return json({ agencies: rows });
+    }),
+    build("listCriticalAllotment", schema({ threshold: { type: "integer", minimum: 0, maximum: 100 } }), async (input, ctx) => {
+      platform(ctx); const v = object(input);
+      const threshold = v.threshold === undefined ? 3 : v.threshold;
+      if (typeof threshold !== "number" || !Number.isInteger(threshold) || threshold < 0 || threshold > 100) throw new Error("INVALID_LIMIT");
+      const rows = (await db.query(`SELECT d.rate_plan_id, rp.name AS rate_plan_name, h.name AS hotel_name,
+          d.stay_date::text AS stay_date, d.allotment, d.reserved, (d.allotment - d.reserved) AS free
+        FROM inventory_daily d JOIN rate_plans rp ON rp.id = d.rate_plan_id
+        JOIN rooms r ON r.id = rp.room_id JOIN hotels h ON h.id = r.hotel_id
+        WHERE (d.allotment - d.reserved) <= $1
+        ORDER BY free, d.stay_date LIMIT 100`, [threshold])).rows;
+      return json({ ratePlans: rows });
+    }),
+    build("getFinanceSummary", schema({}), async (input, ctx) => {
+      platform(ctx); object(input);
+      const revenue = (await db.query(`SELECT COALESCE(SUM(total), 0)::text AS revenue_eur FROM bookings
+        WHERE currency = 'EUR' AND status = 'approved'`)).rows[0]?.revenue_eur ?? "0.00";
+      const ai = (await db.query(`SELECT COALESCE(SUM(l.debit), 0)::text AS ai_cost_eur
+        FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+        WHERE e.kind = 'ai_cost' AND e.book_owner_id IS NULL AND l.debit > 0`)).rows[0]?.ai_cost_eur ?? "0.00";
+      return json({ revenueEur: String(revenue), aiCostEur: String(ai) });
+    }),
     build("getDailyStats", schema({}), async (input, ctx) => {
       platform(ctx); object(input);
       const rows = (await db.query(`SELECT
@@ -128,7 +172,9 @@ export function platformTools(db: Db): AgentTool[] {
     build("requestRefund", schema({ bookingId: idField, amount: { type: "number", exclusiveMinimum: 0 }, currency: { type: "string", maxLength: 3 }, reason: textField }, ["bookingId","amount","currency","reason"]),
       async () => { throw new Error("APPROVAL_REQUIRED"); },
       input => `Request refund for booking ${uuid(object(input).bookingId)}`,
-      input => { const amount = object(input).amount; if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) throw new Error("INVALID_AMOUNT"); return amount; }),
+      input => { const amount = object(input).amount; if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) throw new Error("INVALID_AMOUNT"); return amount; },
+      // S1-189: money out needs approval; on the operator book the owner is that approver.
+      () => requiresApproval("refund", "operator") && approverFor("operator") === "owner"),
     build("changeBookingStatus", schema({ bookingId: idField, status: { type: "string", enum: ["approved","rejected","cancelled"] }, reason: textField }, ["bookingId","status","reason"]),
       async () => { throw new Error("APPROVAL_REQUIRED"); },
       input => `Change booking ${uuid(object(input).bookingId)} status`),

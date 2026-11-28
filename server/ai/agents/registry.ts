@@ -1,5 +1,7 @@
 // Platform-only agent definitions. All agents start disabled in migration 033.
 import type { Agent, AgentTool, Risk } from "../runtime";
+import { YIELD_TOOL_RISKS } from "../tools/yield";
+import { atlasActionClass } from "../atlas-policy";
 
 export const PLATFORM_AGENTS = [
   { id: "owner-assistant", name: "Owner Assistant", functionName: "owner", mailbox: null },
@@ -10,6 +12,7 @@ export const PLATFORM_AGENTS = [
   { id: "pricing", name: "Pricing & Profit Agent", functionName: "pricing", mailbox: null },
   { id: "operations", name: "Operations Agent", functionName: "operations", mailbox: null },
   { id: "integrations", name: "Integrations Agent", functionName: "integrations", mailbox: null },
+  { id: "4yield", name: "4YIELD — Price & Margin Suggestions", functionName: "pricing", mailbox: null },
 ] as const;
 
 export type PlatformAgentId = typeof PLATFORM_AGENTS[number]["id"];
@@ -20,10 +23,16 @@ export const TOOL_RISKS = {
   getInboxEmail: "low",
   listOpenApprovals: "low",
   getDailyStats: "low",
+  listTodayBookings: "low",
+  listDmcCredit: "low",
+  listCriticalAllotment: "low",
+  getFinanceSummary: "low",
   draftReply: "medium",
   flagBooking: "medium",
   requestRefund: "high",
   changeBookingStatus: "high",
+  findRecord: "low",
+  ...YIELD_TOOL_RISKS,
 } as const satisfies Record<string, Risk>;
 
 const commonPolicy = [
@@ -37,9 +46,24 @@ const commonPolicy = [
   "If uncertain, escalate to a human. Never fabricate data or actions.",
 ].join("\n");
 
+const dmcPolicy = [
+  "You work only inside the DMC that enabled you, on its own hotels, rate plans, sell prices and margin.",
+  "Never read or reveal another DMC's data, supplier cost or another seller's identity.",
+  "You cannot change money, prices, margins or inventory without human approval.",
+  "If uncertain, escalate to a human. Never fabricate data or actions.",
+].join("\n");
+
+const yieldPolicy = [
+  "You review sell prices for one DMC against the same hotel's other publications.",
+  "Use listPriceBenchmark and listYieldSuggestions. The operator margin is already included in every price.",
+  "Suggest a lower markup or a discount only through proposeMarginChange and proposeDiscount. A human must approve each proposal.",
+  "Never change a price, markup or inventory row directly.",
+].join("\n");
+
 export function agentSystemPrompt(id: PlatformAgentId): string {
   const definition = PLATFORM_AGENTS.find(a => a.id === id);
   if (!definition) throw new Error("UNKNOWN_AGENT");
+  if (id === "4yield") return `You are ${definition.name}.\n${dmcPolicy}\n${yieldPolicy}`;
   return `You are ${definition.name}.\n${commonPolicy}`;
 }
 
@@ -49,11 +73,14 @@ export function makePlatformAgent(
   tools: AgentTool[],
 ): Agent {
   if (!PLATFORM_AGENTS.some(a => a.id === id)) throw new Error("UNKNOWN_AGENT");
-  if (id === "owner-assistant" && tools.some(t => t.risk !== "low")) throw new Error("OWNER_READ_ONLY");
-  for (const tool of tools) {
+  // The owner assistant keeps every read tool plus the limited K1-K3 actions that the policy path may decide.
+  const allowed = id === "owner-assistant"
+    ? tools.filter(t => t.risk === "low" || atlasActionClass(t.name) !== null)
+    : tools;
+  for (const tool of allowed) {
     if (!(tool.name in TOOL_RISKS) || TOOL_RISKS[tool.name as keyof typeof TOOL_RISKS] !== tool.risk) {
       throw new Error("INVALID_TOOL_RISK");
     }
   }
-  return { id, system: agentSystemPrompt(id), enabled: config.enabled, model: config.model, dailyTokenBudget: config.dailyTokenBudget, tools };
+  return { id, system: agentSystemPrompt(id), enabled: config.enabled, model: config.model, dailyTokenBudget: config.dailyTokenBudget, tools: allowed };
 }

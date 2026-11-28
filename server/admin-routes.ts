@@ -6,10 +6,12 @@ import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { hashPassword } from "./security";
-import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
+import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles, uuidParam } from "./http";
 import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
+import { combinationPrices } from "./occupancy-pricing";
 import { MODULES, Module } from "./permissions";
+import { platformOwnerAgency } from "./platform-owner";
 
 import { authenticateSupport } from "./support-mode";
 
@@ -71,7 +73,7 @@ const PUBLICATION_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id FROM agency_
                          JOIN rooms r ON r.id = rp.room_id JOIN hotels h ON h.id = r.hotel_id WHERE s.id = $1`;
 
 /** Current state of one row as JSON, for audit before/after values. Never selects password hashes. */
-const AUDITED_TABLES = new Set(["hotels", "rooms", "rate_plans", "agency_hotel_sales", "agencies", "users", "hotel_contracts", "market_groups"]);
+const AUDITED_TABLES = new Set(["hotels", "rooms", "rate_plans", "agency_hotel_sales", "agencies", "users", "hotel_contracts", "market_groups", "marketplace_distribution_rules"]);
 export async function rowJson(client: { query: PoolClient["query"] }, table: string, id: string) {
   if (!AUDITED_TABLES.has(table)) throw new Error(`rowJson: table ${table} not allowed`);
   const r = (await client.query(`SELECT to_jsonb(t) - 'password_hash' AS j FROM ${table} t WHERE id = $1`, [id])).rows[0];
@@ -112,13 +114,23 @@ adminRouter.get("/api/admin/hotels", ...supportManagers, h(async (req, res) => {
   res.json({ items: result.rows });
 }));
 
+// S1.26 (S1-250/S1-251): whoever loads a product owns it. A DMC upload belongs to the uploading DMC; an
+// operator upload belongs to the single BED4BOOK owner record (migration 153). ownerAgencyId in the body is
+// never read — a form or API caller cannot move a product onto another agency.
+export async function uploadOwnerAgencyId(req: AuthedRequest) {
+  if (!isPlatformWide(req.auth!.role)) {
+    if (typeof req.auth!.agencyId !== "string") throw httpError(400, "OWNER_AGENCY_REQUIRED");
+    return req.auth!.agencyId;
+  }
+  const platform = await platformOwnerAgency();
+  if (!platform) throw httpError(500, "PLATFORM_OWNER_MISSING");
+  return platform.id;
+}
+
 adminRouter.post("/api/admin/hotels", ...managers, h(async (req, res) => {
   const { name, location, category, description, amenities, images, operationalNotes } = req.body || {};
   if (!text(name, 200) || !text(location, 200)) throw httpError(400, "HOTEL_NAME_AND_LOCATION_REQUIRED");
-  const ownerAgencyId = isPlatformWide(req.auth!.role) ? req.body?.ownerAgencyId : req.auth!.agencyId;
-  if (typeof ownerAgencyId !== "string") throw httpError(400, "OWNER_AGENCY_REQUIRED");
-  const owner = (await pool.query("SELECT type, active FROM agencies WHERE id::text = $1", [ownerAgencyId])).rows[0];
-  if (!owner || owner.type !== "master" || !owner.active) throw httpError(400, "OWNER_MUST_BE_ACTIVE_MASTER_AGENCY");
+  const ownerAgencyId = await uploadOwnerAgencyId(req);
   const id = randomUUID();
   await withTransaction(async client => {
     await client.query(
@@ -127,7 +139,8 @@ adminRouter.post("/api/admin/hotels", ...managers, h(async (req, res) => {
       [id, ownerAgencyId, name.trim(), location.trim(), category || null, description || "", JSON.stringify(amenities || []), JSON.stringify(images || []), operationalNotes || ""]);
     await audit(client, req.auth!.sub, ownerAgencyId, "hotel.created", "hotel", id, { after: await rowJson(client, "hotels", id) });
   });
-  res.status(201).json({ id, ownerAgencyId, name: name.trim(), status: "draft" });
+  // S1-250: the upload response exposes no owner selection; ownership is derived from the caller.
+  res.status(201).json({ id, name: name.trim(), status: "draft" });
 }));
 
 adminRouter.get("/api/admin/hotels/:id", ...supportManagers, h(async (req, res) => {
@@ -138,10 +151,21 @@ adminRouter.get("/api/admin/hotels/:id", ...supportManagers, h(async (req, res) 
   const ratePlans = (await pool.query(
     "SELECT rp.* FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = $1 ORDER BY rp.board_name", [id])).rows;
   const publications = (await pool.query(
-    `SELECT s.id, s.agency_id, a.name AS agency_name, s.rate_plan_id, s.markup_type, s.markup_value, s.active
+    `SELECT s.id, s.agency_id, a.name AS agency_name, s.rate_plan_id, s.markup_type, s.markup_value, s.active, 'publication'::text AS source
        FROM agency_hotel_sales s JOIN agencies a ON a.id = s.agency_id JOIN rate_plans rp ON rp.id = s.rate_plan_id
        JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = $1 AND ($2::boolean OR a.parent_agency_id = $3)`, [id, isPlatformWide(req.auth!.role), req.auth!.agencyId])).rows;
-  res.json({ ...hotel, rooms, ratePlans, publications });
+  // S1-254: the market is a buyer too. A DMC product opened to the market is one allow rule; the owner sees it
+  // next to its normal publications and can switch it off in place.
+  const marketPublications = (await pool.query(
+    `SELECT d.id, coalesce(d.buyer_agency_id, po.id) AS agency_id, coalesce(b.name, po.name) AS agency_name,
+            NULL::uuid AS rate_plan_id, 'percent'::text AS markup_type, 0::numeric AS markup_value,
+            d.active, 'market'::text AS source
+       FROM marketplace_distribution_rules d
+       LEFT JOIN agencies b ON b.id = d.buyer_agency_id
+       LEFT JOIN agencies po ON po.is_platform_owner
+      WHERE d.effect = 'allow' AND d.seller_agency_id = $2 AND (d.hotel_id IS NULL OR d.hotel_id = $1)
+      ORDER BY agency_name, d.id`, [id, hotel.owner_agency_id])).rows;
+  res.json({ ...hotel, rooms, ratePlans, publications: [...publications, ...marketPublications] });
 }));
 
 adminRouter.delete("/api/admin/hotels/:id", ...managers, h(async (req, res) => {
@@ -222,7 +246,13 @@ adminRouter.delete("/api/admin/rooms/:id", ...managers, h(async (req, res) => {
   const hasRatePlans = (await pool.query("SELECT 1 FROM rate_plans WHERE room_id = $1 LIMIT 1", [id])).rowCount;
   if (hasRatePlans) throw httpError(409, "ROOM_HAS_RATE_PLANS");
   await withTransaction(async client => {
-    await client.query("DELETE FROM rooms WHERE id = $1", [id]);
+    try {
+      await client.query("DELETE FROM rooms WHERE id = $1", [id]);
+    } catch (error) {
+      if ((error as { constraint?: string }).constraint === "special_offer_rooms_room_fk")
+        throw httpError(409, "ROOM_HAS_SPECIAL_OFFERS");
+      throw error;
+    }
     await audit(client, req.auth!.sub, owner.owner_agency_id, "room.deleted", "room", id);
   });
   res.json({ ok: true, id });
@@ -316,6 +346,126 @@ adminRouter.patch("/api/admin/rate-plans/:id", ...managers, h(async (req, res) =
   res.json(row);
 }));
 
+// ---------------------------------------------------------------- special offers
+const SPECIAL_OFFER_TYPES = new Set(["early_booking", "last_minute", "long_stay", "honeymoon", "discount"]);
+const MAX_SPECIAL_OFFER_PERCENT = 100;
+const SPECIAL_OFFER_COLUMNS = {
+  type: "type", pct: "pct", minNights: "min_nights", stayFrom: "stay_from", stayTo: "stay_to",
+  saleFrom: "sale_from", saleTo: "sale_to", active: "active",
+} as const;
+const SPECIAL_OFFER_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id
+  FROM special_offers s JOIN hotels h ON h.id = s.hotel_id WHERE s.id = $1`;
+const SPECIAL_OFFER_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.type, s.pct::float8 AS pct,
+    s.min_nights AS "minNights", s.stay_from::text AS "stayFrom", s.stay_to::text AS "stayTo",
+    s.sale_from::text AS "saleFrom", s.sale_to::text AS "saleTo", s.active,
+    ARRAY(SELECT room_id FROM special_offer_rooms WHERE special_offer_id = s.id ORDER BY room_id) AS "roomIds"
+  FROM special_offers s`;
+
+function specialOfferBody(body: unknown) {
+  if (!body || typeof body !== "object" || Array.isArray(body)
+      || Object.keys(body).some(key => key !== "roomIds" && !Object.hasOwn(SPECIAL_OFFER_COLUMNS, key)))
+    throw httpError(400, "INVALID_SPECIAL_OFFER");
+  return body;
+}
+
+function validateSpecialOffer(offer: Record<string, any>) {
+  const { type, pct, minNights, stayFrom, stayTo, saleFrom, saleTo, active, roomIds } = offer;
+  if (!SPECIAL_OFFER_TYPES.has(type) || !Number.isFinite(pct) || pct <= 0 || pct > MAX_SPECIAL_OFFER_PERCENT
+      || !Number.isInteger(minNights) || minNights < 1 || minNights > 2147483647
+      || !isCalendarDate(stayFrom) || !isCalendarDate(stayTo) || stayFrom > stayTo
+      || !isCalendarDate(saleFrom) || !isCalendarDate(saleTo) || saleFrom > saleTo
+      || typeof active !== "boolean" || !Array.isArray(roomIds)
+      || roomIds.some(id => typeof id !== "string" || !UUID_RE.test(id)))
+    throw httpError(400, "INVALID_SPECIAL_OFFER");
+}
+
+async function replaceSpecialOfferRooms(client: PoolClient, id: string, hotelId: string, roomIds: string[]) {
+  const ids = [...new Set(roomIds.map(roomId => roomId.toLowerCase()))];
+  await client.query("DELETE FROM special_offer_rooms WHERE special_offer_id = $1", [id]);
+  try {
+    const inserted = await client.query(
+      `INSERT INTO special_offer_rooms(special_offer_id, hotel_id, room_id)
+       SELECT $1, hotel_id, id FROM rooms WHERE hotel_id = $2 AND id = ANY($3::uuid[]) ORDER BY id`,
+      [id, hotelId, ids]);
+    if (inserted.rowCount !== ids.length) throw httpError(400, "INVALID_SPECIAL_OFFER_ROOMS");
+  } catch (error) {
+    if ((error as { constraint?: string }).constraint === "special_offer_rooms_room_fk")
+      throw httpError(400, "INVALID_SPECIAL_OFFER_ROOMS");
+    throw error;
+  }
+}
+
+async function ownedSpecialOfferForWrite(client: PoolClient, req: AuthedRequest, id: string) {
+  const owner = await ownedHotel(client, req, SPECIAL_OFFER_SQL, id);
+  // Serialize changes to the offer and its room links through a write to the parent.
+  const result = await client.query("UPDATE special_offers SET active = active WHERE id = $1", [id]);
+  if (!result.rowCount) throw httpError(404, "NOT_FOUND");
+  return owner;
+}
+
+adminRouter.get("/api/admin/hotels/:id/special-offers", ...managers, h(async (req, res) => {
+  const hotelId = uuidParam(req);
+  await ownedHotel(pool, req, HOTEL_SQL, hotelId);
+  const { rows } = await pool.query(`${SPECIAL_OFFER_VIEW} WHERE s.hotel_id = $1 ORDER BY s.id`, [hotelId]);
+  res.json({ items: rows });
+}));
+
+adminRouter.post("/api/admin/hotels/:id/special-offers", ...managers, h(async (req, res) => {
+  const hotelId = uuidParam(req), id = randomUUID();
+  const row = await withTransaction(async client => {
+    const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
+    const offer = { minNights: 1, active: true, roomIds: [] as string[], ...specialOfferBody(req.body) };
+    validateSpecialOffer(offer);
+    try {
+      await client.query(
+        `INSERT INTO special_offers(id, hotel_id, type, pct, min_nights, stay_from, stay_to, sale_from, sale_to, active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [id, hotelId, ...Object.keys(SPECIAL_OFFER_COLUMNS).map(key => (offer as Record<string, unknown>)[key])]);
+    } catch (error) {
+      if ((error as { constraint?: string }).constraint === "special_offers_hotel_id_fkey")
+        throw httpError(404, "NOT_FOUND");
+      throw error;
+    }
+    await replaceSpecialOfferRooms(client, id, hotelId, offer.roomIds);
+    const after = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "special_offer.created", "special_offer", id, { after });
+    return after;
+  });
+  res.status(201).json(row);
+}));
+
+adminRouter.patch("/api/admin/special-offers/:id", ...managers, h(async (req, res) => {
+  const id = uuidParam(req);
+  const row = await withTransaction(async client => {
+    const owner = await ownedSpecialOfferForWrite(client, req, id);
+    const body = specialOfferBody(req.body) as Record<string, unknown>;
+    if (!Object.keys(body).length) throw httpError(400, "NO_FIELDS_TO_UPDATE");
+    const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    const offer = { ...before, ...body };
+    validateSpecialOffer(offer);
+    if (body.roomIds !== undefined) await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
+    if (Object.keys(SPECIAL_OFFER_COLUMNS).some(key => body[key] !== undefined)) {
+      const { sets, values } = patchSet(body, SPECIAL_OFFER_COLUMNS);
+      await client.query(`UPDATE special_offers SET ${sets} WHERE id = $1`, [id, ...values]);
+    }
+    const after = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "special_offer.updated", "special_offer", id, { before, after });
+    return after;
+  });
+  res.json(row);
+}));
+
+adminRouter.delete("/api/admin/special-offers/:id", ...managers, h(async (req, res) => {
+  const id = uuidParam(req);
+  await withTransaction(async client => {
+    const owner = await ownedSpecialOfferForWrite(client, req, id);
+    const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    await client.query("DELETE FROM special_offers WHERE id = $1", [id]);
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "special_offer.deleted", "special_offer", id, { before });
+  });
+  res.json({ ok: true, id });
+}));
+
 // Daily net price and allotment for one or more inclusive date ranges (bulk upsert).
 adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req, res) => {
   const id = uuidParam(req), { dateFrom, dateTo, price, allotment } = req.body || {};
@@ -329,6 +479,19 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req,
   if (typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1e9 || !hasAtMostDecimals(price, digits))
     throw httpError(400, "INVALID_PRICE", { maxDecimals: digits });
   const storedPrice = formatMinor(parseMinor(price, digits), digits);
+
+  // Optional bulk recompute (P5-G3): every occupancy key becomes base × coefficient on the same write.
+  const recompute = req.body?.recomputeCombinations;
+  let coefficients: Record<string, number> | null = null;
+  if (recompute !== undefined && recompute !== null) {
+    const keys = typeof recompute === "object" && !Array.isArray(recompute) ? Object.keys(recompute) : null;
+    if (!keys || keys.length === 0 || keys.length > 50) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
+    for (const v of Object.values(recompute))
+      if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1000) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
+    coefficients = recompute as Record<string, number>;
+  }
+  const combinations = coefficients ? combinationPrices(parseMinor(price, digits), coefficients, digits) : null;
+  if (combinations?.unknown.length) throw httpError(400, "UNKNOWN_OCCUPANCY", { keys: combinations.unknown });
 
   const ranges: { dateFrom: string; dateTo: string }[] = [{ dateFrom, dateTo }];
   for (const e of extra) {
@@ -359,17 +522,29 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...managers, h(async (req,
     const before = await auditRows();
 
     // Dates are generated inside SQL; the union of ranges is expanded and de-duplicated there.
-    await client.query(
-      `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
-       SELECT $1, d::date, $4::numeric, $5
-         FROM unnest($2::date[], $3::date[]) AS r(f, t)
-         CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-       ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment`,
-      [id, starts, ends, storedPrice, allotment]);
+    const written = await client.query(
+      combinations
+        ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices)
+           SELECT $1, d::date, $4::numeric, $5, $6::jsonb
+             FROM unnest($2::date[], $3::date[]) AS r(f, t)
+           CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
+           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment,
+             occupancy_prices = EXCLUDED.occupancy_prices
+           RETURNING stay_date`
+        : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
+           SELECT $1, d::date, $4::numeric, $5
+             FROM unnest($2::date[], $3::date[]) AS r(f, t)
+           CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
+           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment
+           RETURNING stay_date`,
+      combinations ? [id, starts, ends, storedPrice, allotment, JSON.stringify(combinations.prices)] : [id, starts, ends, storedPrice, allotment]);
 
-    await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id,
-      { before, after: await auditRows() });
-    return { ratePlanId: id, ranges, days: totalDays, price: storedPrice, allotment };
+    // A bulk recompute audits its shape once (cell count + coefficients), not every generated amount.
+    const combinations_summary = { cells: written.rowCount ?? 0, coefficients: coefficients ?? {} };
+    if (combinations) await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { after: { combinations: combinations_summary } });
+    else await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { before, after: await auditRows() });
+    return { ratePlanId: id, ranges, days: totalDays, price: storedPrice, allotment,
+      ...(combinations ? { combinations: combinations_summary } : {}) };
   });
   res.json(result);
 }));
@@ -382,6 +557,73 @@ adminRouter.get("/api/admin/rate-plans/:id/calendar", ...supportManagers, h(asyn
   res.json({ items: rows });
 }));
 
+// ---------------------------------------------------------------- stop-sales (date × room, S1-021)
+// An inclusive date range with an optional room; NULL room means every room of the hotel. Search hides the
+// stopped nights and booking creation re-checks them. inventory_daily is never written, so deleting a
+// stop-sale restores exactly the previous availability. Nested route ids (hotel id, then room) must all
+// belong to the caller's tenant: foreign, missing and out-of-hotel ids answer the same 404.
+const stopSaleJson = (row: any) => ({
+  id: row.id, hotelId: row.hotel_id, roomId: row.room_id,
+  fromDate: row.from_date, toDate: row.to_date, reason: row.reason,
+  createdBy: row.created_by, createdAt: row.created_at
+});
+const STOP_SALE_SQL = `SELECT id, hotel_id, room_id, from_date::text AS from_date, to_date::text AS to_date,
+                              reason, created_by, created_at
+                         FROM hotel_stop_sales`;
+
+async function ownedStopSale(hotelId: string, stopSaleId: string) {
+  const row = (await pool.query(`${STOP_SALE_SQL} WHERE id = $1 AND hotel_id = $2`, [stopSaleId, hotelId])).rows[0];
+  if (!row) throw httpError(404, "NOT_FOUND");
+  return row;
+}
+
+adminRouter.post("/api/admin/hotels/:id/stop-sales", ...managers, h(async (req, res) => {
+  const hotelId = uuidParam(req), b = req.body || {};
+  const { roomId, fromDate, toDate } = b;
+  if (!isCalendarDate(fromDate) || !isCalendarDate(toDate) || toDate < fromDate) throw httpError(400, "INVALID_DATE_RANGE");
+  if (!text(b.reason, 500)) throw httpError(400, "STOP_SALE_REASON_REQUIRED");
+  if (roomId !== undefined && roomId !== null && (typeof roomId !== "string" || !UUID_RE.test(roomId)))
+    throw httpError(400, "INVALID_ROOM");
+  const owner = await ownedHotel(pool, req, HOTEL_SQL, hotelId);
+  if (roomId) {
+    const room = await pool.query("SELECT 1 FROM rooms WHERE id = $1 AND hotel_id = $2", [roomId, hotelId]);
+    if (!room.rowCount) throw httpError(404, "NOT_FOUND");
+  }
+  const id = randomUUID();
+  const row = await withTransaction(async client => {
+    const inserted = (await client.query(
+      `INSERT INTO hotel_stop_sales(id, hotel_id, room_id, from_date, to_date, reason, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [id, hotelId, roomId || null, fromDate, toDate, b.reason.trim(), req.auth!.sub])).rows[0];
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "stop_sale.created", "stop_sale", id,
+      { after: { hotelId, roomId: roomId || null, fromDate, toDate, reason: b.reason.trim() } });
+    return inserted;
+  });
+  res.status(201).json(stopSaleJson({ ...row, from_date: fromDate, to_date: toDate }));
+}));
+
+adminRouter.get("/api/admin/hotels/:id/stop-sales", ...supportManagers, h(async (req, res) => {
+  const hotelId = uuidParam(req);
+  await ownedHotel(pool, req, HOTEL_SQL, hotelId);
+  const rows = (await pool.query(`${STOP_SALE_SQL} WHERE hotel_id = $1 ORDER BY from_date, to_date, created_at`, [hotelId])).rows;
+  res.json({ items: rows.map(stopSaleJson) });
+}));
+
+adminRouter.delete("/api/admin/hotels/:id/stop-sales/:stopSaleId", ...managers, h(async (req, res) => {
+  const hotelId = uuidParam(req);
+  const rawStopSaleId = String(req.params.stopSaleId || "");
+  if (!UUID_RE.test(rawStopSaleId)) throw httpError(404, "NOT_FOUND");
+  const stopSaleId = rawStopSaleId;
+  const owner = await ownedHotel(pool, req, HOTEL_SQL, hotelId);
+  const existing = await ownedStopSale(hotelId, stopSaleId);
+  await withTransaction(async client => {
+    await client.query("DELETE FROM hotel_stop_sales WHERE id = $1 AND hotel_id = $2", [stopSaleId, hotelId]);
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "stop_sale.deleted", "stop_sale", stopSaleId,
+      { before: stopSaleJson(existing) });
+  });
+  res.json({ ok: true, id: stopSaleId });
+}));
+
 // ---------------------------------------------------------------- publications (open a rate plan to a sub-agency)
 async function requirePublishableRatePlan(ratePlanId: string) {
   const plan = (await pool.query("SELECT cancellation_policy, payment_terms FROM rate_plans WHERE id = $1", [ratePlanId])).rows[0];
@@ -392,18 +634,48 @@ async function requirePublishableRatePlan(ratePlanId: string) {
 const MARKUP_TYPES = ["percent", "fixed"];
 const validMarkup = (type: unknown, value: unknown) =>
   MARKUP_TYPES.includes(type as string) && typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= (type === "percent" ? 1000 : 1e9);
+/** A marketplace sell margin, same shape as the distribution-rule input (server/distribution-routes.ts). */
+const validMargin = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100 && Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-7;
 
 adminRouter.post("/api/admin/publications", ...managers, h(async (req, res) => {
-  const { ratePlanId, agencyId, markupType, markupValue } = req.body || {};
-  if (typeof ratePlanId !== "string" || typeof agencyId !== "string" || !validMarkup(markupType, markupValue)) throw httpError(400, "INVALID_PUBLICATION");
+  const { ratePlanId, agencyId, markupType, markupValue, platformMarginPercent } = req.body || {};
+  if (typeof ratePlanId !== "string" || typeof agencyId !== "string") throw httpError(400, "INVALID_PUBLICATION");
   if (!UUID_RE.test(ratePlanId)) throw httpError(404, "NOT_FOUND");
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, ratePlanId);
-  if (!hasAtMostDecimals(markupValue, markupType === "fixed" ? await currencyDigitsOfRatePlan(ratePlanId) : 3))
-    throw httpError(400, "INVALID_PUBLICATION", { reason: "MARKUP_PRECISION" });
+  // S1-254: the BED4BOOK record is the market, not a buyer agency. Opening a product to the whole market
+  // writes one allow rule for this hotel; an agency_hotel_sales row keyed by BED4BOOK would never be read.
+  const platform = await platformOwnerAgency();
+  const market = Boolean(platform) && agencyId === platform!.id;
+  if (market) {
+    // BED4BOOK does not buy from itself (S1-253); the market target belongs to the DMCs it sells to.
+    if (owner.owner_agency_id === platform!.id) throw httpError(404, "NOT_FOUND");
+    if (!validMargin(platformMarginPercent)) throw httpError(400, "INVALID_PUBLICATION", { reason: "PLATFORM_MARGIN_REQUIRED" });
+  } else {
+    if (!validMarkup(markupType, markupValue)) throw httpError(400, "INVALID_PUBLICATION");
+    if (!hasAtMostDecimals(markupValue, markupType === "fixed" ? await currencyDigitsOfRatePlan(ratePlanId) : 3))
+      throw httpError(400, "INVALID_PUBLICATION", { reason: "MARKUP_PRECISION" });
+  }
   await requirePublishableRatePlan(ratePlanId);
-  const target = (await pool.query("SELECT type, active FROM agencies WHERE id::text = $1", [agencyId])).rows[0];
-  if (!target || target.type !== "sub" || !target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
-  await publicationHierarchy(ratePlanId, agencyId, req.auth!.role === "master_agency");
+  if (market) {
+    const row = await withTransaction(async client => {
+      const r = (await client.query(
+        `INSERT INTO marketplace_distribution_rules(seller_agency_id, buyer_agency_id, hotel_id, effect, active, note, created_by, platform_margin_percent)
+         VALUES ($1, NULL, $2, 'allow', true, '', $3, $4)
+         ON CONFLICT (seller_agency_id,
+                      coalesce(buyer_agency_id, '00000000-0000-0000-0000-000000000000'::uuid),
+                      coalesce(hotel_id, '00000000-0000-0000-0000-000000000000'::uuid))
+         DO UPDATE SET active = true, platform_margin_percent = EXCLUDED.platform_margin_percent, updated_at = now()
+         RETURNING id, active`,
+        [owner.owner_agency_id, owner.hotel_id, req.auth!.sub, platformMarginPercent])).rows[0];
+      await audit(client, req.auth!.sub, owner.owner_agency_id, "publication.market_updated", "distribution_rule", r.id,
+        { targetAgencyId: owner.owner_agency_id, after: await rowJson(client, "marketplace_distribution_rules", r.id) });
+      return { id: r.id, agency_id: platform!.id, agency_name: platform!.name, rate_plan_id: null,
+               markup_type: "percent", markup_value: 0, active: r.active, source: "market" };
+    });
+    return res.status(201).json(row);
+  }
+  await assertSaleTarget(req.auth!.role, owner.owner_agency_id, ratePlanId, agencyId);
   const row = await withTransaction(async client => {
     const r = (await client.query(
       `INSERT INTO agency_hotel_sales(agency_id, hotel_id, rate_plan_id, markup_type, markup_value, active)
@@ -438,6 +710,27 @@ adminRouter.patch("/api/admin/publications/:id", ...managers, h(async (req, res)
   const id = uuidParam(req), b = req.body || {};
   if (!optBool(b.active) || ((b.markupType !== undefined || b.markupValue !== undefined) && !validMarkup(b.markupType, b.markupValue)))
     throw httpError(400, "INVALID_PUBLICATION");
+  // S1-254: a market publication is a distribution rule, not an agency_hotel_sales row. Its owner switches the
+  // product on or off for the whole market; nobody switches it for another seller (404, S1.1).
+  const isPublication = (await pool.query("SELECT 1 FROM agency_hotel_sales WHERE id = $1", [id])).rowCount === 1;
+  if (!isPublication) {
+    if (b.active === undefined || b.markupType !== undefined || b.markupValue !== undefined) throw httpError(400, "INVALID_PUBLICATION");
+    const rule = (await pool.query(
+      `SELECT d.id, d.seller_agency_id, d.buyer_agency_id, d.active FROM marketplace_distribution_rules d
+        WHERE d.id = $1 AND d.effect = 'allow'`, [id])).rows[0];
+    if (!rule || (!isPlatformWide(req.auth!.role) && rule.seller_agency_id !== req.auth!.agencyId)) throw httpError(404, "NOT_FOUND");
+    const row = await withTransaction(async client => {
+      const before = (await client.query("SELECT id, seller_agency_id, buyer_agency_id, hotel_id, effect, active FROM marketplace_distribution_rules WHERE id = $1", [id])).rows[0];
+      await client.query("UPDATE marketplace_distribution_rules SET active = $2, updated_at = now() WHERE id = $1", [id, b.active]);
+      const po = (await client.query("SELECT id, name FROM agencies WHERE is_platform_owner")).rows[0];
+      const buyer = rule.buyer_agency_id ? (await client.query("SELECT name FROM agencies WHERE id = $1", [rule.buyer_agency_id])).rows[0] : null;
+      await audit(client, req.auth!.sub, rule.seller_agency_id, "publication.market_updated", "distribution_rule", id,
+        { targetAgencyId: rule.seller_agency_id, before, after: { ...before, active: b.active } });
+      return { id, agency_id: rule.buyer_agency_id ?? po?.id ?? null, agency_name: buyer?.name ?? po?.name ?? null,
+               rate_plan_id: null, markup_type: "percent", markup_value: 0, active: b.active, source: "market" };
+    });
+    return res.json(row);
+  }
   const owner = await ownedHotel(pool, req, PUBLICATION_SQL, id);
   if (b.active === true) {
     const rp = (await pool.query("SELECT rate_plan_id FROM agency_hotel_sales WHERE id = $1", [id])).rows[0]?.rate_plan_id;
@@ -464,13 +757,32 @@ adminRouter.patch("/api/admin/publications/:id", ...managers, h(async (req, res)
 
 // Active sub-agencies eligible for publication selectors. Master agencies only see
 // sub-agencies already associated with hotels they own through publications.
+// S1.26 (S1-252/S1-253): each seller selects only its own buyers. A DMC sees its own sub-agencies plus
+// the BED4BOOK market for a DMC-owned product; the operator (back_office) sees only the sub-agencies it
+// opened itself, for every product. A DMC's sub-agency is never an operator target (S1-253). system_admin
+// keeps the legacy hierarchy view for its technical tooling.
 adminRouter.get("/api/admin/publication-agencies", ...supportManagers, h(async (req, res) => {
   const ratePlanId = req.query.ratePlanId;
   if (typeof ratePlanId !== "string" || !UUID_RE.test(ratePlanId)) throw httpError(400, "RATE_PLAN_REQUIRED");
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, ratePlanId);
-  const result = await pool.query(
-    "SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id IS NOT NULL AND ($1::boolean OR parent_agency_id = $2) ORDER BY name, id",
-    [isPlatformWide(req.auth!.role), owner.owner_agency_id]);
+  const platform = await platformOwnerAgency();
+  const platformWide = isPlatformWide(req.auth!.role);
+  const operator = req.auth!.role === "back_office";
+  let result;
+  if (operator || (platformWide && platform && owner.owner_agency_id === platform.id)) {
+    result = await pool.query(
+      "SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id",
+      [platform?.id ?? null]);
+  } else if (platformWide) {
+    result = await pool.query(
+      "SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id IS NOT NULL ORDER BY name, id");
+  } else {
+    result = await pool.query(
+      `SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1
+       UNION ALL SELECT id, name FROM agencies WHERE $2::boolean AND id = $3
+       ORDER BY name, id`,
+      [owner.owner_agency_id, Boolean(platform), platform?.id ?? null]);
+  }
   res.json({ items: result.rows });
 }));
 
@@ -491,11 +803,40 @@ async function publicationHierarchy(ratePlanId: string, targetAgencyId: string, 
   if (!row || !row.parent_agency_id || (restrictToOwner && row.parent_agency_id !== row.owner_agency_id))
     throw httpError(409, "TARGET_NOT_IN_HIERARCHY");
 }
+/**
+ * S1-252/S1-253: the product may be opened for sale only to the seller's own buyers. A DMC targets its
+ * own sub-agencies; the operator (back_office) targets the sub-agencies it opened itself, whoever owns
+ * the product. Any other target is a foreign identity and answers 404, so a DMC's sub-agency can never
+ * be opened to an operator. The BED4BOOK market is not an agency target: the publication route turns it
+ * into a marketplace_distribution_rules allow rule before this check. system_admin keeps the legacy
+ * cross-DMC behaviour and the 409 hierarchy guard for its technical tooling.
+ */
+async function assertSaleTarget(role: Role, ownerAgencyId: string, ratePlanId: string, targetAgencyId: string) {
+  const platform = await platformOwnerAgency();
+  const target = (await pool.query(
+    "SELECT id, type, active, parent_agency_id FROM agencies WHERE id::text = $1", [targetAgencyId])).rows[0];
+  if (!target) throw httpError(404, "NOT_FOUND");
+  if (isPlatformWide(role)) {
+    if (role === "back_office" || ownerAgencyId === platform?.id) {
+      // Only the sub-agencies the operator opened, which hang off BED4BOOK (S1-253).
+      if (target.type !== "sub" || target.parent_agency_id !== platform?.id) throw httpError(404, "NOT_FOUND");
+      if (!target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
+      return;
+    }
+    if (!target || target.type !== "sub" || !target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
+    await publicationHierarchy(ratePlanId, targetAgencyId, false);
+    return;
+  }
+  const own = target.type === "sub" && target.parent_agency_id === ownerAgencyId;
+  if (!own) throw httpError(404, "NOT_FOUND");
+  if (!target.active) throw httpError(400, "TARGET_MUST_BE_ACTIVE_SUB_AGENCY");
+}
 
 // Read-only lists for management selectors; never expose password hashes.
 adminRouter.get("/api/admin/agencies", ...supportManagers, h(async (req, res) => {
   const result = await pool.query(
     `SELECT a.id, a.name, a.type, a.active, a.parent_agency_id, p.name AS parent_agency_name,
+           a.suspension_reason, a.suspended_at,
            CASE WHEN $1::boolean OR a.id = $2 THEN a.marketplace_markup_percent::text ELSE NULL END AS marketplace_markup_percent,
            CASE WHEN $1::boolean OR a.id = $2 THEN a.platform_fee_percent::text ELSE NULL END AS platform_fee_percent
        FROM agencies a LEFT JOIN agencies p ON p.id = a.parent_agency_id
@@ -582,11 +923,19 @@ adminRouter.get("/api/admin/users", ...managers, h(async (req, res) => {
   res.json({ items: result.rows });
 }));
 
-adminRouter.post("/api/admin/agencies", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
+adminRouter.post("/api/admin/agencies", authenticate, roles("system_admin", "back_office", "master_agency"), h(async (req, res) => {
   const { name } = req.body || {};
   const type = req.auth!.role === "master_agency" ? "sub" : req.body?.type;
-  const parentAgencyId = req.auth!.role === "master_agency" ? req.auth!.agencyId : req.body?.parentAgencyId ?? null;
+  let parentAgencyId = req.auth!.role === "master_agency" ? req.auth!.agencyId : req.body?.parentAgencyId ?? null;
   if (!text(name, 200) || !["master", "sub"].includes(type)) throw httpError(400, "INVALID_AGENCY");
+  // A back-office user runs the operator's onboarding: it opens sub-agencies only, never a DMC.
+  if (req.auth!.role === "back_office" && type !== "sub") throw httpError(403, "FORBIDDEN");
+  // S1-257: a sub-agency the operator opens always hangs off the BED4BOOK record, never off a DMC.
+  if (isPlatformWide(req.auth!.role) && type === "sub") {
+    const platform = await platformOwnerAgency();
+    if (!platform) throw httpError(500, "PLATFORM_OWNER_MISSING");
+    parentAgencyId = platform.id;
+  }
   if (type === "master" && parentAgencyId !== null) throw httpError(400, "INVALID_PARENT");
   if (type === "sub" && parentAgencyId === null) throw httpError(400, "PARENT_AGENCY_REQUIRED", { fields: { parentAgencyId: "REQUIRED" } });
   if (parentAgencyId !== null) {
@@ -606,11 +955,18 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
   const id = uuidParam(req), b = req.body || {};
   const selfMarkup = req.auth!.role === "master_agency" && id === req.auth!.agencyId;
   const agency = await hierarchyAgency(req, id, selfMarkup);
+  // S1.26: the BED4BOOK record exists only as migration 153 seeds it. No request renames, deactivates
+  // or re-parents it, and no agency delete route exists.
+  if ((await pool.query("SELECT is_platform_owner FROM agencies WHERE id = $1", [id])).rows[0]?.is_platform_owner)
+    throw httpError(403, "PLATFORM_OWNER_PROTECTED");
   // A master DMC may edit its own marketplace markup, and nothing else.
   if (selfMarkup && (b.marketplaceMarkupPercent === undefined ||
       Object.keys(b).some(key => key !== "marketplaceMarkupPercent")))
     throw httpError(403, "FORBIDDEN");
-  if (req.auth!.role === "master_agency" && b.parentAgencyId !== undefined) throw httpError(403, "FORBIDDEN");
+  // A DMC may switch one of its own sub-agencies off, and nothing else: the name and the parent of a
+  // sub-agency belong to the party that opened it, not to the parent.
+  if (req.auth!.role === "master_agency" && b.parentAgencyId !== undefined)
+    throw httpError(403, "FORBIDDEN");
   if (b.active !== undefined && typeof b.active !== "boolean") throw httpError(400, "ACTIVE_REQUIRED");
   if (b.parentAgencyId !== undefined) {
     if (agency.type !== "sub") throw httpError(400, "INVALID_PARENT");
@@ -639,7 +995,8 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
   }
   if (b.documentLanguage !== undefined && !["en","tr","ar","ru"].includes(b.documentLanguage))
     throw httpError(400, "INVALID_DOCUMENT_LANGUAGE");
-  if (b.active === undefined && b.parentAgencyId === undefined && !hasFinancial && b.documentLanguage === undefined)
+  if (b.active === undefined && b.parentAgencyId === undefined && !hasFinancial &&
+      b.documentLanguage === undefined)
     throw httpError(400, "INVALID_AGENCY");
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "agencies", id);
@@ -655,6 +1012,53 @@ adminRouter.patch("/api/admin/agencies/:id", authenticate, roles("system_admin",
        b.documentLanguage ?? null])).rows[0];
     await audit(client, req.auth!.sub, id, "agency.updated", "agency", id,
       { targetAgencyId: id, before, after: await rowJson(client, "agencies", id) });
+    return result;
+  });
+  res.json(row);
+}));
+
+// O5 (S1-046): one-click suspension of a DMC. `active` stays the single state flag; `suspension_reason`
+// and `suspended_at` are the audit-facing detail, cleared on resume. Platform operators only: a master
+// DMC must not suspend itself or a peer, and a sub-agency never suspends anything.
+adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_admin", "back_office"), h(async (req, res) => {
+  const id = uuidParam(req);
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+  if (!reason || reason.length > 500) throw httpError(400, "SUSPENSION_REASON_REQUIRED");
+  const row = await withTransaction(async client => {
+    const before = await rowJson(client, "agencies", id);
+    if (!before) throw httpError(404, "NOT_FOUND");
+    // S1.26: the platform owner record is never suspended; ownership has no other anchor.
+    if (before.is_platform_owner) throw httpError(403, "PLATFORM_OWNER_PROTECTED");
+    const result = (await client.query(
+      `UPDATE agencies SET active=false, suspension_reason=$2, suspended_at=now()
+        WHERE id=$1 RETURNING id, name, type, active, suspension_reason, suspended_at`,
+      [id, reason])).rows[0];
+    // S1-046 G6: a suspended DMC closes with its children. Bumping token_version revokes every live
+    // session of the DMC's own users and of its sub-agencies' users in the same transaction.
+    const revoked = (await client.query(
+      `UPDATE users SET token_version = token_version + 1
+        WHERE agency_id = $1 OR agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $1)`, [id])).rowCount;
+    await audit(client, req.auth!.sub, id, "agency.suspended", "agency", id,
+      { targetAgencyId: id, before, after: { ...before, active: false, reason, suspended_at: result.suspended_at, revokedSessions: revoked } });
+    return result;
+  });
+  res.json(row);
+}));
+
+adminRouter.post("/api/admin/agencies/:id/resume", authenticate, roles("system_admin", "back_office"), h(async (req, res) => {
+  const id = uuidParam(req);
+  const row = await withTransaction(async client => {
+    const before = await rowJson(client, "agencies", id);
+    if (!before) throw httpError(404, "NOT_FOUND");
+    // Resuming only clears the suspension. It never touches dmc_onboarding.panel_open, so a panel that
+    // was closed before the suspension stays closed (the DB gate constraint still applies).
+    const result = (await client.query(
+      `UPDATE agencies SET active=true, suspension_reason=NULL, suspended_at=NULL
+        WHERE id=$1 RETURNING id, name, type, active, suspension_reason, suspended_at`,
+      [id])).rows[0];
+    if (before.active === false)
+      await audit(client, req.auth!.sub, id, "agency.resumed", "agency", id,
+        { targetAgencyId: id, before, after: { ...before, active: true, suspension_reason: null, suspended_at: null } });
     return result;
   });
   res.json(row);
