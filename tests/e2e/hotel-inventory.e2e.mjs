@@ -139,9 +139,9 @@ try {
   // CHANGED on purpose (UI-HOTEL-FIX-1 #1540 item 3): the stored calendar is a table now, not a JSON block; the same two facts (price 100.00, allotment 5) are asserted on its row.
   const calendarRow = page.getByTestId("calendar-table").locator("tbody tr").filter({ hasText: "100.00" }).first();
   await calendarRow.waitFor({ state: "visible", timeout: 15000 });
-  const calendarText = await calendarRow.textContent();
-  assert.match(calendarText, /100\.00/, "calendar shows the saved nightly price");
-  assert.match(calendarText, /\b5\b/, "calendar shows the saved allotment");
+  const calendarCells = (await calendarRow.locator("td").allTextContents()).map((x) => x.trim()); // date, net price, stock, reserved
+  assert.equal(calendarCells[1], "100.00", "calendar shows the saved nightly price");
+  assert.equal(calendarCells[2], "5", "calendar shows the saved allotment");
   assert.equal(await page.locator("section.card pre").count(), 0, "no JSON block on the calendar screen");
 
   // J2: a non-empty hotel must be refused with a readable reason, never silently cascaded.
