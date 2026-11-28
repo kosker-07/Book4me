@@ -198,7 +198,8 @@ jobs:
       - name: "Tour operations: board, assign, status, guides, downloads (#1191 part 3)"
         run: node tests/e2e/tour-ops-ui.e2e.mjs
       - name: "Tour search: results, filters, booking (#1191 part 2)"
-        run: node tests/e2e/tour-search-ui.e2e.mjs
+        run: |
+          node tests/e2e/tour-search-ui.e2e.mjs
           node tests/e2e/list-filter-boards.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
