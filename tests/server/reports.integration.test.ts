@@ -92,7 +92,7 @@ test("I3 CSV export: header, one line per booking, formula-safe", { skip }, asyn
   const r = await request("GET", "/api/reports/sales.csv", w.t.masterA!);
   assert.equal(r.status, 200); assert.match(r.type, /text\/csv/);
   const lines = r.body.replace(/^﻿/, "").trim().split("\r\n");
-  assert.equal(lines[0], "booking_no,status,check_in,check_out,room_count,hotel_name,seller,buyer,total,currency,total_eur,created_at");
+  assert.equal(lines[0], "booking_no,status,check_in,check_out,room_count,hotel_name,seller,buyer,guest_email,guest_phone,total,currency,total_eur,created_at");
   assert.equal(lines.length, 3);
   assert.ok(lines.slice(1).every((l: string) => l.includes(",'=HYPERLINK(1),")), "formula neutralised");
 });

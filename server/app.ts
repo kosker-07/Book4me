@@ -14,6 +14,7 @@ import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, val
 import { signQuote, verifyQuote } from "./quotes";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
+import { maskEmail, maskPhone } from "./masking";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
 import { saleTargetParentId } from "./platform-owner";
@@ -1181,7 +1182,8 @@ async function visibleBooking(detail: any, req: AuthedRequest) {
   }
   if (role === "master_agency")
     return { ...safe, history, priceSnapshot: snapshot, agency_name: parent === req.auth!.agencyId ? detail.agency_name : "BED4BOOK" };
-  return { ...safe, history, priceSnapshot: snapshot };
+  // S1-121: a sub-agency has no right to the guest's full contact data, even on its own booking.
+  return { ...safe, history, priceSnapshot: snapshot, guest_email: maskEmail(safe.guest_email), guest_phone: maskPhone(safe.guest_phone) };
 }
 
 app.get("/api/agency/bookings/:id", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
@@ -1236,6 +1238,7 @@ app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, re
     const base = 3 + scope.params.length;
     const result = await pool.query(
       `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at,
+              b.guest_email, b.guest_phone,
               h.name AS hotel_name, CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
         WHERE ${withParamIndex(scope.sql, 3)}
@@ -1243,8 +1246,10 @@ app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, re
           AND ($${base + 1}::date IS NULL OR b.check_in >= $${base + 1}::date)
           AND ($${base + 2}::date IS NULL OR b.check_in <= $${base + 2}::date)
         ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to]);
-    if (format) return exportRows(req, res, { name: "bookings", columns: BOOKING_EXPORT_COLUMNS, rows: result.rows, format, filters: exportFilters(q) });
-    res.json({ items: result.rows });
+    // S1-121: mask guest contact data on the list and on the export built from the same rows.
+    const items = result.rows.map(r => ({ ...r, guest_email: maskEmail(r.guest_email), guest_phone: maskPhone(r.guest_phone) }));
+    if (format) return exportRows(req, res, { name: "bookings", columns: BOOKING_EXPORT_COLUMNS, rows: items, format, filters: exportFilters(q) });
+    res.json({ items });
   } catch (error) { next(error); }
 });
 

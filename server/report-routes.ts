@@ -8,6 +8,7 @@ import { pool, withTransaction } from "./db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "./http";
 import { h, supportManagers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
+import { maskEmail, maskPhone } from "./masking";
 import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 
 export const reportRouter = Router();
@@ -27,6 +28,7 @@ async function salesRows(req: AuthedRequest, f: Filters, cap = MAX_ROWS, tooLarg
   const platform = isPlatformWide(req.auth!.role), dmc = req.auth!.agencyId ?? null;
   const rows = (await pool.query(
     `SELECT b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.created_at,
+            b.guest_email, b.guest_phone,
             b.total::text AS total, b.currency, h.name AS hotel_name,
             CASE WHEN $1::boolean OR a.id = $2 OR a.parent_agency_id = $2 THEN a.name ELSE 'Marketplace' END AS buyer,
             CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,
@@ -40,7 +42,7 @@ async function salesRows(req: AuthedRequest, f: Filters, cap = MAX_ROWS, tooLarg
       ORDER BY b.check_in, b.booking_no LIMIT ${cap + 1}`,
     [platform, dmc, f.from, f.to, f.status, f.hotelId])).rows;
   if (rows.length > cap) throw httpError(413, tooLarge);
-  return rows;
+  return rows.map(r => ({ ...r, guest_email: maskEmail(r.guest_email), guest_phone: maskPhone(r.guest_phone) }));
 }
 
 function totals(rows: any[]) {
@@ -86,7 +88,7 @@ const csvCell = (v: unknown) => {
 };
 reportRouter.get("/api/reports/sales.csv", ...supportManagers, h(async (req, res) => {
   const rows = await salesRows(req, filters(req.query as Record<string, unknown>));
-  const cols = ["booking_no", "status", "check_in", "check_out", "room_count", "hotel_name", "seller", "buyer", "total", "currency", "total_eur", "created_at"];
+  const cols = ["booking_no", "status", "check_in", "check_out", "room_count", "hotel_name", "seller", "buyer", "guest_email", "guest_phone", "total", "currency", "total_eur", "created_at"];
   const body = [cols.join(","), ...rows.map(r => cols.map(c => csvCell(r[c])).join(","))].join("\r\n") + "\r\n";
   res.setHeader("Content-Disposition", 'attachment; filename="bed4book-sales.csv"');
   res.type("text/csv; charset=utf-8").send("﻿" + body);
