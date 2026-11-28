@@ -19,6 +19,7 @@ export const TOUR_COLUMNS: Record<string, string[]> = {
   languages: ["languages", "diller", "dil"],
   minPax: ["min pax", "minimum pax", "min kişi"],
   maxPax: ["max pax", "maximum pax", "max kişi"],
+  belowMinFeePercent: ["below min fee %", "below min fee", "below minimum fee", "below min fee percent", "min altı ücret %", "min alti ucret %"],
   from: ["from", "başlangıç", "baslangic"],
   to: ["to", "bitiş", "bitis"],
   currency: ["currency", "para birimi", "döviz"],
@@ -29,10 +30,12 @@ export const TOUR_COLUMNS: Record<string, string[]> = {
 /** Reads one row into the tour body shape. Flat rows carry one period and no pick-up/terms. */
 export function rowToTour(cells: Record<string, string>) {
   const langs = (cells.languages || "").split(/[|,;/]+/).map((l) => l.trim()).filter(Boolean);
+  const belowMinFeePercent = (cells.belowMinFeePercent ?? "").trim();
   return {
     name: cells.name ?? "", region: cells.region ?? "", kind: (cells.kind || "half_day").toLowerCase().replace(/\s+/g, "_"),
     durationMinutes: cells.durationMinutes ?? "", languages: langs,
     minPax: cells.minPax ?? "1", maxPax: cells.maxPax ?? "50",
+    ...(belowMinFeePercent ? { belowMinFeePercent } : {}),
     periods: [{ from: excelDate(cells.from), to: excelDate(cells.to), currency: (cells.currency || "EUR").toUpperCase(), adult: cells.adult ?? "", infant: cells.infant ?? "0" }]
   };
 }
