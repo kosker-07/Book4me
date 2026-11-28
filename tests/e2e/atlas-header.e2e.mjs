@@ -27,6 +27,12 @@ try {
   const page = await browser.newPage({ locale: 'en-US' });
   let role = 'system_admin', agents = configured, status = 200;
   let language;
+  const assistantReplies = new Map([
+    ['Provider failure', { status: 'failed', error: 'AI_PROVIDER_400' }],
+    ['Missing configuration', { error: 'AI_NOT_CONFIGURED' }],
+    ['Disabled assistant', { status: 'disabled' }],
+    ['Successful answer', { status: 'done', answer: 'Atlas reply' }],
+  ]);
   await page.route('**/api/**', async route => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/api/me') return route.fulfill({ json: { language } });
@@ -41,8 +47,9 @@ try {
     if (pathname === '/api/auth/session') return route.fulfill({ json: { authenticated: true, role } });
     if (pathname === '/api/auth/logout') return route.fulfill({ json: {} });
     if (pathname === '/api/ai/assistant/ask') {
-      requests.push(route.request().postDataJSON());
-      return route.fulfill({ json: { answer: 'Atlas reply' } });
+      const request = route.request().postDataJSON();
+      requests.push(request);
+      return route.fulfill({ json: assistantReplies.get(request.question) ?? { answer: 'Atlas reply' } });
     }
     if (pathname.endsWith('/' + recordId)) return route.fulfill({ json: {
       id: recordId, status: 'approved', hotel_name: 'Fixture Hotel',
@@ -143,6 +150,26 @@ try {
     await page.goto(base + '/?page=booking-detail&id=' + recordId);
     await trigger.waitFor();
     assert.equal(await trigger.getAttribute('aria-label'), '4ATLAS');
+    await trigger.click();
+    const askButton = drawer.getByRole('button', { name: 'Ask', exact: true });
+    const replyTexts = {};
+    for (const question of assistantReplies.keys()) {
+      await drawer.getByRole('textbox').fill(question);
+      const response = page.waitForResponse(res => res.url().endsWith('/api/ai/assistant/ask'));
+      await askButton.click();
+      await (await response).finished();
+      await drawer.locator('button[type="submit"]:enabled').waitFor();
+      replyTexts[question] = await drawer.locator('.ai-chat-answer').textContent();
+    }
+    assert.deepEqual(replyTexts, {
+      'Provider failure': 'AI provider error',
+      'Missing configuration': 'AI not configured',
+      'Disabled assistant': 'Assistant disabled',
+      'Successful answer': 'Atlas reply',
+    });
+    await drawer.getByRole('textbox').focus();
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
     await ask('Check this booking', { screenId: 'booking-detail', recordId });
     await page.getByTestId('nav-bookings').click();
     await ask('What needs attention?', { screenId: 'bookings' });
@@ -151,7 +178,7 @@ try {
       assert.ok(await trigger.evaluate(el => {
         const icon = el.getBoundingClientRect();
         return icon.left >= 0 && icon.right <= document.documentElement.clientWidth &&
-          ['#globalSearchBtn', '#bellBtn', '#themeMode'].every(selector => {
+          ['#globalSearchBtn', '#bellBtn', '#userMenuToggle'].every(selector => {
             const other = document.querySelector(selector).getBoundingClientRect();
             return !other.width || icon.right <= other.left || icon.left >= other.right ||
               icon.bottom <= other.top || icon.top >= other.bottom;
@@ -194,6 +221,7 @@ try {
       return [style.backdropFilter, style.backgroundColor];
     }), ['none', 'rgb(23, 25, 31)']);
     await page.keyboard.press('Escape');
+    await page.getByTestId('user-menu-toggle').click();
     await page.getByTestId('logout-button').click();
     await trigger.waitFor({ state: 'hidden' });
 

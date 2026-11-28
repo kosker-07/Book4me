@@ -1,36 +1,29 @@
 // Excel contract import. Step 1 (preview): upload the workbook as raw bytes, nothing is written except the stored
 // preview. Step 2 (confirm): with mandatory cancellation and payment terms, hotels/rooms/rate plans/contracts and
 // nightly inventory are created or updated in one transaction. The loader is the platform's own code (no AI).
-// Access: master_agency for its own DMC; system_admin/back_office on behalf of a DMC (ownerAgencyId).
-// Another DMC's import answers exactly like a missing one (404).
+// Access: master_agency for its own DMC; system_admin/back_office as the BED4BOOK owner record (migration 153).
+// Neither the query nor the body selects an owner. Another owner's import answers exactly like a missing one (404).
 import express, { Router } from "express";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
-import { h, managers } from "./admin-routes";
+import { h, managers, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
 import { readGridPreview } from "./contract-import/grid-reader";
-import { HotelPlan, MAX_ROWS_PER_IMPORT, planHotel, rowCount } from "./contract-import/plan";
-import { UUID_RE } from "./validation";
+import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
 
 export const contractImportRouter = Router();
 const MAX_BYTES = 10 * 1024 * 1024;
 const raw = express.raw({ type: () => true, limit: MAX_BYTES + 1 });
 
-async function ownerFor(req: AuthedRequest, requested: unknown): Promise<string> {
-  if (!isPlatformWide(req.auth!.role)) return req.auth!.agencyId!;
-  if (typeof requested !== "string" || !UUID_RE.test(requested)) throw httpError(400, "OWNER_AGENCY_REQUIRED");
-  const dmc = (await pool.query("SELECT 1 FROM agencies WHERE id = $1 AND type = 'master'", [requested])).rowCount;
-  if (!dmc) throw httpError(400, "OWNER_AGENCY_REQUIRED");
-  return requested;
-}
+const ownerFor = (req: AuthedRequest) => uploadOwnerAgencyId(req);
 
 const scope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
   ? { sql: "true", params: [] as unknown[] } : { sql: "owner_agency_id = $2", params: [req.auth!.agencyId] };
 
 function summarize(plans: HotelPlan[]) {
   return plans.map((p, index) => ({
-    index, name: p.name, region: p.region, concept: p.concept, currency: p.currency, validFrom: p.validFrom, validTo: p.validTo,
+    index, name: p.name, region: p.region, concept: p.concept, currency: p.currency, market: p.market, validFrom: p.validFrom, validTo: p.validTo,
     rooms: p.rooms.map(r => ({ name: r.name, nights: r.dates.length, firstNight: r.dates[0], lastNight: r.dates[r.dates.length - 1],
       minPrice: Math.min(...r.prices.map(Number)).toFixed(2), maxPrice: Math.max(...r.prices.map(Number)).toFixed(2) })),
     errors: p.errors, warnings: p.warnings
@@ -38,7 +31,7 @@ function summarize(plans: HotelPlan[]) {
 }
 
 contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(async (req, res) => {
-  const owner = await ownerFor(req, req.query.ownerAgencyId);
+  const owner = await ownerFor(req);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
@@ -46,6 +39,11 @@ contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(a
   try { grid = readGridPreview(file); }
   catch (e) { const code = String((e as Error).message); throw httpError(422, code === "FILE_TOO_LARGE" ? code : "INVALID_XLSX"); }
   const plans = grid.hotels.map(planHotel);
+  const groups = (await pool.query("SELECT id, code, name FROM market_groups ORDER BY code")).rows as MarketGroupRef[];
+  for (const p of plans) {
+    const market = resolveMarket(p.market, groups);
+    if (market.kind === "error" && market.code === "MARKET_UNKNOWN") p.errors.push({ room: "", from: "", to: "", code: market.code, message: market.message });
+  }
   if (!plans.length) throw httpError(422, "NO_HOTELS_FOUND", { skipped: grid.skipped });
   if (rowCount(plans) > MAX_ROWS_PER_IMPORT) throw httpError(413, "TOO_MANY_NIGHTS");
   const sha = createHash("sha256").update(file).digest("hex");
@@ -69,8 +67,8 @@ contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, re
 }));
 
 contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(async (req, res) => {
-  const id = uuidParam(req, "IMPORT_NOT_FOUND"), s = scope(req), b = req.body || {};
-  const imp = (await pool.query(`SELECT * FROM contract_imports WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows[0];
+  const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req), b = req.body || {};
+  const imp = (await pool.query("SELECT * FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
   const errors: Record<string, string> = {};
@@ -82,14 +80,17 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(as
       throw httpError(400, "INVALID_HOTEL_SELECTION");
     selected = [...new Set(b.hotels as number[])];
   }
-  const owner = (await pool.query("SELECT name FROM agencies WHERE id = $1", [imp.owner_agency_id])).rows[0];
+  const ownerAgency = (await pool.query("SELECT name FROM agencies WHERE id = $1", [imp.owner_agency_id])).rows[0];
   const code = "XLS-" + String(imp.file_sha256).slice(0, 12).toUpperCase();
   const result = await withTransaction(async (client): Promise<{ hotels: unknown[]; skipped: unknown[] }> => {
     const lock = await client.query("UPDATE contract_imports SET status = 'confirmed', confirmed_at = now() WHERE id = $1 AND status = 'preview' RETURNING id", [id]);
     if (!lock.rowCount) throw httpError(409, "ALREADY_CONFIRMED");
+    const groups = (await client.query("SELECT id, code, name FROM market_groups ORDER BY code")).rows as MarketGroupRef[];
     const hotels: unknown[] = [], skipped: unknown[] = [];
     for (const index of selected) {
       const p = plans[index]!;
+      const market = resolveMarket(p.market, groups);
+      if (market.kind === "error") { skipped.push({ index, name: p.name, reason: "INVALID_MARKET" }); continue; }
       if (p.errors.some(e => e.code === "INVALID_CURRENCY" || e.code === "NO_HOTEL_NAME") || !p.rooms.length) { skipped.push({ index, name: p.name, reason: "NOTHING_TO_IMPORT" }); continue; }
       if (!(await client.query("SELECT 1 FROM currencies WHERE code = $1 AND active", [p.currency])).rowCount) { skipped.push({ index, name: p.name, reason: "CURRENCY_NOT_SUPPORTED" }); continue; }
       let hotel = (await client.query("SELECT id FROM hotels WHERE owner_agency_id = $1 AND lower(name) = lower($2) ORDER BY created_at LIMIT 1", [imp.owner_agency_id, p.name])).rows[0];
@@ -99,7 +100,26 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(as
         `INSERT INTO hotel_contracts(hotel_id, code, name, currency, valid_from, valid_to, seller_legal_name, status)
          VALUES ($1,$2,$3,$4,$5,$6,$7,'active')
          ON CONFLICT (hotel_id, code) DO UPDATE SET updated_at = now() RETURNING id`,
-        [hotel.id, code, (imp.file_name || "Excel import").slice(0, 200), p.currency, p.validFrom, p.validTo, owner?.name ?? ""])).rows[0];
+        [hotel.id, code, (imp.file_name || "Excel import").slice(0, 200), p.currency, p.validFrom, p.validTo, ownerAgency?.name ?? ""])).rows[0];
+      let nationalityRule: Record<string, unknown> | null = null;
+      if (market.kind === "country" || market.kind === "group") {
+        const countryCode = market.kind === "country" ? market.countryCode : null;
+        const marketGroupId = market.kind === "group" ? market.marketGroupId : null;
+        // A later import of the same contract replaces the earlier market: keep exactly one include rule (Q4-T1b).
+        await client.query(
+          `DELETE FROM contract_nationality_rules WHERE contract_id = $1 AND rule_type = 'include'
+             AND NOT (country_code IS NOT DISTINCT FROM $2::char(2) AND market_group_id IS NOT DISTINCT FROM $3::uuid)`,
+          [contract.id, countryCode, marketGroupId]);
+        const existing = await client.query(
+          `SELECT id FROM contract_nationality_rules WHERE contract_id = $1 AND rule_type = 'include'
+             AND country_code IS NOT DISTINCT FROM $2::char(2) AND market_group_id IS NOT DISTINCT FROM $3::uuid`,
+          [contract.id, countryCode, marketGroupId]);
+        const ruleId = existing.rows[0]?.id ?? (await client.query(
+          `INSERT INTO contract_nationality_rules(id, contract_id, rule_type, country_code, market_group_id, created_by)
+           VALUES ($1,$2,'include',$3::char(2),$4::uuid,$5) RETURNING id`,
+          [randomUUID(), contract.id, countryCode, marketGroupId, req.auth!.sub])).rows[0].id;
+        nationalityRule = { id: ruleId, ruleType: "include", countryCode, marketGroupId, created: !existing.rowCount };
+      }
       let nightsWritten = 0, ratePlans = 0;
       for (const r of p.rooms) {
         let room = (await client.query("SELECT id FROM rooms WHERE hotel_id = $1 AND lower(name) = lower($2) LIMIT 1", [hotel.id, r.name])).rows[0];
@@ -128,7 +148,8 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(as
           [plan.id, r.dates, r.prices, r.allotments, (r.occupancy ?? []).map(o => o ? JSON.stringify(o) : null), r.minStays ?? [], r.releases ?? []]);
         nightsWritten += r.dates.length;
       }
-      hotels.push({ index, name: p.name, hotelId: hotel.id, createdHotel, contractId: contract.id, rooms: p.rooms.length, ratePlans, nights: nightsWritten });
+      hotels.push({ index, name: p.name, hotelId: hotel.id, createdHotel, contractId: contract.id, rooms: p.rooms.length, ratePlans, nights: nightsWritten,
+        market: p.market, nationalityRule });
     }
     const out = { hotels, skipped };
     await client.query("UPDATE contract_imports SET result = $2 WHERE id = $1", [id, JSON.stringify(out)]);
