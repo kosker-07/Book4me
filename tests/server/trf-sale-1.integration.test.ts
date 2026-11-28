@@ -40,7 +40,7 @@ after(async () => { if (!skip) { server.close(); await pool.end(); } });
 interface World {
   dmcA: string; subA: string; subNoTransfer: string; pkgTransfer: string; pkgNoTransfer: string;
   hotel: string; room: string; ratePlan: string;
-  tok: Record<"masterA" | "subA" | "subNoTransfer" | "masterB", string>;
+  tok: Record<"masterA" | "subA" | "subNoTransfer" | "masterB" | "operator", string>;
   productOneWay: string; productWindow: string; productSmall: string; productDraft: string;
   contractId: string;
 }
@@ -59,8 +59,14 @@ beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE transfer_bookings, transfer_products, transfer_contracts, contract_imports, dmc_contracts,
     bookings, booking_price_snapshots, booking_status_history, proforma_counters, vouchers, audit_logs, idempotency_keys,
+    ledger_entries, ledger_lines,
     package_modules, packages, agency_module_toggles, fx_rates, fx_rate_history,
     hotels, rooms, rate_plans, agencies, users CASCADE`);
+  // The shared proforma route refuses an issuer with gaps (base gate); this suite never asserts issuer content.
+  await pool.query(`INSERT INTO platform_settings(id,legal_name,address,tax_office,tax_number)
+    VALUES (1,'BED4BOOK Turizm A.Ş.','Antalya, TR','Antalya Kurumlar','1234567890')
+    ON CONFLICT (id) DO UPDATE SET legal_name=EXCLUDED.legal_name,address=EXCLUDED.address,
+      tax_office=EXCLUDED.tax_office,tax_number=EXCLUDED.tax_number`);
 
   const dmcA = randomUUID(), subA = randomUUID(), subNoTransfer = randomUUID(), dmcB = randomUUID();
   const pkgTransfer = randomUUID(), pkgNoTransfer = randomUUID();
@@ -108,7 +114,8 @@ beforeEach(async () => {
   w = { dmcA, subA, subNoTransfer, pkgTransfer, pkgNoTransfer, hotel, room, ratePlan, tok,
         productOneWay, productWindow, productSmall, productDraft, contractId };
   for (const [key, role, agency] of [["masterA", "master_agency", dmcA], ["subA", "sub_agency", subA],
-    ["subNoTransfer", "sub_agency", subNoTransfer], ["masterB", "master_agency", dmcB]] as const)
+    ["subNoTransfer", "sub_agency", subNoTransfer], ["masterB", "master_agency", dmcB],
+    ["operator", "system_admin", null]] as const)
     await seedUser(key, role, agency);
 });
 
@@ -250,6 +257,80 @@ test("S1-261b2 a malformed bookingId is 404, never a 500 from the uuid cast", as
   }
 });
 
+test("S1-261b3 a bookingId that is not a string is refused, never silently dropped", async () => {
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, w.productOneWay)[0];
+  for (const bad of [12345, true, { id: randomUUID() }, [randomUUID()]]) {
+    const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
+      { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 }, bookingId: bad }, { "Idempotency-Key": randomUUID() });
+    assert.equal(b.status, 400, `${JSON.stringify(bad)}: ${JSON.stringify(b.body)}`);
+    assert.equal(b.body?.error, "VALIDATION_FAILED");
+    assert.equal(b.body?.fields?.bookingId, "STRING");
+  }
+});
+
+test("S1-261n a KWD (3-decimal) transfer keeps 5.049 in bookings.total, snapshot, sale journal and the percentage cancel penalty", async () => {
+  // Zero margin chain: the exact 5.049 sale price is the value under test (2% + 10% would move it to 5.665).
+  await pool.query("UPDATE marketplace_distribution_rules SET platform_margin_percent=0 WHERE seller_agency_id=$1", [w.dmcA]);
+  await pool.query("UPDATE agencies SET marketplace_markup_percent=0 WHERE id=$1", [w.dmcA]);
+  const { productId } = await kwdTransferProduct();
+
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, productId)[0];
+  assert.ok(o, "the KWD product is offered while a fresh rate exists");
+  assert.equal(o.currency, "KWD");
+  assert.equal(Number(o.total), 5.049, "the quote keeps the third decimal");
+
+  const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
+    { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 } }, { "Idempotency-Key": randomUUID() });
+  assert.equal(b.status, 201, JSON.stringify(b.body));
+
+  const row = (await pool.query(`SELECT b.total::text AS total, b.currency, s.total::text AS snap_total,
+      s.contract_currency, s.contract_minor_units, s.payment_currency, s.payment_minor_units,
+      s.payment_amount::text AS payment_amount, s.markup::text AS markup
+    FROM bookings b JOIN booking_price_snapshots s ON s.booking_id=b.id WHERE b.booking_no=$1`, [b.body.bookingNo])).rows[0];
+  assert.equal(row.currency, "KWD");
+  assert.equal(row.total, "5.049", "bookings.total keeps all three decimals");
+  assert.equal(row.snap_total, "5.049");
+  assert.equal(Number(row.contract_minor_units), 3);
+  assert.equal(Number(row.payment_minor_units), 3);
+  assert.equal(Number(row.payment_amount), 5.049);
+  const markup = JSON.parse(row.markup);
+  assert.equal(markup.net, "5.049");
+  assert.equal(markup.platformMargin, "0.000");
+  assert.equal(markup.buyerMarkup, "0.000");
+
+  const id = (await pool.query("SELECT id FROM bookings WHERE booking_no=$1", [b.body.bookingNo])).rows[0].id;
+  const approve = await call("PATCH", `/api/backoffice/bookings/${id}/status`, w.tok.operator, { status: "approved" });
+  assert.equal(approve.status, 200, JSON.stringify(approve.body));
+
+  const j = await journal(id);
+  assert.equal(j.length, 2, "the operator book and the buyer DMC's own book");
+  for (const e of j) assert.ok(balanced(e), "every entry balances: " + JSON.stringify(e));
+  const op = j.find((e: any) => e.bookOwner === null)!;
+  assert.deepEqual(op.lines, sortLines([["dmc", w.dmcA, 0, 5.049], ["dmc", w.dmcA, 5.049, 0]]),
+    "the sale journal keeps 5.049, not 5.05");
+  const own = j.find((e: any) => e.bookOwner === w.dmcA)!;
+  assert.deepEqual(own.lines, sortLines([["dmc", w.dmcA, 0, 5.049], ["sub", w.subA, 5.049, 0]]));
+
+  // 10% of 5.049 = 0.5049, rounded to the currency's three decimals: 0.505.
+  const quote = await call("GET", `/api/bookings/${id}/cancel-quote`, w.tok.subA);
+  assert.equal(quote.status, 200, JSON.stringify(quote.body));
+  assert.equal(Number(quote.body.sellPrice), 5.049);
+  assert.equal(Number(quote.body.penaltyValue), 10);
+  assert.equal(Number(quote.body.fee), 0.505);
+  assert.equal(quote.body.currency, "KWD");
+
+  const cancel = await call("PATCH", `/api/backoffice/bookings/${id}/status`, w.tok.operator, { status: "cancelled" });
+  assert.equal(cancel.status, 200, JSON.stringify(cancel.body));
+  const penalties = (await journal(id)).filter((e: any) => e.kind === "booking_cancel_penalty");
+  assert.equal(penalties.length, 2, "the operator penalty entry and the buyer DMC's own");
+  const opPenalty = penalties.find((e: any) => e.bookOwner === null)!;
+  assert.deepEqual(opPenalty.lines, sortLines([["dmc", w.dmcA, 0, 0.505], ["dmc", w.dmcA, 0.505, 0]]));
+  const ownPenalty = penalties.find((e: any) => e.bookOwner === w.dmcA)!;
+  assert.deepEqual(ownPenalty.lines, sortLines([["dmc", w.dmcA, 0, 0.505], ["sub", w.subA, 0.505, 0]]));
+});
+
 test("S1-261c a transfer sale over the credit limit waits for approval like a hotel sale", async () => {
   await pool.query("UPDATE agencies SET credit_limit_eur=10 WHERE id=$1", [w.subA]);
   const s = await search(w.tok.subA);
@@ -277,6 +358,21 @@ async function usdTransferProduct(priceMinor = 10000): Promise<{ contractId: str
       price_basis,service_class,valid_from,valid_to,status)
     VALUES ($1,$2,'AYT','BELEK','VIP Van',6,$3,'per_vehicle','private','2027-01-01','2027-12-31','active')`,
     [productId, contractId, priceMinor]);
+  return { contractId, productId };
+}
+
+async function kwdTransferProduct(): Promise<{ contractId: string; productId: string }> {
+  await pool.query("INSERT INTO fx_rates(currency, eur_per_unit, source) VALUES ('KWD', 3.2, 'test')");
+  const contractId = randomUUID(), productId = randomUUID();
+  await pool.query(`INSERT INTO transfer_contracts(id,owner_agency_id,code,name,currency,valid_from,valid_to,
+      cancellation_type,cancellation_policy,status)
+    VALUES ($1,$2,'TR-KWD','Antalya KWD transfers','KWD','2027-01-01','2027-12-31','cancellable',$3::jsonb,'active')`,
+    [contractId, w.dmcA, JSON.stringify({ freeUntilHours: 24000, percents: [10] })]);
+  // 5049 fils = 5.049 KWD, the smallest 3-decimal price a 2-decimal column would lose.
+  await pool.query(`INSERT INTO transfer_products(id,transfer_contract_id,from_point,to_point,vehicle_type,capacity,price_minor,
+      price_basis,service_class,valid_from,valid_to,status)
+    VALUES ($1,$2,'AYT','BELEK','VIP Van',6,5049,'per_vehicle','private','2027-01-01','2027-12-31','active')`,
+    [productId, contractId]);
   return { contractId, productId };
 }
 
@@ -402,6 +498,123 @@ test("S1-261d the proforma and the voucher of a transfer sale use the existing d
   assert.equal(v.status, 200);
   assert.match(v.type, /application\/pdf/);
   assert.ok(v.raw.length > 1000, "a real PDF");
+});
+
+// ------------------------------------------------------- S1-261 finance ledger (181)
+const journal = async (bookingId: string) => {
+  const entries = (await pool.query(`SELECT id, kind, reverses_id, book_owner_id
+    FROM ledger_entries WHERE booking_id=$1 ORDER BY posted_at, id`, [bookingId])).rows;
+  const lines = (await pool.query(`SELECT l.entry_id, l.party_kind, l.party_agency_id, l.debit, l.credit
+    FROM ledger_lines l JOIN ledger_entries e ON e.id=l.entry_id WHERE e.booking_id=$1`, [bookingId])).rows;
+  return entries.map((e: any) => ({
+    kind: e.kind, reversesId: e.reverses_id, bookOwner: e.book_owner_id,
+    lines: lines.filter((l: any) => l.entry_id === e.id)
+      .map((l: any) => [l.party_kind, l.party_agency_id, Number(l.debit), Number(l.credit)])
+      .sort((a: any[], b: any[]) => String(a).localeCompare(String(b)))
+  }));
+};
+const sortLines = (ls: any[][]) => ls.sort((a: any[], b: any[]) => String(a).localeCompare(String(b)));
+const balanced = (e: { lines: number[][] }) =>
+  e.lines.reduce((s, l) => s + l[2], 0) === e.lines.reduce((s, l) => s + l[3], 0);
+
+/** Sells the one-way product to subA and returns the booking id. */
+async function sellTransfer() {
+  const s = await search(w.tok.subA);
+  const o = offersFor(s.body, w.productOneWay)[0];
+  const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
+    { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 } }, { "Idempotency-Key": randomUUID() });
+  assert.equal(b.status, 201, JSON.stringify(b.body));
+  return ((await pool.query("SELECT id FROM bookings WHERE booking_no=$1", [b.body.bookingNo])).rows[0].id) as string;
+}
+
+test("S1-261k approving a transfer posts one balanced journal: net to the seller, margin to the platform", async () => {
+  const id = await sellTransfer();
+  const approve = await call("PATCH", `/api/backoffice/bookings/${id}/status`, w.tok.operator, { status: "approved" });
+  assert.equal(approve.status, 200, JSON.stringify(approve.body));
+
+  const j = await journal(id);
+  assert.equal(j.length, 2, "the operator book and the buyer DMC's own book");
+  for (const e of j) assert.ok(balanced(e), "every entry balances: " + JSON.stringify(e));
+
+  const op = j.find((e: any) => e.bookOwner === null)!;
+  assert.equal(op.kind, "booking");
+  // 45.90 buyer cost debited to the buying DMC; 45.00 net + 0.90 platform margin credited.
+  assert.deepEqual(op.lines, sortLines([
+    ["dmc", w.dmcA, 0, 45], ["dmc", w.dmcA, 45.9, 0], ["platform_revenue", null, 0, 0.9]
+  ]));
+
+  const own = j.find((e: any) => e.bookOwner === w.dmcA)!;
+  // The buyer DMC's own book: its sub-agency owes the sale price, 50.49, not the net cost.
+  assert.deepEqual(own.lines, sortLines([["dmc", w.dmcA, 0, 50.49], ["sub", w.subA, 50.49, 0]]));
+});
+
+test("S1-261l a transfer cancelled inside its penalty window reverses the sale and posts the penalty", async () => {
+  // A contract whose free-cancel window already closed for the 2027-03-10 pickup.
+  const contractId = randomUUID(), productId = randomUUID();
+  await pool.query(`INSERT INTO transfer_contracts(id,owner_agency_id,code,name,currency,valid_from,valid_to,
+      cancellation_type,cancellation_policy,status)
+    VALUES ($1,$2,'TR-LATE','Late-cancel transfers','EUR','2027-01-01','2027-12-31','cancellable',$3::jsonb,'active')`,
+    [contractId, w.dmcA, JSON.stringify({ freeUntilHours: 24000, percents: [100] })]);
+  await pool.query(`INSERT INTO transfer_products(id,transfer_contract_id,from_point,to_point,vehicle_type,capacity,
+      price_minor,price_basis,service_class,valid_from,valid_to,status)
+    VALUES ($1,$2,'AYT','KEMER','VIP Van',6,4500,'per_vehicle','private','2027-01-01','2027-12-31','active')`,
+    [productId, contractId]);
+
+  const s = await search(w.tok.subA, { to: "KEMER" });
+  const o = offersFor(s.body, productId)[0];
+  assert.ok(o, "the late-cancel product is offered");
+  const b = await call("POST", "/api/transfer/bookings", w.tok.subA,
+    { quoteId: o.quoteId, pax: { adults: 2, children: 0, infants: 0 } }, { "Idempotency-Key": randomUUID() });
+  assert.equal(b.status, 201, JSON.stringify(b.body));
+  const id = (await pool.query("SELECT id FROM bookings WHERE booking_no=$1", [b.body.bookingNo])).rows[0].id;
+
+  const approve = await call("PATCH", `/api/backoffice/bookings/${id}/status`, w.tok.operator, { status: "approved" });
+  assert.equal(approve.status, 200, JSON.stringify(approve.body));
+
+  // The read-only quote and the charge agree: 100 % of the 50.49 sale.
+  const quote = await call("GET", `/api/bookings/${id}/cancel-quote`, w.tok.subA);
+  assert.equal(quote.status, 200, JSON.stringify(quote.body));
+  assert.equal(quote.body.sellPrice, 50.49);
+  assert.equal(quote.body.penaltyValue, 100);
+  assert.equal(quote.body.fee, 50.49);
+  assert.equal(quote.body.currency, "EUR");
+
+  const cancel = await call("PATCH", `/api/backoffice/bookings/${id}/status`, w.tok.operator, { status: "cancelled" });
+  assert.equal(cancel.status, 200, JSON.stringify(cancel.body));
+
+  const j = await journal(id);
+  for (const e of j) assert.ok(balanced(e), "every entry balances: " + JSON.stringify(e));
+  const penalties = j.filter((e: any) => e.kind === "booking_cancel_penalty");
+  assert.equal(penalties.length, 2, "the operator penalty entry and the buyer DMC's own");
+  assert.ok(penalties.every((p: any) => p.reversesId === null), "the penalty is final, never a reversal");
+  assert.equal(j.filter((e: any) => e.kind === "reversal").length, 2, "both sale entries reversed");
+
+  const opPenalty = penalties.find((e: any) => e.bookOwner === null)!;
+  assert.deepEqual(opPenalty.lines, sortLines([["dmc", w.dmcA, 0, 50.49], ["dmc", w.dmcA, 50.49, 0]]));
+  const ownPenalty = penalties.find((e: any) => e.bookOwner === w.dmcA)!;
+  assert.deepEqual(ownPenalty.lines, sortLines([["dmc", w.dmcA, 0, 50.49], ["sub", w.subA, 50.49, 0]]));
+
+  // Net position after the cancel: the sub-agency owes exactly the penalty, the sale is refunded.
+  const net = (await pool.query(`SELECT l.party_agency_id, sum(l.debit-l.credit)::text AS net
+    FROM ledger_lines l JOIN ledger_entries e ON e.id=l.entry_id WHERE e.booking_id=$1
+    GROUP BY 1`, [id])).rows;
+  const sub = net.find((r: any) => r.party_agency_id === w.subA)!;
+  assert.equal(Number(sub.net), 50.49, "the sub-agency owes the 50.49 penalty");
+});
+
+test("S1-261m the selling DMC's operations board carries the job of its sub-agency's transfer sale", async () => {
+  const id = await sellTransfer();
+
+  const board = await call("GET", "/api/transfer-ops/board?date=2027-03-10", w.tok.masterA);
+  assert.equal(board.status, 200, JSON.stringify(board.body));
+  const jobs = [...board.body.arrivals, ...board.body.departures, ...board.body.interHotel]
+    .flatMap((g: any) => g.items);
+  const job = jobs.find((j: any) => j.bookingId === id);
+  assert.ok(job, "the DMC that sold the transfer sees the job on its own operations board");
+
+  // The DMC's operations team can work the job, not only read it.
+  const moved = await call("POST", `/api/transfer-ops/jobs/${job.id}/status`, w.tok.masterA, { status: "en_route" });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
 });
 
 // ------------------------------------------------------------------ S1-262 flight information
