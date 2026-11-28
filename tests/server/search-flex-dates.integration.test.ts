@@ -34,7 +34,7 @@ beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE contract_imports, agencies, users, hotels, rooms, rate_plans, hotel_contracts, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history,
-    proforma_counters CASCADE`);
+    proforma_counters, special_offers CASCADE`);
 });
 
 // One DMC, one sub agency, one hotel with a published rate plan at 100.00 per night. A second tenant owns its own
@@ -140,6 +140,31 @@ test("SRCH-3.2-flex-e flex dates answer the location filter the same way as the 
   assert.deepEqual(lara.results.map((o: any) => o.total), ["100.00"]);
   for (const option of lara.dateOptions)
     assert.deepEqual({ offerCount: option.offerCount, minTotal: Number(option.minTotal) }, { offerCount: 1, minTotal: 100 }, option.checkIn);
+});
+
+test("SRCH-3.2-flex-f a special offer on a shifted date prices the same as a normal search", { skip }, async () => {
+  const w = await world();
+  // The offer covers the 2031-06-09 night only; the sale window is open, so only that night is discounted.
+  const offerId = randomUUID();
+  await pool.query(`INSERT INTO special_offers(id,hotel_id,type,pct,min_nights,stay_from,stay_to,sale_from,sale_to,active)
+    VALUES ($1,(SELECT id FROM hotels WHERE name = 'FLEX HOTEL'),'early_booking',10,1,$2,$3,$4,$5,true)`,
+    [offerId, "2031-06-09", "2031-06-09", addDays(today(), -1), addDays(today(), 1)]);
+  const checkIn = "2031-06-10", checkOut = "2031-06-12";
+  const plain = await searchOk(w.t.sub!, stayBody(checkIn, checkOut));
+  assert.deepEqual(plain.results.map((o: any) => o.total), ["200.00"], "no offer night in the requested stay");
+  const offeredStay = await searchOk(w.t.sub!, stayBody("2031-06-09", "2031-06-11"));
+  assert.deepEqual(offeredStay.results.map((o: any) => o.total), ["190.00"], "a normal search of that date applies the offer");
+  assert.equal(offeredStay.results[0].specialOffer?.id, offerId);
+
+  // The flex window must price through the same offer chain: 190 on the offered date, 200 otherwise.
+  const flex = await searchOk(w.t.sub!, stayBody(checkIn, checkOut, { flexDays: 1 }));
+  const byDate = new Map(flex.dateOptions.map((o: any) => [o.checkIn, o]));
+  assert.equal(Number(byDate.get("2031-06-09")!.minTotal), 190, "the shifted date carries the offer price");
+  assert.equal(Number(byDate.get("2031-06-10")!.minTotal), 200);
+  for (const option of flex.dateOptions as any[]) {
+    const normal = await searchOk(w.t.sub!, stayBody(option.checkIn, option.checkOut));
+    assert.equal(Number(option.minTotal), minTotal(normal.results), `flex total for ${option.checkIn}`);
+  }
 });
 
 test("SRCH-3.2-flex-b shifts that start in the past are left out", { skip }, async () => {

@@ -439,35 +439,8 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const pricingStart = performance.now();
     const fxComparison = comparisonRates(fx);
     const byRatePlan = new Map(rows.map(r => [r.rate_plan_id, r]));
-    const eligibilityOf = new Map<string, ContractEligibility>();
-    const offers = rows
-      .filter(r => fitsOccupancy(r, stay.roomOccupancies))
-      .filter(r => {
-        const e = evaluateContract(rulesFor.get(r.contract_id) ?? [], nationalities);
-        eligibilityOf.set(r.rate_plan_id, e);
-        return e.eligible;   // ineligible contracts never compete and are never shown
-      })
-      .filter(r => stayRestriction(r.nights[0], stay.checkIn, stay.checkOut, r.contract_max_stay_nights) === null)
-      .flatMap(r => {
-        const candidate = toCandidate(r);
-        const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies));
-        if (perRoom.some(x => x === null)) return [];   // an occupancy the contract does not price is not sold
-        const offer = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today);
-        // The offer lowers the net of the nights inside its stay window, before markup / platform fee.
-        const chain = (v: string | number, date: string) => {
-          const net = offer ? applyOfferToNet(parseMinor(v, r.minor_units), date, offer) : parseMinor(v, r.minor_units);
-          return r.source === "distribution_rule"
-            ? formatMinor(priceMarketplaceChain(net, r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
-            : formatMinor(net, r.minor_units);
-        };
-        candidate.nights = r.nights.map((n, i) => ({
-          date: n.date, netPrice: chain(n.price, n.date),
-          ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(v, n.date)) } : {})
-        }));
-        if (r.source === "distribution_rule") candidate.markup = { type: "percent", value: "0" };
-        if (offer) candidate.specialOffer = { id: offer.id, type: offer.type, pct: Number(offer.pct) };
-        return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities)];
-      });
+    // One pricing path: the requested dates and every flexed date price through offersFromRows.
+    const { offers, eligibilityOf } = offersFromRows(rows, { stay, occupancy, nationalities, fxComparison, rulesFor, specialOffers, today });
     // Winner selection runs across the full candidate set; pagination only limits serialization.
     timings.pricing = performance.now() - pricingStart;
     const winnerStart = performance.now();
@@ -496,7 +469,8 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         loadShift: async (shiftIn, shiftOut) => {
           const shiftRows = agencyId ? await loadCandidates(pool, agencyId, shiftIn, shiftOut, stay.rooms) : [];
           const shiftRules = rulesByContract(await loadRules(pool, [...new Set(shiftRows.map(r => r.contract_id))]));
-          return { rows: shiftRows, rulesFor: shiftRules };
+          const shiftOffers = await loadSpecialOffers(pool, [...new Set(shiftRows.map(r => r.hotel_id))]);
+          return { rows: shiftRows, rulesFor: shiftRules, specialOffers: shiftOffers };
         }
       });
       timings.flex = performance.now() - flexStart;

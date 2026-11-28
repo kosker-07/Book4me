@@ -4,6 +4,7 @@
 import { priceForOccupancy, OccupancyPrices } from "./occupancy-pricing";
 import { Candidate, chooseWinners, formatMinor, parseMinor, priceCandidate, priceMarketplaceChain, PricedOffer } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule } from "./eligibility";
+import { applyOfferToNet, bestOffer, SpecialOffer } from "./special-offer-pricing";
 import { nightsBetween } from "./validation";
 
 export interface CandidateRow {
@@ -77,11 +78,14 @@ export interface OffersInput {
   nationalities: string[];
   fxComparison: Map<string, number>;
   rulesFor: Map<string, NationalityRule[]>;
+  /** S1 SPO: offers per hotel, already loaded for this stay's hotels. */
+  specialOffers: Map<string, SpecialOffer[]>;
+  today: string;
 }
 
 /** Rows -> sellable offers. Used by the requested dates and by every flexed date. */
 export function offersFromRows(rows: CandidateRow[], input: OffersInput): { offers: PricedOffer[]; eligibilityOf: Map<string, ContractEligibility> } {
-  const { stay, occupancy, nationalities, fxComparison, rulesFor } = input;
+  const { stay, occupancy, nationalities, fxComparison, rulesFor, specialOffers, today } = input;
   const eligibilityOf = new Map<string, ContractEligibility>();
   const offers = rows
     .filter(r => fitsOccupancy(r, stay.roomOccupancies))
@@ -95,14 +99,20 @@ export function offersFromRows(rows: CandidateRow[], input: OffersInput): { offe
       const candidate = toCandidate(r);
       const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies));
       if (perRoom.some(x => x === null)) return [];   // an occupancy the contract does not price is not sold
-      const chain = (v: string | number) => r.source === "distribution_rule"
-        ? formatMinor(priceMarketplaceChain(parseMinor(v, r.minor_units), r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
-        : v;
+      const offer = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today);
+      // The offer lowers the net of the nights inside its stay window, before markup / platform fee.
+      const chain = (v: string | number, date: string) => {
+        const net = offer ? applyOfferToNet(parseMinor(v, r.minor_units), date, offer) : parseMinor(v, r.minor_units);
+        return r.source === "distribution_rule"
+          ? formatMinor(priceMarketplaceChain(net, r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
+          : formatMinor(net, r.minor_units);
+      };
       candidate.nights = r.nights.map((n, i) => ({
-        date: n.date, netPrice: chain(n.price),
-        ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(formatMinor(Math.round(v * 10 ** r.minor_units), r.minor_units))) } : {})
+        date: n.date, netPrice: chain(n.price, n.date),
+        ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(v, n.date)) } : {})
       }));
       if (r.source === "distribution_rule") candidate.markup = { type: "percent", value: "0" };
+      if (offer) candidate.specialOffer = { id: offer.id, type: offer.type, pct: Number(offer.pct) };
       return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities)];
     });
   return { offers, eligibilityOf };
@@ -125,8 +135,8 @@ export interface FlexInput {
   requested: DateOption;
   flexDays: number;
   today: string;
-  pricing: Omit<OffersInput, "rulesFor" | "stay"> & { stay: Omit<OffersInput["stay"], "checkIn" | "checkOut"> };
-  loadShift: (checkIn: string, checkOut: string) => Promise<{ rows: CandidateRow[]; rulesFor: Map<string, NationalityRule[]> }>;
+  pricing: Omit<OffersInput, "rulesFor" | "stay" | "specialOffers" | "today"> & { stay: Omit<OffersInput["stay"], "checkIn" | "checkOut"> };
+  loadShift: (checkIn: string, checkOut: string) => Promise<{ rows: CandidateRow[]; rulesFor: Map<string, NationalityRule[]>; specialOffers: Map<string, SpecialOffer[]> }>;
   /** Lowercased body.location; shifts answer the same filtered question as the requested dates. */
   locationQuery?: string;
 }
@@ -145,8 +155,8 @@ export async function flexDateOptions(input: FlexInput): Promise<DateOption[]> {
   return Promise.all(shifts.map(async checkIn => {
     const checkOut = addDays(checkIn, nights);
     if (checkIn === input.requested.checkIn) return input.requested;   // the requested dates are never re-priced
-    const { rows, rulesFor } = await input.loadShift(checkIn, checkOut);
-    const { offers } = offersFromRows(rows, { ...input.pricing, stay: { ...input.pricing.stay, checkIn, checkOut }, rulesFor });
+    const { rows, rulesFor, specialOffers } = await input.loadShift(checkIn, checkOut);
+    const { offers } = offersFromRows(rows, { ...input.pricing, stay: { ...input.pricing.stay, checkIn, checkOut }, rulesFor, specialOffers, today: input.today });
     const winners = locationWinners(chooseWinners(offers), new Map(rows.map(r => [r.rate_plan_id, r])), input.locationQuery);
     return { checkIn, checkOut, nights, offerCount: winners.length, ...cheapestTotal(winners, rows) };
   }));
