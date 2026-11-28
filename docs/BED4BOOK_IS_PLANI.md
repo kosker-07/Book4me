@@ -89,14 +89,14 @@ Depends on the Phase 1 permission engine (F1) and the S2 AI router. Starts after
 
 ### Phase 8a+ — Named AI agents (owner decision 20 Nov 2026; AI Center #296, runtime #294)
 All agents run on the #294 runtime (provider switch DeepSeek/Anthropic, knowledge base + feedback log, owner-only approval for loss-making actions, AIC1 cost metering). Read-only tools first; any change = proposal into approvals. Order:
-- **AG1 4ATLAS** management assistant (#294) — daily brief, loss warnings, owner approval
-- **AG2 4GUARD** allotment + credit guard — critical thresholds → panel + e-mail alert, proposals (stop-sale, credit hold)
-- **AG3 4DESK** reservations follow-up — problem bookings (pending too long, SUPPLIER_UNKNOWN, missing names), daily list
-- **AG4 4LEDGER** finance — overdue DMC balances, reconciliation gaps, collection reminder drafts
-- **AG5 4LINK** supplier monitor — Hotelbeds errors/timeouts/look-to-book from the supplier call log (S4.6/S4.11)
-- **AG6 4SCOUT** search analytics — lost demand, most searched destinations/hotels, zero-result searches (S4.6 query log)
-- **AG7 4YIELD** price + margin suggestions — same-hotel benchmark rules (11 Nov decisions), proposals only
-- **AG8 4CARE** CRM — after Phase 8c CRM1–CRM5 exist
+- **AG1 ATLAS** management assistant (#294) — daily brief, loss warnings, owner approval
+- **AG2 GUARD** allotment + credit guard — critical thresholds → panel + e-mail alert, proposals (stop-sale, credit hold)
+- **AG3 DESK** reservations follow-up — problem bookings (pending too long, SUPPLIER_UNKNOWN, missing names), daily list
+- **AG4 LEDGER** finance — overdue DMC balances, reconciliation gaps, collection reminder drafts
+- **AG5 LINK** supplier monitor — Hotelbeds errors/timeouts/look-to-book from the supplier call log (S4.6/S4.11)
+- **AG6 SCOUT** search analytics — lost demand, most searched destinations/hotels, zero-result searches (S4.6 query log)
+- **AG7 YIELD** price + margin suggestions — same-hotel benchmark rules (11 Nov decisions), proposals only
+- **AG8 CARE** CRM — after Phase 8c CRM1–CRM5 exist
 Each AG item: own task issue, tests first with mocked model, tenant isolation, DMC sees only its own book and only agents in its package.
 
 ### Phase 8c — CRM, system-supervised (S1.21 — owner decision 18 Nov 2026)
