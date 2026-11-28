@@ -256,7 +256,7 @@ nothing about S1.2b.
 | no membership row = no department | `:244-260` (`departments: []`, `modules: []`, 403 on bookings/balances/agencies) | PASS |
 | `back_office` non-member -> 403 `DEPARTMENT_FORBIDDEN` naming the owning department | `:301-323` loop over `ROUTES` (`:70-118`, 33 routes) for owner member, HR outsider, department-less outsider | PASS |
 | product-contracts reads/writes | `ROUTES["product-contracts"]` 7 rows (`:71-78`), `:360-377` (view revocation leaves `create` open), `:378-392` (per-user grant) | PARTIAL (7 of 34) |
-| distribution-pricing | `ROUTES["distribution-pricing"]` 6 rows (`:93-100`) | PARTIAL (6 of 8) |
+| distribution-pricing | `ROUTES["distribution-pricing"]` 6 rows (`:93-99`) | PARTIAL (6 of 8) |
 | reservations | `ROUTES["reservations"]` 5 rows (`:101-106`); `:244-260` covers status/note/interventions/reissue writes | PARTIAL (5 of 11) |
 | commercial | `ROUTES["commercial"]` 5 rows (`:80-85`); `:261-265` suspend is commercial+approve, refused to Finance | PARTIAL (5 of 10) |
 | management | `ROUTES["management"]` 4 rows (`:87-91`), `:336-357` (target split), `:401-409` (refused request writes no audit row) | PARTIAL (4 of 7) |
