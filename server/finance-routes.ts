@@ -6,6 +6,7 @@ import { pool } from "./db";
 import { AuthedRequest, httpError, isPlatformWide } from "./http";
 import { h, managers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
+import { payoutDate } from "./payment-schedule";
 
 export const financeRouter = Router();
 
@@ -60,4 +61,44 @@ financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
       WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND ($2::uuid IS NULL OR l.party_agency_id = $2)
       GROUP BY l.party_kind, l.party_agency_id, pa.name, e.currency, cur.minor_units ORDER BY party_name, e.currency`, [s.book, s.onlyParty])).rows;
   res.json({ book: s.book ?? "operator", items: rows.map(r => ({ ...r, currency: String(r.currency).trim() })) });
+}));
+
+// S1-102: what the operator owes each seller DMC and when. Due date defaults to the first Friday on/after
+// check-out +14 days and follows the DMC contract version in force on the check-out date when that version
+// carries a payout override and both sides signed it (#PAYSCHED-2). Scopes match the ledger: platform roles
+// read every seller (?book=<dmcId> narrows), a DMC reads only payables owed to it, sub-agencies get 403.
+financeRouter.get("/api/finance/payment-schedule", ...managers, h(async (req, res) => {
+  const s = await scopeOf(req), d = dates(req);
+  const seller = s.onlyParty ?? s.book;
+  // The due date is computed in SQL so the ?from&to range narrows before the 5000-row limit. The same
+  // expression is the platform default when the contract carries no override: +14 days, first Friday.
+  const rows = (await pool.query(
+    `SELECT q.* FROM (
+       SELECT b.booking_no, b.check_out, b.currency, h.owner_agency_id AS dmc_id, a.name AS dmc_name,
+              pc.payout_offset_days, pc.payout_weekday,
+              round(coalesce(sum(bn.net_price * bn.rooms), 0), cur.minor_units)::text AS amount,
+              (b.check_out + coalesce(pc.payout_offset_days, 14)
+                + ((coalesce(pc.payout_weekday, 5) - extract(isodow from b.check_out + coalesce(pc.payout_offset_days, 14))::int + 7) % 7))::date AS due_date
+         FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = h.owner_agency_id
+         JOIN currencies cur ON cur.code = b.currency LEFT JOIN booking_nights bn ON bn.booking_id = b.id
+         LEFT JOIN LATERAL (
+           SELECT c.payout_offset_days, c.payout_weekday
+             FROM dmc_contracts c
+            WHERE c.agency_id = h.owner_agency_id AND c.starts_on <= b.check_out AND c.ends_on > b.check_out
+              AND EXISTS (SELECT 1 FROM dmc_signatures s WHERE s.contract_id = c.id AND s.side = 'bed4book')
+              AND EXISTS (SELECT 1 FROM dmc_signatures s WHERE s.contract_id = c.id AND s.side = 'dmc')
+            ORDER BY c.version DESC LIMIT 1
+         ) pc ON true
+        WHERE b.status = 'approved' AND ($1::uuid IS NULL OR h.owner_agency_id = $1)
+        GROUP BY b.id, b.booking_no, b.check_out, b.currency, h.owner_agency_id, a.name, cur.minor_units,
+                 pc.payout_offset_days, pc.payout_weekday
+     ) q
+      WHERE ($2::date IS NULL OR q.due_date >= $2::date) AND ($3::date IS NULL OR q.due_date <= $3::date)
+      ORDER BY q.check_out, q.booking_no LIMIT 5000`, [seller, d.from, d.to])).rows;
+  const items = rows.map(r => ({
+    bookingNo: r.booking_no, checkOut: r.check_out, dmcId: r.dmc_id, dmcName: r.dmc_name,
+    currency: String(r.currency).trim(), amount: r.amount,
+    dueDate: payoutDate(r.check_out, r.payout_offset_days, r.payout_weekday)
+  }));
+  res.json({ book: s.book ?? "operator", items });
 }));

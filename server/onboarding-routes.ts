@@ -138,10 +138,12 @@ const contractJson = (r: any) => ({
   currencies: r.currencies,
   extraTerms: r.extra_terms,
   paymentTerms: r.payment_terms,
+  payoutOffsetDays: r.payout_offset_days ?? null,
+  payoutWeekday: r.payout_weekday ?? null,
   createdAt: r.created_at
 });
 
-/** Validates the five contract parts; returns the normalised values or throws INVALID_INPUT. */
+/** Validates the contract parts and the S1-102 payout pair; returns the normalised values or throws. */
 async function readContract(client: { query: (q: string, p?: any[]) => Promise<any> }, b: any) {
   const fields: Record<string, string> = {};
   const startsOn = typeof b.startsOn === "string" && DATE_RE.test(b.startsOn) ? b.startsOn : null;
@@ -169,8 +171,19 @@ async function readContract(client: { query: (q: string, p?: any[]) => Promise<a
   const paymentTerms = b.paymentTerms === undefined || b.paymentTerms === null ? null : trimmed(b.paymentTerms, 1000);
   if (b.paymentTerms !== undefined && b.paymentTerms !== null && !paymentTerms) fields.paymentTerms = "INVALID";
 
+  // S1-102: the payout override is a pair. Both absent keeps the default; one alone is invalid.
+  const payoutOffsetDays = b.payoutOffsetDays === undefined ? null : b.payoutOffsetDays;
+  const payoutWeekday = b.payoutWeekday === undefined ? null : b.payoutWeekday;
+  if ((payoutOffsetDays === null) !== (payoutWeekday === null))
+    throw httpError(400, "INVALID_CONTRACT", { fields: { payoutOffsetDays: "REQUIRED_WITH_PAYOUT_WEEKDAY", payoutWeekday: "REQUIRED_WITH_PAYOUT_OFFSET_DAYS" } });
+  if (payoutOffsetDays !== null && (!Number.isInteger(payoutOffsetDays) || payoutOffsetDays < 0 || payoutOffsetDays > 180))
+    fields.payoutOffsetDays = "RANGE_0_180";
+  if (payoutWeekday !== null && (!Number.isInteger(payoutWeekday) || payoutWeekday < 1 || payoutWeekday > 7))
+    fields.payoutWeekday = "RANGE_1_7";
+
   if (Object.keys(fields).length) throw httpError(400, "INVALID_INPUT", { fields });
-  return { startsOn: startsOn!, endsOn: endsOn!, services: services!, currencies: currencies!, extraTerms, paymentTerms };
+  return { startsOn: startsOn!, endsOn: endsOn!, services: services!, currencies: currencies!, extraTerms, paymentTerms,
+    payoutOffsetDays, payoutWeekday };
 }
 
 onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
@@ -188,10 +201,11 @@ onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("s
 
     const id = randomUUID();
     await client.query(
-      `INSERT INTO dmc_contracts(id, agency_id, version, starts_on, ends_on, services, currencies, extra_terms, payment_terms, created_by)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      `INSERT INTO dmc_contracts(id, agency_id, version, starts_on, ends_on, services, currencies, extra_terms, payment_terms,
+                                payout_offset_days, payout_weekday, created_by)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [id, agencyId, version, contract.startsOn, contract.endsOn, contract.services, contract.currencies,
-       contract.extraTerms, contract.paymentTerms, req.auth!.sub]);
+       contract.extraTerms, contract.paymentTerms, contract.payoutOffsetDays, contract.payoutWeekday, req.auth!.sub]);
     const row = (await client.query("SELECT * FROM dmc_contracts WHERE id=$1", [id])).rows[0];
     const after = contractJson(row);
     await syncSignatureGates(client, agencyId); // new version starts unsigned: gates follow the latest version (S1-042c)
