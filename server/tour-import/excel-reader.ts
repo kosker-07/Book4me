@@ -49,6 +49,26 @@ function excelDate(value: string | undefined): string {
   return new Date(Date.UTC(1899, 11, 30) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** Excel keeps a percent-formatted cell as a fraction (15 % is 0.15); style indexes with a percent number format are collected here. */
+function percentStyleIndexes(styles: Buffer | null): Set<number> {
+  const indexes = new Set<number>();
+  if (!styles) return indexes;
+  const xml = styles.toString("utf8");
+  const codes = new Map<number, string>();
+  for (const m of xml.matchAll(/<numFmt\b[^>]*>/g)) {
+    const id = Number(/\bnumFmtId="(\d+)"/.exec(m[0])?.[1]);
+    if (Number.isFinite(id)) codes.set(id, decode(/\bformatCode="([^"]*)"/.exec(m[0])?.[1] ?? ""));
+  }
+  const cellXfs = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(xml)?.[1] ?? "";
+  let index = 0;
+  for (const m of cellXfs.matchAll(/<xf\b[^>]*>/g)) {
+    const id = Number(/\bnumFmtId="(\d+)"/.exec(m[0])?.[1] ?? 0);
+    if (id === 9 || id === 10 || (codes.get(id) ?? "").includes("%")) indexes.add(index);
+    index += 1;
+  }
+  return indexes;
+}
+
 export function readTourWorkbook(file: Buffer): { rows: TourPreviewRow[]; error?: string } {
   if (!file.length || file.length > 10 * 1024 * 1024) return { rows: [], error: "INVALID_XLSX" };
   if (file.subarray(0, 2).toString() !== "PK") return { rows: [], error: "INVALID_XLSX" };
@@ -58,15 +78,18 @@ export function readTourWorkbook(file: Buffer): { rows: TourPreviewRow[]; error?
   const strings = shared ? [...shared.toString().matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map((m) => texts(m[1] ?? "").join("")) : [];
   const raw = [...sheet.toString().matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)].map((m, i) => {
     const cells: Record<string, string> = {};
+    const cellStyles: Record<string, number> = {};
     for (const c of (m[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const col = /\br="([A-Z]+)\d+"/.exec(c[1] ?? "")?.[1];
       if (!col) continue;
       const value = /<v>([\s\S]*?)<\/v>/.exec(c[2] || "")?.[1];
+      cellStyles[col] = Number(/\bs="(\d+)"/.exec(c[1] ?? "")?.[1] ?? -1);
       cells[col] = /\bt="s"/.test(c[1] ?? "") ? strings[Number(value)] || ""
         : /\bt="inlineStr"/.test(c[1] ?? "") ? texts(c[2] || "").join("") : value || "";
     }
-    return { row: Number(/\br="(\d+)"/.exec(m[1] ?? "")?.[1] || i + 1), cells };
+    return { row: Number(/\br="(\d+)"/.exec(m[1] ?? "")?.[1] || i + 1), cells, cellStyles };
   });
+  const percentStyles = percentStyleIndexes(zipMember(file, "xl/styles.xml"));
   const header = raw[0];
   if (!header) return { rows: [], error: "UNSUPPORTED_FORMAT" };
   const cols: Record<string, string> = {};
@@ -79,7 +102,11 @@ export function readTourWorkbook(file: Buffer): { rows: TourPreviewRow[]; error?
   for (const r of raw.slice(1)) {
     if (!Object.values(r.cells).some(Boolean)) continue;
     const values: Record<string, string> = {};
-    for (const [field, col] of Object.entries(cols)) values[field] = String(r.cells[col] ?? "").trim();
+    for (const [field, col] of Object.entries(cols)) {
+      const value = String(r.cells[col] ?? "").trim();
+      const percent = field === "belowMinFeePercent" && percentStyles.has(r.cellStyles[col]) && /^\d+(?:\.\d+)?$/.test(value);
+      values[field] = percent ? String(Math.round(Number(value) * 1e8) / 1e6) : value;
+    }
     const parsed = parseTourInput(rowToTour(values));
     rows.push({ row: r.row, input: parsed.value ?? null, errors: parsed.fields });
   }
