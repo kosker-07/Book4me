@@ -105,6 +105,8 @@ Bu bölüm **yalnız operatörün ATLAS'ı** için A3'teki "bütün yazma aksiyo
 
 **Test kimlikleri:** `S2-A3b-T01` ATLAS araç listesinde departman yazma aracı yok; `S2-A3b-T02` ATLAS → Ürün yapay zekâsına görev devri ve sonuç bildirimi; `S2-A3b-T03` Ürün yapay zekâsının Finans aracını çağırması reddedilir + audit; `S2-A3b-T04` yetkisiz rol için arayüzde yasak işlem yapay zekâ için de yasak; `S2-A3b-M01` departman araç filtresini kaldırma mutasyonu **YAKALANDI**.
 
+**A3a'dan geçiş (owner kararı, 29 Kasım 2026):** A3b inşaya alındığında A3a madde 2'deki "ATLAS K1 / K2 / K3 işlerini kendisi yapar" kuralı **kaldırılır**: stop-sale, kontenjan / release, SPO / promosyon / erken rezervasyon, fiyat planı ve marj işleri ilgili departman yapay zekâsına (ör. Ürün) devredilir; ATLAS bu işleri yalnız görev devriyle başlatır (S2-A3b-AC01). A3a'nın bulup getirme (madde 1), owner komutu = onay (madde 2a), her zaman owner onayı (madde 3), güvence ve acil durdurma (madde 4) kuralları aynen kalır ve departman yapay zekâları için de geçerlidir. A3b inşaya alınana kadar V1'de A3a olduğu gibi geçerlidir; `S2-A3a-T02` / `T03` o gün departman yapay zekâsı üzerinden çalışacak şekilde güncellenir (`S2-A3b-T05`).
+
 **Zamanlama:** Mevcut arayüz işleri (S1.30, M3) bittikten sonra planlanır; ürün sahibi takvime yerleştirene kadar V1 inşa sırasında değildir. M-ID ve migration numarasını teknik lider ayırır.
 
 ## A4 — Sağlayıcıdan bağımsız, ücretli Model Router
