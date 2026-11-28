@@ -13,3 +13,4 @@
 ## CI
 
 - PR branches do not commit `docs/CODEMAP.md`; on a conflict take base's copy (`git checkout origin/<base> -- docs/CODEMAP.md`). The bot refreshes it after each merge.
+- `tests/ci/ci3-baseline.json` a merge conflict is normal: run `node infra/scripts/ci3-baseline-merge.mjs` (reads git stages `:2:`/`:3:`), or `--ours A --theirs B --out F`; it unions by `id` and exits 1 on `conflicting mutation id`.
