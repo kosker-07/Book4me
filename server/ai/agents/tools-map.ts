@@ -40,3 +40,10 @@ const GUEST_READING_TOOLS: readonly string[] = ["getBooking", "listBookings", "g
 export function dataClassForTools(tools: readonly { name: string }[]): DataClass {
   return tools.some(tool => GUEST_READING_TOOLS.includes(tool.name)) ? "guest-personal" : "tenant-commercial";
 }
+
+/** The class of a platform agent from its declared tool names, so the runner needs no second tool list. */
+export function dataClassForAgent(id: PlatformAgentId): DataClass {
+  const names = TOOL_MAP[id];
+  if (!names) throw new Error("UNKNOWN_AGENT");
+  return dataClassForTools(names.map(name => ({ name })));
+}

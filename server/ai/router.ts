@@ -95,7 +95,7 @@ export class AllProvidersFailedError extends Error {
  */
 export function assertModelOverrideAllowed(): void {
   if (process.env.NODE_ENV === "test" || process.env.CI === "true") return;
-  throw new Error("AI_MODEL_OVERRIDE_NOT_ALLOWED");
+  throw new Error("AI_OVERRIDE_TEST_ONLY");
 }
 
 

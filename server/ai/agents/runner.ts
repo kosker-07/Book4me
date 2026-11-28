@@ -8,7 +8,7 @@ import { routedAgentModel, assertModelOverrideAllowed } from "../router";
 import { raiseNoProviderAlert } from "../alerts";
 import { makePlatformAgent, PLATFORM_AGENTS } from "./registry";
 import type { PlatformAgentId } from "./registry";
-import { toolsForAgent, dataClassForTools } from "./tools-map";
+import { toolsForAgent, dataClassForAgent } from "./tools-map";
 import { checkPlatformBudget } from "../budget";
 
 /** Configuration always comes from PostgreSQL, not user-supplied agent settings. */
@@ -51,7 +51,7 @@ export async function runPlatformAgent(
   const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
     // S2-A4-AC03: derive the class from the agent's tool set. Any guest-reading tool makes this run
     // guest-personal; an agent without one only sends tenant-commercial work.
-    dataClass: dataClassForTools(agent.tools),
+    dataClass: dataClassForAgent(id),
     onLateUsage: attempt => runId
       ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
       : Promise.resolve(),

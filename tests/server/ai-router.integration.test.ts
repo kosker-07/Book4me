@@ -550,11 +550,11 @@ test("S2-A4-T05j the deliberate key/model override is refused outside a test env
   delete process.env.NODE_ENV;
   try {
     const { assertModelOverrideAllowed } = await import("../../server/ai/router");
-    assert.throws(() => assertModelOverrideAllowed(), /AI_MODEL_OVERRIDE_NOT_ALLOWED/);
+    assert.throws(() => assertModelOverrideAllowed(), /AI_OVERRIDE_TEST_ONLY/);
     const { runPlatformAgent } = await import("../../server/ai/agents/runner");
     await assert.rejects(
       () => runPlatformAgent(db, "support", { trigger: "override", prompt: "x" }, { apiKey: "sk-test" }),
-      /AI_MODEL_OVERRIDE_NOT_ALLOWED/,
+      /AI_OVERRIDE_TEST_ONLY/,
     );
   } finally {
     if (saved.ci === undefined) delete process.env.CI; else process.env.CI = saved.ci;
