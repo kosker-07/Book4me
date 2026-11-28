@@ -13,7 +13,7 @@ export default {
   "edits": [
     [
       "server/admin-routes.ts",
-      "  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");",
+      "    const scope = req.auth!.role === \"sub_agency\"\n      ? await productReadScopeAgencyId(req)\n      : req.auth!.agencyId;\n    if (row.owner_agency_id !== scope) throw httpError(404, \"NOT_FOUND\");",
       ""
     ]
   ]
