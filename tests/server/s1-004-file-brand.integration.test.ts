@@ -55,6 +55,10 @@ beforeEach(async () => {
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history,
     proformas, proforma_counters CASCADE`);
+  // S1.26: TRUNCATE removed the BED4BOOK owner record migration 153 seeds; restore it.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
 });
 
 /** Sub-agency booking on a DMC hotel whose contract names the hidden supplier; issuer identity is complete. */
@@ -70,14 +74,19 @@ async function seedBooking() {
     assert.equal(r.status, 201, JSON.stringify(r.body));
     return r.body.id as string;
   };
-  const MA = await agency("Anadolu DMC", "master"), SA = await agency("Anadolu Sub", "sub", MA);
+  const MA = await agency("Anadolu DMC", "master");
   const user = async (email: string, role: string, agencyId: string) => {
     const r = await call("POST", "/api/admin/users", { email, password: PW, role, agencyId }, admin);
     assert.equal(r.status, 201, JSON.stringify(r.body));
   };
   await user("m1@test.local", "master_agency", MA);
+  const m1 = await token("m1@test.local");
+  // S1-257: a platform-wide creator's sub-agency always hangs off BED4BOOK, so the DMC opens its own sub.
+  const sub = await call("POST", "/api/admin/agencies", { name: "Anadolu Sub", type: "sub" }, m1);
+  assert.equal(sub.status, 201, JSON.stringify(sub.body));
+  const SA = sub.body.id as string;
   await user("sa@test.local", "sub_agency", SA);
-  const t = { m1: await token("m1@test.local"), sa: await token("sa@test.local") };
+  const t = { m1, sa: await token("sa@test.local") };
 
   const hotel = await call("POST", "/api/admin/hotels", { name: "Deniz Otel", location: "Antalya / Lara", category: "5*" }, t.m1);
   assert.equal(hotel.status, 201, JSON.stringify(hotel.body));
