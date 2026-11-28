@@ -98,7 +98,7 @@ const SQL: Record<Exclude<AtlasDataKind, never>, (a: QueryArgs) => { sql: string
     sql: `SELECT s.id, s.tenant_id, s.operator_id, s.token_version, s.expires_at
       FROM operator_support_sessions s
       WHERE ($1::uuid IS NULL OR s.tenant_id = $1) AND ($2::uuid IS NULL OR s.id = $2)
-        AND ($3::text IS NULL OR s.token_digest ILIKE $3)
+        AND ($3::text IS NULL OR s.id::text ILIKE $3)
       ORDER BY s.expires_at DESC LIMIT $4`,
     params: [a.tenantId, a.id, a.query ? like(a.query) : null, a.limit],
   }),
