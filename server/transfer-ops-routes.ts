@@ -73,9 +73,12 @@ const jobOr404 = async (db: Cli, id: string, owner: string | null) => {
  * S1-266 uses no row locks (repo invariant): every status or assignment write is one conditional
  * UPDATE keyed on the status that was read, so only one of two parallel requests changes the row.
  */
-const crewOr404 = async (db: Cli, table: "transfer_vehicles" | "transfer_crew", id: unknown, owner: string) => {
+const crewOr404 = async (db: Cli, table: "transfer_vehicles" | "transfer_crew", id: unknown, owner: string,
+  role?: "driver" | "greeter") => {
   if (!uuidOk(id)) throw httpError(404, "NOT_FOUND");
-  const row = (await db.query(`SELECT * FROM ${table} WHERE id = $1 AND owner_agency_id = $2`, [id, owner])).rows[0];
+  const row = (await db.query(
+    `SELECT * FROM ${table} WHERE id = $1 AND owner_agency_id = $2${role ? " AND role = $3" : ""}`,
+    role ? [id, owner, role] : [id, owner])).rows[0];
   if (!row) throw httpError(404, "NOT_FOUND");
   return row;
 };
@@ -428,8 +431,8 @@ transferOpsRouter.post("/api/transfer-ops/jobs/:id/assign", ...access, h(async (
         vehicleId = vehicle.id;
       }
     }
-    if (body.driverId !== undefined) driverId = body.driverId === null ? null : (await crewOr404(client, "transfer_crew", body.driverId, owner)).id;
-    if (body.greeterId !== undefined) greeterId = body.greeterId === null ? null : (await crewOr404(client, "transfer_crew", body.greeterId, owner)).id;
+    if (body.driverId !== undefined) driverId = body.driverId === null ? null : (await crewOr404(client, "transfer_crew", body.driverId, owner, "driver")).id;
+    if (body.greeterId !== undefined) greeterId = body.greeterId === null ? null : (await crewOr404(client, "transfer_crew", body.greeterId, owner, "greeter")).id;
     const anchor = job.flightAt ?? job.pickupAt;
     if (anchor && (vehicleId || driverId)) {
       const clash = (await client.query(

@@ -94,14 +94,10 @@ test("S1-045b narrowing the scope is effective at once and closes the dropped se
   const agency = (await db.query("SELECT contract_services FROM agencies WHERE id=$1", [dmcId])).rows[0];
   assert.deepEqual(agency.contract_services, ["hotel"], "the contracted services follow the amendment");
 
-  // The transfer contract route lives on the transfer-operations branch (#943); pin its refusal when present.
+  // S1-045b: the transfer contract route is on this stack, so the refusal is a hard pin, not a probe.
   const probe = await req(`/api/admin/transfers/contracts?ownerAgencyId=${dmcId}`, admin, "POST", { code: "TR-A" });
-  if (probe.status === 404 && probe.body === null) {
-    console.log("S1-045b: /api/admin/transfers/contracts is not on this branch — extend the pin when #943 merges");
-    return;
-  }
-  assert.equal(probe.status, 403);
-  assert.equal(probe.body.error, "TRANSFER_SCOPE_MISSING");
+  assert.notEqual(probe.status, 404, "/api/admin/transfers/contracts must be routed on this stack");
+  assert.deepEqual([probe.status, probe.body.error], [403, "TRANSFER_SCOPE_MISSING"]);
 });
 
 test("S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures", { skip }, async () => {

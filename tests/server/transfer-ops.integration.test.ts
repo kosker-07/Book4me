@@ -235,6 +235,27 @@ test("S1-264 an over-capacity vehicle is refused but an overlap is a warning", {
   assert.deepEqual(overlap.body.warnings, ["VEHICLE_OVERLAP"]);
 });
 
+// S1-264b: a crew member is only assignable to the role they hold.
+test("S1-264b a greeter cannot be assigned as the driver and a driver cannot be the greeter", { skip }, async () => {
+  const greeter = (await call("POST", "/api/transfer-ops/crew", w.t.masterA, { role: "greeter", name: "Zeynep", phone: "555" })).body;
+  const driver = (await call("POST", "/api/transfer-ops/crew", w.t.masterA, { role: "driver", name: "Mehmet", phone: "555" })).body;
+  const job = await createJob();
+
+  const wrongDriver = await call("POST", `/api/transfer-ops/jobs/${job.id}/assign`, w.t.masterA, { driverId: greeter.id });
+  assert.equal(wrongDriver.status, 404, JSON.stringify(wrongDriver.body));
+  const wrongGreeter = await call("POST", `/api/transfer-ops/jobs/${job.id}/assign`, w.t.masterA, { greeterId: driver.id });
+  assert.equal(wrongGreeter.status, 404, JSON.stringify(wrongGreeter.body));
+  const row = (await pool.query("SELECT driver_id, greeter_id FROM transfer_ops_jobs WHERE id=$1", [job.id])).rows[0];
+  assert.equal(row.driver_id, null);
+  assert.equal(row.greeter_id, null);
+
+  const ok = await call("POST", `/api/transfer-ops/jobs/${job.id}/assign`, w.t.masterA, { driverId: driver.id, greeterId: greeter.id });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const after = (await pool.query("SELECT driver_id, greeter_id FROM transfer_ops_jobs WHERE id=$1", [job.id])).rows[0];
+  assert.equal(after.driver_id, driver.id);
+  assert.equal(after.greeter_id, greeter.id);
+});
+
 // S1-265: suggestion from the airport-region value, manual value kept, "review" after a flight change.
 test("S1-265 pick-up is suggested, a manual value survives a flight change and is flagged for review", { skip }, async () => {
   await call("PUT", "/api/transfer-ops/pickup-times", w.t.masterA, { airport: "AYT", region: "BELEK", minutesBefore: 180 });

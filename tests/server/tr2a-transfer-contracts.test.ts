@@ -276,6 +276,44 @@ test("S1-201 a valid route rows load; a bad row is listed in skipped[] and never
   assert.equal(products.some(p => p.to === ""), false, "a bad row never enters the plan");
   assert.equal(transferRowCount(result.contracts), 3);
 });
+test("S1-201 g a price is converted with the currency's own minor units", () => {
+  const priceOf = (over: Record<string, unknown>) => planTransfers([row(over)]).contracts[0]?.products[0]?.priceMinor;
+  assert.equal(priceOf({ currency: "EUR", price: 45 }), 4500, "EUR has two decimals");
+  assert.equal(priceOf({ currency: "JPY", price: 4500 }), 4500, "JPY has no decimals");
+  assert.equal(priceOf({ currency: "KWD", price: 12.345 }), 12345, "KWD has three decimals");
+});
+
+test("S1-201 h a blank or unparsable price is skipped, never a free product", () => {
+  const result = planTransfers([
+    row({ row: 2, price: "" }), row({ row: 3, price: "  " }),
+    row({ row: 4, price: null }), row({ row: 5, price: "n/a" })
+  ]);
+  assert.equal(result.contracts.length, 0, "no zero-price product is planned");
+  assert.deepEqual(result.skipped.map(s => s.code), ["INVALID_PRICE", "INVALID_PRICE", "INVALID_PRICE", "INVALID_PRICE"]);
+});
+
+test("S1-201 i a missing or unsupported currency is skipped instead of assumed EUR", () => {
+  const missing = planTransfers([row({ currency: "" }), row({ row: 3, currency: undefined })]);
+  assert.equal(missing.contracts.length, 0, "an empty cell must not become a EUR plan");
+  assert.deepEqual(missing.skipped.map(s => s.code), ["INVALID_CURRENCY", "INVALID_CURRENCY"]);
+  const unknown = planTransfers([row({ currency: "ABC" })]);
+  assert.equal(unknown.contracts.length, 0, "a three-letter code outside currencies is not planned");
+  assert.equal(unknown.skipped[0]!.code, "INVALID_CURRENCY");
+});
+
+test("S1-201 j a price beyond the safe integer range is skipped, not planned", () => {
+  const result = planTransfers([row({ currency: "KWD", price: 1e15 })]);
+  assert.equal(result.contracts.length, 0, "1e15 KWD is 1e18 fils: more than a bigint column can carry safely");
+  assert.equal(result.skipped[0]!.code, "INVALID_PRICE");
+});
+
+test("S1-201 k a route name containing the tuple separator is not read as a duplicate", () => {
+  const result = planTransfers([row({ from: "AYT|A", to: "B" }), row({ row: 3, from: "AYT", to: "A|B" })]);
+  assert.equal(transferRowCount(result.contracts), 2, "both distinct routes stay in the plan");
+  assert.deepEqual(result.skipped, []);
+});
+
+
 
 test("S1-201 e a non-zip upload is rejected as INVALID_XLSX", () => {
   assert.throws(() => readTransferGridPreview(Buffer.from("broken")), /INVALID_XLSX/);
