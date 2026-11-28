@@ -47,6 +47,8 @@ export async function runPlatformAgent(
   // Every platform agent goes through the one paid router; an explicit key/model stays an override.
   // A timed-out provider that answers late is still billed, so meter its tokens on the same run.
   const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
+    // S2-A4-AC03: this entry point only ever sends tenant-commercial work to a provider cleared for that class.
+    dataClass: "tenant-commercial",
     onLateUsage: attempt => runId
       ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
       : Promise.resolve(),

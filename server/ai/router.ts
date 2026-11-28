@@ -11,6 +11,12 @@ export type PaidProviderId = "anthropic" | "deepseek";
 export const PAID_PROVIDERS: readonly PaidProviderId[] = ["anthropic", "deepseek"] as const;
 export const isPaidProvider = (id: unknown): id is PaidProviderId => id === "anthropic" || id === "deepseek";
 
+/** The data class of one request. A provider is only called for a class it is cleared to receive. */
+export type DataClass = "public" | "tenant-commercial" | "guest-personal";
+export const DATA_CLASSES: readonly DataClass[] = ["public", "tenant-commercial", "guest-personal"] as const;
+export const isDataClass = (value: unknown): value is DataClass =>
+  value === "public" || value === "tenant-commercial" || value === "guest-personal";
+
 export interface ProviderRecord {
   id: PaidProviderId;
   model: string;
@@ -20,6 +26,8 @@ export interface ProviderRecord {
   costRank: number;
   sortOrder: number;
   enabled: boolean;
+  /** Data classes this provider may receive (S2-A4-AC03). Empty = cleared for nothing. */
+  dataClasses: DataClass[];
 }
 
 export interface RouterRequest { model: string; system: string; messages: Message[]; tools: ToolSpec[]; maxTokens: number }
@@ -45,6 +53,11 @@ export interface RouteOptions {
   providers: ProviderRecord[];
   /** DMC (or platform) maximum tier. A provider above it is never chosen, under any condition. */
   maxTier: number;
+  /**
+   * The data class of this request (S2-A4-AC03). A provider that does not list it is never chosen, so a
+   * guest-personal request can never reach a provider cleared only for tenant-commercial data.
+   */
+  dataClass: DataClass;
   /** Optional higher starting tier for a task type; still capped by maxTier. */
   startTier?: number;
   /** Builds the client for one provider. Injected so tests never touch the network. */
@@ -89,12 +102,16 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string, on
   }
 }
 
-/** Eligible = enabled, a paid contracted provider, inside [startTier, maxTier]; ordered cheapest first. */
-export function eligibleProviders(providers: ProviderRecord[], maxTier: number, startTier = 1): ProviderRecord[] {
+/**
+ * Eligible = enabled, a paid contracted provider, cleared for the request's data class, inside
+ * [startTier, maxTier]; ordered cheapest first. The data-class filter runs before any provider is called.
+ */
+export function eligibleProviders(providers: ProviderRecord[], maxTier: number, startTier = 1, dataClass: DataClass = "public"): ProviderRecord[] {
   const from = Math.max(1, Math.trunc(startTier));
   const cap = Math.max(1, Math.trunc(maxTier));
   return providers
     .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap)
+    .filter(p => p.dataClasses.includes(dataClass))
     .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
 }
 
@@ -117,7 +134,7 @@ const notifyLateUsage = (hook: RouteOptions["onLateUsage"], attempt: Attempt) =>
  * queue the job and alert the operator; when every eligible provider fails it throws AllProvidersFailedError.
  */
 export async function routeCall(req: RouterRequest, opts: RouteOptions): Promise<RouteResult> {
-  const candidates = eligibleProviders(opts.providers, opts.maxTier, opts.startTier ?? 1);
+  const candidates = eligibleProviders(opts.providers, opts.maxTier, opts.startTier ?? 1, opts.dataClass);
   if (candidates.length === 0) throw new NoProviderError();
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const attempts: Attempt[] = [];
@@ -167,12 +184,14 @@ const mapProvider = (row: Record<string, unknown>): ProviderRecord => ({
   costRank: Number(row.cost_rank),
   sortOrder: Number(row.sort_order ?? 0),
   enabled: row.enabled === true,
+  // An unknown value can never widen the clearance; only the three known classes are kept.
+  dataClasses: Array.isArray(row.data_classes) ? (row.data_classes as unknown[]).filter(isDataClass) : [],
 });
 
 /** The operator's ordered provider catalogue. */
 export async function listProviders(db: Db): Promise<ProviderRecord[]> {
   const { rows } = await db.query(
-    "SELECT id, model, tier, cost_rank, sort_order, enabled FROM ai_providers ORDER BY cost_rank, sort_order, id");
+    "SELECT id, model, tier, cost_rank, sort_order, enabled, data_classes FROM ai_providers ORDER BY cost_rank, sort_order, id");
   return rows.map(mapProvider);
 }
 
@@ -191,15 +210,27 @@ export function highestTier(providers: ProviderRecord[]): number {
   return tiers.length ? Math.max(...tiers) : 1;
 }
 
-export interface ProviderSetting { id: PaidProviderId; enabled: boolean; order: number; costRank: number }
+export interface ProviderSetting { id: PaidProviderId; enabled: boolean; order: number; costRank: number; dataClasses?: DataClass[] }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
+/** A class list from the operator: a non-empty list of the three known values, no duplicates. */
+const parseDataClasses = (value: unknown): DataClass[] | null => {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const classes: DataClass[] = [];
+  for (const entry of value) {
+    if (!isDataClass(entry) || classes.includes(entry)) return null;
+    classes.push(entry);
+  }
+  return classes;
+};
+
 /**
  * Validates an operator provider order/setting list. Returns INVALID_AI_SETTING for anything that is not a
- * contracted paid provider, for any key-shaped field (no key column exists), and for malformed rows.
+ * contracted paid provider, for any key-shaped field (no key column exists), for malformed rows, and for an
+ * unknown data class. `dataClasses` is optional: omitting it leaves the provider's current clearance alone.
  */
 export function parseProviderSettings(input: unknown): { error?: string; value?: ProviderSetting[] } {
   const list = Array.isArray(input) ? input : null;
@@ -208,22 +239,30 @@ export function parseProviderSettings(input: unknown): { error?: string; value?:
   const value: ProviderSetting[] = [];
   for (const entry of list) {
     if (!isObject(entry)) return { error: "INVALID_AI_SETTING" };
-    if (Object.keys(entry).some(k => !["id", "enabled", "order", "costRank"].includes(k))) return { error: "INVALID_AI_SETTING" };
+    if (Object.keys(entry).some(k => !["id", "enabled", "order", "costRank", "dataClasses"].includes(k))) return { error: "INVALID_AI_SETTING" };
     if (!isPaidProvider(entry.id)) return { error: "INVALID_AI_SETTING" };
     if (seen.has(entry.id)) return { error: "INVALID_AI_SETTING" };
     if (typeof entry.enabled !== "boolean" || !isCount(entry.order) || !isCount(entry.costRank)) return { error: "INVALID_AI_SETTING" };
+    const dataClasses = entry.dataClasses === undefined ? undefined : parseDataClasses(entry.dataClasses);
+    if (dataClasses === null) return { error: "INVALID_AI_SETTING" };
     seen.add(entry.id);
-    value.push({ id: entry.id, enabled: entry.enabled, order: entry.order, costRank: entry.costRank });
+    value.push({ id: entry.id, enabled: entry.enabled, order: entry.order, costRank: entry.costRank, ...(dataClasses ? { dataClasses } : {}) });
   }
   return { value };
 }
 
-/** Persists provider enable/order/cost changes in one statement set; the operator owns the list. */
+/** Persists provider enable/order/cost/class changes; omitting `dataClasses` keeps the current clearance. */
 export async function saveProviderSettings(db: Db, settings: ProviderSetting[]): Promise<ProviderRecord[]> {
   for (const s of settings) {
-    await db.query(
-      "UPDATE ai_providers SET enabled=$2, sort_order=$3, cost_rank=$4 WHERE id=$1",
-      [s.id, s.enabled, s.order, s.costRank]);
+    if (s.dataClasses) {
+      await db.query(
+        "UPDATE ai_providers SET enabled=$2, sort_order=$3, cost_rank=$4, data_classes=$5 WHERE id=$1",
+        [s.id, s.enabled, s.order, s.costRank, s.dataClasses]);
+    } else {
+      await db.query(
+        "UPDATE ai_providers SET enabled=$2, sort_order=$3, cost_rank=$4 WHERE id=$1",
+        [s.id, s.enabled, s.order, s.costRank]);
+    }
   }
   return listProviders(db);
 }
@@ -236,6 +275,11 @@ export async function recordRoute(db: Db, runId: string, result: { provider: Pai
 
 export interface RoutedClientOptions {
   maxTier?: number;
+  /**
+   * The data class of the calls this client makes (S2-A4-AC03). Every production caller declares one; a
+   * provider that does not list it is never called. Defaults to `public`, the narrowest clearance.
+   */
+  dataClass?: DataClass;
   /**
    * The model the agent row names for this run. Its provider tier becomes the run's cap, so a DMC run never
    * escalates above the tier it was configured for. An explicit `maxTier` still wins.
@@ -268,6 +312,8 @@ export function createRoutedModelClient(db: Db, options: RoutedClientOptions = {
       const result = await routeCall(req, {
         providers,
         maxTier: options.maxTier ?? (options.capModel ? tierForModel(providers, options.capModel) : undefined) ?? highestTier(providers),
+        // A caller that declares nothing gets the narrowest class; a provider not cleared for it is skipped.
+        dataClass: options.dataClass ?? "public",
         startTier: options.startTier,
         // A per-provider client keeps the key lookup and the model-family guard in one place.
         clientFor: p => createModelClient({ ...env, AI_PROVIDER: p.id, AI_MODEL: p.model }, options.fetchImpl),

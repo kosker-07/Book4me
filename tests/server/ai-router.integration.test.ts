@@ -17,8 +17,8 @@ process.env.SESSION_SECRET = process.env.SESSION_SECRET || "ai-router-integratio
 
 let db: Pool, server: any, base: string, admin: string;
 
-const deepseek: ProviderRecord = { id: "deepseek", model: "deepseek-chat", tier: 1, costRank: 1, sortOrder: 1, enabled: true };
-const anthropic: ProviderRecord = { id: "anthropic", model: "claude-sonnet-5-5", tier: 2, costRank: 2, sortOrder: 2, enabled: true };
+const deepseek: ProviderRecord = { id: "deepseek", model: "deepseek-chat", tier: 1, costRank: 1, sortOrder: 1, enabled: true, dataClasses: ["public", "tenant-commercial"] };
+const anthropic: ProviderRecord = { id: "anthropic", model: "claude-sonnet-5-5", tier: 2, costRank: 2, sortOrder: 2, enabled: true, dataClasses: ["public", "tenant-commercial"] };
 const ok = (model: string): ModelReply => ({ content: [{ type: "text", text: "ok" }], stopReason: "end_turn", inputTokens: 7, outputTokens: 3, model });
 const client = (fn: () => Promise<ModelReply>): ModelClient => ({ complete: fn });
 const request = { model: "agent-row", system: "s", messages: [{ role: "user" as const, content: "hi" }], tools: [], maxTokens: 16 };
@@ -268,7 +268,7 @@ test("S2-A4-T08 operator list enables/orders providers and refuses free/BYOK wit
   const before = await call("/api/operator/ai/providers", admin);
   assert.equal(before.status, 200);
   assert.deepEqual(before.body.map((p: any) => p.id).sort(), ["anthropic", "deepseek"]);
-  assert.deepEqual(Object.keys(before.body[0]).sort(), ["costRank", "enabled", "id", "order"], "no key field is exposed");
+  assert.deepEqual(Object.keys(before.body[0]).sort(), ["costRank", "dataClasses", "enabled", "id", "order"], "no key field is exposed");
 
   const bad = await call("/api/operator/ai/providers", admin, "PUT", [{ id: "openai", enabled: true, order: 1, costRank: 1 }]);
   assert.equal(bad.status, 400);
@@ -474,4 +474,46 @@ test("S2-A4-T06 no eligible provider queues the run and alerts the owner", { ski
     if (saved.provider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = saved.provider;
     if (saved.model === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = saved.model;
   }
+});
+
+// --- #1382 S2-A4-AC03: a request never reaches a provider not cleared for its data class ---------------
+
+test("S2-A4-T05g guest-personal request never reaches a provider not cleared for guest-personal data", async () => {
+  // deepseek is cheaper but cleared only for public/tenant-commercial; anthropic is cleared for guest-personal.
+  const uncleared: ProviderRecord = { ...deepseek, dataClasses: ["public", "tenant-commercial"] };
+  const cleared: ProviderRecord = { ...anthropic, dataClasses: ["public", "tenant-commercial", "guest-personal"] };
+  const tried: string[] = [];
+  const result = await routeCall(request, {
+    providers: [uncleared, cleared],
+    maxTier: 3,
+    dataClass: "guest-personal",
+    clientFor: p => client(async () => { tried.push(p.id); return ok(p.model); }),
+  });
+  assert.deepEqual(tried, ["anthropic"], "the cheaper uncleared provider is never called");
+  assert.equal(result.provider, "anthropic");
+  assert.deepEqual(result.attempts.map(a => a.provider), ["anthropic"]);
+
+  // The class filter is what skips it; the same cheap provider still serves tenant-commercial.
+  assert.deepEqual(eligibleProviders([uncleared, cleared], 3, 1, "guest-personal").map(p => p.id), ["anthropic"]);
+  assert.deepEqual(eligibleProviders([uncleared, cleared], 3, 1, "tenant-commercial").map(p => p.id), ["deepseek", "anthropic"]);
+
+  // The operator list accepts a cleared class and refuses an unknown one.
+  assert.deepEqual(parseProviderSettings([{ id: "anthropic", enabled: true, order: 1, costRank: 1, dataClasses: ["guest-personal"] }]).value?.[0].dataClasses, ["guest-personal"]);
+  assert.equal(parseProviderSettings([{ id: "deepseek", enabled: true, order: 1, costRank: 1, dataClasses: ["bogus"] }]).error, "INVALID_AI_SETTING");
+});
+
+test("S2-A4-T05h no provider cleared for the class queues the run, never falls back to an uncleared one", async () => {
+  const onlyCommercial: ProviderRecord[] = [
+    { ...deepseek, dataClasses: ["public", "tenant-commercial"] },
+    { ...anthropic, dataClasses: ["public", "tenant-commercial"] },
+  ];
+  let calls = 0;
+  const error = await routeCall(request, {
+    providers: onlyCommercial,
+    maxTier: 3,
+    dataClass: "guest-personal",
+    clientFor: () => client(async () => { calls++; return ok("never"); }),
+  }).catch(e => e);
+  assert.ok(error instanceof NoProviderError, "the AC04 queue path, not a fallback to an uncleared provider");
+  assert.equal(calls, 0, "no uncleared provider is ever called");
 });

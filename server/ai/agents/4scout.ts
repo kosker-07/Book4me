@@ -75,6 +75,8 @@ export async function runScoutAgent(
   // The agent row's model sets the run's tier cap: a DMC run never escalates above the tier it was configured for.
   // A timed-out provider that answers late is still billed, so meter its tokens on the same run.
   const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
+    // S2-A4-AC03: this entry point only ever sends tenant-commercial work to a provider cleared for that class.
+    dataClass: "tenant-commercial",
     capModel: String(row.model),
     onLateUsage: attempt => runId
       ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
