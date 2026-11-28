@@ -283,6 +283,30 @@ body.department-session .b4b-nav-link{display:none}
   .integration-list .actions{margin:6px 0}
 }
 
+.ai-center-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-end: 16px;
+}
+.ai-center-tabs [role="tab"] {
+  min-block-size: 40px;
+  padding: 6px 14px;
+  border-radius: 12px;
+}
+.ai-center-tabs [aria-selected="true"] {
+  background: var(--nav-active);
+  border-color: var(--red);
+}
+.ai-agent-card.card {
+  padding: 8px;
+}
+.ai-agent-card [role="switch"],
+.ai-agent-card .ghost {
+  min-block-size: 40px;
+}
+#ai-activity-drawer section { margin-block: 16px; }
+
 .ai-agent-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
