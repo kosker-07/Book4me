@@ -107,8 +107,8 @@
   "edits": [
    [
     "server/app.ts",
-    "    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
-    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
+    "    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
+    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
    ]
   ]
  },
@@ -383,9 +383,9 @@
   ],
   "edits": [
    [
-    "server/app.ts",
-    "        return e.eligible;   // ineligible contracts never compete and are never shown",
-    "        return true;"
+    "server/search-flex.ts",
+    "      return e.eligible;   // ineligible contracts never compete and are never shown",
+    "      return true;"
    ]
   ]
  },
@@ -1512,7 +1512,7 @@
   ],
   "edits": [
    [
-    "server/app.ts",
+    "server/search-flex.ts",
     "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
     "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
    ]
@@ -1623,6 +1623,40 @@
     "server/crm-routes.ts",
     "  if (isPlatformWide(req.auth!.role)) return;",
     "  if (isPlatformWide(req.auth!.role) && req.auth!.agencyId) return;"
+   ]
+  ]
+ },
+ {
+  "id": "M198",
+  "what": "Bilinmeyen olanak metni filtre anahtarı yapılır (tahmin)",
+  "expect": [
+   "F5 unknown amenity text is dropped and duplicate keys collapse"
+  ],
+  "tests": [
+   "tests/server/search-filters.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/search-filters.ts",
+    "    if (key) keys.add(key);",
+    "    if (key) keys.add(key); else keys.add(norm(text));"
+   ]
+  ]
+ },
+ {
+  "id": "M199",
+  "what": "Facet sayımları tüm sonuç kümesi yerine yalnızca dönen sayfayı sayar",
+  "expect": [
+   "F7 facets describe the whole filtered result set, not the returned page"
+  ],
+  "tests": [
+   "tests/server/search-filters.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    const facetWinners = filteredWinners.slice();",
+    "    const facetWinners = filteredWinners.slice(start, start + limit);"
    ]
   ]
  },
@@ -1872,6 +1906,40 @@
  ]
 },
 {
+ "id": "M122",
+ "what": "Approval gate bypassed: a medium/high-risk agent action runs instead of becoming a proposal",
+ "expect": [
+  "S1-206b: a proposal tool never executes; the runtime queues it instead"
+ ],
+ "tests": [
+  "tests/server/ma1-approval-guard.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/runtime.ts",
+   "        if (tool.risk !== \"low\") {",
+   "        if (false && tool.risk !== \"low\") {"
+  ]
+ ]
+},
+{
+ "id": "M123",
+ "what": "Channel audit lost: a conversation turn is recorded but no audit row names actor, channel and agent",
+ "expect": [
+  "S1-207b: both channels write audit entries with actor, channel and agent"
+ ],
+ "tests": [
+  "tests/server/ma1-approval-guard.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/conversations.ts",
+   "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.turn',$4)\",",
+   "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.audit_skipped',$4)\","
+  ]
+ ]
+},
+{
  "id": "M262",
  "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
  "expect": [
@@ -1902,6 +1970,46 @@
    "server/dmc-routes.ts",
    "WHERE type='sub' AND parent_agency_id=$1 AND ",
    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+  ]
+ ]
+}
+,
+ {
+  "id": "M102",
+  "what": "Identity masking disabled: a buyer and a seller on the same case see each other's name and agency id",
+  "expect": [
+   "S1-187"
+  ],
+  "tests": [
+   "tests/server/crm4a-cases.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/cases.ts",
+    "  const mask = !operator && !sameTenant;",
+    "  const mask = false;"
+   ]
+  ]
+ },
+{
+ "id": "M295",
+ "what": "Case escalation writes are no longer atomic: the level row commits before the timeline entry and the audit row, so a failing audit leaves the level marked as escalated",
+ "expect": [
+  "S1-185e"
+ ],
+ "tests": [
+  "tests/server/crm4a-cases.test.ts"
+ ],
+ "edits": [
+  [
+   "server/crm/cases.ts",
+   "      const done = await withTransaction<Escalation | null>(async client => {",
+   "      const done = await (async (client: any) => {"
+  ],
+  [
+   "server/crm/cases.ts",
+   "      });\n      if (done) out.push(done);",
+   "      })(db);\n      if (done) out.push(done);"
   ]
  ]
 }
