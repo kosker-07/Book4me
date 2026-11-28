@@ -24,13 +24,15 @@ const get=(scope:"operator"|"dmc"|"agency")=>h(async(req,res)=>{
  ? "actor.role IN ('master_agency','sub_agency') AND (actor.agency_id=$1::uuid OR (own.type='sub' AND own.parent_agency_id=$1::uuid)) AND l.agency_id=actor.agency_id"
  : "actor.role='sub_agency' AND actor.agency_id=$1::uuid AND l.agency_id=$1::uuid";
  const where=`WHERE (${scopeSql}) AND ($2::date IS NULL OR l.created_at >= $2::date) AND ($3::date IS NULL OR l.created_at < ($3::date + INTERVAL '1 day')) AND ($4::text IS NULL OR l.actor_id::text=$4::text) AND ($5::text IS NULL OR l.action=$5::text) AND ($6::text IS NULL OR l.entity_type=$6::text)`;
- const from=`FROM audit_logs l JOIN users actor ON actor.id=l.actor_id LEFT JOIN agencies own ON own.id=actor.agency_id ${where}`;
+ // LEFT JOIN: the retention worker writes privacy rows with no user actor. The operator scope keeps
+ // them; the DMC and sub-agency scopes test actor columns, so a NULL actor never matches them.
+ const from=`FROM audit_logs l LEFT JOIN users actor ON actor.id=l.actor_id LEFT JOIN agencies own ON own.id=actor.agency_id ${where}`;
  const select=`SELECT l.id,l.created_at,l.actor_id,l.agency_id,l.action,l.entity_type,l.entity_id,l.target_agency_id,l.before,l.after ${from} ORDER BY l.created_at DESC,l.id DESC`;
  // A file ignores the screen pagination: every filtered row, or a 413 when the set is over the cap.
  if(format){
-  const all=await pool.query(`${select} LIMIT ${exportRowCap()+1}`,args);
-  assertExportSize(all.rows);
-  return exportRows(req,res,{name:"audit",columns:AUDIT_EXPORT_COLUMNS,rows:all.rows,format,filters:exportFilters(q as Record<string,unknown>)});
+   const all=await pool.query(`${select} LIMIT ${exportRowCap()+1}`,args);
+   assertExportSize(all.rows);
+   return exportRows(req,res,{name:"audit",columns:AUDIT_EXPORT_COLUMNS,rows:all.rows,format,filters:exportFilters(q as Record<string,unknown>)});
  }
  const items=await pool.query(`${select} LIMIT $7::int OFFSET $8::int`,[...args,limit,offset]);
  const total=await pool.query(`SELECT count(*)::int AS count ${from}`,args.slice(0,6));
