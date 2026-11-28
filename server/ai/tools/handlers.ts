@@ -110,12 +110,17 @@ export function registerPlatformApprovalHandlers(): void {
              FROM marketplace_distribution_rules r
             WHERE r.effect='allow' AND r.active AND r.buyer_agency_id IS NULL AND r.seller_agency_id <> $1
            ON CONFLICT DO NOTHING`, [agencyId]));
-        // An open lifts exactly those deny rows again.
+        // A close after an earlier open re-activates the deny rows this feature already wrote.
         bump(await db.query(
-          `UPDATE marketplace_distribution_rules d SET active=true, updated_at=now()
-            WHERE d.buyer_agency_id=$1 AND d.hotel_id IS NULL AND d.effect='deny' AND NOT d.active
-              AND d.seller_agency_id IN (SELECT r.seller_agency_id FROM marketplace_distribution_rules r
-                WHERE r.effect='allow' AND r.active AND r.buyer_agency_id IS NULL AND r.seller_agency_id <> $1)`, [agencyId]));
+          `UPDATE marketplace_distribution_rules SET active=true, updated_at=now()
+            WHERE buyer_agency_id=$1 AND hotel_id IS NULL AND effect='deny' AND note='closed for sale' AND NOT active`,
+          [agencyId]));
+      } else {
+        // An open command lifts exactly the deny rows this feature wrote for this buyer.
+        bump(await db.query(
+          `UPDATE marketplace_distribution_rules SET active=false, updated_at=now()
+            WHERE buyer_agency_id=$1 AND hotel_id IS NULL AND effect='deny' AND note='closed for sale' AND active`,
+          [agencyId]));
       }
     }
     return changed ? `sale ${open ? "opened" : "closed"} (${changed} rules)` : "no rules to change";
