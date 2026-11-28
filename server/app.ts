@@ -249,6 +249,7 @@ interface CandidateRow {
   contract_id: string; contract_max_stay_nights: number | null;
   room_id: string; room_name: string; room_key: string; max_adults: number; max_children: number;
   hotel_id: string; hotel_name: string; hotel_group_key: string | null; location: string; category: string | null;
+  latitude: string | null; longitude: string | null;
   markup_type: "percent" | "fixed"; markup_value: string;
   source: string; platform_margin_percent: string; buyer_markup_percent: string; platform_fee_percent: string;
   nights: { date: string; price: string; occ: OccupancyPrices | null; min: number | null; rel: number | null }[];
@@ -269,7 +270,8 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
               ELSE '0' END AS buyer_markup_percent,
             CASE WHEN s.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id
               THEN coalesce(parent.platform_fee_percent, 0)::text ELSE '0' END AS platform_fee_percent,
-            json_agg(json_build_object('date', d.stay_date::text, 'price', d.price::text, 'occ', d.occupancy_prices, 'min', d.min_stay, 'rel', d.release_days) ORDER BY d.stay_date) AS nights
+            json_agg(json_build_object('date', d.stay_date::text, 'price', d.price::text, 'occ', d.occupancy_prices, 'min', d.min_stay, 'rel', d.release_days) ORDER BY d.stay_date) AS nights,
+            h.latitude, h.longitude
        FROM effective_agency_sales($1) s
        JOIN agencies buyer ON buyer.id = s.agency_id AND buyer.active
        LEFT JOIN agencies parent ON parent.id = buyer.parent_agency_id
@@ -420,6 +422,49 @@ function shownPriceRange(shown: ShownPrice[]): { min: string | null; max: string
   return { min: formatMinor(Math.min(...eur), 2), max: formatMinor(Math.max(...eur), 2), currency: "EUR" };
 }
 
+// GEO-1 (§3.1/§3.3): a search may narrow to a map box and/or report the distance from a point. Both are
+// optional body fields, validated before any database work; a hotel with no coordinates is never dropped by
+// `near` (it is returned with distanceKm null) and is never inside a box, because its position is unknown.
+type GeoPoint = { lat: number; lng: number };
+type GeoBox = { south: number; west: number; north: number; east: number };
+type ParsedGeo<T> = { ok: true; value: T | null } | { ok: false };
+
+const geoNumber = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? v
+  : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
+
+function parseGeoPoint(value: unknown): ParsedGeo<GeoPoint> {
+  if (value === undefined || value === null) return { ok: true, value: null };
+  const raw = value as Record<string, unknown>;
+  const lat = geoNumber(raw.lat), lng = geoNumber(raw.lng);
+  if (lat === null || lng === null || lat < -90 || lat > 90 || lng < -180 || lng > 180) return { ok: false };
+  return { ok: true, value: { lat, lng } };
+}
+
+function parseGeoBox(value: unknown): ParsedGeo<GeoBox> {
+  if (value === undefined || value === null) return { ok: true, value: null };
+  if (typeof value !== "object" || Array.isArray(value)) return { ok: false };
+  const raw = value as Record<string, unknown>;
+  const south = geoNumber(raw.south), west = geoNumber(raw.west), north = geoNumber(raw.north), east = geoNumber(raw.east);
+  if (south === null || west === null || north === null || east === null) return { ok: false };
+  // A box that crosses the antimeridian (west > east) is not supported in V1; it is refused, not reinterpreted.
+  if (south < -90 || north > 90 || south > north || west < -180 || east > 180 || west > east) return { ok: false };
+  return { ok: true, value: { south, west, north, east } };
+}
+
+const hotelPoint = (row: CandidateRow): GeoPoint | null => {
+  if (row.latitude === null || row.longitude === null) return null;
+  const lat = Number(row.latitude), lng = Number(row.longitude);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+};
+
+/** Great-circle distance in kilometres, rounded to one decimal (spec §3.3 shows one decimal). */
+function distanceKm(from: GeoPoint, to: GeoPoint) {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(to.lat - from.lat), dLng = rad(to.lng - from.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(from.lat)) * Math.cos(rad(to.lat)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h))) * 10) / 10;
+}
+
 app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin"), async (req: AuthedRequest, res, next) => {
   const logId = randomUUID();
   const logStartedAt = performance.now();
@@ -433,6 +478,12 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     if (nat.missing) return res.status(400).json({ error: "NATIONALITY_REQUIRED" });
     if (!stay || !nat.nationalities) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
     const nationalities = nat.nationalities;
+    const nearCheck = parseGeoPoint(req.body?.near);
+    if (!nearCheck.ok) return res.status(400).json({ error: "INVALID_COORDINATES" });
+    const near = nearCheck.value;
+    const boxCheck = parseGeoBox(req.body?.bbox);
+    if (!boxCheck.ok) return res.status(400).json({ error: "INVALID_BBOX" });
+    const bbox = boxCheck.value;
     // S4-016: only the platform operator may search someone else's inventory and add supplier TEST offers.
     const operator = req.auth!.role === "system_admin";
     const requestedScope = req.body?.agencyId;
@@ -530,12 +581,20 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     if (typeof locationRaw !== "string" || locationRaw.length > 100)
       return res.status(400).json({ error: "INVALID_LOCATION" });
     const locationQuery = locationRaw.trim().toLocaleLowerCase("tr");
-    const filteredWinners = locationQuery
+    const locationWinners = locationQuery
       ? winners.filter(w => {
           const hotel = byRatePlan.get(w.ratePlanId)!;
           return (hotel.hotel_name + " " + hotel.location).toLocaleLowerCase("tr").includes(locationQuery);
         })
       : winners;
+    // A hotel without coordinates is not inside any box: its position is unknown, so it cannot be proven to match.
+    const filteredWinners = bbox
+      ? locationWinners.filter(w => {
+          const point = hotelPoint(byRatePlan.get(w.ratePlanId)!);
+          return point !== null && point.lat >= bbox.south && point.lat <= bbox.north
+            && point.lng >= bbox.west && point.lng <= bbox.east;
+        })
+      : locationWinners;
     const pageRaw = req.body?.page ?? 1;
     const limitRaw = req.body?.limit ?? 50;
     if (!Number.isInteger(pageRaw) || pageRaw < 1 || !Number.isInteger(limitRaw) || limitRaw < 1 || limitRaw > 100)
@@ -574,6 +633,9 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         total: formatMinor(w.totalMinor, digits),
         currency: w.currency,
         ...(w.specialOffer ? { specialOffer: w.specialOffer } : {}),
+        // GEO-1: present only when the caller asked for a distance, so an existing response keeps its shape.
+        // null means "coordinates unknown", never 0 km.
+        ...(near ? { distanceKm: (() => { const point = hotelPoint(row); return point ? distanceKm(near, point) : null; })() } : {}),
         payment: { currency: pay.code, total: formatMinor(paymentAmountMinor, pay.minorUnits) },
         ...(pay.code !== w.currency ? { fx: { from: w.currency, to: pay.code, fromEurPerUnit: contractFx.eurPerUnit,
                                              toEurPerUnit: payFx.eurPerUnit, validAt: [contractFx.validAt, payFx.validAt].filter(Boolean) } } : {})

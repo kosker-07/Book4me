@@ -1783,5 +1783,22 @@
    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
   ]
  ]
+},
+{
+ "id": "M389",
+ "what": "Search ignores the bbox filter: hotels outside the requested map area are returned",
+ "expect": [
+  "GEO1-02 bbox keeps only hotels inside the box"
+ ],
+ "tests": [
+  "tests/server/geo-1-search.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "    const filteredWinners = bbox\n",
+   "    const filteredWinners = bbox && false\n"
+  ]
+ ]
 }
 ]

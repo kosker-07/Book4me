@@ -88,6 +88,21 @@ async function currencyDigitsOfRatePlan(ratePlanId: string): Promise<number> {
 }
 const hasAtMostDecimals = (v: number, digits: number) => Math.abs(v * 10 ** digits - Math.round(v * 10 ** digits)) < 1e-6;
 
+/** GEO-1: latitude and longitude are optional but always a pair. `null` clears them; one without the other
+ *  would store a half point, so it is refused before the pair CHECK in migration 190 has to.
+ *  A numeric string is accepted because form encoders send numbers as text. */
+function coordinatesOf(body: Record<string, unknown>) {
+  const hasLat = body.latitude !== undefined, hasLng = body.longitude !== undefined;
+  if (!hasLat && !hasLng) return null;
+  if (hasLat !== hasLng) throw httpError(400, "INVALID_COORDINATES");
+  const parse = (v: unknown) => v === null || v === "" ? null : typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
+  const latitude = parse(body.latitude), longitude = parse(body.longitude);
+  if (latitude === null && longitude === null) return { latitude: null, longitude: null };
+  if (latitude === null || longitude === null || !Number.isFinite(latitude) || !Number.isFinite(longitude)
+      || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) throw httpError(400, "INVALID_COORDINATES");
+  return { latitude, longitude };
+}
+
 /** Builds "SET a = $2, b = $3" from the provided fields only. */
 function patchSet(fields: Record<string, unknown>, columns: Record<string, string>) {
   const sets: string[] = [], values: unknown[] = [];
@@ -130,13 +145,15 @@ export async function uploadOwnerAgencyId(req: AuthedRequest) {
 adminRouter.post("/api/admin/hotels", ...managers, h(async (req, res) => {
   const { name, location, category, description, amenities, images, operationalNotes } = req.body || {};
   if (!text(name, 200) || !text(location, 200)) throw httpError(400, "HOTEL_NAME_AND_LOCATION_REQUIRED");
+  const coordinates = coordinatesOf(req.body || {});
   const ownerAgencyId = await uploadOwnerAgencyId(req);
   const id = randomUUID();
   await withTransaction(async client => {
     await client.query(
-      `INSERT INTO hotels(id, owner_agency_id, name, location, category, description, amenities, images, operational_notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9)`,
-      [id, ownerAgencyId, name.trim(), location.trim(), category || null, description || "", JSON.stringify(amenities || []), JSON.stringify(images || []), operationalNotes || ""]);
+      `INSERT INTO hotels(id, owner_agency_id, name, location, category, description, amenities, images, operational_notes, latitude, longitude)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11)`,
+      [id, ownerAgencyId, name.trim(), location.trim(), category || null, description || "", JSON.stringify(amenities || []), JSON.stringify(images || []), operationalNotes || "",
+       coordinates?.latitude ?? null, coordinates?.longitude ?? null]);
     await audit(client, req.auth!.sub, ownerAgencyId, "hotel.created", "hotel", id, { after: await rowJson(client, "hotels", id) });
   });
   // S1-250: the upload response exposes no owner selection; ownership is derived from the caller.
@@ -213,7 +230,10 @@ adminRouter.patch("/api/admin/hotels/:id", ...managers, h(async (req, res) => {
   if ((b.name !== undefined && !text(b.name, 200)) || (b.location !== undefined && !text(b.location, 200))
       || !optText(b.description) || !optText(b.operationalNotes) || !optText(b.category, 50)) throw httpError(400, "INVALID_HOTEL_FIELDS");
   const owner = await ownedHotel(pool, req, HOTEL_SQL, id);
-  const { sets, values } = patchSet(b, { status: "status", name: "name", location: "location", category: "category", description: "description", operationalNotes: "operational_notes" });
+  const coordinates = coordinatesOf(b);
+  const fields: Record<string, unknown> = { ...b };
+  if (coordinates) Object.assign(fields, coordinates);
+  const { sets, values } = patchSet(fields, { status: "status", name: "name", location: "location", category: "category", description: "description", operationalNotes: "operational_notes", latitude: "latitude", longitude: "longitude" });
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "hotels", id);
     const r = (await client.query(`UPDATE hotels SET ${sets}, updated_at = now() WHERE id = $1 RETURNING id, name, status`, [id, ...values])).rows[0];
