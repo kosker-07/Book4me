@@ -1626,6 +1626,41 @@
    ]
   ]
  },
+ {
+  "id": "M214",
+  "what": "Voucher PDF Author becomes the buyer agency name (brand replaced by buyer identity in the file)",
+  "expect": [
+   "S1-004a voucher file metadata carries the BED4BOOK brand only"
+  ],
+  "tests": [
+   "tests/server/s1-004-file-brand.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/voucher.ts",
+    "        Author: \"BED4BOOK\",",
+    "        Author: v.agencyName,"
+   ]
+  ]
+ },
+ {
+  "id": "M215",
+  "what": "Proforma PDF Keywords leak the hidden supplier's contract code into the file properties",
+  "expect": [
+   "S1-004b proforma file metadata carries the BED4BOOK brand only"
+  ],
+  "tests": [
+   "tests/server/s1-004-file-brand.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/proforma.ts",
+    "Keywords: `BED4BOOK proforma ${p.number} ${p.bookingNo}`",
+    "Keywords: `BED4BOOK proforma ${p.number} ${p.contractCode}`"
+   ]
+  ]
+ }
+,
 {
   "id": "M258",
   "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
