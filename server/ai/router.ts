@@ -264,6 +264,8 @@ export async function saveProviderSettings(db: Db, settings: ProviderSetting[]):
         [s.id, s.enabled, s.order, s.costRank]);
     }
   }
+  // Operator settings are the only way back from a no-provider outage: wake jobs parked with AI_NO_PROVIDER.
+  await db.query("UPDATE ai_jobs SET next_attempt_at=now() WHERE state='queued' AND last_error='AI_NO_PROVIDER'");
   return listProviders(db);
 }
 
