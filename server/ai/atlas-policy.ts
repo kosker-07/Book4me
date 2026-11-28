@@ -331,9 +331,7 @@ export async function applyOwnerCommand(db: Db, approvalId: string, opts: { now?
     }
     // Emergency stop turns the operator's own policies off. It does not turn the owner off: the command still
     // applies, and the audit says the stop was on so nobody mistakes it for policy work.
-    const emergencyStop = (await db.query(
-      `SELECT count(*) > 0 AND NOT EXISTS (SELECT 1 FROM atlas_policy WHERE tenant_id IS NULL AND enabled) AS stopped
-         FROM atlas_policy WHERE tenant_id IS NULL`)).rows[0]?.stopped === true;
+    const emergencyStop = await emergencyStopActive(db);
 
     const outcome = await inTransaction(db, async tx => {
       const undoSpec = undoHandlers.get(a.action);
@@ -341,7 +339,7 @@ export async function applyOwnerCommand(db: Db, approvalId: string, opts: { now?
       const impact = await impactSummary(tx, a.action, payload, before);
       const decision = await decideApproval(tx, approvalId, "owner_command", "approve",
         { ownerCommand: true, actionClass, role: "system_admin", now });
-      if (!decision || decision.state !== "approved") return { reason: "NOT_APPLIED" } as { undoId?: string; reason?: string };
+      if (!decision || decision.state !== "approved") return { reason: "NOT_APPLIED" } as { undoId?: string; impact?: string; reason?: string };
       const after = undoSpec?.capture ? await undoSpec.capture(tx, a) : {};
       const row = (await tx.query(
         `INSERT INTO atlas_undo(approval_id, policy_id, action, tenant_id, payload, before_state, after_state, source)
@@ -349,12 +347,13 @@ export async function applyOwnerCommand(db: Db, approvalId: string, opts: { now?
          ON CONFLICT (approval_id) DO NOTHING RETURNING id`,
         [approvalId, a.action, a.tenant_id, JSON.stringify(payload), JSON.stringify(before ?? {}), JSON.stringify(after ?? {})])).rows[0];
       const id = row?.id ?? (await tx.query("SELECT id FROM atlas_undo WHERE approval_id=$1", [approvalId])).rows[0]?.id;
-      const detail = { approvalId, actionClass, action: a.action, source: "owner_command", undoId: id, emergencyStop };
+      const detail = { approvalId, actionClass, action: a.action, source: "owner_command", undoId: id, impact, emergencyStop };
       await tx.query(
         "INSERT INTO ai_audit(run_id,agent_id,tenant_id,action,detail) VALUES($1,$2,$3,$4,$5)",
         [a.run_id, a.agent_id, a.tenant_id, "atlas.owner_command", JSON.stringify(detail)]);
       // One line the owner can read, written in the same transaction as the change: a failed apply leaves neither.
-      await recordOwnerNotification(tx, "atlas:owner:" + approvalId, { kind: "alert", risk: a.risk }, "Applied your command — " + impact);
+      await recordOwnerNotification(tx, "atlas:owner:" + approvalId, { kind: "alert", risk: a.risk },
+        "Applied your command — " + impact + (emergencyStop ? " (emergency stop was on)" : ""));
       return { undoId: id as string | undefined } as { undoId?: string; reason?: string };
     });
     if (!outcome.undoId) return { auto: false, reason: outcome.reason ?? "NOT_APPLIED" };
@@ -375,7 +374,7 @@ async function namedAgencies(db: Db, text: string): Promise<Set<string>> {
   return ids;
 }
 
-/** The one-line impact summary: what changes and how many products and rules it touches. */
+/** The one-line impact summary: what changes, the rules and denies it touches, and the product count. */
 async function impactSummary(db: Db, action: string, payload: Record<string, any>, before: any): Promise<string> {
   if (action === "closeDmcForSale" || action === "openDmcForSale") {
     const closing = action === "closeDmcForSale";
@@ -389,12 +388,20 @@ async function impactSummary(db: Db, action: string, payload: Record<string, any
       r.effect === "allow" && ((scope !== "distribution" && String(r.seller_agency_id) === agencyId)
         || (scope !== "market" && String(r.buyer_agency_id) === agencyId));
     const affected = rules.filter(r => mine(r) && !!r.active === closing).length;
+    // Closing also writes one explicit deny per seller whose NULL-buyer rule opens to everyone (010).
+    const denies = closing ? Number((await db.query(
+      `SELECT count(DISTINCT r.seller_agency_id)::int AS n FROM marketplace_distribution_rules r
+        WHERE r.effect = 'allow' AND r.active AND r.buyer_agency_id IS NULL AND r.seller_agency_id <> $1
+          AND NOT EXISTS (SELECT 1 FROM marketplace_distribution_rules d
+            WHERE d.seller_agency_id = r.seller_agency_id AND d.buyer_agency_id = $1
+              AND d.hotel_id IS NULL AND d.effect = 'deny')`, [agencyId])).rows[0]?.n ?? 0) : 0;
     const products = Number((await db.query(
       "SELECT count(*)::int AS n FROM agency_hotel_sales WHERE agency_id = $1 AND active", [agencyId])).rows[0]?.n ?? 0);
     const body = affected
       ? `${affected} allow rule${affected === 1 ? "" : "s"} ${closing ? "off" : "back on"}`
       : `already ${closing ? "closed" : "open"}, no change`;
-    return `${action}: ${closing ? "close" : "open"} DMC ${name} for sale — ${body}, ${products} products, 0 bookings touched`;
+    const denyText = denies ? `, ${denies} deny rule${denies === 1 ? "" : "s"} added` : "";
+    return `${action}: ${closing ? "close" : "open"} DMC ${name} for sale — ${body}${denyText}, ${products} products, 0 bookings touched`;
   }
   if (action === "setQueryLimits") {
     const limits = payload.limits ?? {};
@@ -406,12 +413,23 @@ async function impactSummary(db: Db, action: string, payload: Record<string, any
     : `${action}: ${pct}% on ${payload.ratePlanId ? String(payload.ratePlanId) : "the target"}`;
 }
 
+/** True while the emergency stop is newer than the last policy enable, so a re-enabled class lifts it. */
+export async function emergencyStopActive(db: Db): Promise<boolean> {
+  const row = (await db.query(
+    `SELECT EXISTS(SELECT 1 FROM atlas_policy_events e
+       WHERE e.event='emergency_stop'
+         AND e.created_at > COALESCE((SELECT max(p.set_at) FROM atlas_policy p WHERE p.enabled), '-infinity'::timestamptz)) AS on`
+  )).rows[0];
+  return row?.on === true;
+}
+
 /**
  * The owner may command only from a session that passed 2FA. The session token must carry the
  * `second_factor` claim set by the TOTP/recovery routes (the same claim name #928/#932 use), and the
  * user must still be active with TOTP enabled. A password-only session never qualifies.
  */
 export async function ownerCommandAttested(db: Db, userId: string | null | undefined, secondFactor?: number | null): Promise<boolean> {
+
   if (!userId) return false;
   if (secondFactor === null || secondFactor === undefined || !Number.isFinite(Number(secondFactor)) || Number(secondFactor) <= 0) return false;
   const u = (await db.query("SELECT totp_enabled FROM users WHERE id = $1 AND active = true", [userId])).rows[0];

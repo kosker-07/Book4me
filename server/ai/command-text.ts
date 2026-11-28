@@ -25,8 +25,8 @@ export function parseOwnerCommand(text: string): ParsedCommand {
   for (const match of text.matchAll(UUID)) uuids.add(match[0].toLowerCase());
 
   const percents: number[] = [];
-  for (const match of text.matchAll(PERCENT)) percents.push(number(match[1]));
-  for (const match of text.matchAll(NUMBER_AFTER_PERCENT)) percents.push(number(match[1]));
+  for (const match of text.matchAll(PERCENT)) percents.push(number(String(match[1])));
+  for (const match of text.matchAll(NUMBER_AFTER_PERCENT)) percents.push(number(String(match[1])));
 
   return { actions, uuids, percents };
 }
@@ -41,7 +41,9 @@ export function commandBinds(
   namedAgencyIds: Set<string>,
 ): boolean {
   if (!parsed.actions.has(action)) return false;
-  if ((action === "closeDmcForSale" || action === "openDmcForSale") && namedAgencyIds.size === 0) return false;
+  // A DMC target binds by name or by its exact id written in the text; nothing else may supply it.
+  const uuidTarget = typeof payload.agencyId === "string" && parsed.uuids.has(payload.agencyId.toLowerCase());
+  if ((action === "closeDmcForSale" || action === "openDmcForSale") && namedAgencyIds.size === 0 && !uuidTarget) return false;
   if (namedAgencyIds.size > 0 && typeof payload.agencyId === "string" && !namedAgencyIds.has(payload.agencyId.toLowerCase())) return false;
   if (parsed.uuids.size > 0) {
     for (const key of TARGET_KEYS) {

@@ -5,11 +5,11 @@ import {ownerCommandAttested} from "./atlas-policy";
 import {runPlatformAgent} from "./agents/runner";
 import type {ModelClient} from "./model";
 export const ownerAssistantRouter=Router();
-
-// Test seam: the command route builds its model from the environment. A test that drives the real route
-// plugs a scripted model here, the same way the query-limit port is plugged in.
+// Test seam: the real route uses the configured provider. Tests replace it to drive the tool loop without a network call.
 let ownerCommandModel: ModelClient | null = null;
 export function setOwnerCommandModel(model: ModelClient | null): void { ownerCommandModel = model; }
+// Kept for the platform-agent test seam name.
+export const setOwnerAssistantModel = setOwnerCommandModel;
 const modelOptions = () => ownerCommandModel ? { model: ownerCommandModel } : {};
 ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedRequest,res,next)=>{
   try{
@@ -20,7 +20,7 @@ ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedR
     const question=req.body?.question;
     if(typeof question!=="string"||!question.trim()||question.length>4000)
       return res.status(400).json({error:"INVALID_QUESTION"});
-    const result=await runPlatformAgent(pool,"owner-assistant",{trigger:"owner_question",prompt:question.trim()});
+    const result=await runPlatformAgent(pool,"owner-assistant",{trigger:"owner_question",prompt:question.trim()},modelOptions());
     res.json({runId:result.runId,status:result.status,answer:result.text,...(result.error?{error:result.error}:{})});
   }catch(e){next(e)}
 });

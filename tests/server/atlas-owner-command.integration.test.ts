@@ -457,3 +457,96 @@ test("S2-A3a-T08g: the command route applies a typed command from a 2FA session 
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+// T10c: a NULL-buyer allow rule opens those products to the DMC's sub-agencies too (010 effective_agency_sales),
+// so close must write an explicit deny for this buyer. Undo removes exactly the deny rows it created.
+test("S2-A3a-T10d: close denies the products other sellers open to everyone, and undo removes only those denies", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  const dmc2 = randomUUID();
+  await db.query(`INSERT INTO agencies(id,name,type) VALUES($1,'Other DMC','master')`, [dmc2]);
+  const hotel2 = randomUUID(), room2 = randomUUID(), ratePlan2 = randomUUID();
+  await db.query(`INSERT INTO hotels(id,owner_agency_id,name,location) VALUES($1,$2,'Other Hotel','Izmir')`, [hotel2, dmc2]);
+  await db.query(`INSERT INTO rooms(id,hotel_id,name) VALUES($1,$2,'Other Room')`, [room2, hotel2]);
+  await db.query(`INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms)
+    VALUES($1,$2,'BB','EUR','{"freeUntilDays":3,"penaltyType":"percent","penaltyValue":100,"noShowPenaltyType":"percent","noShowPenaltyValue":100}','{"dueDaysBeforeCheckIn":7}')`,
+    [ratePlan2, room2]);
+  const sub1 = randomUUID(), sub2 = randomUUID(), dmc3 = randomUUID();
+  await db.query(`INSERT INTO agencies(id,name,type) VALUES($1,'Third DMC','master')`, [dmc3]);
+  await db.query(`INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'Sun Sub','sub',$2)`, [sub1, dmc1]);
+  await db.query(`INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'Other Sub','sub',$2)`, [sub2, dmc3]);
+  await db.query(`INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,sell_price,sell_currency)
+    VALUES($1,$2,$3,150,'EUR')`, [sub1, hotel1, ratePlan1]);
+  const open = await addRule(dmc2, null); // opens hotel2 to every sub-agency
+
+  const sells = async (agencyId: string) => (await db.query(
+    "SELECT DISTINCT hotel_id FROM effective_agency_sales($1)", [agencyId])).rows.map(r => String(r.hotel_id));
+  assert.ok((await sells(sub1)).includes(hotel2), "before the close the rule opens hotel2 to the sub-agency");
+  assert.ok((await sells(sub2)).includes(hotel2));
+
+  const id = await enqueue("closeDmcForSale", { agencyId: dmc1 });
+  assert.equal((await stateOf(id)).state, "approved");
+  assert.ok(!(await sells(sub1)).includes(hotel2), "the explicit deny closes the NULL-buyer gap");
+  assert.ok((await sells(sub2)).includes(hotel2), "other DMCs keep the same rule");
+  assert.ok((await sells(sub1)).includes(hotel1), "the DMC's own sub-agency sale still works");
+  const audit = await db.query("SELECT detail FROM ai_audit WHERE action='atlas.owner_command'");
+  assert.match(String(audit.rows[0].detail.impact), /deny rule/);
+  const created = (await db.query("SELECT id FROM marketplace_distribution_rules WHERE buyer_agency_id=$1 AND effect='deny'", [dmc1])).rows.map(r => String(r.id));
+  assert.equal(created.length, 1, "one deny per seller");
+
+  const undo = (await db.query("SELECT id FROM atlas_undo WHERE approval_id=$1", [id])).rows[0];
+  assert.equal((await undoAtlasAction(db, undo.id, user1)).state, "undone");
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM marketplace_distribution_rules WHERE id=ANY($1::uuid[])", [created])).rows[0].n, 0, "undo deletes the deny rows it created");
+  assert.ok((await sells(sub1)).includes(hotel2), "and the sub-agency can buy again");
+  assert.equal(await ruleActive(open), true);
+});
+
+// T08: the command tools must be reachable from the owner route, and the stop must not be a silent bypass.
+test("S2-A3a-T08i: the owner reaches the command tools through /api/ai/assistant/command", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  process.env.SESSION_SECRET ||= "atlas-owner-command-secret-at-least-32";
+  const { default: app } = await import("../../server/app");
+  const { setOwnerAssistantModel } = await import("../../server/ai/owner-routes");
+  const { issueSession } = await import("../../server/security");
+  const server = app.listen(0);
+  try {
+    let step = 0;
+    setOwnerAssistantModel({ complete: async () => {
+      step++;
+      const model = "test-model";
+      return step === 1
+        ? { content: [{ type: "tool_use", id: "c1", name: "closeDmcForSale", input: { agencyId: dmc1, scope: "market" } }], stopReason: "tool_use", inputTokens: 5, outputTokens: 5, model }
+        : { content: [{ type: "text", text: "closed" }], stopReason: "end_turn", inputTokens: 5, outputTokens: 5, model };
+    } });
+    const port = (server.address() as { port: number }).port;
+    // Only a session that passed 2FA may command (T08e), so the route test carries the second_factor claim.
+    const token = issueSession({ sub: user1, role: "system_admin", agencyId: null, ver: 0,
+      second_factor: Math.floor(Date.now() / 1000) } as any, process.env.SESSION_SECRET!);
+    const res = await fetch(`http://127.0.0.1:${port}/api/ai/assistant/command`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ command: `close DMC ${dmc1} for sale` }),
+    });
+    const body = await res.json() as { approvals: string[] };
+    assert.equal(res.status, 200);
+    assert.equal(body.approvals.length, 1);
+    const row = (await db.query("SELECT action, state, command_source FROM approval_queue WHERE id=$1", [body.approvals[0]])).rows[0];
+    assert.deepEqual({ action: row.action, state: row.state, source: row.command_source },
+      { action: "closeDmcForSale", state: "approved", source: "owner_command" });
+  } finally {
+    setOwnerAssistantModel(undefined);
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test("S2-A3a-T08h: an owner command still applies while the emergency stop is on, and the audit says so", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  const { emergencyStopAtlas, emergencyStopActive } = await import("../../server/ai/atlas-policy");
+  await emergencyStopAtlas(db, user1);
+  assert.equal(await emergencyStopActive(db), true);
+  const market = await addRule(dmc1, null);
+  const id = await enqueue("closeDmcForSale", { agencyId: dmc1, scope: "market" });
+  assert.equal((await stateOf(id)).state, "approved", "the owner's own command is not blocked by the stop");
+  assert.equal(await ruleActive(market), false);
+  const audit = await db.query("SELECT detail FROM ai_audit WHERE action='atlas.owner_command'");
+  assert.equal(audit.rows[0].detail.emergencyStop, true);
+});
+
