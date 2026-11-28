@@ -14,6 +14,7 @@ import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, val
 import { signQuote, verifyQuote } from "./quotes";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
+import { offerFilters, searchFacets } from "./search-filters";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
 import { saleTargetParentId } from "./platform-owner";
@@ -30,6 +31,7 @@ import { financeRouter } from "./finance-routes";
 import { cancelPenaltyRouter } from "./cancel-penalty-routes";
 import { aiCenterRouter } from "./ai/center-routes";
 import { reportRouter } from "./report-routes";
+import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 import { workspaceRouter } from "./workspace-routes";
 import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
@@ -248,6 +250,7 @@ interface CandidateRow {
   contract_id: string; contract_max_stay_nights: number | null;
   room_id: string; room_name: string; room_key: string; max_adults: number; max_children: number;
   hotel_id: string; hotel_name: string; hotel_group_key: string | null; location: string; category: string | null;
+  amenities: unknown;
   markup_type: "percent" | "fixed"; markup_value: string;
   source: string; platform_margin_percent: string; buyer_markup_percent: string; platform_fee_percent: string;
   nights: { date: string; price: string; occ: OccupancyPrices | null; min: number | null; rel: number | null }[];
@@ -259,7 +262,7 @@ interface CandidateRow {
 export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
             hc.id AS contract_id, hc.max_stay_nights AS contract_max_stay_nights,
             r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children,
-            h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category,
+            h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category, h.amenities,
             s.markup_type, s.markup_value::text AS markup_value, s.source,
             CASE WHEN s.source = 'distribution_rule' THEN
               coalesce(marketplace_applicable_margin(h.owner_agency_id, coalesce(buyer.parent_agency_id, buyer.id), h.id), 0)::text
@@ -391,12 +394,21 @@ function supplierOfferJson(offer: SupplierOfferView, ctx: { agencyId: string | n
         : ((offer.cancellationPolicy as any)?.cancelPolicy ?? []) as unknown[]
     ) : []
   }, sessionSecret());
+  const filters = offerFilters({ board: offer.board, category: offer.hotel.category, amenities: null,
+    cancellationPolicy: null, paymentTerms: null, checkIn: ctx.stay.checkIn });
   return {
     source: "supplier" as const,
     quoteId,
-    hotel: offer.hotel,
+    hotel: { ...offer.hotel, star: filters.star, starLabel: filters.starLabel, propertyType: filters.propertyType, brand: filters.brand },
     room: offer.room,
     board: offer.board,
+    boardCode: filters.boardCode,
+    amenities: filters.amenities,
+    freeCancellation: filters.freeCancellation,
+    freeCancelUntil: filters.freeCancelUntil,
+    prepaymentRequired: filters.prepaymentRequired,
+    prepayBy: filters.prepayBy,
+    distanceKm: { centre: null, airport: null },
     cancellationPolicy: offer.cancellationPolicy,
     checkIn: ctx.stay.checkIn, checkOut: ctx.stay.checkOut, rooms: ctx.stay.rooms,
     adults: ctx.stay.adults, children: ctx.stay.children,
@@ -561,11 +573,21 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           paymentFxRateId: payFx.historyId, searchId: logId
         }, sessionSecret());
       signingMs += performance.now() - signStart;
+      const filters = offerFilters({ board: row.board_name, category: row.category, amenities: row.amenities,
+        cancellationPolicy: row.cancellation_policy, paymentTerms: row.payment_terms, checkIn: stay.checkIn });
       return {
         quoteId,
-        hotel: { id: row.hotel_id, name: row.hotel_name, location: row.location, category: row.category },
+        hotel: { id: row.hotel_id, name: row.hotel_name, location: row.location, category: row.category,
+                 star: filters.star, starLabel: filters.starLabel, propertyType: filters.propertyType, brand: filters.brand },
         room: { name: row.room_name },
         board: row.board_name,
+        boardCode: filters.boardCode,
+        amenities: filters.amenities,
+        freeCancellation: filters.freeCancellation,
+        freeCancelUntil: filters.freeCancelUntil,
+        prepaymentRequired: filters.prepaymentRequired,
+        prepayBy: filters.prepayBy,
+        distanceKm: { centre: null, airport: null },
         cancellationPolicy: row.cancellation_policy,
         paymentTerms: row.payment_terms,
         checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms, nationalities,
@@ -586,6 +608,19 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const supplier = supplierSearch ? await supplierSearch : null;
     const supplierResults = supplier?.offers.map(offer => supplierOfferJson(offer, { agencyId, stay, nationalities })) ?? [];
     const priceRange = shownPriceRange(shown);
+    // SEARCH-F1: facets describe every offer this query can return, not only the current page.
+    const facetWinners = filteredWinners.slice();
+    const facets = searchFacets([
+      ...facetWinners.map(w => {
+        const row = byRatePlan.get(w.ratePlanId)!;
+        return { ...offerFilters({ board: row.board_name, category: row.category, amenities: row.amenities,
+          cancellationPolicy: row.cancellation_policy, paymentTerms: row.payment_terms, checkIn: stay.checkIn }),
+          boardLabel: row.board_name, totalMinor: w.totalMinor, digits: row.minor_units, eurPerUnit: fx.get(w.currency)!.eurPerUnit };
+      }),
+      ...(supplier?.offers ?? []).map(o => ({ ...offerFilters({ board: o.board, category: o.hotel.category, amenities: null,
+          cancellationPolicy: null, paymentTerms: null, checkIn: stay.checkIn }),
+        boardLabel: o.board, totalMinor: o.totalMinor, digits: 2, eurPerUnit: "1" }))
+    ]);
     recordQueryLog({
       id: logId, actorKind: logActorKind, agencyId: logAgencyId,
       checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms, adults: stay.adults, children: stay.children,
@@ -593,7 +628,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       minSellPrice: priceRange.min, maxSellPrice: priceRange.max, sellCurrency: priceRange.currency,
       durationMs: Math.round(performance.now() - logStartedAt), errorCode: null
     });
-    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });
+    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });
   } catch (error) {
     recordQueryLog({
       id: logId, actorKind: logActorKind, agencyId: logAgencyId,
@@ -1226,9 +1261,12 @@ function bookingListFilters(q: Record<string, unknown>) {
   return f;
 }
 
+const BOOKING_EXPORT_COLUMNS = ["id", "booking_no", "status", "check_in", "check_out", "total", "currency", "created_at", "hotel_name", "agency_name"];
+
 app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, res, next) => {
   try {
-    const scope = backofficeScope(req), f = bookingListFilters(req.query as Record<string, unknown>);
+    const q = req.query as Record<string, unknown>, format = exportFormat(q);
+    const scope = backofficeScope(req), f = bookingListFilters(q);
     const base = 3 + scope.params.length;
     const result = await pool.query(
       `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at,
@@ -1238,7 +1276,8 @@ app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, re
           AND ($${base}::text IS NULL OR b.status = $${base})
           AND ($${base + 1}::date IS NULL OR b.check_in >= $${base + 1}::date)
           AND ($${base + 2}::date IS NULL OR b.check_in <= $${base + 2}::date)
-        ORDER BY b.created_at DESC LIMIT 500`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to]);
+        ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to]);
+    if (format) return exportRows(req, res, { name: "bookings", columns: BOOKING_EXPORT_COLUMNS, rows: result.rows, format, filters: exportFilters(q) });
     res.json({ items: result.rows });
   } catch (error) { next(error); }
 });
