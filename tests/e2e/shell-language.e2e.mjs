@@ -47,8 +47,8 @@ try {
   await expect(toggle).toBeVisible();
   const titles = {};
   for (const language of ["en", "ar", "ru", "tr"]) {
-    await toggle.click();
-    await page.getByTestId("lang-" + language).click();
+    // CHANGED on purpose (UI-S130-1 #1541, S1-348): the language is chosen in the ONE top-bar dropdown (the user-menu buttons are gone); same assertions after the switch
+    await page.getByTestId("hdr-lang").selectOption(language);
     await expect(page.locator("html")).toHaveAttribute("lang", language);
     await expect(page.locator("html")).toHaveAttribute("dir", expected[language].dir);
     const groups = page.locator("#navItems > details > summary");
