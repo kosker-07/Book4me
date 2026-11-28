@@ -206,6 +206,82 @@ crmCaseRouter.patch("/api/crm/cases/:id", ...dmcAccess, h(async (req, res) => {
 }));
 
 /**
+ * S1-185: the SLA targets are an operator setting, not a code constant. The platform rows are the
+ * default; an agency row overrides them for that DMC's own book. Hours are 1–720 and every change is
+ * audited, so a pilot can retune the targets without a deploy.
+ */
+const slaOperator = [authenticate, roles("system_admin")] as const;
+const PLATFORM_SLA_ENTITY = "00000000-0000-4000-8000-000000000001";
+
+type SlaHours = { low: number | null; normal: number | null; high: number | null };
+const emptySla = (): SlaHours => ({ low: null, normal: null, high: null });
+
+async function readSla(agencyId: string | null) {
+  const rows = (await pool.query(
+    `SELECT s.agency_id, s.priority, s.hours, s.updated_at, a.name AS agency_name
+       FROM crm_case_sla s LEFT JOIN agencies a ON a.id = s.agency_id
+      WHERE ($1::uuid IS NULL OR s.agency_id = $1::uuid)
+      ORDER BY s.agency_id NULLS FIRST, s.priority`, [agencyId])).rows;
+  const platform = emptySla();
+  const agencies: { agencyId: string; agencyName: string | null; priority: string; hours: number;
+    updatedAt: Date }[] = [];
+  for (const r of rows) {
+    if (r.agency_id === null) platform[r.priority as keyof SlaHours] = Number(r.hours);
+    else agencies.push({ agencyId: r.agency_id, agencyName: r.agency_name, priority: r.priority,
+      hours: Number(r.hours), updatedAt: r.updated_at });
+  }
+  return { platform, agencies };
+}
+
+crmCaseRouter.get("/api/crm/case-sla", ...slaOperator, h(async (req, res) => {
+  const raw = req.query.agencyId;
+  const agencyId = raw === undefined || raw === "" ? null : String(raw);
+  if (agencyId !== null && !UUID_RE.test(agencyId)) throw httpError(400, "INVALID_SLA");
+  res.json(await readSla(agencyId));
+}));
+
+crmCaseRouter.put("/api/crm/case-sla", ...slaOperator, h(async (req, res) => {
+  const b = req.body || {};
+  const agencyId = b.agencyId === undefined || b.agencyId === null ? null : String(b.agencyId);
+  if (agencyId !== null && !UUID_RE.test(agencyId)) throw httpError(400, "INVALID_SLA");
+  const changes: Partial<Record<string, number>> = {};
+  for (const priority of CASE_PRIORITIES) {
+    if (b[priority] === undefined) continue;
+    const hours = b[priority];
+    if (!Number.isInteger(hours) || hours < 1 || hours > 720)
+      throw httpError(400, "INVALID_SLA", { reason: "HOURS_OUT_OF_RANGE", priority });
+    changes[priority] = hours;
+  }
+  if (!Object.keys(changes).length) throw httpError(400, "INVALID_SLA", { reason: "NOTHING_TO_UPDATE" });
+  if (agencyId) {
+    const agency = (await pool.query("SELECT 1 FROM agencies WHERE id = $1 AND type = 'master'", [agencyId])).rows[0];
+    if (!agency) throw httpError(404, "NOT_FOUND");
+  }
+
+  await withTransaction(async client => {
+    for (const [priority, hours] of Object.entries(changes)) {
+      const before = (await client.query(
+        `SELECT hours FROM crm_case_sla WHERE priority = $1 AND agency_id IS NOT DISTINCT FROM $2::uuid`,
+        [priority, agencyId])).rows[0];
+      await client.query(agencyId
+        ? `INSERT INTO crm_case_sla(agency_id, priority, hours, updated_at) VALUES ($1,$2,$3,now())
+           ON CONFLICT (agency_id, priority) WHERE agency_id IS NOT NULL
+           DO UPDATE SET hours = EXCLUDED.hours, updated_at = now()`
+        : `INSERT INTO crm_case_sla(agency_id, priority, hours, updated_at) VALUES (NULL,$1,$2,now())
+           ON CONFLICT (priority) WHERE agency_id IS NULL
+           DO UPDATE SET hours = EXCLUDED.hours, updated_at = now()`,
+        agencyId ? [agencyId, priority, hours] : [priority, hours]);
+      await audit(client as PoolClient, req.auth!.sub, agencyId, "crm.case_sla.updated", "crm_case_sla",
+        agencyId ?? PLATFORM_SLA_ENTITY,
+        { before: { hours: before ? Number(before.hours) : null }, after: { agencyId, priority, hours } });
+    }
+  });
+  const saved = await readSla(agencyId);
+  res.json({ agencyId, scope: agencyId ? "agency" : "platform",
+    hours: agencyId ? Object.fromEntries(saved.agencies.map(a => [a.priority, a.hours])) : saved.platform });
+}));
+
+/**
  * S1-185: escalates past-due open cases, once per level. The first level goes to the assignee's manager
  * ("authorised"); the second, one SLA period later, to the DMC owner at the top of the reporting line.
  */
@@ -226,38 +302,49 @@ export async function escalateBreachedCases(db: Db, now: Date = new Date()): Pro
 
   const out: Escalation[] = [];
   for (const r of rows) {
-    const ownerId: string | null = r.owner_id;
-    if (!r.authorised_done) {
-      // Without an assignee there is no manager to inform, so the case goes straight to the owner.
-      const target = r.manager_id ?? ownerId;
-      if (!target) continue;
-      const level = r.manager_id ? "authorised" : "owner";
-      const inserted = await db.query(
-        `INSERT INTO crm_case_escalations(case_id, level, user_id, escalated_at) VALUES ($1,$2,$3,$4)
-         ON CONFLICT (case_id, level) DO NOTHING RETURNING id`, [r.id, level, target, now]);
-      if (!inserted.rows.length) continue;
-      await db.query(`UPDATE crm_cases SET escalation_level = $1, escalation_at = $2, updated_at = now() WHERE id = $3`,
-        [level, now, r.id]);
-      await db.query(`INSERT INTO crm_case_events(case_id, actor_id, kind, note) VALUES ($1,$2,'escalated',$3)`,
-        [r.id, target, `SLA breach → ${level}`]);
-      await audit(db, target, r.agency_id, "crm.case.escalated", "crm_case", r.id, { after: { level, userId: target } });
-      out.push({ caseId: r.id, level, userId: target });
-      continue;
+    try {
+      // One transaction per case: the level row, the case level, the timeline entry and the audit record
+      // land together or not at all. A half-written escalation would mark the level as done, and the next
+      // run would skip it forever with the case stuck on the old level and no timeline entry.
+      const done = await withTransaction<Escalation | null>(async client => {
+        const ownerId: string | null = r.owner_id;
+        if (!r.authorised_done) {
+          // Without an assignee there is no manager to inform, so the case goes straight to the owner.
+          const target = r.manager_id ?? ownerId;
+          if (!target) return null;
+          const level = r.manager_id ? "authorised" : "owner";
+          const inserted = await client.query(
+            `INSERT INTO crm_case_escalations(case_id, level, user_id, escalated_at) VALUES ($1,$2,$3,$4)
+             ON CONFLICT (case_id, level) DO NOTHING RETURNING id`, [r.id, level, target, now]);
+          if (!inserted.rows.length) return null;
+          await client.query(`UPDATE crm_cases SET escalation_level = $1, escalation_at = $2, updated_at = now() WHERE id = $3`,
+            [level, now, r.id]);
+          await client.query(`INSERT INTO crm_case_events(case_id, actor_id, kind, note) VALUES ($1,$2,'escalated',$3)`,
+            [r.id, target, `SLA breach → ${level}`]);
+          await audit(client, target, r.agency_id, "crm.case.escalated", "crm_case", r.id,
+            { after: { level, userId: target } });
+          return { caseId: r.id, level, userId: target };
+        }
+        if (r.owner_done || !ownerId) return null;
+        // The owner gets the next SLA period after the first escalation, not the same instant.
+        if (now.getTime() - new Date(r.authorised_at).getTime() < Number(r.sla_hours) * 3_600_000) return null;
+        const inserted = await client.query(
+          `INSERT INTO crm_case_escalations(case_id, level, user_id, escalated_at) VALUES ($1,'owner',$2,$3)
+           ON CONFLICT (case_id, level) DO NOTHING RETURNING id`, [r.id, ownerId, now]);
+        if (!inserted.rows.length) return null;
+        await client.query(`UPDATE crm_cases SET escalation_level = 'owner', escalation_at = $1, updated_at = now() WHERE id = $2`,
+          [now, r.id]);
+        await client.query(`INSERT INTO crm_case_events(case_id, actor_id, kind, note) VALUES ($1,$2,'escalated',$3)`,
+          [r.id, ownerId, "SLA breach → owner"]);
+        await audit(client, ownerId, r.agency_id, "crm.case.escalated", "crm_case", r.id,
+          { after: { level: "owner", userId: ownerId } });
+        return { caseId: r.id, level: "owner", userId: ownerId };
+      });
+      if (done) out.push(done);
+    } catch (e) {
+      // One failing case must not stop the other breaches; the next tick retries it from a clean state.
+      console.error("crm case escalation", r.id, (e as Error)?.message || e);
     }
-    if (r.owner_done || !ownerId) continue;
-    // The owner gets the next SLA period after the first escalation, not the same instant.
-    if (now.getTime() - new Date(r.authorised_at).getTime() < Number(r.sla_hours) * 3_600_000) continue;
-    const inserted = await db.query(
-      `INSERT INTO crm_case_escalations(case_id, level, user_id, escalated_at) VALUES ($1,'owner',$2,$3)
-       ON CONFLICT (case_id, level) DO NOTHING RETURNING id`, [r.id, ownerId, now]);
-    if (!inserted.rows.length) continue;
-    await db.query(`UPDATE crm_cases SET escalation_level = 'owner', escalation_at = $1, updated_at = now() WHERE id = $2`,
-      [now, r.id]);
-    await db.query(`INSERT INTO crm_case_events(case_id, actor_id, kind, note) VALUES ($1,$2,'escalated',$3)`,
-      [r.id, ownerId, "SLA breach → owner"]);
-    await audit(db, ownerId, r.agency_id, "crm.case.escalated", "crm_case", r.id,
-      { after: { level: "owner", userId: ownerId } });
-    out.push({ caseId: r.id, level: "owner", userId: ownerId });
   }
   return out;
 }
