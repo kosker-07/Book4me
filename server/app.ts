@@ -1266,8 +1266,6 @@ function bookingListFilters(q: ListQuery) {
   return preds;
 }
 
-const BOOKING_EXPORT_COLUMNS = ["id", "booking_no", "status", "check_in", "check_out", "total", "currency", "created_at", "hotel_name", "agency_name"];
-
 /** The tenant scope stays in scopeSql; filters only append AND clauses, so filters narrow and never widen. */
 function bookingWhere(scopeSql: string, scopeParams: unknown[], firstIndex: number, preds: ReturnType<typeof bookingListFilters>) {
   const params = [...scopeParams];
@@ -1277,15 +1275,14 @@ function bookingWhere(scopeSql: string, scopeParams: unknown[], firstIndex: numb
 }
 
 const BOOKING_LIST_COLUMNS = `b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency, b.created_at, h.name AS hotel_name`;
+const BOOKING_AGENCY_COLUMN = `CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name`;
 
 async function bookingListPage(q: ListQuery, scopeSql: string, scopeParams: unknown[], selectParams: unknown[] = [], backofficeAgency = false) {
   const preds = bookingListFilters(q);
   const page = bookingWhere(scopeSql, [...selectParams, ...scopeParams], 1 + selectParams.length, preds);
   const count = bookingWhere(scopeSql, scopeParams, 1, preds);
   const dir = q.sort?.dir === "asc" ? "ASC" : "DESC";
-  const agencyName = backofficeAgency
-    ? ", CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name"
-    : "";
+  const agencyName = backofficeAgency ? `, ${BOOKING_AGENCY_COLUMN}` : "";
   const joinAgencies = backofficeAgency ? " JOIN agencies a ON a.id = b.agency_id" : "";
   const rows = await pool.query(
     `SELECT ${BOOKING_LIST_COLUMNS}${agencyName}
@@ -1297,18 +1294,27 @@ async function bookingListPage(q: ListQuery, scopeSql: string, scopeParams: unkn
   return listPage(rows.rows, total, q);
 }
 
+const BOOKING_EXPORT_COLUMNS = ["id", "booking_no", "status", "check_in", "check_out", "total", "currency", "created_at", "hotel_name", "agency_name"];
+
+/** An export carries the same predicates as the list, without paging; it stops one row past the cap so the export layer can refuse it. */
+async function bookingExportRows(q: ListQuery, scopeSql: string, scopeParams: unknown[], selectParams: unknown[]) {
+  const page = bookingWhere(scopeSql, [...selectParams, ...scopeParams], 1 + selectParams.length, bookingListFilters(q));
+  const { rows } = await pool.query(
+    `SELECT ${BOOKING_LIST_COLUMNS}, ${BOOKING_AGENCY_COLUMN}
+       FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
+      WHERE ${page.sql} ORDER BY b.created_at DESC, b.id DESC LIMIT ${exportRowCap() + 1}`,
+    page.params);
+  return rows;
+}
+
 app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, res, next) => {
   try {
-    const raw = req.query as Record<string, unknown>;
-    const scope = backofficeScope(req), q = bookingListQuery(raw), format = exportFormat(raw);
+    const query = req.query as Record<string, unknown>, format = exportFormat(query);
+    const q = bookingListQuery(query), scope = backofficeScope(req);
     const selectParams = [isPlatformWide(req.auth!.role), req.auth!.agencyId];
     if (format) {
-      const page = bookingWhere(scope.sql, [...selectParams, ...scope.params], 1 + selectParams.length, bookingListFilters(q));
-      const rows = await pool.query(
-        `SELECT ${BOOKING_LIST_COLUMNS}, CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name
-           FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
-          WHERE ${page.sql} ORDER BY b.created_at DESC LIMIT ${exportRowCap() + 1}`, page.params);
-      return exportRows(req, res, { name: "bookings", columns: BOOKING_EXPORT_COLUMNS, rows: rows.rows, format, filters: exportFilters(raw) });
+      const rows = await bookingExportRows(q, scope.sql, scope.params, selectParams);
+      return exportRows(req, res, { name: "bookings", columns: BOOKING_EXPORT_COLUMNS, rows, format, filters: exportFilters(query) });
     }
     res.json(await bookingListPage(q, scope.sql, scope.params, selectParams, true));
   } catch (error) { next(error); }
