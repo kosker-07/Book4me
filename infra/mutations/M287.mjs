@@ -10,7 +10,7 @@ export default {
   ],
   "edits": [
     [
-      "server/migrations/186_transfer_cancel.sql",
+      "server/migrations/193_transfer_cancel.sql",
       "    WHEN no_show THEN round(sell, mu)                        -- no-show upload: no refund at all",
       "    WHEN no_show THEN 0"
     ]
