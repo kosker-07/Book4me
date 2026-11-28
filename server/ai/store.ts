@@ -40,10 +40,7 @@ export const pgRunStore = (db: Db): RunStore => ({
       const tokens = input + output;
       const billable = pkg && Number(pkg.monthly_quota) > 0 && pkg.price_amount !== null
         ? (tokens * Number(pkg.price_amount)) / Number(pkg.monthly_quota) : null;
-      // A legacy caller that omits the call number (3-4 arguments) appends the next one: its usage is still
-      // metered, and the (run, call_no) claim below stays unique instead of colliding with call 1.
-      const n: number = callNo ?? (await q(
-        "SELECT COALESCE(MAX(call_no), 0) + 1 AS n FROM ai_usage_records WHERE run_id = $1", [runId])).rows[0].n;
+      const n = callNo;
       // Claim the call row first. The unique (run_id, call_no) pair is the retry guard: the same logical
       // call carries the same call number, so a replay inserts nothing and returns before any token total
       // or ledger entry changes. Billable is the share of the package price this usage consumes; provider

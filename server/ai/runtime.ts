@@ -13,7 +13,7 @@ export interface RunStore {
   // The model and provider are the ones this call actually used: the price depends on them, not on a global default.
   // callNo is the logical call of the run (1-based). A retry of that call must pass the same callNo so the meter
   // claims it once and never bills the provider twice; a fallback attempt is its own call and gets its own number.
-  addUsage(runId: string, input: number, output: number, model?: string, callNo?: number, provider?: string): Promise<void>;
+  addUsage(runId: string, input: number, output: number, model: string | undefined, callNo: number, provider?: string): Promise<void>;
   finishRun(runId: string, status: RunStatus, error?: string): Promise<void>;
   audit(entry: { runId: string; agentId: string; tenantId: string | null; action: string; detail: Record<string, unknown> }): Promise<void>;
   enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
