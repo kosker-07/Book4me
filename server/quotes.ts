@@ -46,6 +46,8 @@ export interface QuotePayload {
   supplierRateType?: "RECHECK" | "BOOKABLE";
   supplierNet?: number;
   supplierCancellationPolicy?: unknown[];
+  /** G-06 (3.8): destination the offer was searched under; fixes the zone of a zone-less policy window. */
+  supplierDestination?: string;
   /** LOG1a lookup: query_log row of the search that produced this quote. */
   searchId?: string;
   exp: number; // unix seconds — price validity, not an inventory hold

@@ -38,6 +38,8 @@ export type SupplierOfferView = {
   rateKey: string;
   hotelCode: string;
   roomCode: string;
+  /** G-06 (3.8): the searched destination; a policy window is local to it, not to the server. */
+  supplierDestination: string;
 };
 
 export type SupplierSearchResult = { offers: SupplierOfferView[]; skipped: boolean };
@@ -99,6 +101,7 @@ const offersFrom = (data: Record<string, any>, input: SupplierSearchInput, marku
           rateKey: String(rate.rateKey),
           hotelCode: String(hotel?.code ?? ""),
           roomCode: String(room?.code ?? ""),
+          supplierDestination: input.destinationCode,
         });
       }
     }
