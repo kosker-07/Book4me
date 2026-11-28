@@ -306,6 +306,34 @@ test("S1-203 e a scope dropped after preview refuses the confirm with 403 and wr
   assert.equal((await pool.query("SELECT status FROM contract_imports")).rows[0].status, "preview", "the preview stays open");
 });
 
+// S1-203 f / S1-045b: an operator may read every import, but the scope decision follows the OWNER record.
+// A DMC-owned import whose DMC lost transfer scope must be refused even to the operator, otherwise the
+// narrowed DMC still gets a contract through the operator's platform-wide read.
+test("S1-203 f an operator confirming a DMC-owned import after the DMC lost transfer scope answers 403", { skip }, async () => {
+  const pre = await call("POST", "/api/transfers/import/preview", w.t.masterA, BOOK());
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  await pool.query("UPDATE agencies SET contract_services = ARRAY['hotel'] WHERE id = $1", [w.dmcA]);
+  await pool.query("UPDATE dmc_contracts SET services = ARRAY['Hotel'] WHERE agency_id = $1", [w.dmcA]);
+  const r = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.admin, { cancellationType: "cancellable" });
+  assert.deepEqual([r.status, r.body.error], [403, "TRANSFER_SCOPE_MISSING"]);
+  assert.equal(await transfers(), 0, "the operator's confirm writes no contract for a scoped-out DMC");
+  assert.equal(await products(), 0, "the operator's confirm writes no product for a scoped-out DMC");
+  assert.equal((await pool.query("SELECT status FROM contract_imports WHERE id = $1", [pre.body.importId])).rows[0].status, "preview", "the preview stays open");
+});
+
+// S1-203 g: the operator's own upload belongs to the BED4BOOK owner record, which has no DMC contract to
+// gate on, so the owner-record exemption must keep that confirm working.
+test("S1-203 g the operator's own BED4BOOK-owned upload still confirms", { skip }, async () => {
+  const pre = await call("POST", "/api/transfers/import/preview", w.t.admin, BOOK());
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const owner = (await pool.query("SELECT owner_agency_id FROM contract_imports WHERE id = $1", [pre.body.importId])).rows[0].owner_agency_id;
+  assert.equal(owner, w.platformOwner);
+  const r = await call("POST", `/api/transfers/import/${pre.body.importId}/confirm`, w.t.admin, { cancellationType: "cancellable" });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(await transfers(), 1);
+  assert.equal((await pool.query("SELECT owner_agency_id FROM transfer_contracts")).rows[0].owner_agency_id, w.platformOwner);
+});
+
 test("S1-201 e a preview that is null or not an object answers 409 IMPORT_INVALID", { skip }, async () => {
   const uid = (await pool.query("SELECT id FROM users WHERE agency_id = $1 AND role = 'master_agency'", [w.dmcA])).rows[0].id;
   for (const [preview, sha] of [["null", "a"], ['"nope"', "b"], ["[]", "c"]] as const) {

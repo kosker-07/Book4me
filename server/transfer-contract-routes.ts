@@ -9,6 +9,7 @@ import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, managers } from "./admin-routes";
 import { importOwnerFor, importScope } from "./contract-import-routes";
+import { platformOwnerAgency } from "./platform-owner";
 import { TRANSFER_CANCELLATION_TYPES, validateTransferContract } from "./validation";
 import { hasTransferScope, transferScope } from "./transfer-scope";
 import { readTransferGridPreview } from "./contract-import/transfer-reader";
@@ -28,10 +29,14 @@ async function requireTransferScope(ownerAgencyId: string): Promise<void> {
 
 /**
  * S1-203 a applies to a DMC owner. The operator uploads as the BED4BOOK owner record (S1.26 / OWN-2), which
- * has no DMC contract to gate on, so the DMC scope gates are skipped for platform-wide roles.
+ * has no DMC contract to gate on, so only that owner record is exempt. Every other owner record goes through
+ * the DMC scope gate, even when the caller reads it platform-wide (an operator can read a DMC's import): the
+ * decision follows the owner record, never the caller's role, or a narrowed DMC could still be confirmed.
  */
-async function requireOwnerTransferScope(req: AuthedRequest, ownerAgencyId: string): Promise<void> {
-  if (!isPlatformWide(req.auth!.role)) await requireTransferScope(ownerAgencyId);
+async function requireOwnerTransferScope(_req: AuthedRequest, ownerAgencyId: string): Promise<void> {
+  const platform = await platformOwnerAgency();
+  if (platform && platform.id === ownerAgencyId) return;
+  await requireTransferScope(ownerAgencyId);
 }
 
 /** Scope evidence for a new contract: the DMC contract whose services carry transfer. */
