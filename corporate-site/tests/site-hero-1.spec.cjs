@@ -18,11 +18,11 @@ test('menu order is exactly: Ana Sayfa, Hakkimizda, Cozumler, Yol Haritasi, Ilet
 test('removed texts are gone: no "Global baglantilarimiz" anywhere, no "Talebinizi yazin / Siz onaylayin" sentence in the hero, old panel name unused', async ({ page }) => {
   await page.goto('/'); await page.waitForTimeout(800);
   expect(await page.locator('body').innerText()).not.toMatch(/Global Ba[ğg]lant/i);
-  expect(await page.locator('#marketplace').innerText()).not.toMatch(/Siz onaylay[ıi]n|Talebinizi yaz[ıi]n/i);
-  expect(html).not.toMatch(/global-network|Başvuru Paneli|Talebinizi yazın, agent işlemi hazırlasın/);
+  expect(await page.locator('body').innerText()).not.toMatch(/Siz onaylay[ıi]n|Talebinizi yaz[ıi]n/i); // PREVIEW-QA-3 D2: also the #workflows heading
+  expect(html).not.toMatch(/global-network|Başvuru Paneli|Talebinizi yazın, agent işlemi hazırlasın|Siz onaylayın|You approve\. BED4BOOK/);
   await page.getByRole('button', { name: 'EN' }).first().click();
   expect(await page.locator('body').innerText()).not.toMatch(/Our Global Connectivity/i);
-  expect(await page.locator('#marketplace').innerText()).not.toMatch(/You approve, BED4BOOK|Write your request and let the agent/i);
+  expect(await page.locator('body').innerText()).not.toMatch(/You approve|Write your request and let the agent/i);
 });
 for (const [w, h] of [[1440, 900], [1366, 768]]) {
   test('hero fits one screen at ' + w + 'x' + h + ': globe in the centre, Partnerimiz Olun on the right, no scrolling', async ({ page, isMobile }) => {
@@ -83,4 +83,7 @@ test('at 390 px the three hero blocks stack and the panel fits the screen width'
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/'); await page.waitForTimeout(1200);
   const box = await page.locator('.pt').boundingBox(); expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(390 + 1);
   await page.locator('.pt').scrollIntoViewIfNeeded(); await expect(page.getByTestId('partner-send')).toBeVisible();
+});
+test('PREVIEW-QA-3 D1: the page never scrolls sideways (header ribbon is clipped) at 1440, 1366 and 390', async ({ page }) => {
+  for (const w of [1440, 1366, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.goto('/'); await page.waitForTimeout(1500); expect(await page.evaluate(() => document.documentElement.scrollWidth), 'scrollWidth at ' + w).toBeLessThanOrEqual(w); }
 });
