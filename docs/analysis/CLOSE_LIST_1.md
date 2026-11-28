@@ -46,22 +46,22 @@ this task.** No PR was touched, no branch deleted; `branch kept` is `yes` everyw
 
 ## 1. Superseded by a named open PR (10)
 
-`close` = `now` only when the carrier is clean and carries a [CLAUDE] ACCEPTED at its head;
+`close` = `close now` only when the carrier is clean and carries a [CLAUDE] ACCEPTED at its head;
 otherwise the older PR closes after the carrier is rebuilt. Carrier states re-read
 2026-11-28 2026-11-28T20:43Z.
 
 | PR | title | opened | class | carrier state | ACCEPTED @sha | close |
 |---|---|---|---|---|---|---|
-| #339 | feat(s4-7): supplier call log + performance report + late-call a | 2026-11-20 | superseded by #624 | dirty; head 5537841f; no verdict | REJECTED only | after the carrier is clean |
-| #404 | Add DMC onboarding UI for platform operators | 2026-11-21 | superseded by #908 | clean; head b631935f; REJECTED (2026-11-28T20:03) | ACCEPTED (sha not in comment) | after the carrier is clean |
-| #477 | RR1: pure RateRelay bid rules (USD 10 advantage, equal bids reje | 2026-11-22 | superseded by #615 | clean; head a9f20a64; ACCEPTED c67c02f (2026-11-25T04:30) | REJECTED only | now |
-| #490 | AI1: assistant acts only within the user's permission and scope | 2026-11-22 | superseded by #560 | dirty; head d5d26d03; REJECTED (2026-11-28T19:01) | ACCEPTED (sha not in comment) | after the carrier is clean |
-| #500 | feat(map1): supplier hotel mapping engine with sale gate and dai | 2026-11-22 | superseded by #503 | dirty; head 7a866fae; ACCEPTED e7c3aef (2026-11-23T02:28) | a407964 | after the carrier is clean |
-| #504 | OUT2: idempotent outbound API booking with credit-approval chain | 2026-11-22 | superseded by #506 | dirty; head 224b566e; no verdict | e1bb0b9 | after the carrier is clean |
-| #596 | UI-8: Tablet sidebar rail/drawer (1024px breakpoint) | 2026-11-23 | superseded by #591 | clean; head ad8e6edc; REJECTED (2026-11-23T18:27) | REJECTED only | after the carrier is clean |
-| #597 | UI-10: Design tokens (spacing, radius, type scale, colours as CS | 2026-11-23 | superseded by #591 | clean; head ad8e6edc; REJECTED (2026-11-23T18:27) | REJECTED only | after the carrier is clean |
-| #797 | docs(spec): S1.12 guest data retention default 48 months (owner | 2026-11-25 | superseded by #1120 | clean; head 708b8202; no verdict | - | after the carrier is clean |
-| #877 | STAGING-FIX-1 (#830): Finance 390px, ATLAS safe markdown, operat | 2026-11-25 | superseded by #894 | clean; head 50dd9a8f; no verdict | ACCEPTED (sha not in comment) | after the carrier is clean |
+| #339 | feat(s4-7): supplier call log + performance report + late-call a | 2026-11-20 | superseded by #624 | dirty; head 5537841f; no verdict | REJECTED only | close only after the carrier is clean |
+| #404 | Add DMC onboarding UI for platform operators | 2026-11-21 | superseded by #908 | clean; head b631935f; REJECTED (2026-11-28T20:03) | ACCEPTED (sha not in comment) | close only after the carrier is clean |
+| #477 | RR1: pure RateRelay bid rules (USD 10 advantage, equal bids reje | 2026-11-22 | superseded by #615 | clean; head a9f20a64; ACCEPTED c67c02f (2026-11-25T04:30) | REJECTED only | close now |
+| #490 | AI1: assistant acts only within the user's permission and scope | 2026-11-22 | superseded by #560 | dirty; head d5d26d03; REJECTED (2026-11-28T19:01) | ACCEPTED (sha not in comment) | close only after the carrier is clean |
+| #500 | feat(map1): supplier hotel mapping engine with sale gate and dai | 2026-11-22 | superseded by #503 | dirty; head 7a866fae; ACCEPTED e7c3aef (2026-11-23T02:28) | a407964 | close only after the carrier is clean |
+| #504 | OUT2: idempotent outbound API booking with credit-approval chain | 2026-11-22 | superseded by #506 | dirty; head 224b566e; no verdict | e1bb0b9 | close only after the carrier is clean |
+| #596 | UI-8: Tablet sidebar rail/drawer (1024px breakpoint) | 2026-11-23 | superseded by #591 | clean; head ad8e6edc; REJECTED (2026-11-23T18:27) | REJECTED only | close only after the carrier is clean |
+| #597 | UI-10: Design tokens (spacing, radius, type scale, colours as CS | 2026-11-23 | superseded by #591 | clean; head ad8e6edc; REJECTED (2026-11-23T18:27) | REJECTED only | close only after the carrier is clean |
+| #797 | docs(spec): S1.12 guest data retention default 48 months (owner | 2026-11-25 | superseded by #1120 | clean; head 708b8202; no verdict | - | close only after the carrier is clean |
+| #877 | STAGING-FIX-1 (#830): Finance 390px, ATLAS safe markdown, operat | 2026-11-25 | superseded by #894 | clean; head 50dd9a8f; no verdict | ACCEPTED (sha not in comment) | close only after the carrier is clean |
 
 Reading: only #477 can close today (carrier #615 clean + ACCEPTED @c67c02f). The other nine
 wait for their carrier. #404's carrier #908 was ACCEPTED earlier and is REJECTED at
