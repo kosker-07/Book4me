@@ -124,7 +124,7 @@ test("MA1-E: every model call books tokens plus EUR cost on the operator-only ex
   const db = fakeDb(calls, [{ __sql: "INSERT INTO ledger_entries", id: "e1" }, { __sql: "RETURNING id", id: "run-1" }]);
   const { pgRunStore } = await import("../../server/ai/store");
   const { aiCostEur } = await import("../../server/ai/cost");
-  await pgRunStore(db as any).addUsage("run-1", 1200, 400);
+  await pgRunStore(db as any).addUsage("run-1", 1200, 400, undefined, 1);
 
   const cost = aiCostEur("claude-sonnet-5-5", 1200, 400);
   assert.ok(cost > 0, "EURO cost must be computed from tokens");
@@ -185,17 +185,17 @@ test("MA1-H: on DeepSeek without AI_MODEL the cost is the DeepSeek price, not th
   process.env.DEEPSEEK_API_KEY = "sk-test";
   try {
     const calls: Call[] = [];
-    const db = fakeDb(calls, [{ __sql: "INSERT INTO ledger_entries", id: "e1" }]);
+    const db = fakeDb(calls, [{ __sql: "INSERT INTO ai_usage_records", id: "claim-1" }, { __sql: "INSERT INTO ledger_entries", id: "e1" }]);
     const { pgRunStore } = await import("../../server/ai/store");
     const { aiCostEur } = await import("../../server/ai/cost");
     // The agent row may still name a Claude model while the operator runs on DeepSeek: the provider decides the price.
-    await pgRunStore(db as any).addUsage("run-1", 1_000_000, 0, "claude-sonnet-5-5");
+    await pgRunStore(db as any).addUsage("run-1", 1_000_000, 0, "claude-sonnet-5-5", 1);
     const debit = calls.filter(c => /INSERT INTO ledger_lines/.test(c.sql)).map(c => Number(c.params[1])).find(n => n > 0);
     assert.ok(debit !== undefined, "the cost must be booked");
     assert.ok(Math.abs(debit! - aiCostEur("deepseek-chat", 1_000_000, 0)) < 1e-9, "a DeepSeek run bills the DeepSeek price");
     assert.ok(Math.abs(debit! - 0.25) < 1e-9, `expected 0.25 EUR per million input tokens, got ${debit}`);
     calls.length = 0;
-    await pgRunStore(db as any).addUsage("run-1", 0, 1_000_000, "deepseek-reasoner");
+    await pgRunStore(db as any).addUsage("run-1", 0, 1_000_000, "deepseek-reasoner", 2);
     const out = calls.filter(c => /INSERT INTO ledger_lines/.test(c.sql)).map(c => Number(c.params[1])).find(n => n > 0);
     assert.ok(Math.abs(out! - 2.2) < 1e-9, "a deepseek-reasoner run bills the reasoner price");
   } finally {
@@ -205,9 +205,9 @@ test("MA1-H: on DeepSeek without AI_MODEL the cost is the DeepSeek price, not th
 
 test("MA1-K: an ai_cost entry debits expense and credits ai_provider_payable, never platform revenue", async () => {
   const calls: Call[] = [];
-  const db = fakeDb(calls, [{ __sql: "INSERT INTO ledger_entries", id: "e1" }]);
+  const db = fakeDb(calls, [{ __sql: "INSERT INTO ai_usage_records", id: "claim-1" }, { __sql: "INSERT INTO ledger_entries", id: "e1" }]);
   const { pgRunStore } = await import("../../server/ai/store");
-  await pgRunStore(db as any).addUsage("run-1", 1200, 400, "claude-sonnet-5-5");
+  await pgRunStore(db as any).addUsage("run-1", 1200, 400, "claude-sonnet-5-5", 1);
 
   const lines = calls.filter(c => /INSERT INTO ledger_lines/.test(c.sql));
   assert.equal(lines.length, 2, "the cost entry has exactly two lines and balances");

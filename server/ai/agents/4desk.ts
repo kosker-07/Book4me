@@ -6,6 +6,7 @@ import type { Db } from "../store";
 import { pgRunStore } from "../store";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
+import { monthlyQuotaGate, quotaExceededForTenant } from "../package";
 import { deskTools, DESK_AGENT_ID, DESK_TOOL_RISKS } from "../tools/desk";
 
 export { DESK_AGENT_ID };
@@ -74,5 +75,6 @@ export async function runDeskAgent(
   }, deskTools(db));
   const model: ModelClient = options.model
     ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
-  return runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+  return runAgent({ store: pgRunStore(db), model, quota: tenantId => quotaExceededForTenant(db, tenantId), quotaReservations: monthlyQuotaGate(db) }, agent,
+    { tenantId, trigger: input.trigger, prompt: input.prompt });
 }
