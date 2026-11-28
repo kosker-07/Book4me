@@ -1326,29 +1326,29 @@
   "edits": [
    [
     "server/app.ts",
-    "  const result = await db.query(LOAD_CANDIDATES_SQL, [agencyId, checkIn, checkOut, rooms, nights]);",
-    "  const result = await db.query(LOAD_CANDIDATES_SQL + \" \", [agencyId, checkIn, checkOut, rooms, nights]);"
+    "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL,",
+    "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL + \" \","
    ]
   ]
  },
  {
- "id": "M85",
- "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
- "expect": [
-  "S1-021-SS1"
- ],
- "tests": [
-  "tests/server/stop-sale.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/app.ts",
-   "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
-   "            AND true"
+  "id": "M85",
+  "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
+  "expect": [
+   "S1-021-SS1"
+  ],
+  "tests": [
+   "tests/server/stop-sale.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
+    "            AND true"
+   ]
   ]
- ]
-},
-{
+ },
+ {
   "id": "M86",
   "what": "Special-offer input validation accepts 101 percent",
   "expect": [
@@ -1626,7 +1626,7 @@
    ]
   ]
  },
-{
+ {
   "id": "M258",
   "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
   "expect": [
@@ -1643,7 +1643,7 @@
    ]
   ]
  },
-{
+ {
   "id": "M259",
   "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
   "expect": [
@@ -1665,22 +1665,22 @@
    ]
   ]
  },
-{
- "id": "M276",
- "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
- "expect": [
-  "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
- ],
- "tests": [
-  "tests/server/dmc-contract-amend.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/onboarding-routes.ts",
-   "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
-   "\n    const prev ="
+ {
+  "id": "M276",
+  "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+  "expect": [
+   "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+  ],
+  "tests": [
+   "tests/server/dmc-contract-amend.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
+    "\n    const prev ="
+   ]
   ]
- ]
  },
  {
   "id": "M277",
@@ -1815,6 +1815,108 @@
     "server/special-offer-pricing.ts",
     "    const a = Number(o.pct), b = Number(cur.pct);\n    return a > b || (a === b && o.id < cur.id) ? o : cur;",
     "    return { ...o, pct: Number(o.pct) + Number(cur.pct) };"
+   ]
+  ]
+ },
+ {
+  "id": "M345",
+  "what": "Import list drops the owner scope, so one DMC reads another DMC's contract imports",
+  "expect": [
+   "CI5 another DMC sees only its own rows; bad input is 400 INVALID_FILTER"
+  ],
+  "tests": [
+   "tests/server/list-filter-2.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "  const scopeSql = platform ? \"true\" : \"owner_agency_id = $1\";\n  const scopeParams: unknown[] = platform ? [] : [req.auth!.agencyId];",
+    "  const scopeSql = \"true\";\n  const scopeParams: unknown[] = platform ? [] : [];"
+   ]
+  ]
+ },
+ {
+  "id": "M346",
+  "what": "hasExceptions=false is ignored, so clean imports show up in the exceptions list",
+  "expect": [
+   "CI4 hasExceptions=true reads plan errors; false is the complement"
+  ],
+  "tests": [
+   "tests/server/list-filter-2.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "  if (hasExceptions !== undefined) preds.push(() => hasExceptions ? planErrorsSql : `NOT ${planErrorsSql}`);",
+    "  if (hasExceptions === true) preds.push(() => planErrorsSql);"
+   ]
+  ]
+ },
+ {
+  "id": "M347",
+  "what": "The from bound is dropped, so the date range only caps the end",
+  "expect": [
+   "CI2 from/to narrows on created_at"
+  ],
+  "tests": [
+   "tests/server/list-filter-2.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "  if (q.from) preds.push(bind => `ci.created_at >= ${bind(q.from)}::date`);\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M372",
+  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+  "expect": [
+   "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
+  ],
+  "tests": [
+   "tests/server/ai-owner.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/registry.ts",
+    "  findRecord: \"low\",\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M370",
+  "what": "Booking paging drops the id tie-break, so rows with an equal created_at get an unstable order across pages",
+  "expect": [
+   "LF1-19 paging over equal created_at keeps one stable order: three pages, three distinct rows"
+  ],
+  "tests": [
+   "tests/server/list-filter-1.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "      WHERE ${page.sql} ORDER BY b.created_at ${dir}, b.id ${dir} LIMIT $${page.nextIndex}::int OFFSET $${page.nextIndex + 1}::int`,",
+    "      WHERE ${page.sql} ORDER BY b.created_at ${dir} LIMIT $${page.nextIndex}::int OFFSET $${page.nextIndex + 1}::int`,"
+   ]
+  ]
+ },
+ {
+  "id": "M371",
+  "what": "openTo=market ignores seller-wide (hotel_id NULL) allow rules, so a whole-market DMC lists no hotels",
+  "expect": [
+   "LF1-20 openTo=market matches a seller-wide allow and an active hotel deny hides one hotel"
+  ],
+  "tests": [
+   "tests/server/list-filter-1.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/hotel-list.ts",
+    "        WHERE d.seller_agency_id = h.owner_agency_id AND (d.hotel_id IS NULL OR d.hotel_id = h.id)\n          AND d.effect = 'allow' AND d.active AND d.buyer_agency_id IS NULL)",
+    "        WHERE d.seller_agency_id = h.owner_agency_id AND d.hotel_id = h.id\n          AND d.effect = 'allow' AND d.active AND d.buyer_agency_id IS NULL)"
    ]
   ]
  }
