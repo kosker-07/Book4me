@@ -926,7 +926,14 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       const bookingId = randomUUID();
       const seq = (await client.query("SELECT nextval('booking_no_seq') AS n")).rows[0].n;
       const bookingNo = `B4B-${String(seq).padStart(8, "0")}`;
-      const scope = asDraft ? null : await creditGate(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));
+      // S1-035: a credit line covers the whole DMC group (the DMC plus its sub-agencies), so bookings of one
+      // group take a transaction-scoped advisory lock before reading the exposure. A burst then queues instead
+      // of exhausting the SERIALIZABLE retry budget with repeated "could not serialize access" failures.
+      const scope = asDraft ? null : await (async () => {
+        const group = (await client.query("SELECT coalesce(parent_agency_id, id) AS id FROM agencies WHERE id = $1", [agencyId])).rows[0];
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))", [String(group?.id ?? agencyId)]);
+        return creditGate(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));
+      })();
       const awaitingApproval = scope !== null;
       const status = asDraft ? "draft" : awaitingApproval ? "awaiting_credit_approval" : "pending";
       const quotedTotal = formatMinor(q.totalMinor, q.minorUnits);
