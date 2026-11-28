@@ -37,7 +37,7 @@ is `tenant-commercial`.
 - `getInboxEmail` (`platform.ts:102-107`) returns `to_address, from_address, subject, text_body
   …` — the mail body is guest-personal. This is the only platform tool that carries guest data.
 - `findRecord` (ATLAS, `server/ai/tools/atlas.ts`) is added to the owner assistant only and returns the
-  record kinds listed in `docs/analysis/ATLAS_FIND_CASES.md`; its booking kind omits guest contact.
+  record kinds listed in `docs/analysis/ATLAS_FIND_CASES.md` (PR #1368, still open); its booking kind omits guest contact.
 - 4DESK tools (`server/ai/tools/desk.ts:123-126`) select `guest_first_name`, `guest_last_name` — genuinely
   guest-personal.
 - 4SCOUT tools (`server/ai/tools/scout.ts:78-159`) read `query_log` aggregates (`region_id`, `hotel_id`,
