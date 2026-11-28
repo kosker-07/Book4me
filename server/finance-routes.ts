@@ -6,6 +6,7 @@ import { pool } from "./db";
 import { AuthedRequest, httpError, isPlatformWide } from "./http";
 import { h, managers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
+import { firstFridayTwoWeeksAfter } from "./payment-schedule";
 import { assertExportSize, exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 
 export const financeRouter = Router();
@@ -73,5 +74,38 @@ financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
       GROUP BY l.party_kind, l.party_agency_id, pa.name, e.currency, cur.minor_units ORDER BY party_name, e.currency${format ? ` LIMIT ${exportRowCap() + 1}` : ""}`, [s.book, s.onlyParty])).rows;
   const items = rows.map(r => ({ ...r, currency: String(r.currency).trim() }));
   if (format) return exportRows(req, res, { name: "balances", columns: BALANCE_EXPORT_COLUMNS, rows: items, format, filters: exportFilters(q) });
+  res.json({ book: s.book ?? "operator", items });
+}));
+
+// S1-102: what the operator owes each seller DMC and when. A payable exists only for a marketplace sale: the
+// operator book holds a debit on a buyer DMC that is neither the seller nor one of its sub-agencies, so money
+// enters from outside the seller's group. A DMC's own sale, and its sale to its own sub-agency, debit the seller
+// itself there and leave the operator owing nothing. Due date defaults to the first Friday on/after check-out +14
+// days; the per-contract override is #PAYSCHED-2. Scopes match the ledger: platform roles read every seller
+// (?book=<dmcId> narrows), a DMC reads only payables owed to it, sub-agencies get 403.
+financeRouter.get("/api/finance/payment-schedule", ...managers, h(async (req, res) => {
+  const s = await scopeOf(req), d = dates(req);
+  const seller = s.onlyParty ?? s.book;
+  const rows = (await pool.query(
+    `SELECT b.booking_no, b.check_out, b.currency, h.owner_agency_id AS dmc_id, a.name AS dmc_name,
+            round(coalesce(sum(bn.net_price * bn.rooms), 0), cur.minor_units)::text AS amount
+       FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = h.owner_agency_id
+       JOIN currencies cur ON cur.code = b.currency LEFT JOIN booking_nights bn ON bn.booking_id = b.id
+      WHERE b.status = 'approved' AND ($1::uuid IS NULL OR h.owner_agency_id = $1)
+        AND ($2::date IS NULL OR b.check_out >= $2::date - 20) AND ($3::date IS NULL OR b.check_out <= $3::date - 14)
+        AND ($2::date IS NULL OR (b.check_out + 14) + ((5 - extract(isodow FROM b.check_out + 14)::int + 7) % 7) >= $2::date)
+        AND ($3::date IS NULL OR (b.check_out + 14) + ((5 - extract(isodow FROM b.check_out + 14)::int + 7) % 7) <= $3::date)
+        AND EXISTS (SELECT 1 FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
+                     WHERE e.booking_id = b.id AND e.book_owner_id IS NULL AND e.kind = 'booking'
+                       AND l.party_kind = 'dmc' AND l.debit > 0 AND l.party_agency_id <> h.owner_agency_id
+                       AND NOT EXISTS (SELECT 1 FROM agencies ba WHERE ba.id = l.party_agency_id
+                                        AND ba.parent_agency_id = h.owner_agency_id)
+                       AND NOT EXISTS (SELECT 1 FROM ledger_entries r WHERE r.reverses_id = e.id))
+      GROUP BY b.id, b.booking_no, b.check_out, b.currency, h.owner_agency_id, a.name, cur.minor_units
+      ORDER BY (b.check_out + 14) + ((5 - extract(isodow FROM b.check_out + 14)::int + 7) % 7), b.booking_no LIMIT 5000`, [seller, d.from, d.to])).rows;
+  const items = rows.map(r => ({
+    bookingNo: r.booking_no, checkOut: r.check_out, dmcId: r.dmc_id, dmcName: r.dmc_name,
+    currency: String(r.currency).trim(), amount: r.amount, dueDate: firstFridayTwoWeeksAfter(r.check_out)
+  })).filter(it => (!d.from || it.dueDate >= d.from) && (!d.to || it.dueDate <= d.to));
   res.json({ book: s.book ?? "operator", items });
 }));
