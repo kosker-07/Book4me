@@ -1076,10 +1076,15 @@ app.post("/api/dmc/credit-approvals/:id/reject", authenticate, creditApprovers, 
 });
 
 // Sub-agency: own bookings only.
+// S1-137: reservations at hotels of one group (hotels.group_key, migration 021) are presented as one group.
+// The grouping is read-time only and scoped to the viewer's own bookings: the window counts rows already
+// filtered by b.agency_id, so a group never spans two buyers and no seller identity is exposed.
 app.get("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
     const result = await pool.query(
-      `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency, b.created_at, h.name AS hotel_name
+      `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency, b.created_at,
+              h.name AS hotel_name, h.group_key AS "hotelGroupKey",
+              count(*) OVER (PARTITION BY COALESCE(h.group_key, b.id::text))::int AS "groupSize"
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id
         WHERE b.agency_id = $1 ORDER BY b.created_at DESC LIMIT 500`, [req.auth!.agencyId]);
     res.json({ items: result.rows });

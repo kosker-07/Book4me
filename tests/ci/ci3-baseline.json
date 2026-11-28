@@ -1626,6 +1626,23 @@
    ]
   ]
  },
+ {
+  "id": "M157",
+  "what": "Reservation list grouping broken: the group_key partition is replaced by the booking id, so same-hotel reservations never share a group",
+  "expect": [
+   "S1-137a"
+  ],
+  "tests": [
+   "tests/server/rr6-reservation-grouping.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "count(*) OVER (PARTITION BY COALESCE(h.group_key, b.id::text))::int AS \"groupSize\"",
+    "count(*) OVER (PARTITION BY b.id)::int AS \"groupSize\""
+   ]
+  ]
+ },
 {
   "id": "M258",
   "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
