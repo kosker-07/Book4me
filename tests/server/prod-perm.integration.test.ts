@@ -14,7 +14,8 @@ process.env.SESSION_SECRET ||= "prod-perm-tests-secret-at-least-32-characters";
 let pool: any, server: Server, base: string;
 let dmc1: string, dmc2: string, platform: string;
 let tokenDmc1: string, tokenDmc2: string;
-let tokenSubOff: string, tokenSubOn: string;
+let tokenSubOff: string, tokenSubOn: string, tokenSubNoParent: string;
+let subOnId: string, subNoParentId: string, subNoParentUser: string;
 let h1: string, h2: string, hPlatform: string, room1: string, plan1: string, contract1: string;
 
 async function api(method: string, path: string, token: string, body?: unknown) {
@@ -69,11 +70,15 @@ beforeEach(async () => {
   await pool.query("TRUNCATE agencies, users, login_attempts CASCADE");
   platform = randomUUID(); dmc1 = randomUUID(); dmc2 = randomUUID();
   const subOff = randomUUID(), subOn = randomUUID(), subForeign = randomUUID();
+  subOnId = subOn;
   await pool.query("INSERT INTO agencies(id,name,type,is_platform_owner) VALUES($1,'BED4BOOK','master',true)", [platform]);
   await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'DMC One','master'),($2,'DMC Two','master')", [dmc1, dmc2]);
   await pool.query(`INSERT INTO agencies(id,name,type,parent_agency_id,can_load_products) VALUES
     ($1,'Sub Off','sub',$4,false),($2,'Sub On','sub',$4,true),($3,'Sub Foreign','sub',$5,true)`,
     [subOff, subOn, subForeign, dmc1, dmc2]);
+  // S1-347j/k: the flag is on but the parent link is gone; the child id is never a product owner.
+  subNoParentId = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id,can_load_products) VALUES($1,'Sub No Parent','sub',NULL,true)", [subNoParentId]);
   const mkUser = async (role: string, agencyId: string) => {
     const id = randomUUID();
     await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x',$3,$4)",
@@ -84,6 +89,8 @@ beforeEach(async () => {
   tokenDmc2 = await mkUser("master_agency", dmc2);
   tokenSubOff = await mkUser("sub_agency", subOff);
   tokenSubOn = await mkUser("sub_agency", subOn);
+  tokenSubNoParent = await mkUser("sub_agency", subNoParentId);
+  subNoParentUser = (await pool.query("SELECT id FROM users WHERE agency_id = $1", [subNoParentId])).rows[0].id;
 
   h1 = randomUUID(); h2 = randomUUID(); hPlatform = randomUUID();
   room1 = randomUUID(); plan1 = randomUUID(); contract1 = randomUUID();
@@ -177,3 +184,38 @@ test("S1-344a flag on cannot touch BED4BOOK-owned hotel", { skip }, async () => 
   assert.equal(await count("SELECT count(*) AS n FROM hotel_stop_sales WHERE hotel_id = $1", [hPlatform]), 0);
   assert.equal(await count("SELECT count(*) AS n FROM hotel_contracts WHERE hotel_id = $1", [hPlatform]), platformBefore);
 });
+
+// ---------------------------------------------------------------- S1-347j
+test("S1-347j revoked flag between guard and owner lookup → 403, no row under the child or the parent", { skip }, async () => {
+  const { uploadOwnerAgencyId } = await import("../../server/admin-routes");
+  // The guard already resolved and cached the parent; the flag is revoked before the owner lookup runs.
+  const stale = { auth: { sub: subNoParentUser, role: "sub_agency", agencyId: subOnId }, productOwnerAgencyId: dmc1 } as any;
+  await pool.query("UPDATE agencies SET can_load_products = false WHERE id = $1", [subOnId]);
+  await assert.rejects(uploadOwnerAgencyId(stale),
+    (e: any) => e.status === 403 && e.message === "PRODUCT_LOAD_REVOKED");
+
+  const loaded = await hotel("Revoked Sub Hotel", tokenSubOn);
+  assert.equal(loaded.status, 403, JSON.stringify(loaded.body));
+  assert.equal(await count("SELECT count(*) AS n FROM hotels WHERE name = 'Revoked Sub Hotel' AND owner_agency_id = $1", [subOnId]), 0);
+  assert.equal(await count("SELECT count(*) AS n FROM hotels WHERE name = 'Revoked Sub Hotel' AND owner_agency_id = $1", [dmc1]), 0);
+  assert.equal((await confirmImport(randomUUID(), tokenSubOn)).status, 403);
+});
+
+// ---------------------------------------------------------------- S1-347k
+test("S1-347k a sub-agency with no parent is denied on import list/confirm, never scoped to the child id", { skip }, async () => {
+  const { uploadOwnerAgencyId } = await import("../../server/admin-routes");
+  const importId = randomUUID();
+  await pool.query(`INSERT INTO contract_imports(id, owner_agency_id, uploaded_by, file_name, file_sha256, preview)
+    VALUES($1,$2,$3,'orphan.xlsx',repeat('a',64),'{"plans":[],"skipped":[],"readerWarnings":[]}'::jsonb)`,
+    [importId, subNoParentId, subNoParentUser]);
+  await assert.rejects(uploadOwnerAgencyId({ auth: { sub: subNoParentUser, role: "sub_agency", agencyId: subNoParentId } } as any),
+    (e: any) => e.status === 403 && e.message === "PRODUCT_LOAD_REVOKED");
+
+  const list = await imports(tokenSubNoParent);
+  assert.equal(list.status, 403, JSON.stringify(list.body));
+  assert.equal((await confirmImport(importId, tokenSubNoParent)).status, 403);
+  const row = (await pool.query("SELECT status, owner_agency_id FROM contract_imports WHERE id = $1", [importId])).rows[0];
+  assert.equal(row.status, "preview", "confirm must not write");
+  assert.equal(row.owner_agency_id, subNoParentId, "the row is never re-homed to another agency");
+});
+
