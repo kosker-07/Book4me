@@ -1536,3 +1536,9 @@ table.compact .chip{min-height:18px;padding:0 7px}
 #toast.toast-ok{position:fixed;inset:auto 16px 16px auto;z-index:80;width:auto;max-width:260px;margin:0;padding:6px 12px;font-size:var(--text-5);border-radius:10px;pointer-events:none;animation:toast-in .15s ease-out}
 @keyframes toast-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){#toast.toast-ok{animation:none}}
+
+/* #1435: pre-login language switch (TR / EN / AR / RU) at the top of the login card */
+.login-lang{display:flex;gap:6px;justify-content:flex-end;margin:0 0 8px}
+.login-lang-btn{min-width:38px;min-height:30px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;font:600 12px/1 inherit;cursor:pointer}
+.login-lang-btn[aria-pressed="true"]{background:var(--red);border-color:var(--red);color:#fff}
+.login-lang-btn:focus-visible{outline:2px solid var(--focus,#fff);outline-offset:2px}
