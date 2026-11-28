@@ -1,6 +1,6 @@
 # PREVIEW-QA-5 — kurumsal site önizlemesi yeniden kontrolü (#1474)
 
-Ölçüm: 2026-11-28 16:40-16:52 UTC. Giriş yok, yalnız herkese açık önizleme.
+Ölçüm: 2026-11-28 16:40-16:43 UTC. Giriş yok, yalnız herkese açık önizleme.
 URL: https://bed4book-site-preview-staging.up.railway.app/
 
 Spec: `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` §5 "Kurumsal site (S1.25'e ek)",
