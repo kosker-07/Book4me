@@ -3,9 +3,9 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 test.beforeEach(({ isMobile }) => test.skip(isMobile, 'the shared phone emulation lays the page out at 1425 px because the dev server also serves header-unified.svg (the live image does not ship it); 390 px is checked in the desktop project'));
-const BASE_HEADER_SHA = 'bc8fdb79fd1d595676e72e01f5f44546fbf4ffb300c8250ef6632c738097e548'; // sha256 of the <header>...</header> markup of the base (= live) page before this task
+const BASE_HEADER_SHA = '8ec342ecb191b361d5d30155912d95e64e1cef6d7627634f0b1aa049825e0408'; // sha256 of the <header>...</header> markup of the base (= live) page minus ONE dropdown link, "Global İş Ortaklıkları" (owner order 28 Nov 18:15: Global is removed completely); base sha was bc8fdb79...
 
-test('header markup is byte-identical to the live base (logo, menu order, TR/EN, B2B Giris untouched)', () => {
+test('header markup equals the live base minus the removed Global dropdown link (logo, menu order, TR/EN, B2B Giris untouched)', () => {
   const header = html.match(/<header>.*?<\/header>/s)[0];
   expect(crypto.createHash('sha256').update(header).digest('hex')).toBe(BASE_HEADER_SHA);
 });
@@ -86,4 +86,14 @@ test('at 390 px the three hero blocks stack and the panel fits the screen width'
 });
 test('PREVIEW-QA-3 D1: the page never scrolls sideways (header ribbon is clipped) at 1440, 1366 and 390', async ({ page }) => {
   for (const w of [1440, 1366, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.goto('/'); await page.waitForTimeout(1500); expect(await page.evaluate(() => document.documentElement.scrollWidth), 'scrollWidth at ' + w).toBeLessThanOrEqual(w); }
+});
+test('owner order 28 Nov 18:15: no Global partnership section, card, link or text; no flight claim anywhere; Iletisim is only founder@bed4book.com', async ({ page }) => {
+  expect(html).not.toMatch(/detail-global|Global İş Ortakl|Global Partnership|Global Partner Network|Global bağlant|Global Bağlant/i);
+  expect(html).not.toMatch(/[Uu]çuş|[Ff]light/); // flights are not in V1: hero, about, cards, roadmap, workflow example, milestones
+  await page.goto('/#detail-global'); await page.waitForTimeout(600);
+  expect(await page.locator('main > section:not(.v2-detail):visible').count()).toBeGreaterThan(3); // the page still shows normally (the removed hash is not a detail page)
+  expect(await page.locator('body').innerText()).not.toMatch(/Global İş Ortakl|Global bağlant/i);
+  expect(await page.locator('#v2-solutions a.v2-glass-link').count()).toBe(5); // the Cozumler cards without the Global one
+  const contact = await page.locator('#contact').innerText(); expect(contact).toContain('founder@bed4book.com');
+  expect(contact.match(/[\w.+-]+@[\w-]+\.[\w.]+/g)).toEqual(['founder@bed4book.com']); expect(contact).not.toMatch(/\+?\d[\d\s().-]{7,}/);
 });

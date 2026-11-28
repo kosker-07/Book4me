@@ -19,3 +19,10 @@ No new pages, no URL change, `<title>` / description untouched, one `<h1>` situa
 - The heading "Siz onaylayin, BED4BOOK isi yapsin." still exists as the title of the separate workflow section lower on the page (the owner's order named the hero sentence). Hero text still says "ucus" (flights), which is not in the V1 spec; the owner asked only for the removal above. Both are one-line changes if the owner wants them.
 - Dev servers serve `header-unified.svg` (the production image does not ship it), which makes the page 1425 px wide under phone emulation; `browser-qa.cjs` is green on the production file set (5 viewports) for base and for this change.
 - The server does not store the role field yet (`details.partnerRole` is sent, ignored today).
+
+## Owner fix order 28 Nov 18:15 (round 3)
+1. **"Global" removed completely:** the section `#detail-global` ("Global İş Ortaklıkları"), its card in Çözümler (now 5 cards), the link in the Çözümler dropdown, the "How it works" card that linked to it (now links to Çözümler), the route id, and all TR / EN strings. No sitemap exists in base. Test: no `detail-global` / "Global İş Ortakl" / "Global bağlant" in the source or on the page.
+2. **No flight claim (flights are not V1), whole page:** hero (TR / EN), About text and its "Ürün desteği" card, the roadmap phase text, the "Flight + hotel" workflow example (button, steps, result), and the "Uçuş satışı" release milestone. Test: no "uçuş" / "flight" anywhere in the page source. **Note for the lead:** removing that milestone changes the release progress figure shown under "Yol Haritası" (the denominator is one smaller); that is arithmetic from the data, not an edit of a figure.
+3. **İletişim:** only `founder@bed4book.com` (test: exactly that one e-mail, no phone-like number); nothing invented.
+**Header:** unchanged except the one removed dropdown link; the test now pins the sha256 of the base header minus that link (**CHANGED on purpose**, marked in the code).
+Screenshots `after-*` retaken. Suite: 14 hero tests pass (90 s timeout under heavy host load), whole corporate suite passes; the panel tests need the longer timeout when the host load is above 30.
