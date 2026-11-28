@@ -317,3 +317,21 @@ test("MA1-T22: the owner (system_admin) can still reject an owner-only item", as
   assert.ok(votes[0].params.includes("reject"), "the vote records the rejection");
   assert.ok(calls.some(c => /UPDATE approval_queue SET state = 'rejected'/.test(c.sql)), "the row becomes rejected");
 });
+
+test("MA1-T23: a policy decision cannot bypass the owner-only guard on the row it reads", async () => {
+  const { decideApproval } = await import("../../server/ai/approvals");
+  const calls: Call[] = [];
+  const approval = {
+    id, agent_id: "owner-assistant", tenant_id: null, action: "payout.execute", payload: {},
+    risk: "high", required_approvals: 1, owner_only: true, state: "pending",
+    expires_at: new Date(Date.now() + 3_600_000),
+  };
+  const db = fakeDb(calls, [{ ...approval, __sql: "FROM approval_queue" }, { __sql: "count(*)", n: 0 }]);
+  await assert.rejects(
+    () => decideApproval(db, id, "policy:test-policy", "approve", { policyId: "22222222-2222-4222-8222-222222222222" }),
+    /NOT_OWNER/,
+    "a policy decision must not auto-approve an owner-only row even when no role is supplied",
+  );
+  assert.equal(calls.filter(c => /INSERT INTO approval_votes/.test(c.sql)).length, 0, "a refused policy decision writes no vote");
+  assert.equal(calls.filter(c => /UPDATE approval_queue SET state = 'approved'/.test(c.sql)).length, 0, "an owner-only item stays pending after a refused policy decision");
+});

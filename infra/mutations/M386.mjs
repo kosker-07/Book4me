@@ -1,6 +1,6 @@
-// Mutation M384 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
+// Mutation M386 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
-  "id": "M384",
+  "id": "M386",
   "what": "Owner-only check guards approve only: a back-office role can reject a payout or credit item",
   "expect": [
     "MA1-T21"
@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/ai/approvals.ts",
-      "  if (!opts.policyId && !approverAllowed(a, opts.role)) throw new Error(\"NOT_OWNER\");",
+      "  if (!approverAllowed(a, opts.role)) throw new Error(\"NOT_OWNER\");",
       "  if (decision === \"approve\" && !approverAllowed(a, opts.role)) throw new Error(\"NOT_OWNER\");"
     ]
   ]
