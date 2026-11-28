@@ -16,9 +16,9 @@ export const contractImportRouter = Router();
 const MAX_BYTES = 10 * 1024 * 1024;
 const raw = express.raw({ type: () => true, limit: MAX_BYTES + 1 });
 
-const ownerFor = (req: AuthedRequest) => uploadOwnerAgencyId(req);
+export const importOwnerFor = (req: AuthedRequest) => uploadOwnerAgencyId(req);
 
-const scope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
+export const importScope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
   ? { sql: "true", params: [] as unknown[] } : { sql: "owner_agency_id = $2", params: [req.auth!.agencyId] };
 
 function summarize(plans: HotelPlan[]) {
@@ -31,7 +31,7 @@ function summarize(plans: HotelPlan[]) {
 }
 
 contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(async (req, res) => {
-  const owner = await ownerFor(req);
+  const owner = await importOwnerFor(req);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
@@ -47,7 +47,7 @@ contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(a
   if (!plans.length) throw httpError(422, "NO_HOTELS_FOUND", { skipped: grid.skipped });
   if (rowCount(plans) > MAX_ROWS_PER_IMPORT) throw httpError(413, "TOO_MANY_NIGHTS");
   const sha = createHash("sha256").update(file).digest("hex");
-  const done = (await pool.query("SELECT id FROM contract_imports WHERE owner_agency_id = $1 AND file_sha256 = $2 AND status = 'confirmed'", [owner, sha])).rows[0];
+  const done = (await pool.query("SELECT id FROM contract_imports WHERE owner_agency_id = $1 AND file_sha256 = $2 AND kind = 'hotel' AND status = 'confirmed'", [owner, sha])).rows[0];
   if (done) throw httpError(409, "DUPLICATE_IMPORT", { importId: done.id });
   let fileName = String(req.headers["x-file-name"] ?? "");
   try { fileName = decodeURIComponent(fileName); } catch { /* keep as sent */ }
@@ -59,16 +59,16 @@ contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(a
 }));
 
 contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, res) => {
-  const s = scope(req);
+  const s = importScope(req);
   const rows = (await pool.query(
     `SELECT id, owner_agency_id, file_name, status, created_at, confirmed_at, result FROM contract_imports
-      WHERE ${s.sql === "true" ? "true" : "owner_agency_id = $1"} ORDER BY created_at DESC LIMIT 100`, s.sql === "true" ? [] : s.params)).rows;
+      WHERE kind = 'hotel' AND ${s.sql === "true" ? "true" : "owner_agency_id = $1"} ORDER BY created_at DESC LIMIT 100`, s.sql === "true" ? [] : s.params)).rows;
   res.json({ items: rows });
 }));
 
 contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(async (req, res) => {
-  const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req), b = req.body || {};
-  const imp = (await pool.query("SELECT * FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner])).rows[0];
+  const id = uuidParam(req, "IMPORT_NOT_FOUND"), ownerAgencyId = await importOwnerFor(req), b = req.body || {};
+  const imp = (await pool.query("SELECT * FROM contract_imports WHERE id = $1 AND kind = 'hotel' AND owner_agency_id = $2", [id, ownerAgencyId])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
   const errors: Record<string, string> = {};
