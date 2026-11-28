@@ -24,12 +24,26 @@
           "id": "c0000000-0000-4000-8000-000000000001",
           "name": "Golden Hotel One",
           "location": "Antalya",
-          "category": null
+          "category": null,
+          "star": null,
+          "starLabel": null,
+          "propertyType": null,
+          "brand": null
         },
         "room": {
           "name": "Double"
         },
         "board": "BB",
+        "boardCode": "BB",
+        "amenities": null,
+        "freeCancellation": null,
+        "freeCancelUntil": null,
+        "prepaymentRequired": null,
+        "prepayBy": null,
+        "distanceKm": {
+          "centre": null,
+          "airport": null
+        },
         "cancellationPolicy": {},
         "paymentTerms": {},
         "checkIn": "2031-05-10",
@@ -69,12 +83,26 @@
           "id": "c0000000-0000-4000-8000-000000000001",
           "name": "Golden Hotel One",
           "location": "Antalya",
-          "category": null
+          "category": null,
+          "star": null,
+          "starLabel": null,
+          "propertyType": null,
+          "brand": null
         },
         "room": {
           "name": "Double"
         },
         "board": "AI",
+        "boardCode": "AI",
+        "amenities": null,
+        "freeCancellation": null,
+        "freeCancelUntil": null,
+        "prepaymentRequired": null,
+        "prepayBy": null,
+        "distanceKm": {
+          "centre": null,
+          "airport": null
+        },
         "cancellationPolicy": {},
         "paymentTerms": {},
         "checkIn": "2031-05-10",
@@ -114,12 +142,26 @@
           "id": "c0000000-0000-4000-8000-000000000002",
           "name": "Golden Hotel Two",
           "location": "Antalya",
-          "category": null
+          "category": null,
+          "star": null,
+          "starLabel": null,
+          "propertyType": null,
+          "brand": null
         },
         "room": {
           "name": "Double"
         },
         "board": "BB",
+        "boardCode": "BB",
+        "amenities": null,
+        "freeCancellation": null,
+        "freeCancelUntil": null,
+        "prepaymentRequired": null,
+        "prepayBy": null,
+        "distanceKm": {
+          "centre": null,
+          "airport": null
+        },
         "cancellationPolicy": {},
         "paymentTerms": {},
         "checkIn": "2031-05-10",
@@ -182,12 +224,26 @@
           "id": "c0000000-0000-4000-8000-000000000001",
           "name": "Golden Hotel One",
           "location": "Antalya",
-          "category": null
+          "category": null,
+          "star": null,
+          "starLabel": null,
+          "propertyType": null,
+          "brand": null
         },
         "room": {
           "name": "Double"
         },
         "board": "BB",
+        "boardCode": "BB",
+        "amenities": null,
+        "freeCancellation": null,
+        "freeCancelUntil": null,
+        "prepaymentRequired": null,
+        "prepayBy": null,
+        "distanceKm": {
+          "centre": null,
+          "airport": null
+        },
         "cancellationPolicy": {},
         "paymentTerms": {},
         "checkIn": "2031-05-11",
@@ -223,12 +279,26 @@
           "id": "c0000000-0000-4000-8000-000000000001",
           "name": "Golden Hotel One",
           "location": "Antalya",
-          "category": null
+          "category": null,
+          "star": null,
+          "starLabel": null,
+          "propertyType": null,
+          "brand": null
         },
         "room": {
           "name": "Double"
         },
         "board": "AI",
+        "boardCode": "AI",
+        "amenities": null,
+        "freeCancellation": null,
+        "freeCancelUntil": null,
+        "prepaymentRequired": null,
+        "prepayBy": null,
+        "distanceKm": {
+          "centre": null,
+          "airport": null
+        },
         "cancellationPolicy": {},
         "paymentTerms": {},
         "checkIn": "2031-05-11",
@@ -264,12 +334,26 @@
           "id": "c0000000-0000-4000-8000-000000000002",
           "name": "Golden Hotel Two",
           "location": "Antalya",
-          "category": null
+          "category": null,
+          "star": null,
+          "starLabel": null,
+          "propertyType": null,
+          "brand": null
         },
         "room": {
           "name": "Double"
         },
         "board": "BB",
+        "boardCode": "BB",
+        "amenities": null,
+        "freeCancellation": null,
+        "freeCancelUntil": null,
+        "prepaymentRequired": null,
+        "prepayBy": null,
+        "distanceKm": {
+          "centre": null,
+          "airport": null
+        },
         "cancellationPolicy": {},
         "paymentTerms": {},
         "checkIn": "2031-05-11",
