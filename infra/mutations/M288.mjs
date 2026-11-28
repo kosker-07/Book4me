@@ -10,7 +10,7 @@ export default {
   ],
   "edits": [
     [
-      "server/migrations/158_transfer_cancel.sql",
+      "server/migrations/186_transfer_cancel.sql",
       "CREATE TRIGGER transfer_ops_job_from_cancel AFTER UPDATE OF status ON bookings\n  FOR EACH ROW EXECUTE FUNCTION transfer_ops_job_from_cancel();",
       "SELECT 1;"
     ]
