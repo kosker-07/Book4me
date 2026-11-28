@@ -131,8 +131,8 @@ Measured on the live app preview at 1440x900, 1366x768 and 390x844.
 | B7 | Compact logged-in screens (#1412) | BLOCKED-NO-LOGIN - the preview equals `ui/claude-pc-compact-1` @ `5b5fe206`, but the screens need a session |
 
 B3/B4/B5 are the same defect as #1342 F1 and #1034 F1. Both language groups are rendered only for a
-signed-in shell: `#headerNav` is un-hidden by `show("headerNav", ok && ...)` (`web/app.js:651`) and the
-second group sits inside `#userMenu`. `saveLanguage()` (`web/i18n.js:7580`) also needs a session,
+signed-in shell: `#headerNav` is un-hidden by `show("headerNav", ok && ...)` (`web/app.js:586`) and the
+second group sits inside `#userMenu`. `saveLanguage()` (`web/i18n.js:1992`) also needs a session,
 because it PATCHes `/api/me/language`. No code reads a `lang` query parameter, which is why `?lang=ar`
 changes nothing. This is a `web/` fix (Claude-PC lane); this report only records it. B6 is a genuine
 improvement since #1342: the dead `href="#"` link is gone.
@@ -178,3 +178,10 @@ there.
   `tests/e2e/ui-shots.e2e.mjs` (S1-072 UI) and `tests/server/user-language.integration.test.ts`
   (S1-072a-d).
 - No new test ID is proposed by this report; it is a QA observation sheet.
+
+## 10. Anchor correction (2026-11-28)
+
+Two line numbers in section 5 were re-checked against base `165858b8` and corrected:
+`show("headerNav", ...)` is `web/app.js:586` (was 651) and `saveLanguage()` is `web/i18n.js:1992`
+(was 7580; the file is 2,021 lines at this base). No finding changes - `saveLanguage()` still
+PATCHes `/api/me/language`, so it still needs a session.
