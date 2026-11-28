@@ -72,7 +72,9 @@ test("GL2-T5: the drill keeps a dated artifact and a drill-log summary", () => {
   const upload = step(/artifact/i);
   assert.match(String(upload.uses ?? ""), /^actions\/upload-artifact@v\d+/, "the artifact step must use actions/upload-artifact");
   assert.match(String(upload.if ?? ""), /always\(\)/, "the artifact must be kept even when the drill fails");
-  assert.ok(Number(upload.with?.["retention-days"]) >= 90, "the drill artifact must be kept at least 90 days");
+  const retention = Number(upload.with?.["retention-days"]);
+  assert.ok(Number.isInteger(retention) && retention >= 1 && retention <= 7,
+    "the drill artifact must follow the artifact-quota policy (1 to 7 days; the 30/12 ledger lives in the drill script)");
   const paths = String(upload.with?.path ?? "");
   assert.match(paths, /restore-drill\.log/, "the drill log must be in the artifact");
   assert.match(paths, /backup-archive|\.json/, "the backup metadata must be in the artifact");
