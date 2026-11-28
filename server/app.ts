@@ -27,6 +27,8 @@ import { dmcRouter } from "./dmc-routes";
 import { crmRouter } from "./crm-routes";
 import { startCrmReminderWorker } from "./crm/reminders";
 import { financeRouter } from "./finance-routes";
+import { backoffice, backofficeScope, bookingListFilters, withParamIndex } from "./backoffice-scope";
+import { departmentMonitorRouter } from "./department-monitor-routes";
 import { cancelPenaltyRouter } from "./cancel-penalty-routes";
 import { aiCenterRouter } from "./ai/center-routes";
 import { reportRouter } from "./report-routes";
@@ -210,6 +212,7 @@ app.use(distributionRouter);
 app.use(dmcRouter);
 app.use(crmRouter);
 app.use(financeRouter);
+app.use(departmentMonitorRouter);
 app.use(cancelPenaltyRouter);
 app.use(aiCenterRouter);
 app.use(workspaceRouter);
@@ -1210,25 +1213,7 @@ app.post("/api/agency/bookings/:id/cancel", authenticate, roles("sub_agency"), r
   } catch (error) { next(error); }
 });
 
-// Back Office and system administrator: platform-wide. Master agency: bookings of its own hotels only.
-const backofficeScope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
-  ? { sql: "true", params: [] as unknown[] }
-  : { sql: "EXISTS (SELECT 1 FROM hotels hs WHERE hs.id = b.hotel_id AND hs.owner_agency_id = $X) AND b.status <> 'awaiting_credit_approval'", params: [req.auth!.agencyId] as unknown[] };
-const withParamIndex = (sql: string, index: number) => sql.replace("$X", `$${index}`);
-const backoffice = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
-
-const BOOKING_LIST_STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
-/** S1-114 drill-down filters; validated before any query, like the report filters. */
-function bookingListFilters(q: Record<string, unknown>) {
-  const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
-  const f = { status: str(q.status), from: str(q.from), to: str(q.to) };
-  if ((f.from && !isCalendarDate(f.from)) || (f.to && !isCalendarDate(f.to)) || (f.from && f.to && f.to < f.from)
-      || (f.status && !BOOKING_LIST_STATUSES.includes(f.status))) throw httpError(400, "INVALID_FILTER");
-  return f;
-}
-
 const BOOKING_EXPORT_COLUMNS = ["id", "booking_no", "status", "check_in", "check_out", "total", "currency", "created_at", "hotel_name", "agency_name"];
-
 app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, res, next) => {
   try {
     const q = req.query as Record<string, unknown>, format = exportFormat(q);
@@ -1242,7 +1227,9 @@ app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, re
           AND ($${base}::text IS NULL OR b.status = $${base})
           AND ($${base + 1}::date IS NULL OR b.check_in >= $${base + 1}::date)
           AND ($${base + 2}::date IS NULL OR b.check_in <= $${base + 2}::date)
-        ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to]);
+          AND ($${base + 3}::date IS NULL OR b.created_at >= $${base + 3}::date)
+          AND ($${base + 3}::date IS NULL OR b.created_at < $${base + 3}::date + 1)
+        ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to, f.created]);
     if (format) return exportRows(req, res, { name: "bookings", columns: BOOKING_EXPORT_COLUMNS, rows: result.rows, format, filters: exportFilters(q) });
     res.json({ items: result.rows });
   } catch (error) { next(error); }

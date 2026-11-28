@@ -10,8 +10,8 @@ import { assertExportSize, exportFilters, exportFormat, exportRowCap, exportRows
 
 export const financeRouter = Router();
 
-interface Scope { book: string | null; onlyParty: string | null }
-async function scopeOf(req: AuthedRequest): Promise<Scope> {
+export interface Scope { book: string | null; onlyParty: string | null }
+export async function scopeOf(req: AuthedRequest): Promise<Scope> {
   const q = typeof req.query.book === "string" ? req.query.book : "";
   if (isPlatformWide(req.auth!.role)) {
     if (!q || q === "operator") return { book: null, onlyParty: null };
@@ -59,18 +59,53 @@ financeRouter.get("/api/finance/ledger", ...managers, h(async (req, res) => {
   res.json({ book: s.book ?? "operator", entries });
 }));
 
+export interface BalanceFilters { open?: boolean; overdue?: boolean }
+// One query builder for both the list and the department monitor count, so a monitor count always equals
+// the length of the filtered list it opens (S1-199). "Open" is a non-zero net balance. "Overdue" is a debtor
+// whose approved booking passed its payment date (first Friday two weeks after check-out).
+export function balancesQuery(s: Scope, f: BalanceFilters = {}) {
+  const having: string[] = [];
+  if (f.open) having.push("sum(l.debit) - sum(l.credit) <> 0");
+  if (f.overdue) {
+    having.push("sum(l.debit) - sum(l.credit) > 0");
+    having.push(`EXISTS (SELECT 1 FROM ledger_entries oe
+        JOIN ledger_lines ol ON ol.entry_id = oe.id
+        JOIN bookings ob ON ob.id = oe.booking_id
+       WHERE oe.book_owner_id IS NOT DISTINCT FROM $1 AND oe.kind = 'booking' AND oe.currency = e.currency
+         AND ol.party_agency_id = l.party_agency_id AND ol.debit > 0 AND ob.status = 'approved'
+         AND ob.check_out + 14 + ((5 - EXTRACT(DOW FROM ob.check_out + 14)::int + 7) % 7) < CURRENT_DATE)`);
+  }
+  return {
+    sql: `SELECT l.party_kind, l.party_agency_id, ${PARTY} AS party_name, e.currency,
+                 round(sum(l.debit), cur.minor_units)::text AS debit, round(sum(l.credit), cur.minor_units)::text AS credit,
+                 round(sum(l.debit) - sum(l.credit), cur.minor_units)::text AS balance
+            FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id JOIN currencies cur ON cur.code = e.currency LEFT JOIN agencies pa ON pa.id = l.party_agency_id
+           WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND ($2::uuid IS NULL OR l.party_agency_id = $2)
+           GROUP BY l.party_kind, l.party_agency_id, pa.name, e.currency, cur.minor_units`
+      + (having.length ? ` HAVING ${having.join(" AND ")}` : ""),
+    params: [s.book, s.onlyParty]
+  };
+}
+
+export async function countBalances(s: Scope, f: BalanceFilters) {
+  const q = balancesQuery(s, f);
+  const result = await pool.query(`SELECT count(*)::int AS n FROM (${q.sql}) bq`, q.params);
+  return result.rows[0].n as number;
+}
+
+function balanceFilter(value: unknown): boolean {
+  if (value === undefined) return false;
+  if (value === "1" || value === "true") return true;
+  throw httpError(400, "INVALID_FILTER");
+}
 const BALANCE_EXPORT_COLUMNS = ["party_kind", "party_agency_id", "party_name", "currency", "debit", "credit", "balance"];
 
 financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
   const q = req.query as Record<string, unknown>, format = exportFormat(q);
   const s = await scopeOf(req);
-  const rows = (await pool.query(
-    `SELECT l.party_kind, l.party_agency_id, ${PARTY} AS party_name, e.currency,
-            round(sum(l.debit), cur.minor_units)::text AS debit, round(sum(l.credit), cur.minor_units)::text AS credit,
-            round(sum(l.debit) - sum(l.credit), cur.minor_units)::text AS balance
-       FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id JOIN currencies cur ON cur.code = e.currency LEFT JOIN agencies pa ON pa.id = l.party_agency_id
-      WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND ($2::uuid IS NULL OR l.party_agency_id = $2)
-      GROUP BY l.party_kind, l.party_agency_id, pa.name, e.currency, cur.minor_units ORDER BY party_name, e.currency${format ? ` LIMIT ${exportRowCap() + 1}` : ""}`, [s.book, s.onlyParty])).rows;
+  const f = { open: balanceFilter(req.query.open), overdue: balanceFilter(req.query.overdue) };
+  const bq = balancesQuery(s, f);
+  const rows = (await pool.query(`${bq.sql} ORDER BY party_name, e.currency${format ? ` LIMIT ${exportRowCap() + 1}` : ""}`, bq.params)).rows;
   const items = rows.map(r => ({ ...r, currency: String(r.currency).trim() }));
   if (format) return exportRows(req, res, { name: "balances", columns: BALANCE_EXPORT_COLUMNS, rows: items, format, filters: exportFilters(q) });
   res.json({ book: s.book ?? "operator", items });
