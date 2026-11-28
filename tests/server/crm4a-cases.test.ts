@@ -181,6 +181,37 @@ test("S1-185b a breached SLA escalates to the authorised user first and then to 
   assert.deepEqual(await cases.escalateBreachedCases(pool, new Date(Date.now() + 30 * 86400_000)), []);
 });
 
+test("S1-185 a case resolved after the read is not escalated", { skip }, async () => {
+  const w = await world();
+  await slaSettings({ high: 4 });
+  const created = await createCase(w.aAdmin.token, await booking(w.dmcA, w.dmcB, 30), { assigneeId: w.aAgent.id });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const dueAt = new Date(created.body.dueAt);
+  const cases = await import("../../server/crm/cases");
+
+  // The worker reads the breached case, then another request resolves it on its own connection before the
+  // worker's transaction takes the row lock.
+  let injected = false;
+  const racing = {
+    query: async (sql: string, params?: unknown[]) => {
+      const result = await pool.query(sql, params);
+      if (!injected && /FROM crm_cases c/.test(sql)) {
+        injected = true;
+        await pool.query("UPDATE crm_cases SET stage = 'resolved', updated_at = now() WHERE id = $1", [created.body.id]);
+      }
+      return result;
+    }
+  };
+  assert.deepEqual(await cases.escalateBreachedCases(racing, new Date(dueAt.getTime() + 60_000)), [],
+    "a case resolved between the read and the transaction is not escalated");
+  assert.equal(injected, true, "the race was actually injected");
+
+  const count = async (sql: string, params: unknown[]) => (await pool.query(sql, params)).rows[0].n;
+  assert.equal(await count("SELECT count(*)::int AS n FROM crm_case_escalations WHERE case_id = $1", [created.body.id]), 0);
+  assert.equal(await count("SELECT count(*)::int AS n FROM crm_case_events WHERE case_id = $1 AND kind = 'escalated'", [created.body.id]), 0);
+  assert.equal((await pool.query("SELECT escalation_level FROM crm_cases WHERE id = $1", [created.body.id])).rows[0].escalation_level, "none");
+});
+
 test("S1-185c cases with the nearest check-in come first; another tenant's case is 404", { skip }, async () => {
   const w = await world();
   await slaSettings({ high: 4 });
