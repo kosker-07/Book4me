@@ -79,6 +79,8 @@ financeRouter.get("/api/finance/payment-schedule", ...managers, h(async (req, re
        JOIN currencies cur ON cur.code = b.currency LEFT JOIN booking_nights bn ON bn.booking_id = b.id
       WHERE b.status = 'approved' AND ($1::uuid IS NULL OR h.owner_agency_id = $1)
         AND ($2::date IS NULL OR b.check_out >= $2::date - 20) AND ($3::date IS NULL OR b.check_out <= $3::date - 14)
+        AND ($2::date IS NULL OR (b.check_out + 14) + ((5 - extract(isodow FROM b.check_out + 14)::int + 7) % 7) >= $2::date)
+        AND ($3::date IS NULL OR (b.check_out + 14) + ((5 - extract(isodow FROM b.check_out + 14)::int + 7) % 7) <= $3::date)
         AND EXISTS (SELECT 1 FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id
                      WHERE e.booking_id = b.id AND e.book_owner_id IS NULL AND e.kind = 'booking'
                        AND l.party_kind = 'dmc' AND l.debit > 0 AND l.party_agency_id <> h.owner_agency_id
@@ -86,7 +88,7 @@ financeRouter.get("/api/finance/payment-schedule", ...managers, h(async (req, re
                                         AND ba.parent_agency_id = h.owner_agency_id)
                        AND NOT EXISTS (SELECT 1 FROM ledger_entries r WHERE r.reverses_id = e.id))
       GROUP BY b.id, b.booking_no, b.check_out, b.currency, h.owner_agency_id, a.name, cur.minor_units
-      ORDER BY b.check_out, b.booking_no LIMIT 5000`, [seller, d.from, d.to])).rows;
+      ORDER BY (b.check_out + 14) + ((5 - extract(isodow FROM b.check_out + 14)::int + 7) % 7), b.booking_no LIMIT 5000`, [seller, d.from, d.to])).rows;
   const items = rows.map(r => ({
     bookingNo: r.booking_no, checkOut: r.check_out, dmcId: r.dmc_id, dmcName: r.dmc_name,
     currency: String(r.currency).trim(), amount: r.amount, dueDate: firstFridayTwoWeeksAfter(r.check_out)

@@ -215,3 +215,36 @@ test("M229 only a marketplace sale is a payable; a DMC's own and own sub-agency 
   const aOwn = await get("/api/finance/payment-schedule", w.t.masterA!);
   assert.deepEqual(aOwn.body.items.map((x: any) => x.checkOut), ["2027-03-12"], "the seller DMC sees the same single payable");
 });
+
+test("S1-102k: the exact due-date filter runs in SQL before the 5000-row cap (non-Friday from)", { skip }, async () => {
+  const w = await world();
+  // 5005 approved bookings leave 2027-05-13 (due 2027-05-28, before the range) but stay inside the coarse
+  // check_out window (>= from - 20). They must not fill the cap and hide the one booking that matches.
+  await pool.query(`INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name)
+    SELECT gen_random_uuid(), 'PS-EARLY-' || i, $1, $2, $3, DATE '2027-05-12', DATE '2027-05-13', 1, 0, 'EUR', 'approved', 'Early', 'Guest'
+      FROM generate_series(1, 5005) AS i`, [w.subB, w.hotelA.h, w.hotelA.p]);
+  const seed = await pool.connect();
+  try {
+    await seed.query("BEGIN");
+    await seed.query(`INSERT INTO ledger_entries(id, book_owner_id, booking_id, kind, currency, description)
+      SELECT md5(booking_no)::uuid, NULL, id, 'booking', 'EUR', 'Marketplace sale ' || booking_no
+        FROM bookings WHERE booking_no LIKE 'PS-EARLY-%'`);
+    await seed.query(`INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit)
+      SELECT md5(booking_no)::uuid, 'dmc', $1, 100, 0 FROM bookings WHERE booking_no LIKE 'PS-EARLY-%'`, [w.subB]);
+    await seed.query(`INSERT INTO ledger_lines(entry_id, party_kind, party_agency_id, debit, credit)
+      SELECT md5(booking_no)::uuid, 'dmc', $1, 0, 100 FROM bookings WHERE booking_no LIKE 'PS-EARLY-%'`, [w.a]);
+    await seed.query("COMMIT");
+  } finally { seed.release(); }
+  await booking(w, { hotelId: w.hotelA.h, ratePlanId: w.hotelA.p, buyer: w.subB,
+    checkOut: "2027-06-11", net: 100, rooms: 1, margin: 10, buyerCost: 110, status: "approved" });
+
+  const filtered = await get("/api/finance/payment-schedule?from=2027-06-02", w.t.admin!);
+  assert.equal(filtered.status, 200, JSON.stringify(filtered.body));
+  assert.deepEqual(filtered.body.items.map((x: any) => x.checkOut), ["2027-06-11"],
+    "the exact due-date filter runs before the cap, so later payables are not hidden");
+  assert.equal(filtered.body.items[0].dueDate, "2027-06-25", "SQL due date equals firstFridayTwoWeeksAfter");
+
+  const exact = await get("/api/finance/payment-schedule?from=2027-06-25&to=2027-06-25", w.t.admin!);
+  assert.deepEqual(exact.body.items.map((x: any) => x.checkOut), ["2027-06-11"],
+    "the SQL-computed due date is the range boundary");
+});
