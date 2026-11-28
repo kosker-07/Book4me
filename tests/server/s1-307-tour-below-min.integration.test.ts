@@ -197,3 +197,30 @@ test("S1-307e another operator's departure answers 404 and nothing is cancelled"
   const n = await pool.query("SELECT count(*)::int AS n FROM email_outbox WHERE kind='tour_below_min'");
   assert.equal(n.rows[0].n, 0);
 });
+
+test("S1-307f a cancelled departure is not sellable: the seat hold answers DEPARTURE_CANCELLED", { skip }, async () => {
+  const r = await call("POST", `/api/tour-ops/departures/${w.dep}/cancel-below-min`, w.t.dmc, {});
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+
+  const { holdTourSeats } = await import("../../server/tour-sale");
+  await assert.rejects(
+    holdTourSeats(pool, w.dep, 1),
+    (e: any) => e?.status === 409 && e?.message === "DEPARTURE_CANCELLED"
+  );
+  const dep = await depRow(w.dep);
+  assert.equal(Number(dep.booked), 0, "the refused hold left the booked count untouched");
+});
+
+test("S1-307g the below-minimum fee never stacks with the uploaded cancellation terms", { skip }, async () => {
+  // A 50% regular cancellation term plus the 10% below-minimum condition: only 10% is charged.
+  await pool.query("INSERT INTO tour_cancellation_terms(tour_id, days_before, fee_percent) VALUES($1, 30, 50)", [w.tour]);
+  const r = await call("POST", `/api/tour-ops/departures/${w.dep}/cancel-below-min`, w.t.dmc, {});
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const fees = (r.body.bookings as { bookingId: string; fee: string; feePercent: number }[])
+    .sort((a, b) => a.bookingId.localeCompare(b.bookingId));
+  for (const f of fees) {
+    assert.equal(f.feePercent, 10, "below_min_fee_percent is the only fee, the 50% term is not stacked");
+  }
+  const totals: Record<string, string> = { [w.bookingA]: "12.00", [w.bookingB]: "13.00" };
+  for (const f of fees) assert.equal(f.fee, totals[f.bookingId], "10% of the booking total, not 50% or 60%");
+});

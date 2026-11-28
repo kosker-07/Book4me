@@ -127,6 +127,7 @@ export async function searchTours(db: Db, scope: TourScope, input: TourSearchInp
        JOIN tour_departures d ON d.tour_id = t.id AND d.depart_date = $1::date
        JOIN tour_periods p ON p.tour_id = t.id AND $1::date BETWEEN p.from_date AND p.to_date
       WHERE t.active AND t.sale_open AND d.sale_open AND d.booked + $2 <= d.capacity
+        AND d.ops_status <> 'cancelled'
         AND $2 BETWEEN t.min_pax AND t.max_pax
         AND extract(isodow from $1::date)::int = ANY(t.operating_days)
         AND (t.owner_agency_id = $3 OR marketplace_applicable_margin(t.owner_agency_id, $3, NULL) IS NOT NULL)
@@ -186,12 +187,16 @@ export async function revalidateTourOffer(db: Db, scope: TourScope, facts: TourQ
   return offer;
 }
 
-/** Holds capacity with one conditional UPDATE; 0 rows means the departure is full or closed. */
+/** Holds capacity with one conditional UPDATE; 0 rows means the departure is full, closed or cancelled. */
 export async function holdTourSeats(client: Db, departureId: string, seats: number): Promise<void> {
   const { rowCount } = await client.query(
     `UPDATE tour_departures SET booked = booked + $2
-      WHERE id = $1 AND sale_open AND booked + $2 <= capacity`, [departureId, seats]);
-  if (!rowCount) throw httpError(409, "TOUR_SOLD_OUT");
+      WHERE id = $1 AND sale_open AND ops_status <> 'cancelled' AND booked + $2 <= capacity`, [departureId, seats]);
+  if (!rowCount) {
+    const dep = (await client.query("SELECT sale_open, ops_status FROM tour_departures WHERE id = $1", [departureId])).rows[0];
+    if (dep?.ops_status === "cancelled") throw httpError(409, "DEPARTURE_CANCELLED");
+    throw httpError(409, "TOUR_SOLD_OUT");
+  }
 }
 
 export async function releaseTourSeats(client: Db, departureId: string, seats: number): Promise<void> {

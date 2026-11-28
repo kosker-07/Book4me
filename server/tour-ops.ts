@@ -233,14 +233,24 @@ export async function cancelBelowMin(db: Db, opts: {
   const tour = (await db.query("SELECT min_pax, below_min_fee_percent FROM tours WHERE id = $1", [dep.tourId])).rows[0];
   const minPax = Number(tour?.min_pax ?? 1);
   const feePercent = Number(tour?.below_min_fee_percent ?? 0);
-  const pax = Number(dep.pax);
+
+  // Claim first: the conditional UPDATE takes the tour_departures row lock, so a concurrent
+  // seat hold (`booked = booked + n`) waits until this transaction finishes and cannot be missed.
+  const claimed = await db.query(
+    "UPDATE tour_departures SET ops_status = 'cancelled' WHERE id = $1 AND ops_status = $2", [dep.id, from]);
+  if (claimed.rowCount === 0) throw httpError(409, "CONCURRENT_UPDATE");
+
+  // The row is locked now: re-read the live pax so a booking that landed just before the claim
+  // (and pushed the departure back to/above the minimum) is not cancelled below the minimum.
+  const live = (await db.query(
+    `SELECT COALESCE(sum(tb.pax_adult + tb.pax_child + tb.pax_infant), 0)::int AS pax
+       FROM tour_bookings tb JOIN bookings b ON b.id = tb.booking_id
+      WHERE tb.departure_id = $1 AND b.status NOT IN ('cancelled', 'rejected')`, [dep.id])).rows[0];
+  const pax = Number(live?.pax ?? dep.pax);
   if (!(pax < minPax)) throw httpError(409, "BELOW_MIN_NOT_MET", { minPax, pax });
 
   // The recipients are read before the bookings leave their live state.
   const parties = await belowMinRecipients(db, dep.id);
-  const claimed = await db.query(
-    "UPDATE tour_departures SET ops_status = 'cancelled' WHERE id = $1 AND ops_status = $2", [dep.id, from]);
-  if (claimed.rowCount === 0) throw httpError(409, "CONCURRENT_UPDATE");
 
   const bookings = (await db.query(
     `SELECT b.id, b.booking_no, b.status, b.total::text AS total, b.currency, b.agency_id,
