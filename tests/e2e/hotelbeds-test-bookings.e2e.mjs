@@ -35,6 +35,9 @@ try {
     if (pathname === "/api/integrations" && method === "GET") {
       return route.fulfill({ json: { items: [{ id: "hb", kind: "hotel_api", name: "Hotelbeds" }] } });
     }
+    if (method === "GET" && ["/api/admin/distribution-rules", "/api/admin/agencies"].includes(pathname)) {
+      return route.fulfill({ json: { items: [] } });
+    }
     if (pathname === bookingsPath && method === "GET") return route.fulfill({ json: { testBookings: items } });
     actions.push([method, pathname]);
     if (pathname === bookingsPath && method === "POST") {
@@ -75,7 +78,7 @@ try {
         if (!response.ok) throw new Error(method + " " + path);
         return response.json();
       },
-      message: text => { document.querySelector("[role=status]").textContent = text; },
+      message: text => { document.querySelector("body > p[role=status]").textContent = text; },
       errText: error => error.message,
     });
   });
@@ -108,7 +111,7 @@ try {
   }
   await row.waitFor({ state: "detached" });
   assert.deepEqual(actions, [...writes, quote, ["POST", bookingsPath + "/test-booking/cancel"]]);
-  assert.equal(await page.locator("[role=status]").textContent(), "");
+  assert.equal(await page.locator("body > p[role=status]").textContent(), "");
   console.log("Hotelbeds test booking, cancellation fee, dismissal and confirmation passed.");
 } finally {
   await browser.close();
