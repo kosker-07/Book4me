@@ -3,7 +3,7 @@ export default {
   "id": "M58",
   "what": "Recovery code consume is not atomic (check-then-write)",
   "expect": [
-    "F4"
+    "S1-122"
   ],
   "tests": [
     "tests/server/f4-totp.integration.test.ts"
