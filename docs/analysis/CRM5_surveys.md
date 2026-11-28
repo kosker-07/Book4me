@@ -2,7 +2,8 @@
 
 Analysis only. No product code. Task issue **#519**, lane `analysis/crm5-surveys`, base
 `claude/clever-thompson-awnwcc` @ `aad816e`. Build task: **#381** (Serhat-2). Reserved
-migration: **113_crm_surveys.sql** (head of `server/migrations` is 112, so 113 is free).
+migration: **136_crm_surveys.sql**, as shipped by PR **#671** (this doc reserved 113 when base
+head was 112; #460/#493 later took 113 for `113_dmc_ai_settings.sql`, so the number moved to 136).
 
 Spec source: `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md` § **S1.21 CRM**
 (L226-256). Survey sentences are in §5 (L243); the test line is L253; the privacy and
@@ -362,15 +363,19 @@ inputs it does have. A fabricated number is worse than an honest gap, and S1-188
 The score is computed on read (no table); a nightly cache is an optimisation, not part of
 the model.
 
-## 11. Migration 113 and API surface
+## 11. Migration 136 and API surface
 
-`server/migrations/113_crm_surveys.sql` contains, in order: `survey_templates`,
+`server/migrations/136_crm_surveys.sql` contains, in order: `survey_templates`,
 `survey_invitations`, `survey_responses`, `crm_score_events`, `crm_score_alerts`,
 `crm_score_periods`, `crm_score_current`, the `bookings.guest_survey_consent` column
 (`ADD COLUMN IF NOT EXISTS ... NOT NULL DEFAULT false`), and the settings row for
 `crm_survey_alert`. No backfill, no data migration: existing bookings get no retroactive
 survey, because the consent column defaults to false and a historical mail would be a
 privacy surprise.
+
+As shipped in #671 the 94-line file has `crm_score_settings` in place of the two
+`crm_score_periods`/`crm_score_current` tables (scores aggregate from `crm_score_events`);
+`bookings.guest_survey_consent` is there at `:12`.
 
 Draft endpoints (nothing built in this task):
 
@@ -393,7 +398,7 @@ Errors keep the existing `{ "error": "CODE" }` shape. No `/v1` surface is implie
 
 | Slice | Day | Files | Exit test |
 | --- | --- | --- | --- |
-| **A. Schema + scoring core** | 1 | `server/migrations/113_crm_surveys.sql`, `server/crm/scores.ts`, `tests/server/crm-surveys.integration.test.ts` | S1-188-06…09 green; migration applies from zero on `bed4book_test_d` |
+| **A. Schema + scoring core** | 1 | `server/migrations/136_crm_surveys.sql`, `server/crm/scores.ts`, `tests/server/crm-surveys.integration.test.ts` | S1-188-06…09 green; migration applies from zero on `bed4book_test_d` |
 | **B. Trigger + public survey + mail** | 2 | `server/crm/surveys.ts`, `server/mail/templates.ts` (two templates), `server/app.ts` (`/s/:token`), `web/` form (separate lane) | S1-188-01…05 green; a real outbox row leaves with the DMC tenant, not the platform |
 | **C. Alerts + timeline + health + visibility** | 3 | `server/crm/alerts.ts`, `server/crm/timeline.ts`, `server/crm/health.ts`, `server/crm-routes.ts` (role gates), `tests/server/crm-score-visibility.integration.test.ts` | S1-188-10…13 and S1-187-a green; DMC 404/403 matrix asserted |
 

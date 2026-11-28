@@ -7,15 +7,20 @@ import { validateRatePlanTerms } from "./validation";
 import { fromRow, MODULES, PERMISSION_SQL } from "./permissions";
 
 import { authenticateSupport } from "./support-mode";
+import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 
 export const dmcRouter = Router();
 const access=[authenticateSupport,roles("master_agency")] as const;
 
+const SUBAGENCY_EXPORT_COLUMNS = ["id", "name", "active", "parent_agency_id", "can_load_products", "credit_limit_eur"];
+
 dmcRouter.get("/api/dmc/subagencies",...access,h(async(req,res)=>{
+ const q = req.query as Record<string, unknown>, format = exportFormat(q);
  const search=typeof req.query.search==="string"?req.query.search.trim():"";
  const result=await pool.query(
-  "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur,payment_terms_days FROM agencies WHERE type='sub' AND parent_agency_id=$1 AND ($2::text = '' OR name ILIKE '%' || $2 || '%') ORDER BY name,id",
+  `SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur,payment_terms_days FROM agencies WHERE type='sub' AND parent_agency_id=$1 AND ($2::text = '' OR name ILIKE '%' || $2 || '%') ORDER BY name,id${format ? ` LIMIT ${exportRowCap() + 1}` : ""}`,
   [req.auth!.agencyId,search]);
+ if (format) return exportRows(req,res,{name:"subagencies",columns:SUBAGENCY_EXPORT_COLUMNS,rows:result.rows,format,filters:exportFilters(q)});
  res.json({items:result.rows});
 }));
 
