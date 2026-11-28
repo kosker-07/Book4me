@@ -101,6 +101,12 @@ export async function processNextAiJob(db: Db, execute: typeof runPlatformAgent 
       // The agent was switched off between claim and run: give the attempt back and wait.
       await db.query(`UPDATE ai_jobs SET state='queued',attempts=GREATEST(attempts-1,0),lease_token=NULL,lease_expires_at=NULL
         WHERE id=$1 AND lease_token=$2`,[claimed.id,token]);
+    }else if(result.status==="queued_no_provider"){
+      // No eligible provider: the attempt is not spent. Park the job for a retry after a pause, or sooner
+      // when the operator enables a provider (saveProviderSettings wakes it). Never a terminal failure.
+      await db.query(`UPDATE ai_jobs SET state='queued',attempts=GREATEST(attempts-1,0),run_id=COALESCE($3,run_id),
+        last_error='AI_NO_PROVIDER',next_attempt_at=now()+interval '15 minutes',lease_token=NULL,lease_expires_at=NULL
+        WHERE id=$1 AND lease_token=$2`,[claimed.id,token,result.runId]);
     }else if(result.status==="done"){
       await db.query(`UPDATE ai_jobs SET state='done',run_id=$3,last_error=NULL,next_attempt_at=NULL,lease_token=NULL,lease_expires_at=NULL
         WHERE id=$1 AND lease_token=$2`,[claimed.id,token,result.runId]);
