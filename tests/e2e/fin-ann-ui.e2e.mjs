@@ -120,7 +120,8 @@ try {
   }
   for (const path of ["statement", "announcements"]) {
     const phone = await open(browser, { width: 390, path });
-    expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), path + " at 390 px").toBe(true);
+    // polled (same condition): the page can still be laying out right after it opens, which made a one-shot measurement depend on timing
+    await expect.poll(() => phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), { message: path + " at 390 px", timeout: 10000 }).toBe(true);
     await phone.close();
   }
   console.log("ok - account statement and announcements");
