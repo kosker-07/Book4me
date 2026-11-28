@@ -14,6 +14,7 @@ import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, val
 import { signQuote, verifyQuote } from "./quotes";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
+import { queryAnalyticsRouter, startQueryAnalyticsWorker } from "./query-analytics";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
 import { saleTargetParentId } from "./platform-owner";
@@ -202,6 +203,7 @@ app.use(supportRouter);
 app.use(totpRouter);
 app.use(auditReadRouter);
 app.use(queryLogRouter);
+app.use(queryAnalyticsRouter);
 app.use(adminRouter);
 app.use(contractRouter);
 app.use(contractImportRouter);
@@ -1671,6 +1673,7 @@ if (require.main === module) {
     startOwnerDigestWorker();
     startAiWorker();
     startReminderWorker(pool);
+    startQueryAnalyticsWorker();
     startCrmReminderWorker(pool);
     startHotelbedsTestBookingWorker();
     startCrmStallWorker(pool);
