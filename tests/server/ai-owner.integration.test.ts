@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {Pool} from "pg";
 import {recordOwnerNotification,sendOwnerDigest} from "../../server/ai/owner-notify";
 import {toolsForAgent} from "../../server/ai/agents/tools-map";
+import {loadAgent} from "../../server/ai/agents/runner";
+import {atlasActionClass} from "../../server/ai/atlas-policy";
 
 const url=process.env.DATABASE_URL;
 if(!url&&process.env.CI)throw new Error("DATABASE_URL required in CI");
@@ -49,11 +51,19 @@ test("OW3: daily digest sends once and counts count_only",{skip},async()=>{
     assert.equal(n.rows[0].n,1);
   }finally{if(prev===undefined)delete process.env.OWNER_EMAIL;else process.env.OWNER_EMAIL=prev}
 });
-test("OW4: owner assistant tools are strictly read-only",{skip},async()=>{
+test("OW4: owner assistant keeps read tools plus policy-decided K1-K3 actions",{skip},async()=>{
   const tools=toolsForAgent("owner-assistant",db);
   assert.ok(tools.length>0);
-  assert.ok(tools.every(t=>t.risk==="low"));
+  assert.ok(tools.every(t=>t.risk==="low"||atlasActionClass(t.name)!==null));
   assert.ok(!tools.some(t=>["draftReply","changeBookingStatus","requestRefund"].includes(t.name)));
+});
+
+test("S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list",{skip},async()=>{
+  const agent=await loadAgent(db,"owner-assistant");
+  const findRecord=agent.tools.find(t=>t.name==="findRecord");
+  assert.ok(findRecord,"the runner-built owner assistant must expose findRecord");
+  assert.equal(findRecord!.risk,"low");
+  assert.ok(agent.tools.every(t=>t.risk==="low"||atlasActionClass(t.name)!==null));
 });
 
 test("OW5 approval creation survives owner notification persistence failure",async()=>{
