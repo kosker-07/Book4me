@@ -149,7 +149,7 @@ adminRouter.get("/api/admin/hotels", ...productReaders, h(async (req, res) => {
 // S1.26 (S1-250/S1-251): whoever loads a product owns it. A DMC upload belongs to the uploading DMC; an
 // operator upload belongs to the single BED4BOOK owner record (migration 153). ownerAgencyId in the body is
 // never read — a form or API caller cannot move a product onto another agency.
-async function uploadOwnerAgencyId(req: AuthedRequest) {
+export async function uploadOwnerAgencyId(req: AuthedRequest) {
   // S1-347: a product-enabled sub-agency loads onto its parent DMC, never onto itself.
   const parent = await productParentAgencyId(req);
   if (parent) return parent;

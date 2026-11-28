@@ -2,32 +2,22 @@
 // preview. Step 2 (confirm): with mandatory cancellation and payment terms, hotels/rooms/rate plans/contracts and
 // nightly inventory are created or updated in one transaction. The loader is the platform's own code (no AI).
 // Access: master_agency for its own DMC; a sub-agency whose parent DMC has can_load_products (S1-347);
-// system_admin/back_office on behalf of a DMC (ownerAgencyId). The owner is always the parent DMC.
-// Another DMC's import answers exactly like a missing one (404).
+// system_admin/back_office as the BED4BOOK owner record (migration 153). The owner is always the parent DMC.
+// Neither the query nor the body selects an owner. Another DMC's import answers exactly like a missing one (404).
 import express, { Router } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
-import { h, productParentAgencyId, productWriters } from "./admin-routes";
+import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
 import { readGridPreview } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
-import { UUID_RE } from "./validation";
 
 export const contractImportRouter = Router();
 const MAX_BYTES = 10 * 1024 * 1024;
 const raw = express.raw({ type: () => true, limit: MAX_BYTES + 1 });
 
-async function ownerFor(req: AuthedRequest, requested: unknown): Promise<string> {
-  // S1-347: a product-enabled sub-agency uploads into its parent DMC's scope.
-  const parent = await productParentAgencyId(req);
-  if (parent) return parent;
-  if (!isPlatformWide(req.auth!.role)) return req.auth!.agencyId!;
-  if (typeof requested !== "string" || !UUID_RE.test(requested)) throw httpError(400, "OWNER_AGENCY_REQUIRED");
-  const dmc = (await pool.query("SELECT 1 FROM agencies WHERE id = $1 AND type = 'master'", [requested])).rowCount;
-  if (!dmc) throw httpError(400, "OWNER_AGENCY_REQUIRED");
-  return requested;
-}
+const ownerFor = (req: AuthedRequest) => uploadOwnerAgencyId(req);
 
 const scope = async (req: AuthedRequest) => isPlatformWide(req.auth!.role)
   ? { sql: "true", params: [] as unknown[] }
@@ -43,7 +33,7 @@ function summarize(plans: HotelPlan[]) {
 }
 
 contractImportRouter.post("/api/contracts/import/preview", ...productWriters, raw, h(async (req, res) => {
-  const owner = await ownerFor(req, req.query.ownerAgencyId);
+  const owner = await ownerFor(req);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
@@ -79,8 +69,8 @@ contractImportRouter.get("/api/contracts/imports", ...productWriters, h(async (r
 }));
 
 contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters, h(async (req, res) => {
-  const id = uuidParam(req, "IMPORT_NOT_FOUND"), s = await scope(req), b = req.body || {};
-  const imp = (await pool.query(`SELECT * FROM contract_imports WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows[0];
+  const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req), b = req.body || {};
+  const imp = (await pool.query("SELECT * FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
   const errors: Record<string, string> = {};
@@ -92,7 +82,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       throw httpError(400, "INVALID_HOTEL_SELECTION");
     selected = [...new Set(b.hotels as number[])];
   }
-  const owner = (await pool.query("SELECT name FROM agencies WHERE id = $1", [imp.owner_agency_id])).rows[0];
+  const ownerAgency = (await pool.query("SELECT name FROM agencies WHERE id = $1", [imp.owner_agency_id])).rows[0];
   const code = "XLS-" + String(imp.file_sha256).slice(0, 12).toUpperCase();
   const result = await withTransaction(async (client): Promise<{ hotels: unknown[]; skipped: unknown[] }> => {
     const lock = await client.query("UPDATE contract_imports SET status = 'confirmed', confirmed_at = now() WHERE id = $1 AND status = 'preview' RETURNING id", [id]);
@@ -112,7 +102,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
         `INSERT INTO hotel_contracts(hotel_id, code, name, currency, valid_from, valid_to, seller_legal_name, status)
          VALUES ($1,$2,$3,$4,$5,$6,$7,'active')
          ON CONFLICT (hotel_id, code) DO UPDATE SET updated_at = now() RETURNING id`,
-        [hotel.id, code, (imp.file_name || "Excel import").slice(0, 200), p.currency, p.validFrom, p.validTo, owner?.name ?? ""])).rows[0];
+        [hotel.id, code, (imp.file_name || "Excel import").slice(0, 200), p.currency, p.validFrom, p.validTo, ownerAgency?.name ?? ""])).rows[0];
       let nationalityRule: Record<string, unknown> | null = null;
       if (market.kind === "country" || market.kind === "group") {
         const countryCode = market.kind === "country" ? market.countryCode : null;
