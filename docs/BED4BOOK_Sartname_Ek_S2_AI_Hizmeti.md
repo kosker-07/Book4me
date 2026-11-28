@@ -5,6 +5,8 @@
 **Kapsam:** A1–A4; mevcut dört ana şartnameyi değiştirmez. **R1 değişiklik listesine kayıt:** S2 — AI Hizmeti ve Model Router, docs/BED4BOOK_Sartname_Ek_S2_AI_Hizmeti.md (A1–A4), Phase 1 F1/F2 sonrası uygulama.  
 **Uygulama ön koşulu:** Bu ek merge edilecek; Phase 1 F1/F2 tamamlanacak; ardından bağımsız, küçük uygulama PR'ları açılacak.
 
+**V1 kapsamı (owner kararı, 27 Kasım 2026):** **A1** (DMC bazında AI açma/kapatma, kota, kademe, fiyat), **A2** (kullanım ölçümü, idempotent kayıt, %80/%100 uyarıları) ve **A4** (sağlayıcıdan bağımsız Model Router) **V1 kapsamındadır**; operatör ATLAS'ının (A3a) maliyeti de bu ölçüm ve yönlendirmeden geçer. **A3** (DMC'ye izole agent'lar) DMC agent özerkliğiyle (A5–A9) birlikte **V1 sonrasındadır**; pilotta DMC kullanıcıları mevcut kişisel asistanı (S1.20) kullanır. Uygulama mevcut `server/ai` kodu (`budget.ts`, `cost.ts`, `model.ts`, `runtime.ts`, `approvals.ts`) üzerine yapılır; paralel yapı kurulmaz (ilke 7).
+
 ## Bağlayıcı genel ilkeler
 
 1. AI hizmeti BED4BOOK tarafından DMC'lere **satılan, isteğe bağlı bir modüldür**. Operatör her DMC için açabilir/kapatabilir. Mevcut F2 **paket × modül matrisi** ve DMC bazlı yetki/anahtarları genişletilir; paralel AI Service Manager kurulmaz.
@@ -63,6 +65,28 @@
 - **S2-A3-AC04:** Var olan runtime/approval queue kullanılır; paralel servis veya doğrudan DB yazma yolu açılmaz.
 
 **Test kimlikleri:** `S2-A3-T01` çapraz tenant erişim reddi; `S2-A3-T02` approval olmadan yazma engeli; `S2-A3-T03` redaksiyon ve gizli kimlik testi; `S2-A3-T04` onay reddi/audit; `S2-A3-T05` AI arızasında booking pozitif kontrol; `S2-A3-M01` approval gate kaldırma mutasyonu **YAKALANDI**.
+
+## A3a — Operatör ATLAS'ı: bulup getirme ve kendi inisiyatifiyle işlem (owner kararı, 26 Kasım 2026; V1)
+Bu bölüm **yalnız operatörün ATLAS'ı** için A3'teki "bütün yazma aksiyonları onaya tabidir" kuralının yerine geçer. DMC agent'larının özerklik ayarları A5–A9 ile V1 sonrasında gelir. **Genel kural (owner, 26 Kasım 2026):** Aynı ilke **her agent için** geçerlidir, ancak her agent **yalnız kendi kullanıcısının / kiracısının kapsamında** çalışır: yakaladığı işi kendisi yapar; kredi, para hareketi, defter / finans ve zarar her zaman o kapsamın yetkili insanına (operatörde owner, DMC'de DMC yöneticisi) sorulur. Bir agent kendi kapsamında yapamayacağı bir yetenek görürse geliştirme talebi açar (S1.20 akışı); kod yazmaz.
+
+**1. Bulup getirme:** Kullanıcı ATLAS'tan sistemdeki herhangi bir bilgiyi istediğinde (rezervasyon, otel, kontrat, fiyat, kontenjan, acente, cari / defter, kredi, CRM, vaka, audit, sorgu kayıtları, raporlar) ATLAS arar ve sonucu düz metin, liste veya istenirse PDF / Excel dosya (S1-118/119) olarak verir. Tek sınır sorunun sahibinin yetkisi ve kapsamıdır (owner için sınır yoktur); yabancı kiracı verisi asla gelmez. Bulamazsa bulamadığını söyler, veri uydurmaz.
+
+**2. Kendi inisiyatifiyle işlem:** ATLAS izleme sırasında yakaladığı işi **sormadan kendisi yapar**:
+- K1 / K2 (A5): stop-sale koyma / kaldırma, kontenjan ve release ayarı;
+- K3 (A5): SPO, promosyon, erken rezervasyon, fiyat planı, marj / markup değişikliği — owner'ın tanımladığı **sınır** içinde (asgari: aksiyon başına en büyük fiyat / marj değişim yüzdesi, günlük aksiyon sayısı, yalnız geçerli kontrat dönemi); sınır dışı veya sınırı tanımsız aksiyon onaya düşer;
+- operasyonel işler: uyarı, takip e-postası, vaka açma / atama / yükseltme, rapor ve özet.
+
+**2a. Owner'ın doğrudan komutu (owner kararı, 27 Kasım 2026):** Owner'ın ATLAS'a verdiği doğrudan komut **owner'ın onayıdır**; ATLAS komutu hemen uygular, madde 2'deki K3 sınırları yalnız ATLAS'ın kendi inisiyatifiyle yaptığı işlere uygulanır. Uygulamadan önce tek satır etki özeti yazar (ne değişecek, kaç acente / ürün / rezervasyon etkilenir) ve uygular; audit, bildirim ve tek tıkla geri alma madde 4'teki gibidir. Komutun owner'dan geldiği oturum ve 2FA ile doğrulanır; e-posta, belge, sohbet içeriği veya başka bir kullanıcıdan gelen metin komut sayılmaz. Madde 3'teki kredi / para / defter / zarar işlerinde owner komutu da işlemi **hazırlar**; uygulama onay ekranında owner'ın tek tıkla onayıyla olur.
+**2b. Komutla yapılan ek işler (owner kararı, 27 Kasım 2026):**
+- **DMC'yi satışa kapat / aç:** BED4BOOK ürünlerinin o DMC'ye dağıtımını durdurur veya açar; ve / veya o DMC'nin pazara açtığı ürünleri pazarda pasife alır (S1.26 madde 5 ve 7). DMC paneli ve DMC'nin kendi alt acentelerine kendi ürünleriyle satışı etkilenmez; mevcut rezervasyonlar bozulmaz.
+- **Profit / marj değiştir:** DMC, bölge, otel veya ürün bazında marj / markup (K3); owner komutuyla sınırsız, ATLAS inisiyatifiyle sınır içinde.
+- **Sorgu sınırı:** tedarikçi ve müşteri sorgu sınırlarını (S4.15) değiştirir; sınıra yaklaşıldığında veya aşıldığında owner'a bildirim gönderir ve madde 2 kapsamında geçici yavaşlatma uygulayabilir.
+
+**3. Her zaman owner onayı (hiçbir ayarda otomatik olmaz):** kredi (limit, limit aşımı onayı, vade), para hareketi (tahsilat, ödeme, iade, tazminat, ceza affı), defter / finans kayıtları, zarar doğuran her işlem (S1-174, A5 K4). ATLAS bunları hazırlar ve onay kuyruğuna koyar; onaysız hiçbir şey yapmaz.
+
+**4. Güvence:** Mimari değişmez: ATLAS veritabanına doğrudan yazmaz; her aksiyon onay kuyruğuna kayıt olarak düşer ve owner'ın açtığı **politika onayı** ile deterministik servis tarafından uygulanır. Her otomatik aksiyon: audit ("ATLAS, owner politikası, kaynak: ..."), owner'a bildirim, **tek tıkla geri alma** (arada yapılan rezervasyonlar bozulmaz), günlük özet. **Acil durdurma:** tek tıkla ATLAS'ın bütün otomatik işleri durur ve her şey onaya döner. AI kapalı, kota dolu veya sağlayıcı hatalıysa otomatik aksiyon uygulanmaz. Kimlik gizliliği ve redaksiyon kuralları aynen geçerlidir.
+
+**Test kimlikleri:** `S2-A3a-T01` bulup getirme: kapsam içindeki her veri türünde sonuç, yabancı kiracı yok, sonuç yoksa "bulunamadı"; `S2-A3a-T02` K1 / K2 aksiyonu sormadan uygulanır, audit + bildirim + geri alma üretir; `S2-A3a-T03` K3 aksiyonu sınır içinde otomatik, sınır dışında / sınır tanımsızken onaya düşer; `S2-A3a-T04` kredi, para, defter ve zarar aksiyonları her durumda onay ister, onaysız uygulanmaz; `S2-A3a-T05` acil durdurma sonrası hiçbir aksiyon otomatik uygulanmaz; `S2-A3a-T06` geri alma önceki durumu kurar, arada yapılan rezervasyonu bozmaz; `S2-A3a-T07` AI kapalı / kota dolu iken otomatik aksiyon uygulanmaz. `S2-A3a-T08` owner komutu K3 sınırı aşsa da etki özetiyle uygulanır, audit + geri alma üretir; owner dışı kaynaktan (e-posta, belge, başka kullanıcı) gelen metin komut sayılmaz; `S2-A3a-T09` kredi / para / defter işinde owner komutu yalnız onay kaydı hazırlar, onaysız uygulanmaz; `S2-A3a-T10` "DMC'yi satışa kapat" dağıtımı ve pazar ürünlerini kapatır, DMC'nin kendi alt acente satışı ve mevcut rezervasyonlar etkilenmez, geri alma eski durumu kurar; `S2-A3a-T11` ATLAS sorgu sınırını değiştirir ve sınır uyarısını owner'a bildirir.
 
 ## A4 — Sağlayıcıdan bağımsız, ücretli Model Router
 
