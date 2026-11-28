@@ -107,8 +107,8 @@
   "edits": [
    [
     "server/app.ts",
-    "    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
-    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
+    "    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
+    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
    ]
   ]
  },
@@ -1623,6 +1623,40 @@
     "server/crm-routes.ts",
     "  if (isPlatformWide(req.auth!.role)) return;",
     "  if (isPlatformWide(req.auth!.role) && req.auth!.agencyId) return;"
+   ]
+  ]
+ },
+ {
+  "id": "M198",
+  "what": "Bilinmeyen olanak metni filtre anahtarı yapılır (tahmin)",
+  "expect": [
+   "F5 unknown amenity text is dropped and duplicate keys collapse"
+  ],
+  "tests": [
+   "tests/server/search-filters.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/search-filters.ts",
+    "    if (key) keys.add(key);",
+    "    if (key) keys.add(key); else keys.add(norm(text));"
+   ]
+  ]
+ },
+ {
+  "id": "M199",
+  "what": "Facet sayımları tüm sonuç kümesi yerine yalnızca dönen sayfayı sayar",
+  "expect": [
+   "F7 facets describe the whole filtered result set, not the returned page"
+  ],
+  "tests": [
+   "tests/server/search-filters.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    const facetWinners = filteredWinners.slice();",
+    "    const facetWinners = filteredWinners.slice(start, start + limit);"
    ]
   ]
  },
