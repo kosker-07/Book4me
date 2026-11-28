@@ -139,10 +139,11 @@ buyer), and the operator is not the buyer.
 
 ## 5. Pilot scenario rows for `docs/pilot/PILOT_TOUR_OPS.md`
 
-The file's §3 (MUTED) row reads *"Below-minimum cancel or merge with agency + hotel e-mail | S1-307,
-§3.3 | No route and no mail template; MUTED per the task"*. Replace it with the rows below, in the §2
-column shape (`ID | Role | Steps | Expected | Spec | Verdict`). Numbering continues after S250; S251-S256
-are free on base (only `S250` occurs, 3 times, in the whole `docs/pilot/` tree).
+The file's §3 (MUTED) row for *Below-minimum cancel or merge with agency + hotel e-mail* (S1-307, §3.3)
+said "no route and no mail template". Both files change in this PR: the row now points at a new §6, and
+the scenarios below are applied there in the file's `ID | Role | Steps | Expected | Spec | Verdict`
+shape. Numbering continues after S250; S251-S256 were free on base (only `S250` occurs, 3 times, in the
+whole `docs/pilot/` tree).
 
 | ID | Role | Steps | Expected | Spec | Verdict |
 | --- | --- | --- | --- | --- | --- |
@@ -153,7 +154,7 @@ are free on base (only `S250` occurs, 3 times, in the whole `docs/pilot/` tree).
 | S255 | DMC | Run S251 with `below_min_fee_percent 0`, then with `30` | 0 %: no penalty row. 30 %: one penalty row per booking, 144.00 EUR on a 480.00 EUR booking | §3.3, S1-307 | BLOCKED-NOT-BUILT |
 | S256 | Operator | Open the mail outbox after S251, then cancel again | One agency mail and one hotel/supplier mail; a second attempt sends nothing new; with no supplier contact the cancel still succeeds and the hotel leg is recorded as skipped | §3.3, S1-310 | BLOCKED-NOT-BUILT |
 
-Two corrections to that file, for the merger of this doc:
+Two corrections to that file, also applied in this PR:
 
 - the same §3 table's *"Open / close sales per tour or departure | S1-306"* row is **stale**: both
   flags ship — `tours.sale_open` default false (`164_tour_products.sql:27`) and
