@@ -1,0 +1,1152 @@
+openapi: 3.1.0
+info:
+  title: BED4BOOK CRM API
+  version: 0.1.0-draft
+  summary: The /api/crm surface as it exists on base, plus the proposed paths that unblock the CRM screens.
+  description: |
+    Draft of the CRM interface for #859 (CRM-UI-1) and for the server tasks of
+    docs/analysis/CRM-API-GAP.md (PR #868).
+
+    Two kinds of operation live in this file:
+
+    * Operations without `x-status` are on base `claude/clever-thompson-awnwcc` at
+      `b1ff413d`. Field names, status codes and error codes were read from the
+      source; nothing here is guessed. Mock servers may implement them as-is.
+    * Operations with `x-status: proposed` are NOT implemented. They carry the task
+      issue number in `x-task`. Their request and response shapes are a proposal for
+      that task, not a contract yet; a mock may use them, a client must expect them
+      to change when the task lands.
+
+    Error envelope: every error is `{ "error": "<CODE>" }`, optionally with extra
+    top-level fields (`reason`, `fields`). There is no `code`/`message` wrapper and
+    no request id. `server/app.ts:1566-1573` builds it, `server/http.ts:12`
+    (`httpError`) adds `extra`.
+
+    Auth: a bearer token in `Authorization` (API clients) or the HttpOnly
+    `b4b_session` cookie (browser). With the cookie, every non-GET request must also
+    send `X-Requested-With: bed4book`, otherwise the server answers 403
+    `CSRF_CHECK_FAILED` (`server/http.ts:69-70`). The cookie session ends after 3600 s
+    without a request (`server/security.ts:5`).
+
+    Roles: `system_admin` and `back_office` are platform-wide; `master_agency` is a
+    DMC; `sub_agency` has no CRM access at all. A DMC request also passes the module
+    gate: a closed CRM module answers 403 `CRM_NOT_ENABLED` on read and write
+    (`server/crm-routes.ts:20-24`, `server/crm/pipeline.ts:45-49`).
+
+    Tenant scope: a DMC sees its own book only; another tenant's row answers 404, not
+    403, so ids cannot be probed.
+  license:
+    name: Proprietary
+  x-source:
+    base: claude/clever-thompson-awnwcc@b1ff413d
+    read_at: '2026-11-25'
+    files:
+      - server/crm-routes.ts
+      - server/crm/pipeline.ts
+      - server/crm-approval.ts
+      - server/crm/reminders.ts
+      - server/http.ts
+      - server/app.ts
+    spec: docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md (S1.21 at line 226, test IDs at line 253)
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+servers:
+  - url: http://127.0.0.1:3000
+    description: Local development (PORT defaults to 3000)
+  - url: https://agent.bed4book.com
+    description: Staging; the API is served on the same origin as /app/
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+tags:
+  - name: Reminder rules
+    description: S1-184 rule CRUD. On base.
+  - name: Opportunities
+    description: S1-182/S1-183 sales pipeline. On base, partial.
+  - name: Operator settings
+    description: S1-183 stall duration set by the operator. On base.
+  - name: Approvals
+    description: S1-189 money-out decision surface. Proposed by #872, not implemented.
+  - name: Reminders and own settings
+    description: S1-184 reminder history and S1-183 DMC own stall days. Proposed by #874, not implemented.
+paths:
+  /api/crm/reminder-rules:
+    get:
+      tags: [Reminder rules]
+      operationId: listReminderRules
+      summary: List the caller's reminder rules
+      description: |
+        Platform roles read the operator book (`owner_agency_id IS NULL`); a DMC reads
+        its own book. A sub-agency cannot reach this route at all (403 `FORBIDDEN`).
+        Ordering is by trigger.
+      responses:
+        '200':
+          description: The caller's rules.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ReminderRule'
+              example:
+                items:
+                  - id: 6f1d1a58-2f6a-4d1a-9a39-5d1b8b0b1f11
+                    trigger: contract_ending
+                    daysBefore: 30
+                    active: true
+                    created_at: '2026-11-24T09:12:44.512Z'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    post:
+      tags: [Reminder rules]
+      operationId: createReminderRule
+      summary: Create one reminder rule
+      description: |
+        Writes one row and one audit entry (`crm.reminder_rule.created`). The body may
+        carry `trigger` and `daysBefore` only; any other key is 400. A duplicate
+        (same owner, trigger) is 409 `RULE_EXISTS` from the unique index, not a pre-check.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReminderRuleCreate'
+            example:
+              trigger: payment_due
+              daysBefore: 7
+      responses:
+        '201':
+          description: Created rule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReminderRule'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409':
+          description: A rule with the same owner and trigger already exists (`RULE_EXISTS`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: RULE_EXISTS
+        '500': {$ref: '#/components/responses/ServerError'}
+
+  /api/crm/reminder-rules/{id}:
+    parameters:
+      - $ref: '#/components/parameters/RuleId'
+    put:
+      tags: [Reminder rules]
+      operationId: updateReminderRule
+      summary: Update one reminder rule
+      description: |
+        Partial update: `trigger`, `daysBefore` and `active` are each optional, but an
+        unknown key is 400. A row outside the caller's book is 404, checked inside the
+        transaction before the update. Audit action `crm.reminder_rule.updated` keeps
+        the before and after snapshots.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReminderRulePatch'
+            example:
+              daysBefore: 10
+              active: false
+      responses:
+        '200':
+          description: The updated rule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReminderRule'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: The change would duplicate another rule of the same owner (`RULE_EXISTS`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: RULE_EXISTS
+        '500': {$ref: '#/components/responses/ServerError'}
+    delete:
+      tags: [Reminder rules]
+      operationId: deleteReminderRule
+      summary: Delete one reminder rule
+      description: |
+        Hard delete of one row in the caller's book. Audit action
+        `crm.reminder_rule.deleted` keeps the row as the before snapshot.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Deleted. No body.
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+
+  /api/crm/opportunities:
+    get:
+      tags: [Opportunities]
+      operationId: listOpportunities
+      summary: List the caller's opportunities
+      description: |
+        Platform roles read every book, a DMC reads its own. `stalled` is computed per
+        row: the stage is open and `stageDays > stallDays` of that row's own book
+        (default 14 days when the book has no settings row). Ordering is by
+        `created_at, id`.
+      responses:
+        '200':
+          description: Opportunities, newest last.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Opportunity'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    post:
+      tags: [Opportunities]
+      operationId: createOpportunity
+      summary: Create one opportunity
+      description: |
+        A DMC admin only (`master_agency`). A platform role gets 403 `FORBIDDEN` on this
+        route; the operator cannot create a DMC's opportunity. The account must be a
+        sub-agency of the caller's book, or the DMC itself; anything else is 404. The
+        owner defaults to the caller and must be a user of the same book. A new row
+        always starts at stage `lead`. Audit action `crm.opportunity_created`.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpportunityCreate'
+            example:
+              name: Antalya summer block
+              accountAgencyId: 7d1f0f2e-8a1f-4b0f-9c5e-2b3c4d5e6f70
+              nextStep: Send the contract draft on Monday
+      responses:
+        '201':
+          description: Created opportunity, returned with `stageDays` 0 and `stalled` false.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opportunity'
+        '400':
+          description: |
+            `INVALID_OPPORTUNITY`. When `stage` is sent and is not `lead`, the body also
+            carries `reason: STAGE_MUST_START_AT_LEAD`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalid:
+                  value: {error: INVALID_OPPORTUNITY}
+                wrongStage:
+                  value: {error: INVALID_OPPORTUNITY, reason: STAGE_MUST_START_AT_LEAD}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404':
+          description: The account or the owner is not part of the caller's book (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: NOT_FOUND
+        '500': {$ref: '#/components/responses/ServerError'}
+
+  /api/crm/opportunities/{id}:
+    parameters:
+      - $ref: '#/components/parameters/OpportunityId'
+    get:
+      tags: [Opportunities]
+      operationId: getOpportunity
+      summary: Read one opportunity
+      description: Another tenant's row answers 404, so ids cannot be probed.
+      responses:
+        '200':
+          description: The opportunity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opportunity'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    patch:
+      tags: [Opportunities]
+      operationId: updateOpportunity
+      summary: Move the stage or change the next step
+      description: |
+        A DMC admin only (`master_agency`). Stages move forward only:
+        lead -> meeting -> offer -> agreement -> active_customer; `lost` is reachable
+        from any open stage and needs `lostReason`, plus `lostNote` when the reason is
+        `other`. A stage move restarts `stage_since`. The update is guarded on the
+        stage the request validated, so a stale request answers 409 `STAGE_CHANGED`
+        instead of overwriting a newer terminal stage. Audit action
+        `crm.opportunity_updated` keeps before and after.
+
+        An empty body, or a body that only repeats the current stage, is 400: it would
+        only bump `updated_at` and write a no-op audit row.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpportunityPatch'
+            examples:
+              advance:
+                value: {stage: meeting}
+              lost:
+                value: {stage: lost, lostReason: price, lostNote: 'Client chose a cheaper DMC'}
+              nextStep:
+                value: {nextStep: Call back on Thursday}
+      responses:
+        '200':
+          description: The updated opportunity. `stageDays` here is a fractional number of days.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opportunity'
+        '400':
+          description: |
+            One of `INVALID_OPPORTUNITY`, `INVALID_TRANSITION`, `LOST_REASON_REQUIRED`,
+            `LOST_NOTE_REQUIRED`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                backward:
+                  value: {error: INVALID_TRANSITION}
+                lostWithoutReason:
+                  value: {error: LOST_REASON_REQUIRED}
+                otherWithoutNote:
+                  value: {error: LOST_NOTE_REQUIRED}
+                noChange:
+                  value: {error: INVALID_OPPORTUNITY}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: The stage changed since the request was validated (`STAGE_CHANGED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: STAGE_CHANGED
+        '500': {$ref: '#/components/responses/ServerError'}
+
+  /api/admin/crm/settings/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Agency id whose stall duration is set. A non-UUID answers 404 `NOT_FOUND`.
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [Operator settings]
+      operationId: setStallDays
+      summary: Set an agency's stall duration (operator only)
+      description: |
+        Platform roles only (`system_admin`, `back_office`); a DMC gets 403
+        `FORBIDDEN`. Upsert on `crm_settings`; the agency must exist. Audit action
+        `crm.settings_updated` with the target agency id.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stallDays]
+              additionalProperties: false
+              properties:
+                stallDays:
+                  type: integer
+                  minimum: 1
+                  maximum: 365
+            example:
+              stallDays: 14
+      responses:
+        '200':
+          description: The stored value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StallSettings'
+        '400':
+          description: '`INVALID_STALL_DAYS` when the value is not an integer in 1..365.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: INVALID_STALL_DAYS
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+
+  /api/crm/approvals:
+    get:
+      tags: [Approvals]
+      operationId: listApprovals
+      summary: List pending money-out decisions
+      description: |
+        PROPOSED by #872. Not implemented on base: today only the pure guard
+        `server/crm-approval.ts` exists, with no table and no route.
+        Expected scope: the caller's book only (operator decisions on the operator
+        book, a DMC's on its own book); another tenant's request 404. Filter by
+        `state` and `book`.
+      x-status: proposed
+      x-task: 872
+      x-spec: S1-189
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, approved, rejected]
+            default: pending
+        - name: book
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [operator, dmc]
+      responses:
+        '200':
+          description: Pending decisions visible to the caller.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ApprovalRequest'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    post:
+      tags: [Approvals]
+      operationId: createApprovalRequest
+      summary: Request approval for a money-out resolution
+      description: |
+        PROPOSED by #872. A resolution whose action is in `MONEY_OUT_ACTIONS`
+        (`refund`, `compensation`, `loss_making`) stays pending and has no effect until
+        the book's approver decides. Every other action is applied at once and audited.
+      x-status: proposed
+      x-task: 872
+      x-spec: S1-189
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequestCreate'
+            example:
+              action: refund
+              subjectType: booking
+              subjectId: 2c9d7a5e-1b2f-4a3c-8d4e-5f6a7b8c9d01
+              amount: 250
+              currency: EUR
+              reason: 'Overcharge on the airport transfer'
+      responses:
+        '201':
+          description: The request, in state `pending` when the action moves money out.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequest'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/ServerError'}
+
+  /api/crm/approvals/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/ApprovalId'
+    post:
+      tags: [Approvals]
+      operationId: approveResolution
+      summary: Approve a pending money-out resolution
+      description: |
+        PROPOSED by #872. Only the book's approver may decide: `system_admin` on the
+        operator book, the `master_agency` admin of that DMC on a DMC book
+        (`canApprove()`). Any other role answers 403. Approving applies the resolution
+        and writes the audit row.
+      x-status: proposed
+      x-task: 872
+      x-spec: S1-189
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: The decided request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequest'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: The request is no longer pending.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: ALREADY_DECIDED
+        '500': {$ref: '#/components/responses/ServerError'}
+
+  /api/crm/approvals/{id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/ApprovalId'
+    post:
+      tags: [Approvals]
+      operationId: rejectResolution
+      summary: Reject a pending money-out resolution
+      description: |
+        PROPOSED by #872. Same approver rule as `approve`. A rejection applies nothing
+        and keeps the reason for the audit trail.
+      x-status: proposed
+      x-task: 872
+      x-spec: S1-189
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+      responses:
+        '200':
+          description: The decided request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequest'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: The request is no longer pending.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: ALREADY_DECIDED
+        '500': {$ref: '#/components/responses/ServerError'}
+
+  /api/crm/reminders:
+    get:
+      tags: [Reminders and own settings]
+      operationId: listReminders
+      summary: List reminder history
+      description: |
+        PROPOSED by #874. `crm_reminders` already exists
+        (`server/migrations/102_crm_reminder_rules.sql:19`) and the worker writes
+        `state`/`skip_reason`, but no route exposes it. Expected: the caller's book
+        only, filter by rule, newest first, paginated.
+      x-status: proposed
+      x-task: 874
+      x-spec: S1-184
+      parameters:
+        - name: rule
+          in: query
+          required: false
+          description: Reminder rule id. A non-UUID answers 400.
+          schema:
+            type: string
+            format: uuid
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [scheduled, sent, skipped]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Reminder rows for the caller's book.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ReminderHistoryRow'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/ServerError'}
+
+  /api/crm/settings:
+    get:
+      tags: [Reminders and own settings]
+      operationId: getOwnStallDays
+      summary: Read the caller's own stall duration
+      description: |
+        PROPOSED by #874. A DMC reads the stall duration of its own book; today only
+        the operator can set it through `/api/admin/crm/settings/{id}`.
+      x-status: proposed
+      x-task: 874
+      x-spec: S1-183
+      responses:
+        '200':
+          description: The effective value (default 14 when the book has no row).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StallSettings'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/ServerError'}
+    put:
+      tags: [Reminders and own settings]
+      operationId: setOwnStallDays
+      summary: Set the caller's own stall duration
+      description: |
+        PROPOSED by #874. A DMC admin sets its own book's value within 1..365; a
+        sub-agency or a non-admin user answers 403. The operator route stays as it is.
+      x-status: proposed
+      x-task: 874
+      x-spec: S1-183
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stallDays]
+              additionalProperties: false
+              properties:
+                stallDays:
+                  type: integer
+                  minimum: 1
+                  maximum: 365
+      responses:
+        '200':
+          description: The stored value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StallSettings'
+        '400':
+          description: '`INVALID_STALL_DAYS` when the value is not an integer in 1..365.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: INVALID_STALL_DAYS
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/ServerError'}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Session token in `Authorization`. No CSRF header needed.
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: b4b_session
+      description: |
+        HttpOnly, SameSite=Strict cookie set by `POST /api/auth/login`. Non-GET
+        requests must also send `X-Requested-With: bed4book`.
+  parameters:
+    CsrfHeader:
+      name: X-Requested-With
+      in: header
+      required: false
+      description: |
+        Required value `bed4book` for non-GET requests authenticated by the session
+        cookie. Bearer requests may omit it. Without it the server answers 403
+        `CSRF_CHECK_FAILED`.
+      schema:
+        type: string
+        enum: [bed4book]
+    RuleId:
+      name: id
+      in: path
+      required: true
+      description: Reminder rule id. A non-UUID answers 404 `NOT_FOUND`.
+      schema:
+        type: string
+        format: uuid
+    OpportunityId:
+      name: id
+      in: path
+      required: true
+      description: Opportunity id. A non-UUID answers 404 `NOT_FOUND`.
+      schema:
+        type: string
+        format: uuid
+    ApprovalId:
+      name: id
+      in: path
+      required: true
+      description: Approval request id (proposed).
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      additionalProperties: true
+      description: |
+        The only error envelope in this API. `error` is an upper-snake-case code;
+        extra top-level fields appear where the route adds context (`reason`,
+        `fields`).
+      properties:
+        error:
+          type: string
+          description: |
+            Codes seen on the CRM routes: `INVALID_REMINDER_RULE`, `INVALID_OPPORTUNITY`,
+            `INVALID_TRANSITION`, `LOST_REASON_REQUIRED`, `LOST_NOTE_REQUIRED`,
+            `INVALID_STALL_DAYS`, `RULE_EXISTS`, `STAGE_CHANGED`, `NOT_FOUND`,
+            `FORBIDDEN`, `CRM_NOT_ENABLED`, `UNAUTHENTICATED`, `SESSION_REVOKED`,
+            `CSRF_CHECK_FAILED`, `INVALID_JSON`, `AGENCY_CONTEXT_REQUIRED`,
+            `PASSWORD_CHANGE_REQUIRED`, `PARENT_SUSPENDED`, `DMC_CONTRACT_OUT_OF_TERM`,
+            `DMC_PANEL_CLOSED`, `INTERNAL_SERVER_ERROR`.
+        reason:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+      example:
+        error: INVALID_OPPORTUNITY
+    ReminderRule:
+      type: object
+      required: [id, trigger, daysBefore, active, created_at]
+      description: |
+        One row of `crm_reminder_rules`, as the route returns it. Note the timestamp
+        key is `created_at`, not `createdAt`: the route selects the column without an
+        alias (`server/crm-routes.ts:17`).
+      properties:
+        id:
+          type: string
+          format: uuid
+        trigger:
+          type: string
+          description: |
+            Only two of the four spec triggers exist on base. `sales_dropped` and
+            `no_activity` are not implemented, so the picker in #859 must offer these
+            two only.
+          enum: [contract_ending, payment_due]
+        daysBefore:
+          type: integer
+          minimum: 1
+          maximum: 365
+        active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    ReminderRuleCreate:
+      type: object
+      required: [trigger, daysBefore]
+      additionalProperties: false
+      properties:
+        trigger:
+          type: string
+          enum: [contract_ending, payment_due]
+        daysBefore:
+          type: integer
+          minimum: 1
+          maximum: 365
+    ReminderRulePatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Every key is optional; at least the keys sent must be valid.
+      properties:
+        trigger:
+          type: string
+          enum: [contract_ending, payment_due]
+        daysBefore:
+          type: integer
+          minimum: 1
+          maximum: 365
+        active:
+          type: boolean
+    Opportunity:
+      type: object
+      required:
+        - id
+        - agencyId
+        - accountAgencyId
+        - name
+        - stage
+        - stageSince
+        - stageDays
+        - stalled
+      description: |
+        The public shape from `publicItem()` (`server/crm/pipeline.ts:64-74`). It carries
+        ids only: account and owner names are not joined, so #859 maps them client-side
+        from the agency and user lists. `value` and `currency` are proposed by #873.
+      properties:
+        id:
+          type: string
+          format: uuid
+        agencyId:
+          type: string
+          format: uuid
+          description: The book (the DMC that owns the opportunity).
+        accountAgencyId:
+          type: string
+          format: uuid
+          description: The sub-agency of that DMC, or the DMC itself.
+        name:
+          type: string
+          maxLength: 200
+        stage:
+          type: string
+          enum: [lead, meeting, offer, agreement, active_customer, lost]
+        ownerId:
+          type: string
+          format: uuid
+          description: A user of the same book. Null only if the row was seeded without one.
+        nextStep:
+          type: [string, 'null']
+          maxLength: 500
+        stageSince:
+          type: string
+          format: date-time
+        lostReason:
+          type: [string, 'null']
+          enum: [price, no_product, competitor, no_answer, other, null]
+        lostNote:
+          type: [string, 'null']
+          maxLength: 2000
+        stageDays:
+          type: number
+          description: |
+            Whole days on the list and read routes, fractional on the PATCH response.
+            Do not format it as an integer on a card that was just updated.
+        stalled:
+          type: boolean
+          description: True when the stage is open and `stageDays` is past the book's stall days.
+        value:
+          type: [number, 'null']
+          description: 'PROPOSED by #873. Deal value; not present on base.'
+          x-status: proposed
+          x-task: 873
+          minimum: 0
+        currency:
+          type: [string, 'null']
+          description: 'PROPOSED by #873. ISO 4217 code, EUR today. Not present on base.'
+          x-status: proposed
+          x-task: 873
+          pattern: '^[A-Z]{3}$'
+    OpportunityCreate:
+      type: object
+      required: [name, accountAgencyId]
+      additionalProperties: true
+      description: |
+        `ownerId`, `nextStep` and `stage` are optional. Any other key is not rejected,
+        but only these are read. `stage` must be `lead` when sent.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        accountAgencyId:
+          type: string
+          format: uuid
+        ownerId:
+          type: string
+          format: uuid
+          description: Defaults to the caller. Must be a user of the caller's book.
+        nextStep:
+          type: string
+          maxLength: 500
+        stage:
+          type: string
+          enum: [lead]
+        value:
+          type: number
+          minimum: 0
+          description: 'PROPOSED by #873.'
+          x-status: proposed
+          x-task: 873
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: 'PROPOSED by #873.'
+          x-status: proposed
+          x-task: 873
+    OpportunityPatch:
+      type: object
+      additionalProperties: true
+      description: |
+        `stage`, `nextStep`, `lostReason`, `lostNote`. At least one real change is
+        required. `lostReason` and `lostNote` are only valid together with
+        `stage: lost`.
+      properties:
+        stage:
+          type: string
+          enum: [lead, meeting, offer, agreement, active_customer, lost]
+        nextStep:
+          type: string
+          maxLength: 500
+        lostReason:
+          type: string
+          enum: [price, no_product, competitor, no_answer, other]
+        lostNote:
+          type: string
+          maxLength: 2000
+        value:
+          type: number
+          minimum: 0
+          description: 'PROPOSED by #873.'
+          x-status: proposed
+          x-task: 873
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: 'PROPOSED by #873.'
+          x-status: proposed
+          x-task: 873
+    StallSettings:
+      type: object
+      required: [agencyId, stallDays]
+      properties:
+        agencyId:
+          type: string
+          format: uuid
+        stallDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+    ApprovalRequest:
+      type: object
+      description: 'PROPOSED by #872. Shape is a proposal, not a contract.'
+      x-status: proposed
+      x-task: 872
+      required: [id, book, action, subjectType, subjectId, state, requestedBy, requestedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        book:
+          type: string
+          enum: [operator, dmc]
+        action:
+          type: string
+          description: Canonical resolution action. Only these three need approval.
+          enum: [refund, compensation, loss_making]
+        subjectType:
+          type: string
+          enum: [booking, case, opportunity]
+        subjectId:
+          type: string
+          format: uuid
+        amount:
+          type: [number, 'null']
+        currency:
+          type: [string, 'null']
+          pattern: '^[A-Z]{3}$'
+        reason:
+          type: [string, 'null']
+        state:
+          type: string
+          enum: [pending, approved, rejected]
+        requestedBy:
+          type: string
+          format: uuid
+        requestedAt:
+          type: string
+          format: date-time
+        decidedBy:
+          type: [string, 'null']
+          format: uuid
+        decidedAt:
+          type: [string, 'null']
+          format: date-time
+        decisionNote:
+          type: [string, 'null']
+    ApprovalRequestCreate:
+      type: object
+      required: [action, subjectType, subjectId]
+      description: 'PROPOSED by #872.'
+      x-status: proposed
+      x-task: 872
+      properties:
+        action:
+          type: string
+          enum: [refund, compensation, loss_making]
+        subjectType:
+          type: string
+          enum: [booking, case, opportunity]
+        subjectId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          minimum: 0
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        reason:
+          type: string
+          maxLength: 2000
+    ReminderHistoryRow:
+      type: object
+      description: 'PROPOSED by #874. Mirrors crm_reminders.'
+      x-status: proposed
+      x-task: 874
+      required: [id, ruleId, subjectType, subjectId, state, dueAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        ruleId:
+          type: string
+          format: uuid
+        subjectType:
+          type: string
+          enum: [contract, invoice, booking]
+        subjectId:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [scheduled, sent, skipped]
+        skipReason:
+          type: [string, 'null']
+        dueAt:
+          type: string
+          format: date-time
+        sentAt:
+          type: [string, 'null']
+          format: date-time
+  responses:
+    BadRequest:
+      description: |
+        A validation code for this route: `INVALID_REMINDER_RULE`,
+        `INVALID_OPPORTUNITY`, `INVALID_TRANSITION`, `LOST_REASON_REQUIRED`,
+        `LOST_NOTE_REQUIRED`, `INVALID_STALL_DAYS` or `INVALID_JSON`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: INVALID_REMINDER_RULE
+    Unauthorized:
+      description: '`UNAUTHENTICATED` (no or bad token) or `SESSION_REVOKED` (user, role or token version changed).'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: UNAUTHENTICATED
+    Forbidden:
+      description: |
+        `FORBIDDEN` (role not allowed on the route), `CRM_NOT_ENABLED` (DMC module
+        closed), `CSRF_CHECK_FAILED` (cookie request without `X-Requested-With`),
+        `AGENCY_CONTEXT_REQUIRED`, `PASSWORD_CHANGE_REQUIRED`, `PARENT_SUSPENDED`,
+        `DMC_CONTRACT_OUT_OF_TERM`, `DMC_PANEL_CLOSED`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            role:
+              value: {error: FORBIDDEN}
+            moduleClosed:
+              value: {error: CRM_NOT_ENABLED}
+    NotFound:
+      description: '`NOT_FOUND`. Also used for another tenant''s row and for a non-UUID id.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: NOT_FOUND
+    ServerError:
+      description: '`INTERNAL_SERVER_ERROR`. Postgres errors map to 400/409 where possible; the rest is 500.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: INTERNAL_SERVER_ERROR
