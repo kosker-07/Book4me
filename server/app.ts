@@ -654,9 +654,9 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         total: formatMinor(w.totalMinor, digits),
         currency: w.currency,
         ...(w.specialOffer ? { specialOffer: w.specialOffer } : {}),
-        // GEO-1: present only when the caller asked for a distance, so an existing response keeps its shape.
-        // null means "coordinates unknown", never 0 km.
-        ...(near ? { distanceKm: (() => { const point = hotelPoint(row); return point ? distanceKm(near, point) : null; })() } : {}),
+        // GEO-1: keep the search-filters placeholder object (centre/airport) and add the point
+        // distance under `near` only when the caller asked for it; null means "coordinates unknown", never 0 km.
+        ...(near ? { distanceKm: { centre: null, airport: null, near: (() => { const point = hotelPoint(row); return point ? distanceKm(near, point) : null; })() } } : {}),
         payment: { currency: pay.code, total: formatMinor(paymentAmountMinor, pay.minorUnits) },
         ...(pay.code !== w.currency ? { fx: { from: w.currency, to: pay.code, fromEurPerUnit: contractFx.eurPerUnit,
                                              toEurPerUnit: payFx.eurPerUnit, validAt: [contractFx.validAt, payFx.validAt].filter(Boolean) } } : {})

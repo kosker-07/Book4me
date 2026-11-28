@@ -157,22 +157,25 @@ test("GEO1-02 bbox keeps only hotels inside the box", { skip }, async () => {
   assert.equal(notObject.body.error, "INVALID_BBOX");
 });
 
-test("GEO1-03 near adds distanceKm, one decimal, and only then", { skip }, async () => {
+test("GEO1-03 near adds distanceKm.near, one decimal, and only then", { skip }, async () => {
   const plain = await search({});
-  // Trunk's search filters already return a distanceKm placeholder object; GEO-1 must not turn it into a number
-  // unless the caller asked for a distance.
-  assert.ok(plain.body.results.every((r: any) => typeof r.distanceKm !== "number"), "a search without near keeps the previous result shape");
+  // Trunk's search filters always return the distanceKm placeholder object; GEO-1 must not add the
+  // `near` key unless the caller asked for a distance.
+  assert.ok(plain.body.results.every((r: any) => !("near" in r.distanceKm)), "a search without near has no near key");
+  assert.ok(plain.body.results.every((r: any) => r.distanceKm.centre === null && r.distanceKm.airport === null), "centre/airport stay untouched");
 
   const near = await search({ near: ANTALYA });
   assert.equal(near.status, 200, near.raw);
   assert.equal(near.body.results.length, 4);
   const byHotel = new Map(near.body.results.map((r: any) => [r.hotel.id, r]));
-  assert.equal((byHotel.get(H1) as any).distanceKm, 0, "a hotel on the reference point is 0 km, not null");
+  assert.equal((byHotel.get(H1) as any).distanceKm.near, 0, "a hotel on the reference point is 0 km, not null");
   for (const [hotel, coords] of [[H2, { lat: 36.95, lng: 30.75 }], [H3, { lat: 41.0082, lng: 28.9784 }]] as const) {
     const got = (byHotel.get(hotel) as any).distanceKm;
-    assert.equal(typeof got, "number");
-    assert.equal(Math.round(got * 10) / 10, got, "distanceKm is rounded to one decimal");
-    assert.ok(Math.abs(got - haversineKm(ANTALYA, coords)) < 0.1, `${hotel} distance ${got} matches haversine`);
+    assert.equal(typeof got.near, "number");
+    assert.equal(got.centre, null);
+    assert.equal(got.airport, null);
+    assert.equal(Math.round(got.near * 10) / 10, got.near, "distanceKm.near is rounded to one decimal");
+    assert.ok(Math.abs(got.near - haversineKm(ANTALYA, coords)) < 0.1, `${hotel} distance ${got.near} matches haversine`);
   }
 
   for (const bad of [{ lat: 91, lng: 30 }, { lat: 36, lng: 181 }, { lat: "x", lng: 30 }, { lat: 36 }]) {
@@ -182,14 +185,14 @@ test("GEO1-03 near adds distanceKm, one decimal, and only then", { skip }, async
   }
 });
 
-test("GEO1-04 a hotel without coordinates gets distanceKm null, never 0", { skip }, async () => {
+test("GEO1-04 a hotel without coordinates gets distanceKm.near null, never 0", { skip }, async () => {
   const near = await search({ near: ANTALYA });
   assert.equal(near.status, 200, near.raw);
   const unknown = near.body.results.find((r: any) => r.hotel.id === H4);
   assert.ok(unknown, "the coordinate-less hotel is still returned when searching near a point");
-  assert.ok("distanceKm" in unknown, "the field is present so the client can tell unknown from missing");
-  assert.equal(unknown.distanceKm, null);
-  assert.notEqual(unknown.distanceKm, 0);
+  assert.ok("near" in unknown.distanceKm, "the field is present so the client can tell unknown from missing");
+  assert.equal(unknown.distanceKm.near, null);
+  assert.notEqual(unknown.distanceKm.near, 0);
 });
 
 test("GEO1-05 another DMC's hotel never appears", { skip }, async () => {
