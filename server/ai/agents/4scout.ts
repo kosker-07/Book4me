@@ -3,6 +3,7 @@
 // the approval queue and waits for a human. Run configuration comes from PostgreSQL, never from a caller.
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
+import { quotaExceededForTenant } from "../package";
 import type { Agent, AgentTool, RunResult } from "../runtime";
 import { runAgent } from "../runtime";
 import type { Db } from "../store";
@@ -69,7 +70,7 @@ export async function runScoutAgent(
   }, scoutTools(db));
   const model: ModelClient = options.model
     ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
-  return runAgent({ store: pgRunStore(db), model }, agent, {
+  return runAgent({ store: pgRunStore(db), model, quota: tenantId => quotaExceededForTenant(db, tenantId) }, agent, {
     tenantId, trigger: input.trigger, prompt: input.prompt,
   });
 }

@@ -1681,24 +1681,76 @@
    "\n    const prev ="
   ]
  ]
- },
- {
-  "id": "M277",
-  "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
-  "expect": [
-   "S1-045b narrowing the scope is effective at once and closes the dropped service"
-  ],
-  "tests": [
-   "tests/server/dmc-contract-amend.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/onboarding-routes.ts",
-    "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
-    ""
-   ]
+},
+{
+ "id": "M277",
+ "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+ "expect": [
+  "S1-045b narrowing the scope is effective at once and closes the dropped service"
+ ],
+ "tests": [
+  "tests/server/dmc-contract-amend.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
+   ""
   ]
- },
+ ]
+}
+,
+{
+ "id": "M323",
+ "what": "Kullanım kaydı idempotent değil: aynı anahtarla yeniden deneme kaydı iki kez yazar (S2-A2)",
+ "expect": [
+  "A2-T04 a retried meter write is not counted twice"
+ ],
+ "tests": [
+  "tests/server/ai-pkg-meter.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/package.ts",
+   "     ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`",
+   "     RETURNING id`"
+  ]
+ ]
+},
+{
+ "id": "M324",
+ "what": "%100 kota dolmuş sayılmaz: kota bittiği hâlde model çağrısı sürer (S2-A2)",
+ "expect": [
+  "A2-T03 a spent quota stops the run before any model call"
+ ],
+ "tests": [
+  "tests/server/ai-pkg-meter.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/package.ts",
+   "  return pct >= 100;",
+   "  return false;"
+  ]
+ ]
+},
+{
+ "id": "M339",
+ "what": "Başarısız koşu iki kez sayılır: çağrı satırları varken sonuç satırı koşu toplamını kopyalar (S2-A2)",
+ "expect": [
+  "A2-T08 a failed run after two calls counts the calls only, never the run total twice"
+ ],
+ "tests": [
+  "tests/server/ai-pkg-meter.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/store.ts",
+   "CASE WHEN ${calls} OR NOT ${reported} THEN NULL ELSE r.input_tokens END,",
+   "CASE WHEN NOT ${reported} THEN NULL ELSE r.input_tokens END,"
+  ]
+ ]
+},
  {
   "id": "M227",
   "what": "The stay window check is dropped: an offer discounts every night of the stay, not only the nights inside stay_from..stay_to",
@@ -1733,6 +1785,145 @@
    ]
   ]
  },
+{
+ "id": "M351",
+ "what": "DMC AI modülü kapalıyken kapsam kapısı kaldırılır (S1-20b)",
+ "expect": [
+  "S1-20b module off answers 404 NOT_FOUND before any model call"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/owner-routes.ts",
+   "      if(gate!==\"on\") return res.status(404).json({error:\"NOT_FOUND\"});",
+   "      if(false) return res.status(404).json({error:\"NOT_FOUND\"});"
+  ]
+ ]
+},
+{
+ "id": "M352",
+ "what": "Kapsam yüklemi genişletilir: her kiracı her rezervasyonu görür (S1-20c)",
+ "expect": [
+  "S1-20c sub-agency book scope hides another tenant even through a prompt-injection field"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/tools/tenant-assistant.ts",
+   "const BOOK_SCOPE = \"(b.agency_id=$1 OR h.owner_agency_id=$1)\";",
+   "const BOOK_SCOPE = \"(b.agency_id IS NOT NULL OR h.owner_agency_id=$1)\";"
+  ]
+ ]
+},
+{
+ "id": "M353",
+ "what": "Modül kapısı AND yerine OR ile açılır: paket kapalıyken operatör anahtarı modülü açar (ASSIST-T6/T7)",
+ "expect": [
+  "S1-20b module off answers 404 NOT_FOUND before any model call",
+  "ASSIST-T6 a package that excludes the module stays closed even with the toggle on",
+  "ASSIST-T7 an operator toggle set off closes a module the package includes"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/tenant.ts",
+   "  return permission && fromRow(permission) ? \"on\" : \"off\";",
+   "  return permission && (permission.package_enabled || permission.agency_toggle !== false) ? \"on\" : \"off\";"
+  ]
+ ]
+},
+{
+ "id": "M354",
+ "what": "Kiracısız bağlam joker sayılır: boş kiracı koruması kaldırılır (ASSIST-T8)",
+ "expect": [
+  "ASSIST-T8 a null-tenant context cannot read anything"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/tools/tenant-assistant.ts",
+   "  if (ctx.tenantId === null || ctx.tenantId === undefined || ctx.tenantId === \"\") throw new Error(\"TENANT_REQUIRED\");",
+   "  if (false) throw new Error(\"TENANT_REQUIRED\");"
+  ]
+ ]
+},
+{
+ "id": "M355",
+ "what": "Başka acentenin satışı sahibine fiyatıyla gösterilir: iade/maskeleme kaldırılır (ASSIST-T9)",
+ "expect": [
+  "ASSIST-T9 a row sold by another agency hides that seller's price and name"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/tools/tenant-assistant.ts",
+   "  CASE WHEN b.agency_id=$1 THEN b.total::text END AS total, b.currency,",
+   "  b.total::text AS total, b.currency,"
+  ]
+ ]
+},
+{
+ "id": "M373",
+ "what": "The reserved allowance leaves the remaining-quota math: parallel DMC/sub-agency runs share one allowance (ASSIST-T11)",
+ "expect": [
+  "ASSIST-T11 parallel DMC and sub-agency runs never exceed the shared quota"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/tenant.ts",
+   "    const remaining = Math.max(0, quota - Number(used?.n ?? 0) - Number(reserved?.n ?? 0));",
+   "    const remaining = Math.max(0, quota - Number(used?.n ?? 0));"
+  ]
+ ]
+},
+{
+ "id": "M375",
+ "what": "The run budget counts platform-wide spend of the agent id again, so a platform run starves a tenant run (ASSIST-T13)",
+ "expect": [
+  "ASSIST-T13 platform-wide spend of the agent id does not stop a tenant run"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/tenant.ts",
+   "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model, quota: t => quotaExceededForTenant(db, t) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
+   "    return await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
+  ]
+ ]
+}
+,
+{
+ "id": "M379",
+ "what": "The tenant assistant run drops the DMC monthly package gate, so a spent package still spends tokens (ASSIST-T15)",
+ "expect": [
+  "ASSIST-T15 a tenant assistant run stops with quota_exceeded and makes no provider call when the DMC monthly package is spent"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/tenant.ts",
+   "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model, quota: t => quotaExceededForTenant(db, t) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
+   "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
+  ]
+ ]
+},
 {
  "id": "M372",
  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",

@@ -16,15 +16,25 @@ export interface RunStore {
   audit(entry: { runId: string; agentId: string; tenantId: string | null; action: string; detail: Record<string, unknown> }): Promise<void>;
   enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
 }
-export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded";
+export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded" | "quota_exceeded";
 export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string }
 
 export const MAX_STEPS = 8;
 
-export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
+/**
+ * `quota` is the per-DMC AI package gate (S2 A1, #1198). It is asked before the first model call and after
+ * every call; a spent quota ends the run with quota_exceeded and no further provider call. Booking, voucher
+ * and document code never enters this function, so a stopped AI never blocks them.
+ */
+export async function runAgent(deps: { store: RunStore; model: ModelClient; quota?: (tenantId: string | null) => Promise<boolean> }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
   if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
-  const { store, model } = deps;
+  const { store, model, quota } = deps;
   let used = await store.tokensUsedToday(agent.id);
+  if (quota && await quota(input.tenantId)) {
+    const stopId = await store.startRun(agent.id, input.tenantId, input.trigger);
+    await store.finishRun(stopId, "quota_exceeded", "AI_QUOTA_EXCEEDED");
+    return { runId: stopId, status: "quota_exceeded", text: "", approvals: [], error: "AI_QUOTA_EXCEEDED" };
+  }
   const runId = await store.startRun(agent.id, input.tenantId, input.trigger);
   const ctx: ToolContext = { tenantId: input.tenantId, runId, agentId: agent.id };
   const log = (action: string, detail: Record<string, unknown>) => store.audit({ runId, agentId: agent.id, tenantId: input.tenantId, action, detail });
@@ -44,6 +54,8 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
       text = reply.content.filter((b): b is Extract<Block, { type: "text" }> => b.type === "text").map(b => b.text).join("\n");
       // The spend this call accrued can exhaust the budget; stop before reporting a clean finish.
       if (used >= agent.dailyTokenBudget) return end("budget_exceeded", text);
+      // A call may be the one that fills the package quota: stop before the next provider call.
+      if (quota && await quota(input.tenantId)) return end("quota_exceeded", text, "AI_QUOTA_EXCEEDED");
       const calls = reply.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
       if (!calls.length) return end("done", text);
       messages.push({ role: "assistant", content: reply.content });

@@ -2,14 +2,26 @@ import {Router} from "express";
 import {pool} from "../db";
 import {authenticate,type AuthedRequest} from "../http";
 import {runPlatformAgent} from "./agents/runner";
+import {runTenantAssistant,tenantAssistantGate} from "./agents/tenant";
 export const ownerAssistantRouter=Router();
 ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedRequest,res,next)=>{
   try{
-    if(req.auth?.role==="master_agency"||req.auth?.role==="sub_agency")
-      return res.status(404).json({error:"NOT_FOUND"});
-    if(req.auth?.role!=="system_admin")
-      return res.status(403).json({error:"FORBIDDEN"});
+    const role=req.auth?.role;
     const question=req.body?.question;
+    if(role==="master_agency"||role==="sub_agency"){
+      const tenantId=req.auth?.agencyId;
+      if(!tenantId) return res.status(404).json({error:"NOT_FOUND"});
+      const gate=await tenantAssistantGate(pool,tenantId,role,req.auth?.sub);
+      if(gate==="locked") return res.status(404).json({error:"NOT_FOUND"});
+      // The DMC AI module is off: the assistant does not exist for this tenant, exactly as before S1.20.
+      if(gate!=="on") return res.status(404).json({error:"NOT_FOUND"});
+      if(typeof question!=="string"||!question.trim()||question.length>4000)
+        return res.status(400).json({error:"INVALID_QUESTION"});
+      const result=await runTenantAssistant(pool,tenantId,{trigger:"assistant",prompt:question.trim()});
+      return res.json({runId:result.runId,status:result.status,answer:result.text,...(result.error?{error:result.error}:{})});
+    }
+    if(role!=="system_admin")
+      return res.status(403).json({error:"FORBIDDEN"});
     if(typeof question!=="string"||!question.trim()||question.length>4000)
       return res.status(400).json({error:"INVALID_QUESTION"});
     const result=await runPlatformAgent(pool,"owner-assistant",{trigger:"owner_question",prompt:question.trim()});
