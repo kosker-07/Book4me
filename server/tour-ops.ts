@@ -5,7 +5,7 @@
 // languages and a licence number, so one person serves both lines and no second store exists.
 import { audit, httpError } from "./http";
 import { enqueueMail, tenantOf } from "./mail/outbox";
-import { CancelableTourBooking, cancelTourBookingWithFee } from "./tour-sale";
+import { CancelableTourBooking, cancelTourBookingWithFee, holdTourSeats, releaseTourSeats } from "./tour-sale";
 
 type Db = { query: (sql: string, params?: unknown[]) => Promise<any> };
 
@@ -284,6 +284,89 @@ export async function cancelBelowMin(db: Db, opts: {
   }
   return { departureId: dep.id, status: "cancelled", pax, minPax, feePercent,
            cancelled: cancelled.length, mailsQueued: parties.length, bookings: cancelled };
+}
+
+/**
+ * S1-307m (S1.29 §3.3): instead of cancelling a below-minimum departure, operations move its live
+ * bookings to another departure of the same tour. The claim is the same conditional UPDATE as the
+ * cancel path, the target is checked for room with the shared seat hold, and nothing is re-priced:
+ * the sale, its totals and the ledger stay exactly as sold.
+ */
+export async function mergeBelowMin(db: Db, opts: {
+  departureId: string; targetDepartureId: string; owner: string | null; actor: string; note?: string;
+}) {
+  const dep = await departureOr404(db, opts.departureId, opts.owner);
+  const from = dep.status as TourOpsStatus;
+  if (from !== "planned" && from !== "guide_assigned") throw httpError(409, "INVALID_STATUS", { status: from });
+  const target = await departureOr404(db, opts.targetDepartureId, opts.owner);
+  if (target.id === dep.id) throw httpError(409, "INVALID_TARGET", { reason: "same_departure" });
+  if (target.tourId !== dep.tourId) throw httpError(409, "INVALID_TARGET", { reason: "other_tour" });
+  if (["cancelled", "started", "completed", "no_show"].includes(String(target.status)))
+    throw httpError(409, "INVALID_TARGET", { reason: "target_closed", status: target.status });
+
+  const tour = (await db.query("SELECT min_pax FROM tours WHERE id = $1", [dep.tourId])).rows[0];
+  const minPax = Number(tour?.min_pax ?? 1);
+
+  // Claim first, exactly like the cancel path: the conditional UPDATE takes the row lock, so a
+  // concurrent seat hold or merge waits and cannot be missed.
+  const claimed = await db.query(
+    "UPDATE tour_departures SET ops_status = 'cancelled' WHERE id = $1 AND ops_status = $2", [dep.id, from]);
+  if (claimed.rowCount === 0) throw httpError(409, "CONCURRENT_UPDATE");
+
+  const pax = await livePax(db, dep.id);
+  if (!(pax < minPax)) throw httpError(409, "BELOW_MIN_NOT_MET", { minPax, pax });
+
+  const parties = await belowMinRecipients(db, dep.id);
+  const bookings = (await db.query(
+    `SELECT b.id, b.booking_no, b.status, b.total::text AS total, b.currency, b.agency_id, b.guest_email,
+            tb.pax_adult, tb.pax_child, tb.pax_infant
+       FROM tour_bookings tb JOIN bookings b ON b.id = tb.booking_id
+      WHERE tb.departure_id = $1 AND b.status NOT IN ('cancelled', 'rejected')
+      ORDER BY b.booking_no`, [dep.id])).rows;
+  const movedPax = bookings.reduce((n: number, b: any) =>
+    n + Number(b.pax_adult) + Number(b.pax_child) + Number(b.pax_infant), 0);
+  if (!bookings.length) throw httpError(409, "BELOW_MIN_NOT_MET", { minPax, pax });
+
+  // The target hold answers 409 TOUR_SOLD_OUT / DEPARTURE_CANCELLED; the route's transaction then
+  // rolls the claim back, so a refused merge leaves both departures untouched.
+  await holdTourSeats(db as any, target.id, movedPax);
+  await releaseTourSeats(db as any, dep.id, movedPax);
+  await db.query(
+    "UPDATE tour_bookings SET departure_id = $2, tour_date = $3 WHERE departure_id = $1 AND booking_id = ANY($4::uuid[])",
+    [dep.id, target.id, target.departDate, bookings.map((b: any) => b.id)]);
+
+  await statusHistory(db, dep.id, from, "cancelled", opts.actor, opts.note ?? "");
+  await audit(db, opts.actor, dep.ownerAgencyId, "tour_ops.below_min.merged", "tour_departure", dep.id,
+    { before: { status: from }, after: { status: "cancelled", targetDepartureId: target.id, pax, minPax, moved: bookings.length } });
+
+  const tenantId = await tenantOf(db as any, dep.ownerAgencyId);
+  // Every guest moves, so every guest hears it once; the agency address comes from belowMinRecipients.
+  const guests = bookings.map((b: any) => String(b.guest_email ?? "")).filter((e: string) => /.+@.+/.test(e));
+  const recipients = [...new Set<string>([...guests, ...parties])].sort();
+  for (const to of recipients) {
+    const line = `Tour ${dep.tourName} on ${dep.departDate} is merged into ${target.departDate}: ` +
+      `${pax} of the minimum ${minPax} seats were sold, so your booking moves to the other departure unchanged.`;
+    await enqueueMail(db as any, {
+      tenantId, kind: "tour_merge", to,
+      idempotencyKey: `tour-merge:${dep.id}:${to}`,
+      mail: { subject: "Tour departure merged", text: line, html: `<p>${line}</p>` }
+    });
+  }
+  return {
+    departureId: dep.id, status: "cancelled", targetDepartureId: target.id, pax, minPax,
+    moved: bookings.length, mailsQueued: recipients.length,
+    bookings: bookings.map((b: any) => ({ bookingId: b.id, bookingNo: b.booking_no, status: b.status,
+      total: b.total, currency: b.currency, fee: "0.00" }))
+  };
+}
+
+/** Live (not cancelled or rejected) pax of one departure, read under the caller's row lock. */
+async function livePax(db: Db, departureId: string): Promise<number> {
+  const row = (await db.query(
+    `SELECT COALESCE(sum(tb.pax_adult + tb.pax_child + tb.pax_infant), 0)::int AS pax
+       FROM tour_bookings tb JOIN bookings b ON b.id = tb.booking_id
+      WHERE tb.departure_id = $1 AND b.status NOT IN ('cancelled', 'rejected')`, [departureId])).rows[0];
+  return Number(row?.pax ?? 0);
 }
 
 /**
