@@ -1751,6 +1751,23 @@
  ]
 },
 {
+ "id": "M278",
+ "what": "Migration 155 crm şablon satırı düşürülür: DMC yöneticisi CRM'e ulaşamaz",
+ "expect": [
+  "S1-190a: a migrated database gives the DMC role template CRM, so a DMC manager reads the CRM API"
+ ],
+ "tests": [
+  "tests/server/s1-190-crm-template-default.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/migrations/155_department_template_crm.sql",
+   "INSERT INTO department_permissions (role, module) VALUES ('master_agency','crm')",
+   "-- M278: crm row dropped"
+  ]
+ ]
+},
+{
  "id": "M262",
  "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
  "expect": [
