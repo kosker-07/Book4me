@@ -4,12 +4,11 @@
 import { t } from "./i18n.js";
 
 // id: i18n key suffix (mod.<id>); route: existing screen or null; adminOnly: only for system_admin
+// UI-S130-1 (#1541): S1.30 §2 wins over #1207 B.1: transfer / tour loading under Operations, module prices under Finance, "users" (agencies) left Management
 export const DEPARTMENT_MODULES = {
   management: [
-    { id: "users", route: "agencies" },
     { id: "permissions", route: "users-permissions" },
     { id: "settings", route: "platform-settings", adminOnly: true },
-    { id: "modprice", route: "module-prices", adminOnly: true },
     { id: "brand", route: null },
     { id: "aicenter", route: "ai-center" },
     { id: "aipkg", route: "ai-center" }, // AI module settings / usage per DMC: screen of #1200
@@ -37,8 +36,6 @@ export const DEPARTMENT_MODULES = {
     { id: "cancelpolicy", route: "hotels" },
     { id: "pricelist", route: null },
     { id: "publish", route: "hotels" }, // open for sale / publish (S1.26): the hotel detail holds the publications
-    { id: "transferload", route: "transfer-contracts" },
-    { id: "tourload", route: "tour-contracts" },
     { id: "contractmgmt", route: null },
     { id: "markets", route: "markets" },
   ],
@@ -55,6 +52,7 @@ export const DEPARTMENT_MODULES = {
     { id: "statement", route: "statement" },
     { id: "payschedule", route: null },
     { id: "fx", route: "currencies" },
+    { id: "modprice", route: "module-prices", adminOnly: true },
     { id: "credit", route: null },
     { id: "invoices", route: null },
     { id: "expenses", route: null },
@@ -71,6 +69,8 @@ export const DEPARTMENT_MODULES = {
     { id: "announcements", route: "announcements" },
   ],
   operations: [
+    { id: "transferload", route: "transfer-contracts" },
+    { id: "tourload", route: "tour-contracts" },
     { id: "transfers", route: "transfer-ops", v1: true },
     { id: "tours", route: "tour-ops", v1: true },
     { id: "guiding", route: null },
@@ -131,8 +131,6 @@ export const DMC_DEPARTMENT_MODULES = {
     { id: "cancelpolicy", route: "hotels" },
     { id: "pricelist", route: null },
     { id: "publish", route: "hotels" },
-    { id: "transferload", route: "transfer-contracts" },
-    { id: "tourload", route: "tour-contracts" },
   ],
   reservations: [
     { id: "bookings", route: "bookings" },
@@ -143,6 +141,8 @@ export const DMC_DEPARTMENT_MODULES = {
     { id: "rebooking", route: null },
   ],
   operations: [
+    { id: "transferload", route: "transfer-contracts" },
+    { id: "tourload", route: "tour-contracts" },
     { id: "transfers", route: "transfer-ops", v1: true },
     { id: "tours", route: "tour-ops", v1: true },
     { id: "guiding", route: null },
