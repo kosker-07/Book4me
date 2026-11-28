@@ -1326,12 +1326,29 @@
   "edits": [
    [
     "server/app.ts",
-    "  const result = await db.query(LOAD_CANDIDATES_SQL, [agencyId, checkIn, checkOut, rooms, nights]);",
-    "  const result = await db.query(LOAD_CANDIDATES_SQL + \" \", [agencyId, checkIn, checkOut, rooms, nights]);"
+    "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL,",
+    "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL + \" \","
    ]
   ]
  },
  {
+ "id": "M85",
+ "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
+ "expect": [
+  "S1-021-SS1"
+ ],
+ "tests": [
+  "tests/server/stop-sale.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
+   "            AND true"
+  ]
+ ]
+},
+{
   "id": "M86",
   "what": "Special-offer input validation accepts 101 percent",
   "expect": [
@@ -1664,20 +1681,71 @@
    "\n    const prev ="
   ]
  ]
-},
+ },
+ {
+  "id": "M277",
+  "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+  "expect": [
+   "S1-045b narrowing the scope is effective at once and closes the dropped service"
+  ],
+  "tests": [
+   "tests/server/dmc-contract-amend.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M227",
+  "what": "The stay window check is dropped: an offer discounts every night of the stay, not only the nights inside stay_from..stay_to",
+  "expect": [
+   "S1 SPO c — a partial stay window discounts only the nights inside stay_from..stay_to"
+  ],
+  "tests": [
+   "tests/server/special-offer-pricing.test.ts"
+  ],
+  "edits": [
+   [
+    "server/special-offer-pricing.ts",
+    "  if (!inWindow(date, offer.stayFrom, offer.stayTo)) return netMinor;\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M228",
+  "what": "Offers stack instead of the best pct winning: two eligible offers add their percentages together",
+  "expect": [
+   "S1 SPO e — the highest pct wins and a tie goes to the lowest id"
+  ],
+  "tests": [
+   "tests/server/special-offer-pricing.test.ts"
+  ],
+  "edits": [
+   [
+    "server/special-offer-pricing.ts",
+    "    const a = Number(o.pct), b = Number(cur.pct);\n    return a > b || (a === b && o.id < cur.id) ? o : cur;",
+    "    return { ...o, pct: Number(o.pct) + Number(cur.pct) };"
+   ]
+  ]
+ },
 {
- "id": "M277",
- "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+ "id": "M372",
+ "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
  "expect": [
-  "S1-045b narrowing the scope is effective at once and closes the dropped service"
+  "S2-A3a-T20 the owner assistant builds through runner with findRecord in its tool list"
  ],
  "tests": [
-  "tests/server/dmc-contract-amend.integration.test.ts"
+  "tests/server/ai-owner.integration.test.ts"
  ],
  "edits": [
   [
-   "server/onboarding-routes.ts",
-   "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
+   "server/ai/agents/registry.ts",
+   "  findRecord: \"low\",\n",
    ""
   ]
  ]
