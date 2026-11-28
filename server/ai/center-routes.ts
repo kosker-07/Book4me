@@ -5,6 +5,7 @@ import { decideApproval } from "./approvals";
 import { ATLAS_POLICY_CLASSES, emergencyStopAtlas, setAtlasPolicy, undoAtlasAction } from "./atlas-policy";
 import { UUID_RE } from "../validation";
 import { aiConfig } from "./model";
+import { aiCostEur } from "./cost";
 
 export const aiCenterRouter = Router();
 aiCenterRouter.use("/api/ai", authenticate, (req: AuthedRequest, res, next) => {
@@ -30,15 +31,23 @@ const fields = (value: unknown): value is Record<string, unknown> =>
 aiCenterRouter.get("/api/ai/agents", wrap(async (_req: AuthedRequest, res: any) => {
   const { rows } = await pool.query(`SELECT a.id, a.name, a.function_name, a.enabled, a.model,
     a.daily_token_budget, COALESCE(t.used,0)::bigint AS tokens_today,
+    COALESCE(t.used_in,0)::bigint AS tokens_in_today, COALESCE(t.used_out,0)::bigint AS tokens_out_today,
     latest.id AS last_run_id, latest.status AS last_run_status, latest.started_at AS last_run_at
     FROM ai_agents a LEFT JOIN LATERAL
-    (SELECT SUM(input_tokens + output_tokens) AS used FROM ai_runs
+    (SELECT SUM(input_tokens) AS used_in, SUM(output_tokens) AS used_out,
+            SUM(input_tokens + output_tokens) AS used FROM ai_runs
      WHERE agent_id=a.id AND started_at >= date_trunc('day',now())) t ON true
     LEFT JOIN LATERAL
     (SELECT id,status,started_at FROM ai_runs WHERE agent_id=a.id ORDER BY started_at DESC LIMIT 1) latest ON true
     ORDER BY a.id`);
   const ai = aiConfig();
-  res.json({ items: rows, configured: ai.configured, provider: ai.provider, model: ai.model });
+  // Today's spend is priced from the tokens actually booked today, with the same list price the ledger uses.
+  const items = rows.map((row: Record<string, any>) => {
+    const { tokens_in_today, tokens_out_today, ...item } = row;
+    const cost = aiCostEur(String(row.model), Number(tokens_in_today), Number(tokens_out_today));
+    return { ...item, cost_today_eur: Number(cost.toFixed(2)) };
+  });
+  res.json({ items, configured: ai.configured, provider: ai.provider, model: ai.model });
 }));
 // Agent ids are seeded slugs, not UUIDs (migration 033: 'support', 'owner-assistant', ...).
 const AGENT_ID_RE = /^[a-z0-9][a-z0-9._-]{0,99}$/;

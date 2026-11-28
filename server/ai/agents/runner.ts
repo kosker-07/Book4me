@@ -31,14 +31,14 @@ export async function runPlatformAgent(
   options: { apiKey?: string; model?: ModelClient } = {},
 ): Promise<RunResult> {
   const agent = await loadAgent(db, id);
-  if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
+  if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [], sources: [] };
   // The platform caps gate every run before any model call; per-agent budgets are checked inside runAgent.
   const budget = await checkPlatformBudget(db);
   if (budget.halted) {
     const store = pgRunStore(db);
     const runId = await store.startRun(id, null, input.trigger);
     await store.finishRun(runId, "platform_budget_exceeded", budget.reason ?? undefined);
-    return { runId, status: "platform_budget_exceeded", text: "", approvals: [] };
+    return { runId, status: "platform_budget_exceeded", text: "", approvals: [], sources: [] };
   }
   const model: ModelClient = options.model
     ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());

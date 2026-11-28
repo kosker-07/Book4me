@@ -4,8 +4,11 @@
 import type { Block, Message, ModelClient, ToolSpec } from "./model";
 
 export type Risk = "low" | "medium" | "high";
+// A tool may name the records its output came from; the runtime builds the link (a model never supplies a URL).
+export interface SourceRef { type: string; id: string }
+export interface SourceLink extends SourceRef { href: string }
 export interface ToolContext { tenantId: string | null; runId: string; agentId: string }
-export interface AgentTool extends ToolSpec { risk: Risk; validate?: (input: any) => void; summarize?: (input: any) => string; amountEur?: (input: any) => number | undefined; ownerOnly?: (input: any) => boolean | Promise<boolean>; run: (input: any, ctx: ToolContext) => Promise<string> }
+export interface AgentTool extends ToolSpec { risk: Risk; validate?: (input: any) => void; summarize?: (input: any) => string; amountEur?: (input: any) => number | undefined; ownerOnly?: (input: any) => boolean | Promise<boolean>; sources?: (input: any, output: string) => SourceRef[]; run: (input: any, ctx: ToolContext) => Promise<string> }
 export interface Agent { id: string; model: string; system: string; enabled: boolean; dailyTokenBudget: number; tools: AgentTool[] }
 export interface RunStore {
   tokensUsedToday(agentId: string): Promise<number>;
@@ -17,19 +20,37 @@ export interface RunStore {
   enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
 }
 export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded";
-export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string }
+export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; sources: SourceLink[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string }
 
 export const MAX_STEPS = 8;
 
+// Every source link points at a real panel page. A tool names the record type and id; the runtime owns the URL.
+// An unknown type is dropped, never guessed, so a bad tool cannot emit a dead or foreign link.
+const SOURCE_HREF: Record<string, (id: string) => string> = {
+  booking: id => `/?page=booking-detail&id=${encodeURIComponent(id)}`,
+};
+
 export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
-  if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
+  if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [], sources: [] };
   const { store, model } = deps;
   let used = await store.tokensUsedToday(agent.id);
   const runId = await store.startRun(agent.id, input.tenantId, input.trigger);
   const ctx: ToolContext = { tenantId: input.tenantId, runId, agentId: agent.id };
   const log = (action: string, detail: Record<string, unknown>) => store.audit({ runId, agentId: agent.id, tenantId: input.tenantId, action, detail });
   const approvals: string[] = [];
-  const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); return { runId, status, text, approvals, ...(error ? { error } : {}) }; };
+  // Every record a tool actually read becomes one source link. Links are de-duplicated per run.
+  const sources: SourceLink[] = [];
+  const seenSources = new Set<string>();
+  const addSources = (tool: AgentTool, toolInput: any, output: string) => {
+    for (const ref of tool.sources?.(toolInput, output) ?? []) {
+      const href = SOURCE_HREF[ref.type]?.(ref.id);
+      const key = ref.type + ":" + ref.id;
+      if (!href || seenSources.has(key)) continue;
+      seenSources.add(key);
+      sources.push({ type: ref.type, id: ref.id, href });
+    }
+  };
+  const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); return { runId, status, text, approvals, sources, ...(error ? { error } : {}) }; };
   if (used >= agent.dailyTokenBudget) return end("budget_exceeded", "");
 
   const specs: ToolSpec[] = agent.tools.map(t => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
@@ -69,6 +90,7 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
         try {
           const out = await tool.run(call.input, ctx);
           await log("tool.ran", { name: tool.name });
+          addSources(tool, call.input, out);
           results.push({ type: "tool_result", tool_use_id: call.id, content: out.slice(0, 8000) });
         } catch (e) {
           await log("tool.failed", { name: tool.name, error: String((e as Error).message).slice(0, 300) });

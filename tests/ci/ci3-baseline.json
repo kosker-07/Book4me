@@ -1590,6 +1590,40 @@
   ]
  },
  {
+  "id": "M164",
+  "what": "Runtime drops the sources a tool read: an answer that used a booking carries no source link",
+  "expect": [
+   "S1-194a:"
+  ],
+  "tests": [
+   "tests/server/ai-panel-sources.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/runtime.ts",
+    "          addSources(tool, call.input, out);",
+    "          void tool;"
+   ]
+  ]
+ },
+ {
+  "id": "M165",
+  "what": "Cost indicator prices input tokens only: output tokens are billed as free, so today's cost is too low",
+  "expect": [
+   "S1-195b:"
+  ],
+  "tests": [
+   "tests/server/ai-panel-indicator.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/center-routes.ts",
+    "    const cost = aiCostEur(String(row.model), Number(tokens_in_today), Number(tokens_out_today));",
+    "    const cost = aiCostEur(String(row.model), Number(tokens_in_today), 0);"
+   ]
+  ]
+ },
+ {
   "id": "M182",
   "what": "Hatırlatma kuralı uçlarındaki modül kapısını kaldır: kapalı CRM yeniden rol + tenant ile açılır",
   "expect": [
