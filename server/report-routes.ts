@@ -12,18 +12,31 @@ import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export"
 
 export const reportRouter = Router();
 const STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
+const SUPPLIER_STATES = ["CONFIRMED", "CANCELLED", "ON_REQUEST", "FAILED", "SUPPLIER_UNKNOWN"];
 const MAX_ROWS = 5000;
 
-interface Filters { from: string | null; to: string | null; status: string | null; hotelId: string | null }
+// `status` accepts one status or a comma-separated list, so a dashboard count that spans several
+// statuses still opens the same list. `missingGuest` and `supplierState` mirror the dashboard filters.
+export interface Filters {
+  from: string | null; to: string | null; status: string | null; hotelId: string | null;
+  missingGuest: boolean; supplierState: string | null;
+}
 function filters(q: Record<string, unknown>): Filters {
   const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
-  const f = { from: str(q.from), to: str(q.to), status: str(q.status), hotelId: str(q.hotelId) };
+  const status = str(q.status), flag = str(q.missingGuest);
+  const statuses = status ? status.split(",").map(s => s.trim()) : null;
+  if (statuses && statuses.some(s => !STATUSES.includes(s))) throw httpError(400, "INVALID_REPORT_FILTER");
+  const f = {
+    from: str(q.from), to: str(q.to), status: statuses ? statuses.join(",") : null, hotelId: str(q.hotelId),
+    missingGuest: flag === "1" || flag === "true", supplierState: str(q.supplierState),
+  };
   if ((f.from && !isCalendarDate(f.from)) || (f.to && !isCalendarDate(f.to)) || (f.from && f.to && f.to < f.from)
-      || (f.status && !STATUSES.includes(f.status)) || (f.hotelId && !UUID_RE.test(f.hotelId))) throw httpError(400, "INVALID_REPORT_FILTER");
+      || (f.hotelId && !UUID_RE.test(f.hotelId))
+      || (f.supplierState && !SUPPLIER_STATES.includes(f.supplierState))) throw httpError(400, "INVALID_REPORT_FILTER");
   return f;
 }
 
-async function salesRows(req: AuthedRequest, f: Filters, cap = MAX_ROWS, tooLarge = "REPORT_TOO_LARGE") {
+export async function salesRows(req: AuthedRequest, f: Filters, cap = MAX_ROWS, tooLarge = "REPORT_TOO_LARGE") {
   const platform = isPlatformWide(req.auth!.role), dmc = req.auth!.agencyId ?? null;
   const rows = (await pool.query(
     `SELECT b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.created_at,
@@ -36,21 +49,23 @@ async function salesRows(req: AuthedRequest, f: Filters, cap = MAX_ROWS, tooLarg
       WHERE ($1::boolean OR h.owner_agency_id = $2 OR a.parent_agency_id = $2)
         AND ($1::boolean OR h.owner_agency_id <> $2 OR b.status <> 'awaiting_credit_approval' OR a.parent_agency_id = $2)
         AND ($3::date IS NULL OR b.check_in >= $3::date) AND ($4::date IS NULL OR b.check_in <= $4::date)
-        AND ($5::text IS NULL OR b.status = $5) AND ($6::uuid IS NULL OR b.hotel_id = $6)
+        AND ($5::text[] IS NULL OR b.status = ANY($5::text[])) AND ($6::uuid IS NULL OR b.hotel_id = $6)
+        AND (NOT $7::boolean OR btrim(COALESCE(b.guest_first_name, '')) = '' OR btrim(COALESCE(b.guest_last_name, '')) = '')
+        AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM supplier_bookings sb WHERE sb.booking_id = b.id AND sb.state = $8))
       ORDER BY b.check_in, b.booking_no LIMIT ${cap + 1}`,
-    [platform, dmc, f.from, f.to, f.status, f.hotelId])).rows;
+    [platform, dmc, f.from, f.to, f.status ? f.status.split(",") : null, f.hotelId, f.missingGuest, f.supplierState])).rows;
   if (rows.length > cap) throw httpError(413, tooLarge);
   return rows;
 }
 
-function totals(rows: any[]) {
+export function totals(rows: any[]) {
   const counted = rows.filter(r => r.status !== "cancelled" && r.status !== "rejected");
   const eur = counted.reduce((s, r) => s + (r.total_eur === null ? 0 : Math.round(Number(r.total_eur) * 100)), 0);
   return { bookings: rows.length, countedBookings: counted.length, totalEur: (eur / 100).toFixed(2), missingRate: counted.filter(r => r.total_eur === null).length };
 }
 
 /** Equal-length window immediately before [from, to], both dates inclusive. */
-function previousPeriod(f: Filters) {
+export function previousPeriod(f: Filters) {
   const iso = (d: Date) => d.toISOString().slice(0, 10);
   const from = new Date(f.from! + "T00:00:00Z"), to = new Date(f.to! + "T00:00:00Z");
   const days = Math.round((to.getTime() - from.getTime()) / 86400000) + 1;
