@@ -704,8 +704,10 @@ function openLocation() {
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
+  // Customer 360 keeps ?account= on a direct load (the link from the account screen and a bookmark both use it)
+  const keep = route === "crm-360" && params.has("account") ? new URLSearchParams({ account: params.get("account") }) : undefined;
   return go(requested, "replaceState", recordId,
-    route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
+    route === "bookings" && !isAgency() ? bookingFilters(params) : keep);
 }
 function navLabel(id, fallback) {
   const key = id.startsWith("nav.") || id.startsWith("department.") ? id : "nav." + id;

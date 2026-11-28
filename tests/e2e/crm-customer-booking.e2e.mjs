@@ -23,7 +23,7 @@ async function open(browser, { role, language = "en", width = 1440, path = "dash
   await page.route("**/api/**", (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/crm/opportunities") return route.fulfill({ json: { items: [{ id: "o1", name: "Winter allotment", accountAgencyId: "acc1", stage: "proposal", nextStep: "Send rates" }, { id: "o2", name: "Other", accountAgencyId: "acc2", stage: "lead" }] } });
-    if (pathname === "/api/admin/agencies") return route.fulfill({ json: { items: [{ id: "acc1", name: "Acme DMC", type: "master" }] } });
+    if (pathname === "/api/admin/agencies") return route.fulfill({ json: { items: [{ id: "acc1", name: "Acme DMC", type: "master" }, { id: 7, name: "Numeric Travel", type: "master" }] } });
     if (pathname.startsWith("/api/backoffice/bookings/b1")) return route.fulfill({ json: { id: "b1", booking_no: "BK-1", hotel_name: "H", status: "confirmed", check_in: "2026-12-01", check_out: "2026-12-03", total: 100, currency: "EUR", nights: [], history: [], payments: [] } });
     if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
     if (pathname === "/api/me") return route.fulfill({ json: profile });
@@ -45,6 +45,11 @@ try {
   await expect(page.getByTestId("c360-opp")).toContainText("Winter allotment");
   await expect(page.getByTestId("crm-customer360").locator(".crm-fields li")).toHaveCount(13);
   await expect(page.getByTestId("c360-timeline")).toBeVisible();
+  // review of #959: an account with a NUMERIC id opened by URL must select it and keep the panel (ids are compared as strings)
+  await page.goto(origin + "/?page=crm-360&account=7");
+  await expect(page.getByTestId("c360-account")).toHaveValue("7");
+  await expect(page.getByTestId("crm-customer360")).toBeVisible();
+  await expect(page.getByTestId("c360-account").locator("option:checked")).toHaveText("Numeric Travel");
   // the same component on the account screen
   await page.goto(origin + "/?page=dmc-detail&id=acc1");
   await expect(page.getByTestId("crm-customer360")).toBeVisible();
