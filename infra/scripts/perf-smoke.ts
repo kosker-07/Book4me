@@ -78,8 +78,10 @@ async function main() {
   console.log(`search+flex3 (S1-215, ${CONCURRENCY} concurrent, ${flexResults} winners/response): ${stats(flexMs)}`);
   console.log(`booking (${CONCURRENCY} concurrent, 3 nights):                ${stats(bookMs)}`);
   server.close(); await pool.end();
-  if (pct(searchMs, 95) > LIMIT_MS) { console.error(`FAIL: search p95 above ${LIMIT_MS}ms`); process.exit(1); }
-  if (pct(flexMs, 95) > FLEX_LIMIT_MS) { console.error(`FAIL: search+flex3 (S1-215) p95 above ${FLEX_LIMIT_MS}ms`); process.exit(1); }
+  const over: string[] = [];
+  if (pct(searchMs, 95) > LIMIT_MS) over.push(`search p95 above ${LIMIT_MS}ms`);
+  if (pct(flexMs, 95) > FLEX_LIMIT_MS) over.push(`search+flex3 (S1-215) p95 above ${FLEX_LIMIT_MS}ms`);
+  if (over.length) { console.error(`FAIL: ${over.join("; ")}`); process.exit(1); }
   console.log(`PASS: search p95 within ${LIMIT_MS}ms; search+flex3 (S1-215) p95 within ${FLEX_LIMIT_MS}ms`);
 }
 main().catch(e => { console.error(e); process.exit(1); });
