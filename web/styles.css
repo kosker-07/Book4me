@@ -1539,3 +1539,13 @@ table.compact .chip{min-height:18px;padding:0 7px}
 .export-control{display:inline-flex;align-items:center;flex-wrap:wrap;gap:var(--space-2,6px)}
 .export-control .export-btn{min-height:var(--d-btn-h,28px);padding:0 var(--space-3,10px)}
 .export-control .export-label{margin-inline-end:2px}
+/* UI-HOTEL-FIX-1 (#1540 item 1): the range calendar opens under the result cards. Every .card has backdrop-filter, which makes it its own stacking
+   context, so the calendar's z-index only counts inside ITS card and a later card paints over it. One fix at the anchor level for every page:
+   the card (or toolbar) that holds an open calendar is lifted above its siblings while the calendar is open. */
+.card:has(.b4b-calendar:not([hidden])),.hotel-search-toolbar:has(.b4b-calendar:not([hidden])),form:has(.b4b-calendar:not([hidden])){position:relative;z-index:60}
+/* UI-HOTEL-FIX-1 (#1540 item 3): compact contract facts (definition list), two columns on a wide screen, one on a phone */
+.contract-facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0 0 12px}
+.contract-facts dt{color:var(--muted);font-size:var(--text-sm,12px)}
+.contract-facts dd{margin:0;overflow-wrap:anywhere}
+.contract-view h3{margin:12px 0 6px;font-size:var(--text-md,14px)}
+@media(min-width:900px){.contract-facts{grid-template-columns:max-content 1fr max-content 1fr}}

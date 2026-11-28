@@ -946,7 +946,7 @@ function setAssistantContext(screenId, recordId) {
   else context.recordId = recordId;
 }
 // MARKUP-2 (#1144): "Hide net price" is remembered per user; the last searched location lets the results redraw when the switch changes
-let hideNetStore = null, lastSearchLocation = "";
+let hideNetStore = null, lastSearchLocation = "", searchScroll = 0; // UI-HOTEL-FIX-1: the last search of this session survives opening a hotel and Back
 const hideNet = () => (hideNetStore ??= hideNetState(session.user?.userId ?? session.user?.id));
 let pendingInventoryTab = null; // set by a department module that opens a hotel on one inventory tab (#1207)
 async function go(route, historyMethod = "pushState", recordId = null, filters) {
@@ -962,6 +962,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     else url.searchParams.delete(key);
   }
   if (url.href !== location.href) history[historyMethod](null, "", url);
+  if (page === "search") searchScroll = window.scrollY;
   page = id;
   // tapping a department row on a phone opens its group inside the drawer (the landing page renders behind it); any other
   // navigation closes the drawer
@@ -2223,11 +2224,15 @@ function search() {
   fields.append(loc, dates, residenceCountryField("search-residence"));
   loc.querySelector("input").placeholder = t("hs.locationHint");
   attachSearchSuggestions(loc.querySelector("input"), "destination");
-  bed4bookDateRange(stay, { checkIn: plus(today(), 1), checkOut: plus(today(), 4) });
+  // UI-HOTEL-FIX-1 (#1540 item 2): Back from a hotel restores the last search of this session (form values, results, filters, scroll)
+  const restoring = !!(searchRequest && offers.length && searchRequest.checkIn >= today());
+  if (restoring) loc.querySelector("input").value = searchRequest.location ?? "";
+  bed4bookDateRange(stay, restoring ? { checkIn: searchRequest.checkIn, checkOut: searchRequest.checkOut } : { checkIn: plus(today(), 1), checkOut: plus(today(), 4) });
   const roomDetails = stayRoomPicker(searchRooms, "search");
   const natRoot = el("div", { id: "natRoot" });
   renderNats(natRoot);
-  const natSummary = node("summary", t("hs.nationality") + ": TR");
+  if (restoring && searchRequest.nationalities?.[0]) natRoot.querySelector("input").value = searchRequest.nationalities[0];
+  const natSummary = node("summary", t("hs.nationality") + ": " + (restoring && searchRequest.nationalities?.[0] ? searchRequest.nationalities[0] : "TR"));
   const natDetails = el("details", { cls: "compact-nationality-details" }, [natSummary, natRoot]);
   natRoot.addEventListener("input", (event) => {
     natSummary.textContent = t("hs.nationality") + ": " + (event.target.value.trim().toUpperCase() || "TR");
@@ -2331,6 +2336,10 @@ function search() {
       ]),
     ),
   );
+  if (restoring) {
+    renderOffers(lastSearchLocation);
+    requestAnimationFrame(() => window.scrollTo(0, searchScroll));
+  }
 }
 function renderNats(root) {
   const old = root.querySelector("input")?.value || "TR";
@@ -2809,6 +2818,7 @@ function editor(
   done,
   transform = (x) => x,
   onSaveError = fail,
+  beforeSend = null,
 ) {
   const form = el("form");
   for (const spec of fields) {
@@ -2820,9 +2830,7 @@ function editor(
     );
   }
   form.append(el("button", { text: t("l10n.save"), type: "submit", cls: "primary" }));
-  form.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const raw = formValues(form);
+  const send = async (raw) => {
     try {
       await api(url, { method, body: transform(raw) });
     } catch (err) {
@@ -2835,6 +2843,15 @@ function editor(
     } catch (err) {
       fail(err);
     }
+  };
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const raw = formValues(form);
+    // beforeSend(raw) may stop the save with a message ({ stop }) or ask once first ({ ask }); a plain form has none
+    const verdict = beforeSend ? beforeSend(raw) : null;
+    if (verdict?.stop) return message(verdict.stop);
+    if (verdict?.ask) return askInline(verdict.ask, () => send(raw));
+    await send(raw);
   };
   return card(title, form);
 }
@@ -3396,7 +3413,7 @@ async function rateCalendar(hotelId, plan) {
   view().append(
     card(
       "Mevcut fiyat ve kontenjan · " + plan.board_name,
-      node("pre", JSON.stringify(data.items || data, null, 2)),
+      calendarTable(data.items || []), // UI-HOTEL-FIX-1: no JSON on a screen
     ),
   );
   view().append(
@@ -3407,13 +3424,32 @@ async function rateCalendar(hotelId, plan) {
       [
         ["Başlangıç", "dateFrom", "date", dateFrom],
         ["Bitiş (dahil)", "dateTo", "date", dateTo],
-        ["Gecelik net fiyat", "price", "number", 0],
+        ["Gecelik net fiyat", "price", "number", "", { placeholder: "0.00" }],
         ["Kontenjan", "allotment", "number", 0],
       ],
       () => rateCalendar(hotelId, plan),
       numKeys("price", "allotment"),
+      fail,
+      // UI-HOTEL-FIX-1 (#1540 item 4): an empty price is never sent as 0; a real 0 asks once
+      (raw) => (String(raw.price ?? "").trim() === "" ? { stop: t("cal.priceRequired") } : Number(raw.price) === 0 ? { ask: t("cal.priceZeroConfirm") } : null),
     ),
   );
+}
+// the stored daily prices and stock of one rate plan as a small table (date, net price, stock, reserved)
+function calendarTable(items) {
+  if (!items.length) return node("p", t("cal.empty"), "muted small");
+  const tbl = el("table", { cls: "list compact", testid: "calendar-table" });
+  const head = el("tr");
+  for (const key of ["colDate", "colPrice", "colAllotment", "colReserved"]) head.append(node("th", t("cal." + key)));
+  tbl.append(el("thead", {}, [head]));
+  const body = el("tbody");
+  for (const row of items) {
+    const tr = el("tr");
+    for (const value of [String(row.date ?? "").slice(0, 10), row.price, row.allotment, row.reserved ?? 0]) tr.append(node("td", value ?? "—"));
+    body.append(tr);
+  }
+  tbl.append(body);
+  return el("div", { cls: "scroll" }, [tbl]);
 }
 async function publicationEditor(hotelId, plan, publications) {
   clear();
@@ -3522,13 +3558,42 @@ async function publicationEditor(hotelId, plan, publications) {
 function contractDetail(id) {
   return go("contract-detail", "pushState", id);
 }
+// compact read view of one contract: facts as a definition list, then the rate plans and the nationality / market rules as small tables
+function contractSummary(data) {
+  const none = "—";
+  const date = (v) => (v ? String(v).slice(0, 10) : t("cd.open"));
+  const status = { active: t("status.active"), inactive: t("status.passive"), draft: t("booking.status.draft") }[data.status] ?? data.status ?? none;
+  const facts = [
+    [t("cd.code"), data.code], [t("cd.name"), data.name], [t("cd.currency"), String(data.currency ?? "").trim()],
+    [t("cd.validity"), date(data.valid_from) + " – " + date(data.valid_to)], [t("cd.seller"), data.seller_legal_name || none],
+    [t("l10n.status"), status], [t("cd.default"), data.is_default ? t("cd.yes") : t("cd.no")],
+    [t("cd.maxStay"), data.max_stay_nights ? data.max_stay_nights + " " + t("cd.nights") : t("cd.maxStayDefault")],
+  ];
+  const list = el("dl", { cls: "contract-facts", testid: "contract-facts" });
+  for (const [label, value] of facts) list.append(node("dt", label), node("dd", value ?? none));
+  const table = (testid, heads, rows) => {
+    const tbl = el("table", { cls: "list compact", testid });
+    const head = el("tr"); for (const h of heads) head.append(node("th", h));
+    tbl.append(el("thead", {}, [head]));
+    const body = el("tbody");
+    for (const r of rows) { const tr = el("tr"); for (const cell of r) tr.append(node("td", cell ?? none)); body.append(tr); }
+    tbl.append(body); return el("div", { cls: "scroll" }, [tbl]);
+  };
+  const plans = data.ratePlans ?? [], rules = data.nationalityRules ?? [];
+  return el("div", { cls: "contract-view" }, [
+    list,
+    node("h3", t("cd.ratePlans") + " (" + plans.length + ")"),
+    plans.length ? table("contract-plans", [t("cd.room"), t("cd.board"), t("cd.currency"), t("l10n.status")], plans.map((p) => [p.room_name, p.board_name, String(p.currency ?? "").trim(), p.active ? t("status.active") : t("status.passive")])) : node("p", t("cd.noPlans"), "muted small"),
+    node("h3", t("cd.rules") + " (" + rules.length + ")"),
+    rules.length ? table("contract-rules", [t("cd.ruleType"), t("cd.ruleTarget")], rules.map((r) => [r.rule_type || r.ruleType, r.country_code || r.countryCode || r.market_group_id || r.marketGroupId || ""])) : node("p", t("cd.noRules"), "muted small"),
+  ]);
+}
 async function renderContractDetail(id) {
   const endpoint = "/api/admin/contracts/" + encodeURIComponent(id);
   const data = await api(endpoint);
   clear();
-  view().append(
-    card("Kontrat detayı", node("pre", JSON.stringify(data, null, 2))),
-  );
+  // UI-HOTEL-FIX-1 (#1540 item 3): a compact read view, never JSON on a screen
+  view().append(card(t("cd.title"), contractSummary(data)));
   for (const rule of data.nationalityRules || [])
     view().append(
       card(
