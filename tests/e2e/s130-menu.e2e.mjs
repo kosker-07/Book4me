@@ -53,6 +53,9 @@ try {
     }
     assert.equal(new Set(all).size, all.length, "no job in two menus: " + all.join(","));
     for (const muted of ["soon-legal", "soon-my-commercial"]) await expect(page.getByTestId("nav-muted-" + muted)).toHaveAttribute("aria-disabled", "true");
+    // the create-user / create-agency screen left the menu but is still reachable from Users and permissions (its job has no other home)
+    await page.goto(origin + "/?page=users-permissions"); await page.getByTestId("perm-open-create-users").click();
+    await expect(page).toHaveURL(/page=agencies/);
     await page.close();
   }
   // S1-320 DMC: same rule, transfer / tour loading under Operations, not under My Products

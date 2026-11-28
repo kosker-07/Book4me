@@ -20,7 +20,10 @@ export async function usersPermissions({ view, api, session, message, go }) {
 
   const tabs = make("div", undefined, "product-tabs"); tabs.setAttribute("role", "tablist");
   const body = make("div", undefined, "perm-body");
-  page.append(tabs, body);
+  // UI-S130-1 (#1541): creating users and agencies lives on its own screen, which left the menu (S1.30 §2); this is its one way in
+  const create = make("button", t("perm.createUsers"), "ghost"); create.type = "button"; create.dataset.testid = "perm-open-create-users";
+  create.addEventListener("click", () => go("agencies"));
+  page.append(create, tabs, body);
   const parts = [["users", usersTab], ["templates", templatesTab]];
   async function render(id) {
     for (const b of tabs.children) b.setAttribute("aria-selected", b.dataset.tab === id ? "true" : "false");

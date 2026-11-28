@@ -194,6 +194,9 @@ const operatorDepartments = [
   ["integrations", "Integrations", ["integrations", "query-log", "query-limits"]],
   ["reports", "Reports", ["reports"]],
 ];
+// UI-S130-1: screens that left the menu but whose job has no other home yet stay reachable (from their owning screen and existing links), never from
+// a second menu entry. "agencies" holds the create-user / create-agency forms; Yönetim -> Kullanıcılar ve yetkiler links to it.
+const operatorHiddenRoutes = new Set(["agencies"]);
 // S1.30 §2 entries that have no screen yet: shown muted at the end of their department, never a dead screen
 const mutedEntries = { commercial: ["soon-legal", "soon-my-commercial"] };
 // UI-S130-1 (#1541): the DMC panel uses the same screens and the same rule (S1.30 §3.1): "My Products" holds hotels, hotel contract upload; transfer / tour
@@ -767,6 +770,7 @@ function openLocation() {
   const { items, groups } = navigation();
   const allowed = groups.length
     ? groups.some(([id, , routes]) => routes ? routes.includes(route) : id === route)
+      || (isOperator() && operatorHiddenRoutes.has(route) && items.has(route))
       || ((isOperator() || isDmc()) && isDepartmentRoute(route) && groups.some(([id]) => id === departmentOfRoute(route)))
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
