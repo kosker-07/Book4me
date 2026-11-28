@@ -1,7 +1,8 @@
 import { t as tt } from './i18n.js';
 import { listFilter } from './list-filter.js';
+import { exportControl } from './export-control.js';
 // Read-only ledger and balances UI. Financial posting is exclusively server-side.
-export async function finance({view,api,session,message,errText}) {
+export async function finance({view,api,session,message,errText,download}) {
   const root=view();root.replaceChildren();
   const make=(tag,text,parent=root)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);parent.append(e);return e};
   const operator=['system_admin','back_office'].includes(session.user?.role);
@@ -40,6 +41,9 @@ export async function finance({view,api,session,message,errText}) {
     const loadId=++latestLoad;
     balanceSection.replaceChildren();ledgerSection.replaceChildren();
     make('h2',tt('fin.balances'),balanceSection);make('h2',tt('fin.ledgerEntries'),ledgerSection);
+    // UI-EXPORT-1 (#889): Download of exactly what the server computed for these filters (book + dates); the browser-side panel below only refines what is on screen
+    if(download){balanceSection.append(exportControl({path:'/api/finance/balances',params:()=>({book:book.value}),name:'bed4book-balances',formats:['xlsx','csv','pdf'],download,message,errText,testid:'fin-balances-export'}));
+      ledgerSection.append(exportControl({path:'/api/finance/ledger',params:()=>({book:book.value,from:from.value,to:to.value}),name:'bed4book-ledger',formats:['xlsx','csv','pdf'],download,message,errText,testid:'fin-ledger-export'}))}
     const q='book='+encodeURIComponent(book.value);
     const range=(from.value?'&from='+encodeURIComponent(from.value):'')+(to.value?'&to='+encodeURIComponent(to.value):'');
     try {

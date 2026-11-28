@@ -977,7 +977,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   try {
     if (detail) return await detail.render(record);
     if (id === "finance")
-      return await finance({ view, api, session, message, errText });
+      return await finance({ view, api, session, message, errText, download });
     if (id === "ai-center")
       return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities, go });
     if (id === "reports")

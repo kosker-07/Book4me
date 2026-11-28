@@ -1473,3 +1473,7 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 .lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
 .lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
 .atlas-did-badge{position:absolute;inset-block-end:-4px;inset-inline-start:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--red-pressed);color:#fff;font-size:11px;font-weight:800;line-height:20px;text-align:center;border:2px solid #0b0d12}
+/* UI-EXPORT-1 (#889): the shared Download control. Tokens only, no colours; it wraps on a phone. */
+.export-control{display:inline-flex;align-items:center;flex-wrap:wrap;gap:var(--space-2,6px)}
+.export-control .export-btn{min-height:var(--d-btn-h,28px);padding:0 var(--space-3,10px)}
+.export-control .export-label{margin-inline-end:2px}
