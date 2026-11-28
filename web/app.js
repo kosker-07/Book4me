@@ -8,6 +8,7 @@ import {
   resetSession,
   errText,
 } from "./service.js";
+import { exportControl } from "./export-control.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
 import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
 import { crmPipeline, crmReminders } from "./crm.js";
@@ -1002,7 +1003,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "dmc-management")
       return await renderDmcManagement({ view, api, go, openForm: (host) => openDmcForm({ api, el, node, card, view: host, field, go }) });
     if (id === "dmc-subagencies")
-      return await dmcSubagencies({ view, card, btn, api, message, errText });
+      return await dmcSubagencies({ view, card, btn, api, message, errText, download });
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
@@ -1312,7 +1313,9 @@ async function bookings(filters) {
   });
   const body = el("div", { cls: "lf-layout" }, [panel.el, wrap(columnPicker("bookings", table, columns), list)]);
   draw(panel.apply(bookingRows));
-  view().append(card(t("l10n.bookingRecords"), body));
+  // UI-EXPORT-1 (#889): Download of the bookings the server lists for these filters (status, check-in range). Only the operator side has the export route.
+  const exporter = isAgency() ? null : exportControl({ path: bookingBase(), params: () => Object.fromEntries(filters ?? []), name: "bed4book-bookings", formats: ["xlsx", "csv", "pdf"], download, message, errText, testid: "bookings-export" });
+  view().append(card(t("l10n.bookingRecords"), exporter ? wrap(exporter, body) : body));
 }
 export function bookingDetail(id) {
   const params = new URLSearchParams(location.search);
