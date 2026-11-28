@@ -2,7 +2,8 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
-import { expect } from "playwright/test";
+import { expect as baseExpect } from "playwright/test";
+const expect = baseExpect.configure({ timeout: 20000 }); // the CI hosts run at load 20-38: 5 s was not enough for the page scripts to start (timeout only, no assertion changed)
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
