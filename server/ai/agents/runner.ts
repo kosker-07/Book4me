@@ -4,6 +4,7 @@ import { runAgent } from "../runtime";
 import type { RunResult } from "../runtime";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
+import { routedAgentModel } from "../router";
 import { makePlatformAgent, PLATFORM_AGENTS } from "./registry";
 import type { PlatformAgentId } from "./registry";
 import { toolsForAgent } from "./tools-map";
@@ -41,9 +42,24 @@ export async function runPlatformAgent(
     await store.finishRun(runId, "platform_budget_exceeded", budget.reason ?? undefined);
     return { runId, status: "platform_budget_exceeded", text: "", approvals: [] };
   }
-  const model: ModelClient = options.model
-    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
-  return runAgent({ store: pgRunStore(db), model, quota: tenantId => quotaExceededForTenant(db, tenantId) }, agent, {
-    tenantId: null, trigger: input.trigger, prompt: input.prompt,
+  const store = pgRunStore(db);
+  let runId: string | null = null;
+  // Every platform agent goes through the one paid router; an explicit key/model stays an override.
+  // A timed-out provider that answers late is still billed, so meter its tokens on the same run and call number.
+  const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
+    onLateUsage: attempt => runId && attempt.callNo !== undefined
+      ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.callNo, attempt.provider)
+      : Promise.resolve(),
   });
+  const model: ModelClient = options.model
+    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
+  // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
+  const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
+  try {
+    return await runAgent({ store: trackingStore, model }, agent, {
+      tenantId: null, trigger: input.trigger, prompt: input.prompt,
+    });
+  } finally {
+    if (routed) await routed.record(runId).catch(() => {});
+  }
 }

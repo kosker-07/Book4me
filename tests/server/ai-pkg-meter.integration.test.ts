@@ -8,6 +8,7 @@ import { Pool } from "pg";
 import { issueSession } from "../../server/security";
 import { pgRunStore } from "../../server/ai/store";
 import { runAgent } from "../../server/ai/runtime";
+import { routedAgentModel } from "../../server/ai/router";
 import {
   quotaExceeded, recordAiUsage, usedPct, readAiPackage, listAiUsage, monthlyTokens,
 } from "../../server/ai/package";
@@ -65,6 +66,17 @@ beforeEach(async () => {
   dmc = token(ids.dmc, "master_agency", masterId); sub = token(ids.sub, "sub_agency", childId);
   await db.query("INSERT INTO ai_agents(id,name,function_name,model,enabled) VALUES('4desk','4Desk','desk','claude-sonnet-5-5',true) ON CONFLICT (id) DO UPDATE SET enabled=true");
 });
+
+/** Polls until the late reply's usage row is stored, so the assertions read committed rows. */
+const waitFor = async <T>(check: () => Promise<T | null>, ms = 2000): Promise<T> => {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error("timed out waiting for the stored row");
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+};
 
 const runRow = async (agencyId: string | null, tokensIn: number, tokensOut: number) => {
   const row = (await db.query(
@@ -217,6 +229,48 @@ test("A2-T04b a retried call through the real store is counted once", { skip }, 
     "SELECT count(*)::int AS n FROM ledger_entries WHERE kind = 'ai_cost' AND description LIKE '%' || $1::text || '%'",
     [runId])).rows[0].n;
   assert.equal(entries, 1, "a retried call pays the provider once");
+});
+
+test("A2-T04c a router fallback and its late reply take their own call numbers", { skip }, async () => {
+  const runId = await runRow(masterId, 0, 0);
+  const store = pgRunStore(db);
+  let release: ((reply: Response) => void) | null = null;
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const routed = routedAgentModel(db, {
+    timeoutMs: 20,
+    env: { DEEPSEEK_API_KEY: "sk-ds-join-test", ANTHROPIC_API_KEY: "sk-an-join-test" },
+    // deepseek (tier 1) answers only after its timeout; anthropic (tier 2) is the fallback and answers at once.
+    fetchImpl: (async (url: any) => {
+      if (String(url).includes("deepseek")) return new Promise<Response>(resolve => { release = resolve; });
+      return json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 11, output_tokens: 4 } });
+    }) as typeof fetch,
+    onLateUsage: a => store.addUsage(runId, a.inputTokens ?? 0, a.outputTokens ?? 0, a.model, a.callNo, a.provider),
+  });
+  const request = { model: "4desk", system: "s", messages: [{ role: "user" as const, content: "hi" }], tools: [], maxTokens: 16 };
+  const reply = await routed.model.complete(request);
+  assert.equal(reply.provider, "anthropic");
+  assert.equal(reply.callNo, 2, "the fallback is its own call, never a replay of the timed-out attempt");
+  await store.addUsage(runId, reply.inputTokens, reply.outputTokens, reply.model, reply.callNo, reply.provider);
+  release!(json({ choices: [{ message: { content: "late" } }], usage: { prompt_tokens: 7, completion_tokens: 3 } }));
+  // The late deepseek reply keeps the number its attempt was given (1) and is written after call 2 already landed.
+  await waitFor(async () => {
+    const row = (await db.query(
+      "SELECT count(*)::int AS n FROM ai_usage_records WHERE run_id = $1 AND call_no IS NOT NULL", [runId])).rows[0];
+    return row.n === 2 ? row : null;
+  });
+  const rows = (await db.query(
+    "SELECT call_no, provider, tokens_in, tokens_out FROM ai_usage_records WHERE run_id = $1 AND call_no IS NOT NULL ORDER BY call_no",
+    [runId])).rows;
+  assert.deepEqual(rows.map(r => [r.call_no, r.provider]), [[1, "deepseek"], [2, "anthropic"]],
+    "each provider call has its own number and its own provider; neither is dropped as a replay");
+  assert.deepEqual(rows.map(r => [Number(r.tokens_in), Number(r.tokens_out)]), [[7, 3], [11, 4]]);
+  const entries = (await db.query(
+    "SELECT count(*)::int AS n FROM ledger_entries WHERE kind = 'ai_cost' AND description LIKE '%' || $1::text || '%'",
+    [runId])).rows[0].n;
+  assert.equal(entries, 2, "both provider calls are paid once");
+  // The next model call continues the numbering: a step-based number would repeat call 2 here.
+  const second = await routed.model.complete(request);
+  assert.ok(second.callNo! > reply.callNo!, "the next call takes a fresh number");
 });
 
 test("A2-T05 a failed provider call is metered as failed with unknown tokens left null", { skip }, async () => {

@@ -4,6 +4,7 @@
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
 import { quotaExceededForTenant } from "../package";
+import { routedAgentModel } from "../router";
 import type { Agent, AgentTool, RunResult } from "../runtime";
 import { runAgent } from "../runtime";
 import type { Db } from "../store";
@@ -68,9 +69,26 @@ export async function runScoutAgent(
     model: String(row.model),
     dailyTokenBudget: Number(row.daily_token_budget),
   }, scoutTools(db));
-  const model: ModelClient = options.model
-    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
-  return runAgent({ store: pgRunStore(db), model, quota: tenantId => quotaExceededForTenant(db, tenantId) }, agent, {
-    tenantId, trigger: input.trigger, prompt: input.prompt,
+  const store = pgRunStore(db);
+  let runId: string | null = null;
+  // Every 4SCOUT agent goes through the one paid router; an explicit key/model stays an override.
+  // The agent row's model sets the run's tier cap: a DMC run never escalates above the tier it was configured for.
+  // A timed-out provider that answers late is still billed, so meter its tokens on the same run and call number.
+  const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
+    capModel: String(row.model),
+    onLateUsage: attempt => runId && attempt.callNo !== undefined
+      ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.callNo, attempt.provider)
+      : Promise.resolve(),
   });
+  const model: ModelClient = options.model
+    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
+  // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
+  const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
+  try {
+    return await runAgent({ store: trackingStore, model, quota: tenantId => quotaExceededForTenant(db, tenantId) }, agent, {
+      tenantId, trigger: input.trigger, prompt: input.prompt,
+    });
+  } finally {
+    if (routed) await routed.record(runId).catch(() => {});
+  }
 }

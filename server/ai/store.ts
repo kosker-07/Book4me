@@ -21,10 +21,13 @@ export const pgRunStore = (db: Db): RunStore => ({
   async startRun(agentId, tenantId, trigger) {
     return (await db.query("INSERT INTO ai_runs(agent_id, tenant_id, trigger) VALUES ($1,$2,$3) RETURNING id", [agentId, tenantId, trigger])).rows[0].id;
   },
-  async addUsage(runId, input, output, calledModel, callNo) {
-    // Price with the model this call used and the provider the operator runs on; AI_MODEL is only a fallback.
+  async addUsage(runId, input, output, calledModel, callNo, calledProvider) {
+    // Price with the model and provider this call used; the operator setting and AI_MODEL are only fallbacks.
+    // The call number is the retry guard: a replayed call keeps its number, a fallback attempt gets a new one.
     const model = calledModel?.trim() || resolveModelId();
-    const provider = aiConfig().provider ?? providerOfModel(model);
+    const provider = calledProvider === "anthropic" || calledProvider === "deepseek"
+      ? calledProvider
+      : aiConfig().provider ?? providerOfModel(model);
     const cost = aiCostEur(model, input, output, provider);
     const insert = (q: Db["query"]) => async () => {
       // Reading the run does not touch its totals. The meter agency is the tenant, or the platform owner
@@ -37,6 +40,10 @@ export const pgRunStore = (db: Db): RunStore => ({
       const tokens = input + output;
       const billable = pkg && Number(pkg.monthly_quota) > 0 && pkg.price_amount !== null
         ? (tokens * Number(pkg.price_amount)) / Number(pkg.monthly_quota) : null;
+      // A legacy caller that omits the call number (3-4 arguments) appends the next one: its usage is still
+      // metered, and the (run, call_no) claim below stays unique instead of colliding with call 1.
+      const n: number = callNo ?? (await q(
+        "SELECT COALESCE(MAX(call_no), 0) + 1 AS n FROM ai_usage_records WHERE run_id = $1", [runId])).rows[0].n;
       // Claim the call row first. The unique (run_id, call_no) pair is the retry guard: the same logical
       // call carries the same call number, so a replay inserts nothing and returns before any token total
       // or ledger entry changes. Billable is the share of the package price this usage consumes; provider
@@ -49,7 +56,7 @@ export const pgRunStore = (db: Db): RunStore => ({
            FROM ai_runs r WHERE r.id = $1
          ON CONFLICT (run_id, call_no) DO NOTHING
          RETURNING id`,
-        [runId, provider, model, input, output, cost, billable, callNo])).rows[0];
+        [runId, provider, model, input, output, cost, billable, n])).rows[0];
       if (!claimed) return;
       await q(
         "UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1",
@@ -61,7 +68,7 @@ export const pgRunStore = (db: Db): RunStore => ({
          SELECT $1, $2, 'EUR', $3
           WHERE NOT EXISTS (SELECT 1 FROM ledger_entries WHERE kind = $2 AND description = $3)
          RETURNING id`,
-        [null, "ai_cost", `AI cost ${model}: ${input} in / ${output} out tokens (run ${runId} call ${callNo})`])).rows[0];
+        [null, "ai_cost", `AI cost ${model}: ${input} in / ${output} out tokens (run ${runId} call ${n})`])).rows[0];
       if (!entry) return;
       // AI spend is a cost owed to the provider, not revenue: debit expense, credit ai_provider_payable.
       // Both are platform-level parties, so the operator book keeps the entry balanced and platform_revenue stays untouched.
