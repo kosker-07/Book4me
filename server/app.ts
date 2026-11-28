@@ -845,6 +845,20 @@ async function creditGate(client: PoolClient, agencyId: string, paymentAmount: s
   return (row?.own_over === true ? "sub" : row?.dmc_over === true ? "dmc" : null) as "sub" | "dmc" | null;
 }
 
+// S1-035: the credit line covers the whole DMC group, so a burst of bookings for one group collides on every
+// attempt and can exhaust the SERIALIZABLE retry budget (the 25-way perf gate did). Bookings of one group take
+// their turn in this process before opening the transaction. Correctness still comes from SERIALIZABLE — the
+// queue only stops the burst from re-colliding on each attempt.
+const creditGroupTurns = new Map<string, Promise<void>>();
+function inCreditGroupTurn<T>(groupKey: string, run: () => Promise<T>): Promise<T> {
+  const previous = creditGroupTurns.get(groupKey) ?? Promise.resolve();
+  const turn = previous.then(run, run);
+  const tail = turn.then(() => undefined, () => undefined);
+  creditGroupTurns.set(groupKey, tail);
+  void tail.then(() => { if (creditGroupTurns.get(groupKey) === tail) creditGroupTurns.delete(groupKey); });
+  return turn;
+}
+
 app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   const agencyId = req.auth!.agencyId!;
   const idempotencyKey = String(req.header("Idempotency-Key") || "");
@@ -926,14 +940,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       const bookingId = randomUUID();
       const seq = (await client.query("SELECT nextval('booking_no_seq') AS n")).rows[0].n;
       const bookingNo = `B4B-${String(seq).padStart(8, "0")}`;
-      // S1-035: a credit line covers the whole DMC group (the DMC plus its sub-agencies), so bookings of one
-      // group take a transaction-scoped advisory lock before reading the exposure. A burst then queues instead
-      // of exhausting the SERIALIZABLE retry budget with repeated "could not serialize access" failures.
-      const scope = asDraft ? null : await (async () => {
-        const group = (await client.query("SELECT coalesce(parent_agency_id, id) AS id FROM agencies WHERE id = $1", [agencyId])).rows[0];
-        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))", [String(group?.id ?? agencyId)]);
-        return creditGate(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));
-      })();
+      const scope = asDraft ? null : await creditGate(client, agencyId, formatMinor(q.paymentAmountMinor, fx.paymentMinorUnits), String(fx.payment.eurPerUnit));
       const awaitingApproval = scope !== null;
       const status = asDraft ? "draft" : awaitingApproval ? "awaiting_credit_approval" : "pending";
       const quotedTotal = formatMinor(q.totalMinor, q.minorUnits);
@@ -967,7 +974,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
     // S1-035: two concurrent bookings must not both pass a one-slot limit. Serializable isolation turns the
     // race into a 40001 serialization failure, so the retry re-reads the exposure the winner committed. The
     // jittered backoff keeps a burst of contenders (allotment races) from colliding again on every attempt.
-    const result = await (async () => {
+    const attemptCreate = async () => {
       for (let attempt = 0; ; attempt++) {
         try { return await create(); }
         catch (error) {
@@ -975,7 +982,10 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
           await new Promise(r => setTimeout(r, 5 + Math.floor(Math.random() * 15) * (attempt + 1)));
         }
       }
-    })();
+    };
+    const groupKey = asDraft ? null
+      : String((await pool.query("SELECT coalesce(parent_agency_id, id) AS id FROM agencies WHERE id = $1", [agencyId])).rows[0]?.id ?? agencyId);
+    const result = groupKey ? await inCreditGroupTurn(groupKey, attemptCreate) : await attemptCreate();
     res.status(result.status).json(result.body);
     if (q.searchId) linkQueryLogBooking(q.searchId, result.body.id);
   } catch (error) { next(error); }
