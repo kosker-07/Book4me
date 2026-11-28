@@ -174,3 +174,26 @@ export function validateRatePlanTerms(cancellationPolicy: unknown, paymentTerms:
   else if (!int(paymentTerms.dueDaysBeforeCheckIn, 0, 365)) errors["paymentTerms.dueDaysBeforeCheckIn"] = "INTEGER_0_TO_365";
   return Object.keys(errors).length === 0;
 }
+
+// S1-212 (annex S1.24): hotel check-in is 15:00 worldwide, in the hotel's local time. The spec has no per-hotel
+// override, so this is one constant and no stored column.
+export const HOTEL_CHECK_IN_TIME = "15:00";
+const ARRIVAL_TIME_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+/** Optional hotel-local arrival time. Absent is valid and means "unknown"; anything not HH:MM is invalid. */
+export function validateArrivalTime(value: unknown): { valid: boolean; time: string | null } {
+  if (value === undefined) return { valid: true, time: null };
+  if (typeof value !== "string" || !ARRIVAL_TIME_RE.test(value)) return { valid: false, time: null };
+  return { valid: true, time: value };
+}
+
+/**
+ * S1-212: an arrival before 15:00 waits until 15:00, unless the stay already covers the previous night (the booked
+ * stay starts before the arrival date). Times are hotel-local strings, so the server time zone never changes this.
+ */
+export function earlyArrivalInfo(checkIn: string, arrivalTime: string | null, arrivalDate = checkIn) {
+  if (!arrivalTime || arrivalTime >= HOTEL_CHECK_IN_TIME) return null;
+  const previousNightBooked = arrivalDate > checkIn;
+  if (previousNightBooked) return null;
+  return { waitsUntil: HOTEL_CHECK_IN_TIME, previousNightBooked: false };
+}

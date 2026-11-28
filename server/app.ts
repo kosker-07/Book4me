@@ -10,7 +10,7 @@ import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword
 import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
-import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
+import { earlyArrivalInfo, FieldErrors, HOTEL_CHECK_IN_TIME, isCalendarDate, nightsBetween, UUID_RE, validateArrivalTime, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
@@ -400,6 +400,7 @@ function supplierOfferJson(offer: SupplierOfferView, ctx: { agencyId: string | n
     board: offer.board,
     cancellationPolicy: offer.cancellationPolicy,
     checkIn: ctx.stay.checkIn, checkOut: ctx.stay.checkOut, rooms: ctx.stay.rooms,
+    checkInTime: HOTEL_CHECK_IN_TIME,
     adults: ctx.stay.adults, children: ctx.stay.children,
     nights: offer.nights.map(night => ({ date: night.date, price: formatMinor(night.priceMinor, 2) })),
     total: formatMinor(offer.totalMinor, 2),
@@ -570,6 +571,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         cancellationPolicy: row.cancellation_policy,
         paymentTerms: row.payment_terms,
         checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms, nationalities,
+        checkInTime: HOTEL_CHECK_IN_TIME,
         nights: w.nights.map((n, i) => ({ date: n.date, price: formatMinor(w.nightSellMinor[i]!, digits), ...(n.roomNetPrices ? { allRooms: true } : {}) })),
         total: formatMinor(w.totalMinor, digits),
         currency: w.currency,
@@ -856,6 +858,17 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   if (!checked.ok) return res.status(checked.error === "QUOTE_EXPIRED" ? 409 : 400).json({ error: checked.error });
   const q = checked.quote;
   if (q.agencyId !== agencyId) return res.status(404).json({ error: "PRODUCT_NOT_PUBLISHED" });
+
+  // S1-212: optional hotel-local arrival. A malformed value is rejected before anything is written.
+  const arrival = validateArrivalTime(req.body?.arrivalTime);
+  if (!arrival.valid) return res.status(400).json({ error: "INVALID_ARRIVAL_TIME" });
+  const arrivalDate = req.body?.arrivalDate === undefined ? q.checkIn : req.body.arrivalDate;
+  // Bounded above by check-out too: the stay covers the night ending at check_out, so a later date would
+  // claim a previous night that was never booked and hide the 15:00 wait.
+  if (typeof arrivalDate !== "string" || !isCalendarDate(arrivalDate) || arrivalDate < q.checkIn || arrivalDate > q.checkOut)
+    return res.status(400).json({ error: "INVALID_ARRIVAL_DATE" });
+  const earlyArrival = earlyArrivalInfo(q.checkIn, arrival.time, arrivalDate);
+
   const sameAges = [...childAges].sort((a, b) => a - b).join(",") === [...q.childAges].sort((a, b) => a - b).join(",");
   const quoteRooms = q.roomOccupancies;
   const quoteAdults = quoteRooms.reduce((sum, room) => sum + room.adults, 0);
@@ -870,7 +883,8 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   if (nationalities.join(",") !== [...q.nationalities].sort().join(","))
     return res.status(409).json({ error: "QUOTE_NATIONALITY_MISMATCH" });
 
-  const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft })).digest("hex");
+  const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft,
+    arrivalTime: req.body?.arrivalTime ?? null, arrivalDate: req.body?.arrivalDate ?? null })).digest("hex");
   try {
     const result = await withTransaction(async client => {
       // Claim the idempotency key first. A concurrent request with the same key waits on the unique
@@ -894,6 +908,11 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
             [legacyId, agencyId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, guest.firstName, guest.lastName,
              guest.email, guest.phone, guest.nationality, guest.operationNote])).rowCount === 1;
           if (!same) throw httpError(422, "IDEMPOTENCY_KEY_REUSED");
+          // S1-212: arrival details are not a bookings column, so the stored response is their only record.
+          // A legacy retry that changes them must not replay a notice the original request never produced (or
+          // drop one it did), and must not fingerprint the key with different content.
+          if (JSON.stringify(row.response?.earlyArrival ?? null) !== JSON.stringify(earlyArrival ?? null))
+            throw httpError(422, "IDEMPOTENCY_KEY_REUSED");
           await client.query("UPDATE idempotency_keys SET request_hash=$3 WHERE agency_id=$1 AND key=$2 AND request_hash IS NULL",
             [agencyId, idempotencyKey, requestHash]);
           return { status: 201, body: row.response };
@@ -942,6 +961,8 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
                  fxRateId: q.fxRateId, paymentCurrency: q.paymentCurrency, paymentAmount: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits),
                  paymentFxRateId: q.paymentFxRateId } });
       const response = { id: bookingId, bookingNo, status, total: quotedTotal, currency: q.currency,
+                         checkInTime: HOTEL_CHECK_IN_TIME,
+                         ...(earlyArrival ? { earlyArrival } : {}),
                          payment: { currency: q.paymentCurrency, total: formatMinor(q.paymentAmountMinor, q.paymentMinorUnits) } };
       await client.query("UPDATE idempotency_keys SET response=$3::jsonb WHERE agency_id=$1 AND key=$2", [agencyId, idempotencyKey, JSON.stringify(response)]);
       return { status: 201, body: response };
@@ -1188,7 +1209,7 @@ app.get("/api/agency/bookings/:id", authenticate, roles("sub_agency"), requireAg
   try {
     const detail = await bookingDetail(uuidParam(req, "BOOKING_NOT_FOUND"), "b.agency_id = $2", [req.auth!.agencyId]);
     if (!detail) return res.status(404).json({ error: "BOOKING_NOT_FOUND" });
-    res.json({ ...await visibleBooking(detail, req), payments: await bookingPayments(detail.id, req) });
+    res.json({ ...await visibleBooking(detail, req), checkInTime: HOTEL_CHECK_IN_TIME, payments: await bookingPayments(detail.id, req) });
   } catch (error) { next(error); }
 });
 
@@ -1253,7 +1274,7 @@ app.get("/api/backoffice/bookings/:id", ...backoffice, async (req: AuthedRequest
     const scope = backofficeScope(req);
     const detail = await bookingDetail(uuidParam(req, "BOOKING_NOT_FOUND"), withParamIndex(scope.sql, 2), scope.params);
     if (!detail) return res.status(404).json({ error: "BOOKING_NOT_FOUND" });
-    res.json({ ...await visibleBooking(detail, req), payments: await bookingPayments(detail.id, req) });
+    res.json({ ...await visibleBooking(detail, req), checkInTime: HOTEL_CHECK_IN_TIME, payments: await bookingPayments(detail.id, req) });
   } catch (error) { next(error); }
 });
 
