@@ -18,160 +18,6 @@
     ]
   },
   {
-    "id": "M2",
-    "what": "En yüksek fiyatı kazandır",
-    "expect": [
-      "13"
-    ],
-    "unit": [
-      "winner: lowest normalized total"
-    ],
-    "tests": [
-      "tests/server/booking.integration.test.ts",
-      "tests/server/rules.test.ts"
-    ],
-    "edits": [
-      [
-        "server/pricing.ts",
-        "if (!cur || o.eurCents < cur.eurCents!",
-        "if (!cur || o.eurCents > cur.eurCents!"
-      ]
-    ]
-  },
-  {
-    "id": "M3",
-    "what": "Kur yoksa 1 kabul et",
-    "expect": [
-      "15b"
-    ],
-    "unit": [
-      "winner: an offer without an exchange rate"
-    ],
-    "tests": [
-      "tests/server/booking.integration.test.ts",
-      "tests/server/rules.test.ts"
-    ],
-    "edits": [
-      [
-        "server/pricing.ts",
-        "const rate = c.currency === \"EUR\" ? 1 : eurPerUnit.get(c.currency);",
-        "const rate = c.currency === \"EUR\" ? 1 : (eurPerUnit.get(c.currency) ?? 1);"
-      ]
-    ]
-  },
-  {
-    "id": "M4",
-    "what": "Ana acente iptal engelini kaldır",
-    "expect": [
-      "08"
-    ],
-    "tests": [
-      "tests/server/booking.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/app.ts",
-        "if (nextStatus === \"cancelled\" && !isPlatformWide(req.auth!.role)) return res.status(403).json({ error: \"CANCEL_NOT_ALLOWED\" });",
-        ""
-      ]
-    ]
-  },
-  {
-    "id": "M5",
-    "what": "Back Office'i platform rolünden çıkar",
-    "expect": [
-      "09",
-      "11",
-      "12"
-    ],
-    "tests": [
-      "tests/server/booking.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/http.ts",
-        "role === \"system_admin\" || role === \"back_office\";",
-        "role === \"system_admin\";"
-      ]
-    ]
-  },
-  {
-    "id": "M6",
-    "what": "Aramaya envanter UPDATE'i ekle",
-    "expect": [
-      "01"
-    ],
-    "tests": [
-      "tests/server/booking.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/app.ts",
-        "    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
-        "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
-      ]
-    ]
-  },
-  {
-    "id": "M7",
-    "what": "Stok güncellemesi başarısızsa başka fiyat planına geç",
-    "expect": [
-      "14"
-    ],
-    "tests": [
-      "tests/server/booking.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/app.ts",
-        "    if (updated.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");",
-        "    if (updated.rowCount !== 1) {\n      const alt = await client.query(`UPDATE inventory_daily SET reserved = reserved + $3 WHERE id = (SELECT id FROM inventory_daily WHERE rate_plan_id <> $1 AND stay_date = $2::date AND allotment - reserved >= $3 ORDER BY price LIMIT 1) RETURNING id, price::text AS price`, [ratePlanId, date, rooms]);\n      if (alt.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");\n      updated.rows[0] = alt.rows[0];\n    }"
-      ],
-      [
-        "server/app.ts",
-        "  if (totalMinor !== expectedTotalMinor) throw httpError(409, \"PRICE_CHANGED\");",
-        ""
-      ]
-    ]
-  },
-  {
-    "id": "M8",
-    "what": "Sorguya FOR UPDATE ekle",
-    "expect": [
-      "static"
-    ],
-    "unit": [
-      "no explicit row locks"
-    ],
-    "tests": [
-      "tests/server/rules.test.ts"
-    ],
-    "edits": [
-      [
-        "server/app.ts",
-        "      WHERE s.agency_id = $1 AND s.rate_plan_id = $2 AND s.active`,",
-        "      WHERE s.agency_id = $1 AND s.rate_plan_id = $2 AND s.active FOR UPDATE OF s`,"
-      ]
-    ]
-  },
-  {
-    "id": "M9",
-    "what": "Alt acenteye onaylı rezervasyon iptali aç",
-    "expect": [
-      "11b"
-    ],
-    "tests": [
-      "tests/server/booking.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/app.ts",
-        "bookingId, to: \"cancelled\", from: [\"draft\", \"awaiting_credit_approval\", \"pending\"], scopeSql: \"b.agency_id = $4\"",
-        "bookingId, to: \"cancelled\", from: [\"draft\", \"awaiting_credit_approval\", \"pending\", \"approved\"], scopeSql: \"b.agency_id = $4\""
-      ]
-    ]
-  },
-  {
     "id": "M10",
     "what": "Telefon doğrulamasını kaldır",
     "expect": [
@@ -198,6 +44,108 @@
     ]
   },
   {
+    "id": "M100",
+    "what": "Transfer contract validator loses the product capacity upper bound: a 101-seat product passes validation and reaches the INSERT",
+    "expect": [
+      "S1-200 d"
+    ],
+    "tests": [
+      "tests/server/tr2a-transfer-contracts.test.ts"
+    ],
+    "edits": [
+      [
+        "server/validation.ts",
+        "    if (!isInt(p?.capacity, 1, 100)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";",
+        "    if (!isInt(p?.capacity, 1, 1000)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";"
+      ]
+    ]
+  },
+  {
+    "id": "M101",
+    "what": "The lost-reason check disappears: an opportunity is lost without a reason (or 'other' without a note) and the book loses why the deal died",
+    "expect": [
+      "S1-182: lost needs a reason from the fixed list, and 'other' needs a note"
+    ],
+    "tests": [
+      "tests/server/crm2-pipeline.test.ts"
+    ],
+    "edits": [
+      [
+        "server/crm/pipeline.ts",
+        "  if (stageChanged && b.stage === \"lost\") {\n    // lost is reachable only from an open stage; a won deal and a lost deal are both terminal.\n    if (!(OPEN_STAGES as readonly string[]).includes(current.stage)) throw httpError(400, \"INVALID_TRANSITION\");\n    if (b.lostReason === undefined) throw httpError(400, \"LOST_REASON_REQUIRED\");\n    if (b.lostReason === \"other\" && !(typeof b.lostNote === \"string\" && b.lostNote.trim()))\n      throw httpError(400, \"LOST_NOTE_REQUIRED\");\n  } else if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, \"INVALID_TRANSITION\");",
+        "  if (stageChanged && NEXT_STAGE[current.stage] !== b.stage && b.stage !== \"lost\") throw httpError(400, \"INVALID_TRANSITION\");"
+      ]
+    ]
+  },
+  {
+    "id": "M104",
+    "what": "CRM reminder mail falls back to platform mail instead of the DMC transport: enqueueMail gets no tenant",
+    "expect": [
+      "S1-184c"
+    ],
+    "tests": [
+      "tests/server/crm3-reminders.test.ts"
+    ],
+    "edits": [
+      [
+        "server/crm/reminders.ts",
+        "        await enqueueMail(db, { tenantId: tenant, kind: rendered.kind, to: u.email, mail: rendered.mail,",
+        "        await enqueueMail(db, { tenantId: null, kind: rendered.kind, to: u.email, mail: rendered.mail,"
+      ]
+    ]
+  },
+  {
+    "id": "M105",
+    "what": "Contract maximum-stay override ignored: every contract falls back to the 21-night default",
+    "expect": [
+      "X13"
+    ],
+    "tests": [
+      "tests/server/occupancy-booking.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/app.ts",
+        "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
+        "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
+      ]
+    ]
+  },
+  {
+    "id": "M106",
+    "what": "Transfer contract read loses its tenant scope: a DMC token reads another DMC's transfer contract",
+    "expect": [
+      "S1-203 d"
+    ],
+    "tests": [
+      "tests/server/tr2b-transfer-contract-routes.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-contract-routes.ts",
+        "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows;",
+        "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1`, [id])).rows;"
+      ]
+    ]
+  },
+  {
+    "id": "M107",
+    "what": "Transfer scope gate no longer throws: a DMC whose scope lacks transfer can create and upload transfer contracts",
+    "expect": [
+      "S1-203 a"
+    ],
+    "tests": [
+      "tests/server/tr2b-transfer-contract-routes.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-contract-routes.ts",
+        "  transferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });",
+        "  hasTransferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });"
+      ]
+    ]
+  },
+  {
     "id": "M11",
     "what": "Draft sırasında stok düş",
     "expect": [
@@ -213,6 +161,42 @@
         "server/app.ts",
         "      if (!asDraft && !awaitingApproval) await reserveNights(",
         "      if (!awaitingApproval) await reserveNights("
+      ]
+    ]
+  },
+  {
+    "id": "M113",
+    "what": "Supplier recovery rejects the booking without writing its system booking status history row",
+    "expect": [
+      "S48B-01"
+    ],
+    "tests": [
+      "tests/server/supplier-booking-state.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/suppliers/recovery.ts",
+        "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`",
+        "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
+      ]
+    ]
+  },
+  {
+    "id": "M115",
+    "what": "Platform budget gate ignored: a run past the token ceiling or EUR cap still calls the model",
+    "expect": [
+      "GL5-1",
+      "GL5-1b",
+      "GL5-5"
+    ],
+    "tests": [
+      "tests/server/gl5-ai-budget-caps.test.ts"
+    ],
+    "edits": [
+      [
+        "server/ai/agents/runner.ts",
+        "  if (budget.halted) {",
+        "  if (false && budget.halted) {"
       ]
     ]
   },
@@ -352,6 +336,43 @@
     ]
   },
   {
+    "id": "M182",
+    "what": "Hatırlatma kuralı uçlarındaki modül kapısını kaldır: kapalı CRM yeniden rol + tenant ile açılır",
+    "expect": [
+      "S1-011c: a closed CRM module closes the reminder rules for that DMC, read and write",
+      "S1-013c: a module the package switched off is closed for its agencies, including open sessions",
+      "S1-013c: the operator toggle is per agency - closing CRM for DMC A leaves DMC B open",
+      "S1-011c: a contract without CRM closes the module even when package and toggle are open"
+    ],
+    "tests": [
+      "tests/server/s1-011-013-module-gate.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/crm-routes.ts",
+        "  if (!(await crmAllowed(req.auth!.agencyId, req.auth!.role, req.auth!.sub)))\n    throw httpError(403, \"CRM_NOT_ENABLED\");\n",
+        ""
+      ]
+    ]
+  },
+  {
+    "id": "M183",
+    "what": "Operatör de DMC sözleşmesine sokulur: platform kuralları modül kapısına takılır",
+    "expect": [
+      "S1-011c: the operator is not inside a DMC contract and keeps the platform rules"
+    ],
+    "tests": [
+      "tests/server/s1-011-013-module-gate.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/crm-routes.ts",
+        "  if (isPlatformWide(req.auth!.role)) return;",
+        "  if (isPlatformWide(req.auth!.role) && req.auth!.agencyId) return;"
+      ]
+    ]
+  },
+  {
     "id": "M19",
     "what": "Uyruk hariç tutma kuralını yok say",
     "expect": [
@@ -369,6 +390,27 @@
         "server/eligibility.ts",
         "  const excluded = rules.filter(r => r.type === \"exclude\" && appliesTo(r, nationality));",
         "  const excluded: NationalityRule[] = [];"
+      ]
+    ]
+  },
+  {
+    "id": "M2",
+    "what": "En yüksek fiyatı kazandır",
+    "expect": [
+      "13"
+    ],
+    "unit": [
+      "winner: lowest normalized total"
+    ],
+    "tests": [
+      "tests/server/booking.integration.test.ts",
+      "tests/server/rules.test.ts"
+    ],
+    "edits": [
+      [
+        "server/pricing.ts",
+        "if (!cur || o.eurCents < cur.eurCents!",
+        "if (!cur || o.eurCents > cur.eurCents!"
       ]
     ]
   },
@@ -421,6 +463,40 @@
         "server/app.ts",
         "            payment_currency, payment_amount::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit",
         "            payment_currency, round(total * coalesce((SELECT f.eur_per_unit FROM fx_rates f WHERE f.currency = contract_currency), 1) / payment_eur_per_unit, 2)::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit"
+      ]
+    ]
+  },
+  {
+    "id": "M227",
+    "what": "The stay window check is dropped: an offer discounts every night of the stay, not only the nights inside stay_from..stay_to",
+    "expect": [
+      "S1 SPO c — a partial stay window discounts only the nights inside stay_from..stay_to"
+    ],
+    "tests": [
+      "tests/server/special-offer-pricing.test.ts"
+    ],
+    "edits": [
+      [
+        "server/special-offer-pricing.ts",
+        "  if (!inWindow(date, offer.stayFrom, offer.stayTo)) return netMinor;\n",
+        ""
+      ]
+    ]
+  },
+  {
+    "id": "M228",
+    "what": "Offers stack instead of the best pct winning: two eligible offers add their percentages together",
+    "expect": [
+      "S1 SPO e — the highest pct wins and a tie goes to the lowest id"
+    ],
+    "tests": [
+      "tests/server/special-offer-pricing.test.ts"
+    ],
+    "edits": [
+      [
+        "server/special-offer-pricing.ts",
+        "    const a = Number(o.pct), b = Number(cur.pct);\n    return a > b || (a === b && o.id < cur.id) ? o : cur;",
+        "    return { ...o, pct: Number(o.pct) + Number(cur.pct) };"
       ]
     ]
   },
@@ -478,6 +554,45 @@
     ]
   },
   {
+    "id": "M258",
+    "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
+    "expect": [
+      "S1-250 operator upload is BED4BOOK owned, no owner selection in the API"
+    ],
+    "tests": [
+      "tests/server/s1-250-257-product-ownership.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/admin-routes.ts",
+        "  const platform = await platformOwnerAgency();\n  if (!platform) throw httpError(500, \"PLATFORM_OWNER_MISSING\");\n  return platform.id;",
+        "  const platform = await platformOwnerAgency();\n  const chosen = (req.body || {}).ownerAgencyId;\n  if (typeof chosen === \"string\") return chosen;\n  if (!platform) throw httpError(500, \"PLATFORM_OWNER_MISSING\");\n  return platform.id;"
+      ]
+    ]
+  },
+  {
+    "id": "M259",
+    "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
+    "expect": [
+      "S1-253 operator sale targets exclude DMC sub-agencies and include operator sub-agencies"
+    ],
+    "tests": [
+      "tests/server/s1-250-257-product-ownership.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/admin-routes.ts",
+        "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id\",\n      [platform?.id ?? null]);",
+        "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active ORDER BY name, id\");"
+      ],
+      [
+        "server/admin-routes.ts",
+        "      if (target.type !== \"sub\" || target.parent_agency_id !== platform?.id) throw httpError(404, \"NOT_FOUND\");",
+        "      if (target.type !== \"sub\") throw httpError(404, \"NOT_FOUND\");"
+      ]
+    ]
+  },
+  {
     "id": "M26",
     "what": "Otel silme korumasını kaldır (boş olmayan otel silinir)",
     "expect": [
@@ -514,6 +629,40 @@
     ]
   },
   {
+    "id": "M276",
+    "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+    "expect": [
+      "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+    ],
+    "tests": [
+      "tests/server/dmc-contract-amend.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/onboarding-routes.ts",
+        "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
+        "\n    const prev ="
+      ]
+    ]
+  },
+  {
+    "id": "M277",
+    "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+    "expect": [
+      "S1-045b narrowing the scope is effective at once and closes the dropped service"
+    ],
+    "tests": [
+      "tests/server/dmc-contract-amend.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/onboarding-routes.ts",
+        "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
+        ""
+      ]
+    ]
+  },
+  {
     "id": "M29",
     "what": "DMC can read AI runs (operator gate removed)",
     "expect": [
@@ -527,6 +676,27 @@
         "server/ai/center-routes.ts",
         "  if (req.auth?.role !== \"system_admin\" && req.auth?.role !== \"back_office\")",
         "  if (req.auth?.role === undefined)"
+      ]
+    ]
+  },
+  {
+    "id": "M3",
+    "what": "Kur yoksa 1 kabul et",
+    "expect": [
+      "15b"
+    ],
+    "unit": [
+      "winner: an offer without an exchange rate"
+    ],
+    "tests": [
+      "tests/server/booking.integration.test.ts",
+      "tests/server/rules.test.ts"
+    ],
+    "edits": [
+      [
+        "server/pricing.ts",
+        "const rate = c.currency === \"EUR\" ? 1 : eurPerUnit.get(c.currency);",
+        "const rate = c.currency === \"EUR\" ? 1 : (eurPerUnit.get(c.currency) ?? 1);"
       ]
     ]
   },
@@ -641,6 +811,23 @@
     ]
   },
   {
+    "id": "M369",
+    "what": "the transfer sale stores zero net in booking_price_snapshots, so ledger_post_booking posts no money to the seller",
+    "expect": [
+      "S1-261k approving a transfer posts one balanced journal: net to the seller, margin to the platform"
+    ],
+    "tests": [
+      "tests/server/trf-sale-1.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-sale-routes.ts",
+        "JSON.stringify({ net: transferAmount(priced.netMinor, digits), platformMarginPercent: product.platform_margin_percent,",
+        "JSON.stringify({ net: \"0.00\", platformMarginPercent: product.platform_margin_percent,"
+      ]
+    ]
+  },
+  {
     "id": "M37",
     "what": "Location filtering after pagination hides matching hotel",
     "expect": [
@@ -654,6 +841,23 @@
         "server/app.ts",
         "const results = filteredWinners.slice(start, start + limit).map(w => {",
         "const results = winners.slice(start, start + limit).filter(w => !locationQuery || (byRatePlan.get(w.ratePlanId)!.hotel_name + ' ' + byRatePlan.get(w.ratePlanId)!.location).toLocaleLowerCase('tr').includes(locationQuery)).map(w => {"
+      ]
+    ]
+  },
+  {
+    "id": "M372",
+    "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+    "expect": [
+      "S2-A3a-T20 the owner assistant builds through runner with findRecord in its tool list"
+    ],
+    "tests": [
+      "tests/server/ai-owner.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/ai/agents/registry.ts",
+        "  findRecord: \"low\",\n",
+        ""
       ]
     ]
   },
@@ -672,6 +876,23 @@
         "server/fx.ts",
         "export function invalidateFreshRatesCache(): void { cachedRates = null; inflightRates = null; }",
         "export function invalidateFreshRatesCache(): void { /* stale cache */ }"
+      ]
+    ]
+  },
+  {
+    "id": "M4",
+    "what": "Ana acente iptal engelini kaldır",
+    "expect": [
+      "08"
+    ],
+    "tests": [
+      "tests/server/booking.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/app.ts",
+        "if (nextStatus === \"cancelled\" && !isPlatformWide(req.auth!.role)) return res.status(403).json({ error: \"CANCEL_NOT_ALLOWED\" });",
+        ""
       ]
     ]
   },
@@ -829,6 +1050,25 @@
         "server/audit-read-routes.ts",
         "actor.role IN ('master_agency','sub_agency') AND (actor.agency_id=$1::uuid OR (own.type='sub' AND own.parent_agency_id=$1::uuid)) AND l.agency_id=actor.agency_id",
         "TRUE"
+      ]
+    ]
+  },
+  {
+    "id": "M5",
+    "what": "Back Office'i platform rolünden çıkar",
+    "expect": [
+      "09",
+      "11",
+      "12"
+    ],
+    "tests": [
+      "tests/server/booking.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/http.ts",
+        "role === \"system_admin\" || role === \"back_office\";",
+        "role === \"system_admin\";"
       ]
     ]
   },
@@ -1024,6 +1264,23 @@
     ]
   },
   {
+    "id": "M6",
+    "what": "Aramaya envanter UPDATE'i ekle",
+    "expect": [
+      "01"
+    ],
+    "tests": [
+      "tests/server/booking.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/app.ts",
+        "    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
+        "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
+      ]
+    ]
+  },
+  {
     "id": "M60",
     "what": "O1 onboarding gate removed: a closed DMC panel is reachable",
     "expect": [
@@ -1127,6 +1384,40 @@
     ]
   },
   {
+    "id": "M66",
+    "what": "Signature version link dropped: the gate follows any signed version, so a v1 acceptance carries onto v2",
+    "expect": [
+      "S1-042c"
+    ],
+    "tests": [
+      "tests/server/dmc-signatures.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/onboarding-routes.ts",
+        "          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)\n            AND s.side = 'dmc')",
+        "          WHERE c.agency_id = $1 AND s.side = 'dmc')"
+      ]
+    ]
+  },
+  {
+    "id": "M67",
+    "what": "Next-version conflict retry removed: concurrent contract saves surface the unique-version violation instead of taking the next version",
+    "expect": [
+      "S1-042d"
+    ],
+    "tests": [
+      "tests/server/dmc-signatures.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/onboarding-routes.ts",
+        "      if (!versionRace || i >= attempts) throw error;",
+        "      throw error;"
+      ]
+    ]
+  },
+  {
     "id": "M68",
     "what": "S1.11 search tenant scope dropped: every tenant searches the whole platform",
     "expect": [
@@ -1158,6 +1449,28 @@
         "server/payment-schedule.ts",
         "  const base = parseCheckOut(checkOut) + 14 * DAY_MS;",
         "  const base = parseCheckOut(checkOut) + 13 * DAY_MS;"
+      ]
+    ]
+  },
+  {
+    "id": "M7",
+    "what": "Stok güncellemesi başarısızsa başka fiyat planına geç",
+    "expect": [
+      "14"
+    ],
+    "tests": [
+      "tests/server/booking.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/app.ts",
+        "    if (updated.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");",
+        "    if (updated.rowCount !== 1) {\n      const alt = await client.query(`UPDATE inventory_daily SET reserved = reserved + $3 WHERE id = (SELECT id FROM inventory_daily WHERE rate_plan_id <> $1 AND stay_date = $2::date AND allotment - reserved >= $3 ORDER BY price LIMIT 1) RETURNING id, price::text AS price`, [ratePlanId, date, rooms]);\n      if (alt.rowCount !== 1) throw httpError(409, \"ALLOTMENT_UNAVAILABLE\");\n      updated.rows[0] = alt.rows[0];\n    }"
+      ],
+      [
+        "server/app.ts",
+        "  if (totalMinor !== expectedTotalMinor) throw httpError(409, \"PRICE_CHANGED\");",
+        ""
       ]
     ]
   },
@@ -1230,53 +1543,39 @@
     ]
   },
   {
-    "id": "M66",
-    "what": "Signature version link dropped: the gate follows any signed version, so a v1 acceptance carries onto v2",
+    "id": "M77",
+    "what": "Booking history keeps only status changes: the audited interventions are dropped from the timeline",
     "expect": [
-      "S1-042c"
+      "S1-112a"
     ],
     "tests": [
-      "tests/server/dmc-signatures.integration.test.ts"
+      "tests/server/booking-history.integration.test.ts"
     ],
     "edits": [
       [
-        "server/onboarding-routes.ts",
-        "          WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)\n            AND s.side = 'dmc')",
-        "          WHERE c.agency_id = $1 AND s.side = 'dmc')"
+        "server/app.ts",
+        "      WHERE l.entity_type = 'booking' AND l.entity_id = $1::text",
+        "      WHERE false AND l.entity_type = 'booking' AND l.entity_id = $1::text"
       ]
     ]
   },
   {
-    "id": "M67",
-    "what": "Next-version conflict retry removed: concurrent contract saves surface the unique-version violation instead of taking the next version",
+    "id": "M8",
+    "what": "Sorguya FOR UPDATE ekle",
     "expect": [
-      "S1-042d"
+      "static"
+    ],
+    "unit": [
+      "no explicit row locks"
     ],
     "tests": [
-      "tests/server/dmc-signatures.integration.test.ts"
+      "tests/server/rules.test.ts"
     ],
     "edits": [
       [
-        "server/onboarding-routes.ts",
-        "      if (!versionRace || i >= attempts) throw error;",
-        "      throw error;"
-      ]
-    ]
-  },
-  {
-    "id": "M81",
-    "what": "Contract save no longer re-syncs signature gates: an unsigned new version keeps the previous version's contract_signed_* flags",
-    "expect": [
-      "S1-042c"
-    ],
-    "tests": [
-      "tests/server/dmc-signatures.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/onboarding-routes.ts",
-        "    await syncSignatureGates(client, agencyId); // new version starts unsigned: gates follow the latest version (S1-042c)",
-        "    // (mutant) gate sync removed from contract save"
+        "server/app.ts",
+        "      WHERE s.agency_id = $1 AND s.rate_plan_id = $2 AND s.active`,",
+        "      WHERE s.agency_id = $1 AND s.rate_plan_id = $2 AND s.active FOR UPDATE OF s`,"
       ]
     ]
   },
@@ -1298,19 +1597,19 @@
     ]
   },
   {
-    "id": "M77",
-    "what": "Booking history keeps only status changes: the audited interventions are dropped from the timeline",
+    "id": "M81",
+    "what": "Contract save no longer re-syncs signature gates: an unsigned new version keeps the previous version's contract_signed_* flags",
     "expect": [
-      "S1-112a"
+      "S1-042c"
     ],
     "tests": [
-      "tests/server/booking-history.integration.test.ts"
+      "tests/server/dmc-signatures.integration.test.ts"
     ],
     "edits": [
       [
-        "server/app.ts",
-        "      WHERE l.entity_type = 'booking' AND l.entity_id = $1::text",
-        "      WHERE false AND l.entity_type = 'booking' AND l.entity_id = $1::text"
+        "server/onboarding-routes.ts",
+        "    await syncSignatureGates(client, agencyId); // new version starts unsigned: gates follow the latest version (S1-042c)",
+        "    // (mutant) gate sync removed from contract save"
       ]
     ]
   },
@@ -1326,8 +1625,8 @@
     "edits": [
       [
         "server/app.ts",
-        "  const result = await db.query(LOAD_CANDIDATES_SQL, [agencyId, checkIn, checkOut, rooms, nights]);",
-        "  const result = await db.query(LOAD_CANDIDATES_SQL + \" \", [agencyId, checkIn, checkOut, rooms, nights]);"
+        "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL,",
+        "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL + \" \","
       ]
     ]
   },
@@ -1400,6 +1699,40 @@
     ]
   },
   {
+    "id": "M89",
+    "what": "The S4-016 operator gate disappears: a sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
+    "expect": [
+      "S4-016-8"
+    ],
+    "tests": [
+      "tests/server/hotelbeds-search.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/app.ts",
+        "const supplierAsked = operator && req.body?.supplier_test === \"hotelbeds\";",
+        "const supplierAsked = req.body?.supplier_test === \"hotelbeds\";"
+      ]
+    ]
+  },
+  {
+    "id": "M9",
+    "what": "Alt acenteye onaylı rezervasyon iptali aç",
+    "expect": [
+      "11b"
+    ],
+    "tests": [
+      "tests/server/booking.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/app.ts",
+        "bookingId, to: \"cancelled\", from: [\"draft\", \"awaiting_credit_approval\", \"pending\"], scopeSql: \"b.agency_id = $4\"",
+        "bookingId, to: \"cancelled\", from: [\"draft\", \"awaiting_credit_approval\", \"pending\", \"approved\"], scopeSql: \"b.agency_id = $4\""
+      ]
+    ]
+  },
+  {
     "id": "M90",
     "what": "Recovery settles a timed-out supplier booking before the 15 minute window: the first not-found lookup fails the booking, rejects it and releases its allotment",
     "expect": [
@@ -1417,19 +1750,20 @@
     ]
   },
   {
-    "id": "M89",
-    "what": "The S4-016 operator gate disappears: a sub_agency that sends supplier_test=hotelbeds reaches the supplier search and gets supplier TEST offers",
+    "id": "M92",
+    "what": "The supplier circuit breaker never opens: consecutive failures keep calling Hotelbeds and the search pays the supplier timeout every time",
     "expect": [
-      "S4-016-8"
+      "S4-002"
     ],
     "tests": [
+      "tests/server/supplier-circuit-breaker.test.ts",
       "tests/server/hotelbeds-search.integration.test.ts"
     ],
     "edits": [
       [
-        "server/app.ts",
-        "const supplierAsked = operator && req.body?.supplier_test === \"hotelbeds\";",
-        "const supplierAsked = req.body?.supplier_test === \"hotelbeds\";"
+        "server/suppliers/circuit-breaker.ts",
+        "    if (failures >= failureThreshold) {",
+        "    if (failures >= failureThreshold && false) {"
       ]
     ]
   },
@@ -1481,323 +1815,6 @@
         "server/query-log.ts",
         "queryLogRouter.get(\"/api/admin/query-log\", authenticate, roles(\"system_admin\"), h(async (req, res) => {",
         "queryLogRouter.get(\"/api/admin/query-log\", authenticate, h(async (req, res) => {"
-      ]
-    ]
-  },
-  {
-    "id": "M104",
-    "what": "CRM reminder mail falls back to platform mail instead of the DMC transport: enqueueMail gets no tenant",
-    "expect": [
-      "S1-184c"
-    ],
-    "tests": [
-      "tests/server/crm3-reminders.test.ts"
-    ],
-    "edits": [
-      [
-        "server/crm/reminders.ts",
-        "        await enqueueMail(db, { tenantId: tenant, kind: rendered.kind, to: u.email, mail: rendered.mail,",
-        "        await enqueueMail(db, { tenantId: null, kind: rendered.kind, to: u.email, mail: rendered.mail,"
-      ]
-    ]
-  },
-  {
-    "id": "M105",
-    "what": "Contract maximum-stay override ignored: every contract falls back to the 21-night default",
-    "expect": [
-      "X13"
-    ],
-    "tests": [
-      "tests/server/occupancy-booking.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/app.ts",
-        "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
-        "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
-      ]
-    ]
-  },
-  {
-    "id": "M101",
-    "what": "The lost-reason check disappears: an opportunity is lost without a reason (or 'other' without a note) and the book loses why the deal died",
-    "expect": [
-      "S1-182: lost needs a reason from the fixed list, and 'other' needs a note"
-    ],
-    "tests": [
-      "tests/server/crm2-pipeline.test.ts"
-    ],
-    "edits": [
-      [
-        "server/crm/pipeline.ts",
-        "  if (stageChanged && b.stage === \"lost\") {\n    // lost is reachable only from an open stage; a won deal and a lost deal are both terminal.\n    if (!(OPEN_STAGES as readonly string[]).includes(current.stage)) throw httpError(400, \"INVALID_TRANSITION\");\n    if (b.lostReason === undefined) throw httpError(400, \"LOST_REASON_REQUIRED\");\n    if (b.lostReason === \"other\" && !(typeof b.lostNote === \"string\" && b.lostNote.trim()))\n      throw httpError(400, \"LOST_NOTE_REQUIRED\");\n  } else if (stageChanged && NEXT_STAGE[current.stage] !== b.stage) throw httpError(400, \"INVALID_TRANSITION\");",
-        "  if (stageChanged && NEXT_STAGE[current.stage] !== b.stage && b.stage !== \"lost\") throw httpError(400, \"INVALID_TRANSITION\");"
-      ]
-    ]
-  },
-  {
-    "id": "M113",
-    "what": "Supplier recovery rejects the booking without writing its system booking status history row",
-    "expect": [
-      "S48B-01"
-    ],
-    "tests": [
-      "tests/server/supplier-booking-state.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/suppliers/recovery.ts",
-        "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`",
-        "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
-      ]
-    ]
-  },
-  {
-    "id": "M92",
-    "what": "The supplier circuit breaker never opens: consecutive failures keep calling Hotelbeds and the search pays the supplier timeout every time",
-    "expect": [
-      "S4-002"
-    ],
-    "tests": [
-      "tests/server/supplier-circuit-breaker.test.ts",
-      "tests/server/hotelbeds-search.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/suppliers/circuit-breaker.ts",
-        "    if (failures >= failureThreshold) {",
-        "    if (failures >= failureThreshold && false) {"
-      ]
-    ]
-  },
-  {
-    "id": "M115",
-    "what": "Platform budget gate ignored: a run past the token ceiling or EUR cap still calls the model",
-    "expect": [
-      "GL5-1",
-      "GL5-1b",
-      "GL5-5"
-    ],
-    "tests": [
-      "tests/server/gl5-ai-budget-caps.test.ts"
-    ],
-    "edits": [
-      [
-        "server/ai/agents/runner.ts",
-        "  if (budget.halted) {",
-        "  if (false && budget.halted) {"
-      ]
-    ]
-  },
-  {
-    "id": "M182",
-    "what": "Hatırlatma kuralı uçlarındaki modül kapısını kaldır: kapalı CRM yeniden rol + tenant ile açılır",
-    "expect": [
-      "S1-011c: a closed CRM module closes the reminder rules for that DMC, read and write",
-      "S1-013c: a module the package switched off is closed for its agencies, including open sessions",
-      "S1-013c: the operator toggle is per agency - closing CRM for DMC A leaves DMC B open",
-      "S1-011c: a contract without CRM closes the module even when package and toggle are open"
-    ],
-    "tests": [
-      "tests/server/s1-011-013-module-gate.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/crm-routes.ts",
-        "  if (!(await crmAllowed(req.auth!.agencyId, req.auth!.role, req.auth!.sub)))\n    throw httpError(403, \"CRM_NOT_ENABLED\");\n",
-        ""
-      ]
-    ]
-  },
-  {
-    "id": "M183",
-    "what": "Operatör de DMC sözleşmesine sokulur: platform kuralları modül kapısına takılır",
-    "expect": [
-      "S1-011c: the operator is not inside a DMC contract and keeps the platform rules"
-    ],
-    "tests": [
-      "tests/server/s1-011-013-module-gate.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/crm-routes.ts",
-        "  if (isPlatformWide(req.auth!.role)) return;",
-        "  if (isPlatformWide(req.auth!.role) && req.auth!.agencyId) return;"
-      ]
-    ]
-  },
-  {
-    "id": "M258",
-    "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
-    "expect": [
-      "S1-250 operator upload is BED4BOOK owned, no owner selection in the API"
-    ],
-    "tests": [
-      "tests/server/s1-250-257-product-ownership.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/admin-routes.ts",
-        "  const platform = await platformOwnerAgency();\n  if (!platform) throw httpError(500, \"PLATFORM_OWNER_MISSING\");\n  return platform.id;",
-        "  const platform = await platformOwnerAgency();\n  const chosen = (req.body || {}).ownerAgencyId;\n  if (typeof chosen === \"string\") return chosen;\n  if (!platform) throw httpError(500, \"PLATFORM_OWNER_MISSING\");\n  return platform.id;"
-      ]
-    ]
-  },
-  {
-    "id": "M259",
-    "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
-    "expect": [
-      "S1-253 operator sale targets exclude DMC sub-agencies and include operator sub-agencies"
-    ],
-    "tests": [
-      "tests/server/s1-250-257-product-ownership.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/admin-routes.ts",
-        "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active AND parent_agency_id = $1 ORDER BY name, id\",\n      [platform?.id ?? null]);",
-        "      \"SELECT id, name FROM agencies WHERE type = 'sub' AND active ORDER BY name, id\");"
-      ],
-      [
-        "server/admin-routes.ts",
-        "      if (target.type !== \"sub\" || target.parent_agency_id !== platform?.id) throw httpError(404, \"NOT_FOUND\");",
-        "      if (target.type !== \"sub\") throw httpError(404, \"NOT_FOUND\");"
-      ]
-    ]
-  },
-  {
-    "id": "M276",
-    "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
-    "expect": [
-      "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
-    ],
-    "tests": [
-      "tests/server/dmc-contract-amend.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/onboarding-routes.ts",
-        "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
-        "\n    const prev ="
-      ]
-    ]
-  },
-  {
-    "id": "M277",
-    "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
-    "expect": [
-      "S1-045b narrowing the scope is effective at once and closes the dropped service"
-    ],
-    "tests": [
-      "tests/server/dmc-contract-amend.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/onboarding-routes.ts",
-        "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
-        ""
-      ]
-    ]
-  },
-  {
-    "id": "M227",
-    "what": "The stay window check is dropped: an offer discounts every night of the stay, not only the nights inside stay_from..stay_to",
-    "expect": [
-      "S1 SPO c — a partial stay window discounts only the nights inside stay_from..stay_to"
-    ],
-    "tests": [
-      "tests/server/special-offer-pricing.test.ts"
-    ],
-    "edits": [
-      [
-        "server/special-offer-pricing.ts",
-        "  if (!inWindow(date, offer.stayFrom, offer.stayTo)) return netMinor;\n",
-        ""
-      ]
-    ]
-  },
-  {
-    "id": "M228",
-    "what": "Offers stack instead of the best pct winning: two eligible offers add their percentages together",
-    "expect": [
-      "S1 SPO e — the highest pct wins and a tie goes to the lowest id"
-    ],
-    "tests": [
-      "tests/server/special-offer-pricing.test.ts"
-    ],
-    "edits": [
-      [
-        "server/special-offer-pricing.ts",
-        "    const a = Number(o.pct), b = Number(cur.pct);\n    return a > b || (a === b && o.id < cur.id) ? o : cur;",
-        "    return { ...o, pct: Number(o.pct) + Number(cur.pct) };"
-      ]
-    ]
-  },
-  {
-    "id": "M100",
-    "what": "Transfer contract validator loses the product capacity upper bound: a 101-seat product passes validation and reaches the INSERT",
-    "expect": [
-      "S1-200 d"
-    ],
-    "tests": [
-      "tests/server/tr2a-transfer-contracts.test.ts"
-    ],
-    "edits": [
-      [
-        "server/validation.ts",
-        "    if (!isInt(p?.capacity, 1, 100)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";",
-        "    if (!isInt(p?.capacity, 1, 1000)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";"
-      ]
-    ]
-  },
-  {
-    "id": "M106",
-    "what": "Transfer contract read loses its tenant scope: a DMC token reads another DMC's transfer contract",
-    "expect": [
-      "S1-203 d"
-    ],
-    "tests": [
-      "tests/server/tr2b-transfer-contract-routes.test.ts"
-    ],
-    "edits": [
-      [
-        "server/transfer-contract-routes.ts",
-        "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows;",
-        "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1`, [id])).rows;"
-      ]
-    ]
-  },
-  {
-    "id": "M107",
-    "what": "Transfer scope gate no longer throws: a DMC whose scope lacks transfer can create and upload transfer contracts",
-    "expect": [
-      "S1-203 a"
-    ],
-    "tests": [
-      "tests/server/tr2b-transfer-contract-routes.test.ts"
-    ],
-    "edits": [
-      [
-        "server/transfer-contract-routes.ts",
-        "  transferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });",
-        "  hasTransferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });"
-      ]
-    ]
-  },
-  {
-    "id": "M369",
-    "what": "the transfer sale stores zero net in booking_price_snapshots, so ledger_post_booking posts no money to the seller",
-    "expect": [
-      "S1-261k approving a transfer posts one balanced journal: net to the seller, margin to the platform"
-    ],
-    "tests": [
-      "tests/server/trf-sale-1.integration.test.ts"
-    ],
-    "edits": [
-      [
-        "server/transfer-sale-routes.ts",
-        "JSON.stringify({ net: transferAmount(priced.netMinor, digits), platformMarginPercent: product.platform_margin_percent,",
-        "JSON.stringify({ net: \"0.00\", platformMarginPercent: product.platform_margin_percent,"
       ]
     ]
   }
