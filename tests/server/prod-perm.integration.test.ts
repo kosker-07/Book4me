@@ -309,3 +309,37 @@ test("S1-347i inactive or non-master parent grants nothing", { skip }, async () 
   assert.equal((await hotelsList(tokenSubOn)).status, 403, "inactive parent grants no product read");
 });
 
+// ---------------------------------------------------------------- S1-347l
+test("S1-347l parent revoked between read guard and handler → 403, never a child-scoped read", { skip }, async () => {
+  const { productReadScopeAgencyId } = await import("../../server/admin-routes");
+  // The read guard resolved and cached the parent; the parent link is gone before the handler's own lookup.
+  const stale = { auth: { sub: subNoParentUser, role: "sub_agency", agencyId: subOnId }, productOwnerAgencyId: dmc1 } as any;
+  await pool.query("UPDATE agencies SET parent_agency_id = NULL WHERE id = $1", [subOnId]);
+  await assert.rejects(productReadScopeAgencyId(stale),
+    (e: any) => e.status === 403 && e.message === "PRODUCT_READ_REVOKED");
+
+  // A hotel the sub-agency itself owns must never become the read scope of a revoked sub-agency.
+  const childHotel = randomUUID();
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'Child Owned','Antalya','active')",
+    [childHotel, subOnId]);
+  await pool.query("UPDATE agencies SET parent_agency_id = $1 WHERE id = $2", [dmc1, subOnId]);
+
+  const original = pool.query.bind(pool);
+  let lookups = 0;
+  pool.query = async (sql: any, params?: any) => {
+    if (typeof sql === "string" && sql.includes("parent_agency_id FROM agencies")) {
+      lookups += 1;
+      if (lookups === 2) await original("UPDATE agencies SET parent_agency_id = NULL WHERE id = $1", [subOnId]);
+    }
+    return original(sql, params);
+  };
+  try {
+    const list = await hotelsList(tokenSubOn);
+    assert.equal(lookups, 2, "the guard and the handler each look the parent up");
+    assert.equal(list.status, 403, JSON.stringify(list.body));
+  } finally {
+    pool.query = original;
+    await pool.query("UPDATE agencies SET parent_agency_id = $1 WHERE id = $2", [dmc1, subOnId]);
+  }
+});
+
