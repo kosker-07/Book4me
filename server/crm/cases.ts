@@ -307,6 +307,11 @@ export async function escalateBreachedCases(db: Db, now: Date = new Date()): Pro
       // land together or not at all. A half-written escalation would mark the level as done, and the next
       // run would skip it forever with the case stuck on the old level and no timeline entry.
       const done = await withTransaction<Escalation | null>(async client => {
+        // The row lock closes the window between the SELECT above and this transaction: a case resolved
+        // in between is no longer open, so it must not escalate.
+        const locked = await client.query(`SELECT stage FROM crm_cases WHERE id = $1 FOR UPDATE`, [r.id]);
+        const stage: string | undefined = locked.rows[0]?.stage;
+        if (!stage || !(OPEN_CASE_STAGES as readonly string[]).includes(stage)) return null;
         const ownerId: string | null = r.owner_id;
         if (!r.authorised_done) {
           // Without an assignee there is no manager to inform, so the case goes straight to the owner.
