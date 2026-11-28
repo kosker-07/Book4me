@@ -26,6 +26,14 @@ async function requireTransferScope(ownerAgencyId: string): Promise<void> {
   transferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });
 }
 
+/**
+ * S1-203 a applies to a DMC owner. The operator uploads as the BED4BOOK owner record (S1.26 / OWN-2), which
+ * has no DMC contract to gate on, so the DMC scope gates are skipped for platform-wide roles.
+ */
+async function requireOwnerTransferScope(req: AuthedRequest, ownerAgencyId: string): Promise<void> {
+  if (!isPlatformWide(req.auth!.role)) await requireTransferScope(ownerAgencyId);
+}
+
 /** Scope evidence for a new contract: the DMC contract whose services carry transfer. */
 async function scopeContractId(ownerAgencyId: string): Promise<string | null> {
   const row = (await pool.query(
@@ -63,8 +71,8 @@ function previewSummary(contracts: TransferPlan[]) {
 // S1-200: transfer contract form. Missing or bad required fields answer 400 with the field named, and the
 // transaction never starts, so neither a contract nor a product is written.
 transferContractRouter.post("/api/admin/transfers/contracts", ...managers, h(async (req, res) => {
-  const owner = await importOwnerFor(req, req.query.ownerAgencyId);
-  await requireTransferScope(owner);
+  const owner = await importOwnerFor(req);
+  await requireOwnerTransferScope(req, owner);
   const currencies = (await pool.query("SELECT code FROM currencies WHERE active")).rows.map(r => r.code);
   const errors: Record<string, string> = {};
   const input = validateTransferContract(req.body || {}, errors, currencies);
@@ -116,8 +124,8 @@ transferContractRouter.get("/api/admin/transfers/contracts/:id", ...managers, h(
 // S1-201: Excel upload. Preview stages the plan and writes nothing else; confirm writes one draft contract
 // per currency with exactly the valid rows. Bad rows are listed and never written.
 transferContractRouter.post("/api/transfers/import/preview", ...managers, raw, h(async (req, res) => {
-  const owner = await importOwnerFor(req, req.query.ownerAgencyId);
-  await requireTransferScope(owner);
+  const owner = await importOwnerFor(req);
+  await requireOwnerTransferScope(req, owner);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
