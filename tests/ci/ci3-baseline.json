@@ -1332,23 +1332,23 @@
   ]
  },
  {
- "id": "M85",
- "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
- "expect": [
-  "S1-021-SS1"
- ],
- "tests": [
-  "tests/server/stop-sale.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/app.ts",
-   "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
-   "            AND true"
+  "id": "M85",
+  "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
+  "expect": [
+   "S1-021-SS1"
+  ],
+  "tests": [
+   "tests/server/stop-sale.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
+    "            AND true"
+   ]
   ]
- ]
-},
-{
+ },
+ {
   "id": "M86",
   "what": "Special-offer input validation accepts 101 percent",
   "expect": [
@@ -1626,7 +1626,7 @@
    ]
   ]
  },
-{
+ {
   "id": "M258",
   "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
   "expect": [
@@ -1643,7 +1643,7 @@
    ]
   ]
  },
-{
+ {
   "id": "M259",
   "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
   "expect": [
@@ -1665,22 +1665,22 @@
    ]
   ]
  },
-{
- "id": "M276",
- "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
- "expect": [
-  "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
- ],
- "tests": [
-  "tests/server/dmc-contract-amend.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/onboarding-routes.ts",
-   "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
-   "\n    const prev ="
+ {
+  "id": "M276",
+  "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+  "expect": [
+   "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+  ],
+  "tests": [
+   "tests/server/dmc-contract-amend.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
+    "\n    const prev ="
+   ]
   ]
- ]
  },
  {
   "id": "M277",
@@ -1732,41 +1732,57 @@
     "    return { ...o, pct: Number(o.pct) + Number(cur.pct) };"
    ]
   ]
+ },
+ {
+  "id": "M372",
+  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+  "expect": [
+   "S2-A3a-T20 the owner assistant builds through runner with findRecord in its tool list"
+  ],
+  "tests": [
+   "tests/server/ai-owner.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/registry.ts",
+    "  findRecord: \"low\",\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M311",
+  "what": "DMC fiyat override'ı yok sayılır: her acente paket fiyatını öder",
+  "expect": [
+   "S1-054b: a per-DMC override wins over the package price; other DMCs keep the package price"
+  ],
+  "tests": [
+   "tests/server/module-pricing.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/module-pricing.ts",
+    "  const byAgency = row.ag_type != null;",
+    "  const byAgency = false;"
+   ]
+  ]
+ },
+ {
+  "id": "M312",
+  "what": "Rezervasyon durumu kontrolü kaldırılır: onaysız/iptal rebooking de ücret keser",
+  "expect": [
+   "S1-056b: no fee unless the new booking is supplier-confirmed",
+   "S1-056c: a failed or reverted rebooking creates no fee"
+  ],
+  "tests": [
+   "tests/server/module-pricing.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/module-pricing.ts",
+    "  if (input.state !== \"confirmed\") return { posted: false, reason: \"NOT_CONFIRMED\" };",
+    "  if (input.state === \"__never__\") return { posted: false, reason: \"NOT_CONFIRMED\" };"
+   ]
+  ]
  }
-,
-{
- "id": "M311",
- "what": "DMC fiyat override'ı yok sayılır: her acente paket fiyatını öder",
- "expect": [
-  "S1-054b: a per-DMC override wins over the package price; other DMCs keep the package price"
- ],
- "tests": [
-  "tests/server/module-pricing.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/module-pricing.ts",
-   "  const byAgency = row.ag_type != null;",
-   "  const byAgency = false;"
-  ]
- ]
-},
-{
- "id": "M312",
- "what": "Rezervasyon durumu kontrolü kaldırılır: onaysız/iptal rebooking de ücret keser",
- "expect": [
-  "S1-056b: no fee unless the new booking is supplier-confirmed",
-  "S1-056c: a failed or reverted rebooking creates no fee"
- ],
- "tests": [
-  "tests/server/module-pricing.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/module-pricing.ts",
-   "  if (input.state !== \"confirmed\") return { posted: false, reason: \"NOT_CONFIRMED\" };",
-   "  if (input.state === \"__never__\") return { posted: false, reason: \"NOT_CONFIRMED\" };"
-  ]
- ]
-}
 ]
