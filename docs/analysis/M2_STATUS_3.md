@@ -1,6 +1,6 @@
 # M2 STATUS 3 — every M2 item at base 1d24a985
 
-Analysis only. Base `claude/clever-thompson-awnwcc` @ `1d24a985`, read 2026-11-28 00:20 UTC.
+Analysis only. Base `claude/clever-thompson-awnwcc` @ `1d24a985`, read 2026-11-28 00:05-00:13 UTC.
 Inputs: #1196 §1 (M2 item list), the seven PRs named there, `docs/analysis/SEARCH-GAP.md` (top 10
 of #726) and the merge list in the Claude hourly note of 2026-11-28T00:01Z. Clause IDs in the table
 are the `S1-`/`S4-` tokens grepped from each PR's own test files; no clause number is asserted here
