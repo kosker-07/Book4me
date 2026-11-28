@@ -4,6 +4,7 @@
 import { Router, Response, NextFunction } from "express";
 import { pool } from "./db";
 import { AuthedRequest, authenticate, httpError, roles } from "./http";
+import { assertExportSize, exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 
 export type ActorKind = "api_customer" | "sub_agency" | "dmc" | "operator";
 const ACTOR_KINDS: readonly ActorKind[] = ["api_customer", "sub_agency", "dmc", "operator"];
@@ -75,8 +76,13 @@ export async function listQueryLog(filters: {
 
 export const queryLogRouter = Router();
 
+const QUERY_LOG_EXPORT_COLUMNS = ["id", "created_at", "actor_kind", "agency_id", "region_id", "hotel_id", "check_in", "check_out",
+  "rooms", "adults", "children", "nationalities", "result_count", "zero_result", "min_sell_price", "max_sell_price",
+  "sell_currency", "duration_ms", "error_code", "booked_booking_id"];
+
 queryLogRouter.get("/api/admin/query-log", authenticate, roles("system_admin"), h(async (req, res) => {
   const q = req.query;
+  const format = exportFormat(q as Record<string, unknown>);
   const date = (value: unknown) => {
     if (value === undefined) return null;
     if (typeof value !== "string" || !DATE_RE.test(value) || Number.isNaN(Date.parse(value))) throw httpError(400, "INVALID_DATE_RANGE");
@@ -97,8 +103,15 @@ queryLogRouter.get("/api/admin/query-log", authenticate, roles("system_admin"), 
   if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0 || offset > 1_000_000)
     throw httpError(400, "INVALID_PAGINATION");
 
-  res.json(await listQueryLog({
+  const list = await listQueryLog({
     from, to, actorKind: actorKind as ActorKind | null,
-    zeroResult: zeroResult === null ? null : zeroResult === "true", limit, offset
-  }));
+    zeroResult: zeroResult === null ? null : zeroResult === "true",
+    limit: format ? exportRowCap() + 1 : limit, offset: format ? 0 : offset
+  });
+  if (format) { assertExportSize(list.items); return exportRows(req, res, {
+    name: "query-log", columns: QUERY_LOG_EXPORT_COLUMNS,
+    rows: list.items.map((r: any) => ({ ...r, nationalities: Array.isArray(r.nationalities) ? r.nationalities.join("|") : r.nationalities })),
+    format, filters: exportFilters(q as Record<string, unknown>)
+  }); }
+  res.json(list);
 }));
