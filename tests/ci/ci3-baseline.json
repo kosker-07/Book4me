@@ -1762,7 +1762,7 @@
  "edits": [
   [
    "server/ai/atlas-policy.ts",
-   "const detail = { approvalId, actionClass, action: a.action, source: \"owner_command\", undoId: id };",
+   "const detail = { approvalId, actionClass, action: a.action, source: \"owner_command\", undoId: id, impact, emergencyStop };",
    "const detail = { approvalId, actionClass, action: a.action, source: \"policy\", undoId: id };"
   ]
  ]
@@ -1780,7 +1780,7 @@
  "edits": [
   [
    "server/ai/store.ts",
-   "        automatic = commandSource === \"owner_command\"\n          ? (await applyOwnerCommand(db, id)).auto\n          : (await applyAtlasPolicy(db, id)).auto;",
+   "        automatic = commandSource === \"owner_command\"\n          ? (await applyOwnerCommand(db, id, a.commandText === undefined ? {} : { commandText: a.commandText })).auto\n          : (await applyAtlasPolicy(db, id)).auto;",
    "        automatic = (await applyAtlasPolicy(db, id)).auto;"
   ]
  ]
@@ -1797,8 +1797,26 @@
  "edits": [
   [
    "server/ai/runtime.ts",
-   "commandSource: input.ownerCommand === true ? \"owner_command\" : \"tool\", ...(amountEur === undefined",
+   "commandSource: input.ownerCommand === true ? \"owner_command\" : \"tool\", ...(input.commandText === undefined",
    "commandSource: \"tool\", ...(amountEur === undefined"
+  ]
+ ]
+},
+{
+ "id": "M376",
+ "what": "The owner command is not bound to the typed text: a tool call whose action or target came from mail or chat can ride the owner path",
+ "expect": [
+  "S2-A3a-T08d",
+  "S2-A3a-T08f"
+ ],
+ "tests": [
+  "tests/server/atlas-owner-command.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/atlas-policy.ts",
+   "    if (typeof opts.commandText === \"string\") {\n      const parsed = parseOwnerCommand(opts.commandText);\n      const namedAgencyIds = await namedAgencies(db, opts.commandText);\n      if (!commandBinds(a.action, payload, parsed, namedAgencyIds)) return { auto: false, reason: \"COMMAND_MISMATCH\" };\n    }",
+   "    // mutation: text binding removed"
   ]
  ]
 }

@@ -12,7 +12,7 @@ export default {
   "edits": [
     [
       "server/ai/store.ts",
-      "        automatic = commandSource === \"owner_command\"\n          ? (await applyOwnerCommand(db, id)).auto\n          : (await applyAtlasPolicy(db, id)).auto;",
+      "        automatic = commandSource === \"owner_command\"\n          ? (await applyOwnerCommand(db, id, a.commandText === undefined ? {} : { commandText: a.commandText })).auto\n          : (await applyAtlasPolicy(db, id)).auto;",
       "        automatic = (await applyAtlasPolicy(db, id)).auto;"
     ]
   ]

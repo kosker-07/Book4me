@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/ai/runtime.ts",
-      "commandSource: input.ownerCommand === true ? \"owner_command\" : \"tool\", ...(amountEur === undefined",
+      "commandSource: input.ownerCommand === true ? \"owner_command\" : \"tool\", ...(input.commandText === undefined",
       "commandSource: \"tool\", ...(amountEur === undefined"
     ]
   ]

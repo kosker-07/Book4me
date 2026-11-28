@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/ai/atlas-policy.ts",
-      "const detail = { approvalId, actionClass, action: a.action, source: \"owner_command\", undoId: id };",
+      "const detail = { approvalId, actionClass, action: a.action, source: \"owner_command\", undoId: id, impact, emergencyStop };",
       "const detail = { approvalId, actionClass, action: a.action, source: \"policy\", undoId: id };"
     ]
   ]
