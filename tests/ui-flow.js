@@ -78,7 +78,8 @@ async function financeFlow(browser) {
       }
       expected[expected.length - 1][3] = "2026-01-01";
       assert.deepEqual(requests.map(JSON.stringify).sort(), expected.map(JSON.stringify).sort());
-      assert.equal(await view.getByRole("button").count(), 1);
+      // CHANGED on purpose (#1412 / list-filter, S1-115): the finance filter bar also has "Save this filter", "Download filtered rows" and "Clear all" (none of them writes ledger data). Read-only is asserted by the exact button set plus no inputs in the table (next line).
+      assert.deepEqual(await view.getByRole("button").evaluateAll(buttons => buttons.map(b => (b.textContent || "").trim())), ["Filter", "Save this filter", "Download filtered rows", "Clear all"]);
       assert.equal(await view.locator("table input, table select, table [contenteditable]").count(), 0);
       assert.equal(await view.locator("section").first().getByText("25.00 EUR", { exact: true }).count(), 2);
       console.log("✓ Finance is read-only for " + role);
