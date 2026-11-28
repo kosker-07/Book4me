@@ -1627,6 +1627,23 @@
   ]
  },
 {
+ "id": "M109",
+ "what": "Residence country is accepted but silently dropped: every booking stores NULL instead of the requested country",
+ "expect": [
+  "S1-210a"
+ ],
+ "tests": [
+  "tests/server/residence-country.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies), residenceCountry]);",
+   "         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies), null]);"
+  ]
+ ]
+},
+{
   "id": "M258",
   "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
   "expect": [
