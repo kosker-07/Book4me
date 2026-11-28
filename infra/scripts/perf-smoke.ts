@@ -3,12 +3,14 @@
 // publishes them to one sub-agency, then measures search and booking latency through the HTTP API.
 //   DATABASE_URL=postgres://.../throwaway npx tsx infra/scripts/perf-smoke.ts
 // Prints p50/p95/max per operation and fails (exit 1) when search p95 exceeds PERF_SEARCH_P95_MS (default 500).
+// S1-215: a second search loop asks for flexDays=3 and must stay within PERF_SEARCH_FLEX_P95_MS (default 1500).
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 
 process.env.SESSION_SECRET ||= "perf-smoke-secret-at-least-32-characters";
 const HOTELS = Number(process.env.PERF_HOTELS || 200), NIGHTS = 60, SEARCHES = Number(process.env.PERF_SEARCHES || 200), CONCURRENCY = 10;
 const LIMIT_MS = Number(process.env.PERF_SEARCH_P95_MS || 500);
+const FLEX_LIMIT_MS = Number(process.env.PERF_SEARCH_FLEX_P95_MS || 1500);
 
 const pct = (xs: number[], p: number) => { const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1)]!; };
 const stats = (xs: number[]) => `n=${xs.length} p50=${pct(xs, 50).toFixed(1)}ms p95=${pct(xs, 95).toFixed(1)}ms max=${Math.max(...xs).toFixed(1)}ms`;
@@ -53,6 +55,15 @@ async function main() {
       if (r.status !== 200) throw new Error(`search failed ${r.status}`);
       results = (await r.json()).results.length;
     }));
+  const flexMs: number[] = []; let flexResults = 0;
+  for (let w = 0; w < SEARCHES / CONCURRENCY; w++)
+    await Promise.all(Array.from({ length: CONCURRENCY }, async (_, k) => {
+      const t = performance.now();
+      const r = await post("/api/agency/searches", { ...stay(w * CONCURRENCY + k), flexDays: 3 }, token);
+      flexMs.push(performance.now() - t);
+      if (r.status !== 200) throw new Error(`search+flex3 failed ${r.status}`);
+      flexResults = (await r.json()).results.length;
+    }));
   const first = (await (await post("/api/agency/searches", stay(0), token)).json()).results;
   const guest = { firstName: "P", lastName: "Q", adults: 2, children: 0, childAges: [], email: "p@q.test", phone: "+905550000000", nationality: "TR" };
   const bookMs: number[] = [];
@@ -64,9 +75,11 @@ async function main() {
       if (r.status !== 201) throw new Error(`booking failed ${r.status}`);
     }));
   console.log(`search  (${CONCURRENCY} concurrent, ${results} winners/response): ${stats(searchMs)}`);
+  console.log(`search+flex3 (S1-215, ${CONCURRENCY} concurrent, ${flexResults} winners/response): ${stats(flexMs)}`);
   console.log(`booking (${CONCURRENCY} concurrent, 3 nights):                ${stats(bookMs)}`);
   server.close(); await pool.end();
   if (pct(searchMs, 95) > LIMIT_MS) { console.error(`FAIL: search p95 above ${LIMIT_MS}ms`); process.exit(1); }
-  console.log(`PASS: search p95 within ${LIMIT_MS}ms`);
+  if (pct(flexMs, 95) > FLEX_LIMIT_MS) { console.error(`FAIL: search+flex3 (S1-215) p95 above ${FLEX_LIMIT_MS}ms`); process.exit(1); }
+  console.log(`PASS: search p95 within ${LIMIT_MS}ms; search+flex3 (S1-215) p95 within ${FLEX_LIMIT_MS}ms`);
 }
 main().catch(e => { console.error(e); process.exit(1); });
