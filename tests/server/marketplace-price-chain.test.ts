@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { priceMarketplaceChain, platformFeeMinor } from "../../server/pricing";
+import { marketplaceChainFor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "../../server/pricing";
 
 test("marketplace: platform margin and buyer markup are sequential, not additive", () => {
   const p = priceMarketplaceChain(10000, "10", "20");
@@ -93,4 +93,26 @@ test("marketplace: buyer markup never changes the operator's platform margin", (
     assert.equal(high.buyerCostMinor, zero.buyerCostMinor);
     assert.ok(high.saleMinor >= zero.saleMinor);
   }
+});
+
+test("marketplace: a bound chain matches the one-shot call and validates percentages once", () => {
+  const chain = marketplaceChainFor("7.5", "12.25");
+  for (const net of [1, 101, 9999, 123456]) {
+    assert.deepEqual(chain(net), priceMarketplaceChain(net, "7.5", "12.25"));
+    assert.deepEqual(chain(net, 3), priceMarketplaceChain(net, "7.5", "12.25", 3));
+  }
+  assert.throws(() => marketplaceChainFor("7.5", "1.2345"), /Invalid percentage precision/);
+  assert.throws(() => marketplaceChainFor("100.001", "0"), /Percentage out of range/);
+  assert.throws(() => chain(-1), /Invalid net amount/);
+});
+
+test("pricing: a precomputed equivalence key produces the same offer", () => {
+  const candidate = {
+    ratePlanId: "rp-1", hotelId: "h-1", roomId: "r-1", board: "BB", currency: "EUR", minorUnits: 2,
+    markup: { type: "percent" as const, value: "10" }, nights: [{ date: "2030-01-01", netPrice: "120" }]
+  };
+  const occ = { adults: 2, children: 0, childAges: [] as number[] };
+  const plain = priceCandidate(candidate, occ, "2030-01-01", "2030-01-02", 1, new Map(), ["DE"]);
+  const precomputed = priceCandidate(candidate, occ, "2030-01-01", "2030-01-02", 1, new Map(), ["DE"], plain.equivalenceKey);
+  assert.deepEqual(precomputed, plain);
 });

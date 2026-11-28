@@ -15,10 +15,11 @@ let pool: any;
 let explainCandidates: (db: any, agencyId: string, checkIn: string, checkOut: string, rooms: number) => Promise<string[]>;
 let loadCandidates: (db: any, agencyId: string, checkIn: string, checkOut: string, rooms: number) => Promise<unknown[]>;
 let LOAD_CANDIDATES_SQL: string;
+let LOAD_CANDIDATES_STATEMENT: string;
 
 before(async () => {
   ({ explainCandidates } = await import("../../infra/scripts/explain-candidates"));
-  ({ loadCandidates, LOAD_CANDIDATES_SQL } = await import("../../server/app"));
+  ({ loadCandidates, LOAD_CANDIDATES_SQL, LOAD_CANDIDATES_STATEMENT } = await import("../../server/app"));
   if (skip) return;
   ({ pool } = await import("../../server/db"));
 });
@@ -63,6 +64,7 @@ test("J13d-T2 loadCandidates runs exactly LOAD_CANDIDATES_SQL, so the diagnostic
   assert.equal(calls.length, 1);
   assert.equal(typeof LOAD_CANDIDATES_SQL, "string");
   assert.equal(calls[0]!.sql, LOAD_CANDIDATES_SQL);
-  // A named statement lets the server plan the query once per connection (SEARCH-PERF-1).
-  assert.equal(calls[0]!.name, "b4b_load_candidates");
+  assert.equal(calls[0]!.name, LOAD_CANDIDATES_STATEMENT, "the product query must run as the named prepared statement");
+  assert.equal((calls[0]!.params as unknown[]).length, 5, "params stay (agency, check-in, check-out, rooms, nights)");
+
 });

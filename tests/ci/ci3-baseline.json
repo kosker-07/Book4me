@@ -107,8 +107,8 @@
   "edits": [
    [
     "server/app.ts",
-    "    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
-    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
+    "    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
+    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
    ]
   ]
  },
@@ -383,9 +383,9 @@
   ],
   "edits": [
    [
-    "server/app.ts",
-    "        return e.eligible;   // ineligible contracts never compete and are never shown",
-    "        return true;"
+    "server/search-flex.ts",
+    "      return e.eligible;   // ineligible contracts never compete and are never shown",
+    "      return true;"
    ]
   ]
  },
@@ -1316,7 +1316,7 @@
  },
  {
   "id": "M82",
-  "what": "Candidate search drifts from the J13d EXPLAIN diagnostic: loadCandidates appends a trailing space to LOAD_CANDIDATES_SQL, so the profiled text is no longer the product's query text",
+  "what": "Candidate search drifts from the J13d EXPLAIN diagnostic: loadCandidatesQuery appends a trailing space to LOAD_CANDIDATES_SQL, so the profiled text is no longer the product's query text",
   "expect": [
    "J13d-T2"
   ],
@@ -1326,29 +1326,51 @@
   "edits": [
    [
     "server/app.ts",
-    "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL,",
-    "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL + \" \","
+    "    text: LOAD_CANDIDATES_SQL,",
+    "    text: LOAD_CANDIDATES_SQL + \" \","
    ]
   ]
  },
  {
- "id": "M85",
- "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
- "expect": [
-  "S1-021-SS1"
- ],
- "tests": [
-  "tests/server/stop-sale.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/app.ts",
-   "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
-   "            AND true"
+  "id": "M83",
+  "what": "Rate-plan memo collapses distinct products: the equivalence-key cache is keyed by hotel_id, so different boards and policies of one hotel share a single key and only the cheapest survives",
+  "expect": [
+   "SP-T1"
+  ],
+  "tests": [
+   "tests/server/search-perf.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/search-flex.ts",
+    "    let k = keyByRatePlan.get(c.ratePlanId);",
+    "    let k = keyByRatePlan.get(c.hotelId);"
+   ],
+   [
+    "server/search-flex.ts",
+    "      keyByRatePlan.set(c.ratePlanId, k);",
+    "      keyByRatePlan.set(c.hotelId, k);"
+   ]
   ]
- ]
-},
-{
+ },
+ {
+  "id": "M85",
+  "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
+  "expect": [
+   "S1-021-SS1"
+  ],
+  "tests": [
+   "tests/server/stop-sale.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
+    "            AND true"
+   ]
+  ]
+ },
+ {
   "id": "M86",
   "what": "Special-offer input validation accepts 101 percent",
   "expect": [
@@ -1512,7 +1534,7 @@
   ],
   "edits": [
    [
-    "server/app.ts",
+    "server/search-flex.ts",
     "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
     "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
    ]
@@ -1626,7 +1648,7 @@
    ]
   ]
  },
-{
+ {
   "id": "M258",
   "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
   "expect": [
@@ -1643,7 +1665,7 @@
    ]
   ]
  },
-{
+ {
   "id": "M259",
   "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
   "expect": [
@@ -1665,22 +1687,22 @@
    ]
   ]
  },
-{
- "id": "M276",
- "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
- "expect": [
-  "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
- ],
- "tests": [
-  "tests/server/dmc-contract-amend.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/onboarding-routes.ts",
-   "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
-   "\n    const prev ="
+ {
+  "id": "M276",
+  "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+  "expect": [
+   "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+  ],
+  "tests": [
+   "tests/server/dmc-contract-amend.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
+    "\n    const prev ="
+   ]
   ]
- ]
  },
  {
   "id": "M277",
@@ -1733,55 +1755,55 @@
    ]
   ]
  },
-{
- "id": "M372",
- "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
- "expect": [
-  "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
- ],
- "tests": [
-  "tests/server/ai-owner.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/agents/registry.ts",
-   "  findRecord: \"low\",\n",
-   ""
+ {
+  "id": "M372",
+  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+  "expect": [
+   "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
+  ],
+  "tests": [
+   "tests/server/ai-owner.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/registry.ts",
+    "  findRecord: \"low\",\n",
+    ""
+   ]
   ]
- ]
-},
-{
- "id": "M262",
- "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
- "expect": [
-  "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
- ],
- "tests": [
-  "tests/server/export.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/report-routes.ts",
-   "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
-   "            o.name AS seller,"
+ },
+ {
+  "id": "M262",
+  "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
+  "expect": [
+   "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
+  ],
+  "tests": [
+   "tests/server/export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/report-routes.ts",
+    "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
+    "            o.name AS seller,"
+   ]
   ]
- ]
-},
-{
- "id": "M263",
- "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
- "expect": [
-  "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
- ],
- "tests": [
-  "tests/server/export.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/dmc-routes.ts",
-   "WHERE type='sub' AND parent_agency_id=$1 AND ",
-   "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+ },
+ {
+  "id": "M263",
+  "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
+  "expect": [
+   "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
+  ],
+  "tests": [
+   "tests/server/export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/dmc-routes.ts",
+    "WHERE type='sub' AND parent_agency_id=$1 AND ",
+    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+   ]
   ]
- ]
-}
+ }
 ]
