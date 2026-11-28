@@ -9,7 +9,7 @@ code, no test and no spec text. Measured 2026-11-28 17:05-17:12 UTC.
 | Test ID | **S1-307** — same file, ID list at line **470** ("en az kişi altı kalkış iptali e-posta ve yükleyen koşuluyla ücret") |
 | Measured on | `feature/tour-1` @`7467fffd` (PR #1221), `feature/tour-ops-2` @`8181a91b` (PR #1273) |
 | Base | `1e7b75b4` (`claude/clever-thompson-awnwcc`) |
-| Not measured | `feature/tour-minpax-1` — did not exist on origin at 17:10 UTC (JARVIS-G LOCK 17:08 UTC). Every S1-307 row below is therefore BLOCKED-NOT-BUILT and names the planned route from #1470's map |
+| Not measured | `feature/tour-minpax-1` — did not exist on origin at 17:10 UTC (JARVIS-G LOCK 17:08 UTC); it appeared later the same day at `d181c1a1` with the five red specs `S1-307a..e` (`tests/server/s1-307-tour-below-min.integration.test.ts:134/155/166/178/193`). The implementation rows below stay BLOCKED-NOT-BUILT and name the planned route from #1470 until that branch merges |
 | Out of scope | `server/`, `web/`, spec file, `docs/CODEMAP.md` |
 
 Tour code is on **no** base commit: `git ls-tree -r origin/<base> server | grep -c tour` is 0, so every
@@ -207,25 +207,27 @@ Rules applied, worth keeping in the implemented template:
 
 ## 7. Test plan for S1-307
 
-Named in #1470's map, re-stated so the case table and the tests line up:
+The specs named in #1470's map landed as red tests on `feature/tour-minpax-1` @`d181c1a1`
+(`tests/server/s1-307-tour-below-min.integration.test.ts`, all five `{ skip }`). The letters shipped
+with a **different case mapping** than the map implied, so use this table, not the map:
 
-| Test | Case | Asserts |
-| --- | --- | --- |
-| `s1-307a` | C01 | below-min cancel cancels every live tour booking, `booked` → 0, `ops_status` cancelled, history + audit, mail rows queued |
-| `s1-307b` | C02, C03 | at minimum and above → `409 BELOW_MIN_NOT_MET`, nothing written |
-| `s1-307c` | C04, C05 | `started` → `409` (no edge), terminal statuses → `409` |
-| `s1-307d` | C06 | foreign departure id → `404`, not `403` |
-| `s1-307e` | C09 | fee = uploader condition × each booking total, minor units exact |
+| Test | Line | Case | Asserts (shipped title) |
+| --- | --- | --- | --- |
+| `S1-307a` | `:134` | C01 | "below the minimum cancels every live booking, releases seats and records the decision" |
+| `S1-307b` | `:155` | C02, C03 | "a departure at its minimum is refused and nothing changes" |
+| `S1-307c` | `:166` | C12 | "the agency and the hotel are mailed once, deduplicated" |
+| `S1-307d` | `:178` | C08, C09 | "the fee follows the uploader's percent and is zero by default" |
+| `S1-307e` | `:193` | C06 | "another operator's departure answers 404 and nothing is cancelled" |
 
-Proposed additions (not in the map; open them on #1470 if the owner agrees):
+Cases the shipped five do not name — open them on #1470 if the owner agrees:
 
-| Test | Case | Asserts |
-| --- | --- | --- |
-| `s1-307f` | C07 | `sub_agency` session → `403` |
-| `s1-307g` | C10, C11 | cancelled/rejected rows excluded from pax; seats released and sale re-opened |
-| `s1-307h` | C08, C15 | 0 % posts no penalty; an `awaiting_credit_approval` booking posts none either |
-| `s1-307i` | C13, C14 | no supplier address → cancel succeeds with `hotelMail: "no-address"`; a parent hotel booking is untouched |
-| `s1-307j` | C12 | a second call queues no extra mail (idempotency key) |
+| Case | Uncovered assertion |
+| --- | --- |
+| C04, C05 | `started` and `completed` departure → `409`, no status edge |
+| C07 | `sub_agency` session → `403 FORBIDDEN` |
+| C10, C11 | cancelled / rejected rows excluded from the pax count; sale re-opened after the release |
+| C13, C14 | no supplier address → cancel succeeds with `hotelMail: "no-address"`; a parent hotel booking is untouched |
+| C15 | an `awaiting_credit_approval` booking posts no penalty |
 
 ## 8. Evidence table
 
