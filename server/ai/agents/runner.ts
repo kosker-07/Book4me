@@ -8,6 +8,7 @@ import { makePlatformAgent, PLATFORM_AGENTS } from "./registry";
 import type { PlatformAgentId } from "./registry";
 import { toolsForAgent } from "./tools-map";
 import { checkPlatformBudget } from "../budget";
+import { quotaExceededForTenant } from "../package";
 
 /** Configuration always comes from PostgreSQL, not user-supplied agent settings. */
 export async function loadAgent(db: Db, id: PlatformAgentId) {
@@ -42,7 +43,7 @@ export async function runPlatformAgent(
   }
   const model: ModelClient = options.model
     ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
-  return runAgent({ store: pgRunStore(db), model }, agent, {
+  return runAgent({ store: pgRunStore(db), model, quota: tenantId => quotaExceededForTenant(db, tenantId) }, agent, {
     tenantId: null, trigger: input.trigger, prompt: input.prompt,
   });
 }
