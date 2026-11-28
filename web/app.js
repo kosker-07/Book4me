@@ -2846,6 +2846,7 @@ function editor(
   };
   form.onsubmit = async (ev) => {
     ev.preventDefault();
+    message(""); // a message from the previous try (for example "enter a price") must not stay on screen after the user corrected it
     const raw = formValues(form);
     // beforeSend(raw) may stop the save with a message ({ stop }) or ask once first ({ ask }); a plain form has none
     const verdict = beforeSend ? beforeSend(raw) : null;
