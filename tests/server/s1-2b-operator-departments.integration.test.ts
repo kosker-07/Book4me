@@ -357,6 +357,65 @@ test("S1-018: /api/admin/users splits by the target user - operator staff are Ma
   forbidden(await call("GET", "/api/admin/users/" + dmcUser, undefined, management), "commercial");
 });
 
+// S1-018n/o/p: the LIST splits the same way the :id route does. The list has no target user, so the
+// two view rights are resolved once and become a category predicate on the SQL: an agency-less row
+// (operator staff) needs Management, an agency-bound row (DMC / sub-agency) needs Commercial.
+test("S1-018n: a Management-only operator's user list holds only users without an agency", { skip }, async () => {
+  const master = randomUUID(), sub = randomUUID(), dmcUser = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'gate-master@test.local','master') ON CONFLICT (id) DO NOTHING", [master]);
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'gate-sub@test.local','sub',$2) ON CONFLICT (id) DO NOTHING", [sub, master]);
+  await pool.query(
+    "INSERT INTO users(id,email,password_hash,role,agency_id) SELECT $1,'gate-dmc@test.local',password_hash,'sub_agency',$2 FROM users WHERE id = $3",
+    [dmcUser, sub, USERS.management.id]);
+
+  await member(USERS.management.id, "management");
+  const management = await login(USERS.management.email);
+  const list = await call("GET", "/api/admin/users", undefined, management);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  const items = (list.body as { items: { id: string }[] }).items;
+  assert.ok(items.some((u) => u.id === USERS.hr.id), "agency-less operator staff stays visible to Management");
+  assert.ok(!items.some((u) => u.id === dmcUser), "an agency-bound user is Commercial, not Management");
+});
+
+test("S1-018o: a Commercial-only operator gets the user list with only agency-bound users", { skip }, async () => {
+  const master = randomUUID(), sub = randomUUID(), dmcUser = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'gate-master@test.local','master') ON CONFLICT (id) DO NOTHING", [master]);
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'gate-sub@test.local','sub',$2) ON CONFLICT (id) DO NOTHING", [sub, master]);
+  await pool.query(
+    "INSERT INTO users(id,email,password_hash,role,agency_id) SELECT $1,'gate-dmc@test.local',password_hash,'sub_agency',$2 FROM users WHERE id = $3",
+    [dmcUser, sub, USERS.management.id]);
+
+  await member(USERS.commercial.id, "commercial");
+  const commercial = await login(USERS.commercial.email);
+  const list = await call("GET", "/api/admin/users", undefined, commercial);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  const items = (list.body as { items: { id: string }[] }).items;
+  assert.ok(items.some((u) => u.id === dmcUser), "agency-bound users stay visible to Commercial");
+  assert.ok(!items.some((u) => u.id === USERS.hr.id), "operator staff is Management, not Commercial");
+});
+
+test("S1-018p: a user list needs Management or Commercial; both rights see both groups", { skip }, async () => {
+  const master = randomUUID(), sub = randomUUID(), dmcUser = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'gate-master@test.local','master') ON CONFLICT (id) DO NOTHING", [master]);
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES($1,'gate-sub@test.local','sub',$2) ON CONFLICT (id) DO NOTHING", [sub, master]);
+  await pool.query(
+    "INSERT INTO users(id,email,password_hash,role,agency_id) SELECT $1,'gate-dmc@test.local',password_hash,'sub_agency',$2 FROM users WHERE id = $3",
+    [dmcUser, sub, USERS.management.id]);
+
+  // Neither right: refused, and the refusal still names Management.
+  forbidden(await call("GET", "/api/admin/users", undefined, await login(USERS.none.email)), "management");
+
+  // Both rights: one list holds both groups.
+  await member(USERS.hr.id, "management");
+  await member(USERS.hr.id, "commercial");
+  const both = await login(USERS.hr.email);
+  const list = await call("GET", "/api/admin/users", undefined, both);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  const items = (list.body as { items: { id: string }[] }).items;
+  assert.ok(items.some((u) => u.id === USERS.hr.id) && items.some((u) => u.id === dmcUser),
+    "an operator with both rights sees agency-less and agency-bound users");
+});
+
 test("S1-016: revoking the exact (department, module, action) key wins over the department template", { skip }, async () => {
   await member(USERS["product-contracts"].id, "product-contracts");
   const token = await login(USERS["product-contracts"].email);

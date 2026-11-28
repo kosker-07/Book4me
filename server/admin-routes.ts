@@ -53,6 +53,22 @@ const requireUserDepartment = (action: "view" | "edit" = "view") =>
       next();
     } catch (error) { next(error); }
   };
+
+/** S1-018n/o/p: the user LIST has no target user, so it resolves the two view rights once and turns them
+ *  into a category predicate. An agency-less row needs Management; an agency-bound row needs Commercial. */
+const requireUserListDepartment = async (req: AuthedRequest, res: Response, next: NextFunction) => {
+  try {
+    if (!req.auth) return res.status(403).json({ error: "FORBIDDEN" });
+    if (req.auth.role !== "back_office") return next();
+    const access = await loadOperatorAccess(req.auth.sub);
+    const management = canOperator(access, "management", "management", "view");
+    const commercial = canOperator(access, "commercial", "commercial", "view");
+    if (!management && !commercial)
+      return res.status(403).json({ error: "DEPARTMENT_FORBIDDEN", department: "management" });
+    res.locals.userListCategories = { management, commercial };
+    next();
+  } catch (error) { next(error); }
+};
 const settingsLimits: Record<string,number> = {legal_name:200,address:1000,tax_office:200,tax_number:40,phone:40,email:254};
 adminRouter.get("/api/admin/platform-settings",authenticate,roles("system_admin","back_office"), requireDepartment("management", "management", "view"),h(async (_req,res)=>{
   const row=(await pool.query("SELECT legal_name,address,tax_office,tax_number,phone,email,updated_at,updated_by FROM platform_settings WHERE id=1")).rows[0];
@@ -942,13 +958,20 @@ adminRouter.get("/api/admin/users/:id", ...managers, requireUserDepartment("view
   res.json(user);
 }));
 
-adminRouter.get("/api/admin/users", ...managers, requireUserDepartment("view"), h(async (req, res) => {
+adminRouter.get("/api/admin/users", ...managers, requireUserListDepartment, h(async (req, res) => {
+  const role = req.auth!.role;
+  let category = "";
+  if (role === "back_office") {
+    const { management, commercial } = res.locals.userListCategories as { management: boolean; commercial: boolean };
+    category = management && !commercial ? " AND u.agency_id IS NULL"
+      : commercial && !management ? " AND u.agency_id IS NOT NULL" : "";
+  }
   const result = await pool.query(
     `SELECT u.id, u.email, u.role, u.agency_id, u.active FROM users u
        LEFT JOIN agencies a ON a.id = u.agency_id
-      WHERE $1::boolean OR u.agency_id = $2 OR a.parent_agency_id = $2
+      WHERE ($1::boolean OR u.agency_id = $2 OR a.parent_agency_id = $2)${category}
       ORDER BY u.email, u.id`,
-    [isPlatformWide(req.auth!.role), req.auth!.agencyId]);
+    [isPlatformWide(role), req.auth!.agencyId]);
   res.json({ items: result.rows });
 }));
 
