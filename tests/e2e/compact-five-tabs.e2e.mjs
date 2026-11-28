@@ -101,6 +101,11 @@ try {
     assert.equal(await form.evaluate(el=>el.checkValidity()),true,"completed form should validate");
     await form.locator("button[type=submit]").click();
     await panel.locator(".trf-results").getByText(/bağlı değil/i).waitFor({state:"visible"});
+   } else if(id==="tours") {
+    // CHANGED on purpose (#1221 / #1412): Tours is a connected service now (search + booking, tour-search-ui.e2e.mjs covers it), so the legacy "not connected" flow below no longer applies to it.
+    // The tab holds two forms (search and the filter bar); the search form is picked by its test id. Kept from the old test: enough inputs, no hard-coded filter selects.
+    assert.ok(await panel.getByTestId("tour-search").locator("input").count()>=3);
+    assert.equal(await panel.locator(".compact-product-filters select").count(),0);
    } else {
     const form=panel.locator("form");
     assert.ok(await form.locator("input").count()>=3);
