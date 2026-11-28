@@ -27,11 +27,11 @@ export const TOOL_RISKS = {
   listDmcCredit: "low",
   listCriticalAllotment: "low",
   getFinanceSummary: "low",
-  findRecord: "low",
   draftReply: "medium",
   flagBooking: "medium",
   requestRefund: "high",
   changeBookingStatus: "high",
+  findRecord: "low",
   ...YIELD_TOOL_RISKS,
 } as const satisfies Record<string, Risk>;
 
