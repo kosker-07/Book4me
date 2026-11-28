@@ -52,5 +52,13 @@ export function commandBinds(
     }
   }
   if (parsed.percents.length > 0 && typeof payload.percent === "number" && !parsed.percents.includes(payload.percent)) return false;
+  // A margin change must name its new percentage, and its tenant when the payload carries one; a vague
+  // "change the margin" names none.
+  if (action === "proposeMarginChange") {
+    if (typeof payload.percent !== "number" || !parsed.percents.includes(payload.percent)) return false;
+    if (typeof payload.agencyId === "string"
+      && !parsed.uuids.has(payload.agencyId.toLowerCase())
+      && !namedAgencyIds.has(payload.agencyId.toLowerCase())) return false;
+  }
   return true;
 }

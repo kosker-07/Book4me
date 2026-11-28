@@ -39,7 +39,7 @@ beforeEach(async () => {
   if (skip) return;
   await db.query(`TRUNCATE agencies,users,ai_runs,ai_audit,approval_queue,approval_votes,
     atlas_policy,atlas_policy_events,atlas_undo,owner_notifications,hotels,bookings,
-    hotel_contracts,rate_plans,rooms,inventory_daily CASCADE`);
+    hotel_contracts,rate_plans,rooms,inventory_daily,agency_hotel_sales CASCADE`);
   await db.query(`INSERT INTO ai_agents(id,name,function_name,model,enabled,daily_token_budget)
     VALUES($1,'Owner Assistant','owner','test-model',true,200000)
     ON CONFLICT (id) DO UPDATE SET enabled=true,daily_token_budget=200000`, [ATLAS_AGENT_ID]);
@@ -535,6 +535,18 @@ test("S2-A3a-T08i: the owner reaches the command tools through /api/ai/assistant
     setOwnerAssistantModel(undefined);
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
+});
+
+test("S2-A3a-T08j: an owner margin command edits a closed sale row instead of reporting NOT_FOUND", { skip }, async () => {
+  registerPlatformApprovalHandlers();
+  await db.query(`INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value,active)
+    VALUES($1,$2,$3,'percent',10,false)`, [dmc1, hotel1, ratePlan1]);
+  const id = await enqueue("proposeMarginChange", { agencyId: dmc1, ratePlanId: ratePlan1, percent: 12 });
+  assert.equal((await stateOf(id)).state, "approved");
+  const row = (await db.query(`SELECT markup_value::text AS value, active FROM agency_hotel_sales
+    WHERE agency_id=$1 AND rate_plan_id=$2`, [dmc1, ratePlan1])).rows[0];
+  assert.equal(Number(row.value), 12, "the closed row must take the new margin");
+  assert.equal(row.active, false, "and must stay closed for sale");
 });
 
 test("S2-A3a-T08h: an owner command still applies while the emergency stop is on, and the audit says so", { skip }, async () => {

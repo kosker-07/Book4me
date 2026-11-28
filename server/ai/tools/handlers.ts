@@ -161,7 +161,8 @@ export function registerPlatformApprovalHandlers(): void {
     const pct = Number(a.payload.percent);
     if (!Number.isFinite(pct) || pct < 0 || pct > 1000) throw new Error("INVALID_PERCENT");
     if (!rows.length) throw new Error("NOT_FOUND");
-    await db.query(`UPDATE agency_hotel_sales SET markup_type='percent', markup_value=$3, active=true
+    // A margin change edits the sale row; it never re-opens a row the owner closed for sale.
+    await db.query(`UPDATE agency_hotel_sales SET markup_type='percent', markup_value=$3
        WHERE agency_id=$1 AND rate_plan_id=$2`, [agencyId, uuid(a.payload.ratePlanId), pct]);
     return `margin set to ${pct}% on rate plan ${String(a.payload.ratePlanId)}`;
   });
@@ -189,21 +190,6 @@ export function registerPlatformApprovalHandlers(): void {
     return `query limits set to ${after.perHour}/hour and ${after.perDay}/day`;
   });
   registerAtlasUndo("setQueryLimits", queryLimitUndo);
-  // S2 A3a: a margin proposal changes the publication markup. A 4yield run names its own tenant; an owner
-  // command names the agency, because the platform scope has no tenant.
-  registerApprovalHandler("proposeMarginChange", async (db, a) => {
-    const ratePlanId = uuid(a.payload.ratePlanId);
-    const pct = Number(a.payload.percent);
-    if (!Number.isFinite(pct) || pct < 0 || pct > 1000) throw new Error("INVALID_PERCENT");
-    const agencyId = a.tenant_id ? String(a.tenant_id) : (a.payload.agencyId === undefined ? "" : uuid(a.payload.agencyId));
-    if (!agencyId) throw new Error("AGENCY_REQUIRED");
-    const row = (await db.query(
-      `UPDATE agency_hotel_sales SET markup_type='percent', markup_value=$3
-        WHERE agency_id=$1 AND rate_plan_id=$2 AND active RETURNING id`,
-      [agencyId, ratePlanId, pct])).rows[0];
-    if (!row) throw new Error("NOT_FOUND");
-    return `markup set to ${pct}%`;
-  });
   registerApprovalHandler("requestRefund", async (db, a, approverId) => {
     platform(a.tenant_id);
     const bookingId = uuid(a.payload.bookingId), currency = text(a.payload.currency,3).toUpperCase(), reason = text(a.payload.reason,500);
