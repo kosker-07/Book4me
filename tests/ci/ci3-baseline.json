@@ -1767,55 +1767,89 @@
    ]
   ]
  },
-{
- "id": "M372",
- "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
- "expect": [
-  "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
- ],
- "tests": [
-  "tests/server/ai-owner.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/agents/registry.ts",
-   "  findRecord: \"low\",\n",
-   ""
+ {
+  "id": "M372",
+  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+  "expect": [
+   "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
+  ],
+  "tests": [
+   "tests/server/ai-owner.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/registry.ts",
+    "  findRecord: \"low\",\n",
+    ""
+   ]
   ]
- ]
-},
-{
- "id": "M377",
- "what": "A run with no eligible provider is recorded as failed again: the queue branch is dropped, so the operator is never alerted",
- "expect": [
-  "S2-A4-T06"
- ],
- "tests": [
-  "tests/server/ai-router.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/runtime.ts",
-   "    if (e instanceof NoProviderError) {",
-   "    if (e instanceof NoProviderError && false) {"
+ },
+ {
+  "id": "M377",
+  "what": "A run with no eligible provider is recorded as failed again: the queue branch is dropped, so the operator is never alerted",
+  "expect": [
+   "S2-A4-T06"
+  ],
+  "tests": [
+   "tests/server/ai-router.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/runtime.ts",
+    "    if (e instanceof NoProviderError) {",
+    "    if (e instanceof NoProviderError && false) {"
+   ]
   ]
- ]
-},
-{
- "id": "M380",
- "what": "A job with no eligible provider is counted as a terminal failure: the queued_no_provider branch is dropped, so it never waits for a provider to be enabled",
- "expect": [
-  "S2-A4-T06b"
- ],
- "tests": [
-  "tests/server/ai-inbound.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/jobs.ts",
-   "    }else if(result.status===\"queued_no_provider\"){",
-   "    }else if(result.status===\"queued_no_provider\" && false){"
+ },
+ {
+  "id": "M380",
+  "what": "A job with no eligible provider is counted as a terminal failure: the queued_no_provider branch is dropped, so it never waits for a provider to be enabled",
+  "expect": [
+   "S2-A4-T06b"
+  ],
+  "tests": [
+   "tests/server/ai-inbound.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/jobs.ts",
+    "    }else if(result.status===\"queued_no_provider\"){",
+    "    }else if(result.status===\"queued_no_provider\" && false){"
+   ]
   ]
- ]
-}
+ },
+ {
+  "id": "M262",
+  "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
+  "expect": [
+   "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
+  ],
+  "tests": [
+   "tests/server/export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/report-routes.ts",
+    "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
+    "            o.name AS seller,"
+   ]
+  ]
+ },
+ {
+  "id": "M263",
+  "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
+  "expect": [
+   "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
+  ],
+  "tests": [
+   "tests/server/export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/dmc-routes.ts",
+    "WHERE type='sub' AND parent_agency_id=$1 AND ",
+    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+   ]
+  ]
+ }
 ]
