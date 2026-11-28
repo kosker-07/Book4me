@@ -1,7 +1,7 @@
 # PREVIEW_QA_4_HERO - site hero recheck on the #1415 build
 
 Task #1447 (PREVIEW-QA-4, #1411 SITE-HERO-1). Non-code QA, no login.
-Run: **2026-11-28 15:05-15:40 UTC**. Base `claude/clever-thompson-awnwcc` @ `165858b8`.
+Run: **2026-11-28 15:05-15:16 UTC**. Base `claude/clever-thompson-awnwcc` @ `165858b8`.
 Docs-only deliverable. No product code, no `web/` file, no spec change, no database, no env change.
 
 Preview under test: `https://bed4book-site-preview-staging.up.railway.app/`
