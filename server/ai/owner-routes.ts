@@ -21,7 +21,7 @@ ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedR
       const result=await runTenantAssistant(pool,tenantId,{trigger:"assistant",prompt:question.trim()});
       return res.json({runId:result.runId,status:result.status,answer:result.text,...(result.error?{error:result.error}:{})});
     }
-    if(role!=="system_admin")
+    if(req.auth?.role!=="system_admin")
       return res.status(403).json({error:"FORBIDDEN"});
     if(typeof question!=="string"||!question.trim()||question.length>4000)
       return res.status(400).json({error:"INVALID_QUESTION"});
