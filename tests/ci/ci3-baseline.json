@@ -1783,5 +1783,39 @@
    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
   ]
  ]
-}
+},
+{
+ "id": "M119",
+ "what": "The per-DMC model tier cap is ignored: a run on a model above the cap still calls the model instead of failing closed",
+ "expect": [
+  "S1-219"
+ ],
+ "tests": [
+  "tests/server/ai-package-tier.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/runtime.ts",
+   "  try { assertModelTier(agent.model, agent.maxModelTier); }",
+   "  try { assertModelTier(agent.model, null); }"
+  ]
+ ]
+},
+ {
+  "id": "M129",
+  "what": "A DMC admin can enable the assistant for a user of another DMC: the tenant condition in the user lookup is dropped",
+  "expect": [
+   "S1-173a"
+  ],
+  "tests": [
+   "tests/server/ai2-assistant-enable.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/assistant-enable.ts",
+    "const dmcUserScope = `u.id = $1 AND u.active AND (u.agency_id = $2 OR a.parent_agency_id = $2)`;",
+    "const dmcUserScope = `u.id = $1 AND u.active AND (u.agency_id = $2 OR a.parent_agency_id = $2 OR true)`;"
+   ]
+  ]
+ }
 ]

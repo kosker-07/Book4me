@@ -2,11 +2,12 @@
 // approval gate. Low-risk tools run directly; medium/high-risk tools are never executed by the agent, they are
 // queued for a human and the agent is told so. The model loop itself sits behind ModelClient.
 import type { Block, Message, ModelClient, ToolSpec } from "./model";
+import { assertModelTier } from "./tier";
 
 export type Risk = "low" | "medium" | "high";
 export interface ToolContext { tenantId: string | null; runId: string; agentId: string }
 export interface AgentTool extends ToolSpec { risk: Risk; validate?: (input: any) => void; summarize?: (input: any) => string; amountEur?: (input: any) => number | undefined; ownerOnly?: (input: any) => boolean | Promise<boolean>; run: (input: any, ctx: ToolContext) => Promise<string> }
-export interface Agent { id: string; model: string; system: string; enabled: boolean; dailyTokenBudget: number; tools: AgentTool[] }
+export interface Agent { id: string; model: string; system: string; enabled: boolean; dailyTokenBudget: number; tools: AgentTool[]; maxModelTier?: number | null }
 export interface RunStore {
   tokensUsedToday(agentId: string): Promise<number>;
   startRun(agentId: string, tenantId: string | null, trigger: string): Promise<string>;
@@ -31,6 +32,9 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
   const approvals: string[] = [];
   const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); return { runId, status, text, approvals, ...(error ? { error } : {}) }; };
   if (used >= agent.dailyTokenBudget) return end("budget_exceeded", "");
+  // Fail closed before the first model call: no downgrade, no partial answer on a model the tenant did not allow.
+  try { assertModelTier(agent.model, agent.maxModelTier); }
+  catch (e) { return end("failed", "", String((e as Error).message).slice(0, 300)); }
 
   const specs: ToolSpec[] = agent.tools.map(t => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
   const messages: Message[] = [{ role: "user", content: input.prompt }];
