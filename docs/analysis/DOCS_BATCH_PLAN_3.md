@@ -6,6 +6,10 @@ Measured 2026-11-28 16:23Z (task #1465). Base `claude/clever-thompson-awnwcc` ti
 Scope: open PRs whose head branch starts with `docs/` or `analysis/`, non-draft. At measure time
 that set was 104 PRs: 97 `clean`, 7 `dirty` (the known close-only supersets), 5 drafts excluded.
 
+Re-checked 2026-11-28 16:36Z: 110 open lane PRs, 105 non-draft = 98 `clean` + the same 7 `dirty`,
+5 drafts. The three added since the measure are this task's own trio (#1467 M3C-STATUS-1,
+#1468 VERIFY-QUEUE-1, #1469 this file); they join a later batch once CLAUDE has a verdict.
+
 Method, per PR: `pulls/<n>` for head sha and `mergeable_state`; `pulls/<n>/files` for the paths;
 `git rev-parse origin/<base>:<path>` vs `git rev-parse origin/<branch>:<path>` for the blobs;
 `issues/<n>/comments` last lines for the verdict. Verdict counts as "at head" only when the
@@ -123,16 +127,17 @@ same order (32 PRs stay after batch 12).
 
 ## 3. Hazards
 
-1. **Do not merge #797 with the batches.** `docs/spec-retention-48m` @ `1c2d985b` carries a
-   *shorter* copy of `docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md`: 394 lines vs 487 on
-   base, `git diff --numstat` = `5 98`, and the removed block is `## S1.30` (the 27 Nov owner
-   decision). A merge would delete that section. It needs a base merge on the branch, by its owner.
+1. **#797 is no longer a delete hazard (re-checked 2026-11-28 16:34Z).** Its owner base-merged the
+   branch: head is now `944e1589`, the spec file is 487 lines (same as base), `git diff --numstat`
+   = `2 2`, and `## S1.30` is still present (5 matches). The 394-line copy that would have deleted
+   S1.30 is gone, so the PR is a clean two-line retention edit. It still stays out of the F7a
+   batches because it edits spec text (hazard 2), not because of a revert risk.
 2. **Spec-text PRs stay out of F7a.** #740, #1120, #1413 edit `docs/BED4BOOK_*` files and
    #758 edits `AGENTS.md`; spec text changes go through Claude first. They are not batch material
    even though they are docs-only and clean.
 3. **No delete hazard inside the 72 candidates.** Every one reports `deletions = 0` in the
    PR stats, so none of them can remove base lines. The only deletions in the lane set are the
-   spec PRs above (#797 98, #740 1, #1120 7, #758 5).
+   spec PRs above (#740 1, #1120 7, #758 5, and #797 2 after its base merge).
 4. **No CODEMAP PR in the clean set.** All 72 add paths under `docs/` only and none touches
    `docs/CODEMAP.md`, so no batch needs the generated-file resolution.
 
