@@ -9,6 +9,7 @@ import { hashPassword, issueSession } from "../../server/security";
 import type { ModelClient, ModelReply } from "../../server/ai/model";
 import { runPlatformAgent } from "../../server/ai/agents/runner";
 import { runTenantAssistant, tenantAssistantGate, tenantTokensUsedToday } from "../../server/ai/agents/tenant";
+import { monthlyTokens, usedPct } from "../../server/ai/package";
 import { tenantTools, TENANT_TOOL_RISKS } from "../../server/ai/tools/tenant-assistant";
 import type { ToolContext } from "../../server/ai/runtime";
 
@@ -294,4 +295,48 @@ test("ASSIST-T14 a per-user deny closes the assistant when package and role allo
   assert.equal(await tenantAssistantGate(db, dmc, "master_agency", dmcUser), "off");
   const res = await req("/api/ai/assistant/ask", "POST", { question: "hello" }, tokens.master_agency);
   assert.equal(res.status, 404);
+});
+
+// ---------------------------------------------------------------- ASSIST-T15 monthly package spent stops the run
+test("ASSIST-T15 a tenant assistant run stops with quota_exceeded and makes no provider call when the DMC monthly package is spent", { skip }, async () => {
+  await db.query("INSERT INTO ai_packages(agency_id, enabled, monthly_quota) VALUES($1,true,1000)", [dmc]);
+  // 1000 of 1000 tokens already spent this month on the DMC package.
+  await db.query(
+    `INSERT INTO ai_usage_records(agency_id, agent_id, job, status, tokens_in, tokens_out, idempotency_key)
+     VALUES($1,'reservations','quote','done',900,100,'spent-package')`, [dmc]);
+  assert.equal(await usedPct(db, dmc), 100);
+  let modelCalls = 0;
+  const result = await runTenantAssistant(db, dmc, { trigger: "assistant", prompt: "spend" }, {
+    model: { complete: async () => { modelCalls++; return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", inputTokens: 10, outputTokens: 5 }; } },
+  });
+  assert.equal(result.status, "quota_exceeded");
+  assert.equal(result.error, "AI_QUOTA_EXCEEDED");
+  assert.equal(modelCalls, 0, "a spent monthly package must stop the run before any provider call");
+});
+
+// ---------------------------------------------------------------- ASSIST-T16 sub-agency run on the parent DMC package
+test("ASSIST-T16 a sub-agency assistant run is metered on the parent DMC and counts toward its 80/100 % alerts", { skip }, async () => {
+  // The DMC bought 1000 tokens this month and already used 785; a 15-token sub run crosses 80 %.
+  await db.query("INSERT INTO ai_packages(agency_id, enabled, monthly_quota) VALUES($1,true,1000)", [dmc]);
+  await db.query(
+    `INSERT INTO ai_usage_records(agency_id, agent_id, job, status, tokens_in, tokens_out, idempotency_key)
+     VALUES($1,'4desk','quote','done',785,0,'dmc-used')`, [dmc]);
+  assert.equal(await monthlyTokens(db, dmc), 785);
+  const result = await runTenantAssistant(db, sub, { trigger: "assistant", prompt: "hi" }, { model: fakeModel() });
+  assert.equal(result.status, "done", "the DMC package is not spent yet, so the sub-agency run answers");
+  const run = (await db.query("SELECT tenant_id FROM ai_runs WHERE id=$1", [result.runId])).rows[0];
+  assert.equal(run.tenant_id, sub, "the run keeps the sub-agency scope; only its meter rolls up to the DMC");
+  assert.equal(await monthlyTokens(db, dmc), 800, "the sub-agency's 15 tokens count toward the parent DMC's month");
+  assert.equal(await usedPct(db, dmc), 80);
+  const alerts = (await db.query("SELECT threshold FROM ai_quota_alerts WHERE agency_id=$1 ORDER BY threshold", [dmc]))
+    .rows.map(r => Number(r.threshold));
+  assert.deepEqual(alerts, [80], "the sub run that crosses 80 % raises the DMC alert once");
+  // A spent DMC package stops a sub-agency run before any provider call.
+  await db.query("UPDATE ai_packages SET monthly_quota=800 WHERE agency_id=$1", [dmc]);
+  let modelCalls = 0;
+  const stopped = await runTenantAssistant(db, sub, { trigger: "assistant", prompt: "again" }, {
+    model: { complete: async () => { modelCalls++; return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", inputTokens: 10, outputTokens: 5 }; } },
+  });
+  assert.equal(stopped.status, "quota_exceeded");
+  assert.equal(modelCalls, 0, "the parent DMC's spent package must stop a sub-agency run");
 });
