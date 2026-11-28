@@ -1,7 +1,7 @@
 [
  {
   "id": "M1",
-  "what": "\u0130ptal/ret stok iadesini kald\u0131r",
+  "what": "İptal/ret stok iadesini kaldır",
   "expect": [
    "11",
    "12"
@@ -19,7 +19,7 @@
  },
  {
   "id": "M2",
-  "what": "En y\u00fcksek fiyat\u0131 kazand\u0131r",
+  "what": "En yüksek fiyatı kazandır",
   "expect": [
    "13"
   ],
@@ -61,7 +61,7 @@
  },
  {
   "id": "M4",
-  "what": "Ana acente iptal engelini kald\u0131r",
+  "what": "Ana acente iptal engelini kaldır",
   "expect": [
    "08"
   ],
@@ -78,7 +78,7 @@
  },
  {
   "id": "M5",
-  "what": "Back Office'i platform rol\u00fcnden \u00e7\u0131kar",
+  "what": "Back Office'i platform rolünden çıkar",
   "expect": [
    "09",
    "11",
@@ -114,7 +114,7 @@
  },
  {
   "id": "M7",
-  "what": "Stok g\u00fcncellemesi ba\u015far\u0131s\u0131zsa ba\u015fka fiyat plan\u0131na ge\u00e7",
+  "what": "Stok güncellemesi başarısızsa başka fiyat planına geç",
   "expect": [
    "14"
   ],
@@ -156,7 +156,7 @@
  },
  {
   "id": "M9",
-  "what": "Alt acenteye onayl\u0131 rezervasyon iptali a\u00e7",
+  "what": "Alt acenteye onaylı rezervasyon iptali aç",
   "expect": [
    "11b"
   ],
@@ -173,7 +173,7 @@
  },
  {
   "id": "M10",
-  "what": "Telefon do\u011frulamas\u0131n\u0131 kald\u0131r",
+  "what": "Telefon doğrulamasını kaldır",
   "expect": [
    "17"
   ],
@@ -199,7 +199,7 @@
  },
  {
   "id": "M11",
-  "what": "Draft s\u0131ras\u0131nda stok d\u00fc\u015f",
+  "what": "Draft sırasında stok düş",
   "expect": [
    "B1",
    "B2"
@@ -236,7 +236,7 @@
  },
  {
   "id": "M13",
-  "what": "Onays\u0131z rezervasyona voucher \u00fcret",
+  "what": "Onaysız rezervasyona voucher üret",
   "expect": [
    "A2",
    "A3"
@@ -256,7 +256,7 @@
  },
  {
   "id": "M14",
-  "what": "Ana acenteye ba\u015fka otel y\u00f6netimi a\u00e7",
+  "what": "Ana acenteye başka otel yönetimi aç",
   "expect": [
    "C1"
   ],
@@ -275,7 +275,7 @@
  },
  {
   "id": "M15",
-  "what": "Giri\u015f kilidini kald\u0131r",
+  "what": "Giriş kilidini kaldır",
   "expect": [
    "D1"
   ],
@@ -295,7 +295,7 @@
  },
  {
   "id": "M16",
-  "what": "token_version kontrol\u00fcn\u00fc kald\u0131r",
+  "what": "token_version kontrolünü kaldır",
   "expect": [
    "D2"
   ],
@@ -315,7 +315,7 @@
  },
  {
   "id": "M17",
-  "what": "Yay\u0131n hedefi alt acente \u015fart\u0131n\u0131 kald\u0131r",
+  "what": "Yayın hedefi alt acente şartını kaldır",
   "expect": [
    "C2"
   ],
@@ -334,7 +334,7 @@
  },
  {
   "id": "M18",
-  "what": "Voucher otel ad\u0131n\u0131 konumla de\u011fi\u015ftir",
+  "what": "Voucher otel adını konumla değiştir",
   "expect": [
    "A2"
   ],
@@ -353,7 +353,7 @@
  },
  {
   "id": "M19",
-  "what": "Uyruk hari\u00e7 tutma kural\u0131n\u0131 yok say",
+  "what": "Uyruk hariç tutma kuralını yok say",
   "expect": [
    "N04"
   ],
@@ -374,7 +374,7 @@
  },
  {
   "id": "M20",
-  "what": "Uygun olmayan kontrat aramada yar\u0131\u015fs\u0131n (ba\u015fka pazar\u0131n fiyat\u0131na d\u00fc\u015f\u00fc\u015f)",
+  "what": "Uygun olmayan kontrat aramada yarışsın (başka pazarın fiyatına düşüş)",
   "expect": [
    "N05"
   ],
@@ -391,7 +391,7 @@
  },
  {
   "id": "M21",
-  "what": "Rezervasyonda uyruk uygunlu\u011funu yeniden kontrol etme",
+  "what": "Rezervasyonda uyruk uygunluğunu yeniden kontrol etme",
   "expect": [
    "N09",
    "N16"
@@ -409,7 +409,7 @@
  },
  {
   "id": "M22",
-  "what": "Proforma g\u00fcncel kurla yeniden \u00e7evirsin",
+  "what": "Proforma güncel kurla yeniden çevirsin",
   "expect": [
    "N17"
   ],
@@ -426,7 +426,7 @@
  },
  {
   "id": "M23",
-  "what": "Rezervasyonda kontrat para birimi kur de\u011fi\u015fimini kontrol etme",
+  "what": "Rezervasyonda kontrat para birimi kur değişimini kontrol etme",
   "expect": [
    "N12"
   ],
@@ -443,7 +443,7 @@
  },
  {
   "id": "M24",
-  "what": "Rezervasyonda \u00f6deme para birimi kur de\u011fi\u015fimini kontrol etme",
+  "what": "Rezervasyonda ödeme para birimi kur değişimini kontrol etme",
   "expect": [
    "N12"
   ],
@@ -460,7 +460,7 @@
  },
  {
   "id": "M25",
-  "what": "Kredi onay\u0131 beklerken stok d\u00fc\u015f",
+  "what": "Kredi onayı beklerken stok düş",
   "expect": [
    "C1"
   ],
@@ -479,7 +479,7 @@
  },
  {
   "id": "M26",
-  "what": "Otel silme korumas\u0131n\u0131 kald\u0131r (bo\u015f olmayan otel silinir)",
+  "what": "Otel silme korumasını kaldır (boş olmayan otel silinir)",
   "expect": [
    "T13"
   ],
@@ -497,7 +497,7 @@
  },
  {
   "id": "M27",
-  "what": "extra_range toplam g\u00fcn s\u0131n\u0131r\u0131n\u0131 kald\u0131r",
+  "what": "extra_range toplam gün sınırını kaldır",
   "expect": [
    "T05b"
   ],
@@ -1332,23 +1332,23 @@
   ]
  },
  {
-  "id": "M85",
-  "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
-  "expect": [
-   "S1-021-SS1"
-  ],
-  "tests": [
-   "tests/server/stop-sale.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/app.ts",
-    "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
-    "            AND true"
-   ]
+ "id": "M85",
+ "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
+ "expect": [
+  "S1-021-SS1"
+ ],
+ "tests": [
+  "tests/server/stop-sale.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
+   "            AND true"
   ]
- },
- {
+ ]
+},
+{
   "id": "M86",
   "what": "Special-offer input validation accepts 101 percent",
   "expect": [
@@ -1547,7 +1547,7 @@
   "edits": [
    [
     "server/suppliers/recovery.ts",
-    "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery \u2014 client reference not found')`",
+    "          `INSERT INTO booking_status_history(booking_id, from_status, to_status, actor_id, note)\n           VALUES ($1, $2, 'rejected', NULL, 'system: supplier recovery — client reference not found')`",
     "          `SELECT $1::uuid AS booking_id, $2::text AS from_status`"
    ]
   ]
@@ -1591,7 +1591,7 @@
  },
  {
   "id": "M182",
-  "what": "Hat\u0131rlatma kural\u0131 u\u00e7lar\u0131ndaki mod\u00fcl kap\u0131s\u0131n\u0131 kald\u0131r: kapal\u0131 CRM yeniden rol + tenant ile a\u00e7\u0131l\u0131r",
+  "what": "Hatırlatma kuralı uçlarındaki modül kapısını kaldır: kapalı CRM yeniden rol + tenant ile açılır",
   "expect": [
    "S1-011c: a closed CRM module closes the reminder rules for that DMC, read and write",
    "S1-013c: a module the package switched off is closed for its agencies, including open sessions",
@@ -1611,7 +1611,7 @@
  },
  {
   "id": "M183",
-  "what": "Operat\u00f6r de DMC s\u00f6zle\u015fmesine sokulur: platform kurallar\u0131 mod\u00fcl kap\u0131s\u0131na tak\u0131l\u0131r",
+  "what": "Operatör de DMC sözleşmesine sokulur: platform kuralları modül kapısına takılır",
   "expect": [
    "S1-011c: the operator is not inside a DMC contract and keeps the platform rules"
   ],
@@ -1628,7 +1628,7 @@
  },
  {
   "id": "M198",
-  "what": "Bilinmeyen olanak metni filtre anahtar\u0131 yap\u0131l\u0131r (tahmin)",
+  "what": "Bilinmeyen olanak metni filtre anahtarı yapılır (tahmin)",
   "expect": [
    "F5 unknown amenity text is dropped and duplicate keys collapse"
   ],
@@ -1645,7 +1645,7 @@
  },
  {
   "id": "M199",
-  "what": "Facet say\u0131mlar\u0131 t\u00fcm sonu\u00e7 k\u00fcmesi yerine yaln\u0131zca d\u00f6nen sayfay\u0131 sayar",
+  "what": "Facet sayımları tüm sonuç kümesi yerine yalnızca dönen sayfayı sayar",
   "expect": [
    "F7 facets describe the whole filtered result set, not the returned page"
   ],
@@ -1660,9 +1660,9 @@
    ]
   ]
  },
- {
+{
   "id": "M258",
-  "what": "Operat\u00f6r y\u00fcklemesi g\u00f6vdedeki ownerAgencyId de\u011ferini kullan\u0131r",
+  "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
   "expect": [
    "S1-250 operator upload is BED4BOOK owned, no owner selection in the API"
   ],
@@ -1677,9 +1677,9 @@
    ]
   ]
  },
- {
+{
   "id": "M259",
-  "what": "Yabanc\u0131 alt acente operat\u00f6r\u00fcn kendi \u00fcr\u00fcn\u00fcne al\u0131c\u0131 olarak kabul edilir",
+  "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
   "expect": [
    "S1-253 operator sale targets exclude DMC sub-agencies and include operator sub-agencies"
   ],
@@ -1699,26 +1699,26 @@
    ]
   ]
  },
- {
-  "id": "M276",
-  "what": "Onaylanmam\u0131\u015f DMC de s\u00f6zle\u015fmeyi yerinde de\u011fi\u015ftirebilir (S1-045)",
-  "expect": [
-   "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
-  ],
-  "tests": [
-   "tests/server/dmc-contract-amend.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/onboarding-routes.ts",
-    "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
-    "\n    const prev ="
-   ]
+{
+ "id": "M276",
+ "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+ "expect": [
+  "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+ ],
+ "tests": [
+  "tests/server/dmc-contract-amend.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
+   "\n    const prev ="
   ]
+ ]
  },
  {
   "id": "M277",
-  "what": "S\u00f6zle\u015fme kapsam\u0131 daralt\u0131l\u0131nca acente hizmetleri g\u00fcncellenmez (S1-045b)",
+  "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
   "expect": [
    "S1-045b narrowing the scope is effective at once and closes the dropped service"
   ],
@@ -1737,7 +1737,7 @@
   "id": "M227",
   "what": "The stay window check is dropped: an offer discounts every night of the stay, not only the nights inside stay_from..stay_to",
   "expect": [
-   "S1 SPO c \u2014 a partial stay window discounts only the nights inside stay_from..stay_to"
+   "S1 SPO c — a partial stay window discounts only the nights inside stay_from..stay_to"
   ],
   "tests": [
    "tests/server/special-offer-pricing.test.ts"
@@ -1754,7 +1754,7 @@
   "id": "M228",
   "what": "Offers stack instead of the best pct winning: two eligible offers add their percentages together",
   "expect": [
-   "S1 SPO e \u2014 the highest pct wins and a tie goes to the lowest id"
+   "S1 SPO e — the highest pct wins and a tie goes to the lowest id"
   ],
   "tests": [
    "tests/server/special-offer-pricing.test.ts"
@@ -1767,77 +1767,60 @@
    ]
   ]
  },
- {
-  "id": "M372",
-  "what": "ATLAS findRecord riski TOOL_RISKS listesinden \u00e7\u0131kar\u0131l\u0131nca owner assistant INVALID_TOOL_RISK ile kurulamaz",
-  "expect": [
-   "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
-  ],
-  "tests": [
-   "tests/server/ai-owner.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/agents/registry.ts",
-    "  findRecord: \"low\",\n",
-    ""
-   ]
+{
+ "id": "M372",
+ "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+ "expect": [
+  "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
+ ],
+ "tests": [
+  "tests/server/ai-owner.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/registry.ts",
+   "  findRecord: \"low\",\n",
+   ""
   ]
- },
- {
-  "id": "M262",
-  "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
-  "expect": [
-   "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
-  ],
-  "tests": [
-   "tests/server/export.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/report-routes.ts",
-    "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
-    "            o.name AS seller,"
-   ]
+ ]
+},
+{
+ "id": "M262",
+ "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
+ "expect": [
+  "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
+ ],
+ "tests": [
+  "tests/server/export.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/report-routes.ts",
+   "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
+   "            o.name AS seller,"
   ]
- },
- {
-  "id": "M263",
-  "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
-  "expect": [
-   "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
-  ],
-  "tests": [
-   "tests/server/export.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/dmc-routes.ts",
-    "WHERE type='sub' AND parent_agency_id=$1 AND ",
-    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
-   ]
+ ]
+},
+{
+ "id": "M263",
+ "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
+ "expect": [
+  "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
+ ],
+ "tests": [
+  "tests/server/export.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/dmc-routes.ts",
+   "WHERE type='sub' AND parent_agency_id=$1 AND ",
+   "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
   ]
- },
- {
-  "id": "M293",
-  "what": "Plan rotas\u0131 s\u00f6zle\u015fme kapsam\u0131n\u0131 do\u011frulamaz: bilinmeyen bir mod\u00fcl s\u00f6zle\u015fmeye yaz\u0131l\u0131r (400 INVALID_MODULES yerine 200)",
-  "expect": [
-   "AP-3: roles, target type and unknown ids fail closed"
-  ],
-  "tests": [
-   "tests/server/agency-plan.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/admin-routes.ts",
-    "contractServices.some(m => !MODULES.includes(m as Module))",
-    "false"
-   ]
-  ]
- },
+ ]
+},
  {
   "id": "M257",
-  "what": "Operat\u00f6r plan yaz\u0131m\u0131 READ COMMITTED \u00e7al\u0131\u015f\u0131r: iki e\u015fzamanl\u0131 d\u00fczenlemeden biri kaybolur ve 409 PLAN_CHANGED gelmez",
+  "what": "Operatör plan yazımı READ COMMITTED çalışır: iki eşzamanlı düzenlemeden biri kaybolur ve 409 PLAN_CHANGED gelmez",
   "expect": [
    "AP-6: a concurrent package edit and service edit both survive"
   ],
@@ -1849,6 +1832,23 @@
     "server/admin-routes.ts",
     "    await client.query(\"SET TRANSACTION ISOLATION LEVEL SERIALIZABLE\");\n",
     ""
+   ]
+  ]
+ },
+ {
+  "id": "M293",
+  "what": "Plan rotası sözleşme kapsamını doğrulamaz: bilinmeyen bir modül sözleşmeye yazılır (400 INVALID_MODULES yerine 200)",
+  "expect": [
+   "AP-3: roles, target type and unknown ids fail closed"
+  ],
+  "tests": [
+   "tests/server/agency-plan.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "contractServices.some(m => !MODULES.includes(m as Module))",
+    "false"
    ]
   ]
  }
