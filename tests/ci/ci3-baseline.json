@@ -1332,23 +1332,23 @@
   ]
  },
  {
- "id": "M85",
- "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
- "expect": [
-  "S1-021-SS1"
- ],
- "tests": [
-  "tests/server/stop-sale.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/app.ts",
-   "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
-   "            AND true"
+  "id": "M85",
+  "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
+  "expect": [
+   "S1-021-SS1"
+  ],
+  "tests": [
+   "tests/server/stop-sale.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
+    "            AND true"
+   ]
   ]
- ]
-},
-{
+ },
+ {
   "id": "M86",
   "what": "Special-offer input validation accepts 101 percent",
   "expect": [
@@ -1627,40 +1627,40 @@
   ]
  },
  {
-  "id": "M198",
-  "what": "Bilinmeyen olanak metni filtre anahtarı yapılır (tahmin)",
+  "id": "M267",
+  "what": "DMC scoping removed: every DMC may read any customer 360",
   "expect": [
-   "F5 unknown amenity text is dropped and duplicate keys collapse"
+   "S1-180f: a DMC sees only its own sub-agencies and itself; another DMC is 404"
   ],
   "tests": [
-   "tests/server/search-filters.integration.test.ts"
+   "tests/server/crm-360.integration.test.ts"
   ],
   "edits": [
    [
-    "server/search-filters.ts",
-    "    if (key) keys.add(key);",
-    "    if (key) keys.add(key); else keys.add(norm(text));"
+    "server/crm-360.ts",
+    "    || target.parent_agency_id === auth.agencyId;",
+    "    || true;"
    ]
   ]
  },
  {
-  "id": "M199",
-  "what": "Facet sayımları tüm sonuç kümesi yerine yalnızca dönen sayfayı sayar",
+  "id": "M268",
+  "what": "Sales drop alert never fires: the loss-risk signal is silenced",
   "expect": [
-   "F7 facets describe the whole filtered result set, not the returned page"
+   "S1-181a: a sales drop against the previous window raises an alert"
   ],
   "tests": [
-   "tests/server/search-filters.integration.test.ts"
+   "tests/server/crm-360.integration.test.ts"
   ],
   "edits": [
    [
-    "server/app.ts",
-    "    const facetWinners = filteredWinners.slice();",
-    "    const facetWinners = filteredWinners.slice(start, start + limit);"
+    "server/crm-360.ts",
+    "  const salesAlert = salesDrop >= RISK_MIN_DROP_PERCENT;",
+    "  const salesAlert = false;"
    ]
   ]
  },
-{
+ {
   "id": "M258",
   "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
   "expect": [
@@ -1677,7 +1677,7 @@
    ]
   ]
  },
-{
+ {
   "id": "M259",
   "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
   "expect": [
@@ -1699,22 +1699,22 @@
    ]
   ]
  },
-{
- "id": "M276",
- "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
- "expect": [
-  "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
- ],
- "tests": [
-  "tests/server/dmc-contract-amend.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/onboarding-routes.ts",
-   "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
-   "\n    const prev ="
+ {
+  "id": "M276",
+  "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+  "expect": [
+   "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+  ],
+  "tests": [
+   "tests/server/dmc-contract-amend.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/onboarding-routes.ts",
+    "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
+    "\n    const prev ="
+   ]
   ]
- ]
  },
  {
   "id": "M277",
@@ -1767,55 +1767,89 @@
    ]
   ]
  },
-{
- "id": "M372",
- "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
- "expect": [
-  "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
- ],
- "tests": [
-  "tests/server/ai-owner.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/agents/registry.ts",
-   "  findRecord: \"low\",\n",
-   ""
+ {
+  "id": "M372",
+  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+  "expect": [
+   "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
+  ],
+  "tests": [
+   "tests/server/ai-owner.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/agents/registry.ts",
+    "  findRecord: \"low\",\n",
+    ""
+   ]
   ]
- ]
-},
-{
- "id": "M262",
- "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
- "expect": [
-  "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
- ],
- "tests": [
-  "tests/server/export.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/report-routes.ts",
-   "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
-   "            o.name AS seller,"
+ },
+ {
+  "id": "M262",
+  "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
+  "expect": [
+   "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
+  ],
+  "tests": [
+   "tests/server/export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/report-routes.ts",
+    "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
+    "            o.name AS seller,"
+   ]
   ]
- ]
-},
-{
- "id": "M263",
- "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
- "expect": [
-  "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
- ],
- "tests": [
-  "tests/server/export.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/dmc-routes.ts",
-   "WHERE type='sub' AND parent_agency_id=$1 AND ",
-   "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+ },
+ {
+  "id": "M263",
+  "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
+  "expect": [
+   "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
+  ],
+  "tests": [
+   "tests/server/export.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/dmc-routes.ts",
+    "WHERE type='sub' AND parent_agency_id=$1 AND ",
+    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+   ]
   ]
- ]
-}
+ },
+ {
+  "id": "M198",
+  "what": "Bilinmeyen olanak metni filtre anahtarı yapılır (tahmin)",
+  "expect": [
+   "F5 unknown amenity text is dropped and duplicate keys collapse"
+  ],
+  "tests": [
+   "tests/server/search-filters.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/search-filters.ts",
+    "    if (key) keys.add(key);",
+    "    if (key) keys.add(key); else keys.add(norm(text));"
+   ]
+  ]
+ },
+ {
+  "id": "M199",
+  "what": "Facet sayımları tüm sonuç kümesi yerine yalnızca dönen sayfayı sayar",
+  "expect": [
+   "F7 facets describe the whole filtered result set, not the returned page"
+  ],
+  "tests": [
+   "tests/server/search-filters.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    const facetWinners = filteredWinners.slice();",
+    "    const facetWinners = filteredWinners.slice(start, start + limit);"
+   ]
+  ]
+ }
 ]
