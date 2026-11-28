@@ -63,7 +63,8 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
           const id = await store.enqueueApproval({ runId, agentId: agent.id, tenantId: input.tenantId, action: tool.name, payload: call.input, summary: tool.summarize?.(call.input) ?? tool.name, risk: tool.risk, ownerOnly, ...(amountEur === undefined ? {} : { amountEur }) });
           approvals.push(id);
           await log("tool.queued_for_approval", { name: tool.name, approvalId: id, risk: tool.risk, ownerOnly });
-          results.push({ type: "tool_result", tool_use_id: call.id, content: "QUEUED_FOR_HUMAN_APPROVAL: not executed. Do not retry; report that it awaits approval." });
+          const ownerNote = ownerOnly ? " WARNING: loss-making action; only the owner may approve it." : "";
+          results.push({ type: "tool_result", tool_use_id: call.id, content: "QUEUED_FOR_HUMAN_APPROVAL: not executed. Do not retry; report that it awaits approval." + ownerNote });
           continue;
         }
         try {

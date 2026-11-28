@@ -36,6 +36,7 @@ import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
 import { crmRouter as crmPipelineRouter, startCrmStallWorker } from "./crm/pipeline";
 import { startMailWorker } from "./mail/worker";
+import { startCriticalThresholdWorker } from "./ai/alerts";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
 import { onboardingRouter } from "./onboarding-routes";
@@ -1674,6 +1675,7 @@ if (require.main === module) {
     app.listen(port, () => console.log(`BED4BOOK API listening on :${port}`));
     startMailWorker();
     startOwnerDigestWorker();
+    startCriticalThresholdWorker();
     startAiWorker();
     startReminderWorker(pool);
     startCrmReminderWorker(pool);

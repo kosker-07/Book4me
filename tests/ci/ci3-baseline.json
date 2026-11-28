@@ -1590,6 +1590,40 @@
   ]
  },
  {
+  "id": "M180",
+  "what": "A loss-making action is queued without the warning that reaches the owner: the model is never told the action loses money or is owner-only",
+  "expect": [
+   "S1-204"
+  ],
+  "tests": [
+   "tests/server/ai-ma2-management-assistant.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/runtime.ts",
+    "          const ownerNote = ownerOnly ? \" WARNING: loss-making action; only the owner may approve it.\" : \"\";",
+    "          const ownerNote = \"\"; // (mutant) M180: loss warning dropped"
+   ]
+  ]
+ },
+ {
+  "id": "M181",
+  "what": "The critical threshold sweep ignores AI_WORKER=off: the worker starts even when the environment disables AI background work",
+  "expect": [
+   "S1-205"
+  ],
+  "tests": [
+   "tests/server/ai-ma2-management-assistant.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/alerts.ts",
+    "  if (sweepTimer || process.env.AI_WORKER === \"off\") return;",
+    "  if (sweepTimer) return; // (mutant) M181: AI_WORKER=off ignored"
+   ]
+  ]
+ },
+ {
   "id": "M182",
   "what": "Hatırlatma kuralı uçlarındaki modül kapısını kaldır: kapalı CRM yeniden rol + tenant ile açılır",
   "expect": [
