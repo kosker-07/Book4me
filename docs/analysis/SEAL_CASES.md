@@ -6,6 +6,18 @@ Task: #1388 (SERHAT, docs only). Measured on **PR #1220** head `7505907a`
 anchor below moved). Base `claude/clever-thompson-awnwcc` @ `238ed47f`. Nothing in this document is
 measured on base: `special_offer_seal`, the seal keys and the resale tests exist only on that PR head.
 
+Head drift since that measurement (re-read 2026-11-28): PR #1220 is now at `cf09639e`. Between
+`7505907a` and `cf09639e` the only `server/app.ts` change is the bookings-export work (one import at
+`:33`, `BOOKING_EXPORT_COLUMNS` at `:1238`, the back-office list handler at `:1242-1254`). So at that
+head every `server/app.ts` line cited below shifts: +1 through the search and quote blocks
+(`:272` -> `:273`, `:577` -> `:578`, `:670` -> `:671`, `:929` -> `:930`, `:933` -> `:934`,
+`:951` -> `:952`, `:1086` -> `:1087`, `:1101` -> `:1102`, `:1194` -> `:1195`) and +5 from the
+back-office block onward (`:1254` -> `:1259`, `:1516` -> `:1521`, `:1523` -> `:1528`,
+`:1553` -> `:1558`, `:1593` -> `:1598`). The seal content itself is identical at both heads
+(the same 9 `special_offer_seal` occurrences, byte for byte). Base has since moved from `238ed47f`
+to `165858b8` (green base `3a066bf0`); no seal file, migration or test exists on base at any of the
+three, so no row below is measured there.
+
 Scope: S1.26 items 8-9 "ürün sahipliği" resale chain, and the S1-258 / S1-259a..h cases the task
 names. Not in scope: the pricing chain arithmetic of S1-255, marketplace distribution rules
 (S1.8), and the web UI (see F1).
