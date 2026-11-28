@@ -2,6 +2,7 @@
 // One row per agency in ai_packages. A missing row (or enabled=false) means no AI for that DMC: its AI
 // routes answer 404 and no model call is made, while booking, voucher and document paths stay untouched.
 import type { Db } from "./store";
+import type { QuotaHold, QuotaReservations } from "./runtime";
 import { recordOwnerNotification } from "./owner-notify";
 import { platformOwnerAgency } from "../platform-owner";
 
@@ -165,6 +166,78 @@ export async function quotaExceeded(db: Db, agencyId: string | null): Promise<bo
 export async function quotaExceededForTenant(db: Db, tenantId: string | null): Promise<boolean> {
   return quotaExceeded(db, await meterAgencyId(db, tenantId));
 }
+
+/** The share of the month one model call may spend before it is metered. A step asks the provider for at
+ *  most 2000 output tokens and its input fits in the other half, so one call cannot take a large slice. */
+export const CALL_TOKEN_CAP = 4000;
+
+/** One transaction on a pooled connection, so the package row lock covers the checks and the insert.
+ *  A bare query function (unit fake) has no connection: the body runs as-is, without a lock. */
+async function inTransaction<T>(db: Db, body: (q: Db["query"]) => Promise<T>): Promise<T> {
+  const connect = (db as Db & { connect?: unknown }).connect;
+  if (typeof connect !== "function") return body(db.query);
+  const client = await (db as unknown as { connect: () => Promise<{ query: Db["query"]; release?: () => void }> }).connect();
+  const q: Db["query"] = (sql, params) => client.query(sql, params);
+  try {
+    await client.query("BEGIN");
+    const out = await body(q);
+    await client.query("COMMIT");
+    return out;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release?.(); }
+}
+
+/**
+ * Reserves this call's share of the meter agency's month (#1198 A2). The budget is min(cap, what is left
+ * after metered usage and the other open holds), so it never hands out more than the month holds, and the
+ * package row lock serialises parallel runs. granted=false means the month has no room for one more call.
+ */
+export async function reserveMonthlyQuota(db: Db, agencyId: string | null, runId: string, callNo: number, requested: number = CALL_TOKEN_CAP): Promise<QuotaHold> {
+  if (!agencyId) return { granted: true, reservationId: null };
+  return inTransaction(db, async q => {
+    const pkg = (await q("SELECT monthly_quota FROM ai_packages WHERE agency_id = $1 FOR UPDATE", [agencyId])).rows[0];
+    // No row (or a zero/null quota) means the package has no monthly limit to reserve.
+    if (!pkg || pkg.monthly_quota === null || !(Number(pkg.monthly_quota) > 0)) return { granted: true, reservationId: null };
+    const quota = Number(pkg.monthly_quota);
+    const used = Number((await q(
+      `SELECT COALESCE(SUM(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0) AS n
+         FROM ai_usage_records
+        WHERE agency_id = $1 AND created_at >= date_trunc('month', now())`, [agencyId])).rows[0]?.n ?? 0);
+    const held = Number((await q(
+      `SELECT COALESCE(SUM(budget), 0) AS n FROM ai_monthly_reservations
+        WHERE agency_id = $1 AND state = 'reserved' AND created_at >= date_trunc('month', now())`, [agencyId])).rows[0]?.n ?? 0);
+    const remaining = Math.max(0, quota - used - held);
+    if (remaining <= 0) return { granted: false, reservationId: null };
+    const budget = Math.min(Math.max(1, Math.floor(requested)), remaining);
+    const created = (await q(
+      `INSERT INTO ai_monthly_reservations(agency_id, run_id, call_no, budget) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (run_id, call_no) WHERE state = 'reserved' DO NOTHING RETURNING id`,
+      [agencyId, runId, callNo, budget])).rows[0];
+    if (created) return { granted: true, reservationId: created.id };
+    // A retried reserve of the same call finds its own open hold instead of taking a second share.
+    const own = (await q(
+      "SELECT id FROM ai_monthly_reservations WHERE run_id = $1 AND call_no = $2 AND state = 'reserved'",
+      [runId, callNo])).rows[0];
+    return { granted: true, reservationId: own?.id ?? null };
+  });
+}
+
+export async function reserveMonthlyQuotaForTenant(db: Db, tenantId: string | null, runId: string, callNo: number): Promise<QuotaHold> {
+  return reserveMonthlyQuota(db, await meterAgencyId(db, tenantId), runId, callNo);
+}
+
+/** Gives back every hold the run still has open. A run that ends without a metered reply keeps nothing. */
+export async function releaseMonthlyQuota(db: Db, runId: string): Promise<void> {
+  await db.query("UPDATE ai_monthly_reservations SET state = 'released', released_at = now() WHERE run_id = $1 AND state = 'reserved'", [runId]);
+}
+
+/** The reservation hooks the agent runtime takes: one gate for every entry point. */
+export const monthlyQuotaGate = (db: Db): QuotaReservations => ({
+  reserve: (tenantId, runId, callNo) => reserveMonthlyQuotaForTenant(db, tenantId, runId, callNo),
+  release: runId => releaseMonthlyQuota(db, runId),
+});
 
 export interface AiUsageRecordInput {
   agencyId: string | null;

@@ -10,6 +10,7 @@ import { pgRunStore } from "../../server/ai/store";
 import { runAgent } from "../../server/ai/runtime";
 import {
   quotaExceeded, recordAiUsage, usedPct, readAiPackage, listAiUsage, monthlyTokens,
+  monthlyQuotaGate, reserveMonthlyQuotaForTenant, releaseMonthlyQuota,
 } from "../../server/ai/package";
 
 const url = process.env.DATABASE_URL;
@@ -47,7 +48,7 @@ after(async () => { if (skip) return; await new Promise<void>(r => server.close(
 
 beforeEach(async () => {
   if (skip) return;
-  await db.query("TRUNCATE agencies,users,ai_runs,ai_audit,approval_queue,ai_packages,ai_usage_records,ai_quota_alerts,audit_logs CASCADE");
+  await db.query("TRUNCATE agencies,users,ai_runs,ai_audit,approval_queue,ai_packages,ai_usage_records,ai_quota_alerts,ai_monthly_reservations,audit_logs CASCADE");
   masterId = randomUUID(); childId = randomUUID();
   const ids = { admin: randomUUID(), bo: randomUUID(), dmc: randomUUID(), sub: randomUUID() };
   adminId = ids.admin;
@@ -285,6 +286,66 @@ test("A2-T08 a failed run after two calls counts the calls only, never the run t
   assert.equal(rows[2].provider, "deepseek");
   const total = (await db.query("SELECT SUM(tokens_in + tokens_out)::int AS n FROM ai_usage_records WHERE run_id = $1", [runId])).rows[0].n;
   assert.equal(total, 180);
+});
+
+test("A2-T09 five parallel runs with room for one call reserve the month once, one provider call", { skip }, async () => {
+  // Room for exactly one call: who gets it is decided by the reservation, not by five runs reading the
+  // same remaining allowance. The metered call is 6 tokens, so the month still has 94 after it.
+  await req(`/api/operator/ai/dmcs/${masterId}`, admin, "PUT", { enabled: true, monthlyQuota: 100 });
+  let calls = 0, attempts = 0;
+  let openGate: () => void = () => {};
+  const allAttempted = new Promise<void>(r => { openGate = r; });
+  // Hold the one granted provider call until all five runs have asked for the month, so the race is real.
+  const gate = {
+    reserve: async (tenantId: string | null, runId: string, callNo: number) => {
+      const hold = await reserveMonthlyQuotaForTenant(db, tenantId, runId, callNo);
+      if (++attempts === 5) openGate();
+      return hold;
+    },
+    release: (runId: string) => releaseMonthlyQuota(db, runId),
+  };
+  const model = { complete: async () => {
+    calls++;
+    await allAttempted;
+    return { content: [{ type: "text" as const, text: "ok" }], inputTokens: 5, outputTokens: 1, model: "claude-sonnet-5-5" };
+  } };
+  const agent = { id: "4desk", model: "claude-sonnet-5-5", system: "", enabled: true, dailyTokenBudget: 100000, tools: [] };
+  const results = await Promise.all(Array.from({ length: 5 }, () =>
+    runAgent({ store: pgRunStore(db), model, quota: () => quotaExceeded(db, masterId), reserve: gate },
+      agent, { tenantId: masterId, trigger: "test", prompt: "hello" })));
+  assert.equal(calls, 1, "only the run that holds the reservation reaches the provider");
+  assert.equal(results.filter(r => r.status === "done").length, 1);
+  assert.equal(results.filter(r => r.status === "quota_exceeded").length, 4);
+  const rows = (await db.query("SELECT state, budget, spent FROM ai_monthly_reservations WHERE agency_id = $1", [masterId])).rows;
+  assert.equal(rows.length, 1, "the stopped runs reserve nothing");
+  assert.equal(rows[0].state, "released", "a settled call gives the rest of its hold back");
+  assert.equal(Number(rows[0].spent), 6);
+});
+
+test("A2-T10 a failed run releases its reservation so the next run can spend the month", { skip }, async () => {
+  await req(`/api/operator/ai/dmcs/${masterId}`, admin, "PUT", { enabled: true, monthlyQuota: 100 });
+  const agent = { id: "4desk", model: "claude-sonnet-5-5", system: "", enabled: true, dailyTokenBudget: 100000, tools: [] };
+  const boom = { complete: async () => { throw new Error("AI_PROVIDER_500"); } };
+  const failed = await runAgent({ store: pgRunStore(db), model: boom, quota: () => quotaExceeded(db, masterId), reserve: monthlyQuotaGate(db) },
+    agent, { tenantId: masterId, trigger: "test", prompt: "hello" });
+  assert.equal(failed.status, "failed");
+  const afterFail = (await db.query("SELECT state, spent FROM ai_monthly_reservations WHERE agency_id = $1", [masterId])).rows;
+  assert.equal(afterFail.length, 1);
+  assert.equal(afterFail[0].state, "released", "a crashed call does not keep the month reserved");
+  assert.equal(afterFail[0].spent, null, "a failed call has no measured spend, so its hold is not shown as used");
+
+  let calls = 0;
+  const model = { complete: async () => {
+    calls++;
+    return { content: [{ type: "text" as const, text: "ok" }], inputTokens: 5, outputTokens: 1, model: "claude-sonnet-5-5" };
+  } };
+  const ok = await runAgent({ store: pgRunStore(db), model, quota: () => quotaExceeded(db, masterId), reserve: monthlyQuotaGate(db) },
+    agent, { tenantId: masterId, trigger: "test", prompt: "hello" });
+  assert.equal(calls, 1);
+  assert.equal(ok.status, "done");
+  const held = (await db.query("SELECT budget, state FROM ai_monthly_reservations WHERE agency_id = $1 ORDER BY created_at, id", [masterId])).rows;
+  assert.equal(held.length, 2);
+  assert.equal(Number(held[1].budget), 100, "the released hold gives the whole month back");
 });
 
 test("A2-AC06 80 % and 100 % alerts fire once per month, never twice", { skip }, async () => {
