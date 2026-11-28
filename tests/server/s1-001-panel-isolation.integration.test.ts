@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 
 // S1-001: the operator, DMC and sub-agency panels have separate permission matrices. A role may
 // read only its own panel's list routes; every other role gets 403 with no data in the body.
+// A gate role that has no tenant scope is refused with 404 and no data, and is listed in `unscoped`.
 // Allowed roles below are transcribed from each route's own gate, with the source location, so a
 // gate change must update this table rather than silently pass. A gate that admits a role from
 // another panel is recorded in `crossPanel` and reported on #753; this test does not change it.
@@ -33,6 +34,9 @@ interface Row {
   /** Roles outside the panel that the gate still admits, with the reason. */
   crossPanel?: Role[];
   crossPanelNote?: string;
+  /** Gate roles that reach the handler but are refused for missing tenant scope: 404, no rows. */
+  unscoped?: Role[];
+  unscopedNote?: string;
 }
 
 const ROWS: Row[] = [
@@ -57,8 +61,12 @@ const ROWS: Row[] = [
     gate: "server/dmc-routes.ts:14 (access, :10)" },
   { panel: "dmc", route: "/api/dmc/permissions", allowed: ["master_agency"],
     gate: "server/dmc-routes.ts:132" },
-  { panel: "dmc", route: "/api/dmc/credit-approvals", allowed: ["master_agency"],
-    gate: "server/app.ts:931" },
+  { panel: "dmc", route: "/api/dmc/credit-approvals", allowed: ["system_admin", "back_office", "master_agency"],
+    gate: "server/app.ts:1013 (creditApprovers), server/app.ts:1008 (creditScope)",
+    unscoped: ["system_admin", "back_office"],
+    unscopedNote: "#676/S1-257: the operator handles credit for the sub-agencies it opened, so the role gate admits system_admin and back_office. Neither has an agency tenant, creditScope finds no buyer scope, and the read answers 404 NOT_FOUND with no rows.",
+    crossPanel: ["system_admin", "back_office"],
+    crossPanelNote: "Reported on #753 for tech-lead review. The grant is the S1-257 operator credit scope, and the read stays empty (404) until a tenant scope exists." },
   { panel: "dmc", route: "/api/dmc/audit", allowed: ["master_agency"],
     gate: "server/audit-read-routes.ts:32" },
 
@@ -130,7 +138,11 @@ for (const row of ROWS) {
   for (const role of ALL_ROLES) {
     test("S1-001 panel: " + role + " → " + row.route, { skip }, async () => {
       const res = await call(row.route, tokens[role]);
-      if (row.allowed.includes(role)) {
+      if (row.allowed.includes(role) && row.unscoped?.includes(role)) {
+        assert.equal(res.status, 404, JSON.stringify({ role, route: row.route, res }));
+        assert.deepEqual(res.body, { error: "NOT_FOUND" }, "unscoped read must not carry data");
+        assert.equal(hasDataRows(res.body), false, "unscoped read must not carry data rows");
+      } else if (row.allowed.includes(role)) {
         assert.equal(res.status, 200, JSON.stringify({ role, route: row.route, res }));
         assert.ok(res.body && typeof res.body === "object", "allowed read must return an object");
       } else {
