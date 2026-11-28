@@ -311,7 +311,7 @@ test("A2-T09 five parallel runs with room for one call reserve the month once, o
   } };
   const agent = { id: "4desk", model: "claude-sonnet-5-5", system: "", enabled: true, dailyTokenBudget: 100000, tools: [] };
   const results = await Promise.all(Array.from({ length: 5 }, () =>
-    runAgent({ store: pgRunStore(db), model, quota: () => quotaExceeded(db, masterId), reserve: gate },
+    runAgent({ store: pgRunStore(db), model, quota: () => quotaExceeded(db, masterId), quotaReservations: gate },
       agent, { tenantId: masterId, trigger: "test", prompt: "hello" })));
   assert.equal(calls, 1, "only the run that holds the reservation reaches the provider");
   assert.equal(results.filter(r => r.status === "done").length, 1);
@@ -326,7 +326,7 @@ test("A2-T10 a failed run releases its reservation so the next run can spend the
   await req(`/api/operator/ai/dmcs/${masterId}`, admin, "PUT", { enabled: true, monthlyQuota: 100 });
   const agent = { id: "4desk", model: "claude-sonnet-5-5", system: "", enabled: true, dailyTokenBudget: 100000, tools: [] };
   const boom = { complete: async () => { throw new Error("AI_PROVIDER_500"); } };
-  const failed = await runAgent({ store: pgRunStore(db), model: boom, quota: () => quotaExceeded(db, masterId), reserve: monthlyQuotaGate(db) },
+  const failed = await runAgent({ store: pgRunStore(db), model: boom, quota: () => quotaExceeded(db, masterId), quotaReservations: monthlyQuotaGate(db) },
     agent, { tenantId: masterId, trigger: "test", prompt: "hello" });
   assert.equal(failed.status, "failed");
   const afterFail = (await db.query("SELECT state, spent FROM ai_monthly_reservations WHERE agency_id = $1", [masterId])).rows;
@@ -339,7 +339,7 @@ test("A2-T10 a failed run releases its reservation so the next run can spend the
     calls++;
     return { content: [{ type: "text" as const, text: "ok" }], inputTokens: 5, outputTokens: 1, model: "claude-sonnet-5-5" };
   } };
-  const ok = await runAgent({ store: pgRunStore(db), model, quota: () => quotaExceeded(db, masterId), reserve: monthlyQuotaGate(db) },
+  const ok = await runAgent({ store: pgRunStore(db), model, quota: () => quotaExceeded(db, masterId), quotaReservations: monthlyQuotaGate(db) },
     agent, { tenantId: masterId, trigger: "test", prompt: "hello" });
   assert.equal(calls, 1);
   assert.equal(ok.status, "done");
