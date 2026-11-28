@@ -787,7 +787,7 @@ export const dictionaries = {
     "audit.retry": "Try again",
     "login.remember": "Remember me",
     "login.forgot": "Forgot password?",
-    "login.forgotHelp": "Passwords are reset by your administrator: a sub-agency asks its DMC, a DMC asks the BED4BOOK team. Ask them to reset yours.",
+    "login.forgotHelp": "Passwords are reset by your administrator: sub-agencies ask their DMC, DMCs ask the BED4BOOK team. Ask them to reset yours.",
     "login.noAccount": "No account yet?",
     "login.apply": "Apply",
     "otp.title": "Second step",
