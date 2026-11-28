@@ -282,3 +282,38 @@ test("S1-204 only the owner may approve a money-out action: a back-office approv
   );
   assert.equal(calls.filter(c => /INSERT INTO approval_votes/.test(c.sql)).length, 0, "a refused vote writes nothing");
 });
+
+test("MA1-T21: the back office cannot reject an owner-only item either — no vote, the row stays pending", async () => {
+  const { decideApproval } = await import("../../server/ai/approvals");
+  const calls: Call[] = [];
+  const approval = {
+    id, agent_id: "owner-assistant", tenant_id: null, action: "payout.execute", payload: {},
+    risk: "high", required_approvals: 1, owner_only: true, state: "pending",
+    expires_at: new Date(Date.now() + 3_600_000),
+  };
+  const db = fakeDb(calls, [{ ...approval, __sql: "FROM approval_queue" }, { __sql: "count(*)", n: 0 }]);
+  await assert.rejects(
+    () => decideApproval(db, id, "back-office-user", "reject", { role: "back_office" }),
+    /NOT_OWNER/,
+    "a back-office approver must not reject an owner-only action",
+  );
+  assert.equal(calls.filter(c => /INSERT INTO approval_votes/.test(c.sql)).length, 0, "a refused rejection writes no vote");
+  assert.equal(calls.filter(c => /UPDATE approval_queue SET state = 'rejected'/.test(c.sql)).length, 0, "an owner-only item stays pending after a refused rejection");
+});
+
+test("MA1-T22: the owner (system_admin) can still reject an owner-only item", async () => {
+  const { decideApproval } = await import("../../server/ai/approvals");
+  const calls: Call[] = [];
+  const approval = {
+    id, agent_id: "owner-assistant", tenant_id: null, action: "payout.execute", payload: {},
+    risk: "high", required_approvals: 1, owner_only: true, state: "pending",
+    expires_at: new Date(Date.now() + 3_600_000),
+  };
+  const db = fakeDb(calls, [{ ...approval, __sql: "FROM approval_queue" }, { __sql: "count(*)", n: 0 }]);
+  const result = await decideApproval(db, id, "owner-user", "reject", { role: "system_admin" });
+  assert.equal(result?.state, "rejected", "the owner's rejection must close the item");
+  const votes = calls.filter(c => /INSERT INTO approval_votes/.test(c.sql));
+  assert.equal(votes.length, 1, "the owner's rejection writes exactly one vote");
+  assert.ok(votes[0].params.includes("reject"), "the vote records the rejection");
+  assert.ok(calls.some(c => /UPDATE approval_queue SET state = 'rejected'/.test(c.sql)), "the row becomes rejected");
+});
