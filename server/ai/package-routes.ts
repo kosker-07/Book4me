@@ -1,7 +1,7 @@
 // S2 A1/A2 (#1198) routes: the operator sells an AI package per DMC; the DMC reads its own quota.
 // The DMC response never carries provider cost or the platform margin, only quota, usage and billable.
 import { Router } from "express";
-import { pool } from "../db";
+import { pool, withTransaction } from "../db";
 import { audit, authenticate, type AuthedRequest } from "../http";
 import { UUID_RE } from "../validation";
 import {
@@ -34,9 +34,14 @@ aiPackageRouter.put("/api/operator/ai/dmcs/:agencyId", wrap(async (req: AuthedRe
     [req.params.agencyId])).rows[0];
   if (!agency) return notFound(res);
   const agencyId = String(req.params.agencyId);
-  const before = await readAiPackage(pool, agencyId);
-  const after = await writeAiPackage(pool, agencyId, input, req.auth!.sub);
-  await audit(pool, req.auth!.sub, null, "update", "ai_package", agencyId, { before, after });
+  // The package row and its audit record are one unit: if the audit write fails, the package change rolls back.
+  const after = await withTransaction(async (client) => {
+    const q = { query: (sql: string, params?: any[]) => client.query(sql, params) };
+    const before = await readAiPackage(q, agencyId);
+    const written = await writeAiPackage(q, agencyId, input, req.auth!.sub);
+    await audit(q, req.auth!.sub, null, "update", "ai_package", agencyId, { before, after: written });
+    return written;
+  });
   res.json({ ...after, usedPct: await usedPct(pool, agencyId) });
 }));
 

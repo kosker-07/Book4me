@@ -99,6 +99,27 @@ test("A1-T02 invalid settings answer 400 INVALID_AI_SETTING", { skip }, async ()
   }
 });
 
+test("A1-T03 a failed audit write rolls the package change back", { skip }, async () => {
+  assert.equal((await req(`/api/operator/ai/dmcs/${masterId}`, admin, "PUT", packageBody)).status, 200);
+  await db.query(
+    "CREATE OR REPLACE FUNCTION ai_pkg_audit_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit down'; END $$");
+  await db.query("CREATE TRIGGER ai_pkg_audit_fail BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION ai_pkg_audit_fail()");
+  try {
+    const failed = await req(`/api/operator/ai/dmcs/${masterId}`, admin, "PUT", { enabled: false, monthlyQuota: 7 });
+    assert.equal(failed.status, 500);
+  } finally {
+    await db.query("DROP TRIGGER IF EXISTS ai_pkg_audit_fail ON audit_logs");
+    await db.query("DROP FUNCTION IF EXISTS ai_pkg_audit_fail()");
+  }
+  // The package write and its audit are one unit: no audit, no change.
+  const saved = await readAiPackage(db, masterId);
+  assert.equal(saved?.enabled, true);
+  assert.equal(saved?.monthlyQuota, 1000);
+  // The same write lands once the audit path is healthy again.
+  assert.equal((await req(`/api/operator/ai/dmcs/${masterId}`, admin, "PUT", { enabled: false, monthlyQuota: 7 })).status, 200);
+  assert.equal((await readAiPackage(db, masterId))?.monthlyQuota, 7);
+});
+
 test("A1-AC03 package round-trips through the operator list", { skip }, async () => {
   await req(`/api/operator/ai/dmcs/${masterId}`, admin, "PUT", packageBody);
   const saved = await readAiPackage(db, masterId);
@@ -178,6 +199,26 @@ test("A2-T04 a retried meter write is not counted twice", { skip }, async () => 
   assert.equal(count, 1);
 });
 
+test("A2-T04b a retried call through the real store is counted once", { skip }, async () => {
+  const runId = await runRow(masterId, 0, 0);
+  const store = pgRunStore(db);
+  // The same logical call (same stable callNo) is written twice: a provider reply retried by the caller.
+  await store.addUsage(runId, 100, 20, "claude-sonnet-5-5", 1);
+  await store.addUsage(runId, 100, 20, "claude-sonnet-5-5", 1);
+  const calls = (await db.query(
+    "SELECT call_no, tokens_in, tokens_out FROM ai_usage_records WHERE run_id = $1 AND call_no IS NOT NULL ORDER BY call_no",
+    [runId])).rows;
+  assert.equal(calls.length, 1, "a retried call writes one usage row");
+  assert.equal(calls[0].call_no, 1);
+  const run = (await db.query("SELECT input_tokens, output_tokens FROM ai_runs WHERE id = $1", [runId])).rows[0];
+  assert.equal(Number(run.input_tokens), 100, "the run token total counts the call once");
+  assert.equal(Number(run.output_tokens), 20);
+  const entries = (await db.query(
+    "SELECT count(*)::int AS n FROM ledger_entries WHERE kind = 'ai_cost' AND description LIKE '%' || $1::text || '%'",
+    [runId])).rows[0].n;
+  assert.equal(entries, 1, "a retried call pays the provider once");
+});
+
 test("A2-T05 a failed provider call is metered as failed with unknown tokens left null", { skip }, async () => {
   const runId = await runRow(masterId, 0, 0);
   const store = pgRunStore(db);
@@ -192,7 +233,7 @@ test("A2-T05 a failed provider call is metered as failed with unknown tokens lef
 
 test("A2-T06 a reported zero is kept as zero, an unreported count stays null", { skip }, async () => {
   const runId = await runRow(masterId, 0, 0);
-  await pgRunStore(db).addUsage(runId, 0, 0, "claude-sonnet-5-5");
+  await pgRunStore(db).addUsage(runId, 0, 0, "claude-sonnet-5-5", 1);
   const known = (await db.query("SELECT tokens_in, tokens_out FROM ai_usage_records WHERE idempotency_key LIKE 'run:' || $1::text || ':call:%'", [runId])).rows[0];
   assert.equal(known.tokens_in, "0");
   assert.equal(known.tokens_out, "0");
@@ -205,7 +246,7 @@ test("A2-T06 a reported zero is kept as zero, an unreported count stays null", {
 
 test("A2-T06b a provider report of zero tokens on a failed run stays zero", { skip }, async () => {
   const runId = await runRow(masterId, 0, 0);
-  await pgRunStore(db).addUsage(runId, 0, 0, "claude-sonnet-5-5");
+  await pgRunStore(db).addUsage(runId, 0, 0, "claude-sonnet-5-5", 1);
   await pgRunStore(db).finishRun(runId, "failed", "AI_STREAM_CUT");
   const rows = (await db.query("SELECT tokens_in, call_no FROM ai_usage_records WHERE run_id = $1 ORDER BY id", [runId])).rows;
   // The call row is the report and keeps the known zero; the result row is a marker and does not repeat it.
@@ -221,7 +262,7 @@ test("A2-T07 a platform run meters its call under the platform owner", { skip },
      RETURNING id`)).rows[0].id;
   // A platform (ATLAS) run has no tenant: the platform owner pays for it, so its meter must see the call.
   const runId = await runRow(null, 0, 0);
-  await pgRunStore(db).addUsage(runId, 40, 10, "claude-sonnet-5-5");
+  await pgRunStore(db).addUsage(runId, 40, 10, "claude-sonnet-5-5", 1);
   const call = (await db.query("SELECT agency_id, tokens_in, tokens_out FROM ai_usage_records WHERE run_id = $1 AND call_no IS NOT NULL", [runId])).rows[0];
   assert.equal(call.agency_id, ownerId);
   assert.equal(await monthlyTokens(db, ownerId), 50);
@@ -230,8 +271,8 @@ test("A2-T07 a platform run meters its call under the platform owner", { skip },
 test("A2-T08 a failed run after two calls counts the calls only, never the run total twice", { skip }, async () => {
   const runId = await runRow(masterId, 0, 0);
   const store = pgRunStore(db);
-  await store.addUsage(runId, 100, 20, "claude-sonnet-5-5");
-  await store.addUsage(runId, 50, 10, "deepseek-chat");
+  await store.addUsage(runId, 100, 20, "claude-sonnet-5-5", 1);
+  await store.addUsage(runId, 50, 10, "deepseek-chat", 2);
   await store.finishRun(runId, "failed", "AI_PROVIDER_500");
   const rows = (await db.query("SELECT tokens_in, tokens_out, model, provider, call_no FROM ai_usage_records WHERE run_id = $1 ORDER BY id", [runId])).rows;
   assert.equal(rows.length, 3);

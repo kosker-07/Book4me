@@ -21,36 +21,39 @@ export const pgRunStore = (db: Db): RunStore => ({
   async startRun(agentId, tenantId, trigger) {
     return (await db.query("INSERT INTO ai_runs(agent_id, tenant_id, trigger) VALUES ($1,$2,$3) RETURNING id", [agentId, tenantId, trigger])).rows[0].id;
   },
-  async addUsage(runId, input, output, calledModel) {
+  async addUsage(runId, input, output, calledModel, callNo) {
     // Price with the model this call used and the provider the operator runs on; AI_MODEL is only a fallback.
     const model = calledModel?.trim() || resolveModelId();
     const provider = aiConfig().provider ?? providerOfModel(model);
     const cost = aiCostEur(model, input, output, provider);
     const insert = (q: Db["query"]) => async () => {
-      // The UPDATE also takes the run row lock, so two calls of one run cannot take the same call number.
-      // The meter agency is the tenant, or the platform owner for a platform (ATLAS) run with no tenant.
+      // Reading the run does not touch its totals. The meter agency is the tenant, or the platform owner
+      // for a platform (ATLAS) run with no tenant.
       const run = (await q(
-        `UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1
-         RETURNING COALESCE(tenant_id, (SELECT id FROM agencies WHERE is_platform_owner)) AS agency_id`,
-        [runId, input, output])).rows[0];
+        `SELECT COALESCE(tenant_id, (SELECT id FROM agencies WHERE is_platform_owner)) AS agency_id
+           FROM ai_runs WHERE id = $1`, [runId])).rows[0];
       const agencyId = run?.agency_id ?? null;
       const pkg = agencyId ? (await q("SELECT monthly_quota, price_amount FROM ai_packages WHERE agency_id = $1", [agencyId])).rows[0] : null;
       const tokens = input + output;
       const billable = pkg && Number(pkg.monthly_quota) > 0 && pkg.price_amount !== null
         ? (tokens * Number(pkg.price_amount)) / Number(pkg.monthly_quota) : null;
-      // One meter row per model call, keyed by the run and its call number: the unique pair is the retry
-      // guard. Billable is the share of the package price this usage consumes; provider cost stays
-      // operator-only. A repeated write of the same call writes nothing and pays nothing twice.
-      const callNo = Number((await q(
-        "SELECT COALESCE(max(call_no), 0) + 1 AS n FROM ai_usage_records WHERE run_id = $1", [runId])).rows[0]?.n ?? 1);
-      await q(
+      // Claim the call row first. The unique (run_id, call_no) pair is the retry guard: the same logical
+      // call carries the same call number, so a replay inserts nothing and returns before any token total
+      // or ledger entry changes. Billable is the share of the package price this usage consumes; provider
+      // cost stays operator-only.
+      const claimed = (await q(
         `INSERT INTO ai_usage_records(agency_id, agent_id, job, provider, model, tokens_in, tokens_out,
            cost_eur, billable_eur, status, idempotency_key, run_id, call_no)
          SELECT COALESCE(r.tenant_id, (SELECT id FROM agencies WHERE is_platform_owner)), r.agent_id, r.trigger,
                 $2, $3, $4, $5, $6, $7, 'done', 'run:' || r.id::text || ':call:' || $8::int, r.id, $8::int
            FROM ai_runs r WHERE r.id = $1
-         ON CONFLICT DO NOTHING`,
-        [runId, provider, model, input, output, cost, billable, callNo]);
+         ON CONFLICT (run_id, call_no) DO NOTHING
+         RETURNING id`,
+        [runId, provider, model, input, output, cost, billable, callNo])).rows[0];
+      if (!claimed) return;
+      await q(
+        "UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1",
+        [runId, input, output]);
       if (!(cost > 0)) return;
       // The entry names the run and the call, so a retried call finds its entry and is not paid twice.
       const entry = (await q(
