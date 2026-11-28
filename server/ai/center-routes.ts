@@ -2,6 +2,7 @@ import { Router } from "express";
 import { pool, withTransaction } from "../db";
 import { audit, authenticate, type AuthedRequest } from "../http";
 import { decideApproval } from "./approvals";
+import { ATLAS_POLICY_CLASSES, emergencyStopAtlas, setAtlasPolicy, undoAtlasAction } from "./atlas-policy";
 import { UUID_RE } from "../validation";
 import { aiConfig } from "./model";
 
@@ -88,6 +89,55 @@ for (const decision of ["approve","reject"] as const) {
     res.json(result);
   }));
 }
+// ATLAS autonomy (S2 A3a): the owner reads and sets the K1-K3 policies, can stop every policy at once,
+// and can undo one automatic action. A refused undo answers 409 with the bookings that depend on it.
+const atlasClassOK = (value: unknown): value is "K1" | "K2" | "K3" =>
+  typeof value === "string" && (ATLAS_POLICY_CLASSES as readonly string[]).includes(value);
+const policyView = (row: Record<string, any>) => ({
+  id: row.id, action_class: row.action_class, enabled: row.enabled,
+  max_pct_change: row.max_pct_change === null || row.max_pct_change === undefined ? null : Number(row.max_pct_change),
+  max_actions_per_day: row.max_actions_per_day === null || row.max_actions_per_day === undefined ? null : Number(row.max_actions_per_day),
+  contract_only: row.contract_only, set_by: row.set_by, set_at: row.set_at,
+});
+aiCenterRouter.get("/api/ai/atlas/policy", wrap(async (_req: AuthedRequest, res: any) => {
+  const r = await pool.query(`SELECT id,action_class,enabled,max_pct_change,max_actions_per_day,contract_only,set_by,set_at
+    FROM atlas_policy WHERE tenant_id IS NULL ORDER BY action_class`);
+  res.json({ items: r.rows.map(policyView) });
+}));
+aiCenterRouter.put("/api/ai/atlas/policy/:actionClass", write, wrap(async (req: AuthedRequest, res: any) => {
+  if (!atlasClassOK(req.params.actionClass)) return res.status(400).json({ error: "INVALID_INPUT" });
+  const b = req.body;
+  if (!fields(b) || Object.keys(b).length === 0 || Object.keys(b).some(k =>
+      !["enabled", "max_pct_change", "max_actions_per_day", "contract_only"].includes(k)))
+    return res.status(400).json({ error: "INVALID_INPUT" });
+  try {
+    const row = await setAtlasPolicy(pool, req.params.actionClass, b, req.auth!.sub);
+    res.json(policyView(row));
+  } catch (error) {
+    if ((error as Error).message === "INVALID_INPUT" || (error as Error).message === "POLICY_CLASS_NOT_AUTOMATIC")
+      return res.status(400).json({ error: (error as Error).message });
+    throw error;
+  }
+}));
+aiCenterRouter.post("/api/ai/atlas/emergency-stop", write, wrap(async (req: AuthedRequest, res: any) => {
+  const result = await emergencyStopAtlas(pool, req.auth!.sub);
+  res.json(result);
+}));
+aiCenterRouter.get("/api/ai/atlas/undo", wrap(async (req: any, res: any) => {
+  const state = req.query.state;
+  if (state !== undefined && !["available", "undone", "refused"].includes(state))
+    return res.status(400).json({ error: "INVALID_STATE" });
+  const r = await pool.query(`SELECT id,approval_id,action,state,undo_result,created_at,undone_at
+    FROM atlas_undo WHERE ($1::text IS NULL OR state=$1) ORDER BY created_at DESC LIMIT 100`, [state ?? null]);
+  res.json({ items: r.rows });
+}));
+aiCenterRouter.post("/api/ai/atlas/undo/:id", write, wrap(async (req: AuthedRequest, res: any) => {
+  if (!idOK(req.params.id)) return missing(res);
+  const result = await undoAtlasAction(pool, String(req.params.id), req.auth!.sub);
+  if (result.state === "not_found") return missing(res);
+  if (result.state === "refused") return res.status(409).json({ error: result.reason, bookingIds: result.bookingIds ?? [] });
+  res.json(result);
+}));
 aiCenterRouter.get("/api/ai/runs", wrap(async (req: any,res: any) => {
   const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) return res.status(400).json({error:"INVALID_LIMIT"});

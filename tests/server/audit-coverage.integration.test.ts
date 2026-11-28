@@ -38,6 +38,10 @@ beforeEach(async () => {
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales,
     bookings, booking_status_history, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers,
     market_groups, fx_rate_history, proforma_counters CASCADE`);
+  // S1-250: TRUNCATE removes the row migration 153 seeded; restore it so uploads have an owner.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
   // platform_settings is seeded by a migration (single row id=1); truncating it would delete that
   // seed and break later tests. Reset the columns instead.
   await pool.query("INSERT INTO platform_settings(id) VALUES (1) ON CONFLICT(id) DO NOTHING");
@@ -84,7 +88,9 @@ test("A2 hotel create, update, status change and delete are each audited", { ski
   const hotel = await call("POST", "/api/admin/hotels", { name: "Audit Otel", location: "İzmir", ownerAgencyId: agency.body.id }, t);
   assert.equal(hotel.status, 201, JSON.stringify(hotel.body));
   const created = await expectAudit(mark, "hotel.created", "hotel");
-  assert.equal(created.agency_id, agency.body.id, "hotel audit is attributed to the owning agency");
+  // S1-250: an operator upload belongs to the BED4BOOK owner record; ownerAgencyId in the body is ignored.
+  const platformId = (await pool.query("SELECT id FROM agencies WHERE is_platform_owner")).rows[0].id;
+  assert.equal(created.agency_id, platformId, "hotel audit is attributed to BED4BOOK");
 
   mark = await auditMark();
   assert.equal((await call("PATCH", `/api/admin/hotels/${hotel.body.id}`, { name: "Audit Otel 2" }, t)).status, 200);
