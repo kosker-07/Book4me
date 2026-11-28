@@ -27,6 +27,7 @@ export const importOwnerFor = (req: AuthedRequest) => uploadOwnerAgencyId(req);
 export const importScope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
   ? { sql: "true", params: [] as unknown[] } : { sql: "owner_agency_id = $2", params: [req.auth!.agencyId] };
 
+
 function summarize(plans: HotelPlan[]) {
   return plans.map((p, index) => ({
     index, name: p.name, region: p.region, concept: p.concept, currency: p.currency, market: p.market, validFrom: p.validFrom, validTo: p.validTo,
