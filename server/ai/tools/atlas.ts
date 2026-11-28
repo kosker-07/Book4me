@@ -226,3 +226,11 @@ export function atlasTools(db: Db): AgentTool[] {
     async run(): Promise<string> { throw new Error("APPROVAL_REQUIRED"); },
   }];
 }
+
+export { atlasCommandTools } from "./commands";
+export const ATLAS_COMMAND_TOOL_RISKS = {
+  closeDmcForSale: "medium",
+  openDmcForSale: "medium",
+  setQueryLimits: "medium",
+  proposeMarginChange: "medium",
+} as const;

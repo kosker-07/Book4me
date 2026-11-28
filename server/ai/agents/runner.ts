@@ -27,7 +27,7 @@ export async function loadAgent(db: Db, id: PlatformAgentId) {
 export async function runPlatformAgent(
   db: Db,
   id: PlatformAgentId,
-  input: { trigger: string; prompt: string; ownerCommand?: boolean },
+  input: { trigger: string; prompt: string; ownerCommand?: boolean; commandText?: string; holdForApproval?: boolean },
   options: { apiKey?: string; model?: ModelClient } = {},
 ): Promise<RunResult> {
   const agent = await loadAgent(db, id);
@@ -44,5 +44,6 @@ export async function runPlatformAgent(
     ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
   return runAgent({ store: pgRunStore(db), model }, agent, {
     tenantId: null, trigger: input.trigger, prompt: input.prompt, ownerCommand: input.ownerCommand,
+    commandText: input.commandText, holdForApproval: input.holdForApproval,
   });
 }

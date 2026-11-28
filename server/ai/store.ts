@@ -64,12 +64,13 @@ export const pgRunStore = (db: Db): RunStore => ({
       "INSERT INTO approval_queue(run_id, agent_id, tenant_id, action, payload, summary, risk, amount_eur, owner_only, command_source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
       [a.runId, a.agentId, a.tenantId, a.action, JSON.stringify(a.payload), a.summary.slice(0, 500), a.risk, a.amountEur ?? null, a.ownerOnly === true, commandSource])).rows[0].id;
     let automatic = false;
-    if (a.tenantId === null) {
+    // No verified 2FA claim: the command is recorded, but it must not auto-apply. The row waits for the owner's tap.
+    if (a.tenantId === null && a.holdForApproval !== true) {
       // ATLAS may decide its own operator work under the owner's policy. A direct owner command is its own approval,
       // so it goes through the owner path instead. A pending row still notifies the owner either way.
       try {
         automatic = commandSource === "owner_command"
-          ? (await applyOwnerCommand(db, id)).auto
+          ? (await applyOwnerCommand(db, id, a.commandText === undefined ? {} : { commandText: a.commandText })).auto
           : (await applyAtlasPolicy(db, id)).auto;
       }
       catch (error) { console.error("ATLAS policy application failed", error); }

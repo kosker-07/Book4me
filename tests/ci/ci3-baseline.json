@@ -1734,6 +1734,93 @@
   ]
  },
 {
+ "id": "M329",
+ "what": "An owner command is recorded as if a policy decided it: the audit no longer shows the owner's own command",
+ "expect": [
+  "S2-A3a-T08a"
+ ],
+ "tests": [
+  "tests/server/atlas-owner-command.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/approvals.ts",
+   "decided_actor = CASE WHEN $5::boolean THEN 'owner_command'",
+   "decided_actor = CASE WHEN $5::boolean THEN 'atlas'"
+  ]
+ ]
+},
+{
+ "id": "M330",
+ "what": "An applied owner command is audited as a policy action: source: owner_command is lost",
+ "expect": [
+  "S2-A3a-T08a"
+ ],
+ "tests": [
+  "tests/server/atlas-owner-command.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/atlas-policy.ts",
+   "const detail = { approvalId, actionClass, action: a.action, source: \"owner_command\", undoId: id, impact, emergencyStop };",
+   "const detail = { approvalId, actionClass, action: a.action, source: \"policy\", undoId: id };"
+  ]
+ ]
+},
+{
+ "id": "M331",
+ "what": "Owner commands go through the agent policy again: the K3 limits are not skipped for the owner",
+ "expect": [
+  "S2-A3a-T08a",
+  "S2-A3a-T08b"
+ ],
+ "tests": [
+  "tests/server/atlas-owner-command.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/store.ts",
+   "        automatic = commandSource === \"owner_command\"\n          ? (await applyOwnerCommand(db, id, a.commandText === undefined ? {} : { commandText: a.commandText })).auto\n          : (await applyAtlasPolicy(db, id)).auto;",
+   "        automatic = (await applyAtlasPolicy(db, id)).auto;"
+  ]
+ ]
+},
+{
+ "id": "M332",
+ "what": "Every run is recorded as a tool call: the owner's command stops being its own approval",
+ "expect": [
+  "S2-A3a-T08d"
+ ],
+ "tests": [
+  "tests/server/atlas-owner-command.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/runtime.ts",
+   "commandSource: input.ownerCommand === true ? \"owner_command\" : \"tool\", ...(input.commandText === undefined",
+   "commandSource: \"tool\", ...(amountEur === undefined"
+  ]
+ ]
+},
+{
+ "id": "M376",
+ "what": "The owner command is not bound to the typed text: a tool call whose action or target came from mail or chat can ride the owner path",
+ "expect": [
+  "S2-A3a-T08d",
+  "S2-A3a-T08f"
+ ],
+ "tests": [
+  "tests/server/atlas-owner-command.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/atlas-policy.ts",
+   "    if (typeof opts.commandText === \"string\") {\n      const parsed = parseOwnerCommand(opts.commandText);\n      const namedAgencyIds = await namedAgencies(db, opts.commandText);\n      if (!commandBinds(a.action, payload, parsed, namedAgencyIds)) return { auto: false, reason: \"COMMAND_MISMATCH\" };\n    }",
+   "    // mutation: text binding removed"
+  ]
+ ]
+},
+{
  "id": "M372",
  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
  "expect": [
@@ -1783,74 +1870,5 @@
    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
   ]
  ]
-},
- {
- "id": "M278",
- "what": "An owner command is recorded as if a policy decided it: the audit no longer shows the owner's own command",
- "expect": [
-  "S2-A3a-T08a"
- ],
- "tests": [
-  "tests/server/atlas-owner-command.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/approvals.ts",
-   "decided_actor = CASE WHEN $5::boolean THEN 'owner_command'",
-   "decided_actor = CASE WHEN $5::boolean THEN 'atlas'"
-  ]
- ]
- },
- {
- "id": "M279",
- "what": "An applied owner command is audited as a policy action: source: owner_command is lost",
- "expect": [
-  "S2-A3a-T08a"
- ],
- "tests": [
-  "tests/server/atlas-owner-command.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/atlas-policy.ts",
-   "const detail = { approvalId, actionClass, action: a.action, source: \"owner_command\", undoId: id };",
-   "const detail = { approvalId, actionClass, action: a.action, source: \"policy\", undoId: id };"
-  ]
- ]
- },
- {
- "id": "M280",
- "what": "Owner commands go through the agent policy again: the K3 limits are not skipped for the owner",
- "expect": [
-  "S2-A3a-T08a",
-  "S2-A3a-T08b"
- ],
- "tests": [
-  "tests/server/atlas-owner-command.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/store.ts",
-   "        automatic = commandSource === \"owner_command\"\n          ? (await applyOwnerCommand(db, id)).auto\n          : (await applyAtlasPolicy(db, id)).auto;",
-   "        automatic = (await applyAtlasPolicy(db, id)).auto;"
-  ]
- ]
- },
- {
- "id": "M281",
- "what": "Every run is recorded as a tool call: the owner's command stops being its own approval",
- "expect": [
-  "S2-A3a-T08d"
- ],
- "tests": [
-  "tests/server/atlas-owner-command.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/ai/runtime.ts",
-   "commandSource: input.ownerCommand === true ? \"owner_command\" : \"tool\", ...(amountEur === undefined",
-   "commandSource: \"tool\", ...(amountEur === undefined"
-  ]
- ]
- }
+}
 ]

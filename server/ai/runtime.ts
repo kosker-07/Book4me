@@ -14,14 +14,14 @@ export interface RunStore {
   addUsage(runId: string, input: number, output: number, model?: string): Promise<void>;
   finishRun(runId: string, status: RunStatus, error?: string): Promise<void>;
   audit(entry: { runId: string; agentId: string; tenantId: string | null; action: string; detail: Record<string, unknown> }): Promise<void>;
-  enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean; commandSource?: "tool" | "owner_command" }): Promise<string>;
+  enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean; commandSource?: "tool" | "owner_command"; /** The owner's own words, used to bind the approval to what was typed. */ commandText?: string; /** No verified 2FA claim: record the command but leave it for the owner's tap. */ holdForApproval?: boolean }): Promise<string>;
 }
 export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded";
 export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string }
 
 export const MAX_STEPS = 8;
 
-export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string; /** Set only by the owner's attested command route: the command itself is the approval. */ ownerCommand?: boolean }): Promise<RunResult> {
+export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string; /** Set only by the owner's attested command route: the command itself is the approval. */ ownerCommand?: boolean; /** The owner's typed text; binds any command approval to what was actually said. */ commandText?: string; /** Unattested owner session: record but never auto-apply. */ holdForApproval?: boolean }): Promise<RunResult> {
   if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
   const { store, model } = deps;
   let used = await store.tokensUsedToday(agent.id);
@@ -60,7 +60,7 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
           const amountEur = tool.amountEur?.(call.input);
           // A loss-making action (money out) may only be approved by the owner, never by the back office.
           const ownerOnly = (await tool.ownerOnly?.(call.input)) === true;
-          const id = await store.enqueueApproval({ runId, agentId: agent.id, tenantId: input.tenantId, action: tool.name, payload: call.input, summary: tool.summarize?.(call.input) ?? tool.name, risk: tool.risk, ownerOnly, commandSource: input.ownerCommand === true ? "owner_command" : "tool", ...(amountEur === undefined ? {} : { amountEur }) });
+          const id = await store.enqueueApproval({ runId, agentId: agent.id, tenantId: input.tenantId, action: tool.name, payload: call.input, summary: tool.summarize?.(call.input) ?? tool.name, risk: tool.risk, ownerOnly, commandSource: input.ownerCommand === true ? "owner_command" : "tool", ...(input.commandText === undefined ? {} : { commandText: input.commandText }), ...(input.holdForApproval === true ? { holdForApproval: true } : {}), ...(amountEur === undefined ? {} : { amountEur }) });
           approvals.push(id);
           await log("tool.queued_for_approval", { name: tool.name, approvalId: id, risk: tool.risk, ownerOnly, commandSource: input.ownerCommand === true ? "owner_command" : "tool" });
           results.push({ type: "tool_result", tool_use_id: call.id, content: input.ownerCommand === true

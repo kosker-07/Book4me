@@ -3,7 +3,14 @@ import {pool} from "../db";
 import {authenticate,type AuthedRequest} from "../http";
 import {ownerCommandAttested} from "./atlas-policy";
 import {runPlatformAgent} from "./agents/runner";
+import type {ModelClient} from "./model";
 export const ownerAssistantRouter=Router();
+// Test seam: the real route uses the configured provider. Tests replace it to drive the tool loop without a network call.
+let ownerCommandModel: ModelClient | null = null;
+export function setOwnerCommandModel(model: ModelClient | null): void { ownerCommandModel = model; }
+// Kept for the platform-agent test seam name.
+export const setOwnerAssistantModel = setOwnerCommandModel;
+const modelOptions = () => ownerCommandModel ? { model: ownerCommandModel } : {};
 ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedRequest,res,next)=>{
   try{
     if(req.auth?.role==="master_agency"||req.auth?.role==="sub_agency")
@@ -13,7 +20,7 @@ ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedR
     const question=req.body?.question;
     if(typeof question!=="string"||!question.trim()||question.length>4000)
       return res.status(400).json({error:"INVALID_QUESTION"});
-    const result=await runPlatformAgent(pool,"owner-assistant",{trigger:"owner_question",prompt:question.trim()});
+    const result=await runPlatformAgent(pool,"owner-assistant",{trigger:"owner_question",prompt:question.trim()},modelOptions());
     res.json({runId:result.runId,status:result.status,answer:result.text,...(result.error?{error:result.error}:{})});
   }catch(e){next(e)}
 });
@@ -23,14 +30,20 @@ ownerAssistantRouter.post("/api/ai/assistant/command",authenticate,async(req:Aut
   try{
     if(req.auth?.role!=="system_admin")
       return res.status(403).json({error:"FORBIDDEN"});
-    if(!(await ownerCommandAttested(pool,req.auth?.sub)))
-      return res.status(403).json({error:"2FA_REQUIRED"});
     const command=req.body?.command;
     if(typeof command!=="string"||!command.trim()||command.length>4000)
       return res.status(400).json({error:"INVALID_COMMAND"});
+    // A password-only session still records the command, but it waits for the owner's own tap (one-line summary).
+    // Only a session whose token carries the second_factor claim applies it at once.
+    const attested=await ownerCommandAttested(pool,req.auth?.sub,req.auth?.second_factor);
     const result=await runPlatformAgent(pool,"owner-assistant",
-      {trigger:"owner_command",prompt:command.trim(),ownerCommand:true});
+      {trigger:attested?"owner_command":"owner_question",prompt:command.trim(),ownerCommand:attested,commandText:command.trim(),holdForApproval:!attested},modelOptions());
+    // The one-line impact summary written with each applied command. A pending row has none yet.
+    const impact=result.approvals.length
+      ? (await pool.query("SELECT summary FROM owner_notifications WHERE event_key = ANY($1::text[]) ORDER BY created_at LIMIT 1",
+          [result.approvals.map((id:string)=>"atlas:owner:"+id)])).rows[0]?.summary??null
+      : null;
     res.json({runId:result.runId,status:result.status,answer:result.text,approvals:result.approvals,
-      ...(result.error?{error:result.error}:{})});
+      ...(impact?{impact}:{}),...(result.error?{error:result.error}:{})});
   }catch(e){next(e)}
 });

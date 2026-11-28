@@ -1,6 +1,7 @@
 // Platform-only agent definitions. All agents start disabled in migration 033.
 import type { Agent, AgentTool, Risk } from "../runtime";
 import { YIELD_TOOL_RISKS } from "../tools/yield";
+import { ATLAS_COMMAND_TOOL_RISKS } from "../tools/atlas";
 import { atlasActionClass } from "../atlas-policy";
 
 export const PLATFORM_AGENTS = [
@@ -24,6 +25,7 @@ export const TOOL_RISKS = {
   listOpenApprovals: "low",
   getDailyStats: "low",
   listTodayBookings: "low",
+  findRecord: "low",
   listDmcCredit: "low",
   listCriticalAllotment: "low",
   getFinanceSummary: "low",
@@ -31,10 +33,10 @@ export const TOOL_RISKS = {
   flagBooking: "medium",
   requestRefund: "high",
   changeBookingStatus: "high",
-  findRecord: "low",
   setAllotment: "medium",
   setStopSale: "medium",
   ...YIELD_TOOL_RISKS,
+  ...ATLAS_COMMAND_TOOL_RISKS,
 } as const satisfies Record<string, Risk>;
 
 const commonPolicy = [

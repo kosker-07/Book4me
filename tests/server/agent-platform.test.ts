@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { PLATFORM_AGENTS, TOOL_RISKS, makePlatformAgent, agentSystemPrompt } from "../../server/ai/agents/registry";
 import { platformTools } from "../../server/ai/tools/platform";
 import { YIELD_TOOL_RISKS } from "../../server/ai/tools/yield";
-import { atlasTools } from "../../server/ai/tools/atlas";
+import { atlasTools, atlasCommandTools, ATLAS_COMMAND_TOOL_RISKS } from "../../server/ai/tools/atlas";
+import { toolsForAgent } from "../../server/ai/agents/tools-map";
 import { atlasActionClass } from "../../server/ai/atlas-policy";
 import { runAgent } from "../../server/ai/runtime";
 import type { ModelClient } from "../../server/ai/model";
@@ -16,8 +17,14 @@ test("AG1: all nine platform agents exist and tool risks are declared", () => {
   assert.equal(PLATFORM_AGENTS.length, 9);
   assert.equal(new Set(PLATFORM_AGENTS.map(a => a.id)).size, 9);
   const tools = platformTools({ query: async () => ({ rows: [] }) });
-  const atlas = atlasTools({ query: async () => ({ rows: [] }) });
-  const declared = new Set([...tools.map(t => t.name), ...atlas.map(t => t.name), ...Object.keys(YIELD_TOOL_RISKS)]);
+  const empty = { query: async () => ({ rows: [] }) } as any;
+  const declared = new Set([
+    ...tools.map(t => t.name),
+    ...Object.keys(YIELD_TOOL_RISKS),
+    ...atlasTools(empty).map(t => t.name),
+    ...atlasCommandTools(empty).map(t => t.name),
+  ]);
+  assert.deepEqual(new Set(Object.keys(ATLAS_COMMAND_TOOL_RISKS)), new Set(atlasCommandTools(empty).map(t => t.name)));
   assert.deepEqual(new Set(Object.keys(TOOL_RISKS)), declared);
   for (const t of tools) assert.equal(t.risk, TOOL_RISKS[t.name as keyof typeof TOOL_RISKS]);
   for (const name of ["requestRefund","changeBookingStatus"]) assert.equal(TOOL_RISKS[name as keyof typeof TOOL_RISKS], "high");
@@ -27,6 +34,12 @@ test("AG1: all nine platform agents exist and tool risks are declared", () => {
   assert.deepEqual(new Set(owner.tools.map(t => t.name)),
     new Set(tools.filter(t => t.risk === "low" || atlasActionClass(t.name) !== null).map(t => t.name)));
   assert.ok(!owner.tools.some(t => ["requestRefund", "changeBookingStatus", "draftReply"].includes(t.name)));
+  // The owner assistant reaches the four owner-command actions; each one is decided by the policy.
+  const ownerTools = toolsForAgent("owner-assistant", empty).map(t => t.name);
+  for (const name of ["closeDmcForSale","openDmcForSale","setQueryLimits","proposeMarginChange"]) {
+    assert.ok(ownerTools.includes(name), `owner-assistant exposes ${name}`);
+    assert.ok(atlasActionClass(name) !== null, `${name} has a policy action class`);
+  }
   // A tool whose declared risk disagrees with TOOL_RISKS is never accepted.
   assert.throws(() => makePlatformAgent("reservations", { enabled: false, model: "m", dailyTokenBudget: 200000 }, [{ ...tools[0]!, name: "requestRefund", risk: "low" }]), /INVALID_TOOL_RISK/);
 });
