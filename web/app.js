@@ -535,7 +535,7 @@ async function refreshAgentCapabilities() {
   const check = ++capabilityCheck;
   const user = session.user;
   // /api/ai/agents is operator-only (DMC and sub-agency would just get a 404 on every page)
-  const data = session.user?.role === "system_admin" ? await api("/api/ai/agents").catch(() => null) : null; // S1-191: system_admin only, any other role would get a 404 on every page
+  const data = session.user?.role === "system_admin" ? await api("/api/ai/agents").catch(() => null) : null; // S1-191 (QA recheck #7/#8, staging-fix-2.e2e): system_admin only, any other role gets no agent list request
   if (check !== capabilityCheck || session.user !== user) return;
   enabledAgents = new Set(data?.configured === true
     ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)
@@ -630,7 +630,7 @@ async function showAuthenticatedApp() {
     // TODO(#405): Add DMC contract review and signing when the DMC-scoped read endpoint lands.
   }
   setAuth(true);
-  if (!dmcContractLanding) { void refreshAgentCapabilities(); void mountAnnouncementInbox({ api }); } // the header bell is the announcement box (S1-019)
+  if (!dmcContractLanding) { void refreshAgentCapabilities(); if (session.user?.role !== "system_admin") void mountAnnouncementInbox({ api }); } // the header bell is the receivers' announcement box (S1-019); the operator writes announcements and has no inbox, so it never asks a server that may not have the API yet (every page would log a 404)
   return openLocation();
 }
 function setAuth(ok) {

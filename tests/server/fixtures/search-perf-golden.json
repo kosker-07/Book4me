@@ -1,0 +1,306 @@
+[
+  {
+    "request": {
+      "checkIn": "2031-05-10",
+      "checkOut": "2031-05-13",
+      "rooms": 1,
+      "adults": 2,
+      "children": 0,
+      "childAges": [],
+      "roomOccupancies": [
+        {
+          "adults": 2,
+          "children": 0,
+          "childAges": []
+        }
+      ],
+      "nationalities": [
+        "TR"
+      ]
+    },
+    "results": [
+      {
+        "hotel": {
+          "id": "c0000000-0000-4000-8000-000000000001",
+          "name": "Golden Hotel One",
+          "location": "Antalya",
+          "category": null
+        },
+        "room": {
+          "name": "Double"
+        },
+        "board": "BB",
+        "cancellationPolicy": {},
+        "paymentTerms": {},
+        "checkIn": "2031-05-10",
+        "checkOut": "2031-05-13",
+        "rooms": 1,
+        "nationalities": [
+          "TR"
+        ],
+        "nights": [
+          {
+            "date": "2031-05-10",
+            "price": "79.20"
+          },
+          {
+            "date": "2031-05-11",
+            "price": "84.15"
+          },
+          {
+            "date": "2031-05-12",
+            "price": "89.10"
+          }
+        ],
+        "total": "252.45",
+        "currency": "EUR",
+        "specialOffer": {
+          "id": "e0000000-0000-4000-8000-000000000001",
+          "type": "discount",
+          "pct": 10
+        },
+        "payment": {
+          "currency": "EUR",
+          "total": "252.45"
+        }
+      },
+      {
+        "hotel": {
+          "id": "c0000000-0000-4000-8000-000000000001",
+          "name": "Golden Hotel One",
+          "location": "Antalya",
+          "category": null
+        },
+        "room": {
+          "name": "Double"
+        },
+        "board": "AI",
+        "cancellationPolicy": {},
+        "paymentTerms": {},
+        "checkIn": "2031-05-10",
+        "checkOut": "2031-05-13",
+        "rooms": 1,
+        "nationalities": [
+          "TR"
+        ],
+        "nights": [
+          {
+            "date": "2031-05-10",
+            "price": "81.00"
+          },
+          {
+            "date": "2031-05-11",
+            "price": "86.06"
+          },
+          {
+            "date": "2031-05-12",
+            "price": "91.13"
+          }
+        ],
+        "total": "258.19",
+        "currency": "EUR",
+        "specialOffer": {
+          "id": "e0000000-0000-4000-8000-000000000001",
+          "type": "discount",
+          "pct": 10
+        },
+        "payment": {
+          "currency": "EUR",
+          "total": "258.19"
+        }
+      },
+      {
+        "hotel": {
+          "id": "c0000000-0000-4000-8000-000000000002",
+          "name": "Golden Hotel Two",
+          "location": "Antalya",
+          "category": null
+        },
+        "room": {
+          "name": "Double"
+        },
+        "board": "BB",
+        "cancellationPolicy": {},
+        "paymentTerms": {},
+        "checkIn": "2031-05-10",
+        "checkOut": "2031-05-13",
+        "rooms": 1,
+        "nationalities": [
+          "TR"
+        ],
+        "nights": [
+          {
+            "date": "2031-05-10",
+            "price": "87.00"
+          },
+          {
+            "date": "2031-05-11",
+            "price": "92.00"
+          },
+          {
+            "date": "2031-05-12",
+            "price": "97.00"
+          }
+        ],
+        "total": "276.00",
+        "currency": "EUR",
+        "payment": {
+          "currency": "EUR",
+          "total": "276.00"
+        }
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "limit": 50,
+      "total": 3,
+      "hasMore": false
+    }
+  },
+  {
+    "request": {
+      "checkIn": "2031-05-11",
+      "checkOut": "2031-05-13",
+      "rooms": 1,
+      "adults": 2,
+      "children": 0,
+      "childAges": [],
+      "roomOccupancies": [
+        {
+          "adults": 2,
+          "children": 0,
+          "childAges": []
+        }
+      ],
+      "nationalities": [
+        "TR"
+      ]
+    },
+    "results": [
+      {
+        "hotel": {
+          "id": "c0000000-0000-4000-8000-000000000001",
+          "name": "Golden Hotel One",
+          "location": "Antalya",
+          "category": null
+        },
+        "room": {
+          "name": "Double"
+        },
+        "board": "BB",
+        "cancellationPolicy": {},
+        "paymentTerms": {},
+        "checkIn": "2031-05-11",
+        "checkOut": "2031-05-13",
+        "rooms": 1,
+        "nationalities": [
+          "TR"
+        ],
+        "nights": [
+          {
+            "date": "2031-05-11",
+            "price": "84.15"
+          },
+          {
+            "date": "2031-05-12",
+            "price": "89.10"
+          }
+        ],
+        "total": "173.25",
+        "currency": "EUR",
+        "specialOffer": {
+          "id": "e0000000-0000-4000-8000-000000000001",
+          "type": "discount",
+          "pct": 10
+        },
+        "payment": {
+          "currency": "EUR",
+          "total": "173.25"
+        }
+      },
+      {
+        "hotel": {
+          "id": "c0000000-0000-4000-8000-000000000001",
+          "name": "Golden Hotel One",
+          "location": "Antalya",
+          "category": null
+        },
+        "room": {
+          "name": "Double"
+        },
+        "board": "AI",
+        "cancellationPolicy": {},
+        "paymentTerms": {},
+        "checkIn": "2031-05-11",
+        "checkOut": "2031-05-13",
+        "rooms": 1,
+        "nationalities": [
+          "TR"
+        ],
+        "nights": [
+          {
+            "date": "2031-05-11",
+            "price": "86.06"
+          },
+          {
+            "date": "2031-05-12",
+            "price": "91.13"
+          }
+        ],
+        "total": "177.19",
+        "currency": "EUR",
+        "specialOffer": {
+          "id": "e0000000-0000-4000-8000-000000000001",
+          "type": "discount",
+          "pct": 10
+        },
+        "payment": {
+          "currency": "EUR",
+          "total": "177.19"
+        }
+      },
+      {
+        "hotel": {
+          "id": "c0000000-0000-4000-8000-000000000002",
+          "name": "Golden Hotel Two",
+          "location": "Antalya",
+          "category": null
+        },
+        "room": {
+          "name": "Double"
+        },
+        "board": "BB",
+        "cancellationPolicy": {},
+        "paymentTerms": {},
+        "checkIn": "2031-05-11",
+        "checkOut": "2031-05-13",
+        "rooms": 1,
+        "nationalities": [
+          "TR"
+        ],
+        "nights": [
+          {
+            "date": "2031-05-11",
+            "price": "92.00"
+          },
+          {
+            "date": "2031-05-12",
+            "price": "97.00"
+          }
+        ],
+        "total": "189.00",
+        "currency": "EUR",
+        "payment": {
+          "currency": "EUR",
+          "total": "189.00"
+        }
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "limit": 50,
+      "total": 3,
+      "hasMore": false
+    }
+  }
+]

@@ -92,7 +92,8 @@ try {
   const contractCode = "E2E-" + Date.now();
   const contractName = "E2E Kontrat " + Date.now();
   await page.getByTestId("contract-new").click(); // CHANGED on purpose (#1412): the new-contract form opens from "+ Yeni kontrat"
-  const contractForm = cardWith("Yeni kontrat").locator("form");
+  // CHANGED on purpose (#1412): the "Kontratlar" card now also contains the button text "+ Yeni kontrat", so the form card is picked by its heading
+  const contractForm = page.locator("section.card").filter({ has: page.locator("h2", { hasText: "Yeni kontrat" }) }).locator("form");
   await contractForm.locator('input[name="code"]').fill(contractCode);
   await contractForm.locator('input[name="name"]').fill(contractName);
   await contractForm.locator('input[name="currency"]').fill("EUR");
@@ -116,7 +117,7 @@ try {
 
   // Calendar: save a nightly net price and an allotment, then read them back.
   await planRow(board).locator("summary").click();
-  await planRow(board).locator('button[data-testid^="plan-calendar-"]').first().click();
+  await page.locator('.rowmenu-pop button[data-testid^="plan-calendar-"]').first().click(); // CHANGED on purpose (#1412): the open "⋯" list is moved to <body> (cards use backdrop-filter), so it is found on the page, not inside the row
   await page.waitForLoadState("networkidle");
   const calendarForm = cardWith("Tarih aralığı güncelle").locator("form");
   await calendarForm.locator('input[name="price"]').fill("100");
