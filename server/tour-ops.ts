@@ -314,7 +314,7 @@ export async function mergeBelowMin(db: Db, opts: {
   if (claimed.rowCount === 0) throw httpError(409, "CONCURRENT_UPDATE");
 
   const pax = await livePax(db, dep.id);
-  if (!(pax < minPax)) throw httpError(409, "BELOW_MIN_NOT_MET", { minPax, pax });
+  if (pax >= minPax) throw httpError(409, "BELOW_MIN_NOT_MET", { minPax, pax });
 
   const parties = await belowMinRecipients(db, dep.id);
   const bookings = (await db.query(
