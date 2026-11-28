@@ -8,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, managers, uploadOwnerAgencyId } from "./admin-routes";
-import { validateRatePlanTerms, UUID_RE } from "./validation";
+import { validateRatePlanTerms } from "./validation";
 import { readGridPreview } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
 
@@ -16,17 +16,7 @@ export const contractImportRouter = Router();
 const MAX_BYTES = 10 * 1024 * 1024;
 const raw = express.raw({ type: () => true, limit: MAX_BYTES + 1 });
 
-// Hotel imports: S1.26 (S1-250/S1-251) / #1265 — whoever uploads owns the import, ownerAgencyId is never read.
-const ownerFor = (req: AuthedRequest) => uploadOwnerAgencyId(req);
-
-// Transfer imports keep the S1-203 rule: a platform administrator must name the owning DMC.
-export async function importOwnerFor(req: AuthedRequest, requested: unknown): Promise<string> {
-  if (!isPlatformWide(req.auth!.role)) return req.auth!.agencyId!;
-  if (typeof requested !== "string" || !UUID_RE.test(requested)) throw httpError(400, "OWNER_AGENCY_REQUIRED");
-  const dmc = (await pool.query("SELECT 1 FROM agencies WHERE id = $1 AND type = 'master'", [requested])).rowCount;
-  if (!dmc) throw httpError(400, "OWNER_AGENCY_REQUIRED");
-  return requested;
-}
+export const importOwnerFor = (req: AuthedRequest) => uploadOwnerAgencyId(req);
 
 export const importScope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
   ? { sql: "true", params: [] as unknown[] } : { sql: "owner_agency_id = $2", params: [req.auth!.agencyId] };
@@ -41,7 +31,7 @@ function summarize(plans: HotelPlan[]) {
 }
 
 contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(async (req, res) => {
-  const owner = await ownerFor(req);
+  const owner = await importOwnerFor(req);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
@@ -77,8 +67,8 @@ contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, re
 }));
 
 contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(async (req, res) => {
-  const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req), b = req.body || {};
-  const imp = (await pool.query("SELECT * FROM contract_imports WHERE id = $1 AND kind = 'hotel' AND owner_agency_id = $2", [id, owner])).rows[0];
+  const id = uuidParam(req, "IMPORT_NOT_FOUND"), ownerAgencyId = await importOwnerFor(req), b = req.body || {};
+  const imp = (await pool.query("SELECT * FROM contract_imports WHERE id = $1 AND kind = 'hotel' AND owner_agency_id = $2", [id, ownerAgencyId])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
   const errors: Record<string, string> = {};

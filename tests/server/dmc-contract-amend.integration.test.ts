@@ -14,7 +14,7 @@ const skip = url ? false : "DATABASE_URL not set";
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || "contract-amend-integration-secret-32";
 
 let db: Pool, server: any, base: string;
-let admin: string, operatorOfOther: string, dmcId: string, adminUserId: string, contractId: string;
+let admin: string, operatorOfOther: string, dmc: string, dmcId: string, adminUserId: string, contractId: string;
 
 const req = async (path: string, token: string, method = "GET", body?: unknown) => {
   const r = await fetch(base + path, { method, headers: { "content-type": "application/json", "x-requested-with": "bed4book", authorization: "Bearer " + token }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -57,6 +57,7 @@ beforeEach(async () => {
   const secret = process.env.SESSION_SECRET!;
   admin = issueSession({ sub: adminUserId, role: "system_admin", agencyId: null, ver: 0 }, secret);
   operatorOfOther = issueSession({ sub: otherOperatorId, role: "master_agency", agencyId: otherOperatorId, ver: 0 }, secret);
+  dmc = issueSession({ sub: dmcId, role: "master_agency", agencyId: dmcId, ver: 0 }, secret);
 });
 
 test("S1-045a an approved contract is amended in place: no new version, signatures and panel untouched, audited", { skip }, async () => {
@@ -94,9 +95,8 @@ test("S1-045b narrowing the scope is effective at once and closes the dropped se
   const agency = (await db.query("SELECT contract_services FROM agencies WHERE id=$1", [dmcId])).rows[0];
   assert.deepEqual(agency.contract_services, ["hotel"], "the contracted services follow the amendment");
 
-  // S1-045b: the transfer contract route is on this stack, so the refusal is a hard pin, not a probe.
-  const probe = await req(`/api/admin/transfers/contracts?ownerAgencyId=${dmcId}`, admin, "POST", { code: "TR-A" });
-  assert.notEqual(probe.status, 404, "/api/admin/transfers/contracts must be routed on this stack");
+  // S1-045b: the DMC itself uploads (the uploader owns the contract, OWN-2), so the dropped transfer scope refuses it.
+  const probe = await req("/api/admin/transfers/contracts", dmc, "POST", { code: "TR-A" });
   assert.deepEqual([probe.status, probe.body.error], [403, "TRANSFER_SCOPE_MISSING"]);
 });
 
