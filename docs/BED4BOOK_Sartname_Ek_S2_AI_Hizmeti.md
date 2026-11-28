@@ -64,6 +64,25 @@
 
 **Test kimlikleri:** `S2-A3-T01` çapraz tenant erişim reddi; `S2-A3-T02` approval olmadan yazma engeli; `S2-A3-T03` redaksiyon ve gizli kimlik testi; `S2-A3-T04` onay reddi/audit; `S2-A3-T05` AI arızasında booking pozitif kontrol; `S2-A3-M01` approval gate kaldırma mutasyonu **YAKALANDI**.
 
+## A3b — AI yönetim hiyerarşisi ve departman yetki sınırı (owner kararı, 28 Kasım 2026)
+
+**Karar (owner, 28.11.2026 13:40–13:50 TRT):** ATLAS yönetici yapay zekâdır; bütün departman yapay zekâlarına görev verir ve onları yönetir. ATLAS oda, fiyat planı, kontrat gibi departman işlerini **kendisi yapmaz**. Her departman yapay zekâsı yalnızca **kendi departmanının** sistem yeteneklerini kullanabilir. Sistem bu işlerin yapay zekâ tarafından yürütülebileceği şekilde kurulur.
+
+**Gereksinimler**
+- **Yönetici:** ATLAS, ürün sahibinin komutunu ilgili departman yapay zekâsına görev olarak devreder, durumunu izler ve sonucu ürün sahibine bildirir. ATLAS'ın kendi araç listesinde departman yazma aracı (oda, fiyat planı, kontrat, envanter, finans vb.) bulunmaz.
+- **Departman yapay zekâsı:** Her departman (S1.2 / S1.30 menüsü: ör. Ürün, Rezervasyon, Finans, Operasyon) kendi yapay zekâsına sahiptir. Araç listesi sunucu tarafında departman yetki haritasından üretilir; departman dışı bir araç çağrısı reddedilir ve audit edilir. Örnek: Ürün yapay zekâsı oda, fiyat planı, kontrat ve envanter işlerini yapar; finans, kredi veya başka departman işine erişemez.
+- **Ekran = araç:** Bir departman ekranındaki her işlem, aynı yetki kontrolünden geçen bir sunucu aksiyonu olarak yapay zekâya da açıktır; ayrı veya gevşek bir AI yolu açılmaz. Arayüzde yapılabilen ama yetkisi olmayan rol için yapılamayan bir işlem yapay zekâ için de yapılamaz.
+- A3'teki bütün kurallar geçerlidir: tenant izolasyonu, redaksiyon, bütün yazma aksiyonları onay kuyruğundan geçer. Kredi / para / cari işlemleri her zaman ürün sahibi onayına bağlıdır.
+
+**Kabul kriterleri**
+- **S2-A3b-AC01:** ATLAS'ın araç listesinde departman yazma aracı yoktur; ATLAS bir departman işini yalnızca görev devriyle başlatır.
+- **S2-A3b-AC02:** Departman yapay zekâsı başka departmanın aracını çağıramaz; çağrı reddedilir ve audit edilir.
+- **S2-A3b-AC03:** Departman yapay zekâsının yazma aksiyonu, aynı işlemi arayüzden yapan yetkili rolün kontrollerinden ve onay kuyruğundan geçer.
+
+**Test kimlikleri:** `S2-A3b-T01` ATLAS araç listesinde departman yazma aracı yok; `S2-A3b-T02` ATLAS → Ürün yapay zekâsına görev devri ve sonuç bildirimi; `S2-A3b-T03` Ürün yapay zekâsının Finans aracını çağırması reddedilir + audit; `S2-A3b-T04` yetkisiz rol için arayüzde yasak işlem yapay zekâ için de yasak; `S2-A3b-M01` departman araç filtresini kaldırma mutasyonu **YAKALANDI**.
+
+**Zamanlama:** Mevcut arayüz işleri (S1.30, M3) bittikten sonra planlanır; ürün sahibi takvime yerleştirene kadar V1 inşa sırasında değildir. M-ID ve migration numarasını teknik lider ayırır.
+
 ## A4 — Sağlayıcıdan bağımsız, ücretli Model Router
 
 **Gereksinimler**
