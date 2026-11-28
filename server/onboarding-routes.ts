@@ -10,7 +10,7 @@
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
-import { authenticate, roles, httpError, audit, uuidParam } from "./http";
+import { authenticate, roles, httpError, audit, uuidParam, type AuthedRequest } from "./http";
 import { h, rowJson } from "./admin-routes";
 import { hashPassword } from "./security";
 import { UUID_RE } from "./validation";
@@ -27,6 +27,34 @@ const trimmed = (v: unknown, max: number) => (typeof v === "string" && v.trim().
 const slugify = (name: string) =>
   name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63).replace(/-+$/g, "");
+
+/** A child of the caller's DMC: an alt acente whose parent is the caller (S1-047). */
+const isOwnChild = async (parentId: string, id: string) =>
+  (await pool.query("SELECT 1 FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2", [id, parentId])).rowCount === 1;
+
+/**
+ * The platform operator reaches every DMC; a DMC reaches only itself (when allowed) and its own
+ * children. A peer gets the same 404 as an unknown id, so it cannot probe for existing children.
+ */
+async function requireVisibleDmc(req: AuthedRequest, id: string, allowSelf: boolean) {
+  if (req.auth!.role === "system_admin") return;
+  if (allowSelf && id === req.auth!.agencyId) return;
+  if (!(await isOwnChild(req.auth!.agencyId!, id))) throw httpError(404, "NOT_FOUND");
+}
+
+/** The parent DMC is the approver of its children, never of itself (S1-047). */
+async function requireApprover(req: AuthedRequest, id: string) {
+  if (req.auth!.role === "system_admin") return;
+  if (id === req.auth!.agencyId) throw httpError(403, "FORBIDDEN");
+  await requireVisibleDmc(req, id, false);
+}
+
+/** A DMC acting for a child only: its own file is 403, a peer or an unknown id is the same 404. */
+async function requireOwnChild(req: AuthedRequest, id: string) {
+  if (req.auth!.role === "system_admin") return;
+  if (id === req.auth!.agencyId) throw httpError(403, "FORBIDDEN");
+  if (!(await isOwnChild(req.auth!.agencyId!, id))) throw httpError(404, "NOT_FOUND");
+}
 
 // Operator only: creating a DMC is the platform operator's action (S1.5 step 1, S1-040).
 onboardingRouter.post("/api/operator/dmcs", authenticate, roles("system_admin"), h(async (req, res) => {
@@ -145,9 +173,9 @@ async function readContract(client: { query: (q: string, p?: any[]) => Promise<a
   return { startsOn: startsOn!, endsOn: endsOn!, services: services!, currencies: currencies!, extraTerms, paymentTerms };
 }
 
-onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("system_admin"), h(async (req, res) => {
-  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
-  const agencyId = String(req.params.id);
+onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
+  const agencyId = uuidParam(req);
+  await requireApprover(req, agencyId);
 
   const saved = await retryOnVersionConflict(() => withTransaction(async client => {
     const dmc = await client.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
@@ -174,6 +202,46 @@ onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("s
   }));
 
   res.status(201).json(saved);
+}));
+
+// S1.5 rule 6 (S1-045): once the contract is approved, scope, currencies and term are amended on the
+// version that is already signed, so neither signature is invalidated and the panel stays open. Before
+// approval there is no such path: the operator saves a new version and both sides sign it again (S1-042c).
+onboardingRouter.patch("/api/operator/dmcs/:id/contract", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
+  const agencyId = uuidParam(req);
+  await requireApprover(req, agencyId);
+
+  const amended = await retryOnVersionConflict(() => withTransaction(async client => {
+    const onboarding = (await client.query(
+      `SELECT contract_signed_bed4book, contract_signed_dmc, documents_approved, admin_approved
+         FROM dmc_onboarding WHERE agency_id=$1`, [agencyId])).rows[0];
+    if (!onboarding) throw httpError(404, "NOT_FOUND");
+    const approved = onboarding.admin_approved && onboarding.contract_signed_bed4book
+      && onboarding.contract_signed_dmc && Number(onboarding.documents_approved) === 4;
+    if (!approved) throw httpError(409, "CONTRACT_NOT_APPROVED");
+
+    const prev = (await client.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC LIMIT 1", [agencyId])).rows[0];
+    if (!prev) throw httpError(409, "CONTRACT_NOT_APPROVED");
+    const contract = await readContract(client, req.body || {});
+
+    await client.query(
+      `UPDATE dmc_contracts SET starts_on=$2, ends_on=$3, services=$4, currencies=$5, extra_terms=$6, payment_terms=$7
+        WHERE id=$1`,
+      [prev.id, contract.startsOn, contract.endsOn, contract.services, contract.currencies,
+       contract.extraTerms, contract.paymentTerms]);
+    // The amendment is effective at once: the agency's contracted services follow the signed version,
+    // so a dropped module fails closed on the very next request.
+    await client.query("UPDATE agencies SET contract_services=$2 WHERE id=$1",
+      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);
+    const row = (await client.query("SELECT * FROM dmc_contracts WHERE id=$1", [prev.id])).rows[0];
+    const after = contractJson(row);
+    await syncSignatureGates(client, agencyId); // the signatures are still on this version: gates stay as they were
+    await audit(client, req.auth!.sub, agencyId, "dmc.contract.amended", "dmc_contract", prev.id,
+      { targetAgencyId: agencyId, before: contractJson(prev), after });
+    return after;
+  }));
+
+  res.json(amended);
 }));
 
 onboardingRouter.get("/api/operator/dmcs/:id/contracts", authenticate, roles("system_admin"), h(async (req, res) => {
@@ -274,9 +342,11 @@ async function syncSignatureGates(client: { query: (q: string, p?: any[]) => Pro
      WHERE agency_id = $1`, [agencyId]);
 }
 
-onboardingRouter.post("/api/operator/dmcs/:id/contracts/:version/sign", authenticate, roles("system_admin"), h(async (req, res) => {
-  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
-  const agencyId = String(req.params.id);
+// The BED4BOOK side of the chain is the platform operator, or the parent DMC signing for its own
+// child (S1-047). A DMC can never sign its own or a peer's BED4BOOK side.
+onboardingRouter.post("/api/operator/dmcs/:id/contracts/:version/sign", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
+  const agencyId = uuidParam(req);
+  await requireOwnChild(req, agencyId);
   const version = Number(req.params.version);
   if (!Number.isInteger(version) || version < 1) throw httpError(404, "NOT_FOUND");
 
@@ -305,8 +375,9 @@ onboardingRouter.post("/api/operator/dmcs/:id/contracts/:version/sign", authenti
 }));
 
 // DMC side: the signatory reads the contract in the language they choose and ticks the box. Only the
-// DMC's own admin may accept, and only after BED4BOOK has signed the same version.
-onboardingRouter.post("/api/dmc/contracts/:version/sign", authenticate, roles("master_agency"), h(async (req, res) => {
+// DMC's own admin — or, for a child, its sub-agency admin (S1-047) — may accept, and only after
+// BED4BOOK has signed the same version.
+onboardingRouter.post("/api/dmc/contracts/:version/sign", authenticate, roles("master_agency", "sub_agency"), h(async (req, res) => {
   const agencyId = req.auth!.agencyId;
   if (!agencyId) throw httpError(403, "AGENCY_CONTEXT_REQUIRED");
   const version = Number(req.params.version);
@@ -345,6 +416,29 @@ onboardingRouter.post("/api/dmc/contracts/:version/sign", authenticate, roles("m
   res.status(201).json(signed);
 }));
 
+// S1.5 step 3 / S1-042g,h: the officer must be able to READ what they sign, in a language of their
+// choosing, while the panel is still closed. Scoped to the caller's own agency (never a param) and
+// read-only: reading opens nothing. A new version starts with both slots empty.
+onboardingRouter.get("/api/dmc/contracts/current", authenticate, roles("master_agency"), h(async (req, res) => {
+  const agencyId = req.auth!.agencyId;
+  if (!agencyId) throw httpError(403, "AGENCY_CONTEXT_REQUIRED");
+  const dmc = await pool.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+  if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+
+  const contractRow = (await pool.query(
+    "SELECT * FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC LIMIT 1", [agencyId])).rows[0] || null;
+  const signatures: { bed4book: Record<string, unknown> | null; dmc: Record<string, unknown> | null } =
+    { bed4book: null, dmc: null };
+  if (contractRow) {
+    const rows = (await pool.query("SELECT * FROM dmc_signatures WHERE contract_id=$1", [contractRow.id])).rows;
+    for (const row of rows) {
+      const slot: "bed4book" | "dmc" | null = row.side === "bed4book" || row.side === "dmc" ? row.side : null;
+      if (slot) signatures[slot] = { ...signatureJson(row), version: contractRow.version };
+    }
+  }
+  res.json({ contract: contractRow ? contractJson(contractRow) : null, signatures, languages: [...LANGS] });
+}));
+
 onboardingRouter.get("/api/operator/dmcs/:id/signatures", authenticate, roles("system_admin"), h(async (req, res) => {
   if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
   const dmc = await pool.query("SELECT 1 FROM dmc_onboarding WHERE agency_id=$1", [req.params.id]);
@@ -355,12 +449,13 @@ onboardingRouter.get("/api/operator/dmcs/:id/signatures", authenticate, roles("s
   res.json(r.rows.map(signatureJson));
 }));
 
-onboardingRouter.get("/api/operator/dmcs/:id", authenticate, roles("system_admin"), h(async (req, res) => {
-  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
+onboardingRouter.get("/api/operator/dmcs/:id", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
+  const id = uuidParam(req);
+  await requireVisibleDmc(req, id, true);
   const r = await pool.query(
     `SELECT a.id, a.name, a.package_id, o.admin_email, o.subdomain,
             o.contract_signed_bed4book, o.contract_signed_dmc, o.documents_approved, o.admin_approved, o.panel_open
-       FROM agencies a JOIN dmc_onboarding o ON o.agency_id = a.id WHERE a.id=$1`, [req.params.id]);
+       FROM agencies a JOIN dmc_onboarding o ON o.agency_id = a.id WHERE a.id=$1`, [id]);
   if (!r.rows[0]) throw httpError(404, "NOT_FOUND");
   const row = r.rows[0];
   res.json({ ...row, address: row.subdomain + ".bed4book.com" });
@@ -399,12 +494,12 @@ async function syncDocumentGate(client: { query: (q: string, p?: any[]) => Promi
      WHERE agency_id = $1`, [agencyId]);
 }
 
-// The DMC uploads into its own onboarding file; the operator uploads on any DMC's behalf.
-onboardingRouter.post("/api/operator/dmcs/:id/documents", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
-  if (!UUID_RE.test(String(req.params.id))) throw httpError(404, "NOT_FOUND");
-  const agencyId = String(req.params.id);
-  // A DMC that targets another DMC is forbidden, and so is one that approves its own documents.
-  if (req.auth!.role === "master_agency" && req.auth!.agencyId !== agencyId) throw httpError(403, "FORBIDDEN");
+// The DMC uploads into its own onboarding file; the parent DMC uploads into its child's file (S1-047);
+// the child uploads into its own file; the operator uploads on any DMC's behalf. Any other DMC gets
+// the same 404 as an unknown id.
+onboardingRouter.post("/api/operator/dmcs/:id/documents", authenticate, roles("system_admin", "master_agency", "sub_agency"), h(async (req, res) => {
+  const agencyId = uuidParam(req);
+  await requireVisibleDmc(req, agencyId, true);
 
   const type = req.body?.type;
   if (typeof type !== "string" || !DOCUMENT_TYPES.includes(type as any))
@@ -430,10 +525,12 @@ onboardingRouter.post("/api/operator/dmcs/:id/documents", authenticate, roles("s
   res.status(201).json(saved);
 }));
 
-// Only the operator decides. A DMC is refused by the role guard, never by a tenant check.
+// Only the operator, or the parent DMC for its own child (S1-047), decides. A DMC never decides its
+// own documents, and a peer is refused before any document is read.
 const decideDocument = (action: "approve" | "reject") => h(async (req, res) => {
   const agencyId = String(req.params.id), docId = String(req.params.docId);
   if (!UUID_RE.test(agencyId) || !UUID_RE.test(docId)) throw httpError(404, "NOT_FOUND");
+  await requireOwnChild(req, agencyId);
 
   const reason = action === "reject" ? trimmed(req.body?.reason, 1000) : null;
   if (action === "reject" && !reason) throw httpError(400, "INVALID_INPUT", { fields: { reason: "REQUIRED" } });
@@ -458,12 +555,14 @@ const decideDocument = (action: "approve" | "reject") => h(async (req, res) => {
   res.json(saved);
 });
 
-onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/approve", authenticate, roles("system_admin"), decideDocument("approve"));
-onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/reject", authenticate, roles("system_admin"), decideDocument("reject"));
+onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/approve", authenticate, roles("system_admin", "master_agency"), decideDocument("approve"));
+onboardingRouter.post("/api/operator/dmcs/:id/documents/:docId/reject", authenticate, roles("system_admin", "master_agency"), decideDocument("reject"));
 
-// O5 (S1-044): the operator's admin approval is the last gate. This route is the ONLY writer of
+// O5 (S1-044): the admin approval is the last gate. This route is the ONLY writer of
 // `admin_approved` and `panel_open`; the panel opens only when the two signatures and the four approved
-// documents are already in place, so approving never substitutes for a missing gate.
+// documents are already in place, so approving never substitutes for a missing gate. The approver is
+// the platform operator, or the parent DMC for its own child (S1-047) — never the DMC itself.
+
 const gateSnapshot = (row: any) => ({
   contract_signed_bed4book: row.contract_signed_bed4book,
   contract_signed_dmc: row.contract_signed_dmc,
@@ -472,8 +571,9 @@ const gateSnapshot = (row: any) => ({
   panel_open: row.panel_open
 });
 
-onboardingRouter.post("/api/operator/dmcs/:id/approve", authenticate, roles("system_admin"), h(async (req, res) => {
+onboardingRouter.post("/api/operator/dmcs/:id/approve", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
   const id = uuidParam(req);
+  await requireApprover(req, id);
   const decision = await withTransaction(async client => {
     const row = (await client.query(
       "SELECT * FROM dmc_onboarding WHERE agency_id=$1", [id])).rows[0];

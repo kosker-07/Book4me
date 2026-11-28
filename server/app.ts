@@ -10,11 +10,13 @@ import { BROWSER_SESSION_MAX_SECONDS, hashPassword, issueSession, verifyPassword
 import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, normalizeDecimal, parseMinor, priceCandidate, priceMarketplaceChain, platformFeeMinor } from "./pricing";
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
-import { FieldErrors, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
+import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
 import { signQuote, verifyQuote } from "./quotes";
+import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
+import { saleTargetParentId } from "./platform-owner";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
 import { auditReadRouter } from "./audit-read-routes";
@@ -22,12 +24,16 @@ import { contractRouter } from "./contract-routes";
 import { contractImportRouter } from "./contract-import-routes";
 import { distributionRouter } from "./distribution-routes";
 import { dmcRouter } from "./dmc-routes";
+import { crmRouter } from "./crm-routes";
+import { startCrmReminderWorker } from "./crm/reminders";
 import { financeRouter } from "./finance-routes";
+import { cancelPenaltyRouter } from "./cancel-penalty-routes";
 import { aiCenterRouter } from "./ai/center-routes";
 import { reportRouter } from "./report-routes";
 import { workspaceRouter } from "./workspace-routes";
 import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
+import { crmRouter as crmPipelineRouter, startCrmStallWorker } from "./crm/pipeline";
 import { startMailWorker } from "./mail/worker";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
@@ -41,11 +47,12 @@ import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
 import { renderVoucher } from "./voucher";
 import { renderProforma } from "./proforma";
+import { resolveIssuerIdentity } from "./proforma-issuer";
 import { docLangOf } from "./documents-i18n";
 import { LOGIN_WINDOW_MINUTES, loginThrottled, parseTrustProxy } from "./login-guard";
 import { currentContext, requestContext } from "./context";
 import { supportRouter, trackSupportRequest } from "./support-mode";
-import { INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
+import { INTERVENTION_ACTIONS, INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
 registerPlatformApprovalHandlers();
 const app = express();
@@ -200,7 +207,9 @@ app.use(contractRouter);
 app.use(contractImportRouter);
 app.use(distributionRouter);
 app.use(dmcRouter);
+app.use(crmRouter);
 app.use(financeRouter);
+app.use(cancelPenaltyRouter);
 app.use(aiCenterRouter);
 app.use(workspaceRouter);
 app.use(reportRouter);
@@ -210,6 +219,7 @@ app.use(onboardingRouter);
 app.use(hotelbedsSmokeRouter);
 app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
+app.use(crmPipelineRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
 app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
@@ -260,8 +270,7 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
               THEN coalesce(parent.platform_fee_percent, 0)::text ELSE '0' END AS platform_fee_percent,
             json_agg(json_build_object('date', d.stay_date::text, 'price', d.price::text, 'occ', d.occupancy_prices, 'min', d.min_stay, 'rel', d.release_days) ORDER BY d.stay_date) AS nights
        FROM effective_agency_sales($1) s
-       JOIN agencies sa ON sa.id = s.agency_id AND sa.active
-       JOIN agencies buyer ON buyer.id = s.agency_id
+       JOIN agencies buyer ON buyer.id = s.agency_id AND buyer.active
        LEFT JOIN agencies parent ON parent.id = buyer.parent_agency_id
        JOIN rate_plans rp ON rp.id = s.rate_plan_id AND rp.active
        JOIN currencies cur ON cur.code = rp.currency AND cur.active
@@ -273,6 +282,11 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
        JOIN agencies oa ON oa.id = h.owner_agency_id AND oa.active
        JOIN inventory_daily d ON d.rate_plan_id = rp.id
             AND d.stay_date >= $2::date AND d.stay_date < $3::date AND d.allotment - d.reserved >= $4
+            -- A stopped night is not offerable, exactly like a night with no allotment. hotel_stop_sales never
+            -- touches inventory_daily, so removing a stop-sale restores the previous state unchanged.
+            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss
+                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)
+                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)
       WHERE s.agency_id = $1 AND s.active
       GROUP BY rp.id, cur.minor_units, hc.id, r.id, h.id, s.markup_type, s.markup_value, s.source, buyer.parent_agency_id, buyer.id, parent.marketplace_markup_percent, buyer.marketplace_markup_percent, parent.platform_fee_percent, h.owner_agency_id
      HAVING count(*) = $5`;
@@ -280,7 +294,12 @@ export const LOAD_CANDIDATES_SQL = `SELECT rp.id AS rate_plan_id, rp.board_name,
 /** Runs LOAD_CANDIDATES_SQL: params are (agencyId, checkIn, checkOut, rooms, nights). */
 export async function loadCandidates(db: { query: PoolClient["query"] }, agencyId: string, checkIn: string, checkOut: string, rooms: number) {
   const nights = nightsBetween(checkIn, checkOut).length;
-  const result = await db.query(LOAD_CANDIDATES_SQL, [agencyId, checkIn, checkOut, rooms, nights]);
+  // Named statement: the server plans this query once per connection instead of on every search,
+  // and planning is a third of the query cost at this size (SEARCH-PERF-1).
+  const result = await db.query({
+    name: "b4b_load_candidates", text: LOAD_CANDIDATES_SQL,
+    values: [agencyId, checkIn, checkOut, rooms, nights]
+  });
   return result.rows as CandidateRow[];
 }
 
@@ -457,11 +476,18 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       })(),
       (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })()
     ]);
-    const payment = requestedPayment ? await activeCurrency(pool, requestedPayment) : null;
-    if (payment && !fx.get(payment.code)) return res.status(409).json({ error: "FX_RATE_UNAVAILABLE", currency: payment.code });
+    // S1 SPO: one query for every hotel in this search; the same rule decides search, quote and booking.
+    // Offers, payment currency and rules do not depend on each other, so they share one round trip instead
+    // of three serial waits on a busy pool (SEARCH-PERF-1).
+    const today = todayUtc();
+    const offersStart = performance.now();
     const rulesStart = performance.now();
-    const rulesFor = rulesByContract(await loadRules(pool, [...new Set(rows.map(r => r.contract_id))]));
-    timings.rules = performance.now() - rulesStart;
+    const [specialOffers, payment, rulesFor] = await Promise.all([
+      loadSpecialOffers(pool, [...new Set(rows.map(r => r.hotel_id))]).then(v => { timings.specialOffers = performance.now() - offersStart; return v; }),
+      requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null),
+      loadRules(pool, [...new Set(rows.map(r => r.contract_id))]).then(v => { timings.rules = performance.now() - rulesStart; return rulesByContract(v); })
+    ]);
+    if (payment && !fx.get(payment.code)) return res.status(409).json({ error: "FX_RATE_UNAVAILABLE", currency: payment.code });
     const pricingStart = performance.now();
     const fxComparison = comparisonRates(fx);
     const byRatePlan = new Map(rows.map(r => [r.rate_plan_id, r]));
@@ -478,14 +504,20 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         const candidate = toCandidate(r);
         const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies));
         if (perRoom.some(x => x === null)) return [];   // an occupancy the contract does not price is not sold
-        const chain = (v: string | number) => r.source === "distribution_rule"
-          ? formatMinor(priceMarketplaceChain(parseMinor(v, r.minor_units), r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
-          : v;
+        const offer = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today);
+        // The offer lowers the net of the nights inside its stay window, before markup / platform fee.
+        const chain = (v: string | number, date: string) => {
+          const net = offer ? applyOfferToNet(parseMinor(v, r.minor_units), date, offer) : parseMinor(v, r.minor_units);
+          return r.source === "distribution_rule"
+            ? formatMinor(priceMarketplaceChain(net, r.platform_margin_percent, r.buyer_markup_percent, r.minor_units).saleMinor, r.minor_units)
+            : formatMinor(net, r.minor_units);
+        };
         candidate.nights = r.nights.map((n, i) => ({
-          date: n.date, netPrice: chain(n.price),
-          ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(formatMinor(Math.round(v * 10 ** r.minor_units), r.minor_units))) } : {})
+          date: n.date, netPrice: chain(n.price, n.date),
+          ...(perRoom[i] ? { roomNetPrices: perRoom[i]!.map(v => chain(v, n.date)) } : {})
         }));
         if (r.source === "distribution_rule") candidate.markup = { type: "percent", value: "0" };
+        if (offer) candidate.specialOffer = { id: offer.id, type: offer.type, pct: Number(offer.pct) };
         return [priceCandidate(candidate, occupancy, stay.checkIn, stay.checkOut, stay.rooms, fxComparison, nationalities)];
       });
     // Winner selection runs across the full candidate set; pagination only limits serialization.
@@ -523,7 +555,8 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       const signStart = performance.now();
       const quoteId = signQuote({
           agencyId: agencyId ?? "", ratePlanId: w.ratePlanId, contractId: row.contract_id, ...stay, nationalities,
-          ruleIds: matches.map(m => m.ruleId), totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
+          ruleIds: matches.map(m => m.ruleId), ...(w.specialOffer ? { specialOfferId: w.specialOffer.id } : {}),
+          totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
           paymentFxRateId: payFx.historyId, searchId: logId
         }, sessionSecret());
@@ -539,6 +572,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         nights: w.nights.map((n, i) => ({ date: n.date, price: formatMinor(w.nightSellMinor[i]!, digits), ...(n.roomNetPrices ? { allRooms: true } : {}) })),
         total: formatMinor(w.totalMinor, digits),
         currency: w.currency,
+        ...(w.specialOffer ? { specialOffer: w.specialOffer } : {}),
         payment: { currency: pay.code, total: formatMinor(paymentAmountMinor, pay.minorUnits) },
         ...(pay.code !== w.currency ? { fx: { from: w.currency, to: pay.code, fromEurPerUnit: contractFx.eurPerUnit,
                                              toEurPerUnit: payFx.eurPerUnit, validAt: [contractFx.validAt, payFx.validAt].filter(Boolean) } } : {})
@@ -584,15 +618,42 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
 // on submission of a draft). A draft ("Taslak") never consumes allotment.
 // ---------------------------------------------------------------------------------------------
 interface Sale {
-  markup: Markup; currency: string; minorUnits: number; hotelId: string; maxAdults: number; maxChildren: number;
+  markup: Markup; currency: string; minorUnits: number; hotelId: string; roomId: string; maxAdults: number; maxChildren: number;
   contractId: string; contractCode: string; contractName: string; sellerLegalName: string; maxStayNights: number | null;
   source: string; platformMarginPercent: string; buyerMarkupPercent: string; platformFeePercent: string;
+  /** S1 SPO: the offer pricing this sale's nights, resolved per stay. */
+  specialOffer?: SpecialOffer | null;
+}
+
+/** All offers of these hotels in one query, keyed by hotel id. */
+async function loadSpecialOffers(db: { query: PoolClient["query"] }, hotelIds: readonly string[]): Promise<Map<string, SpecialOffer[]>> {
+  const byHotel = new Map<string, SpecialOffer[]>();
+  if (!hotelIds.length) return byHotel;
+  const rows = (await db.query(
+    `SELECT s.id, s.hotel_id, s.type, s.pct::text AS pct, s.min_nights, s.stay_from::text AS stay_from, s.stay_to::text AS stay_to,
+            s.sale_from::text AS sale_from, s.sale_to::text AS sale_to, s.active,
+            ARRAY(SELECT r.room_id FROM special_offer_rooms r WHERE r.special_offer_id = s.id) AS room_ids
+       FROM special_offers s WHERE s.hotel_id = ANY($1::uuid[])`, [hotelIds])).rows;
+  for (const r of rows) {
+    const offer: SpecialOffer = {
+      id: r.id, type: r.type, pct: r.pct, minNights: r.min_nights, stayFrom: r.stay_from, stayTo: r.stay_to,
+      saleFrom: r.sale_from, saleTo: r.sale_to, active: r.active, roomIds: r.room_ids
+    };
+    const list = byHotel.get(r.hotel_id);
+    if (list) list.push(offer); else byHotel.set(r.hotel_id, [offer]);
+  }
+  return byHotel;
+}
+
+async function bestOfferFor(client: PoolClient, hotelId: string, roomId: string, checkIn: string, checkOut: string) {
+  const byHotel = await loadSpecialOffers(client, [hotelId]);
+  return bestOffer(byHotel.get(hotelId) ?? [], roomId, checkIn, checkOut, todayUtc());
 }
 
 /** The agency's active publication of exactly this rate plan, or 404. */
 async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: string): Promise<Sale> {
   const row = (await client.query(
-    `SELECT s.markup_type, s.markup_value::text AS markup_value, rp.currency, cur.minor_units, h.id AS hotel_id, r.max_adults, r.max_children,
+    `SELECT s.markup_type, s.markup_value::text AS markup_value, rp.currency, cur.minor_units, h.id AS hotel_id, r.id AS room_id, r.max_adults, r.max_children,
             hc.id AS contract_id, hc.code AS contract_code, hc.name AS contract_name, hc.seller_legal_name, hc.max_stay_nights,
             s.source,
             CASE WHEN s.source = 'distribution_rule' THEN
@@ -603,8 +664,7 @@ async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: s
             CASE WHEN s.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id
               THEN coalesce(parent.platform_fee_percent, 0)::text ELSE '0' END AS platform_fee_percent
        FROM effective_agency_sales($1) s
-       JOIN agencies sa ON sa.id = s.agency_id AND sa.active
-       JOIN agencies buyer ON buyer.id = s.agency_id
+       JOIN agencies buyer ON buyer.id = s.agency_id AND buyer.active
        LEFT JOIN agencies parent ON parent.id = buyer.parent_agency_id
        JOIN rate_plans rp ON rp.id = s.rate_plan_id AND rp.active
        JOIN currencies cur ON cur.code = rp.currency AND cur.active
@@ -618,7 +678,7 @@ async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: s
   if (!row) throw httpError(404, "PRODUCT_NOT_PUBLISHED");
   return {
     markup: { type: row.markup_type, value: row.markup_value }, currency: String(row.currency).trim(), minorUnits: Number(row.minor_units),
-    hotelId: row.hotel_id, maxAdults: row.max_adults, maxChildren: row.max_children,
+    hotelId: row.hotel_id, roomId: row.room_id, maxAdults: row.max_adults, maxChildren: row.max_children,
     contractId: row.contract_id, contractCode: row.contract_code, contractName: row.contract_name, sellerLegalName: row.seller_legal_name,
     maxStayNights: row.max_stay_nights === null ? null : Number(row.max_stay_nights),
     source: row.source, platformMarginPercent: row.platform_margin_percent, buyerMarkupPercent: row.buyer_markup_percent,
@@ -657,10 +717,11 @@ async function revalidateFx(client: PoolClient, contractCurrency: string, fxRate
 }
 
 /** Shared pricing for both booking and draft paths; publications retain their original markup. */
-function saleNightMinor(netMinor: number, sale: Sale): number {
+function saleNightMinor(netMinor: number, sale: Sale, date?: string): number {
+  const net = sale.specialOffer && date ? applyOfferToNet(netMinor, date, sale.specialOffer) : netMinor;
   return sale.source === "distribution_rule"
-    ? priceMarketplaceChain(netMinor, sale.platformMarginPercent, sale.buyerMarkupPercent, sale.minorUnits).saleMinor
-    : nightlySellMinor(netMinor, sale.markup, sale.minorUnits) + platformFeeMinor(netMinor, sale.platformFeePercent, sale.minorUnits);
+    ? priceMarketplaceChain(net, sale.platformMarginPercent, sale.buyerMarkupPercent, sale.minorUnits).saleMinor
+    : nightlySellMinor(net, sale.markup, sale.minorUnits) + platformFeeMinor(net, sale.platformFeePercent, sale.minorUnits);
 }
 
 /** Atomically decrements every night and writes the nightly price snapshot. Throws 409 on any failure. */
@@ -675,11 +736,17 @@ function nightNets(row: { price: string; occupancy_prices: OccupancyPrices | nul
 async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: string, checkIn: string, checkOut: string,
                              rooms: number, sale: Sale, expectedTotalMinor: number, occupancies?: RoomOcc[] | null) {
   const digits = sale.minorUnits;
+  const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
+  const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
   const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null }[] = [];
   for (const date of nightsBetween(checkIn, checkOut)) {
     const updated = await client.query(
       `UPDATE inventory_daily SET reserved = reserved + $3
         WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3
+          -- Same refusal as no allotment: a night stopped after the search must not be sold.
+          AND NOT EXISTS (SELECT 1 FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id
+                           JOIN hotel_stop_sales ss ON ss.hotel_id = r.hotel_id AND (ss.room_id IS NULL OR ss.room_id = r.id)
+                          WHERE rp.id = inventory_daily.rate_plan_id AND $2::date BETWEEN ss.from_date AND ss.to_date)
       RETURNING id, price::text AS price, occupancy_prices, min_stay AS min, release_days AS rel`,
       [ratePlanId, date, rooms]);
     if (updated.rowCount !== 1) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
@@ -689,22 +756,23 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     }
     const netMinor = parseMinor(updated.rows[0].price, digits);
     const perRoom = nightNets(updated.rows[0], rooms, occupancies, digits);
-    nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, sale), 0) : saleNightMinor(netMinor, sale), perRoom });
+    nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date), perRoom });
   }
   const totalMinor = nights.reduce((s, n) => s + n.sellMinor * (n.perRoom ? 1 : rooms), 0);
   if (totalMinor !== expectedTotalMinor) throw httpError(409, "PRICE_CHANGED");
   for (const night of nights) for (const [roomNo, n] of (night.perRoom
-      ? night.perRoom.map((net, i) => [i + 1, { ...night, netMinor: net, sellMinor: saleNightMinor(net, sale), rooms: 1 }] as const)
+      ? night.perRoom.map((net, i) => [i + 1, { ...night, netMinor: net, sellMinor: saleNightMinor(net, priced, night.date), rooms: 1 }] as const)
       : [[1, { ...night, rooms }] as const])) {
+    const discountedNet = offer ? applyOfferToNet(n.netMinor, n.date, offer) : n.netMinor;
     const breakdown = sale.source === "distribution_rule"
-      ? priceMarketplaceChain(n.netMinor, sale.platformMarginPercent, sale.buyerMarkupPercent, digits)
+      ? priceMarketplaceChain(discountedNet, sale.platformMarginPercent, sale.buyerMarkupPercent, digits)
       : null;
     await client.query(
       `INSERT INTO booking_nights(booking_id, stay_date, inventory_id, rooms, net_price, markup_type, markup_value, sell_price, currency,
         marketplace_platform_margin_percent, marketplace_platform_margin, marketplace_buyer_cost,
         marketplace_buyer_markup_percent, marketplace_buyer_markup, marketplace_platform_fee_percent, marketplace_platform_fee, room_no)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-      [bookingId, n.date, n.inventoryId, n.rooms, formatMinor(n.netMinor, digits),
+      [bookingId, n.date, n.inventoryId, n.rooms, formatMinor(discountedNet, digits),
        sale.markup.type, normalizeDecimal(sale.markup.value), formatMinor(n.sellMinor, digits), sale.currency,
        breakdown?.platformMarginPercent ?? null,
        breakdown ? formatMinor(breakdown.platformMarginMinor, digits) : null,
@@ -712,38 +780,46 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
        breakdown?.buyerMarkupPercent ?? null,
        breakdown ? formatMinor(breakdown.buyerMarkupMinor, digits) : null,
        sale.source === "publication" ? sale.platformFeePercent : null,
-       sale.source === "publication" ? formatMinor(platformFeeMinor(n.netMinor, sale.platformFeePercent, digits), digits) : null, roomNo]);
+       sale.source === "publication" ? formatMinor(platformFeeMinor(discountedNet, sale.platformFeePercent, digits), digits) : null, roomNo]);
   }
   return totalMinor;
 }
 
 /** The current price of the quoted nights without touching inventory (used for drafts). */
 async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn: string, checkOut: string, rooms: number, sale: Sale, occupancies?: RoomOcc[] | null) {
+  const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
+  const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
   const rows = (await client.query(
-    `SELECT price::text AS price, occupancy_prices, min_stay AS min, release_days AS rel FROM inventory_daily
-      WHERE rate_plan_id = $1 AND stay_date >= $2::date AND stay_date < $3::date ORDER BY stay_date`,
+    `SELECT price::text AS price, stay_date::text AS stay_date, occupancy_prices, min_stay AS min, release_days AS rel FROM inventory_daily d
+      WHERE d.rate_plan_id = $1 AND d.stay_date >= $2::date AND d.stay_date < $3::date
+        AND NOT EXISTS (SELECT 1 FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id
+                         JOIN hotel_stop_sales ss ON ss.hotel_id = r.hotel_id AND (ss.room_id IS NULL OR ss.room_id = r.id)
+                        WHERE rp.id = d.rate_plan_id AND d.stay_date BETWEEN ss.from_date AND ss.to_date)
+      ORDER BY d.stay_date`,
     [ratePlanId, checkIn, checkOut])).rows;
   if (rows.length !== nightsBetween(checkIn, checkOut).length) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
   const restricted = stayRestriction(rows[0], checkIn, checkOut);
   if (restricted) throw httpError(409, "STAY_RESTRICTED", { reason: restricted });
   return rows.reduce((s: number, r: any) => {
     const perRoom = nightNets(r, rooms, occupancies, sale.minorUnits);
-    return s + (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, sale), 0) : saleNightMinor(parseMinor(r.price, sale.minorUnits), sale) * rooms);
+    return s + (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, priced, r.stay_date), 0) : saleNightMinor(parseMinor(r.price, sale.minorUnits), priced, r.stay_date) * rooms);
   }, 0);
 }
 
 async function writeSnapshot(client: PoolClient, bookingId: string, sale: Sale, ratePlanId: string, nationalities: string[],
-                             eligibility: ContractEligibility, totalMinor: number, fx: FrozenFx, paymentAmountMinor: number) {
+                             eligibility: ContractEligibility, totalMinor: number, fx: FrozenFx, paymentAmountMinor: number,
+                             offer?: SpecialOffer | null) {
   await client.query(
     `INSERT INTO booking_price_snapshots(booking_id, contract_id, contract_code, contract_name, seller_legal_name, rate_plan_id, nationalities,
         eligibility, contract_currency, contract_minor_units, total, eur_per_unit, fx_rate_history_id, fx_source, fx_valid_at,
-        payment_currency, payment_minor_units, payment_eur_per_unit, payment_fx_rate_history_id, payment_amount)
-     VALUES ($1,$2,$3,$4,$5,$6,$7::char(2)[],$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        payment_currency, payment_minor_units, payment_eur_per_unit, payment_fx_rate_history_id, payment_amount,
+        special_offer_id, special_offer_pct)
+     VALUES ($1,$2,$3,$4,$5,$6,$7::char(2)[],$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
     [bookingId, sale.contractId, sale.contractCode, sale.contractName, sale.sellerLegalName, ratePlanId, nationalities,
      JSON.stringify(eligibility.matches), sale.currency, sale.minorUnits, formatMinor(totalMinor, sale.minorUnits),
      fx.contract.eurPerUnit, fx.contract.historyId, fx.contract.source, fx.contract.validAt || null,
      fx.payment.currency, fx.paymentMinorUnits, fx.payment.eurPerUnit, fx.payment.historyId,
-     formatMinor(paymentAmountMinor, fx.paymentMinorUnits)]);
+     formatMinor(paymentAmountMinor, fx.paymentMinorUnits), offer?.id ?? null, offer ? String(offer.pct) : null]);
 }
 
 /** True when a configured credit limit (EUR) would be exceeded by adding this booking to the sub-agency's open
@@ -827,6 +903,10 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
 
       const sale = await publishedSale(client, agencyId, q.ratePlanId); // re-check only the quoted winner
       if (sale.currency !== q.currency || sale.minorUnits !== q.minorUnits) throw httpError(409, "PRICE_CHANGED");
+      // S1 SPO: the offer that priced the quote must still be the best offer now; otherwise the price changed.
+      const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, q.checkIn, q.checkOut);
+      if ((offer?.id ?? null) !== (q.specialOfferId ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
+      sale.specialOffer = offer;
       if (!q.roomOccupancies.every(room => room.adults <= sale.maxAdults && room.children <= sale.maxChildren)) throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
       const eligibility = await revalidateContract(client, sale, q.contractId, q.checkIn, q.checkOut, nationalities);
       const fx = await revalidateFx(client, q.currency, q.fxRateId, q.paymentCurrency, q.paymentFxRateId);
@@ -852,7 +932,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
         await client.query(
           `INSERT INTO booking_guests(booking_id, guest_index, first_name, last_name, guest_type, age, nationality, is_lead) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
           [bookingId, i, g.firstName, g.lastName, g.type, g.age, g.nationality, g.isLead]);
-      await writeSnapshot(client, bookingId, sale, q.ratePlanId, nationalities, eligibility, q.totalMinor, fx, q.paymentAmountMinor);
+      await writeSnapshot(client, bookingId, sale, q.ratePlanId, nationalities, eligibility, q.totalMinor, fx, q.paymentAmountMinor, offer);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,NULL,$2,$3,'Created by sub-agency')",
         [bookingId, status, req.auth!.sub]);
       await audit(client, req.auth!.sub, agencyId, asDraft ? "booking.draft_created" : awaitingApproval ? "booking.awaiting_credit_approval" : "booking.created", "booking", bookingId, {
@@ -888,7 +968,7 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
         throw httpError(409, "ONLY_DRAFT_CAN_BE_SUBMITTED", { status: own.rows[0].status });
       }
       const snap = (await client.query(
-        `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id
+        `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id, special_offer_id
            FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
       if (!snap) throw httpError(409, "DRAFT_REQUIRES_NEW_QUOTE"); // draft created before nationality pricing existed
       const sale = await publishedSale(client, agencyId, b.rate_plan_id);
@@ -903,6 +983,8 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
       await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
       await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
                          String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
+      const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, b.check_in, b.check_out);
+      if ((offer?.id ?? null) !== (snap.special_offer_id ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
       await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'draft','pending',$2,'Submitted by sub-agency')",
         [bookingId, req.auth!.sub]);
@@ -920,20 +1002,30 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
 // ---------------------------------------------------------------------------------------------
 const OWN_SUB = "b.agency_id IN (SELECT id FROM agencies WHERE type = 'sub' AND parent_agency_id = $X)";
 
-app.get("/api/dmc/credit-approvals", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+// S1-257: the operator handles the credit of the sub-agencies it opened, exactly like a DMC handles its own.
+// saleTargetParentId resolves the caller's buyer scope (DMC -> itself, operator -> BED4BOOK).
+async function creditScope(req: AuthedRequest): Promise<string> {
+  const scope = await saleTargetParentId(req.auth!.role, req.auth!.agencyId);
+  if (!scope) throw httpError(404, "NOT_FOUND");
+  return scope;
+}
+const creditApprovers = roles("system_admin", "back_office", "master_agency");
+
+app.get("/api/dmc/credit-approvals", authenticate, creditApprovers, async (req: AuthedRequest, res, next) => {
   try {
+    const scope = await creditScope(req);
     const result = await pool.query(
       `SELECT b.id, b.booking_no, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at, h.name AS hotel_name, a.name AS agency_name
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
         WHERE b.status = 'awaiting_credit_approval' AND ${OWN_SUB.replace("$X", "$1")}
-        ORDER BY b.created_at, b.id`, [req.auth!.agencyId]);
+        ORDER BY b.created_at, b.id`, [scope]);
     res.json({ items: result.rows });
   } catch (error) { next(error); }
 });
 
-app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+app.post("/api/dmc/credit-approvals/:id/approve", authenticate, creditApprovers, async (req: AuthedRequest, res, next) => {
   try {
-    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = req.auth!.agencyId!;
+    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = await creditScope(req);
     const result = await withTransaction(async client => {
       const b = (await client.query(
         `UPDATE bookings b SET status = 'pending', submitted_at = now(), updated_at = now()
@@ -942,7 +1034,7 @@ app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_ag
                   b.quoted_total::text AS quoted_total, b.currency, b.adults, b.children, b.room_occupancies`, [bookingId, dmcId])).rows[0];
       if (!b) throw httpError(404, "BOOKING_NOT_FOUND");
       const snap = (await client.query(
-        `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id
+        `SELECT contract_id, nationalities, fx_rate_history_id, payment_currency, payment_fx_rate_history_id, special_offer_id
            FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
       if (!snap) throw httpError(409, "DRAFT_REQUIRES_NEW_QUOTE");
       const sale = await publishedSale(client, b.agency_id, b.rate_plan_id);
@@ -954,6 +1046,8 @@ app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_ag
       await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
       await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
                          String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
+      const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, b.check_in, b.check_out);
+      if ((offer?.id ?? null) !== (snap.special_offer_id ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
       await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'awaiting_credit_approval','pending',$2,'Credit approved by DMC')",
         [bookingId, req.auth!.sub]);
@@ -965,9 +1059,9 @@ app.post("/api/dmc/credit-approvals/:id/approve", authenticate, roles("master_ag
   } catch (error) { next(error); }
 });
 
-app.post("/api/dmc/credit-approvals/:id/reject", authenticate, roles("master_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+app.post("/api/dmc/credit-approvals/:id/reject", authenticate, creditApprovers, async (req: AuthedRequest, res, next) => {
   try {
-    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = req.auth!.agencyId!;
+    const bookingId = uuidParam(req, "BOOKING_NOT_FOUND"), dmcId = await creditScope(req);
     const result = await withTransaction(async client => {
       const from = await transition(client, {
         bookingId, to: "rejected", from: ["awaiting_credit_approval"], scopeSql: OWN_SUB.replace("$X", "$4"), scopeParams: [dmcId],
@@ -1012,11 +1106,12 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
   // S1-112: one timeline — status changes from booking_status_history plus audited booking changes.
   // Both sources key on the same booking, so the union is per-booking and never spans tenants.
   const history = (await pool.query(
-    `SELECT 'status'::text AS kind, h.from_status, h.to_status, h.actor_id, h.note,
+    `SELECT 'status'::text AS kind, h.from_status, h.to_status, h.actor_id,
+            CASE WHEN h.actor_id IS NULL THEN 'system' ELSE NULL END AS actor, h.note,
             NULL::text AS action, NULL::jsonb AS before, NULL::jsonb AS after, h.created_at
        FROM booking_status_history h WHERE h.booking_id = $1
      UNION ALL
-     SELECT 'audit'::text AS kind, NULL::text, NULL::text, l.actor_id, NULL::text,
+     SELECT 'audit'::text AS kind, NULL::text, NULL::text, l.actor_id, NULL::text, NULL::text,
             l.action, l.before, l.after, l.created_at
        FROM audit_logs l
       WHERE l.entity_type = 'booking' AND l.entity_id = $1::text
@@ -1121,15 +1216,29 @@ const backofficeScope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
 const withParamIndex = (sql: string, index: number) => sql.replace("$X", `$${index}`);
 const backoffice = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
 
+const BOOKING_LIST_STATUSES = ["pending", "approved", "rejected", "cancelled", "draft", "awaiting_credit_approval"];
+/** S1-114 drill-down filters; validated before any query, like the report filters. */
+function bookingListFilters(q: Record<string, unknown>) {
+  const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
+  const f = { status: str(q.status), from: str(q.from), to: str(q.to) };
+  if ((f.from && !isCalendarDate(f.from)) || (f.to && !isCalendarDate(f.to)) || (f.from && f.to && f.to < f.from)
+      || (f.status && !BOOKING_LIST_STATUSES.includes(f.status))) throw httpError(400, "INVALID_FILTER");
+  return f;
+}
+
 app.get("/api/backoffice/bookings", ...backoffice, async (req: AuthedRequest, res, next) => {
   try {
-    const scope = backofficeScope(req);
+    const scope = backofficeScope(req), f = bookingListFilters(req.query as Record<string, unknown>);
+    const base = 3 + scope.params.length;
     const result = await pool.query(
       `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.total, b.currency, b.created_at,
               h.name AS hotel_name, CASE WHEN $1::boolean OR a.parent_agency_id = $2 THEN a.name ELSE 'BED4BOOK' END AS agency_name
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN agencies a ON a.id = b.agency_id
         WHERE ${withParamIndex(scope.sql, 3)}
-        ORDER BY b.created_at DESC LIMIT 500`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params]);
+          AND ($${base}::text IS NULL OR b.status = $${base})
+          AND ($${base + 1}::date IS NULL OR b.check_in >= $${base + 1}::date)
+          AND ($${base + 2}::date IS NULL OR b.check_in <= $${base + 2}::date)
+        ORDER BY b.created_at DESC LIMIT 500`, [isPlatformWide(req.auth!.role), req.auth!.agencyId, ...scope.params, f.status, f.from, f.to]);
     res.json({ items: result.rows });
   } catch (error) { next(error); }
 });
@@ -1260,11 +1369,78 @@ app.patch("/api/backoffice/bookings/:id/note", ...backoffice, async (req: Authed
 // is audited with the actor and before/after, and the internal columns (supplier, takeover, waiver) never
 // reach a DMC — see visibleBooking().
 // ---------------------------------------------------------------------------------------------
-const interventionGrants = async (userId: string): Promise<Record<string, boolean>> => {
-  const grants: Record<string, boolean> = {};
-  for (const row of (await pool.query(INTERVENTION_SQL, [userId])).rows) grants[row.action] = row.granted;
+const interventionGrants = async (userId: string, db: Pick<typeof pool, "query"> = pool) => {
+  const grants: Record<string, boolean> = Object.fromEntries(INTERVENTION_ACTIONS.map(action => [action, false]));
+  for (const row of (await db.query(INTERVENTION_SQL, [userId])).rows) grants[row.action] = row.granted;
   return grants;
 };
+
+const interventionRightsPath = "/api/operator/users/:id/intervention-rights";
+const operatorAdmin = (req: AuthedRequest, res: Response, next: NextFunction) => {
+  if (req.auth?.role !== "system_admin") return res.status(404).json({ error: "NOT_FOUND" });
+  next();
+};
+
+app.get(interventionRightsPath, authenticate, operatorAdmin, async (req: AuthedRequest, res, next) => {
+  try {
+    const id = uuidParam(req);
+    const user = await pool.query("SELECT id FROM users WHERE id = $1 AND role IN ('system_admin', 'back_office')", [id]);
+    if (!user.rows.length) throw httpError(404, "NOT_FOUND");
+    res.json(await interventionGrants(id));
+  } catch (error) { next(error); }
+});
+
+app.put(interventionRightsPath, authenticate, operatorAdmin, async (req: AuthedRequest, res, next) => {
+  try {
+    const id = uuidParam(req);
+    const body = req.body ?? {};
+    if (Object.keys(body).length !== INTERVENTION_ACTIONS.length ||
+        INTERVENTION_ACTIONS.some(action => typeof body[action] !== "boolean"))
+      throw httpError(400, "INVALID_INTERVENTION_RIGHTS");
+    const after = Object.fromEntries(INTERVENTION_ACTIONS.map(action => [action, body[action]]));
+    const context = currentContext();
+    // Retry conflicting edits so each audit entry reflects the permissions immediately before its update.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await withTransaction(async client => {
+          await client.query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+          const result = await client.query(
+            `WITH target AS (
+               SELECT id FROM users WHERE id = $1 AND role IN ('system_admin', 'back_office')
+             ), requested AS (
+               SELECT target.id, rights.key AS action, rights.value::boolean AS granted,
+                      COALESCE(previous.granted, false) AS was_granted
+               FROM target
+               CROSS JOIN jsonb_each_text($2::jsonb) AS rights
+               LEFT JOIN user_intervention_permissions previous
+                 ON previous.user_id = target.id AND previous.action = rights.key
+             ), changed AS (
+               INSERT INTO user_intervention_permissions (user_id, action, granted)
+               SELECT id, action, granted FROM requested WHERE granted <> was_granted ORDER BY action
+               ON CONFLICT (user_id, action) DO UPDATE SET granted = EXCLUDED.granted, granted_at = now()
+               RETURNING action
+             ), logged AS (
+               INSERT INTO audit_logs (
+                 actor_id, action, entity_type, entity_id, target_agency_id, before, after, ip, user_agent, request_id
+               )
+               SELECT $3, 'user.intervention_rights_updated', 'user', target.id, $4,
+                      (SELECT jsonb_object_agg(action, was_granted) FROM requested),
+                      $2::jsonb, $5, $6, $7
+               FROM target WHERE EXISTS (SELECT 1 FROM changed)
+             )
+             SELECT id FROM target`,
+            [id, after, req.auth!.sub, context?.supportTenantId ?? null, context?.ip ?? null,
+              context?.userAgent ?? null, context?.requestId ?? null]);
+          if (!result.rows.length) throw httpError(404, "NOT_FOUND");
+        });
+        break;
+      } catch (error) {
+        if ((error as { code?: string }).code !== "40001" || attempt >= 2) throw error;
+      }
+    }
+    res.json(after);
+  } catch (error) { next(error); }
+});
 
 const MONEY_RE = /^\d{1,12}(?:\.\d{1,2})?$/;
 
@@ -1282,8 +1458,6 @@ app.post("/api/backoffice/bookings/:id/interventions", ...backoffice, async (req
     const bookingId = uuidParam(req, "BOOKING_NOT_FOUND");
     const action = String(req.body?.action || "");
     if (!isInterventionAction(action)) return res.status(400).json({ error: "INVALID_INTERVENTION_ACTION" });
-    if (!canIntervene({ role: req.auth!.role, action, grants: await interventionGrants(req.auth!.sub) }))
-      return res.status(403).json({ error: "INTERVENTION_PERMISSION_REQUIRED", action });
     const scope = backofficeScope(req);
     const result = await withTransaction(async client => {
       const current = (await client.query(
@@ -1291,6 +1465,8 @@ app.post("/api/backoffice/bookings/:id/interventions", ...backoffice, async (req
            FROM bookings b WHERE b.id = $1 AND ${withParamIndex(scope.sql, 2)}`, [bookingId, ...scope.params])).rows[0];
       if (!current) throw httpError(404, "BOOKING_NOT_FOUND");
       const actorId = req.auth!.sub;
+      if (!canIntervene({ role: req.auth!.role, action, grants: await interventionGrants(actorId, client) }))
+        throw httpError(403, "INTERVENTION_PERMISSION_REQUIRED", { action });
       // The audit row always names the changed column and the value that was really there before,
       // including when that value is null — an empty `before` would hide the previous holder.
       const write = async (before: Record<string, unknown>, after: Record<string, unknown>, auditAction: string) => {
@@ -1384,12 +1560,13 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
   const contractCurrency = String(snap.contract_currency).trim(), paymentCurrency = String(snap.payment_currency).trim();
   try {
     return await withTransaction(async client => {
-      const settings = (await client.query("SELECT legal_name,address,tax_office,tax_number,phone,email FROM platform_settings WHERE id=1")).rows[0] || {};
-      // J24 (PRODUCTION_READINESS §7, S1-071): a legally incomplete proforma must never be issued. Checked before the
+      const settings = (await client.query("SELECT legal_name,address,tax_office,tax_number,phone,email FROM platform_settings WHERE id=1")).rows[0];
+      // J24/GL4 (PRODUCTION_READINESS §7): a legally incomplete proforma must never be issued. The issuer is the
+      // platform_settings row, with PROFORMA_ISSUER_* env values as the bootstrap fallback. Checked before the
       // counter upsert so a blocked attempt does not consume a number.
-      const missing = ["legal_name", "address", "tax_office", "tax_number"].filter(k => !String(settings[k] ?? "").trim());
+      const { identity: issuer, missing } = resolveIssuerIdentity(settings);
       if (missing.length) throw httpError(409, "PROFORMA_ISSUER_INCOMPLETE", { missing });
-      const platformSeller = settings.legal_name;
+      const platformSeller = issuer.legal_name!;
       const year = new Date().getUTCFullYear();
       // Atomic per-year counter: one conditional upsert, no explicit lock; concurrent issues get distinct numbers.
       const seq = (await client.query(
@@ -1398,8 +1575,8 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
       const number = `PF-${year}-${String(seq).padStart(6, "0")}`, version = latest ? latest.version + 1 : 1, issuedAt = new Date();
       const pdf = await renderProforma({
         number, version, supersedesNumber: latest?.number ?? null, issuedAt, sellerLegalName: platformSeller,
-        sellerAddress: settings.address, sellerTaxOffice: settings.tax_office, sellerTaxNumber: settings.tax_number,
-        sellerPhone: settings.phone, sellerEmail: settings.email,
+        sellerAddress: issuer.address ?? undefined, sellerTaxOffice: issuer.tax_office ?? undefined, sellerTaxNumber: issuer.tax_number ?? undefined,
+        sellerPhone: issuer.phone ?? undefined, sellerEmail: issuer.email ?? undefined,
         bookingNo: b.booking_no, bookingStatus: b.status, agencyName: role === "master_agency" && (await pool.query("SELECT parent_agency_id FROM agencies WHERE id=$1", [b.agency_id])).rows[0]?.parent_agency_id !== agencyId ? "BED4BOOK" : b.agency_name, hotelName: b.hotel_name, hotelLocation: b.hotel_location,
         checkIn: b.check_in, checkOut: b.check_out, nights: nightsBetween(b.check_in, b.check_out).length,
         roomName: b.room_name, board: b.board_name, rooms: b.room_count, roomOccupancies: b.room_occupancies,
@@ -1417,7 +1594,7 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
                                contract_currency, contract_amount, seller_legal_name, issued_by, issued_at, pdf, sha256, seller_settings)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb)`,
         [id, bookingId, number, year, seq, version, latest?.id ?? null, reason ?? "", b.status, paymentCurrency, snap.payment_amount,
-         contractCurrency, snap.total, platformSeller, actorId, issuedAt.toISOString(), pdf, sha256, JSON.stringify({legal_name:platformSeller,address:settings.address??null,tax_office:settings.tax_office??null,tax_number:settings.tax_number??null,phone:settings.phone??null,email:settings.email??null})]);
+         contractCurrency, snap.total, platformSeller, actorId, issuedAt.toISOString(), pdf, sha256, JSON.stringify({legal_name:platformSeller,address:issuer.address,tax_office:issuer.tax_office,tax_number:issuer.tax_number,phone:issuer.phone,email:issuer.email})]);
       await audit(client, actorId, b.agency_id, version === 1 ? "proforma.issued" : "proforma.reissued", "booking", bookingId,
         { targetAgencyId: b.agency_id, after: { number, version, supersedes: latest?.number ?? null, reason, paymentCurrency, paymentAmount: snap.payment_amount, sha256 } });
       return { pdf, sha256, number, created: true };
@@ -1494,7 +1671,9 @@ if (require.main === module) {
     startOwnerDigestWorker();
     startAiWorker();
     startReminderWorker(pool);
+    startCrmReminderWorker(pool);
     startHotelbedsTestBookingWorker();
+    startCrmStallWorker(pool);
   });
 }
 export default app;

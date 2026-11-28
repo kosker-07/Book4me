@@ -1,9 +1,9 @@
 :root{font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#f6f6f8;background:#0b0d12;--red:#e30613;--bg:#0b0d12;--card:#17191f;--line:#35333a;--muted:#adb0ba;--danger-text:#ff8993;--metric-text:#ff8993;--price-text:#ff8993}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 100% 0,#44020d 0,transparent 40%),var(--bg)}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}a{color:#ff6672}h1{font-size:clamp(27px,4vw,39px);letter-spacing:-1px;margin:6px 0 12px}h2{font-size:21px;margin:0 0 18px}h3{margin:0 0 12px}p{color:var(--muted)}.hidden{display:none!important}.topbar{height:144px;min-height:144px;border-bottom:1px solid rgba(255,23,40,.18);background:#09090c url("./assets/header-unified.svg") left center/auto 100% no-repeat;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 clamp(16px, 3vw, 56px);position:sticky;top:0;z-index:10;transition:height .25s ease, min-height .25s ease;overflow-x:hidden}.topbar.scrolled{height:72px;min-height:72px}.logo-link{display:block;flex:0 0 clamp(295px,30vw,432px);height:100%;background:transparent}.topright{display:flex;align-items:center;gap:12px;color:#ddd;font-size:12px;position:relative;z-index:1;min-width:0}.layout{display:flex;min-height:calc(100vh - 144px)}.sidebar{width:244px;flex-shrink:0;background:#101117;border-right:1px solid var(--line);padding:22px 12px}.sidebar button{display:block;width:100%;text-align:left;border:0;background:none;color:#c6c6cd;padding:13px 14px;border-radius:10px;margin-bottom:5px}.sidebar button.active,.sidebar button:hover{background:#3c101a;color:#fff;border-left:3px solid var(--red)}.content{flex:1;min-width:0;padding:clamp(16px,3vw,34px);max-width:1600px;margin:0 auto}.pagehead{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}.eyebrow{color:#a9aab4;font-size:11px;letter-spacing:2.5px;font-weight:700}.card{background:linear-gradient(145deg,#1b1d24,#13151b);border:1px solid var(--line);border-radius:18px;padding:clamp(16px,3vw,26px);margin-bottom:18px;box-shadow:0 14px 40px #0002}.login-wrap{display:grid;place-items:center;min-height:calc(100vh - 144px);padding:22px}.login-card{width:min(100%,460px)}label{display:flex;flex-direction:column;gap:7px;margin:12px 0;color:#e1e1e7;font-size:13px}input,select,textarea{min-height:45px;width:100%;padding:11px 12px;border-radius:10px;background:#0e1016;color:#fff;border:1px solid #48434d;outline:none}textarea{min-height:90px}input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-visible{outline:3px solid #ff5966;outline-offset:2px}.primary{border:0;background:linear-gradient(115deg,#f30d24,#b10018);color:#fff;padding:13px 20px;border-radius:10px;font-weight:800}.ghost{background:#26272e;border:1px solid #49434c;color:#fff;border-radius:10px;padding:10px 13px}.danger{color:var(--danger-text)}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:15px}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}.metric{font-size:34px;font-weight:850;color:var(--metric-text)}.room{border:1px solid #48434d;border-radius:12px;padding:14px;margin:10px 0}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.between{justify-content:space-between}.actions{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}.chip{display:inline-block;background:#3a1620;border:1px solid #72313c;color:#ffb9c1;border-radius:20px;padding:5px 10px;font-size:12px}.offer{display:grid;grid-template-columns:1fr auto;gap:20px}.price{font-size:27px;color:var(--price-text);font-weight:850}.notice{padding:14px;border-left:3px solid var(--red);background:#2a131b;border-radius:9px;margin:12px 0;color:#e9c6cb}.toast{position:fixed;bottom:18px;left:18px;right:18px;max-width:680px;margin:auto;padding:16px;border:1px solid #ff5e71;background:#32151e;border-radius:12px;z-index:40}.list{width:100%;border-collapse:collapse}.list th,.list td{text-align:left;padding:12px;border-bottom:1px solid var(--line)}.scroll{overflow-x:auto}.empty{padding:30px;text-align:center;color:var(--muted)}.small{font-size:12px}.result{margin-bottom:14px}.filters{margin-bottom:18px}#menuToggle{display:none}@media(max-width:850px){#menuToggle{display:block}.sidebar{display:none;position:fixed;top:106px;left:0;bottom:0;z-index:20;width:min(85vw,300px);overflow:auto;box-shadow:20px 0 60px #000a}.sidebar.open{display:block}.topbar{height:106px;min-height:106px}.topbar.scrolled{height:72px;min-height:72px}.logo-link{flex:0 0 160px;max-width:40vw}.layout,.login-wrap{min-height:calc(100vh - 106px)}.offer{grid-template-columns:1fr}.price{font-size:24px}}@media(max-width:600px){.topbar{height:84px;min-height:84px}.topbar.scrolled{height:72px;min-height:72px}.logo-link{flex:0 0 120px;max-width:35vw}.sidebar{top:84px}.layout,.login-wrap{min-height:calc(100vh - 84px)}.content{padding:16px}.card{padding:16px}.list th,.list td{padding:9px}}
 
 /* BED4BOOK Liquid Glass v1 and other existing styles preserved where not overridden by header. */
-:root{color-scheme:dark;--glass-surface:rgba(28,31,40,.76);--glass-border:rgba(255,255,255,.14);--glass-shadow:0 12px 30px rgba(0,0,0,.22);--field-bg:#151820;--field-text:#f6f6f8;--field-border:#50535e;--sidebar-bg:rgba(15,17,24,.86);--topbar-bg:#09090c;--nav-text:#e5e6eb;--nav-active:#54131e;--focus:#ff5966;--body-text:#f6f6f8;--link:#ff7782;--chip-bg:#3a1620;--chip-border:#72313c;--chip-text:#ffb9c1}
-html[data-theme="light"]{color-scheme:light;--bg:#f4f5f7;--card:#fff;--line:#d9dde4;--muted:#525b69;--glass-surface:rgba(255,255,255,.84);--glass-border:rgba(40,46,59,.13);--glass-shadow:0 12px 30px rgba(28,33,46,.08);--field-bg:#fff;--field-text:#20242d;--field-border:#aab1be;--sidebar-bg:rgba(248,249,251,.92);--topbar-bg:#09090c;--nav-text:#242833;--nav-active:#f9dce0;--focus:#bc0019;--body-text:#20242d;--link:#a50015;--chip-bg:#ffe9ec;--chip-border:#edabb3;--chip-text:#80111f}
-@media(prefers-color-scheme:light){html:not([data-theme]),html[data-theme="auto"]{color-scheme:light;--bg:#f4f5f7;--card:#fff;--line:#d9dde4;--muted:#525b69;--glass-surface:rgba(255,255,255,.84);--glass-border:rgba(40,46,59,.13);--glass-shadow:0 12px 30px rgba(28,33,46,.08);--field-bg:#fff;--field-text:#20242d;--field-border:#aab1be;--sidebar-bg:rgba(248,249,251,.92);--topbar-bg:#09090c;--nav-text:#242833;--nav-active:#f9dce0;--focus:#bc0019;--body-text:#20242d;--link:#a50015;--chip-bg:#ffe9ec;--chip-border:#edabb3;--chip-text:#80111f}}
+:root{color-scheme:dark;--glass:rgba(29,31,40,.68);--glass-surface:var(--glass);--glass-bg:linear-gradient(135deg,rgba(255,255,255,.095),rgba(255,255,255,.018) 60%);--glass-blur:16px;--glass-line:rgba(255,255,255,.17);--glass-border:rgba(255,255,255,.18);--glass-shadow:0 18px 45px rgba(0,0,0,.2);--field-bg:#151820;--field-text:#f6f6f8;--field-border:#50535e;--sidebar-bg:rgba(15,17,24,.86);--topbar-bg:#09090c;--nav-text:#e5e6eb;--nav-active:#54131e;--focus:#ff5966;--body-text:#f6f6f8;--link:#ff7782;--chip-bg:#3a1620;--chip-border:#72313c;--chip-text:#ffb9c1}
+html[data-theme="light"]{color-scheme:light;--bg:#f4f5f7;--card:#fff;--line:#d9dde4;--muted:#525b69;--glass:rgba(255,255,255,.84);--glass-surface:var(--glass);--glass-bg:linear-gradient(135deg,rgba(255,255,255,.72),rgba(255,255,255,.38) 60%);--glass-blur:16px;--glass-line:rgba(35,41,55,.15);--glass-border:rgba(35,41,55,.15);--glass-shadow:0 14px 35px rgba(28,33,46,.08);--field-bg:#fff;--field-text:#20242d;--field-border:#aab1be;--sidebar-bg:rgba(248,249,251,.92);--topbar-bg:#09090c;--nav-text:#242833;--nav-active:#f9dce0;--focus:#bc0019;--body-text:#20242d;--link:#a50015;--chip-bg:#ffe9ec;--chip-border:#edabb3;--chip-text:#80111f}
+@media(prefers-color-scheme:light){html:not([data-theme]),html[data-theme="auto"]{color-scheme:light;--bg:#f4f5f7;--card:#fff;--line:#d9dde4;--muted:#525b69;--glass:rgba(255,255,255,.84);--glass-surface:var(--glass);--glass-bg:linear-gradient(135deg,rgba(255,255,255,.72),rgba(255,255,255,.38) 60%);--glass-blur:16px;--glass-line:rgba(35,41,55,.15);--glass-border:rgba(35,41,55,.15);--glass-shadow:0 14px 35px rgba(28,33,46,.08);--field-bg:#fff;--field-text:#20242d;--field-border:#aab1be;--sidebar-bg:rgba(248,249,251,.92);--topbar-bg:#09090c;--nav-text:#242833;--nav-active:#f9dce0;--focus:#bc0019;--body-text:#20242d;--link:#a50015;--chip-bg:#ffe9ec;--chip-border:#edabb3;--chip-text:#80111f}}
 html,body{background-color:var(--bg);color:var(--body-text)}
 body{background-image:radial-gradient(ellipse at 100% 0,rgba(227,6,19,.065),transparent 42%)}
 .sidebar{background:var(--sidebar-bg);border-color:var(--line);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
@@ -15,9 +15,25 @@ p,.muted{color:var(--muted)}
 .eyebrow{color:var(--muted)}
 a{color:var(--link)}
 input,select,textarea{background:var(--field-bg);color:var(--field-text);border-color:var(--field-border)}
-.primary{background:linear-gradient(115deg,#e30613,#a90019);border:1px solid rgba(255,255,255,.12);box-shadow:0 3px 12px rgba(227,6,19,.16);border-radius:12px}
-.ghost{background:var(--glass-surface);border:1px solid var(--glass-border);color:var(--body-text);border-radius:12px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
-.primary:hover{filter:brightness(1.08)}.ghost:hover{border-color:var(--red)}
+/* GL10 step 1 — Liquid Glass button layer ported from corporate-site/index.html (.btn / .btn.alt). */
+.primary,.ghost{position:relative;border-radius:12px;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease,filter .18s ease}
+.primary{background:linear-gradient(115deg,#e30613,#a90019);border:1px solid rgba(255,255,255,.18);box-shadow:inset 0 1px rgba(255,255,255,.22),0 14px 30px rgba(0,0,0,.26)}
+.ghost{background:var(--glass-bg),var(--glass);border:1px solid var(--glass-line);color:var(--body-text);box-shadow:inset 0 1px rgba(255,255,255,.12),var(--glass-shadow);-webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%)}
+.primary:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.ghost:hover{border-color:rgba(239,35,60,.65);transform:translateY(-1px)}
+.primary:active,.ghost:active{transform:translateY(0) scale(.98)}
+.primary:disabled,.ghost:disabled{transform:none;filter:none}
+.icon-btn,.lang-btn{background:var(--glass-bg),var(--glass);border-color:var(--glass-line);box-shadow:inset 0 1px rgba(255,255,255,.12),var(--glass-shadow);-webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%);transition:transform .18s ease,border-color .18s ease}
+.lang-btn{color:var(--body-text)}
+.icon-btn:hover,.lang-btn:hover{border-color:rgba(239,35,60,.65);transform:translateY(-1px)}
+.icon-btn:active,.lang-btn:active{transform:translateY(0) scale(.97)}
+.product-tabs [role="tab"]{border:1px solid var(--glass-line);background:var(--glass-bg),var(--glass);-webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%);transition:border-color .18s ease,transform .18s ease}
+.product-tabs [role="tab"]:hover{border-color:rgba(239,35,60,.65);transform:translateY(-1px)}
+
+/* GL10 step 2 — reference glass surface utility and effects on B2B panels. */
+.v2-glass{position:relative;border:1px solid var(--glass-border);background:var(--glass-bg),var(--glass);box-shadow:inset 0 1px rgba(255,255,255,.12),var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);backdrop-filter:blur(var(--glass-blur)) saturate(150%);transition:transform .35s,border-color .35s}
+.v2-glass:hover{transform:translateY(-6px);border-color:rgba(239,35,60,.65)}
+
 .chip{background:var(--chip-bg);border-color:var(--chip-border);color:var(--chip-text)}
 .room{border-color:var(--line)}
 .list th,.list td{border-bottom-color:var(--line)}
@@ -50,8 +66,8 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 .toast{background:var(--card);color:var(--body-text)}
 @media(max-width:850px){.theme-picker-label{display:none}.topright{max-width:none}.theme-picker select{max-width:120px}}
 @media(max-width:480px){.topbar{gap:5px}.theme-picker select{max-width:104px;font-size:11px}.topright{gap:5px}#userBadge{display:none}}
-@media(prefers-reduced-motion:reduce){.sidebar button,.primary,.ghost,.topbar{transition:none!important}}
-@supports not (backdrop-filter:blur(1px)){.card,.ghost,.theme-picker select{background:var(--card)}}
+@media(prefers-reduced-motion:reduce){.sidebar button,.primary,.ghost,.icon-btn,.lang-btn,.product-tabs [role="tab"],.topbar{transition:none!important}.primary:hover,.ghost:hover,.icon-btn:hover,.lang-btn:hover,.product-tabs [role="tab"]:hover{transform:none}}
+
 
 /* Semantic accents */
 :root[data-theme="light"],html[data-theme="light"],body[data-theme="light"],[data-theme="light"]{--danger-text:#b00020;--metric-text:#a0001d;--price-text:#a0001d}
@@ -82,7 +98,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 .lang-btn{border:1px solid #2a2d36;background:#12141a;color:#f2f2f2;border-radius:10px;min-width:40px;padding:6px 8px;font-size:12px;font-weight:700}
 .product-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
 .product-tabs [role="tab"]{height:44px;padding:0 20px;border-radius:22px;border:1px solid #2a2d36;background:#12141a;color:#c9ccd4;font-weight:600}
-.product-tabs [role="tab"][aria-selected="true"]{border-color:#ed101d;background:#ed101d;color:#fff}
+.product-tabs [role="tab"][aria-selected="true"]{border-color:#ed101d;background:#ed101d;color:#fff;-webkit-backdrop-filter:none;backdrop-filter:none;transform:none}
 .flight-strip{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 20px;border-radius:14px;background:#12141a;border:1px solid #2a2d36;margin-bottom:12px}
 .flight-strip p{margin:0;color:#c9ccd4}
 .pkg-form{display:grid;grid-template-columns:2fr 1.6fr 1.5fr 1fr 1fr 1fr .8fr auto;gap:12px;align-items:end;padding:20px;border-radius:16px;background:#0f1116;border:1px solid #2a2d36}
@@ -115,18 +131,18 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   #userBadge{display:none}
 }
 
-/* The header uses the same framed agent artwork as the AI Center. */
+/* The floating launcher uses the same framed artwork as the AI Center. */
 #aiAssistBtn.ai-assist{width:72px;height:72px;min-width:72px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;justify-content:center;flex:none}
 #aiAssistBtn.ai-assist:hover{filter:brightness(1.12)}
 #aiAssistBtn.ai-assist:focus-visible{outline:2px solid #ff5966;outline-offset:2px}
-.b4b-nav:has(#aiAssistBtn){background:transparent}
 body.department-session .b4b-nav-link{display:none}
 @media(max-width:600px){#aiAssistBtn.ai-assist{width:54px;height:54px;min-width:54px}}
 @media(max-width:400px){#aiAssistBtn.ai-assist{width:48px;height:48px;min-width:48px}}
 
 /* The approved artwork uses an alpha channel. Motion runs only during interaction. */
 #aiAssistBtn.ai-assist{
-  position:relative;isolation:isolate;perspective:550px;overflow:visible;
+  position:fixed;right:max(12px, env(safe-area-inset-right));bottom:max(12px, env(safe-area-inset-bottom));
+  z-index:40;isolation:isolate;perspective:550px;overflow:visible;
   transform:translateZ(0);transition:transform .32s cubic-bezier(.2,.8,.2,1),filter .32s ease;
   will-change:auto;
 }
@@ -212,6 +228,8 @@ body.department-session .b4b-nav-link{display:none}
 @media(max-width:1100px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-column:1/-1}}
 @media(max-width:650px){.hotel-search-toolbar{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields{grid-template-columns:1fr 1fr}.hotel-search-toolbar>.fields label:first-child{grid-column:1/-1}}
 
+.intervention-right{flex-direction:row;align-items:center;gap:10px;min-height:28px;cursor:pointer}
+.intervention-right input{width:18px;height:18px;min-height:0;margin:0;flex:none}
 
 /* Shared package-style search controls: preserve BED4BOOK dark/red identity. */
 .compact-trip-options{flex:1 1 100%;display:flex;gap:16px;border:0;margin:0;padding:0}
@@ -277,6 +295,7 @@ body.department-session .b4b-nav-link{display:none}
   justify-content: center;
   gap: 6px;
   aspect-ratio: 1;
+  background: transparent;
   min-inline-size: 0;
   margin: 0;
   text-align: center;
@@ -285,25 +304,32 @@ body.department-session .b4b-nav-link{display:none}
 .ai-agent-card .ghost { padding: 5px 10px; }
 .ai-agent-title {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+  top: 58%;
+  left: 71%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  color: #fff;
+  font: bold 7cqi/1 Arial, sans-serif;
   white-space: nowrap;
 }
-.ai-agent-art { width: clamp(52px, 40%, 124px); }
+.ai-agent-art {
+  position: relative;
+  container-type: inline-size;
+  width: clamp(52px, 40%, 124px);
+}
 .ai-agent-icon { display: block; width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
+  .ai-agent-art { animation: ai-agent-float 4s ease-in-out infinite alternate; }
   .ai-agent-glass { animation: ai-agent-glow 4s ease-in-out infinite alternate; }
 }
+@keyframes ai-agent-float { from { transform: translateY(0); } to { transform: translateY(-3px); } }
 @keyframes ai-agent-glow { from { opacity: 0; } to { opacity: .56; } }
 .ai-agent-role {
   width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
+.ai-agent-reason { font-size: .8rem; }
 .ai-agent-state {
   padding: 2px 8px;
   border: 1px solid var(--line);
@@ -328,7 +354,7 @@ body.department-session .b4b-nav-link{display:none}
   border-radius: inherit;
   background: transparent;
 }
-.ai-agent-card .ghost { position: relative; }
+.ai-agent-card .ghost { position: relative; z-index: 1; }
 #aiAssistBtn .ai-agent-icon { width: 80%; }
 
 .ai-chat-drawer {
@@ -341,6 +367,11 @@ body.department-session .b4b-nav-link{display:none}
   margin: 0;
   padding: 20px;
   overflow-y: auto;
+  background: var(--card);
+  color: var(--body-text);
+  border: 0;
+}
+.ai-chat-drawer:not(.ai-chat-floating) {
   color-scheme: dark;
   --body-text: #fff;
   --muted: #f0edf2;
@@ -348,22 +379,21 @@ body.department-session .b4b-nav-link{display:none}
   --field-text: #fff;
   --field-border: #a1a1ab;
   --focus: #ff8b95;
-  background: #101014;
-  color: var(--body-text);
-  border: 0;
+  --card: #101014;
+  --glass-surface: rgba(10, 10, 12, .55);
   border-left: 1px solid #ffe0e3;
   box-shadow: -1px 0 12px #ff596666, -12px 0 32px #0004;
 }
 @supports ((backdrop-filter: blur(18px)) or (-webkit-backdrop-filter: blur(18px))) {
   .ai-chat-drawer {
-    background: rgba(10, 10, 12, .55);
+    background: var(--glass-surface);
     -webkit-backdrop-filter: blur(18px);
     backdrop-filter: blur(18px);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
   .ai-chat-drawer {
-    background: #101014;
+    background: var(--card);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -373,22 +403,89 @@ body.department-session .b4b-nav-link{display:none}
 .ai-chat-drawer .card {
   padding: 12px;
   border-radius: 12px;
-  background: rgba(15, 15, 20, .9);
   color: var(--body-text);
 }
-.ai-chat-drawer .ghost { color: var(--body-text); background: #272832; }
+.ai-chat-drawer:not(.ai-chat-floating) :is(header, .card),
+.ai-chat-drawer:not(.ai-chat-floating) > p {
+  background: rgba(15, 15, 20, .9);
+}
+.ai-chat-drawer:not(.ai-chat-floating) .ghost {
+  color: var(--body-text);
+  background: #272832;
+}
 .ai-chat-drawer .ai-chat-answer:not(:empty) {
   padding: 12px;
   border-radius: 8px;
-  background: #272832;
+  background: var(--field-bg);
   color: var(--body-text);
 }
+.ai-chat-drawer:not(.ai-chat-floating) .ai-chat-answer:not(:empty) { background: #272832; }
 .ai-chat-drawer.expanded { width: min(680px, 100%); }
 .ai-chat-drawer::backdrop { background: #0002; }
 .ai-chat-drawer header { margin-bottom: 20px; }
 .ai-chat-drawer header h2 { margin: 0; }
 @media (max-width: 400px) {
   .ai-chat-expand { display: none; }
+}
+
+#aiAssistBtn.ai-chat-open { display: none; }
+.atlas-pending-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 2px 6px;
+  border-radius: 12px;
+  background: #fcd46a;
+  color: #241400;
+  font-size: .75rem;
+  font-weight: 700;
+}
+.atlas-pending-badge.critical { background: #b50924; color: white; }
+.ai-chat-drawer.ai-chat-floating {
+  inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) auto;
+  z-index: 40;
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 24px));
+  height: min(480px, calc(100dvh - 24px));
+  padding: 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  box-shadow: var(--glass-shadow);
+}
+.ai-chat-drawer.ai-chat-floating.expanded {
+  width: min(640px, calc(100% - 24px));
+  height: min(680px, calc(100dvh - 24px));
+}
+.ai-chat-floating .ai-chat-expand { display: inline-block; }
+.ai-chat-floating header { flex-wrap: wrap; }
+.ai-chat-floating .card { background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+.ai-chat-drawer.ai-chat-floating[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ai-chat-floating > header { flex: none; }
+.ai-chat-floating > form.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+}
+.ai-chat-floating > form.card > :not(.ai-chat-answer) { flex: none; }
+.ai-chat-floating > form.card > button[type=submit] { align-self: flex-start; }
+.ai-chat-floating .ai-chat-answer {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ai-chat-drawer .ai-chat-answer {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .compact-room-details .room-row{flex-wrap:wrap}
@@ -411,3 +508,363 @@ body.department-session .b4b-nav-link{display:none}
 .query-log-checkbox{flex-direction:row;align-items:center}
 .query-log-checkbox input{width:1rem;min-height:1rem;accent-color:var(--red)}
 .query-log-table th,.query-log-table td{text-align:start;white-space:nowrap}
+
+.dash-tile { text-align: start; }
+.dash-tile > span { display: block; }
+.dash-tile:hover { border-color: var(--focus); }
+@media (prefers-reduced-transparency: reduce){.v2-glass,.card,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.notice,.toast,.ghost,.icon-btn,.lang-btn{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(prefers-reduced-motion:reduce){.v2-glass{transition:none}.v2-glass:hover{transform:none}}
+
+/* GL10 step 3 — sidebar, header user menu and dropdowns in Liquid Glass. */
+.sidebar{background:var(--glass-bg),var(--glass);border-right:1px solid var(--glass-line);box-shadow:inset -1px 0 rgba(255,255,255,.06),var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);backdrop-filter:blur(var(--glass-blur)) saturate(150%)}
+.header-pop,.b4b-calendar,.b4b-suggestions{background:var(--glass-bg),var(--glass);border:1px solid var(--glass-line);color:var(--body-text);box-shadow:inset 0 1px rgba(255,255,255,.12),var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);backdrop-filter:blur(var(--glass-blur)) saturate(150%)}
+.b4b-suggestions button{color:var(--body-text)}
+@media(max-width:850px){.sidebar{box-shadow:20px 0 60px #000a}}
+@media (prefers-reduced-transparency: reduce){.sidebar,.header-pop,.b4b-calendar,.b4b-suggestions{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* GL10 step 2 — glass effects, kept last so component rules above do not override them. */
+.card,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.theme-picker select{background:var(--glass-bg),var(--glass);border:1px solid var(--glass-border);box-shadow:inset 0 1px rgba(255,255,255,.10),var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);backdrop-filter:blur(var(--glass-blur)) saturate(150%);transition:border-color .25s ease,box-shadow .25s ease}
+.card:hover,.pkg-card:hover{border-color:rgba(239,35,60,.45)}
+.notice,.toast{background:var(--glass-bg),var(--glass);box-shadow:inset 0 1px rgba(255,255,255,.10),var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);backdrop-filter:blur(var(--glass-blur)) saturate(150%)}
+/* GL10 step 4 — late overrides: keep the icon button dark on the always-dark header, and let the language button and tabs follow the glass tokens in both themes. */
+.icon-btn{background:linear-gradient(135deg,rgba(255,255,255,.095),rgba(255,255,255,.018) 60%),rgba(29,31,40,.68);border-color:rgba(255,255,255,.17)}
+.lang-btn{background:var(--glass-bg),var(--glass);border-color:var(--glass-line);color:var(--body-text);-webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%)}
+.product-tabs [role="tab"]{border-color:var(--glass-line);background:var(--glass-bg),var(--glass);color:var(--body-text)}
+.product-tabs [role="tab"][aria-selected="true"]{border-color:#ed101d;background:#ed101d;color:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card,.ghost,.icon-btn,.lang-btn,.theme-picker select,.product-tabs [role="tab"],.v2-glass,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.notice,.toast{background:var(--card)}}
+
+/* UI-R1 (#709) hotel search screen: design tokens + compact layout. Plain CSS, no new dependency.
+   Token names follow PR #597 (space/radius/text scale). Red stays reserved for the primary action and the price. */
+:root{
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-7:32px;--space-8:48px;
+  --radius-1:4px;--radius-2:8px;--radius-3:10px;--radius-4:12px;--radius-5:14px;--radius-6:16px;--radius-7:18px;--radius-8:20px;--radius-9:22px;
+  --text-1:clamp(27px,4vw,39px);--text-2:21px;--text-3:18px;--text-4:14px;--text-5:13px;--text-6:12px;
+  --hs-control-h:44px;
+}
+/* search card: heading stays for screen readers (the product tabs already name the panel) */
+#product-hotels>.card:first-child{padding:var(--space-4);margin-bottom:var(--space-3)}
+#product-hotels>.card:first-child>h2{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#product-hotels .hotel-search-toolbar{align-items:end;gap:var(--space-3)}
+#product-hotels .hotel-search-toolbar>.fields{align-items:end;gap:var(--space-3);grid-template-columns:minmax(0,1.1fr) minmax(200px,1.3fr) minmax(0,.9fr)}
+#product-hotels .hotel-search-toolbar label{display:flex;flex-direction:column;margin:0;gap:var(--space-1);min-width:0;font-size:var(--text-6);color:var(--muted)}
+#product-hotels .hotel-search-toolbar .b4b-date-anchor{min-width:0}
+#product-hotels .hotel-search-toolbar label>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#product-hotels .hotel-search-toolbar>.fields input{min-height:var(--hs-control-h);padding:0 var(--space-3);border-radius:var(--radius-3);font-size:var(--text-4)}
+#product-hotels .hotel-search-toolbar input[data-testid="search-dates"]{unicode-bidi:plaintext;text-align:start}
+#product-hotels .hotel-search-toolbar>details{padding:0;border-radius:var(--radius-3)}
+#product-hotels .hotel-search-toolbar>details>summary{display:flex;align-items:center;min-height:var(--hs-control-h);padding:0 var(--space-3);font-size:var(--text-5);white-space:nowrap}
+#product-hotels .hotel-search-toolbar>details[open]>:not(summary){padding-inline:var(--space-3);padding-bottom:var(--space-3)}
+#product-hotels .hotel-search-toolbar>button[type="submit"]{min-height:var(--hs-control-h);padding:0 var(--space-6);font-size:var(--text-4)}
+@media(max-width:1100px){#product-hotels .hotel-search-toolbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}#product-hotels .hotel-search-toolbar>.fields{grid-column:1/-1}}
+@media(max-width:650px){#product-hotels .hotel-search-toolbar{grid-template-columns:1fr 1fr}#product-hotels .hotel-search-toolbar>button[type="submit"]{grid-column:1/-1;width:100%}#product-hotels .hotel-search-toolbar>.fields{grid-template-columns:1fr}}
+/* filters: one slim row with the result count instead of a second card */
+#searchResults .filters-bar{display:flex;flex-wrap:wrap;align-items:end;gap:var(--space-3);margin:var(--space-3) 0;padding:var(--space-3) var(--space-4)}
+#searchResults .filters-bar .count{margin-inline-end:auto;align-self:center;font-size:var(--text-4);font-weight:700;color:var(--body-text)}
+#searchResults .filters-bar label{flex:0 1 170px;min-width:120px;margin:0;gap:var(--space-1);font-size:var(--text-6);color:var(--muted)}
+#searchResults .filters-bar label>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#searchResults .filters-bar input,#searchResults .filters-bar select{min-height:36px;padding:0 var(--space-3);border-radius:var(--radius-3);font-size:var(--text-5)}
+@media(max-width:650px){#searchResults .filters-bar input,#searchResults .filters-bar select{min-height:44px}#searchResults .filters-bar .count{flex:1 0 100%}#searchResults .filters-bar label{flex:1 1 calc(50% - var(--space-3))}}
+/* result card: name, stars, place, room, chips, one meta line on the left; price and actions on the right */
+#searchResults .offer{grid-template-columns:minmax(0,1fr) auto;gap:var(--space-4);align-items:start;padding:var(--space-4);margin-bottom:var(--space-3)}
+#searchResults .offer-main{display:grid;gap:var(--space-1);min-width:0}
+#searchResults .offer-main p{margin:0}
+#searchResults .offer-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-2)}
+#searchResults .offer-head h2{margin:0;font-size:var(--text-3);line-height:1.25}
+#searchResults .offer-stars{font-size:var(--text-4);letter-spacing:1px;color:var(--body-text)}
+#searchResults .offer-loc{font-size:var(--text-4);color:var(--muted)}
+#searchResults .offer-room{font-size:var(--text-4);color:var(--body-text)}
+#searchResults .offer-chips{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:var(--space-1) 0}
+#searchResults .tag{max-width:100%;overflow-wrap:anywhere;padding:2px var(--space-3);border:1px solid var(--line);border-radius:var(--radius-4);background:rgba(127,127,127,.12);color:var(--body-text);font-size:var(--text-6)}
+#searchResults .offer-meta{font-size:var(--text-5);color:var(--muted)}
+#searchResults .offer-meta bdi{white-space:nowrap}
+#searchResults .offer-pay{font-size:var(--text-6);color:var(--muted)}
+#searchResults .offer-side{display:grid;gap:var(--space-2);justify-items:end;align-content:start;text-align:end}
+#searchResults .offer-side p{margin:0}
+#searchResults .offer-side .price{font-size:var(--text-2);line-height:1.1}
+#searchResults .offer-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-2)}
+#searchResults .offer-actions button{min-height:40px;padding:0 var(--space-4)}
+@media(max-width:650px){
+  #searchResults .offer{grid-template-columns:1fr}
+  #searchResults .offer-side{justify-items:start;text-align:start}
+  #searchResults .offer-actions{width:100%;justify-content:stretch}
+  #searchResults .offer-actions button{flex:1 1 0;min-height:44px}
+}
+
+/* UI-R1b (#709): liquid glass, owner direction 25 Nov. Tokens with dark (default) and light values.
+   --glass-blur / --glass-shadow already exist for every .card; they are overridden only inside the search screen
+   (#view.hs-stage) so other screens do not change. Moving the block to :root is a one-line change for the tech lead. */
+:root{
+  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.18),rgba(255,255,255,.04) 55%),rgba(24,9,12,.62);
+  --glass-edge:rgba(255,255,255,.30);
+  --glass-solid:#1f0b10;
+  --stage-bg:radial-gradient(70% 45% at 88% 92%,rgba(227,6,19,.30),transparent 70%),linear-gradient(135deg,#2b2a30 0%,#40292f 40%,#6b141c 78%,#85101a 100%);
+}
+html[data-theme="light"]{
+  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.80),rgba(255,255,255,.46) 62%),rgba(255,255,255,.22);
+  --glass-edge:rgba(255,255,255,.92);
+  --glass-solid:#f7eef0;
+  --stage-bg:radial-gradient(70% 45% at 88% 92%,rgba(227,6,19,.22),transparent 70%),linear-gradient(135deg,#eceef2 0%,#efe3e6 45%,#f3cfd3 100%);
+}
+@media(prefers-color-scheme:light){html:not([data-theme]),html[data-theme="auto"]{
+  --glass-fill:linear-gradient(150deg,rgba(255,255,255,.80),rgba(255,255,255,.46) 62%),rgba(255,255,255,.22);
+  --glass-edge:rgba(255,255,255,.92);
+  --glass-solid:#f7eef0;
+  --stage-bg:radial-gradient(70% 45% at 88% 92%,rgba(227,6,19,.22),transparent 70%),linear-gradient(135deg,#eceef2 0%,#efe3e6 45%,#f3cfd3 100%);
+}}
+#view.hs-stage{
+  --glass-blur:22px;
+  --glass-shadow:inset 0 1px 0 var(--glass-edge),inset 0 -22px 34px rgba(0,0,0,.16),0 22px 48px rgba(0,0,0,.38);
+}
+html[data-theme="light"] #view.hs-stage{--glass-shadow:inset 0 1px 0 var(--glass-edge),inset 0 -18px 30px rgba(227,6,19,.07),0 18px 40px rgba(70,10,24,.20)}
+@media(prefers-color-scheme:light){html:not([data-theme]) #view.hs-stage,html[data-theme="auto"] #view.hs-stage{--glass-shadow:inset 0 1px 0 var(--glass-edge),inset 0 -18px 30px rgba(227,6,19,.07),0 18px 40px rgba(70,10,24,.20)}}
+/* glass: the search card and the result cards only. Inputs, small buttons, chips and text sit on it, flat and sharp. */
+#view.hs-stage #product-hotels>.card:first-child,#view.hs-stage #searchResults .card,#view.hs-stage #searchResults .filters-bar{
+  background:var(--glass-fill);border:1px solid var(--glass-edge);border-radius:var(--radius-6);box-shadow:var(--glass-shadow);
+  -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.6);backdrop-filter:blur(var(--glass-blur)) saturate(1.6);
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  #view.hs-stage #product-hotels>.card:first-child,#view.hs-stage #searchResults .card,#view.hs-stage #searchResults .filters-bar{background:var(--glass-solid)}
+}
+#view.hs-stage *{text-shadow:none}
+/* UI-R2 (#716): app shell. One anthracite-and-red stage behind the glass on every app screen, a glass sidebar with a quiet list
+   (group label, light hover, one accent for the active item, line icons), a collapsible icon rail, a compact header and floating
+   glass panels. Stage colour: owner wants a mix of anthracite grey and the logo red (no ribbons). */
+:root{
+  --header-h:92px;--header-h-scrolled:68px;--rail-w:72px;
+  --sidebar-base:rgba(26,9,13,.40);
+  --nav-hover:rgba(255,255,255,.09);--nav-active:rgba(255,255,255,.15);
+  --menu-fill:linear-gradient(160deg,rgba(255,255,255,.26),rgba(255,255,255,.07) 55%,rgba(255,255,255,.02));
+  --menu-edge:rgba(255,255,255,.34);--menu-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -10px 16px rgba(0,0,0,.20),0 8px 18px rgba(0,0,0,.30);
+}
+html[data-theme="light"]{
+  --sidebar-base:rgba(255,255,255,.34);--nav-hover:rgba(20,24,34,.07);--nav-active:rgba(227,6,19,.11);
+  --menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));
+  --menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16);
+}
+@media(prefers-color-scheme:light){html:not([data-theme]),html[data-theme="auto"]{
+  --sidebar-base:rgba(255,255,255,.34);--nav-hover:rgba(20,24,34,.07);--nav-active:rgba(227,6,19,.11);
+  --menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));
+  --menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16);
+}}
+@media(max-width:850px){:root{--header-h:76px;--header-h-scrolled:60px}}
+/* compact header: the logo artwork is unchanged, only its box is smaller; panels are no longer clipped */
+header.topbar.b4b-header{height:var(--header-h);min-height:var(--header-h);overflow:visible}
+header.topbar.b4b-header.scrolled{height:var(--header-h-scrolled);min-height:var(--header-h-scrolled)}
+.layout{min-height:calc(100vh - var(--header-h))}
+/* stage behind everything below the header */
+body.app-stage .layout{position:relative;isolation:isolate}
+body.app-stage .layout::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--stage-bg)}
+/* sidebar: glass panel */
+body.app-stage .sidebar{background:linear-gradient(160deg,rgba(255,255,255,.22),rgba(255,255,255,.05) 40%,rgba(255,255,255,.02)),var(--sidebar-base);border-inline-end:1px solid var(--menu-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -40px 60px rgba(227,6,19,.08),0 24px 54px rgba(0,0,0,.38);-webkit-backdrop-filter:blur(28px) saturate(2);backdrop-filter:blur(28px) saturate(2)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){body.app-stage .sidebar{background:var(--glass-solid)}}
+/* sidebar: quiet list (flat rows on the glass; no border, gradient or text-shadow) */
+@media(min-width:851px){.sidebar{display:flex;flex-direction:column}}
+@media(max-width:850px){.sidebar.open{display:flex;flex-direction:column}}
+.sidebar #navItems{display:flex;flex-direction:column;gap:2px;padding:var(--space-2) var(--space-3) var(--space-4)}
+.sidebar #navItems button,.sidebar #navItems summary{display:flex;align-items:center;justify-content:flex-start;gap:var(--space-3);width:100%;min-height:40px;margin:0;padding:0 var(--space-3);border:0;border-inline-start:3px solid transparent;border-radius:var(--radius-3);background:transparent;box-shadow:none;text-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--body-text);font-size:var(--text-4);font-weight:500;text-align:start;transform:none;height:auto}
+.sidebar #navItems button:hover,.sidebar #navItems summary:hover{background:var(--nav-hover);color:var(--body-text)}
+.sidebar #navItems button.active{background:var(--nav-active);border-inline-start-color:var(--red);font-weight:650;color:var(--body-text)}
+.sidebar #navItems summary{margin-top:var(--space-3);color:var(--muted);font-size:var(--text-5);font-weight:700;letter-spacing:.02em;cursor:pointer;list-style:none}
+.sidebar #navItems summary.active{color:var(--body-text)}
+.sidebar #navItems summary::-webkit-details-marker{display:none}
+.sidebar #navItems summary::after{content:"";margin-inline-start:auto;width:7px;height:7px;border-inline-end:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);opacity:.7}
+.sidebar #navItems details[open]>summary::after{transform:rotate(-135deg)}
+.sidebar #navItems summary .nav-ico{display:none}
+.sidebar .nav-ico{display:inline-flex;flex:0 0 auto}
+.sidebar .nav-label{min-width:0;overflow-wrap:anywhere;line-height:1.25;padding-block:8px}
+.sidebar-collapse{display:none}
+@media(min-width:851px){
+  .sidebar .sidebar-collapse{display:inline-flex;align-items:center;justify-content:center;align-self:flex-end;width:36px;min-height:36px;margin:var(--space-3) var(--space-3) 0;padding:0;border:0;border-radius:var(--radius-3);background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--muted);cursor:pointer}
+  .sidebar .sidebar-collapse:hover{background:var(--nav-hover);color:var(--body-text);transform:none}
+  .sidebar-collapse svg{transition:none}
+  body.sidebar-rail .sidebar-collapse svg{transform:scaleX(-1)}
+  html[dir="rtl"] .sidebar-collapse svg{transform:scaleX(-1)}
+  html[dir="rtl"] body.sidebar-rail .sidebar-collapse svg{transform:none}
+  /* icon rail */
+  body.sidebar-rail .sidebar{width:var(--rail-w);min-width:var(--rail-w);flex:0 0 var(--rail-w);overflow:visible}
+  body.sidebar-rail .sidebar .sidebar-collapse{align-self:center;margin-inline:0}
+  body.sidebar-rail .sidebar #navItems{padding-inline:var(--space-2);align-items:center}
+  body.sidebar-rail .sidebar #navItems summary{display:none}
+  body.sidebar-rail .sidebar #navItems .nav-label{display:none}
+  body.sidebar-rail .sidebar #navItems button{width:44px;justify-content:center;padding:0;border-inline-start-width:0}
+  body.sidebar-rail .sidebar #navItems button.active{box-shadow:inset 3px 0 0 var(--red)}
+  html[dir="rtl"] body.sidebar-rail .sidebar #navItems button.active{box-shadow:inset -3px 0 0 var(--red)}
+}
+/* floating panels: fixed to the viewport (header.js places them under their button), glass, above all page content */
+.header-pop,#userMenuPanel.header-pop{position:fixed;top:0;left:0;right:auto;inset-inline:auto;z-index:60;width:min(340px,calc(100vw - 16px));background:var(--glass-fill);border:1px solid var(--glass-edge);border-radius:var(--radius-6);box-shadow:inset 0 1px 0 var(--glass-edge),0 22px 48px rgba(0,0,0,.42);-webkit-backdrop-filter:blur(22px) saturate(1.8);backdrop-filter:blur(22px) saturate(1.8);text-shadow:none}
+#userMenuPanel.header-pop{width:max-content;min-width:220px;max-width:calc(100vw - 16px)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.header-pop,#userMenuPanel.header-pop{background:var(--glass-solid)}}
+/* language list in the user menu: each language in its own name, the active one marked */
+.user-menu-panel .lang-switch{display:flex;flex-direction:column;gap:2px;padding:0;margin:0 0 var(--space-2)}
+.user-menu-panel .lang-switch .lang-btn{display:flex;align-items:center;justify-content:flex-start;width:100%;min-width:0;text-align:start;border:0;border-radius:var(--radius-3);background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--body-text);font-size:var(--text-4);font-weight:500}
+.user-menu-panel .lang-switch .lang-btn:hover{background:var(--nav-hover);transform:none}
+.user-menu-panel .lang-switch .lang-btn[aria-pressed="true"]{background:var(--nav-active);font-weight:650}
+.user-menu-panel .lang-switch .lang-btn[aria-pressed="true"]::after{content:"✓";margin-inline-start:auto;color:var(--red)}
+/* the mobile drawer is an overlay: keep the glass but make it opaque enough to read over the page */
+@media(max-width:850px){
+  body.app-stage .sidebar{--sidebar-base:rgba(24,9,12,.94)}
+  html[data-theme="light"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.94)}
+}
+@media(max-width:850px) and (prefers-color-scheme:light){html:not([data-theme]) body.app-stage .sidebar,html[data-theme="auto"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.94)}}
+/* ATLAS / agent window (#716): a rounded glass window under the header, icon + name as the title */
+.ai-window-title{display:flex;align-items:center;gap:var(--space-3);margin:0;font-size:var(--text-3);letter-spacing:.04em}
+.ai-window-mark{width:32px;height:32px;border-radius:9px;flex:0 0 auto;box-shadow:0 0 0 1px var(--glass-edge,rgba(255,255,255,.2)),0 0 14px rgba(227,6,19,.35)}
+/* #716: the floating ATLAS window keeps the theme-aware glass and bottom-right placement from GL8 (tests/e2e/ai-center-grid.e2e.mjs); only its title changed (icon + name). */
+/* ui-ux-pro-max: touch targets >= 44px on coarse pointers */
+@media(pointer:coarse){.sidebar .sidebar-collapse{width:44px;min-height:44px}.sidebar #navItems button,.sidebar #navItems summary{min-height:44px}.user-menu-panel .lang-switch .lang-btn{min-height:44px}}
+/* product tabs on the search screen keep the glass look without blur (small controls) */
+body.hs-page .product-tabs [role="tab"]:not([aria-selected="true"]){background:var(--menu-fill);border:1px solid var(--menu-edge);box-shadow:var(--menu-shadow)}
+body.hs-page .product-tabs [role="tab"][aria-selected="true"]{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px rgba(0,0,0,.25),0 8px 18px rgba(227,6,19,.35)}
+.user-menu-panel {
+  inset-inline: auto 0;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+}
+.user-menu-panel .lang-switch {
+  padding: 0;
+}
+.user-menu-panel .theme-picker {
+  justify-content: space-between;
+  margin-block: 10px;
+}
+.user-menu-panel .lang-btn,
+.user-menu-panel .theme-picker select,
+.user-menu-panel #logout,
+#userMenuToggle {
+  min-height: 40px;
+}
+.user-menu-panel .lang-btn[aria-pressed="true"] {
+  border-color: var(--red);
+}
+#userMenuStatus:empty {
+  display: none;
+}
+
+/* #716 follow-up: departments from spec S1.2 that have no built screen yet stay visible, muted and not clickable. */
+.sidebar #navItems .nav-soon-dept{display:flex;align-items:center;gap:var(--space-3);min-height:40px;padding:0 var(--space-3);margin-top:var(--space-3);border-radius:var(--radius-3);color:var(--muted);opacity:.5;cursor:not-allowed;font-size:var(--text-5);font-weight:700;letter-spacing:.02em}
+.sidebar #navItems .nav-soon-dept .nav-ico{display:none}
+body.sidebar-rail .sidebar #navItems .nav-soon-dept .nav-ico{display:inline-flex}
+.sidebar #navItems .nav-soon-dept .nav-label{padding-block:8px}
+
+/* Liquid glass v2 (#716 follow-up, owner 25 Nov: "liquid glass istedigim gibi degil"). Closer to concept 04/05:
+   anthracite stage with the logo red only as dust glows (so the blur has something to refract), glass surfaces that float
+   (rounded, edge highlight, soft depth). Large surfaces only; text stays flat and sharp (no text-shadow). */
+body.app-stage{
+  --glass:rgba(30,32,40,.50);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.18),rgba(255,255,255,0) 52%),linear-gradient(135deg,rgba(255,255,255,.07),rgba(255,255,255,.015));
+  --glass-blur:26px;
+  --glass-border:rgba(255,255,255,.22);
+  --glass-shadow:inset 0 1px 0 rgba(255,255,255,.42),inset 0 0 0 1px rgba(255,255,255,.04),inset 0 -26px 40px rgba(0,0,0,.18),0 26px 56px rgba(0,0,0,.46);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.40),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.20),transparent 70%),radial-gradient(24% 22% at 58% 46%,rgba(255,80,90,.12),transparent 72%),radial-gradient(18% 16% at 30% 82%,rgba(227,6,19,.14),transparent 72%),linear-gradient(145deg,#26272d 0%,#1a1b20 52%,#202026 100%);
+}
+html[data-theme="light"] body.app-stage{
+  --glass:rgba(255,255,255,.58);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.85),rgba(255,255,255,0) 55%),linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.2));
+  --glass-border:rgba(255,255,255,.9);
+  --glass-shadow:inset 0 1px 0 #fff,inset 0 -22px 34px rgba(227,6,19,.06),0 22px 48px rgba(70,10,24,.18);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.26),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.12),transparent 70%),linear-gradient(145deg,#eceef2 0%,#f0e6e9 55%,#f4d7db 100%);
+}
+@media(prefers-color-scheme:light){html:not([data-theme]) body.app-stage,html[data-theme="auto"] body.app-stage{
+  --glass:rgba(255,255,255,.58);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.85),rgba(255,255,255,0) 55%),linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.2));
+  --glass-border:rgba(255,255,255,.9);
+  --glass-shadow:inset 0 1px 0 #fff,inset 0 -22px 34px rgba(227,6,19,.06),0 22px 48px rgba(70,10,24,.18);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.26),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.12),transparent 70%),linear-gradient(145deg,#eceef2 0%,#f0e6e9 55%,#f4d7db 100%);
+}}
+body.app-stage .card,body.app-stage .v2-glass{border-radius:22px}
+/* floating glass sidebar on wide screens */
+@media(min-width:851px){
+  body.app-stage .layout{padding:12px 12px 12px 0;gap:0}
+  body.app-stage .sidebar{margin:0 0 0 12px;border:1px solid var(--glass-border);border-radius:24px;height:calc(100dvh - var(--header-h) - 24px);position:sticky;top:calc(var(--header-h-scrolled) + 12px);align-self:flex-start;overflow-y:auto;box-shadow:var(--glass-shadow)}
+}
+@media(prefers-reduced-transparency:reduce){body.app-stage .sidebar{background:var(--glass-solid);-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* #716 owner feedback 2 ("departmanlar yok"): departments are real menu rows again (icon + name + chevron), like concept 04, and all of
+   them fit in the first screen (1440x900) without scrolling the sidebar. Muted ones keep the same row, dimmed. */
+.sidebar #navItems{gap:1px;padding-block:var(--space-1) var(--space-3)}
+.sidebar #navItems summary,.sidebar #navItems .nav-soon-dept{margin-top:0;min-height:36px;color:var(--body-text);font-size:var(--text-4);font-weight:600;letter-spacing:0;text-transform:none}
+.sidebar #navItems summary .nav-ico,.sidebar #navItems .nav-soon-dept .nav-ico{display:inline-flex}
+.sidebar #navItems summary.active{background:var(--nav-active)}
+.sidebar #navItems .nav-soon-dept{opacity:.5}
+.sidebar #navItems button{min-height:34px}
+.sidebar .nav-department button{padding-inline-start:44px}
+.sidebar .sidebar-collapse{margin-block:var(--space-2) 0}
+.sidebar #navItems summary .nav-label,.sidebar #navItems .nav-soon-dept .nav-label{overflow-wrap:normal;word-break:normal;font-size:var(--text-4);line-height:1.2}
+.sidebar #navItems summary{padding-inline:var(--space-2) var(--space-3);gap:var(--space-2)}
+/* ui-ux-pro-max (glassmorphism: blur 10-20px; compact labels stay on one line, no hover-only explanation) */
+body.app-stage{--glass-blur:20px}
+@media(min-width:1100px){.sidebar{width:272px}}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+.sidebar #navItems .nav-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar #navItems button .nav-label{white-space:normal}
+.sidebar #navItems summary .nav-label,.sidebar #navItems .nav-soon-dept .nav-label{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:normal}
+
+/* Department areas (#756 rebuild). Design basis: docs/design/design-system/bed4book (ui-ux-pro-max, persisted) + docs/design/shell-research.md.
+   Dense 8-point grid, glass cards, one action per card, calm motion with a reduced-motion path in the same block (design-motion: Emil primary). */
+.dept-landing{display:grid;gap:var(--space-5);max-width:1200px}
+.dept-fact{margin:0;font-size:var(--text-3);font-weight:650;color:var(--body-text)}
+.dept-block h2{margin:0 0 var(--space-3);font-size:var(--text-4);font-weight:650;color:var(--muted);letter-spacing:.02em}
+.dept-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:var(--space-3)}
+.dept-card{display:flex;flex-direction:column;justify-content:space-between;gap:var(--space-3);min-height:104px;padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,20px));backdrop-filter:blur(var(--glass-blur,20px));text-shadow:none}
+.dept-card h3{margin:0;font-size:var(--text-4);font-weight:650;line-height:1.3}
+.dept-card button{align-self:flex-start;min-height:36px}
+.dept-card.is-pending{opacity:.7}
+.dept-state{margin:0;color:var(--muted);font-size:var(--text-5)}
+@media(pointer:coarse){.dept-card button{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){
+  .dept-card{animation:dept-in .16s cubic-bezier(.2,.8,.2,1) both;transition:background-color .12s ease}
+  .dept-card:not(.is-pending):hover{background-color:var(--row-hover,rgba(255,255,255,.06))}
+  .header-pop:not([hidden]),.user-menu-panel:not([hidden]){animation:pop-in .14s cubic-bezier(.2,.8,.2,1) both;transform-origin:top right}
+  [dir="rtl"] .header-pop:not([hidden]),[dir="rtl"] .user-menu-panel:not([hidden]){transform-origin:top left}
+}
+@keyframes dept-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes pop-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+.sidebar #navItems .nav-department-link{font-weight:600}
+.dept-card.is-proposal{border-style:dashed;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;opacity:.85}
+.dept-proposals>.dept-state{margin:0 0 var(--space-3)}
+
+/* SEARCH-F2 (#730): filter panel (glass), chips, mobile bottom sheet. Logical properties keep it mirrored in RTL. */
+#searchResults .results-layout{display:grid;grid-template-columns:minmax(240px,280px) minmax(0,1fr);gap:var(--space-4);align-items:start}
+#searchResults .results-main{min-width:0}
+.filter-panel{position:sticky;top:calc(var(--header-h-scrolled,68px) + var(--space-3));display:grid;gap:var(--space-3);max-height:calc(100dvh - var(--header-h-scrolled,68px) - var(--space-5));overflow-y:auto;padding:var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:var(--radius-5);background:var(--glass-fill,rgba(255,255,255,.06));box-shadow:var(--glass-shadow,none);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);text-shadow:none}
+.filter-panel-head{display:flex;align-items:center;gap:var(--space-2)}
+.filter-panel-head h2{margin:0;margin-inline-end:auto;font-size:var(--text-3)}
+.filter-close,.filter-panel-foot,.filter-toggle,.filter-backdrop{display:none}
+.filter-group{display:grid;gap:var(--space-2);margin:0;padding:0 0 var(--space-3);border:0;border-bottom:1px solid var(--line)}
+.filter-group:last-of-type{border-bottom:0;padding-bottom:0}
+.filter-group legend{padding:0;margin-bottom:var(--space-2);font-size:var(--text-5);font-weight:700;color:var(--muted);letter-spacing:.02em}
+.filter-options{display:grid;gap:2px}
+.filter-option{display:flex;align-items:center;gap:var(--space-2);min-height:32px;padding:2px 0;font-size:var(--text-4);color:var(--body-text);cursor:pointer}
+.filter-option input{width:18px;height:18px;min-height:0;margin:0;flex:0 0 auto}
+.filter-option .filter-label{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.filter-option .filter-count{color:var(--muted);font-size:var(--text-5);font-variant-numeric:tabular-nums}
+.filter-option.is-disabled{opacity:.5;cursor:not-allowed}
+.filter-range{display:flex;align-items:center;gap:var(--space-2)}
+.filter-range input{min-width:0;width:100%;min-height:36px}
+.filter-more{justify-self:start;padding:4px 0;border:0;background:transparent;color:var(--body-text);font-size:var(--text-5);font-weight:600;text-decoration:underline;box-shadow:none;cursor:pointer}
+.filter-chips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:0 0 var(--space-3)}
+.filter-chips[hidden]{display:none}
+.filter-chip{display:inline-flex;align-items:center;gap:var(--space-2);min-height:32px;padding:0 12px;border:1px solid var(--glass-edge,var(--line));border-radius:999px;background:var(--glass-fill,rgba(255,255,255,.08));color:var(--body-text);font-size:var(--text-5);font-weight:600;box-shadow:none;cursor:pointer}
+.filter-chip:hover{background:var(--row-hover,rgba(255,255,255,.12))}
+@media(max-width:850px){
+  #searchResults .results-layout{grid-template-columns:minmax(0,1fr)}
+  .filter-toggle{display:inline-flex;align-items:center;min-height:44px}
+  .filter-panel{position:fixed;inset:auto 0 0 0;z-index:60;max-height:85dvh;border-radius:var(--radius-6) var(--radius-6) 0 0;transform:translateY(105%);visibility:hidden;background:var(--glass-solid,#241a1d);padding-bottom:0}
+  .filter-panel.open{transform:none;visibility:visible}
+  .filter-close{display:inline-flex}
+  .filter-panel-foot{display:block;position:sticky;bottom:0;margin:0 calc(var(--space-4) * -1);padding:var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom,0px));background:var(--glass-solid,#241a1d);border-top:1px solid var(--line)}
+  .filter-panel-foot .filter-apply{width:100%;min-height:44px}
+  .filter-backdrop.open{display:block;position:fixed;inset:0;z-index:59;background:rgba(0,0,0,.5)}
+  .filter-option{min-height:44px}
+  .filter-chip{min-height:44px}
+}
+@media(prefers-reduced-motion:no-preference){@media(max-width:850px){.filter-panel{transition:transform .22s ease,visibility .22s}}}
+.filter-panel .filter-option{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:var(--space-2);text-align:start;margin:0}
+.filter-panel .filter-option input[type="checkbox"]{width:18px;height:18px;min-height:0;margin:0;padding:0;flex:0 0 auto}
+.filter-panel .filter-option .filter-label{text-align:start}
+.filter-panel .filter-group legend{float:none;width:auto}
+.filter-panel .filter-range input{text-align:start}
+.filter-panel .filter-option[hidden]{display:none}
+
+/* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
+.sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}

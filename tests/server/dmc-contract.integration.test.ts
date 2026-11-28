@@ -112,11 +112,13 @@ test("S1-041b an invalid contract is refused with 400 and nothing is stored", { 
     "a refused contract leaves no row behind");
 });
 
-test("S1-041c only the operator writes a contract; a DMC user and a foreign actor are refused", { skip }, async () => {
+test("S1-041c only the operator (or the target's parent DMC) writes a contract; a peer DMC and an anonymous caller are refused", { skip }, async () => {
   const agencyId = await openDmc("Guarded DMC", "admin@guarded.example");
 
+  // A DMC user and a foreign actor are refused. A peer DMC gets the same 404 as an unknown id (S1-047:
+  // only the platform operator or the target DMC's parent may write).
   const byDmc = await req(`/api/operator/dmcs/${agencyId}/contracts`, dmc, "POST", validContract);
-  assert.equal(byDmc.status, 403);
+  assert.equal(byDmc.status, 404);
   assert.equal((await db.query("SELECT count(*)::int AS n FROM dmc_contracts")).rows[0].n, 0);
   assert.equal((await db.query("SELECT count(*)::int AS n FROM audit_logs WHERE action='dmc.contract.saved'")).rows[0].n, 0,
     "a refused write leaves no audit row");

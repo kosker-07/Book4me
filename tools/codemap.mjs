@@ -13,7 +13,11 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "docs", "CODEMAP.md");
 const SIZE_LIMIT = 150 * 1024;
-const EXPORT_CAP = 50;
+// Compact mode is the fallback when the full map would break the size budget. It keeps
+// path:line for every entry it shows and shortens only the per-file lists.
+const LIST_CAP = 20;
+const SHOWN_CAP = 10;
+const REF_CAP = 20;
 
 const rel = (p) => relative(ROOT, p).split("\\").join("/");
 
@@ -291,10 +295,10 @@ function build({ compact }) {
   // 2. Server modules
   L.push("## Server modules", "", "Exported functions, consts, classes, types and interfaces.", "");
   for (const [file, exports] of [...modules.entries()].sort()) {
-    const many = compact && exports.length > EXPORT_CAP;
-    const shown = many ? exports.slice(0, 10) : exports;
+    const many = compact && exports.length > LIST_CAP;
+    const shown = many ? exports.slice(0, SHOWN_CAP) : exports;
     const label = many
-      ? ` (${exports.length} exports — first 10 shown, function list capped for size)`
+      ? ` (${exports.length} exports — first ${SHOWN_CAP} shown, function list capped for size)`
       : exports.length ? ` (${exports.length})` : "";
     L.push(`### ${file}${label}`, "");
     if (!exports.length) L.push("- _no named exports_");
@@ -327,9 +331,9 @@ function build({ compact }) {
   for (const [title, map] of [["Web UI (web/)", web], ["Demo app (src/)", src]]) {
     L.push(`## ${title}`, "", "Top-level declarations; view names where present.", "");
     for (const [file, info] of [...map.entries()].sort()) {
-      const many = compact && info.decls.length > EXPORT_CAP;
-      const shown = many ? info.decls.slice(0, 10) : info.decls;
-      const label = many ? ` (${info.decls.length} declarations — first 10 shown)` : "";
+      const many = compact && info.decls.length > LIST_CAP;
+      const shown = many ? info.decls.slice(0, SHOWN_CAP) : info.decls;
+      const label = many ? ` (${info.decls.length} declarations — first ${SHOWN_CAP} shown)` : "";
       L.push(`### ${file}${label}`, "");
       if (info.views.length) L.push(`- views: ${info.views.join(", ")}`);
       for (const d of shown) L.push(`- \`${d.name}\` — ${file}:${d.line}`);
@@ -342,7 +346,11 @@ function build({ compact }) {
   L.push("## Tests", "", "Each test file → repository files it imports or names.", "");
   for (const [file, refs] of [...testRefs.entries()].sort()) {
     L.push(`### ${file}`, "");
-    L.push(refs.length ? `- references: ${refs.join(", ")}` : "- _no repository imports_");
+    const capped = compact && refs.length > REF_CAP ? refs.slice(0, REF_CAP) : refs;
+    const hidden = refs.length - capped.length;
+    L.push(refs.length
+      ? `- references: ${capped.join(", ")}${hidden ? ` … (+${hidden} more)` : ""}`
+      : "- _no repository imports_");
     L.push("");
   }
 
@@ -373,15 +381,20 @@ function build({ compact }) {
   return { body, counts, sha, generated };
 }
 
-const mode = process.argv.includes("--check") ? "check" : "write";
+const mode = process.argv.includes("--check")
+  ? "check"
+  : process.argv.includes("--stdout") ? "stdout" : "write";
+// --compact forces the compact render even when the full map still fits; tests use it.
+const forceCompact = process.argv.includes("--compact");
 
 try {
   let out = build({ compact: false });
-  if (Buffer.byteLength(out.body) > SIZE_LIMIT) {
+  if (forceCompact || Buffer.byteLength(out.body) > SIZE_LIMIT) {
     out = build({ compact: true });
     out.body = out.body.replace(
       "Every entry is `path:line`.",
-      "Every entry is `path:line`. Function lists for files with more than 50 exports are capped (first 10 shown)."
+      "Every entry is `path:line`. Compact mode: files with more than " + LIST_CAP + " exports or declarations show the first " +
+      SHOWN_CAP + ", and test reference lists stop at " + REF_CAP + "."
     );
   }
   if (mode === "check") {
@@ -392,11 +405,15 @@ try {
     console.log(`rendered=${out.body.length} bytes`);
     process.exit(0);
   }
-  mkdirSync(dirname(OUT), { recursive: true });
-  writeFileSync(OUT, out.body);
-  const c = out.counts;
-  console.log(`wrote ${rel(OUT)} (${out.body.length} bytes, sha ${out.sha})`);
-  console.log(`routes=${c.routes} modules=${c.modules} exports=${c.exports} migrations=${c.migrations} tables=${c.tables} tests=${c.tests}`);
+  if (mode === "stdout") {
+    process.stdout.write(out.body);
+  } else {
+    mkdirSync(dirname(OUT), { recursive: true });
+    writeFileSync(OUT, out.body);
+    const c = out.counts;
+    console.log(`wrote ${rel(OUT)} (${out.body.length} bytes, sha ${out.sha})`);
+    console.log(`routes=${c.routes} modules=${c.modules} exports=${c.exports} migrations=${c.migrations} tables=${c.tables} tests=${c.tests}`);
+  }
 } catch (err) {
   console.error("codemap failed:", err && err.stack ? err.stack : err);
   process.exit(1);
