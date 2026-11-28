@@ -117,7 +117,7 @@ adminRouter.get("/api/admin/hotels", ...supportManagers, h(async (req, res) => {
 // S1.26 (S1-250/S1-251): whoever loads a product owns it. A DMC upload belongs to the uploading DMC; an
 // operator upload belongs to the single BED4BOOK owner record (migration 153). ownerAgencyId in the body is
 // never read — a form or API caller cannot move a product onto another agency.
-async function uploadOwnerAgencyId(req: AuthedRequest) {
+export async function uploadOwnerAgencyId(req: AuthedRequest) {
   if (!isPlatformWide(req.auth!.role)) {
     if (typeof req.auth!.agencyId !== "string") throw httpError(400, "OWNER_AGENCY_REQUIRED");
     return req.auth!.agencyId;
@@ -555,6 +555,73 @@ adminRouter.get("/api/admin/rate-plans/:id/calendar", ...supportManagers, h(asyn
   const rows = (await pool.query(
     "SELECT stay_date::text AS date, price, allotment, reserved FROM inventory_daily WHERE rate_plan_id = $1 ORDER BY stay_date LIMIT 1000", [id])).rows;
   res.json({ items: rows });
+}));
+
+// ---------------------------------------------------------------- stop-sales (date × room, S1-021)
+// An inclusive date range with an optional room; NULL room means every room of the hotel. Search hides the
+// stopped nights and booking creation re-checks them. inventory_daily is never written, so deleting a
+// stop-sale restores exactly the previous availability. Nested route ids (hotel id, then room) must all
+// belong to the caller's tenant: foreign, missing and out-of-hotel ids answer the same 404.
+const stopSaleJson = (row: any) => ({
+  id: row.id, hotelId: row.hotel_id, roomId: row.room_id,
+  fromDate: row.from_date, toDate: row.to_date, reason: row.reason,
+  createdBy: row.created_by, createdAt: row.created_at
+});
+const STOP_SALE_SQL = `SELECT id, hotel_id, room_id, from_date::text AS from_date, to_date::text AS to_date,
+                              reason, created_by, created_at
+                         FROM hotel_stop_sales`;
+
+async function ownedStopSale(hotelId: string, stopSaleId: string) {
+  const row = (await pool.query(`${STOP_SALE_SQL} WHERE id = $1 AND hotel_id = $2`, [stopSaleId, hotelId])).rows[0];
+  if (!row) throw httpError(404, "NOT_FOUND");
+  return row;
+}
+
+adminRouter.post("/api/admin/hotels/:id/stop-sales", ...managers, h(async (req, res) => {
+  const hotelId = uuidParam(req), b = req.body || {};
+  const { roomId, fromDate, toDate } = b;
+  if (!isCalendarDate(fromDate) || !isCalendarDate(toDate) || toDate < fromDate) throw httpError(400, "INVALID_DATE_RANGE");
+  if (!text(b.reason, 500)) throw httpError(400, "STOP_SALE_REASON_REQUIRED");
+  if (roomId !== undefined && roomId !== null && (typeof roomId !== "string" || !UUID_RE.test(roomId)))
+    throw httpError(400, "INVALID_ROOM");
+  const owner = await ownedHotel(pool, req, HOTEL_SQL, hotelId);
+  if (roomId) {
+    const room = await pool.query("SELECT 1 FROM rooms WHERE id = $1 AND hotel_id = $2", [roomId, hotelId]);
+    if (!room.rowCount) throw httpError(404, "NOT_FOUND");
+  }
+  const id = randomUUID();
+  const row = await withTransaction(async client => {
+    const inserted = (await client.query(
+      `INSERT INTO hotel_stop_sales(id, hotel_id, room_id, from_date, to_date, reason, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [id, hotelId, roomId || null, fromDate, toDate, b.reason.trim(), req.auth!.sub])).rows[0];
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "stop_sale.created", "stop_sale", id,
+      { after: { hotelId, roomId: roomId || null, fromDate, toDate, reason: b.reason.trim() } });
+    return inserted;
+  });
+  res.status(201).json(stopSaleJson({ ...row, from_date: fromDate, to_date: toDate }));
+}));
+
+adminRouter.get("/api/admin/hotels/:id/stop-sales", ...supportManagers, h(async (req, res) => {
+  const hotelId = uuidParam(req);
+  await ownedHotel(pool, req, HOTEL_SQL, hotelId);
+  const rows = (await pool.query(`${STOP_SALE_SQL} WHERE hotel_id = $1 ORDER BY from_date, to_date, created_at`, [hotelId])).rows;
+  res.json({ items: rows.map(stopSaleJson) });
+}));
+
+adminRouter.delete("/api/admin/hotels/:id/stop-sales/:stopSaleId", ...managers, h(async (req, res) => {
+  const hotelId = uuidParam(req);
+  const rawStopSaleId = String(req.params.stopSaleId || "");
+  if (!UUID_RE.test(rawStopSaleId)) throw httpError(404, "NOT_FOUND");
+  const stopSaleId = rawStopSaleId;
+  const owner = await ownedHotel(pool, req, HOTEL_SQL, hotelId);
+  const existing = await ownedStopSale(hotelId, stopSaleId);
+  await withTransaction(async client => {
+    await client.query("DELETE FROM hotel_stop_sales WHERE id = $1 AND hotel_id = $2", [stopSaleId, hotelId]);
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "stop_sale.deleted", "stop_sale", stopSaleId,
+      { before: stopSaleJson(existing) });
+  });
+  res.json({ ok: true, id: stopSaleId });
 }));
 
 // ---------------------------------------------------------------- publications (open a rate plan to a sub-agency)
