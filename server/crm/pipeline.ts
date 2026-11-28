@@ -17,6 +17,7 @@ import { h } from "../admin-routes";
 import { fromRow, PERMISSION_SQL } from "../permissions";
 import { UUID_RE } from "../validation";
 import { exportFilters, exportFormat, exportRowCap, exportRows } from "../export";
+import { parseListQuery } from "../list-query";
 
 export const crmRouter = Router();
 
@@ -101,11 +102,22 @@ crmRouter.get("/api/crm/opportunities", ...readAccess, h(async (req, res) => {
   const settings = new Map((await pool.query("SELECT agency_id, stall_days FROM crm_settings")).rows
     .map((r: any) => [r.agency_id, Number(r.stall_days)]));
   const q = req.query as Record<string, unknown>, format = exportFormat(q);
+  const lq = parseListQuery(q, { enums: { stage: STAGES }, ids: ["ownerId"], flags: ["stalled"] });
+  const stages = (lq.values.stage as string[] | undefined) ?? null, ownerId = (lq.values.ownerId as string | undefined) ?? null;
+  const stalled = typeof lq.values.stalled === "boolean" ? lq.values.stalled : null;
+  const params: any[] = [], where: string[] = [];
+  if (!operator) { params.push(req.auth!.agencyId); where.push(`agency_id = $${params.length}::uuid`); }
+  if (stages) { params.push(stages); where.push(`stage = ANY($${params.length}::text[])`); }
+  if (ownerId) { params.push(ownerId); where.push(`owner_id = $${params.length}::uuid`); }
+  if (stalled !== null) {
+    // S1-111: "stalled" is the same predicate the list view shows (open stage, longer than the DMC's stall_days).
+    params.push(stalled);
+    where.push(`($${params.length}::boolean = (stage IN ('lead','meeting','offer','agreement')
+      AND EXTRACT(EPOCH FROM (now() - stage_since)) / 86400 > COALESCE((SELECT cs.stall_days FROM crm_settings cs WHERE cs.agency_id = crm_opportunities.agency_id), ${DEFAULT_STALL_DAYS})))`);
+  }
   const capSql = format ? ` LIMIT ${exportRowCap() + 1}` : "";
-  const rows = (await pool.query(operator
-    ? `${ITEM_SQL} ORDER BY created_at, id${capSql}`
-    : `${ITEM_SQL} WHERE agency_id = $1 ORDER BY created_at, id${capSql}`,
-    operator ? [] : [req.auth!.agencyId])).rows;
+  const rows = (await pool.query(
+    `${ITEM_SQL}${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY created_at, id${capSql}`, params)).rows;
   const items = rows.map(r => publicItem(r, settings.get(r.agency_id) ?? DEFAULT_STALL_DAYS));
   if (format) return exportRows(req, res, { name: "crm-opportunities", columns: CRM_EXPORT_COLUMNS, rows: items, format, filters: exportFilters(q) });
   res.json({ items });

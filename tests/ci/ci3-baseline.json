@@ -1902,5 +1902,91 @@
         "        WHERE d.seller_agency_id = h.owner_agency_id AND d.hotel_id = h.id\n          AND d.effect = 'allow' AND d.active AND d.buyer_agency_id IS NULL)"
       ]
     ]
-  }
+  },
+  {
+    "id": "M348",
+    "what": "Ledger kind filter is dropped: the book ignores ?kind= and returns every kind",
+    "expect": [
+      "LF-1 ledger kind and currency narrow the entries; a malformed value is a 400"
+    ],
+    "tests": [
+      "tests/server/list-filter-api.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/finance-routes.ts",
+        "        AND ($5::text IS NULL OR e.kind = $5) AND ($6::text IS NULL OR e.currency = $6)",
+        "        AND ($6::text IS NULL OR e.currency = $6)"
+      ]
+    ]
+  },
+  {
+    "id": "M349",
+    "what": "Credit approvals drop the requested sub-agency: ?agencyId= of another sub-agency answers its rows",
+    "expect": [
+      "LF-4 credit approvals filter by date range and sub-agency, export follows"
+    ],
+    "tests": [
+      "tests/server/list-filter-api.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/app.ts",
+        "          AND ($2::uuid IS NULL OR b.agency_id = $2)",
+        "          AND ($2::uuid IS NULL OR TRUE)"
+      ]
+    ]
+  },
+  {
+    "id": "M350",
+    "what": "Admin agency active filter is dropped: ?active=false never hides the live agencies",
+    "expect": [
+      "LF-6 admin agencies filter by type and active; the export matches"
+    ],
+    "tests": [
+      "tests/server/list-filter-api.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/admin-routes.ts",
+        "($4::boolean IS NULL OR a.active = $4::boolean)",
+        "($4::boolean IS NULL OR TRUE)"
+      ]
+    ]
+  },
+{
+ "id": "M396",
+ "what": "ledger dışa aktarımı taraf (party) satır kısıtını kaybeder, DMC başka tarafların satırlarını dosyada görür",
+ "expect": [
+  "S1-111x ledger export as masterA with book=operator returns only own-party lines",
+  "S1-111y the same with kind + currency filters"
+ ],
+ "tests": [
+  "tests/server/finance-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/finance-routes.ts",
+   "        WHERE ${scope} AND (l.party_agency_id = $2 OR $2::uuid IS NULL)\n        ORDER BY e.posted_at, e.id, l.id LIMIT ${exportRowCap() + 1}",
+   "        WHERE ${scope}\n        ORDER BY e.posted_at, e.id, l.id LIMIT ${exportRowCap() + 1}"
+  ]
+ ]
+},
+{
+ "id": "M398",
+ "what": "Sales report agencyId filter drops the visibility guard: a DMC can probe another party's bookings",
+ "expect": [
+  "S1-023x a DMC filtering by another DMC's sub-agency id gets zero rows"
+ ],
+ "tests": [
+  "tests/server/list-filter-api.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/report-routes.ts",
+   "($7::uuid IS NULL OR (b.agency_id = $7::uuid AND ($1::boolean OR a.id = $2 OR a.parent_agency_id = $2)))",
+   "($7::uuid IS NULL OR b.agency_id = $7::uuid)"
+  ]
+ ]
+}
 ]
