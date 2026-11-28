@@ -20,11 +20,12 @@ const server = createServer(async (request, response) => {
 await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
 
 // Independent expectations: first five operator groups and the Management > "Agencies and users" page title.
+// CHANGED on purpose (UI-S130-1 #1541, S1.30 §2): the first five departments are now Management · Product · Distribution & Pricing · Reservations · Operations
 const expected = {
-  en: { groups: ["Management", "Reservations", "Product & Contracts", "Distribution & Pricing", "Finance"], dir: "ltr" },
-  tr: { groups: ["Yönetim", "Rezervasyonlar", "Ürün ve Sözleşmeler", "Dağıtım ve Fiyatlandırma", "Finans"], dir: "ltr" },
-  ar: { groups: ["الإدارة", "الحجوزات", "المنتجات والعقود", "التوزيع والتسعير", "المالية"], dir: "rtl" },
-  ru: { groups: ["Управление", "Бронирования", "Продукты и договоры", "Дистрибуция и цены", "Финансы"], dir: "ltr" },
+  en: { groups: ["Management", "Product", "Distribution & Pricing", "Reservations", "Operations"], dir: "ltr" },
+  tr: { groups: ["Yönetim", "Ürün", "Dağıtım ve Fiyatlandırma", "Rezervasyonlar", "Operasyon"], dir: "ltr" },
+  ar: { groups: ["الإدارة", "المنتج", "التوزيع والتسعير", "الحجوزات", "العمليات"], dir: "rtl" },
+  ru: { groups: ["Управление", "Продукт", "Дистрибуция и цены", "Бронирования", "Операции"], dir: "ltr" },
 };
 
 let browser;
