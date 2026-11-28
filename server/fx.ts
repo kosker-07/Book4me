@@ -72,3 +72,67 @@ export function parseEcbDailyXml(xml: string): ParsedRates {
   if (!rates.length) throw new Error("ECB XML: no rates found");
   return { date, rates };
 }
+
+// ---- ECB refresh into fx_rates -------------------------------------------------------------------
+/** Minimal DB surface the refresh needs; `pool` satisfies it. */
+export interface FxWriteDb { query(text: string, params?: unknown[]): Promise<{ rows: any[] }> }
+
+export interface EcbRefreshResult {
+  ok: boolean;
+  date: string | null;
+  imported: string[];
+  skipped: string[];
+  missing: string[];
+  warnings: string[];
+}
+
+export const ECB_DAILY_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml";
+
+/** Writes the parsed ECB rates in one statement: a bad currency or a DB error leaves every rate as it was.
+ *  Only active, allow-listed currencies are written; history rows are recorded by the fx_rates trigger. */
+export async function importEcbRates(db: FxWriteDb, xml: string, now = Date.now()): Promise<EcbRefreshResult> {
+  const parsed = parseEcbDailyXml(xml); // validates every rate before anything is written
+  const validAt = new Date(Math.min(Date.parse(`${parsed.date}T15:00:00Z`), now));
+  const allowed = new Set<string>((await db.query("SELECT code FROM currencies WHERE active AND code <> 'EUR'")).rows
+    .map((r: any) => String(r.code).trim()));
+  const write = parsed.rates.filter(r => allowed.has(r.currency));
+  if (write.length) {
+    // UPDATE + INSERT from one unnest: a single atomic statement. ON CONFLICT DO UPDATE would fire the
+    // history trigger twice per changed rate (the INSERT attempt and the UPDATE), so it is avoided here.
+    await db.query(
+      `WITH t(currency, eur_per_unit, source, valid_at) AS (
+         SELECT * FROM unnest($1::text[], $2::numeric[], $3::text[], $4::timestamptz[])
+       ), upd AS (
+         UPDATE fx_rates f SET eur_per_unit = t.eur_per_unit, source = t.source, valid_at = t.valid_at
+           FROM t WHERE f.currency = t.currency RETURNING f.currency
+       )
+       INSERT INTO fx_rates(currency, eur_per_unit, source, valid_at)
+       SELECT t.currency, t.eur_per_unit, t.source, t.valid_at FROM t
+        WHERE NOT EXISTS (SELECT 1 FROM fx_rates f WHERE f.currency = t.currency)`,
+      [write.map(r => r.currency), write.map(r => r.eurPerUnit), write.map(() => `ECB ${parsed.date}`),
+       write.map(() => validAt.toISOString())]);
+  }
+  const imported = write.map(r => r.currency);
+  const missing = [...allowed].filter(c => !imported.includes(c)).sort();
+  return { ok: true, date: parsed.date, imported, missing, skipped: parsed.rates.filter(r => !allowed.has(r.currency)).map(r => r.currency), warnings: [] };
+}
+
+/** Fetch + import. A source or parse failure keeps the last rates and reports it in `warnings` instead of throwing. */
+export async function refreshEcbRates(
+  db: FxWriteDb,
+  opts: { fetchXml?: () => Promise<string>; now?: number } = {},
+): Promise<EcbRefreshResult> {
+  const failed = (warnings: string[]): EcbRefreshResult =>
+    ({ ok: false, date: null, imported: [], skipped: [], missing: [], warnings });
+  let xml: string;
+  try {
+    xml = await (opts.fetchXml ?? (async () => (await fetch(ECB_DAILY_URL)).text()))();
+  } catch (e) {
+    return failed([`ECB fetch failed: ${e instanceof Error ? e.message : String(e)}`]);
+  }
+  try {
+    return await importEcbRates(db, xml, opts.now);
+  } catch (e) {
+    return failed([`ECB refresh failed: ${e instanceof Error ? e.message : String(e)}`]);
+  }
+}
