@@ -8,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, managers, uploadOwnerAgencyId } from "./admin-routes";
-import { UUID_RE, validateRatePlanTerms } from "./validation";
+import { validateRatePlanTerms } from "./validation";
 import { readGridPreview } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
 
@@ -21,14 +21,8 @@ const ownerFor = (req: AuthedRequest) => uploadOwnerAgencyId(req);
 const scope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
   ? { sql: "true", params: [] as unknown[] } : { sql: "owner_agency_id = $2", params: [req.auth!.agencyId] };
 
-// Transfer contract import (TRF line): an operator picks the DMC that owns the contract.
-export async function importOwnerFor(req: AuthedRequest, requested: unknown): Promise<string> {
-  if (!isPlatformWide(req.auth!.role)) return req.auth!.agencyId!;
-  if (typeof requested !== "string" || !UUID_RE.test(requested)) throw httpError(400, "OWNER_AGENCY_REQUIRED");
-  const dmc = (await pool.query("SELECT 1 FROM agencies WHERE id = $1 AND type = 'master'", [requested])).rowCount;
-  if (!dmc) throw httpError(400, "OWNER_AGENCY_REQUIRED");
-  return requested;
-}
+// Transfer contract import (TRF line): the uploader owns the contract (OWN-2), so the owner comes from the caller.
+export const importOwnerFor = (req: AuthedRequest) => uploadOwnerAgencyId(req);
 
 export const importScope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
   ? { sql: "true", params: [] as unknown[] } : { sql: "owner_agency_id = $2", params: [req.auth!.agencyId] };

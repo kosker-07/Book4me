@@ -33,7 +33,7 @@ before(async () => {
 });
 after(async () => { if (!skip) { server.close(); await pool.end(); } });
 
-interface World { dmcA: string; dmcB: string; t: Record<"admin" | "masterA" | "masterB" | "subA", string> }
+interface World { dmcA: string; dmcB: string; platformOwner: string; t: Record<"admin" | "masterA" | "masterB" | "subA", string> }
 let w: World;
 
 const count = async (sql: string, params: unknown[] = []) => Number((await pool.query(sql, params)).rows[0].n);
@@ -52,12 +52,14 @@ async function seedDmcContract(agencyId: string, services: string[]) {
 beforeEach(async () => {
   if (skip) return;
   await pool.query("TRUNCATE transfer_products, transfer_contracts, contract_imports, dmc_contracts, agencies, users, audit_logs CASCADE");
-  const dmcA = randomUUID(), dmcB = randomUUID(), subA = randomUUID();
+  const dmcA = randomUUID(), dmcB = randomUUID(), subA = randomUUID(), platformOwner = randomUUID();
   await seedAgency(dmcA, "Alpha DMC", "master", null, ["hotel", "transfer"]);
   await seedDmcContract(dmcA, ["Hotel", "Transfer"]);
   await seedAgency(dmcB, "Bravo DMC", "master", null, ["hotel", "transfer"]);
   await seedDmcContract(dmcB, ["Hotel", "Transfer"]);
   await seedAgency(subA, "Alpha Sub", "sub", dmcA, []);
+  // S1.26 / OWN-2: the operator uploads as the BED4BOOK owner record, seeded here as migration 153 does.
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id,is_platform_owner) VALUES ($1,'BED4BOOK','master',NULL,true)", [platformOwner]);
   const t = {} as World["t"];
   for (const [key, role, agency] of [["admin", "system_admin", null], ["masterA", "master_agency", dmcA], ["masterB", "master_agency", dmcB], ["subA", "sub_agency", subA]] as const) {
     const uid = randomUUID();
@@ -65,7 +67,7 @@ beforeEach(async () => {
       [uid, `tr2b-${key}@test.local`, hashPassword("integration-password-1"), role, agency]);
     t[key] = issueSession({ sub: uid, role, agencyId: agency, ver: 0 }, process.env.SESSION_SECRET!);
   }
-  w = { dmcA, dmcB, t };
+  w = { dmcA, dmcB, platformOwner, t };
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -248,12 +250,13 @@ test("S1-203 b a DMC with transfer in both scope sources may create a contract a
   assert.equal((await call("POST", "/api/transfers/import/preview", w.t.masterA, BOOK())).status, 201);
 });
 
-test("S1-203 c roles: sub-agency 403, platform admin must name the DMC", { skip }, async () => {
+test("S1-203 c roles: sub-agency 403, platform admin uploads as the BED4BOOK owner record (S1.26 / OWN-2)", { skip }, async () => {
   assert.equal((await call("POST", "/api/admin/transfers/contracts", w.t.subA, formBody())).status, 403);
-  assert.equal((await call("POST", "/api/admin/transfers/contracts", w.t.admin, formBody())).status, 400);
-  const byAdmin = await call("POST", `/api/admin/transfers/contracts?ownerAgencyId=${w.dmcB}`, w.t.admin, formBody());
+  assert.equal((await call("POST", "/api/admin/transfers/contracts", w.t.admin, formBody())).status, 201);
+  const byAdmin = await call("POST", `/api/admin/transfers/contracts?ownerAgencyId=${w.dmcB}`, w.t.admin, formBody({ code: "TR-OP-2", name: "Operator load" }));
   assert.equal(byAdmin.status, 201, JSON.stringify(byAdmin.body));
-  assert.equal((await pool.query("SELECT owner_agency_id FROM transfer_contracts")).rows[0].owner_agency_id, w.dmcB);
+  const owners = (await pool.query("SELECT DISTINCT owner_agency_id FROM transfer_contracts")).rows.map(r => r.owner_agency_id);
+  assert.deepEqual(owners, [w.platformOwner], "ownerAgencyId is ignored: the operator owns what it uploads, never another DMC's record");
 });
 
 test("S1-203 d another DMC's contract and import answer exactly like a missing one (404)", { skip }, async () => {
