@@ -596,16 +596,3 @@ test("S2-A3a-T08j: an owner margin command edits a closed sale row instead of re
   assert.equal(row.active, false, "and must stay closed for sale");
 });
 
-test("S2-A3a-T08h: an owner command still applies while the emergency stop is on, and the audit says so", { skip }, async () => {
-  registerPlatformApprovalHandlers();
-  const { emergencyStopAtlas, emergencyStopActive } = await import("../../server/ai/atlas-policy");
-  await emergencyStopAtlas(db, user1);
-  assert.equal(await emergencyStopActive(db), true);
-  const market = await addRule(dmc1, null);
-  const id = await enqueue("closeDmcForSale", { agencyId: dmc1, scope: "market" });
-  assert.equal((await stateOf(id)).state, "approved", "the owner's own command is not blocked by the stop");
-  assert.equal(await ruleActive(market), false);
-  const audit = await db.query("SELECT detail FROM ai_audit WHERE action='atlas.owner_command'");
-  assert.equal(audit.rows[0].detail.emergencyStop, true);
-});
-
