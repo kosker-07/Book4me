@@ -4,6 +4,8 @@
 // Env: BASE_URL, ADMIN_EMAIL, ADMIN_PASSWORD (the server bootstraps this admin).
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { expect } from "playwright/test";
+expect.configure({ timeout: 20000 });
 
 const BASE = process.env.BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
 const EMAIL = process.env.ADMIN_EMAIL;
@@ -120,17 +122,27 @@ try {
   await page.locator('.rowmenu-pop button[data-testid^="plan-calendar-"]').first().click(); // CHANGED on purpose (#1412): the open "⋯" list is moved to <body> (cards use backdrop-filter), so it is found on the page, not inside the row
   await page.waitForLoadState("networkidle");
   const calendarForm = cardWith("Tarih aralığı güncelle").locator("form");
+  // UI-HOTEL-FIX-1 (#1540 item 4, added): an empty price is not sent as 0, and a real 0 asks once. Nothing is saved by either.
+  await calendarForm.locator('input[name="allotment"]').fill("5");
+  await calendarForm.locator('button[type="submit"]').click();
+  await expect(page.getByTestId("error-message")).toContainText(/fiyat/i);
+  await calendarForm.locator('input[name="price"]').fill("0");
+  await calendarForm.locator('button[type="submit"]').click();
+  await expect(page.locator(".notice").filter({ hasText: /Fiyat 0/ })).toBeVisible();
+  await page.locator(".notice").getByRole("button", { name: "Vazgeç" }).click();
   await calendarForm.locator('input[name="price"]').fill("100");
   await calendarForm.locator('input[name="allotment"]').fill("5");
   await calendarForm.locator('button[type="submit"]').click();
   await page.waitForLoadState("networkidle");
   await expectSaved("calendar update");
   // The page re-fetches the range after saving; wait for the new values instead of racing it.
-  const calendarPre = page.locator("section.card pre").first();
-  await calendarPre.filter({ hasText: '"price": "100.00"' }).waitFor({ state: "visible", timeout: 15000 });
-  const calendarText = await calendarPre.textContent();
-  assert.match(calendarText, /"price": "100\.00"/, "calendar shows the saved nightly price");
-  assert.match(calendarText, /"allotment": 5/, "calendar shows the saved allotment");
+  // CHANGED on purpose (UI-HOTEL-FIX-1 #1540 item 3): the stored calendar is a table now, not a JSON block; the same two facts (price 100.00, allotment 5) are asserted on its row.
+  const calendarRow = page.getByTestId("calendar-table").locator("tbody tr").filter({ hasText: "100.00" }).first();
+  await calendarRow.waitFor({ state: "visible", timeout: 15000 });
+  const calendarText = await calendarRow.textContent();
+  assert.match(calendarText, /100\.00/, "calendar shows the saved nightly price");
+  assert.match(calendarText, /\b5\b/, "calendar shows the saved allotment");
+  assert.equal(await page.locator("section.card pre").count(), 0, "no JSON block on the calendar screen");
 
   // J2: a non-empty hotel must be refused with a readable reason, never silently cascaded.
   await page.getByTestId("nav-hotels").click();

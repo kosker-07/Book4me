@@ -1549,3 +1549,5 @@ table.compact .chip{min-height:18px;padding:0 7px}
 .contract-facts dd{margin:0;overflow-wrap:anywhere}
 .contract-view h3{margin:12px 0 6px;font-size:var(--text-md,14px)}
 @media(min-width:900px){.contract-facts{grid-template-columns:max-content 1fr max-content 1fr}}
+/* the open calendar sits over result cards: an opaque base under the glass so the text behind it cannot read through */
+.b4b-calendar{background:var(--glass-bg),var(--card)}
