@@ -995,10 +995,10 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "my-requests") return await devRequestViews({ api, message, go }).mine(view(), { userId: session.user?.id ?? "me", operator: isOperator() });
     if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message });
     if (id === "query-log" && session.user?.role === "system_admin")
-      return await renderQueryLog({ root: view(), el, node, btn, api });
+      return await renderQueryLog({ root: view(), el, node, btn, api, download });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
-    if (id === "audit-log") return await renderAuditLog({ view, api, role: session.user?.role, go });
+    if (id === "audit-log") return await renderAuditLog({ view, api, role: session.user?.role, go, download });
     if (id === "dmc-management")
       return await renderDmcManagement({ view, api, go, openForm: (host) => openDmcForm({ api, el, node, card, view: host, field, go }) });
     if (id === "dmc-subagencies")
@@ -1006,7 +1006,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
-    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
+    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message, download });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
     if (id === "crm-360") return await customer360Screen({ view, api, session, go });
     if (id === "support") return renderSupport({ view });
