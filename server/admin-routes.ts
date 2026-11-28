@@ -117,11 +117,14 @@ const CURRENCY_RE = /^[A-Z]{3}$/;
 export async function ownedHotel(db: { query: PoolClient["query"] }, req: AuthedRequest, sql: string, id: string) {
   const row = (await db.query(sql, [id])).rows[0];
   if (!row) throw httpError(404, "NOT_FOUND");
-  // S1-347: a sub-agency with no parent link is a non-writer, never scoped to its own id.
-  if (!isPlatformWide(req.auth!.role) && req.auth!.role === "sub_agency" && !(await productParentAgencyId(req)))
-    throw httpError(404, "NOT_FOUND");
-  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))
-    throw httpError(404, "NOT_FOUND");
+  if (!isPlatformWide(req.auth!.role)) {
+    // S1-347: one owner lookup, never the child id. A sub-agency is scoped to its parent DMC;
+    // productReadScopeAgencyId refuses a missing or raced parent (403) instead of falling back.
+    const scope = req.auth!.role === "sub_agency"
+      ? await productReadScopeAgencyId(req)
+      : req.auth!.agencyId;
+    if (row.owner_agency_id !== scope) throw httpError(404, "NOT_FOUND");
+  }
   return row as { owner_agency_id: string; hotel_id: string };
 }
 export const HOTEL_SQL = "SELECT id AS hotel_id, owner_agency_id FROM hotels WHERE id = $1";

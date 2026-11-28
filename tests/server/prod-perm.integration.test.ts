@@ -314,3 +314,35 @@ test("S1-347l parent revoked between read guard and handler → 403, never a chi
   }
 });
 
+
+// ---------------------------------------------------------------- S1-347m
+test("S1-347m parent revoked on the handler's second owner lookup → 403/404 on GET /api/admin/contracts/:id, never a child-scoped 200", { skip }, async () => {
+  // A contract on a hotel the sub-agency itself owns must never become readable through the child id.
+  const childHotel = randomUUID();
+  const childContract = randomUUID();
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'Sub Owned Contract Hotel','Antalya','active')",
+    [childHotel, subOnId]);
+  await pool.query("INSERT INTO hotel_contracts(id,hotel_id,code,name,currency) VALUES($1,$2,'CS1','Child Contract','EUR')",
+    [childContract, childHotel]);
+
+  const original = pool.query.bind(pool);
+  let lookups = 0;
+  pool.query = async (sql: any, params?: any) => {
+    if (typeof sql === "string" && sql.includes("parent_agency_id FROM agencies")) {
+      lookups += 1;
+      // guard = 1st; the handler's first owner lookup = 2nd. Revoke before its second lookup.
+      if (lookups === 3) await original("UPDATE agencies SET parent_agency_id = NULL WHERE id = $1", [subOnId]);
+    }
+    return original(sql, params);
+  };
+  try {
+    const res = await contractRead(childContract, tokenSubOn);
+    assert.notEqual(res.status, 200, "a revoked sub-agency never reads a child-owned contract: " + JSON.stringify(res.body));
+    assert.ok(res.status === 403 || res.status === 404, JSON.stringify(res.body));
+    assert.equal(lookups, 2, "the read guard plus exactly one handler owner lookup; the fallback lookup is gone");
+  } finally {
+    pool.query = original;
+    await pool.query("UPDATE agencies SET parent_agency_id = $1 WHERE id = $2", [dmc1, subOnId]);
+  }
+});
+

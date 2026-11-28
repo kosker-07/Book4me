@@ -6,7 +6,7 @@
 //   market groups                 : system_admin and back_office write; master_agency read
 //   currencies                    : everyone with management access reads; system_admin activates/deactivates
 //   exchange rates                : system_admin and back_office write; management roles read
-//   sub_agency                    : no read access; writes only through productWriters (parent DMC flag)
+//   sub_agency                    : a flagged sub-agency reads and writes within the parent DMC's scope (S1-347)
 // Every change is audited with before/after values. Changes never touch existing bookings: price, contract,
 // eligibility and FX of a booking are frozen in its snapshot.
 import { Router } from "express";
