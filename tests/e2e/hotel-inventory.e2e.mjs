@@ -117,7 +117,7 @@ try {
 
   // Calendar: save a nightly net price and an allotment, then read them back.
   await planRow(board).locator("summary").click();
-  await planRow(board).locator('button[data-testid^="plan-calendar-"]').first().click();
+  await page.locator('.rowmenu-pop button[data-testid^="plan-calendar-"]').first().click(); // CHANGED on purpose (#1412): the open "⋯" list is moved to <body> (cards use backdrop-filter), so it is found on the page, not inside the row
   await page.waitForLoadState("networkidle");
   const calendarForm = cardWith("Tarih aralığı güncelle").locator("form");
   await calendarForm.locator('input[name="price"]').fill("100");
