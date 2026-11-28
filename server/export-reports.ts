@@ -5,7 +5,7 @@ import { pool } from "./db";
 import { AuthedRequest, httpError, Role } from "./http";
 import { auditQuery } from "./audit-read-routes";
 import { SALES_EXPORT_COLUMNS, salesFilters, salesRows } from "./report-routes";
-import { EXPORT_MAX_ROWS, ExportFormat, assertExportSize, exportFilters } from "./export";
+import { ExportFormat, assertExportSize, exportFilters, exportRowCap } from "./export";
 
 export interface ReportScope { userId: string; role: Role; agencyId: string | null }
 export interface ReportFile {
@@ -27,7 +27,7 @@ export const EXPORT_REPORTS: Record<string, ReportDefinition> = {
     entityType: "sales",
     roles: ["system_admin", "back_office", "master_agency"],
     async run(scope, q) {
-      const rows = await salesRows(asRequest(scope), salesFilters(q));
+      const rows = await salesRows(asRequest(scope), salesFilters(q), exportRowCap());
       return { columns: SALES_EXPORT_COLUMNS, rows, filters: exportFilters(q) };
     }
   },
@@ -36,7 +36,7 @@ export const EXPORT_REPORTS: Record<string, ReportDefinition> = {
     roles: ["system_admin", "back_office"],
     async run(_scope, q) {
       const { args, select } = auditQuery("operator", q, null);
-      const { rows } = await pool.query(`${select} LIMIT ${EXPORT_MAX_ROWS + 1}`, args);
+      const { rows } = await pool.query(`${select} LIMIT ${exportRowCap() + 1}`, args);
       assertExportSize(rows);
       return {
         columns: ["id", "created_at", "actor_id", "agency_id", "action", "entity_type", "entity_id", "target_agency_id", "before", "after"],

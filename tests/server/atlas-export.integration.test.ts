@@ -226,3 +226,16 @@ test("S1-119g a new file prunes links that died over a day ago", { skip }, async
   assert.equal(rows.length, 1, "the stale link is pruned and only the new file remains");
   assert.notEqual(rows[0].token_digest, "stale-digest");
 });
+
+  test("S1-119h a report over the export row cap is refused, not stored", { skip }, async () => {
+    const w = await world();
+    const { setExportRowCap } = await import("../../server/export");
+    try {
+      setExportRowCap(1);
+      const card = await ask(w, "masterA", { report: "sales", format: "xlsx", filters: {} });
+      assert.equal(card.error, "REPORT_TOO_LARGE", JSON.stringify(card));
+      assert.equal((await exportFiles()).length, 0, "an over-cap report stores no file");
+      assert.equal((await exportsAudit()).length, 0, "and writes no audit row");
+    } finally { setExportRowCap(null); }
+  });
+
