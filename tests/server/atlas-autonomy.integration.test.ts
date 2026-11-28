@@ -109,7 +109,7 @@ test("S2-A3a-T01: find and bring every data kind, never a foreign tenant, empty 
   for (const [kind, query] of [
     ["booking", "SUN-1"], ["hotel", "Sun"], ["contract", "SUN-CT"], ["price", "Sun"],
     ["allotment", "Sun"], ["agency", "Sun"], ["ledger", "Sun"], ["credit", "Sun"],
-    ["crm", "Sun"], ["case", "digest-sun"], ["audit", "seed"], ["query_log", "Sun"],
+    ["crm", "Sun"], ["case", ""], ["audit", "seed"], ["query_log", "Sun"],
   ] as const) {
     const out = parse(await operator({ kind, query }));
     assert.equal(out.found, true, `${kind} must be found`);
@@ -129,6 +129,26 @@ test("S2-A3a-T01: find and bring every data kind, never a foreign tenant, empty 
   const unknown = parse(await operator({ kind: "booking", query: "ZZZ-NOTHING" }));
   assert.equal(unknown.found, false);
   assert.equal(unknown.message, "not found");
+});
+
+test("S2-A3a-T21: findRecord kind case never matches or returns token material", { skip }, async () => {
+  const operator = findRecord(null);
+  const parse = (raw: string) => JSON.parse(raw);
+
+  for (const query of ["digest-sun", "digest", "sun"]) {
+    const leaked = parse(await operator({ kind: "case", query }));
+    assert.equal(leaked.found, false, `case must never match token material for query "${query}"`);
+  }
+
+  const all = parse(await operator({ kind: "case" }));
+  assert.equal(all.found, true, "case still returns rows for its own tenant without a query");
+  assert.ok(!JSON.stringify(all).includes("digest-sun"), "the payload must never carry token material");
+  for (const item of all.items) assert.ok(!("token_digest" in item), "token_digest must never be returned");
+
+  const session = (await db.query("SELECT id FROM operator_support_sessions LIMIT 1")).rows[0].id;
+  const byId = parse(await operator({ kind: "case", id: session }));
+  assert.equal(byId.found, true, "an exact id still fetches the case row");
+  assert.ok(!JSON.stringify(byId).includes("digest-sun"));
 });
 
 test("S2-A3a-T02: K1 auto-applies; the K2 policy path applies the live setAllotment handler", { skip }, async () => {
