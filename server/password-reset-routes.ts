@@ -3,6 +3,7 @@ import {Router} from "express";
 import {randomBytes} from "node:crypto";
 import {withTransaction} from "./db";
 import {authenticate,roles,uuidParam,httpError,audit} from "./http";
+import { revokeTrustedDevices } from "./trusted-device";
 import {hashPassword} from "./security";
 import {h} from "./admin-routes";
 export const passwordResetRouter=Router();
@@ -19,6 +20,7 @@ async function reset(req: Parameters<Parameters<typeof h>[0]>[0],res: Parameters
   const row=(await db.query(query,operator?[id]:[req.auth!.agencyId,id])).rows[0];
   if(!row)throw httpError(404,"NOT_FOUND");
   await db.query("UPDATE users SET password_hash=$2,token_version=token_version+1,force_password_change=true WHERE id=$1",[id,hashPassword(temporaryPassword)]);
+  await revokeTrustedDevices(db,id);
   await audit(db,req.auth!.sub,req.auth!.agencyId,"user.password_reset","user",id,{targetAgencyId:row.agency_id,after:{sessionsRevoked:true,forcePasswordChange:true}});
   return row;
  });

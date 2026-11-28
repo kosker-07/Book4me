@@ -844,8 +844,8 @@
   "edits": [
    [
     "server/app.ts",
-    "if (process.env.TOTP_ENFORCE === \"true\" && [\"system_admin\",\"back_office\",\"master_agency\"].includes(user.role)) {",
-    "if (false) {"
+    "    if (process.env.TOTP_ENFORCE === \"true\") {",
+    "    if (false) {"
    ]
   ]
  },
@@ -1799,6 +1799,41 @@
    "server/email-otp-routes.ts",
    "       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()\n       WHERE email_otp_send_claims.last_sent_at < now() - interval '${RESEND_WINDOW_SECONDS} seconds'\n",
    "       ON CONFLICT (user_id) DO UPDATE SET last_sent_at = now()\n"
+  ]
+ ]
+}
+,
+{
+ "id": "M260",
+ "what": "Güvenilir cihazın 72 saatlik ömrü yok sayılır: süresi dolmuş cihaz ikinci adımı atlar",
+ "expect": [
+  "S1-129c an expired device no longer skips the second step"
+ ],
+ "tests": [
+  "tests/server/s1-128-129-2fa-all-trusted-device.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/trusted-device.ts",
+   " AND expires_at>now()\",[user.id,hash(parsed.n)]);",
+   "\",[user.id,hash(parsed.n)]);"
+  ]
+ ]
+},
+{
+ "id": "M261",
+ "what": "Doğrulanmış cihaz hiç kabul edilmez: çerez doğru olsa da ikinci adım her girişte tekrar istenir",
+ "expect": [
+  "S1-129b a valid device skips the second step and is audited"
+ ],
+ "tests": [
+  "tests/server/s1-128-129-2fa-all-trusted-device.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/trusted-device.ts",
+   "  return row.rowCount===1;",
+   "  return false;"
   ]
  ]
 }
