@@ -19,9 +19,17 @@ const raw = express.raw({ type: () => true, limit: MAX_BYTES + 1 });
 
 const ownerFor = (req: AuthedRequest) => uploadOwnerAgencyId(req);
 
-const scope = async (req: AuthedRequest) => isPlatformWide(req.auth!.role)
-  ? { sql: "true", params: [] as unknown[] }
-  : { sql: "owner_agency_id = $2", params: [(await productParentAgencyId(req)) ?? req.auth!.agencyId] };
+// S1-347: the list is scoped to the parent DMC; a sub-agency with no parent link is denied, never
+// scoped to its own id.
+const scope = async (req: AuthedRequest) => {
+  if (isPlatformWide(req.auth!.role)) return { sql: "true", params: [] as unknown[] };
+  if (req.auth!.role === "sub_agency") {
+    const parent = await productParentAgencyId(req);
+    if (!parent) throw httpError(403, "PRODUCT_LOAD_REVOKED");
+    return { sql: "owner_agency_id = $2", params: [parent] };
+  }
+  return { sql: "owner_agency_id = $2", params: [req.auth!.agencyId] };
+};
 
 function summarize(plans: HotelPlan[]) {
   return plans.map((p, index) => ({

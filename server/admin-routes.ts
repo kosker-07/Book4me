@@ -35,11 +35,19 @@ export async function productParentAgencyId(req: AuthedRequest): Promise<string 
   return (row?.parent_agency_id as string | undefined) ?? null;
 }
 
+/** S1-347: the request carries the guard's parent lookup, so the owner lookup can reject a revoke that raced it. */
+type CachedProductOwner = AuthedRequest & { productOwnerAgencyId?: string };
+
 /** Product write guard: the DMC admin on its own tenant, plus a sub-agency whose parent allowed loading. */
 export const productWriters = [authenticate, (req: AuthedRequest, res: Response, next: NextFunction) => {
   if (isPlatformWide(req.auth!.role) || req.auth!.role === "master_agency") return next();
   productParentAgencyId(req).then(
-    parentId => (parentId ? next() : res.status(403).json({ error: "FORBIDDEN" })),
+    parentId => {
+      if (!parentId) return res.status(403).json({ error: "FORBIDDEN" });
+      (req as CachedProductOwner).productOwnerAgencyId = parentId;
+      res.locals.productOwnerAgencyId = parentId;
+      next();
+    },
     next);
 }] as const;
 /** Product read guard: the DMC admin on its own tenant, plus a sub-agency whose parent allowed loading. */
@@ -92,6 +100,9 @@ const CURRENCY_RE = /^[A-Z]{3}$/;
 export async function ownedHotel(db: { query: PoolClient["query"] }, req: AuthedRequest, sql: string, id: string) {
   const row = (await db.query(sql, [id])).rows[0];
   if (!row) throw httpError(404, "NOT_FOUND");
+  // S1-347: a sub-agency with no parent link is a non-writer, never scoped to its own id.
+  if (!isPlatformWide(req.auth!.role) && req.auth!.role === "sub_agency" && !(await productParentAgencyId(req)))
+    throw httpError(404, "NOT_FOUND");
   if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))
     throw httpError(404, "NOT_FOUND");
   return row as { owner_agency_id: string; hotel_id: string };
@@ -150,9 +161,15 @@ adminRouter.get("/api/admin/hotels", ...productReaders, h(async (req, res) => {
 // operator upload belongs to the single BED4BOOK owner record (migration 153). ownerAgencyId in the body is
 // never read — a form or API caller cannot move a product onto another agency.
 export async function uploadOwnerAgencyId(req: AuthedRequest) {
-  // S1-347: a product-enabled sub-agency loads onto its parent DMC, never onto itself.
-  const parent = await productParentAgencyId(req);
-  if (parent) return parent;
+  // S1-347: a product-enabled sub-agency loads onto its parent DMC, never onto itself. The parent link and the
+  // flag are re-read here (the guard may have raced a revoke) and a missing parent fails closed.
+  if (req.auth!.role === "sub_agency") {
+    const parent = await productParentAgencyId(req);
+    if (!parent) throw httpError(403, "PRODUCT_LOAD_REVOKED");
+    const cached = (req as CachedProductOwner).productOwnerAgencyId;
+    if (cached !== undefined && cached !== parent) throw httpError(403, "PRODUCT_LOAD_REVOKED");
+    return parent;
+  }
   if (!isPlatformWide(req.auth!.role)) {
     if (typeof req.auth!.agencyId !== "string") throw httpError(400, "OWNER_AGENCY_REQUIRED");
     return req.auth!.agencyId;
