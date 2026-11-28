@@ -398,9 +398,9 @@ test("DMC management lists have a Download and never silently drop DMC 61+", asy
       assert.ok(lines.length >= 2, "a header and at least one row");
       assert.match(lines[0], /^DMC,Address,/); // the header is the column names of the table
     }
-    // the cap note and the button read in every language, never a raw key
+    // the cap note and the button read in every language, never a raw key (the i18n path is relative to the page: /app/ on the real server, / on the static one)
     for (const language of ["tr", "ar", "ru"]) {
-      const words = await page.evaluate(async (l) => { const m = await import("/i18n.js"); m.setLanguage(l); return [m.t("dmcm.capped"), m.t("dmcm.download")]; }, language);
+      const words = await page.evaluate(async (l) => { const m = await import(new URL("i18n.js", document.baseURI).href); m.setLanguage(l); return [m.t("dmcm.capped"), m.t("dmcm.download")]; }, language);
       for (const word of words) assert.doesNotMatch(word, /^dmcm\./, language + " has the key");
     }
   } finally {
