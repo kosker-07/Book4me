@@ -535,7 +535,7 @@ async function refreshAgentCapabilities() {
   const check = ++capabilityCheck;
   const user = session.user;
   // /api/ai/agents is operator-only (DMC and sub-agency would just get a 404 on every page)
-  const data = ["system_admin", "back_office"].includes(session.user?.role) ? await api("/api/ai/agents").catch(() => null) : null; // operator roles only (the server gate answers 404 to DMC and sub-agency on every page); back_office passes that gate
+  const data = session.user?.role === "system_admin" ? await api("/api/ai/agents").catch(() => null) : null; // S1-191 (QA recheck #7/#8, staging-fix-2.e2e): system_admin only, any other role gets no agent list request
   if (check !== capabilityCheck || session.user !== user) return;
   enabledAgents = new Set(data?.configured === true
     ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)

@@ -236,7 +236,8 @@ try {
       ({ role, agents, status } = fixture);
       // #830 F4 (tech lead's task, a behaviour change and not a weakened test): a DMC never asks for the operator-only agent list,
       // so no request is expected for master_agency; the operator roles still do.
-      const asks = role !== 'master_agency';
+      // CHANGED on purpose (newer decision, STAGING-FIX-1 follow-up #830 recheck #7/#8, staging-fix-2.e2e.mjs): only system_admin asks for the agent list; back_office and the agency roles make no request.
+      const asks = role === 'system_admin';
       let agentCalls = 0;
       const count = request => { if (request.url().endsWith('/api/ai/agents')) agentCalls++; };
       page.on('request', count);
@@ -245,7 +246,7 @@ try {
       if (response) await (await response).finished();
       else await page.waitForTimeout(600);
       page.off('request', count);
-      assert.equal(agentCalls > 0, asks, role + ': /api/ai/agents is requested only by the operator roles');
+      assert.equal(agentCalls > 0, asks, role + ': /api/ai/agents is requested only by system_admin');
       await page.locator('#headerNav').waitFor();
       assert.ok(await trigger.isHidden());
     }
@@ -271,12 +272,12 @@ try {
       await page.locator('#pageTitle').waitFor();
       return { screenId, ...(id ? { recordId: id } : {}) };
     }
-    role = 'back_office';
+    role = 'system_admin'; // CHANGED on purpose (same decision): the department agents are shown to the role that is allowed to ask for the list
     status = 200;
     agents = { configured: true, items: enabled };
     await page.setViewportSize({ width: 1440, height: 900 });
     for (const [screenId, , label, question] of departmentScreens) {
-      role = screenId === 'integrations' ? 'system_admin' : 'back_office';
+      role = 'system_admin';
       const context = await visit(screenId);
       await departmentTrigger.click({ timeout: 5000 });
       const chat = page.getByRole('dialog', { name: label });
@@ -297,13 +298,13 @@ try {
       await page.keyboard.press('Escape');
     }
     for (const fixture of [
-      { role: 'back_office', agents: { configured: true, items: [{ id: 'reservations', enabled: true, locked: true }] }, status: 200 },
-      { role: 'back_office', agents: { configured: true, items: [{ id: 'reservations', enabled: false }] }, status: 200 },
-      { role: 'back_office', agents: { configured: true, items: [] }, status: 200 },
+      { role: 'system_admin', agents: { configured: true, items: [{ id: 'reservations', enabled: true, locked: true }] }, status: 200 },
+      { role: 'system_admin', agents: { configured: true, items: [{ id: 'reservations', enabled: false }] }, status: 200 },
+      { role: 'system_admin', agents: { configured: true, items: [] }, status: 200 },
       { role: 'master_agency', agents: {}, status: 404 },
     ]) {
       ({ role, agents, status } = fixture);
-      await visit('bookings', role !== 'master_agency');
+      await visit('bookings', role === 'system_admin');
       assert.ok(await departmentTrigger.isHidden());
     }
     console.log('ATLAS header visibility and request context passed');
