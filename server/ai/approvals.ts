@@ -25,7 +25,8 @@ export async function decideApproval(db: Db, id: string, userId: string, decisio
   const voter = opts.decidedBy ?? userId;
   const a = (await db.query("SELECT id, agent_id, tenant_id, action, payload, risk, required_approvals, owner_only, state, expires_at FROM approval_queue WHERE id = $1", [id])).rows[0] as (Approval & { expires_at: Date }) | undefined;
   if (!a) return null;
-  if (decision === "approve" && !approverAllowed(a, opts.role)) throw new Error("NOT_OWNER");
+  // Owner-only means the owner decides both ways: a back-office role may neither approve nor reject.
+  if (!opts.policyId && !approverAllowed(a, opts.role)) throw new Error("NOT_OWNER");
   const required = a.required_approvals;
   // A policy path never collects votes, so it may only decide a single-approval item.
   if (opts.policyId && required !== 1) throw new Error("POLICY_REQUIRES_SINGLE_APPROVAL");
