@@ -24,7 +24,7 @@
 //           Every booking from a quote writes audit action 'supplier.hotelbeds.test_booking.create'.
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import type { Pool } from "pg";
@@ -34,6 +34,11 @@ const url = process.env.DATABASE_URL;
 if (!url && process.env.CI) throw new Error("DATABASE_URL required in CI");
 const skip = url ? false : "DATABASE_URL not set";
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || "hotelbeds-quote-booking-integration-secret";
+// S4.9 (S4-032): the quote keyring owns supplier quotes. Set before the app is imported so the process-wide
+// keyring is built from these keys, exactly as a deploy with QUOTE_SIGNING_KEYS would.
+process.env.QUOTE_SIGNING_KEYS = process.env.QUOTE_SIGNING_KEYS
+  || JSON.stringify({ kq1: randomBytes(32).toString("base64") });
+process.env.QUOTE_SIGNING_KID = process.env.QUOTE_SIGNING_KID || "kq1";
 delete process.env.HOTELBEDS_API_KEY;
 delete process.env.HOTELBEDS_SECRET;
 
@@ -393,4 +398,42 @@ test("S4-016-24 from-quote books AD x2 plus the quoted child as a CH pax with it
   assert.deepEqual(paxes.filter((pax) => pax.type === "CH"), [{ roomId: 1, type: "CH", age: 7, name: "BED4BOOK", surname: "TEST" }],
     "the child is booked as CH with age 7, never as an adult: " + JSON.stringify(paxes));
   assert.equal(paxes.length, 3);
+});
+
+// S4.9 (S4-032) REJECTED fix: supplier quotes left SESSION_SECRET behind. The search must sign them with the
+// quote keyring, so the token names its key id, and the from-quote route must verify them with that keyring.
+test("S4.9 a supplier quote is signed as q4 with the active key id and verifies through the keyring", { skip }, async () => {
+  const offer = await supplierQuote();
+  const [format, kid] = String(offer.quoteId).split(".");
+  assert.equal(format, "q4", "a supplier quote is a keyring token, not a legacy q3 session-secret token");
+  assert.equal(kid, process.env.QUOTE_SIGNING_KID, "the token names the key that signed it");
+
+  const { client, calls } = fakeClient();
+  install(client);
+  const r = await request("POST", FROM_QUOTE, operator, { quoteId: offer.quoteId });
+  assert.equal(r.status, 201, r.raw);
+  assert.equal(calls.book.length, 1, "the keyring-verified quote books once");
+});
+
+test("S4.9 a supplier payload signed with SESSION_SECRET is refused", { skip }, async () => {
+  const { signQuote } = await import("../../server/quotes");
+  const forged = signQuote({
+    agencyId: "", ratePlanId: "", contractId: "",
+    checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: 1, adults: 2, children: 0, childAges: [],
+    roomOccupancies: [{ adults: 2, children: 0, childAges: [] }], nationalities: ["TR"], ruleIds: [],
+    totalMinor: 20000, currency: "EUR", minorUnits: 2, fxRateId: null,
+    paymentCurrency: "EUR", paymentMinorUnits: 2, paymentAmountMinor: 20000, paymentFxRateId: null,
+    source: "supplier", rateKey: RATE_KEY, supplierHotelCode: "HBT-PMI-1", supplierRoomCode: "DBL",
+    supplierHotelName: "TEST Mallorca Bay", supplierRoomName: "Double Room", supplierBoard: "BB",
+    supplierRateType: "BOOKABLE", supplierNet: 20000, supplierCancellationPolicy: []
+  }, process.env.SESSION_SECRET!);
+  assert.match(forged, /^q3\./, "the session secret still seals legacy q3 tokens");
+
+  const { client, calls } = fakeClient();
+  install(client);
+  const r = await request("POST", FROM_QUOTE, operator, { quoteId: forged });
+  assert.equal(r.status, 400, r.raw);
+  assert.equal(r.body.error, "INVALID_QUOTE");
+  assert.equal(calls.book.length, 0, "a session-secret token never reaches the supplier");
+  assert.equal((await rows()).length, 0, "a session-secret token never opens a TEST booking");
 });

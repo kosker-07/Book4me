@@ -11,7 +11,7 @@ import { Candidate, chooseWinners, convertMinor, formatMinor, Markup, nightlySel
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
-import { signQuote, verifyQuote } from "./quotes";
+import { configuredQuoteKeys, signQuote, verifyQuote } from "./quotes";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
@@ -391,7 +391,7 @@ function supplierOfferJson(offer: SupplierOfferView, ctx: { agencyId: string | n
         ? offer.cancellationPolicy as unknown[]
         : ((offer.cancellationPolicy as any)?.cancelPolicy ?? []) as unknown[]
     ) : []
-  }, sessionSecret());
+  }, configuredQuoteKeys());
   return {
     source: "supplier" as const,
     quoteId,
@@ -560,7 +560,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           totalMinor: w.totalMinor, currency: w.currency, minorUnits: digits,
           fxRateId: contractFx.historyId, paymentCurrency: pay.code, paymentMinorUnits: pay.minorUnits, paymentAmountMinor,
           paymentFxRateId: payFx.historyId, searchId: logId
-        }, sessionSecret());
+        }, configuredQuoteKeys());
       signingMs += performance.now() - signStart;
       return {
         quoteId,
@@ -852,7 +852,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   const { adults, children, childAges } = occupancy;
   const asDraft = req.body.draft === true;
 
-  const checked = verifyQuote(req.body.quoteId, sessionSecret());
+  const checked = verifyQuote(req.body.quoteId, configuredQuoteKeys());
   if (!checked.ok) return res.status(checked.error === "QUOTE_EXPIRED" ? 409 : 400).json({ error: checked.error });
   const q = checked.quote;
   if (q.agencyId !== agencyId) return res.status(404).json({ error: "PRODUCT_NOT_PUBLISHED" });

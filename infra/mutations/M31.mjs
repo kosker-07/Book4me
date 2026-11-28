@@ -15,8 +15,8 @@ export default {
   "edits": [
     [
       "server/quotes.ts",
-      "  return `q3.${iv.toString(\"base64url\")}.${encrypted.toString(\"base64url\")}.${cipher.getAuthTag().toString(\"base64url\")}`;",
-      "  return `q2.${Buffer.from(JSON.stringify(payload)).toString(\"base64url\")}.plain`;"
+      "  const body = `${iv.toString(\"base64url\")}.${encrypted.toString(\"base64url\")}.${cipher.getAuthTag().toString(\"base64url\")}`;\n  return kid ? `${TOKEN_PREFIX}.${kid}.${body}` : `${LEGACY_PREFIX}.${body}`;",
+      "  const body = `${iv.toString(\"base64url\")}.${encrypted.toString(\"base64url\")}.${cipher.getAuthTag().toString(\"base64url\")}`;\n  return `q2.${Buffer.from(JSON.stringify(payload)).toString(\"base64url\")}.plain`;"
     ]
   ]
 };

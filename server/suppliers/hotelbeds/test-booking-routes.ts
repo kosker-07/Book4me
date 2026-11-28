@@ -5,8 +5,8 @@
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { pool, withTransaction } from "../../db";
-import { audit, authenticate, httpError, sessionSecret, type AuthedRequest } from "../../http";
-import { verifyQuote } from "../../quotes";
+import { audit, authenticate, httpError, type AuthedRequest } from "../../http";
+import { configuredQuoteKeys, verifyQuote } from "../../quotes";
 import { h } from "../../admin-routes";
 import { HotelbedsError } from "./client";
 import { isRefundable, resolveHotelbedsClient, SMOKE_DESTINATION } from "./smoke-routes";
@@ -148,7 +148,11 @@ hotelbedsTestBookingRouter.post("/api/operator/suppliers/hotelbeds/test-bookings
   const auth = (req as AuthedRequest).auth!;
   if (auth.role !== "system_admin") throw httpError(404, "NOT_FOUND");
 
-  const checked = verifyQuote(req.body?.quoteId, sessionSecret());
+  // S4.9: the search only ever issues supplier quotes as q4 keyring tokens. A q3 token can only be sealed
+  // with SESSION_SECRET, so it is not a supplier quote, whatever its payload claims.
+  const token = req.body?.quoteId;
+  if (typeof token !== "string" || !token.startsWith("q4.")) throw httpError(400, "INVALID_QUOTE");
+  const checked = verifyQuote(token, configuredQuoteKeys());
   if (!checked.ok) throw httpError(checked.error === "QUOTE_EXPIRED" ? 409 : 400, checked.error);
   const quote = checked.quote;
   // Only a supplier quote from the search can book here; our own inventory quotes go through the normal funnel.
