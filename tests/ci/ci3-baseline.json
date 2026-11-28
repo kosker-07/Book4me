@@ -1332,23 +1332,23 @@
   ]
  },
  {
-  "id": "M85",
-  "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
-  "expect": [
-   "S1-021-SS1"
-  ],
-  "tests": [
-   "tests/server/stop-sale.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/app.ts",
-    "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
-    "            AND true"
-   ]
+ "id": "M85",
+ "what": "S1-021 stop-sale is ignored by search: the hotel_stop_sales NOT EXISTS filter is dropped, so a stopped night is offered again",
+ "expect": [
+  "S1-021-SS1"
+ ],
+ "tests": [
+  "tests/server/stop-sale.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/app.ts",
+   "            AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss\n                             WHERE ss.hotel_id = h.id AND (ss.room_id IS NULL OR ss.room_id = r.id)\n                               AND d.stay_date BETWEEN ss.from_date AND ss.to_date)",
+   "            AND true"
   ]
- },
- {
+ ]
+},
+{
   "id": "M86",
   "what": "Special-offer input validation accepts 101 percent",
   "expect": [
@@ -1626,7 +1626,7 @@
    ]
   ]
  },
- {
+{
   "id": "M258",
   "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
   "expect": [
@@ -1643,7 +1643,7 @@
    ]
   ]
  },
- {
+{
   "id": "M259",
   "what": "Yabancı alt acente operatörün kendi ürününe alıcı olarak kabul edilir",
   "expect": [
@@ -1665,22 +1665,22 @@
    ]
   ]
  },
- {
-  "id": "M276",
-  "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
-  "expect": [
-   "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
-  ],
-  "tests": [
-   "tests/server/dmc-contract-amend.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/onboarding-routes.ts",
-    "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
-    "\n    const prev ="
-   ]
+{
+ "id": "M276",
+ "what": "Onaylanmamış DMC de sözleşmeyi yerinde değiştirebilir (S1-045)",
+ "expect": [
+  "S1-045c a DMC that is not approved has no amendment path; a new version still needs both signatures"
+ ],
+ "tests": [
+  "tests/server/dmc-contract-amend.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    if (!approved) throw httpError(409, \"CONTRACT_NOT_APPROVED\");\n\n    const prev =",
+   "\n    const prev ="
   ]
+ ]
  },
  {
   "id": "M277",
@@ -1733,344 +1733,344 @@
    ]
   ]
  },
- {
-  "id": "M313",
-  "what": "Cancellation term boundary flipped: a departure exactly on the term day is charged nothing (S1-305b loses its fee)",
-  "expect": [
-   "S1-305b"
-  ],
-  "tests": [
-   "tests/server/tour-sale.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/tour-sale.ts",
-    "  const match = sorted.find((t) => daysLeft <= t.daysBefore);",
-    "  const match = sorted.find((t) => daysLeft < t.daysBefore);"
-   ]
+{
+ "id": "M372",
+ "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+ "expect": [
+  "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
+ ],
+ "tests": [
+  "tests/server/ai-owner.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/registry.ts",
+   "  findRecord: \"low\",\n",
+   ""
   ]
- },
- {
-  "id": "M314",
-  "what": "Tour scope gate removed: a DMC without the Tour contract scope loads and reads tours (S1-302a goes green where it must be 403)",
-  "expect": [
-   "S1-302a"
-  ],
-  "tests": [
-   "tests/server/tour-1.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/tour-routes.ts",
-    "  if (!(await tourAllowed(agencyId, req.auth!.role, req.auth!.sub))) throw httpError(403, \"TOUR_NOT_ENABLED\");",
-    "  void tourAllowed;"
-   ]
+ ]
+},
+{
+ "id": "M313",
+ "what": "Cancellation term boundary flipped: a departure exactly on the term day is charged nothing (S1-305b loses its fee)",
+ "expect": [
+  "S1-305b"
+ ],
+ "tests": [
+  "tests/server/tour-sale.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-sale.ts",
+   "  const match = sorted.find((t) => daysLeft <= t.daysBefore);",
+   "  const match = sorted.find((t) => daysLeft < t.daysBefore);"
   ]
- },
- {
-  "id": "M315",
-  "what": "Tour search ignores remaining capacity: a full departure is offered and sold (S1-303c goes green where it must be hidden)",
-  "expect": [
-   "S1-303c"
-  ],
-  "tests": [
-   "tests/server/tour-sale.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/tour-sale.ts",
-    "      WHERE t.active AND t.sale_open AND d.sale_open AND d.booked + $2 <= d.capacity",
-    "      WHERE t.active AND t.sale_open AND d.sale_open AND $2 > 0 AND 0 = 0"
-   ]
+ ]
+},
+{
+ "id": "M314",
+ "what": "Tour scope gate removed: a DMC without the Tour contract scope loads and reads tours (S1-302a goes green where it must be 403)",
+ "expect": [
+  "S1-302a"
+ ],
+ "tests": [
+  "tests/server/tour-1.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-routes.ts",
+   "  if (!(await tourAllowed(agencyId, req.auth!.role, req.auth!.sub))) throw httpError(403, \"TOUR_NOT_ENABLED\");",
+   "  void tourAllowed;"
   ]
- },
- {
-  "id": "M372",
-  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
-  "expect": [
-   "S2-A3a-T20 the owner assistant builds through runner with findRecord in its tool list"
-  ],
-  "tests": [
-   "tests/server/ai-owner.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/agents/registry.ts",
-    "  findRecord: \"low\",\n",
-    ""
-   ]
+ ]
+},
+{
+ "id": "M315",
+ "what": "Tour search ignores remaining capacity: a full departure is offered and sold (S1-303c goes green where it must be hidden)",
+ "expect": [
+  "S1-303c"
+ ],
+ "tests": [
+  "tests/server/tour-sale.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-sale.ts",
+   "      WHERE t.active AND t.sale_open AND d.sale_open AND d.booked + $2 <= d.capacity",
+   "      WHERE t.active AND t.sale_open AND d.sale_open AND $2 > 0 AND 0 = 0"
   ]
- },
- {
-  "id": "M100",
-  "what": "Transfer contract validator loses the product capacity upper bound: a 101-seat product passes validation and reaches the INSERT",
-  "expect": [
-   "S1-200 d"
-  ],
-  "tests": [
-   "tests/server/tr2a-transfer-contracts.test.ts"
-  ],
-  "edits": [
-   [
-    "server/validation.ts",
-    "    if (!isInt(p?.capacity, 1, 100)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";",
-    "    if (!isInt(p?.capacity, 1, 1000)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";"
-   ]
+ ]
+},
+{
+ "id": "M100",
+ "what": "Transfer contract validator loses the product capacity upper bound: a 101-seat product passes validation and reaches the INSERT",
+ "expect": [
+  "S1-200 d"
+ ],
+ "tests": [
+  "tests/server/tr2a-transfer-contracts.test.ts"
+ ],
+ "edits": [
+  [
+   "server/validation.ts",
+   "    if (!isInt(p?.capacity, 1, 100)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";",
+   "    if (!isInt(p?.capacity, 1, 1000)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";"
   ]
- },
- {
-  "id": "M106",
-  "what": "Transfer contract read loses its tenant scope: a DMC token reads another DMC's transfer contract",
-  "expect": [
-   "S1-203 d"
-  ],
-  "tests": [
-   "tests/server/tr2b-transfer-contract-routes.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-contract-routes.ts",
-    "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows;",
-    "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1`, [id])).rows;"
-   ]
+ ]
+},
+{
+ "id": "M106",
+ "what": "Transfer contract read loses its tenant scope: a DMC token reads another DMC's transfer contract",
+ "expect": [
+  "S1-203 d"
+ ],
+ "tests": [
+  "tests/server/tr2b-transfer-contract-routes.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-contract-routes.ts",
+   "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows;",
+   "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1`, [id])).rows;"
   ]
- },
- {
-  "id": "M107",
-  "what": "Transfer scope gate no longer throws: a DMC whose scope lacks transfer can create and upload transfer contracts",
-  "expect": [
-   "S1-203 a"
-  ],
-  "tests": [
-   "tests/server/tr2b-transfer-contract-routes.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-contract-routes.ts",
-    "  transferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });",
-    "  hasTransferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });"
-   ]
+ ]
+},
+{
+ "id": "M107",
+ "what": "Transfer scope gate no longer throws: a DMC whose scope lacks transfer can create and upload transfer contracts",
+ "expect": [
+  "S1-203 a"
+ ],
+ "tests": [
+  "tests/server/tr2b-transfer-contract-routes.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-contract-routes.ts",
+   "  transferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });",
+   "  hasTransferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });"
   ]
- },
- {
-  "id": "M253",
-  "what": "Transfer fiyat zincirinde alıcı marjını düşür (net + platform marjı satılır)",
-  "expect": [
-   "S1-260b the sale price is net + platform margin + the DMC's buyer markup, not the raw net"
-  ],
-  "tests": [
-   "tests/server/trf-sale-1.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-sale-routes.ts",
-    "  const buyerMarkup = buyerMarkupFor(scope);",
-    "  const buyerMarkup = \"0\";"
-   ]
+ ]
+},
+{
+ "id": "M253",
+ "what": "Transfer fiyat zincirinde alıcı marjını düşür (net + platform marjı satılır)",
+ "expect": [
+  "S1-260b the sale price is net + platform margin + the DMC's buyer markup, not the raw net"
+ ],
+ "tests": [
+  "tests/server/trf-sale-1.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-sale-routes.ts",
+   "  const buyerMarkup = buyerMarkupFor(scope);",
+   "  const buyerMarkup = \"0\";"
   ]
- },
- {
-  "id": "M254",
-  "what": "Taslak transfer ürünü de satışa açılır",
-  "expect": [
-   "S1-260c a date outside the upload window, a vehicle too small for the pax and a draft product are not offered"
-  ],
-  "tests": [
-   "tests/server/trf-sale-1.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-sale.ts",
-    "WHERE c.owner_agency_id = $1 AND p.status = 'active'",
-    "WHERE c.owner_agency_id = $1 AND p.status <> 'archived'"
-   ]
+ ]
+},
+{
+ "id": "M254",
+ "what": "Taslak transfer ürünü de satışa açılır",
+ "expect": [
+  "S1-260c a date outside the upload window, a vehicle too small for the pax and a draft product are not offered"
+ ],
+ "tests": [
+  "tests/server/trf-sale-1.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-sale.ts",
+   "WHERE c.owner_agency_id = $1 AND p.status = 'active'",
+   "WHERE c.owner_agency_id = $1 AND p.status <> 'archived'"
   ]
- },
- {
-  "id": "M255",
-  "what": "Transfer satışında kredi limiti kontrolü atlanır",
-  "expect": [
-   "S1-261c a transfer sale over the credit limit waits for approval like a hotel sale"
-  ],
-  "tests": [
-   "tests/server/trf-sale-1.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-sale-routes.ts",
-    "    const awaitingApproval = await creditExceeded(client, agencyId, total, fx.payment.eurPerUnit);",
-    "    const awaitingApproval = false;"
-   ]
+ ]
+},
+{
+ "id": "M255",
+ "what": "Transfer satışında kredi limiti kontrolü atlanır",
+ "expect": [
+  "S1-261c a transfer sale over the credit limit waits for approval like a hotel sale"
+ ],
+ "tests": [
+  "tests/server/trf-sale-1.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-sale-routes.ts",
+   "    const awaitingApproval = await creditExceeded(client, agencyId, total, fx.payment.eurPerUnit);",
+   "    const awaitingApproval = false;"
   ]
- },
- {
-  "id": "M256",
-  "what": "Uçuş bilgisi değişikliği denetim kaydına yazılmaz",
-  "expect": [
-   "S1-262a an agency adds the flight number and time after the sale and the change is audited"
-  ],
-  "tests": [
-   "tests/server/trf-sale-1.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-sale-routes.ts",
-    "    await audit(client, req.auth!.sub, agencyId, \"transfer_booking.flight_updated\", \"booking\", bookingId, {",
-    "    if (false) await audit(client, req.auth!.sub, agencyId, \"transfer_booking.flight_updated\", \"booking\", bookingId, {"
-   ]
+ ]
+},
+{
+ "id": "M256",
+ "what": "Uçuş bilgisi değişikliği denetim kaydına yazılmaz",
+ "expect": [
+  "S1-262a an agency adds the flight number and time after the sale and the change is audited"
+ ],
+ "tests": [
+  "tests/server/trf-sale-1.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-sale-routes.ts",
+   "    await audit(client, req.auth!.sub, agencyId, \"transfer_booking.flight_updated\", \"booking\", bookingId, {",
+   "    if (false) await audit(client, req.auth!.sub, agencyId, \"transfer_booking.flight_updated\", \"booking\", bookingId, {"
   ]
- },
- {
-  "id": "M244",
-  "what": "Araç kapasitesi aşımı reddedilmez (S1-264)",
-  "expect": [
-   "S1-264 an over-capacity vehicle is refused but an overlap is a warning"
-  ],
-  "tests": [
-   "tests/server/transfer-ops.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-ops-routes.ts",
-    "        if (Number(vehicle.capacity) < pax) throw httpError(409, \"CAPACITY_EXCEEDED\");",
-    "        if (false && Number(vehicle.capacity) < pax) throw httpError(409, \"CAPACITY_EXCEEDED\");"
-   ]
+ ]
+},
+{
+ "id": "M244",
+ "what": "Araç kapasitesi aşımı reddedilmez (S1-264)",
+ "expect": [
+  "S1-264 an over-capacity vehicle is refused but an overlap is a warning"
+ ],
+ "tests": [
+  "tests/server/transfer-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-ops-routes.ts",
+   "        if (Number(vehicle.capacity) < pax) throw httpError(409, \"CAPACITY_EXCEEDED\");",
+   "        if (false && Number(vehicle.capacity) < pax) throw httpError(409, \"CAPACITY_EXCEEDED\");"
   ]
- },
- {
-  "id": "M245",
-  "what": "İş sorgusu kiracı kapsamını yok sayar (S1-268)",
-  "expect": [
-   "S1-268 the module gate and the tenant scope protect every job route"
-  ],
-  "tests": [
-   "tests/server/transfer-ops.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-ops-routes.ts",
-    "AND ($2::uuid IS NULL OR j.owner_agency_id = $2::uuid)",
-    "AND ($2::uuid IS NULL OR TRUE)"
-   ]
+ ]
+},
+{
+ "id": "M245",
+ "what": "İş sorgusu kiracı kapsamını yok sayar (S1-268)",
+ "expect": [
+  "S1-268 the module gate and the tenant scope protect every job route"
+ ],
+ "tests": [
+  "tests/server/transfer-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-ops-routes.ts",
+   "AND ($2::uuid IS NULL OR j.owner_agency_id = $2::uuid)",
+   "AND ($2::uuid IS NULL OR TRUE)"
   ]
- },
- {
-  "id": "M246",
-  "what": "Manuel alış saati uçuş değişiminde inceleme bayrağı taşımaz (S1-265)",
-  "expect": [
-   "S1-265 pick-up is suggested, a manual value survives a flight change and is flagged for review"
-  ],
-  "tests": [
-   "tests/server/transfer-ops.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-ops-routes.ts",
-    "      if (before.pickupSource === \"manual\") pickupReview = true;",
-    "      if (false && before.pickupSource === \"manual\") pickupReview = true;"
-   ]
+ ]
+},
+{
+ "id": "M246",
+ "what": "Manuel alış saati uçuş değişiminde inceleme bayrağı taşımaz (S1-265)",
+ "expect": [
+  "S1-265 pick-up is suggested, a manual value survives a flight change and is flagged for review"
+ ],
+ "tests": [
+  "tests/server/transfer-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-ops-routes.ts",
+   "      if (before.pickupSource === \"manual\") pickupReview = true;",
+   "      if (false && before.pickupSource === \"manual\") pickupReview = true;"
   ]
- },
- {
-  "id": "M247",
-  "what": "Geçersiz durum geçişi reddedilmez (S1-266)",
-  "expect": [
-   "S1-266 status transitions are enforced and written to history"
-  ],
-  "tests": [
-   "tests/server/transfer-ops.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-ops-routes.ts",
-    "    if (!TRANSITIONS[job.status]!.includes(status)) throw httpError(409, \"INVALID_TRANSITION\", { from: job.status, to: status });",
-    "    if (false) throw httpError(409, \"INVALID_TRANSITION\", { from: job.status, to: status });"
-   ]
+ ]
+},
+{
+ "id": "M247",
+ "what": "Geçersiz durum geçişi reddedilmez (S1-266)",
+ "expect": [
+  "S1-266 status transitions are enforced and written to history"
+ ],
+ "tests": [
+  "tests/server/transfer-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-ops-routes.ts",
+   "    if (!TRANSITIONS[job.status]!.includes(status)) throw httpError(409, \"INVALID_TRANSITION\", { from: job.status, to: status });",
+   "    if (false) throw httpError(409, \"INVALID_TRANSITION\", { from: job.status, to: status });"
   ]
- },
- {
-  "id": "M248",
-  "what": "Transfer modülü kapısı kapsamlı kullanıcılar için atlanır (S1-268)",
-  "expect": [
-   "S1-268 the module gate and the tenant scope protect every job route"
-  ],
-  "tests": [
-   "tests/server/transfer-ops.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-ops-routes.ts",
-    "  await transferScope(pool, req.auth!.agencyId!);",
-    "  await Promise.resolve();"
-   ]
+ ]
+},
+{
+ "id": "M248",
+ "what": "Transfer modülü kapısı kapsamlı kullanıcılar için atlanır (S1-268)",
+ "expect": [
+  "S1-268 the module gate and the tenant scope protect every job route"
+ ],
+ "tests": [
+  "tests/server/transfer-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-ops-routes.ts",
+   "  await transferScope(pool, req.auth!.agencyId!);",
+   "  await Promise.resolve();"
   ]
- },
- {
-  "id": "M284",
-  "what": "Kural yokken dönüş alınış saati uçuş saatine düşer (S1-265)",
-  "expect": [
-   "S1-265d a departure with no airport-region value never falls back to the flight time"
-  ],
-  "tests": [
-   "tests/server/transfer-ops.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-ops-routes.ts",
-    "  if (job.direction === \"departure\") return minutes === null ? null : new Date(at - minutes * 60_000).toISOString();",
-    "  if (job.direction === \"departure\") return new Date(at - (minutes ?? 0) * 60_000).toISOString();"
-   ]
+ ]
+},
+{
+ "id": "M284",
+ "what": "Kural yokken dönüş alınış saati uçuş saatine düşer (S1-265)",
+ "expect": [
+  "S1-265d a departure with no airport-region value never falls back to the flight time"
+ ],
+ "tests": [
+  "tests/server/transfer-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-ops-routes.ts",
+   "  if (job.direction === \"departure\") return minutes === null ? null : new Date(at - minutes * 60_000).toISOString();",
+   "  if (job.direction === \"departure\") return new Date(at - (minutes ?? 0) * 60_000).toISOString();"
   ]
- },
- {
-  "id": "M333",
-  "what": "Tour vehicle capacity is not checked: a bus smaller than the booked pax is assigned (S1-308c goes green where it must be 409)",
-  "expect": [
-   "S1-308c"
-  ],
-  "tests": [
-   "tests/server/tour-ops.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/tour-ops.ts",
-    "    if (Number(vehicle.capacity) < Number(dep.pax)) throw httpError(409, \"CAPACITY_EXCEEDED\");",
-    "    if (false) throw httpError(409, \"CAPACITY_EXCEEDED\");"
-   ]
+ ]
+},
+{
+ "id": "M333",
+ "what": "Tour vehicle capacity is not checked: a bus smaller than the booked pax is assigned (S1-308c goes green where it must be 409)",
+ "expect": [
+  "S1-308c"
+ ],
+ "tests": [
+  "tests/server/tour-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-ops.ts",
+   "    if (Number(vehicle.capacity) < Number(dep.pax)) throw httpError(409, \"CAPACITY_EXCEEDED\");",
+   "    if (false) throw httpError(409, \"CAPACITY_EXCEEDED\");"
   ]
- },
- {
-  "id": "M334",
-  "what": "Tour status chain is not enforced: planned jumps straight to started (S1-309a goes green where it must be 409)",
-  "expect": [
-   "S1-309a"
-  ],
-  "tests": [
-   "tests/server/tour-ops.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/tour-ops.ts",
-    "  if (!TOUR_OPS_TRANSITIONS[from].includes(target))\n    throw httpError(409, \"INVALID_TRANSITION\", { from, to: target });",
-    "  if (false)\n    throw httpError(409, \"INVALID_TRANSITION\", { from, to: target });"
-   ]
+ ]
+},
+{
+ "id": "M334",
+ "what": "Tour status chain is not enforced: planned jumps straight to started (S1-309a goes green where it must be 409)",
+ "expect": [
+  "S1-309a"
+ ],
+ "tests": [
+  "tests/server/tour-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-ops.ts",
+   "  if (!TOUR_OPS_TRANSITIONS[from].includes(target))\n    throw httpError(409, \"INVALID_TRANSITION\", { from, to: target });",
+   "  if (false)\n    throw httpError(409, \"INVALID_TRANSITION\", { from, to: target });"
   ]
- },
- {
-  "id": "M335",
-  "what": "Pick-up notice skips the supplier: only the guest gets the mail (S1-310c goes green where it must queue two)",
-  "expect": [
-   "S1-310c"
-  ],
-  "tests": [
-   "tests/server/tour-ops.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/tour-ops.ts",
-    "  if (/.+@.+/.test(supplier)) recipients.push({ to: supplier, hotel: \"\", pickupTime: \"\" });",
-    "  if (false) recipients.push({ to: supplier, hotel: \"\", pickupTime: \"\" });"
-   ]
+ ]
+},
+{
+ "id": "M335",
+ "what": "Pick-up notice skips the supplier: only the guest gets the mail (S1-310c goes green where it must queue two)",
+ "expect": [
+  "S1-310c"
+ ],
+ "tests": [
+  "tests/server/tour-ops.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-ops.ts",
+   "  if (/.+@.+/.test(supplier)) recipients.push({ to: supplier, hotel: \"\", pickupTime: \"\" });",
+   "  if (false) recipients.push({ to: supplier, hotel: \"\", pickupTime: \"\" });"
   ]
- }
+ ]
+}
 ]
