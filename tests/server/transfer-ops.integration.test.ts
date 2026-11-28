@@ -34,19 +34,22 @@ after(async () => { if (!skip) { server.close(); await pool.end(); } });
 interface World { dmcA: string; dmcB: string; noTransfer: string; t: Record<"admin" | "masterA" | "masterB" | "noTransfer", string> }
 let w: World;
 
-const seedAgency = (id: string, name: string, type: string, parent: string | null, services: string[]) =>
-  pool.query("INSERT INTO agencies(id,name,type,parent_agency_id,contract_services) VALUES ($1,$2,$3,$4,$5)",
-    [id, name, type, parent, services]);
+const seedAgency = (id: string, name: string, type: string, parent: string | null, services: string[], packageId: string | null) =>
+  pool.query("INSERT INTO agencies(id,name,type,parent_agency_id,contract_services,package_id) VALUES ($1,$2,$3,$4,$5,$6)",
+    [id, name, type, parent, services, packageId]);
 
 beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE transfer_job_status_history, transfer_ops_jobs, transfer_pickup_times,
     transfer_crew, transfer_vehicles, transfer_bookings, bookings, transfer_products, transfer_contracts,
-    agencies, users, audit_logs CASCADE`);
+    packages, package_modules, agency_module_toggles, agencies, users, audit_logs CASCADE`);
   const dmcA = randomUUID(), dmcB = randomUUID(), noTransfer = randomUUID();
-  await seedAgency(dmcA, "Ops Alpha", "master", null, ["hotel", "transfer"]);
-  await seedAgency(dmcB, "Ops Bravo", "master", null, ["hotel", "transfer"]);
-  await seedAgency(noTransfer, "No Transfer DMC", "master", null, ["hotel"]);
+  const pkgTransfer = randomUUID();
+  await pool.query("INSERT INTO packages(id,name) VALUES ($1,'Ops Transfer on')", [pkgTransfer]);
+  await pool.query("INSERT INTO package_modules(package_id,module,enabled) VALUES ($1,'transfer',true),($1,'hotel',true)", [pkgTransfer]);
+  await seedAgency(dmcA, "Ops Alpha", "master", null, ["hotel", "transfer"], pkgTransfer);
+  await seedAgency(dmcB, "Ops Bravo", "master", null, ["hotel", "transfer"], pkgTransfer);
+  await seedAgency(noTransfer, "No Transfer DMC", "master", null, ["hotel"], pkgTransfer);
   const t = {} as World["t"];
   for (const [key, role, agency] of [["admin", "system_admin", null], ["masterA", "master_agency", dmcA],
     ["masterB", "master_agency", dmcB], ["noTransfer", "master_agency", noTransfer]] as const) {

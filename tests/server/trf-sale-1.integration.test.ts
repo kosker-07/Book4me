@@ -77,9 +77,9 @@ beforeEach(async () => {
   // The DMC marks up to its sub-agencies (marketplace chain input, S1-260b).
   await pool.query(`INSERT INTO agencies(id,name,type,parent_agency_id,contract_services,package_id,marketplace_markup_percent)
     VALUES ($1,'Alpha DMC','master',NULL,ARRAY['hotel','transfer'],$5,10),
-           ($2,'Alpha Sub','sub',$1,ARRAY[]::text[],$5,0),
-           ($3,'Alpha Sub NoTransfer','sub',$1,ARRAY[]::text[],$6,0),
-           ($4,'Bravo DMC','master',NULL,ARRAY['hotel','transfer'],NULL,0)`, [dmcA, subA, subNoTransfer, dmcB, pkgTransfer, pkgNoTransfer]);
+           ($2,'Alpha Sub','sub',$1,ARRAY['hotel','transfer'],$5,0),
+           ($3,'Alpha Sub NoTransfer','sub',$1,ARRAY['hotel','transfer'],$6,0),
+           ($4,'Bravo DMC','master',NULL,ARRAY['hotel','transfer'],$5,0)`, [dmcA, subA, subNoTransfer, dmcB, pkgTransfer, pkgNoTransfer]);
   await pool.query(`INSERT INTO dmc_contracts(id,agency_id,version,starts_on,ends_on,services,currencies)
     VALUES ($1,$2,1,'2026-01-01','2028-12-31',ARRAY['Hotel','Transfer'],ARRAY['EUR'])`, [randomUUID(), dmcA]);
   // S1-260b chain: 2% platform margin (market-wide rule) then the DMC's 10% markup to the sub-agency.
@@ -707,4 +707,29 @@ test("S1-268c another DMC's transfer booking is invisible: 404 on write, absent 
   const list = await call("GET", `/api/transfer/bookings?date=${STAY_DATE}`, w.tok.masterB);
   assert.equal(list.status, 200);
   assert.equal((list.body?.bookings ?? []).length, 0);
+});
+
+// ------------------------------------------------- S1.3 / TRF-SCOPE: the transfer module fails closed
+test("TRF-SCOPE-a an agency without a package cannot see or sell transfers", async () => {
+  await pool.query("UPDATE agencies SET package_id=NULL WHERE id=$1", [w.subA]);
+  const s = await search(w.tok.subA);
+  assert.equal(s.status, 403, JSON.stringify(s.body));
+  assert.equal(s.body?.error, "TRANSFER_MODULE_REQUIRED");
+  const list = await call("GET", `/api/transfer/bookings?date=${STAY_DATE}`, w.tok.subA);
+  assert.equal(list.status, 403);
+  assert.equal(list.body?.error, "TRANSFER_MODULE_REQUIRED");
+});
+
+test("TRF-SCOPE-b an empty contract service list does not open the transfer module", async () => {
+  await pool.query("UPDATE agencies SET contract_services=ARRAY[]::text[] WHERE id=$1", [w.subA]);
+  const s = await search(w.tok.subA);
+  assert.equal(s.status, 403, JSON.stringify(s.body));
+  assert.equal(s.body?.error, "TRANSFER_MODULE_REQUIRED");
+});
+
+test("TRF-SCOPE-c package module, contract service and toggle on open the transfer module", async () => {
+  await pool.query("INSERT INTO agency_module_toggles(agency_id,module,enabled) VALUES ($1,'transfer',true)", [w.subA]);
+  const s = await search(w.tok.subA);
+  assert.equal(s.status, 200, JSON.stringify(s.body));
+  assert.ok(offersFor(s.body, w.productOneWay).length > 0);
 });
