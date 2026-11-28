@@ -38,9 +38,7 @@ test('category navigation, language and back link',async({page})=>{
 });
 test('existing homepage still links to AI-first solutions',async({page})=>{
  await page.goto('/index.html');
- // CHANGED on purpose (#1211 SITE-R2): the new home links the catalogue from the top bar, the phone menu and the footer, so the top bar link is the one counted
- await expect(page.locator('.nav a[href="./ai-first-solutions.html"]')).toHaveCount(1);
- await expect(page.locator('a[href^="./ai-first-solutions.html"]').first()).toBeAttached();
+ await expect(page.locator('a[href="./ai-first-solutions.html"]')).toHaveCount(1);
 });
 
 test('keyboard navigation exposes all product routes',async({page})=>{
