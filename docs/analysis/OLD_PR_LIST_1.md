@@ -22,6 +22,8 @@ Shape facts the close list needs:
 - 45 of the 201 are this lane's docs PRs (branch `docs/*` or `analysis/*`); section 3 lists the ones that are in a docs batch.
 - 2 PRs (#807, #959) report 100 changed files, the REST cap, so the superset test is skipped for them and they are `unclear` by rule.
 
+Operating note on the 11 superseded rows, measured 2026-11-28 19:27 UTC: **4 of their 10 carrying PRs are `dirty`** - #624 (carries #339), #560 (carries #490), #503 (carries #500), #506 (carries #504). Closing the older PR is still correct content-wise, but the surviving branch needs a base merge first, or the pair just moves the same work into a dirty PR. The other six carrying PRs (#710, #908, #615, #591, #1120, #894) are `clean`.
+
 ## Classes used (as defined by the task)
 
 - **V1-live** - the PR number appears in `#1196` section 3, or its linked task issue appears in section 1 (calendar), section 5 (must-not-skip) or section 5b.
