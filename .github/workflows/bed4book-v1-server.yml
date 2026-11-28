@@ -51,7 +51,7 @@ jobs:
     # 35 min cancelled test:server at 33.5 / 30 min (runs 45326944152, 45323500055) while a quiet
     # pool passed the same job in 31.1 min (#608). The mutation shard cap is 120 (CI-16); the pool is the cause.
     timeout-minutes: 60
-    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    runs-on: ${{ (contains(github.event.pull_request.labels.*.name, 'ci-cloud') || vars.CI_RUNNER == 'github') && 'ubuntu-latest' || 'self-hosted' }}
     services:
       postgres:
         image: postgres:16
@@ -325,12 +325,13 @@ jobs:
         with:
           phase: end
 
+  # Keep the mutation sweep on the laptop pending hosted capacity review.
   mutation-plan:
     timeout-minutes: 35
     # CI-6 (owner order v2 §6): the plan only feeds the mutation job, so it follows the same event gate.
     # PRs without the `mutation` label skip it; the contract tests now run in the server job.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation'))
-    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    runs-on: self-hosted
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       count: ${{ steps.plan.outputs.count }}
@@ -395,7 +396,7 @@ jobs:
     # cancelled baseline. mutation-final still fails on a red server job, so a skipped sweep cannot pass.
     if: always() && needs.mutation-plan.outputs.count != '0' && needs.server.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation')))
     needs: [server, mutation-plan]
-    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    runs-on: self-hosted
     strategy:
       fail-fast: false
       # CI-13 (issue #598): base run 45186726981 cancelled shards 1-20 ten at a time at the 75-min cap, so 10
@@ -526,7 +527,7 @@ jobs:
     timeout-minutes: 35
     if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'mutation')))
     needs: [server, mutation-plan, mutation]
-    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    runs-on: self-hosted
     steps:
       - name: Reuse server baseline and require every selected mutation shard green
         run: |
@@ -552,8 +553,13 @@ jobs:
     timeout-minutes: 5
     runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
     steps:
+      - name: Report cloud diagnostics
+        if: runner.environment == 'github-hosted'
+        run: echo "Skipping Docker volume guard on the GitHub-hosted runner."
       - uses: actions/checkout@v4
+        if: runner.environment == 'self-hosted'
       - name: Dangling Docker volume guard (CI-14, read-only)
+        if: runner.environment == 'self-hosted'
         shell: bash
         env:
           DOCKER_VOLUME_LIMIT: ${{ vars.DOCKER_VOLUME_LIMIT || 50 }}
@@ -565,7 +571,7 @@ jobs:
     # It never runs on push or on pull_request, labelled or not.
     if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     needs: [server, mutation-plan, mutation, mutation-final]
-    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    runs-on: self-hosted
     permissions:
       contents: read
       issues: write

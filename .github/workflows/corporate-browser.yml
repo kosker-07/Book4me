@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   chromium:
-    runs-on: [self-hosted, Linux]
+    runs-on: ${{ fromJSON(vars.CI_RUNNER == 'github' && '["ubuntu-latest"]' || '["self-hosted","Linux"]') }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

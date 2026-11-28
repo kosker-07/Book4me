@@ -45,7 +45,7 @@ env:
 jobs:
   web:
     timeout-minutes: 35
-    runs-on: ${{ vars.CI_RUNNER == 'github' && 'ubuntu-latest' || 'self-hosted' }}
+    runs-on: ${{ (contains(github.event.pull_request.labels.*.name, 'ci-cloud') || vars.CI_RUNNER == 'github') && 'ubuntu-latest' || 'self-hosted' }}
     services:
       postgres:
         image: postgres:16
