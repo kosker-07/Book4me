@@ -366,3 +366,44 @@ test("the DMC completion screen is Arabic, right to left, without sideways scrol
     await browser.close();
   }
 });
+
+// #908 review (S1-115 + silent cap): both DMC lists have a Download of the rows shown, and a list longer than the 60 the screen reads says so.
+test("DMC management lists have a Download and never silently drop DMC 61+", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ locale: "en-US", acceptDownloads: true });
+    const profile = { userId: "op", role: "system_admin", language: "en" };
+    const ids = Array.from({ length: 61 }, (_, i) => "00000000-0000-4000-8000-" + String(1000 + i).padStart(12, "0"));
+    await page.route("**/api/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
+      if (path === "/api/me") return route.fulfill({ json: profile });
+      if (path === "/api/admin/agencies") return route.fulfill({ json: { items: ids.map((id, i) => ({ id, name: "DMC " + (i + 1), type: "master", active: true })) } });
+      const id = path.replace("/api/operator/dmcs/", "");
+      const index = ids.indexOf(id);
+      if (path.startsWith("/api/operator/dmcs/") && index >= 0) return route.fulfill({ json: { id, name: "DMC " + (index + 1), address: "d" + index + ".bed4book.com", contract_signed_bed4book: true, contract_signed_dmc: index % 2 === 0, documents_approved: 1, admin_approved: index % 2 === 0, panel_open: index % 2 === 0 } });
+      return route.fulfill({ json: {} });
+    });
+    await page.goto(new URL("?page=dmc-management", base).href);
+    const note = page.getByTestId("dmc-capped");
+    await note.waitFor();
+    assert.match(await note.innerText(), /first 60 of 61 DMCs/, "the cap is said out loud");
+    const rows = await page.getByTestId("dmc-row").count();
+    assert.equal(rows, 60, "60 rows are read, no more");
+    for (const [testid, file] of [["dmcm-download-waiting", "bed4book-dmcs-waiting.csv"], ["dmcm-download-open", "bed4book-dmcs-open.csv"]]) {
+      const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId(testid).click()]);
+      assert.equal(download.suggestedFilename(), file);
+      const text = (await (await import("node:fs/promises")).readFile(await download.path(), "utf8")).replace("﻿", "");
+      const lines = text.trim().split("\r\n");
+      assert.ok(lines.length >= 2, "a header and at least one row");
+      assert.match(lines[0], /^DMC,Address,/); // the header is the column names of the table
+    }
+    // the cap note and the button read in every language, never a raw key
+    for (const language of ["tr", "ar", "ru"]) {
+      const words = await page.evaluate(async (l) => { const m = await import("/i18n.js"); m.setLanguage(l); return [m.t("dmcm.capped"), m.t("dmcm.download")]; }, language);
+      for (const word of words) assert.doesNotMatch(word, /^dmcm\./, language + " has the key");
+    }
+  } finally {
+    await browser.close();
+  }
+});

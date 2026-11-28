@@ -12,6 +12,20 @@ const make = (tag, text, cls) => {
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ""));
 const MAX_DMCS = 60;
 
+// S1-115: every list screen has a Download. A small formula-safe CSV of the rows shown (this branch sits below the shared list filter, so it has its own).
+const csvCell = (value) => {
+  let text = value === null || value === undefined ? "" : String(value);
+  if (!/^[+-]?\d+(\.\d+)?$/.test(text) && /^[=+\-@\t\r]/.test(text)) text = "'" + text;
+  return /[",\n\r;]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+};
+const toCsv = (header, lines) => "\uFEFF" + [header, ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
+function saveCsv(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url; link.download = name; document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function contractState(dmc) {
   if (dmc.contract_signed_bed4book && dmc.contract_signed_dmc) return "both";
   if (dmc.contract_signed_bed4book) return "bed4book";
@@ -81,12 +95,25 @@ export async function renderDmcManagement({ view, api, go, openForm }) {
     scroll.append(tbl);
     return scroll;
   };
+  // Download of the rows shown in one list (text as the table shows it: contract, documents, approval, state)
+  const download = (rows, name, testid) => {
+    const button = make("button", t("dmcm.download"), "ghost sm");
+    button.type = "button"; button.dataset.testid = testid;
+    button.addEventListener("click", () => saveCsv(name, toCsv(
+      ["colName", "colAddress", "colContract", "colDocuments", "colApproval", "colState"].map((key) => t("dmcm." + key)),
+      rows.map(({ agency, dmc }) => [agency.name, dmc.address || "", t("dmcm.contract." + contractState(dmc)), Number(dmc.documents_approved) || 0, t(dmc.admin_approved ? "dmcm.approved" : "dmcm.waiting"), t(dmc.panel_open ? "dmcm.stateOpen" : "dmcm.stateClosed")]))));
+    return button;
+  };
 
   async function load() {
     for (const block of [waitingBlock, openBlock]) block.replaceChildren(make("p", t("dmcm.loading"), "dmcm-muted"));
     try {
       const { items = [] } = await api("/api/admin/agencies");
-      const dmcs = items.filter((a) => a.type === "master").slice(0, MAX_DMCS);
+      const allDmcs = items.filter((a) => a.type === "master");
+      const dmcs = allDmcs.slice(0, MAX_DMCS);
+      // never a silently short decision queue: when there are more DMCs than the screen reads, say so
+      const cappedNote = allDmcs.length > MAX_DMCS ? make("p", fill(t("dmcm.capped"), { shown: MAX_DMCS, total: allDmcs.length }), "dmcm-muted") : null;
+      if (cappedNote) cappedNote.dataset.testid = "dmc-capped";
       const states = await Promise.all(dmcs.map(async (agency) => {
         try { return { agency, dmc: await api("/api/operator/dmcs/" + encodeURIComponent(agency.id)) }; }
         catch (error) { if (error?.status === 404) return { agency, dmc: null }; throw error; }
@@ -96,12 +123,13 @@ export async function renderDmcManagement({ view, api, go, openForm }) {
       const live = known.filter((s) => s.dmc.panel_open);
       const noRecord = states.length - known.length;
       waitingBlock.replaceChildren(make("h2", fill(t("dmcm.waitingTitle"), { n: waiting.length })));
-      if (waiting.length) waitingBlock.append(table(waiting));
+      if (cappedNote) waitingBlock.append(cappedNote);
+      if (waiting.length) waitingBlock.append(download(waiting, "bed4book-dmcs-waiting.csv", "dmcm-download-waiting"), table(waiting));
       else {
         waitingBlock.append(make("p", t("dmcm.noneWaiting"), "dmcm-muted"));
       }
       openBlock.replaceChildren(make("h2", fill(t("dmcm.openTitle"), { n: live.length })));
-      if (live.length) openBlock.append(table(live));
+      if (live.length) openBlock.append(download(live, "bed4book-dmcs-open.csv", "dmcm-download-open"), table(live));
       else openBlock.append(make("p", t("dmcm.noneOpen"), "dmcm-muted"));
       if (noRecord) openBlock.append(make("p", fill(t("dmcm.noRecord"), { n: noRecord }), "dmcm-muted"));
     } catch (error) {
