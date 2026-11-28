@@ -44,6 +44,13 @@ async function notifyOwner(db: Db, eventKey: string, summary: string, day: strin
   return { kind: eventKey.startsWith("credit:") ? "credit" : "allotment", eventKey, summary, channel };
 }
 
+/** A run with no eligible provider waits in the queue; the owner hears it once per day. */
+export async function raiseNoProviderAlert(db: Db, options: { now?: Date } = {}): Promise<void> {
+  const day = dayOf(options.now ?? new Date());
+  await notifyOwner(db, `ai-no-provider:${day}`,
+    `AI sağlayıcı yok: uygun sağlayıcı tanımlı olmadığı için ajan işi kuyruğa alındı (${day}).`, day);
+}
+
 /** Sub-agency credit usage against its limit, and stock whose free allotment fell to the threshold. */
 export async function checkCriticalThresholds(db: Db, options: ThresholdOptions = {}): Promise<ThresholdResult> {
   const now = options.now ?? new Date();

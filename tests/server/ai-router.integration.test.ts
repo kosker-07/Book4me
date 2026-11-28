@@ -432,3 +432,46 @@ test("S2-A4-T05e a run where every provider fails still stores the attempt trail
   assert.deepEqual(row.attempts.map((a: any) => a.provider), ["deepseek", "anthropic"], "every failed attempt is kept");
   assert.equal(row.attempts.every((a: any) => a.ok === false), true, "the trail records the failures");
 });
+
+// --- #1381 S2-A4-AC04: no eligible provider queues the job and tells the owner, never a silent fallback -----
+
+test("S2-A4-T06 no eligible provider queues the run and alerts the owner", { skip }, async () => {
+  await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000 WHERE id='support'");
+  await db.query("UPDATE platform_settings SET ai_daily_token_ceiling=NULL, ai_daily_eur_cap=NULL WHERE id=1");
+  // Every provider is disabled: the router has no eligible candidate at all. Remember the catalogue so the
+  // next test file does not inherit a disabled catalogue.
+  const catalogue = (await db.query("SELECT id, enabled FROM ai_providers")).rows as { id: string; enabled: boolean }[];
+  await db.query("UPDATE ai_providers SET enabled=false");
+  // The in-process day guard may already hold the key; the database row is what the owner sees.
+  await db.query("TRUNCATE owner_notifications, email_outbox CASCADE");
+  const realFetch = globalThis.fetch;
+  const saved = { key: process.env.DEEPSEEK_API_KEY, provider: process.env.AI_PROVIDER, model: process.env.AI_MODEL };
+  process.env.DEEPSEEK_API_KEY = "sk-deepseek-router-test";
+  delete process.env.AI_PROVIDER;
+  delete process.env.AI_MODEL;
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; return new Response("must not be called", { status: 500 }); }) as typeof fetch;
+  try {
+    const { runPlatformAgent } = await import("../../server/ai/agents/runner");
+    const first = await runPlatformAgent(db, "support", { trigger: "no-provider", prompt: "Review today" });
+    const second = await runPlatformAgent(db, "support", { trigger: "no-provider", prompt: "Review today" });
+    assert.equal(calls, 0, "no provider is called and no silent fallback runs");
+    assert.equal(first.status, "queued_no_provider", "the job is queued, not failed");
+    assert.equal(first.error, "AI_NO_PROVIDER", "the reason is explicit");
+    assert.equal(second.status, "queued_no_provider");
+    const runs = (await db.query("SELECT status FROM ai_runs WHERE trigger='no-provider'")).rows;
+    assert.equal(runs.length, 2);
+    assert.equal(runs.every((r: any) => r.status === "queued_no_provider"), true, "both runs wait in the queue");
+    const alerts = (await db.query(
+      "SELECT event_key, summary FROM owner_notifications WHERE kind='alert' AND event_key LIKE 'ai-no-provider:%'",
+    )).rows;
+    assert.equal(alerts.length, 1, "the operator is alerted once per day, not once per run");
+    assert.match(String(alerts[0].summary), /kuyruğa alındı/, "the alert names the queue");
+  } finally {
+    for (const row of catalogue) await db.query("UPDATE ai_providers SET enabled=$2 WHERE id=$1", [row.id, row.enabled]);
+    globalThis.fetch = realFetch;
+    if (saved.key === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = saved.key;
+    if (saved.provider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = saved.provider;
+    if (saved.model === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = saved.model;
+  }
+});

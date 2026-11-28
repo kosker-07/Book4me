@@ -7,6 +7,7 @@ import { pgRunStore } from "../store";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
 import { routedAgentModel } from "../router";
+import { raiseNoProviderAlert } from "../alerts";
 import { deskTools, DESK_AGENT_ID, DESK_TOOL_RISKS } from "../tools/desk";
 
 export { DESK_AGENT_ID };
@@ -89,7 +90,7 @@ export async function runDeskAgent(
   // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
   const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
   try {
-    return await runAgent({ store: trackingStore, model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+    return await runAgent({ store: trackingStore, model, onNoProvider: () => raiseNoProviderAlert(db) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
   } finally {
     if (routed) await routed.record(runId).catch(() => {});
   }
