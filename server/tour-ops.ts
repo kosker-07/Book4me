@@ -5,6 +5,7 @@
 // languages and a licence number, so one person serves both lines and no second store exists.
 import { audit, httpError } from "./http";
 import { enqueueMail, tenantOf } from "./mail/outbox";
+import { CancelableTourBooking, cancelTourBookingWithFee } from "./tour-sale";
 
 type Db = { query: (sql: string, params?: unknown[]) => Promise<any> };
 
@@ -215,6 +216,85 @@ export async function changeStatus(db: Db, opts: {
   await audit(db, opts.actor, dep.ownerAgencyId, "tour_ops.status.changed", "tour_departure", dep.id,
     { before: { status: from }, after: { status: target } });
   return { departureId: dep.id, status: target };
+}
+
+/**
+ * S1-307 (S1.29 §3.3): operations cancel a departure that did not reach its minimum pax. The
+ * percentage is the uploader's below-min condition, never the buyer's cancellation terms. The
+ * claim is one conditional UPDATE, so two operators cannot both take the departure; every live
+ * booking is then cancelled through the shared tour-sale write (seats, history, audit).
+ */
+export async function cancelBelowMin(db: Db, opts: {
+  departureId: string; owner: string | null; actor: string; note?: string;
+}) {
+  const dep = await departureOr404(db, opts.departureId, opts.owner);
+  const from = dep.status as TourOpsStatus;
+  if (from !== "planned" && from !== "guide_assigned") throw httpError(409, "INVALID_STATUS", { status: from });
+  const tour = (await db.query("SELECT min_pax, below_min_fee_percent FROM tours WHERE id = $1", [dep.tourId])).rows[0];
+  const minPax = Number(tour?.min_pax ?? 1);
+  const feePercent = Number(tour?.below_min_fee_percent ?? 0);
+  const pax = Number(dep.pax);
+  if (!(pax < minPax)) throw httpError(409, "BELOW_MIN_NOT_MET", { minPax, pax });
+
+  // The recipients are read before the bookings leave their live state.
+  const parties = await belowMinRecipients(db, dep.id);
+  const claimed = await db.query(
+    "UPDATE tour_departures SET ops_status = 'cancelled' WHERE id = $1 AND ops_status = $2", [dep.id, from]);
+  if (claimed.rowCount === 0) throw httpError(409, "CONCURRENT_UPDATE");
+
+  const bookings = (await db.query(
+    `SELECT b.id, b.booking_no, b.status, b.total::text AS total, b.currency, b.agency_id,
+            tb.departure_id, tb.pax_adult, tb.pax_child, tb.pax_infant
+       FROM tour_bookings tb JOIN bookings b ON b.id = tb.booking_id
+      WHERE tb.departure_id = $1 AND b.status NOT IN ('cancelled', 'rejected')
+      ORDER BY b.booking_no`, [dep.id])).rows;
+  const cancelled: { bookingId: string; bookingNo: string; fee: string; feePercent: number; currency: string; total: string }[] = [];
+  for (const b of bookings) {
+    const result = await cancelTourBookingWithFee(db as any, b as CancelableTourBooking, {
+      actorId: opts.actor, agencyId: b.agency_id,
+      feePercent, note: `Tour cancelled below minimum (${pax}/${minPax}), fee ${feePercent}%`
+    });
+    cancelled.push({ bookingId: result.id, bookingNo: result.bookingNo, fee: result.fee,
+      feePercent: result.feePercent, currency: result.currency, total: result.total });
+  }
+
+  await statusHistory(db, dep.id, from, "cancelled", opts.actor, opts.note ?? "");
+  await audit(db, opts.actor, dep.ownerAgencyId, "tour_ops.below_min.cancelled", "tour_departure", dep.id,
+    { before: { status: from }, after: { status: "cancelled", pax, minPax, feePercent, bookings: cancelled.length } });
+
+  const tenantId = await tenantOf(db as any, dep.ownerAgencyId);
+  for (const to of parties) {
+    const line = `Tour ${dep.tourName} on ${dep.departDate} is cancelled: ${pax} of the minimum ${minPax} seats were sold. ` +
+      `The cancellation fee follows the uploaded condition (${feePercent}%).`;
+    await enqueueMail(db as any, {
+      tenantId, kind: "tour_below_min", to,
+      idempotencyKey: `tour-below-min:${dep.id}:${to}`,
+      mail: { subject: "Tour cancelled below minimum", text: line, html: `<p>${line}</p>` }
+    });
+  }
+  return { departureId: dep.id, status: "cancelled", pax, minPax, feePercent,
+           cancelled: cancelled.length, mailsQueued: parties.length, bookings: cancelled };
+}
+
+/**
+ * The trunk has no contact e-mail column on agencies or hotels (see queuePickupNotice), so the
+ * agency address is the booking agency's first active user and the hotel address is the pickup
+ * hotel owner's first active user. A hotel with no owner user is skipped; one address per agency.
+ */
+async function belowMinRecipients(db: Db, departureId: string): Promise<string[]> {
+  const { rows } = await db.query(
+    `WITH parties AS (
+       SELECT b.agency_id FROM tour_bookings tb JOIN bookings b ON b.id = tb.booking_id
+        WHERE tb.departure_id = $1 AND b.status NOT IN ('cancelled', 'rejected')
+       UNION
+       SELECT h.owner_agency_id FROM tour_bookings tb JOIN hotels h ON h.id = tb.pickup_hotel_id
+        WHERE tb.departure_id = $1)
+     SELECT DISTINCT ON (u.agency_id) u.email
+       FROM users u JOIN parties p ON p.agency_id = u.agency_id
+      WHERE u.active
+      ORDER BY u.agency_id, u.created_at, u.id`, [departureId]) as { rows: { email: string }[] };
+  const emails = rows.map((r) => String(r.email)).filter((e) => /.+@.+/.test(e));
+  return [...new Set<string>(emails)].sort();
 }
 
 export async function statusHistoryRows(db: Db, departureId: string) {
