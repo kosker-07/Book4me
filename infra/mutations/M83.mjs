@@ -10,14 +10,14 @@ export default {
   ],
   "edits": [
     [
-      "server/app.ts",
-      "      let k = keyByRatePlan.get(c.ratePlanId);",
-      "      let k = keyByRatePlan.get(c.hotelId);"
+      "server/search-flex.ts",
+      "    let k = keyByRatePlan.get(c.ratePlanId);",
+      "    let k = keyByRatePlan.get(c.hotelId);"
     ],
     [
-      "server/app.ts",
-      "        keyByRatePlan.set(c.ratePlanId, k);",
-      "        keyByRatePlan.set(c.hotelId, k);"
+      "server/search-flex.ts",
+      "      keyByRatePlan.set(c.ratePlanId, k);",
+      "      keyByRatePlan.set(c.hotelId, k);"
     ]
   ]
 };
