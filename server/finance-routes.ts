@@ -7,6 +7,7 @@ import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide } from "./http";
 import { h, managers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
+import { assertExportSize, exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 
 export const financeRouter = Router();
 
@@ -31,7 +32,10 @@ function dates(req: AuthedRequest) {
 }
 const PARTY = `CASE WHEN l.party_kind = 'platform_revenue' THEN 'BED4BOOK revenue' ELSE pa.name END`;
 
+const LEDGER_EXPORT_COLUMNS = ["entry_id", "kind", "reverses_id", "description", "currency", "posted_at", "booking_no", "party_kind", "party_agency_id", "party_name", "debit", "credit"];
+
 financeRouter.get("/api/finance/ledger", ...managers, h(async (req, res) => {
+  const q = req.query as Record<string, unknown>, format = exportFormat(q);
   const s = await scopeOf(req), d = dates(req);
   const rows = (await pool.query(
     `SELECT e.id AS entry_id, e.kind, e.reverses_id, e.description, e.currency, e.posted_at, b.booking_no,
@@ -40,7 +44,12 @@ financeRouter.get("/api/finance/ledger", ...managers, h(async (req, res) => {
        LEFT JOIN agencies pa ON pa.id = l.party_agency_id LEFT JOIN bookings b ON b.id = e.booking_id
       WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND ($2::uuid IS NULL OR l.party_agency_id = $2)
         AND ($3::date IS NULL OR e.posted_at >= $3::date) AND ($4::date IS NULL OR e.posted_at < $4::date + 1)
-      ORDER BY e.posted_at, e.id, l.id LIMIT 5000`, [s.book, s.onlyParty, d.from, d.to])).rows;
+      ORDER BY e.posted_at, e.id, l.id LIMIT ${format ? exportRowCap() + 1 : exportRowCap()}`, [s.book, s.onlyParty, d.from, d.to])).rows;
+  if (format) {
+    assertExportSize(rows);
+    return exportRows(req, res, { name: "ledger", columns: LEDGER_EXPORT_COLUMNS,
+      rows: rows.map(r => ({ ...r, currency: String(r.currency).trim() })), format, filters: exportFilters(q) });
+  }
   const entries: any[] = [];
   for (const r of rows) {
     let e = entries[entries.length - 1];
@@ -51,7 +60,10 @@ financeRouter.get("/api/finance/ledger", ...managers, h(async (req, res) => {
   res.json({ book: s.book ?? "operator", entries });
 }));
 
+const BALANCE_EXPORT_COLUMNS = ["party_kind", "party_agency_id", "party_name", "currency", "debit", "credit", "balance"];
+
 financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
+  const q = req.query as Record<string, unknown>, format = exportFormat(q);
   const s = await scopeOf(req);
   const rows = (await pool.query(
     `SELECT l.party_kind, l.party_agency_id, ${PARTY} AS party_name, e.currency,
@@ -59,8 +71,10 @@ financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
             round(sum(l.debit) - sum(l.credit), cur.minor_units)::text AS balance
        FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id JOIN currencies cur ON cur.code = e.currency LEFT JOIN agencies pa ON pa.id = l.party_agency_id
       WHERE e.book_owner_id IS NOT DISTINCT FROM $1 AND ($2::uuid IS NULL OR l.party_agency_id = $2)
-      GROUP BY l.party_kind, l.party_agency_id, pa.name, e.currency, cur.minor_units ORDER BY party_name, e.currency`, [s.book, s.onlyParty])).rows;
-  res.json({ book: s.book ?? "operator", items: rows.map(r => ({ ...r, currency: String(r.currency).trim() })) });
+      GROUP BY l.party_kind, l.party_agency_id, pa.name, e.currency, cur.minor_units ORDER BY party_name, e.currency${format ? ` LIMIT ${exportRowCap() + 1}` : ""}`, [s.book, s.onlyParty])).rows;
+  const items = rows.map(r => ({ ...r, currency: String(r.currency).trim() }));
+  if (format) return exportRows(req, res, { name: "balances", columns: BALANCE_EXPORT_COLUMNS, rows: items, format, filters: exportFilters(q) });
+  res.json({ book: s.book ?? "operator", items });
 }));
 
 // ---------------------------------------------------------------------------------------------
