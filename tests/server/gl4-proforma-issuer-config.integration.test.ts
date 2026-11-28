@@ -87,6 +87,10 @@ beforeEach(async () => {
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history,
     proformas, proforma_counters CASCADE`);
+  // S1.26: TRUNCATE removed the BED4BOOK owner record migration 153 seeds; restore it.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
 });
 afterEach(() => clearIssuerEnv());
 
@@ -94,16 +98,18 @@ afterEach(() => clearIssuerEnv());
 async function seedBooking() {
   await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES ('admin@test.local',$1,'system_admin',NULL)", [hashPassword(PW)]);
   const admin = await token("admin@test.local");
-  const agency = async (name: string, type: string, parent?: string) => {
-    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parent ? { parentAgencyId: parent } : {}) }, admin);
+  const agency = async (name: string, type: string, parent?: string, actor = admin) => {
+    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parent ? { parentAgencyId: parent } : {}) }, actor);
     assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.id as string;
   };
-  const M1 = await agency("Ana Acente", "master"), SA = await agency("Alt Acente", "sub", M1);
+  const M1 = await agency("Ana Acente", "master");
   const user = async (email: string, role: string, agencyId: string | null) => {
     const r = await call("POST", "/api/admin/users", { email, password: PW, role, agencyId }, admin);
     assert.equal(r.status, 201, JSON.stringify(r.body));
   };
   await user("m1@test.local", "master_agency", M1);
+  // S1-257: the DMC opens its own sub-agency; the operator cannot parent one under a DMC.
+  const SA = await agency("Alt Acente", "sub", undefined, await token("m1@test.local"));
   await user("a@test.local", "sub_agency", SA);
   const t = { admin, m1: await token("m1@test.local"), a: await token("a@test.local") };
 
