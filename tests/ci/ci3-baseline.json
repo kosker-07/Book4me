@@ -107,8 +107,8 @@
   "edits": [
    [
     "server/app.ts",
-    "    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
-    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
+    "    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
+    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
    ]
   ]
  },
@@ -383,9 +383,9 @@
   ],
   "edits": [
    [
-    "server/app.ts",
-    "        return e.eligible;   // ineligible contracts never compete and are never shown",
-    "        return true;"
+    "server/search-flex.ts",
+    "      return e.eligible;   // ineligible contracts never compete and are never shown",
+    "      return true;"
    ]
   ]
  },
@@ -1512,7 +1512,7 @@
   ],
   "edits": [
    [
-    "server/app.ts",
+    "server/search-flex.ts",
     "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
     "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
    ]
@@ -1623,6 +1623,40 @@
     "server/crm-routes.ts",
     "  if (isPlatformWide(req.auth!.role)) return;",
     "  if (isPlatformWide(req.auth!.role) && req.auth!.agencyId) return;"
+   ]
+  ]
+ },
+ {
+  "id": "M198",
+  "what": "Bilinmeyen olanak metni filtre anahtarı yapılır (tahmin)",
+  "expect": [
+   "F5 unknown amenity text is dropped and duplicate keys collapse"
+  ],
+  "tests": [
+   "tests/server/search-filters.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/search-filters.ts",
+    "    if (key) keys.add(key);",
+    "    if (key) keys.add(key); else keys.add(norm(text));"
+   ]
+  ]
+ },
+ {
+  "id": "M199",
+  "what": "Facet sayımları tüm sonuç kümesi yerine yalnızca dönen sayfayı sayar",
+  "expect": [
+   "F7 facets describe the whole filtered result set, not the returned page"
+  ],
+  "tests": [
+   "tests/server/search-filters.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    const facetWinners = filteredWinners.slice();",
+    "    const facetWinners = filteredWinners.slice(start, start + limit);"
    ]
   ]
  },
@@ -1737,7 +1771,7 @@
  "id": "M372",
  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
  "expect": [
-  "S2-A3a-T20 the owner assistant builds through runner with findRecord in its tool list"
+  "S2-A3a-T20: the owner assistant builds through runner with findRecord in its tool list"
  ],
  "tests": [
   "tests/server/ai-owner.integration.test.ts"
@@ -1749,56 +1783,142 @@
    ""
   ]
  ]
+},
+{
+ "id": "M122",
+ "what": "Approval gate bypassed: a medium/high-risk agent action runs instead of becoming a proposal",
+ "expect": [
+  "S1-206b: a proposal tool never executes; the runtime queues it instead"
+ ],
+ "tests": [
+  "tests/server/ma1-approval-guard.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/runtime.ts",
+   "        if (tool.risk !== \"low\") {",
+   "        if (false && tool.risk !== \"low\") {"
+  ]
+ ]
+},
+{
+ "id": "M123",
+ "what": "Channel audit lost: a conversation turn is recorded but no audit row names actor, channel and agent",
+ "expect": [
+  "S1-207b: both channels write audit entries with actor, channel and agent"
+ ],
+ "tests": [
+  "tests/server/ma1-approval-guard.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/conversations.ts",
+   "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.turn',$4)\",",
+   "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.audit_skipped',$4)\","
+  ]
+ ]
+},
+{
+ "id": "M262",
+ "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
+ "expect": [
+  "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
+ ],
+ "tests": [
+  "tests/server/export.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/report-routes.ts",
+   "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
+   "            o.name AS seller,"
+  ]
+ ]
+},
+{
+ "id": "M263",
+ "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
+ "expect": [
+  "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
+ ],
+ "tests": [
+  "tests/server/export.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/dmc-routes.ts",
+   "WHERE type='sub' AND parent_agency_id=$1 AND ",
+   "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+  ]
+ ]
 }
 ,
- {
-  "id": "M100",
-  "what": "Transfer contract validator loses the product capacity upper bound: a 101-seat product passes validation and reaches the INSERT",
-  "expect": [
-   "S1-200 d"
-  ],
-  "tests": [
-   "tests/server/tr2a-transfer-contracts.test.ts"
-  ],
-  "edits": [
-   [
-    "server/validation.ts",
-    "    if (!isInt(p?.capacity, 1, 100)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";",
-    "    if (!isInt(p?.capacity, 1, 1000)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";"
-   ]
+{
+ "id": "M100",
+ "what": "Transfer contract validator loses the product capacity upper bound: a 101-seat product passes validation and reaches the INSERT",
+ "expect": [
+  "S1-200 d"
+ ],
+ "tests": [
+  "tests/server/tr2a-transfer-contracts.test.ts"
+ ],
+ "edits": [
+  [
+   "server/validation.ts",
+   "    if (!isInt(p?.capacity, 1, 100)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";",
+   "    if (!isInt(p?.capacity, 1, 1000)) errors[at(\"capacity\")] = \"INTEGER_1_TO_100\";"
   ]
- },
- {
-  "id": "M106",
-  "what": "Transfer contract read loses its tenant scope: a DMC token reads another DMC's transfer contract",
-  "expect": [
-   "S1-203 d"
-  ],
-  "tests": [
-   "tests/server/tr2b-transfer-contract-routes.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-contract-routes.ts",
-    "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows;",
-    "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1`, [id])).rows;"
-   ]
+ ]
+},
+{
+ "id": "M106",
+ "what": "Transfer contract read loses its tenant scope: a DMC token reads another DMC's transfer contract",
+ "expect": [
+  "S1-203 d"
+ ],
+ "tests": [
+  "tests/server/tr2b-transfer-contract-routes.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-contract-routes.ts",
+   "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1 AND ${s.sql}`, [id, ...s.params])).rows;",
+   "  const rows = (await pool.query(`SELECT * FROM transfer_contracts WHERE id = $1`, [id])).rows;"
   ]
- },
- {
-  "id": "M107",
-  "what": "Transfer scope gate no longer throws: a DMC whose scope lacks transfer can create and upload transfer contracts",
-  "expect": [
-   "S1-203 a"
-  ],
-  "tests": [
-   "tests/server/tr2b-transfer-contract-routes.test.ts"
-  ],
-  "edits": [
-   [
-    "server/transfer-contract-routes.ts",
-    "  transferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });",
-    "  hasTransferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });"
-   ]
+ ]
+},
+{
+ "id": "M107",
+ "what": "Transfer scope gate no longer throws: a DMC whose scope lacks transfer can create and upload transfer contracts",
+ "expect": [
+  "S1-203 a"
+ ],
+ "tests": [
+  "tests/server/tr2b-transfer-contract-routes.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-contract-routes.ts",
+   "  transferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });",
+   "  hasTransferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });"
   ]
- }]
+ ]
+},
+{
+ "id": "M399",
+ "what": "Transfer import onayında sahiplik kaydı yerine çağıranın rolüne bakılınca kapsamı daraltılmış DMC'nin import'u operatör tarafından onaylanabilir",
+ "expect": [
+  "S1-203 f an operator confirming a DMC-owned import after the DMC lost transfer scope answers 403"
+ ],
+ "tests": [
+  "tests/server/tr2b-transfer-contract-routes.test.ts"
+ ],
+ "edits": [
+  [
+   "server/transfer-contract-routes.ts",
+   "  const platform = await platformOwnerAgency();\n  if (platform && platform.id === ownerAgencyId) return;\n",
+   "  if (!isPlatformWide(_req.auth!.role)) await requireTransferScope(ownerAgencyId);\n"
+  ]
+ ]
+}
+]
