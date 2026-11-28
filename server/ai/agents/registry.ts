@@ -32,6 +32,8 @@ export const TOOL_RISKS = {
   requestRefund: "high",
   changeBookingStatus: "high",
   findRecord: "low",
+  setAllotment: "medium",
+  setStopSale: "medium",
   ...YIELD_TOOL_RISKS,
 } as const satisfies Record<string, Risk>;
 
