@@ -58,6 +58,11 @@ export const pgRunStore = (db: Db): RunStore => ({
       await q(
         "UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1",
         [runId, input, output]);
+      // Settle this call's monthly reservation with the tokens it really used. The row stops holding
+      // the month, and its spend is on the record (a replay returned above and settles nothing).
+      await q(
+        "UPDATE ai_monthly_reservations SET state = 'released', released_at = now(), spent = $3 WHERE run_id = $1 AND call_no = $2 AND state = 'reserved'",
+        [runId, callNo, input + output]);
       if (!(cost > 0)) return;
       // The entry names the run and the call, so a retried call finds its entry and is not paid twice.
       const entry = (await q(

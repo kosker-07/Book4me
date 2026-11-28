@@ -9,7 +9,7 @@ import { makePlatformAgent, PLATFORM_AGENTS } from "./registry";
 import type { PlatformAgentId } from "./registry";
 import { toolsForAgent } from "./tools-map";
 import { checkPlatformBudget } from "../budget";
-import { quotaExceededForTenant } from "../package";
+import { monthlyQuotaGate, quotaExceededForTenant } from "../package";
 
 /** Configuration always comes from PostgreSQL, not user-supplied agent settings. */
 export async function loadAgent(db: Db, id: PlatformAgentId) {
@@ -56,7 +56,7 @@ export async function runPlatformAgent(
   // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
   const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
   try {
-    return await runAgent({ store: trackingStore, model }, agent, {
+    return await runAgent({ store: trackingStore, model, quota: tenantId => quotaExceededForTenant(db, tenantId), quotaReservations: monthlyQuotaGate(db) }, agent, {
       tenantId: null, trigger: input.trigger, prompt: input.prompt,
     });
   } finally {

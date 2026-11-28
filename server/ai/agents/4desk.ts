@@ -6,7 +6,7 @@ import type { Db } from "../store";
 import { pgRunStore } from "../store";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
-import { quotaExceededForTenant } from "../package";
+import { monthlyQuotaGate, quotaExceededForTenant } from "../package";
 import { routedAgentModel } from "../router";
 import { deskTools, DESK_AGENT_ID, DESK_TOOL_RISKS } from "../tools/desk";
 
@@ -90,7 +90,7 @@ export async function runDeskAgent(
   // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
   const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
   try {
-    return await runAgent({ store: trackingStore, model, quota: tenantId => quotaExceededForTenant(db, tenantId) }, agent,
+    return await runAgent({ store: trackingStore, model, quota: tenantId => quotaExceededForTenant(db, tenantId), quotaReservations: monthlyQuotaGate(db) }, agent,
       { tenantId, trigger: input.trigger, prompt: input.prompt });
   } finally {
     if (routed) await routed.record(runId).catch(() => {});

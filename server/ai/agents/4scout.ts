@@ -3,7 +3,7 @@
 // the approval queue and waits for a human. Run configuration comes from PostgreSQL, never from a caller.
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
-import { quotaExceededForTenant } from "../package";
+import { monthlyQuotaGate, quotaExceededForTenant } from "../package";
 import { routedAgentModel } from "../router";
 import type { Agent, AgentTool, RunResult } from "../runtime";
 import { runAgent } from "../runtime";
@@ -85,7 +85,7 @@ export async function runScoutAgent(
   // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
   const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
   try {
-    return await runAgent({ store: trackingStore, model, quota: tenantId => quotaExceededForTenant(db, tenantId) }, agent, {
+    return await runAgent({ store: trackingStore, model, quota: tenantId => quotaExceededForTenant(db, tenantId), quotaReservations: monthlyQuotaGate(db) }, agent, {
       tenantId, trigger: input.trigger, prompt: input.prompt,
     });
   } finally {

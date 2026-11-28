@@ -21,16 +21,29 @@ export interface RunStore {
 export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded" | "quota_exceeded";
 export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string }
 
+/**
+ * A run's share of the monthly package quota for one model call (#1198 A2). It is taken before the
+ * provider call and released when that call is metered, or when the run ends without a reply. granted
+ * false means the month has no room for one more call.
+ */
+export interface QuotaHold { granted: boolean; reservationId: string | null }
+export interface QuotaReservations {
+  reserve(tenantId: string | null, runId: string, callNo: number): Promise<QuotaHold>;
+  release(runId: string): Promise<void>;
+}
+
 export const MAX_STEPS = 8;
 
 /**
  * `quota` is the per-DMC AI package gate (S2 A1, #1198). It is asked before the first model call and after
  * every call; a spent quota ends the run with quota_exceeded and no further provider call. Booking, voucher
  * and document code never enters this function, so a stopped AI never blocks them.
+ * `quotaReservations` (S2 A2, #1198) takes each call's share of the month before the provider call, so two
+ * runs that read the same remaining allowance cannot both spend it; the hold is settled or released by end.
  */
-export async function runAgent(deps: { store: RunStore; model: ModelClient; quota?: (tenantId: string | null) => Promise<boolean> }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
+export async function runAgent(deps: { store: RunStore; model: ModelClient; quota?: (tenantId: string | null) => Promise<boolean>; quotaReservations?: QuotaReservations }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
   if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
-  const { store, model, quota } = deps;
+  const { store, model, quota, quotaReservations } = deps;
   let used = await store.tokensUsedToday(agent.id);
   if (quota && await quota(input.tenantId)) {
     const stopId = await store.startRun(agent.id, input.tenantId, input.trigger);
@@ -41,7 +54,7 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient; quot
   const ctx: ToolContext = { tenantId: input.tenantId, runId, agentId: agent.id };
   const log = (action: string, detail: Record<string, unknown>) => store.audit({ runId, agentId: agent.id, tenantId: input.tenantId, action, detail });
   const approvals: string[] = [];
-  const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); return { runId, status, text, approvals, ...(error ? { error } : {}) }; };
+  const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); if (quotaReservations) await quotaReservations.release(runId).catch(() => {}); return { runId, status, text, approvals, ...(error ? { error } : {}) }; };
   if (used >= agent.dailyTokenBudget) return end("budget_exceeded", "");
 
   const specs: ToolSpec[] = agent.tools.map(t => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
@@ -49,6 +62,12 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient; quot
   let text = "";
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
+      // Take this call's share of the month before the provider call. Parallel runs contend for the same
+      // allowance, so the reservation, not a read that they all share, decides who may call.
+      if (quotaReservations) {
+        const hold = await quotaReservations.reserve(input.tenantId, runId, step + 1);
+        if (!hold.granted) return end("quota_exceeded", text, "AI_QUOTA_EXCEEDED");
+      }
       const reply = await model.complete({ model: agent.model, system: agent.system, messages, tools: specs, maxTokens: 2000 });
       await store.addUsage(runId, reply.inputTokens, reply.outputTokens, reply.model ?? agent.model, reply.callNo ?? step + 1, reply.provider);
       // Re-read today's total (it includes other runs of this agent) and stop before any tool runs once it is spent.
