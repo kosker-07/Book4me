@@ -52,9 +52,13 @@ export function hotelListFilters(q: ListQuery) {
   if (stopSale !== undefined) preds.push(() => stopSale ? stopSaleSql : `NOT ${stopSaleSql}`);
   if (openTo) {
     if (openTo === "market")
+      // A seller-wide rule (hotel_id NULL) opens the whole seller's stock; deny always beats allow.
       preds.push(() => `EXISTS (SELECT 1 FROM marketplace_distribution_rules d
-        WHERE d.seller_agency_id = h.owner_agency_id AND d.hotel_id = h.id
-          AND d.effect = 'allow' AND d.active AND d.buyer_agency_id IS NULL)`);
+        WHERE d.seller_agency_id = h.owner_agency_id AND (d.hotel_id IS NULL OR d.hotel_id = h.id)
+          AND d.effect = 'allow' AND d.active AND d.buyer_agency_id IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM marketplace_distribution_rules d
+        WHERE d.seller_agency_id = h.owner_agency_id AND (d.hotel_id IS NULL OR d.hotel_id = h.id)
+          AND d.effect = 'deny' AND d.active AND d.buyer_agency_id IS NULL)`);
     else if (typeof openTo === "string" && UUID_RE.test(openTo))
       preds.push(bind => `EXISTS (SELECT 1 FROM agency_hotel_sales s
         WHERE s.hotel_id = h.id AND s.agency_id = ${bind(openTo)} AND s.active)`);

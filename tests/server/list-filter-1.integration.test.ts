@@ -339,3 +339,41 @@ test("LF1-18 hotel lists reject invalid filter input with 400 INVALID_FILTER; su
   assert.equal((await list("/api/admin/hotels", tok.a!)).status, 403);
   assert.equal((await list("/api/backoffice/hotels", tok.a!)).status, 403);
 });
+
+// ------------------------------------------------------- review round 2 (CLAUDE on PR #1343)
+const BE1 = id("e", 1), BE2 = id("e", 2), BE3 = id("e", 3);
+
+test("LF1-19 paging over equal created_at keeps one stable order: three pages, three distinct rows",
+  { skip }, async () => {
+    // B6/B7/B8 carry ids e1/e2/e3 but are inserted 2, 3, 1, so heap order is not id order.
+    for (const [bid, no] of [[BE2, "B7"], [BE3, "B8"], [BE1, "B6"]] as [string, string][])
+      await pool.query(`INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name,created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,1,100,'EUR','pending','Ali','Veli','2026-06-01T09:00:00Z')`,
+        [bid, no, SA, H1, RP1, day(10), day(12)]);
+    const seen: string[] = [];
+    let path = "/api/agency/bookings?limit=1&sort=-created_at";
+    for (let i = 0; i < 3; i++) {
+      const r = await list(path, tok.a!);
+      assert.equal(r.status, 200, r.raw);
+      assert.equal(r.body.items.length, 1, `page ${i + 1} is empty: ${seen.join(",")}`);
+      seen.push(r.body.items[0].booking_no);
+      path = `/api/agency/bookings?limit=1&sort=-created_at&cursor=${r.body.nextCursor}`;
+    }
+    assert.deepEqual(seen, ["B8", "B7", "B6"], "ties break on booking id, descending; no row repeats or disappears");
+    assert.equal(new Set(seen).size, 3);
+  });
+
+test("LF1-20 openTo=market matches a seller-wide allow and an active hotel deny hides one hotel",
+  { skip }, async () => {
+    // A rule with hotel_id NULL opens every hotel of that seller to the whole market.
+    await pool.query(`INSERT INTO marketplace_distribution_rules(seller_agency_id,buyer_agency_id,hotel_id,effect,active,note,platform_margin_percent)
+      VALUES ($1,NULL,NULL,'allow',true,'seller-wide',3)`, [M1]);
+    assert.deepEqual(names(await list("/api/admin/hotels?openTo=market", tok.admin!)),
+      ["Delta Otel", "Hotel One", "Hotel Three", "Hotel Two"], "Master One's whole stock is open");
+
+    // Deny always beats allow: a hotel-level deny hides just that hotel.
+    await pool.query(`INSERT INTO marketplace_distribution_rules(seller_agency_id,buyer_agency_id,hotel_id,effect,active,note,platform_margin_percent)
+      VALUES ($1,NULL,$2,'deny',true,'close H1',3)`, [M1, H1]);
+    assert.deepEqual(names(await list("/api/admin/hotels?openTo=market", tok.admin!)),
+      ["Delta Otel", "Hotel Three", "Hotel Two"], "the denied hotel is out, the rest of the seller stays open");
+  });
