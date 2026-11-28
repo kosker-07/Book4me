@@ -71,6 +71,37 @@ test("M1 settings: credentials are write-only, platform domain reserved, sub-age
   assert.equal((await call("GET", "/api/mail/settings", tokAdmin)).status, 403);
 });
 
+test("S1-061c settings writes are strictly self-scoped: B's write and B's deactivation never touch A's row or A's inbound key", { skip }, async () => {
+  const keyA = "whsec_" + randomBytes(24).toString("base64");
+  const keyB = "whsec_" + randomBytes(24).toString("base64");
+  assert.equal((await call("PUT", "/api/mail/settings", tokA, settings({ inboundWebhookSecret: keyA }))).status, 200);
+  assert.equal((await call("PUT", "/api/mail/settings", tokB, settings({
+    apiKey: "re_dmc_b_key", fromAddress: "res@dmcb.com", verifiedDomain: "dmcb.com", inboundWebhookSecret: keyB
+  }))).status, 200);
+  const readA = async () => (await pool.query(
+    "SELECT from_address, verified_domain, active, inbound_key, credentials_enc, reply_to FROM tenant_mail_settings WHERE tenant_id=$1", [dmcA])).rows[0];
+  const before = await readA();
+  assert.ok(before, "precondition: A has settings");
+
+  // B rewrites its own settings, including switching itself off. A must stay byte-identical.
+  assert.equal((await call("PUT", "/api/mail/settings", tokB, settings({
+    apiKey: "re_dmc_b_key2", fromAddress: "no-reply@dmcb.com", verifiedDomain: "dmcb.com", active: false
+  }))).status, 200);
+  assert.deepEqual(await readA(), before, "another DMC's write leaves A's row untouched");
+
+  // The inbound keys stay distinct: A's URL is not signed by B's key, and B's URL is not signed by A's.
+  const urlA = (await call("GET", "/api/mail/settings", tokA)).body.inboundUrl as string;
+  const urlB = (await call("GET", "/api/mail/settings", tokB)).body.inboundUrl as string;
+  assert.notEqual(urlA, urlB);
+  const bodyA = event("res@hotelco.com", "em_self_a"), bodyB = event("res@dmcb.com", "em_self_b");
+  assert.equal((await call("POST", urlB, null, bodyA, signed(bodyA, keyA))).status, 401, "A's key must not authenticate B's inbox");
+  assert.equal((await call("POST", urlA, null, bodyB, signed(bodyB, keyB))).status, 401, "B's key must not authenticate A's inbox");
+  assert.equal((await call("POST", urlA, null, bodyA, signed(bodyA, keyA))).status, 200);
+  assert.equal((await call("POST", urlA, null, bodyB, signed(bodyB, keyB))).status, 401, "B's key must not reach A's inbox even on A's URL");
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM email_inbox WHERE tenant_id=$1", [dmcA])).rows[0].n, 1);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM email_inbox WHERE tenant_id=$1", [dmcB])).rows[0].n, 0);
+});
+
 test("M2 no fallback: a DMC without verified settings is blocked, never sent from platform mail", { skip }, async () => {
   const mail = { subject: "s", html: "h", text: "t" };
   const blocked = await enqueueMail(pool, { tenantId: dmcB, kind: "test", to: "g@x.co", mail });
