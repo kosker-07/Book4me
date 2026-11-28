@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UI-0 · Arama formu (TR)</title>
+<!-- Spec #572 §8 "Search form", §3 "Layout", §2 "one language per screen", §5 form rules.
+     Proposal only: shows the IMPROVE items from docs/analysis/UI_SEARCH_REDESIGN.md §3.6. -->
+<style>
+:root{
+  font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#f6f6f8;background:#0b0d12;
+  --bg:#0b0d12;--card:#17191f;--card2:#1b1d24;--line:#35333a;--muted:#adb0ba;
+  --red:#e30613;--red-dim:#3c101a;--field:#0e1016;--chip-bg:#3a1620;--chip-line:#72313c;--chip-text:#ffb9c1;
+}
+*{box-sizing:border-box}
+body{margin:0;display:flex;min-height:100vh;background:radial-gradient(ellipse at 100% 0,#44020d 0,transparent 40%),var(--bg)}
+/* sidebar */
+aside{width:244px;flex:0 0 244px;background:#101117;border-right:1px solid var(--line);padding:18px 12px;font-size:13.5px}
+aside .brandmark{display:flex;align-items:center;gap:9px;padding:6px 10px 18px;font-weight:800;letter-spacing:.4px}
+aside .brandmark .dot{width:9px;height:9px;border-radius:3px;background:var(--red)}
+aside nav a{display:block;padding:11px 12px;border-radius:9px;color:#c6c6cd;text-decoration:none;margin-bottom:4px;border-left:3px solid transparent}
+aside nav a.active{background:var(--red-dim);color:#fff;border-left-color:var(--red)}
+aside nav .dept{padding:11px 12px 5px;color:#8f919c;font-size:10.5px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase}
+aside nav a.sub{padding-left:24px}
+/* main */
+main{flex:1;min-width:0;padding:22px 30px 40px;max-width:1280px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px}
+.eyebrow{color:#a9aab4;font-size:10.5px;letter-spacing:2.4px;font-weight:700}
+h1{font-size:27px;letter-spacing:-.6px;margin:4px 0 0}
+.userchip{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 12px;font-size:12.5px;color:#d7d8de}
+.userchip .avatar{width:26px;height:26px;border-radius:8px;background:var(--red-dim);border:1px solid var(--chip-line);display:grid;place-items:center;font-weight:800;color:var(--chip-text);font-size:11px}
+.userchip .caret{color:var(--muted)}
+.card{background:linear-gradient(145deg,#1b1d24,#13151b);border:1px solid var(--line);border-radius:18px;padding:20px 22px;margin-bottom:16px}
+.card h2{font-size:15px;margin:0 0 4px;letter-spacing:.2px}
+.card .hint{color:var(--muted);font-size:12px;margin:0 0 16px}
+/* tabs */
+.tabs{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+.tabs button{background:transparent;border:1px solid var(--line);color:#c6c6cd;border-radius:10px;padding:9px 15px;font:inherit;font-size:13px;cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--red-dim);border-color:var(--chip-line);color:#fff;font-weight:700}
+/* form grid */
+.grid{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.grid .span2{grid-column:span 2}
+.grid .span4{grid-column:span 4}
+label{display:flex;flex-direction:column;gap:7px;font-size:12.5px;color:#e1e1e7}
+label .lbl{font-weight:600}
+label .req{color:#ff8993}
+input,select{min-height:44px;width:100%;padding:10px 12px;border-radius:10px;background:var(--field);color:#fff;border:1px solid #48434d;font:inherit;font-size:13.5px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid #ff5966;outline-offset:2px}
+.fieldnote{font-size:11.5px;color:var(--muted);margin-top:-2px}
+.fieldnote.warn{color:#f2ce7a}
+.err{font-size:11.5px;color:#ff8993}
+input[aria-invalid="true"]{border-color:#ff5e71;background:#241016}
+.chip{display:inline-block;background:var(--chip-bg);border:1px solid var(--chip-line);color:var(--chip-text);border-radius:20px;padding:4px 10px;font-size:11.5px}
+/* room rows */
+.rooms{border:1px dashed var(--line);border-radius:12px;padding:14px}
+.roomrow{display:grid;grid-template-columns:1.1fr .9fr .9fr .9fr auto;gap:12px;align-items:end;padding:10px 0;border-bottom:1px solid #23252c}
+.roomrow:last-child{border-bottom:0}
+.roomrow .tag{font-size:11.5px;color:#a9aab4;font-weight:700;align-self:center;letter-spacing:.6px}
+.ghost{background:#26272e;border:1px solid #49434c;color:#fff;border-radius:10px;padding:10px 13px;font:inherit;font-size:13px;cursor:pointer}
+.primary{border:0;background:linear-gradient(115deg,#f30d24,#b10018);color:#fff;padding:13px 22px;border-radius:10px;font-weight:800;font:inherit;font-size:14px;cursor:pointer}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:18px}
+.actions .note{color:var(--muted);font-size:12px;margin-right:auto}
+.day15{display:flex;align-items:center;gap:8px;background:#151821;border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:#c9cad2;font-size:12px}
+.day15 b{color:#fff}
+@media(max-width:1100px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid .span2,.grid .span4{grid-column:span 2}}
+</style>
+</head>
+<body>
+<p style="display:inline-block;font-size:11px;font-weight:700;border-radius:20px;padding:3px 9px;border:1px solid var(--chip-line);background:var(--chip-bg);color:var(--chip-text)">UI-0 · PROPOSAL · not product code</p>
+<aside>
+  <div class="brandmark"><span class="dot"></span> BED4BOOK</div>
+  <nav>
+    <a class="active" href="#">Panel</a>
+    <div class="dept">Yönetim</div>
+    <a class="sub" href="#">Ajanlar ve kullanıcılar</a>
+    <a class="sub" href="#">AI Center</a>
+    <div class="dept">Ürün</div>
+    <a class="sub" href="#">Otel kontratları</a>
+    <a class="sub" href="#">Fiyat girişi</a>
+    <div class="dept">Rezervasyonlar</div>
+    <a class="sub" href="#">Gelen rezervasyonlar</a>
+    <a class="sub" href="#">Arama</a>
+  </nav>
+</aside>
+
+<main>
+  <div class="topbar">
+    <div>
+      <div class="eyebrow">REZERVASYONLAR · ARAMA</div>
+      <h1>Otel arama</h1>
+    </div>
+    <!-- §2: language, theme and logout live in the header user menu, never in the sidebar -->
+    <div class="userchip">
+      <span class="avatar">AK</span>
+      <span>Ayşe Kaya · DMC</span>
+      <span class="caret">▾</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <!-- §8: packages tab sits next to hotels -->
+    <div class="tabs" role="tablist" aria-label="Ürün türü">
+      <button role="tab" aria-selected="true">Oteller</button>
+      <button role="tab" aria-selected="false">Paketler</button>
+      <button role="tab" aria-selected="false">Transfer</button>
+      <button role="tab" aria-selected="false">Turlar</button>
+      <button role="tab" aria-selected="false">Uçuşlar</button>
+    </div>
+
+    <h2>Nerede ve ne zaman?</h2>
+    <p class="hint">Tek otel kartı, en iyi fiyat önde. Milliyet ve ikamet ayrı alanlardır: uygunluk milliyete göre belirlenir.</p>
+
+    <div class="grid">
+      <label class="span2">
+        <span class="lbl">Varış yeri veya otel adı <span class="req">*</span></span>
+        <input type="search" value="Antalya" aria-describedby="dest-note">
+        <span class="fieldnote" id="dest-note">Yazarken öneriler açılır; seçim zorunlu değildir.</span>
+      </label>
+
+      <label class="span2">
+        <span class="lbl">Giriş – Çıkış <span class="req">*</span></span>
+        <input type="text" value="12 Ara 2026 – 19 Ara 2026" aria-describedby="stay-note">
+        <span class="fieldnote" id="stay-note">7 gece · en fazla 21 gece (otel kontratı aksini söylemedikçe)</span>
+      </label>
+
+      <!-- §8: one family nationality for the whole booking -->
+      <label>
+        <span class="lbl">Aile milliyeti <span class="req">*</span></span>
+        <select aria-describedby="nat-note">
+          <option>Türkiye (TR)</option>
+          <option>Almanya (DE)</option>
+          <option>Rusya (RU)</option>
+          <option>Suudi Arabistan (SA)</option>
+        </select>
+        <span class="fieldnote" id="nat-note">Kontrat ve pazar uygunluğu bu alana göre belirlenir.</span>
+      </label>
+
+      <!-- §8: residence is a separate field, never merged with nationality -->
+      <label>
+        <span class="lbl">İkamet ülkesi</span>
+        <select aria-describedby="res-note">
+          <option>Türkiye</option>
+          <option>Almanya</option>
+          <option>Rusya</option>
+        </select>
+        <span class="fieldnote" id="res-note">Milliyetten bağımsızdır.</span>
+      </label>
+
+      <div class="span2">
+        <div class="day15" role="note">
+          <span class="chip">15:00</span>
+          <span>Giriş saati dünya genelinde <b>15:00</b>'tür. Erken varış ayrıca bildirilir.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Odalar ve misafirler</h2>
+    <p class="hint">En fazla 5 oda. Çocuk fiyatı otelin kontrat yaş aralığına göre hesaplanır.</p>
+    <div class="rooms">
+      <div class="roomrow">
+        <span class="tag">ODA 1</span>
+        <label><span class="lbl">Yetişkin</span><input type="number" value="2" min="1" max="10"></label>
+        <label><span class="lbl">Çocuk</span><input type="number" value="1" min="0" max="8"></label>
+        <label><span class="lbl">Çocuk yaşı</span><input type="text" value="6"></label>
+        <button class="ghost" type="button">Kaldır</button>
+      </div>
+      <div class="roomrow">
+        <span class="tag">ODA 2</span>
+        <label><span class="lbl">Yetişkin</span><input type="number" value="2" min="1" max="10"></label>
+        <label><span class="lbl">Çocuk</span><input type="number" value="0" min="0" max="8" aria-invalid="true" aria-describedby="child-err"></label>
+        <label><span class="lbl">Çocuk yaşı</span><input type="text" value="" disabled placeholder="—"></label>
+        <button class="ghost" type="button">Kaldır</button>
+      </div>
+      <p class="err" id="child-err">Çocuk sayısı 8'i geçemez.</p>
+      <button class="ghost" type="button" style="margin-top:10px">+ Oda ekle (3/5)</button>
+    </div>
+
+    <div class="actions">
+      <span class="note">Filtreler ve sıralama sonraki ekranda; bu formun durumu oturum boyunca korunur.</span>
+      <button class="ghost" type="button">Temizle</button>
+      <button class="primary" type="button">Otelleri ara</button>
+    </div>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,241 @@
+import { VALID_TERMS } from "./fixtures/rate-plan-terms";
+import test, { before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+
+// P5-T5 / S1-021: the Excel import reads the MARKET cell and writes one nationality include rule.
+// Q4 decisions: docs/analysis/P5_hotel_product.md Step 3 Q4 (Q4-T1..T7).
+const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
+if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
+process.env.SESSION_SECRET ||= "contract-import-market-integration-secret-32";
+let pool: any, server: Server, base: string, hashPassword: (s: string) => string, issueSession: (p: any, s: string) => string;
+
+function member(name: string, body: string): Buffer {
+  const n = Buffer.from(name), b = Buffer.from(body), h = Buffer.alloc(30);
+  h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt32LE(b.length, 18); h.writeUInt32LE(b.length, 22); h.writeUInt16LE(n.length, 26);
+  return Buffer.concat([h, n, b]);
+}
+const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function hotelSheet(name: string, market: string, hotelName: string) {
+  return [
+    ["MARKET", market],
+    ["HOTEL NAME", hotelName],
+    ["REGION", "ANTALYA"],
+    ["", "01/12/2026", "05/12/2026"],
+    ["STANDARD ROOM", "", ""],
+    ["ALLOTMENT", "4", "4"],
+    ["DOUBLE", "100", "100"],
+  ];
+}
+function workbook(sheets: { name: string; rows: string[][] }[]): Buffer {
+  const wb = `<workbook><sheets>${sheets.map((s, i) => `<sheet name="${esc(s.name)}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`;
+  const parts = [member("xl/workbook.xml", wb)];
+  sheets.forEach((s, i) => {
+    const xml = `<worksheet><sheetData>${s.rows.map((values, r) =>
+      `<row r="${r + 1}">${values.map((v, c) => v
+        ? `<c r="${String.fromCharCode(65 + c)}${r + 1}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`
+        : "").join("")}</row>`).join("")}</sheetData></worksheet>`;
+    parts.push(member(`xl/worksheets/sheet${i + 1}.xml`, xml));
+  });
+  return Buffer.concat(parts);
+}
+const marketFile = (market: string, hotelName = "HOTEL " + market) =>
+  workbook([{ name: "S1", rows: hotelSheet("S1", market, hotelName) }]);
+
+async function call(method: string, p: string, token: string, body?: Buffer | object) {
+  const isFile = Buffer.isBuffer(body);
+  const r = await fetch(base + p, {
+    method,
+    headers: { authorization: "Bearer " + token, "content-type": isFile ? "application/octet-stream" : "application/json", "x-file-name": "contract.xlsx" },
+    body: body === undefined ? undefined : isFile ? body : JSON.stringify(body),
+  });
+  return { status: r.status, body: (r.headers.get("content-type") ?? "").includes("json") ? await r.json() as any : null };
+}
+before(async () => {
+  if (skip) return;
+  ({ pool } = await import("../../server/db"));
+  ({ hashPassword, issueSession } = await import("../../server/security"));
+  const { default: app } = await import("../../server/app");
+  server = app.listen(0); base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+});
+after(async () => { if (!skip) { server.close(); await pool.end(); } });
+
+interface World { dmcA: string; dmcB: string; t: Record<"admin" | "masterA" | "masterB", string> }
+let w: World;
+beforeEach(async () => {
+  if (skip) return;
+  await pool.query(`TRUNCATE contract_imports, contract_nationality_rules, market_groups, inventory_daily, rate_plans,
+                    rooms, hotels, agencies, users, audit_logs CASCADE`);
+  const dmcA = randomUUID(), dmcB = randomUUID();
+  for (const [id, name, type] of [[dmcA, "Alpha DMC", "master"], [dmcB, "Bravo DMC", "master"]])
+    await pool.query("INSERT INTO agencies(id,name,type) VALUES ($1,$2,$3)", [id, name, type]);
+  const t = {} as World["t"];
+  for (const [key, role, agency] of [["admin", "system_admin", null], ["masterA", "master_agency", dmcA], ["masterB", "master_agency", dmcB]] as const) {
+    const uid = randomUUID();
+    await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,$5)", [uid, `mkt-${key}@test.local`, hashPassword("integration-password-1"), role, agency]);
+    t[key] = issueSession({ sub: uid, role, agencyId: agency, ver: 0 }, process.env.SESSION_SECRET!);
+  }
+  w = { dmcA, dmcB, t };
+});
+const terms = { cancellationPolicy: VALID_TERMS.cancellationPolicy, paymentTerms: VALID_TERMS.paymentTerms };
+const count = async (sql: string, params: unknown[] = []) => Number((await pool.query(sql, params)).rows[0].n);
+
+async function group(code: string, name: string, members: string[]) {
+  const id = randomUUID();
+  await pool.query("INSERT INTO market_groups(id,code,name) VALUES ($1,$2,$3)", [id, code, name]);
+  for (const c of members) await pool.query("INSERT INTO market_group_members(group_id,country_code) VALUES ($1,$2)", [id, c]);
+  return id;
+}
+async function importWorkbook(token: string, file: Buffer) {
+  const pre = await call("POST", "/api/contracts/import/preview", token, file);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, token, terms);
+  return { pre, ok };
+}
+async function rulesWithContract() {
+  return (await pool.query(
+    `SELECT r.id, r.rule_type, r.country_code, r.market_group_id, c.id AS contract_id, h.owner_agency_id, h.name AS hotel_name
+       FROM contract_nationality_rules r JOIN hotel_contracts c ON c.id = r.contract_id JOIN hotels h ON h.id = c.hotel_id
+      ORDER BY h.name`)).rows;
+}
+const eligibility = (token: string, contractId: string, nationalities: string) =>
+  call("GET", `/api/admin/contracts/${contractId}/eligibility?nationalities=${nationalities}`, token);
+
+test("Q4-T1 MARKET 'DE' writes one include rule for country DE; DE is eligible, FR falls to NOT_INCLUDED", { skip }, async () => {
+  const { ok } = await importWorkbook(w.t.masterA, marketFile("DE"));
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const rules = await rulesWithContract();
+  assert.equal(rules.length, 1);
+  assert.equal(rules[0].rule_type, "include");
+  assert.equal(String(rules[0].country_code).trim(), "DE");
+  assert.equal(rules[0].market_group_id, null);
+  const de = await eligibility(w.t.masterA, rules[0].contract_id, "DE");
+  assert.equal(de.status, 200);
+  assert.equal(de.body.eligible, true);
+  assert.equal(de.body.matches[0].reason, "EXACT");
+  const fr = await eligibility(w.t.masterA, rules[0].contract_id, "FR");
+  assert.equal(fr.body.eligible, false);
+  assert.equal(fr.body.matches[0].reason, "NOT_INCLUDED");
+});
+
+test("Q4-T2 a market group name writes a group rule; members are eligible, outsiders are not", { skip }, async () => {
+  const gid = await group("BALKAN", "BALKAN", ["DE", "FR", "TR"]);
+  const { ok } = await importWorkbook(w.t.masterA, marketFile("BALKAN"));
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const rules = await rulesWithContract();
+  assert.equal(rules.length, 1);
+  assert.equal(rules[0].country_code, null);
+  assert.equal(rules[0].market_group_id, gid);
+  const member = await eligibility(w.t.masterA, rules[0].contract_id, "FR");
+  assert.equal(member.body.eligible, true);
+  assert.equal(member.body.matches[0].reason, "GROUP");
+  const outsider = await eligibility(w.t.masterA, rules[0].contract_id, "ES");
+  assert.equal(outsider.body.eligible, false);
+  assert.equal(outsider.body.matches[0].reason, "NOT_INCLUDED");
+});
+
+test("Q4-T3 an empty MARKET cell writes no rule and the general market stays", { skip }, async () => {
+  const { pre, ok } = await importWorkbook(w.t.masterA, marketFile(""));
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(pre.body.hotels[0].errors, []);
+  assert.equal(await count("SELECT count(*) AS n FROM contract_nationality_rules"), 0);
+  const [contract] = (await pool.query("SELECT id FROM hotel_contracts")).rows;
+  const general = await eligibility(w.t.masterA, contract.id, "DE");
+  assert.equal(general.body.eligible, true);
+  assert.equal(general.body.matches[0].reason, "GENERAL");
+});
+
+test("Q4-T4 an unknown MARKET cell is a row error, is not published, and other hotels still load", { skip }, async () => {
+  const file = workbook([
+    { name: "BAD", rows: hotelSheet("BAD", "XX", "HOTEL UNKNOWN") },
+    { name: "GOOD", rows: hotelSheet("GOOD", "DE", "HOTEL GOOD") },
+  ]);
+  const { pre, ok } = await importWorkbook(w.t.masterA, file);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(pre.body.hotels.length, 2);
+  const bad = pre.body.hotels.find((h: any) => h.name === "HOTEL UNKNOWN");
+  assert.ok(bad.errors.some((e: any) => e.code === "MARKET_UNKNOWN"), JSON.stringify(bad.errors));
+  const skipped = ok.body.skipped.find((s: any) => s.name === "HOTEL UNKNOWN");
+  assert.equal(skipped.reason, "INVALID_MARKET");
+  const hotels = (await pool.query("SELECT name FROM hotels")).rows.map((r: any) => r.name);
+  assert.deepEqual(hotels, ["HOTEL GOOD"], "the invalid row is not published");
+  assert.equal(await count("SELECT count(*) AS n FROM contract_nationality_rules"), 1);
+});
+
+test("Q4-T5 two DMCs importing the same file keep their own rules; neither reads the other's contract", { skip }, async () => {
+  const file = marketFile("DE", "SHARED HOTEL");
+  assert.equal((await importWorkbook(w.t.masterA, file)).ok.status, 200);
+  assert.equal((await importWorkbook(w.t.masterB, file)).ok.status, 200);
+  const rules = await rulesWithContract();
+  assert.equal(rules.length, 2);
+  assert.deepEqual(rules.map((r: any) => r.owner_agency_id).sort(), [w.dmcA, w.dmcB].sort());
+  assert.ok(rules.every((r: any) => String(r.country_code).trim() === "DE"));
+  const contractA = rules.find((r: any) => r.owner_agency_id === w.dmcA).contract_id;
+  assert.equal((await eligibility(w.t.masterB, contractA, "DE")).status, 404, "another DMC's contract is invisible");
+  assert.equal((await eligibility(w.t.masterA, contractA, "DE")).status, 200);
+});
+
+test("Q4-T6 country wins over a market group with the same code", { skip }, async () => {
+  await group("DE", "GERMANY GROUP", ["FR"]);
+  const { ok } = await importWorkbook(w.t.masterA, marketFile("DE"));
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const rules = await rulesWithContract();
+  assert.equal(rules.length, 1);
+  assert.equal(String(rules[0].country_code).trim(), "DE");
+  assert.equal(rules[0].market_group_id, null);
+  const de = await eligibility(w.t.masterA, rules[0].contract_id, "DE");
+  assert.equal(de.body.matches[0].reason, "EXACT");
+  const fr = await eligibility(w.t.masterA, rules[0].contract_id, "FR");
+  assert.equal(fr.body.eligible, false, "the group was not used");
+});
+
+test("Q4-T7 a multi-value MARKET cell is a row error that names the allowed format", { skip }, async () => {
+  const file = workbook([
+    { name: "MULTI", rows: hotelSheet("MULTI", "DE,FR", "HOTEL MULTI") },
+    { name: "GOOD", rows: hotelSheet("GOOD", "FR", "HOTEL FR") },
+  ]);
+  const { pre, ok } = await importWorkbook(w.t.masterA, file);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const multi = pre.body.hotels.find((h: any) => h.name === "HOTEL MULTI");
+  const error = multi.errors.find((e: any) => e.code === "MARKET_MULTI");
+  assert.ok(error, JSON.stringify(multi.errors));
+  assert.match(error.message, /ISO-2/);
+  assert.match(error.message, /pazar grubu/);
+  assert.equal(ok.body.skipped.find((s: any) => s.name === "HOTEL MULTI").reason, "INVALID_MARKET");
+  assert.deepEqual((await pool.query("SELECT name FROM hotels")).rows.map((r: any) => r.name), ["HOTEL FR"]);
+});
+
+test("Q4-T1b a re-import with a new MARKET replaces the old include rule: one FR rule", { skip }, async () => {
+  const { ok } = await importWorkbook(w.t.masterA, marketFile("DE"));
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const [first] = (await pool.query("SELECT * FROM contract_imports")).rows;
+  const [contract] = (await pool.query("SELECT id FROM hotel_contracts")).rows;
+  // The contract code is the upload hash, so this second upload re-imports the same contract with a new
+  // market. The earlier upload record is dropped because one file hash may be confirmed only once.
+  await pool.query("DELETE FROM contract_imports WHERE id = $1", [first.id]);
+  const preview = { ...first.preview, plans: first.preview.plans.map((p: any) => ({ ...p, market: "FR" })) };
+  const second = (await pool.query(
+    "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+    [first.owner_agency_id, first.uploaded_by, "contract-fr.xlsx", first.file_sha256, JSON.stringify(preview)])).rows[0].id;
+  const again = await call("POST", `/api/contracts/import/${second}/confirm`, w.t.masterA, terms);
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  const rules = await rulesWithContract();
+  assert.equal(rules.length, 1, "the stale DE rule is gone");
+  assert.equal(String(rules[0].country_code).trim(), "FR");
+  assert.equal(rules[0].contract_id, contract.id, "the same contract was reused");
+  assert.equal((await eligibility(w.t.masterA, rules[0].contract_id, "FR")).body.eligible, true);
+  assert.equal((await eligibility(w.t.masterA, rules[0].contract_id, "DE")).body.eligible, false);
+});
+
+test("Q4-T8 a blank second MARKET row keeps the first value", { skip }, async () => {
+  const rows = hotelSheet("S1", "DE", "HOTEL BLANK");
+  rows.splice(1, 0, ["MARKET", ""]);
+  const { pre, ok } = await importWorkbook(w.t.masterA, workbook([{ name: "S1", rows }]));
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(pre.body.hotels[0].market, "DE");
+  const rules = await rulesWithContract();
+  assert.equal(rules.length, 1);
+  assert.equal(String(rules[0].country_code).trim(), "DE");
+});
