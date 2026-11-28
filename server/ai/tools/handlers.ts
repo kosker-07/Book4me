@@ -1,4 +1,5 @@
 import { registerApprovalHandler } from "../approvals";
+import { registerAtlasUndo } from "../atlas-policy";
 import type { Db } from "../store";
 import { transition } from "../../booking-transition";
 import type { PoolClient } from "pg";
@@ -49,6 +50,22 @@ export function registerPlatformApprovalHandlers(): void {
     if (!exists) throw new Error("NOT_FOUND");
     const result = await db.query("INSERT INTO ai_booking_flags(booking_id,agent_id,reason) VALUES($1,$2,$3) RETURNING id", [bookingId,a.agent_id,reason]);
     return result.rows[0]?.id;
+  });
+  // Undo of an automatic flag removes exactly the flags this action created (after - before), so flags
+  // from other actions, including later ones, stay in place.
+  registerAtlasUndo("flagBooking", {
+    capture: async (db, a) => {
+      const rows = await db.query("SELECT id FROM ai_booking_flags WHERE booking_id=$1 AND agent_id=$2",
+        [uuid(a.payload.bookingId), (a as any).agent_id]);
+      return { flagIds: rows.rows.map((r: any) => r.id) };
+    },
+    undo: async (db, row) => {
+      const before = new Set(Array.isArray((row.before_state as any)?.flagIds) ? (row.before_state as any).flagIds : []);
+      const after = Array.isArray((row.after_state as any)?.flagIds) ? (row.after_state as any).flagIds : [];
+      const created = after.filter((id: unknown) => typeof id === "string" && !before.has(id));
+      if (!created.length) return;
+      await db.query("DELETE FROM ai_booking_flags WHERE id = ANY($1::uuid[])", [created]);
+    },
   });
   registerApprovalHandler("requestRefund", async (db, a, approverId) => {
     platform(a.tenant_id);
