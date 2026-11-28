@@ -13,12 +13,16 @@ behaviour on screen. `gap left` answers one question: does the §4 row still des
 | 4 | Sorting is a one-option select | §3.3 | task #730; sort select shipped with #714 (merged 26 Nov 21:02Z, recorded in #1434) | #730 `awaiting-merge`, UI small | **no** — a multi-option sort is on base; #730 holds the rest of the taxonomy |
 | 5 | One card per offer; card lacks cancellation/tax/score | §3.4 | #670 closed (docs mockups only); no product PR | — | **yes** — grouping and the missing card lines have no owner; #670 states no server change is needed |
 | 6 | No map view, no map-area or distance search | §3.1, §3.3 | GEO-1 #1436 | `queue:jarvis-g`, no branch yet | **yes** — blocked on the geo-provider (cost/licence) decision before any PR |
-| 7 | One empty state for three §8 conditions, hardcoded Turkish | §8 | server PR #846; UI + i18n task #1441; #730, #579 | #846 @44b9a48e clean, 8 files (ok/no_offer/partial) · #1441 `queue:serhat` | **yes** — the server state is one merge away, the three states and their strings are not written |
+| 7 | One empty state for three §8 conditions, hardcoded Turkish | §8 | server PR #846; strings PR #1443 (task #1441, done 28 Nov); UI #730, #579 | #846 @44b9a48e clean, 8 files (ok/no_offer/partial) · #1443 @3881a714 clean, 1 file (14 keys x TR/EN/AR/RU) | **partly** — the server state is one merge away and the TR/EN/AR/RU strings now exist as a handle list; the UI wiring is still unwritten |
 | 8 | Search state not in the URL, lost on reload | §3.4, PR #599 | PR #599; task #579 | #599 @39a7ff9f **dirty**, 4 files | **yes** — needs a base merge in its own branch before it can land |
 | 9 | First results wait for every supplier; no partial state | S1-215, §7 | PR #470; bring-up #1431 (with #217 p95) | #470 @bba10748 **unstable**, 2 files · #1431 `in-progress` (jarvis-g) | **yes** — #470 is a timing test, not a warm path; the p95 step still gates it |
 | 10 | Two stay limits (60 vs 21) and no flexible-date search | S1-213, §3.2 | PR #831 (one limit); PR #1414 (flex-date pricing) | #831 @58fd3b10 clean, 8 files · #1414 @ed7d437b clean, 8 files | **partly** — both implementations are ready to merge, neither is on base |
 
 ## What moved since #726
+
+Row 7 gained its strings after this table was first written: #1441 shipped `docs/i18n/SEARCH_STATES_I18N.md`
+(PR #1443, 14 keys x four languages for no-result-dates / no-result-filters / supplier error and the
+pre-login language labels), so only #846 plus the UI wiring remain.
 
 Rows 3, 4 and 10 changed shape: the filter panel merged (#812), the sort select reached base in
 #714, and the stay-limit and flex-date work now exists as two clean PRs (#831, #1414). Rows 1, 2, 7
