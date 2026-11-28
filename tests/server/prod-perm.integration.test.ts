@@ -298,7 +298,7 @@ test("S1-347l parent revoked between read guard and handler → 403, never a chi
   const original = pool.query.bind(pool);
   let lookups = 0;
   pool.query = async (sql: any, params?: any) => {
-    if (typeof sql === "string" && sql.includes("SELECT parent_agency_id FROM agencies")) {
+    if (typeof sql === "string" && sql.includes("parent_agency_id FROM agencies")) {
       lookups += 1;
       if (lookups === 2) await original("UPDATE agencies SET parent_agency_id = NULL WHERE id = $1", [subOnId]);
     }
@@ -306,6 +306,7 @@ test("S1-347l parent revoked between read guard and handler → 403, never a chi
   };
   try {
     const list = await hotelsList(tokenSubOn);
+    assert.equal(lookups, 2, "the guard and the handler each look the parent up");
     assert.equal(list.status, 403, JSON.stringify(list.body));
   } finally {
     pool.query = original;
