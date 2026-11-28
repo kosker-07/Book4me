@@ -75,7 +75,7 @@ const createJob = async (over: Record<string, unknown> = {}) => {
 // A sold transfer straight in SQL: the sale route needs a signed quote, the trigger is what we check.
 const seedSale = async (over: {
   from?: string; to?: string; direction?: string; flightAt?: string | null;
-  hotel?: { name: string; region: string } | null; parentBookingId?: string | null;
+  hotel?: { name: string; region: string } | null; parentBookingId?: string | null; serviceDate?: string;
 } = {}) => {
   const contractId = randomUUID(), productId = randomUUID(), bookingId = randomUUID();
   const from = over.from ?? "Belek Resort", to = over.to ?? "AYT";
@@ -96,9 +96,10 @@ const seedSale = async (over: {
   await pool.query(`INSERT INTO transfer_bookings(booking_id, transfer_product_id, transfer_contract_id, direction,
       transfer_date, from_point, to_point, vehicle_type, service_class, pax_adult, cancellation_type,
       flight_number, flight_at, parent_booking_id)
-    VALUES ($1,$2,$3,$4,'2026-12-01',$5,$6,'VIP Van','private',2,'cancellable',$7,$8,$9)`,
+    VALUES ($1,$2,$3,$4,$10::date,$5,$6,'VIP Van','private',2,'cancellable',$7,$8,$9)`,
     [bookingId, productId, contractId, over.direction ?? "departure", from, to,
-      flightAt === null ? null : "TK2408", flightAt, over.parentBookingId ?? null]);
+      flightAt === null ? null : "TK2408", flightAt, over.parentBookingId ?? null,
+      over.serviceDate ?? "2026-12-01"]);
   return (await pool.query("SELECT * FROM transfer_ops_jobs WHERE transfer_booking_id = $1", [bookingId])).rows[0];
 };
 
@@ -394,4 +395,67 @@ test("S1-267b a pick-up time change enqueues the guest notice", { skip }, async 
   assert.equal(mail.rowCount, 1);
   assert.equal(mail.rows[0].kind, "transfer_pickup_time");
   assert.equal(mail.rows[0].to_address, "ayse@example.com");
+});
+
+// S1-262d: a sold job without flight information is listed on its own so it can be completed.
+test("S1-262d the missing-flight list holds the sale jobs with no flight", { skip }, async () => {
+  const { rows: [today] } = await pool.query("SELECT (current_date + 7)::text AS d");
+  const missing = await seedSale({ flightAt: null, serviceDate: today.d });
+  await seedSale({ flightAt: "2026-12-01T08:00:00Z" });
+  const cancelled = await seedSale({ flightAt: null });
+  await pool.query("UPDATE transfer_ops_jobs SET status = 'cancelled' WHERE id = $1", [cancelled.id]);
+  const past = await seedSale({ flightAt: null });
+  await pool.query("UPDATE transfer_ops_jobs SET service_date = current_date - 1 WHERE id = $1", [past.id]);
+
+  const r = await call("GET", "/api/transfer-ops/jobs?flightMissing=1", w.t.masterA);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.items.map((j: any) => j.id), [missing.id]);
+  assert.equal(r.body.items[0].source, "sale");
+  assert.equal(r.body.items[0].flightNumber, null);
+
+  const bare = await call("GET", "/api/transfer-ops/jobs", w.t.masterA);
+  assert.equal(bare.status, 400, "the list exists for the missing-flight filter only");
+});
+
+// S1-263d: one booking can be found on the board; a foreign or malformed id finds nothing.
+test("S1-263d the board finds a job by booking id and refuses a malformed one", { skip }, async () => {
+  const one = await seedSale();
+  await seedSale();
+
+  const found = await call("GET", `/api/transfer-ops/board?date=2026-12-01&bookingId=${one.booking_id}`, w.t.masterA);
+  assert.equal(found.status, 200, JSON.stringify(found.body));
+  const items = [...found.body.arrivals, ...found.body.departures, ...found.body.interHotel].flatMap((g: any) => g.items);
+  assert.deepEqual(items.map((j: any) => j.id), [one.id]);
+
+  const foreign = await call("GET", `/api/transfer-ops/board?date=2026-12-01&bookingId=${randomUUID()}`, w.t.masterA);
+  assert.equal(foreign.status, 200);
+  assert.equal(foreign.body.arrivals.length + foreign.body.departures.length + foreign.body.interHotel.length, 0);
+
+  const bad = await call("GET", "/api/transfer-ops/board?date=2026-12-01&bookingId=not-a-uuid", w.t.masterA);
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.error, "VALIDATION_FAILED");
+
+  const empty = await call("GET", "/api/transfer-ops/board?date=2026-12-01&bookingId=", w.t.masterA);
+  assert.equal(empty.status, 200, "an empty booking filter is ignored");
+  const emptyItems = [...empty.body.arrivals, ...empty.body.departures, ...empty.body.interHotel].flatMap((g: any) => g.items);
+  assert.equal(emptyItems.length, 2);
+});
+
+// S1-263e: the region list of one operation never carries another operation's hotels or rules.
+test("S1-263e regions come from the owner's hotels and pick-up rules only", { skip }, async () => {
+  await pool.query("INSERT INTO hotels(owner_agency_id, name, location) VALUES ($1,'Belek Resort',' Belek ')", [w.dmcA]);
+  await pool.query("INSERT INTO hotels(owner_agency_id, name, location) VALUES ($1,'Kemer Bay','Kemer')", [w.dmcB]);
+  await call("PUT", "/api/transfer-ops/pickup-times", w.t.masterA, { airport: "AYT", region: "side", minutesBefore: 120 });
+  await call("PUT", "/api/transfer-ops/pickup-times", w.t.masterB, { airport: "AYT", region: "kemer", minutesBefore: 90 });
+
+  const a = await call("GET", "/api/transfer-ops/regions", w.t.masterA);
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.deepEqual(a.body.items.map((r: any) => r.region), ["BELEK", "SIDE"]);
+  const b = await call("GET", "/api/transfer-ops/regions", w.t.masterB);
+  assert.equal(b.status, 200, JSON.stringify(b.body));
+  assert.deepEqual(b.body.items.map((r: any) => r.region), ["KEMER"]);
+
+  const admin = await call("GET", "/api/transfer-ops/regions", w.t.admin);
+  assert.equal(admin.status, 400, "a platform-wide caller must name the operation");
+  assert.equal(admin.body.error, "OWNER_AGENCY_REQUIRED");
 });

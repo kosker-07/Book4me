@@ -228,6 +228,20 @@ transferOpsRouter.put("/api/transfer-ops/pickup-times", ...access, h(async (req,
   res.json(row);
 }));
 
+/** S1-263: the regions an operation works in, from its own hotels and its pick-up rules. */
+transferOpsRouter.get("/api/transfer-ops/regions", ...access, h(async (req, res) => {
+  await requireTransferModule(req);
+  const owner = ownerFrom(req, req.query);
+  const rows = (await pool.query(
+    `SELECT DISTINCT upper(btrim(region)) AS region FROM (
+       SELECT location AS region FROM hotels WHERE owner_agency_id = $1
+       UNION ALL
+       SELECT region FROM transfer_pickup_times WHERE owner_agency_id = $1
+     ) r
+     WHERE coalesce(btrim(region), '') <> '' ORDER BY region`, [owner])).rows;
+  res.json({ items: rows });
+}));
+
 // ---------------------------------------------------------------------------------------------
 // Manual job (S1-269) and the daily board (S1-263).
 // ---------------------------------------------------------------------------------------------
@@ -288,6 +302,21 @@ transferOpsRouter.post("/api/transfer-ops/jobs", ...access, h(async (req, res) =
   res.status(201).json(await scopedJob(pool, created.id, owner));
 }));
 
+/** S1-262: sold jobs whose flight is still missing, listed apart so the operation can complete them. */
+transferOpsRouter.get("/api/transfer-ops/jobs", ...access, h(async (req, res) => {
+  await requireTransferModule(req);
+  const owner = ownerFrom(req, req.query);
+  if (!bool(req.query.flightMissing)) throw httpError(400, "VALIDATION_FAILED");
+  const rows = (await pool.query(
+    `SELECT ${JOB_COLUMNS} FROM transfer_ops_jobs j
+      WHERE j.owner_agency_id = $1 AND j.source = 'sale' AND j.flight_at IS NULL
+        AND j.status NOT IN ('completed','no_show','cancelled')
+        AND j.service_date >= current_date
+      ORDER BY j.service_date, j.guest_name
+      LIMIT 500`, [owner])).rows;
+  res.json({ items: rows });
+}));
+
 /** S1-263: arrivals and departures grouped by flight, inter-hotel separately. */
 transferOpsRouter.get("/api/transfer-ops/board", ...access, h(async (req, res) => {
   await requireTransferModule(req);
@@ -302,6 +331,11 @@ transferOpsRouter.get("/api/transfer-ops/board", ...access, h(async (req, res) =
   if (text(req.query.status, 20)) { filters.push(text(req.query.status, 20)); where.push(`j.status = $${filters.length}`); }
   if (bool(req.query.unassigned)) where.push("j.vehicle_id IS NULL AND j.driver_id IS NULL");
   if (bool(req.query.pickupMissing)) where.push("j.pickup_at IS NULL");
+  const bookingId = text(req.query.bookingId, 64);
+  if (bookingId) {
+    if (!uuidOk(bookingId)) throw httpError(400, "VALIDATION_FAILED");
+    filters.push(bookingId); where.push(`j.booking_id = $${filters.length}`);
+  }
   const rows = (await pool.query(
     `SELECT ${JOB_COLUMNS},
             v.plate, v.vehicle_type AS "vehicleType", v.capacity,
