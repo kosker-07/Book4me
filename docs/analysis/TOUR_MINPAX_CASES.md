@@ -36,7 +36,7 @@ Three obligations follow, and each needs a different subsystem:
 | Fact | Anchor | Note |
 | --- | --- | --- |
 | `tours.min_pax int NOT NULL DEFAULT 1 CHECK (min_pax >= 1)` | `164_tour_products.sql:22` | departure-level minimum per §1 of S1.29 |
-| `tours.max_pax int`, `CHECK (max_pax >= min_pax)` | `164_tour_products.sql:23-24` | |
+| `tours.max_pax int DEFAULT 50` with `CHECK (max_pax >= min_pax)` | `164_tour_products.sql:23` | |
 | `tour_departures(capacity, booked, sale_open)` | `165_tour_sale.sql:31-42` | `UNIQUE (tour_id, depart_date)`, `CHECK (booked <= capacity)` |
 | `tour_bookings.cancellation_terms jsonb` | `165_tour_sale.sql:68` | uploader terms snapshotted at sale time |
 | `tour_bookings.pax_adult/child/infant`, `parent_booking_id` | `165_tour_sale.sql:44-57` | pax drives the seat count |
@@ -47,11 +47,11 @@ Three obligations follow, and each needs a different subsystem:
 | Fee rule | `tour-sale.ts:168-172` | sort terms by `days_before` asc, first term with `daysLeft <= days_before` wins, else **0 %** |
 | Cancel body | `tour-sale.ts:249-276` | statuses `pending`, `approved`, `awaiting_credit_approval` (`:257`); fee = `round(totalMinor * pct / 100)`, currency exponent from `CURRENCIES` (`:260`) |
 | Seat helpers | `tour-sale.ts:190-201` | hold is conditional (`booked + n <= capacity`); release is `greatest(booked - n, 0)` |
-| Sale-window toggle | `tour-sale.ts:211` (`setSaleOpen`), route `tour-sale-routes.ts:146` | not the below-min canceller |
+| Sale-window toggle | `tour-sale.ts:211` `setSaleOpen`: departure id → `tour_departures.sale_open` (`:216`), otherwise `tours.sale_open` (`:220`); route `tour-sale-routes.ts:146` | search requires **both** flags (`tour-sale.ts:129`); not the below-min canceller |
 | Mail queue | `tour-ops.ts:298-322` (`queuePickupNotice`) | `enqueueMail` + `tenantOf`, key `tour-pickup:<dep>:<to>` |
 | Mail policy | `mail/templates.ts:5-11` | `FORBIDDEN_KEY` rejects any data key matching net, margin, markup, fee, platform, supplier, dmc, cost, commission |
 | Supplier address | `174_tour_ops_2.sql:35-42` `tour_supplier_contacts(owner_agency_id, name, email)` | the only tour-side address store |
-| Hotel address | — | **`hotels` has no e-mail column** (`001_initial.sql:22-35`); `agencies` has none either (`001:3-9`); the only addresses are `users.email` (`001:14`), `bookings.guest_email` (`001:96`), `dmc_onboarding.admin_email` (`076:10`) and `tour_supplier_contacts.email` (`174:40`) |
+| Hotel address | — | **`hotels` has no e-mail column** (`001_initial.sql:22-35`); `agencies` has none either (`001:3-9`); the only addresses are `users.email` (`001:14`), `bookings.guest_email` (`001:96`), `dmc_onboarding.admin_email` (`076:10`) and `tour_supplier_contacts.email` (`174:39`) |
 
 Planned by #1470 (from its code map, not yet on origin): `tours.below_min_fee_percent`
 (`194_tour_minpax.sql:2`), `POST /api/tour-ops/departures/:id/cancel-below-min`
@@ -69,7 +69,7 @@ Common fixture: tour `ANT-CITY` in `Antalya`, `min_pax = 6`, `max_pax = 20`, `ca
 | C01 | `booked = 8`, then `P1` cancels → `booked = 4 < 6` | DMC calls cancel-below-min | All live tour bookings on the departure → `cancelled`; `booked = 0`; `ops_status = cancelled`; history row + audit `tour_ops.below_min.cancelled` with pax and fee; mail queued to agency and hotel | BLOCKED — no route. `changeStatus` (`tour-ops.ts:202`) can set `cancelled` from `planned`/`guide_assigned`, but it cancels no booking, releases no seat and posts no fee (manual, partial) | S1-307a |
 | C02 | `booked = 6` (exactly at minimum) | same | `409 BELOW_MIN_NOT_MET`; no booking, seat, status, audit or mail change | BLOCKED | S1-307b |
 | C03 | `booked = 7` (above minimum) | same | `409 BELOW_MIN_NOT_MET` | BLOCKED | S1-307b |
-| C04 | `ops_status = started`, `booked = 3` | same | `409` and nothing written: the chain has no `started → cancelled` edge (`tour-ops.ts:15-22`); a running departure is closed by the guide, not cancelled in bulk | BLOCKED; today the status route answers `409 INVALID_TRANSITION` (`:207-209`) | s1-307c |
+| C04 | `ops_status = started`, `booked = 3` | same | `409` and nothing written: the chain has no `started → cancelled` edge (`tour-ops.ts:15-22`); a running departure is closed by the guide, not cancelled in bulk | BLOCKED; today the status route answers `409 INVALID_TRANSITION` (`:209-210`) | s1-307c |
 | C05 | `ops_status` is `completed`, `no_show` or `cancelled` | same | `409`; a second call after a successful cancel is `409`, i.e. idempotent by state, not silently 200 | BLOCKED | s1-307c |
 | C06 | Departure belongs to another DMC | same with that id | `404`, never `403` (same rule as S1-302, `tour-ops.ts:204` `departureOr404`) | BLOCKED | s1-307d |
 | C07 | Caller is `sub_agency` | same | `403 FORBIDDEN` — selling is the sub-agency's area, departing is the DMC's (`tour-ops-routes.ts:18`) | BLOCKED | proposed f |
@@ -102,9 +102,11 @@ minimum). Two options, both need the owner's call:
 *and the hotel*, but `hotels` has no e-mail column (`001_initial.sql:22-35`), `agencies` has none
 either, and no migration adds a hotel contact table: the only e-mail columns at base are
 `users.email` (`001:14`), `bookings.guest_email` (`001:96`) and `dmc_onboarding.admin_email`
-(`076:10`), plus `tour_supplier_contacts.email` on `174:40`. The closest address for the hotel leg is
+(`076:10`), plus `tour_supplier_contacts.email` on `174:39`. The closest address for the hotel leg is
 `tour_supplier_contacts.email` (owner agency's tour supplier contacts, `174:35-42`), which is what
-`supplierSheet` already uses (`tour-ops.ts:490-491`). Recommendation: send the hotel leg to the tour
+`mailSupplierSheet` already uses (`tour-ops.ts:490-491`). Note the existing precedent: the pick-up notice mails only the
+`guest_email` rows and the supplier contact (`tour-ops.ts:302-311`) — the hotel appears there as a name,
+never as a recipient. Recommendation: send the hotel leg to the tour
 supplier contact, keep the wording "otel / tur tedarikçisi" neutral, and if there is no row, skip the
 leg and record it (C13) rather than 409 the cancel. Adding a real hotel address column is a schema
 decision, not this lane's.
@@ -153,10 +155,11 @@ are free on base (only `S250` occurs, 3 times, in the whole `docs/pilot/` tree).
 
 Two corrections to that file, for the merger of this doc:
 
-- the same §3 table's *"Open / close sales per tour or departure | S1-306"* row is **stale**: the
-  sale flag ships as `tour_departures.sale_open` (`165_tour_sale.sql:37`) with
-  `PATCH /api/admin/tours/:id/sale` (`tour-sale-routes.ts:146`) and tests S1-306a/b on PR #1221. That
-  row is PASS-READY, not BLOCKED.
+- the same §3 table's *"Open / close sales per tour or departure | S1-306"* row is **stale**: both
+  flags ship — `tours.sale_open` default false (`164_tour_products.sql:27`) and
+  `tour_departures.sale_open` default true (`165_tour_sale.sql:37`) — with one switch,
+  `PATCH /api/admin/tours/:id/sale` (`tour-sale-routes.ts:146`, writer `tour-sale.ts:211-221`), and the
+  search needs both (`tour-sale.ts:129`). That row is PASS-READY, not BLOCKED.
 - §4 of that file tells the runner to prove each row with
   `git grep -n "S1-30[6-9]" origin/feature/tour-ops-1 -- tests/server`; for S1-307 the tests will be on
   **`feature/tour-minpax-1`** (`s1-307a..e`), not on a tour-ops branch.
