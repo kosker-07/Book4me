@@ -6,7 +6,7 @@ Measured 2026-11-28 16:23Z (task #1465). Base `claude/clever-thompson-awnwcc` ti
 Scope: open PRs whose head branch starts with `docs/` or `analysis/`, non-draft. At measure time
 that set was 104 PRs: 97 `clean`, 7 `dirty` (the known close-only supersets), 5 drafts excluded.
 
-Re-checked 2026-11-28 16:36Z: 110 open lane PRs, 105 non-draft = 98 `clean` + the same 7 `dirty`,
+Re-checked 2026-11-28 16:32Z: 110 open lane PRs, 105 non-draft = 98 `clean` + the same 7 `dirty`,
 5 drafts. The three added since the measure are this task's own trio (#1467 M3C-STATUS-1,
 #1468 VERIFY-QUEUE-1, #1469 this file); they join a later batch once CLAUDE has a verdict.
 
@@ -127,7 +127,7 @@ same order (32 PRs stay after batch 12).
 
 ## 3. Hazards
 
-1. **#797 is no longer a delete hazard (re-checked 2026-11-28 16:34Z).** Its owner base-merged the
+1. **#797 is no longer a delete hazard (re-checked 2026-11-28 16:30Z).** Its owner base-merged the
    branch: head is now `944e1589`, the spec file is 487 lines (same as base), `git diff --numstat`
    = `2 2`, and `## S1.30` is still present (5 matches). The 394-line copy that would have deleted
    S1.30 is gone, so the PR is a clean two-line retention edit. It still stays out of the F7a
