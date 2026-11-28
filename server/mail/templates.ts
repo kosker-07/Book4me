@@ -44,3 +44,10 @@ export function contractExpiry(data: { contractNumber: string; endDate: string }
   assertSafeTemplateData(data);
   return { subject: `Contract ${data.contractNumber} ends on ${data.endDate}`, ...wrap("Contract expiry", [`Contract ${data.contractNumber} ends on ${data.endDate}. Please review it before then.`]) };
 }
+
+export function receivableReminder(data: { reference: string; partyName: string; amountDue: string; currency: string; dueDate: string; daysOverdue: number }): Rendered {
+  assertSafeTemplateData(data);
+  const lines = [`Dear ${data.partyName},`, `Booking ${data.reference} shows ${data.amountDue} ${data.currency} outstanding, due since ${data.dueDate} (${data.daysOverdue} days).`,
+    "Please settle the balance or contact your account manager."];
+  return { subject: `Outstanding balance ${data.currency} ${data.amountDue} — booking ${data.reference}`, ...wrap("Outstanding balance", lines) };
+}
