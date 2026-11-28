@@ -11,9 +11,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { creditExceeded } from "./credit";
 import { CURRENCIES } from "./reference";
 import { FxRate, loadFreshRates } from "./fx";
-import { formatMinor, priceMarketplaceChain } from "./pricing";
+import { formatMinor, parseMinor, priceMarketplaceChain } from "./pricing";
 import { TourQuoteFacts } from "./quotes";
-import { TourCancellationInput } from "./tours";
+import { isDate, TourCancellationInput } from "./tours";
 
 export interface TourScope {
   agencyId: string;
@@ -24,7 +24,6 @@ export interface TourScope {
 
 type Db = Pick<PoolClient, "query">;
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const int = (v: unknown): number | null =>
   typeof v === "number" && Number.isInteger(v) ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null;
@@ -46,14 +45,14 @@ export function tourSealVisible(specialOffer: boolean, ownerAgencyId: string, bu
   return specialOffer === true && ownerAgencyId === buyerDmcId;
 }
 
-export function tourNetMinor(row: { adult_price: string; infant_price: string; child_bands: any }, adults: number, childAges: number[], infants: number): number {
-  let minor = Number(row.adult_price) * adults * 100;
+export function tourNetMinor(row: { adult_price: string; infant_price: string; child_bands: any }, adults: number, childAges: number[], infants: number, digits = 2): number {
+  let minor = parseMinor(row.adult_price, digits) * adults;
   for (const age of childAges) {
     const band = (Array.isArray(row.child_bands) ? row.child_bands : []).find((b: any) => age >= Number(b.minAge) && age <= Number(b.maxAge));
     if (!band) throw httpError(409, "CHILD_AGE_OUT_OF_RANGE", { age });
-    minor += Number(band.price) * 100;
+    minor += parseMinor(band.price, digits);
   }
-  if (infants) minor += Number(row.infant_price) * infants * 100;
+  if (infants) minor += parseMinor(row.infant_price, digits) * infants;
   return minor;
 }
 
@@ -88,7 +87,8 @@ export interface TourSearchInput extends TourPax {
 export function parseTourSearch(body: any): { value?: TourSearchInput; fields: Record<string, string> } {
   const fields: Record<string, string> = {};
   const date = text(body?.date);
-  if (!DATE_RE.test(date) || Number.isNaN(Date.parse(date + "T00:00:00Z"))) fields.date = "YYYY-MM-DD";
+  // Round-trip the date: 2027-02-30 parses far enough to reach `$1::date` and then fails as a 500.
+  if (!isDate(date)) fields.date = "YYYY-MM-DD";
   const hotelId = text(body?.hotelId) || null;
   if (hotelId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(hotelId)) fields.hotelId = "A hotel id";
   const language = text(body?.language).toUpperCase() || null;
@@ -127,6 +127,7 @@ export async function searchTours(db: Db, scope: TourScope, input: TourSearchInp
        JOIN tour_departures d ON d.tour_id = t.id AND d.depart_date = $1::date
        JOIN tour_periods p ON p.tour_id = t.id AND $1::date BETWEEN p.from_date AND p.to_date
       WHERE t.active AND t.sale_open AND d.sale_open AND d.booked + $2 <= d.capacity
+        AND $2 BETWEEN t.min_pax AND t.max_pax
         AND extract(isodow from $1::date)::int = ANY(t.operating_days)
         AND (t.owner_agency_id = $3 OR marketplace_applicable_margin(t.owner_agency_id, $3, NULL) IS NOT NULL)
         AND ($4::text IS NULL OR t.region ILIKE '%' || $4 || '%'
@@ -144,7 +145,7 @@ export async function searchTours(db: Db, scope: TourScope, input: TourSearchInp
     if (!rate) continue; // no fresh FX row: the offer cannot be priced, so it is hidden, never guessed
     const minorUnits = CURRENCIES[currency]?.minorUnits ?? 2;
     if (minorUnits !== 2) continue; // tour prices are stored with two decimals; other scales are a product decision
-    const net = tourNetMinor(r, input.adults, input.childAges, input.infants);
+    const net = tourNetMinor(r, input.adults, input.childAges, input.infants, minorUnits);
     const chain = priceMarketplaceChain(net, String(r.margin_percent ?? 0), scope.markupPercent, 2);
     offers.push({
       tourId: String(r.tour_id), departureId: String(r.departure_id), date: String(r.date), name: String(r.name),
@@ -257,7 +258,7 @@ export async function cancelTourBooking(agencyId: string, bookingId: string, act
     const daysLeft = Math.ceil((Date.parse(b.tour_date + "T00:00:00Z") - Date.now()) / 86400000);
     const pct = cancellationFeePercent(b.cancellation_terms ?? [], daysLeft);
     const digits = CURRENCIES[String(b.currency).trim()]?.minorUnits ?? 2;
-    const totalMinor = Math.round(Number(b.total) * 100);
+    const totalMinor = Math.round(Number(b.total) * 10 ** digits);
     const feeMinor = Math.round(totalMinor * pct / 100);
     const updated = await client.query(
       "UPDATE bookings SET status = 'cancelled', updated_at = now() WHERE id = $1 AND status = $2 RETURNING id", [bookingId, b.status]);
