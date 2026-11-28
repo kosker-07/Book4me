@@ -184,6 +184,7 @@ jobs:
           node tests/e2e/list-filter.e2e.mjs
           node tests/e2e/list-filter-bookings.e2e.mjs
           node tests/e2e/list-filter-reports.e2e.mjs
+          node tests/e2e/export-control.e2e.mjs
           node tests/e2e/list-filter-hotels.e2e.mjs
           node tests/e2e/list-filter-imports.e2e.mjs
           node tests/e2e/list-filter-finance.e2e.mjs
