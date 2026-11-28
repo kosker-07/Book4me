@@ -104,7 +104,7 @@ export function readTourWorkbook(file: Buffer): { rows: TourPreviewRow[]; error?
     const values: Record<string, string> = {};
     for (const [field, col] of Object.entries(cols)) {
       const value = String(r.cells[col] ?? "").trim();
-      const percent = field === "belowMinFeePercent" && percentStyles.has(r.cellStyles[col]) && /^\d+(?:\.\d+)?$/.test(value);
+      const percent = field === "belowMinFeePercent" && percentStyles.has(r.cellStyles[col] ?? 0) && /^\d+(?:\.\d+)?$/.test(value);
       values[field] = percent ? String(Math.round(Number(value) * 1e8) / 1e6) : value;
     }
     const parsed = parseTourInput(rowToTour(values));
