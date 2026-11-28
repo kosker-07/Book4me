@@ -10,9 +10,9 @@ export default {
   ],
   "edits": [
     [
-      "server/app.ts",
-      "        return e.eligible;   // ineligible contracts never compete and are never shown",
-      "        return true;"
+      "server/search-flex.ts",
+      "      return e.eligible;   // ineligible contracts never compete and are never shown",
+      "      return true;"
     ]
   ]
 };

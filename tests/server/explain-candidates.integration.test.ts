@@ -53,9 +53,10 @@ test("J13d-T1 explainCandidates returns the ANALYZE plan of the published candid
 });
 
 test("J13d-T2 loadCandidates runs exactly LOAD_CANDIDATES_SQL, so the diagnostic can never drift from the product query", async () => {
-  const calls: { sql: string; name?: string; values?: unknown }[] = [];
-  const fake = { query: async (q: any) => {
-    calls.push(typeof q === "string" ? { sql: q } : { sql: q.text, name: q.name, values: q.values });
+  const calls: { sql: string; params: unknown; name?: string }[] = [];
+  const fake = { query: async (config: any, params?: unknown) => {
+    if (typeof config === "string") calls.push({ sql: config, params });
+    else calls.push({ sql: config.text, params: config.values, name: config.name });
     return { rows: [] };
   } };
   const rows = await loadCandidates(fake as any, randomUUID(), CHECK_IN, CHECK_OUT, 1);
@@ -64,5 +65,6 @@ test("J13d-T2 loadCandidates runs exactly LOAD_CANDIDATES_SQL, so the diagnostic
   assert.equal(typeof LOAD_CANDIDATES_SQL, "string");
   assert.equal(calls[0]!.sql, LOAD_CANDIDATES_SQL);
   assert.equal(calls[0]!.name, LOAD_CANDIDATES_STATEMENT, "the product query must run as the named prepared statement");
-  assert.equal((calls[0]!.values as unknown[]).length, 5, "params stay (agency, check-in, check-out, rooms, nights)");
+  assert.equal((calls[0]!.params as unknown[]).length, 5, "params stay (agency, check-in, check-out, rooms, nights)");
+
 });
