@@ -3,7 +3,7 @@
 Task: #1519 (CLOSE-LIST-1, #1196 section 0b item 6). Lane: SERHAT, docs only.
 Built from `OLD_PR_LIST_1` (PR #1505, 201 rows, measured 19:24 UTC) and `OLD_PR_LIST_2`
 (PR #1513, the 132 unclear rows), plus a re-read of the two source lists for titles and state.
-Verified against the live API at 2026-11-28 20:20 UTC, base `1e7b75b4`.
+Verified against the live API at 2026-11-28 20:14 UTC, base `1e7b75b4`.
 
 **Nothing is closed by this task.** No PR was touched, no branch deleted. The owner approves
 the list; a merger closes the PRs. `branch kept` is `yes` on every row: the branch stays, only
@@ -118,7 +118,7 @@ were measured. Proof is blob equality, not a plan row.
 ## 5. Method
 
 - Classes come from the two source lists unchanged: no row was re-classed here.
-- `opened` is the PR `created_at`; `state` is `mergeable_state` re-read at 2026-11-28 20:20 UTC.
+- `opened` is the PR `created_at`; `state` is `mergeable_state` re-read at 2026-11-28 20:14 UTC.
 - Six rows are carriers here and also appear elsewhere in the list: #503/#506 are carriers in
   section 1 and outside V1 in section 2; #624 carries #339 in section 1 and is unclassified in
   section 3.
