@@ -13,10 +13,14 @@ import {
 import { loadCachedFreshRates } from "./fx";
 import { creditExceeded } from "./credit";
 import { revalidateFx } from "./fx-freeze";
+import { transition } from "./booking-transition";
 
 export const transferSaleRouter = Router();
 
 const MAX_TEXT = 200;
+
+/** Statuses a sold transfer may still be cancelled from; `completed` (performed) is final. */
+const TRANSFER_CANCELLABLE = new Set(["draft", "pending", "awaiting_credit_approval", "approved"]);
 
 type Handler = (req: AuthedRequest, res: import("express").Response) => Promise<void>;
 const h = (fn: Handler) => async (req: AuthedRequest, res: import("express").Response, next: import("express").NextFunction) => {
@@ -261,6 +265,54 @@ transferSaleRouter.patch("/api/transfer/bookings/:id/flight", authenticate, role
     return { id: bookingId, flightNumber, flightAt };
   }, agencyId);
   res.json(updated);
+}));
+
+/** S1-261: cancel a sold transfer under the uploader's condition snapshotted at sale. The posted journal is
+ *  reversed and the fee charged by the shared cancellation path (migration 158). S1-266: the operations job
+ *  follows the cancellation, but a performed job is final. */
+transferSaleRouter.post("/api/transfer/bookings/:id/cancel", authenticate, roles("sub_agency", "master_agency"), h(async (req, res) => {
+  const agencyId = req.auth!.agencyId!;
+  const bookingId = uuidParam(req, "BOOKING_NOT_FOUND");
+  const note = text(req.body?.note, 500) || "Transfer cancelled by the agency";
+  await transferScope(pool, agencyId);
+
+  const result = await withTransaction(async client => {
+    // Cancellation happens at server time only: the response quote and the ledger trigger both read now(),
+    // so the fee shown is the fee posted. Only the booking's own agency (sub or master) may cancel it; a DMC
+    // cancelling its sub-agency's booking sees a missing booking. The status change refuses a completed job,
+    // and the re-read catches a completion that was still in flight when the trigger ran; its own update is a
+    // compare-and-set, so whichever side loses gets no rows and nothing half-cancelled is committed.
+    const row = (await client.query(
+      `SELECT b.id, b.booking_no, b.status, b.currency, b.total::text AS total
+         FROM bookings b
+        WHERE b.id = $1 AND b.kind = 'transfer' AND b.agency_id = $2`,
+      [bookingId, agencyId])).rows[0];
+    if (!row) throw httpError(404, "BOOKING_NOT_FOUND");
+    if (!TRANSFER_CANCELLABLE.has(row.status)) throw httpError(409, "CANCEL_NOT_ALLOWED");
+    const quote = (await client.query(
+      `SELECT * FROM bed4book_cancel_quote($1, now())`, [bookingId])).rows[0];
+    if (!quote) throw httpError(409, "CANCEL_QUOTE_MISSING");
+    const previousStatus = await transition(client, {
+      bookingId, to: "cancelled", from: [...TRANSFER_CANCELLABLE],
+      scopeSql: `b.kind = 'transfer' AND b.agency_id = $4
+        AND NOT EXISTS (SELECT 1 FROM transfer_ops_jobs j WHERE j.transfer_booking_id = b.id AND j.status = 'completed')`,
+      scopeParams: [agencyId], actorId: req.auth!.sub, note
+    });
+    if (!previousStatus) throw httpError(409, "CANCEL_NOT_ALLOWED");
+    const job = (await client.query(
+      `SELECT status FROM transfer_ops_jobs WHERE transfer_booking_id = $1`, [bookingId])).rows[0];
+    if (job?.status === "completed") throw httpError(409, "CANCEL_NOT_ALLOWED");
+    return {
+      id: bookingId, bookingNo: row.booking_no, status: "cancelled", previousStatus,
+      currency: String(row.currency).trim(), total: Number(row.total),
+      fee: Number(quote.fee),
+      freeUntilDays: quote.free_until_days,
+      penaltyType: quote.penalty_type,
+      penaltyValue: Number(quote.penalty_value),
+      deadline: quote.deadline_text
+    };
+  }, agencyId);
+  res.json(result);
 }));
 
 /** S1-268: operation list of a day's transfers, optionally only those still missing the flight. */

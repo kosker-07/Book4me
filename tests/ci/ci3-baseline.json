@@ -1817,5 +1817,209 @@
         "queryLogRouter.get(\"/api/admin/query-log\", authenticate, h(async (req, res) => {"
       ]
     ]
+  },
+  {
+    "id": "M253",
+    "what": "Transfer fiyat zincirinde alıcı marjını düşür (net + platform marjı satılır)",
+    "expect": [
+      "S1-260b the sale price is net + platform margin + the DMC's buyer markup, not the raw net"
+    ],
+    "tests": [
+      "tests/server/trf-sale-1.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-sale-routes.ts",
+        "  const buyerMarkup = buyerMarkupFor(scope);",
+        "  const buyerMarkup = \"0\";"
+      ]
+    ]
+  },
+  {
+    "id": "M254",
+    "what": "Taslak transfer ürünü de satışa açılır",
+    "expect": [
+      "S1-260c a date outside the upload window, a vehicle too small for the pax and a draft product are not offered"
+    ],
+    "tests": [
+      "tests/server/trf-sale-1.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-sale.ts",
+        "WHERE c.owner_agency_id = $1 AND p.status = 'active'",
+        "WHERE c.owner_agency_id = $1 AND p.status <> 'archived'"
+      ]
+    ]
+  },
+  {
+    "id": "M255",
+    "what": "Transfer satışında kredi limiti kontrolü atlanır",
+    "expect": [
+      "S1-261c a transfer sale over the credit limit waits for approval like a hotel sale"
+    ],
+    "tests": [
+      "tests/server/trf-sale-1.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-sale-routes.ts",
+        "    const awaitingApproval = await creditExceeded(client, agencyId, total, fx.payment.eurPerUnit);",
+        "    const awaitingApproval = false;"
+      ]
+    ]
+  },
+  {
+    "id": "M256",
+    "what": "Uçuş bilgisi değişikliği denetim kaydına yazılmaz",
+    "expect": [
+      "S1-262a an agency adds the flight number and time after the sale and the change is audited"
+    ],
+    "tests": [
+      "tests/server/trf-sale-1.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-sale-routes.ts",
+        "    await audit(client, req.auth!.sub, agencyId, \"transfer_booking.flight_updated\", \"booking\", bookingId, {",
+        "    if (false) await audit(client, req.auth!.sub, agencyId, \"transfer_booking.flight_updated\", \"booking\", bookingId, {"
+      ]
+    ]
+  },
+  {
+    "id": "M244",
+    "what": "Araç kapasitesi aşımı reddedilmez (S1-264)",
+    "expect": [
+      "S1-264 an over-capacity vehicle is refused but an overlap is a warning"
+    ],
+    "tests": [
+      "tests/server/transfer-ops.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-ops-routes.ts",
+        "        if (Number(vehicle.capacity) < pax) throw httpError(409, \"CAPACITY_EXCEEDED\");",
+        "        if (false && Number(vehicle.capacity) < pax) throw httpError(409, \"CAPACITY_EXCEEDED\");"
+      ]
+    ]
+  },
+  {
+    "id": "M245",
+    "what": "İş sorgusu kiracı kapsamını yok sayar (S1-268)",
+    "expect": [
+      "S1-268 the module gate and the tenant scope protect every job route"
+    ],
+    "tests": [
+      "tests/server/transfer-ops.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-ops-routes.ts",
+        "AND ($2::uuid IS NULL OR j.owner_agency_id = $2::uuid)",
+        "AND ($2::uuid IS NULL OR TRUE)"
+      ]
+    ]
+  },
+  {
+    "id": "M246",
+    "what": "Manuel alış saati uçuş değişiminde inceleme bayrağı taşımaz (S1-265)",
+    "expect": [
+      "S1-265 pick-up is suggested, a manual value survives a flight change and is flagged for review"
+    ],
+    "tests": [
+      "tests/server/transfer-ops.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-ops-routes.ts",
+        "      if (before.pickupSource === \"manual\") pickupReview = true;",
+        "      if (false && before.pickupSource === \"manual\") pickupReview = true;"
+      ]
+    ]
+  },
+  {
+    "id": "M247",
+    "what": "Geçersiz durum geçişi reddedilmez (S1-266)",
+    "expect": [
+      "S1-266 status transitions are enforced and written to history"
+    ],
+    "tests": [
+      "tests/server/transfer-ops.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-ops-routes.ts",
+        "    if (!TRANSITIONS[job.status]!.includes(status)) throw httpError(409, \"INVALID_TRANSITION\", { from: job.status, to: status });",
+        "    if (false) throw httpError(409, \"INVALID_TRANSITION\", { from: job.status, to: status });"
+      ]
+    ]
+  },
+  {
+    "id": "M248",
+    "what": "Transfer modülü kapısı kapsamlı kullanıcılar için atlanır (S1-268)",
+    "expect": [
+      "S1-268 the module gate and the tenant scope protect every job route"
+    ],
+    "tests": [
+      "tests/server/transfer-ops.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-ops-routes.ts",
+        "  await transferScope(pool, req.auth!.agencyId!);",
+        "  await Promise.resolve();"
+      ]
+    ]
+  },
+  {
+    "id": "M284",
+    "what": "Kural yokken dönüş alınış saati uçuş saatine düşer (S1-265)",
+    "expect": [
+      "S1-265d a departure with no airport-region value never falls back to the flight time"
+    ],
+    "tests": [
+      "tests/server/transfer-ops.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/transfer-ops-routes.ts",
+        "  if (job.direction === \"departure\") return minutes === null ? null : new Date(at - minutes * 60_000).toISOString();",
+        "  if (job.direction === \"departure\") return new Date(at - (minutes ?? 0) * 60_000).toISOString();"
+      ]
+    ]
+  },
+  {
+    "id": "M287",
+    "what": "No-show transfer iptali ücreti düşer: ceza hiç yazılmaz (S1-261)",
+    "expect": [
+      "S1-261c a no-show transfer is cancelled for the full price and the reverse leaves only the fee"
+    ],
+    "tests": [
+      "tests/server/s1-261-transfer-cancel.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/migrations/193_transfer_cancel.sql",
+        "    WHEN no_show THEN round(sell, mu)                        -- no-show upload: no refund at all",
+        "    WHEN no_show THEN 0"
+      ]
+    ]
+  },
+  {
+    "id": "M288",
+    "what": "İptal edilen satışın operasyon işi eşlenmez (S1-266)",
+    "expect": [
+      "S1-266d cancelling closes the operations job with history; a completed job is refused"
+    ],
+    "tests": [
+      "tests/server/s1-261-transfer-cancel.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/migrations/193_transfer_cancel.sql",
+        "CREATE TRIGGER transfer_ops_job_from_cancel AFTER UPDATE OF status ON bookings\n  FOR EACH ROW EXECUTE FUNCTION transfer_ops_job_from_cancel();",
+        "SELECT 1;"
+      ]
+    ]
   }
 ]
