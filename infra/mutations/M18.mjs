@@ -13,8 +13,8 @@ export default {
   "edits": [
     [
       "server/app.ts",
-      "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_name,",
-      "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_location,"
+      "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_name ?? \"\",",
+      "bookingNo: b.booking_no, status: b.status, hotelName: b.hotel_location ?? \"\","
     ]
   ]
 };
