@@ -1734,6 +1734,23 @@
   ]
  },
 {
+ "id": "M372",
+ "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+ "expect": [
+  "S2-A3a-T20 the owner assistant builds through runner with findRecord in its tool list"
+ ],
+ "tests": [
+  "tests/server/ai-owner.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/registry.ts",
+   "  findRecord: \"low\",\n",
+   ""
+  ]
+ ]
+},
+{
  "id": "M280",
  "what": "Per-user revocation is ignored: a revoked operator keeps the department template grant",
  "expect": [
