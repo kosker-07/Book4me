@@ -1,0 +1,1894 @@
+openapi: 3.1.0
+info:
+  title: BED4BOOK Transfer API v1 (draft)
+  version: 0.1.0
+  summary: Transfer contracts (S1.23), transfer sale and transfer operations (S1.27).
+  description: |
+    Draft specification for the transfer surface. It describes code that exists only on
+    `feature/trf-sale-1` (`server/transfer-contract-routes.ts`, `server/transfer-sale-routes.ts`,
+    `server/transfer-ops-routes.ts`). Nothing transfer-specific is on
+    `claude/clever-thompson-awnwcc` at the time of writing, so every `x-source` value names the
+    file and line on that branch.
+
+    Scope rules
+    - Contracts and imports: `system_admin`, `back_office`, `master_agency`. A platform-wide caller
+      (system_admin / back_office) must name the DMC it acts for with `ownerAgencyId`; a DMC caller
+      always acts on its own agency and the parameter is ignored.
+    - Sale: `sub_agency` and `master_agency`.
+    - Operations panel: `system_admin`, `back_office`, `master_agency`.
+    - A DMC whose `agencies.contract_services` or latest `dmc_contracts.services` lacks `transfer`
+      is refused with `403 FORBIDDEN`; the same applies when the `transfer` package module or the
+      module toggle is off (S1-268 / S1.5 / S1.6).
+    - A record that belongs to another agency answers `404` with the same code as a missing record.
+
+    Authentication
+    - Browser: `b4b_session` cookie, HttpOnly and SameSite=Strict. State-changing requests also send
+      `X-Requested-With: bed4book`.
+    - Server-to-server: `Authorization: Bearer <session token>`; the CSRF header is then not required.
+
+    Errors use the platform envelope `{"error": "<CODE>"}`. Validation failures add `fields`
+    (`{"<field>": "<REASON>"}`). Transition failures add `from` and `to`.
+
+    Known gaps are listed in `docs/analysis/TRF_OPENAPI_GAPS.md`, not as `x-status: proposed`
+    operations here. The two largest: no route publishes a transfer contract (so `status` stays
+    `draft` and search returns no offers) and there is no agency-side transfer cancel.
+servers:
+  - url: https://agent.bed4book.com
+    description: Staging
+security:
+  - cookieAuth: []
+tags:
+  - name: Transfer contracts
+    description: S1.23 (S1-200..S1-203) contract form and Excel import. Drafts only.
+  - name: Transfer sale
+    description: S1.27 (S1-260..S1-262, S1-268) search, booking, flight data.
+  - name: Transfer operations
+    description: S1.27 (S1-263..S1-269) daily board, fleet, assignment, status, outputs.
+paths:
+  /api/admin/transfers/contracts:
+    post:
+      tags: [Transfer contracts]
+      summary: Create a transfer contract from the form (S1-200)
+      description: |
+        Writes one `transfer_contracts` row with `status='draft'` plus its `transfer_products` rows.
+        Required field errors answer `400 INVALID_TRANSFER_CONTRACT` before any write, so nothing is
+        stored on failure. A duplicate `code` for the same owner answers `409`.
+      operationId: createTransferContract
+      x-source: server/transfer-contract-routes.ts:65
+      parameters:
+        - $ref: '#/components/parameters/OwnerAgencyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferContractInput'
+      responses:
+        '201':
+          description: Contract and products created as draft.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferContract'
+        '400':
+          $ref: '#/components/responses/InvalidTransferContract'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`TRANSFER_CONTRACT_DUPLICATE` - code already used by this owner.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    get:
+      tags: [Transfer contracts]
+      summary: List transfer contracts
+      description: |
+        A DMC sees its own contracts. A platform-wide caller sees all contracts. Newest first,
+        at most 100 rows, with a product count per contract.
+      operationId: listTransferContracts
+      x-source: server/transfer-contract-routes.ts:100
+      responses:
+        '200':
+          description: Contract summaries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TransferContractSummary'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/admin/transfers/contracts/{id}:
+    get:
+      tags: [Transfer contracts]
+      summary: Read one transfer contract with its products
+      description: Another DMC's contract answers `404 TRANSFER_CONTRACT_NOT_FOUND`.
+      operationId: getTransferContract
+      x-source: server/transfer-contract-routes.ts:111
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Contract plus products.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferContract'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ContractNotFound'
+  /api/transfers/import/preview:
+    post:
+      tags: [Transfer contracts]
+      summary: Preview an Excel upload (S1-201)
+      description: |
+        Reads the workbook, validates every row and stages the plan in `contract_imports` with
+        `kind='transfer'`. Nothing else is written: no contract, no product. Bad rows are returned in
+        `skipped` and never written. The same file (sha256) cannot be previewed again after a
+        confirmed import.
+      operationId: previewTransferImport
+      x-source: server/transfer-contract-routes.ts:118
+      parameters:
+        - $ref: '#/components/parameters/OwnerAgencyId'
+        - name: X-File-Name
+          in: header
+          required: false
+          description: Original file name, URL-encoded. Stored on the import row (max 200 chars).
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: Import staged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferImportPreview'
+        '400':
+          description: '`FILE_REQUIRED` - empty body.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`DUPLICATE_IMPORT` - this file was already confirmed; body carries `importId`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      importId:
+                        type: [string, 'null']
+                        format: uuid
+        '413':
+          description: '`FILE_TOO_LARGE` (over 10 MiB) or `TOO_MANY_ROWS`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: '`INVALID_XLSX` - unreadable workbook, or `NO_TRANSFERS_FOUND` with `skipped` rows.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      skipped:
+                        type: array
+                        items:
+                          type: string
+  /api/transfers/imports:
+    get:
+      tags: [Transfer contracts]
+      summary: List transfer imports
+      description: Newest first, at most 100 rows. Platform-wide callers see every owner.
+      operationId: listTransferImports
+      x-source: server/transfer-contract-routes.ts:150
+      responses:
+        '200':
+          description: Import rows.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TransferImport'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/transfers/import/{id}/confirm:
+    post:
+      tags: [Transfer contracts]
+      summary: Confirm a staged import (S1-202)
+      description: |
+        Writes one draft contract per currency with exactly the valid rows. The cancellation type is
+        the uploader's choice here, because the sheet does not carry it. Confirming twice answers
+        `409 ALREADY_CONFIRMED`.
+      operationId: confirmTransferImport
+      x-source: server/transfer-contract-routes.ts:161
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cancellationType]
+              properties:
+                cancellationType:
+                  $ref: '#/components/schemas/TransferCancellationType'
+                cancellationPolicy:
+                  type: object
+                  additionalProperties: true
+                name:
+                  type: [string, 'null']
+                  maxLength: 200
+                code:
+                  type: [string, 'null']
+                  pattern: '^[A-Z0-9_-]{1,40}$'
+      responses:
+        '200':
+          description: Contracts written as drafts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [importId, contracts]
+                properties:
+                  importId:
+                    type: string
+                    format: uuid
+                  contracts:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, code, currency, products]
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        code:
+                          type: string
+                        currency:
+                          type: string
+                        products:
+                          type: integer
+        '400':
+          $ref: '#/components/responses/InvalidTransferContract'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`IMPORT_NOT_FOUND` - unknown id or another owner.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: '`ALREADY_CONFIRMED` or `TRANSFER_CONTRACT_DUPLICATE`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/transfer/search:
+    post:
+      tags: [Transfer sale]
+      summary: Search priced transfer offers (S1-260)
+      description: |
+        Quotes the buyer's own DMC products for one route and date. Price chain is net, then platform
+        margin, then buyer markup, exactly like the hotel sale. A product whose currency has no fresh
+        FX rate is dropped silently, because it cannot be converted at sale. The signed `quoteId`
+        fixes price, route and party for the booking call.
+      operationId: searchTransfers
+      x-source: server/transfer-sale-routes.ts:51
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to, date]
+              properties:
+                from:
+                  type: string
+                  maxLength: 200
+                  description: Pick-up point (airport, region or hotel).
+                to:
+                  type: string
+                  maxLength: 200
+                  description: Drop-off point.
+                date:
+                  type: string
+                  format: date
+                pax:
+                  $ref: '#/components/schemas/Pax'
+      responses:
+        '200':
+          description: Offers. An empty array means nothing is sellable for this route and date.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [offers]
+                properties:
+                  offers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TransferOffer'
+        '400':
+          description: '`VALIDATION_FAILED` with `fields` (`from`, `to`, `date`, `pax`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/transfer/bookings:
+    post:
+      tags: [Transfer sale]
+      summary: Sell a quoted transfer (S1-261)
+      description: |
+        Idempotent on `Idempotency-Key`. Writes one `bookings` row (`kind='transfer'`) plus the 1:1
+        `transfer_bookings` row, so credit, ledger, proforma and voucher reuse the hotel paths. The
+        booking status is `pending`, or `awaiting_credit_approval` when the agency limit is exceeded.
+        A price, currency or contract change since the quote answers `409`, never a silent re-price.
+      operationId: createTransferBooking
+      x-source: server/transfer-sale-routes.ts:98
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 1 to 128 characters. The same key with a different body answers `422`.
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quoteId, pax]
+              properties:
+                quoteId:
+                  type: string
+                  maxLength: 4096
+                pax:
+                  $ref: '#/components/schemas/Pax'
+                direction:
+                  type: string
+                  enum: [arrival, departure, transfer]
+                  default: arrival
+                flight:
+                  $ref: '#/components/schemas/Flight'
+                bookingId:
+                  type: [string, 'null']
+                  format: uuid
+                  description: Parent hotel booking of the same agency. Optional.
+                guest:
+                  $ref: '#/components/schemas/Guest'
+      responses:
+        '201':
+          description: Booking created. Replaying the same key returns the stored body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferBooking'
+        '400':
+          description: '`IDEMPOTENCY_KEY_REQUIRED` (missing or over 128) or `VALIDATION_FAILED`, `FLIGHT_PAIR_REQUIRED`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`PRODUCT_NOT_PUBLISHED` (quote of another agency) or `BOOKING_NOT_FOUND` (parent booking).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: '`CONTRACT_CHANGED`, `PRODUCT_NOT_AVAILABLE`, `PRICE_CHANGED`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: '`IDEMPOTENCY_KEY_REUSED` - same key, different request body.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    get:
+      tags: [Transfer sale]
+      summary: List one day's transfers, optionally only those missing flight data (S1-262, S1-268)
+      description: |
+        A master agency sees its sub-agencies' rows as well. `date` is required. `flight=missing`
+        returns only rows whose flight is still unknown, which is the operational chase list.
+      operationId: listTransferBookings
+      x-source: server/transfer-sale-routes.ts:265
+      parameters:
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: flight
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [missing]
+      responses:
+        '200':
+          description: Transfer bookings of that service date.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bookings]
+                properties:
+                  bookings:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TransferBookingSummary'
+        '400':
+          description: '`VALIDATION_FAILED` with `fields.date`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/transfer/bookings/{id}/flight:
+    patch:
+      tags: [Transfer sale]
+      summary: Add or change the flight after the sale (S1-262)
+      description: |
+        Flight number and flight time are always a pair. The master agency may edit a sub-agency's
+        booking; a sub-agency may edit only its own. The change is audited as
+        `transfer_booking.flight_updated`. The operations row is not touched by this route.
+      operationId: updateTransferBookingFlight
+      x-source: server/transfer-sale-routes.ts:231
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [flightNumber, flightAt]
+              properties:
+                flightNumber:
+                  type: string
+                  maxLength: 40
+                flightAt:
+                  type: string
+                  format: date-time
+      responses:
+        '200':
+          description: Stored flight values.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  flightNumber:
+                    type: string
+                  flightAt:
+                    type: string
+                    format: date-time
+        '400':
+          description: '`FLIGHT_PAIR_REQUIRED` or `VALIDATION_FAILED` with `fields.flightAt`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`BOOKING_NOT_FOUND` - unknown id or another agency.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/transfer-ops/vehicles:
+    get:
+      tags: [Transfer operations]
+      summary: List vehicles of the operation (S1-264)
+      operationId: listTransferVehicles
+      x-source: server/transfer-ops-routes.ts:139
+      parameters:
+        - $ref: '#/components/parameters/OwnerAgencyId'
+      responses:
+        '200':
+          description: Vehicles of the owner agency.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Vehicle'
+        '400':
+          $ref: '#/components/responses/OwnerAgencyRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Transfer operations]
+      summary: Create a vehicle (S1-264)
+      description: The plate is unique per owner; a duplicate answers `409 PLATE_EXISTS`.
+      operationId: createTransferVehicle
+      x-source: server/transfer-ops-routes.ts:147
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plate, vehicleType, capacity]
+              properties:
+                plate:
+                  type: string
+                  maxLength: 20
+                vehicleType:
+                  type: string
+                  maxLength: 40
+                capacity:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                ownerAgencyId:
+                  type: string
+                  format: uuid
+                  description: Required only for platform-wide callers.
+      responses:
+        '201':
+          description: Vehicle created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+        '400':
+          description: '`VALIDATION_FAILED` or `OWNER_AGENCY_REQUIRED`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`PLATE_EXISTS`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/transfer-ops/crew:
+    get:
+      tags: [Transfer operations]
+      summary: List drivers and greeters (S1-264)
+      operationId: listTransferCrew
+      x-source: server/transfer-ops-routes.ts:170
+      parameters:
+        - $ref: '#/components/parameters/OwnerAgencyId'
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [driver, greeter]
+      responses:
+        '200':
+          description: Crew of the owner agency.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CrewMember'
+        '400':
+          description: '`VALIDATION_FAILED` - unknown role, or `OWNER_AGENCY_REQUIRED`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Transfer operations]
+      summary: Create a driver or greeter (S1-264)
+      operationId: createTransferCrew
+      x-source: server/transfer-ops-routes.ts:181
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, name]
+              properties:
+                role:
+                  type: string
+                  enum: [driver, greeter]
+                name:
+                  type: string
+                  maxLength: 120
+                phone:
+                  type: string
+                  maxLength: 40
+                ownerAgencyId:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Crew member created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrewMember'
+        '400':
+          description: '`VALIDATION_FAILED` or `OWNER_AGENCY_REQUIRED`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/transfer-ops/pickup-times:
+    get:
+      tags: [Transfer operations]
+      summary: List pick-up minutes per airport and region (S1-265)
+      operationId: listTransferPickupTimes
+      x-source: server/transfer-ops-routes.ts:200
+      parameters:
+        - $ref: '#/components/parameters/OwnerAgencyId'
+      responses:
+        '200':
+          description: Pick-up rules of the owner agency.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PickupTime'
+        '400':
+          $ref: '#/components/responses/OwnerAgencyRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Transfer operations]
+      summary: Set pick-up minutes for one airport and region (S1-265)
+      description: Upsert on (owner, airport, region). Values are stored upper-case.
+      operationId: upsertTransferPickupTime
+      x-source: server/transfer-ops-routes.ts:208
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [airport, region, minutesBefore]
+              properties:
+                airport:
+                  type: string
+                  maxLength: 40
+                region:
+                  type: string
+                  maxLength: 80
+                minutesBefore:
+                  type: integer
+                  minimum: 0
+                  maximum: 720
+                ownerAgencyId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Stored rule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PickupTime'
+        '400':
+          description: '`VALIDATION_FAILED` or `OWNER_AGENCY_REQUIRED`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/transfer-ops/jobs:
+    post:
+      tags: [Transfer operations]
+      summary: Open a manual transfer record (S1-269)
+      description: |
+        Sold transfers arrive as jobs through a trigger on `transfer_bookings`; this route adds the
+        rows nobody sold. Pick-up time is the manual value when given, else the suggestion from the
+        airport-region table. Service date falls back to the flight day, then the pick-up day, then
+        today.
+      operationId: createTransferJob
+      x-source: server/transfer-ops-routes.ts:231
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [direction, fromPoint, toPoint, pax]
+              properties:
+                direction:
+                  type: string
+                  enum: [arrival, departure, inter_hotel]
+                fromPoint:
+                  type: string
+                  maxLength: 160
+                toPoint:
+                  type: string
+                  maxLength: 160
+                pax:
+                  $ref: '#/components/schemas/Pax'
+                serviceClass:
+                  type: string
+                  enum: [private, shared, vip]
+                  default: private
+                airport:
+                  type: string
+                  maxLength: 40
+                hotelName:
+                  type: string
+                  maxLength: 160
+                region:
+                  type: string
+                  maxLength: 80
+                flightNumber:
+                  type: [string, 'null']
+                  maxLength: 40
+                flightAt:
+                  type: [string, 'null']
+                  format: date-time
+                pickupAt:
+                  type: [string, 'null']
+                  format: date-time
+                serviceDate:
+                  type: string
+                  format: date
+                luggage:
+                  type: integer
+                  minimum: 0
+                  maximum: 99
+                guestName:
+                  type: string
+                  maxLength: 160
+                guestPhone:
+                  type: string
+                  maxLength: 40
+                note:
+                  type: string
+                  maxLength: 1000
+                bookingId:
+                  type: string
+                  format: uuid
+                  description: Must belong to the owner agency.
+                ownerAgencyId:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Job created in status `planned`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferJob'
+        '400':
+          description: '`VALIDATION_FAILED` with `fields` (`fromPoint`, `toPoint`, `pax`, `serviceClass`, `flight` pair) or `OWNER_AGENCY_REQUIRED`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`NOT_FOUND` - `bookingId` is not a booking of the owner agency.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/transfer-ops/board:
+    get:
+      tags: [Transfer operations]
+      summary: Daily board grouped by flight (S1-263)
+      description: |
+        Arrivals and departures are grouped by flight number and flight time; inter-hotel transfers
+        come in their own group. `date` defaults to today.
+      operationId: getTransferBoard
+      x-source: server/transfer-ops-routes.ts:289
+      parameters:
+        - $ref: '#/components/parameters/OwnerAgencyId'
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: airport
+          in: query
+          schema:
+            type: string
+        - name: region
+          in: query
+          schema:
+            type: string
+        - name: hotel
+          in: query
+          description: Case-insensitive partial match.
+          schema:
+            type: string
+        - name: type
+          in: query
+          description: Service class.
+          schema:
+            type: string
+            enum: [private, shared, vip]
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/TransferJobStatus'
+        - name: unassigned
+          in: query
+          description: Only rows with neither a vehicle nor a driver.
+          schema:
+            type: boolean
+        - name: pickupMissing
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Board groups.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [date, arrivals, departures, interHotel]
+                properties:
+                  date:
+                    type: string
+                    format: date
+                  airport:
+                    type: [string, 'null']
+                  arrivals:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BoardGroup'
+                  departures:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BoardGroup'
+                  interHotel:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BoardGroup'
+        '400':
+          $ref: '#/components/responses/OwnerAgencyRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/transfer-ops/jobs/{id}:
+    patch:
+      tags: [Transfer operations]
+      summary: Edit flight, pick-up, note, guest phone or luggage (S1-262, S1-265)
+      description: |
+        Only `flightNumber`, `flightAt`, `pickupAt`, `note`, `guestPhone` and `luggage` are accepted;
+        any other key answers `400`. A flight change recomputes the suggested pick-up, but a manual
+        pick-up is never overwritten: the row is flagged for review instead. A changed pick-up sends
+        the guest a mail when the booking has an address.
+      operationId: updateTransferJob
+      x-source: server/transfer-ops-routes.ts:328
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                flightNumber:
+                  type: [string, 'null']
+                  maxLength: 40
+                flightAt:
+                  type: [string, 'null']
+                  format: date-time
+                pickupAt:
+                  type: string
+                  format: date-time
+                note:
+                  type: string
+                  maxLength: 1000
+                guestPhone:
+                  type: string
+                  maxLength: 40
+                luggage:
+                  type: integer
+                  minimum: 0
+                  maximum: 99
+      responses:
+        '200':
+          description: Updated job.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferJob'
+        '400':
+          description: '`VALIDATION_FAILED` (unknown key, bad value) or `FLIGHT_PAIR_REQUIRED`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`NOT_FOUND` - unknown id or another operation.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/transfer-ops/jobs/{id}/assign:
+    post:
+      tags: [Transfer operations]
+      summary: Assign vehicle, driver, greeter or supplier (S1-264)
+      description: |
+        A vehicle smaller than the party answers `409 CAPACITY_EXCEEDED`. A vehicle or driver already
+        booked within two hours answers `200` with warnings (`VEHICLE_OVERLAP`, `DRIVER_OVERLAP`); the
+        assignment is still saved. A `planned` job moves to `vehicle_assigned` when it gains a vehicle,
+        a driver or a supplier name.
+      operationId: assignTransferJob
+      x-source: server/transfer-ops-routes.ts:379
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                vehicleId:
+                  type: [string, 'null']
+                  format: uuid
+                driverId:
+                  type: [string, 'null']
+                  format: uuid
+                greeterId:
+                  type: [string, 'null']
+                  format: uuid
+                supplier:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      maxLength: 160
+                    contact:
+                      type: string
+                      maxLength: 160
+      responses:
+        '200':
+          description: Updated job with warnings.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/TransferJob'
+                  - type: object
+                    properties:
+                      warnings:
+                        type: array
+                        items:
+                          type: string
+                          enum: [VEHICLE_OVERLAP, DRIVER_OVERLAP]
+        '400':
+          $ref: '#/components/responses/OwnerAgencyRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`NOT_FOUND` - job, vehicle, driver or greeter not of the owner.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: '`CAPACITY_EXCEEDED` or `CONCURRENT_UPDATE` (the status moved during the request).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/transfer-ops/jobs/{id}/status:
+    post:
+      tags: [Transfer operations]
+      summary: Move a job through the status chain (S1-266)
+      description: |
+        Allowed moves:
+        - `planned` to `vehicle_assigned`, `en_route`, `cancelled`
+        - `vehicle_assigned` to `en_route`, `cancelled`, `no_show`
+        - `en_route` to `picked_up`, `no_show`, `cancelled`
+        - `picked_up` to `completed`, `no_show`
+        - `completed`, `no_show`, `cancelled` are terminal.
+        Every move writes actor and time to `transfer_job_status_history` and the audit log.
+      operationId: setTransferJobStatus
+      x-source: server/transfer-ops-routes.ts:434
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: '#/components/schemas/TransferJobStatus'
+                note:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Updated job.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferJob'
+        '400':
+          description: '`INVALID_STATUS` - not a known status, or `OWNER_AGENCY_REQUIRED`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`NOT_FOUND`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: '`INVALID_TRANSITION` with `from` and `to`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      from:
+                        $ref: '#/components/schemas/TransferJobStatus'
+                      to:
+                        $ref: '#/components/schemas/TransferJobStatus'
+  /api/transfer-ops/jobs/{id}/history:
+    get:
+      tags: [Transfer operations]
+      summary: Status history of a job (S1-266)
+      operationId: getTransferJobHistory
+      x-source: server/transfer-ops-routes.ts:452
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Transitions in order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [from, to, actorId, note, createdAt]
+                      properties:
+                        from:
+                          type: [string, 'null']
+                        to:
+                          type: string
+                        actorId:
+                          type: [string, 'null']
+                          format: uuid
+                        note:
+                          type: string
+                        createdAt:
+                          type: string
+                          format: date-time
+        '400':
+          $ref: '#/components/responses/OwnerAgencyRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: '`NOT_FOUND`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/transfer-ops/outputs/driver-sheet.csv:
+    get:
+      tags: [Transfer operations]
+      summary: Driver sheet CSV (S1-267)
+      description: |
+        One row per job for the date, ordered by plate then pick-up. Cancelled rows are excluded.
+        UTF-8 with BOM, `Content-Disposition: attachment; filename="driver-sheet-<date>.csv"`.
+      operationId: transferDriverSheet
+      x-source: server/transfer-ops-routes.ts:493
+      parameters:
+        - $ref: '#/components/parameters/OwnerAgencyId'
+        - $ref: '#/components/parameters/OutputDate'
+        - $ref: '#/components/parameters/OutputAirport'
+      responses:
+        '200':
+          description: CSV file.
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/OwnerAgencyRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/transfer-ops/outputs/hotel-list.csv:
+    get:
+      tags: [Transfer operations]
+      summary: Hotel pick-up list CSV (S1-267)
+      operationId: transferHotelList
+      x-source: server/transfer-ops-routes.ts:499
+      parameters:
+        - $ref: '#/components/parameters/OwnerAgencyId'
+        - $ref: '#/components/parameters/OutputDate'
+        - $ref: '#/components/parameters/OutputAirport'
+      responses:
+        '200':
+          description: CSV file, `hotel-pickup-<date>.csv`.
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/OwnerAgencyRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/transfer-ops/outputs/signs.csv:
+    get:
+      tags: [Transfer operations]
+      summary: Greeting signs CSV (S1-267)
+      operationId: transferGreetingSigns
+      x-source: server/transfer-ops-routes.ts:505
+      parameters:
+        - $ref: '#/components/parameters/OwnerAgencyId'
+        - $ref: '#/components/parameters/OutputDate'
+        - $ref: '#/components/parameters/OutputAirport'
+      responses:
+        '200':
+          description: CSV file, `greeting-signs-<date>.csv`.
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/OwnerAgencyRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/transfer-ops/outputs/daily-report.csv:
+    get:
+      tags: [Transfer operations]
+      summary: Daily transfer report CSV (S1-267)
+      operationId: transferDailyReport
+      x-source: server/transfer-ops-routes.ts:510
+      parameters:
+        - $ref: '#/components/parameters/OwnerAgencyId'
+        - $ref: '#/components/parameters/OutputDate'
+        - $ref: '#/components/parameters/OutputAirport'
+      responses:
+        '200':
+          description: CSV file, `transfer-daily-<date>.csv`.
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/OwnerAgencyRequired'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: b4b_session
+      description: 'Session cookie set by `POST /api/auth/login`. Send `X-Requested-With: bed4book` on non-GET requests. A Bearer token may be used instead.'
+  parameters:
+    PathId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    OwnerAgencyId:
+      name: ownerAgencyId
+      in: query
+      required: false
+      description: Required for platform-wide callers (system_admin, back_office); must be a `master` agency. Ignored for a DMC session.
+      schema:
+        type: string
+        format: uuid
+    OutputDate:
+      name: date
+      in: query
+      required: false
+      description: Service date. Defaults to today.
+      schema:
+        type: string
+        format: date
+    OutputAirport:
+      name: airport
+      in: query
+      required: false
+      schema:
+        type: string
+  responses:
+    Unauthenticated:
+      description: '`UNAUTHENTICATED` - no cookie, no bearer token, or an expired session.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Forbidden:
+      description: '`FORBIDDEN` - role not allowed, or the DMC lacks transfer scope and module.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    OwnerAgencyRequired:
+      description: '`OWNER_AGENCY_REQUIRED` - a platform-wide caller did not name a master agency.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    ContractNotFound:
+      description: '`TRANSFER_CONTRACT_NOT_FOUND`'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    InvalidTransferContract:
+      description: '`INVALID_TRANSFER_CONTRACT` with `fields`. Nothing is written.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Stable upper-snake code. Clients branch on this, never on a message string.
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+        from:
+          type: string
+        to:
+          type: string
+    Pax:
+      type: object
+      required: [adults]
+      properties:
+        adults:
+          type: integer
+          minimum: 1
+          maximum: 50
+        children:
+          type: integer
+          minimum: 0
+          maximum: 50
+          default: 0
+        infants:
+          type: integer
+          minimum: 0
+          maximum: 50
+          default: 0
+    Flight:
+      type: object
+      description: Both fields or neither. One alone answers `400 FLIGHT_PAIR_REQUIRED`.
+      required: [number, at]
+      properties:
+        number:
+          type: string
+          maxLength: 40
+        at:
+          type: string
+          format: date-time
+    Guest:
+      type: object
+      properties:
+        firstName:
+          type: string
+          maxLength: 100
+        lastName:
+          type: string
+          maxLength: 100
+        email:
+          type: string
+          maxLength: 254
+        phone:
+          type: string
+          maxLength: 40
+    TransferCancellationType:
+      type: string
+      enum: [no_show, cancellable, partially_cancellable]
+    TransferContractInput:
+      type: object
+      required: [code, name, currency, cancellationType, products]
+      properties:
+        code:
+          type: string
+          pattern: '^[A-Z0-9_-]{1,40}$'
+        name:
+          type: string
+          maxLength: 200
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: Must be an active currency code.
+        validFrom:
+          type: string
+          format: date
+        validTo:
+          type: string
+          format: date
+        cancellationType:
+          $ref: '#/components/schemas/TransferCancellationType'
+        cancellationPolicy:
+          type: object
+          additionalProperties: true
+        products:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [from, to, vehicleType, capacity, priceMinor, validFrom, validTo]
+            properties:
+              from:
+                type: string
+              to:
+                type: string
+              vehicleType:
+                type: string
+              capacity:
+                type: integer
+                minimum: 1
+                maximum: 100
+              priceMinor:
+                type: integer
+                minimum: 0
+                description: Integer minor units of the contract currency.
+              validFrom:
+                type: string
+                format: date
+              validTo:
+                type: string
+                format: date
+    TransferProduct:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        from_point:
+          type: string
+        to_point:
+          type: string
+        vehicle_type:
+          type: string
+        capacity:
+          type: integer
+        price_minor:
+          type: string
+          description: Numeric as a string, to keep precision.
+        price_basis:
+          type: string
+          enum: [per_vehicle]
+        valid_from:
+          type: string
+          format: date
+        valid_to:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [draft, active, inactive]
+    TransferContract:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_agency_id:
+          type: string
+          format: uuid
+        dmc_contract_id:
+          type: [string, 'null']
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        currency:
+          type: string
+        valid_from:
+          type: [string, 'null']
+          format: date
+        valid_to:
+          type: [string, 'null']
+          format: date
+        cancellation_type:
+          $ref: '#/components/schemas/TransferCancellationType'
+        cancellation_policy:
+          type: object
+          additionalProperties: true
+        status:
+          type: string
+          enum: [draft, active, inactive]
+        import_meta:
+          type: object
+          additionalProperties: true
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransferProduct'
+    TransferContractSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_agency_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        currency:
+          type: string
+        valid_from:
+          type: [string, 'null']
+          format: date
+        valid_to:
+          type: [string, 'null']
+          format: date
+        cancellation_type:
+          $ref: '#/components/schemas/TransferCancellationType'
+        status:
+          type: string
+          enum: [draft, active, inactive]
+        product_count:
+          type: integer
+    TransferImportPreview:
+      type: object
+      required: [importId, sha256, contracts, skipped, warnings]
+      properties:
+        importId:
+          type: string
+          format: uuid
+        sha256:
+          type: string
+        contracts:
+          type: array
+          items:
+            type: object
+            properties:
+              index:
+                type: integer
+              currency:
+                type: string
+              productCount:
+                type: integer
+              validFrom:
+                type: [string, 'null']
+                format: date
+              validTo:
+                type: [string, 'null']
+                format: date
+              products:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+        skipped:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+    TransferImport:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_agency_id:
+          type: string
+          format: uuid
+        file_name:
+          type: string
+        status:
+          type: string
+          enum: [preview, confirmed]
+        created_at:
+          type: string
+          format: date-time
+        confirmed_at:
+          type: [string, 'null']
+          format: date-time
+        result:
+          type: [object, 'null']
+          additionalProperties: true
+    TransferOffer:
+      type: object
+      required: [quoteId, productId, currency, net, platformMargin, buyerMarkup, total]
+      properties:
+        quoteId:
+          type: string
+          description: Signed quote. Random per request, so do not compare two responses byte-for-byte.
+        productId:
+          type: string
+          format: uuid
+        from:
+          type: string
+        to:
+          type: string
+        vehicleType:
+          type: string
+        serviceClass:
+          type: string
+        capacity:
+          type: integer
+        currency:
+          type: string
+        net:
+          type: string
+        platformMargin:
+          type: string
+        buyerMarkup:
+          type: string
+        total:
+          type: string
+        cancellationType:
+          $ref: '#/components/schemas/TransferCancellationType'
+        cancellationPolicy:
+          type: object
+          additionalProperties: true
+    TransferBooking:
+      type: object
+      required: [id, bookingNo, status, total, currency]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingNo:
+          type: string
+          description: '`B4B-` plus 8 digits.'
+        status:
+          type: string
+          enum: [pending, awaiting_credit_approval]
+        total:
+          type: string
+        currency:
+          type: string
+        payment:
+          type: object
+          properties:
+            currency:
+              type: string
+            total:
+              type: string
+        transfer:
+          type: object
+          properties:
+            from:
+              type: string
+            to:
+              type: string
+            date:
+              type: string
+              format: date
+            vehicleType:
+              type: string
+            serviceClass:
+              type: string
+            flightNumber:
+              type: [string, 'null']
+            flightAt:
+              type: [string, 'null']
+              format: date-time
+    TransferBookingSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingNo:
+          type: string
+        status:
+          type: string
+        total:
+          type: string
+        currency:
+          type: string
+        transferDate:
+          type: string
+          format: date
+        from:
+          type: string
+        to:
+          type: string
+        vehicleType:
+          type: string
+        serviceClass:
+          type: string
+        pax:
+          $ref: '#/components/schemas/Pax'
+        flightNumber:
+          type: [string, 'null']
+        flightAt:
+          type: [string, 'null']
+          format: date-time
+        flightRequired:
+          type: boolean
+        parentBookingId:
+          type: [string, 'null']
+          format: uuid
+    Vehicle:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        plate:
+          type: string
+        vehicleType:
+          type: string
+        capacity:
+          type: integer
+        active:
+          type: boolean
+    CrewMember:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [driver, greeter]
+        name:
+          type: string
+        phone:
+          type: string
+        active:
+          type: boolean
+    PickupTime:
+      type: object
+      required: [airport, region, minutesBefore]
+      properties:
+        airport:
+          type: string
+        region:
+          type: string
+        minutesBefore:
+          type: integer
+    TransferJobStatus:
+      type: string
+      enum: [planned, vehicle_assigned, en_route, picked_up, completed, no_show, cancelled]
+    TransferJob:
+      type: object
+      required: [id, status, source, direction]
+      properties:
+        id:
+          type: string
+          format: uuid
+        source:
+          type: string
+          enum: [booking, manual]
+        bookingId:
+          type: [string, 'null']
+          format: uuid
+        transferBookingId:
+          type: [string, 'null']
+          format: uuid
+        direction:
+          type: string
+          enum: [arrival, departure, inter_hotel]
+        serviceDate:
+          type: string
+          format: date
+        airport:
+          type: string
+        region:
+          type: string
+        hotel:
+          type: string
+        flightNumber:
+          type: [string, 'null']
+        flightAt:
+          type: [string, 'null']
+          format: date-time
+        pickupAt:
+          type: [string, 'null']
+          format: date-time
+        pickupSource:
+          type: string
+          enum: [suggested, manual]
+        pickupReview:
+          type: boolean
+          description: True when a flight change left a manual pick-up in place; the operation must confirm.
+        fromPoint:
+          type: string
+        toPoint:
+          type: string
+        paxAdult:
+          type: integer
+        paxChild:
+          type: integer
+        paxInfant:
+          type: integer
+        luggage:
+          type: integer
+        serviceClass:
+          type: string
+          enum: [private, shared, vip]
+        guestName:
+          type: string
+        guestPhone:
+          type: string
+        note:
+          type: string
+        status:
+          $ref: '#/components/schemas/TransferJobStatus'
+        vehicleId:
+          type: [string, 'null']
+          format: uuid
+        driverId:
+          type: [string, 'null']
+          format: uuid
+        greeterId:
+          type: [string, 'null']
+          format: uuid
+        supplierName:
+          type: [string, 'null']
+        supplierContact:
+          type: [string, 'null']
+        plate:
+          type: [string, 'null']
+        vehicleType:
+          type: [string, 'null']
+        capacity:
+          type: [integer, 'null']
+        driverName:
+          type: [string, 'null']
+        driverPhone:
+          type: [string, 'null']
+        greeterName:
+          type: [string, 'null']
+        createdAt:
+          type: string
+          format: date-time
+    BoardGroup:
+      type: object
+      required: [flightNumber, flightAt, items]
+      properties:
+        flightNumber:
+          type: [string, 'null']
+        flightAt:
+          type: [string, 'null']
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransferJob'
