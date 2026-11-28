@@ -1484,3 +1484,55 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 .lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
 .lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
 .atlas-did-badge{position:absolute;inset-block-end:-4px;inset-inline-start:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--red-pressed);color:#fff;font-size:11px;font-weight:800;line-height:20px;text-align:center;border:2px solid #0b0d12}
+
+/* UI-COMPACT-1 (#1412): one shared density change for the whole B2B app (owner 28 Nov: "everything is unnecessarily big").
+   Smaller type, padding and control height come from these tokens; no page gets its own override. Target: 2-3x more rows on a 1440x900 screen. */
+:root{
+  --space-2:6px;--space-3:8px;--space-4:12px;--space-5:14px;--space-6:18px;--space-7:24px;
+  --text-2:18px;--text-3:15px;--text-4:13px;--text-5:12px;--text-6:11px;
+  --d-card-pad:10px 14px;--d-card-gap:8px;--d-control-h:32px;--d-btn-h:30px;--d-radius:12px;--d-cell-y:4px;
+}
+main h1{font-size:clamp(20px,2.2vw,24px);margin:2px 0 8px;letter-spacing:-.4px}
+#view h2{font-size:15px;margin:0 0 8px}
+#view h3{font-size:13.5px;margin:0 0 6px}
+#view p{margin:0 0 6px;font-size:var(--text-4)}
+#view .card{padding:var(--d-card-pad);margin-bottom:var(--d-card-gap);border-radius:var(--d-radius)}
+#view :is(input,select,textarea){min-height:var(--d-control-h);padding:4px 10px;border-radius:8px;font-size:var(--text-4)}
+#view textarea{min-height:64px}
+#view :is(button.primary,button.ghost,button.danger,button:not([class])){min-height:var(--d-btn-h);padding:0 12px;font-size:var(--text-4);border-radius:8px}
+#view form{display:grid;gap:6px}
+#view form label{display:grid;gap:2px;margin:0;font-size:var(--text-5)}
+#view .room{padding:6px 8px;margin:0 0 6px}
+#view .actions{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0}
+table.list :is(th,td){padding:var(--d-cell-y) var(--space-3)}
+table.list th{font-size:var(--text-6)}
+.card:has(>.scroll>table.list){padding:var(--d-card-pad)}
+.chip{min-height:20px;padding:0 8px;font-size:var(--text-6)}
+/* hotel detail: compact rows, price plans nested under their room, "⋯" row menu */
+table.compact .trunc{display:block;max-width:34ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+table.compact td.plan-name .trunc{padding-inline-start:14px;color:var(--muted)}
+.scroll table.compact{min-width:0;width:100%}
+table.compact :is(th,td).ncol{text-align:end;width:72px;white-space:nowrap}
+table.compact tr.hd-plan-row td{border-bottom-style:dashed;font-size:var(--text-5)}
+table.compact td.plan-name{white-space:nowrap}
+table.compact td.plan-name .trunc{display:inline-block;vertical-align:bottom}
+table.compact .warn-inline{margin-inline-start:10px;color:var(--danger-text);font-size:var(--text-5)}
+table.compact .row-actions{align-items:center;gap:6px}
+table.compact :is(th,td){padding:3px var(--space-3)}
+#view table.compact button{min-height:24px;padding:0 9px;font-size:var(--text-5);box-shadow:none;text-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+table.compact .chip{min-height:18px;padding:0 7px}
+.card-tools{display:flex;justify-content:flex-end;margin:-26px 0 6px}
+.rowmenu{position:relative;display:inline-block}
+.rowmenu>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:26px;min-height:24px;border:1px solid var(--line);border-radius:7px;font-size:14px;line-height:1;user-select:none}
+.rowmenu>summary::-webkit-details-marker{display:none}
+.rowmenu>summary:hover,.rowmenu[open]>summary{background:var(--row-hover)}
+.rowmenu>summary:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.rowmenu-pop[hidden]{display:none}
+.rowmenu-pop{position:fixed;z-index:70;min-width:150px;display:grid;gap:2px;padding:4px;background:var(--card);border:1px solid var(--glass-edge,var(--line));border-radius:10px;box-shadow:0 12px 28px rgba(0,0,0,.45)}
+.rowmenu-pop .rowmenu-item{width:100%;justify-content:flex-start;text-align:start;min-height:28px;padding:0 10px;border:0;background:transparent;box-shadow:none;color:var(--body-text);font-size:var(--text-5);border-radius:6px}
+.rowmenu-pop .rowmenu-item:hover,.rowmenu-pop .rowmenu-item:focus-visible{background:var(--row-hover)}
+.rowmenu-pop .rowmenu-item[data-testid^="room-delete"],.rowmenu-pop .rowmenu-item[data-testid^="plan-delete"]{color:var(--danger-text)}
+/* "Kaydedildi": a small note, bottom right, gone after ~2 s, never over content (errors keep the normal toast) */
+#toast.toast-ok{position:fixed;inset:auto 16px 16px auto;z-index:80;width:auto;max-width:260px;margin:0;padding:6px 12px;font-size:var(--text-5);border-radius:10px;pointer-events:none;animation:toast-in .15s ease-out}
+@keyframes toast-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#toast.toast-ok{animation:none}}

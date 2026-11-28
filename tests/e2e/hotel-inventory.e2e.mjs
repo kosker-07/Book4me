@@ -36,6 +36,9 @@ const expectNoError = async (what) => {
   assert.equal(text, "", `unexpected toast after ${what}`);
 };
 const cardWith = title => page.locator("section.card").filter({ hasText: title }).first();
+// CHANGED on purpose (#1412 UI-COMPACT-1): rooms and price plans are table rows now (one row each); the actions of a plan sit in its "⋯" menu. Same flows, same assertions.
+const roomRow = name => page.locator("tr.hd-room-row").filter({ hasText: name }).first();
+const planRow = name => page.locator("tr.hd-plan-row").filter({ hasText: name }).first();
 
 try {
   await page.goto(BASE + "/app/");
@@ -82,12 +85,13 @@ try {
   await roomForm.locator('input[name="maxChildren"]').fill("1");
   await roomForm.locator('button[type="submit"]').click();
   await page.waitForLoadState("networkidle");
-  await cardWith("Oda · " + roomName).waitFor({ state: "visible" });
+  await roomRow(roomName).waitFor({ state: "visible" });
   await expectSaved("room create");
 
   // A rate plan needs a contract of the same hotel and currency.
   const contractCode = "E2E-" + Date.now();
   const contractName = "E2E Kontrat " + Date.now();
+  await page.getByTestId("contract-new").click(); // CHANGED on purpose (#1412): the new-contract form opens from "+ Yeni kontrat"
   const contractForm = cardWith("Yeni kontrat").locator("form");
   await contractForm.locator('input[name="code"]').fill(contractCode);
   await contractForm.locator('input[name="name"]').fill(contractName);
@@ -99,7 +103,7 @@ try {
 
   // Create a rate plan on the new room.
   const board = "Half Board " + Date.now();
-  await cardWith("Oda · " + roomName).locator('button[data-testid^="room-rate-add-"]').first().click();
+  await roomRow(roomName).locator('button[data-testid^="room-rate-add-"]').first().click();
   await page.waitForLoadState("networkidle");
   const planForm = cardWith("Yeni fiyat planı").locator("form");
   await planForm.locator('input[name="boardName"]').fill(board);
@@ -107,11 +111,12 @@ try {
   await planForm.locator('select[name="contractId"]').selectOption({ label: contractName });
   await planForm.locator('button[type="submit"]').click();
   await page.waitForLoadState("networkidle");
-  await cardWith("Fiyat planı · " + board).waitFor({ state: "visible" });
+  await planRow(board).waitFor({ state: "visible" });
   await expectSaved("rate plan create");
 
   // Calendar: save a nightly net price and an allotment, then read them back.
-  await cardWith("Fiyat planı · " + board).locator('button[data-testid^="plan-calendar-"]').first().click();
+  await planRow(board).locator("summary").click();
+  await planRow(board).locator('button[data-testid^="plan-calendar-"]').first().click();
   await page.waitForLoadState("networkidle");
   const calendarForm = cardWith("Tarih aralığı güncelle").locator("form");
   await calendarForm.locator('input[name="price"]').fill("100");

@@ -19,6 +19,7 @@ import { transferContracts, transferSearchPanel, transferFlightCard } from "./tr
 import { transferOps } from "./transfer-ops.js";
 import { inventoryTabs } from "./inventory.js";
 import { specialOfferSeal } from "./seal.js";
+import { rowMenu } from "./row-menu.js";
 import { moduleMatrix } from "./module-prices.js";
 import { tourContracts, tourFilterPanel } from "./tours.js";
 import { initDateFields } from "./date-fields.js";
@@ -80,7 +81,7 @@ const btn = (label, fn, primary = false, testid) =>
     testid,
     onClick: fn,
   });
-const field = (label, name, type = "text", value = "", testid) =>
+const field = (label, name, type = "text", value = "", testid, opts = {}) =>
   el("label", {}, [
     node("span", label),
     el(type === "textarea" ? "textarea" : "input", {
@@ -88,7 +89,8 @@ const field = (label, name, type = "text", value = "", testid) =>
       type: type === "textarea" ? undefined : type,
       value,
       testid,
-      required: !["search", "number"].includes(type),
+      placeholder: opts.placeholder,
+      required: opts.required ?? !["search", "number"].includes(type),
     }),
   ]);
 const tf = (key, vars = {}) =>
@@ -103,10 +105,20 @@ const clear = () => {
   view().classList.remove("hs-stage");
   view().replaceChildren();
 };
+let toastTimer = 0;
 const message = (s) => {
   const t = $("toast");
+  clearTimeout(toastTimer);
+  t.classList.remove("toast-ok");
   t.textContent = s;
   show("toast", !!s);
+};
+// UI-COMPACT-1 (#1412): "Kaydedildi" is a small bottom-right note that leaves after ~2 s and never covers content; errors keep using message().
+const saved = (s) => {
+  message(s);
+  const t = $("toast");
+  t.classList.add("toast-ok");
+  toastTimer = setTimeout(() => { if (t.textContent === s) message(""); }, 2000);
 };
 function roleName(role) {
   const key = "role." + role;
@@ -2797,11 +2809,11 @@ function editor(
 ) {
   const form = el("form");
   for (const spec of fields) {
-    const [label, name, type = "text", value = ""] = spec;
+    const [label, name, type = "text", value = "", opts] = spec;
     form.append(
       type === "select"
         ? selectField(label, name, value.options, value.selected)
-        : field(label, name, type, value),
+        : field(label, name, type, value, undefined, opts),
     );
   }
   form.append(el("button", { text: t("l10n.save"), type: "submit", cls: "primary" }));
@@ -2814,7 +2826,7 @@ function editor(
       onSaveError(err, form);
       return;
     }
-    message("Kaydedildi.");
+    saved("Kaydedildi.");
     try {
       await done();
     } catch (err) {
@@ -3043,7 +3055,8 @@ async function renderHotelDetail(id) {
       "PATCH",
       [
         [t("l10n.hotelName2"), "name", "text", h.name],
-        ["Konum", "location", "text", h.location],
+        // empty location shows a placeholder (the server may hold "-"); an empty field keeps the stored value
+        ["Konum", "location", "text", h.location && h.location !== "-" ? h.location : "", { placeholder: "Şehir / bölge", required: false }],
         choice(
           t("l10n.status"),
           "status",
@@ -3056,7 +3069,7 @@ async function renderHotelDetail(id) {
         ),
       ],
       () => hotelDetail(id),
-      undefined,
+      (raw) => { if (!raw.location) delete raw.location; return raw; }, // an empty location leaves the stored value alone
       (error, form) => {
         const status = form.elements.namedItem("status");
         if (status.value === h.status) {
@@ -3071,131 +3084,92 @@ async function renderHotelDetail(id) {
   const rooms = h.rooms || [],
     plans = h.ratePlans || [],
     publications = h.publications || [];
-  // UI-INV-1 (#1185): allotment & price calendar, stop-sale, SPO / EB as tabs of the hotel detail
-  view().append(inventoryTabs({ hotelId: id, rooms, plans, api, message, isSystemAdmin: session.user?.role === "system_admin", initialTab: (() => { const tab = pendingInventoryTab; pendingInventoryTab = null; return tab; })() }));
-  for (const room of rooms) {
-    const section = el("div", { cls: "room" }, [
-      node(
-        "h3",
-        room.name + " · " + t("l10n.roomMax").replace("{adults}", room.max_adults).replace("{children}", room.max_children),
-      ),
-    ]);
-    const roomActions = el("div", { cls: "actions" }, [
-      btn(
-        "Odayı düzenle",
-        () => {
-          clear();
-          view().append(
-            editor(
-              "Oda düzenle",
-              "/api/admin/rooms/" + room.id,
-              "PATCH",
-              [
-                ["Oda adı", "name", "text", room.name],
-                ["Yetişkin kapasitesi", "maxAdults", "number", room.max_adults],
-                [
-                  "Çocuk kapasitesi",
-                  "maxChildren",
-                  "number",
-                  room.max_children,
-                ],
-              ],
-              () => hotelDetail(id),
-              numKeys("maxAdults", "maxChildren"),
-            ),
-          );
-        },
-        false,
-        "room-edit-" + room.id,
-      ),
-      btn(
-        room.active ? "Pasif" : "Aktif",
-        async () => {
-          await api("/api/admin/rooms/" + encodeURIComponent(room.id), {
-            method: "PATCH",
-            body: { active: !room.active },
-          });
-          await hotelDetail(id);
-        },
-        false,
-        "room-toggle-" + room.id,
-      ),
-      btn(
-        "Sil",
-        () =>
-          askInline(
-            "Oda silinsin mi? Yalnızca fiyat planı olmayan oda silinebilir.",
-            async () => {
-              await api("/api/admin/rooms/" + encodeURIComponent(room.id), {
-                method: "DELETE",
-              });
-              await hotelDetail(id);
-            },
-          ),
-        false,
-        "room-delete-" + room.id,
-      ),
-    ]);
-    section.append(roomActions);
-    section.append(
-      btn(
-        "Fiyat planı ekle",
-        () => ratePlanCreate(id, room),
-        false,
-        "room-rate-add-" + room.id,
+  // UI-COMPACT-1 (#1412): rooms are one row each, price plans nest under their room, actions live in a "⋯" row menu.
+  const editRoom = (room) => {
+    clear();
+    view().append(
+      editor(
+        "Oda düzenle",
+        "/api/admin/rooms/" + room.id,
+        "PATCH",
+        [
+          ["Oda adı", "name", "text", room.name],
+          ["Yetişkin kapasitesi", "maxAdults", "number", room.max_adults],
+          ["Çocuk kapasitesi", "maxChildren", "number", room.max_children],
+        ],
+        () => hotelDetail(id),
+        numKeys("maxAdults", "maxChildren"),
       ),
     );
-    for (const plan of plans.filter((x) => x.room_id === room.id)) {
-      const planRow = el("div", { cls: "room" }, [
-        node(
-          "p",
-          plan.board_name +
-            " · " +
-            plan.currency +
-            " · " +
-            (plan.active ? "Aktif" : "Pasif"),
-        ),
-        ...(!termsValid(plan.cancellation_policy, plan.payment_terms)
-          ? [node("p", "Koşullar eksik – yayınlanamaz")]
-          : []),
-        btn(
-          "Takvim",
-          () => rateCalendar(id, plan),
-          false,
-          "plan-calendar-" + plan.id,
-        ),
-        btn(
-          "Yayınlar",
-          () => publicationEditor(id, plan, publications),
-          false,
-          "plan-pubs-" + plan.id,
-        ),
-        btn(
-          "Düzenle",
-          () => ratePlanEdit(id, plan),
-          false,
-          "plan-edit-" + plan.id,
-        ),
-        btn(
-          "Sil",
-          () =>
-            askInline(
-              "Fiyat planı silinsin mi? Yalnızca rezervasyonu olmayan plan silinebilir.",
-              async () => {
-                await api(
-                  "/api/admin/rate-plans/" + encodeURIComponent(plan.id),
-                  { method: "DELETE" },
-                );
-                await hotelDetail(id);
-              },
+  };
+  const askRoomDelete = (room) =>
+    askInline("Oda silinsin mi? Yalnızca fiyat planı olmayan oda silinebilir.", async () => {
+      await api("/api/admin/rooms/" + encodeURIComponent(room.id), { method: "DELETE" });
+      await hotelDetail(id);
+    });
+  const askPlanDelete = (plan) =>
+    askInline("Fiyat planı silinsin mi? Yalnızca rezervasyonu olmayan plan silinebilir.", async () => {
+      await api("/api/admin/rate-plans/" + encodeURIComponent(plan.id), { method: "DELETE" });
+      await hotelDetail(id);
+    });
+  const statusChip = (on) => node("span", on ? "Aktif" : "Pasif", "chip " + (on ? "chip-ok" : "chip-off"));
+  const cellText = (text, cls) => { const td = el("td", { cls }); td.append(node("span", text, "trunc")); td.firstChild.title = text; return td; };
+  if (rooms.length) {
+    const body = el("tbody");
+    for (const room of rooms) {
+      const roomRow = el("tr", { cls: "hd-room-row", testid: "room-row-" + room.id }, [
+        cellText(room.name),
+        el("td", { text: String(room.max_adults), cls: "ncol" }),
+        el("td", { text: String(room.max_children), cls: "ncol" }),
+        el("td", {}, [statusChip(room.active)]),
+        el("td", { cls: "col-actions" }, [
+          el("div", { cls: "row-actions" }, [
+            btn("+ Fiyat planı", () => ratePlanCreate(id, room), false, "room-rate-add-" + room.id),
+            rowMenu(
+              [
+                btn("Düzenle", () => editRoom(room), false, "room-edit-" + room.id),
+                btn(
+                  room.active ? "Pasif" : "Aktif",
+                  async () => {
+                    await api("/api/admin/rooms/" + encodeURIComponent(room.id), { method: "PATCH", body: { active: !room.active } });
+                    await hotelDetail(id);
+                  },
+                  false,
+                  "room-toggle-" + room.id,
+                ),
+                btn("Sil", () => askRoomDelete(room), false, "room-delete-" + room.id),
+              ],
+              { label: room.name + " · işlemler", testid: "room-menu-" + room.id },
             ),
-          false,
-          "plan-delete-" + plan.id,
-        ),
+          ]),
+        ]),
       ]);
-      view().append(card("Fiyat planı · " + plan.board_name, planRow));
+      roomRow.firstChild.firstChild.title = room.name;
+      body.append(roomRow);
+      for (const plan of plans.filter((x) => x.room_id === room.id)) {
+        const incomplete = !termsValid(plan.cancellation_policy, plan.payment_terms);
+        const label = plan.board_name + " · " + plan.currency;
+        const planRow = el("tr", { cls: "hd-plan-row", testid: "plan-row-" + plan.id }, [
+          (() => { const td = cellText("↳ " + label, "plan-name"); if (incomplete) td.append(node("span", "Koşullar eksik – yayınlanamaz", "warn-inline")); return td; })(),
+          el("td", { colSpan: 2 }),
+          el("td", {}, [statusChip(plan.active)]),
+          el("td", { cls: "col-actions" }, [
+            rowMenu(
+              [
+                btn("Takvim", () => rateCalendar(id, plan), false, "plan-calendar-" + plan.id),
+                btn("Yayınlar", () => publicationEditor(id, plan, publications), false, "plan-pubs-" + plan.id),
+                btn("Düzenle", () => ratePlanEdit(id, plan), false, "plan-edit-" + plan.id),
+                btn("Sil", () => askPlanDelete(plan), false, "plan-delete-" + plan.id),
+              ],
+              { label: label + " · işlemler", testid: "plan-menu-" + plan.id },
+            ),
+          ]),
+        ]);
+        body.append(planRow);
+      }
     }
-    view().append(card("Oda · " + room.name, section));
+    const head = el("tr", {}, ["Oda", "Yetişkin", "Çocuk", "Durum", ""].map((x, i) => el("th", { text: x, cls: i === 4 ? "col-actions" : i === 1 || i === 2 ? "ncol" : "" })));
+    view().append(card("Odalar ve fiyat planları", el("div", { cls: "scroll" }, [el("table", { cls: "list compact rooms-table", testid: "rooms-table" }, [el("thead", {}, [head]), body])])));
   }
   view().append(
     editor(
@@ -3213,35 +3187,51 @@ async function renderHotelDetail(id) {
     ),
   );
   const contracts = await api("/api/admin/hotels/" + id + "/contracts");
+  const contractStatus = { draft: "Taslak", active: "Aktif", inactive: "Pasif", archived: "Arşiv", expired: "Süresi doldu" };
+  const contractHead = el("tr", {}, ["Kontrat", "Para birimi", "Pazar kuralı", "Durum", ""].map((x, i) => el("th", { text: x, cls: i === 4 ? "col-actions" : i === 2 ? "ncol" : "" })));
+  const contractRows = (contracts.items || []).map((x) =>
+    el("tr", { cls: "contract-row", testid: "contract-row-" + x.id }, [
+      cellText(x.name || x.code),
+      el("td", { text: x.currency || "—" }),
+      el("td", { text: x.rule_count === undefined ? "—" : String(x.rule_count), cls: "ncol" }),
+      el("td", {}, [node("span", contractStatus[x.status] || x.status || "—", "chip " + (x.status === "active" ? "chip-ok" : "chip-off"))]),
+      el("td", { cls: "col-actions" }, [btn("Kontrat yönetimi", () => contractDetail(x.id))]),
+    ]),
+  );
+  const newContract = editor(
+    "Yeni kontrat",
+    "/api/admin/hotels/" + id + "/contracts",
+    "POST",
+    [
+      ["Kod", "code"],
+      ["Ad", "name"],
+      ["Para birimi", "currency", "text", "EUR"],
+      ["Satıcı tüzel kişi", "sellerLegalName"],
+    ],
+    () => hotelDetail(id),
+  );
+  newContract.hidden = true;
+  const newContractButton = el("button", { text: "+ Yeni kontrat", cls: "primary sm", type: "button", testid: "contract-new", onClick: () => {
+    newContract.hidden = !newContract.hidden;
+    newContractButton.setAttribute("aria-expanded", String(!newContract.hidden));
+    if (!newContract.hidden) newContract.querySelector("input")?.focus();
+  } });
+  newContractButton.setAttribute("aria-expanded", "false");
   view().append(
     card(
       "Kontratlar",
-      el(
-        "div",
-        {},
-        (contracts.items || []).map((x) =>
-          el("div", { cls: "room" }, [
-            node("p", x.name || x.code),
-            btn("Kontrat yönetimi", () => contractDetail(x.id)),
-          ]),
-        ),
-      ),
+      el("div", {}, [
+        el("div", { cls: "card-tools" }, [newContractButton]),
+        contractRows.length
+          ? el("div", { cls: "scroll" }, [el("table", { cls: "list compact contracts-table", testid: "contracts-table" }, [el("thead", {}, [contractHead]), el("tbody", {}, contractRows)])])
+          : node("p", "Henüz kontrat yok."),
+      ]),
     ),
   );
-  view().append(
-    editor(
-      "Yeni kontrat",
-      "/api/admin/hotels/" + id + "/contracts",
-      "POST",
-      [
-        ["Kod", "code"],
-        ["Ad", "name"],
-        ["Para birimi", "currency", "text", "EUR"],
-        ["Satıcı tüzel kişi", "sellerLegalName"],
-      ],
-      () => hotelDetail(id),
-    ),
-  );
+  view().append(newContract);
+  // UI-COMPACT-1 (#1412): the inventory calendar is large, so it follows the rooms and contracts instead of pushing them below the fold
+  // UI-INV-1 (#1185): allotment & price calendar, stop-sale, SPO / EB as tabs of the hotel detail
+  view().append(inventoryTabs({ hotelId: id, rooms, plans, api, message, isSystemAdmin: session.user?.role === "system_admin", initialTab: (() => { const tab = pendingInventoryTab; pendingInventoryTab = null; return tab; })() }));
 }
 function termsValid(c, p) {
   return (

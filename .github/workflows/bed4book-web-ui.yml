@@ -147,6 +147,8 @@ jobs:
         run: node tests/e2e/transfer-ops-ui.e2e.mjs
       - name: "Owner shown not chosen, open for sale targets E2E (#898)"
         run: node tests/e2e/own-sale-ui.e2e.mjs
+      - name: "Compact hotel detail, row menus, small toast E2E (#1412)"
+        run: node tests/e2e/ui-compact.e2e.mjs
       - name: "Users and permissions E2E (#883)"
         run: node tests/e2e/perm-ui.e2e.mjs
       - name: "Account statement and announcements E2E (#887)"
