@@ -88,6 +88,17 @@ export class AllProvidersFailedError extends Error {
   }
 }
 
+/**
+ * The explicit `apiKey`/`model` arguments of the agent entry points are a test seam: they build a client
+ * directly and therefore skip the data-class filter. Refuse them outside a test environment so a production
+ * caller can never bypass AC03. `CI` is the same test signal `server/fx.ts` uses.
+ */
+export function assertModelOverrideAllowed(): void {
+  if (process.env.NODE_ENV === "test" || process.env.CI === "true") return;
+  throw new Error("AI_MODEL_OVERRIDE_NOT_ALLOWED");
+}
+
+
 async function withTimeout<T>(promise: Promise<T>, ms: number, label: string, onTimeout?: () => void): Promise<T> {
   let timer: any;
   const timeout = new Promise<T>((_, reject) => {

@@ -60,8 +60,9 @@ beforeEach(async () => {
   if (skip) return;
   await db.query("TRUNCATE agencies,users,ai_runs,ai_audit,approval_queue,approval_votes CASCADE");
   await db.query("TRUNCATE ai_providers CASCADE");
-  await db.query(`INSERT INTO ai_providers(id,model,tier,cost_rank,sort_order,enabled) VALUES
-    ('deepseek','deepseek-chat',1,1,1,true), ('anthropic','claude-sonnet-5-5',2,2,2,true)`);
+  await db.query(`INSERT INTO ai_providers(id,model,tier,cost_rank,sort_order,enabled,data_classes) VALUES
+    ('deepseek','deepseek-chat',1,1,1,true,'{public,tenant-commercial,guest-personal}'),
+    ('anthropic','claude-sonnet-5-5',2,2,2,true,'{public,tenant-commercial,guest-personal}')`);
   const uid = randomUUID();
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','system_admin',NULL)", [uid, uid + "@test.local"]);
   admin = issueSession({ sub: uid, role: "system_admin", agencyId: null, ver: 0 }, process.env.SESSION_SECRET!);
@@ -516,4 +517,47 @@ test("S2-A4-T05h no provider cleared for the class queues the run, never falls b
   }).catch(e => e);
   assert.ok(error instanceof NoProviderError, "the AC04 queue path, not a fallback to an uncleared provider");
   assert.equal(calls, 0, "no uncleared provider is ever called");
+});
+
+test("S2-A4-T05i the owner assistant declares guest-personal and never reaches a tenant-commercial-only provider", { skip }, async () => {
+  // S2-A4-AC03: the owner assistant can read guest bookings and mail, so its run must be guest-personal.
+  const saved = (await db.query("SELECT enabled, daily_token_budget FROM ai_agents WHERE id='owner-assistant'")).rows[0];
+  await db.query("UPDATE ai_agents SET enabled=true, daily_token_budget=200000 WHERE id='owner-assistant'");
+  await db.query("UPDATE platform_settings SET ai_daily_token_ceiling=NULL, ai_daily_eur_cap=NULL WHERE id=1");
+  // Only tenant-commercial clearance: the guest-reading owner assistant must never reach these.
+  await db.query("UPDATE ai_providers SET data_classes='{public,tenant-commercial}'");
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; return new Response("must not be called", { status: 500 }); }) as typeof fetch;
+  try {
+    const { runPlatformAgent } = await import("../../server/ai/agents/runner");
+    const { dataClassForTools } = await import("../../server/ai/agents/tools-map");
+    assert.equal(dataClassForTools([{ name: "listOpenApprovals" }]), "tenant-commercial");
+    assert.equal(dataClassForTools([{ name: "listOpenApprovals" }, { name: "getBooking" }]), "guest-personal");
+    const result = await runPlatformAgent(db, "owner-assistant", { trigger: "guest-class", prompt: "Summarise my inbox" });
+    assert.equal(calls, 0, "a provider cleared only for tenant-commercial is never called for a guest-reading agent");
+    assert.equal(result.status, "queued_no_provider", "the guest-personal run waits for a cleared provider instead of sending guest data");
+    assert.equal(result.error, "AI_NO_PROVIDER");
+  } finally {
+    globalThis.fetch = realFetch;
+    await db.query("UPDATE ai_agents SET enabled=$1, daily_token_budget=$2 WHERE id='owner-assistant'", [saved.enabled, saved.daily_token_budget]);
+  }
+});
+
+test("S2-A4-T05j the deliberate key/model override is refused outside a test environment", { skip }, async () => {
+  const saved = { ci: process.env.CI, nodeEnv: process.env.NODE_ENV };
+  delete process.env.CI;
+  delete process.env.NODE_ENV;
+  try {
+    const { assertModelOverrideAllowed } = await import("../../server/ai/router");
+    assert.throws(() => assertModelOverrideAllowed(), /AI_MODEL_OVERRIDE_NOT_ALLOWED/);
+    const { runPlatformAgent } = await import("../../server/ai/agents/runner");
+    await assert.rejects(
+      () => runPlatformAgent(db, "support", { trigger: "override", prompt: "x" }, { apiKey: "sk-test" }),
+      /AI_MODEL_OVERRIDE_NOT_ALLOWED/,
+    );
+  } finally {
+    if (saved.ci === undefined) delete process.env.CI; else process.env.CI = saved.ci;
+    if (saved.nodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = saved.nodeEnv;
+  }
 });

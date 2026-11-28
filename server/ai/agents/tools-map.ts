@@ -1,5 +1,6 @@
 import type { Db } from "../store";
 import type { AgentTool } from "../runtime";
+import type { DataClass } from "../router";
 import type { PlatformAgentId } from "./registry";
 import { platformTools } from "../tools/platform";
 import { atlasTools } from "../tools/atlas";
@@ -26,4 +27,16 @@ export function toolsForAgent(id: PlatformAgentId, db: Db): AgentTool[] {
   if (!names) throw new Error("UNKNOWN_AGENT");
   const tools = platformTools(db).filter(tool => names.includes(tool.name));
   return id === "owner-assistant" ? [...tools, ...atlasTools(db)] : tools;
+}
+
+/** Tools that expose guest-owned personal data: guest names, contact details and mail bodies. */
+const GUEST_READING_TOOLS: readonly string[] = ["getBooking", "listBookings", "getInboxEmail"];
+
+/**
+ * The data class a platform agent run must declare (S2-A4-AC03). An agent that can read guest data is
+ * guest-personal, every other agent is tenant-commercial. Because a provider not cleared for the class is
+ * never called, the owner assistant cannot reach a provider cleared only for tenant-commercial data.
+ */
+export function dataClassForTools(tools: readonly { name: string }[]): DataClass {
+  return tools.some(tool => GUEST_READING_TOOLS.includes(tool.name)) ? "guest-personal" : "tenant-commercial";
 }

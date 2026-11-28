@@ -6,7 +6,7 @@ import type { Db } from "../store";
 import { pgRunStore } from "../store";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
-import { routedAgentModel } from "../router";
+import { routedAgentModel, assertModelOverrideAllowed } from "../router";
 import { raiseNoProviderAlert } from "../alerts";
 import { deskTools, DESK_AGENT_ID, DESK_TOOL_RISKS } from "../tools/desk";
 
@@ -63,6 +63,8 @@ export async function runDeskAgent(
   input: { trigger: string; prompt: string },
   options: { apiKey?: string; model?: ModelClient } = {},
 ): Promise<RunResult> {
+  // The override is a test seam; it bypasses the data-class filter, so production must never use it.
+  if (options.model || options.apiKey) assertModelOverrideAllowed();
   // The package gate runs before any model call: a locked or switched-off card never spends tokens.
   if (await deskCardState(db, tenantId) !== "on")
     return { runId: null, status: "disabled", text: "", approvals: [] };
