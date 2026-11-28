@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>UI-0 - Tablet rail (EN)</title>
+<!-- Spec #572 section 3 tablet below 1200px collapses to an icon rail, section 5 touch targets 40px, 1024x768. Reference mockup for #576 (UI-0). Static HTML/
+.viewport{border:1px solid var(--line);border-radius:18px;overflow:hidden;position:relative;background:#0d0e13}
+.shell{display:grid;grid-template-columns:72px 1fr;min-height:540px}
+aside.rail{background:#101117;border-inline-end:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0}
+.rail button{width:44px;height:44px;border-radius:12px;border:1px solid transparent;background:transparent;color:#c6c6cd;font-size:15px;display:grid;place-items:center}
+.rail button.active{background:var(--red-dim);border-color:var(--chip-line);color:#fff}
+.rail .menu{border:1px solid var(--line);background:#161821;margin-bottom:8px}
+.rail .spacer{flex:1}
+.rail .ai{font-size:8px;font-weight:800;color:#ffb9c1;border:1px solid #6b2b34;background:radial-gradient(circle at 30% 25%,#3c101a,#12080b)}
+.maincol header{display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 18px;border-bottom:1px solid var(--line)}
+.crumb{font-size:10px;letter-spacing:2.2px;color:#a9aab4;font-weight:700}
+.usermenu{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:6px 10px}
+.avatar{width:28px;height:28px;border-radius:8px;background:var(--red-dim);border:1px solid var(--chip-line);display:grid;place-items:center;font-weight:800;font-size:11px;color:var(--chip-text)}
+.caret{color:var(--muted);font-size:11px}
+.body{padding:16px 18px}
+.formrow{display:flex;gap:8px;align-items:center}
+.hotelrow{display:flex;gap:14px;align-items:center}
+.photo{width:120px;height:88px;border-radius:10px;border:1px solid var(--line);background:#0f1116;display:grid;place-items:center;color:#5b5d68;font-size:10px;letter-spacing:2px}, no web/ import. -->
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#f6f6f8;
+--bg:#0b0d12;--card:#17191f;--line:#35333a;--muted:#adb0ba;--red:#e30613;--red-dim:#3c101a;
+--field:#0e1016;--chip-bg:#3a1620;--chip-line:#72313c;--chip-text:#ffb9c1;--ok-bg:#132a1c;--ok-line:#2e6b3f;--ok:#8fe0a8}
+*{box-sizing:border-box}body{margin:0;padding:26px 30px 48px;background:radial-gradient(ellipse at 100% 0,#44020d 0,transparent 40%),var(--bg)}
+.wrap{max-width:1280px;margin:0 auto}h1{font-size:26px;letter-spacing:-.6px;margin:4px 0 14px}
+h2{font-size:15px;margin:0 0 6px}h3{font-size:13px;margin:12px 0 6px}
+p{color:var(--muted);font-size:12.5px;line-height:1.5;margin:6px 0}
+.eyebrow{color:#a9aab4;font-size:10.5px;letter-spacing:2.4px;font-weight:700}
+.card{background:linear-gradient(145deg,#1b1d24,#13151b);border:1px solid var(--line);border-radius:18px;padding:16px 18px;margin-bottom:14px}
+.badge{display:inline-block;font-size:11px;font-weight:700;border-radius:20px;padding:3px 9px;border:1px solid var(--chip-line);background:var(--chip-bg);color:var(--chip-text)}
+.badge.ok{background:var(--ok-bg);border-color:var(--ok-line);color:var(--ok)}
+.badge.warn{background:#2b2210;border-color:#7a5c1d;color:#f2ce7a}
+button{font:inherit;cursor:pointer}
+.primary{border:0;background:linear-gradient(115deg,#f30d24,#b10018);color:#fff;padding:10px 16px;border-radius:10px;font-weight:800;font-size:13px}
+.ghost{background:#26272e;border:1px solid #49434c;color:#fff;border-radius:10px;padding:8px 12px;font-size:12.5px}
+input,select{min-height:40px;padding:8px 10px;border-radius:10px;background:var(--field);color:#fff;border:1px solid #48434d;font:inherit;font-size:13px;width:100%}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}
+.small{font-size:11.5px;color:var(--muted)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);font-size:12.5px}
+th{color:#a9aab4;font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase}
+
+.viewport{border:1px solid var(--line);border-radius:18px;overflow:hidden;position:relative;background:#0d0e13}
+.shell{display:grid;grid-template-columns:72px 1fr;min-height:540px}
+aside.rail{background:#101117;border-inline-end:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0}
+.rail button{width:44px;height:44px;border-radius:12px;border:1px solid transparent;background:transparent;color:#c6c6cd;font-size:15px;display:grid;place-items:center}
+.rail button.active{background:var(--red-dim);border-color:var(--chip-line);color:#fff}
+.rail .menu{border:1px solid var(--line);background:#161821;margin-bottom:8px}
+.rail .spacer{flex:1}
+.rail .ai{font-size:8px;font-weight:800;color:#ffb9c1;border:1px solid #6b2b34;background:radial-gradient(circle at 30% 25%,#3c101a,#12080b)}
+.maincol header{display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 18px;border-bottom:1px solid var(--line)}
+.crumb{font-size:10px;letter-spacing:2.2px;color:#a9aab4;font-weight:700}
+.usermenu{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:6px 10px}
+.avatar{width:28px;height:28px;border-radius:8px;background:var(--red-dim);border:1px solid var(--chip-line);display:grid;place-items:center;font-weight:800;font-size:11px;color:var(--chip-text)}
+.caret{color:var(--muted);font-size:11px}
+.body{padding:16px 18px}
+.formrow{display:flex;gap:8px;align-items:center}
+.hotelrow{display:flex;gap:14px;align-items:center}
+.photo{width:120px;height:88px;border-radius:10px;border:1px solid var(--line);background:#0f1116;display:grid;place-items:center;color:#5b5d68;font-size:10px;letter-spacing:2px}
+</style></head><body><div class="wrap">
+<p class="badge">UI-0 &middot; PROPOSAL &middot; not product code</p>
+
+<p class="eyebrow">TABLET &middot; 1024 x 768</p><h1>Collapsed icon rail</h1>
+<p class="small">Below 1200 px the sidebar becomes an icon rail (section 3). Tap opens a drawer. Targets are at least 40 px (section 5). Nothing overflows at 1024x768.</p>
+<div class="viewport" style="width:1024px;max-width:100%"><div class="shell">
+<aside class="rail"><button class="menu" aria-label="Open menu">&#9776;</button>
+<button class="active" title="Panel">&#9635;</button><button title="Management">&#9881;</button>
+<button title="Product">&#9636;</button><button title="Reservations">&#10003;</button>
+<button title="Operations">&#8646;</button><button title="Finance">&euro;</button>
+<button title="Flights">&#9992;</button><button title="Commercial">&#9678;</button>
+<div class="spacer"></div><button class="ai" title="ATLAS">ATLAS</button></aside>
+<div class="maincol"><header><div class="crumb">RESERVATIONS &middot; SEARCH</div>
+<div class="usermenu"><span class="avatar">AK</span><span class="caret">&#9662;</span></div></header>
+<div class="body"><h2>Hotel search</h2>
+<div class="card" style="margin-top:10px"><div class="formrow">
+<input type="search" placeholder="Destination or hotel name" style="flex:2">
+<input value="12 Dec - 19 Dec 2026" style="flex:1">
+<select style="flex:1"><option>Nationality: TR</option></select>
+<select style="flex:1"><option>Residence: TR</option></select>
+<button class="primary">Search</button></div></div>
+<div class="card"><div class="hotelrow"><div class="photo">FOTO</div>
+<div style="flex:1"><b>Titanic Deluxe Belek</b><p class="small">***** &middot; Belek &middot; <span class="badge ok">Free cancel</span></p></div>
+<div style="text-align:end"><div style="font-size:22px;font-weight:850;color:#ff8993">&euro;2,184</div>
+<div class="small">7 nights</div><button class="primary">Offers (4)</button></div></div></div>
+<p class="small">Rail width 72 px, targets 44 px, no horizontal scroll at 1024 px.</p></div></div></div></div>
+</div></body></html>
