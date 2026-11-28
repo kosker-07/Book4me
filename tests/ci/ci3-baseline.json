@@ -1750,73 +1750,107 @@
   ]
  ]
 },
-  {
-  "id": "M278",
-  "what": "An owner command is recorded as if a policy decided it: the audit no longer shows the owner's own command",
-  "expect": [
-   "S2-A3a-T08a"
-  ],
-  "tests": [
-   "tests/server/atlas-owner-command.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/approvals.ts",
-    "decided_actor = CASE WHEN $5::boolean THEN 'owner_command'",
-    "decided_actor = CASE WHEN $5::boolean THEN 'atlas'"
-   ]
+{
+ "id": "M262",
+ "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
+ "expect": [
+  "S1-116a DMC sales export never names a foreign buyer and keeps the masking of the screen"
+ ],
+ "tests": [
+  "tests/server/export.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/report-routes.ts",
+   "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
+   "            o.name AS seller,"
   ]
+ ]
+},
+{
+ "id": "M263",
+ "what": "Sub-agency list and its export lose the parent scope: a DMC reads another DMC's alt agencies",
+ "expect": [
+  "S1-115f credit-limit list: csv carries the same credit rows as the JSON list"
+ ],
+ "tests": [
+  "tests/server/export.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/dmc-routes.ts",
+   "WHERE type='sub' AND parent_agency_id=$1 AND ",
+   "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+  ]
+ ]
+},
+ {
+ "id": "M278",
+ "what": "An owner command is recorded as if a policy decided it: the audit no longer shows the owner's own command",
+ "expect": [
+  "S2-A3a-T08a"
+ ],
+ "tests": [
+  "tests/server/atlas-owner-command.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/approvals.ts",
+   "decided_actor = CASE WHEN $5::boolean THEN 'owner_command'",
+   "decided_actor = CASE WHEN $5::boolean THEN 'atlas'"
+  ]
+ ]
  },
-  {
-  "id": "M279",
-  "what": "An applied owner command is audited as a policy action: source: owner_command is lost",
-  "expect": [
-   "S2-A3a-T08a"
-  ],
-  "tests": [
-   "tests/server/atlas-owner-command.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/atlas-policy.ts",
-    "const detail = { approvalId, actionClass, action: a.action, source: \"owner_command\", undoId: id };",
-    "const detail = { approvalId, actionClass, action: a.action, source: \"policy\", undoId: id };"
-   ]
+ {
+ "id": "M279",
+ "what": "An applied owner command is audited as a policy action: source: owner_command is lost",
+ "expect": [
+  "S2-A3a-T08a"
+ ],
+ "tests": [
+  "tests/server/atlas-owner-command.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/atlas-policy.ts",
+   "const detail = { approvalId, actionClass, action: a.action, source: \"owner_command\", undoId: id };",
+   "const detail = { approvalId, actionClass, action: a.action, source: \"policy\", undoId: id };"
   ]
+ ]
  },
-  {
-  "id": "M280",
-  "what": "Owner commands go through the agent policy again: the K3 limits are not skipped for the owner",
-  "expect": [
-   "S2-A3a-T08a",
-   "S2-A3a-T08b"
-  ],
-  "tests": [
-   "tests/server/atlas-owner-command.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/store.ts",
-    "        automatic = commandSource === \"owner_command\"\n          ? (await applyOwnerCommand(db, id)).auto\n          : (await applyAtlasPolicy(db, id)).auto;",
-    "        automatic = (await applyAtlasPolicy(db, id)).auto;"
-   ]
+ {
+ "id": "M280",
+ "what": "Owner commands go through the agent policy again: the K3 limits are not skipped for the owner",
+ "expect": [
+  "S2-A3a-T08a",
+  "S2-A3a-T08b"
+ ],
+ "tests": [
+  "tests/server/atlas-owner-command.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/store.ts",
+   "        automatic = commandSource === \"owner_command\"\n          ? (await applyOwnerCommand(db, id)).auto\n          : (await applyAtlasPolicy(db, id)).auto;",
+   "        automatic = (await applyAtlasPolicy(db, id)).auto;"
   ]
+ ]
  },
-  {
-  "id": "M281",
-  "what": "Every run is recorded as a tool call: the owner's command stops being its own approval",
-  "expect": [
-   "S2-A3a-T08d"
-  ],
-  "tests": [
-   "tests/server/atlas-owner-command.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/ai/runtime.ts",
-    "commandSource: input.ownerCommand === true ? \"owner_command\" : \"tool\", ...(amountEur === undefined",
-    "commandSource: \"tool\", ...(amountEur === undefined"
-   ]
+ {
+ "id": "M281",
+ "what": "Every run is recorded as a tool call: the owner's command stops being its own approval",
+ "expect": [
+  "S2-A3a-T08d"
+ ],
+ "tests": [
+  "tests/server/atlas-owner-command.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/runtime.ts",
+   "commandSource: input.ownerCommand === true ? \"owner_command\" : \"tool\", ...(amountEur === undefined",
+   "commandSource: \"tool\", ...(amountEur === undefined"
   ]
+ ]
  }
 ]
