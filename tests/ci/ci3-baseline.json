@@ -1751,6 +1751,23 @@
  ]
 },
 {
+ "id": "M240",
+ "what": "Ödeme onay eşiğini kaldır: operatör kasasından eşik üstü para çıkışı sahibin onayı olmadan ödenir",
+ "expect": [
+  "S1-107: an operator pay-out over the threshold waits for the owner; no money moves before the approval"
+ ],
+ "tests": [
+  "tests/server/finance-payments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/finance-routes.ts",
+   "    if (needsApproval) {\n",
+   "    if (false) {\n"
+  ]
+ ]
+},
+{
  "id": "M262",
  "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
  "expect": [
@@ -1764,6 +1781,108 @@
    "server/report-routes.ts",
    "            CASE WHEN $1::boolean THEN o.name WHEN h.owner_agency_id = $2 THEN 'Own hotel' ELSE 'Marketplace' END AS seller,",
    "            o.name AS seller,"
+  ]
+ ]
+},
+{
+ "id": "M241",
+ "what": "Ödeme kapsam denetimini kaldır: bir DMC başka DMC'nin alt acentesine ödeme yazar (yabancı kimlik 404 yerine kabul)",
+ "expect": [
+  "S1-106: foreign books and foreign parties answer 404 identically; a sub-agency has no access"
+ ],
+ "tests": [
+  "tests/server/finance-payments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/finance-routes.ts",
+   "  const allowed = book === null\n    ? party?.type === \"master\"\n    : party?.type === \"sub\" && party.parent_agency_id === book;\n",
+   "  const allowed = Boolean(party);\n"
+  ]
+ ]
+},
+{
+ "id": "M242",
+ "what": "Ters kaydı ayna olmaktan çıkar: yanlış ödeme ters çevrilir ama defter satırları ters çevrilmeden kopyalanır, bakiye düzelmez",
+ "expect": [
+  "S1-105b: a wrong payment is reversed by a mirror entry and cannot be edited or reversed twice"
+ ],
+ "tests": [
+  "tests/server/finance-payments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/finance-routes.ts",
+   "SELECT $1, party_kind, party_agency_id, credit, debit FROM ledger_lines WHERE entry_id = $2",
+   "SELECT $1, party_kind, party_agency_id, debit, credit FROM ledger_lines WHERE entry_id = $2"
+  ]
+ ]
+},
+{
+ "id": "M251",
+ "what": "Eşzamanlılık korumasını kaldır: iki eşzamanlı tahsilat aynı açık bakiyeyi iki kez kapatır",
+ "expect": [
+  "S1-105c: two concurrent collections cannot overdraw one open balance"
+ ],
+ "tests": [
+  "tests/server/finance-payments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/finance-routes.ts",
+   "    await client.query(\"SET TRANSACTION ISOLATION LEVEL SERIALIZABLE\");\n",
+   "    await client.query(\"SELECT 1\");\n"
+  ]
+ ]
+},
+{
+ "id": "M252",
+ "what": "Onayda bakiye kontrolünü kaldır: bekleyen iki ödeme aynı bakiyeyi iki kez öder (negatif bakiye)",
+ "expect": [
+  "S1-107c: an approval re-checks the open balance and refuses an expired approval"
+ ],
+ "tests": [
+  "tests/server/finance-payments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/finance-routes.ts",
+   "    if (!p.prepayment) {\n",
+   "    if (false) {\n"
+  ]
+ ]
+},
+{
+ "id": "M270",
+ "what": "Sahibin reddettiği ödeme onayı ödemeyi kapatmaz: ödeme sonsuza dek pending_approval kalır",
+ "expect": [
+  "S1-107e: an owner's rejection closes the payment; no money moves and it cannot be approved or reversed"
+ ],
+ "tests": [
+  "tests/server/finance-payments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/approvals.ts",
+   "    await inTransaction(db, async (q) => {\n      await vote(q);\n      await q.query(\"UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'\", [id, now]);\n      await closePaymentApproval(q, a, \"rejected_by_owner\", voter);\n    });\n",
+   "    await db.query(\"UPDATE approval_queue SET state = 'rejected', decided_at = $2 WHERE id = $1 AND state = 'pending'\", [id, now]);\n"
+  ]
+ ]
+},
+{
+ "id": "M271",
+ "what": "Süresi geçen ödeme onayı ödemeyi kapatmaz: ödeme pending_approval kalır ve sonradan onaylanabilir",
+ "expect": [
+  "S1-107f: an expired pay-out approval closes the payment from the AI approvals path too"
+ ],
+ "tests": [
+  "tests/server/finance-payments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/approvals.ts",
+   "      await closePaymentApproval(q, a, \"expired\", voter);\n",
+   ""
   ]
  ]
 },
