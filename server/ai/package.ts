@@ -105,21 +105,26 @@ export async function writeAiPackage(db: Db, agencyId: string, input: AiPackageI
   return toPackage(row);
 }
 
-/** The agency that pays for a run: the tenant itself, or the operator record for a platform run. */
+/** The agency that pays for a run: the tenant itself, or the operator record for a platform run.
+ *  A sub-agency has no package of its own: its usage counts on the DMC that owns it. */
 export async function meterAgencyId(db: Db, tenantId: string | null): Promise<string | null> {
-  if (tenantId) return tenantId;
-  return (await platformOwnerAgency(db as any))?.id ?? null;
+  if (!tenantId) return (await platformOwnerAgency(db as any))?.id ?? null;
+  const row = (await db.query("SELECT type, parent_agency_id FROM agencies WHERE id=$1", [tenantId])).rows[0];
+  if (row?.type === "sub" && row.parent_agency_id) return String(row.parent_agency_id);
+  return tenantId;
 }
 
 const MONTH = "to_char(now(), 'YYYY-MM')";
 
-/** Tokens this calendar month. null means "no metered call yet", which is different from zero usage. */
+/** Tokens this calendar month for the agency and its direct sub-agencies (the DMC package is shared).
+ *  null means "no metered call yet", which is different from zero usage. */
 export async function monthlyTokens(db: Db, agencyId: string): Promise<number | null> {
   const row = (await db.query(
     `SELECT SUM(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)) AS n,
             count(*) FILTER (WHERE tokens_in IS NOT NULL OR tokens_out IS NOT NULL) AS known
        FROM ai_usage_records
-      WHERE agency_id = $1 AND created_at >= date_trunc('month', now())`, [agencyId])).rows[0];
+      WHERE (agency_id = $1 OR agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $1))
+        AND created_at >= date_trunc('month', now())`, [agencyId])).rows[0];
   if (!row || Number(row.known) === 0) return null;
   return Number(row.n ?? 0);
 }

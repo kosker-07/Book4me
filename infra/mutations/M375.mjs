@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/ai/agents/tenant.ts",
-      "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
+      "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model, quota: t => quotaExceededForTenant(db, t) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
       "    return await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
     ]
   ]

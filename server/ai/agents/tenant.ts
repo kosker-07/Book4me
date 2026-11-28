@@ -8,6 +8,7 @@ import { pgRunStore } from "../store";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
 import { fromRow, PERMISSION_SQL } from "../../permissions";
+import { quotaExceededForTenant } from "../package";
 import { tenantTools, TENANT_TOOL_RISKS } from "../tools/tenant-assistant";
 
 export type TenantGate = "on" | "off" | "locked";
@@ -185,7 +186,7 @@ export async function runTenantAssistant(
   const model: ModelClient = options.model
     ?? createModelClient({ ...process.env, ...(options.apiKey ? { ANTHROPIC_API_KEY: options.apiKey } : {}) });
   try {
-    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model, quota: t => quotaExceededForTenant(db, t) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
   } finally {
     // The run's real tokens are committed in ai_runs by now; release the rest so the next run can use it.
     await releaseTenantQuota(db, claim.reservationId).catch(() => {});
