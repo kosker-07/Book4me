@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/app.ts",
-      "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
-      "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
+      "        const reason = stayRestriction(r.nights[0], stay.checkIn, stay.checkOut, r.contract_max_stay_nights);",
+      "        const reason = stayRestriction(r.nights[0], stay.checkIn, stay.checkOut, null);"
     ]
   ]
 };

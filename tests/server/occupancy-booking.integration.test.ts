@@ -92,17 +92,44 @@ test("X13 default 21-night maximum stay and contract override (S1-213)", { skip 
      ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET allotment = 4, reserved = 0`,
     [w.plan, Array.from({ length: nights }, (_, i) => addDays(from, i))]);
   const checkIn = "2027-03-06";
-  const offers = async (nights: number) => search(w.t.sub!, [{ adults: 2, childAges: [] }], checkIn, addDays(checkIn, nights));
+  const respond = (nights: number) => request("POST", "/api/agency/searches", w.t.sub!, { checkIn, checkOut: addDays(checkIn, nights),
+    rooms: 1, adults: 2, children: 0, childAges: [], roomOccupancies: [{ adults: 2, children: 0, childAges: [] }], nationalities: ["TR"] });
+  const offers = async (nights: number) => {
+    const r = await respond(nights);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body.results as any[];
+  };
   await pool.query("UPDATE hotel_contracts SET valid_to = '2027-05-31' WHERE id = $1", [w.contract]);
-  await fillNights(checkIn, 29);
+  await fillNights(checkIn, 61);
 
-  assert.equal((await offers(21)).length, 1, "21 nights fit the default maximum");
-  assert.equal((await offers(22)).length, 0, "22 nights exceed the 21-night default");
+  const within = await offers(21);
+  assert.equal(within.length, 1, "21 nights fit the default maximum");
+  assert.equal(within[0].maxStayNights, 21, "the offer carries the effective hard maximum");
+  const overDefault = await respond(22);
+  assert.equal(overDefault.status, 409, "22 nights exceed the 21-night default: " + JSON.stringify(overDefault.body));
+  assert.equal(overDefault.body.error, "STAY_RESTRICTED");
+  assert.equal(overDefault.body.reason, "MAX_STAY");
+  assert.equal(overDefault.body.maxStayNights, 21, "the error carries the effective hard maximum");
 
   await pool.query("UPDATE hotel_contracts SET max_stay_nights = 28 WHERE id = $1", [w.contract]);
-  assert.equal((await offers(22)).length, 1, "22 nights fit the 28-night contract override");
+  const overridden = await offers(22);
+  assert.equal(overridden.length, 1, "22 nights fit the 28-night contract override");
+  assert.equal(overridden[0].maxStayNights, 28, "the override is the effective hard maximum");
   assert.equal((await offers(28)).length, 1, "28 nights fit the 28-night contract override");
-  assert.equal((await offers(29)).length, 0, "29 nights exceed the 28-night contract override");
+  const overOverride = await respond(29);
+  assert.equal(overOverride.status, 409, "29 nights exceed the 28-night contract override: " + JSON.stringify(overOverride.body));
+  assert.equal(overOverride.body.reason, "MAX_STAY");
+  assert.equal(overOverride.body.maxStayNights, 28);
+
+  // S1-213c: the absolute ceiling is 60 nights even when the contract allows more.
+  await pool.query("UPDATE hotel_contracts SET max_stay_nights = 60 WHERE id = $1", [w.contract]);
+  const ceiling = await offers(60);
+  assert.equal(ceiling.length, 1, "60 nights fit the absolute ceiling");
+  assert.equal(ceiling[0].maxStayNights, 60);
+  const overCeiling = await respond(61);
+  assert.equal(overCeiling.status, 400, "61 nights are refused at the request: " + JSON.stringify(overCeiling.body));
+  assert.equal(overCeiling.body.fields.checkOut, "STAY_MUST_BE_1_TO_60_NIGHTS");
+  await pool.query("UPDATE hotel_contracts SET max_stay_nights = 28 WHERE id = $1", [w.contract]);
 
   // Booking revalidation enforces the same rule after the offer is selected.
   const bookStay = (quoteId: string) => request("POST", "/api/agency/bookings", w.t.sub!, { quoteId,
