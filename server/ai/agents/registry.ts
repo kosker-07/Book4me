@@ -1,6 +1,7 @@
 // Platform-only agent definitions. All agents start disabled in migration 033.
 import type { Agent, AgentTool, Risk } from "../runtime";
 import { YIELD_TOOL_RISKS } from "../tools/yield";
+import { atlasActionClass } from "../atlas-policy";
 
 export const PLATFORM_AGENTS = [
   { id: "owner-assistant", name: "Owner Assistant", functionName: "owner", mailbox: null },
@@ -30,6 +31,7 @@ export const TOOL_RISKS = {
   flagBooking: "medium",
   requestRefund: "high",
   changeBookingStatus: "high",
+  findRecord: "low",
   ...YIELD_TOOL_RISKS,
 } as const satisfies Record<string, Risk>;
 
@@ -71,8 +73,10 @@ export function makePlatformAgent(
   tools: AgentTool[],
 ): Agent {
   if (!PLATFORM_AGENTS.some(a => a.id === id)) throw new Error("UNKNOWN_AGENT");
-  // The owner assistant is read-only by construction: mutation tools are dropped, never offered.
-  const allowed = id === "owner-assistant" ? tools.filter(t => t.risk === "low") : tools;
+  // The owner assistant keeps every read tool plus the limited K1-K3 actions that the policy path may decide.
+  const allowed = id === "owner-assistant"
+    ? tools.filter(t => t.risk === "low" || atlasActionClass(t.name) !== null)
+    : tools;
   for (const tool of allowed) {
     if (!(tool.name in TOOL_RISKS) || TOOL_RISKS[tool.name as keyof typeof TOOL_RISKS] !== tool.risk) {
       throw new Error("INVALID_TOOL_RISK");
