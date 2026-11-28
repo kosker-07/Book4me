@@ -115,6 +115,8 @@ transferSaleRouter.post("/api/transfer/bookings", authenticate, roles("sub_agenc
   if (!["arrival", "departure", "transfer"].includes(direction))
     return void res.status(400).json({ error: "VALIDATION_FAILED", fields: { direction: "ENUM" } });
   const parentRaw = req.body?.bookingId ?? req.body?.parentBookingId;
+  if (parentRaw !== undefined && parentRaw !== null && typeof parentRaw !== "string")
+    return void res.status(400).json({ error: "VALIDATION_FAILED", fields: { bookingId: "STRING" } });
   const parentBookingId = parentRaw === undefined || parentRaw === null ? null : text(parentRaw, 64);
   const guest = (req.body?.guest ?? {}) as Record<string, unknown>;
   if (parentBookingId && !UUID_RE.test(parentBookingId)) return void res.status(404).json({ error: "BOOKING_NOT_FOUND" });

@@ -26,6 +26,14 @@ async function requireTransferScope(ownerAgencyId: string): Promise<void> {
   transferScope({ contractServices: agency?.contract_services ?? [], dmcContractServices: dmc?.services ?? [] });
 }
 
+/**
+ * S1-203 a applies to a DMC owner. The operator uploads as the BED4BOOK owner record (S1.26 / OWN-2), which
+ * has no DMC contract to gate on, so the DMC scope gates are skipped for platform-wide roles.
+ */
+async function requireOwnerTransferScope(req: AuthedRequest, ownerAgencyId: string): Promise<void> {
+  if (!isPlatformWide(req.auth!.role)) await requireTransferScope(ownerAgencyId);
+}
+
 /** Scope evidence for a new contract: the DMC contract whose services carry transfer. */
 async function scopeContractId(ownerAgencyId: string): Promise<string | null> {
   const row = (await pool.query(
@@ -63,8 +71,8 @@ function previewSummary(contracts: TransferPlan[]) {
 // S1-200: transfer contract form. Missing or bad required fields answer 400 with the field named, and the
 // transaction never starts, so neither a contract nor a product is written.
 transferContractRouter.post("/api/admin/transfers/contracts", ...managers, h(async (req, res) => {
-  const owner = await importOwnerFor(req, req.query.ownerAgencyId);
-  await requireTransferScope(owner);
+  const owner = await importOwnerFor(req);
+  await requireOwnerTransferScope(req, owner);
   const currencies = (await pool.query("SELECT code FROM currencies WHERE active")).rows.map(r => r.code);
   const errors: Record<string, string> = {};
   const input = validateTransferContract(req.body || {}, errors, currencies);
@@ -116,8 +124,8 @@ transferContractRouter.get("/api/admin/transfers/contracts/:id", ...managers, h(
 // S1-201: Excel upload. Preview stages the plan and writes nothing else; confirm writes one draft contract
 // per currency with exactly the valid rows. Bad rows are listed and never written.
 transferContractRouter.post("/api/transfers/import/preview", ...managers, raw, h(async (req, res) => {
-  const owner = await importOwnerFor(req, req.query.ownerAgencyId);
-  await requireTransferScope(owner);
+  const owner = await importOwnerFor(req);
+  await requireOwnerTransferScope(req, owner);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
@@ -163,6 +171,10 @@ transferContractRouter.post("/api/transfers/import/:id/confirm", ...managers, h(
   const imp = (await pool.query(`SELECT * FROM contract_imports WHERE id = $1 AND kind = 'transfer' AND ${s.sql}`, [id, ...s.params])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
+  // S1-045b: a scope narrowing is effective at once, so re-check it before the confirm writes drafts.
+  await requireOwnerTransferScope(req, imp.owner_agency_id);
+  const preview = imp.preview;
+  if (!preview || typeof preview !== "object" || Array.isArray(preview)) throw httpError(409, "IMPORT_INVALID");
   const errors: Record<string, string> = {};
   if (!TRANSFER_CANCELLATION_TYPES.includes(b.cancellationType)) errors.cancellationType = "NO_SHOW_OR_CANCELLABLE_OR_PARTIALLY_CANCELLABLE";
   if (b.cancellationPolicy !== undefined && b.cancellationPolicy !== null
@@ -171,7 +183,7 @@ transferContractRouter.post("/api/transfers/import/:id/confirm", ...managers, h(
   if (b.code !== undefined && !/^[A-Z0-9_-]{1,40}$/.test(String(b.code))) errors.code = "A_Z_0_9_DASH_UNDERSCORE";
   if (Object.keys(errors).length) throw httpError(400, "INVALID_TRANSFER_CONTRACT", { fields: errors });
 
-  const plans: TransferPlan[] = imp.preview.contracts ?? [];
+  const plans: TransferPlan[] = Array.isArray(preview.contracts) ? preview.contracts : [];
   const dmcContractId = await scopeContractId(imp.owner_agency_id);
   const base = b.code ?? ("XLS-T-" + String(imp.file_sha256).slice(0, 12).toUpperCase());
   const name = (b.name ?? imp.file_name ?? "Transfer Excel import").trim().slice(0, 200) || "Transfer Excel import";
