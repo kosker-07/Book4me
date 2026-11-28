@@ -1326,8 +1326,8 @@
   "edits": [
    [
     "server/app.ts",
-    "  const result = await db.query(LOAD_CANDIDATES_SQL, [agencyId, checkIn, checkOut, rooms, nights]);",
-    "  const result = await db.query(LOAD_CANDIDATES_SQL + \" \", [agencyId, checkIn, checkOut, rooms, nights]);"
+    "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL,",
+    "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL + \" \","
    ]
   ]
  },
@@ -1767,6 +1767,23 @@
    ]
   ]
  },
+{
+ "id": "M372",
+ "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
+ "expect": [
+  "S2-A3a-T20 the owner assistant builds through runner with findRecord in its tool list"
+ ],
+ "tests": [
+  "tests/server/ai-owner.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/registry.ts",
+   "  findRecord: \"low\",\n",
+   ""
+  ]
+ ]
+},
 {
  "id": "M377",
  "what": "A run with no eligible provider is recorded as failed again: the queue branch is dropped, so the operator is never alerted",
