@@ -29,6 +29,7 @@ import { crmRouter } from "./crm-routes";
 import { startCrmReminderWorker } from "./crm/reminders";
 import { financeRouter } from "./finance-routes";
 import { cancelPenaltyRouter } from "./cancel-penalty-routes";
+import { creditExceeded } from "./credit";
 import { aiCenterRouter } from "./ai/center-routes";
 import { reportRouter } from "./report-routes";
 import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
@@ -36,6 +37,8 @@ import { workspaceRouter } from "./workspace-routes";
 import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
 import { crmRouter as crmPipelineRouter, startCrmStallWorker } from "./crm/pipeline";
+import { tourRouter } from "./tour-routes";
+import { tourSaleRouter } from "./tour-sale-routes";
 import { startMailWorker } from "./mail/worker";
 import { startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
@@ -222,6 +225,8 @@ app.use(hotelbedsSmokeRouter);
 app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
 app.use(crmPipelineRouter);
+app.use(tourRouter);
+app.use(tourSaleRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
 app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
@@ -855,18 +860,6 @@ async function writeSnapshot(client: PoolClient, bookingId: string, sale: Sale, 
      fx.contract.eurPerUnit, fx.contract.historyId, fx.contract.source, fx.contract.validAt || null,
      fx.payment.currency, fx.paymentMinorUnits, fx.payment.eurPerUnit, fx.payment.historyId,
      formatMinor(paymentAmountMinor, fx.paymentMinorUnits), offer?.id ?? null, offer ? String(offer.pct) : null]);
-}
-
-/** True when a configured credit limit (EUR) would be exceeded by adding this booking to the sub-agency's open
- *  exposure (pending + approved bookings, valued at their frozen payment amount and EUR rate). No limit: false. */
-async function creditExceeded(client: PoolClient, agencyId: string, paymentAmount: string, paymentEurPerUnit: string) {
-  const r = await client.query(
-    `SELECT coalesce((SELECT sum(s.payment_amount * s.payment_eur_per_unit)
-                        FROM bookings b JOIN booking_price_snapshots s ON s.booking_id = b.id
-                       WHERE b.agency_id = a.id AND b.status IN ('pending', 'approved')), 0)
-            + ($2::numeric * $3::numeric) > a.credit_limit_eur AS over
-       FROM agencies a WHERE a.id = $1`, [agencyId, paymentAmount, paymentEurPerUnit]);
-  return r.rows[0]?.over === true;
 }
 
 app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {

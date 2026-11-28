@@ -1817,5 +1817,56 @@
    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
   ]
  ]
+},
+{
+ "id": "M313",
+ "what": "Cancellation term boundary flipped: a departure exactly on the term day is charged nothing (S1-305b loses its fee)",
+ "expect": [
+  "S1-305b"
+ ],
+ "tests": [
+  "tests/server/tour-sale.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-sale.ts",
+   "  const match = sorted.find((t) => daysLeft <= t.daysBefore);",
+   "  const match = sorted.find((t) => daysLeft < t.daysBefore);"
+  ]
+ ]
+},
+{
+ "id": "M314",
+ "what": "Tour scope gate removed: a DMC without the Tour contract scope loads and reads tours (S1-302a goes green where it must be 403)",
+ "expect": [
+  "S1-302a"
+ ],
+ "tests": [
+  "tests/server/tour-1.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-routes.ts",
+   "  if (!(await tourAllowed(agencyId, req.auth!.role, req.auth!.sub))) throw httpError(403, \"TOUR_NOT_ENABLED\");",
+   "  void tourAllowed;"
+  ]
+ ]
+},
+{
+ "id": "M315",
+ "what": "Tour search ignores remaining capacity: a full departure is offered and sold (S1-303c goes green where it must be hidden)",
+ "expect": [
+  "S1-303c"
+ ],
+ "tests": [
+  "tests/server/tour-sale.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-sale.ts",
+   "      WHERE t.active AND t.sale_open AND d.sale_open AND d.booked + $2 <= d.capacity",
+   "      WHERE t.active AND t.sale_open AND d.sale_open AND $2 > 0 AND 0 = 0"
+  ]
+ ]
 }
 ]
