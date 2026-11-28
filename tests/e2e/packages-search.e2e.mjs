@@ -35,7 +35,8 @@ async function signIn(page, email, password) {
 
 async function run(name, contextOptions, body, allowConsole) {
   const browser = await chromium.launch();
-  const context = await browser.newContext(contextOptions);
+  // the product tabs are translated now (hs.tab.*): these assertions are Turkish, so run in tr-TR like admin-login does (J20)
+  const context = await browser.newContext({ locale: "tr-TR", ...contextOptions });
   const page = await context.newPage();
   const errors = watchErrors(page, allowConsole);
   try {
@@ -59,7 +60,8 @@ await run("S1-160a packages tabs and search fields", { viewport: { width: 1440, 
   await page.getByTestId("nav-search").click();
   await page.waitForLoadState("networkidle");
 
-  const tabs = ["Oteller", "Paketler", "Transfer", "Turlar", "Uçuşlar"];
+  // owner decision 26 Nov: Hotels | Flights | Packages | Transfer | Tours
+  const tabs = ["Oteller", "Uçuşlar", "Paketler", "Transfer", "Turlar"];
   for (const t of tabs) {
     await page.getByRole("tab", { name: t }).waitFor({ state: "visible" });
   }
@@ -104,7 +106,7 @@ async function assertSettledHeaderHeight(page, header, label, matchesHeight) {
   assert.fail(`${label} height ${height} did not settle at the expected height within 2 s`);
 }
 
-// S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 72 px; back at the top it is >= 144 px (desktop 1440x900).
+// S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 68 px (#716 compact shell); back at the top it is >= 92 px (desktop 1440x900).
 await run("S1-160c header scroll shrink", { viewport: { width: 1440, height: 900 } }, async page => {
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
@@ -113,14 +115,14 @@ await run("S1-160c header scroll shrink", { viewport: { width: 1440, height: 900
   const bg = await header.evaluate(el => getComputedStyle(el).backgroundImage);
   assert.match(bg, /header-unified\.svg/);
   const startH = await header.evaluate(el => el.getBoundingClientRect().height);
-  assert.ok(startH >= 144, `start height ${startH}`);
+  assert.ok(startH >= 92, `start height ${startH}`);
   await page.evaluate(() => {
     document.body.style.minHeight = "2400px";
     window.scrollTo(0, 400);
   });
-  await assertSettledHeaderHeight(page, header, "scrolled", height => Math.abs(height - 72) < 4);
+  await assertSettledHeaderHeight(page, header, "scrolled", height => Math.abs(height - 68) < 4);
   await page.evaluate(() => window.scrollTo(0, 0));
-  await assertSettledHeaderHeight(page, header, "restored", height => height >= 144);
+  await assertSettledHeaderHeight(page, header, "restored", height => height >= 92);
 });
 
 // S1-160d: UI follows the S1-072 language order; ar is RTL (dir=rtl on the root).
@@ -128,11 +130,19 @@ await run("S1-160d language order and RTL", { viewport: { width: 1440, height: 9
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
   // Language switcher order EN/TR/AR/RU
+  await page.getByTestId("user-menu-toggle").click();
   const langs = page.locator("[data-testid^=lang-]");
   const order = await langs.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-testid") || n.textContent));
   assert.deepEqual(order.slice(0, 4), ["lang-en", "lang-tr", "lang-ar", "lang-ru"]);
   await page.getByTestId("lang-ar").click();
+  await page.locator("html[dir=rtl]").waitFor();
   assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
+  // the language is saved on the account (#756): put it back to Turkish, the language these real-server checks run in (tr-TR);
+  // later steps (compact-five-tabs) expect Turkish labels
+  if (!(await page.getByTestId("lang-tr").isVisible())) await page.getByTestId("user-menu-toggle").click(); // the menu may still be open
+  await page.getByTestId("lang-tr").click();
+  await page.locator("html[dir=ltr]").waitFor();
+  await page.waitForTimeout(300);
 });
 
 console.log("packages search checks passed");
