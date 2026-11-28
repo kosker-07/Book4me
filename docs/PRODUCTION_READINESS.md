@@ -45,10 +45,11 @@ Source scan of `server/` (including AI, mail, CLI) identified the following dire
 
 ## 3. Backups and restore drill
 1. Enable daily PostgreSQL backups or verified `pg_dump` automation with independent storage. Proposed retention: **30 daily backups + 12 monthly backups**, subject to owner approval and storage/security requirements. Encrypt at rest and restrict restore access.
-2. Record timestamp, DB version, checksum, backup size and success alert; monitor failures daily.
-3. Weekly disposable-DB restore drill: provision isolated PG16-compatible test DB, restore the latest backup, validate checksum, run migration/status check and read-only integrity queries, verify ledger balancing and representative booking/agency counts. Never overwrite staging/production.
-4. Reference the existing GitHub Actions **backup/restore drill** job/step and its logs for executable command details; do not invent command flags. Preserve a dated drill artifact, measured RTO/RPO and approval record.
-5. Before any migration, take and verify a fresh restore point; document the restore owner and rollback decision.
+2. **PITR (point-in-time recovery) is mandatory in production** (S1-125). Confirm with the provider that continuous WAL archiving is enabled, record the retention window, and verify it by restoring a disposable database to a chosen timestamp during the drill below. The gate stays blocked until a dated PITR restore artifact exists; a logical `pg_dump` alone does not satisfy S1-125 (see `infra/runbooks/backup-restore.md` §3).
+3. Record timestamp, DB version, checksum, backup size and success alert; monitor failures daily.
+4. Weekly disposable-DB restore drill: provision isolated PG16-compatible test DB, restore the latest backup, validate checksum, run migration/status check and read-only integrity queries, verify ledger balancing and representative booking/agency counts. Never overwrite staging/production.
+5. Reference the existing GitHub Actions **backup/restore drill** job/step and its logs for executable command details; do not invent command flags. Preserve a dated drill artifact, measured RTO/RPO and approval record.
+6. Before any migration, take and verify a fresh restore point; document the restore owner and rollback decision.
 
 ## 4. AI operations
 - Store `ANTHROPIC_API_KEY` in Railway secret management; rotate on exposure, isolate staging/production.

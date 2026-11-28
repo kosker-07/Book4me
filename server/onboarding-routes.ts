@@ -204,6 +204,43 @@ onboardingRouter.post("/api/operator/dmcs/:id/contracts", authenticate, roles("s
   res.status(201).json(saved);
 }));
 
+// O6 (S1-045): the post-approval amendment. The DMC is open; the operator changes the service scope,
+// the allowed currencies or the term. The change is a new version, because a signature must keep
+// pointing at the text that was accepted (S1-042), but it does not revoke that signature: the panel
+// stays open and the DMC is not asked to sign again. Before approval this path is refused (409), since
+// there the save must run through POST so the gates follow the version the DMC actually signed.
+onboardingRouter.patch("/api/operator/dmcs/:id/contracts", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
+  const agencyId = uuidParam(req);
+  await requireApprover(req, agencyId);
+
+  const updated = await retryOnVersionConflict(() => withTransaction(async client => {
+    const dmc = await client.query("SELECT admin_approved FROM dmc_onboarding WHERE agency_id=$1", [agencyId]);
+    if (!dmc.rowCount) throw httpError(404, "NOT_FOUND");
+    if (!dmc.rows[0].admin_approved) throw httpError(409, "CONTRACT_NOT_APPROVED");
+
+    const contract = await readContract(client, req.body || {});
+
+    const prev = await client.query("SELECT * FROM dmc_contracts WHERE agency_id=$1 ORDER BY version DESC LIMIT 1", [agencyId]);
+    const version = (prev.rows[0]?.version ?? 0) + 1;
+
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO dmc_contracts(id, agency_id, version, starts_on, ends_on, services, currencies, extra_terms, payment_terms, created_by)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [id, agencyId, version, contract.startsOn, contract.endsOn, contract.services, contract.currencies,
+       contract.extraTerms, contract.paymentTerms, req.auth!.sub]);
+    const row = (await client.query("SELECT * FROM dmc_contracts WHERE id=$1", [id])).rows[0];
+    const after = contractJson(row);
+    await syncSignatureGates(client, agencyId); // no-op for an approved DMC: the approval covers the amendment
+
+    await audit(client, req.auth!.sub, agencyId, "dmc.contract.updated", "dmc_contract", id,
+      { targetAgencyId: agencyId, before: prev.rows[0] ? contractJson(prev.rows[0]) : null, after });
+    return after;
+  }));
+
+  res.json(updated);
+}));
+
 // S1.5 rule 6 (S1-045): once the contract is approved, scope, currencies and term are amended on the
 // version that is already signed, so neither signature is invalidated and the panel stays open. Before
 // approval there is no such path: the operator saves a new version and both sides sign it again (S1-042c).
@@ -327,6 +364,11 @@ async function contractOfVersion(client: { query: (q: string, p?: any[]) => Prom
 /**
  * Mirrors which gates the CURRENT contract version has satisfied. A new version starts with neither
  * signature, so a v1 acceptance never carries over to v2 (S1-042c).
+ *
+ * Once the DMC is approved the rule inverts: S1-045 lets the operator change the scope, the currencies
+ * and the term without asking for a second signature, so a version created after approval is an
+ * amendment and the recorded approval still covers it. Recomputing would also violate
+ * dmc_onboarding_panel_open_gate (an open panel needs both signature flags).
  */
 async function syncSignatureGates(client: { query: (q: string, p?: any[]) => Promise<any> }, agencyId: string) {
   await client.query(
@@ -339,7 +381,7 @@ async function syncSignatureGates(client: { query: (q: string, p?: any[]) => Pro
          SELECT 1 FROM dmc_signatures s JOIN dmc_contracts c ON c.id = s.contract_id
           WHERE c.agency_id = $1 AND c.version = (SELECT max(version) FROM dmc_contracts WHERE agency_id = $1)
             AND s.side = 'dmc')
-     WHERE agency_id = $1`, [agencyId]);
+     WHERE agency_id = $1 AND admin_approved = false`, [agencyId]);
 }
 
 // The BED4BOOK side of the chain is the platform operator, or the parent DMC signing for its own
