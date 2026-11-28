@@ -28,7 +28,9 @@ export const supportManagers = [authenticateSupport, managers[1]] as const;
 export async function productParentAgencyId(req: AuthedRequest): Promise<string | null> {
   if (req.auth!.role !== "sub_agency" || !req.auth!.agencyId) return null;
   const row = (await pool.query(
-    "SELECT parent_agency_id FROM agencies WHERE id = $1 AND can_load_products AND parent_agency_id IS NOT NULL",
+    `SELECT a.parent_agency_id FROM agencies a JOIN agencies p ON p.id = a.parent_agency_id
+      WHERE a.id = $1 AND a.can_load_products AND a.parent_agency_id IS NOT NULL
+        AND p.active AND p.type = 'master'`,
     [req.auth!.agencyId])).rows[0];
   return (row?.parent_agency_id as string | undefined) ?? null;
 }
@@ -793,8 +795,9 @@ adminRouter.patch("/api/admin/publications/:id", ...managers, h(async (req, res)
 // S1.26 (S1-252/S1-253): each seller selects only its own buyers. A DMC sees its own sub-agencies plus
 // the BED4BOOK market for a DMC-owned product; the operator (back_office) sees only the sub-agencies it
 // opened itself, for every product. A DMC's sub-agency is never an operator target (S1-253). system_admin
-// keeps the legacy hierarchy view for its technical tooling.
-adminRouter.get("/api/admin/publication-agencies", ...supportManagers, h(async (req, res) => {
+// keeps the legacy hierarchy view for its technical tooling. A flagged sub-agency reads the same list as its
+// parent DMC (S1-347h).
+adminRouter.get("/api/admin/publication-agencies", ...productReaders, h(async (req, res) => {
   const ratePlanId = req.query.ratePlanId;
   if (typeof ratePlanId !== "string" || !UUID_RE.test(ratePlanId)) throw httpError(400, "RATE_PLAN_REQUIRED");
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, ratePlanId);
