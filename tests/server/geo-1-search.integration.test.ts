@@ -159,7 +159,9 @@ test("GEO1-02 bbox keeps only hotels inside the box", { skip }, async () => {
 
 test("GEO1-03 near adds distanceKm, one decimal, and only then", { skip }, async () => {
   const plain = await search({});
-  assert.ok(plain.body.results.every((r: any) => !("distanceKm" in r)), "a search without near keeps the previous result shape");
+  // Trunk's search filters already return a distanceKm placeholder object; GEO-1 must not turn it into a number
+  // unless the caller asked for a distance.
+  assert.ok(plain.body.results.every((r: any) => typeof r.distanceKm !== "number"), "a search without near keeps the previous result shape");
 
   const near = await search({ near: ANTALYA });
   assert.equal(near.status, 200, near.raw);
