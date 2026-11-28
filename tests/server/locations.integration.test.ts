@@ -44,7 +44,7 @@ after(async () => { if (!skip) { server.close(); await pool.end(); } });
 beforeEach(async () => {
   if (skip) return;
   const { hashPassword, issueSession } = await import("../../server/security");
-  await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, agency_hotel_sales, audit_logs CASCADE`);
+  await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, agency_hotel_sales, hotel_contracts, contract_rate_plans, audit_logs CASCADE`);
   for (const [id, name, type, parent] of [
     [ids.dmcA, "Loc DMC A", "master", null],
     [ids.dmcB, "Loc DMC B", "master", null],
@@ -157,12 +157,70 @@ test("LOC1-06: unauthenticated is 401 and a DMC is 403", async () => {
 test("LOC1-07: dotless ı folds, so kadikoy finds Kadıköy", async () => {
   if (skip) return;
   const hotel = randomUUID();
+  const room = randomUUID(), plan = randomUUID();
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'Moda Konak','Kadıköy','active')",
     [hotel, ids.dmcA]);
+  await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES($1,$2,'Standard',2,0)", [room, hotel]);
+  await pool.query(`INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms)
+    VALUES($1,$2,'BB','EUR',$3::jsonb,$4::jsonb)`,
+    [plan, room, JSON.stringify({ freeUntilDays: 7, penaltyType: "nights", penaltyValue: 1, noShowPenaltyType: "percent", noShowPenaltyValue: 100 }),
+      JSON.stringify({ dueDaysBeforeCheckIn: 14 })]);
   for (const term of ["kadikoy", "KADIKÖY", "kadıköy"]) {
     const r = await q(term, tokens["admin@loc.local"]);
     assert.equal(r.status, 200, `q=${term}`);
     const city = r.body.items.find((i: any) => i.type === "city" && i.label === "Kadıköy");
     assert.ok(city, `q=${term} -> ${JSON.stringify(r.body.items.map((i: any) => i.label))}`);
+  }
+});
+
+test("LOC1-08: a query that folds to empty returns no rows", async () => {
+  if (skip) return;
+  const r = await q("\u0301\u0301", tokens["admin@loc.local"]);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.items, []);
+});
+
+test("LOC1-09: a hotel whose owner agency is inactive is not suggested", async () => {
+  if (skip) return;
+  const owner = randomUUID(), hotel = randomUUID(), room = randomUUID(), plan = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id,active) VALUES($1,'Loc DMC Off','master',NULL,false)", [owner]);
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'Ghost Palace','İzmir','active')", [hotel, owner]);
+  await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES($1,$2,'Standard',2,0)", [room, hotel]);
+  await pool.query(`INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms)
+    VALUES($1,$2,'BB','EUR',$3::jsonb,$4::jsonb)`,
+    [plan, room, JSON.stringify({ freeUntilDays: 7, penaltyType: "nights", penaltyValue: 1, noShowPenaltyType: "percent", noShowPenaltyValue: 100 }),
+      JSON.stringify({ dueDaysBeforeCheckIn: 14 })]);
+  await pool.query("INSERT INTO agency_hotel_sales(agency_id,hotel_id,rate_plan_id,markup_type,markup_value,active) VALUES($1,$2,$3,'percent',0,true)",
+    [ids.subA, hotel, plan]);
+  for (const token of [tokens["sub-a@loc.local"], tokens["admin@loc.local"]]) {
+    const r = await q("ghost", token);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.items, []);
+  }
+});
+
+test("LOC1-10: a hotel with no active room or no active contract is not suggested", async () => {
+  if (skip) return;
+  const inactiveRoomHotel = randomUUID(), inactiveRoom = randomUUID(), planA = randomUUID();
+  const hotel = randomUUID(), room = randomUUID(), planB = randomUUID(), contract = randomUUID();
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'No Room Palace','İzmir','active')", [inactiveRoomHotel, ids.dmcA]);
+  await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children,active) VALUES($1,$2,'Standard',2,0,false)", [inactiveRoom, inactiveRoomHotel]);
+  await pool.query(`INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms)
+    VALUES($1,$2,'BB','EUR',$3::jsonb,$4::jsonb)`,
+    [planA, inactiveRoom, JSON.stringify({ freeUntilDays: 7, penaltyType: "nights", penaltyValue: 1, noShowPenaltyType: "percent", noShowPenaltyValue: 100 }),
+      JSON.stringify({ dueDaysBeforeCheckIn: 14 })]);
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'No Contract Konak','İzmir','active')", [hotel, ids.dmcA]);
+  await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES($1,$2,'Standard',2,0)", [room, hotel]);
+  await pool.query(`INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms)
+    VALUES($1,$2,'BB','EUR',$3::jsonb,$4::jsonb)`,
+    [planB, room, JSON.stringify({ freeUntilDays: 7, penaltyType: "nights", penaltyValue: 1, noShowPenaltyType: "percent", noShowPenaltyValue: 100 }),
+      JSON.stringify({ dueDaysBeforeCheckIn: 14 })]);
+  // A plan auto-attaches to an active default contract (rate_plans_attach_default_contract);
+  // an inactive contract must remove the hotel from suggestions.
+  await pool.query("UPDATE hotel_contracts SET status = 'inactive' WHERE hotel_id = $1", [hotel]);
+  for (const term of ["no room", "no contract"]) {
+    const r = await q(term, tokens["admin@loc.local"]);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.items.filter((i: any) => i.type === "hotel"), [], term);
   }
 });

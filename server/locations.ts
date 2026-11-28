@@ -21,17 +21,34 @@ export function normalizeLocationQuery(raw: unknown): string | null {
   return trimmed.length >= LOCATION_MIN_QUERY ? trimmed : null;
 }
 
+// Structural filters shared with LOAD_CANDIDATES_SQL in app.ts: a suggestion must be a hotel that could
+// produce a search candidate at all. Dates and allotment cannot be checked here (autocomplete has no
+// stay), so search still applies them; a contract that is date-valid for the chosen stay is a search concern.
+const SEARCHABLE_HOTEL_JOINS = `
+  JOIN rate_plans rp ON rp.id = s.rate_plan_id AND rp.active
+  JOIN contract_rate_plans crp ON crp.rate_plan_id = rp.id
+  JOIN hotel_contracts hc ON hc.id = crp.contract_id AND hc.status = 'active'
+  JOIN rooms r ON r.id = rp.room_id AND r.active
+  JOIN hotels h ON h.id = r.hotel_id AND h.status = 'active'
+  JOIN agencies oa ON oa.id = h.owner_agency_id AND oa.active`;
+
 const SUB_AGENCY_SCOPE_SQL = `SELECT DISTINCT h.id, h.name, h.location
   FROM effective_agency_sales($1) s
-  JOIN rate_plans rp ON rp.id = s.rate_plan_id AND rp.active
-  JOIN hotels h ON h.id = s.hotel_id AND h.status = 'active'
+  ${SEARCHABLE_HOTEL_JOINS}
   WHERE s.active`;
 
-const ALL_HOTELS_SQL = `SELECT h.id, h.name, h.location FROM hotels h WHERE h.status = 'active'`;
+const ALL_HOTELS_SQL = `SELECT DISTINCT h.id, h.name, h.location
+  FROM hotels h
+  JOIN rooms r ON r.hotel_id = h.id AND r.active
+  JOIN rate_plans rp ON rp.room_id = r.id AND rp.active
+  JOIN contract_rate_plans crp ON crp.rate_plan_id = rp.id
+  JOIN hotel_contracts hc ON hc.id = crp.contract_id AND hc.status = 'active'
+  JOIN agencies oa ON oa.id = h.owner_agency_id AND oa.active
+  WHERE h.status = 'active'`;
 
-/** Prefix matches first, then contains; ties broken by label so the list is stable. */
+/** Prefix matches first, then contains; ties broken by label, then id, so the list is stable. */
 const byRankAndLabel = (a: LocationItem, b: LocationItem) =>
-  a.rank - b.rank || a.label.localeCompare(b.label, "tr");
+  a.rank - b.rank || a.label.localeCompare(b.label, "tr") || a.id.localeCompare(b.id);
 
 /**
  * @param scope agency id for a sub_agency, null for a system_admin (all hotels).
@@ -41,6 +58,7 @@ export async function searchLocations(
   db: { query: PoolClient["query"] }, scope: string | null, q: string, limit = LOCATION_LIMIT
 ): Promise<Omit<LocationItem, "rank">[]> {
   const needle = foldLocationText(q);
+  if (!needle) return [];
   const rows = scope === null
     ? (await db.query(ALL_HOTELS_SQL)).rows
     : (await db.query(SUB_AGENCY_SCOPE_SQL, [scope])).rows;
