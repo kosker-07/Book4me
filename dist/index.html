@@ -15006,7 +15006,9 @@ SC.placed = () => SC.pkQ().rooms.reduce((s, r) => s + (+r.ad || 0) + (+r.ch || 0
 A.sc2pk = ([k, i], el) => { const q = SC.pkQ(), v = el.type == "checkbox" ? el.checked : el.value;
   if (k == "fid") { q.fid = v; q.go = false; } else if (k == "ad" || k == "ch") q.rooms[i][k] = Math.max(0, Math.min(k == "ad" ? 4 : 3, +v || 0)); else if (k in q.fx) q.fx[k] = v; else q[k] = v; };
 A.sc2pkRoom = d => { const q = SC.pkQ(); if (d > 0 && q.rooms.length < 5) q.rooms.push({ ad: 1, ch: 0 }); if (d < 0 && q.rooms.length > 1) q.rooms.pop(); };
-A.sc2pkGo = () => { const q = SC.pkQ(), f = SC.pkF(); if (!q.nat || !q.res) return { ok: false, msg: "Milliyet ve ikamet ülkesini seçin." }; if (SC.placed() != f.pax) return { ok: false, msg: "Odalar uçuştaki yolcu sayısıyla tam eşleşmeli." }; q.go = true; };
+A.sc2pkGo = () => { const q = SC.pkQ(), f = SC.pkF(), m = B4M.pk.match(f.pax, SC.placed()); if (!q.nat || !q.res) return { ok: false, msg: "Milliyet ve ikamet ülkesini seçin." };
+  if (!m.ok) return { ok: false, msg: m.code == "PASSENGERS_UNPLACED" ? t("{n} yolcu odalara yerleştirilmedi.", { n: m.delta }) + " " + t("Rezervasyon için odalar uçuştaki yolcu sayısıyla tam eşleşmeli.") : m.code == "GUESTS_EXCEED_PAX" ? t("Odalarda uçuştaki yolcudan {n} kişi fazla.", { n: m.delta }) + " " + t("Rezervasyon için odalar uçuştaki yolcu sayısıyla tam eşleşmeli.") : t("Rezervasyon için odalar uçuştaki yolcu sayısıyla tam eşleşmeli.") };
+  q.go = true; };
 A.sc2pkSel = n => ({ ok: true, msg: "Demo: {n} paketi seçildi. Gerçek sistemde fiyat ve koşullar rezervasyon anında yeniden kontrol edilir.", p: { n } });
 A.sc2pkTab = k => { if (k != "pk") return { ok: true, msg: "Demo: bu ekranda yalnız Paketler sekmesi çalışır." }; };
 SC.NAT = [["", "Seçin"], ["TR", "Türkiye"], ["DE", "Almanya"], ["GB", "Birleşik Krallık"], ["RU", "Rusya"], ["NL", "Hollanda"]];
@@ -15020,7 +15022,7 @@ SC.pkResults = () => { const q = SC.pkQ(), f = SC.pkF();
   if (q.fx.cx == "free") L = L.filter(x => x.cx && x.cx.k == "free");
   L.sort((a, b) => q.sort == "s" ? b.o.f.stars - a.o.f.stars : q.sort == "n" ? a.o.f.name.localeCompare(b.o.f.name) : a.total - b.total);
   return L; };
-SC.pkg = () => { const q = SC.pkQ(), f = SC.pkF(), placed = SC.placed(), miss = f.pax - placed;
+SC.pkg = () => { const q = SC.pkQ(), f = SC.pkF(), m = B4M.pk.match(f.pax, SC.placed());
   const tabs = `<nav class="tabs sc2pt" aria-label="${t("Ürün")}">${[["ht", "Oteller"], ["pk", "Paketler"], ["tr", "Transfer"], ["tu", "Turlar"], ["fl", "Uçuşlar"]].map(([k, l]) => `<button class="${k == "pk" ? "on" : ""}" ${UI.a("sc2pkTab", k)}>${t(l)}</button>`).join("")}</nav>`;
   const strip = `<div class="sc2fl"><b>${U.esc(f.no)}</b> <span class="sc2demo">${t("demo uçuşu")}</span><span>${t("Gidiş")}: ${I.fd(f.a)} · ${f.ta}</span><span>${t("Dönüş")}: ${I.fd(f.b)} · ${f.tb}</span><span>${t("Havalimanı")}: ${U.esc(f.from)} → ${U.esc(f.to)}</span><span>${t("Yolcu")}: ${f.pax}</span>
     <label class="sc2inl">${t("Uçuşu değiştir")}<select ${UI.c("sc2pk", ["fid"])}>${SC.FLIGHTS().map(x => `<option value="${x.id}" ${x.id == f.id ? "selected" : ""}>${U.esc(x.no)} · ${U.esc(x.from)}</option>`).join("")}</select></label></div>`;
@@ -15033,11 +15035,11 @@ SC.pkg = () => { const q = SC.pkQ(), f = SC.pkF(), placed = SC.placed(), miss = 
     <label>${t("İkamet ülkesi")}<select ${UI.c("sc2pk", ["res"])}>${UI.opt(SC.NAT, q.res)}</select></label>
     <label>${t("Konsept")}<select ${UI.c("sc2pk", ["board"])}>${UI.opt([["", "Tümü"], "Her şey dahil", "Yarım pansiyon", "Oda kahvaltı"], q.board)}</select></label>
     <label>${t("Para birimi")}<select ${UI.c("sc2pk", ["cur"])}>${UI.opt(["EUR", "USD", "TRY"], q.cur, false)}</select></label>
-    <button class="p sc2go" ${UI.a("sc2pkGo")} ${miss ? "disabled" : ""}>${t("Ara")}</button></div>
-    ${miss ? `<p class="bad" role="status" style="margin:6px 0 0">${miss > 0 ? t("{n} yolcu odalara yerleştirilmedi.", { n: miss }) : t("Odalarda uçuştaki yolcudan {n} kişi fazla.", { n: -miss })} ${t("Rezervasyon için odalar uçuştaki yolcu sayısıyla tam eşleşmeli.")}</p>` : ""}
+    <button class="p sc2go" ${UI.a("sc2pkGo")} ${m.ok ? "" : "disabled"}>${t("Ara")}</button></div>
+    ${m.ok ? "" : `<p class="bad" role="status" style="margin:6px 0 0">${m.code == "PASSENGERS_UNPLACED" ? t("{n} yolcu odalara yerleştirilmedi.", { n: m.delta }) : m.code == "GUESTS_EXCEED_PAX" ? t("Odalarda uçuştaki yolcudan {n} kişi fazla.", { n: m.delta }) : ""} ${t("Rezervasyon için odalar uçuştaki yolcu sayısıyla tam eşleşmeli.")}</p>`}
     <p class="mu" style="margin:6px 0 0">${t("Acente tek paket fiyatı görür. Giriş saati 15:00; en fazla 21 gece (otel kontratı aksi belirtmedikçe). Çocuk fiyatı otelin kontrattaki yaş bantlarına göre.")}</p>`;
   let res = "";
-  if (q.go && !miss) { const L = SC.pkResults();
+  if (q.go && m.ok) { const L = SC.pkResults();
     res = `<div class="sc2res"><aside class="box sc2flt"><h2>${t("Filtreler")}</h2>
       <label>${t("En yüksek paket fiyatı")}<input type="number" value="${U.esc(q.fx.max)}" ${UI.c("sc2pk", ["max"])}></label>
       <label>${t("Yıldız")}<select ${UI.c("sc2pk", ["stars"])}>${UI.opt([[0, "Tümü"], [3, "3+"], [4, "4+"], [5, "5"]], q.fx.stars)}</select></label>
@@ -15763,6 +15765,23 @@ UI7.fxTcmb = () => {
 
 const base7 = VA7.hq;
 VA7.hq = () => { const h = base7(); return S7.acT == "fx" ? h + UI7.fxTcmb() : h; };
+
+})(B4M,B4M.util,B4M.i18n,B4M.t,B4M.esc);
+
+/* ===== updates/u018a-package-placement.js ===== */
+;(function(B4M,U,I,t,esc){/* u018a · Paket yolcu–oda eşleşmesi — S1-163 (saf kural, arayüz dışı).
+   Şartname (docs/BED4BOOK_Sartname_Ek_DMC_Panel_Departmanlar.md, S1.16): paket rezervasyonunda seçili uçuştaki
+   yolcu sayısı, odalara yerleştirilen toplam misafir sayısıyla tam eşleşmelidir. Eksik yerleşim rezervasyonu
+   kapatır, fazla yerleşim reddedilir; eşleşme olmadan rezervasyon yapılamaz. Demo arama ekranı bu kuralı kullanır. */
+const PK = B4M.pk = B4M.pk || {};
+const count = v => typeof v == "number" && Number.isInteger(v) && v >= 0 ? v : null;
+PK.match = (flightPax, guests) => {
+  const p = count(flightPax), g = count(guests);
+  if (p == null || g == null) return { ok: false, code: "INVALID", delta: 0 };
+  if (p > g) return { ok: false, code: "PASSENGERS_UNPLACED", delta: p - g };
+  if (p < g) return { ok: false, code: "GUESTS_EXCEED_PAX", delta: g - p };
+  return { ok: true, code: "OK", delta: 0 };
+};
 
 })(B4M,B4M.util,B4M.i18n,B4M.t,B4M.esc);
 

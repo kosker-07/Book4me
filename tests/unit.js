@@ -146,6 +146,31 @@ test("Gece işleri günde bir kez çalışır (runIfDue)", () => {
   const B = load(); ok(B.jobs.runIfDue()); eq(B.jobs.runIfDue(), null);
 });
 
+/* ---------- paket: yolcu–oda eşleşmesi (S1-163) ---------- */
+test("S1-163 paket yerleşimi: 5 yolcu / 4 misafir → 1 yolcu yerleştirilmedi, rezervasyon kapalı", () => {
+  const B = load(), m = B.pk.match(5, 4);
+  ok(!m.ok, "rezervasyon açık kaldı"); eq(m.code, "PASSENGERS_UNPLACED"); eq(m.delta, 1);
+});
+test("S1-163 paket yerleşimi: 5 yolcu / 5 misafir → eşleşme, rezervasyon açık", () => {
+  const B = load(), m = B.pk.match(5, 5);
+  ok(m.ok, "eşleşme kapalı"); eq(m.code, "OK"); eq(m.delta, 0);
+});
+test("S1-163 paket yerleşimi: 5 yolcu / 6 misafir → fazla yerleşim reddedilir", () => {
+  const B = load(), m = B.pk.match(5, 6);
+  ok(!m.ok, "fazla yerleşim kabul edildi"); eq(m.code, "GUESTS_EXCEED_PAX"); eq(m.delta, 1);
+});
+test("S1-163 paket yerleşimi: odalar toplanır (2+2+1 = 5), sınırda kaymaz", () => {
+  const B = load(), sum = q => q.reduce((s, r) => s + r.ad + r.ch, 0);
+  ok(B.pk.match(5, sum([{ ad: 2, ch: 0 }, { ad: 2, ch: 0 }, { ad: 1, ch: 0 }])).ok, "5 = 5 eşleşmedi");
+  eq(B.pk.match(5, sum([{ ad: 2, ch: 0 }, { ad: 2, ch: 0 }])).code, "PASSENGERS_UNPLACED");
+  eq(B.pk.match(5, sum([{ ad: 2, ch: 1 }, { ad: 2, ch: 1 }])).code, "GUESTS_EXCEED_PAX");
+});
+test("S1-163 paket yerleşimi: geçersiz girdi reddedilir (negatif, ondalık, boş)", () => {
+  const B = load();
+  [-1, 2.5, NaN, null, undefined, ""].forEach(v => eq(B.pk.match(v, 5).code, "INVALID", "uçuş " + String(v)));
+  [-1, 1.5, NaN, null].forEach(v => eq(B.pk.match(5, v).code, "INVALID", "misafir " + String(v)));
+});
+
 /* ---------- veri katmanı ---------- */
 test("Veri katmanı: tek arayüz, kaydet/yükle aynı veriyi verir, şema sürümü", () => {
   const B = load({ init: false }), A = B.store.MemoryAdapter(); B.app.init(A); const n = B.db.all("hotels").length; B.db.commit();
