@@ -1783,5 +1783,57 @@
    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
   ]
  ]
-}
+},
+{
+  "id": "M207",
+  "what": "DMC sub-agency list drops the parent filter: a DMC reads every tenant's sub-agencies",
+  "expect": [
+   "S1-001 DMC panel sees only its own sub-agencies, bookings and audit rows"
+  ],
+  "tests": [
+   "tests/server/tenant-scope-s1-001-003.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/dmc-routes.ts",
+    "WHERE type='sub' AND parent_agency_id=$1 AND ($2::text",
+    "WHERE type='sub' AND ($1::uuid IS NOT NULL) AND ($2::text"
+   ]
+  ]
+ },
+{
+  "id": "M208",
+  "what": "Sales report drops the tenant scope: a DMC sees every tenant's bookings and CSV rows",
+  "expect": [
+   "S1-003 DMC sales report and CSV export contain only the caller's own rows"
+  ],
+  "tests": [
+   "tests/server/tenant-scope-s1-001-003.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/report-routes.ts",
+    "      WHERE ($1::boolean OR h.owner_agency_id = $2 OR a.parent_agency_id = $2)\n",
+    "      WHERE ($1::boolean OR true)\n"
+   ]
+  ]
+ },
+{
+  "id": "M209",
+  "what": "Back-office booking scope drops the hotel-owner filter: a foreign booking id answers 200 instead of the same 404 as a missing id",
+  "expect": [
+   "S1-002 foreign booking id answers like a missing id on detail, voucher and proforma",
+   "S1-001 DMC panel sees only its own sub-agencies, bookings and audit rows"
+  ],
+  "tests": [
+   "tests/server/tenant-scope-s1-001-003.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    ": { sql: \"EXISTS (SELECT 1 FROM hotels hs WHERE hs.id = b.hotel_id AND hs.owner_agency_id = $X) AND b.status <> 'awaiting_credit_approval'\"",
+    ": { sql: \"($X::uuid IS NOT NULL) AND b.status <> 'awaiting_credit_approval'\""
+   ]
+  ]
+ }
 ]
