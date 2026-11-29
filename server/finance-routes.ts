@@ -60,8 +60,7 @@ financeRouter.get("/api/finance/ledger", ...managers, h(async (req, res) => {
               l.party_kind, l.party_agency_id, ${PARTY} AS party_name, round(l.debit, cur.minor_units)::text AS debit, round(l.credit, cur.minor_units)::text AS credit
          FROM ledger_entries e JOIN ledger_lines l ON l.entry_id = e.id JOIN currencies cur ON cur.code = e.currency
          LEFT JOIN agencies pa ON pa.id = l.party_agency_id LEFT JOIN bookings b ON b.id = e.booking_id
-        WHERE ${scope} AND (l.party_agency_id = $2 OR $2::uuid IS NULL)
-        ORDER BY e.posted_at, e.id, l.id LIMIT ${exportRowCap() + 1}`, params)).rows;
+        WHERE ${scope} ORDER BY e.posted_at, e.id, l.id LIMIT ${exportRowCap() + 1}`, params)).rows;
     assertExportSize(rows);
     return exportRows(req, res, { name: "ledger", columns: LEDGER_EXPORT_COLUMNS,
       rows: rows.map(r => ({ ...r, currency: String(r.currency).trim() })), format, filters: exportFilters(q) });

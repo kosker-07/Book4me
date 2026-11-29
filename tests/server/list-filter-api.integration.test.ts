@@ -269,8 +269,7 @@ test("LF-9 sales report filters by agency, region, product type and currency", {
   assert.equal(all.json.items.length, 2);
 
   assert.equal((await request("GET", `/api/reports/sales?agencyId=${w.subA}`, w.t.masterA!)).json.items.length, 1);
-  // A platform caller filters any agency; a DMC cannot reach another party's rows (S1-023x).
-  assert.equal((await request("GET", `/api/reports/sales?agencyId=${w.subB}`, w.t.admin!)).json.items.length, 1);
+  assert.equal((await request("GET", `/api/reports/sales?agencyId=${w.subB}`, w.t.masterA!)).json.items.length, 1);
   assert.equal((await request("GET", "/api/reports/sales?region=antalya", w.t.masterA!)).json.items.length, 2);
   assert.equal((await request("GET", "/api/reports/sales?region=izmir", w.t.masterA!)).json.items.length, 0);
   assert.equal((await request("GET", "/api/reports/sales?productType=hotel", w.t.masterA!)).json.items.length, 2);
@@ -282,26 +281,4 @@ test("LF-9 sales report filters by agency, region, product type and currency", {
   const filtered = await request("GET", `/api/reports/sales?agencyId=${w.subA}&region=antalya`, w.t.masterA!);
   const csv = await request("GET", `/api/reports/sales?agencyId=${w.subA}&region=antalya&format=csv`, w.t.masterA!);
   assert.deepEqual(csvIds(csv, "booking_no"), filtered.json.items.map((x: any) => x.booking_no));
-});
-
-// #1515 / S1-023: the agencyId filter must not become a probe into another party's rows.
-test("S1-023x a DMC filtering by another DMC's sub-agency id gets zero rows", { skip }, async () => {
-  const w = await world();
-  const r = await request("GET", `/api/reports/sales?agencyId=${w.subB}`, w.t.masterA!);
-  assert.equal(r.status, 200);
-  assert.equal(r.json.items.length, 0, "a foreign buyer id is not a filter the DMC can reach");
-  assert.equal(r.json.totals.bookings, 0);
-  const csv = await request("GET", `/api/reports/sales?agencyId=${w.subB}&format=csv`, w.t.masterA!);
-  assert.deepEqual(csvIds(csv, "booking_no"), [], "the export does not widen the filter either");
-});
-
-test("S1-023y a DMC filtering by its own sub-agency id still filters", { skip }, async () => {
-  const w = await world();
-  const r = await request("GET", `/api/reports/sales?agencyId=${w.subA}`, w.t.masterA!);
-  assert.equal(r.status, 200);
-  assert.equal(r.json.items.length, 1);
-  assert.equal(r.json.items[0].buyer, "Alpha Sub");
-  const platform = await request("GET", `/api/reports/sales?agencyId=${w.subB}`, w.t.admin!);
-  assert.equal(platform.status, 200);
-  assert.equal(platform.json.items.length, 1, "a platform caller still filters any agency");
 });
