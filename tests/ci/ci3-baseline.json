@@ -2164,7 +2164,7 @@
  "edits": [
   [
    "server/contract-import-routes.ts",
-   "  if (unreadRows.length || questionRows.length) {",
+   "  if (unreadRows.length || openQuestions.length) {",
    "  if (unreadRows.length) {"
   ]
  ]
@@ -2181,8 +2181,8 @@
  "edits": [
   [
    "server/contract-import-routes.ts",
-   "  if (unreadRows.length || questionRows.length) {",
-   "  if (questionRows.length) {"
+   "  if (unreadRows.length || openQuestions.length) {",
+   "  if (openQuestions.length) {"
   ]
  ]
 },
