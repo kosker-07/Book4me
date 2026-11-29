@@ -89,7 +89,7 @@ export function downloadCsv(name, text) {
 }
 
 // the panel. `onChange(values)` after every edit; `count(n)` updates the result line. Saved filters live in localStorage per user + screen (no API yet: noted in the PR).
-export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onChange, csv, search, location = window.location }) {
+export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onChange, csv, search, pagination, location = window.location }) {
   const prefix = id;
   const storeKey = `b4b-filters:${userId}:${id}`;
   let values = fromParams(location.search, prefix, fields);
@@ -161,7 +161,8 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
   const clear = make("button", { type: "button", cls: "ghost", text: t("lf.clear"), testid: "lf-clear" });
   clear.addEventListener("click", () => { values = emptyValues(); if (dateTypes.length) values.dateType = dateTypes[0].key; sync(); changed(); });
   const dl = make("button", { type: "button", cls: "primary", text: t("lf.download"), testid: "lf-download" }); dl.hidden = !csv;
-  aside.append(make("div", { cls: "lf-foot" }, [countLine, note, dl, clear]));
+  const pager = pagination ? make("p", { cls: "muted lf-note", text: t("lf.paginationMuted").replace("{task}", pagination), testid: "lf-pagination" }) : null; // no pagination contract on the list endpoint: muted, naming the server task
+  aside.append(make("div", { cls: "lf-foot" }, [countLine, note, ...(pager ? [pager] : []), dl, clear]));
 
   let shown = [];
   function sync() {
