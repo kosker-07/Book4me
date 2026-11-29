@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { issueSession, hashPassword } from "../../server/security";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 
 const url = process.env.DATABASE_URL;
 if (!url && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -45,6 +46,7 @@ beforeEach(async () => {
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','system_admin',NULL)", [adminId, adminId + "@test.local"]);
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','back_office',NULL)", [backOfficeId, backOfficeId + "@test.local"]);
   await db.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,'x','master_agency',$3)", [dmcUserId, dmcUserId + "@test.local", agencyId]);
+  await grantAllDepartments(db);
   const secret = process.env.SESSION_SECRET!;
   admin = issueSession({ sub: adminId, role: "system_admin", agencyId: null, ver: 0 }, secret);
   backOffice = issueSession({ sub: backOfficeId, role: "back_office", agencyId: null, ver: 0 }, secret);

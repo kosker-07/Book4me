@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { VALID_TERMS } from "./rate-plan-terms";
+import { OPERATOR_DEPARTMENTS } from "./operator-departments";
 
 export const initialNote = "Geç giriş";
 export const revisedNote = "Geç giriş — 23:00";
@@ -30,6 +31,9 @@ export async function bookingNoteFixture() {
     `INSERT INTO users(id,email,password_hash,role,agency_id,language)
      VALUES ($1,$2,$3,'back_office',NULL,'tr'),($4,$5,$3,'master_agency',$6,'tr'),($7,$8,$3,'master_agency',$9,'tr')`,
     [operator, operatorEmail, hashPassword(password), randomUUID(), ownerEmail, dmc, randomUUID(), foreignEmail, otherDmc]);
+  // S1-018: the operator needs the Reservations department to reach the note route.
+  await pool.query(`INSERT INTO operator_department_members(user_id, department) SELECT $1, d FROM unnest($2::text[]) AS d`,
+    [operator, [...OPERATOR_DEPARTMENTS]]);
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Notes Hotel','Antalya','active')", [hotel, dmc]);
   await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES ($1,$2,'Standard',2,0)", [room, hotel]);
   await pool.query(

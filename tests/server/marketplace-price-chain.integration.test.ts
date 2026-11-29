@@ -1,5 +1,6 @@
 import { pdfText } from "../helpers/pdf-text";
 import { VALID_TERMS } from "./fixtures/rate-plan-terms";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -60,6 +61,7 @@ async function seed(): Promise<World> {
     await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,$5)", [userId, `chain-${key}@test.local`, hashPassword(PW), role, agencyId]);
     w.t[key] = issueSession({ sub: userId, role, agencyId, ver: 0 }, process.env.SESSION_SECRET!);
   }
+  await grantAllDepartments(pool);
   const room = id();
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Chain Hotel','Antalya','active')", [w.hotel, w.dmc.a]);
   await pool.query("INSERT INTO rooms(id,hotel_id,name) VALUES ($1,$2,'Double')", [room, w.hotel]);

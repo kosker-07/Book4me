@@ -6,6 +6,7 @@ import { pool } from "./db";
 import { AuthedRequest, httpError, isPlatformWide } from "./http";
 import { h, managers } from "./admin-routes";
 import { isCalendarDate, UUID_RE } from "./validation";
+import { requireDepartment } from "./operator-departments";
 import { assertExportSize, exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 
 export const financeRouter = Router();
@@ -33,7 +34,7 @@ const PARTY = `CASE WHEN l.party_kind = 'platform_revenue' THEN 'BED4BOOK revenu
 
 const LEDGER_EXPORT_COLUMNS = ["entry_id", "kind", "reverses_id", "description", "currency", "posted_at", "booking_no", "party_kind", "party_agency_id", "party_name", "debit", "credit"];
 
-financeRouter.get("/api/finance/ledger", ...managers, h(async (req, res) => {
+financeRouter.get("/api/finance/ledger", ...managers, requireDepartment("finance", "finance"), h(async (req, res) => {
   const q = req.query as Record<string, unknown>, format = exportFormat(q);
   const s = await scopeOf(req), d = dates(req);
   const rows = (await pool.query(
@@ -61,7 +62,7 @@ financeRouter.get("/api/finance/ledger", ...managers, h(async (req, res) => {
 
 const BALANCE_EXPORT_COLUMNS = ["party_kind", "party_agency_id", "party_name", "currency", "debit", "credit", "balance"];
 
-financeRouter.get("/api/finance/balances", ...managers, h(async (req, res) => {
+financeRouter.get("/api/finance/balances", ...managers, requireDepartment("finance", "finance"), h(async (req, res) => {
   const q = req.query as Record<string, unknown>, format = exportFormat(q);
   const s = await scopeOf(req);
   const rows = (await pool.query(

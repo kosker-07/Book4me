@@ -6,6 +6,7 @@ import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 import type { Server } from "node:http";
 
 const DB_URL = process.env.DATABASE_URL;
@@ -97,6 +98,7 @@ beforeEach(async () => {
   ];
   for (const [name, role, agency] of users)
     await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4)", [`${name}@test.local`, pw, role, agency]);
+  await grantAllDepartments(pool);
   await pool.query(`INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Hotel One','Antalya','active'),($3,$4,'Hotel Two','Bodrum','active')`, [H1, M1, H2, M2]);
   await pool.query(`INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES ($1,$2,'Double',2,2),($3,$4,'Double',2,2),($5,$2,'Suite',3,2)`, [R1, H1, R2, H2, RU]);
   await pool.query(`INSERT INTO rate_plans(id,room_id,board_name,currency,cancellation_policy,payment_terms) VALUES
