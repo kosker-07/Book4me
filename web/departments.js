@@ -7,7 +7,7 @@ import { t } from "./i18n.js";
 export const DEPARTMENT_MODULES = {
   management: [
     { id: "users", route: "agencies" },
-    { id: "permissions", route: null },
+    { id: "permissions", route: "users-permissions" },
     { id: "settings", route: "platform-settings", adminOnly: true },
     { id: "brand", route: null },
     { id: "aicenter", route: "ai-center" },
