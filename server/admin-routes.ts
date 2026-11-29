@@ -48,6 +48,32 @@ export const productWriters = [authenticate, (req: AuthedRequest, res: Response,
     },
     next);
 }] as const;
+/** Product read guard: the DMC admin on its own tenant, plus a sub-agency whose parent allowed loading. */
+export const productReaders = [authenticateSupport, (req: AuthedRequest, res: Response, next: NextFunction) => {
+  if (isPlatformWide(req.auth!.role) || req.auth!.role === "master_agency") return next();
+  productParentAgencyId(req).then(
+    parentId => {
+      if (!parentId) return res.status(403).json({ error: "FORBIDDEN" });
+      (req as CachedProductOwner).productOwnerAgencyId = parentId;
+      res.locals.productOwnerAgencyId = parentId;
+      next();
+    },
+    next);
+}] as const;
+
+/**
+ * S1-347 read scope: the agency whose products the caller may read. Reads re-read the parent like
+ * uploadOwnerAgencyId does, so a revoke that raced the guard fails closed instead of narrowing the read to
+ * the sub-agency's own id.
+ */
+export async function productReadScopeAgencyId(req: AuthedRequest): Promise<string | null> {
+  if (req.auth!.role !== "sub_agency") return req.auth!.agencyId ?? null;
+  const parent = await productParentAgencyId(req);
+  if (!parent) throw httpError(403, "PRODUCT_READ_REVOKED");
+  const cached = (req as CachedProductOwner).productOwnerAgencyId;
+  if (cached !== undefined && cached !== parent) throw httpError(403, "PRODUCT_READ_REVOKED");
+  return parent;
+}
 type Handler = (req: AuthedRequest, res: Response) => Promise<unknown>;
 export const h = (fn: Handler) => async (req: AuthedRequest, res: Response, next: NextFunction) => {
   try { await fn(req, res); } catch (error) { next(error); }
@@ -91,11 +117,14 @@ const CURRENCY_RE = /^[A-Z]{3}$/;
 export async function ownedHotel(db: { query: PoolClient["query"] }, req: AuthedRequest, sql: string, id: string) {
   const row = (await db.query(sql, [id])).rows[0];
   if (!row) throw httpError(404, "NOT_FOUND");
-  // S1-347: a sub-agency with no parent link is a non-writer, never scoped to its own id.
-  if (!isPlatformWide(req.auth!.role) && req.auth!.role === "sub_agency" && !(await productParentAgencyId(req)))
-    throw httpError(404, "NOT_FOUND");
-  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))
-    throw httpError(404, "NOT_FOUND");
+  if (!isPlatformWide(req.auth!.role)) {
+    // S1-347: one owner lookup, never the child id. A sub-agency is scoped to its parent DMC;
+    // productReadScopeAgencyId refuses a missing or raced parent (403) instead of falling back.
+    const scope = req.auth!.role === "sub_agency"
+      ? await productReadScopeAgencyId(req)
+      : req.auth!.agencyId;
+    if (row.owner_agency_id !== scope) throw httpError(404, "NOT_FOUND");
+  }
   return row as { owner_agency_id: string; hotel_id: string };
 }
 export const HOTEL_SQL = "SELECT id AS hotel_id, owner_agency_id FROM hotels WHERE id = $1";
@@ -131,7 +160,8 @@ function patchSet(fields: Record<string, unknown>, columns: Record<string, strin
 }
 
 // List hotels visible to the caller: platform-wide or owned by their agency.
-adminRouter.get("/api/admin/hotels", ...supportManagers, h(async (req, res) => {
+adminRouter.get("/api/admin/hotels", ...productReaders, h(async (req, res) => {
+  const scopeAgencyId = (await productReadScopeAgencyId(req)) ?? req.auth!.agencyId;
   const result = await pool.query(
     `SELECT h.id, h.name, h.location, h.category, h.status, h.created_at, h.updated_at,
             h.owner_agency_id, a.name AS owner_agency_name, a.type AS owner_agency_type,
@@ -142,7 +172,7 @@ adminRouter.get("/api/admin/hotels", ...supportManagers, h(async (req, res) => {
        FROM hotels h JOIN agencies a ON a.id = h.owner_agency_id
       WHERE $1::boolean OR h.owner_agency_id = $2
       ORDER BY h.name`,
-    [isPlatformWide(req.auth!.role), req.auth!.agencyId]
+    [isPlatformWide(req.auth!.role), scopeAgencyId]
   );
   res.json({ items: result.rows });
 }));
@@ -185,8 +215,9 @@ adminRouter.post("/api/admin/hotels", ...productWriters, h(async (req, res) => {
   res.status(201).json({ id, name: name.trim(), status: "draft" });
 }));
 
-adminRouter.get("/api/admin/hotels/:id", ...supportManagers, h(async (req, res) => {
+adminRouter.get("/api/admin/hotels/:id", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
+  const scopeAgencyId = await productReadScopeAgencyId(req);
   await ownedHotel(pool, req, HOTEL_SQL, id);
   const hotel = (await pool.query("SELECT * FROM hotels WHERE id = $1", [id])).rows[0];
   const rooms = (await pool.query("SELECT * FROM rooms WHERE hotel_id = $1 ORDER BY name", [id])).rows;
@@ -195,7 +226,7 @@ adminRouter.get("/api/admin/hotels/:id", ...supportManagers, h(async (req, res) 
   const publications = (await pool.query(
     `SELECT s.id, s.agency_id, a.name AS agency_name, s.rate_plan_id, s.markup_type, s.markup_value, s.active, 'publication'::text AS source
        FROM agency_hotel_sales s JOIN agencies a ON a.id = s.agency_id JOIN rate_plans rp ON rp.id = s.rate_plan_id
-       JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = $1 AND ($2::boolean OR a.parent_agency_id = $3)`, [id, isPlatformWide(req.auth!.role), req.auth!.agencyId])).rows;
+       JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = $1 AND ($2::boolean OR a.parent_agency_id = $3)`, [id, isPlatformWide(req.auth!.role), scopeAgencyId])).rows;
   // S1-254: the market is a buyer too. A DMC product opened to the market is one allow rule; the owner sees it
   // next to its normal publications and can switch it off in place.
   const marketPublications = (await pool.query(
@@ -445,7 +476,7 @@ async function ownedSpecialOfferForWrite(client: PoolClient, req: AuthedRequest,
   return owner;
 }
 
-adminRouter.get("/api/admin/hotels/:id/special-offers", ...managers, h(async (req, res) => {
+adminRouter.get("/api/admin/hotels/:id/special-offers", ...productReaders, h(async (req, res) => {
   const hotelId = uuidParam(req);
   await ownedHotel(pool, req, HOTEL_SQL, hotelId);
   const { rows } = await pool.query(`${SPECIAL_OFFER_VIEW} WHERE s.hotel_id = $1 ORDER BY s.id`, [hotelId]);
@@ -591,7 +622,7 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
   res.json(result);
 }));
 
-adminRouter.get("/api/admin/rate-plans/:id/calendar", ...supportManagers, h(async (req, res) => {
+adminRouter.get("/api/admin/rate-plans/:id/calendar", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, RATE_PLAN_SQL, id);
   const rows = (await pool.query(
