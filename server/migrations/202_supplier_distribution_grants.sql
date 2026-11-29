@@ -39,7 +39,7 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM agencies WHERE id = NEW.buyer_agency_id AND type = 'master') THEN
     RAISE EXCEPTION 'distribution rule buyer must be a master agency' USING ERRCODE = '23514';
   END IF;
-  IF NEW.hotel_id IS NOT NULL
+  IF NEW.hotel_id IS NOT NULL AND NEW.seller_agency_id IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM hotels WHERE id = NEW.hotel_id AND owner_agency_id = NEW.seller_agency_id) THEN
     RAISE EXCEPTION 'distribution rule hotel must belong to the seller' USING ERRCODE = '23514';
   END IF;

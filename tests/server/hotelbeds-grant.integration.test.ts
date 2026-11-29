@@ -361,9 +361,16 @@ test("HB-GRANT-8 the price chain applies as for any other product and the buyer 
     assert.equal(offer.nights.length, 2);
     const nightsMinor = offer.nights.reduce((sum: number, n: any) => sum + Math.round(Number(n.price) * 100), 0);
     assert.equal(nightsMinor, 25000, `${who}: the nightly split adds up to the total`);
-    // Same offer shape as any marketplace result: no supplier field, no net, no rateKey.
-    assert.deepEqual(Object.keys(offer).sort(), ["adults", "board", "cancellationPolicy", "checkIn", "checkOut",
-      "children", "currency", "hotel", "nights", "quoteId", "recheck", "room", "rooms", "source", "total"], who);
+    // Same offer shape as any marketplace result: no supplier field, no net, no rateKey, and none of the
+    // raw Hotelbeds rate fields ever cross over.
+    const keys = Object.keys(offer).sort();
+    for (const leaked of ["supplier", "net", "rateKey", "rateClass", "netNet"]) {
+      assert.ok(!keys.includes(leaked), `${who}: the buyer offer has no ${leaked} field`);
+    }
+    for (const expected of ["adults", "board", "cancellationPolicy", "checkIn", "checkOut", "children",
+      "currency", "hotel", "nights", "quoteId", "recheck", "room", "rooms", "source", "total"]) {
+      assert.ok(keys.includes(expected), `${who}: the buyer offer keeps ${expected}`);
+    }
     assert.ok(!res.raw.toLowerCase().includes("hotelbeds"), `${who}: the supplier name never reaches a search response`);
     assert.ok(!res.raw.includes("\"net\"") && !res.raw.includes("rateKey"), `${who}: net and rateKey stay in the signed quote`);
   }

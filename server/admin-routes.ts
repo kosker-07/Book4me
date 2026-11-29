@@ -704,7 +704,8 @@ adminRouter.post("/api/admin/publications", ...managers, h(async (req, res) => {
       const r = (await client.query(
         `INSERT INTO marketplace_distribution_rules(seller_agency_id, buyer_agency_id, hotel_id, effect, active, note, created_by, platform_margin_percent)
          VALUES ($1, NULL, $2, 'allow', true, '', $3, $4)
-         ON CONFLICT (seller_agency_id,
+         ON CONFLICT (coalesce(seller_agency_id, '00000000-0000-0000-0000-000000000000'::uuid),
+                      coalesce(supplier, ''),
                       coalesce(buyer_agency_id, '00000000-0000-0000-0000-000000000000'::uuid),
                       coalesce(hotel_id, '00000000-0000-0000-0000-000000000000'::uuid))
          DO UPDATE SET active = true, platform_margin_percent = EXCLUDED.platform_margin_percent, updated_at = now()
