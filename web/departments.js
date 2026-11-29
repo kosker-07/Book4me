@@ -27,6 +27,7 @@ export const DEPARTMENT_MODULES = {
     { id: "rooms", route: null },
     { id: "rateplans", route: null },
     { id: "contractimport", route: "contract-import" },
+    { id: "transferload", route: "transfer-contracts" },
     { id: "exceptions", route: null },
     { id: "allotment", route: null },
     { id: "contractmgmt", route: null },
@@ -110,6 +111,7 @@ export const DMC_DEPARTMENT_MODULES = {
   "my-products": [
     { id: "hotels", route: "hotels" },
     { id: "contractimport", route: "contract-import" },
+    { id: "transferload", route: "transfer-contracts" },
     { id: "rooms", route: null },
     { id: "rateplans", route: null },
     { id: "allotment", route: null },

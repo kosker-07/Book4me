@@ -141,6 +141,8 @@ jobs:
         run: node tests/e2e/department-dmc.e2e.mjs
       - name: "Customer 360, booking cases, support E2E (#944)"
         run: node tests/e2e/crm-customer-booking.e2e.mjs
+      - name: "Transfer loading, search, booking and flight info E2E (#905)"
+        run: node tests/e2e/transfer-ui.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)

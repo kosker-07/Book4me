@@ -41,7 +41,7 @@ try {
   // DMC: every department is an area with a landing page and all its sub-modules
   {
     const page = await open(browser, { role: "master_agency" });
-    for (const [department, title, total] of [["my-products", "My Products", 6], ["reservations", "Reservations", 6], ["operations", "Operations", 6], ["finance", "Finance", 5], ["dmc-subagencies", "My Sub-agencies", 1], ["management", "Management", 5], ["reports", "Reports", 1]]) {
+    for (const [department, title, total] of [["my-products", "My Products", 7 /* CHANGED on purpose (#905): Transfer contract upload */], ["reservations", "Reservations", 6], ["operations", "Operations", 6], ["finance", "Finance", 5], ["dmc-subagencies", "My Sub-agencies", 1], ["management", "Management", 5], ["reports", "Reports", 1]]) {
       await page.goto(origin + "/?page=department-" + department);
       await expect(page.getByTestId("department-landing"), department + " has a landing page").toBeVisible();
       await expect(page.locator("#pageTitle")).toHaveText(title);

@@ -88,6 +88,19 @@ try {
      await panel.locator("[data-pkg-status]").getByText(/servisi bağlı değil/i).waitFor({state:"visible"});
      assert.equal(await panel.locator(".pkg-card button").isDisabled(),true,"placeholder package cannot be booked");
     }
+   } else if(id==="transfer") {
+    // CHANGED on purpose (#905): the Transfer tab is a real search now (own panel, own results) instead of the shared compact panel.
+    // It keeps the same rules: required fields block an empty search, a filled form validates, and with no service behind it the answer is the honest "not connected" text.
+    const form=panel.locator("form");
+    assert.ok(await form.locator("input").count()>=3);
+    assert.equal(await form.evaluate(el=>el.checkValidity()),false,"empty required fields must block search");
+    const tomorrow=new Date(Date.now()+86400000*3).toISOString().slice(0,10);
+    await form.locator('input[name="pickup"]').fill("Test");
+    await form.locator('input[name="dropoff"]').fill("Test");
+    await form.locator('input[name="date"]').fill(tomorrow);
+    assert.equal(await form.evaluate(el=>el.checkValidity()),true,"completed form should validate");
+    await form.locator("button[type=submit]").click();
+    await panel.locator(".trf-results").getByText(/bağlı değil/i).waitFor({state:"visible"});
    } else {
     const form=panel.locator("form");
     assert.ok(await form.locator("input").count()>=3);
