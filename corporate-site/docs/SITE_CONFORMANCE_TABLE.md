@@ -11,7 +11,7 @@ Lighthouse thresholds (S1-242) are not measured by this suite.
 | / | S1-241 one h1 | fail, needs a task | 5 |
 | / | S1-241 hreflang + canonical | fail, needs a task | 0 hreflang, 0 canonical |
 | / | S1-242 only allowed claims (audit restrictions) | pass |  |
-| / | S1-242 four languages and RTL | fail, needs a task | tr/en |
+| / | S1-242 four languages and RTL | pass | tr/en/ar/ru |
 | /ai-first-solutions.html | S1-240 one logo in the header | pass | 0 painted logo images |
 | /ai-first-solutions.html | S1-348 one language dropdown in the header | pass |  |
 | /ai-first-solutions.html | S1-241 title <= 60 | pass | 27 |
@@ -19,5 +19,5 @@ Lighthouse thresholds (S1-242) are not measured by this suite.
 | /ai-first-solutions.html | S1-241 one h1 | pass | 1 |
 | /ai-first-solutions.html | S1-241 hreflang + canonical | fail, needs a task | 0 hreflang, 0 canonical |
 | /ai-first-solutions.html | S1-242 only allowed claims (audit restrictions) | pass |  |
-| /ai-first-solutions.html | S1-242 four languages and RTL | fail, needs a task | tr/en |
+| /ai-first-solutions.html | S1-242 four languages and RTL | pass | tr/en/ar/ru |
 | site | S1-241 sitemap.xml and robots.txt | fail, needs a task |  |
