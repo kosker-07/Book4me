@@ -1,0 +1,315 @@
+// S1.36 / S1.35: the five reference hotel contracts are read as they are written.
+// Golden values come from the Excel cached values; docs/analysis/CONTRACT_FORMATS_1.md is the
+// expected table. Every price must name the cell it was read from, an absent field must stay
+// absent (not_in_contract), and an ambiguous one must become a question.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseSheets, readContract, type ContractFile, type ContractHotel, type ContractPeriod, type GridPrice } from "../../server/contract-import/grid-reader";
+
+const DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "contract-formats");
+const cache = new Map<string, ReturnType<typeof parseSheets>>();
+
+function sheets(file: string) {
+  const hit = cache.get(file);
+  if (hit) return hit;
+  const parsed = parseSheets(readFileSync(join(DIR, file)));
+  cache.set(file, parsed);
+  return parsed;
+}
+
+function sheetCell(file: string, sheetName: string, a1: string): string {
+  const sheet = sheets(file).find(s => s.name === sheetName);
+  assert.ok(sheet, `${file}: sheet ${sheetName} missing`);
+  const m = /^([A-Z]+)(\d+)$/.exec(a1);
+  assert.ok(m, `bad cell ${a1}`);
+  let col = 0;
+  for (const ch of m![1]!) col = col * 26 + ch.charCodeAt(0) - 64;
+  return sheet!.rows.get(Number(m![2]))?.get(col) ?? "";
+}
+
+const amount = (raw: string) => Math.round(Number(raw.replace(",", ".")) * 100) / 100;
+const read = (file: string): ContractFile => readContract(readFileSync(join(DIR, file)));
+
+function one(ctx: ContractFile, why: string): ContractHotel {
+  assert.equal(ctx.skipped.length, 0, `${why}: ${JSON.stringify(ctx.skipped)}`);
+  assert.equal(ctx.hotels.length, 1, why);
+  return ctx.hotels[0]!;
+}
+
+/** The reader must report the contract cell and its cached value, not a recomputed price. */
+function assertCellPrice(file: string, hotel: ContractHotel, period: ContractPeriod & { prices: Record<string, GridPrice> }, cell: string) {
+  const raw = sheetCell(file, hotel.sheet, cell);
+  assert.notEqual(raw, "", `${cell} is empty`);
+  const got = Object.values(period.prices).find(p => p.cell === cell);
+  assert.ok(got, `no price read from ${cell} (${raw})`);
+  assert.equal(got!.amount, amount(raw), `${cell} amount`);
+  assert.equal(got!.sheet, hotel.sheet, `${cell} sheet`);
+}
+
+function assertAllPricesSourced(file: string, hotel: ContractHotel) {
+  for (const room of hotel.rooms) {
+    for (const p of room.periods) {
+      for (const [key, price] of Object.entries(p.prices)) {
+        const raw = sheetCell(file, hotel.sheet, price.cell);
+        assert.notEqual(raw, "", `${room.name} ${key} @ ${price.cell} is empty`);
+        assert.equal(price.amount, amount(raw), `${room.name} ${key} @ ${price.cell}`);
+      }
+    }
+  }
+}
+
+function assertPeriods(
+  actual: { from: string; to: string; header_cells: string[] }[],
+  expected: [string, string, string[]][],
+) {
+  assert.equal(actual.length, expected.length, `periods: ${actual.map(p => p.from).join(",")}`);
+  expected.forEach(([from, to, cells], i) => {
+    assert.equal(actual[i]!.from, from, `period ${i} from`);
+    assert.equal(actual[i]!.to, to, `period ${i} to`);
+    assert.deepEqual(actual[i]!.header_cells, cells, `period ${i} cells`);
+  });
+}
+
+const lower = (v: string) => v.toLocaleLowerCase("tr");
+
+test("S1-376 rixos-premium: 8 periods, 10 rooms, every combination price with its cell", () => {
+  const file = "rixos-premium-belek-s26.xlsx";
+  const hotel = one(read(file), "premium");
+  assert.equal(hotel.sheet, "RHBLK ALL MARKET S26");
+  assert.match(hotel.name.toUpperCase(), /^RIXOS PREMIUM BELEK/);
+  assert.equal(hotel.concept.toUpperCase(), "ALL EXCLUSIVE ALL INCLUSIVE");
+  assert.equal(hotel.currency, "EUR");
+  assertPeriods(hotel.periods, [
+    ["2026-04-01", "2026-04-23", ["C5", "D5"]],
+    ["2026-04-24", "2026-05-22", ["E5", "F5"]],
+    ["2026-05-23", "2026-06-07", ["G5", "H5"]],
+    ["2026-06-08", "2026-06-25", ["I5", "J5"]],
+    ["2026-06-26", "2026-07-31", ["K5", "L5"]],
+    ["2026-08-01", "2026-08-31", ["M5", "N5"]],
+    ["2026-09-01", "2026-09-30", ["O5", "P5"]],
+    ["2026-10-01", "2026-11-22", ["Q5", "R5"]],
+  ]);
+  assert.deepEqual(hotel.rooms.map(r => r.name), [
+    "DELUXE ROOM GARDEN VIEW", "DELUXE ROOM SEA VIEW", "DELUXE FAMILY ROOM",
+    "LEGENDARY POOL SUITE GARDEN-VIEW", "LEGENDARY POOL SUITE SWIM-UP", "FAMILY ROOM",
+    "DELUXE SUITE", "SUPERIOR SUITE", "QUEEN SUITE", "ROYAL PREMIUM SUITE",
+  ]);
+  const garden = hotel.rooms[0]!;
+  assert.equal(garden.raw_name, "DELUXE ROOM GARDEN VIEW (Nr.of 334, 37m²)");
+  assert.equal(garden.count, 334);
+  assert.equal(garden.area_m2, 37);
+  assertCellPrice(file, hotel, garden.periods[0]!, "C8"); // Per person
+  assertCellPrice(file, hotel, garden.periods[0]!, "C9"); // Dbl Room
+  assertCellPrice(file, hotel, garden.periods[0]!, "C10"); // Sng Room
+  assertCellPrice(file, hotel, garden.periods[0]!, "C11"); // Dbl+Ex.Bed
+  assertCellPrice(file, hotel, garden.periods[0]!, "C13"); // 1 Adl + 1 Chd
+  assertCellPrice(file, hotel, garden.periods[1]!, "E9");
+  assert.equal(Object.values(garden.periods[0]!.prices).find(p => p.cell === "C9")!.amount, 420);
+  // D = 1632 in the periods where the contract repeats it: it is read, never invented.
+  assertCellPrice(file, hotel, hotel.rooms[2]!.periods[0]!, "D30");
+  assert.deepEqual(garden.periods.map(p => p.release_days), [7, 7, 7, 7, 10, 10, 10, 10]);
+  assert.deepEqual(garden.periods.map(p => p.min_stay), [3, 3, 3, 3, 3, 3, 3, 3]);
+  // B85 CLOSE-OUT on every period of the Royal Premium Suite.
+  assert.ok(hotel.rooms[9]!.periods.every(p => p.status === "close_out"));
+  // B82 / B84 say ASK&SALE: the room is not sold on request-free terms.
+  assert.equal(hotel.rooms[8]!.sales_status, "ask_and_sale");
+  assert.equal(hotel.rooms[9]!.sales_status, "ask_and_sale");
+  assertAllPricesSourced(file, hotel);
+  assert.ok(hotel.promotions.length >= 3);
+  const promo = hotel.promotions.map(p => p.text.toUpperCase()).join(" | ");
+  assert.match(promo, /LONG STAY/);
+  assert.match(promo, /HONEYMOON/);
+  assert.match(promo, /EXPEDIENT/);
+  assert.ok(Array.isArray(hotel.unread));
+});
+
+test("S1-376 rixos-sungate: 13 periods, the two-range D column, all prices with their cell", () => {
+  const file = "rixos-sungate-s26.xlsx";
+  const hotel = one(read(file), "sungate");
+  assert.equal(hotel.sheet, "RHCCR S26 ALL MARKET");
+  assert.match(hotel.name.toUpperCase(), /^RIXOS SUNGATE/);
+  assert.equal(hotel.concept.toUpperCase(), "ULTRA ALL INCLUSIVE");
+  assert.equal(hotel.currency, "EUR");
+  assertPeriods(hotel.periods, [
+    ["2026-04-01", "2026-04-30", ["B3", "C3"]],
+    ["2026-05-01", "2026-05-09", ["D3", "E4"]],
+    ["2026-05-02", "2026-05-05", ["F3", "G3"]],
+    ["2026-05-10", "2026-05-22", ["H3", "I3"]],
+    ["2026-05-23", "2026-05-26", ["J3", "K3"]],
+    ["2026-05-27", "2026-05-30", ["L3", "M3"]],
+    ["2026-05-31", "2026-06-19", ["N3", "O3"]],
+    ["2026-06-20", "2026-06-30", ["P3", "Q3"]],
+    ["2026-07-01", "2026-08-31", ["R3", "S3"]],
+    ["2026-09-01", "2026-09-20", ["T3", "U3"]],
+    ["2026-09-21", "2026-09-26", ["V3", "W3"]],
+    ["2026-09-27", "2026-09-30", ["X3", "Y3"]],
+    ["2026-10-01", "2026-11-22", ["Z3", "AA3"]],
+  ]);
+  // D4:E4 carries a second range inside the same period column.
+  assert.deepEqual(hotel.periods[1]!.extra_ranges.map(r => [r.from, r.to]), [["2026-05-06", "2026-05-09"]]);
+  assert.ok(hotel.rooms.length >= 17, `rooms: ${hotel.rooms.length}`);
+  assert.equal(hotel.rooms[0]!.name, "STANDART ROOM LAND VIEW");
+  assert.equal(hotel.rooms[0]!.count, 214);
+  assert.equal(hotel.rooms[0]!.area_m2, 38);
+  const first = hotel.rooms[0]!;
+  assertCellPrice(file, hotel, first.periods[0]!, "B6");
+  assertCellPrice(file, hotel, first.periods[0]!, "B7");
+  assertCellPrice(file, hotel, first.periods[0]!, "B8");
+  assertCellPrice(file, hotel, first.periods[0]!, "B9");
+  assertCellPrice(file, hotel, first.periods[1]!, "D7");
+  assertCellPrice(file, hotel, first.periods[0]!, "B14"); // 2 Adl + 1 Chd
+  assert.deepEqual(first.periods.map(p => p.release_days).slice(0, 8), [7, 7, 7, 7, 7, 7, 7, 10]);
+  assert.equal(first.periods[2]!.min_stay, 5);
+  assertAllPricesSourced(file, hotel);
+});
+
+test("S1-376 granada: 9 periods, multipliers are not dates, capacity from the max text", () => {
+  const file = "granada-okurcalar-s26-middle-east.xlsx";
+  const hotel = one(read(file), "granada");
+  assert.match(hotel.name.toUpperCase(), /^GRANADA LUXURY OKURCALAR/);
+  assert.match(lower(hotel.concept), /ultra her/);
+  assert.equal(hotel.currency, "EUR");
+  assertPeriods(hotel.periods, [
+    ["2026-04-20", "2026-04-30", ["E3", "E5"]],
+    ["2026-05-01", "2026-05-22", ["F3", "F5"]],
+    ["2026-05-23", "2026-06-22", ["G3", "G5"]],
+    ["2026-06-23", "2026-07-13", ["H3", "H5"]],
+    ["2026-07-14", "2026-08-22", ["I3", "I5"]],
+    ["2026-08-23", "2026-09-13", ["J3", "J5"]],
+    ["2026-09-14", "2026-09-30", ["K3", "K5"]],
+    ["2026-10-01", "2026-10-16", ["L3", "L5"]],
+    ["2026-10-17", "2026-10-31", ["M3", "M5"]],
+  ]);
+  assert.deepEqual(hotel.rooms.map(r => r.name), [
+    "STANDARD ROOM LAND VIEW", "STANDARD ROOM SEA VIEW", "FAMILY DUBLEX ROOM LAND VIEW",
+    "FAMILY ROOM SEA VIEW", "JACUZZI DELUXE SIDE SEA VIEW",
+  ]);
+  const std = hotel.rooms[0]!;
+  // C11 = 1,5 is a multiplier, never a period.
+  assert.ok(std.periods.every(p => /^\d{4}-\d{2}-\d{2}$/.test(p.from)));
+  assertCellPrice(file, hotel, std.periods[0]!, "E9"); // Per Person in Double
+  assertCellPrice(file, hotel, std.periods[0]!, "E10"); // Double Room
+  assertCellPrice(file, hotel, std.periods[0]!, "E11"); // Single Room
+  assertCellPrice(file, hotel, std.periods[0]!, "E12"); // Triple Room
+  assertCellPrice(file, hotel, std.periods[0]!, "E14"); // 1 Adult + 1 Child
+  assertCellPrice(file, hotel, std.periods[0]!, "E17"); // 2 Adults + 1 Child
+  assert.equal(Object.values(std.periods[0]!.prices).find(p => p.cell === "E10")!.amount, 160);
+  assert.deepEqual(std.periods.map(p => p.release_days), [3, 5, 5, 7, 7, 7, 5, 5, 3]);
+  assert.deepEqual(std.periods.map(p => p.min_stay), [4, 4, 4, 4, 4, 4, 4, 4, 4]);
+  // B8 "Max 2+2 or 3+1" -> at most 3 adults and 2 children. B34 "3+1 or 4 Adults".
+  assert.match(lower(std.max_text ?? ""), /max 2\+2 or 3\+1/);
+  assert.deepEqual(std.capacity, { adults: 3, children: 2, infants: 0 });
+  assert.deepEqual(hotel.rooms[2]!.capacity, { adults: 4, children: 1, infants: 0 });
+  assertAllPricesSourced(file, hotel);
+  // B62: Middle East, North Africa, Far East, Australia, Americas; Iran / Israel excluded.
+  const markets = JSON.stringify(hotel.markets);
+  assert.match(markets, /RAN/);
+  assert.match(markets, /SRA/);
+  assert.ok(hotel.promotions.some(p => /28\.02/.test(p.text)));
+});
+
+test("S1-376 serenity: 14 periods, no currency / min stay in the contract, KONTENJAN is a question", () => {
+  const file = "serenity-queen-2026.xlsx";
+  const hotel = one(read(file), "serenity");
+  assert.match(hotel.name.toUpperCase(), /^SERENITY QUEEN HOTEL/);
+  assert.match(lower(hotel.concept), /uai|ultra all inclusive/);
+  assertPeriods(hotel.periods, [
+    ["2026-03-17", "2026-03-31", ["C3", "C4"]],
+    ["2026-04-01", "2026-04-15", ["D3", "D4"]],
+    ["2026-04-16", "2026-04-30", ["E3", "E4"]],
+    ["2026-05-01", "2026-05-15", ["F3", "F4"]],
+    ["2026-05-16", "2026-05-25", ["G3", "G4"]],
+    ["2026-05-26", "2026-06-09", ["H3", "H4"]],
+    ["2026-06-10", "2026-06-22", ["I3", "I4"]],
+    ["2026-06-23", "2026-07-07", ["J3", "J4"]],
+    ["2026-07-08", "2026-08-31", ["K3", "K4"]],
+    ["2026-09-01", "2026-09-15", ["L3", "L4"]],
+    ["2026-09-16", "2026-09-30", ["M3", "M4"]],
+    ["2026-10-01", "2026-10-15", ["N3", "N4"]],
+    ["2026-10-16", "2026-10-31", ["O3", "O4"]],
+    ["2026-11-01", "2026-11-15", ["P3", "P4"]],
+  ]);
+  assert.deepEqual(hotel.rooms.map(r => r.name.replace(/\s*\((P\.P\.?|Unit)\)\s*$/i, "").trim()), [
+    "Deluxe Room", "Deluxe Garden Room", "Deluxe Sea View Room",
+  ]);
+  const room = hotel.rooms[0]!;
+  assertCellPrice(file, hotel, room.periods[0]!, "C7"); // (P.P)
+  assertCellPrice(file, hotel, room.periods[0]!, "C8"); // Double
+  assertCellPrice(file, hotel, room.periods[0]!, "C9"); // Single
+  assertCellPrice(file, hotel, room.periods[0]!, "C10"); // Triple
+  assertCellPrice(file, hotel, room.periods[1]!, "D8");
+  assert.deepEqual(room.periods.map(p => p.release_days), [1, 1, 2, 3, 3, 5, 5, 7, 7, 7, 5, 3, 2, 1]);
+  // No min-stay row and no currency cell exist in this file: not_in_contract, no default.
+  assert.ok(hotel.not_in_contract.includes("min_stay"), JSON.stringify(hotel.not_in_contract));
+  assert.ok(hotel.not_in_contract.includes("currency"), JSON.stringify(hotel.not_in_contract));
+  assert.ok(hotel.not_in_contract.includes("payment_terms"), JSON.stringify(hotel.not_in_contract));
+  // KONTENJAN numbers sit in O6/O15/O28 with no period -> ask, never an allotment.
+  for (const cell of ["O6", "O15", "O28"]) {
+    assert.equal(sheetCell(file, hotel.sheet, cell) !== "", true, `${cell} fixture`);
+    assert.ok(hotel.questions.some(q => q.cell === cell), `no question for ${cell}`);
+  }
+  assert.equal(room.periods[0]!.allotment, null);
+  assert.equal(hotel.promotions.filter(p => /EB\d/.test(p.text)).length, 3);
+  assert.match(JSON.stringify(hotel.markets).toUpperCase(), /POLONYA/);
+  assertAllPricesSourced(file, hotel);
+});
+
+test("S1-376 sejour: 6 periods with extra ranges, placeholders are questions not prices", () => {
+  const file = "sejour-xanadu-w2122-sample.xlsx";
+  const hotel = one(read(file), "sejour");
+  assert.equal(hotel.sheet, "EURO");
+  assert.match(hotel.name.toUpperCase(), /^XANADU RESORT HOTEL/);
+  assert.match(hotel.region.toUpperCase(), /BELEK/);
+  assert.match(lower(hotel.concept), /ultra all inclusive/);
+  assert.equal(hotel.currency, "EUR");
+  assertPeriods(hotel.periods, [
+    ["2021-11-01", "2021-11-19", ["C15", "D15"]],
+    ["2021-11-20", "2021-12-24", ["E15", "F15"]],
+    ["2021-12-25", "2022-01-02", ["G15", "H15"]],
+    ["2022-01-03", "2022-01-09", ["I15", "J15"]],
+    ["2022-01-10", "2022-02-10", ["K15", "L15"]],
+    ["2022-02-11", "2022-02-28", ["M15", "N15"]],
+  ]);
+  assert.deepEqual(hotel.periods[0]!.extra_ranges.map(r => [r.from, r.to]), [["2022-03-16", "2022-04-07"]]);
+  assert.deepEqual(hotel.periods[1]!.extra_ranges.map(r => [r.from, r.to]), [["2022-03-01", "2022-03-15"]]);
+  assert.equal(hotel.rooms.length, 5);
+  assert.deepEqual(hotel.rooms.map(r => r.name.split(/\s+/).slice(0, 3).join(" ").toUpperCase()), [
+    "MAIN BUILDING STANDARD", "MAIN BUILDING STANDARD", "MAINBUILDING JUNIOR SUITE",
+    "MAINBUILDING JUNIOR SUITE", "MAINBULDING FAMILY ROOM",
+  ]);
+  const room = hotel.rooms[0]!;
+  assert.equal(room.periods[0]!.allotment?.amount, 10);
+  assertCellPrice(file, hotel, room.periods[0]!, "C19"); // IN DBL PP
+  assertCellPrice(file, hotel, room.periods[0]!, "C20"); // DOUBLE
+  assertCellPrice(file, hotel, room.periods[0]!, "C21"); // SINGLE
+  assertCellPrice(file, hotel, room.periods[0]!, "C22"); // DOUBLE + EXTRA BED
+  assertCellPrice(file, hotel, room.periods[0]!, "C26"); // DOUBLE + 1 chd
+  // Period E (K/L) holds 2000 / 1000 placeholders; B127 says the hotel is closed 10.01-10.02.
+  const periodE = room.periods[4]!;
+  assert.ok(Object.values(periodE.prices).every(p => p.amount !== 2000 && p.amount !== 1000), "placeholder loaded as a price");
+  assert.ok(hotel.questions.some(q => /PLACEHOLDER|CLOSED|KAPALI/i.test(`${q.code} ${q.message}`)), "no placeholder / closed-days question");
+  assert.deepEqual(room.periods.map(p => p.release_days), [3, 3, 3, 3, 3, 3]);
+  assert.deepEqual(room.periods.map(p => p.min_stay), [3, 3, 3, 3, 3, 3]);
+  assert.ok(hotel.promotions.some(p => /Early Booking/i.test(p.text)));
+  assertAllPricesSourced(file, hotel);
+});
+
+test("S1-377 nothing invented: EB is missing on the Rixos files, not defaulted", () => {
+  for (const file of ["rixos-premium-belek-s26.xlsx", "rixos-sungate-s26.xlsx"]) {
+    const hotel = one(read(file), file);
+    assert.ok(hotel.not_in_contract.includes("early_booking"), `${file}: ${JSON.stringify(hotel.not_in_contract)}`);
+    assert.ok(hotel.questions.some(q => /EB|EARLY|ERKEN/i.test(`${q.code} ${q.message}`)), `${file}: no EB question`);
+    assert.equal(hotel.promotions.filter(p => /early booking|erken rezervasyon/i.test(p.text)).length, 0, file);
+  }
+});
+
+test("S1-374 capacity: rooms that accept children get the child capacity from the contract", () => {
+  const file = "sejour-xanadu-w2122-sample.xlsx";
+  const hotel = one(read(file), file);
+  // C17 "Maximum accomodation in room is 2 Adult + 1 CHD, 3 Adult..."
+  assert.deepEqual(hotel.rooms[0]!.capacity, { adults: 3, children: 1, infants: 0 });
+  assert.equal(hotel.rooms[0]!.max_text, sheetCell(file, hotel.sheet, "C17"));
+});

@@ -231,3 +231,40 @@ export function readGridPreview(file:Buffer):GridPreview{
  for(const s of parseSheets(file)){const hotel=parse(s,warnings);if(hotel)hotels.push(hotel);else skipped.push({sheet:s.name,reason:"Oda bloğu veya dönem bulunamadı"});}
  return {hotels,skipped,warnings};
 }
+
+// --- S1.36 layout-free contract read ---------------------------------------------------------
+// Every value keeps the sheet and cell it came from. A field the contract does not have is listed
+// in not_in_contract instead of taking a default; anything ambiguous becomes a question.
+export type GridSource = { sheet: string; cell: string };
+export type GridPrice = GridSource & { amount: number };
+export type ContractPeriod = {
+  from: string; to: string;
+  header_cells: string[];
+  extra_ranges: { from: string; to: string; header_cells: string[] }[];
+  release_days: number | null; min_stay: number | null;
+  allotment: GridPrice | null;
+  status: "open" | "closed" | "close_out" | "on_request" | "ask_and_sale";
+};
+export type ContractRoom = {
+  name: string; raw_name: string; source: GridSource;
+  count: number | null; area_m2: number | null; max_text: string | null;
+  capacity: { adults: number; children: number; infants: number } | null;
+  sales_status: "open" | "ask_and_sale";
+  periods: (ContractPeriod & { prices: Record<string, GridPrice> })[];
+};
+export type ContractHotel = {
+  name: string; region: string; concept: string; currency: string; market: string; sheet: string;
+  periods: { from: string; to: string; header_cells: string[]; extra_ranges: { from: string; to: string; header_cells: string[] }[] }[];
+  rooms: ContractRoom[];
+  promotions: { text: string; source: GridSource }[];
+  markets: { included: string[]; excluded: string[] };
+  payment_terms: string[]; cancellation_terms: string[]; no_show: string[];
+  not_in_contract: string[];
+  unread: (GridSource & { value: string })[];
+  questions: (GridSource & { code: string; message: string })[];
+};
+export type ContractFile = { hotels: ContractHotel[]; skipped: { sheet: string; reason: string }[]; warnings: GridWarning[] };
+/** S1.36 read of one contract workbook. The layout-free implementation lands in step 2. */
+export function readContract(_file: Buffer): ContractFile {
+  return { hotels: [], skipped: [], warnings: [] };
+}
