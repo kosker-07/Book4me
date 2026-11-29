@@ -46,9 +46,11 @@ try {
     await expect(page.getByTestId("net-line")).toContainText("300"); await expect(page.getByTestId("net-line")).toContainText("profit 12.5%");
     await page.getByTestId("hide-net").check(); // redraws without the net line and without the profit %
     await expect(page.getByTestId("net-line")).toHaveCount(0); await expect(page.getByTestId("result-card")).not.toContainText("300"); await expect(page.getByTestId("result-card")).not.toContainText("profit");
+    await page.getByTestId("hotel-select").first().click(); // CHANGED on purpose (UI-SEARCH-HOTEL-1 #1557): the options open inside the hotel card first
     await page.getByTestId("result-detail").click(); await expect(page.getByTestId("customer-total")).toContainText("337"); await expect(page.getByTestId("net-total")).toHaveCount(0);
     await page.reload(); await expect(page.getByTestId("hide-net")).toBeChecked(); // remembered for this user
     await page.getByTestId("hide-net").uncheck(); await page.getByTestId("search-submit").click(); await expect(page.getByTestId("net-line")).toBeVisible();
+    await page.getByTestId("hotel-select").first().click(); // CHANGED on purpose (UI-SEARCH-HOTEL-1 #1557): open the hotel card before booking
     await page.getByTestId("book-button").click(); await expect(page.getByTestId("customer-total")).toContainText("337"); await expect(page.getByTestId("net-total")).toContainText("300");
     await page.close(); }
   { // invalid input: refused in the page, no request

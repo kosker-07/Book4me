@@ -50,6 +50,7 @@ async function open({ offers, locale = "en-US", width = 1440, height = 900 }) {
   return page;
 }
 const shown = page => page.getByTestId("result-card").count();
+// CHANGED on purpose (UI-SEARCH-HOTEL-1 #1557, owner 29 Nov, S1.32): the summary counts hotels and room options ("X hotels · Y room options"); every mocked offer is its own hotel here, so X = Y
 const count = page => page.locator("#searchResults .count");
 try {
   browser = await chromium.launch();
@@ -61,30 +62,30 @@ try {
   await expect(page.getByTestId("filter-group-am"), "no amenity data -> no amenity group").toHaveCount(0);
   await expect(page.getByTestId("filter-group-dist")).toHaveCount(0);
   await expect(page.getByTestId("filter-group-type")).toHaveCount(0);
-  await expect(count(page)).toHaveText("8 of 8 offers");
+  await expect(count(page)).toHaveText("8 hotels · 8 room options");
   // price range
   await page.getByTestId("filter-price").fill("500");
-  await expect(count(page)).toHaveText("5 of 8 offers");
+  await expect(count(page)).toHaveText("5 hotels · 5 room options");
   await page.getByTestId("filter-price-min").fill("300");
-  await expect(count(page)).toHaveText("3 of 8 offers"); // 300, 400, 500
+  await expect(count(page)).toHaveText("3 hotels · 3 room options"); // 300, 400, 500
   // chips + clear all
   await expect(page.getByTestId("filter-chip")).toHaveCount(1);
   await page.getByTestId("filter-clear").click();
-  await expect(count(page)).toHaveText("8 of 8 offers");
+  await expect(count(page)).toHaveText("8 hotels · 8 room options");
   // free cancellation (derived from the explicit freeUntilDays > 0)
   await page.getByTestId("filter-free-yes").check();
-  await expect(count(page)).toHaveText("4 of 8 offers");
+  await expect(count(page)).toHaveText("4 hotels · 4 room options");
   await expect(page.getByTestId("filter-free-yes").locator("xpath=following-sibling::span[2]")).toHaveText("4");
   // board: option counts follow the other active filters; a 0-count option is disabled
   await expect(page.getByTestId("filter-board-half board")).toBeDisabled(); // free-cancel offers are AI / BB only
   await page.getByTestId("filter-board-all inclusive").check();
-  await expect(count(page)).toHaveText("2 of 8 offers");
+  await expect(count(page)).toHaveText("2 hotels · 2 room options");
   // stars
   await page.getByTestId("filter-clear").click();
   await page.getByTestId("filter-star-5").check();
-  await expect(count(page)).toHaveText("3 of 8 offers");
+  await expect(count(page)).toHaveText("3 hotels · 3 room options");
   await page.getByTestId("filter-star-4").check();
-  await expect(count(page)).toHaveText("6 of 8 offers");
+  await expect(count(page)).toHaveText("6 hotels · 6 room options");
   // sort
   await page.getByTestId("sort-select").selectOption("low");
   await expect(page.getByTestId("result-card").first()).toContainText("Delta");
@@ -92,7 +93,7 @@ try {
   expect(new URL(page.url()).searchParams.get("f_star")).toBe("5,4");
   expect(new URL(page.url()).searchParams.get("f_sort")).toBe("low");
   await page.getByTestId("search-submit").click();
-  await expect(count(page)).toHaveText("6 of 8 offers");
+  await expect(count(page)).toHaveText("6 hotels · 6 room options");
   await page.close();
 
   // 2) a response without cancellation data -> the group stays hidden (unknown is neither yes nor no)
@@ -110,10 +111,10 @@ try {
   await expect(page.locator("[data-testid^='filter-am-']:not([data-testid$='more'])").locator("xpath=ancestor::label[not(@hidden)]")).toHaveCount(8);
   await page.getByTestId("filter-am-spa").check();
   const spaCount = future().filter(o => o.amenities.includes("spa")).length;
-  await expect(count(page)).toHaveText(`${spaCount} of 8 offers`);
+  await expect(count(page)).toHaveText(`${spaCount} hotels · ${spaCount} room options`);
   await page.getByTestId("filter-clear").click();
   await page.getByTestId("filter-distance").fill("3");
-  await expect(count(page)).toHaveText("3 of 8 offers");
+  await expect(count(page)).toHaveText("3 hotels · 3 room options");
   await page.getByTestId("sort-select").selectOption("distance");
   await expect(page.getByTestId("result-card").first()).toContainText("Alpha");
   await page.close();
