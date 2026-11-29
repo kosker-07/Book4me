@@ -478,7 +478,7 @@ function renderAgentTriggers() {
     departmentDrawer?.close();
     return;
   }
-  departmentTrigger.setAttribute("aria-label", "4" + agent.name);
+  departmentTrigger.setAttribute("aria-label", agent.name);
   departmentTrigger.innerHTML = agentIcon(agent, undefined, "department-agent-frame");
 }
 
@@ -493,7 +493,7 @@ async function refreshAgentCapabilities() {
     : []);
   renderAgentTriggers();
   atlasBadge.hidden = true;
-  atlasTrigger.setAttribute("aria-label", "4ATLAS");
+  atlasTrigger.setAttribute("aria-label", "ATLAS");
   if (user?.role !== "system_admin" || !enabledAgents.has(atlas.id)) return;
   const approvals = await api("/api/ai/approvals?state=pending").catch(() => null);
   if (check !== capabilityCheck || session.user !== user) return;
@@ -502,7 +502,7 @@ async function refreshAgentCapabilities() {
   atlasBadge.textContent = pending.length > 99 ? "99+" : String(pending.length);
   const critical = pending.some(item => item.risk === "high");
   atlasBadge.classList.toggle("critical", critical);
-  if (pending.length) atlasTrigger.setAttribute("aria-label", `4ATLAS · ${t("ai.pending")} · ${pending.length}`);
+  if (pending.length) atlasTrigger.setAttribute("aria-label", `ATLAS · ${t("ai.pending")} · ${pending.length}`);
 }
 
 function assistantContext() {
@@ -597,7 +597,7 @@ function setAuth(ok) {
     capabilityCheck++;
     enabledAgents.clear();
     atlasBadge.hidden = true;
-    atlasTrigger.setAttribute("aria-label", "4ATLAS");
+    atlasTrigger.setAttribute("aria-label", "ATLAS");
     renderAgentTriggers();
   }
 }
@@ -920,7 +920,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
-    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
+    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message, download });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
     if (id === "crm-360") return crmCustomer360({ view });
     if (id.startsWith("soon-")) return soon(title);
