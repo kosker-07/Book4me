@@ -15,7 +15,7 @@ const server = createServer(async (request, response) => {
 await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
 const origin = "http://127.0.0.1:" + server.address().port;
 let browser;
-async function open(context, role, { connected = true, route = "query-limits", language = "en" } = {}) {
+async function open(context, role, { connected = true, route = "query-limits", language = "en", history = null } = {}) {
   const page = await context.newPage(); const calls = [];
   const profile = { id: "u", userId: "u", role, agencyId: role === "master_agency" ? "d1" : null, language };
   let suppliers = [
@@ -32,6 +32,7 @@ async function open(context, role, { connected = true, route = "query-limits", l
       if (method === "PUT") { if (body.perMinute === 7777) return J({ error: "INVALID_LIMIT" }, 400); suppliers = suppliers.map((x) => (x.supplier === body.supplier ? { ...x, ...body } : x)); return J(suppliers.find((x) => x.supplier === body.supplier)); }
       return J({ suppliers });
     }
+    if (pathname === "/api/operator/audit" && search.includes("entity=supplier_limits") && history) return J(history);
     if (pathname === "/api/operator/audit" && search.includes("entity=supplier_limits")) return J([
       { at: "2026-11-27T03:10:00Z", actor: { kind: "user", name: "Owner" }, before: { perMinute: 60, denyHotels: [] }, after: { perMinute: 30, denyHotels: ["h9"] } },
       { at: "2026-11-26T20:00:00Z", actor: { kind: "atlas", name: "ATLAS" }, before: { cacheFirst: false, daily: null }, after: { cacheFirst: true, daily: 5000 } }]);
@@ -63,6 +64,21 @@ try {
     await expect(page.getByTestId("ql-history-row").first()).toContainText("Owner"); await expect(page.getByTestId("ql-history-row").first()).toContainText("60"); await expect(page.getByTestId("ql-history-row").first()).toContainText("30");
     await expect(page.getByTestId("ql-history-row").nth(1)).toContainText("ATLAS"); await expect(page.getByTestId("ql-history-row").nth(1)).toContainText("no cap"); await expect(page.getByTestId("ql-history-row").nth(1)).toContainText("5000");
     await page.close(); }
+  { // #1222 REJ-FIX (S1-323 / S1-115): History is a compact table with the filter panel, paging (25 a page) and ONE Download control; with a panel
+    // filter on, CSV holds exactly the filtered rows and Excel is disabled with the note
+    const history = Array.from({ length: 30 }, (_, i) => ({ at: `2026-11-${String(1 + (i % 28)).padStart(2, "0")}T10:00:00Z`, actor: i % 3 === 0 ? { kind: "atlas", name: "ATLAS" } : { kind: "user", name: "Owner" }, before: { perMinute: i }, after: { perMinute: i + 1 } }));
+    const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", acceptDownloads: true });
+    await ctx2.addInitScript(() => { try { localStorage.setItem("bed4book.language", "en"); localStorage.setItem("b4b-lang", "en"); } catch {} });
+    const { page } = await open(ctx2, "system_admin", { history }); await page.getByTestId("ql-tab-history").click();
+    await expect(page.getByTestId("ql-history-row")).toHaveCount(25); await expect(page.getByTestId("ql-page")).toContainText("1");
+    await page.getByTestId("ql-next").click(); await expect(page.getByTestId("ql-history-row")).toHaveCount(5);
+    await expect(page.getByTestId("ql-history-export")).toBeVisible(); await expect(page.getByTestId("lf-download")).toBeHidden(); // one Download control
+    await page.getByTestId("lf-f-actor").selectOption("atlas"); await expect(page.getByTestId("ql-history-row")).toHaveCount(10); await expect(page.getByTestId("ql-pager")).toBeHidden();
+    await expect(page.getByTestId("ql-history-export").getByTestId("export-xlsx")).toBeDisabled(); await expect(page.getByTestId("ql-history-export-note")).toBeVisible();
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("ql-history-export").getByTestId("export-csv").click()]);
+    const csv = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("\ufeff", "").trim().split(/\r?\n/);
+    expect(csv.length).toBe(11); expect(csv.slice(1).every((l) => l.includes("ATLAS"))).toBe(true); // header + exactly the 10 rows on screen
+    await ctx2.close(); }
   { const { page } = await open(context, "system_admin", { connected: false }); await expect(page.getByTestId("ql-muted")).toContainText("not connected yet"); await page.close(); }
   for (const role of ["master_agency"]) { const { page } = await open(context, role); await page.locator("#view").waitFor(); await page.waitForTimeout(800); await expect(page.getByTestId("query-limits"), role).toHaveCount(0); await page.close(); }
   { const { page } = await open(context, "system_admin", { route: "department-integrations" }); await expect(page.getByTestId("department-module-querylimits").getByRole("button")).toHaveCount(1); await page.close(); }

@@ -11,3 +11,10 @@
 - Frequency gate: a settings screen used occasionally; no motion added (no `transition` / `animation` in `.ql-*`). The bar fill is not animated. Reduced motion: nothing to reduce.
 ## Screenshots (before / after, 1440 and 390; history at 1440)
 `before-*.jpg` (Integrations landing, query limits listed but not connected) -> `after-*.jpg` (Suppliers, usage at 86 % with the 80 % tick, "no data" for an unknown supplier), `after-history-1440.jpg`.
+
+## REJ-FIX (lead review @065f35b9)
+**ui-ux-pro-max** *Data tables* (compact rows, paging 25), *Filter panel* (the shared list filter: search, date range, actor kind), *Download* (the shared control of #1514). No motion.
+1. **S1-115:** History carries the shared Download control (`ql-history-export`, Excel / CSV of the server's audit route). While a panel filter is on, CSV holds exactly the filtered rows and Excel is disabled with the one-line note (the #1514 rule); the panel's own Download is hidden (one control). This branch now merges `ui/claude-pc-export-1` (#1514) for that control, so **#1222 merges after #1514**.
+2. **S1-323:** compact table (`list compact`), 25 rows a page with Previous / Next / "Page n of m" (`ql-pager`, hidden for one page), filter panel with search, date (`at`) and actor kind (user / ATLAS).
+3. PR body: screen → spec IDs → test table.
+Test: `query-limits-ui.e2e.mjs` gains a 30-row history: 25 + 5 paging, actor filter (10 rows, pager hidden), Excel disabled + note, CSV = header + the 10 rows on screen. The original two-row history assertions are unchanged. Screenshots `before-rejfix-` / `after-rejfix-history-{1440,390}`.

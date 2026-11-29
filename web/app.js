@@ -994,7 +994,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
       });
     if (id === "dev-requests" && isOperator()) return await devRequestViews({ api, message, go }).owner(view(), { canDecide: true, userId: session.user?.id ?? "me" });
     if (id === "my-requests") return await devRequestViews({ api, message, go }).mine(view(), { userId: session.user?.id ?? "me", operator: isOperator() });
-    if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message });
+    if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message, download });
     if (id === "query-log" && session.user?.role === "system_admin")
       return await renderQueryLog({ root: view(), el, node, btn, api, download });
     if (id === "integrations")

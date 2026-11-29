@@ -4,6 +4,9 @@
 // -> rows { at, actor: { kind: user|atlas, name }, before, after }. The Clients tab is parked (S4.3 API clients are V2): nothing is rendered for it, no placeholder tab.
 // Unknown usage is shown as "no data", never as 0. The client computes nothing but the bar width of the percentage the server sent.
 import { t, getLanguage } from "./i18n.js";
+import { listFilter } from "./list-filter.js";
+import { exportControl } from "./export-control.js";
+const PAGE_SIZE = 25; // #1222 REJ-FIX (S1-323): the history is paged
 
 const make = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = String(text); if (cls) n.className = cls; return n; };
 const code = (e) => e?.code || e?.message || "ERROR";
@@ -26,7 +29,7 @@ export function usageBar(pct, testid) {
   return wrap;
 }
 
-export async function queryLimits({ view, api, message }) {
+export async function queryLimits({ view, api, message, download }) {
   const page = make("section", undefined, "ql-page card"); page.dataset.testid = "query-limits";
   page.append(make("h2", t("ql.title")), make("p", t("ql.intro"), "crm-note"));
   const tabs = make("div", undefined, "product-tabs"); tabs.setAttribute("role", "tablist");
@@ -80,19 +83,45 @@ export async function queryLimits({ view, api, message }) {
     try { const data = await api("/api/operator/audit?entity=supplier_limits"); rows = Array.isArray(data) ? data : (data?.rows ?? data?.items ?? []); }
     catch (e) { const p = make("p", e?.status === 404 ? t("ql.notConnected") : errorText(e), "crm-note"); p.dataset.testid = "ql-muted"; root.append(p); return; }
     if (!rows.length) { root.append(make("p", t("ql.noHistory"), "crm-note")); return; }
-    const table = make("table", undefined, "list"); table.dataset.testid = "ql-history"; const head = make("tr");
+    // #1222 REJ-FIX (S1-323 / S1-115): compact table with the shared filter panel (search, date, actor kind), paging and ONE Download control;
+    // while a panel filter is on, CSV holds exactly the filtered rows and Excel waits (the #1514 rule)
+    const kind = (r) => (r.actor?.kind === "atlas" ? "atlas" : "user");
+    const changed = (r) => { const before = r.before ?? {}, after = r.after ?? {}; return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => k !== "usage" && JSON.stringify(before[k]) !== JSON.stringify(after[k])); };
+    const table = make("table", undefined, "list compact"); table.dataset.testid = "ql-history"; const head = make("tr");
     for (const k of ["when", "who", "change"]) head.append(make("th", t("ql.col." + k)));
-    table.append(head);
-    for (const r of rows) {
-      const tr_ = make("tr"); tr_.dataset.testid = "ql-history-row";
-      const who = make("td"); who.append(make("span", r.actor?.name ?? "—")); who.append(" ", make("span", t("ql.actor." + (r.actor?.kind === "atlas" ? "atlas" : "user")), "chip"));
-      const diff = make("td"); const before = r.before ?? {}, after = r.after ?? {};
-      const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => k !== "usage" && JSON.stringify(before[k]) !== JSON.stringify(after[k]));
-      if (!keys.length) diff.append("—");
-      for (const k of keys) { const line = make("div", undefined, "ql-diff"); line.append(make("strong", tr("ql.field." + k, k)), ": ", make("span", fmt(before[k]), "ql-old"), " → ", make("span", fmt(after[k]), "ql-new")); diff.append(line); }
-      tr_.append(make("td", when(r.at)), who, diff); table.append(tr_);
-    }
-    const scroll = make("div", undefined, "scroll"); scroll.append(table); root.append(scroll);
+    const pager = make("div", undefined, "ql-pager"); pager.dataset.testid = "ql-pager";
+    let page = 0, shown = [];
+    const draw = () => {
+      const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE)); page = Math.min(page, pages - 1);
+      table.replaceChildren(head);
+      for (const r of shown.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)) {
+        const tr_ = make("tr"); tr_.dataset.testid = "ql-history-row";
+        const who = make("td"); who.append(make("span", r.actor?.name ?? "—")); who.append(" ", make("span", t("ql.actor." + kind(r)), "chip"));
+        const diff = make("td"); const keys = changed(r);
+        if (!keys.length) diff.append("—");
+        for (const k of keys) { const line = make("div", undefined, "ql-diff"); line.append(make("strong", tr("ql.field." + k, k)), ": ", make("span", fmt(r.before?.[k]), "ql-old"), " → ", make("span", fmt(r.after?.[k]), "ql-new")); diff.append(line); }
+        tr_.append(make("td", when(r.at)), who, diff); table.append(tr_);
+      }
+      pager.replaceChildren();
+      const prev = make("button", t("ql.prev"), "ghost sm"); prev.type = "button"; prev.dataset.testid = "ql-prev"; prev.disabled = page === 0; prev.addEventListener("click", () => { page--; draw(); });
+      const next = make("button", t("ql.next"), "ghost sm"); next.type = "button"; next.dataset.testid = "ql-next"; next.disabled = page >= pages - 1; next.addEventListener("click", () => { page++; draw(); });
+      const where = make("span", t("ql.page").replace("{n}", page + 1).replace("{total}", pages), "muted small"); where.dataset.testid = "ql-page";
+      pager.append(prev, where, next); pager.hidden = pages < 2;
+    };
+    let exporter = null;
+    const panel = listFilter({ id: "qlh", ownDownload: !download,
+      dateTypes: [{ key: "at", label: t("ql.col.when") }],
+      fields: [{ key: "actor", label: t("ql.col.who"), type: "select", options: [["user", t("ql.actor.user")], ["atlas", t("ql.actor.atlas")]], get: kind }],
+      search: (r) => `${r.actor?.name ?? ""} ${changed(r).map((k) => tr("ql.field." + k, k)).join(" ")}`,
+      csv: { name: "query-limit-history.csv", columns: [{ label: t("ql.col.when"), get: (r) => when(r.at) }, { label: t("ql.col.who"), get: (r) => `${r.actor?.name ?? ""} (${t("ql.actor." + kind(r))})` },
+        { label: t("ql.col.change"), get: (r) => changed(r).map((k) => `${tr("ql.field." + k, k)}: ${fmt(r.before?.[k])} -> ${fmt(r.after?.[k])}`).join("; ") }] },
+      onChange: () => { shown = panel.apply(rows); page = 0; draw(); exporter?.refresh(); } });
+    if (download) exporter = exportControl({ path: "/api/operator/audit", params: () => ({ entity: "supplier_limits" }), name: "bed4book-query-limit-history", formats: ["xlsx", "csv"], download, message,
+      errText: (e) => errorText(e), testid: "ql-history-export", local: { active: () => panel.isActive(), csv: () => panel.download() } });
+    shown = panel.apply(rows); draw(); exporter?.refresh();
+    const scroll = make("div", undefined, "scroll"); scroll.append(table);
+    const main = make("div"); if (exporter) main.append(exporter); main.append(scroll, pager);
+    const layout = make("div", undefined, "lf-layout"); layout.append(panel.el, main); root.append(layout);
   }
   const fmt = (v) => (v === null || v === undefined ? t("ql.unlimited") : Array.isArray(v) ? (v.length ? v.join(", ") : "—") : typeof v === "boolean" ? t(v ? "ql.on" : "ql.off") : String(v));
   const when = (iso) => { try { return new Date(iso).toLocaleString(getLanguage() === "ar" ? "ar-u-nu-latn" : getLanguage(), { dateStyle: "short", timeStyle: "short" }); } catch { return String(iso ?? ""); } };
