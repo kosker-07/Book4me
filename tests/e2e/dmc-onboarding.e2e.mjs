@@ -277,7 +277,9 @@ test("DMC management lists who waits for a decision with the gates in words, and
     await live.getByText("Open DMCs (1)").waitFor();
     assert.match(await live.getByTestId("dmc-row").innerText(), /Live Tours[\s\S]*Open/);
     await live.getByText("1 DMC without an onboarding record").waitFor();
-    assert.equal(await page.getByText("A sub-agency").count(), 0, "sub-agencies are not DMCs");
+    // CHANGED on purpose (base merge into #1210): the base added a hidden login help text that contains "a sub-agency" (getByText matches it as a
+    // case-insensitive substring); the check is about the DMC lists, so it looks for the agency NAME inside the view, exactly
+    assert.equal(await page.locator("#view").getByText("A sub-agency", { exact: true }).count(), 0, "sub-agencies are not DMCs");
     await row.getByTestId("dmc-review").click();
     await page.waitForURL((url) => url.searchParams.get("page") === "dmc-detail" && url.searchParams.get("id") === waitingId);
     await page.getByText("waiting.bed4book.com", { exact: true }).waitFor();
