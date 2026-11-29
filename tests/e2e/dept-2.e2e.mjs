@@ -46,7 +46,8 @@ try {
     const all = await ids(page);
     // the landing lists the connected modules first, then the not connected ones; each group keeps the lead's order
     const wanted = ["hotels", "rooms", "rateplans", "contractimport", "exceptions", "allotment", "stopsale", "spo", "policies", "cancelpolicy", "pricelist", "publish", "transferload", "tourload"];
-    expect(all.filter((i) => wanted.includes(i))).toEqual(["hotels", "rooms", "rateplans", "contractimport", "allotment", "stopsale", "spo", "cancelpolicy", "publish", "transferload", "tourload", "exceptions", "policies", "pricelist"]);
+    // CHANGED on purpose (UI-S130-1 #1541, S1.30 §2): transfer and tour loading moved from Product to Operations; the rest keeps its order
+    expect(all.filter((i) => wanted.includes(i))).toEqual(["hotels", "rooms", "rateplans", "contractimport", "allotment", "stopsale", "spo", "cancelpolicy", "publish", "exceptions", "policies", "pricelist"]);
     await expect(page.getByTestId("department-proposals")).toHaveCount(0); // no proposal cards anywhere
     await expect(page.getByTestId("department-module-stopsale").getByRole("button")).toHaveCount(1); await expect(page.getByTestId("department-module-policies").getByRole("button")).toHaveCount(0); // not connected: no dead button
     await page.getByTestId("department-module-stopsale").getByRole("button").click(); await page.getByTestId("hotel-manage-" + HOTEL).click();
@@ -58,10 +59,14 @@ try {
   // no proposal cards on any operator department
   for (const d of ["management", "reservations", "finance", "integrations", "reports"]) { const page = await open(context, "system_admin", "department-" + d); await expect(page.getByTestId("department-proposals"), d).toHaveCount(0); await page.close(); }
   // operator Management and Integrations carry the new decisions (muted until their screens exist), module prices connected
-  { const page = await open(context, "system_admin", "department-management"); const m = await ids(page); expect(m).toContain("modprice"); expect(m).toContain("aipkg"); await expect(page.getByTestId("department-module-modprice").getByRole("button")).toHaveCount(1); await expect(page.getByTestId("department-module-aipkg").getByRole("button")).toHaveCount(1); /* CHANGED on purpose (#1200): the panels exist inside the AI Center */ await page.close(); }
+  // CHANGED on purpose (UI-S130-1 #1541, S1.30 §2): module prices moved from Management to Finance; it is still a connected card, now on the Finance landing
+  { const fin = await open(context, "system_admin", "department-finance"); expect(await ids(fin)).toContain("modprice"); await expect(fin.getByTestId("department-module-modprice").getByRole("button")).toHaveCount(1); await fin.close(); }
+  { const page = await open(context, "system_admin", "department-management"); const m = await ids(page); expect(m).not.toContain("modprice"); expect(m).toContain("aipkg"); await expect(page.getByTestId("department-module-aipkg").getByRole("button")).toHaveCount(1); /* CHANGED on purpose (#1200): the panels exist inside the AI Center */ await page.close(); }
   { const page = await open(context, "system_admin", "department-integrations"); expect(await ids(page)).toContain("querylimits"); await page.close(); }
   // DMC: my products like the operator, finance gets sub-agency limits, management gets brand and domain
-  { const page = await open(context, "master_agency", "department-my-products"); const m = await ids(page); for (const id of ["hotels", "stopsale", "spo", "allotment", "publish", "tourload", "transferload"]) expect(m, "my-products " + id).toContain(id); await page.close(); }
+  // CHANGED on purpose (UI-S130-1 #1541, S1.30 §2 / §3.1): the DMC's transfer and tour loading moved from My Products to Operations
+  { const page = await open(context, "master_agency", "department-my-products"); const m = await ids(page); for (const id of ["hotels", "stopsale", "spo", "allotment", "publish"]) expect(m, "my-products " + id).toContain(id); for (const id of ["tourload", "transferload"]) expect(m, "my-products " + id).not.toContain(id); await page.close(); }
+  { const page = await open(context, "master_agency", "department-operations"); const m = await ids(page); for (const id of ["tourload", "transferload"]) expect(m, "operations " + id).toContain(id); await page.close(); }
   { const page = await open(context, "master_agency", "department-finance"); expect(await ids(page)).toContain("sublimits"); await page.close(); }
   { const page = await open(context, "master_agency", "department-management"); expect(await ids(page)).toContain("brand"); await expect(page.getByTestId("department-proposals")).toHaveCount(0); await page.close(); }
   // Transfer tab: the filter panel is built from the response and filters the offers
