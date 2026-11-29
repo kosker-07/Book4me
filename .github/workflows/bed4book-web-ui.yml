@@ -248,6 +248,14 @@ jobs:
         run: node tests/e2e/search-filters.e2e.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
         run: node tests/e2e/header-scroll-stability.e2e.mjs
+      - name: "Top line = the live site header line (#1589 item 6, S1-240)"
+        run: node tests/e2e/header-line.e2e.mjs
+      - name: "Country picker: names in the screen language, ISO-2 sent (#1589 item 4)"
+        run: node tests/e2e/country-picker.e2e.mjs
+      - name: "Hotel search: one row, guests one closed field, Hotelbeds switch behind ⋯ (#1589 item 5)"
+        run: node tests/e2e/search-form-row.e2e.mjs
+      - name: "List filter panel: one compact row that pushes the list down (#1589 item 7)"
+        run: node tests/e2e/filter-panel.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)
         run: node tests/e2e/mobile-audit.e2e.mjs
       - name: S1.16 Packages search browser checks (S1-160a..d)

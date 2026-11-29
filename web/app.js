@@ -1,3 +1,4 @@
+import { countryPicker } from "./country-picker.js";
 import {
   api,
   download,
@@ -1926,22 +1927,21 @@ function attachSearchSuggestions(input, category) {
   document.addEventListener("pointerdown", e => {if (!label.contains(e.target)) hide();});
 }
 
+// #1591 review: one delegated outside-click listener for the search form's pop-outs (guests panel, "⋯"); an element that left the page drops out
+const outsideClosers = new Set();
+document.addEventListener("pointerdown", (e) => { for (const c of outsideClosers) { if (!c.el.isConnected) { outsideClosers.delete(c); continue; } if (c.el.open && !c.el.contains(e.target)) c.el.open = false; } });
+// #1589 item 4: residence is picked from the country list (names in the screen language, ISO-2 sent as residenceCountry); empty until chosen
 function residenceCountryField(testid) {
-  const label = field(t("l10n.countryOfResidence"), "residenceCountry", "text", "", testid);
-  const input = label.querySelector("input");
-  input.required = false;
-  input.maxLength = 2;
-  input.pattern = "[A-Za-z]{2}";
-  input.autocomplete = "country";
-  input.title = t("l10n.twoLetterIsoCountryCode");
-  return label;
+  return countryPicker({ label: t("l10n.countryOfResidence"), name: "residenceCountry", value: "", testid });
 }
 
 function stayRoomPicker(rooms, prefix, expanded = false) {
   const guests = document.createElement("details");
   guests.open = expanded;
   const guestLabel = document.createElement("summary");
+  const oneField = prefix === "search"; // #1589 item 5 (hotel search): one closed field showing "1 oda · 2 yetişkin · 0 çocuk"; the package form keeps its box
   guestLabel.textContent = "Misafirler & Oda";
+  if (oneField) { guestLabel.dataset.testid = "search-guests"; guestLabel.setAttribute("aria-label", t("hs.guestsRooms")); }
   const list = document.createElement("div");
   const add = document.createElement("button");
   add.type = "button";
@@ -2015,7 +2015,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
     add.disabled = maxed;
     const adults=rooms.reduce((sum,r)=>sum+r.adults,0);
     const children=rooms.reduce((sum,r)=>sum+r.ages.length,0);
-    guestLabel.textContent = "Misafirler & Oda";
+    if (oneField) guestLabel.textContent = t("l10n.roomsSummary").replace("{rooms}", rooms.length).replace("{adults}", adults).replace("{children}", children);
     note.textContent = t("l10n.roomsSummary").replace("{rooms}", rooms.length).replace("{adults}", adults).replace("{children}", children) + (maxed ? " · " + t("l10n.maxFiveRooms") : "");
   }
   add.addEventListener("click", () => {
@@ -2023,9 +2023,13 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
     rooms.push({ adults: 2, ages: [] });
     renderRooms();
   });
-  guests.append(guestLabel, list, add, note);
+  if (oneField) { const panel = document.createElement("div"); panel.className = "guests-panel"; panel.append(list, add, note); guests.append(guestLabel, panel); } // #1589 item 5: one box that opens in place
+  else guests.append(guestLabel, list, add, note);
   guests.className = "compact-room-details";
   guests.addEventListener("invalid", () => { guests.open = true; }, true);
+  // #1589 item 5: the panel opens in place and closes like the date field: Escape (focus back on the field) or a click outside
+  if (oneField) guests.addEventListener("keydown", (e) => { if (e.key === "Escape" && guests.open) { e.preventDefault(); e.stopPropagation(); guests.open = false; guestLabel.focus(); } });
+  if (oneField) outsideClosers.add({ el: guests });
   renderRooms();
   return guests;
 }
@@ -2072,7 +2076,7 @@ function packagesPanel() {
   form.append(
     region,
     dates.closest(".b4b-date-anchor"),
-    selectBox("Milliyet", "pkg-nationality"),
+    countryPicker({ label: t("hs.nationality"), name: "nationality", value: "TR", testid: "pkg-nationality" }), // #1589 item 4: the list, not an empty select
     residenceCountryField("pkg-residence"),
     selectBox("Konsept", "pkg-board"),
     selectBox("Para birimi", "pkg-currency"),
@@ -2284,7 +2288,8 @@ function search() {
     ),
     dates = field(t("hs.dates"), "stay", "text", "", "search-dates");
   const stay = dates.querySelector("input");
-  fields.append(loc, dates, residenceCountryField("search-residence"));
+  const residence = residenceCountryField("search-residence");
+  fields.append(loc, dates);
   loc.querySelector("input").placeholder = t("hs.locationHint");
   attachSearchSuggestions(loc.querySelector("input"), "destination");
   // UI-HOTEL-FIX-1 (#1540 item 2): Back from a hotel restores the last search of this session (form values, results, filters, scroll)
@@ -2294,7 +2299,7 @@ function search() {
   const roomDetails = stayRoomPicker(searchRooms, "search");
   const natRoot = el("div", { id: "natRoot" });
   renderNats(natRoot);
-  if (restoring && searchRequest.nationalities?.[0]) natRoot.querySelector("input").value = searchRequest.nationalities[0];
+  if (restoring && searchRequest.nationalities?.[0]) natRoot.querySelector(".country-picker").value = searchRequest.nationalities[0];
   const natSummary = node("summary", t("hs.nationality") + ": " + (restoring && searchRequest.nationalities?.[0] ? searchRequest.nationalities[0] : "TR"));
   const natDetails = el("details", { cls: "compact-nationality-details" }, [natSummary, natRoot]);
   natRoot.addEventListener("input", (event) => {
@@ -2308,16 +2313,24 @@ function search() {
   });
   form.classList.add("hotel-compact-form");
   // #1577 step 6: "Residence country" and "Nationality" are the same kind of control: two plain short fields side by side (no folded nationality box)
-  fields.append(natRoot);
-  form.append(el("div", { cls: "hotel-search-toolbar" }, [fields, roomDetails, submit]));
+  // #1589 item 5 (owner 29 Nov 22:05 TRT): one row: location · dates · guests · nationality · residence · search (the Hotelbeds switch behind ⋯)
+  const guestsField = el("div", { cls: "guests-field" }, [node("span", t("hs.guestsRooms")), roomDetails]);
+  const toolbar = el("div", { cls: "hotel-search-toolbar search-one-row" }, [loc, dates.closest(".b4b-date-anchor") ?? dates, guestsField, natRoot, residence, submit]); // the date field moves with its calendar anchor
+  form.append(toolbar);
   const mk = isAgency() ? markupControls({ api, hideNet: hideNet(), onToggle: () => { if (offers.length) renderOffers(lastSearchLocation); } }) : null; // sub-agency only
   if (mk) form.append(mk.node);
   const canSearchHotelbeds = session.user?.role === "system_admin";
   if (canSearchHotelbeds) {
-    form.append(el("label", { cls: "hotelbeds-test-toggle" }, [
+    // #1589 item 5 (S1.34: no developer switches on the screen): the operator's Hotelbeds test switch sits behind "⋯"; nobody else gets it
+    const more = el("details", { cls: "search-more" });
+    const moreSummary = node("summary", "⋯"); moreSummary.dataset.testid = "search-more"; moreSummary.setAttribute("aria-label", t("hs.moreOptions"));
+    more.append(moreSummary, el("label", { cls: "hotelbeds-test-toggle" }, [
       el("input", { type: "checkbox", name: "supplier_test", value: "hotelbeds" }),
       node("span", t("hotelbeds.searchToggle")),
     ]));
+    more.addEventListener("keydown", (e) => { if (e.key === "Escape" && more.open) { e.preventDefault(); more.open = false; moreSummary.focus(); } });
+    outsideClosers.add({ el: more });
+    toolbar.insertBefore(more, submit);
   }
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -2328,7 +2341,7 @@ function search() {
       num = nights(checkIn, checkOut),
       adults = searchRooms.reduce((n, r) => n + r.adults, 0),
       childAges = searchRooms.flatMap((r) => r.ages),
-      nats = [...natRoot.querySelectorAll("input")].map((x) =>
+      nats = [...natRoot.querySelectorAll("input[name=nationality]")].map((x) => // #1589 item 4: the picker's hidden ISO-2 value
         x.value.trim().toUpperCase(),
       );
     if (checkIn < today() || !Number.isInteger(num) || num < 1 || num > 60)
@@ -2407,20 +2420,10 @@ function search() {
   }
 }
 function renderNats(root) {
-  const old = root.querySelector("input")?.value || "TR";
+  const old = root.querySelector("input[name=nationality]")?.value || "TR";
   root.replaceChildren();
   const grid = el("div", { cls: "fields" });
-  const f = field(
-    t("hs.natLabel"),
-    "nationality",
-    "text",
-    old,
-    "search-nationality-0",
-  );
-  const inp = f.querySelector("input");
-  inp.maxLength = 2;
-  inp.placeholder = "TR";
-  grid.append(f);
+  grid.append(countryPicker({ label: t("hs.natLabel"), name: "nationality", value: old, testid: "search-nationality-0" })); // #1589 item 4
   root.append(grid);
 }
 
@@ -2774,17 +2777,18 @@ function bookingForm(o) {
     ["Soyad", "lastName", "text"],
     ["E-posta", "email", "email"],
     ["Telefon", "phone", "tel"],
-    ["Aile milliyeti (ISO)", "nationality", "text"],
   ])
     guestFields.append(
       field(
         label,
         key,
         type,
-        key === "nationality" ? searchRequest.nationalities[0] : "",
+        "",
         "guest-" + key,
       ),
     );
+  // #1589 item 4: the party nationality is the country list, preset to the search's nationality (ISO-2 sent)
+  guestFields.append(countryPicker({ label: t("hs.natLabel"), name: "nationality", value: searchRequest.nationalities[0], testid: "guest-nationality" }));
   const extras = el("div", { cls: "grid" });
   const other = [];
   for (let i = 1; i < searchRequest.adults; i++)
@@ -2956,7 +2960,8 @@ function editor(
     if (verdict?.ask) return askInline(verdict.ask, () => send(raw));
     await send(raw);
   };
-  return card(title, form);
+  const box = card(title, form); box.classList.add("form-card"); // #1589 (S1.34): a small create form is as wide as its fields need
+  return box;
 }
 function interventionRightsEditor(path, rights) {
   const form = el("form");

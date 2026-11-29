@@ -59,7 +59,7 @@ try {
     // CHANGED on purpose (S1.34 / S1-371, #1577): a field the server cannot filter yet is not shown at all (no task number, no developer note)
     await expect(page.getByTestId("lf-missing-supplier")).toHaveCount(0); await expect(page.getByTestId("lf-f-supplier")).toHaveCount(0);
     // saved filters per user: save, clear, reload from storage, delete
-    await openFilters(page); await page.getByTestId("lf-f-status").selectOption("cancelled"); await openFilters(page); await page.getByTestId("lf-save-name").fill("Cancelled ones"); await openFilters(page); await page.getByTestId("lf-save").click();
+    await openFilters(page); await page.getByTestId("lf-f-status").selectOption("cancelled"); await openFilters(page); if (await page.getByTestId("lf-save-name").isHidden()) await page.getByTestId("lf-saved-open").click(); /* CHANGED on purpose (#1589 item 7, owner 29 Nov 22:25 TRT): saved filters sit behind one closed "Save" control; the assertions are unchanged */ await page.getByTestId("lf-save-name").fill("Cancelled ones"); await openFilters(page); await page.getByTestId("lf-save").click();
     await page.getByTestId("lf-clear").click(); await expect(out).toHaveText("A1,A2,A3,=cmd");
     await openFilters(page); await page.getByTestId("lf-saved-use").click(); await expect(out).toHaveText("A2"); expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k === "b4b-filters:u1:res"))).toBe(true);
     // download exports the FILTERED rows, formula-safe

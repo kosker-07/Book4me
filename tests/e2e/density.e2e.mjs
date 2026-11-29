@@ -29,11 +29,18 @@ try {
       const data = shown("#view table tr:has(td)");
       // S1-371 (#1577 step 4): no task number or developer text on the rendered page
       const note = (document.querySelector("#view")?.innerText ?? "").match(/#\d{3,}|sunucu filtresi eksik|server filter missing|Sunucu henüz göndermiyor|not connected yet \(|henüz bağlı değil \(|not in the API|API'de yok|has no API for|returned by the API|API tarafından döndürülen|için API yok/i); // + #1583 review 1 phrases
-      // S1-372 (#1577 step 7): the live wave is a band on the bar's bottom edge, below every header control
-      const hdr = document.querySelector("header.b4b-header")?.getBoundingClientRect(), wave = document.querySelector(".b4b-siri-wave")?.getBoundingClientRect();
-      const ctrls = [...document.querySelectorAll("header.b4b-header button, header.b4b-header select")].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect());
-      const waveBad = !hdr || !wave ? "" : wave.top < hdr.bottom - 20 ? `wave starts ${Math.round(hdr.bottom - wave.top)}px above the bar's bottom` : ctrls.some((c) => c.bottom > wave.top + 1 && c.right > wave.left && c.left < wave.right) ? "a header control reaches into the wave band" : "";
-      return { waveBad, note: note ? note[0] : "", listed: data.length, fifteenth: data.length >= 15 ? Math.round(data[14].getBoundingClientRect().bottom) : 9999, text: cell ? parseFloat(getComputedStyle(cell).fontSize) : 13, title: parseFloat(getComputedStyle(document.getElementById("pageTitle")).fontSize),
+      // S1-372 (#1577 step 7) — CHANGED on purpose (#1591 review 1, lead 30 Nov 00:31 TRT): the line is now the live site's header-waves.svg layer
+      // (100 % x 100 % of the bar; its stroke + glow start at 60/108 of the bar height), no canvas. The band is computed from that layer; every visible
+      // header control and the logo box must end above it. No wave element and no header-waves.svg layer = a failure, never a silent pass.
+      const hdrEl = document.querySelector("header.b4b-header"), hdr = hdrEl?.getBoundingClientRect();
+      const waveEl = document.querySelector(".b4b-siri-wave"), layer = hdrEl && /header-waves\.svg/.test(getComputedStyle(hdrEl).backgroundImage);
+      const bandTop = !hdr ? null : waveEl ? waveEl.getBoundingClientRect().top : layer ? hdr.top + hdr.height * 60 / 108 : null;
+      const boxes = hdrEl ? [...hdrEl.querySelectorAll("button, select, input, a.logo-link, .logo-link")].filter((e) => e.checkVisibility() && e.getBoundingClientRect().width > 0) : [];
+      const into = bandTop === null ? [] : boxes.filter((e) => e.getBoundingClientRect().bottom > bandTop + 1).map((e) => (e.id || e.className.split(" ")[0] || e.tagName) + " ends at " + Math.round(e.getBoundingClientRect().bottom) + " (band " + Math.round(bandTop) + ")");
+      const waveBad = !hdr ? "no header" : bandTop === null ? "neither a wave element nor the header-waves.svg layer in the header" : into.length ? "reaches into the wave band: " + into.join(", ") : "";
+      // #1589 item 2: a closed-row list is as wide as its content: on Hotels the status cell starts within 480 px of the name
+      const hrow = document.querySelector("#view table.closed-rows tr:has(td)"); const gap = hrow && hrow.children[1] ? Math.round(hrow.children[1].getBoundingClientRect().left - hrow.children[0].getBoundingClientRect().left) : null;
+      return { closedGap: gap, waveBad, note: note ? note[0] : "", listed: data.length, fifteenth: data.length >= 15 ? Math.round(data[14].getBoundingClientRect().bottom) : 9999, text: cell ? parseFloat(getComputedStyle(cell).fontSize) : 13, title: parseFloat(getComputedStyle(document.getElementById("pageTitle")).fontSize),
         row: max(shown("#view table tr:has(td)")), control: max(shown("#view input:not([type=checkbox]):not([type=radio]):not([type=range]), #view select, #view button")),
         side: Math.round(document.querySelector(".sidebar")?.getBoundingClientRect().width ?? 0) };
     });
@@ -41,6 +48,7 @@ try {
     // #1583 review 4: the page must have rendered its list before anything is measured (an empty page would pass every size check)
     // S1-368 (step 2, S1-370: no fixed left filter panel): 15 list rows fit on a 1440 x 900 screen without scrolling
     if (m.fifteenth > 900) problems.push(`${where}: row 15 ends at ${m.fifteenth}px (15 rows must fit in 900 without scrolling)`);
+    if (route === "hotels" && (m.closedGap === null || m.closedGap > 480)) problems.push(`${where}: hotel status starts ${m.closedGap}px after the name (<= 480, #1589)`);
     if (m.waveBad) problems.push(`${where}: ${m.waveBad} (S1-372)`);
     if (m.note) problems.push(`${where}: internal note on the page: "${m.note}" (S1-371)`);
     if (m.listed < 10) problems.push(`${where}: only ${m.listed} list rows rendered (>= 10 before measuring)`);
@@ -66,6 +74,19 @@ try {
     if (!small.length) problems.push("390 touch: no button.sm rendered on bookings");
     else if (Math.min(...small) < 44) problems.push(`390 touch: button.sm ${Math.min(...small)}px (>= 44 on a touch screen)`);
     await ctx.close();
+  }
+  // #1589 item 3: a small form card is as wide as its fields need: "new market group" <= 600 px at 1440
+  {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.addInitScript(() => { try { localStorage.setItem("bed4book.language", "en"); localStorage.setItem("b4b-lang", "en"); } catch {} });
+    await page.route("**/*", (r) => { const u = new URL(r.request().url()); if (u.origin !== origin) return r.abort();
+      if (u.pathname === "/api/auth/session") return r.fulfill({ json: { authenticated: true, userId: "u", role: "system_admin", language: "en" } });
+      if (u.pathname.startsWith("/api/")) return r.fulfill({ json: { items: [] } });
+      return r.fulfill({ path: fileURLToPath(new URL("../../web" + (u.pathname === "/" ? "/index.html" : u.pathname), import.meta.url)) }); });
+    await page.goto(origin + "/?page=markets"); await page.waitForTimeout(1200);
+    const w = await page.evaluate(() => { const h = [...document.querySelectorAll("#view .card h2")].find((x) => /new market group/i.test(x.textContent)); return h ? Math.round(h.closest(".card").getBoundingClientRect().width) : null; });
+    if (w === null || w > 600) problems.push(`markets: "new market group" card is ${w}px wide (<= 600, #1589)`);
+    await page.close();
   }
   assert.deepEqual(problems, [], "S1-368 sizes");
   console.log("ok - S1-368 sizes on every list page (operator + DMC): text 13, title <= 18, row <= 32, controls <= 32, side menu <= 220, 15 rows fit at 1440 x 900; 44 px touch targets at 390");

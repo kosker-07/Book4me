@@ -7,6 +7,7 @@
 // never shown here (a sub-agency must not see the chain). "Special Offer" is the API flag only. A customer markup % is not in the response: the existing markup field of the tab stays as it is (S1.24b "where present").
 // The "voucher preview" is a summary of what the booking will carry, built from the offer and the guest form before the confirm; it is not a server voucher.
 import { t } from "./i18n.js";
+import { countryPicker } from "./country-picker.js";
 import { specialOfferSeal } from "./seal.js";
 import { tourFilterPanel } from "./tours.js";
 
@@ -95,7 +96,7 @@ export function attachTourSearch({ panel, api, message, openBooking }) {
     function bookingForm(o) {
       slot.replaceChildren(make("h3", t("tsr.bookingTitle")));
       const f = tid(make("form", undefined, "pkg-form"), "tsr-booking-form");
-      const first = tid(input("firstName", "text", "tsr-first"), "tsr-first"), last = tid(input("lastName", "text", "tsr-last"), "tsr-last"), email = input("email", "email", "tsr-email"), phone = input("phone", "tel"), nat = input("nationality");
+      const first = tid(input("firstName", "text", "tsr-first"), "tsr-first"), last = tid(input("lastName", "text", "tsr-last"), "tsr-last"), email = input("email", "email", "tsr-email"), phone = input("phone", "tel"), nat = countryPicker({ label: t("tsr.nationality"), name: "nationality", value: "", testid: "tsr-nationality" }); // #1589 item 4: the country list (optional, ISO-2 sent)
       first.required = last.required = true;
       const pickup = tid(make("select"), "tsr-pickup"); const none = make("option", t("tsr.pickupAuto")); none.value = ""; pickup.append(none); (o.pickupPoints ?? []).forEach((p, i) => { const opt = make("option", `${p.region || t("tsr.hotelPickup")} · ${p.time}`); opt.value = String(i); pickup.append(opt); });
       const lang = tid(make("select"), "tsr-language"); for (const l of o.languages ?? []) { const opt = make("option", l); opt.value = l; lang.append(opt); }
@@ -105,13 +106,13 @@ export function attachTourSearch({ panel, api, message, openBooking }) {
       const drawSummary = () => { const p = pickup.value === "" ? null : o.pickupPoints[Number(pickup.value)]; summary.replaceChildren(make("strong", t("tsr.summaryTitle")), make("p", `${o.name} · ${o.date}${o.startTime ? " " + o.startTime : ""}`), make("p", t("tsr.pickups") + ": " + (p ? `${p.region || t("tsr.hotelPickup")} · ${p.time}` : t("tsr.pickupAuto"))), make("p", (lang.value ? lang.value + " · " : "") + `${body.adults} + ${body.childAges.length}`), make("p", o.price.totalFormatted + " " + o.currency, "tsr-price"), make("p", (o.cancellation ?? []).map((c) => t("tsr.cancelTerm").replace("{pct}", c.feePercent).replace("{days}", c.daysBefore)).join(" · "), "small muted")); };
       pickup.addEventListener("input", drawSummary); lang.addEventListener("input", drawSummary); drawSummary();
       const send = tid(make("button", t("tsr.confirm"), "primary"), "tsr-send"); send.type = "submit";
-      f.append(field(t("trf.booking.first"), first), field(t("trf.booking.last"), last), field(t("trf.booking.email"), email), field(t("trf.booking.phone"), phone), field(t("tsr.nationality"), nat),
+      f.append(field(t("trf.booking.first"), first), field(t("trf.booking.last"), last), field(t("trf.booking.email"), email), field(t("trf.booking.phone"), phone), nat,
         field(t("tsr.pickup"), pickup), ...((o.languages ?? []).length ? [field(t("tsr.language"), lang)] : []), field(t("tsr.note"), note), field(t("tsr.parent"), parent), summary, send);
       const key = uuid();
       f.addEventListener("submit", async (event) => {
         event.preventDefault(); message(""); send.disabled = true;
         const p = pickup.value === "" ? null : o.pickupPoints[Number(pickup.value)];
-        const payload = { quoteId: o.quoteId, guest: { firstName: first.value.trim(), lastName: last.value.trim(), email: email.value.trim() || undefined, phone: phone.value.trim() || undefined, nationality: nat.value.trim() || undefined } };
+        const payload = { quoteId: o.quoteId, guest: { firstName: first.value.trim(), lastName: last.value.trim(), email: email.value.trim() || undefined, phone: phone.value.trim() || undefined, nationality: nat.value || undefined } };
         if (note.value.trim()) payload.operationNote = note.value.trim(); if (parent.value.trim()) payload.parentBookingId = parent.value.trim(); if (lang.value) payload.language = lang.value;
         if (p) payload.pickup = p.hotelId ? { hotelId: p.hotelId } : { region: p.region };
         try {

@@ -54,6 +54,8 @@ try {
     if (role !== "system_admin") {
       assert.equal(await toggle.count(), 0);
     } else {
+      // CHANGED on purpose (#1589 item 5, owner 29 Nov 22:05 TRT, S1.34): the operator's Hotelbeds test switch sits behind "⋯"; open it first. The assertions are unchanged.
+      await page.getByTestId("search-more").click();
       await toggle.check();
       await submit.click();
       await cards.filter({ hasText: "Test hotel 1" }).getByText("TEST", { exact: true }).waitFor();
@@ -62,6 +64,7 @@ try {
       await page.getByTestId("search-load-more").click();
       await cards.filter({ hasText: "Test hotel 2" }).getByText("TEST", { exact: true }).waitFor();
       assert.equal(requests[2].supplier_test, "hotelbeds");
+      await page.getByTestId("search-more").click(); // CHANGED on purpose (#1589 item 5): the switch is behind "⋯" (closed by the clicks since)
       await toggle.uncheck();
       await submit.click();
       await cards.filter({ hasText: "Test hotel 1" }).waitFor({ state: "detached" });
