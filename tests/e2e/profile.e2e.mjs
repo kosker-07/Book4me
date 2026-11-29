@@ -31,13 +31,30 @@ try {
     await expect(profile).toBeVisible();
     await expect(page.getByTestId("profile-role")).toHaveText(roleText);
     await expect(page.getByTestId("profile-language")).toHaveText(/English/);
-    await expect(page.getByTestId("profile-email")).toHaveText("Not sent by the server yet"); // never guessed
+    // CHANGED on purpose (S1.34 / S1-371, lead #1577 step 4 names this text): an empty value is "—", no developer note; still never guessed
+    await expect(page.getByTestId("profile-email")).toHaveText("—");
     if (departments) { await expect(profile).toContainText("Finance"); await expect(profile).toContainText("reports"); }
     // reachable for every user from the header user menu (this back-office user is not in Management, where Hesabım sits in the menu)
     await page.goto(origin + "/?page=dashboard"); await page.locator("#view").waitFor();
     await page.getByTestId("user-menu-toggle").click(); await page.getByTestId("user-menu-profile").click();
     await expect(page.getByTestId("profile")).toBeVisible();
     assert.equal(await profile.locator("input, select, textarea, button").count(), 0, role + ": the profile is read-only");
+    await page.close();
+  }
+  // #1577 step 5 (S1-350): system_admin reads its real scope (never "no department assigned" / "no modules yet"); the password is typed twice
+  {
+    const page = await open({ role: "system_admin" });
+    await expect(page.getByTestId("perm-scope")).toContainText("System administrator");
+    await expect(page.getByTestId("profile")).not.toContainText(/No department assigned|No modules yet/);
+    await expect(page.getByTestId("profile")).toContainText("Every module");
+    await expect(page.locator('input[name="newPasswordAgain"]')).toHaveCount(1);
+    let sent = null;
+    await page.route("**/api/auth/change-password", (route) => { sent = JSON.parse(route.request().postData()); return route.fulfill({ json: { ok: true } }); });
+    await page.locator('input[name="currentPassword"]').fill("old-password-123"); await page.locator('input[name="newPassword"]').fill("new-password-1234");
+    await page.locator('input[name="newPasswordAgain"]').fill("new-password-9999"); await page.getByRole("button", { name: /change password/i }).click();
+    await expect(page.locator("#toast")).toContainText("not the same"); assert.equal(sent, null, "a mismatch is not sent");
+    await page.locator('input[name="newPasswordAgain"]').fill("new-password-1234"); await page.getByRole("button", { name: /change password/i }).click();
+    await expect.poll(() => sent).toEqual({ currentPassword: "old-password-123", newPassword: "new-password-1234" }); // the repeat is never sent
     await page.close();
   }
   // S1-321: a back-office user outside Product sees no Product in the menu, and the hotels page says "no access" at its own address

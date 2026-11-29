@@ -1223,6 +1223,7 @@ async function account() {
   const form = el("form", {}, [
     field(t("l10n.currentPassword"), "currentPassword", "password"),
     field(t("l10n.newPasswordAtLeast12"), "newPassword", "password"),
+    field(t("account.newPasswordAgain"), "newPasswordAgain", "password"), // S1-350 (#1577 step 5): typed twice, checked here, never sent
     el("button", { text: t("l10n.changePassword"), cls: "primary", type: "submit" }),
   ]);
   form.onsubmit = async (e) => {
@@ -1230,10 +1231,11 @@ async function account() {
     const f = new FormData(form);
     if (String(f.get("newPassword")).length < 12)
       return message("Yeni şifre en az 12 karakter olmalı.");
+    if (f.get("newPassword") !== f.get("newPasswordAgain")) return message(t("account.passwordMismatch"));
     try {
       await api("/api/auth/change-password", {
         method: "POST",
-        body: Object.fromEntries(f),
+        body: { currentPassword: f.get("currentPassword"), newPassword: f.get("newPassword") },
       });
       await signOut();
       setAuth(false);
