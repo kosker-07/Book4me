@@ -83,8 +83,8 @@ test("S1-350c a DMC manager sets fullName for a user of its own agency; a foreig
   const set = await request("PATCH", "/api/admin/users/" + subUserId, dmcToken, { active: true, fullName: "Mehmet Demir" });
   assert.equal(set.status, 200, JSON.stringify(set.body));
   assert.equal((await pool.query("SELECT full_name FROM users WHERE id=$1", [subUserId])).rows[0].full_name, "Mehmet Demir");
-  const before = (await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE entity_id=$1 AND action IN ('user.activated','user.deactivated')", [subUserId])).rows[0].n;
-  assert.equal(before, 1, "the fullName edit writes an audit row like other user edits");
+  const before = (await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE entity_id=$1 AND action='user.updated'", [subUserId])).rows[0].n;
+  assert.equal(before, 1, "the fullName edit writes a user.updated audit row");
   const foreign = await request("PATCH", "/api/admin/users/" + foreignSubUserId, dmcToken, { active: true, fullName: "No One" });
   assert.equal(foreign.status, 404, JSON.stringify(foreign.body));
   assert.equal((await pool.query("SELECT full_name FROM users WHERE id=$1", [foreignSubUserId])).rows[0].full_name, null, "nothing written for the foreign user");
@@ -103,6 +103,15 @@ test("S1-350d a 121-character fullName is rejected with 400 and nothing is writt
   assert.equal(create.status, 400);
   assert.equal(create.body.error, "INVALID_FULL_NAME");
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM users WHERE email='s1350-new@test.local'")).rows[0].n, 0, "no user created");
+  for (const bad of [42, { name: "x" }, ["x"]]) {
+    const nonString = await request("PATCH", "/api/admin/users/" + subUserId, dmcToken, { active: true, fullName: bad });
+    assert.equal(nonString.status, 400, JSON.stringify(nonString.body) + " for " + JSON.stringify(bad));
+    assert.equal(nonString.body.error, "INVALID_FULL_NAME");
+    assert.equal((await pool.query("SELECT full_name FROM users WHERE id=$1", [subUserId])).rows[0].full_name, null, "non-string value writes nothing");
+  }
+  const nullClears = await request("PATCH", "/api/admin/users/" + subUserId, dmcToken, { active: true, fullName: null });
+  assert.equal(nullClears.status, 200, JSON.stringify(nullClears.body));
+  assert.equal((await pool.query("SELECT full_name FROM users WHERE id=$1", [subUserId])).rows[0].full_name, null, "null clears the name");
 });
 
 test("S1-350e fullName is trimmed and an empty string is stored as null", { skip }, async () => {
@@ -126,4 +135,26 @@ test("S1-350f the admin user list and single-user read include fullName", { skip
   const row = list.body.items.find((u: any) => u.id === subUserId);
   assert.ok(row, "own-agency user is listed");
   assert.equal(row.fullName, "Ayşe Yılmaz");
+});
+
+test("S1-350g a name-only PATCH keeps the session and audits user.updated; an active change still revokes", { skip }, async () => {
+  await seed();
+  const meBefore = await request("GET", "/api/me", subToken);
+  assert.equal(meBefore.status, 200, JSON.stringify(meBefore.body));
+  const set = await request("PATCH", "/api/admin/users/" + subUserId, dmcToken, { active: true, fullName: "Mehmet Demir" });
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  const meAfter = await request("GET", "/api/me", subToken);
+  assert.equal(meAfter.status, 200, "the existing token still answers after a name-only edit");
+  assert.equal(meAfter.body.name, "Mehmet Demir");
+  const auditRow = (await pool.query("SELECT action FROM audit_logs WHERE entity_id=$1 ORDER BY id DESC LIMIT 1", [subUserId])).rows[0];
+  assert.equal(auditRow.action, "user.updated", "a name-only edit is audited as user.updated");
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE entity_id=$1 AND action IN ('user.activated','user.deactivated')", [subUserId])).rows[0].n, 0,
+    "no activation/deactivation audit row for a name-only edit");
+  const tokenVersion = (await pool.query("SELECT token_version FROM users WHERE id=$1", [subUserId])).rows[0].token_version;
+  const deactivate = await request("PATCH", "/api/admin/users/" + subUserId, dmcToken, { active: false, fullName: "Mehmet Demir" });
+  assert.equal(deactivate.status, 200, JSON.stringify(deactivate.body));
+  assert.equal((await pool.query("SELECT token_version FROM users WHERE id=$1", [subUserId])).rows[0].token_version, tokenVersion + 1,
+    "an active change still bumps token_version");
+  const revoked = await request("GET", "/api/me", subToken);
+  assert.ok([401, 403].includes(revoked.status), "the old token is revoked after an active change");
 });

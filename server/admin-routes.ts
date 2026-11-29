@@ -952,7 +952,7 @@ adminRouter.get("/api/admin/users/:id", ...managers, h(async (req, res) => {
     if (!user.agency_id) throw httpError(404, "NOT_FOUND");
     await hierarchyAgency(req, user.agency_id, true);
   }
-  res.json({ ...user, fullName: user.full_name ?? null });
+  res.json({ id: user.id, email: user.email, role: user.role, agencyId: user.agency_id, active: user.active, fullName: user.full_name ?? null });
 }));
 
 adminRouter.get("/api/admin/users", ...managers, h(async (req, res) => {
@@ -1107,10 +1107,12 @@ adminRouter.post("/api/admin/agencies/:id/resume", authenticate, roles("system_a
 }));
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** S1-350: optional display name. Trimmed; blank means "clear" (NULL); max 120 characters. */
+/** S1-350: optional display name. Trimmed; blank means "clear" (NULL); max 120 characters.
+ * null clears the name; any other non-string value is rejected (INVALID_FULL_NAME). */
 function parseFullName(value: unknown): string | null | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== "string") return null;
+  if (value === null) return null;
+  if (typeof value !== "string") throw httpError(400, "INVALID_FULL_NAME");
   const trimmed = value.trim();
   if (trimmed.length > 120) throw httpError(400, "INVALID_FULL_NAME");
   return trimmed === "" ? null : trimmed;
@@ -1161,15 +1163,22 @@ adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "m
   }
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "users", id);
+    const current = (await client.query("SELECT active FROM users WHERE id = $1", [id])).rows[0];
+    if (!current) throw httpError(404, "NOT_FOUND");
     const setFullName = fullName !== undefined;
-    const r = (await client.query(setFullName
-      ? "UPDATE users SET active = $2, token_version = token_version + 1, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name"
-      : "UPDATE users SET active = $2, token_version = token_version + 1 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name",
-      setFullName ? [id, b.active, fullName] : [id, b.active])).rows[0];
+    // A name-only edit is not an activation: no token_version bump (the session stays valid),
+    // and the audit action is user.updated. Any active change keeps today's revoke behaviour.
+    const nameOnly = setFullName && b.active === current.active;
+    const r = (await client.query(nameOnly
+      ? "UPDATE users SET active = $2, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name"
+      : setFullName
+        ? "UPDATE users SET active = $2, token_version = token_version + 1, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name"
+        : "UPDATE users SET active = $2, token_version = token_version + 1 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name",
+      nameOnly ? [id, b.active, fullName] : setFullName ? [id, b.active, fullName] : [id, b.active])).rows[0];
     if (!r) throw httpError(404, "NOT_FOUND");
-    await audit(client, req.auth!.sub, r.agency_id, b.active ? "user.activated" : "user.deactivated", "user", id,
+    await audit(client, req.auth!.sub, r.agency_id, nameOnly ? "user.updated" : b.active ? "user.activated" : "user.deactivated", "user", id,
       { targetAgencyId: r.agency_id, before, after: await rowJson(client, "users", id) });
     return r;
   });
-  res.json({ ...row, fullName: row.full_name ?? null, full_name: undefined });
+  res.json({ id: row.id, email: row.email, role: row.role, agencyId: row.agency_id, active: row.active, fullName: row.full_name ?? null });
 }));
