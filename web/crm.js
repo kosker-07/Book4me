@@ -164,7 +164,8 @@ export async function crmPipeline({ view, api, session, message, download }) {
     const node = make("li", undefined, "crm-card" + (item.stalled ? " is-stalled" : ""));
     node.dataset.testid = "crm-card"; node.dataset.crmId = item.id; node.tabIndex = -1;
     node.append(make("h3", item.name));
-    node.append(make("p", accounts.get(item.accountAgencyId) ?? "", "crm-account"));
+    // #807 note: a DMC's own opportunity (its own agency id) is not in the sub-agency list: name it instead of an empty line
+    node.append(make("p", accounts.get(item.accountAgencyId) ?? (item.accountAgencyId && item.accountAgencyId === session.user?.agencyId ? t("crm.ownCompany") : ""), "crm-account"));
     const owner = item.ownerId && item.ownerId === session.user?.id ? t("crm.ownerYou") : t("crm.ownerTeam");
     node.append(make("p", t("crm.owner") + " · " + owner, "crm-meta"));
     node.append(make("p", item.nextStep ? t("crm.nextStep") + " · " + item.nextStep : t("crm.noNext"), "crm-meta"));

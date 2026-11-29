@@ -20,6 +20,7 @@ export const fileRef = (data) => {
     rows: f.rows ?? f.rowCount ?? f.row_count ?? null, createdAt: f.createdAt ?? f.created_at ?? f.generatedAt ?? null, expiresAt,
     expired: f.expired === true || (expiresAt && new Date(expiresAt).getTime() < Date.now()) };
 };
+let hintSeq = 0;
 const fileCard = (file) => {
   const card = el('div', 'ai-file-card');
   card.dataset.testid = 'ai-file-card';
@@ -59,11 +60,13 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
   question.maxLength = 4000;
   question.rows = 2;
   question.setAttribute('aria-label', heading || question.placeholder);
-  question.setAttribute('aria-describedby', 'ai-chat-hint-' + agent.name);
+  // #807 note: each chat window gets its own hint id (two ATLAS windows on one page no longer share an id)
+  const hintId = 'ai-chat-hint-' + agent.name + '-' + (++hintSeq);
+  question.setAttribute('aria-describedby', hintId);
   const send = el('button', undefined, t('ai.assistant.ask'));
   send.type = 'submit';
   const hint = el('p', 'ai-chat-hint', t('ai.chat.hint'));
-  hint.id = 'ai-chat-hint-' + agent.name;
+  hint.id = hintId;
 
   const speaker = (node) => {
     const who = el('div', 'ai-msg-who');
