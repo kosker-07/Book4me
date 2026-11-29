@@ -52,7 +52,7 @@ const applyPrice = async (db: Db, approval: Approval, approverId: string) => {
   const total = priceValue(approval.payload.value);
   if (!tenantId || total === null) throw new Error("INVALID_PRICE");
   // The database writes the price and its compensating ledger entry in one statement: a concurrent price
-  // change aborts with PRICE_CHANGED and a ledger failure rolls the write back (migration 129).
+  // change aborts with PRICE_CHANGED and a ledger failure rolls the write back (migration 197).
   const row = (await db.query("SELECT assistant_apply_price_change($1,$2,$3::numeric) AS before_total",
     [approval.payload.bookingId, tenantId, total])).rows[0];
   const before = Number(row.before_total);

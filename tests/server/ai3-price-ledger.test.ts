@@ -3,7 +3,7 @@
 // entry are one statement, so a ledger failure rolls the price back.
 //
 // Contract: server/ai/assistant-actions.ts applyPrice -> SELECT assistant_apply_price_change(booking, agency, total)
-// (migration 129). The function keeps no row lock: it re-reads the total and applies a conditional UPDATE.
+// (migration 197). The function keeps no row lock: it re-reads the total and applies a conditional UPDATE.
 import test, { before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { Pool } from "pg";
@@ -154,7 +154,7 @@ test("S1-174k a ledger failure rolls the price back and reopens the approval", a
   assert.match(queue.result, /^FAILED: ledger unavailable/);
 });
 
-test("S1-174l migration 129 keeps the ledger kinds added earlier (ai_cost, booking_cancel_penalty)", async () => {
+test("S1-174l migration 197 keeps the ledger kinds added earlier (ai_cost, booking_cancel_penalty)", async () => {
   const def = (await db.query(
     `SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint
       WHERE conname='ledger_entries_kind_check' AND conrelid='ledger_entries'::regclass`)).rows[0]?.d ?? "";
@@ -193,8 +193,8 @@ test("S1-174m the second price change also adjusts from the posted lines in the 
   // A marketplace sale by DMC B: the operator book carries the buyer DMC's receivable to the seller DMC.
   await db.query(`INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name)
     VALUES($1,'AI3-P-2',$2,$3,$4,'2026-12-01','2026-12-03',1,240,'EUR','pending','Grace','Hopper')`, [bookingQ, dmcB, hotelA, rateA]);
-  await db.query(`INSERT INTO booking_nights(booking_id,stay_date,inventory_id,rooms,net_price,sell_price,currency,marketplace_buyer_cost) VALUES
-    ($1,'2026-12-01',$2,1,100,120,'EUR',110),($1,'2026-12-02',$3,1,100,120,'EUR',110)`, [bookingQ, inv1, inv2]);
+  await db.query(`INSERT INTO booking_nights(booking_id,stay_date,inventory_id,rooms,net_price,markup_type,markup_value,sell_price,currency,marketplace_buyer_cost) VALUES
+    ($1,'2026-12-01',$2,1,100,'percent',20,120,'EUR',110),($1,'2026-12-02',$3,1,100,'percent',20,120,'EUR',110)`, [bookingQ, inv1, inv2]);
   await db.query("UPDATE bookings SET status='approved' WHERE id=$1", [bookingQ]);
   assert.equal(await dmcBalance(), 220, "the operator book posts the marketplace buyer cost");
   assert.equal(await total(bookingQ), 240);

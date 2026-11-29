@@ -27,14 +27,14 @@ BEGIN
     IF book IS NULL THEN RETURN NULL; END IF;
     SELECT coalesce(sum(l.debit - l.credit), 0) INTO posted
       FROM public.ledger_entries en JOIN public.ledger_lines l ON l.entry_id = en.id
-     WHERE en.booking_id = p_booking AND en.book_owner_id = book AND en.kind = 'booking'
+     WHERE en.booking_id = p_booking AND en.book_owner_id = book AND en.kind IN ('booking','booking_price_adjust')
        AND l.party_kind = 'sub' AND l.party_agency_id = b.agency_id
        AND NOT EXISTS (SELECT 1 FROM public.ledger_entries r WHERE r.reverses_id = en.id);
   ELSIF EXISTS (SELECT 1 FROM public.booking_nights n WHERE n.booking_id = p_booking AND n.marketplace_buyer_cost IS NOT NULL) THEN
     book := NULL;
     SELECT coalesce(sum(l.debit - l.credit), 0) INTO posted
       FROM public.ledger_entries en JOIN public.ledger_lines l ON l.entry_id = en.id
-     WHERE en.booking_id = p_booking AND en.book_owner_id IS NULL AND en.kind = 'booking'
+     WHERE en.booking_id = p_booking AND en.book_owner_id IS NULL AND en.kind IN ('booking','booking_price_adjust')
        AND l.party_kind = 'dmc' AND l.party_agency_id = b.agency_id
        AND NOT EXISTS (SELECT 1 FROM public.ledger_entries r WHERE r.reverses_id = en.id);
   ELSE
