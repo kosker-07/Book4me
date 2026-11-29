@@ -57,7 +57,7 @@ export async function transferOps({ view, api, message, download, session }) {
       for (const [k, c] of [["airport", airport], ["region", region], ["hotel", hotel], ["type", type], ["status", status]]) if (c.value.trim()) q.set(k, c.value.trim());
       if (unassigned.checked) q.set("unassigned", "true");
       let data;
-      try { data = await api("/api/transfer-ops/board?" + q); } catch { out.replaceChildren(notConnected()); return; }
+      try { data = await api("/api/transfer-ops/board?" + q); } catch { shownRows = []; out.replaceChildren(notConnected()); return; } // #1284 REJ-FIX: a failed refresh shows nothing, so Download holds nothing (S1-115)
       await loadResources();
       out.replaceChildren();
       const all = [...(data.arrivals ?? []), ...(data.departures ?? []), ...(data.interHotel ?? [])].flatMap((g) => g.items ?? []);
