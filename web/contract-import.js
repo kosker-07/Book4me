@@ -39,7 +39,7 @@ function termsForm(){
 
 function previewTable(hotels,checks){
   const wrap=node('div',undefined,'scroll'),table=node('table',undefined,'list');table.dataset.testid='import-preview';
-  const head=node('tr');for(const hx of['','Otel','Bölge','Konsept','Para','Oda','Gece',t("l10n.priceRange"),'Uyarılar'])head.append(node('th',hx));
+  const head=node('tr');for(const hx of['',t('ci.col.hotel'),t('ci.col.region'),t('ci.col.concept'),t('ci.col.currency'),t('ci.col.rooms'),t('ci.col.nights'),t("l10n.priceRange"),t('ci.col.issues')])head.append(node('th',hx));
   const thead=node('thead');thead.append(head);table.append(thead);const body=node('tbody');
   for(const h of hotels){
     const tr=node('tr'),cb=document.createElement('input');cb.type='checkbox';cb.checked=h.rooms.length>0;cb.disabled=!h.rooms.length;cb.dataset.index=String(h.index);cb.setAttribute('aria-label',h.name+' seç');checks.push(cb);
@@ -132,5 +132,5 @@ async function history(ctx){
     csv:{name:'contract-imports.csv',columns:[{key:'file_name',label:t('ci.file')},{label:t('l10n.status'),get:i=>i.status==='confirmed'?t('ci.saved'):t('ci.preview')},{label:t('l10n.date'),get:i=>String(i.created_at??'').slice(0,10)},{label:t('ci.result'),get:i=>i.result?t('ci.hotelsN').replace('{n}',i.result.hotels.length):''}]},
     onChange:()=>draw(panel.apply(items))});
   draw(panel.apply(items));
-  const w=node('div',undefined,'scroll');w.append(tbl);const lay=node('div',undefined,'lf-layout');lay.append(panel.el,w);view().append(card('Son yüklemeler',lay));
+  const w=node('div',undefined,'scroll');w.append(tbl);const lay=node('div',undefined,'lf-layout');lay.append(panel.el,w);view().append(card(t('ci.recent'),lay));
 }

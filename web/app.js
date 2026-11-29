@@ -760,9 +760,13 @@ function navigation() {
 const detailRoutes = new Map([
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
   ["dmc-detail", { parent: "dmc-management", render: async (id) => {
+    const host = view(); // #959 review 1: the node of THIS page, captured before the await
     await dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go });
+    // the user may have left while the DMC loaded: never append the CRM card to another screen
+    const params = new URLSearchParams(location.search);
+    if (!host.isConnected || params.get("page") !== "dmc-detail" || params.get("id") !== String(id)) return;
     // UI-CRM-2: the account's CRM area (same component as Commercial -> Customer 360)
-    view().append(card(t("crm2.panelTitle"), customer360Panel({ api, account: { id }, open: () => go("crm-360", "pushState", null, new URLSearchParams({ account: id })) })));
+    host.append(card(t("crm2.panelTitle"), customer360Panel({ api, account: { id }, open: () => go("crm-360", "pushState", null, new URLSearchParams({ account: id })) })));
   } }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
@@ -804,8 +808,10 @@ function openLocation() {
   // instead of silently landing on the dashboard
   if (!allowed && (route === "users-permissions" || route === "announcements") && !detail) return go(route, "replaceState"); // #1140 review 5: announcements gates itself too
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
+  // Customer 360 keeps ?account= on a direct load (the link from the account screen and a bookmark both use it)
+  const keep = route === "crm-360" && params.has("account") ? new URLSearchParams({ account: params.get("account") }) : undefined;
   return go(requested, "replaceState", recordId,
-    route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
+    route === "bookings" && !isAgency() ? bookingFilters(params) : keep);
 }
 function navLabel(id, fallback) {
   const key = id.startsWith("nav.") || id.startsWith("department.") ? id : "nav." + id;

@@ -4,7 +4,7 @@ import { listFilter } from "./list-filter.js";
 // Sales report (filters, EUR totals, CSV) and, for system_admin, the integration registry. No inline styles.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
 const dateTR=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d/.test(s)?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4):'—';
-const statusTR={pending:'Bekliyor',approved:t("l10n.approved"),rejected:'Reddedildi',cancelled:t("l10n.cancelled"),draft:'Taslak',awaiting_credit_approval:t("l10n.awaitingCreditApproval")};
+const statusTR={pending:t("rp.st.pending"),approved:t("l10n.approved"),rejected:t("rp.st.rejected"),cancelled:t("l10n.cancelled"),draft:t("rp.st.draft"),awaiting_credit_approval:t("l10n.awaitingCreditApproval")}; // #946 review 2: every status through t()
 export function labelled(text,el){const l=node('label');l.append(node('span',text),el);return l}
 export function input(name,type,value=''){const i=document.createElement('input');i.name=name;i.type=type;i.value=value;return i}
 
@@ -40,10 +40,10 @@ function render(root,r,filtered){
   for(const[label,value]of[[t("l10n.booking"),tot.bookings],[t("l10n.countedExcludingCancelledRejected"),tot.countedBookings],[t("l10n.totalEur"),tot.totalEur]]){const c=node('div',undefined,'card');c.append(node('div',label,'muted small'),node('div',value,'metric'));sum.append(c)}
   if(filtered){const n=node('p',t('lf.totalsAllRows'),'crm-note');n.dataset.testid='report-totals-note';root.append(n)} // the cards are the server's totals for ALL rows: said, never summed on the client
   root.append(sum);
-  if(tot.missingRate)root.append(node('p',tot.missingRate+' rezervasyonun kur bilgisi yok; EUR toplamına girmedi.','danger small'));
+  if(tot.missingRate){const n=node('p',t('rp.missingRate').replace('{n}',tot.missingRate),'danger small');n.dataset.testid='report-missing-rate';root.append(n)} // #946 review 1: tot, not t (the i18n function)
   if(!r.items.length){root.append(node('p',t("l10n.noBookingsMatchTheseFilters"),'empty'));return}
   const w=node('div',undefined,'scroll'),tb=node('table',undefined,'list');tb.dataset.testid='report-table';const head=node('tr');
-  for(const x of[t('rp.col.no'),t("l10n.status"),t('lf.checkIn'),t('lf.checkOut'),t('lf.hotel'),t('rp.col.seller'),t('rp.col.buyer'),t('rp.col.amount'),'EUR'])head.append(node('th',x));tb.append(head);
+  for(const x of[t('rp.col.no'),t("l10n.status"),t('rp.col.checkIn'),t('rp.col.checkOut'),t('rp.col.hotel'),t('rp.col.seller'),t('rp.col.buyer'),t('rp.col.amount'),t('rp.col.eur')])head.append(node('th',x));tb.append(head);
   for(const b of r.items){const tr=node('tr');tr.append(node('td',b.booking_no),node('td',statusTR[b.status]||b.status),node('td',dateTR(b.check_in)),node('td',dateTR(b.check_out)),
     node('td',b.hotel_name),node('td',b.seller),node('td',b.buyer),node('td',b.total+' '+String(b.currency).trim()),node('td',b.total_eur??'—'));tb.append(tr)}
   w.append(tb);root.append(w);
