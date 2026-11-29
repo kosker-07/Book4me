@@ -41,11 +41,12 @@ import { requireDepartment, loadOperatorAccess, visibleOperatorModules, OPERATOR
 import { MODULES } from "./permissions";
 import { crmCaseRouter, startCrmCaseWorker } from "./crm/cases";
 import { startMailWorker } from "./mail/worker";
-import { startOwnerDigestWorker } from "./ai/owner-notify";
+import { recordOwnerNotification, startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
 import { onboardingRouter } from "./onboarding-routes";
 import { currentHotelbedsClient, hotelbedsSmokeRouter } from "./suppliers/hotelbeds/smoke-routes";
 import { HOTELBEDS_SEARCH_TIMEOUT_MS, searchHotelbedsOffers, type SupplierOfferView } from "./suppliers/hotelbeds/search";
+import { checkSupplierQuery, deliverDayWarning, hotelAllowed } from "./suppliers/limits";
 import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
@@ -430,15 +431,34 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const profileStart = performance.now();
     // Started before the inventory query so a slow supplier never delays our own results (S4-016).
     const supplierAsked = operator && req.body?.supplier_test === "hotelbeds";
-    const supplierSearch = supplierAsked
+    const supplierDestination = typeof req.body?.supplierDestination === "string" && req.body.supplierDestination
+      ? req.body.supplierDestination : "PMI";
+    // S4-050/051: a capped or disallowed supplier is skipped here; our own rows are never affected.
+    const supplierGate = supplierAsked
+      ? await checkSupplierQuery(pool, "hotelbeds", { region: supplierDestination })
+      : null;
+    if (supplierGate && !supplierGate.allowed)
+      await audit(pool, req.auth!.sub, agencyId, "supplier.limit_skipped", "supplier", "hotelbeds",
+        { after: { reason: supplierGate.reason, destination: supplierDestination } });
+    if (supplierGate?.warning) {
+      // S4-055: the owner gets a real alert (instant mail or digest), once per supplier per day.
+      const day = new Date().toISOString().slice(0, 10);
+      const warning = supplierGate.warning;
+      await deliverDayWarning(pool, "hotelbeds", day, warning, {
+        audit: (warning) => audit(pool, req.auth!.sub, agencyId, "supplier.limit_warning", "supplier", "hotelbeds",
+          { after: warning }),
+        notify: (message) => recordOwnerNotification(pool, `supplier_limit:hotelbeds:${day}`,
+          { kind: "alert", function: "suppliers", risk: "medium" }, message)
+      });
+    }
+    const supplierSearch = supplierAsked && supplierGate?.allowed
       ? searchHotelbedsOffers({
           client: currentHotelbedsClient(),
           input: {
             checkIn: stay.checkIn, checkOut: stay.checkOut, rooms: stay.rooms,
             adults: stay.adults, children: stay.children, childAges: stay.childAges,
             roomOccupancies: stay.roomOccupancies, nationalities,
-            destinationCode: typeof req.body?.supplierDestination === "string" && req.body.supplierDestination
-              ? req.body.supplierDestination : "PMI"
+            destinationCode: supplierDestination
           },
           timeoutMs: HOTELBEDS_SEARCH_TIMEOUT_MS,
           markupPercent: await supplierMarkupPercent(pool),
@@ -558,7 +578,9 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     if (profile) console.info("SEARCH_PROFILE", JSON.stringify({ ...timings, candidates: rows.length, winnerCount: winners.length, returned: results.length }));
     // Supplier offers are appended after our own winners; a skipped supplier only means no extra rows.
     const supplier = supplierSearch ? await supplierSearch : null;
-    const supplierResults = supplier?.offers.map(offer => supplierOfferJson(offer, { agencyId, stay, nationalities })) ?? [];
+    const supplierResults = supplier?.offers
+      .filter(offer => !supplierGate || hotelAllowed(supplierGate.limits, offer.hotelCode))
+      .map(offer => supplierOfferJson(offer, { agencyId, stay, nationalities })) ?? [];
     const priceRange = shownPriceRange(shown);
     // SEARCH-F1: facets describe every offer this query can return, not only the current page.
     const facetWinners = filteredWinners.slice();
