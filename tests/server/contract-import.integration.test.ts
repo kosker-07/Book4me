@@ -316,7 +316,8 @@ test("S1-377c granada has nothing open, so its preview needs no acknowledgement"
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
   assert.deepEqual(pre.body.open, { unread: 0, questions: 0 });
   const paid = pre.body.hotels[0].rooms.find((r: any) => r.name === "STANDARD ROOM LAND VIEW");
-  assert.equal(paid.minPrice, "80.00");
+  // 80.00 was the "Per Person in Double Room" cell; the double-room row of this list is 160.00 (S1-378a).
+  assert.equal(paid.minPrice, "160.00");
 });
 
 test("S1-377e the sejour S1.36 format is asked about, never loaded with a placeholder price", { skip }, async () => {
