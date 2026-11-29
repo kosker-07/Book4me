@@ -10,12 +10,25 @@ const money = (minor, currency) => {
 };
 const amount = (value, currency) => { try { return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(Number(value)); } catch { return value + " " + currency; } };
 const fail = (error) => (error?.code || error?.message || "ERROR");
+// #1059 REJ-FIX (flight time zone): the contract (feature/trf-sale-1, transfer_bookings.flight_at timestamptz; TRF_CANCEL_CASES G10) anchors every
+// transfer time to Europe/Istanbul, so the wall time the agent types is Istanbul time (+03:00, no DST since 2016) whatever the browser's zone,
+// and a stored time is shown in Istanbul time too. The date and the time are two fields (no datetime-local popup, S1-349).
+export const AIRPORT_TZ = "Europe/Istanbul";
+export const wallTimeIso = (date, time) => (/^\d{4}-\d{2}-\d{2}$/.test(date) && /^\d{2}:\d{2}$/.test(time) ? `${date}T${time}:00+03:00` : null);
+export function wallTime(iso) {
+  const d = new Date(iso); if (!iso || Number.isNaN(d.getTime())) return "";
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: AIRPORT_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.day}.${p.month}.${p.year} ${p.hour === "24" ? "00" : p.hour}:${p.minute}`;
+}
+function timeInput(name, testid) { const i = input(name, "text", testid); i.inputMode = "numeric"; i.placeholder = "HH:MM"; i.pattern = "[0-2][0-9]:[0-5][0-9]"; i.maxLength = 5; i.autocomplete = "off"; return i; }
+// #1059 REJ-FIX (S1-115 file safety): a cell that starts like a formula (= + - @, tab, CR) is written with a leading apostrophe
+export const csvSafe = (v) => { const s = String(v ?? ""); return /^[=+\-@\t\r]/.test(s) ? "'" + s : s; };
 
 // Download control for lists (CSV built in the page: no server call, no new dependency)
 export function csvButton(rows, header, filename) {
   const b = make("button", t("trf.download"), "ghost sm"); b.type = "button"; b.dataset.testid = "trf-download";
   b.addEventListener("click", () => {
-    const esc = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+    const esc = (v) => '"' + csvSafe(v).replace(/"/g, '""') + '"';
     const text = [header, ...rows].map((r) => r.map(esc).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob(["﻿" + text], { type: "text/csv" }));
     const a = make("a"); a.href = url; a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -56,12 +69,33 @@ export async function transferContracts({ view, api, message }) {
       history.replaceChildren(make("h3", t("trf.load.history")));
       const items = data.items ?? [];
       if (!items.length) { history.append(make("p", t("trf.load.noHistory"), "crm-note")); return; }
-      const table = make("table", undefined, "list"); const head = make("tr");
+      // #1059 REJ-FIX (S1-323): compact table with search (file name), status filter and 25-row paging; Download = the rows that match
+      const PAGE = 25; let page = 0;
+      const q = input("q", "search", "trf-imports-q"); q.placeholder = t("trf.load.search");
+      const status = make("select"); status.dataset.testid = "trf-imports-status"; status.append(new Option(t("trf.load.allStatus"), ""));
+      for (const v of [...new Set(items.map((i) => i.status).filter(Boolean))]) status.append(new Option(v, v));
+      const bar = make("div", undefined, "trf-imports-bar"); bar.append(field(t("trf.load.search"), q), field(t("trf.load.col.status"), status));
+      const table = make("table", undefined, "list compact"); table.dataset.testid = "trf-imports-table"; const head = make("tr");
       for (const k of ["file", "status", "date"]) head.append(make("th", t("trf.load.col." + k)));
-      table.append(head);
-      for (const i of items) { const tr = make("tr"); tr.append(make("td", i.file_name), make("td", i.status), make("td", String(i.created_at ?? "").slice(0, 10))); table.append(tr); }
-      const scroll = make("div", undefined, "scroll"); scroll.append(table); history.append(scroll,
-        csvButton(items.map((i) => [i.file_name, i.status, String(i.created_at ?? "").slice(0, 10)]), ["file", "status", "date"], "transfer-imports.csv"));
+      const pager = make("div", undefined, "trf-pager"); pager.dataset.testid = "trf-imports-pager";
+      const count = make("p", "", "muted small"); count.dataset.testid = "trf-imports-count";
+      const matching = () => items.filter((i) => String(i.file_name ?? "").toLocaleLowerCase().includes(q.value.trim().toLocaleLowerCase()) && (!status.value || i.status === status.value));
+      let dl = null;
+      const draw = () => {
+        const rows = matching(); const pages = Math.max(1, Math.ceil(rows.length / PAGE)); page = Math.min(page, pages - 1);
+        table.replaceChildren(head);
+        for (const i of rows.slice(page * PAGE, (page + 1) * PAGE)) { const tr = make("tr"); tr.dataset.testid = "trf-imports-row"; tr.append(make("td", i.file_name), make("td", i.status), make("td", String(i.created_at ?? "").slice(0, 10))); table.append(tr); }
+        count.textContent = t("trf.load.count").replace("{n}", rows.length).replace("{total}", items.length);
+        pager.replaceChildren();
+        const prev = make("button", t("trf.prev"), "ghost sm"); prev.type = "button"; prev.dataset.testid = "trf-imports-prev"; prev.disabled = page === 0; prev.addEventListener("click", () => { page--; draw(); });
+        const next = make("button", t("trf.next"), "ghost sm"); next.type = "button"; next.dataset.testid = "trf-imports-next"; next.disabled = page >= pages - 1; next.addEventListener("click", () => { page++; draw(); });
+        pager.append(prev, make("span", t("trf.page").replace("{n}", page + 1).replace("{total}", pages), "muted small"), next); pager.hidden = pages < 2;
+        const fresh = csvButton(rows.map((i) => [i.file_name, i.status, String(i.created_at ?? "").slice(0, 10)]), ["file", "status", "date"], "transfer-imports.csv");
+        if (dl) dl.replaceWith(fresh); dl = fresh;
+      };
+      q.addEventListener("input", () => { page = 0; draw(); }); status.addEventListener("change", () => { page = 0; draw(); });
+      draw();
+      const scroll = make("div", undefined, "scroll"); scroll.append(table); history.append(bar, count, scroll, pager, dl);
     } catch { history.replaceChildren(make("p", t("trf.notConnected"), "crm-note")); }
   }
   go.addEventListener("click", async () => {
@@ -143,21 +177,22 @@ export function transferSearchPanel({ api, message, openBooking }) {
     const f = make("form", undefined, "pkg-form"); f.dataset.testid = "trf-booking-form";
     const first = input("firstName"), last = input("lastName"), email = input("email", "email"), phone = input("phone", "tel");
     const direction = make("select"); for (const v of ["arrival", "departure", "transfer"]) { const o = make("option", t("trf.dir." + v)); o.value = v; direction.append(o); }
-    const flightNo = input("flightNo", "text", "trf-flight-number"), flightAt = input("flightAt", "datetime-local", "trf-flight-at");
+    const flightNo = input("flightNo", "text", "trf-flight-number"), flightDate = input("flightDate", "date", "trf-flight-date"), flightTime = timeInput("flightTime", "trf-flight-time");
     const hint = make("p", t("trf.booking.flightLater"), "crm-note"); hint.dataset.testid = "trf-flight-later";
     // ux guideline "inline error connected to the field": the pair error sits under the flight fields and is announced
     const pairError = make("p", "", "crm-note"); pairError.id = "trf-flight-error"; pairError.setAttribute("role", "alert"); pairError.dataset.testid = "trf-flight-error";
-    flightNo.setAttribute("aria-describedby", "trf-flight-error"); flightAt.setAttribute("aria-describedby", "trf-flight-error");
+    for (const c of [flightNo, flightDate, flightTime]) c.setAttribute("aria-describedby", "trf-flight-error");
     const send = make("button", t("trf.booking.confirm"), "primary"); send.type = "submit"; send.dataset.testid = "trf-booking-send";
     f.append(field(t("trf.booking.first"), first), field(t("trf.booking.last"), last), field(t("trf.booking.email"), email), field(t("trf.booking.phone"), phone),
-      field(t("trf.booking.direction"), direction), field(t("trf.booking.flightNo"), flightNo), field(t("trf.booking.flightAt"), flightAt), pairError, hint, send);
+      field(t("trf.booking.direction"), direction), field(t("trf.booking.flightNo"), flightNo), field(t("trf.booking.flightDate"), flightDate), field(t("trf.booking.flightTime"), flightTime), pairError, hint, send);
     const key = crypto.randomUUID();
     f.addEventListener("submit", async (event) => {
       event.preventDefault(); message("");
       pairError.textContent = "";
-      if (Boolean(flightNo.value.trim()) !== Boolean(flightAt.value)) { pairError.textContent = t("trf.error.FLIGHT_PAIR_REQUIRED"); message(t("trf.error.FLIGHT_PAIR_REQUIRED")); return; }
+      const flightAt = wallTimeIso(flightDate.value, flightTime.value.trim());
+      if (Boolean(flightNo.value.trim()) !== Boolean(flightAt) || (!flightAt && (flightDate.value || flightTime.value.trim()))) { pairError.textContent = t("trf.error.FLIGHT_PAIR_REQUIRED"); message(t("trf.error.FLIGHT_PAIR_REQUIRED")); return; }
       const body = { quoteId: offer.quoteId, pax: pax(), direction: direction.value, guest: { firstName: first.value.trim(), lastName: last.value.trim(), email: email.value.trim(), phone: phone.value.trim() } };
-      if (flightNo.value.trim()) body.flight = { number: flightNo.value.trim(), at: new Date(flightAt.value).toISOString() };
+      if (flightNo.value.trim()) body.flight = { number: flightNo.value.trim(), at: flightAt }; // airport-local wall time (Istanbul), never the browser zone
       send.disabled = true;
       try {
         const r = await api("/api/transfer/bookings", { method: "POST", headers: { "Idempotency-Key": key }, body });
@@ -181,15 +216,17 @@ export function transferFlightCard({ booking, api, message, reload }) {
   const card = make("article", undefined, "card"); card.dataset.testid = "trf-flight-card";
   card.append(make("h2", t("trf.flight.title")));
   if (!has) { const badge = make("p", t("trf.flight.missing"), "crm-badge"); badge.dataset.testid = "trf-flight-missing"; card.append(badge); }
-  else card.append(make("p", (flight.flightNumber ?? booking.flight_number) + " · " + String(flight.flightAt ?? booking.flight_at ?? "").replace("T", " ").slice(0, 16)));
+  else { const shown = make("p", (flight.flightNumber ?? booking.flight_number) + " · " + wallTime(flight.flightAt ?? booking.flight_at)); shown.dataset.testid = "trf-flight-shown"; card.append(shown); }
   const f = make("form", undefined, "pkg-form");
-  const no = input("flightNumber", "text", "trf-edit-number"), at = input("flightAt", "datetime-local", "trf-edit-at");
-  no.required = at.required = true;
+  const no = input("flightNumber", "text", "trf-edit-number"), atDate = input("flightDate", "date", "trf-edit-date"), atTime = timeInput("flightTime", "trf-edit-time");
+  no.required = atDate.required = atTime.required = true;
   const save = make("button", t(has ? "trf.flight.change" : "trf.flight.add"), "primary"); save.type = "submit"; save.dataset.testid = "trf-flight-save";
-  f.append(field(t("trf.booking.flightNo"), no), field(t("trf.booking.flightAt"), at), save);
+  f.append(field(t("trf.booking.flightNo"), no), field(t("trf.booking.flightDate"), atDate), field(t("trf.booking.flightTime"), atTime), save);
   f.addEventListener("submit", async (event) => {
     event.preventDefault(); message("");
-    try { await api("/api/transfer/bookings/" + encodeURIComponent(booking.id) + "/flight", { method: "PATCH", body: { flightNumber: no.value.trim(), flightAt: new Date(at.value).toISOString() } }); reload(); }
+    const flightAt = wallTimeIso(atDate.value, atTime.value.trim());
+    if (!flightAt) { message(t("trf.error.FLIGHT_TIME")); return; }
+    try { await api("/api/transfer/bookings/" + encodeURIComponent(booking.id) + "/flight", { method: "PATCH", body: { flightNumber: no.value.trim(), flightAt } }); reload(); }
     catch (error) { const k = "trf.error." + fail(error); message(t(k) === k ? t("trf.error.generic") : t(k)); }
   });
   card.append(f); return card;
