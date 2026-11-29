@@ -14,7 +14,7 @@ const server = createServer(async (request, response) => {
 });
 await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
 const origin = "http://127.0.0.1:" + server.address().port;
-const offer = (pct) => ({ quoteId: "q1", hotel: { id: "h1", name: "Sunset Hotel", location: "Antalya", category: "5" }, room: { name: "Room" }, board: "All Inclusive", cancellationPolicy: { freeUntilDays: 5 }, paymentTerms: { dueDaysBeforeCheckIn: 7 }, checkIn: "2026-12-10", checkOut: "2026-12-13", rooms: 1, nationalities: ["TR"], total: "300.00", currency: "EUR", payment: { currency: "EUR", total: "300.00" }, nights: [{ date: "2026-12-10", price: "100", allRooms: true }], ...(pct === null ? {} : { customerPrice: "337.50", customerMarkupPct: pct }) });
+const offer = (pct) => ({ quoteId: "q1", hotel: { id: "h1", name: "Sunset Hotel", location: "Antalya", category: "5" }, room: { name: "Room" }, board: "All Inclusive", cancellationPolicy: { freeUntilDays: 5 }, paymentTerms: { dueDaysBeforeCheckIn: 7 }, checkIn: "2026-12-10", checkOut: "2026-12-13", rooms: 1, nationalities: ["TR"], total: "300.00", currency: "EUR", payment: { currency: "USD", total: "330.00" } /* CHANGED on purpose (#1219 REJ-FIX): a payment currency different from the offer, so the payment line is exercised */, nights: [{ date: "2026-12-10", price: "100", allRooms: true }], ...(pct === null ? {} : { customerPrice: "337.50", customerMarkupPct: pct }) });
 async function open(context, role, { settings = { userPct: null, defaultPct: 12.5 }, answerPct = true } = {}) {
   const page = await context.newPage(); const calls = [];
   const profile = { id: "u1", userId: "u1", role, agencyId: role === "sub_agency" ? "a1" : role === "master_agency" ? "d1" : null, language: "en" };
@@ -44,7 +44,10 @@ try {
     const req = calls.find((c) => c.path === "/api/agency/searches").body; expect(req.customerMarkupPct).toBe(12.5);
     await expect(page.getByTestId("result-card").locator(".price")).toHaveText(/337/); await expect(page.getByTestId("customer-price-label")).toBeVisible();
     await expect(page.getByTestId("net-line")).toContainText("300"); await expect(page.getByTestId("net-line")).toContainText("profit 12.5%");
+    // #1219 REJ-FIX: with the net side visible the per-night and payment-currency lines stay
+    await expect(page.getByTestId("per-night")).toContainText("100"); await expect(page.getByTestId("pay-amount")).toContainText("330");
     await page.getByTestId("hide-net").check(); // redraws without the net line and without the profit %
+    await expect(page.getByTestId("per-night")).toHaveCount(0); await expect(page.getByTestId("pay-amount")).toHaveCount(0); // hidden only with the switch on
     await expect(page.getByTestId("net-line")).toHaveCount(0); await expect(page.getByTestId("result-card")).not.toContainText("300"); await expect(page.getByTestId("result-card")).not.toContainText("profit");
     await page.getByTestId("result-detail").click(); await expect(page.getByTestId("customer-total")).toContainText("337"); await expect(page.getByTestId("net-total")).toHaveCount(0);
     await page.reload(); await expect(page.getByTestId("hide-net")).toBeChecked(); // remembered for this user

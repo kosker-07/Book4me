@@ -2513,15 +2513,15 @@ function renderOffers(initial = "") {
       if (cust) {
         const tag = node("p", t("mk.customerPrice"), "small muted"); tag.dataset.testid = "customer-price-label"; price.append(tag);
         if (cust.net !== null) { const line = node("p", t("mk.net") + ": " + cust.net + (cust.pct !== null ? " · " + tf("mk.profitPct", { p: cust.pct }) : ""), "small muted"); line.dataset.testid = "net-line"; price.append(line); }
-      } else {
-        if (n > 0 && Number.isFinite(Number(o.total)))
-          price.append(
-            node("p", tf("hs.perNight", { x: money(Math.round((Number(o.total) / n) * 100) / 100, o.currency) }), "small muted"),
-          );
-        if (o.payment && o.payment.currency !== o.currency)
-          price.append(
-            node("p", tf("hs.payAmount", { x: money(o.payment.total, o.payment.currency) }), "small muted"),
-          );
+      }
+      // #1219 REJ-FIX: the per-night and payment-currency lines stay whenever the net side is visible; only "Hide net price" (net line gone) hides them
+      if (!cust || cust.net !== null) {
+        if (n > 0 && Number.isFinite(Number(o.total))) {
+          const pn = node("p", tf("hs.perNight", { x: money(Math.round((Number(o.total) / n) * 100) / 100, o.currency) }), "small muted"); pn.dataset.testid = "per-night"; price.append(pn);
+        }
+        if (o.payment && o.payment.currency !== o.currency) {
+          const pay = node("p", tf("hs.payAmount", { x: money(o.payment.total, o.payment.currency) }), "small muted"); pay.dataset.testid = "pay-amount"; price.append(pay);
+        }
       }
       price.append(
         el("div", { cls: "offer-actions" }, [
