@@ -86,12 +86,14 @@ window.addEventListener("scroll", replaceOpenPanels, { passive: true });
     const navRect = nav.getBoundingClientRect();
     const headerRect = header.getBoundingClientRect();
     const scale = Math.min(devicePixelRatio || 1, 2);
-    ({ width, height } = navRect);
+    // S1-372 (#1577 step 7): the canvas is a thin band on the bar's bottom edge (CSS), so the ribbons never run behind the logo or the controls
+    const band = canvas.getBoundingClientRect();
+    ({ width, height } = band);
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
     context.setTransform(scale, 0, 0, scale, 0, 0);
     originX = headerRect.left - navRect.left + header.clientHeight * 1222 / 512;
-    originY = headerRect.top - navRect.top + header.clientHeight * 246 / 512;
+    originY = height / 2; // the middle of the bottom band
     if (!pointerY) pointerY = targetY = originY;
     const menu = [...nav.querySelectorAll("nav,.mobile.btn")].find((el) => el.getClientRects().length);
     menuX = menu ? menu.getBoundingClientRect().left - navRect.left : width;
@@ -193,7 +195,8 @@ window.addEventListener("scroll", replaceOpenPanels, { passive: true });
     if (motion.matches) return;
     const rect = nav.getBoundingClientRect();
     target = event.clientX - rect.left;
-    targetY = event.clientY - rect.top;
+    const bandRect = canvas.getBoundingClientRect(); // the pull stays inside the bottom band (S1-372)
+    targetY = Math.max(0, Math.min(bandRect.height, event.clientY - bandRect.top));
     if (!response && strength < 0.05) { pointer = target; pointerY = targetY; }
     response = 1;
   });

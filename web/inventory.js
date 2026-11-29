@@ -86,7 +86,7 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
     // release days and min stay: the calendar API does not carry them yet (#1542 INV-CAL-API-1), so they are shown muted and never sent
     const release = input("release", "number", "inv-release"); release.disabled = true;
     const minStay = input("minStay", "number", "inv-minstay"); minStay.disabled = true;
-    const note = make("p", t("inv.notCarried") + " (#1542)", "crm-note"); note.dataset.testid = "inv-not-carried";
+    const note = make("p", t("inv.notCarried"), "crm-note"); note.dataset.testid = "inv-not-carried";
     const save = make("button", t("inv.save")); save.type = "submit"; save.className = "primary"; save.dataset.testid = "inv-save";
     form.append(field(t("inv.from"), from), field(t("inv.to"), to), field(t("inv.netPrice"), price), field(t("inv.allotment"), allot),
       field(t("inv.release"), release, true), field(t("inv.minStay"), minStay, true), save, note);
@@ -196,7 +196,7 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
     const amount = input("amount", "number", "inv-spo-amount"); amount.disabled = true;
     const combinable = input("combinable", "checkbox", "inv-spo-combinable"); combinable.disabled = true;
     const combLabel = make("label", undefined, "inv-muted"); combLabel.append(combinable, make("span", t("inv.spo.combinable")));
-    const note = make("p", t("inv.spo.notCarried") + " (#1542)", "crm-note"); note.dataset.testid = "inv-spo-not-carried";
+    const note = make("p", t("inv.spo.notCarried"), "crm-note"); note.dataset.testid = "inv-spo-not-carried";
     const save = make("button", t("inv.spo.create")); save.type = "submit"; save.className = "primary"; save.dataset.testid = "inv-spo-save";
     form.append(field(t("inv.spo.type"), type), field(t("inv.spo.pct"), pct), field(t("inv.spo.amount"), amount, true), field(t("inv.spo.minNights"), minNights),
       field(t("inv.spo.saleFrom"), saleFrom), field(t("inv.spo.saleTo"), saleTo), field(t("inv.spo.stayFrom"), stayFrom), field(t("inv.spo.stayTo"), stayTo),

@@ -134,6 +134,12 @@ const dateTR = (s) =>
     : String(s ?? "");
 const money = (value, currency) =>
   String(value ?? "—") + " " + String(currency ?? "");
+// #1577 step 6 (S1-373): search results show numbers and money in the user's format (TR 301,17 EUR; EN 301.17 EUR) and board names, not codes
+const NUMBER_LOCALES = { tr: "tr-TR", en: "en-GB", ar: "ar-u-nu-latn", ru: "ru-RU" };
+const moneyLocal = (value, currency) => { const n = Number(value); if (value === null || value === undefined || value === "" || !Number.isFinite(n)) return "—";
+  return new Intl.NumberFormat(NUMBER_LOCALES[getLanguage()] ?? "en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n).replace(/[\u200e\u200f\u061c]/g, "") + " " + String(currency ?? ""); };
+const BOARD_CODES = ["RO", "BB", "HB", "FB", "AI", "UAI"];
+const boardName = (value) => { const code = String(value ?? "").trim().toUpperCase(); return BOARD_CODES.includes(code) ? t("board." + code) : String(value ?? ""); };
 const today = () => {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
@@ -1229,6 +1235,7 @@ async function account() {
   const form = el("form", {}, [
     field(t("l10n.currentPassword"), "currentPassword", "password"),
     field(t("l10n.newPasswordAtLeast12"), "newPassword", "password"),
+    field(t("account.newPasswordAgain"), "newPasswordAgain", "password"), // S1-350 (#1577 step 5): typed twice, checked here, never sent
     el("button", { text: t("l10n.changePassword"), cls: "primary", type: "submit" }),
   ]);
   form.onsubmit = async (e) => {
@@ -1236,10 +1243,11 @@ async function account() {
     const f = new FormData(form);
     if (String(f.get("newPassword")).length < 12)
       return message("Yeni şifre en az 12 karakter olmalı.");
+    if (f.get("newPassword") !== f.get("newPasswordAgain")) return message(t("account.passwordMismatch"));
     try {
       await api("/api/auth/change-password", {
         method: "POST",
-        body: Object.fromEntries(f),
+        body: { currentPassword: f.get("currentPassword"), newPassword: f.get("newPassword") },
       });
       await signOut();
       setAuth(false);
@@ -1256,7 +1264,7 @@ async function account() {
 function profileCard() {
   const user = session.user ?? {};
   const facts = el("dl", { cls: "contract-facts", testid: "profile-facts" });
-  const missing = t("profile.notSent");
+  const missing = "—"; // S1-371 (#1577 step 4): an empty value is "—", never a developer note
   const languageName = (() => { try { return new Intl.DisplayNames([getLanguage()], { type: "language" }).of(getLanguage()); } catch { return getLanguage(); } })();
   for (const [label, value, testid] of [[t("profile.name"), user.name || user.fullName, "profile-name"], [t("profile.email"), user.email, "profile-email"],
     [t("profile.role"), roleName(user.role), "profile-role"], [t("profile.language"), languageName, "profile-language"]]) {
@@ -2315,7 +2323,9 @@ function search() {
     testid: "search-submit",
   });
   form.classList.add("hotel-compact-form");
-  form.append(el("div", { cls: "hotel-search-toolbar" }, [fields, roomDetails, natDetails, submit]));
+  // #1577 step 6: "Residence country" and "Nationality" are the same kind of control: two plain short fields side by side (no folded nationality box)
+  fields.append(natRoot);
+  form.append(el("div", { cls: "hotel-search-toolbar" }, [fields, roomDetails, submit]));
   const mk = isAgency() ? markupControls({ api, hideNet: hideNet(), onToggle: () => { if (offers.length) renderOffers(lastSearchLocation); } }) : null; // sub-agency only
   if (mk) form.append(mk.node);
   const canSearchHotelbeds = session.user?.role === "system_admin";
@@ -2618,11 +2628,11 @@ function renderOffers(initial = "") {
     head.append(node("h2", o.hotel?.name || t("hs.unknownHotel")));
     { const seal = specialOfferSeal(o); if (seal) head.append(seal); } // S1-259: only the API flag decides
     if (rating) { const st = node("span", "★".repeat(rating), "offer-stars"); st.setAttribute("role", "img"); st.setAttribute("aria-label", tf("hs.stars", { n: rating })); head.append(st); }
-    const cheapest = node("p", [o.room?.name ? roomType(o.room.name) : "", o.board].filter(Boolean).join(" · "), "offer-room"); // S1-381
+    const cheapest = node("p", [o.room?.name ? roomType(o.room.name) : "", o.board ? boardName(o.board) : ""].filter(Boolean).join(" · "), "offer-room"); // S1-381, S1-373
     const main = el("div", { cls: "offer-main" }, [head, node("p", String(o.hotel?.location || t("hs.noLocation")), "offer-loc"), cheapest,
       node("p", tf("hs.optionsN", { n: options.length }), "small muted")]);
-    const cust = isAgency() ? priceLines(o, { currency: o.currency, money, hideNet: hideNet().get() }) : null;
-    const price = el("div", { cls: "offer-side" }, [node("div", cust ? cust.main : money(o.total, o.currency), "price"), node("p", t("hs.totalStay"), "small muted")]);
+    const cust = isAgency() ? priceLines(o, { currency: o.currency, money: moneyLocal, hideNet: hideNet().get() }) : null;
+    const price = el("div", { cls: "offer-side" }, [node("div", cust ? cust.main : moneyLocal(o.total, o.currency), "price"), node("p", t("hs.totalStay"), "small muted")]);
     // MARKUP-2 (#1144): customer price leads for a sub-agency; the net line and profit % go away while "Hide net price" is on
     if (cust) { const lbl = node("p", t("mk.customerPrice"), "small muted"); lbl.dataset.testid = "customer-price-label"; price.append(lbl);
       if (cust.net !== null) { const line = node("p", t("mk.net") + ": " + cust.net + (cust.pct !== null ? " · " + tf("mk.profitPct", { p: cust.pct }) : ""), "small muted"); line.dataset.testid = "net-line"; price.append(line); } }
@@ -2656,9 +2666,9 @@ function roomOptionsTable(options) {
   for (const o of options) {
     const days = freeCancelDays(o);
     const cancel = days === null ? policy(o.cancellationPolicy, o.currency) : days > 0 ? tf("hs.cancel.freeUntil", { n: days }) : t("hs.cancel.none"); // #1558: supplier terms as text
-    const cust = isAgency() ? priceLines(o, { currency: o.currency, money, hideNet: hideNet().get() }) : null;
+    const cust = isAgency() ? priceLines(o, { currency: o.currency, money: moneyLocal, hideNet: hideNet().get() }) : null;
     const tr = el("tr", { testid: "room-option" });
-    tr.append(roomLabel(node("td", ""), o.room?.name || "—"), node("td", o.board || "—"), node("td", cancel), node("td", cust ? cust.main : money(o.total, o.currency))); // S1-381: room type only
+    tr.append(roomLabel(node("td", ""), o.room?.name || "—"), node("td", o.board ? boardName(o.board) : "—"), node("td", cancel), node("td", cust ? cust.main : moneyLocal(o.total, o.currency))); // S1-381: room type only
     const actions = el("td", { cls: "actions" });
     actions.append(btn(t("hs.detail"), () => offerDetail(o), false, "result-detail"), btn(t("hs.book"), () => bookingForm(o), true, "book-button"));
     tr.append(actions); body.append(tr);
@@ -2746,8 +2756,8 @@ function cancelStepsList(x, currency) {
 }
 // MARKUP-2: totals for a sub-agency show the customer price; the net total follows only while "Hide net price" is off
 function totalLines(o, currency) {
-  const cust = isAgency() ? priceLines(o, { currency, money, hideNet: hideNet().get() }) : null;
-  if (!cust) return [node("p", "Toplam: " + money(o.total, currency))];
+  const cust = isAgency() ? priceLines(o, { currency, money: moneyLocal, hideNet: hideNet().get() }) : null;
+  if (!cust) return [node("p", "Toplam: " + moneyLocal(o.total, currency))];
   const lines = [node("p", t("mk.customerPrice") + ": " + cust.main)]; lines[0].dataset.testid = "customer-total";
   if (cust.net !== null) { const net = node("p", t("mk.net") + ": " + cust.net + (cust.pct !== null ? " · " + tf("mk.profitPct", { p: cust.pct }) : "")); net.dataset.testid = "net-total"; lines.push(net); }
   return lines;
@@ -2762,10 +2772,8 @@ function offerDetail(o) {
   const box = el("div", {}, [
     node("h2", o.hotel?.name || "Otel"),
     ...[specialOfferSeal(o)].filter(Boolean),
-    node(
-      "p",
-      "Oda: " + roomType(o.room?.name || "") + " · " + String(o.board || ""),
-    ),
+    (() => { const p = node("p", "Oda: " + roomType(o.room?.name || "") + " · " + boardName(o.board || "")); p.dataset.testid = "offer-detail-room";
+      if (o.room?.name && roomType(o.room.name) !== o.room.name) p.title = o.room.name; return p; })(), // S1-381: type only, the full contract text on hover
     node(
       "p",
       "İptal ve ödeme koşulları: " +

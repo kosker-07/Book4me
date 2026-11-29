@@ -237,18 +237,28 @@ function readOnly(page, session) {
   page.append(ownAccessCard(session));
 }
 // UI-PROFILE-1 (#1544): the user's own departments and effective modules, read-only; one component for Users and permissions and for the profile
+// UI-DENSITY-1 step 5 (#1577, S1-350): the profile shows the user's REAL scope. system_admin: everything (never "no department assigned");
+// back_office: its departments and, per department, the modules it may use; a company role: its own company's screens. Module ids are named.
+const moduleName = (id) => tr("perm.module.", id, id);
 export function ownAccessCard(session) {
   const user = session.user ?? {};
-  const page = make("div");
-  const deps = Array.isArray(user.departments) ? user.departments : [];
+  const role = user.role;
   const box = make("section", undefined, "card"); box.dataset.testid = "perm-own";
   box.append(make("h2", t("perm.yourDepartments")));
+  const scope = make("p", "", "crm-note"); scope.dataset.testid = "perm-scope";
+  if (role === "system_admin") {
+    scope.textContent = t("perm.scope.admin"); box.append(scope);
+    const ul = make("ul", undefined, "perm-own-list"); for (const d of OPERATOR_DEPARTMENT_IDS) ul.append(make("li", departmentLabel(d))); box.append(ul);
+    box.append(make("h3", t("perm.yourModules")), make("p", t("perm.scope.allModules"), "crm-note"));
+    return box;
+  }
+  if (role !== "back_office") { scope.textContent = t(role === "master_agency" ? "perm.scope.dmc" : "perm.scope.agency"); box.append(scope); return box; }
+  const deps = Array.isArray(user.departments) ? user.departments : [];
   if (!deps.length) box.append(make("p", t("perm.noneAssigned"), "crm-note"));
-  else { const ul = make("ul"); for (const d of deps) ul.append(make("li", departmentLabel(d))); box.append(ul); }
+  else { const ul = make("ul", undefined, "perm-own-list"); for (const d of deps) ul.append(make("li", departmentLabel(d))); box.append(ul); }
   const mods = Array.isArray(user.modules) ? user.modules : [];
   box.append(make("h3", t("perm.yourModules")));
   if (!mods.length) box.append(make("p", t("perm.noModules"), "crm-note"));
-  else { const ul = make("ul"); for (const m of mods) ul.append(make("li", moduleLabel(m))); box.append(ul); }
-  page.append(box);
+  else { const ul = make("ul", undefined, "perm-own-list"); ul.dataset.testid = "perm-own-modules"; for (const m of mods) ul.append(make("li", moduleName(typeof m === "string" ? m : m?.module ?? ""))); box.append(ul); }
   return box;
 }

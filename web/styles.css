@@ -1689,3 +1689,10 @@ table.list th,#view table th{font-size:12px}
 #view .inv-split>.inv-form>label{min-width:0}
 #view .inv-split>.inv-form :is(input,select){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
 #view .inv-split>.inv-form>:is(.crm-note,fieldset,.inv-rooms){grid-column:1/-1}
+#natRoot,#natRoot>.fields{display:contents} /* #1577 step 6: nationality sits beside residence country as the same plain field */
+/* ===== S1-372 (#1577 step 7, owner 29 Nov 14:40): the top bar stays 109 px, but the red wave never runs behind the logo, the language
+   control or the buttons. The artwork stays the header's background (logo); a flat layer covers it from where its red line starts (the logo's end),
+   and the live wave canvas is a thin band on the bar's bottom edge. ===== */
+header.topbar.b4b-header{background-image:linear-gradient(to right,transparent 0,transparent calc(var(--header-h) * 2.387 - 34px),#09090c calc(var(--header-h) * 2.387 + 6px)),url("./assets/header-unified.svg");background-repeat:no-repeat,no-repeat;background-size:100% 100%,auto 100%;background-position:left top,left center}
+header.b4b-header .b4b-siri-wave{top:auto;bottom:0;height:14px;inset-inline:0}
+@media(max-width:850px){header.b4b-header .b4b-siri-wave{height:10px}}

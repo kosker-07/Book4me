@@ -177,7 +177,8 @@ try {
   // customer 360 has no API: a muted panel lists the fields the specification asks for
   ({ page } = await open({ page: "crm-360" }));
   await expect(page.getByTestId("crm-customer360").locator(".crm-fields li")).toHaveCount(13); // CHANGED on purpose (#944): the panel now also lists the account's open opportunities, so only the 13 muted fields are counted
-  await expect(page.getByTestId("crm-customer360")).toContainText("not connected yet");
+  // CHANGED on purpose (S1-371, lead #1583 review 15:28Z names crm.soon.note): the same muted state, in user wording instead of "not connected yet: the server has no API"
+  await expect(page.getByTestId("crm-customer360")).toContainText("coming soon");
   await page.close();
 
   // four languages, Arabic mirrored, phone width without sideways scroll

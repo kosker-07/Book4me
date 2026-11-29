@@ -90,9 +90,12 @@ try {
     // #1577 step 3b (S1-382), at 1440: on each of the three tabs the calendar is <= 50 % of the content width, beside the form, and no cell text is cut
     for (const [tab, prefix] of [["inv-tab-calendar", "inv-calendar"], ["inv-tab-stop", "inv-stop"], ["inv-tab-spo", "inv-spo"]]) {
       if (await page.getByTestId(tab).count()) await page.getByTestId(tab).click();
+      await page.locator(".inv-cal .inv-scroll:visible").first().waitFor(); // the tab draws its calendar after the click: measure the shown one
       const m = await page.evaluate((pre) => {
         const view = document.querySelector("#view").getBoundingClientRect().width;
-        const scroll = document.querySelector(`[data-testid="${pre}-scroll"]`) ?? document.querySelector(".inv-cal .inv-scroll");
+        const shown = (el) => el && el.offsetParent !== null;
+        const byId = document.querySelector(`[data-testid="${pre}-scroll"]`);
+        const scroll = shown(byId) ? byId : [...document.querySelectorAll(".inv-cal .inv-scroll")].find(shown);
         const cal = scroll.closest(".inv-cal").getBoundingClientRect();
         const cut = [...scroll.querySelectorAll(".inv-cell, .inv-cell span")].filter((c) => c.offsetParent && c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent.slice(0, 30));
         return { ratio: cal.width / view, cut };
