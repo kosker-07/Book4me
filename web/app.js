@@ -16,6 +16,7 @@ import { renderSupport, casesCard } from "./support.js";
 import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
 import { transferContracts, transferSearchPanel, transferFlightCard } from "./transfer.js";
+import { transferOps } from "./transfer-ops.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
 import { renderDmcManagement } from "./dmc-management.js";
@@ -136,7 +137,7 @@ const navAdmin = [
   ["agencies", "Acenteler ve kullanıcılar"],
   ["currencies", "Para birimleri ve kurlar"],
   ["account", "Hesabım"],
-  ["soon-transfer", "Transfer · Yakında"],
+  ["transfer-ops", "Transfer operasyonu"],
   ["soon-tour", "Tur · Yakında"],
   ["soon-flight", "Uçak · Yakında"],
   ["finance", "Cari"],
@@ -153,7 +154,7 @@ const operatorDepartments = [
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "currencies"]],
   ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360"]], // DMC Management (#896) first, then the CRM screens
-  ["operations", "Operations", ["soon-transfer", "soon-tour"]],
+  ["operations", "Operations", ["transfer-ops", "soon-tour"]],
   ["soon-flight", "Flight", [], "soon"],
   ["integrations", "Integrations", ["integrations", "query-log"]],
   ["reports", "Reports", ["reports"]],
@@ -163,7 +164,7 @@ const dmcDepartments = [
   ["dashboard", "Dashboard"],
   ["my-products", "My Products", ["hotels", "contract-import", "transfer-contracts"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
-  ["operations", "Operations", ["soon-transfer", "soon-tour"]],
+  ["operations", "Operations", ["transfer-ops", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
   ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
@@ -177,7 +178,7 @@ const dmcRouteModules = {
   bookings: "reservations",
   search: "reservations",
   support: "reservations",
-  "soon-transfer": "transfer",
+  "transfer-ops": "transfer",
   "soon-tour": "tour",
   finance: "finance",
   "dmc-approvals": "finance",
@@ -729,6 +730,7 @@ const NAV_ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   bookings: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   hotels: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 11h4a1 1 0 0 1 1 1v9M2 21h20M8 8h3M8 12h3M8 16h3"/>',
+  "transfer-ops": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
   "transfer-contracts": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
   "contract-import": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-6m-3 3 3-3 3 3"/>',
   markets: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
@@ -958,6 +960,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "dashboard") return await dashboard();
     if (id === "hotels") return await hotels();
     if (id === "transfer-contracts") return await transferContracts({ view, api, message });
+    if (id === "transfer-ops") return await transferOps({ view, api, message, download });
     if (id === "contract-import")
       return await contractImport({
         view,
