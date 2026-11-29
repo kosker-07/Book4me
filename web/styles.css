@@ -1277,6 +1277,20 @@ label.perm-check{flex-direction:row;align-items:center;justify-content:flex-star
 
 .otp-step [hidden]{display:none}
 
+/* UI-OTP-1 minimum (#891): login second step and first-time enrolment */
+#loginForm[hidden],.otp-step [hidden]{display:none}
+.otp-step{display:grid;gap:var(--space-3,12px)}
+.otp-boxes{display:flex;gap:var(--space-2,8px);justify-content:center;direction:ltr}
+.otp-boxes input{width:2.75rem;height:3.25rem;padding:0;text-align:center;font-size:1.4rem;font-variant-numeric:tabular-nums;box-sizing:border-box}
+.otp-error{min-height:1.2em;margin:0;color:#ff8a94;font-weight:600}
+.otp-links{display:flex;flex-wrap:wrap;gap:var(--space-2,8px)}
+.otp-lead{margin:0}
+.otp-qr{justify-self:center;max-width:100%;height:auto;border-radius:8px;background:#fff}
+.otp-secret{margin:0;text-align:center;overflow-wrap:anywhere}
+.otp-codes-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--space-2,8px)}
+.otp-code{font-family:ui-monospace,monospace;padding:var(--space-2,8px);border:1px dashed rgba(127,127,127,.5);border-radius:8px;text-align:center}
+@media(max-width:400px){.otp-boxes{gap:6px}.otp-boxes input{width:2.4rem;height:3rem}}
+
 /* #912: login card extras (remember me, forgot password, apply link) */
 .login-row{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
 .login-remember{display:flex;flex-direction:row;align-items:center;gap:var(--space-2);font-weight:500}
@@ -1708,3 +1722,6 @@ header.b4b-header .b4b-siri-wave{top:auto;bottom:0;height:14px;inset-inline:0}
 #view .cp-pick{display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:8px}
 #view .cp-unread select{width:auto;max-width:220px}
 #view .cp-src{color:var(--muted);font-size:11px;white-space:nowrap}
+/* #891 Account -> Security: the set-up inside the card keeps its own space and a smaller heading than the card title */
+.otp-security .otp-step{margin-top:var(--space-4,16px)}
+.otp-security .otp-step h2{font-size:var(--text-5,1.05rem);margin:0 0 var(--space-2,8px)}

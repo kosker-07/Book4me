@@ -977,23 +977,23 @@ adminRouter.get("/api/admin/agencies/:id", ...supportManagers, h(async (req, res
 
 adminRouter.get("/api/admin/users/:id", ...managers, h(async (req, res) => {
   const id = uuidParam(req);
-  const user = (await pool.query("SELECT id, email, role, agency_id, active FROM users WHERE id = $1", [id])).rows[0];
+  const user = (await pool.query("SELECT id, email, role, agency_id, active, full_name FROM users WHERE id = $1", [id])).rows[0];
   if (!user) throw httpError(404, "NOT_FOUND");
   if (req.auth!.role === "master_agency") {
     if (!user.agency_id) throw httpError(404, "NOT_FOUND");
     await hierarchyAgency(req, user.agency_id, true);
   }
-  res.json(user);
+  res.json({ id: user.id, email: user.email, role: user.role, agency_id: user.agency_id, active: user.active, fullName: user.full_name ?? null });
 }));
 
 adminRouter.get("/api/admin/users", ...managers, h(async (req, res) => {
   const result = await pool.query(
-    `SELECT u.id, u.email, u.role, u.agency_id, u.active FROM users u
+    `SELECT u.id, u.email, u.role, u.agency_id, u.active, u.full_name FROM users u
        LEFT JOIN agencies a ON a.id = u.agency_id
       WHERE $1::boolean OR u.agency_id = $2 OR a.parent_agency_id = $2
       ORDER BY u.email, u.id`,
     [isPlatformWide(req.auth!.role), req.auth!.agencyId]);
-  res.json({ items: result.rows });
+  res.json({ items: result.rows.map(({ full_name, ...u }: any) => ({ ...u, fullName: full_name ?? null })) });
 }));
 
 adminRouter.post("/api/admin/agencies", authenticate, roles("system_admin", "back_office", "master_agency"), h(async (req, res) => {
@@ -1138,8 +1138,19 @@ adminRouter.post("/api/admin/agencies/:id/resume", authenticate, roles("system_a
 }));
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** S1-350: optional display name. Trimmed; blank means "clear" (NULL); max 120 characters.
+ * null clears the name; any other non-string value is rejected (INVALID_FULL_NAME). */
+function parseFullName(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") throw httpError(400, "INVALID_FULL_NAME");
+  const trimmed = value.trim();
+  if (trimmed.length > 120) throw httpError(400, "INVALID_FULL_NAME");
+  return trimmed === "" ? null : trimmed;
+}
 adminRouter.post("/api/admin/users", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
   const { email, password, role, agencyId } = req.body || {};
+  const fullName = parseFullName(req.body?.fullName);
   if (typeof email !== "string" || !EMAIL_RE.test(email.trim()) || typeof password !== "string" || password.length < 12
       || !["system_admin", "back_office", "master_agency", "sub_agency"].includes(role)) throw httpError(400, "INVALID_USER");
   const platform = role === "system_admin" || role === "back_office";
@@ -1161,17 +1172,18 @@ adminRouter.post("/api/admin/users", authenticate, roles("system_admin", "master
   await withTransaction(async client => {
     const dup = await client.query("SELECT 1 FROM users WHERE lower(email) = lower($1)", [email.trim()]);
     if (dup.rowCount) throw httpError(409, "EMAIL_ALREADY_EXISTS");
-    await client.query("INSERT INTO users(id, email, password_hash, role, agency_id) VALUES ($1,$2,$3,$4,$5)",
-      [id, email.trim().toLowerCase(), hashPassword(password), role, platform ? null : agencyId]);
+    await client.query("INSERT INTO users(id, email, password_hash, role, agency_id, full_name) VALUES ($1,$2,$3,$4,$5,$6)",
+      [id, email.trim().toLowerCase(), hashPassword(password), role, platform ? null : agencyId, fullName ?? null]);
     await audit(client, req.auth!.sub, platform ? null : agencyId, "user.created", "user", id,
       { targetAgencyId: platform ? null : agencyId, after: await rowJson(client, "users", id) });
   });
-  res.status(201).json({ id, email: email.trim().toLowerCase(), role, agencyId: platform ? null : agencyId });
+  res.status(201).json({ id, email: email.trim().toLowerCase(), role, agencyId: platform ? null : agencyId, fullName: fullName ?? null });
 }));
 
 adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   if (typeof b.active !== "boolean") throw httpError(400, "ACTIVE_REQUIRED");
+  const fullName = parseFullName(b.fullName);
   if (req.auth!.role === "master_agency") {
     const user = (await pool.query("SELECT agency_id, role FROM users WHERE id = $1", [id])).rows[0];
     if (!user) throw httpError(404, "NOT_FOUND");
@@ -1182,12 +1194,28 @@ adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "m
   }
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "users", id);
-    const r = (await client.query(
-      "UPDATE users SET active = $2, token_version = token_version + 1 WHERE id = $1 RETURNING id, email, role, agency_id, active", [id, b.active])).rows[0];
-    if (!r) throw httpError(404, "NOT_FOUND");
-    await audit(client, req.auth!.sub, r.agency_id, b.active ? "user.activated" : "user.deactivated", "user", id,
+    const current = (await client.query("SELECT active FROM users WHERE id = $1", [id])).rows[0];
+    if (!current) throw httpError(404, "NOT_FOUND");
+    const setFullName = fullName !== undefined;
+    // A name-only edit is not an activation: no token_version bump (the session stays valid),
+    // and the audit action is user.updated. Any active change keeps today's revoke behaviour.
+    const nameOnly = setFullName && b.active === current.active;
+    // The name-only branch never writes `active`: the status decision is taken by the UPDATE
+    // predicate, which Postgres re-evaluates on the locked row. An activation committed after the
+    // read above therefore cannot be undone by this edit (S1-350k); no explicit row lock is used.
+    const r = (await client.query(nameOnly
+      ? "UPDATE users SET full_name = $3 WHERE id = $1 AND active = $2 RETURNING id, email, role, agency_id, active, full_name"
+      : setFullName
+        ? "UPDATE users SET active = $2, token_version = token_version + 1, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name"
+        : "UPDATE users SET active = $2, token_version = token_version + 1 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name",
+      nameOnly ? [id, b.active, fullName] : setFullName ? [id, b.active, fullName] : [id, b.active])).rows[0];
+    if (!r) {
+      const stillThere = await client.query("SELECT 1 FROM users WHERE id = $1", [id]);
+      throw httpError(stillThere.rowCount ? 409 : 404, stillThere.rowCount ? "CONCURRENT_UPDATE" : "NOT_FOUND");
+    }
+    await audit(client, req.auth!.sub, r.agency_id, nameOnly ? "user.updated" : b.active ? "user.activated" : "user.deactivated", "user", id,
       { targetAgencyId: r.agency_id, before, after: await rowJson(client, "users", id) });
     return r;
   });
-  res.json(row);
+  res.json({ id: row.id, email: row.email, role: row.role, agency_id: row.agency_id, active: row.active, fullName: row.full_name ?? null });
 }));

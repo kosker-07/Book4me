@@ -1210,7 +1210,7 @@ $("loginForm").onsubmit = async (e) => {
   const form = e.currentTarget,
     f = new FormData(form);
   try {
-    // S1.12: when the server asks for a second factor, the login form gives way to the second step (app code or e-mail code)
+    // S1.12: when the server asks for a second factor, the login form gives way to the second step (code, recovery code, first-time enrolment)
     await signIn(f.get("email"), f.get("password"), (challenge) => {
       form.hidden = true;
       return runSecondStep({ api, host: form.parentElement, email: f.get("email"), ...challenge });
@@ -1262,7 +1262,9 @@ async function account() {
       fail(err);
     }
   };
-  view().append(profileCard(), card(t("l10n.accountSecurity"), form), securityCard({ api, message }));
+  view().append(profileCard(), card(t("l10n.accountSecurity"), form));
+  // #891 Account -> Security (#1592, on #1158's routes): the authenticator app for the roles the server asks it of (S1.12)
+  if (["system_admin", "back_office", "master_agency"].includes(session.user?.role)) view().append(securityCard({ api, email: session.user?.email }));
 }
 // UI-PROFILE-1 (#1544, owner decision 29 Nov): the profile shows ONLY identity (name, e-mail, role), language, department(s) and the user's own effective
 // permissions, read-only. /api/me (#985) carries role, language, departments and visible modules; name and e-mail come from the sign-in answer when the
