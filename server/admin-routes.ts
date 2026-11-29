@@ -952,7 +952,7 @@ adminRouter.get("/api/admin/users/:id", ...managers, h(async (req, res) => {
     if (!user.agency_id) throw httpError(404, "NOT_FOUND");
     await hierarchyAgency(req, user.agency_id, true);
   }
-  res.json({ id: user.id, email: user.email, role: user.role, agencyId: user.agency_id, active: user.active, fullName: user.full_name ?? null });
+  res.json({ id: user.id, email: user.email, role: user.role, agency_id: user.agency_id, active: user.active, fullName: user.full_name ?? null });
 }));
 
 adminRouter.get("/api/admin/users", ...managers, h(async (req, res) => {
@@ -1180,5 +1180,5 @@ adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "m
       { targetAgencyId: r.agency_id, before, after: await rowJson(client, "users", id) });
     return r;
   });
-  res.json({ id: row.id, email: row.email, role: row.role, agencyId: row.agency_id, active: row.active, fullName: row.full_name ?? null });
+  res.json({ id: row.id, email: row.email, role: row.role, agency_id: row.agency_id, active: row.active, fullName: row.full_name ?? null });
 }));

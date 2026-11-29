@@ -130,6 +130,8 @@ test("S1-350f the admin user list and single-user read include fullName", { skip
   const one = await request("GET", "/api/admin/users/" + subUserId, dmcToken);
   assert.equal(one.status, 200);
   assert.equal(one.body.fullName, "Ayşe Yılmaz");
+  assert.equal(one.body.agency_id, subAgency, "base's agency_id key stays");
+  assert.ok(!("full_name" in one.body), "no snake_case full_name key");
   const list = await request("GET", "/api/admin/users", dmcToken);
   assert.equal(list.status, 200);
   const row = list.body.items.find((u: any) => u.id === subUserId);
