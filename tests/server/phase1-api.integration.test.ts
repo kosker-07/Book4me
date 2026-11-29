@@ -55,6 +55,10 @@ beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
+  // S1.26: TRUNCATE removed the BED4BOOK owner record migration 153 seeds; restore it.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
   // J24: proforma issuance requires a complete BED4BOOK issuer identity.
   await pool.query("INSERT INTO platform_settings(id,legal_name,address,tax_office,tax_number) VALUES (1,'BED4BOOK Turizm A.Ş.','Antalya, TR','Antalya Kurumlar','1234567890') ON CONFLICT (id) DO UPDATE SET legal_name=EXCLUDED.legal_name,address=EXCLUDED.address,tax_office=EXCLUDED.tax_office,tax_number=EXCLUDED.tax_number");
   await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES ('admin@test.local',$1,'system_admin',NULL)", [hashPassword(PW)]);
@@ -63,15 +67,16 @@ beforeEach(async () => {
 /** Builds the whole catalogue through the API, as the specification's user journeys describe. */
 async function setupViaApi() {
   const admin = await token("admin@test.local");
-  const agency = async (name: string, type: string, parentAgencyId?: string) => {
-    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parentAgencyId ? { parentAgencyId } : {}) }, admin); assert.equal(r.status, 201); return r.body.id as string; };
+  const agency = async (name: string, type: string, parentAgencyId?: string, actor = admin) => {
+    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parentAgencyId ? { parentAgencyId } : {}) }, actor); assert.equal(r.status, 201); return r.body.id as string; };
   const M1 = await agency("Ana Acente Bir", "master"), M2 = await agency("Ana Acente İki", "master");
-  const SA = await agency("Alt Acente A", "sub", M1), SB = await agency("Alt Acente B", "sub", M2);
   const user = async (email: string, role: string, agencyId: string | null) => {
     const r = await call("POST", "/api/admin/users", { email, password: PW, role, agencyId }, admin); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.id as string; };
   await user("bo@test.local", "back_office", null);
   await user("m1@test.local", "master_agency", M1);
   await user("m2@test.local", "master_agency", M2);
+  // S1-257: each DMC opens its own buyer; the operator cannot parent a sub-agency under a DMC.
+  const SA = await agency("Alt Acente A", "sub", undefined, await token("m1@test.local")), SB = await agency("Alt Acente B", "sub", undefined, await token("m2@test.local"));
   await user("a@test.local", "sub_agency", SA);
   await user("b@test.local", "sub_agency", SB);
   const t = { admin, bo: await token("bo@test.local"), m1: await token("m1@test.local"), m2: await token("m2@test.local"), a: await token("a@test.local"), b: await token("b@test.local") };

@@ -57,26 +57,31 @@ beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
+  // S1.26: TRUNCATE removed the BED4BOOK owner record migration 153 seeds; restore it.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
   await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES ('admin@test.local',$1,'system_admin',NULL)", [hashPassword(PW)]);
 });
 
 // ================================================================ helpers
 async function setupTwoDMCs() {
   const admin = await token("admin@test.local");
-  const agency = async (name: string, type: string, parentAgencyId?: string) => {
-    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parentAgencyId ? { parentAgencyId } : {}) }, admin);
+  const agency = async (name: string, type: string, parentAgencyId?: string, actor = admin) => {
+    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parentAgencyId ? { parentAgencyId } : {}) }, actor);
     assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.id as string;
   };
   const M1 = await agency("DMC-A Master", "master");
   const M2 = await agency("DMC-B Master", "master");
-  const SA = await agency("DMC-A Sub", "sub", M1);
-  const SB = await agency("DMC-B Sub", "sub", M2);
   const user = async (email: string, role: string, agencyId: string | null) => {
     const r = await call("POST", "/api/admin/users", { email, password: PW, role, agencyId }, admin);
     assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.id as string;
   };
   await user("m1@test.local", "master_agency", M1);
   await user("m2@test.local", "master_agency", M2);
+  // S1-257: a sub-agency hangs off BED4BOOK when the operator opens it, so each DMC opens its own buyer.
+  const SA = await agency("DMC-A Sub", "sub", undefined, await token("m1@test.local"));
+  const SB = await agency("DMC-B Sub", "sub", undefined, await token("m2@test.local"));
   await user("sa@test.local", "sub_agency", SA);
   await user("sb@test.local", "sub_agency", SB);
   await user("bo@test.local", "back_office", null);
