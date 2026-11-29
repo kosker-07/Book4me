@@ -13,6 +13,7 @@ export interface CandidateRow {
   contract_id: string; contract_max_stay_nights: number | null;
   room_id: string; room_name: string; room_key: string; max_adults: number; max_children: number;
   hotel_id: string; hotel_name: string; hotel_group_key: string | null; location: string; category: string | null;
+  latitude: string | null; longitude: string | null;
   amenities: unknown;
   markup_type: "percent" | "fixed"; markup_value: string;
   source: string; platform_margin_percent: string; buyer_markup_percent: string; platform_fee_percent: string;
