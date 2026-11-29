@@ -1885,8 +1885,27 @@
     "      if (!canOperator(access, department, module, action))\n        return res.status(403).json({ error: \"DEPARTMENT_FORBIDDEN\", department });\n",
     ""
    ]
+ ]
+},
+{
+ "id": "M400",
+ "what": "S1-018 list drops the Management/Commercial category predicate: a Management-only operator sees agency-bound users too",
+ "expect": [
+  "S1-018n: a Management-only operator's user list holds only users without an agency",
+  "S1-018o: a Commercial-only operator gets the user list with only agency-bound users"
+ ],
+ "tests": [
+  "tests/server/s1-2b-operator-departments.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/admin-routes.ts",
+   ")${category}",
+   ")"
   ]
- },
+ ]
+}
+,
  {
   "id": "M102",
   "what": "Identity masking disabled: a buyer and a seller on the same case see each other's name and agency id",

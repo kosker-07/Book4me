@@ -5,6 +5,7 @@ import {pool} from "./db";
 import {authenticate,roles,httpError,AuthedRequest} from "./http";
 import {h} from "./admin-routes";
 import { authenticateSupport } from "./support-mode";
+import { requireDepartment } from "./operator-departments";
 import { assertExportSize, exportFilters, exportFormat, exportRowCap, exportRows } from "./export";
 export const auditReadRouter=Router();
 const AUDIT_EXPORT_COLUMNS = ["id", "created_at", "actor_id", "agency_id", "action", "entity_type", "entity_id", "target_agency_id", "before", "after"];
@@ -36,6 +37,6 @@ const get=(scope:"operator"|"dmc"|"agency")=>h(async(req,res)=>{
  const total=await pool.query(`SELECT count(*)::int AS count ${from}`,args.slice(0,6));
  res.json({items:items.rows,total:total.rows[0]?.count??0,limit,offset});
 });
-auditReadRouter.get("/api/admin/audit",authenticate,roles("system_admin","back_office"),get("operator"));
+auditReadRouter.get("/api/admin/audit",authenticate,roles("system_admin","back_office"),requireDepartment("management","management"),get("operator"));
 auditReadRouter.get("/api/dmc/audit",authenticateSupport,roles("master_agency"),get("dmc"));
 auditReadRouter.get("/api/agency/audit",authenticate,roles("sub_agency"),get("agency"));

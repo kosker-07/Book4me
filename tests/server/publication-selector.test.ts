@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { pool } from "../../server/db";
 import app from "../../server/app";
 import { hashPassword, issueSession } from "../../server/security";
+import { grantAllDepartments } from "./fixtures/operator-departments";
 
 test("publication agency selector: manager roles, tenant scope and sub-agency denial", async () => {
   const secret = process.env.SESSION_SECRET || "publication-selector-test-secret-32-chars";
@@ -24,6 +25,7 @@ test("publication agency selector: manager roles, tenant scope and sub-agency de
     for (let i = 0; i < roles.length; i++)
       await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,$5)",
         [users[i], `selector-${users[i]}@test.local`, hashPassword("selector-test-password"), roles[i], agencyIds[i]]);
+    await grantAllDepartments(pool);
     await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Selector Hotel','Test','active')", [hotel, masterA]);
     await pool.query("INSERT INTO rooms(id,hotel_id,name) VALUES ($1,$2,'Double')", [room, hotel]);
     await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency) VALUES ($1,$2,'BB','EUR')", [plan, room]);
