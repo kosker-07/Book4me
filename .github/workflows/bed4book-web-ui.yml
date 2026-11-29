@@ -173,6 +173,8 @@ jobs:
         run: node tests/e2e/dept-2.e2e.mjs
       - name: "App top bar = site top bar, dark stage in both themes (#1214 B)"
         run: node tests/e2e/app-bar.e2e.mjs
+      - name: "Customer markup: field, customer price, hide net (#1144)"
+        run: node tests/e2e/customer-markup.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)
