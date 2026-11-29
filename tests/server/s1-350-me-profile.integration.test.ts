@@ -160,3 +160,43 @@ test("S1-350g a name-only PATCH keeps the session and audits user.updated; an ac
   const revoked = await request("GET", "/api/me", subToken);
   assert.ok([401, 403].includes(revoked.status), "the old token is revoked after an active change");
 });
+
+// The name edit and a concurrent status change must never overwrite each other. The racer holds the
+// row lock with a no-op UPDATE of its own, so the route's UPDATE blocks on it; while it is blocked
+// the racer commits its status change. The route then re-evaluates its own predicate on the new row
+// version and must refuse instead of resurrecting the status it read earlier. No explicit row lock
+// is used anywhere: tests/server/rules.test.ts forbids FOR UPDATE in server code.
+async function raceNameEditAgainstStatus(startActive: boolean, newActive: boolean) {
+  await seed();
+  await pool.query("UPDATE users SET active = $1 WHERE id = $2", [startActive, subUserId]);
+  const tokenBefore = (await pool.query("SELECT token_version FROM users WHERE id = $1", [subUserId])).rows[0].token_version;
+  const racer = await pool.connect();
+  await racer.query("BEGIN");
+  await racer.query("UPDATE users SET full_name = 'Race Name' WHERE id = $1", [subUserId]);
+  const patch = request("PATCH", "/api/admin/users/" + subUserId, dmcToken, { active: startActive, fullName: "Mehmet Demir" });
+  for (let i = 0; i < 100; i++) {
+    const waiting = (await pool.query("SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE c.relname = 'users' AND NOT l.granted LIMIT 1")).rowCount;
+    if (waiting) break;
+    await new Promise(r => setTimeout(r, 50));
+  }
+  await racer.query("UPDATE users SET active = $1 WHERE id = $2", [newActive, subUserId]);
+  await racer.query("COMMIT");
+  racer.release();
+  const set = await patch;
+  assert.equal(set.status, 409, JSON.stringify(set.body));
+  assert.equal(set.body.error, "CONCURRENT_UPDATE");
+  const after = (await pool.query("SELECT full_name, active, token_version FROM users WHERE id = $1", [subUserId])).rows[0];
+  assert.equal(after.active, newActive, `the concurrent ${newActive ? "activation" : "deactivation"} survives the name-only edit`);
+  assert.equal(after.full_name, "Race Name", "the refused edit writes no name");
+  assert.equal(after.token_version, tokenBefore, "no token_version bump, the session is untouched");
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE entity_id=$1 AND action IN ('user.updated','user.activated','user.deactivated')", [subUserId])).rows[0].n, 0,
+    "a refused concurrent edit writes no audit row");
+}
+
+test("S1-350k a concurrent deactivation is not undone by a name-only edit: the edit answers 409 CONCURRENT_UPDATE and each write keeps its own field", { skip }, async () => {
+  await raceNameEditAgainstStatus(true, false);
+});
+
+test("S1-350k2 the mirror race (name edit racing an activation) also answers 409 CONCURRENT_UPDATE", { skip }, async () => {
+  await raceNameEditAgainstStatus(false, true);
+});

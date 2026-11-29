@@ -1169,13 +1169,19 @@ adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "m
     // A name-only edit is not an activation: no token_version bump (the session stays valid),
     // and the audit action is user.updated. Any active change keeps today's revoke behaviour.
     const nameOnly = setFullName && b.active === current.active;
+    // The name-only branch never writes `active`: the status decision is taken by the UPDATE
+    // predicate, which Postgres re-evaluates on the locked row. An activation committed after the
+    // read above therefore cannot be undone by this edit (S1-350k); no explicit row lock is used.
     const r = (await client.query(nameOnly
-      ? "UPDATE users SET active = $2, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name"
+      ? "UPDATE users SET full_name = $3 WHERE id = $1 AND active = $2 RETURNING id, email, role, agency_id, active, full_name"
       : setFullName
         ? "UPDATE users SET active = $2, token_version = token_version + 1, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name"
         : "UPDATE users SET active = $2, token_version = token_version + 1 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name",
       nameOnly ? [id, b.active, fullName] : setFullName ? [id, b.active, fullName] : [id, b.active])).rows[0];
-    if (!r) throw httpError(404, "NOT_FOUND");
+    if (!r) {
+      const stillThere = await client.query("SELECT 1 FROM users WHERE id = $1", [id]);
+      throw httpError(stillThere.rowCount ? 409 : 404, stillThere.rowCount ? "CONCURRENT_UPDATE" : "NOT_FOUND");
+    }
     await audit(client, req.auth!.sub, r.agency_id, nameOnly ? "user.updated" : b.active ? "user.activated" : "user.deactivated", "user", id,
       { targetAgencyId: r.agency_id, before, after: await rowJson(client, "users", id) });
     return r;

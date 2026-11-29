@@ -3,7 +3,7 @@ export default {
   "id": "M411",
   "what": "S1-350 /api/me stops sending the caller's own e-mail and full name",
   "expect": [
-    "S1-350a profile identity is never delivered: /api/me answers 200 without the e-mail and without the name (null), so the UI keeps the \"not sent by the server yet\" line"
+    "S1-350a /api/me returns the caller's own e-mail and name (null when empty)"
   ],
   "tests": [
     "tests/server/s1-350-me-profile.integration.test.ts"
