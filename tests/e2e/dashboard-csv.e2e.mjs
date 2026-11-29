@@ -94,13 +94,16 @@ function mockDashboard(url) {
     (!searchParams.has("from") || row.check_in >= searchParams.get("from")) &&
     (!searchParams.has("to") || row.check_in <= searchParams.get("to")));
   if (pathname === bookingPath + "/" + approved.id) return approved;
+  if (pathname === bookingPath + "/" + pending.id) return pending;
   if (pathname === bookingPath) return { items: scoped(all) };
   if (pathname === "/api/reports/sales" && searchParams.get("compare") === "1") {
     const jan = searchParams.get("from") === "2027-01-01";
+    // #894 review 2: the server shape of GET /api/reports/sales?compare=1 (report-routes.ts totals() / delta()). The item amounts (150 each) do NOT add
+    // up to the server totals on purpose: a client re-sum would show 300 - 300 = 0 instead of the server delta -100.
     return {
-      current: { items: jan ? scoped(all).map((row) => priced(row, 100)) : [], totals: {} },
-      previous: { items: jan ? [priced({ ...approved, check_in: "2026-12-10" }, 300)] : [], totals: {} },
-      delta: {},
+      current: { items: jan ? scoped(all).map((row) => priced(row, 150)) : [], totals: jan ? { totalEur: "200.00", countedBookings: 2, missingRate: 0 } : { totalEur: "0.00", countedBookings: 0, missingRate: 0 } },
+      previous: { items: jan ? [priced({ ...approved, check_in: "2026-12-10" }, 300)] : [], totals: jan ? { totalEur: "300.00", countedBookings: 1, missingRate: 0 } : { totalEur: "0.00", countedBookings: 0, missingRate: 0 } },
+      delta: { totalEur: jan ? "-100.00" : "0.00" },
     };
   }
   if (pathname === "/api/reports/sales") return { items: scoped(all).map((row) => priced(row, 100)), totals: {} };
@@ -119,6 +122,17 @@ test("S1-114-UI3 a dashboard number drills down through the scoped list to Detay
   const pendingTile = page.getByTestId("dash-need-pending");
   await pendingTile.getByText("Oldest: 3 d").waitFor();
   assert.equal(await pendingTile.locator(".dash-tile-count").textContent(), "1");
+  // #894 review 3: the status tile drills down with its status: the request carries status=pending, the list shows exactly the scoped row, Detay and back
+  const [statusRequest] = await Promise.all([page.waitForRequest((req) => new URL(req.url()).pathname === bookingPath), pendingTile.click()]);
+  assert.equal(new URL(statusRequest.url()).searchParams.get("status"), "pending");
+  const pendingRows = page.getByTestId("booking-row");
+  await pendingRows.first().waitFor();
+  assert.equal(await pendingRows.count(), 1);
+  assert.match(await pendingRows.first().textContent(), /B4B-JAN-PENDING/);
+  await pendingRows.first().getByTestId("booking-detail").click();
+  await page.getByText("Rezervasyon: B4B-JAN-PENDING", { exact: true }).waitFor();
+  await page.goBack(); await pendingRows.first().waitFor(); assert.equal(await pendingRows.count(), 1);
+  await page.goBack(); await page.getByTestId("dash-sales-open").waitFor();
   await fillPeriod(page);
   const open = page.getByTestId("dash-sales-open");
   await open.getByText("2 bookings").waitFor();
@@ -147,6 +161,6 @@ test("S1-114-UI4 shows the change against the previous period and styles a decre
   assert.equal(await delta.evaluate((node) => node.classList.contains("is-down")), false);
   await fillPeriod(page);
   await page.waitForFunction(() => document.querySelector('[data-testid="dash-delta"]')?.classList.contains("is-down"));
-  // this period: two January bookings x 100 EUR; previous period: one booking x 300 EUR
+  // the SERVER totals: this period 200.00, previous 300.00, delta -100.00 (the item amounts would re-sum to 0)
   assert.equal(await delta.textContent(), "-€100 vs previous period");
 });
