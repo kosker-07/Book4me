@@ -1,11 +1,18 @@
 // UI-FIN-ANN (#887) part 1: Finance -> Account statement (spec S1.9, S1-108 / S1-109). API: GET /api/finance/statement of feature/fin-stmt-1-statement
 // (query party, book, from, to, currency, format=json|csv|pdf). A DMC picks one of its own sub-agencies, a sub-agency sees only its own statement, the operator picks a party.
 // Without the endpoint the screen says "not connected yet"; nothing is invented. The payment monitor of the Finance landing (#880) has no readable contract yet: muted.
-import { t } from "./i18n.js";
+import { t, getLanguage } from "./i18n.js";
 
 const make = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = String(text); if (cls) n.className = cls; return n; };
 const field = (label, control) => { const l = make("label"); l.append(make("span", label), control); return l; };
 const code = (e) => e?.code || e?.message || "ERROR";
+// #1140 review 6: dates day-first like the rest of the line (the same locales as web/date-fields.js: TR 31.12.2026, EN / AR 31/12/2026, RU 31.12.2026)
+const LOCALES = { tr: "tr-TR", en: "en-GB", ar: "ar-u-nu-latn", ru: "ru-RU" };
+export const dayFirst = (iso) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? "")); if (!m) return String(iso ?? "");
+  return new Intl.DateTimeFormat(LOCALES[getLanguage()] ?? LOCALES.en, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" })
+    .format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))).replace(/[\u200e\u200f\u061c]/g, "");
+};
 const tr = (prefix, key, fallback) => { const k = prefix + key; const v = t(k); return v === k ? (fallback ?? key) : v; };
 
 export async function statementScreen({ view, api, session, message, download }) {
@@ -53,8 +60,10 @@ export async function statementScreen({ view, api, session, message, download })
   form.addEventListener("submit", async (e) => {
     e.preventDefault(); message(""); out.replaceChildren();
     if (party && !party.value) { out.append(make("p", t("stmt.noParties"), "crm-note")); return; }
+    // #1140 review 3 (S1-115): the query of the rows on screen is kept; the CSV / PDF use it, not the form as it is at click time
+    const shown = query();
     let data;
-    try { data = await api("/api/finance/statement?" + query()); }
+    try { data = await api("/api/finance/statement?" + shown); }
     catch (err) { if (code(err) === "NOT_FOUND") { out.append(make("p", t("stmt.notFound"), "crm-note")); return; } say(err); out.append(make("p", t("stmt.notConnected"), "crm-note")); return; }
     // UI-STMT-FIX-1 (#1559): an account without a currency yet (empty account) is never formatted with a guessed currency: balances show "—"
     const cur = typeof data.currency === "string" && /^[A-Z]{3}$/.test(data.currency) ? data.currency : null;
@@ -68,7 +77,7 @@ export async function statementScreen({ view, api, session, message, download })
     table.append(open);
     for (const r of data.rows ?? []) {
       const row = make("tr"); row.dataset.testid = "stmt-row";
-      row.append(make("td", String(r.date ?? "").slice(0, 10)), make("td", r.ref), make("td", r.description), make("td", r.debit && Number(r.debit) ? money(r.debit) : ""), make("td", r.credit && Number(r.credit) ? money(r.credit) : ""), make("td", money(r.balance)));
+      row.append(make("td", dayFirst(String(r.date ?? "").slice(0, 10))), make("td", r.ref), make("td", r.description), make("td", r.debit && Number(r.debit) ? money(r.debit) : ""), make("td", r.credit && Number(r.credit) ? money(r.credit) : ""), make("td", money(r.balance)));
       table.append(row);
     }
     const close = make("tr", undefined, "stmt-closing"); close.dataset.testid = "stmt-closing";
@@ -79,7 +88,7 @@ export async function statementScreen({ view, api, session, message, download })
     const bar = make("div", undefined, "stmt-downloads");
     for (const fmt of ["csv", "pdf"]) {
       const b = make("button", t("stmt.download." + fmt), "ghost"); b.type = "button"; b.dataset.testid = "stmt-download-" + fmt;
-      b.addEventListener("click", async () => { try { await download("/api/finance/statement?" + query(fmt), "statement-" + (cur || "account") + "." + fmt); } catch (err) { say(err); } });
+      b.addEventListener("click", async () => { try { const q = new URLSearchParams(shown); q.set("format", fmt); await download("/api/finance/statement?" + q, "statement-" + (cur || "account") + "." + fmt); } catch (err) { say(err); } });
       bar.append(b);
     }
     out.append(bar);

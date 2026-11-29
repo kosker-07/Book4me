@@ -646,7 +646,9 @@ async function showAuthenticatedApp() {
     // TODO(#405): Add DMC contract review and signing when the DMC-scoped read endpoint lands.
   }
   setAuth(true);
-  if (!dmcContractLanding) { void refreshAgentCapabilities(); if (session.user?.role !== "system_admin") void mountAnnouncementInbox({ api }); } // the header bell is the receivers' announcement box (S1-019); the operator writes announcements and has no inbox, so it never asks a server that may not have the API yet (every page would log a 404)
+  // the header bell is the announcement box (S1-019) for RECEIVERS only: system_admin sends and never receives, so it does not read /api/announcements
+  // (#1140 review 1, the rule of #1210 @e8c3cbea)
+  if (!dmcContractLanding) { void refreshAgentCapabilities(); if (session.user?.role !== "system_admin") void mountAnnouncementInbox({ api }); }
   return openLocation();
 }
 function setAuth(ok) {
@@ -793,7 +795,7 @@ function openLocation() {
   }
   // #1133 review 1 (S1-321): opening users and permissions without the right shows the page's own no-access state (usersPermissions gates itself),
   // instead of silently landing on the dashboard
-  if (!allowed && route === "users-permissions" && !detail) return go(route, "replaceState");
+  if (!allowed && (route === "users-permissions" || route === "announcements") && !detail) return go(route, "replaceState"); // #1140 review 5: announcements gates itself too
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
   return go(requested, "replaceState", recordId,
     route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);

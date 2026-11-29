@@ -1641,3 +1641,7 @@ table.list th,#view table th{font-size:12px}
 .perm-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 8px}.perm-tools input[type=search]{flex:1 1 220px;max-width:360px}
 .perm-pager{display:flex;align-items:center;gap:8px;margin-top:8px}
 .perm-pager[hidden]{display:none}
+.ann-when{display:grid;grid-template-columns:minmax(0,1fr) 5.5em;gap:6px}
+/* #1140: the Sent table must not widen the page grid (same rule as #1210); only its .scroll box scrolls at 390 px */
+.stmt-page,.ann-page{grid-template-columns:minmax(0,1fr)}.stmt-page>*,.ann-page>*{min-width:0}
+.perm-tools select{width:auto;flex:0 1 200px;min-width:0}
