@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/contract-import-routes.ts",
-      "  const scopeSql = platform ? \"true\" : \"owner_agency_id = $1\";\n  const scopeParams: unknown[] = platform ? [] : [req.auth!.agencyId];",
-      "  const scopeSql = \"true\";\n  const scopeParams: unknown[] = platform ? [] : [];"
+      "  const scopeSql = s.sql === \"true\" ? \"true\" : \"owner_agency_id = $1\";\n  const scopeParams: unknown[] = s.sql === \"true\" ? [] : s.params;",
+      "  const scopeSql = \"true\";\n  const scopeParams: unknown[] = [];"
     ]
   ]
 };
