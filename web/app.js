@@ -1,3 +1,4 @@
+import { countryPicker } from "./country-picker.js";
 import {
   api,
   download,
@@ -1926,15 +1927,9 @@ function attachSearchSuggestions(input, category) {
   document.addEventListener("pointerdown", e => {if (!label.contains(e.target)) hide();});
 }
 
+// #1589 item 4: residence is picked from the country list (names in the screen language, ISO-2 sent as residenceCountry); empty until chosen
 function residenceCountryField(testid) {
-  const label = field(t("l10n.countryOfResidence"), "residenceCountry", "text", "", testid);
-  const input = label.querySelector("input");
-  input.required = false;
-  input.maxLength = 2;
-  input.pattern = "[A-Za-z]{2}";
-  input.autocomplete = "country";
-  input.title = t("l10n.twoLetterIsoCountryCode");
-  return label;
+  return countryPicker({ label: t("l10n.countryOfResidence"), name: "residenceCountry", value: "", testid });
 }
 
 function stayRoomPicker(rooms, prefix, expanded = false) {
@@ -2072,7 +2067,7 @@ function packagesPanel() {
   form.append(
     region,
     dates.closest(".b4b-date-anchor"),
-    selectBox("Milliyet", "pkg-nationality"),
+    countryPicker({ label: t("hs.nationality"), name: "nationality", value: "TR", testid: "pkg-nationality" }), // #1589 item 4: the list, not an empty select
     residenceCountryField("pkg-residence"),
     selectBox("Konsept", "pkg-board"),
     selectBox("Para birimi", "pkg-currency"),
@@ -2294,7 +2289,7 @@ function search() {
   const roomDetails = stayRoomPicker(searchRooms, "search");
   const natRoot = el("div", { id: "natRoot" });
   renderNats(natRoot);
-  if (restoring && searchRequest.nationalities?.[0]) natRoot.querySelector("input").value = searchRequest.nationalities[0];
+  if (restoring && searchRequest.nationalities?.[0]) natRoot.querySelector(".country-picker").value = searchRequest.nationalities[0];
   const natSummary = node("summary", t("hs.nationality") + ": " + (restoring && searchRequest.nationalities?.[0] ? searchRequest.nationalities[0] : "TR"));
   const natDetails = el("details", { cls: "compact-nationality-details" }, [natSummary, natRoot]);
   natRoot.addEventListener("input", (event) => {
@@ -2328,7 +2323,7 @@ function search() {
       num = nights(checkIn, checkOut),
       adults = searchRooms.reduce((n, r) => n + r.adults, 0),
       childAges = searchRooms.flatMap((r) => r.ages),
-      nats = [...natRoot.querySelectorAll("input")].map((x) =>
+      nats = [...natRoot.querySelectorAll("input[name=nationality]")].map((x) => // #1589 item 4: the picker's hidden ISO-2 value
         x.value.trim().toUpperCase(),
       );
     if (checkIn < today() || !Number.isInteger(num) || num < 1 || num > 60)
@@ -2407,20 +2402,10 @@ function search() {
   }
 }
 function renderNats(root) {
-  const old = root.querySelector("input")?.value || "TR";
+  const old = root.querySelector("input[name=nationality]")?.value || "TR";
   root.replaceChildren();
   const grid = el("div", { cls: "fields" });
-  const f = field(
-    t("hs.natLabel"),
-    "nationality",
-    "text",
-    old,
-    "search-nationality-0",
-  );
-  const inp = f.querySelector("input");
-  inp.maxLength = 2;
-  inp.placeholder = "TR";
-  grid.append(f);
+  grid.append(countryPicker({ label: t("hs.natLabel"), name: "nationality", value: old, testid: "search-nationality-0" })); // #1589 item 4
   root.append(grid);
 }
 
@@ -2774,17 +2759,18 @@ function bookingForm(o) {
     ["Soyad", "lastName", "text"],
     ["E-posta", "email", "email"],
     ["Telefon", "phone", "tel"],
-    ["Aile milliyeti (ISO)", "nationality", "text"],
   ])
     guestFields.append(
       field(
         label,
         key,
         type,
-        key === "nationality" ? searchRequest.nationalities[0] : "",
+        "",
         "guest-" + key,
       ),
     );
+  // #1589 item 4: the party nationality is the country list, preset to the search's nationality (ISO-2 sent)
+  guestFields.append(countryPicker({ label: t("hs.natLabel"), name: "nationality", value: searchRequest.nationalities[0], testid: "guest-nationality" }));
   const extras = el("div", { cls: "grid" });
   const other = [];
   for (let i = 1; i < searchRequest.adults; i++)
