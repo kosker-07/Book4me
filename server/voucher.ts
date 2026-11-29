@@ -35,6 +35,8 @@ export interface VoucherData {
   /** Ours (B4B-...) and the buyer's own reference. The supplier's reference never reaches this PDF. */
   clientReference?: string | null;
   customerReference?: string | null;
+  /** S1-259: the selling DMC's own product sold to its sub-agency under the "Special Offer" seal. */
+  specialOfferSeal?: boolean;
   issuedAt: Date;
   /** Document language (en/tr/ar/ru). Defaults to "en". */
   docLang?: string;
@@ -101,6 +103,7 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
       [L("agency"), v.agencyName],
       [L("operationNote"), v.operationNote || "—"]
     ];
+    if (v.specialOfferSeal) rows.splice(2, 0, [L("specialOffer"), L("specialOfferText")]);
     if (v.clientReference) rows.splice(1, 0, [L("clientReference"), v.clientReference]);
     if (v.customerReference) rows.splice(v.clientReference ? 2 : 1, 0, [L("customerReference"), v.customerReference]);
     for (const [label, value] of rows) {

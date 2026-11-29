@@ -16,6 +16,7 @@ export interface CandidateRow {
   amenities: unknown;
   markup_type: "percent" | "fixed"; markup_value: string;
   source: string; platform_margin_percent: string; buyer_markup_percent: string; platform_fee_percent: string;
+  special_offer_seal: boolean;
   nights: { date: string; price: string; occ: OccupancyPrices | null; min: number | null; rel: number | null }[];
 }
 

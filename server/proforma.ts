@@ -44,6 +44,8 @@ export interface ProformaData {
   paymentAmount: string;
   /** Present when the payment currency differs from the contract currency. */
   fx: { contractEurPerUnit: string; paymentEurPerUnit: string; source: string | null; validAt: string | null } | null;
+  /** S1-259: the product is the selling DMC's own product sold to its sub-agency under the "Special Offer" seal. */
+  specialOfferSeal?: boolean;
   /** Document language (en/tr/ar/ru). Defaults to "en". */
   docLang?: string;
 }
@@ -103,6 +105,7 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
         return `${roomLabel}: ${r.adults} ${L("adult")}, ${r.children} ${L("child")}${r.children ? ` (${r.childAges.join(", ")})` : ""}`;
       }).join("\n") || "Legacy booking"],
       [L("guests"), p.guests.map(g => `${g.name} (${g.type === "child" ? `${L("child")} ${g.age}` : L("adult")}, ${g.nationality})`).join("\n")],
+      ...(p.specialOfferSeal ? [[L("specialOffer"), L("specialOfferText")] as [string, string]] : []),
       [L("contractAmount"), `${p.contractAmount} ${p.contractCurrency}`],
       [L("paymentAmount"), `${p.paymentAmount} ${p.paymentCurrency}`]
     ];
