@@ -14,11 +14,30 @@ const SECRET = /pass(word)?|secret|token|hash|api.?key|authorization|cookie|otp|
 const SCREENS = { hotel: "hotel-detail", contract: "contract-detail", booking: "booking-detail" };
 export const isSecretKey = (key) => SECRET.test(key);
 
+// #909 review 2: secrets are masked at every depth (objects and arrays) before anything is printed or downloaded
+export const maskDeep = (value) => {
+  if (Array.isArray(value)) return value.map(maskDeep);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, isSecretKey(k) ? "***" : maskDeep(v)]));
+  return value;
+};
 const show = (value) => {
   if (value === null || value === undefined) return "—";
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object") return JSON.stringify(maskDeep(value));
   return String(value);
 };
+// S1-115 (#909 review 1): a formula-safe CSV of the rows shown (this branch sits below the shared export control, so it has its own, as #908)
+const csvCell = (value) => {
+  let text = value === null || value === undefined ? "" : String(value);
+  if (!/^[+-]?\d+(\.\d+)?$/.test(text) && /^[=+\-@\t\r]/.test(text)) text = "'" + text;
+  return /[",\n\r;]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+};
+const toCsv = (header, lines) => "\uFEFF" + [header, ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
+function saveCsv(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url; link.download = name; document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 // the changed fields only: field | before | after; secret-looking fields are named but never shown
 export function changes(before, after) {
   const a = before && typeof before === "object" ? before : {};
@@ -27,7 +46,7 @@ export function changes(before, after) {
   for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])]) {
     if (JSON.stringify(a[key]) === JSON.stringify(b[key])) continue;
     const secret = isSecretKey(key);
-    rows.push({ key, secret, before: secret ? null : a[key], after: secret ? null : b[key] });
+    rows.push({ key, secret, before: secret ? null : maskDeep(a[key]), after: secret ? null : maskDeep(b[key]) });
   }
   return rows;
 }
@@ -162,7 +181,13 @@ export async function renderAuditLog({ view, api, role, go }) {
         results.append(empty);
         return;
       }
-      results.append(table(items));
+      // the Download writes exactly the rows shown, with the table's columns; the details column keeps the secret mask
+      const dl = make("button", t("audit.download"), "ghost sm"); dl.type = "button"; dl.dataset.testid = "audit-download";
+      dl.addEventListener("click", () => saveCsv("bed4book-audit.csv", toCsv(
+        ["colTime", "colUser", "colAction", "colRecordType", "colRecord", "colDetails"].map((k) => t("audit." + k)),
+        items.map((item) => [item.created_at, item.actor_id, item.action, item.entity_type, item.entity_id ?? "",
+          changes(item.before, item.after).map((r) => r.key + ": " + (r.secret ? t("audit.hidden") : show(r.before) + " → " + show(r.after))).join("; ")]))));
+      results.append(dl, table(items));
       const prev = make("button", t("audit.prev"), "ghost sm");
       prev.type = "button";
       prev.disabled = state.offset <= 0;

@@ -286,6 +286,9 @@ export async function aiCenter({view,api,message,session,errText,onAgentChange,g
             await api('/api/ai/agents/'+encodeURIComponent(a.id),{method:'PATCH',body});
           }
           status.textContent=t('ai.set.saved');
+          // #807 REJ-FIX: the header's chat buttons follow the saved settings at once (no reload): the app re-reads /api/ai/agents and redraws them
+          for(const r of rows){r.a.enabled=r.enabled.checked;r.a.model=r.model.value;r.a.daily_token_budget=Number(r.budget.value)}
+          await onAgentChange?.();
         }catch(e){error(e)}finally{save.disabled=false}
       });
       save.dataset.testid='ai-agent-save';

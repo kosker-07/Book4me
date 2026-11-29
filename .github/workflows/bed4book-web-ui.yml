@@ -193,6 +193,9 @@ jobs:
         run: node tests/e2e/dev-requests-ui.e2e.mjs
       - name: "Tour operations: board, assign, status, guides, downloads (#1191 part 3)"
         run: node tests/e2e/tour-ops-ui.e2e.mjs
+      - name: "Tour search: results, filters, booking (#1191 part 2)"
+        run: |
+          node tests/e2e/tour-search-ui.e2e.mjs
           node tests/e2e/list-filter-boards.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
@@ -208,6 +211,8 @@ jobs:
         run: node tests/e2e/ai-center-grid.e2e.mjs
       - name: AI Center tabs E2E (#723)
         run: node tests/e2e/ai-center-tabs.e2e.mjs
+      - name: "ATLAS answer markdown never hangs (#807)"
+        run: node tests/e2e/markdown-lite.e2e.mjs
       - name: Long ATLAS answer scrolls inside the chat window (owner 24 Nov, was not run in CI)
         run: node tests/e2e/atlas-chat-scroll.e2e.mjs
       - name: AI agents icons and chat E2E (#723)

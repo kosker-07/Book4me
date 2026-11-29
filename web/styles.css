@@ -1233,7 +1233,7 @@ label.perm-check{flex-direction:row;align-items:center;justify-content:flex-star
 .perm-departments .perm-check span{text-align:start}
 
 /* UI-FIN-ANN (#887): account statement and announcements */
-.stmt-page,.ann-page{display:grid;gap:var(--space-4)}
+.stmt-page,.ann-page{display:grid;gap:var(--space-4);grid-template-columns:minmax(0,1fr)} /* #1324: the column never grows to its content (the statement result made the 390 px page 583 px wide on a slow device) */
 .stmt-form,.ann-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--space-3);align-items:end}
 .stmt-form label,.ann-form label{min-width:0}
 .stmt-form :is(input,select),.ann-form :is(input,select,textarea){width:100%;min-width:0;box-sizing:border-box}
@@ -1475,6 +1475,11 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 .tro-pickups{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:13px}
 .tro-hist{margin:6px 0 0;padding-inline-start:18px;font-size:12px}
 .tro-muted-note{margin:0 0 10px}
+
+/* UI-TOUR-1 part 2 (#1191): Turlar search results */
+.tsr-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}.tsr-offer{display:grid;gap:6px}.tsr-offer h4{margin:0}
+.tsr-price{margin:0;font-weight:800;font-size:18px}.tsr-summary{display:grid;gap:4px}.tsr-booking{margin-top:12px}
+.tsr-summary{grid-column:1/-1}
 .market-closed-note{grid-column:1/-1;margin:0}
 .lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
 .lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}

@@ -41,6 +41,7 @@ import { queryLimits } from "./query-limits.js";
 import { listFilter } from "./list-filter.js";
 import { devRequestViews } from "./dev-requests.js";
 import { tourOps } from "./tour-ops.js";
+import { attachTourSearch } from "./tour-search.js";
 import { finance } from "./finance.js";
 import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
@@ -522,7 +523,7 @@ async function refreshAgentCapabilities() {
   const check = ++capabilityCheck;
   const user = session.user;
   // /api/ai/agents is operator-only (DMC and sub-agency would just get a 404 on every page)
-  const data = session.user?.role === "system_admin" ? await api("/api/ai/agents").catch(() => null) : null; // S1-191: system_admin only, any other role would get a 404 on every page
+  const data = ["system_admin", "back_office"].includes(session.user?.role) ? await api("/api/ai/agents").catch(() => null) : null; // S1-191 (tech-lead decision, #1210): the operator roles read the agent list (server/ai/center-routes.ts lets them); a DMC / sub-agency never asks (it would get a 404)
   if (check !== capabilityCheck || session.user !== user) return;
   enabledAgents = new Set(data?.configured === true
     ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)
@@ -1008,7 +1009,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
-    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
+    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message, download });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
     if (id === "crm-360") return await customer360Screen({ view, api, session, go });
     if (id === "support") return renderSupport({ view });
@@ -2140,7 +2141,7 @@ function productTabs(hotelPanel) {
     ["flights", t("hs.tab.flights"), compactProductPanel("flights", t("hs.tab.flights"), [[t("l10n.departure"), "origin", "search"], [t("l10n.arrival"), "destination", "search"], [t("l10n.outbound"), "departure", "date"], [t("l10n.return"), "return", "date"], ["Yolcu", "passengers", "number"]])],
     ["packages", t("hs.tab.packages"), packagesPanel()],
     ["transfer", t("hs.tab.transfer"), transferSearchPanel({ api, message, openBooking: (id) => bookingDetail(id) })],
-    ["tours", t("hs.tab.tours"), (() => { const panel = compactProductPanel("tours", t("hs.tab.tours"), [[t("l10n.regionTour"), "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]]); panel.append(tourFilterPanel()); return panel; })()],
+    ["tours", t("hs.tab.tours"), (() => { const panel = compactProductPanel("tours", t("hs.tab.tours"), [[t("l10n.regionTour"), "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]]); panel.append(tourFilterPanel()); attachTourSearch({ panel, api, message, openBooking: (id) => bookingDetail(id) }); return panel; })()],
   ].filter(([id]) => id !== "flights" || flightVisible());
   if (isAgency()) for (const [id, , panel] of items) if (id !== "hotels") panel.append(markupSoon()); // same field, disabled, same "soon" state
   const built = items.map(([id, label, panel]) => {
