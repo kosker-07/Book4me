@@ -116,6 +116,10 @@ test("blocks without data are not drawn, the ATLAS teaser follows ATLAS, quick a
   assert.ok(await page.getByTestId("dash-quick-search").isVisible());
   const dmc = await open(t, { role: "master_agency", atlas: false, modules: {} });
   assert.equal(await dmc.page.getByTestId("dash-atlas").count(), 0);
+  // #894 review 4: the teaser follows ATLAS availability, not the role: a system_admin whose ATLAS is off gets no card either
+  const off = await open(t, { role: "system_admin", atlas: false });
+  await off.page.getByTestId("dash-quick-search").waitFor();
+  assert.equal(await off.page.getByTestId("dash-atlas").count(), 0);
   // a shortcut exists only for a route the same user can open from the menu
   const shown = await dmc.page.locator('[data-testid^="dash-quick-"]').evaluateAll((nodes) => nodes.map((n) => n.dataset.testid.replace("dash-quick-", "")));
   for (const route of ["search", "hotels", "finance"]) {
