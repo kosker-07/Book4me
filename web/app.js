@@ -23,7 +23,7 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
-import { runSecondStep } from "./second-factor.js";
+import { runSecondStep, securityCard } from "./second-factor.js";
 import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
@@ -1107,6 +1107,8 @@ async function account() {
     }
   };
   view().append(card("Hesap güvenliği", form));
+  // #891 Account -> Security: the authenticator app for the roles the server asks it of (S1.12)
+  if (["system_admin", "back_office", "master_agency"].includes(session.user?.role)) view().append(securityCard({ api, email: session.user?.email }));
 }
 function bookingFilters(source) {
   const filters = new URLSearchParams();
