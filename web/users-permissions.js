@@ -183,8 +183,13 @@ export async function usersPermissions({ view, api, session, message, go }) {
 
 // Non-admin: own effective permissions, read-only (departments and modules come from /api/me)
 function readOnly(page, session) {
-  const user = session.user ?? {};
   page.append(make("p", t("perm.readonlyLead"), "crm-note"));
+  page.append(ownAccessCard(session));
+}
+// UI-PROFILE-1 (#1544): the user's own departments and effective modules, read-only; one component for Users and permissions and for the profile
+export function ownAccessCard(session) {
+  const user = session.user ?? {};
+  const page = make("div");
   const deps = Array.isArray(user.departments) ? user.departments : [];
   const box = make("section", undefined, "card"); box.dataset.testid = "perm-own";
   box.append(make("h2", t("perm.yourDepartments")));
@@ -195,4 +200,5 @@ function readOnly(page, session) {
   if (!mods.length) box.append(make("p", t("perm.noModules"), "crm-note"));
   else { const ul = make("ul"); for (const m of mods) ul.append(make("li", m)); box.append(ul); }
   page.append(box);
+  return box;
 }
