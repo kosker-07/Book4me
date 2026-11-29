@@ -3025,81 +3025,41 @@ async function hotels() {
     items = data.items || [];
   clear();
   const list = el("div", { cls: "scroll" }),
-    table = el("table", { cls: "list" }),
+    table = el("table", { cls: "list closed-rows" }), // S1-369: closed rows fit the card; no max-content width (details wrap under the row)
     head = el("tr");
-  const columns = [
-    "hotel", "location", "status", "rooms", "ratePlans", "publications", "owner", "actions",
-  ];
-  for (const key of columns) head.append(node("th", t("columns." + key)));
+  // UI-DENSITY-1 step 2 (#1577, S1.34 / S1-369): the closed row is the hotel's name + status only; the rest (area, rooms, rate plans, publications,
+  // owner) opens under the row (▸); the name opens the hotel (it keeps the old "Yönet" test id); activate / deactivate / delete sit in one "⋯" menu,
+  // delete asks first and the server refuses a hotel with bookings or links (HOTEL_NOT_EMPTY, the reason is shown).
+  const columns = ["hotel", "status", "actions"];
+  for (const key of columns) head.append(node("th", key === "actions" ? "" : t("columns." + key)));
   const draw = (rows) => {
   table.replaceChildren(head);
   for (const h of rows) {
-    const tr = el("tr", { testid: "hotel-row-" + h.id });
-    for (const x of [
-      h.name,
-      h.location,
-      statusTR[h.status] || h.status,
-      h.room_count,
-      h.rate_plan_count,
-      h.publication_count,
-      h.owner_agency_name || "",
-    ])
-      tr.append(node("td", x));
+    const tr = el("tr", { testid: "hotel-row-" + h.id, cls: "row-closed" });
+    const more = el("tr", { cls: "row-more", testid: "hotel-more-" + h.id }); more.hidden = true;
+    const facts = el("dl", { cls: "row-facts" });
+    for (const [label, value] of [[t("columns.location"), h.location], [t("columns.rooms"), h.room_count], [t("columns.ratePlans"), h.rate_plan_count],
+      [t("columns.publications"), h.publication_count], [t("columns.owner"), h.owner_agency_name]]) facts.append(el("div", { cls: "row-fact" }, [node("dt", label), node("dd", value === null || value === undefined || value === "" ? "—" : String(value))]));
+    more.append(el("td", { colspan: "3" }, [facts]));
+    const caret = el("button", { type: "button", cls: "ghost sm row-caret", testid: "hotel-expand-" + h.id, text: "▸" });
+    caret.setAttribute("aria-expanded", "false"); caret.setAttribute("aria-label", t("lf.more"));
+    caret.addEventListener("click", () => { more.hidden = !more.hidden; caret.setAttribute("aria-expanded", String(!more.hidden)); caret.textContent = more.hidden ? "▸" : "▾"; });
+    const name = el("button", { type: "button", cls: "linklike row-name", testid: "hotel-manage-" + h.id, text: h.name });
+    name.title = h.name; name.addEventListener("click", () => hotelDetail(h.id));
+    tr.append(el("td", {}, [el("div", { cls: "row-id" }, [caret, name])]), node("td", statusTR[h.status] || h.status)); // flex inside the cell: a flex td breaks the table layout
     const active = h.status === "active";
-    const toggle = btn(
-      t(active ? "hotel.deactivate" : "hotel.activate"),
-      async () => {
-        toggle.disabled = true;
-        message("");
-        try {
-          await api("/api/admin/hotels/" + encodeURIComponent(h.id), {
-            method: "PATCH",
-            body: { status: active ? "inactive" : "active" },
-          });
-        } catch (error) {
-          hotelStatusError(error);
-          return;
-        } finally {
-          toggle.disabled = false;
-        }
-        try {
-          await hotels();
-        } catch (error) {
-          fail(error);
-        }
-      },
-      false,
-      "hotel-" + (active ? "deactivate" : "activate") + "-" + h.id,
-    );
-    const actions = el("td", {}, [
-      btn("Yönet", () => hotelDetail(h.id), false, "hotel-manage-" + h.id),
-      toggle,
-      btn(
-        "Sil",
-        () =>
-          askInline(
-            "Otel silinsin mi? Yalnızca boş ve taslak/pasif otel silinebilir.",
-            async () => {
-              try {
-                await api("/api/admin/hotels/" + encodeURIComponent(h.id), {
-                  method: "DELETE",
-                });
-                await hotels();
-              } catch (e) {
-                if (e.code === "HOTEL_NOT_EMPTY") {
-                  message(hotelDeleteReason(e));
-                  return;
-                }
-                throw e;
-              }
-            },
-          ),
-        false,
-        "hotel-delete-" + h.id,
-      ),
-    ]);
-    tr.append(actions);
-    table.append(tr);
+    const toggle = btn(t(active ? "hotel.deactivate" : "hotel.activate"), async () => {
+      message("");
+      try { await api("/api/admin/hotels/" + encodeURIComponent(h.id), { method: "PATCH", body: { status: active ? "inactive" : "active" } }); }
+      catch (error) { hotelStatusError(error); return; }
+      try { await hotels(); } catch (error) { fail(error); }
+    }, false, "hotel-" + (active ? "deactivate" : "activate") + "-" + h.id);
+    const del = btn("Sil", () => askInline("Otel silinsin mi? Yalnızca boş ve taslak/pasif otel silinebilir.", async () => {
+      try { await api("/api/admin/hotels/" + encodeURIComponent(h.id), { method: "DELETE" }); await hotels(); }
+      catch (e) { if (e.code === "HOTEL_NOT_EMPTY") { message(hotelDeleteReason(e)); return; } throw e; }
+    }), false, "hotel-delete-" + h.id);
+    tr.append(el("td", { cls: "row-menu-cell" }, [rowMenu([toggle, del], { label: t("lf.actions"), testid: "hotel-menu-" + h.id })])); // not ".actions": that class makes the cell a flex box with margins
+    table.append(tr, more);
   }
   };
   list.append(table);
@@ -3125,7 +3085,7 @@ async function hotels() {
   });
   draw(panel.apply(items));
   view().append(card("Oteller (" + items.length + ")",
-    el("div", { cls: "lf-layout" }, [panel.el, wrap(columnPicker("hotels", table, columns), list)]),
+    el("div", { cls: "lf-layout" }, [panel.el, list]),
   ));
   if (
     ["system_admin", "back_office", "master_agency"].includes(

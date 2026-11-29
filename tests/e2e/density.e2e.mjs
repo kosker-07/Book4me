@@ -1,6 +1,6 @@
 // UI-DENSITY-1 (#1577, owner 29 Nov, S1.34 / S1-368): one set of sizes on every list page, operator and DMC, 1440 x 900:
 // body / table text 13 px, page title <= 18 px, table row <= 32 px, input / select / button <= 32 px, side menu <= 220 px.
-// (The "15 rows fit without scrolling" part of S1-368 is asserted with step 2, when the fixed left filter panel goes, S1-370.) Mocked API.
+// "15 rows fit without scrolling" (S1-368) is asserted since step 2 (S1-370: the fixed left filter panel is gone). Mocked API.
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -26,12 +26,15 @@ try {
       const shown = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent && e.getBoundingClientRect().height > 0);
       const max = (els) => Math.max(0, ...els.map((e) => Math.round(e.getBoundingClientRect().height)));
       const cell = document.querySelector("#view td");
-      return { listed: shown("#view table tr:has(td)").length, text: cell ? parseFloat(getComputedStyle(cell).fontSize) : 13, title: parseFloat(getComputedStyle(document.getElementById("pageTitle")).fontSize),
+      const data = shown("#view table tr:has(td)");
+      return { listed: data.length, fifteenth: data.length >= 15 ? Math.round(data[14].getBoundingClientRect().bottom) : 9999, text: cell ? parseFloat(getComputedStyle(cell).fontSize) : 13, title: parseFloat(getComputedStyle(document.getElementById("pageTitle")).fontSize),
         row: max(shown("#view table tr:has(td)")), control: max(shown("#view input:not([type=checkbox]):not([type=radio]):not([type=range]), #view select, #view button")),
         side: Math.round(document.querySelector(".sidebar")?.getBoundingClientRect().width ?? 0) };
     });
     const where = role + " " + route;
     // #1583 review 4: the page must have rendered its list before anything is measured (an empty page would pass every size check)
+    // S1-368 (step 2, S1-370: no fixed left filter panel): 15 list rows fit on a 1440 x 900 screen without scrolling
+    if (m.fifteenth > 900) problems.push(`${where}: row 15 ends at ${m.fifteenth}px (15 rows must fit in 900 without scrolling)`);
     if (m.listed < 10) problems.push(`${where}: only ${m.listed} list rows rendered (>= 10 before measuring)`);
     if (m.text !== 13) problems.push(`${where}: table text ${m.text}px (13)`);
     if (m.title > 18) problems.push(`${where}: page title ${m.title}px (<= 18)`);
@@ -49,11 +52,13 @@ try {
       if (u.pathname.startsWith("/api/")) return r.fulfill({ json: { items: rows(15), total: 15, rows: rows(15), totals: { bookings: 15, countedBookings: 15, totalEur: "13500.00" } } });
       return r.fulfill({ path: fileURLToPath(new URL("../../web" + (u.pathname === "/" ? "/index.html" : u.pathname), import.meta.url)) }); });
     await page.goto(origin + "/?page=bookings"); await page.waitForTimeout(1200);
+    // since step 2 (S1-370) the small buttons of the filter (Save) sit in the Filters popover: open it before measuring
+    await page.getByTestId("lf-open").click(); await page.waitForTimeout(200);
     const small = await page.evaluate(() => [...document.querySelectorAll("#view button.sm")].filter((e) => e.offsetParent).map((e) => Math.round(e.getBoundingClientRect().height)));
     if (!small.length) problems.push("390 touch: no button.sm rendered on bookings");
     else if (Math.min(...small) < 44) problems.push(`390 touch: button.sm ${Math.min(...small)}px (>= 44 on a touch screen)`);
     await ctx.close();
   }
   assert.deepEqual(problems, [], "S1-368 sizes");
-  console.log("ok - S1-368 sizes on every list page (operator + DMC): text 13, title <= 18, row <= 32, controls <= 32, side menu <= 220");
+  console.log("ok - S1-368 sizes on every list page (operator + DMC): text 13, title <= 18, row <= 32, controls <= 32, side menu <= 220, 15 rows fit at 1440 x 900; 44 px touch targets at 390");
 } finally { await browser.close(); }
