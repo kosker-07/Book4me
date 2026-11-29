@@ -60,6 +60,13 @@ try {
   await expect(page.getByTestId("guest-nationality")).toHaveValue("Almanya");
   expect(await page.locator("#view").innerText()).not.toMatch(/ISO/);
   await context.close();
+  // 1b. #1591 review 2: a half-typed name that was not picked: the message asks to choose from the list (no "code"), no request is sent
+  ({ page, calls, context } = await open(browser, { language: "en" }));
+  await page.getByTestId("search-nationality-0").click(); await page.getByTestId("search-nationality-0").fill("Ger");
+  await page.getByTestId("search-submit").click();
+  await expect(page.locator("#toast")).toHaveText("Choose the party's nationality from the list.");
+  expect(calls.filter((c) => c.pathname === "/api/agency/searches")).toHaveLength(0);
+  await context.close();
   // 2. Arabic at 390 px: names in Arabic, the list fits, no sideways scroll
   ({ page, context } = await open(browser, { language: "ar", width: 390 }));
   await expect(page.getByTestId("search-nationality-0")).toHaveValue("تركيا");

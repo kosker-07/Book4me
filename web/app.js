@@ -1927,6 +1927,9 @@ function attachSearchSuggestions(input, category) {
   document.addEventListener("pointerdown", e => {if (!label.contains(e.target)) hide();});
 }
 
+// #1591 review: one delegated outside-click listener for the search form's pop-outs (guests panel, "⋯"); an element that left the page drops out
+const outsideClosers = new Set();
+document.addEventListener("pointerdown", (e) => { for (const c of outsideClosers) { if (!c.el.isConnected) { outsideClosers.delete(c); continue; } if (c.el.open && !c.el.contains(e.target)) c.el.open = false; } });
 // #1589 item 4: residence is picked from the country list (names in the screen language, ISO-2 sent as residenceCountry); empty until chosen
 function residenceCountryField(testid) {
   return countryPicker({ label: t("l10n.countryOfResidence"), name: "residenceCountry", value: "", testid });
@@ -2026,7 +2029,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
   guests.addEventListener("invalid", () => { guests.open = true; }, true);
   // #1589 item 5: the panel opens in place and closes like the date field: Escape (focus back on the field) or a click outside
   if (oneField) guests.addEventListener("keydown", (e) => { if (e.key === "Escape" && guests.open) { e.preventDefault(); e.stopPropagation(); guests.open = false; guestLabel.focus(); } });
-  if (oneField) document.addEventListener("pointerdown", (e) => { if (guests.open && !guests.contains(e.target)) guests.open = false; });
+  if (oneField) outsideClosers.add({ el: guests });
   renderRooms();
   return guests;
 }
@@ -2326,7 +2329,7 @@ function search() {
       node("span", t("hotelbeds.searchToggle")),
     ]));
     more.addEventListener("keydown", (e) => { if (e.key === "Escape" && more.open) { e.preventDefault(); more.open = false; moreSummary.focus(); } });
-    document.addEventListener("pointerdown", (e) => { if (more.open && !more.contains(e.target)) more.open = false; });
+    outsideClosers.add({ el: more });
     toolbar.insertBefore(more, submit);
   }
   form.onsubmit = async (e) => {

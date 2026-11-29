@@ -7,6 +7,9 @@ import { getLanguage } from "./i18n.js";
 // not countries, or no longer / not ISO 3166-1 assigned (old codes such as DD "East Germany" are named "Germany" by some browsers)
 const NOT_COUNTRIES = new Set(["EU", "EZ", "UN", "ZZ", "QO", "XA", "XB", "AA", "XX", "AC", "CP", "CQ", "DG", "EA", "IC", "TA", "AN", "BU", "CS", "DD", "DY", "FX", "HV", "NH", "NT", "QU", "RH", "SU", "TP", "UK", "VD", "YD", "YU", "ZR"]);
 let cache = { lang: "", list: [] };
+// one delegated outside-click listener for every picker on the page (#1591 review: no listener per render); a picker that left the page drops out
+const openPickers = new Set();
+document.addEventListener("pointerdown", (e) => { for (const p of openPickers) { if (!p.wrap.isConnected) { openPickers.delete(p); continue; } if (!p.wrap.contains(e.target)) p.close(); } });
 
 export function countries(lang = getLanguage()) {
   if (cache.lang === lang) return cache.list;
@@ -76,7 +79,7 @@ export function countryPicker({ label, name, value = "", testid, required = fals
     else if (e.key === "Escape" && !listbox.hidden) { e.preventDefault(); e.stopPropagation(); close(); }
   });
   text.addEventListener("blur", () => { close(); const code = resolve(text.value); if (code) set(code); else if (!text.value.trim()) set(""); });
-  document.addEventListener("pointerdown", (e) => { if (!wrap.contains(e.target)) close(); });
+  openPickers.add({ wrap, close });
   set(value);
   Object.defineProperty(wrap, "value", { get: () => hidden.value, set: (v) => set(v) });
   return wrap;

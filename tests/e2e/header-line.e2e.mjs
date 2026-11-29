@@ -32,7 +32,9 @@ const line = () => {
   const i = layers.findIndex((l) => /header-waves\.svg/.test(l));
   const pick = (v) => (i < 0 ? "" : v.split(",").map((s) => s.trim())[i] ?? "");
   return { has: i >= 0, size: pick(cs.backgroundSize), pos: pick(cs.backgroundPosition), border: cs.borderBottomWidth + " " + cs.borderBottomStyle + " " + cs.borderBottomColor,
-    canvas: [...document.querySelectorAll("header canvas")].filter((c) => c.getBoundingClientRect().height > 0).length };
+    canvas: [...document.querySelectorAll("header canvas")].filter((c) => c.getBoundingClientRect().height > 0).length,
+    // S1-372 (#1591 review 1): the line's band starts at 60/108 of the bar (stroke + glow); every visible control and the logo box end above it
+    into: (() => { const H = h.getBoundingClientRect(), band = H.top + H.height * 60 / 108; return [...h.querySelectorAll("button, select, input, .logo-link")].filter((e) => e.checkVisibility() && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().bottom > band + 1).map((e) => (e.id || e.className.split(" ")[0]) + "@" + Math.round(e.getBoundingClientRect().bottom) + ">" + Math.round(band)); })() };
 };
 const browser = await chromium.launch();
 const failures = [];
@@ -47,10 +49,11 @@ try {
       const m = await p.evaluate(line);
       for (const k of ["has", "size", "pos", "border"]) if (m[k] !== ref[k]) failures.push(`${width} ${label}: line ${k} ${JSON.stringify(m[k])} vs site ${JSON.stringify(ref[k])}`);
       if (m.canvas) failures.push(`${width} ${label}: an extra drawn line (canvas) in the header`);
+      if (m.into.length) failures.push(`${width} ${label}: reaches into the line's band: ${m.into.join(", ")}`);
       await p.close();
     }
     await ctx.close();
   }
 } finally { await browser.close(); server.close(); }
 assert.deepEqual(failures, [], "app top line = live site line");
-console.log("ok - app top line = the live site's header-waves.svg line (same file, bottom 100% x 100%, same border), no extra bar; login + app, 1440 + 390");
+console.log("ok - app top line = the live site's header-waves.svg line (same file, bottom 100% x 100%, same border), no extra bar, nothing in its band (S1-372); login + app, 1440 + 390");
