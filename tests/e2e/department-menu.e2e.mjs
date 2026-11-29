@@ -46,18 +46,18 @@ const scenarios = [
     name: "S1-022 standard sub-agency",
     role: "sub_agency",
     canLoadProducts: false,
-    expected: ["Search", "Reservations", "Finance", "Account"],
+    expected: ["Search", "Reservations", "Account statement" /* CHANGED on purpose (#887): own statement */, "Finance", "Account"],
   },
   {
     name: "S1-022 sub-agency with the product-loading field absent",
     role: "sub_agency",
-    expected: ["Search", "Reservations", "Finance", "Account"],
+    expected: ["Search", "Reservations", "Account statement" /* CHANGED on purpose (#887): own statement */, "Finance", "Account"],
   },
   {
     name: "S1-022 sub-agency with product loading",
     role: "sub_agency",
     canLoadProducts: true,
-    expected: ["Search", "My Products", "Reservations", "Finance", "Account"],
+    expected: ["Search", "My Products", "Reservations", "Account statement" /* CHANGED on purpose (#887) */, "Finance", "Account"],
   },
 ];
 
