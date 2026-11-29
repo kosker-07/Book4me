@@ -1566,3 +1566,21 @@ table.compact .chip{min-height:18px;padding:0 7px}
 .b4b-day-picker{padding:10px}
 .b4b-day-picker .b4b-calendar-nav strong{font-size:13px}
 .b4b-day-clear{margin-top:6px}
+/* UI-INV-2 (#1543, owner 29 Nov): compact inventory calendar: one month fits above the fold at 1440 x 900 with the range form (one row) */
+.inv-form-row{flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.inv-form-row>label{min-width:110px;flex:1 1 110px}
+.inv-form-row>button{flex:0 0 auto;align-self:flex-end}
+.inv-form-row .crm-note{flex:1 1 100%;order:9;font-size:12px}
+.inv-cal .inv-grid{grid-template-columns:repeat(7,minmax(64px,1fr));gap:3px;min-width:0}
+.inv-cal .inv-cell{min-height:52px;padding:3px 5px;border-radius:7px;font-size:11px;line-height:1.25;gap:0;user-select:none}
+.inv-cal .inv-cell b{font-size:12px}
+.inv-cal .inv-cell.is-none{opacity:1}
+.inv-cal .inv-cell.is-stop{background:rgba(227,6,19,.22);border-color:rgba(227,6,19,.6)}
+.inv-cal .inv-cell.is-sale{box-shadow:inset 0 3px 0 #d8891b}
+.inv-cal .inv-cell.is-stay{box-shadow:inset 0 -3px 0 #2e9f6b}
+.inv-cal .inv-cell.is-sale.is-stay{box-shadow:inset 0 3px 0 #d8891b,inset 0 -3px 0 #2e9f6b}
+.inv-cal .inv-cell span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inv-cal .inv-weekday{font-size:11px}
+@media(max-width:600px){.inv-cal .inv-grid{grid-template-columns:repeat(7,minmax(0,1fr))}.inv-cal .inv-cell{min-height:44px;font-size:10px;padding:2px 3px}}
+/* the day-first label of a date field follows the field's own text colour (it was fixed white, unreadable on light cards) */
+.b4b-date::after{color:var(--body-text,currentColor)}
