@@ -9,7 +9,7 @@ const errorText={INVALID_XLSX:'Dosya okunamadı. Geçerli bir .xlsx sözleşme d
 const issueText={NO_ROOM_PRICE:'Çift kişilik oda fiyatı yok',INVALID_DATE_RANGE:'Geçersiz tarih aralığı',OVERLAPPING_PERIOD_LAST_WINS:'Dönemler çakışıyor, sonraki dönem geçerli',INVALID_CURRENCY:'Para birimi okunamadı',NO_HOTEL_NAME:'Otel adı okunamadı'};
 const dateTR=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d/.test(s)?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4):'—';
 
-async function upload(file){ // S1-250/251: the owner comes from who uploads; the server derives it (OWN-2, PR #1265), so no owner id is sent. Until #1265 is merged a platform user's preview answers 400 OWNER_AGENCY_REQUIRED on the current base.
+async function upload(file){ // S1-250/251: the owner comes from who uploads; the server derives it (OWN-2, PR #1265), so no owner id is sent.
   const res=await fetch('/api/contracts/import/preview',{method:'POST',body:file,cache:'no-store',credentials:'same-origin',
     headers:{'Content-Type':'application/octet-stream','X-Requested-With':'bed4book','X-File-Name':encodeURIComponent(file.name).slice(0,200)}});
   let data={};try{data=await res.json()}catch{}
