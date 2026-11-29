@@ -14,3 +14,6 @@
 | Every route, every role | S1-323 ERROR row | `tests/e2e/spec-conformance.e2e.mjs`: the NEEDS_TASK row `sub_agency|statement|renders without a page error` is now a pass (767 checks, 0 need a task, 0 unexpected) |
 
 The new test fails on the unfixed code (checked). Screenshots: `before-` / `after-` statement at 1440 and 390.
+
+## CI fix (lead: "a code fix, not a re-run")
+The red `compact-lists` step ("no sideways scroll at 390") was a real layout bug of the UI line, not of this PR (it failed 2 of 5 runs on #1567 too): at phone width the filter panel could grow to 471 px because fieldsets default to `min-content` width and the single grid column was `1fr` (= `minmax(auto, 1fr)`). `styles.css`: the column is `minmax(0,1fr)` and the panel, its fieldsets and fields may shrink to the screen. After the fix: 8 of 8 local runs pass. The other two reds of attempts 2 / 3 (`ai-agent-chat` "#aiAssistBtn not stable", `admin-login` error toast) pass locally (admin-login on a fresh server + DB); they were load timeouts on the shared runner machine (load 15-20).
