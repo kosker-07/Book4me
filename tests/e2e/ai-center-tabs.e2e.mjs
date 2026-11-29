@@ -65,6 +65,27 @@ try {
       await page.close();
     }
   }
+  // #807 REJ-FIX: disabling an agent in Agent settings hides its chat button at once (no reload)
+  {
+    const state = agents.map((x) => ({ ...x }));
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "en" });
+    const profile = { id: "op", userId: "op", role: "system_admin", agencyId: null, language: "en" };
+    await page.route("**/api/**", async (route) => {
+      const req = route.request(), { pathname } = new URL(req.url());
+      if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
+      if (pathname === "/api/me") return route.fulfill({ json: profile });
+      if (pathname.startsWith("/api/ai/agents/") && req.method() === "PATCH") { const id = decodeURIComponent(pathname.split("/").pop()); Object.assign(state.find((x) => x.id === id), JSON.parse(req.postData())); return route.fulfill({ json: state.find((x) => x.id === id) }); }
+      if (pathname === "/api/ai/agents") return route.fulfill({ json: { configured: true, items: state } });
+      return route.fulfill({ json: { items: [] } });
+    });
+    await page.goto("http://127.0.0.1:" + server.address().port + "/?page=ai-center");
+    await expect(page.locator("#aiAssistBtn")).toBeVisible(); // ATLAS (owner-assistant) is on
+    await page.getByRole("tablist").getByRole("tab").nth(4).click();
+    await page.locator(".ai-settings-group").first().locator('input[type="checkbox"]').uncheck();
+    await page.getByTestId("ai-agent-save").click();
+    await expect(page.locator("#aiAssistBtn")).toBeHidden(); // gone without a reload
+    await page.close();
+  }
   console.log("ok - #723 AI Center tabs: one language per screen, accessible tabs, labelled settings (en/tr/ar/ru)");
 } finally {
   await browser?.close();

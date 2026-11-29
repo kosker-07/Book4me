@@ -32,6 +32,12 @@ try {
         if (pathname === "/api/me") return route.fulfill({ json: profile });
         if (pathname === "/api/ai/agents") return route.fulfill({ json: { configured: true, items: [] } });
         if (pathname === "/api/admin/agencies") return route.fulfill({ json: { items: [{ id: "a1", name: "Demo DMC", type: "master", active: true }] } });
+        // #946 review 2: non-empty report and import-history rows, so their table headers, status cells and the missing-rate line are checked too
+        if (pathname === "/api/reports/sales") return route.fulfill({ json: { totals: { bookings: 2, countedBookings: 2, totalEur: "200.00", missingRate: 2 },
+          items: [{ booking_no: "B4B-1", status: "pending", check_in: "2027-05-01", check_out: "2027-05-04", hotel_name: "Rixos Lara", seller: "Demo DMC", buyer: "Demo DMC", total: "300.00", currency: "EUR", total_eur: "300.00" },
+            { booking_no: "B4B-2", status: "rejected", check_in: "2027-06-01", check_out: "2027-06-03", hotel_name: "Rixos Lara", seller: "Demo DMC", buyer: "Demo DMC", total: "200.00", currency: "EUR", total_eur: null }] } });
+        if (pathname === "/api/contracts/imports") return route.fulfill({ json: { items: [{ id: "i1", file_name: "rixos.xlsx", status: "confirmed", created_at: "2026-11-20T10:00:00Z", result: { hotels: [{ name: "Rixos Lara" }] } },
+          { id: "i2", file_name: "lara.xlsx", status: "preview", created_at: "2026-11-21T10:00:00Z", result: null }] } });
         return route.fulfill({ json: { items: [], totals: {}, modules: {} } });
       });
       await page.goto(origin + "/?page=" + screen);
@@ -50,6 +56,8 @@ try {
         : language === "tr" ? /^[A-Za-z][A-Za-z ,.'&()\/:-]{4,}$/.test(t) && ENGLISH.test(t) && !TURKISH.test(t)
         : (/[A-Za-z]{4,}/.test(t) && !(language === "ar" ? /[ء-ي]/ : /[Ѐ-ӿ]/).test(t) && ENGLISH.test(t)) || TURKISH.test(t));
       if (wrong.length) failures.push(`${language} ${screen}: ${wrong.slice(0, 4).join(" | ")}`);
+      // #946 review 1: the "no exchange rate" line shows on the report (it was reading the i18n function instead of the totals)
+      if (screen === "reports" && !(await page.getByTestId("report-missing-rate").count())) failures.push(`${language} reports: the missing-rate line is not shown`);
       await context.close();
     }
   }

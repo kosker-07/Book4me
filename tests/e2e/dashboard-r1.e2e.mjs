@@ -32,7 +32,8 @@ async function open(t, { role = "system_admin", language = "en", width = 1440, a
     if (pathname === "/api/ai/agents") return route.fulfill({ json: { configured: true, items: atlas ? [{ id: "owner-assistant", enabled: true }] : [] } });
     const pick = (from, to) => rows.filter((r) => (!q.get("status") || r.status === q.get("status")) && (!from || r.check_in >= from) && (!to || r.check_in <= to));
     if (pathname === "/api/reports/sales") {
-      if (q.get("compare") === "1") return route.fulfill({ json: { current: { items: pick(q.get("from"), q.get("to")), totals: {} }, previous: { items: [], totals: {} }, delta: {} } });
+      if (q.get("compare") === "1") return route.fulfill({ json: serverTotals ? { current: { items: pick(q.get("from"), q.get("to")), totals: serverTotals.current }, previous: { items: [], totals: serverTotals.previous }, delta: serverTotals.delta }
+        : { current: { items: pick(q.get("from"), q.get("to")), totals: {} }, previous: { items: [], totals: {} }, delta: {} } });
       return route.fulfill({ json: { items: pick(q.get("from"), q.get("to")), totals: {} } });
     }
     if (pathname === "/api/backoffice/bookings" || pathname === "/api/agency/bookings") return route.fulfill({ json: { items: pick(q.get("from"), q.get("to")).map((r) => ({ id: r.booking_no, ...r })) } });
@@ -47,6 +48,7 @@ async function open(t, { role = "system_admin", language = "en", width = 1440, a
 }
 const bookingRequest = (page) => page.waitForRequest((r) => new URL(r.url()).pathname === "/api/backoffice/bookings");
 
+let serverTotals = null; // #807 REJ-FIX: set by one test to send real server totals
 test("needs-action numbers show count and oldest age and open the filtered list", async (t) => {
   const { page } = await open(t);
   const pending = page.getByTestId("dash-need-pending");
@@ -90,6 +92,20 @@ test("sales: per-currency totals, chart with a data table fallback, previous per
   assert.ok(compare, "choosing 7 days requests that period");
   const days = (new Date(compare.searchParams.get("to")) - new Date(compare.searchParams.get("from"))) / 864e5 + 1;
   assert.equal(days, 7);
+});
+
+// #807 REJ-FIX: the EUR total, the counted bookings and the change are the SERVER's totals; rows without an EUR rate are named, not silently dropped
+test("sales: EUR total, count and change come from the server totals; a missing EUR rate is named", async (t) => {
+  serverTotals = { current: { bookings: 9, countedBookings: 7, totalEur: "1234.00", missingRate: 2 }, previous: { totalEur: "1000.00" }, delta: { totalEur: "234.00" } };
+  try {
+    const { page } = await open(t);
+    const block = page.getByTestId("dash-sales-block");
+    await block.getByText("Total in EUR").waitFor();
+    const tile = await page.getByTestId("dash-sales-open").innerText();
+    assert.match(tile, /1,234|1\.234|1 234/, "the server's EUR total"); assert.match(tile, /\b7\b/, "the server's counted bookings");
+    assert.match(await page.getByTestId("dash-delta").innerText(), /\+.*234/, "the server's change");
+    assert.match(await page.getByTestId("dash-missing-rate").innerText(), /\b2\b/);
+  } finally { serverTotals = null; }
 });
 
 test("blocks without data are not drawn, the ATLAS teaser follows ATLAS, quick actions follow the role", async (t) => {
