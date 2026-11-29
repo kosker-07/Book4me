@@ -60,6 +60,8 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
   await context.addInitScript(() => { try { localStorage.setItem("bed4book.language", "en"); localStorage.setItem("b4b-lang", "en"); } catch {} });
+  // #1543 item 3: count the document "mouseup" listeners the page registers
+  await context.addInitScript(() => { window.__mouseups = 0; const add = Document.prototype.addEventListener; Document.prototype.addEventListener = function (type, ...rest) { if (type === "mouseup") window.__mouseups++; return add.call(this, type, ...rest); }; });
   for (const role of ["system_admin", "master_agency"]) {
     const { page } = await open(context, role, { stopSales: true });
     await page.getByTestId("inventory").scrollIntoViewIfNeeded();
@@ -83,6 +85,9 @@ try {
     await expect(page.getByTestId("inv-spo-stay-from")).toHaveValue(ym + "-20"); await expect(page.getByTestId("inv-spo-stay-to")).toHaveValue(ym + "-22");
     await page.getByTestId("inv-spo-pct").fill("10"); await page.getByTestId("inv-spo-save").click();
     await expect(page.getByTestId("inv-spo-cell-" + ym + "-21")).toHaveClass(/is-stay/);
+    // #1543 item 3: switching tabs re-renders the calendars, but the document mouseup listener is registered once for the module
+    for (const tab of ["inv-tab-stop", "inv-tab-spo", "inv-tab-stop", "inv-tab-spo"]) await page.getByTestId(tab).click();
+    const mouseups = await page.evaluate(() => window.__mouseups); if (mouseups > 1) throw new Error(role + ": " + mouseups + " document mouseup listeners after re-renders");
     await page.close();
   }
   console.log("ok - UI-INV-2 compact calendar: month + form in 900 px, empty day empty, drag range, stop-sale marks, SPO bands, operator + DMC");

@@ -1590,3 +1590,6 @@ table.compact .chip{min-height:18px;padding:0 7px}
 .lf-panel,.list-filter{min-width:0;max-width:100%}
 .list-filter fieldset{min-inline-size:0;min-width:0}
 .list-filter input,.list-filter select{max-width:100%;min-width:0}
+/* #1543 item 4: range mode of the bed4book date picker (from / to pairs) */
+.b4b-day-picker .b4b-calendar-grid button.in-range{background:rgba(227,6,19,.16)}
+.b4b-day-picker .b4b-range-hint{margin:4px 0 6px}
