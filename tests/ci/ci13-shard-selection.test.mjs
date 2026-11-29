@@ -9,7 +9,7 @@ import { parseShardIndexes, selectShards } from "../../infra/scripts/mutation-se
 
 const WORKFLOW = ".github/workflows/bed4book-v1-server.yml";
 const plan = (idsPerShard) => ({
-  chunk: 3,
+  chunk: 2,
   reason: "full-sweep:push",
   count: idsPerShard.reduce((n, ids) => n + ids.length, 0),
   shards: idsPerShard.map((ids, i) => ({ index: i + 1, only: ids.join(",") })),

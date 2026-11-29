@@ -49,7 +49,19 @@ export function createAgentDrawer({ parent, api, message, errText, id = 'ai-chat
     drawer.replaceChildren();
     const header = add(drawer, 'header');
     header.className = 'row between';
-    add(header, 'h2', '4' + agent.name).id = id + '-heading';
+    // Visible title is the agent icon + its name; the accessible name stays "4NAME" (set with aria-label).
+    const heading = add(header, 'h2');
+    heading.id = id + '-heading';
+    heading.className = 'ai-window-title';
+    const mark = document.createElement('img');
+    mark.src = new URL('./assets/ai/agents/' + agent.name.toLowerCase() + '-64.png', import.meta.url).href;
+    mark.alt = '';
+    mark.width = mark.height = 32;
+    mark.className = 'ai-window-mark';
+    mark.addEventListener('error', () => mark.remove(), { once: true });
+    heading.setAttribute('aria-label', '4' + agent.name);
+    heading.prepend(mark);
+    heading.append(agent.name);
     const controls = add(header, 'div');
     controls.className = 'row';
     function setExpanded(expanded) {

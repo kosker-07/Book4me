@@ -10,6 +10,11 @@
 - Full suite on a fresh isolated DB at `b9b61f2`: 701 tests, 0 fail, 0 skips in ~12 min
   while CI used the shared DB. AI tests must run with `DATABASE_URL` set or they skip.
 
+## CI
+
+- PR branches do not commit `docs/CODEMAP.md`; on a conflict take base's copy (`git checkout origin/<base> -- docs/CODEMAP.md`). The bot refreshes it after each merge.
+- `tests/ci/ci3-baseline.json` a merge conflict is normal: run `node infra/scripts/ci3-baseline-merge.mjs` (reads git stages `:2:`/`:3:`), or `--ours A --theirs B --out F`; it unions by `id` and exits 1 on `conflicting mutation id`.
+
 ## HB-GRANT (#527) supplier visibility reuses distribution rules (2026-11-23 01:26 UTC)
 
 - Branch `feature/hb-grant-visibility` @ `b160e01`. Migration 126 turns `marketplace_distribution_rules`
@@ -25,3 +30,11 @@
 - Grant suite + `distribution-rules` suite in ONE node process fail 12 seed cases
   ("role sub_agency does not match agency type NULL"); each file alone is green. Same interference as
   map1/map2. Judge the full glob, not a hand-made pair.
+
+## SEARCH-F1 (#729) gate, 2026-11-25
+
+- Local gate on fresh DB: build OK, migrations up to date, full `test:server` (CI=true NODE_ENV=test)
+  713/713 pass, 0 fail, 0 skips.
+- CI-3 frozen list: `tests/ci/ci3-baseline.json` holds the exact M6 mutation anchors. Adding fields to
+  the search response invalidates them; fix the two `supplierResults], pagination` sites, then
+  `node --test tests/ci/` must pass.

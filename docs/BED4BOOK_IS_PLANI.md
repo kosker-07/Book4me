@@ -12,6 +12,16 @@
   same summary on Issue #60; a green nightly closes it. Contract: `tests/ci/ci6-nightly-mutation.test.mjs`
   (CI6-T1..T4), details in `docs/analysis/CI6_nightly_mutation.md`.
 - **R5 — Roles:** Jarvis = implementation + all git work (sync, conflicts). ChatGPT = implementation via connector, tests, docs, i18n, CI watching, merge + staging deploy check. Claude = tasks + accept/reject only.
+- **R6 — Read before you plan (owner order, 27 Nov 2026):** Before opening any task, Claude reads the whole spec for the department or area concerned: every document in R1 and its addenda, including `docs/analysis/`, `docs/design/` and `docs/ui-reference/`. Claude never says "read" for a file it did not read in full. The decisions already taken for that area go into the task text, and every gap between spec and screen is listed. If the spec is missing something, Claude asks the owner directly; nothing is invented and nothing outside the spec is built.
+- **R7 — Acceptance list per task (27 Nov 2026):** Every task and PR names its spec rules by section and test ID (R2) and carries, for each rule, a staging screenshot or a test that proves it. The test checks the page contents (search, filter, pagination, top bar, one language selector), not only top-level menu names. A rule that cannot be tested is marked "manual check" and Claude checks it on staging before the PR is accepted. A PR that misses a listed rule is returned.
+
+### Priority order v2 — owner order, 27 Nov 2026 (replaces the start order above; phases keep their content)
+Everything below follows R6 and R7: before each block Claude reads the whole spec for it, lists spec-vs-screen gaps, then assigns tasks with rule numbers.
+1. **Production first** — PRODUCTION_READINESS §6 gates (J11a, tenant 404 sweep, 100x5 oversell, backup/restore and rollback, production DB/mail/AI budget/domain). Phase 9. Production setup by the owner follows the dates already set.
+2. **AI Center** — finish AG1..AG3 on the #294 runtime, plus S2 A1/A2/A4 (per-DMC AI on/off, quota, tier, metering, paid model router) in V1; A3 after V1.
+3. **Interface** — S1.30 §4 and S1.11: top bar identical to the corporate site, one language selector, compact tables, search/filter/pagination on every page, department landing pages (S1.22 #13), departments per S1.30 §2. U1..U7.
+4. **First start order inside these blocks:** DMC area (S1.1, S1.26), opening a DMC (O1..O7, S1-040..047, S1-329, S1-330), authorisation (F1, F2, S1.2b, S1.6), internal staff and staff permissions (S1.30 §1, S1-321).
+5. **Separate big job, later:** Finance foundation and module prices — MF1..MF4 (S1.30 §3b..3e, S1-333..303; Phase 4 C3..C5). Not started before blocks 1..3 are done.
 
 ### Phase 0 — finish what is in flight (now)
 #65 sync → #48 sync → #75 (i18n, app.js) · #77 J22 · #52 · #69 · #80 J16b · #81 J23 · J16c · J24 proforma issuer check (409 if incomplete) · S1 follow-up: contract = reader's chosen language, document_language = voucher/proforma.
@@ -79,14 +89,14 @@ Depends on the Phase 1 permission engine (F1) and the S2 AI router. Starts after
 
 ### Phase 8a+ — Named AI agents (owner decision 20 Nov 2026; AI Center #296, runtime #294)
 All agents run on the #294 runtime (provider switch DeepSeek/Anthropic, knowledge base + feedback log, owner-only approval for loss-making actions, AIC1 cost metering). Read-only tools first; any change = proposal into approvals. Order:
-- **AG1 4ATLAS** management assistant (#294) — daily brief, loss warnings, owner approval
-- **AG2 4GUARD** allotment + credit guard — critical thresholds → panel + e-mail alert, proposals (stop-sale, credit hold)
-- **AG3 4DESK** reservations follow-up — problem bookings (pending too long, SUPPLIER_UNKNOWN, missing names), daily list
-- **AG4 4LEDGER** finance — overdue DMC balances, reconciliation gaps, collection reminder drafts
-- **AG5 4LINK** supplier monitor — Hotelbeds errors/timeouts/look-to-book from the supplier call log (S4.6/S4.11)
-- **AG6 4SCOUT** search analytics — lost demand, most searched destinations/hotels, zero-result searches (S4.6 query log)
-- **AG7 4YIELD** price + margin suggestions — same-hotel benchmark rules (11 Nov decisions), proposals only
-- **AG8 4CARE** CRM — after Phase 8c CRM1–CRM5 exist
+- **AG1 ATLAS** management assistant (#294) — daily brief, loss warnings, owner approval
+- **AG2 GUARD** allotment + credit guard — critical thresholds → panel + e-mail alert, proposals (stop-sale, credit hold)
+- **AG3 DESK** reservations follow-up — problem bookings (pending too long, SUPPLIER_UNKNOWN, missing names), daily list
+- **AG4 LEDGER** finance — overdue DMC balances, reconciliation gaps, collection reminder drafts
+- **AG5 LINK** supplier monitor — Hotelbeds errors/timeouts/look-to-book from the supplier call log (S4.6/S4.11)
+- **AG6 SCOUT** search analytics — lost demand, most searched destinations/hotels, zero-result searches (S4.6 query log)
+- **AG7 YIELD** price + margin suggestions — same-hotel benchmark rules (11 Nov decisions), proposals only
+- **AG8 CARE** CRM — after Phase 8c CRM1–CRM5 exist
 Each AG item: own task issue, tests first with mocked model, tenant isolation, DMC sees only its own book and only agents in its package.
 
 ### Phase 8c — CRM, system-supervised (S1.21 — owner decision 18 Nov 2026)
