@@ -61,14 +61,13 @@ export async function contractImport(ctx){
   const platform=['system_admin','back_office'].includes(session.user?.role);
   const form=node('form');form.dataset.testid='import-form';
   const file=input(t("l10n.contractFileXlsxAtMost"),'file','file','',{accept:'.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','data-testid':'import-file'});file.i.value='';
-  let owner=null;
-  if(platform){const agencies=((await api('/api/admin/agencies')).items||[]).filter(a=>a.type==='master');owner=select('DMC','ownerAgencyId',[['',t("l10n.select")],...agencies.map(a=>[a.id,a.name])],'');form.append(owner.l)}
+  // S1.26 (S1-250): the owner is derived from who loads the contract; it is shown, never chosen
+  const ownerText=node('p',t("own.owner")+': '+t(platform?"own.ownerBed4book":"own.ownerOwn"),'muted');ownerText.dataset.testid='owner-readonly';form.append(ownerText);
   form.append(file.l,node('p',t("l10n.aPreviewIsShownFirst"),'muted small'));
   const go=node('button',t("l10n.preview"),'primary');go.type='submit';go.dataset.testid='import-preview-btn';form.append(go);
   const result=node('div');
   form.onsubmit=async ev=>{ev.preventDefault();message('');result.replaceChildren();const f=file.i.files?.[0];if(!f)return message(errorText.FILE_REQUIRED);
-    if(platform&&!owner.i.value)return message(errorText.OWNER_AGENCY_REQUIRED);
-    go.disabled=true;try{showPreview(ctx,result,await upload(f,owner?.i.value))}catch(e){say(ctx,e)}finally{go.disabled=false}};
+    go.disabled=true;try{showPreview(ctx,result,await upload(f))}catch(e){say(ctx,e)}finally{go.disabled=false}};
   view().append(card(t("l10n.uploadContractExcel"),form),result);
   await history(ctx);
 }

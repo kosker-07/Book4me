@@ -52,11 +52,17 @@ test("J13d-T1 explainCandidates returns the ANALYZE plan of the published candid
 });
 
 test("J13d-T2 loadCandidates runs exactly LOAD_CANDIDATES_SQL, so the diagnostic can never drift from the product query", async () => {
-  const calls: { sql: string; params: unknown }[] = [];
-  const fake = { query: async (sql: string, params?: unknown) => { calls.push({ sql, params }); return { rows: [] }; } };
+  const calls: { sql: string; params: unknown; name?: string }[] = [];
+  const fake = { query: async (config: any, params?: unknown) => {
+    if (typeof config === "string") calls.push({ sql: config, params });
+    else calls.push({ sql: config.text, params: config.values, name: config.name });
+    return { rows: [] };
+  } };
   const rows = await loadCandidates(fake as any, randomUUID(), CHECK_IN, CHECK_OUT, 1);
   assert.deepEqual(rows, []);
   assert.equal(calls.length, 1);
   assert.equal(typeof LOAD_CANDIDATES_SQL, "string");
   assert.equal(calls[0]!.sql, LOAD_CANDIDATES_SQL);
+  // A named statement lets the server plan the query once per connection (SEARCH-PERF-1).
+  assert.equal(calls[0]!.name, "b4b_load_candidates");
 });
