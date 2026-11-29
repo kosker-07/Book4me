@@ -665,7 +665,7 @@ function readSheet(s: Sheet): ContractHotel | null {
         continue;
       }
       if (!isOccupancy(label)) continue;
-      const slug = label.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "OCC";
+      const slug = label.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 48) || "OCC";
       readPrices(r, slug);
     }
     rooms.push(room);
@@ -743,7 +743,7 @@ const occupantKey = (slug: string): string => {
   if (v === "ROOM") return "room";
   if (v === "DBL" || v === "DOUBLE") return "dbl";
   if (v === "SGL" || v === "SINGLE" || v === "SNG") return "sgl";
-  if (/^(?:P ?P|PER PERSON)(?: IN DBL(?: PP)?)?$/.test(v)) return "pp_dbl";
+  if (/^(?:P ?P|PER PERSON)(?: IN(?: DBL| DOUBLE(?: ROOM)?)(?: PP)?)?$/.test(v)) return "pp_dbl";
   if (/^(?:DBL|DOUBLE) EXB$/.test(v)) return "dbl_exb";
   const pax = /^([234]) (?:PAX|AD|ADL)$/.exec(v);
   if (pax) return "pax" + pax[1];
