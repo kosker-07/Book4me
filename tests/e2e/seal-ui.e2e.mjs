@@ -44,12 +44,16 @@ try {
   await expect(page.getByTestId("result-card").filter({ hasText: "Plain Hotel" }).getByTestId("special-offer-seal")).toHaveCount(0);
   await expect(page.getByTestId("result-card").filter({ hasText: "Look-alike" }).getByTestId("special-offer-seal")).toHaveCount(0); // "true" (a string) is not the flag
   // offer detail and booking form
+  // CHANGED on purpose (UI-SEARCH-HOTEL-1 #1557): the room options open inside the hotel card ("Select room") before their detail / book buttons
+  await page.getByTestId("result-card").filter({ hasText: "Flagged Hotel" }).getByTestId("hotel-select").click();
   await page.getByTestId("result-card").filter({ hasText: "Flagged Hotel" }).getByTestId("result-detail").click();
   await expect(page.getByTestId("special-offer-seal")).toHaveCount(1);
   await page.getByTestId("book-button").click();
   await expect(page.getByTestId("special-offer-seal")).toHaveCount(1);
   // plain offer: no seal on its detail
   await page.goto(origin + "/?page=search"); await page.getByTestId("search-submit").click();
+  // CHANGED on purpose (UI-SEARCH-HOTEL-1 #1557): the room options open inside the hotel card ("Select room") before their detail / book buttons
+  await page.getByTestId("result-card").filter({ hasText: "Plain Hotel" }).getByTestId("hotel-select").click();
   await page.getByTestId("result-card").filter({ hasText: "Plain Hotel" }).getByTestId("result-detail").click();
   await expect(page.getByTestId("special-offer-seal")).toHaveCount(0);
   await page.close();

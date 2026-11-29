@@ -757,6 +757,7 @@ const detailRoutes = new Map([
   } }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
+  ["hotel", { parent: "search", render: renderHotelPage }], // UI-SEARCH-HOTEL-1 (#1557): one hotel and its room options, in its own tab
 ]);
 function openLocation() {
   if (dmcContractLanding) {
@@ -2574,91 +2575,112 @@ function renderOffers(initial = "") {
       );
       return;
     }
+    // UI-SEARCH-HOTEL-1 (#1557, owner 29 Nov, S1.32 / S1-358 / S1-360): ONE compact card per hotel (all hotels, in the order of the chosen sort, i.e. the
+    // hotel's best option first); the hotel's room options open inside the card. Until the server sends hotels[] (SEARCH-HOTEL-1 #1556) the options of
+    // the same hotel are grouped here by hotel key; the server's grouping replaces this when it lands.
+    const groups = new Map();
     for (const o of filtered) {
-      const n = nights(o.checkIn, o.checkOut);
-      const rating = stars(o.hotel?.category);
-      const head = el("div", { cls: "offer-head" });
-      if (searchRequest.supplier_test === "hotelbeds" && o.source === "supplier") {
-        head.append(node("span", "TEST", "chip"));
-      }
-      head.append(node("h2", o.hotel?.name || t("hs.unknownHotel")));
-      { const seal = specialOfferSeal(o); if (seal) head.append(seal); } // S1-259: only the API flag decides
-      if (rating) {
-        const s = node("span", "★".repeat(rating), "offer-stars");
-        s.setAttribute("role", "img");
-        s.setAttribute("aria-label", tf("hs.stars", { n: rating }));
-        head.append(s);
-      }
-      const chips = el("div", { cls: "offer-chips" });
-      if (o.board) chips.append(tag(String(o.board)));
-      if (!rating && o.hotel?.category !== null && o.hotel?.category !== undefined)
-        chips.append(tag(t("hs.category") + ": " + String(o.hotel.category)));
-      const facts = factsOfOffer.get(o);
-      const cancel =
-        facts.freeDays === null
-          ? unspecified(o.cancellationPolicy)
-          : facts.freeDays > 0
-            ? tf("hs.cancel.freeUntil", { n: facts.freeDays })
-            : t("hs.cancel.none");
-      chips.append(tag(cancel));
-      const dueDays = o.paymentTerms?.dueDaysBeforeCheckIn;
-      const payText = Number.isInteger(dueDays) && dueDays >= 0
-        ? tf("hs.pay.due", { n: dueDays })
-        : tf("hs.payment", { x: unspecified(o.paymentTerms) });
-      const meta = el("p", { cls: "offer-meta" });
-      const bits = [
-        dateTR(o.checkIn) + " – " + dateTR(o.checkOut),
-        tf("hs.nightsN", { n }),
-        tf("hs.roomsN", { n: o.rooms }),
-        tf("hs.adultsN", { n: searchRequest.adults }),
-        tf("hs.childrenN", { n: searchRequest.children }),
-      ];
-      bits.forEach((b, i) => {
-        if (i) meta.append(" · ");
-        meta.append(part(b));
-      });
-      const main = el("div", { cls: "offer-main" }, [
-        head,
-        node("p", String(o.hotel?.location || t("hs.noLocation")), "offer-loc"),
-        node("p", String(o.room?.name || ""), "offer-room"),
-        chips,
-        meta,
-        node("p", payText, "offer-pay"),
-      ]);
-      // MARKUP-2: the customer price (API field) leads for a sub-agency; the net line and the profit % disappear while "Hide net price" is on
-      const cust = isAgency() ? priceLines(o, { currency: o.currency, money, hideNet: hideNet().get() }) : null;
-      const price = el("div", { cls: "offer-side" }, [
-        node("div", cust ? cust.main : money(o.total, o.currency), "price"),
-      ]);
-      if (cust) {
-        const tag = node("p", t("mk.customerPrice"), "small muted"); tag.dataset.testid = "customer-price-label"; price.append(tag);
-        if (cust.net !== null) { const line = node("p", t("mk.net") + ": " + cust.net + (cust.pct !== null ? " · " + tf("mk.profitPct", { p: cust.pct }) : ""), "small muted"); line.dataset.testid = "net-line"; price.append(line); }
-      } else {
-        if (n > 0 && Number.isFinite(Number(o.total)))
-          price.append(
-            node("p", tf("hs.perNight", { x: money(Math.round((Number(o.total) / n) * 100) / 100, o.currency) }), "small muted"),
-          );
-        if (o.payment && o.payment.currency !== o.currency)
-          price.append(
-            node("p", tf("hs.payAmount", { x: money(o.payment.total, o.payment.currency) }), "small muted"),
-          );
-      }
-      price.append(
-        el("div", { cls: "offer-actions" }, [
-          btn(t("hs.detail"), () => offerDetail(o), false, "result-detail"),
-          btn(t("hs.book"), () => bookingForm(o), true, "book-button"),
-        ]),
-      );
-      list.append(
-        el("article", { cls: "card offer result", testid: "result-card" }, [
-          main,
-          price,
-        ]),
-      );
+      const key = String(o.hotel?.groupKey ?? o.hotel?.group_key ?? o.hotel?.id ?? o.hotelId ?? o.hotel?.name ?? o.quoteId);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(o);
     }
+    count.textContent = tf("hs.countHotels", { h: groups.size, n: filtered.length });
+    for (const [key, options] of groups) {
+      options.sort((x, y) => Number(x.total) - Number(y.total));
+      list.append(hotelCard(key, options));
+    }
+  }
+  // one hotel: photo (or placeholder), name, stars, area, the cheapest option's room + board, its TOTAL price, "Select room" and "open in a new tab"
+  function hotelCard(key, options) {
+    const o = options[0];
+    const rating = stars(o.hotel?.category);
+    const photo = el("div", { cls: "hotel-photo" + (o.hotel?.image ? "" : " is-empty"), testid: "hotel-photo" });
+    if (o.hotel?.image) { const img = el("img"); img.src = o.hotel.image; img.alt = ""; img.loading = "lazy"; photo.append(img); }
+    const head = el("div", { cls: "offer-head" });
+    if (searchRequest.supplier_test === "hotelbeds" && options.some((x) => x.source === "supplier")) head.append(node("span", "TEST", "chip"));
+    head.append(node("h2", o.hotel?.name || t("hs.unknownHotel")));
+    { const seal = specialOfferSeal(o); if (seal) head.append(seal); } // S1-259: only the API flag decides
+    if (rating) { const st = node("span", "★".repeat(rating), "offer-stars"); st.setAttribute("role", "img"); st.setAttribute("aria-label", tf("hs.stars", { n: rating })); head.append(st); }
+    const cheapest = node("p", [o.room?.name, o.board].filter(Boolean).join(" · "), "offer-room");
+    const main = el("div", { cls: "offer-main" }, [head, node("p", String(o.hotel?.location || t("hs.noLocation")), "offer-loc"), cheapest,
+      node("p", tf("hs.optionsN", { n: options.length }), "small muted")]);
+    const cust = isAgency() ? priceLines(o, { currency: o.currency, money, hideNet: hideNet().get() }) : null;
+    const price = el("div", { cls: "offer-side" }, [node("div", cust ? cust.main : money(o.total, o.currency), "price"), node("p", t("hs.totalStay"), "small muted")]);
+    // MARKUP-2 (#1144): customer price leads for a sub-agency; the net line and profit % go away while "Hide net price" is on
+    if (cust) { const lbl = node("p", t("mk.customerPrice"), "small muted"); lbl.dataset.testid = "customer-price-label"; price.append(lbl);
+      if (cust.net !== null) { const line = node("p", t("mk.net") + ": " + cust.net + (cust.pct !== null ? " · " + tf("mk.profitPct", { p: cust.pct }) : ""), "small muted"); line.dataset.testid = "net-line"; price.append(line); } }
+    const expand = btn(t("hs.selectRoom"), () => toggle(), true, "hotel-select");
+    expand.setAttribute("aria-expanded", "false");
+    const href = hotelPageHref(key, o);
+    const openNew = el("a", { cls: "ghost sm hotel-open", testid: "hotel-open", text: "↗" });
+    openNew.href = href; openNew.target = "_blank"; openNew.rel = "noopener"; openNew.title = t("hs.openNewTab"); openNew.setAttribute("aria-label", t("hs.openNewTab"));
+    price.append(el("div", { cls: "offer-actions" }, [expand, openNew]));
+    const rooms = el("div", { cls: "hotel-rooms", testid: "hotel-rooms" }); rooms.hidden = true;
+    const card = el("article", { cls: "card offer result hotel-card", testid: "result-card" }, [photo, main, price, rooms]);
+    card.dataset.hotel = key;
+    function toggle() {
+      const open = rooms.hidden;
+      if (open && !rooms.childElementCount) rooms.append(roomOptionsTable(options));
+      rooms.hidden = !open; expand.setAttribute("aria-expanded", String(open));
+    }
+    card.addEventListener("dblclick", (e) => { if (!e.target.closest("button, a, input, select")) window.open(href, "_blank", "noopener"); });
+    return card;
   }
   location.querySelector("input").addEventListener("input", paint);
   paint();
+}
+// the room options of one hotel: room | board | cancellation | total | book (used in the expanded card and on the hotel page)
+function roomOptionsTable(options) {
+  const table = el("table", { cls: "list compact", testid: "room-options" });
+  const head = el("tr");
+  for (const k of ["room", "board", "cancel", "total", "action"]) head.append(node("th", t("hs.col." + k)));
+  table.append(el("thead", {}, [head]));
+  const body = el("tbody");
+  for (const o of options) {
+    const days = freeCancelDays(o);
+    const cancel = days === null ? t("hs.unspecified") : days > 0 ? tf("hs.cancel.freeUntil", { n: days }) : t("hs.cancel.none");
+    const cust = isAgency() ? priceLines(o, { currency: o.currency, money, hideNet: hideNet().get() }) : null;
+    const tr = el("tr", { testid: "room-option" });
+    tr.append(node("td", o.room?.name || "—"), node("td", o.board || "—"), node("td", cancel), node("td", cust ? cust.main : money(o.total, o.currency)));
+    const actions = el("td", { cls: "actions" });
+    actions.append(btn(t("hs.detail"), () => offerDetail(o), false, "result-detail"), btn(t("hs.book"), () => bookingForm(o), true, "book-button"));
+    tr.append(actions); body.append(tr);
+  }
+  table.append(body);
+  return el("div", { cls: "scroll" }, [table]);
+}
+// free-cancellation days of an option, from the same rule the filters use (null when the option does not say)
+function freeCancelDays(o) {
+  const days = o.cancellationPolicy?.freeCancellationDays ?? o.cancellationPolicy?.freeDays ?? o.cancellationPolicy?.free_cancellation_days;
+  return Number.isInteger(days) ? days : null;
+}
+// the hotel page (?page=hotel): shareable, survives a reload: the search and the hotel key travel in the address
+function hotelPageHref(key, o) {
+  const url = new URL(window.location.href);
+  url.search = "";
+  const p = url.searchParams;
+  p.set("page", "hotel"); p.set("id", key);
+  p.set("q", String(searchRequest.location || o.hotel?.name || ""));
+  p.set("ci", searchRequest.checkIn); p.set("co", searchRequest.checkOut);
+  p.set("occ", JSON.stringify(searchRequest.roomOccupancies ?? []));
+  p.set("nat", (searchRequest.nationalities ?? ["TR"]).join(","));
+  return url.href;
+}
+async function renderHotelPage(key) {
+  const p = new URLSearchParams(window.location.search);
+  let occ = []; try { occ = JSON.parse(p.get("occ") || "[]"); } catch {}
+  const adults = occ.reduce((n, r) => n + (r.adults || 0), 0) || 2, childAges = occ.flatMap((r) => r.childAges ?? []);
+  searchRequest = { checkIn: p.get("ci"), checkOut: p.get("co"), rooms: occ.length || 1, adults, children: childAges.length, childAges,
+    roomOccupancies: occ.length ? occ : [{ adults: 2, children: 0, childAges: [] }], nationalities: (p.get("nat") || "TR").split(","), location: p.get("q") || "", limit: 50, page: 1 };
+  const data = await api("/api/agency/searches", { method: "POST", body: searchRequest });
+  const results = Array.isArray(data.results) ? data.results : [];
+  const options = results.filter((o) => String(o.hotel?.groupKey ?? o.hotel?.group_key ?? o.hotel?.id ?? o.hotelId ?? o.hotel?.name ?? o.quoteId) === key).sort((x, y) => Number(x.total) - Number(y.total));
+  if (!options.length) { view().append(el("section", { cls: "card", testid: "hotel-page" }, [node("p", t("hs.hotelGone"), "muted")])); return; }
+  const o = options[0];
+  $("pageTitle").textContent = o.hotel?.name || t("hs.unknownHotel");
+  view().append(el("section", { cls: "card", testid: "hotel-page" }, [
+    node("h2", o.hotel?.name || t("hs.unknownHotel")), node("p", String(o.hotel?.location || ""), "offer-loc"),
+    node("p", dateTR(searchRequest.checkIn) + " – " + dateTR(searchRequest.checkOut), "small muted"), roomOptionsTable(options)]));
 }
 function policy(x) {
   return typeof x === "string"

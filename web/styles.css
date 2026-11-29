@@ -1584,3 +1584,15 @@ table.compact .chip{min-height:18px;padding:0 7px}
 @media(max-width:600px){.inv-cal .inv-grid{grid-template-columns:repeat(7,minmax(0,1fr))}.inv-cal .inv-cell{min-height:44px;font-size:10px;padding:2px 3px}}
 /* the day-first label of a date field follows the field's own text colour (it was fixed white, unreadable on light cards) */
 .b4b-date::after{color:var(--body-text,currentColor)}
+/* UI-SEARCH-HOTEL-1 (#1557, S1.30 §4.3, S1.32): one compact card per hotel; the room options open inside it */
+.hotel-card{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:12px;align-items:start}
+.hotel-card .hotel-photo{width:120px;height:90px;border-radius:10px;overflow:hidden;background:linear-gradient(135deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid var(--glass-line,#2a2d36)}
+.hotel-card .hotel-photo img{width:100%;height:100%;object-fit:cover}
+.hotel-card .hotel-rooms{grid-column:1/-1}
+.hotel-card .hotel-open{display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:32px;text-decoration:none}
+@media(max-width:640px){.hotel-card{grid-template-columns:72px minmax(0,1fr)}.hotel-card .hotel-photo{width:72px;height:56px}.hotel-card .offer-side{grid-column:1/-1}}
+#searchResults .offer.hotel-card{display:grid;grid-template-columns:120px minmax(0,1fr) auto;align-items:start}
+#searchResults .offer.hotel-card .offer-main{text-align:start;justify-items:start}
+#searchResults .offer.hotel-card .offer-head{justify-content:flex-start}
+#searchResults .offer.hotel-card .hotel-rooms{grid-column:1/-1}
+@media(max-width:640px){#searchResults .offer.hotel-card{grid-template-columns:72px minmax(0,1fr)}#searchResults .offer.hotel-card .offer-side{grid-column:1/-1;justify-items:start;text-align:start}}
