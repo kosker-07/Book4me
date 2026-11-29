@@ -10,3 +10,9 @@
 - Frequency gate: a filter is used often, so no motion at all (no `transition` / `animation` in `.lf-*`); results change instantly.
 ## Screens wired in this PR
 Reservations list (`?page=bookings`), Sales report (`?page=reports`) Hotels list (`?page=hotels`) Contract import history (`?page=contract-import`) and Finance ledger (`?page=finance`). Screenshots before / after at 1440 and 390 in this folder. Transfer and tour boards follow in the next steps of part E.
+
+## REJ-FIX (lead review @0f0d2350)
+1. **Column picker after a filter redraw:** the picker reads the table's current rows each time (each row keeps its full cell list in a WeakMap) and bookings / hotels call `picker.apply()` at the end of every `draw()`. A hidden column stays hidden in header and body after any filter change; toggling still applies.
+2. **Transfer board, failed refresh:** `shownRows` is cleared in the catch, so Download never exports rows that are not on screen (S1-115). The tour board does not use `boardTools` on this base.
+3. Pre-existing, non-blocking: `reports.js` reads `tot.missingRate` (was `t.missingRate`).
+Test: new `tests/e2e/listfilter-fix.e2e.mjs` (fails on the old code); all `list-filter*` e2e pass.
