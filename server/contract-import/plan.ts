@@ -8,7 +8,7 @@ export const MAX_NIGHTS_PER_RANGE = 731;
 export const MAX_ROWS_PER_IMPORT = 300_000;
 
 export interface PlanIssue { room: string; from: string; to: string; code: string; message?: string }
-export interface RoomPlan { name: string; dates: string[]; prices: string[]; allotments: number[]; occupancy: (Record<string, number> | null)[];
+export interface RoomPlan { name: string; description: string; dates: string[]; prices: string[]; allotments: number[]; occupancy: (Record<string, number> | null)[];
   minStays: (number | null)[]; releases: (number | null)[]; occupancyPrices: Record<string, number>[]; capacity: RoomCapacity | null }
 export interface HotelPlan { name: string; region: string; concept: string; currency: string; market: string; rooms: RoomPlan[]; errors: PlanIssue[]; warnings: PlanIssue[]; validFrom: string | null; validTo: string | null }
 
@@ -84,7 +84,7 @@ export function planHotel(h: GridHotel): HotelPlan {
     if (!byDate.size) continue;
     const dates = [...byDate.keys()].sort();
     const at = (d: string) => byDate.get(d)!;
-    plan.rooms.push({ name: room.name.trim(), dates, prices: dates.map(d => at(d).price.toFixed(2)), allotments: dates.map(d => at(d).allotment),
+    plan.rooms.push({ name: room.name.trim(), description: room.description, dates, prices: dates.map(d => at(d).price.toFixed(2)), allotments: dates.map(d => at(d).allotment),
       occupancy: dates.map(d => Object.keys(at(d).occupancy).length ? at(d).occupancy : null), minStays: dates.map(d => at(d).minStay),
       releases: dates.map(d => at(d).release), occupancyPrices, capacity: room.capacity ?? null });
     const first = dates[0]!, last = dates[dates.length - 1]!;

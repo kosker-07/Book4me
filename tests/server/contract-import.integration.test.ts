@@ -247,3 +247,79 @@ test("S1-374c the one-time capacity correction is idempotent and never lowers a 
   const kept = (await pool.query("SELECT max_children FROM rooms WHERE id=$1", [room])).rows[0];
   assert.equal(kept.max_children, 5, "a value above the derived one is kept");
 });
+
+test("S1-381 an imported room name is the room type only and the contract text stays on the room", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, CRYSTAL);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const hotel = pre.body.hotels[0];
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
+    { ...terms, hotels: [0], capacities: capacitiesFor(pre, 0) });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const rows = (await pool.query("SELECT name, description FROM rooms")).rows as { name: string; description: string }[];
+  assert.equal(rows.length, hotel.rooms.length);
+  for (const r of rows) {
+    assert.doesNotMatch(r.name, /m²|\bm2\b|\(\s*\d+\s*rooms?\b|can take|infant|\d+\s*PAX/i, `room name keeps the type only: ${r.name}`);
+  }
+  const first = rows.find(r => r.name === "STANDARD ROOM LAND VIEW");
+  assert.ok(first, "stock count and size are removed from the name");
+  assert.match(first.description, /141 ROOMS - 27 m²/);
+  assert.match(first.description, /Can take additionally 1 infant/);
+  const suite = rows.find(r => r.name === "PASHA SUITE");
+  assert.ok(suite, "a one-word type keeps its name");
+  assert.match(suite.description, /55 m²/);
+});
+
+// S1.36: the five contract formats in tests/fixtures/contract-formats are read as-is and reach the
+// same preview/confirm surface as the legacy layouts. Nothing is skipped and nothing is invented.
+const FIVE = ["granada-okurcalar-s26-middle-east.xlsx", "rixos-premium-belek-s26.xlsx", "rixos-sungate-s26.xlsx",
+  "sejour-xanadu-w2122-sample.xlsx", "serenity-queen-2026.xlsx"].map((f) => readFileSync(path.join(__dirname, "..", "fixtures", "contract-formats", f)));
+
+test("S1-377a each S1.36 format previews through the import route with its rooms and prices", { skip }, async () => {
+  for (const file of FIVE) {
+    const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, file);
+    assert.equal(pre.status, 201, JSON.stringify(pre.body));
+    assert.equal(pre.body.hotels.length, 1);
+    const hotel = pre.body.hotels[0];
+    assert.ok(hotel.rooms.length >= 3, `${hotel.name} keeps its rooms`);
+    assert.equal(pre.body.skipped.filter((s: any) => s.sheet !== "KAPAK").length, 0, `${hotel.name} is not skipped whole`);
+    for (const r of hotel.rooms) assert.ok(Number(r.minPrice) > 0, `${r.name} has a price`);
+    const open = pre.body.open;
+    assert.equal(typeof open.questions, "number");
+    assert.equal(typeof open.unread, "number");
+  }
+});
+
+test("S1-377b an unresolved contract question blocks the confirm before anything is written", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, FIVE[4]!);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  assert.equal(pre.body.open.unread, 0);
+  assert.ok(pre.body.open.questions > 0, "the KONTENJAN cell with no period is a question, not an allotment");
+  const refused = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.equal(refused.body.error, "CONTRACT_UNREAD");
+  assert.equal(refused.body.open.questions, pre.body.open.questions);
+  assert.match(refused.body.questions[0].code, /KONTENJAN|ALLOTMENT/);
+  assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "a refused confirm writes nothing");
+});
+
+test("S1-377c granada has nothing open, so its preview needs no acknowledgement", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, FIVE[0]!);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  assert.deepEqual(pre.body.open, { unread: 0, questions: 0 });
+  const paid = pre.body.hotels[0].rooms.find((r: any) => r.name === "STANDARD ROOM LAND VIEW");
+  assert.equal(paid.minPrice, "80.00");
+});
+
+test("S1-377d a cell the reader could not map blocks the confirm with its own error", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, FIVE[0]!);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const stored = (await pool.query("SELECT preview FROM contract_imports WHERE id=$1", [pre.body.importId])).rows[0].preview;
+  stored.unread = [{ sheet: "RHBLK", cell: "Z9", value: "7 NIGHTS MIN" }];
+  await pool.query("UPDATE contract_imports SET preview=$2 WHERE id=$1", [pre.body.importId, JSON.stringify(stored)]);
+  const refused = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.equal(refused.body.error, "CONTRACT_UNREAD");
+  assert.equal(refused.body.open.unread, 1);
+  assert.equal(refused.body.unread[0].cell, "Z9");
+  assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0);
+});

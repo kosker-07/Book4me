@@ -13,7 +13,7 @@ export type GridPeriod = GridDateRange & {
   prices: Record<string, number>;
 };
 export type RoomCapacity = { adults: number; children: number; infants: number };
-export type GridRoom = { name: string; periods: GridPeriod[]; max_text: string | null; capacity: RoomCapacity | null };
+export type GridRoom = { name: string; description: string; periods: GridPeriod[]; max_text: string | null; capacity: RoomCapacity | null };
 export type GridHotel = { name: string; region: string; concept: string; currency: string; market: string; sheet: string; notes: string[]; rooms: GridRoom[] };
 export type GridPreview = { hotels: GridHotel[]; skipped: {sheet:string;reason:string}[]; warnings: GridWarning[] };
 type Sheet = { name:string; rows:Map<number,Map<number,string>> };
@@ -197,7 +197,8 @@ function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
     .filter(v => /maximum|max\s+\d|can take|infant|adult|chd|pax/i.test(v)).join(" ");
   const maxText = [rawName, extraText].filter(Boolean).join(" ").trim() || null;
   const room: GridRoom = {
-   name: rawName,
+   name: cleanRoomName(rawName),
+   description: maxText ?? rawName,
    max_text: maxText,
    capacity: parseCapacity(maxText),
    periods: periods.map(({ col: _col, extra_ranges, ...period }) => ({
@@ -312,11 +313,18 @@ function isOccupancy(raw: string): boolean {
   return false;
 }
 
+// S1-381: a room name is the type only. Stock count, m² and capacity notes belong to the room
+// details, so the name is cut at the first group that carries them.
 const cleanRoomName = (raw: string): string => {
   let n = (raw.split(/\r?\n/)[0] ?? raw).trim();
-  n = n.replace(/\s*\(\s*Nr\.?\s*of[\s\S]*$/i, "");
-  n = n.replace(/\s*\([^)]*m²[^)]*\)\s*$/i, "");
-  return n.trim();
+  for (const g of n.matchAll(/\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g)) {
+    const inner = g[1] ?? "";
+    if (/m²|m2\b|\bROOMS?\b|can take|infant|adults?\b|\bCHD\b|\bPAX\b|max(?:imum)?\b/i.test(inner)) {
+      n = n.slice(0, g.index).trim();
+      break;
+    }
+  }
+  return n.replace(/\s*\*+\s*$/, "").trim();
 };
 
 function parseCapacity(text: string | null): RoomCapacity | null {
@@ -694,4 +702,56 @@ export function readContract(file: Buffer): ContractFile {
     if (hotel) hotels.push(hotel);
   }
   return { hotels, skipped, warnings };
+}
+
+/** S1.36: the contract reader's price keys name a column ("DBL:C"), the plan wants an occupancy
+ *  key ("dbl"), so one slug is folded to its occupancy name. Unknown labels keep their slug. */
+const occupantKey = (slug: string): string => {
+  const v = slug.replace(/_+/g, " ").trim();
+  if (v === "ROOM") return "room";
+  if (v === "DBL" || v === "DOUBLE") return "dbl";
+  if (v === "SGL" || v === "SINGLE" || v === "SNG") return "sgl";
+  if (/^(?:P ?P|PER PERSON)(?: IN DBL(?: PP)?)?$/.test(v)) return "pp_dbl";
+  if (/^(?:DBL|DOUBLE) EXB$/.test(v)) return "dbl_exb";
+  const pax = /^([234]) (?:PAX|AD|ADL)$/.exec(v);
+  if (pax) return "pax" + pax[1];
+  const family = /^(\d+) (?:AD|ADL|ADULT) \+ (\d+) (?:CHD|CHILD)$/.exec(v);
+  if (family) return "adl" + family[1] + "_chd_" + family[2];
+  return slug.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+};
+
+/** S1.36 -> S1.35 adapter: the contract's own rooms and prices become the grid the plan builder
+ *  already uses, so one importer serves every format. Nothing is defaulted: a period without a
+ *  price is left out instead of invented. */
+export function contractToGrid(file: ContractFile): GridPreview {
+  const warnings: GridWarning[] = [...file.warnings];
+  const name = (s: string) => (s.split(/\s{3,}|\r?\n/)[0] ?? s).replace(/\s+/g, " ").trim().slice(0, 200);
+  const hotels: GridHotel[] = file.hotels.map((h) => ({
+    name: name(h.name), region: h.region, concept: h.concept, currency: h.currency, market: h.market, sheet: h.sheet,
+    notes: [...h.not_in_contract.map((x) => `not_in_contract:${x}`), ...h.questions.slice(0, 100).map((q) => `${q.code} ${q.message}`)],
+    rooms: h.rooms.map((r) => {
+      const priced = r.periods.filter((p) => Object.keys(p.prices).length > 0);
+      if (!priced.length) warnings.push({ sheet: r.source.sheet, row: 0, code: "ROOM_WITHOUT_PRICE", message: `${h.name}: ${r.name} has no price in the contract` });
+      return {
+        name: r.name, description: r.max_text ?? r.raw_name, max_text: r.max_text, capacity: r.capacity,
+        periods: priced.map((p) => {
+        const words: Record<string, number> = {};
+        for (const [cellKey, price] of Object.entries(p.prices)) {
+          const k = occupantKey(cellKey.split(":")[0] ?? "");
+          if (words[k] === undefined) words[k] = price.amount;
+        }
+        const pp = words.pp_dbl !== undefined ? words.pp_dbl * 2 : undefined;
+        const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? Object.values(words)[0];
+        const prices: Record<string, number> = dbl === undefined ? {} : { ...words, dbl };
+        return {
+          from: p.from, to: p.to, extra_ranges: p.extra_ranges.map((x) => ({ from: x.from, to: x.to })),
+          min_stay: p.min_stay, release_days: p.release_days,
+          allotment: p.status === "open" || p.status === "ask_and_sale" ? p.allotment?.amount ?? 0 : 0,
+          prices,
+        };
+        }),
+      };
+    }),
+  }));
+  return { hotels: hotels.filter((h) => h.rooms.some((r) => r.periods.length > 0)), skipped: file.skipped, warnings };
 }

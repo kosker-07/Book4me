@@ -10,7 +10,7 @@ import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
-import { readGridPreview } from "./contract-import/grid-reader";
+import { contractToGrid, readContract, readGridPreview } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
 
 export const contractImportRouter = Router();
@@ -65,7 +65,21 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
   let grid;
-  try { grid = readGridPreview(file); }
+  let unread: { sheet: string; cell: string; value: string }[] = [];
+  let questions: { sheet: string; cell: string; code: string; message: string }[] = [];
+  try {
+    // S1.36: the legacy grid needs an ALLOTMENT row; the five contract formats do not have one,
+    // so they go through the layout-free reader and its adapter instead. A file the legacy reader
+    // already maps (an ALLOTMENT row exists) keeps its current path; the legacy SEJOUR family is
+    // also the fixture set of the older import tests.
+    grid = readGridPreview(file);
+    if (!grid.hotels.length) {
+      const contract = readContract(file);
+      grid = contractToGrid(contract);
+      unread = contract.hotels.flatMap((h) => h.unread);
+      questions = contract.hotels.flatMap((h) => h.questions);
+    }
+  }
   catch (e) { const code = String((e as Error).message); throw httpError(422, code === "FILE_TOO_LARGE" ? code : "INVALID_XLSX"); }
   const plans = grid.hotels.map(planHotel);
   const groups = (await pool.query("SELECT id, code, name FROM market_groups ORDER BY code")).rows as MarketGroupRef[];
@@ -83,8 +97,9 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   fileName = fileName.slice(0, 200);
   const id = (await pool.query(
     "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, skipped: grid.skipped, readerWarnings: grid.warnings })])).rows[0].id;
-  res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500) });
+    [owner, req.auth!.sub, fileName, sha, JSON.stringify({ plans, skipped: grid.skipped, readerWarnings: grid.warnings, unread, questions })])).rows[0].id;
+  res.status(201).json({ importId: id, sha256: sha, hotels: summarize(plans), skipped: grid.skipped, readerWarnings: grid.warnings.slice(0, 500),
+    unread, questions, open: { unread: unread.length, questions: questions.length } });
 }));
 
 contractImportRouter.get("/api/contracts/imports", ...productWriters, h(async (req, res) => {
@@ -102,6 +117,16 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
   const errors: Record<string, string> = {};
   if (!validateRatePlanTerms(b.cancellationPolicy, b.paymentTerms, errors)) throw httpError(400, "INVALID_RATE_PLAN_TERMS", { fields: errors });
+  // S1.36: a cell the reader could not map, or a question it had to ask, blocks the import.
+  // Silence would either lose a contract line or invent one, so the confirm answers 400 with the list.
+  const unreadRows: { sheet: string; cell: string; value: string }[] = imp.preview.unread ?? [];
+  const questionRows: { sheet: string; cell: string; code: string; message: string }[] = imp.preview.questions ?? [];
+  if (unreadRows.length || questionRows.length) {
+    throw httpError(400, "CONTRACT_UNREAD", {
+      open: { unread: unreadRows.length, questions: questionRows.length },
+      unread: unreadRows.slice(0, 50), questions: questionRows.slice(0, 50)
+    });
+  }
   const plans: HotelPlan[] = imp.preview.plans;
   const supplied = capacityFromBody(b);
   let selected: number[] = plans.map((_, i) => i);
@@ -161,10 +186,10 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       for (const r of p.rooms) {
         const capacity = capacityFor(p.name, r.name) ?? r.capacity!;
         let room = (await client.query("SELECT id FROM rooms WHERE hotel_id = $1 AND lower(name) = lower($2) LIMIT 1", [hotel.id, r.name])).rows[0];
-        if (!room) room = (await client.query("INSERT INTO rooms(hotel_id, name, max_adults, max_children, max_infants) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-          [hotel.id, r.name, capacity.adults, capacity.children ?? 0, capacity.infants ?? 0])).rows[0];
-        else await client.query("UPDATE rooms SET max_adults = $2, max_children = $3, max_infants = $4 WHERE id = $1",
-          [room.id, capacity.adults, capacity.children ?? 0, capacity.infants ?? 0]);
+        if (!room) room = (await client.query("INSERT INTO rooms(hotel_id, name, description, max_adults, max_children, max_infants) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+          [hotel.id, r.name, r.description, capacity.adults, capacity.children ?? 0, capacity.infants ?? 0])).rows[0];
+        else await client.query("UPDATE rooms SET description = $5, max_adults = $2, max_children = $3, max_infants = $4 WHERE id = $1",
+          [room.id, capacity.adults, capacity.children ?? 0, capacity.infants ?? 0, r.description]);
         let plan = (await client.query(
           "SELECT p.id FROM rate_plans p JOIN contract_rate_plans c ON c.rate_plan_id = p.id WHERE p.room_id = $1 AND c.contract_id = $2 LIMIT 1", [room.id, contract.id])).rows[0];
         if (!plan) {
