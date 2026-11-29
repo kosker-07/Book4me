@@ -68,7 +68,8 @@ async function nav(p, id) {
 await audit("login", async () => { await page.goto(base + "/app/"); await page.locator("#login").waitFor({state:"visible"}); }, '[data-testid="login-submit"]');
 await signIn(page, process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
 await audit("booking-detail", () => nav(page, "bookings"), '[data-testid="booking-detail"], #pageTitle');
-await audit("dmc-subagency-list", () => nav(page, "agencies"), '#pageTitle');
+// CHANGED on purpose (UI-S130-1 #1541, S1.30 §2): the agencies screen left the menu; it opens from Management -> Users and permissions, same page audited
+await audit("dmc-subagency-list", async () => { await nav(page, "users-permissions"); await page.getByTestId("perm-open-create-users").click(); }, '#pageTitle');
 
 // Test-only fixture: one master DMC, one sub-agency and a sub_agency user, created through the admin API.
 const stamp = Date.now(), agencyEmail = `j23-agency-${stamp}@test.local`, agencyPassword = "j23-agency-password-2026";

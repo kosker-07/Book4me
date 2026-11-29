@@ -14,12 +14,13 @@ const types = {
 };
 
 // Expected UI copy comes from the parity audit, independently of the app dictionaries.
+// CHANGED on purpose (UI-S130-1 #1541, S1.30 §2): "Product & Contracts" is "Product" and "Flight" is "Charter" in every language.
 const copy = {
   en: {
     roles: ['System administrator', 'Operations', 'Master agency', 'Agency'],
     chrome: ['Main menu', 'Appearance', 'System', 'Day', 'Night'],
-    operator: ['Management', 'Reservations', 'Product & Contracts', 'Distribution & Pricing',
-      'Finance', 'Commercial', 'Operations', 'Flight', 'Integrations', 'Reports', 'HR'],
+    operator: ['Management', 'Reservations', 'Product', 'Distribution & Pricing',
+      'Finance', 'Commercial', 'Operations', 'Charter', 'Integrations', 'Reports', 'HR'],
     routes: ['Company details', 'AI Center', 'Platform branding · Coming soon',
       'Marketplace distribution', 'Finance', 'Transfer · Coming soon', 'Tours · Coming soon'],
     dmc: ['Dashboard', 'My Products', 'My Sub-agencies', 'Credit approvals'],
@@ -27,8 +28,8 @@ const copy = {
   ar: {
     roles: ['مسؤول النظام', 'العمليات', 'الوكالة الرئيسية', 'الوكالة'],
     chrome: ['القائمة الرئيسية', 'المظهر', 'النظام', 'نهاري', 'ليلي'],
-    operator: ['الإدارة', 'الحجوزات', 'المنتجات والعقود', 'التوزيع والتسعير',
-      'المالية', 'تجاري', 'العمليات', 'الطيران', 'التكاملات', 'التقارير', 'الموارد البشرية'],
+    operator: ['الإدارة', 'الحجوزات', 'المنتج', 'التوزيع والتسعير',
+      'المالية', 'تجاري', 'العمليات', 'تشارتر', 'التكاملات', 'التقارير', 'الموارد البشرية'],
     routes: ['بيانات الشركة', 'مركز الذكاء الاصطناعي', 'العلامة التجارية للمنصة · قريبًا',
       'توزيع السوق', 'المالية', 'النقل · قريبًا', 'الجولات · قريبًا'],
     dmc: ['لوحة التحكم', 'منتجاتي', 'وكالاتي الفرعية', 'موافقات الائتمان'],
@@ -36,8 +37,8 @@ const copy = {
   ru: {
     roles: ['Системный администратор', 'Операции', 'Головное агентство', 'Агентство'],
     chrome: ['Главное меню', 'Оформление', 'Системная', 'Дневная', 'Ночная'],
-    operator: ['Управление', 'Бронирования', 'Продукты и договоры', 'Дистрибуция и цены',
-      'Финансы', 'Коммерция', 'Операции', 'Авиаперелёты', 'Интеграции', 'Отчёты', 'Кадры'],
+    operator: ['Управление', 'Бронирования', 'Продукт', 'Дистрибуция и цены',
+      'Финансы', 'Коммерция', 'Операции', 'Чартер', 'Интеграции', 'Отчёты', 'Кадры'],
     routes: ['Данные компании', 'Центр ИИ', 'Брендинг платформы · Скоро',
       'Дистрибуция на маркетплейсе', 'Финансы', 'Трансфер · Скоро', 'Туры · Скоро'],
     dmc: ['Панель управления', 'Мои продукты', 'Мои субагентства', 'Кредитные одобрения'],
