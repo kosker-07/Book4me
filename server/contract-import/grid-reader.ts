@@ -36,7 +36,7 @@ function entries(file:Buffer):Map<string,Buffer>{
  }
  if(!out.has("xl/workbook.xml"))throw Error("INVALID_XLSX");return out;
 }
-function parseSheets(file:Buffer):Sheet[]{
+export function parseSheets(file:Buffer):Sheet[]{
  const zip=entries(file),wb=zip.get("xl/workbook.xml")?.toString()??"",rels=zip.get("xl/_rels/workbook.xml.rels")?.toString()??"";
  const shared=[...(zip.get("xl/sharedStrings.xml")?.toString()??"").matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map(m=>texts(m[1]??""));
  const paths=new Map<string,string>();
