@@ -1232,10 +1232,13 @@ function columnPicker(list, table, columns) {
     }
   }
 
-  const rows = Array.from(table.rows, (row) => [row, Array.from(row.cells)]);
+  // #1284 REJ-FIX: the filter redraws the rows, so the picker reads the table's CURRENT rows each time and keeps each row's full cell list
+  // (a row seen for the first time has all its cells); the screen calls picker.apply() after every redraw.
+  const allCells = new WeakMap();
   const render = () => {
-    for (const [row, cells] of rows) {
-      row.replaceChildren(...cells.filter((_, index) => !hidden.has(columns[index])));
+    for (const row of Array.from(table.rows)) {
+      if (!allCells.has(row)) allCells.set(row, Array.from(row.cells));
+      row.replaceChildren(...allCells.get(row).filter((_, index) => !hidden.has(columns[index])));
     }
   };
   const picker = el("details", { cls: "column-picker" }, [
@@ -1263,6 +1266,7 @@ function columnPicker(list, table, columns) {
     ]));
   }
   render();
+  picker.apply = render;
   return picker;
 }
 
@@ -1276,6 +1280,7 @@ async function bookings(filters) {
   for (const key of columns)
     head.append(node("th", key === "actions" ? "" : t("columns." + key)));
   const nameOf = (b) => b.hotel_name || (b.kind === "transfer" ? t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") : "");
+  let columnsPicker = null;
   const draw = (rows) => {
     table.replaceChildren(head);
     for (const b of rows) {
@@ -1285,6 +1290,7 @@ async function bookings(filters) {
       tr.append(el("td", {}, [btn("Detay", () => bookingDetail(b.id), false, "booking-detail")]));
       table.append(tr);
     }
+    columnsPicker?.apply(); // #1284: a hidden column stays hidden after the filter redraws
   };
   draw(bookingRows);
   list.append(table);
@@ -1313,7 +1319,8 @@ async function bookings(filters) {
     onChange: () => { draw(panel.apply(bookingRows)); exporter?.refresh(); },
     ownDownload: isAgency(), // #889: the operator side has the shared Download control below; the agency keeps the panel Download
   });
-  const body = el("div", { cls: "lf-layout" }, [panel.el, wrap(columnPicker("bookings", table, columns), list)]);
+  columnsPicker = columnPicker("bookings", table, columns);
+  const body = el("div", { cls: "lf-layout" }, [panel.el, wrap(columnsPicker, list)]);
   draw(panel.apply(bookingRows));
   // UI-EXPORT-1 (#889): Download of the bookings the server lists for these filters (status, check-in range). Only the operator side has the export route.
   // #889 REJ-FIX (S1-115): with a panel filter the server cannot take, CSV = the rows on screen, Excel / PDF wait (note)
@@ -2907,6 +2914,7 @@ async function hotels() {
     "hotel", "location", "status", "rooms", "ratePlans", "publications", "owner", "actions",
   ];
   for (const key of columns) head.append(node("th", t("columns." + key)));
+  let columnsPicker = null;
   const draw = (rows) => {
   table.replaceChildren(head);
   for (const h of rows) {
@@ -2977,6 +2985,7 @@ async function hotels() {
     tr.append(actions);
     table.append(tr);
   }
+  columnsPicker?.apply(); // #1284: a hidden column stays hidden after the filter redraws
   };
   list.append(table);
   // #1207 part E: shared filter panel. Fields the list rows do not carry are marked "server filter missing".
@@ -3001,7 +3010,7 @@ async function hotels() {
   });
   draw(panel.apply(items));
   view().append(card("Oteller (" + items.length + ")",
-    el("div", { cls: "lf-layout" }, [panel.el, wrap(columnPicker("hotels", table, columns), list)]),
+    el("div", { cls: "lf-layout" }, [panel.el, wrap((columnsPicker = columnPicker("hotels", table, columns)), list)]),
   ));
   if (
     ["system_admin", "back_office", "master_agency"].includes(

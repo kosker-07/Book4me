@@ -40,7 +40,7 @@ function render(root,r,filtered){
   for(const[label,value]of[[t("l10n.booking"),tot.bookings],[t("l10n.countedExcludingCancelledRejected"),tot.countedBookings],[t("l10n.totalEur"),tot.totalEur]]){const c=node('div',undefined,'card');c.append(node('div',label,'muted small'),node('div',value,'metric'));sum.append(c)}
   if(filtered){const n=node('p',t('lf.totalsAllRows'),'crm-note');n.dataset.testid='report-totals-note';root.append(n)} // the cards are the server's totals for ALL rows: said, never summed on the client
   root.append(sum);
-  if(t.missingRate)root.append(node('p',t.missingRate+' rezervasyonun kur bilgisi yok; EUR toplamına girmedi.','danger small'));
+  if(tot.missingRate)root.append(node('p',tot.missingRate+' rezervasyonun kur bilgisi yok; EUR toplamına girmedi.','danger small'));
   if(!r.items.length){root.append(node('p',t("l10n.noBookingsMatchTheseFilters"),'empty'));return}
   const w=node('div',undefined,'scroll'),tb=node('table',undefined,'list');tb.dataset.testid='report-table';const head=node('tr');
   for(const x of[t('rp.col.no'),t("l10n.status"),t('lf.checkIn'),t('lf.checkOut'),t('lf.hotel'),t('rp.col.seller'),t('rp.col.buyer'),t('rp.col.amount'),'EUR'])head.append(node('th',x));tb.append(head);
