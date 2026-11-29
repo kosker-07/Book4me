@@ -1694,3 +1694,6 @@ header.b4b-header .b4b-siri-wave{top:auto;bottom:0;height:14px;inset-inline:0}
 #view section.card.form-card{max-width:560px}
 #view section.card:has(section.form-card):not(:has(table, .scroll, .lf-bar, .inv-split)){max-width:600px}
 #view .inv-form.pkg-form{max-width:560px}
+/* #1589 item 6 (owner 29 Nov 22:15 TRT, S1-240): the app's top line is the live www.bed4book.com header line: the site's header-waves.svg
+   (same file) on the bar's bottom, 100 % x 100 %, with the site's 1 px red bottom border. The logo artwork (header-unified.svg) and its cover stay. */
+header.topbar.b4b-header{background-image:url("./assets/header-waves.svg"),linear-gradient(to right,transparent 0,transparent calc(var(--header-h) * 2.387 - 34px),#09090c calc(var(--header-h) * 2.387 + 6px)),url("./assets/header-unified.svg");background-repeat:no-repeat,no-repeat,no-repeat;background-size:100% 100%,100% 100%,auto 100%;background-position:center bottom,left top,left center;border-bottom:1px solid rgba(237,16,29,.3)}
