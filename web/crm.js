@@ -264,7 +264,7 @@ export async function crmReminders({ view, api, session, message }) {
     else { // no server export for the rules: the rows on screen, built in the page
       const dl = make("button", t("crm.download"), "ghost sm"); dl.type = "button"; dl.dataset.testid = "crm-rules-download";
       dl.addEventListener("click", () => saveCsv("bed4book-crm-reminder-rules.csv", [t("crm.rule.trigger"), t("crm.rule.days"), t("crm.rule.state")],
-        rules.map((r) => [t("crm.rule." + r.trigger), r.daysBefore, t(r.enabled === false ? "crm.rule.off" : "crm.rule.on")])));
+        rules.map((r) => [t("crm.rule." + r.trigger), r.daysBefore, t(r.active ? "crm.rule.active" : "crm.rule.inactive")])));
       page.append(dl);
     }
     const list = make("ul", undefined, "crm-rules");
