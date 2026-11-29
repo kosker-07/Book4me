@@ -147,7 +147,7 @@ export async function crmPipeline({ view, api, session, message }) {
 
   function card(item) {
     const node = make("li", undefined, "crm-card" + (item.stalled ? " is-stalled" : ""));
-    node.dataset.testid = "crm-card";
+    node.dataset.testid = "crm-card"; node.dataset.crmId = item.id; node.tabIndex = -1;
     node.append(make("h3", item.name));
     node.append(make("p", accounts.get(item.accountAgencyId) ?? "", "crm-account"));
     const owner = item.ownerId && item.ownerId === session.user?.id ? t("crm.ownerYou") : t("crm.ownerTeam");
@@ -172,8 +172,12 @@ export async function crmPipeline({ view, api, session, message }) {
   async function move(item, stage) {
     try {
       await api("/api/crm/opportunities/" + encodeURIComponent(item.id), { method: "PATCH", body: { stage } });
-      live.textContent = fill(t("crm.moved"), { name: item.name, stage: t("crm.stage." + stage) });
       await load();
+      // #807 REJ-FIX: the board is redrawn, so the announcement is written AFTER the redraw (the live region is in the page again) and the keyboard
+      // focus goes to the moved card in its new column instead of being lost on <body>
+      live.textContent = fill(t("crm.moved"), { name: item.name, stage: t("crm.stage." + stage) });
+      const card = [...page.querySelectorAll("[data-crm-id]")].find((n) => n.dataset.crmId === String(item.id));
+      (card?.querySelector("button") ?? card)?.focus();
     } catch (error) { message(crmError(error)); }
   }
 

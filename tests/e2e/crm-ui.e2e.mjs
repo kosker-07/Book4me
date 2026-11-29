@@ -101,6 +101,9 @@ try {
   await page.getByTestId("crm-column-lead").getByTestId("crm-card").first().getByTestId("crm-move").click();
   await expect(page.getByTestId("crm-column-meeting").getByTestId("crm-card")).toHaveCount(1);
   await expect.poll(() => state.calls[1]).toEqual(["PATCH opp", { stage: "meeting" }]);
+  // #807 REJ-FIX: after the redraw the move is announced in the live region and the keyboard focus sits on the moved card (in its new column)
+  await expect(page.locator(".crm-live[role=status]")).toContainText("moved to Meeting");
+  expect(await page.evaluate(() => document.activeElement?.closest("[data-testid^=crm-column-]")?.dataset.testid)).toBe("crm-column-meeting");
   // lost needs a reason; "Other" also needs a note
   const offerCard = page.getByTestId("crm-column-offer").getByTestId("crm-card");
   await offerCard.getByTestId("crm-lost").click();
