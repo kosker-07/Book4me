@@ -2596,7 +2596,7 @@ function renderOffers(initial = "") {
       const facts = factsOfOffer.get(o);
       const cancel =
         facts.freeDays === null
-          ? unspecified(o.cancellationPolicy)
+          ? (o.cancellationPolicy === null || o.cancellationPolicy === undefined ? t("hs.unspecified") : policy(o.cancellationPolicy, o.currency))
           : facts.freeDays > 0
             ? tf("hs.cancel.freeUntil", { n: facts.freeDays })
             : t("hs.cancel.none");
@@ -2660,12 +2660,25 @@ function renderOffers(initial = "") {
   location.querySelector("input").addEventListener("input", paint);
   paint();
 }
-function policy(x) {
-  return typeof x === "string"
-    ? x
-    : x === null || x === undefined
-      ? "Belirtilmemiş"
-      : JSON.stringify(x);
+// UI-SEARCH-FIX-2 (#1558, S1.32 §5, S1-359): a policy is never shown as JSON. Supplier cancellation terms ([{amount, from}, ...], Hotelbeds)
+// become one line in the user's language: "free until 28 Nov 23:59, then 139.99 EUR"; any other object becomes "key: value" text.
+function policy(x, currency) {
+  if (typeof x === "string") return x;
+  if (x === null || x === undefined) return t("hs.unspecified");
+  const cancel = cancelPolicyText(x, currency);
+  if (cancel) return cancel;
+  if (typeof x !== "object") return String(x);
+  return Object.entries(x).filter(([, v]) => v !== null && v !== undefined && typeof v !== "object").map(([k, v]) => k + ": " + v).join(" · ") || t("hs.unspecified");
+}
+function cancelPolicyText(x, currency) {
+  const list = Array.isArray(x) ? x : Array.isArray(x?.cancellationPolicies) ? x.cancellationPolicies : null;
+  const steps = (list || []).filter((c) => c && c.from && Number.isFinite(Number(c.amount))).sort((a, b) => String(a.from).localeCompare(String(b.from)));
+  if (!steps.length) return null;
+  const when = new Date(steps[0].from);
+  if (Number.isNaN(when.getTime())) return null;
+  const date = new Intl.DateTimeFormat(getLanguage(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(when);
+  const amount = money(Number(steps[0].amount), steps[0].currency || currency || "");
+  return when.getTime() > Date.now() ? tf("hs.cancel.untilThen", { date, amount }) : tf("hs.cancel.fromNow", { amount });
 }
 // MARKUP-2: totals for a sub-agency show the customer price; the net total follows only while "Hide net price" is off
 function totalLines(o, currency) {
@@ -2692,7 +2705,7 @@ function offerDetail(o) {
     node(
       "p",
       "İptal ve ödeme koşulları: " +
-        termsText(o.cancellationPolicy, o.paymentTerms),
+        (termsValid(o.cancellationPolicy, o.paymentTerms) ? termsText(o.cancellationPolicy, o.paymentTerms) : policy(o.cancellationPolicy, o.currency)), // #1558: supplier terms as text
     ),
     ...totalLines(o, o.currency),
   ]);

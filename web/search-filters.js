@@ -22,7 +22,8 @@ export function factsOf(offer) {
   const policy = offer.cancellationPolicy && typeof offer.cancellationPolicy === "object" ? offer.cancellationPolicy : null;
   const freeDays = policy && Number.isInteger(policy.freeUntilDays) && policy.freeUntilDays >= 0 ? policy.freeUntilDays : null;
   const board = typeof offer.board === "string" && offer.board.trim() ? offer.board.trim() : null;
-  const boardKey = typeof offer.boardCode === "string" && offer.boardCode ? offer.boardCode : board ? board.toLocaleLowerCase("en") : null;
+  // UI-SEARCH-FIX-2 (#1558): one key per board whatever its case ("AI" and "ai" are one filter, one chip)
+  const boardKey = typeof offer.boardCode === "string" && offer.boardCode ? offer.boardCode.toLocaleLowerCase("en") : board ? board.toLocaleLowerCase("en") : null;
   const amenities = Array.isArray(offer.amenities) ? offer.amenities.filter((key) => AMENITY_ORDER.includes(key) && t("hs.am." + key) !== "hs.am." + key) : null;
   const type = typeof offer.hotel?.propertyType === "string" && offer.hotel.propertyType ? offer.hotel.propertyType : null;
   return {
@@ -80,7 +81,7 @@ export function fromParams(p) {
   const n = (key) => (num(p.get(key)) === null ? "" : String(num(p.get(key))));
   st.min = n(PARAM.min); st.max = n(PARAM.max); st.dist = n(PARAM.dist);
   st.free = p.get(PARAM.free) === "1";
-  list(PARAM.board).forEach((x) => st.boards.add(x));
+  list(PARAM.board).forEach((x) => st.boards.add(String(x).toLocaleLowerCase("en")));
   list(PARAM.star).map(Number).filter((x) => x >= 1 && x <= 5).forEach((x) => st.stars.add(x));
   list(PARAM.type).forEach((x) => st.types.add(x));
   list(PARAM.am).filter((x) => AMENITY_ORDER.includes(x)).forEach((x) => st.amenities.add(x));
