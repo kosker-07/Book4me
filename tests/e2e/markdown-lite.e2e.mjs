@@ -20,6 +20,10 @@ try {
   const html = await run("## Title\n\nSome **bold** text\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |");
   assert.match(html, /<h3>Title<\/h3>/); assert.match(html, /<strong>bold<\/strong>/); assert.match(html, /<li>one<\/li>/); assert.match(html, /<td>2<\/td>/);
   assert.doesNotMatch(await run("text\n## \nmore"), /##/, "an empty heading is skipped, not printed");
+  // #807 REJ-FIX: the ATLAS button's accessible name has no "4" in the page source either
+  const indexHtml = await (await import("node:fs/promises")).readFile(fileURLToPath(new URL("../../web/index.html", import.meta.url)), "utf8");
+  const atlasTag = (indexHtml.match(/<[^>]*id="aiAssistBtn"[^>]*>/) ?? [""])[0];
+  assert.match(atlasTag, /aria-label="ATLAS"/, atlasTag); assert.doesNotMatch(indexHtml, /aria-label="4ATLAS"/);
   console.log("ok - renderMarkdown: empty headings never hang; headings, bold, lists and tables still render");
 } finally {
   await browser.close();

@@ -4,6 +4,13 @@
 // Design basis (ui-ux-pro-max searches, see the PR): no drag-only moves (WCAG 2.5.7) -> a button moves a card; status is never colour
 // alone -> stalled items carry text; "lost" needs a reason -> a dialog with a required reason; errors sit next to their field.
 import { t } from "./i18n.js";
+// #807 REJ-FIX (S1-115): every list has a Download. A CSV built in the page writes formula-looking cells with a leading apostrophe.
+const csvCell = (v) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+function saveCsv(name, header, rows) {
+  const text = "\ufeff" + [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 const STAGES = ["lead", "meeting", "offer", "agreement", "active_customer", "lost"];
 const NEXT_STAGE = { lead: "meeting", meeting: "offer", offer: "agreement", agreement: "active_customer" };
@@ -68,7 +75,7 @@ function dialog({ title, body, confirmLabel, onConfirm }) {
   return box;
 }
 
-export async function crmPipeline({ view, api, session, message }) {
+export async function crmPipeline({ view, api, session, message, download }) {
   const root = view();
   const canWrite = session.user?.role === "master_agency";
   const live = make("p", undefined, "crm-live");
@@ -98,6 +105,11 @@ export async function crmPipeline({ view, api, session, message }) {
   function draw(items) {
     page.replaceChildren();
     if (!canWrite) page.append(make("p", t("crm.viewOnly"), "crm-note"));
+    if (download) { // the server already exports the pipeline (GET /api/crm/opportunities?format=csv)
+      const dl = make("button", t("crm.download"), "ghost sm"); dl.type = "button"; dl.dataset.testid = "crm-pipeline-download";
+      dl.addEventListener("click", async () => { try { await download("/api/crm/opportunities?format=csv", "bed4book-crm-pipeline.csv"); } catch (error) { message(crmError(error)); } });
+      page.append(dl);
+    }
     if (canWrite) page.append(addForm());
     page.append(live);
     if (!items.length) page.append(make("p", t("crm.empty"), "crm-empty"));
@@ -246,6 +258,12 @@ export async function crmReminders({ view, api, session, message }) {
     page.append(make("p", t(operator ? "crm.reminders.introPlatform" : "crm.reminders.intro"), "crm-note"));
     page.append(addForm());
     if (!rules.length) page.append(make("p", t("crm.rule.empty"), "crm-empty"));
+    else { // no server export for the rules: the rows on screen, built in the page
+      const dl = make("button", t("crm.download"), "ghost sm"); dl.type = "button"; dl.dataset.testid = "crm-rules-download";
+      dl.addEventListener("click", () => saveCsv("bed4book-crm-reminder-rules.csv", [t("crm.rule.trigger"), t("crm.rule.days"), t("crm.rule.state")],
+        rules.map((r) => [t("crm.rule." + r.trigger), r.daysBefore, t(r.enabled === false ? "crm.rule.off" : "crm.rule.on")])));
+      page.append(dl);
+    }
     const list = make("ul", undefined, "crm-rules");
     for (const rule of rules) list.append(row(rule));
     page.append(list);
