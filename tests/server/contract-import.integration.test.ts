@@ -64,7 +64,7 @@ test("X4 preview writes nothing but the preview; confirm creates hotel, rooms, r
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "preview does not create hotels");
   const silent = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
   assert.equal(silent.status, 400, "a placeholder question is never confirmed away");
-  assert.equal(silent.body.error, "CONTRACT_UNREAD");
+  assert.equal(silent.body.error, "IMPORT_UNRESOLVED");
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "a refused confirm writes nothing");
   const ok = await confirmOk(pre, w.t.masterA, terms);
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
@@ -305,7 +305,7 @@ test("S1-377b an unresolved contract question blocks the confirm before anything
   assert.ok(pre.body.open.questions > 0, "the KONTENJAN cell with no period is a question, not an allotment");
   const refused = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
   assert.equal(refused.status, 400, JSON.stringify(refused.body));
-  assert.equal(refused.body.error, "CONTRACT_UNREAD");
+  assert.equal(refused.body.error, "IMPORT_UNRESOLVED");
   assert.equal(refused.body.open.questions, pre.body.open.questions);
   assert.match(refused.body.questions[0].code, /KONTENJAN|ALLOTMENT/);
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "a refused confirm writes nothing");
@@ -327,7 +327,7 @@ test("S1-377e the sejour S1.36 format is asked about, never loaded with a placeh
   for (const q of pre.body.questions) assert.ok(["PLACEHOLDER_PRICE", "CLOSED_DAYS"].includes(q.code), `unexpected question ${q.code}`);
   const refused = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
   assert.equal(refused.status, 400, JSON.stringify(refused.body));
-  assert.equal(refused.body.error, "CONTRACT_UNREAD");
+  assert.equal(refused.body.error, "IMPORT_UNRESOLVED");
   assert.equal(refused.body.open.questions, pre.body.open.questions);
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "a refused confirm writes nothing");
   const unknown = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
@@ -350,7 +350,7 @@ test("S1-377d a cell the reader could not map blocks the confirm with its own er
   await pool.query("UPDATE contract_imports SET preview=$2 WHERE id=$1", [pre.body.importId, JSON.stringify(stored)]);
   const refused = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
   assert.equal(refused.status, 400, JSON.stringify(refused.body));
-  assert.equal(refused.body.error, "CONTRACT_UNREAD");
+  assert.equal(refused.body.error, "IMPORT_UNRESOLVED");
   assert.equal(refused.body.open.unread, 1);
   assert.equal(refused.body.unread[0].cell, "Z9");
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0);

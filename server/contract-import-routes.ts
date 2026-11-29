@@ -147,7 +147,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   const answered = new Set(answers.map((a) => `${a.sheet}!${a.cell}`));
   const openQuestions = questionRows.filter((q) => !answered.has(`${q.sheet}!${String(q.cell).toUpperCase()}`));
   if (unreadRows.length || openQuestions.length) {
-    throw httpError(400, "CONTRACT_UNREAD", {
+    throw httpError(400, "IMPORT_UNRESOLVED", {
       open: { unread: unreadRows.length, questions: openQuestions.length },
       unread: unreadRows.slice(0, 50), questions: openQuestions.slice(0, 50)
     });

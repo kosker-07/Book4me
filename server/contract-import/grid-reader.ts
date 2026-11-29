@@ -278,8 +278,19 @@ export type ContractHotel = {
   markets: { included: string[]; excluded: string[] };
   payment_terms: string[]; cancellation_terms: string[]; no_show: string[];
   not_in_contract: string[];
-  unread: (GridSource & { value: string })[];
-  questions: (GridSource & { code: string; message: string })[];
+  unread: (GridSource & { id: string; value: string; text: string; resolution: null })[];
+  questions: (GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null })[];
+};
+export type QuestionAnswerType = "date_range" | "number" | "currency" | "choice";
+/** The confirm can only take an answer in the shape the question asks for. */
+const questionAnswerType = (code: string): QuestionAnswerType => {
+  switch (code) {
+    case "MISSING_CURRENCY": return "currency";
+    case "BROKEN_DATE": case "MISSING_EB": return "date_range";
+    case "MISSING_MIN_STAY": case "PLACEHOLDER_PRICE": case "PERIODLESS_ALLOTMENT":
+    case "CAPACITY_UNREADABLE": return "number";
+    default: return "choice";
+  }
 };
 export type ContractFile = { hotels: ContractHotel[]; skipped: { sheet: string; reason: string }[]; warnings: GridWarning[] };
 const colName = (c: number): string => { let s = ""; for (let n = c; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
@@ -705,7 +716,12 @@ function readSheet(s: Sheet): ContractHotel | null {
     periods: base.map(p => ({ from: p.from, to: p.to, header_cells: [...p.header_cells], extra_ranges: p.extra_ranges.map(x => ({ ...x, header_cells: [...x.header_cells] })) })),
     rooms, promotions: identity.promotions, markets: identity.markets,
     payment_terms: [], cancellation_terms: [], no_show: [],
-    not_in_contract, unread, questions,
+    not_in_contract,
+    unread: unread.map(u => ({ ...u, id: `${u.sheet}!${u.cell}`, text: u.value, resolution: null })),
+    questions: questions.map(q => ({
+      ...q, id: `${q.sheet}!${q.cell}!${q.code}`, answerType: questionAnswerType(q.code),
+      hotel: identity.name, room: null,
+    })),
   };
 }
 
