@@ -241,20 +241,21 @@ export async function renderDashboard({ view, api, go, download, errText, messag
       const now = summarize(rows), prev = summarize(before);
       const tot = data.current?.totals, ptot = data.previous?.totals;
       const has = (v) => v !== undefined && v !== null && Number.isFinite(Number(v));
-      if (has(tot?.totalEur)) now.eur = Number(tot.totalEur);
-      if (has(tot?.countedBookings)) now.counted = Number(tot.countedBookings);
-      now.missingRate = has(tot?.missingRate) ? Number(tot.missingRate) : rows.filter((r) => r.total_eur == null && r.status !== "cancelled" && r.status !== "rejected").length;
-      if (has(ptot?.totalEur)) prev.eur = Number(ptot.totalEur);
+      // #894 review 1: money is never re-added in the browser: the total, the count and the change are the server's (cent-exact) or shown as "—"
+      now.eur = has(tot?.totalEur) ? Number(tot.totalEur) : null;
+      now.counted = has(tot?.countedBookings) ? Number(tot.countedBookings) : null;
+      now.missingRate = has(tot?.missingRate) ? Number(tot.missingRate) : 0;
       const wrap = make("div", undefined, "dash-sales");
       const head = make("div", undefined, "dash-sales-head");
       const open = make("button", undefined, "dash-tile dash-tile-wide");
       open.type = "button";
       open.dataset.testid = "dash-sales-open";
-      open.append(make("span", t("dash.salesEur"), "dash-tile-label"), make("span", money(now.eur, "EUR"), "dash-tile-count"),
-        make("span", fill(t("dash.bookingsCount"), { n: now.counted }), "dash-tile-hint"));
+      open.append(make("span", t("dash.salesEur"), "dash-tile-label"), make("span", now.eur === null ? "—" : money(now.eur, "EUR"), "dash-tile-count"),
+        make("span", now.counted === null ? "" : fill(t("dash.bookingsCount"), { n: now.counted }), "dash-tile-hint"));
       open.addEventListener("click", () => openList(range));
-      const change = has(data.delta?.totalEur) ? Number(data.delta.totalEur) : now.eur - prev.eur;
-      const delta = make("p", fill(t("dash.vsPrevious"), { change: (change > 0 ? "+" : "") + money(change, "EUR") }), "dash-delta" + (change < 0 ? " is-down" : ""));
+      const change = has(data.delta?.totalEur) ? Number(data.delta.totalEur) : null; // the server's delta only
+      const delta = make("p", change === null ? "" : fill(t("dash.vsPrevious"), { change: (change > 0 ? "+" : "") + money(change, "EUR") }), "dash-delta" + (change !== null && change < 0 ? " is-down" : ""));
+      delta.hidden = change === null;
       delta.dataset.testid = "dash-delta";
       head.append(open, delta);
       const currencies = make("ul", undefined, "dash-currencies");
@@ -263,7 +264,7 @@ export async function renderDashboard({ view, api, go, download, errText, messag
       head.append(currencies);
       wrap.append(head);
       if (now.missingRate > 0) { const miss = make("p", fill(t("dash.missingRate"), { n: now.missingRate }), "dash-muted danger small"); miss.dataset.testid = "dash-missing-rate"; wrap.append(miss); }
-      if (!now.counted) wrap.append(make("p", t("dash.noSales"), "dash-muted"));
+      if (!rows.length) wrap.append(make("p", t("dash.noSales"), "dash-muted")); // the chart buckets the rows; it does not need the server money totals
       else {
         const days = Math.round((new Date(range.to) - new Date(range.from)) / 864e5) + 1;
         const bucket = Math.max(1, Math.ceil(days / 31));
@@ -324,7 +325,10 @@ export async function renderDashboard({ view, api, go, download, errText, messag
 
   // ---- 5 ATLAS brief teaser (operator, only when ATLAS is available) and 6 quick actions (only routes the role may open)
   const side = [];
-  if (role === "system_admin") {
+  // #894 review 4: gated only on ATLAS being available (a back_office operator who has ATLAS sees it too), not on the role. The agent list arrives
+  // after the first paint, so the card is added the moment ATLAS becomes available; a role that never has ATLAS never gets the card in the page.
+  let atlasCard = null;
+  const makeAtlasCard = () => {
     const card = block(t("dash.atlas"), "dash-atlas");
     card.classList.add("dash-card");
     card.append(make("p", t("dash.atlasText")));
@@ -333,11 +337,14 @@ export async function renderDashboard({ view, api, go, download, errText, messag
     ask.dataset.testid = "dash-atlas-open";
     ask.addEventListener("click", () => openAtlas());
     card.append(ask);
-    // the agent list arrives after the first paint: show the teaser only while ATLAS is really available
-    card.hidden = !atlasAvailable();
-    const stop = watchAtlas(() => { if (!page.isConnected) return stop(); card.hidden = !atlasAvailable(); });
-    side.push(card);
-  }
+    return card;
+  };
+  const syncAtlas = () => {
+    if (typeof atlasAvailable !== "function") return;
+    if (atlasAvailable() && !atlasCard) { atlasCard = makeAtlasCard(); if (!extra.isConnected) page.append(extra); extra.prepend(atlasCard); }
+    if (atlasCard) atlasCard.hidden = !atlasAvailable();
+  };
+  if (typeof watchAtlas === "function") { const stop = watchAtlas(() => { if (!page.isConnected) return stop(); syncAtlas(); }); }
   const actions = [["search", "dash.qa.search"], ["bookings", "dash.qa.bookings"], ["agencies", "dash.qa.agencies"], ["hotels", "dash.qa.hotels"], ["finance", "dash.qa.finance"]].filter(([route]) => can(route));
   if (actions.length) {
     const card = block(t("dash.quick"), "dash-quick");
@@ -355,6 +362,7 @@ export async function renderDashboard({ view, api, go, download, errText, messag
   }
   extra.replaceChildren(...side);
   if (!side.length) extra.remove();
+  syncAtlas();
 
   choose("last30");
   await Promise.all([loadNeeds(), loadArrivals()]);
