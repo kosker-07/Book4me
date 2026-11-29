@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { runPlatformAgent } from "./agents/runner";
 import type { PlatformAgentId } from "./agents/registry";
 import { pool } from "../db";
+import { recordConversationTurn } from "./conversations";
 
 /** Defense in depth: prevent known DMC names and sensitive pricing terms entering prompts. */
 export function redactInboundPrompt(value: string, dmcNames: string[]): string {
@@ -97,6 +98,9 @@ export async function processNextAiJob(db: Db, execute: typeof runPlatformAgent 
       }))}),names);
     const result=await execute(db,claimed.agent_id as PlatformAgentId,{trigger:"inbound_email",prompt});
     if(!leaseHealthy)throw new Error("AI_JOB_LEASE_LOST");
+    if(result.runId)
+      await recordConversationTurn(db,{agentId:claimed.agent_id,tenantId:null,actor:String(email.from_address),
+        channel:"email",runId:result.runId,text:redactInboundPrompt(String(email.subject??""),names)});
     if(result.status==="disabled"){
       // The agent was switched off between claim and run: give the attempt back and wait.
       await db.query(`UPDATE ai_jobs SET state='queued',attempts=GREATEST(attempts-1,0),lease_token=NULL,lease_expires_at=NULL
