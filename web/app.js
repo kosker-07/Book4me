@@ -51,8 +51,8 @@ const applyTranslations = () => {
     e.textContent = t(e.dataset.i18n);
   for (const e of document.querySelectorAll("[data-i18n-label]"))
     e.setAttribute("aria-label", t(e.dataset.i18nLabel));
-  for (const button of document.querySelectorAll("#userMenuPanel [data-language], #headerLang [data-language]"))
-    button.setAttribute("aria-pressed", String(button.dataset.language === getLanguage()));
+  const languageSelect = document.getElementById("headerLangSelect"); // UI-S130-1 (#1541, S1-348): ONE language dropdown, in the top bar
+  if (languageSelect) languageSelect.value = getLanguage();
 };
 setLanguage();
 const $ = (id) => document.getElementById(id),
@@ -177,29 +177,39 @@ const navAdmin = [
   ["soon-h2h", "Entegrasyonlar / H2H · Yakında"],
   ["soon-brand", "Platform markası · Yakında"],
 ];
+// UI-S130-1 (#1541): the operator menu follows S1.30 §2 (it wins over #1207 B.1): Panel · Yönetim · Ürün · Dağıtım ve Fiyatlandırma · Rezervasyon ·
+// Operasyon · Charter (muted) · Finans · Ticari · İK · Entegrasyonlar · Raporlar. No job in two menus: transfer / tour loading live under Operasyon
+// only, module prices under Finans, "Acenteler ve kullanıcılar" left the menu (DMCs: Ticari -> DMC Yönetimi; users: Yönetim -> Kullanıcılar ve yetkiler).
 const operatorDepartments = [
   ["dashboard", "Panel"],
-  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "module-prices", "account", "ai-center", "dev-requests", "my-requests", "audit-log", "soon-brand"]],
-  ["reservations", "Reservations", ["bookings", "search", "support"]],
-  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "tour-contracts", "markets"]],
+  ["management", "Management", ["users-permissions", "platform-settings", "account", "ai-center", "dev-requests", "my-requests", "audit-log", "soon-brand"]],
+  ["product-contracts", "Product", ["hotels", "contract-import", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
-  ["finance", "Finance", ["finance", "statement", "currencies"]],
+  ["reservations", "Reservations", ["bookings", "search", "support"]],
+  ["operations", "Operations", ["transfer-contracts", "tour-contracts", "transfer-ops", "tour-ops"]],
+  ["soon-flight", "Charter", [], "soon"],
+  ["finance", "Finance", ["finance", "statement", "currencies", "module-prices"]],
   ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360", "announcements"]], // DMC Management (#896) first, then the CRM screens
-  ["operations", "Operations", ["transfer-ops", "tour-ops"]],
-  ["soon-flight", "Flight", [], "soon"],
+  ["soon-hr", "HR", [], "soon"],
   ["integrations", "Integrations", ["integrations", "query-log", "query-limits"]],
   ["reports", "Reports", ["reports"]],
-  ["soon-hr", "HR", [], "soon"],
 ];
+// UI-S130-1: screens that left the menu but whose job has no other home yet stay reachable (from their owning screen and existing links), never from
+// a second menu entry. "agencies" holds the create-user / create-agency forms; Yönetim -> Kullanıcılar ve yetkiler links to it.
+const operatorHiddenRoutes = new Set(["agencies"]);
+// S1.30 §2 entries that have no screen yet: shown muted at the end of their department, never a dead screen
+const mutedEntries = { commercial: ["soon-legal", "soon-my-commercial"] };
+// UI-S130-1 (#1541): the DMC panel uses the same screens and the same rule (S1.30 §3.1): "My Products" holds hotels, hotel contract upload; transfer / tour
+// loading sits under Operasyon with the operations boards
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
-  ["my-products", "My Products", ["hotels", "contract-import", "transfer-contracts", "tour-contracts"]],
+  ["management", "Management", ["account", "ai-center", "my-requests", "audit-log", "announcements"]], // a DMC announces to its own sub-agencies from Management (no CRM needed)
+  ["my-products", "My Products", ["hotels", "contract-import"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
-  ["operations", "Operations", ["transfer-ops", "tour-ops"]],
+  ["operations", "Operations", ["transfer-contracts", "tour-contracts", "transfer-ops", "tour-ops"]],
   ["finance", "Finance", ["finance", "statement", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
   ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
-  ["management", "Management", ["account", "ai-center", "my-requests", "audit-log", "announcements"]], // a DMC announces to its own sub-agencies from Management (no CRM needed)
   ["reports", "Reports", ["reports"]],
 ];
 const dmcRouteModules = {
@@ -760,6 +770,7 @@ function openLocation() {
   const { items, groups } = navigation();
   const allowed = groups.length
     ? groups.some(([id, , routes]) => routes ? routes.includes(route) : id === route)
+      || (isOperator() && operatorHiddenRoutes.has(route) && items.has(route))
       || ((isOperator() || isDmc()) && isDepartmentRoute(route) && groups.some(([id]) => id === departmentOfRoute(route)))
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
@@ -934,6 +945,13 @@ function nav() {
       const text = navLabel(route, items.get(route));
       const row = navButton(route, text, testid);
       if (shared) { row.classList.remove("active"); row.removeAttribute("aria-current"); }
+      group.append(row);
+    }
+    if (isOperator()) for (const muted of mutedEntries[id] ?? []) {
+      const row = el("div", { cls: "nav-pending", testid: "nav-muted-" + muted });
+      row.setAttribute("aria-disabled", "true");
+      row.title = t("dept.v1Soon");
+      row.append(node("span", t("nav." + muted), "nav-label"), node("span", " · " + t("dept.v1Soon"), "sr-only"));
       group.append(row);
     }
     root.append(group);
@@ -1121,23 +1139,24 @@ $("menuToggle").onclick = () => {
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
 applyTranslations();
-const languageButtons = [...document.querySelectorAll("#userMenuPanel [data-language], #headerLang [data-language]")]; // the header pills (#1214 B) and the user menu share one handler
-for (const button of languageButtons) {
-  button.addEventListener("click", async () => {
-    if (button.dataset.language === getLanguage()) return;
+{
+  const select = $("headerLangSelect"); // the one language control (owner 29 Nov): the choice is saved to the profile (PATCH /api/me/language) as before
+  select.addEventListener("change", async () => {
+    const language = select.value;
+    if (language === getLanguage()) return;
     const status = $("userMenuStatus");
     status.textContent = "";
-    for (const choice of languageButtons) choice.disabled = true;
+    select.disabled = true;
     try {
-      await saveLanguage(button.dataset.language, api);
+      await saveLanguage(language, api);
       applyTranslations();
       await openLocation();
     } catch (error) {
+      select.value = getLanguage();
       if (error.status === 401) fail(error);
       else { status.textContent = t("top.languageError"); message(t("top.languageError")); }
     } finally {
-      for (const choice of languageButtons) choice.disabled = false;
-      if (!$("userMenuPanel").hidden && document.activeElement === document.body) button.focus();
+      select.disabled = false;
     }
   });
 }
