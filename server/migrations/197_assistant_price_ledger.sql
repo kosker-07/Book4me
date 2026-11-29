@@ -14,7 +14,7 @@ ALTER TABLE public.ledger_entries ADD CONSTRAINT ledger_entries_kind_check
 
 CREATE OR REPLACE FUNCTION public.ledger_post_price_adjust(p_booking uuid, p_new_total numeric) RETURNS uuid LANGUAGE plpgsql AS $$
 DECLARE
-  b record; book uuid; posted numeric; delta numeric; amt numeric; dr numeric; cr numeric; e uuid;
+  b record; book uuid; posted numeric; has_sale boolean; delta numeric; amt numeric; dr numeric; cr numeric; e uuid;
 BEGIN
   IF p_new_total IS NULL OR p_new_total < 0 THEN RAISE EXCEPTION 'INVALID_PRICE'; END IF;
   SELECT bk.booking_no, bk.currency, bk.agency_id, h.owner_agency_id, a.type, a.parent_agency_id
@@ -25,14 +25,14 @@ BEGIN
   IF b.type = 'sub' THEN
     book := b.parent_agency_id;
     IF book IS NULL THEN RETURN NULL; END IF;
-    SELECT coalesce(sum(l.debit - l.credit), 0) INTO posted
+    SELECT coalesce(sum(l.debit - l.credit), 0), coalesce(bool_or(en.kind = 'booking'), false) INTO posted, has_sale
       FROM public.ledger_entries en JOIN public.ledger_lines l ON l.entry_id = en.id
      WHERE en.booking_id = p_booking AND en.book_owner_id = book AND en.kind IN ('booking','booking_price_adjust')
        AND l.party_kind = 'sub' AND l.party_agency_id = b.agency_id
        AND NOT EXISTS (SELECT 1 FROM public.ledger_entries r WHERE r.reverses_id = en.id);
   ELSIF EXISTS (SELECT 1 FROM public.booking_nights n WHERE n.booking_id = p_booking AND n.marketplace_buyer_cost IS NOT NULL) THEN
     book := NULL;
-    SELECT coalesce(sum(l.debit - l.credit), 0) INTO posted
+    SELECT coalesce(sum(l.debit - l.credit), 0), coalesce(bool_or(en.kind = 'booking'), false) INTO posted, has_sale
       FROM public.ledger_entries en JOIN public.ledger_lines l ON l.entry_id = en.id
      WHERE en.booking_id = p_booking AND en.book_owner_id IS NULL AND en.kind IN ('booking','booking_price_adjust')
        AND l.party_kind = 'dmc' AND l.party_agency_id = b.agency_id
@@ -40,7 +40,10 @@ BEGIN
   ELSE
     RETURN NULL;   -- nothing was posted for this booking: no receivable to reconcile
   END IF;
-  IF posted = 0 THEN RETURN NULL; END IF;
+  -- A zero posted balance must still post: an earlier price change (or a fully reversed sale) can drive the
+  -- receivable to zero, and skipping here would leave every later change out of the ledger. Skip only when the
+  -- booking has no posted sale line at all.
+  IF NOT coalesce(has_sale, false) THEN RETURN NULL; END IF;
 
   delta := p_new_total - posted;
   IF delta = 0 THEN RETURN NULL; END IF;

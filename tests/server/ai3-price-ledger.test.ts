@@ -209,3 +209,46 @@ test("S1-174m the second price change also adjusts from the posted lines in the 
   assert.equal((await adjustEntries(bookingQ)).length, 2, "both changes posted their entry in the operator book");
   assert.equal(await dmcBalance(), 120, "the marketplace receivable follows the newest price, without double counting");
 });
+
+test("S1-174n a price change after a zero price still posts its ledger entry (sub branch)", async () => {
+  const { proposeAssistantAction, decideAssistantAction } = await actions();
+  const approve = async (value: number) => {
+    const { approvalId } = await proposeAssistantAction(db, proposePrice(value) as any);
+    const res = await decideAssistantAction(db, { approvalId, userId: userS1, tenantId: subS, role: "sub_agency", decision: "approve" });
+    assert.equal(res?.state, "approved");
+  };
+  assert.equal(await receivable(), 240);
+  await approve(100);
+  assert.equal(await receivable(), 100);
+  await approve(0);
+  assert.equal(await total(), 0);
+  assert.equal(await receivable(), 0, "a zero price drives the receivable to zero, not away from the ledger");
+  await approve(80);
+  assert.equal(await total(), 80);
+  assert.equal((await adjustEntries()).length, 3, "the change after a zero price still posts its entry");
+  assert.equal(await receivable(), 80, "the receivable equals the newest total after it passed through zero");
+});
+
+test("S1-174n a price change after a zero price still posts in the operator book (marketplace branch)", async () => {
+  const { proposeAssistantAction, decideAssistantAction } = await actions();
+  await db.query(`INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name)
+    VALUES($1,'AI3-P-3',$2,$3,$4,'2026-12-01','2026-12-03',1,240,'EUR','pending','Alan','Turing')`, [bookingQ, dmcB, hotelA, rateA]);
+  await db.query(`INSERT INTO booking_nights(booking_id,stay_date,inventory_id,rooms,net_price,markup_type,markup_value,sell_price,currency,marketplace_buyer_cost,marketplace_platform_margin) VALUES
+    ($1,'2026-12-01',$2,1,100,'percent',20,120,'EUR',110,10),($1,'2026-12-02',$3,1,100,'percent',20,120,'EUR',110,10)`, [bookingQ, inv1, inv2]);
+  await db.query("UPDATE bookings SET status='approved' WHERE id=$1", [bookingQ]);
+  assert.equal(await dmcBalance(), 220);
+  const approveQ = async (value: number) => {
+    const { approvalId } = await proposeAssistantAction(db, proposePrice(value, { bookingId: bookingQ, tenantId: dmcB, actorId: userB1 }) as any);
+    const res = await decideAssistantAction(db, { approvalId, userId: userB1, tenantId: dmcB, role: "master_agency", decision: "approve" });
+    assert.equal(res?.state, "approved");
+  };
+  await approveQ(100);
+  assert.equal(await dmcBalance(), 100);
+  await approveQ(0);
+  assert.equal(await total(bookingQ), 0);
+  assert.equal(await dmcBalance(), 0);
+  await approveQ(80);
+  assert.equal(await total(bookingQ), 80);
+  assert.equal((await adjustEntries(bookingQ)).length, 3, "the change after a zero price still posts in the operator book");
+  assert.equal(await dmcBalance(), 80, "the marketplace receivable follows the newest total after it passed through zero");
+});
