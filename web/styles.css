@@ -1593,3 +1593,25 @@ table.compact .chip{min-height:18px;padding:0 7px}
 /* #1543 item 4: range mode of the bed4book date picker (from / to pairs) */
 .b4b-day-picker .b4b-calendar-grid button.in-range{background:rgba(227,6,19,.16)}
 .b4b-day-picker .b4b-range-hint{margin:4px 0 6px}
+
+/* ===== S1.34 / S1-368 (owner 29 Nov, #1577 step 1): one set of sizes for every screen; skill suggestions cannot exceed these =====
+   body / table text 13 px, page title <= 18 px, table row <= 32 px, input / select / button <= 32 px, panel padding 8-12 px, gaps <= 12 px,
+   side menu <= 220 px open (the rail mode keeps its own width). Later rules of this file win, so this block is last. */
+:root{--d-control-h:30px;--d-btn-h:28px;--d-cell-y:3px;--d-card-pad:10px 12px;--d-card-gap:8px}
+body{font-size:13px}
+#pageTitle,.page-title,#view>h1,#view h1{font-size:18px;line-height:1.3}
+#view h2{font-size:15px;line-height:1.3}#view h3{font-size:14px}
+.content,body.app-stage .content{padding:12px}
+@media(min-width:851px){body:not(.sidebar-rail) .sidebar{width:220px;min-width:220px;max-width:220px;flex:0 0 220px}}
+table.list td,table.list th,.list td,.list th,#view table td,#view table th{padding:var(--d-cell-y) 8px;line-height:1.35;font-size:13px}
+table.list th,#view table th{font-size:12px}
+#view table tr{height:auto}
+#view table td .ghost,#view table td button,#view table td .sm{min-height:0;height:24px;padding:0 8px;font-size:12px;line-height:22px}
+#view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view select,#view button:not(.icon-btn){max-height:32px;min-height:0;font-size:13px}
+#view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view select{height:var(--d-control-h);padding-block:0;box-sizing:border-box}
+#view button:not(.icon-btn){padding-block:0;height:auto;min-height:28px}
+#view .card,#view .v2-glass{padding:var(--d-card-pad)}
+#view .card+.card,#view section+section{margin-top:var(--d-card-gap)}
+#view :is(.grid,.pkg-form,.lf-layout,.stmt-page,.ann-page,form){gap:min(var(--space-3,12px),12px)}
+/* a short field is not stretched over the whole page width */
+#view label>input:not([type=checkbox]):not([type=radio]),#view label>select{max-width:420px}

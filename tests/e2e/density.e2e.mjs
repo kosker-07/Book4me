@@ -1,0 +1,42 @@
+// UI-DENSITY-1 (#1577, owner 29 Nov, S1.34 / S1-368): one set of sizes on every list page, operator and DMC, 1440 x 900:
+// body / table text 13 px, page title <= 18 px, table row <= 32 px, input / select / button <= 32 px, side menu <= 220 px.
+// (The "15 rows fit without scrolling" part of S1-368 is asserted with step 2, when the fixed left filter panel goes, S1-370.) Mocked API.
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const origin = "http://density.test";
+const rows = (n) => Array.from({ length: n }, (_, i) => ({ id: "b" + i, booking_no: "R-" + i, status: "confirmed", check_in: "2026-12-1" + (i % 9), hotel_name: "Hotel " + i, name: "Hotel " + i,
+  location: "Antalya", seller: "Demo", buyer: "Agency", total: "900.00", currency: "EUR", code: "C" + i, active: true }));
+const LISTS = { system_admin: ["bookings", "hotels", "currencies", "audit-log", "finance", "reports", "users-permissions"], master_agency: ["bookings", "hotels", "statement"] };
+const browser = await chromium.launch();
+const problems = [];
+try {
+  for (const [role, routes] of Object.entries(LISTS)) for (const route of routes) {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.addInitScript(() => { try { localStorage.setItem("bed4book.language", "tr"); localStorage.setItem("b4b-lang", "tr"); } catch {} });
+    await page.route("**/*", (r) => { const u = new URL(r.request().url()); if (u.origin !== origin) return r.abort();
+      if (u.pathname === "/api/auth/session") return r.fulfill({ json: { authenticated: true, userId: "u", role, agencyId: role === "master_agency" ? "d1" : null, language: "tr" } });
+      if (u.pathname === "/api/dmc/permissions") return r.fulfill({ json: { modules: { hotel: true, reservations: true, finance: true } } });
+      if (u.pathname.startsWith("/api/")) return r.fulfill({ json: { items: rows(15), total: 15, rows: rows(15) } });
+      return r.fulfill({ path: fileURLToPath(new URL("../../web" + (u.pathname === "/" ? "/index.html" : u.pathname), import.meta.url)) }); });
+    await page.goto(origin + "/?page=" + route); await page.waitForTimeout(1200);
+    const m = await page.evaluate(() => {
+      const shown = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent && e.getBoundingClientRect().height > 0);
+      const max = (els) => Math.max(0, ...els.map((e) => Math.round(e.getBoundingClientRect().height)));
+      const cell = document.querySelector("#view td");
+      return { text: cell ? parseFloat(getComputedStyle(cell).fontSize) : 13, title: parseFloat(getComputedStyle(document.getElementById("pageTitle")).fontSize),
+        row: max(shown("#view table tbody tr")), control: max(shown("#view input:not([type=checkbox]):not([type=radio]):not([type=range]), #view select, #view button")),
+        side: Math.round(document.querySelector(".sidebar")?.getBoundingClientRect().width ?? 0) };
+    });
+    const where = role + " " + route;
+    if (m.text !== 13) problems.push(`${where}: table text ${m.text}px (13)`);
+    if (m.title > 18) problems.push(`${where}: page title ${m.title}px (<= 18)`);
+    if (m.row > 32) problems.push(`${where}: table row ${m.row}px (<= 32)`);
+    if (m.control > 32) problems.push(`${where}: control ${m.control}px (<= 32)`);
+    if (m.side > 220) problems.push(`${where}: side menu ${m.side}px (<= 220)`);
+    await page.close();
+  }
+  assert.deepEqual(problems, [], "S1-368 sizes");
+  console.log("ok - S1-368 sizes on every list page (operator + DMC): text 13, title <= 18, row <= 32, controls <= 32, side menu <= 220");
+} finally { await browser.close(); }
