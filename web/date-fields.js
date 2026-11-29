@@ -1,7 +1,7 @@
 // Date fields show the day first in every language (owner 27 Nov: TR "gg.aa.yyyy", the browser's native date input follows the browser locale and ignores `lang`).
 // The native <input type="date"> stays in the DOM, keeps its value (ISO yyyy-mm-dd), its events and its picker: only the text it paints is replaced by a
 // formatted label in the page language. No server call, no new dependency; code that reads or sets `.value` is untouched.
-import { getLanguage } from "./i18n.js";
+import { getLanguage, t } from "./i18n.js";
 
 const LOCALES = { tr: "tr-TR", en: "en-GB", ar: "ar-u-nu-latn", ru: "ru-RU" };
 const HINTS = { tr: "gg.aa.yyyy", en: "dd/mm/yyyy", ar: "dd/mm/yyyy", ru: "дд.мм.гггг" };
@@ -20,19 +20,36 @@ let openPicker = null;
 function closePicker() { if (openPicker) { openPicker.remove(); openPicker = null; } }
 document.addEventListener("click", (e) => { if (openPicker && !openPicker.contains(e.target) && !e.target.closest?.("[data-date]")) closePicker(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicker(); });
+// #1543 item 4 REJ (lead, #1562 review): a from / to pair opens ONE calendar in range mode: the first click is the start, the second the end (an end
+// before the start swaps them); one field of a pair alone keeps the single-day mode. Pairs are found by name in the same form / group.
+const START = /(^|[a-z_-])(from|start|begin|checkin)$/i, END = /(^|[a-z_-])(to|end|until|checkout)$/i;
+const keyOf = (i) => i.name || i.dataset.testid || "";
+function partnerOf(input) {
+  const key = keyOf(input), isStart = START.test(key), isEnd = !isStart && END.test(key);
+  if (!isStart && !isEnd) return null;
+  for (let box = input.parentElement, up = 0; box && up < 5; box = box.parentElement, up++) {
+    const others = [...box.querySelectorAll("input[data-date]")].filter((o) => o !== input && (isStart ? END : START).test(keyOf(o)));
+    if (others.length === 1) return isStart ? { start: input, end: others[0] } : { start: others[0], end: input };
+    if (others.length > 1 || box.matches("form, [role=group], section, dialog")) break;
+  }
+  return null;
+}
+const fire = (i) => { i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new Event("change", { bubbles: true })); };
 function pickDay(input) {
   closePicker();
+  const range = partnerOf(input);
+  let picking = range && input === range.end && range.start.value ? "end" : "start"; // range mode: which end the next click sets
   const iso = (d) => [d.getUTCFullYear(), String(d.getUTCMonth() + 1).padStart(2, "0"), String(d.getUTCDate()).padStart(2, "0")].join("-");
   const current = /^\d{4}-\d{2}-\d{2}$/.test(input.value) ? new Date(input.value + "T00:00:00Z") : new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()));
   let month = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), 1));
-  const min = input.getAttribute("min") || "", max = input.getAttribute("max") || "";
-  const pop = document.createElement("div"); pop.className = "b4b-calendar b4b-day-picker"; pop.setAttribute("role", "dialog"); pop.dataset.testid = "day-picker";
+  const bounds = () => { const f = range ? (picking === "end" ? range.end : range.start) : input; return [f.getAttribute("min") || "", f.getAttribute("max") || ""]; };
+  const pop = document.createElement("div"); pop.className = "b4b-calendar b4b-day-picker"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", t(range ? "dp.range" : "dp.day")); pop.dataset.testid = "day-picker"; if (range) pop.dataset.mode = "range";
   pop.addEventListener("click", (e) => e.stopPropagation());
   const draw = () => {
     pop.textContent = "";
     const nav = document.createElement("div"); nav.className = "b4b-calendar-nav";
-    const prev = document.createElement("button"); prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label", "‹");
-    const next = document.createElement("button"); next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label", "›");
+    const prev = document.createElement("button"); prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label", t("dp.prevMonth"));
+    const next = document.createElement("button"); next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label", t("dp.nextMonth"));
     const title = document.createElement("strong");
     title.textContent = new Intl.DateTimeFormat(MONTH_FMT[getLanguage()] ?? "en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(month);
     prev.onclick = () => { month = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() - 1, 1)); draw(); };
@@ -45,14 +62,28 @@ function pickDay(input) {
     for (let d = 1; d <= days; d++) {
       const value = iso(new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), d)));
       const b = document.createElement("button"); b.type = "button"; b.textContent = String(d); b.dataset.day = value;
-      b.disabled = (min && value < min) || (max && value > max);
-      if (value === input.value) b.classList.add("selected");
-      b.onclick = () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); closePicker(); input.focus({ preventScroll: true }); };
+      const [min, max] = bounds();
+      b.disabled = Boolean((min && value < min) || (max && value > max));
+      if (range) {
+        const a = range.start.value, z = range.end.value;
+        if (value === a || value === z) b.classList.add("selected");
+        else if (a && z && value > a && value < z) b.classList.add("in-range");
+        b.onclick = () => {
+          if (picking === "start") { range.start.value = value; fire(range.start); if (range.end.value && range.end.value < value) { range.end.value = ""; fire(range.end); } picking = "end"; draw(); return; }
+          if (range.start.value && value < range.start.value) { const was = range.start.value; range.start.value = value; fire(range.start); range.end.value = was; } else range.end.value = value;
+          fire(range.end); closePicker(); range.end.focus({ preventScroll: true });
+        };
+      } else {
+        if (value === input.value) b.classList.add("selected");
+        b.onclick = () => { input.value = value; fire(input); closePicker(); input.focus({ preventScroll: true }); };
+      }
       grid.append(b);
     }
-    const clear = document.createElement("button"); clear.type = "button"; clear.className = "ghost sm b4b-day-clear"; clear.textContent = "×"; clear.setAttribute("aria-label", "clear");
-    clear.onclick = () => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); closePicker(); };
-    pop.append(nav, grid, clear);
+    const clear = document.createElement("button"); clear.type = "button"; clear.className = "ghost sm b4b-day-clear"; clear.textContent = "×"; clear.setAttribute("aria-label", t("dp.clear"));
+    clear.onclick = () => { for (const f of range ? [range.start, range.end] : [input]) { f.value = ""; fire(f); } closePicker(); };
+    const hint = range ? Object.assign(document.createElement("p"), { className: "b4b-range-hint muted small", textContent: t(picking === "start" ? "dp.pickStart" : "dp.pickEnd") }) : null;
+    if (hint) hint.dataset.testid = "range-hint";
+    pop.append(nav, ...(hint ? [hint] : []), grid, clear);
   };
   draw();
   document.body.append(pop); openPicker = pop;

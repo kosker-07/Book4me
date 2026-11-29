@@ -30,10 +30,21 @@ try {
     await expect(picker).toBeVisible();
     const box = await picker.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= width + 1, "the calendar stays inside the screen at " + width);
+    // CHANGED on purpose (#1543 item 4, lead's #1562 review): "from" and "to" are a pair, so the calendar opens in RANGE mode and stays open for the end
+    await expect(picker).toHaveAttribute("data-mode", "range");
     await picker.locator("button[data-day$='-15']").click();
-    await expect(picker).toHaveCount(0);
     await expect(from).toHaveValue(/^\d{4}-\d{2}-15$/);
     assert.equal(await page.evaluate(() => window.changes), 1, "one change event");
+    await expect(picker.getByTestId("range-hint")).toBeVisible(); // now asks for the end
+    // an end before the start swaps them; both fields are set and the calendar closes
+    await picker.locator("button[data-day$='-10']").first().click();
+    await expect(picker).toHaveCount(0);
+    await expect(from).toHaveValue(/^\d{4}-\d{2}-10$/); await expect(page.locator('#view input[name="to"]')).toHaveValue(/^\d{4}-\d{2}-15$/);
+    // reopened, the days between are marked
+    await from.click(); await expect(page.getByTestId("day-picker").locator("button.in-range")).toHaveCount(4); await page.keyboard.press("Escape");
+    // labels come from i18n (no raw arrows or "clear")
+    await from.click(); const labels = await page.getByTestId("day-picker").locator("button[aria-label]").evaluateAll((b) => b.map((x) => x.getAttribute("aria-label")));
+    assert.ok(labels.every((l) => l && !/^[‹›]$|^clear$/.test(l)), "translated labels: " + labels.join(" | ")); await page.keyboard.press("Escape");
     // min / max are honoured
     await page.evaluate(() => { const i = document.querySelector('#view input[name="to"]'); i.setAttribute("min", "2030-01-10"); i.value = "2030-01-12"; });
     await page.locator('#view input[name="to"]').click();

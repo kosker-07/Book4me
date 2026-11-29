@@ -1599,3 +1599,12 @@ table.compact .chip{min-height:18px;padding:0 7px}
    and the page scrolled sideways at phone width (2 of 4 runs, depending on when the result table landed); the column and its items may shrink */
 .stmt-page,.ann-page{grid-template-columns:minmax(0,1fr)}
 .stmt-page>*,.ann-page>*{min-width:0}
+/* #1568 CI fix: at phone width the filter panel could grow past the screen (fieldsets default to min-content width and the single grid column was
+   "1fr" = minmax(auto, 1fr)); the column and every panel part may shrink to the screen, so the page never scrolls sideways (S1-323, 390 px). */
+@media(max-width:900px){.lf-layout{grid-template-columns:minmax(0,1fr)}}
+.lf-panel,.list-filter{min-width:0;max-width:100%}
+.list-filter fieldset{min-inline-size:0;min-width:0}
+.list-filter input,.list-filter select{max-width:100%;min-width:0}
+/* #1543 item 4: range mode of the bed4book date picker (from / to pairs) */
+.b4b-day-picker .b4b-calendar-grid button.in-range{background:rgba(227,6,19,.16)}
+.b4b-day-picker .b4b-range-hint{margin:4px 0 6px}
