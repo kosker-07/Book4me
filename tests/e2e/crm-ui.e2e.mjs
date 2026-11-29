@@ -101,6 +101,12 @@ try {
   await page.getByTestId("crm-column-lead").getByTestId("crm-card").first().getByTestId("crm-move").click();
   await expect(page.getByTestId("crm-column-meeting").getByTestId("crm-card")).toHaveCount(1);
   await expect.poll(() => state.calls[1]).toEqual(["PATCH opp", { stage: "meeting" }]);
+  // #807 REJ-FIX: after the redraw the move is announced in the live region and the keyboard focus sits on the moved card (in its new column)
+  await expect(page.locator(".crm-live[role=status]")).toContainText("moved to Meeting");
+  expect(await page.evaluate(() => document.activeElement?.closest("[data-testid^=crm-column-]")?.dataset.testid)).toBe("crm-column-meeting");
+  // #807 REJ-FIX (S1-115): the pipeline has a Download that asks the server's CSV export
+  { const req = page.waitForRequest((r) => r.url().includes("/api/crm/opportunities?format=csv"));
+    await page.getByTestId("crm-pipeline-download").click(); await req; }
   // lost needs a reason; "Other" also needs a note
   const offerCard = page.getByTestId("crm-column-offer").getByTestId("crm-card");
   await offerCard.getByTestId("crm-lost").click();
@@ -137,6 +143,14 @@ try {
   ({ page, state } = await open({ page: "crm-reminders" }));
   await expect(page.getByTestId("crm-reminders")).toContainText("your own mail settings");
   await expect(page.getByTestId("crm-rule")).toHaveCount(1);
+  // #807 REJ-FIX (S1-115): the reminder rules have a Download built in the page from the rows on screen
+  // #807 REJ-FIX: switch the rule off first, so the file must say "Inactive" like the screen (the old code wrote "On")
+  await page.getByTestId("crm-rule").first().getByRole("switch").click(); await expect(page.getByTestId("crm-rule").first().getByRole("switch")).toHaveAttribute("aria-checked", "false");
+  { const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("crm-rules-download").click()]);
+    const csv = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("\ufeff", "").trim().split(/\r?\n/);
+    expect(csv.length).toBe(2); expect(csv[0]).toContain("When"); expect(csv[1]).toMatch(/"Inactive"/); }
+  await page.getByTestId("crm-rule").first().getByRole("switch").click(); await expect(page.getByTestId("crm-rule").first().getByRole("switch")).toHaveAttribute("aria-checked", "true"); // back on for the steps below
+  state.calls.length = Math.max(0, state.calls.length - 2); // the two switch calls above are not part of the later call checks
   await page.getByLabel(/^Days before/).fill("0");
   await page.getByRole("button", { name: "Add rule" }).click();
   await expect(page.locator(".crm-error").last()).toHaveText("The rule is not valid. Days must be between 1 and 365.");
