@@ -26,7 +26,7 @@ for (const [lang, locale] of locales) {
       shots.push([name, file]);
     };
     try {
-      await page.goto(base + "/app/");
+      await page.goto(base + "/");
       await page.locator("#login").waitFor({ state: "visible", timeout: 15000 });
       await shot("00-login");
       await page.getByTestId("login-email").fill(email);
