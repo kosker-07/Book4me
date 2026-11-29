@@ -3,7 +3,8 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 test.beforeEach(({ isMobile }) => test.skip(isMobile, 'the shared phone emulation lays the page out at 1425 px because the dev server also serves header-unified.svg (the live image does not ship it); 390 px is checked in the desktop project'));
-const BASE_HEADER_SHA = '8ec342ecb191b361d5d30155912d95e64e1cef6d7627634f0b1aa049825e0408'; // sha256 of the <header>...</header> markup of the base (= live) page minus ONE dropdown link, "Global İş Ortaklıkları" (owner order 28 Nov 18:15: Global is removed completely); base sha was bc8fdb79...
+// CHANGED on purpose (SITE-HEADER-FIX-1 #1546, owner decision 29 Nov, S1-348): the header gains the ONE language dropdown (before B2B Giris); the rest of the header is byte-for-byte the same, pinned again below
+const BASE_HEADER_SHA = '1d4c4d64dca092f6599c296d2661462759a20abc358e267d4d29781a667936ed'; // sha256 of the <header>...</header> markup of the base (= live) page minus ONE dropdown link, "Global İş Ortaklıkları" (owner order 28 Nov 18:15: Global is removed completely); base sha was bc8fdb79...
 
 test('header markup equals the live base minus the removed Global dropdown link (logo, menu order, TR/EN, B2B Giris untouched)', () => {
   const header = html.match(/<header>.*?<\/header>/s)[0];
@@ -20,7 +21,7 @@ test('removed texts are gone: no "Global baglantilarimiz" anywhere, no "Talebini
   expect(await page.locator('body').innerText()).not.toMatch(/Global Ba[ğg]lant/i);
   expect(await page.locator('body').innerText()).not.toMatch(/Siz onaylay[ıi]n|Talebinizi yaz[ıi]n/i); // PREVIEW-QA-3 D2: also the #workflows heading
   expect(html).not.toMatch(/global-network|Başvuru Paneli|Talebinizi yazın, agent işlemi hazırlasın|Siz onaylayın|You approve\. BED4BOOK/);
-  await page.getByRole('button', { name: 'EN' }).first().click();
+  await page.getByTestId('site-lang').selectOption('en'); // CHANGED on purpose (S1-348): one dropdown in the header replaces the TR/EN buttons
   expect(await page.locator('body').innerText()).not.toMatch(/Our Global Connectivity/i);
   expect(await page.locator('body').innerText()).not.toMatch(/You approve|Write your request and let the agent/i);
 });
@@ -72,11 +73,13 @@ test('panel: when the endpoint fails nothing is lost: a ready e-mail with every 
   const href = await page.getByTestId('partner-mailto').getAttribute('href'); expect(href).toContain('mailto:founder@bed4book.com'); expect(decodeURIComponent(href)).toContain('Test Travel');
   await page.getByTestId('partner-back').click(); await expect(page.getByTestId('partner-company')).toHaveValue('Test Travel'); // the form comes back as it was typed
 });
-test('panel speaks TR, EN, AR (right to left) and RU; the site TR/EN button is followed', async ({ page }) => {
+test('panel follows the one header language dropdown (TR / EN); no own language buttons', async ({ page }) => {
   await page.goto('/'); await page.waitForTimeout(800);
   const titles = { en: 'Become a Partner', ar: 'كن شريكنا', ru: 'Станьте нашим партнёром', tr: 'Partnerimiz Olun' };
-  for (const [code, title] of Object.entries(titles)) { await page.getByTestId('partner-lang-' + code).click(); await expect(page.locator('.pt h2')).toHaveText(title); await expect(page.locator('.pt')).toHaveAttribute('dir', code === 'ar' ? 'rtl' : 'ltr'); }
-  await page.getByRole('button', { name: 'EN' }).first().click(); await expect(page.locator('.pt h2')).toHaveText('Become a Partner');
+  // CHANGED on purpose (SITE-HEADER-FIX-1 #1546, S1-348): one language control per page, so the panel has no own buttons and follows the header dropdown (TR / EN, the site's languages)
+  await expect(page.locator('[data-testid^="partner-lang-"]')).toHaveCount(0);
+  for (const code of ['en', 'tr']) { await page.getByTestId('site-lang').selectOption(code); await expect(page.locator('.pt h2')).toHaveText(titles[code]); await expect(page.locator('.pt')).toHaveAttribute('dir', 'ltr'); }
+  await page.getByTestId('site-lang').selectOption('en'); // CHANGED on purpose (S1-348): one dropdown in the header replaces the TR/EN buttons await expect(page.locator('.pt h2')).toHaveText('Become a Partner');
 });
 test('at 390 px the three hero blocks stack and the panel fits the screen width', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the phone project is not resized; the desktop project checks 390 px');
