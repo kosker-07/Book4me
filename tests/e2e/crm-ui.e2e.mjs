@@ -134,6 +134,12 @@ try {
   await page.close();
 
   // reminder rules
+  // #807 note: a DMC's own opportunity (its own agency as the account) names the company instead of an empty line
+  { const own = await open({});
+    own.state.opps.push({ id: UUID(11), agencyId: UUID(9), accountAgencyId: UUID(9), name: "Own Direct", stage: "lead", ownerId: "me", nextStep: null, stageDays: 0, stalled: false, lostReason: null, lostNote: null });
+    await own.page.reload();
+    await expect(own.page.getByTestId("crm-card").filter({ hasText: "Own Direct" }).locator(".crm-account")).toHaveText("Your own company");
+    await own.page.close(); }
   ({ page, state } = await open({ page: "crm-reminders" }));
   await expect(page.getByTestId("crm-reminders")).toContainText("your own mail settings");
   await expect(page.getByTestId("crm-rule")).toHaveCount(1);
