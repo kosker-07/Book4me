@@ -17,6 +17,9 @@ const SPO_TYPES = ["early_booking", "last_minute", "long_stay", "honeymoon", "di
 
 // UI-INV-2 (#1543, owner 29 Nov): ONE compact month calendar for the three tabs. Small day cells (a mark function decides what a day shows; an empty day
 // stays empty, no "no data" text), Monday first, prev / next, click a day or drag over days to prefill the tab's range form.
+// #1543 item 3: registered once for the module, not on every render of a calendar; a drag in progress leaves its end here
+let endDrag = null;
+document.addEventListener("mouseup", () => { const end = endDrag; endDrag = null; end?.(); });
 function monthCalendar({ prefix, mark, onPick, testids = {} }) {
   const now = new Date(); let year = now.getFullYear(), month = now.getMonth();
   const wrap = make("div", undefined, "inv-cal");
@@ -29,7 +32,6 @@ function monthCalendar({ prefix, mark, onPick, testids = {} }) {
   wrap.append(nav, scroller);
   let dragFrom = null;
   const finish = (a, b) => { const [x, y] = a <= b ? [a, b] : [b, a]; onPick(x, y); };
-  document.addEventListener("mouseup", () => { dragFrom = null; });
   const draw = () => {
     title.textContent = new Date(year, month, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
     scroller.replaceChildren();
@@ -44,7 +46,7 @@ function monthCalendar({ prefix, mark, onPick, testids = {} }) {
       if (m.title) cell.title = m.title;
       cell.append(make("b", d));
       for (const [text, cls] of m.lines ?? []) cell.append(make("span", text, cls));
-      cell.addEventListener("mousedown", () => { dragFrom = key; });
+      cell.addEventListener("mousedown", () => { dragFrom = key; endDrag = () => { dragFrom = null; }; });
       cell.addEventListener("mouseenter", () => { if (dragFrom) finish(dragFrom, key); });
       cell.addEventListener("click", () => { if (dragFrom && dragFrom !== key) return; finish(key, key); });
       grid.append(cell);
