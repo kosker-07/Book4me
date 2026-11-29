@@ -264,7 +264,421 @@ export type ContractHotel = {
   questions: (GridSource & { code: string; message: string })[];
 };
 export type ContractFile = { hotels: ContractHotel[]; skipped: { sheet: string; reason: string }[]; warnings: GridWarning[] };
-/** S1.36 read of one contract workbook. The layout-free implementation lands in step 2. */
-export function readContract(_file: Buffer): ContractFile {
-  return { hotels: [], skipped: [], warnings: [] };
+const colName = (c: number): string => { let s = ""; for (let n = c; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+const a1 = (col: number, row: number): string => colName(col) + row;
+const round2 = (raw: string): number => Math.round(Number(raw.replace(",", ".")) * 100) / 100;
+const numberAt = (s: Sheet, r: number, c: number): number | null => {
+  const raw = cell(s, r, c);
+  if (!raw) return null;
+  const n = Number(raw.replace(",", "."));
+  return Number.isFinite(n) && raw.replace(".", "").replace(",", "").replace(/-/g, "").trim() !== "" && /^-?[\d.,]+$/.test(raw) ? n : null;
+};
+const labelAt = (s: Sheet, r: number): string => cell(s, r, 1) || cell(s, r, 2);
+const isCloseOut = (v: string): boolean => /CLOSE[\s-]*OUT/i.test(v);
+const isOnRequest = (v: string): boolean => /ON\s*REQUEST|SOR[\s-]*SAT/i.test(v);
+
+function isStructural(raw: string): boolean {
+  const u = raw.toUpperCase().replace(/\s+/g, " ").trim();
+  if (!u) return true;
+  if (/^CHILD REDUCTIONS|ACCOMMODATION CALCULATION|^CHILDREN ACCOMMODATION/.test(u)) return true;
+  if (/^ALLOTMENT\b|^KONTENJAN\b/.test(u)) return true;
+  if (/RELEASE|OPSİYON|OPSIYON|MINIMUM?\s*(STAY|KONAKLAMA)|^MIN STAY\b/.test(u)) return true;
+  if (/^CONDITIONS?\b|^KOŞULLAR|^SARTLAR|^UYGULAMA|^OTHER CONDITIONS/.test(u)) return true;
+  if (/PROMOTION|İNDİRİM|INDIRIM|ERKEN REZERVASYON|EARLY BOOKING|^EB\d|DISCOUNT|KICKBACK|TURBO BONUS|HOTEL EXTRA|FREE OF CHARGE|28\.02/.test(u)) return true;
+  if (/^PRICES?\b|^CONCEPT\b|^CURRENCY\b|^HOTEL NAME\b|^REGION\b|^MARKET\b|^PAYMENT\b|^NOTE\b|^WEB SITE\b|^AİRCONDİTİON|^AIRCONDITION/.test(u)) return true;
+  return false;
+}
+
+function isOccupancy(raw: string): boolean {
+  const u = raw.toUpperCase().replace(/\s+/g, " ").trim();
+  if (!u || u.length > 70) return false;
+  // A room name carries its stock/size and max-pax sentence; it is never an occupancy line.
+  if (/NR\.?\s*OF|M²/i.test(u)) return false;
+  if (/^CHILD REDUCTIONS|ACCOMMODATION CALCULATION/.test(u)) return false;
+  if (/PER\s*PERSON|PER\s*PAX|IN\s*DBL\s*PP|^P\.?P\.?$|^\(P\.?P\.?\)$/.test(u)) return true;
+  if (/^DBL\b|^DOUBLE|^SINGLE|^SNG\b|^TRIPLE|^ROOM$/.test(u)) return true;
+  if (/^UNIT\b/.test(u)) return true;
+  if (/^\d+\s*\+\s*\d+/.test(u)) return true;
+  if (/^\d+\s*(?:[-–]\s*\d+\s*)?PAX\b/.test(u)) return true;
+  if (/^\d+\s*(?:ADL|AD|ADULTS?)\b/.test(u)) return true;
+  if (/\bADL\b|\bADULTS?\b|\bCHD\b|\bCHILD(REN)?\b|\bINF(ANT)?\b|\bPAX\b/.test(u)) return true;
+  return false;
+}
+
+const cleanRoomName = (raw: string): string => {
+  let n = (raw.split(/\r?\n/)[0] ?? raw).trim();
+  n = n.replace(/\s*\(\s*Nr\.?\s*of[\s\S]*$/i, "");
+  n = n.replace(/\s*\([^)]*m²[^)]*\)\s*$/i, "");
+  return n.trim();
+};
+
+function parseCapacity(text: string | null): { adults: number; children: number; infants: number } | null {
+  if (!text) return null;
+  const u = text.toLowerCase().replace(/\s+/g, " ");
+  let adults = 0, children = 0;
+  for (const m of u.matchAll(/(\d+)\s*(?:adults?|adl|ad)\b(?:\s*\+\s*(\d+)\s*(?:chd|child|children)\b)?/g)) {
+    adults = Math.max(adults, Number(m[1]));
+    if (m[2]) children = Math.max(children, Number(m[2]));
+  }
+  for (const m of u.matchAll(/(\d+)\s*\+\s*(\d+)/g)) {
+    adults = Math.max(adults, Number(m[1]));
+    children = Math.max(children, Number(m[2]));
+  }
+  if (!adults) return null;
+  return { adults, children, infants: 0 };
+}
+
+type BasePeriod = { from: string; to: string; header_cells: string[]; extra_ranges: { from: string; to: string; header_cells: string[] }[]; release_days: number | null; min_stay: number | null; startCol: number; endCol: number };
+
+function dateCells(s: Sheet, r: number): { col: number; day: string }[] {
+  const row = s.rows.get(r);
+  if (!row) return [];
+  return [...row.entries()]
+    .map(([col, raw]) => ({ col, day: col >= 2 ? asDate(raw) : null }))
+    .filter((x): x is { col: number; day: string } => !!x.day)
+    .sort((a, b) => a.col - b.col);
+}
+
+function findPeriods(s: Sheet, maxRow: number): { periods: BasePeriod[]; secondary: { col: number; day: string }[]; headerRow: number; lastHeaderRow: number } | null {
+  const ids = [...s.rows.keys()].sort((a, b) => a - b).filter(r => r <= maxRow);
+  let headerRow = 0, dates: { col: number; day: string }[] = [];
+  for (const r of ids) {
+    const d = dateCells(s, r);
+    if (d.length >= 2) { headerRow = r; dates = d; break; }
+  }
+  if (!headerRow) return null;
+
+  // A second date row just below is either the period END row (vertical layout) or
+  // extra date ranges inside the period columns (horizontal layout).
+  let secondary: { col: number; day: string }[] = [];
+  let secondaryRow = 0, matches = 0;
+  for (const r of [headerRow + 1, headerRow + 2, headerRow + 3]) {
+    if (r > maxRow) break;
+    const d = dateCells(s, r);
+    if (!d.length) continue;
+    const cols = new Set(d.map(x => x.col));
+    const m = dates.filter(x => cols.has(x.col)).length;
+    if (m > matches) { matches = m; secondary = d; secondaryRow = r; }
+  }
+  const vertical = !!secondaryRow && matches >= 2 && matches >= Math.ceil(dates.length * 0.6);
+  const secondaryRowRef = secondaryRow;
+
+  if (vertical) {
+    const periods: BasePeriod[] = dates.map(x => {
+      const end = secondary.find(y => y.col === x.col)?.day ?? x.day;
+      return {
+        from: x.day, to: end,
+        header_cells: [a1(x.col, headerRow), a1(x.col, secondaryRowRef)],
+        extra_ranges: [], release_days: null, min_stay: null,
+        startCol: x.col, endCol: x.col,
+      };
+    });
+    return { periods, secondary: [], headerRow, lastHeaderRow: secondaryRowRef };
+  }
+
+  const periods: BasePeriod[] = [];
+  let i = 0;
+  while (i < dates.length) {
+    const start = dates[i]!;
+    const next = dates[i + 1];
+    if (!next) break;
+    if (next.col === start.col + 1) {
+      periods.push({
+        from: start.day, to: next.day,
+        header_cells: [a1(start.col, headerRow), a1(next.col, headerRow)],
+        extra_ranges: [], release_days: null, min_stay: null,
+        startCol: start.col, endCol: next.col,
+      });
+      i += 2;
+      continue;
+    }
+    // A gap: a date in the row below ends this period (e.g. sungate D3 / D4:E4).
+    const inside = secondary.filter(y => y.col >= start.col && y.col < next.col);
+    if (inside.length) {
+      const end = inside[inside.length - 1]!;
+      periods.push({
+        from: start.day, to: end.day,
+        header_cells: [a1(start.col, headerRow), a1(end.col, secondaryRowRef)],
+        extra_ranges: [], release_days: null, min_stay: null,
+        startCol: start.col, endCol: end.col,
+      });
+      i += 1;
+    } else {
+      periods.push({
+        from: start.day, to: next.day,
+        header_cells: [a1(start.col, headerRow), a1(next.col, headerRow)],
+        extra_ranges: [], release_days: null, min_stay: null,
+        startCol: start.col, endCol: next.col,
+      });
+      i += 2;
+    }
+  }
+
+  // Extra ranges: a row below whose date pair starts on a period's start column.
+  for (let k = 0; k + 1 < secondary.length; k += 2) {
+    const from = secondary[k]!, to = secondary[k + 1]!;
+    const target = periods.find(p => p.startCol === from.col);
+    if (!target) continue;
+    if (target.extra_ranges.some(x => x.from === from.day && x.to === to.day)) continue;
+    target.extra_ranges.push({
+      from: from.day, to: to.day,
+      header_cells: [a1(from.col, secondaryRowRef), a1(to.col, secondaryRowRef)],
+    });
+  }
+  return { periods, secondary, headerRow, lastHeaderRow: secondaryRowRef || headerRow };
+}
+
+function hotelIdentity(s: Sheet, periods: BasePeriod[], headerRow: number) {
+  const ids = [...s.rows.keys()].sort((a, b) => a - b);
+  let name = "", region = "", concept = "", currency = "", market = "";
+  const label = (re: RegExp): string => {
+    for (const r of ids) {
+      if (r >= headerRow) continue;
+      const a = cell(s, r, 1);
+      if (re.test(a)) { const v = cell(s, r, 2) || cell(s, r, 3) || cell(s, r, 5); if (v) return v; }
+    }
+    return "";
+  };
+  name = label(/^hotel\s*name/i);
+  region = label(/^region/i);
+  const conceptLabel = label(/^concept|^konsept/i);
+  const currencyLabel = label(/^currency|^para birimi|^döviz|^doviz/i);
+
+  // Hotel name fallback: the longest text cell in the first three rows.
+  if (!name) {
+    let best = "";
+    for (const r of ids.filter(r => r <= 3)) {
+      for (const [, v] of s.rows.get(r) ?? []) {
+        if (/[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(v) && v.length > best.length) best = v;
+      }
+    }
+    name = best;
+  }
+  // Concept fallback: the most descriptive cell naming the board concept.
+  if (!conceptLabel) {
+    for (const r of ids) {
+      for (const [, v] of s.rows.get(r) ?? []) {
+        const u = v.toUpperCase();
+        if (/ALL\s*(EXCLUSIVE\s*)?ALL\s*INCLUSIVE|ULTRA\s*(ALL\s*INCLUSIVE|HERŞEY|HERSEY)|^UAI$/.test(u) && v.length <= 80 && v.length > concept.length) concept = v;
+      }
+    }
+  } else concept = conceptLabel;
+
+  // Currency: a label wins, else any Euro marker in the sheet (granada prices in EUR).
+  if (currencyLabel) currency = currencyOf(currencyLabel);
+  if (!currency) {
+    for (const r of ids) {
+      for (const [, v] of s.rows.get(r) ?? []) {
+        if (/€|\bEUR\b|\bEURO\b/i.test(v)) { currency = "EUR"; break; }
+      }
+      if (currency) break;
+    }
+  }
+
+  // Markets: the row(s) naming the market list.
+  const included: string[] = [], excluded: string[] = [];
+  for (const r of ids) {
+    const row = s.rows.get(r);
+    if (!row) continue;
+    for (const [c, v] of row) {
+      if (!/PAZAR|MARKET/i.test(v)) continue;
+      if (!included.includes(v)) included.push(v);
+      const nxt = row.get(c + 1);
+      if (nxt && !included.includes(nxt)) included.push(nxt);
+      if (/HARİÇ|HARIC|EXCLUDED?/i.test(v)) excluded.push(v);
+    }
+  }
+  if (!market) market = included.find(v => /PAZAR|MARKET/i.test(v)) ?? "";
+
+  const promotions: { text: string; source: GridSource }[] = [];
+  for (const r of ids) {
+    for (const [c, v] of s.rows.get(r) ?? []) {
+      if (c > 3 || v.length > 300) continue;
+      if (/PROMOTION|DISCOUNT|İNDİRİM|INDIRIM|ERKEN REZERVASYON|EARLY BOOKING|^EB\d|KICKBACK|TURBO BONUS|28\.02/i.test(v)) {
+        if (!promotions.some(p => p.text === v)) promotions.push({ text: v, source: { sheet: s.name, cell: a1(c, r) } });
+      }
+    }
+  }
+
+  return { name: (name.split(/\r?\n/)[0] ?? name).trim(), region: region.trim(), concept: concept.trim().toLowerCase(), currency, market, promotions, markets: { included, excluded } };
+}
+
+function readSheet(s: Sheet): ContractHotel | null {
+  const maxRow = Math.max(0, ...s.rows.keys());
+  const found = findPeriods(s, maxRow);
+  if (!found || !found.periods.length) return null;
+  const ids = [...s.rows.keys()].sort((a, b) => a - b);
+  const base = found.periods;
+
+  // Release / minimum stay rows, keyed by each period's start column. Allotment is per room.
+  for (const r of ids) {
+    if (r <= found.lastHeaderRow) continue;
+    const label = labelAt(s, r);
+    if (!label) continue;
+    const u = label.toUpperCase();
+    if (/RELEASE|OPSİYON|OPSIYON/i.test(u)) {
+      base.forEach(p => { const n = numberAt(s, r, p.startCol); if (n !== null) p.release_days = Math.trunc(n); });
+    } else if (/MINIMUM?\s*(STAY|KONAKLAMA)|^MIN STAY\b/i.test(u)) {
+      base.forEach(p => { const n = numberAt(s, r, p.startCol); if (n !== null) p.min_stay = Math.trunc(n); });
+    }
+  }
+
+  // Room header rows: a name row whose next label row is an occupancy / allotment row.
+  const headers: number[] = [];
+  for (const r of ids) {
+    if (r <= found.lastHeaderRow) continue;
+    const label = labelAt(s, r);
+    if (!label || isStructural(label) || isOccupancy(label)) continue;
+    let next: string | null = null;
+    for (const r2 of [r + 1, r + 2, r + 3]) {
+      const l2 = labelAt(s, r2);
+      if (l2) { next = l2; break; }
+    }
+    if (next && (isOccupancy(next) || /^ALLOTMENT\b/i.test(next))) headers.push(r);
+  }
+  if (!headers.length) return null;
+  const lastRoomRow = headers[headers.length - 1]!;
+
+  const rooms: ContractRoom[] = [];
+  const unread: (GridSource & { value: string })[] = [];
+  const questions: (GridSource & { code: string; message: string })[] = [];
+  const qSeen = new Set<string>();
+  const addQuestion = (cellRef: string, code: string, message: string) => {
+    if (qSeen.has(cellRef + code)) return;
+    qSeen.add(cellRef + code);
+    questions.push({ sheet: s.name, cell: cellRef, code, message });
+  };
+
+  headers.forEach((h, idx) => {
+    const end = idx + 1 < headers.length ? headers[idx + 1]! : Math.max(lastRoomRow, ...ids) + 1;
+    const rawName = labelAt(s, h);
+    let maxText: string | null = null;
+    const nl = rawName.split(/\r?\n/);
+    if (nl.length > 1) maxText = nl.slice(1).join(" ").trim() || null;
+    if (!maxText) {
+      for (const [c, v] of s.rows.get(h) ?? []) if (c > 2 && /maximum|max\s+\d/i.test(v)) { maxText = v; break; }
+    }
+    const countMatch = /Nr\.?\s*of\.?\s*(\d+)/i.exec(rawName);
+    const areaMatch = /(\d+)\s*m[²2]/i.exec(rawName);
+    const room: ContractRoom = {
+      name: cleanRoomName(rawName),
+      raw_name: rawName,
+      source: { sheet: s.name, cell: a1(1, h) },
+      count: countMatch ? Number(countMatch[1]) : null,
+      area_m2: areaMatch ? Number(areaMatch[1]) : null,
+      max_text: maxText,
+      capacity: parseCapacity(maxText),
+      sales_status: /ASK\s*&\s*SALE/i.test(rawName) ? "ask_and_sale" : "open",
+      periods: base.map((p, j) => ({
+        from: p.from, to: p.to, header_cells: [...p.header_cells],
+        extra_ranges: p.extra_ranges.map(x => ({ ...x, header_cells: [...x.header_cells] })),
+        release_days: p.release_days, min_stay: p.min_stay,
+        allotment: null,
+        status: "open" as const,
+        prices: {} as Record<string, GridPrice>,
+      })),
+    };
+
+    const readPrices = (r: number, slug: string) => {
+      for (let j = 0; j < room.periods.length; j++) {
+        const p = base[j]!;
+        const target = room.periods[j]!;
+        for (let c = p.startCol; c <= p.endCol; c++) {
+          const raw = cell(s, r, c);
+          if (!raw) continue;
+          if (isCloseOut(raw)) { target.status = "close_out"; continue; }
+          if (isOnRequest(raw)) { target.status = "on_request"; continue; }
+          const n = numberAt(s, r, c);
+          if (n === null) {
+            if (!isStructural(raw) && raw.length <= 40) unread.push({ sheet: s.name, cell: a1(c, r), value: raw });
+            continue;
+          }
+          if (n === 1000 || n === 2000) {
+            addQuestion(a1(c, r), "PLACEHOLDER_PRICE", `PLACEHOLDER ${raw} (closed days, not a price)`);
+            continue;
+          }
+          target.prices[`${slug}:${colName(c)}`] = { sheet: s.name, cell: a1(c, r), amount: round2(raw) };
+        }
+      }
+    };
+
+    // Some files put the first price line on the room-name row itself (serenity "(P.P)").
+    readPrices(h, "ROOM");
+
+    for (let r = h + 1; r < end; r++) {
+      const label = labelAt(s, r);
+      if (!label) continue;
+      if (/^ALLOTMENT\b/i.test(label)) {
+        for (let j = 0; j < room.periods.length; j++) {
+          const p = base[j]!;
+          const n = numberAt(s, r, p.startCol);
+          if (n !== null) room.periods[j]!.allotment = { sheet: s.name, cell: a1(p.startCol, r), amount: round2(cell(s, r, p.startCol)) };
+        }
+        continue;
+      }
+      if (!isOccupancy(label)) continue;
+      const slug = label.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "OCC";
+      readPrices(r, slug);
+    }
+    rooms.push(room);
+  });
+
+  // Period-less KONTENJAN numbers are questions, never an allotment.
+  for (const r of ids) {
+    for (const [c, v] of s.rows.get(r) ?? []) {
+      if (!/KONTENJAN/i.test(v)) continue;
+      for (const [c2, v2] of s.rows.get(r) ?? []) {
+        if (c2 === c) continue;
+        const n = numberAt(s, r, c2);
+        if (n !== null) addQuestion(a1(c2, r), "ALLOTMENT_WITHOUT_PERIOD", `KONTENJAN ${v2} has no period -> ask the owner`);
+      }
+    }
+  }
+  // Closed days / placeholder notes in the sheet text.
+  for (const r of ids) {
+    for (const [c, v] of s.rows.get(r) ?? []) {
+      if (/HOTEL WILL BE CLOSED|KAPALI|CLOSED THESE DATES/i.test(v)) addQuestion(a1(c, r), "CLOSED_DAYS", v.slice(0, 200));
+    }
+  }
+
+  const identity = hotelIdentity(s, base, found.headerRow);
+
+  const not_in_contract: string[] = [];
+  if (!base.some(p => p.min_stay !== null)) not_in_contract.push("min_stay");
+  if (!identity.currency) not_in_contract.push("currency");
+  if (!identity.promotions.some(p => /EARLY BOOKING|ERKEN REZERVASYON|^EB\d/i.test(p.text))) {
+    not_in_contract.push("early_booking");
+    addQuestion(a1(1, found.headerRow), "EARLY_BOOKING_MISSING", "EB / early booking is referenced but missing from the contract");
+  }
+  // Payment terms: a bare "Payment" label with no value means the contract omits them.
+  let paymentLabelEmpty = false, paymentSeen = false;
+  for (const r of ids) {
+    const a = cell(s, r, 1) || cell(s, r, 2);
+    if (/^PAYMENT\b|^ÖDEME\b/i.test(a)) { const valueCol = cell(s, r, 1) ? 2 : 3; paymentSeen = true; if (!cell(s, r, valueCol)) paymentLabelEmpty = true; }
+  }
+  if (paymentLabelEmpty) not_in_contract.push("payment_terms");
+  if (!paymentSeen) {
+    const hasText = ids.some(r => [...(s.rows.get(r) ?? [])].some(([, v]) => /payment|ödeme/i.test(v) && v.length > 10));
+    if (!hasText) not_in_contract.push("payment_terms");
+  }
+
+  return {
+    name: identity.name, region: identity.region, concept: identity.concept,
+    currency: identity.currency, market: identity.market, sheet: s.name,
+    periods: base.map(p => ({ from: p.from, to: p.to, header_cells: [...p.header_cells], extra_ranges: p.extra_ranges.map(x => ({ ...x, header_cells: [...x.header_cells] })) })),
+    rooms, promotions: identity.promotions, markets: identity.markets,
+    payment_terms: [], cancellation_terms: [], no_show: [],
+    not_in_contract, unread, questions,
+  };
+}
+
+export function readContract(file: Buffer): ContractFile {
+  const hotels: ContractHotel[] = [];
+  const skipped: { sheet: string; reason: string }[] = [];
+  const warnings: GridWarning[] = [];
+  for (const sheet of parseSheets(file)) {
+    const hotel = readSheet(sheet);
+    if (hotel) hotels.push(hotel);
+  }
+  return { hotels, skipped, warnings };
 }
