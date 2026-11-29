@@ -241,6 +241,16 @@ export function readGridPreview(file:Buffer):GridPreview{
 }
 
 // --- S1.36 layout-free contract read ---------------------------------------------------------
+/** The S1.36 SEJOUR family states every room's capacity in words on the header row. S1.36 has no
+ *  exception by file age, so those workbooks go through readContract too: their placeholder cells
+ *  become questions and are answered, never loaded as a price. */
+export function isSejourLayout(file: Buffer): boolean {
+  for (const s of parseSheets(file))
+    for (const row of s.rows.values())
+      for (const v of row.values())
+        if (/maximum\s+accom+odation\s+in\s+room/i.test(v)) return true;
+  return false;
+}
 // Every value keeps the sheet and cell it came from. A field the contract does not have is listed
 // in not_in_contract instead of taking a default; anything ambiguous becomes a question.
 export type GridSource = { sheet: string; cell: string };

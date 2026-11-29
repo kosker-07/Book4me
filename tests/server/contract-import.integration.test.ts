@@ -50,6 +50,11 @@ const terms = { cancellationPolicy: VALID_TERMS.cancellationPolicy, paymentTerms
 // S1.35: a format whose header carries no adult count gets its rooms' capacity from the user.
 const capacitiesFor = (pre: any, index: number, capacity = { adults: 2, children: 2, infants: 1 }) =>
   pre.body.hotels[index].rooms.map((r: any) => ({ hotel: pre.body.hotels[index].name, name: r.name, ...capacity }));
+// S1.36: a question is answered at confirm, never silenced. A 1000 / 2000 placeholder is closed
+// days, so the answer records that decision instead of loading the number as a price.
+const answersFor = (pre: any) => (pre.body.questions ?? []).map((q: any) => ({ sheet: q.sheet, cell: q.cell, value: "closed days" }));
+const confirmOk = (pre: any, token: string, body: object = {}) =>
+  call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, token, { answers: answersFor(pre), ...body });
 const count = async (sql: string, params: unknown[] = []) => Number((await pool.query(sql, params)).rows[0].n);
 
 test("X4 preview writes nothing but the preview; confirm creates hotel, rooms, rate plans with terms, contract and nightly inventory", { skip }, async () => {
@@ -57,7 +62,11 @@ test("X4 preview writes nothing but the preview; confirm creates hotel, rooms, r
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
   assert.equal(pre.body.hotels[0].name, "XANADU RESORT HOTEL");
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "preview does not create hotels");
-  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
+  const silent = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
+  assert.equal(silent.status, 400, "a placeholder question is never confirmed away");
+  assert.equal(silent.body.error, "CONTRACT_UNREAD");
+  assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "a refused confirm writes nothing");
+  const ok = await confirmOk(pre, w.t.masterA, terms);
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   const hotel = (await pool.query("SELECT id, owner_agency_id, status, name FROM hotels")).rows;
   assert.equal(hotel.length, 1); assert.equal(hotel[0].owner_agency_id, w.dmcA); assert.equal(hotel[0].status, "draft");
@@ -77,15 +86,15 @@ test("X4 preview writes nothing but the preview; confirm creates hotel, rooms, r
 
 test("X5 the same file cannot be imported twice by the same DMC; a confirmed preview cannot be confirmed again", { skip }, async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
-  assert.equal((await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms)).status, 200);
-  assert.equal((await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms)).status, 409);
+  assert.equal((await confirmOk(pre, w.t.masterA, terms)).status, 200);
+  assert.equal((await confirmOk(pre, w.t.masterA, terms)).status, 409);
   const again = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
   assert.equal(again.status, 409); assert.equal(again.body.error, "DUPLICATE_IMPORT");
   await pool.query("DELETE FROM contract_imports WHERE owner_agency_id=$1", [w.dmcA]);
   await pool.query("TRUNCATE hotels CASCADE");
   const p1 = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA), p2 = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
-  assert.equal((await call("POST", `/api/contracts/import/${p1.body.importId}/confirm`, w.t.masterA, terms)).status, 200);
-  const late = await call("POST", `/api/contracts/import/${p2.body.importId}/confirm`, w.t.masterA, terms);
+  assert.equal((await confirmOk(p1, w.t.masterA, terms)).status, 200);
+  const late = await confirmOk(p2, w.t.masterA, terms);
   assert.deepEqual([late.status, late.body.error], [409, "DUPLICATE_IMPORT"], "two open previews of one file: only one can be confirmed");
   const other = await call("POST", "/api/contracts/import/preview", w.t.masterB, PENINSULA);
   assert.equal(other.status, 201, "another DMC may load the same hotel's contract");
@@ -93,7 +102,7 @@ test("X5 the same file cannot be imported twice by the same DMC; a confirmed pre
 
 test("X6 isolation and roles: another DMC gets 404 like a missing import; sub-agency 403", { skip }, async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
-  const foreign = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterB, terms);
+  const foreign = await confirmOk(pre, w.t.masterB, terms);
   const missing = await call("POST", `/api/contracts/import/${randomUUID()}/confirm`, w.t.masterB, terms);
   assert.deepEqual([foreign.status, foreign.body.error], [missing.status, missing.body.error]);
   assert.equal(foreign.status, 404);
@@ -105,7 +114,7 @@ test("S1-250 operator preview + confirm own the hotel as BED4BOOK; no ownerAgenc
   const pre = await call("POST", "/api/contracts/import/preview", w.t.admin, PENINSULA);
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
   assert.equal((await pool.query("SELECT owner_agency_id FROM contract_imports WHERE id=$1", [pre.body.importId])).rows[0].owner_agency_id, w.platformOwner);
-  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.admin, { ...terms, ownerAgencyId: w.dmcB });
+  const ok = await confirmOk(pre, w.t.admin, { ...terms, ownerAgencyId: w.dmcB });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   const hotels = (await pool.query("SELECT owner_agency_id FROM hotels")).rows;
   assert.ok(hotels.length > 0);
@@ -119,14 +128,14 @@ test("S1-251 DMC upload owns its own agency and ignores a foreign ownerAgencyId"
   const pre = await call("POST", `/api/contracts/import/preview?ownerAgencyId=${w.dmcB}`, w.t.masterA, PENINSULA);
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
   assert.equal((await pool.query("SELECT owner_agency_id FROM contract_imports WHERE id=$1", [pre.body.importId])).rows[0].owner_agency_id, w.dmcA);
-  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, ownerAgencyId: w.dmcB });
+  const ok = await confirmOk(pre, w.t.masterA, { ...terms, ownerAgencyId: w.dmcB });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal((await pool.query("SELECT owner_agency_id FROM hotels")).rows[0].owner_agency_id, w.dmcA);
 });
 
 test("S1-002 a foreign preview id answers 404 exactly like a missing one", { skip }, async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
-  const foreign = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.admin, terms);
+  const foreign = await confirmOk(pre, w.t.admin, terms);
   const missing = await call("POST", `/api/contracts/import/${randomUUID()}/confirm`, w.t.admin, terms);
   assert.deepEqual([foreign.status, foreign.body], [missing.status, missing.body]);
   assert.equal(foreign.status, 404);
@@ -149,13 +158,13 @@ test("X7 validation: terms are mandatory, corrupt file 422, empty body 400, hote
 
 test("X8 re-import keeps reserved stock: a new allotment never drops below rooms already sold", { skip }, async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
-  await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
+  await confirmOk(pre, w.t.masterA, terms);
   const plan = (await pool.query("SELECT p.id FROM rate_plans p JOIN rooms r ON r.id=p.room_id WHERE r.name='MAIN BUILDING STANDARD GARDENVIEW'")).rows[0].id;
   await pool.query("UPDATE inventory_daily SET reserved = 10 WHERE rate_plan_id=$1 AND stay_date='2021-11-01'", [plan]);
   await pool.query("UPDATE contract_imports SET status='preview', confirmed_at=NULL");
   await pool.query("UPDATE inventory_daily SET allotment = 10 WHERE rate_plan_id=$1", [plan]);
   const newTerms = { cancellationPolicy: { ...terms.cancellationPolicy, freeUntilDays: 21 }, paymentTerms: { dueDaysBeforeCheckIn: 30 } };
-  const again = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, newTerms);
+  const again = await confirmOk(pre, w.t.masterA, newTerms);
   assert.equal(again.status, 200, JSON.stringify(again.body));
   const t = (await pool.query("SELECT cancellation_policy, payment_terms FROM rate_plans WHERE id=$1", [plan])).rows[0];
   assert.deepEqual([t.cancellation_policy.freeUntilDays, t.payment_terms.dueDaysBeforeCheckIn], [21, 30], "re-import applies the newly confirmed terms");
@@ -167,7 +176,7 @@ test("X8 re-import keeps reserved stock: a new allotment never drops below rooms
 test("X9 Sejour extra date range retains the primary price and allotment without filling the gap", { skip }, async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
-  const confirmed = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
+  const confirmed = await confirmOk(pre, w.t.masterA, terms);
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
   const plan = (await pool.query(`SELECT p.id FROM rate_plans p JOIN rooms r ON r.id=p.room_id
     WHERE r.name='MAIN BUILDING STANDARD GARDENVIEW'`)).rows[0];
@@ -194,7 +203,7 @@ test("S1-374b the contract's own capacity is stored on rooms and the search sees
   const hotel = pre.body.hotels[0];
   assert.deepEqual(hotel.capacityMissing, [], "the Sejour header states the capacity of every room");
   assert.deepEqual(hotel.rooms[0].capacity, { adults: 3, children: 1, infants: 0 });
-  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
+  const ok = await confirmOk(pre, w.t.masterA, terms);
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   const rows = (await pool.query("SELECT name, max_adults, max_children, max_infants FROM rooms ORDER BY name")).rows;
   const byName = new Map(rows.map((r: any) => [r.name, r]));
@@ -308,6 +317,29 @@ test("S1-377c granada has nothing open, so its preview needs no acknowledgement"
   assert.deepEqual(pre.body.open, { unread: 0, questions: 0 });
   const paid = pre.body.hotels[0].rooms.find((r: any) => r.name === "STANDARD ROOM LAND VIEW");
   assert.equal(paid.minPrice, "80.00");
+});
+
+test("S1-377e the sejour S1.36 format is asked about, never loaded with a placeholder price", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, FIVE[3]!);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  assert.equal(pre.body.open.unread, 0);
+  assert.ok(pre.body.open.questions > 0, "the 1000 / 2000 placeholder cells are questions");
+  for (const q of pre.body.questions) assert.ok(["PLACEHOLDER_PRICE", "CLOSED_DAYS"].includes(q.code), `unexpected question ${q.code}`);
+  const refused = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.equal(refused.body.error, "CONTRACT_UNREAD");
+  assert.equal(refused.body.open.questions, pre.body.open.questions);
+  assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "a refused confirm writes nothing");
+  const unknown = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
+    { ...terms, answers: [{ sheet: pre.body.questions[0].sheet, cell: "A1", value: "closed days" }] });
+  assert.equal(unknown.status, 400, JSON.stringify(unknown.body));
+  assert.equal(unknown.body.error, "INVALID_ANSWER", "an answer must name an open question cell");
+  const ok = await confirmOk(pre, w.t.masterA, terms);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.answers.length, pre.body.open.questions, "every answer is recorded");
+  assert.equal(await count("SELECT count(*) AS n FROM hotels"), 1);
+  assert.equal(await count("SELECT count(*) AS n FROM inventory_daily WHERE price IN (1000, 2000)"), 0,
+    "the placeholder number never becomes a nightly price");
 });
 
 test("S1-377d a cell the reader could not map blocks the confirm with its own error", { skip }, async () => {

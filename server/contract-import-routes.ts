@@ -10,7 +10,7 @@ import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
-import { contractToGrid, readContract, readGridPreview } from "./contract-import/grid-reader";
+import { contractToGrid, isSejourLayout, readContract, readGridPreview } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
 
 export const contractImportRouter = Router();
@@ -42,6 +42,27 @@ function summarize(plans: HotelPlan[]) {
   }));
 }
 
+// S1.36: a question the reader had to ask is answered by the user at confirm. The answer names the
+// open cell and its value; the value is recorded, so the decision lives with the import.
+type ContractAnswer = { sheet: string; cell: string; value: string };
+function answersFromBody(body: Record<string, unknown>, open: { sheet: string; cell: string }[]): ContractAnswer[] {
+  const raw = body.answers;
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw httpError(400, "INVALID_ANSWER");
+  const openCells = new Set(open.map((q) => `${q.sheet}!${String(q.cell).toUpperCase()}`));
+  const seen = new Set<string>();
+  return raw.map((row) => {
+    const r = (row ?? {}) as Record<string, unknown>;
+    const sheet = typeof r.sheet === "string" ? r.sheet : "";
+    const cell = typeof r.cell === "string" ? r.cell.trim().toUpperCase() : "";
+    const value = typeof r.value === "string" ? r.value.trim() : "";
+    const key = `${sheet}!${cell}`;
+    if (!openCells.has(key) || seen.has(key) || !value || value.length > 500) throw httpError(400, "INVALID_ANSWER");
+    seen.add(key);
+    return { sheet, cell, value };
+  });
+}
+
 // S1.35: the contract's room capacity is written to the room; an unreadable one is asked in the
 // preview and the confirm is refused until the user supplies it. Nothing is written on refusal.
 type CapacityInput = { hotel?: string; name: string; adults: number; children?: number; infants?: number };
@@ -68,16 +89,17 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   let unread: { sheet: string; cell: string; value: string }[] = [];
   let questions: { sheet: string; cell: string; code: string; message: string }[] = [];
   try {
-    // S1.36: the legacy grid needs an ALLOTMENT row; the five contract formats do not have one,
-    // so they go through the layout-free reader and its adapter instead. A file the legacy reader
-    // already maps (an ALLOTMENT row exists) keeps its current path; the legacy SEJOUR family is
-    // also the fixture set of the older import tests.
+    // S1.36: one reader per layout. The five contract formats and the SEJOUR family that shares
+    // their layout go through the layout-free reader; only a workbook none of those formats matches
+    // keeps the legacy ALLOTMENT grid.
     grid = readGridPreview(file);
-    if (!grid.hotels.length) {
+    if (!grid.hotels.length || isSejourLayout(file)) {
       const contract = readContract(file);
-      grid = contractToGrid(contract);
-      unread = contract.hotels.flatMap((h) => h.unread);
-      questions = contract.hotels.flatMap((h) => h.questions);
+      if (contract.hotels.length) {
+        grid = contractToGrid(contract);
+        unread = contract.hotels.flatMap((h) => h.unread);
+        questions = contract.hotels.flatMap((h) => h.questions);
+      }
     }
   }
   catch (e) { const code = String((e as Error).message); throw httpError(422, code === "FILE_TOO_LARGE" ? code : "INVALID_XLSX"); }
@@ -121,10 +143,13 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   // Silence would either lose a contract line or invent one, so the confirm answers 400 with the list.
   const unreadRows: { sheet: string; cell: string; value: string }[] = imp.preview.unread ?? [];
   const questionRows: { sheet: string; cell: string; code: string; message: string }[] = imp.preview.questions ?? [];
-  if (unreadRows.length || questionRows.length) {
+  const answers = answersFromBody(b, questionRows);
+  const answered = new Set(answers.map((a) => `${a.sheet}!${a.cell}`));
+  const openQuestions = questionRows.filter((q) => !answered.has(`${q.sheet}!${String(q.cell).toUpperCase()}`));
+  if (unreadRows.length || openQuestions.length) {
     throw httpError(400, "CONTRACT_UNREAD", {
-      open: { unread: unreadRows.length, questions: questionRows.length },
-      unread: unreadRows.slice(0, 50), questions: questionRows.slice(0, 50)
+      open: { unread: unreadRows.length, questions: openQuestions.length },
+      unread: unreadRows.slice(0, 50), questions: openQuestions.slice(0, 50)
     });
   }
   const plans: HotelPlan[] = imp.preview.plans;
@@ -217,7 +242,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       hotels.push({ index, name: p.name, hotelId: hotel.id, createdHotel, contractId: contract.id, rooms: p.rooms.length, ratePlans, nights: nightsWritten,
         market: p.market, nationalityRule });
     }
-    const out = { hotels, skipped };
+    const out = { hotels, skipped, answers };
     await client.query("UPDATE contract_imports SET result = $2 WHERE id = $1", [id, JSON.stringify(out)]);
     await audit(client, req.auth!.sub, imp.owner_agency_id, "contract_import.confirmed", "contract_import", id, { targetAgencyId: imp.owner_agency_id, after: out });
     return out;
