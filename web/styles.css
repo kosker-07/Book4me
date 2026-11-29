@@ -1395,3 +1395,7 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
   header.b4b-header .topright,header.b4b-header #headerNav{gap:6px}
   header.b4b-header .icon-btn,header.b4b-header #menuToggle{width:38px;height:38px;min-width:38px}
 }
+/* #1210 CI fix (S1-323, 390 px): the statement / announcements grid had an implicit "auto" column, so its scroll box could grow to the table's width
+   and the page scrolled sideways at phone width (2 of 4 runs, depending on when the result table landed); the column and its items may shrink */
+.stmt-page,.ann-page{grid-template-columns:minmax(0,1fr)}
+.stmt-page>*,.ann-page>*{min-width:0}
