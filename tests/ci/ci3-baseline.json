@@ -107,8 +107,8 @@
   "edits": [
    [
     "server/app.ts",
-    "    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
-    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
+    "    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
+    "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
    ]
   ]
  },
@@ -268,7 +268,7 @@
   "edits": [
    [
     "server/admin-routes.ts",
-    "  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");",
+    "  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");",
     ""
    ]
   ]
@@ -383,9 +383,9 @@
   ],
   "edits": [
    [
-    "server/app.ts",
-    "        return e.eligible;   // ineligible contracts never compete and are never shown",
-    "        return true;"
+    "server/search-flex.ts",
+    "      return e.eligible;   // ineligible contracts never compete and are never shown",
+    "      return true;"
    ]
   ]
  },
@@ -790,8 +790,8 @@
   "edits": [
    [
     "server/admin-routes.ts",
-    "if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");",
-    "if (false && !isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");"
+    "if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");",
+    "if (false && !isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");"
    ]
   ]
  },
@@ -1512,7 +1512,7 @@
   ],
   "edits": [
    [
-    "server/app.ts",
+    "server/search-flex.ts",
     "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
     "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
    ]
@@ -1715,24 +1715,58 @@
    "\n    const prev ="
   ]
  ]
- },
- {
-  "id": "M277",
-  "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
-  "expect": [
-   "S1-045b narrowing the scope is effective at once and closes the dropped service"
-  ],
-  "tests": [
-   "tests/server/dmc-contract-amend.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/onboarding-routes.ts",
-    "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
-    ""
-   ]
+},
+{
+ "id": "M277",
+ "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+ "expect": [
+  "S1-045b narrowing the scope is effective at once and closes the dropped service"
+ ],
+ "tests": [
+  "tests/server/dmc-contract-amend.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
+   ""
   ]
- },
+ ]
+},
+{
+ "id": "M319",
+ "what": "Supplier minute cap ignored: the search calls the supplier again after the cap is reached (S4-050)",
+ "expect": [
+  "S4-050a"
+ ],
+ "tests": [
+  "tests/server/supplier-query-limits.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/suppliers/limits.ts",
+   "     WHERE supplier_query_usage_minute.count < $3\n",
+   ""
+  ]
+ ]
+},
+{
+ "id": "M320",
+ "what": "Supplier region deny list ignored: a denied destination still reaches the supplier (S4-051)",
+ "expect": [
+  "S4-051a"
+ ],
+ "tests": [
+  "tests/server/supplier-query-limits.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/suppliers/limits.ts",
+   "if (region && limits.denyRegions.includes(region)) return { allowed: false, limits, reason: \"REGION_DENIED\" };",
+   ""
+  ]
+ ]
+},
  {
   "id": "M227",
   "what": "The stay window check is dropped: an offer discounts every night of the stay, not only the nights inside stay_from..stay_to",
@@ -1785,6 +1819,40 @@
  ]
 },
 {
+ "id": "M122",
+ "what": "Approval gate bypassed: a medium/high-risk agent action runs instead of becoming a proposal",
+ "expect": [
+  "S1-206b: a proposal tool never executes; the runtime queues it instead"
+ ],
+ "tests": [
+  "tests/server/ma1-approval-guard.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/runtime.ts",
+   "        if (tool.risk !== \"low\") {",
+   "        if (false && tool.risk !== \"low\") {"
+  ]
+ ]
+},
+{
+ "id": "M123",
+ "what": "Channel audit lost: a conversation turn is recorded but no audit row names actor, channel and agent",
+ "expect": [
+  "S1-207b: both channels write audit entries with actor, channel and agent"
+ ],
+ "tests": [
+  "tests/server/ma1-approval-guard.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/conversations.ts",
+   "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.turn',$4)\",",
+   "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.audit_skipped',$4)\","
+  ]
+ ]
+},
+{
  "id": "M262",
  "what": "Sales export drops the seller masking: a buyer of another DMC reads the foreign seller name",
  "expect": [
@@ -1815,6 +1883,64 @@
    "server/dmc-routes.ts",
    "WHERE type='sub' AND parent_agency_id=$1 AND ",
    "WHERE type='sub' AND $1::uuid IS NOT NULL AND "
+  ]
+ ]
+},
+{
+ "id": "M382",
+ "what": "S1-347 product write falls back to the child agency when the parent link is gone",
+ "expect": [
+  "S1-347j revoked flag between guard and owner lookup → 403, no row under the child or the parent",
+  "S1-347k a sub-agency with no parent is denied on import list/confirm, never scoped to the child id"
+ ],
+ "tests": [
+  "tests/server/prod-perm.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/admin-routes.ts",
+   "    if (!parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");\n    const cached = (req as CachedProductOwner).productOwnerAgencyId;\n    if (cached !== undefined && cached !== parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");",
+   "    if (!parent) return req.auth!.agencyId as string;"
+  ]
+ ]
+}
+,
+ {
+  "id": "M102",
+  "what": "Identity masking disabled: a buyer and a seller on the same case see each other's name and agency id",
+  "expect": [
+   "S1-187"
+  ],
+  "tests": [
+   "tests/server/crm4a-cases.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/cases.ts",
+    "  const mask = !operator && !sameTenant;",
+    "  const mask = false;"
+   ]
+  ]
+ },
+{
+ "id": "M295",
+ "what": "Case escalation writes are no longer atomic: the level row commits before the timeline entry and the audit row, so a failing audit leaves the level marked as escalated",
+ "expect": [
+  "S1-185e"
+ ],
+ "tests": [
+  "tests/server/crm4a-cases.test.ts"
+ ],
+ "edits": [
+  [
+   "server/crm/cases.ts",
+   "      const done = await withTransaction<Escalation | null>(async client => {",
+   "      const done = await (async (client: any) => {"
+  ],
+  [
+   "server/crm/cases.ts",
+   "      });\n      if (done) out.push(done);",
+   "      })(db);\n      if (done) out.push(done);"
   ]
  ]
 },
