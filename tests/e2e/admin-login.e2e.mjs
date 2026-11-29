@@ -174,6 +174,26 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
   await page.getByTestId("import-preview-btn").click();
   await page.getByTestId("import-preview").waitFor({ state: "visible" });
   assert.ok((await page.getByTestId("import-preview").textContent()).includes("XANADU RESORT HOTEL"));
+  // S1.36: this workbook's placeholder cells are asked about, so the import stays open until they are
+  // answered. The resolve screen (#1582) is not built yet, so the flow answers them on the import it
+  // just previewed through the same endpoint that screen will use; the confirm below is unchanged.
+  const resolved = await page.evaluate(async () => {
+    const get = (url, init) => fetch(url, { credentials: "same-origin", ...init });
+    const list = await (await get("/api/contracts/imports")).json();
+    const mine = (list.items || []).find(i => i.status === "preview");
+    if (!mine) return { error: "the preview is not listed as an open import" };
+    const imp = await (await get("/api/contracts/import/" + mine.id)).json();
+    const body = {
+      unread: (imp.unread || []).filter(u => u.resolution == null).map(u => ({ id: u.id, resolution: "not_loaded" })),
+      questions: (imp.questions || []).filter(q => q.answer == null).map(q => ({ id: q.id, answer: "closed days" }))
+    };
+    const r = await get("/api/contracts/import/" + mine.id + "/resolve", { method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "bed4book" }, body: JSON.stringify(body) });
+    return { status: r.status, text: await r.text(), open: body.unread.length + body.questions.length };
+  });
+  assert.ok(!resolved.error, resolved.error);
+  assert.equal(resolved.status, 200, resolved.text);
+  assert.ok(resolved.open > 0, "the reader asked about this workbook's placeholder cells");
   await page.getByTestId("import-confirm").click();
   await page.getByTestId("import-result").waitFor({ state: "visible" });
   assert.match(await page.getByTestId("import-result").textContent(), /XANADU RESORT HOTEL: 5 oda/);
