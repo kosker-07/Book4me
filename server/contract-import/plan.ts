@@ -1,7 +1,7 @@
 // Turns a parsed Excel grid hotel into per-room nightly inventory rows. Pure: no database.
 // inventory_daily holds one price per room per night, so the room price for two adults is used
 // (dbl, else pp_dbl x 2). Other occupancy prices are kept on the rate plan for later use.
-import type { GridHotel, GridPeriod } from "./grid-reader";
+import type { GridHotel, GridPeriod, RoomCapacity } from "./grid-reader";
 import { isCountryCode } from "../reference";
 
 export const MAX_NIGHTS_PER_RANGE = 731;
@@ -9,7 +9,7 @@ export const MAX_ROWS_PER_IMPORT = 300_000;
 
 export interface PlanIssue { room: string; from: string; to: string; code: string; message?: string }
 export interface RoomPlan { name: string; dates: string[]; prices: string[]; allotments: number[]; occupancy: (Record<string, number> | null)[];
-  minStays: (number | null)[]; releases: (number | null)[]; occupancyPrices: Record<string, number>[] }
+  minStays: (number | null)[]; releases: (number | null)[]; occupancyPrices: Record<string, number>[]; capacity: RoomCapacity | null }
 export interface HotelPlan { name: string; region: string; concept: string; currency: string; market: string; rooms: RoomPlan[]; errors: PlanIssue[]; warnings: PlanIssue[]; validFrom: string | null; validTo: string | null }
 
 // Q4 (docs/analysis/P5_hotel_product.md): the MARKET cell names exactly one target. A country code wins
@@ -86,7 +86,7 @@ export function planHotel(h: GridHotel): HotelPlan {
     const at = (d: string) => byDate.get(d)!;
     plan.rooms.push({ name: room.name.trim(), dates, prices: dates.map(d => at(d).price.toFixed(2)), allotments: dates.map(d => at(d).allotment),
       occupancy: dates.map(d => Object.keys(at(d).occupancy).length ? at(d).occupancy : null), minStays: dates.map(d => at(d).minStay),
-      releases: dates.map(d => at(d).release), occupancyPrices });
+      releases: dates.map(d => at(d).release), occupancyPrices, capacity: room.capacity ?? null });
     const first = dates[0]!, last = dates[dates.length - 1]!;
     if (!plan.validFrom || first < plan.validFrom) plan.validFrom = first;
     if (!plan.validTo || last > plan.validTo) plan.validTo = last;

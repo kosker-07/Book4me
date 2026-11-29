@@ -12,7 +12,8 @@ export type GridPeriod = GridDateRange & {
   allotment: number;
   prices: Record<string, number>;
 };
-export type GridRoom = { name: string; periods: GridPeriod[] };
+export type RoomCapacity = { adults: number; children: number; infants: number };
+export type GridRoom = { name: string; periods: GridPeriod[]; max_text: string | null; capacity: RoomCapacity | null };
 export type GridHotel = { name: string; region: string; concept: string; currency: string; market: string; sheet: string; notes: string[]; rooms: GridRoom[] };
 export type GridPreview = { hotels: GridHotel[]; skipped: {sheet:string;reason:string}[]; warnings: GridWarning[] };
 type Sheet = { name:string; rows:Map<number,Map<number,string>> };
@@ -191,8 +192,14 @@ function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
  const rooms:GridRoom[]=[];
  for(let i=0;i<blocks.length;i++){
   const start=blocks[i]??0,end=blocks[i+1]??(Math.max(...ids)+1);
+  const rawName = cell(s, start, 1);
+  const extraText = [...(s.rows.get(start)?.entries() ?? [])].filter(([c]) => c > 2).map(([, v]) => v)
+    .filter(v => /maximum|max\s+\d|can take|infant|adult|chd|pax/i.test(v)).join(" ");
+  const maxText = [rawName, extraText].filter(Boolean).join(" ").trim() || null;
   const room: GridRoom = {
-   name: cell(s, start, 1),
+   name: rawName,
+   max_text: maxText,
+   capacity: parseCapacity(maxText),
    periods: periods.map(({ col: _col, extra_ranges, ...period }) => ({
     ...period,
     extra_ranges: extra_ranges.map(range => ({ ...range })),
@@ -312,20 +319,26 @@ const cleanRoomName = (raw: string): string => {
   return n.trim();
 };
 
-function parseCapacity(text: string | null): { adults: number; children: number; infants: number } | null {
+function parseCapacity(text: string | null): RoomCapacity | null {
   if (!text) return null;
   const u = text.toLowerCase().replace(/\s+/g, " ");
-  let adults = 0, children = 0;
+  let adults = 0, children = 0, infants = 0;
+  // "2 Adult + 1 CHD", "3 Adult", "4 Adult or 3 Adult + 1 CHD"
   for (const m of u.matchAll(/(\d+)\s*(?:adults?|adl|ad)\b(?:\s*\+\s*(\d+)\s*(?:chd|child|children)\b)?/g)) {
     adults = Math.max(adults, Number(m[1]));
     if (m[2]) children = Math.max(children, Number(m[2]));
   }
+  // "Max 2+2 or 3+1"
   for (const m of u.matchAll(/(\d+)\s*\+\s*(\d+)/g)) {
     adults = Math.max(adults, Number(m[1]));
     children = Math.max(children, Number(m[2]));
   }
+  // "3 pax", "2 persons"
+  for (const m of u.matchAll(/(\d+)\s*(?:pax|persons?)\b/g)) adults = Math.max(adults, Number(m[1]));
+  // "Can take additionally 2 infants (0-1,99)"
+  for (const m of u.matchAll(/(\d+)\s*infants?\b/g)) infants = Math.max(infants, Number(m[1]));
   if (!adults) return null;
-  return { adults, children, infants: 0 };
+  return { adults, children, infants };
 }
 
 type BasePeriod = { from: string; to: string; header_cells: string[]; extra_ranges: { from: string; to: string; header_cells: string[] }[]; release_days: number | null; min_stay: number | null; startCol: number; endCol: number };

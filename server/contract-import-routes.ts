@@ -35,9 +35,28 @@ function summarize(plans: HotelPlan[]) {
   return plans.map((p, index) => ({
     index, name: p.name, region: p.region, concept: p.concept, currency: p.currency, market: p.market, validFrom: p.validFrom, validTo: p.validTo,
     rooms: p.rooms.map(r => ({ name: r.name, nights: r.dates.length, firstNight: r.dates[0], lastNight: r.dates[r.dates.length - 1],
-      minPrice: Math.min(...r.prices.map(Number)).toFixed(2), maxPrice: Math.max(...r.prices.map(Number)).toFixed(2) })),
+      minPrice: Math.min(...r.prices.map(Number)).toFixed(2), maxPrice: Math.max(...r.prices.map(Number)).toFixed(2),
+      capacity: r.capacity ?? null })),
+    capacityMissing: p.rooms.filter(r => !r.capacity).map(r => r.name),
     errors: p.errors, warnings: p.warnings
   }));
+}
+
+// S1.35: the contract's room capacity is written to the room; an unreadable one is asked in the
+// preview and the confirm is refused until the user supplies it. Nothing is written on refusal.
+type CapacityInput = { hotel?: string; name: string; adults: number; children?: number; infants?: number };
+function capacityFromBody(body: Record<string, unknown>): CapacityInput[] {
+  const raw = body.capacities;
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw httpError(400, "INVALID_CAPACITY");
+  return raw.map((row) => {
+    const r = (row ?? {}) as Record<string, unknown>;
+    const adults = Number(r.adults), children = r.children === undefined ? 0 : Number(r.children), infants = r.infants === undefined ? 0 : Number(r.infants);
+    if (typeof r.name !== "string" || !r.name.trim() || (r.hotel !== undefined && typeof r.hotel !== "string")
+      || !Number.isInteger(adults) || adults < 1 || adults > 14 || !Number.isInteger(children) || children < 0 || children > 10
+      || !Number.isInteger(infants) || infants < 0 || infants > 10) throw httpError(400, "INVALID_CAPACITY");
+    return { hotel: r.hotel as string | undefined, name: r.name.trim(), adults, children, infants };
+  });
 }
 
 contractImportRouter.post("/api/contracts/import/preview", ...productWriters, raw, h(async (req, res) => {
@@ -84,12 +103,20 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   const errors: Record<string, string> = {};
   if (!validateRatePlanTerms(b.cancellationPolicy, b.paymentTerms, errors)) throw httpError(400, "INVALID_RATE_PLAN_TERMS", { fields: errors });
   const plans: HotelPlan[] = imp.preview.plans;
+  const supplied = capacityFromBody(b);
   let selected: number[] = plans.map((_, i) => i);
   if (b.hotels !== undefined) {
     if (!Array.isArray(b.hotels) || !b.hotels.length || b.hotels.some((i: unknown) => !Number.isInteger(i) || (i as number) < 0 || (i as number) >= plans.length))
       throw httpError(400, "INVALID_HOTEL_SELECTION");
     selected = [...new Set(b.hotels as number[])];
   }
+  const capacityFor = (hotel: string, room: string) => supplied.find(c => c.name === room && (c.hotel === undefined || c.hotel === hotel));
+  const missing: { hotel: string; room: string }[] = [];
+  for (const index of selected) {
+    const p = plans[index]!;
+    for (const r of p.rooms) if (!r.capacity && !capacityFor(p.name, r.name)) missing.push({ hotel: p.name, room: r.name });
+  }
+  if (missing.length) throw httpError(400, "ROOM_CAPACITY_REQUIRED", { rooms: missing });
   const ownerAgency = (await pool.query("SELECT name FROM agencies WHERE id = $1", [imp.owner_agency_id])).rows[0];
   const code = "XLS-" + String(imp.file_sha256).slice(0, 12).toUpperCase();
   const result = await withTransaction(async (client): Promise<{ hotels: unknown[]; skipped: unknown[] }> => {
@@ -132,8 +159,12 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
       }
       let nightsWritten = 0, ratePlans = 0;
       for (const r of p.rooms) {
+        const capacity = capacityFor(p.name, r.name) ?? r.capacity!;
         let room = (await client.query("SELECT id FROM rooms WHERE hotel_id = $1 AND lower(name) = lower($2) LIMIT 1", [hotel.id, r.name])).rows[0];
-        if (!room) room = (await client.query("INSERT INTO rooms(hotel_id, name) VALUES ($1,$2) RETURNING id", [hotel.id, r.name])).rows[0];
+        if (!room) room = (await client.query("INSERT INTO rooms(hotel_id, name, max_adults, max_children, max_infants) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+          [hotel.id, r.name, capacity.adults, capacity.children ?? 0, capacity.infants ?? 0])).rows[0];
+        else await client.query("UPDATE rooms SET max_adults = $2, max_children = $3, max_infants = $4 WHERE id = $1",
+          [room.id, capacity.adults, capacity.children ?? 0, capacity.infants ?? 0]);
         let plan = (await client.query(
           "SELECT p.id FROM rate_plans p JOIN contract_rate_plans c ON c.rate_plan_id = p.id WHERE p.room_id = $1 AND c.contract_id = $2 LIMIT 1", [room.id, contract.id])).rows[0];
         if (!plan) {

@@ -46,7 +46,9 @@ async function world() {
   const pre = await request("POST", "/api/contracts/import/preview", t.master!, CRYSTAL);
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
   const deluxe = pre.body.hotels.find((h: any) => h.name === "CRYSTAL DE LUXE").index;
-  assert.equal((await request("POST", `/api/contracts/import/${pre.body.importId}/confirm`, t.master!, { ...VALID_TERMS, hotels: [deluxe] })).status, 200);
+  // S1.35: the Crystal header states no adult count, so the confirm asks for it once.
+  const capacities = pre.body.hotels[deluxe].rooms.map((r: any) => ({ hotel: "CRYSTAL DE LUXE", name: r.name, adults: 2, children: 2, infants: 1 }));
+  assert.equal((await request("POST", `/api/contracts/import/${pre.body.importId}/confirm`, t.master!, { ...VALID_TERMS, hotels: [deluxe], capacities })).status, 200);
   await pool.query("UPDATE hotels SET status = 'active'");
   await pool.query("UPDATE rooms SET max_adults = 3, max_children = 2");
   const plan = (await pool.query("SELECT p.id FROM rate_plans p JOIN rooms r ON r.id = p.room_id WHERE r.name LIKE 'STANDARD ROOM LAND VIEW%'")).rows[0].id;

@@ -2099,5 +2099,57 @@
     "      ? \"UPDATE users SET active = $2, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name\""
    ]
   ]
- }
+ },
+{
+ "id": "M414",
+ "what": "S1-375 the confirm no longer stops on a room whose capacity the file did not state",
+ "expect": [
+  "S1-375"
+ ],
+ "tests": [
+  "tests/server/contract-import.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/contract-import-routes.ts",
+   "  if (missing.length) throw httpError(400, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });",
+   "  if (missing.length && false) throw httpError(400, \"ROOM_CAPACITY_REQUIRED\", { rooms: missing });"
+  ]
+ ]
+},
+{
+ "id": "M415",
+ "what": "S1-374b the child count in the capacity note is dropped, so an extra bed is never allowed",
+ "expect": [
+  "S1-374b"
+ ],
+ "tests": [
+  "tests/server/contract-import.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/contract-import/grid-reader.ts",
+   "    if (m[2]) children = Math.max(children, Number(m[2]));",
+   "    if (m[2]) children = Math.max(children, 0);"
+  ]
+ ]
+},
+{
+ "id": "M416",
+ "what": "S1-374b/S1-375 the preview inverts its capacity question: it names the rooms that already state a capacity",
+ "expect": [
+  "S1-374b",
+  "S1-375"
+ ],
+ "tests": [
+  "tests/server/contract-import.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/contract-import-routes.ts",
+   "    capacityMissing: p.rooms.filter(r => !r.capacity).map(r => r.name),",
+   "    capacityMissing: p.rooms.filter(r => r.capacity).map(r => r.name),"
+  ]
+ ]
+}
 ]

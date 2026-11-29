@@ -47,6 +47,9 @@ beforeEach(async () => {
   w = { dmcA, dmcB, platformOwner, t };
 });
 const terms = { cancellationPolicy: VALID_TERMS.cancellationPolicy, paymentTerms: VALID_TERMS.paymentTerms };
+// S1.35: a format whose header carries no adult count gets its rooms' capacity from the user.
+const capacitiesFor = (pre: any, index: number, capacity = { adults: 2, children: 2, infants: 1 }) =>
+  pre.body.hotels[index].rooms.map((r: any) => ({ hotel: pre.body.hotels[index].name, name: r.name, ...capacity }));
 const count = async (sql: string, params: unknown[] = []) => Number((await pool.query(sql, params)).rows[0].n);
 
 test("X4 preview writes nothing but the preview; confirm creates hotel, rooms, rate plans with terms, contract and nightly inventory", { skip }, async () => {
@@ -136,7 +139,7 @@ test("X7 validation: terms are mandatory, corrupt file 422, empty body 400, hote
   assert.equal(noTerms.status, 400); assert.equal(noTerms.body.error, "INVALID_RATE_PLAN_TERMS");
   assert.equal((await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, hotels: [99] })).status, 400);
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0);
-  const one = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, hotels: [0] });
+  const one = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, hotels: [0], capacities: capacitiesFor(pre, 0) });
   assert.equal(one.status, 200, JSON.stringify(one.body));
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 1, "only the selected hotel");
   const bad = await call("POST", "/api/contracts/import/preview", w.t.masterA, Buffer.from("PK not really a zip file at all"));
@@ -183,4 +186,64 @@ test("X9 Sejour extra date range retains the primary price and allotment without
     assert.equal(row.allotment, primary.allotment, `allotment preserved on ${day}`);
   }
   assert.equal(byDay.has("2022-04-08"), false, "extra range end must be inclusive, not extended");
+});
+
+test("S1-374b the contract's own capacity is stored on rooms and the search sees the extra bed", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const hotel = pre.body.hotels[0];
+  assert.deepEqual(hotel.capacityMissing, [], "the Sejour header states the capacity of every room");
+  assert.deepEqual(hotel.rooms[0].capacity, { adults: 3, children: 1, infants: 0 });
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, terms);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const rows = (await pool.query("SELECT name, max_adults, max_children, max_infants FROM rooms ORDER BY name")).rows;
+  const byName = new Map(rows.map((r: any) => [r.name, r]));
+  const garden = byName.get("MAIN BUILDING STANDARD GARDENVIEW") as any;
+  assert.deepEqual([garden.max_adults, garden.max_children, garden.max_infants], [3, 1, 0]);
+  const family = byName.get("MAINBULDING FAMILY ROOM (1 BATHROOM)") as any;
+  assert.deepEqual([family.max_adults, family.max_children], [4, 2]);
+});
+
+test("S1-375 a room without a stated capacity is asked and the confirm writes nothing until it is supplied", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, CRYSTAL);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  const hotel = pre.body.hotels[0];
+  assert.ok(hotel.capacityMissing.length > 0, "the Crystal header has no adult count");
+  assert.equal(hotel.capacityMissing.length, hotel.rooms.length);
+
+  const refused = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, hotels: [0] });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.equal(refused.body.error, "ROOM_CAPACITY_REQUIRED");
+  assert.equal(refused.body.rooms.length, hotel.capacityMissing.length);
+  assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "a refused confirm writes nothing");
+
+  const bad = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
+    { ...terms, hotels: [0], capacities: capacitiesFor(pre, 0, { adults: 0, children: 0, infants: 0 }) });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.error, "INVALID_CAPACITY");
+
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
+    { ...terms, hotels: [0], capacities: capacitiesFor(pre, 0) });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const rooms = (await pool.query("SELECT max_adults, max_children, max_infants FROM rooms")).rows;
+  assert.equal(rooms.length, hotel.rooms.length);
+  for (const r of rooms) assert.deepEqual([r.max_adults, r.max_children, r.max_infants], [2, 2, 1]);
+});
+
+test("S1-374c the one-time capacity correction is idempotent and never lowers a manual value", { skip }, async () => {
+  const hotel = randomUUID(), room = randomUUID(), plan = randomUUID();
+  await pool.query("INSERT INTO hotels(id,name,location,owner_agency_id) VALUES ($1,'Legacy Hotel','Antalya',$2)", [hotel, w.dmcA]);
+  await pool.query("INSERT INTO rooms(id,hotel_id,name) VALUES ($1,$2,'LEGACY DOUBLE')", [room, hotel]);
+  await pool.query(`INSERT INTO rate_plans(id,room_id,board_name,currency,import_meta) VALUES ($1,$2,'AI','EUR',$3)`,
+    [plan, room, JSON.stringify({ occupancyPrices: [{ pax4: 100 }, { adl3_chd_2: 100 }] })]);
+  const first = Number((await pool.query("SELECT recompute_room_capacity() AS n")).rows[0].n);
+  assert.ok(first >= 1);
+  const after = (await pool.query("SELECT max_adults, max_children FROM rooms WHERE id=$1", [room])).rows[0];
+  assert.deepEqual([after.max_adults, after.max_children], [4, 2]);
+  const second = Number((await pool.query("SELECT recompute_room_capacity() AS n")).rows[0].n);
+  assert.equal(second, 0, "a second run changes nothing");
+  await pool.query("UPDATE rooms SET max_children = 5 WHERE id=$1", [room]);
+  await pool.query("SELECT recompute_room_capacity()");
+  const kept = (await pool.query("SELECT max_children FROM rooms WHERE id=$1", [room])).rows[0];
+  assert.equal(kept.max_children, 5, "a value above the derived one is kept");
 });
