@@ -115,6 +115,7 @@ try {
   const phone = await open(browser, { width: 390, path: "users-permissions" });
   await phone.getByTestId("perm-manage-u1").click();
   await expect(phone.getByTestId("perm-effective")).toBeVisible();
-  expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  // CHANGED on purpose (timing only, same assertion): measured once it flaked on a loaded CI host (layout not settled yet); now polled until it settles, the 390 px rule itself is unchanged
+  await expect.poll(() => phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   console.log("ok - users and permissions: assign, effective with revoke wins, templates, form, read-only, menu by department");
 } finally { await browser?.close(); server.close(); }

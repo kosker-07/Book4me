@@ -12,7 +12,7 @@ export const DEPARTMENT_MODULES = {
     { id: "modprice", route: "module-prices", adminOnly: true },
     { id: "brand", route: null },
     { id: "aicenter", route: "ai-center" },
-    { id: "aipkg", route: null }, // AI module settings / usage per DMC: screen of #1200
+    { id: "aipkg", route: "ai-center" }, // AI module settings / usage per DMC: screen of #1200
     { id: "audit", route: "audit-log" },
     { id: "account", route: "account" },
   ],
@@ -100,7 +100,7 @@ export const DEPARTMENT_MODULES = {
     { id: "connmonitor", route: null },
     { id: "cacherules", route: null },
     { id: "querylog", route: "query-log", adminOnly: true },
-    { id: "querylimits", route: null, adminOnly: true }, // query limits (S4.15): screen of #1195
+    { id: "querylimits", route: "query-limits", adminOnly: true }, // query limits (S4.15): screen of #1195
     { id: "channelxml", route: null },
   ],
   reports: [

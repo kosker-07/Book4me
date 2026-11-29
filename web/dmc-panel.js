@@ -1,4 +1,5 @@
 import { t } from "./i18n.js";
+import { exportControl } from "./export-control.js";
 
 // DMC panel (master_agency only): own sub-agencies (create, activate, credit limit, bulk margin) and credit approvals.
 // No inline styles (CSP style-src 'self').
@@ -10,13 +11,15 @@ function input(name,type,value,attrs={}){const i=document.createElement('input')
 const say=(ctx,e)=>ctx.message(Object.hasOwn(errorText,e.code)?t(errorText[e.code]):ctx.errText(e));
 
 export async function dmcSubagencies(ctx){
-  const {view,card,btn,api,message}=ctx;
+  const {view,card,btn,api,message,download,errText}=ctx;
   const form=node('form'),name=input('name','text','',{required:'',maxlength:'200','aria-label':t('dmc.subagencies.name'),'data-testid':'dmc-sub-name'});
   const add=node('button',t('dmc.subagencies.add'),'primary');add.type='submit';
   const row=node('div',undefined,'row');row.append(name,add);form.append(row);
   form.onsubmit=async ev=>{ev.preventDefault();try{await api('/api/dmc/subagencies',{method:'POST',body:{name:name.value.trim()}});message('');await refresh()}catch(e){say(ctx,e)}};
   const list=node('div',undefined,'scroll');
-  view().append(card(t('dmc.subagencies.new'),form),card(t('dmc.subagencies.title'),list));
+  // UI-EXPORT-1 (#889): Download of the DMC's own sub-agencies (the list has no filter, the file is the whole list)
+  const exporter=download?exportControl({path:'/api/dmc/subagencies',name:'bed4book-subagencies',formats:['xlsx','csv','pdf'],download,message,errText,testid:'subagencies-export'}):null;
+  view().append(card(t('dmc.subagencies.new'),form),card(t('dmc.subagencies.title'),exporter?(()=>{const w=node('div');w.append(exporter,list);return w})():list));
   async function refresh(){
     const items=(await api('/api/dmc/subagencies')).items||[];list.replaceChildren();
     if(!items.length){list.append(node('p',t('dmc.subagencies.empty'),'empty'));return}

@@ -14,6 +14,11 @@ const server = createServer(async (req, res) => {
       '/styles.css': 'styles.css',
       '/owner-assistant.js': 'owner-assistant.js',
       '/markdown-lite.js': 'markdown-lite.js',
+      '/ai-package.js': 'ai-package.js', // CHANGED on purpose (#1200): ai-center.js imports the package panels
+      '/query-limits.js': 'query-limits.js', // ... which reuse the usage bar
+      '/atlas-auto.js': 'atlas-auto.js', // CHANGED on purpose (#1127): ai-center.js imports the ATLAS panels
+      '/list-filter.js': 'list-filter.js', // ... which reuse the CSV download of the shared filter
+      '/export-control.js': 'export-control.js', // CHANGED on purpose (#1222 REJ-FIX): query-limits.js History uses the shared Download control (served file list only, no assertion)
       '/assets/bed4book-ai-icon.png': 'assets/bed4book-ai-icon.png',
     };
     if (path === '/') {
@@ -131,7 +136,8 @@ try {
   assert.equal(await columns(), 1);
   await render('master_agency');
   assert.equal(await cards.count(), 8);
-  assert.deepEqual(await page.evaluate(() => window.aiRequests), []);
+  // CHANGED on purpose (#1200): a DMC now reads its own quota (GET /api/agency/ai/usage, the only call it may make); every other AI endpoint stays untouched
+  assert.deepEqual(await page.evaluate(() => window.aiRequests), ['/api/agency/ai/usage']);
   assert.equal(await page.getByTestId('ai-agent-cost').count(), 0);
   assert.equal(await page.getByTestId('ai-agent-tokens').count(), 0);
   assert.equal(await cards.filter({ hasText: 'Locked' }).count(), 8);

@@ -1,6 +1,8 @@
 import { t as tt } from './i18n.js';
+import { listFilter } from './list-filter.js';
+import { exportControl } from './export-control.js';
 // Read-only ledger and balances UI. Financial posting is exclusively server-side.
-export async function finance({view,api,session,message,errText}) {
+export async function finance({view,api,session,message,errText,download}) {
   const root=view();root.replaceChildren();
   const make=(tag,text,parent=root)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);parent.append(e);return e};
   const operator=['system_admin','back_office'].includes(session.user?.role);
@@ -36,9 +38,12 @@ export async function finance({view,api,session,message,errText}) {
   };
   let latestLoad=0;
   async function load(){
-    const loadId=++latestLoad;
+    const loadId=++latestLoad;let ledgerExport=null,ledgerPanel=null;
     balanceSection.replaceChildren();ledgerSection.replaceChildren();
     make('h2',tt('fin.balances'),balanceSection);make('h2',tt('fin.ledgerEntries'),ledgerSection);
+    // UI-EXPORT-1 (#889): Download of exactly what the server computed for these filters (book + dates); the browser-side panel below only refines what is on screen
+    if(download){balanceSection.append(exportControl({path:'/api/finance/balances',params:()=>({book:book.value}),name:'bed4book-balances',formats:['xlsx','csv','pdf'],download,message,errText,testid:'fin-balances-export'}));
+      ledgerExport=exportControl({path:'/api/finance/ledger',params:()=>({book:book.value,from:from.value,to:to.value}),name:'bed4book-ledger',formats:['xlsx','csv','pdf'],download,message,errText,testid:'fin-ledger-export',local:{active:()=>!!ledgerPanel?.isActive(),csv:()=>ledgerPanel?.download()}});ledgerSection.append(ledgerExport)} // #889 REJ-FIX: CSV = rows on screen while a panel filter is on
     const q='book='+encodeURIComponent(book.value);
     const range=(from.value?'&from='+encodeURIComponent(from.value):'')+(to.value?'&to='+encodeURIComponent(to.value):'');
     try {
@@ -54,14 +59,23 @@ export async function finance({view,api,session,message,errText}) {
         financialCell(tr,x.balance,x.currency);
       }
       if(!balances.items.length)make('p',tt('fin.noBalances'),balanceSection);
-      const l=table(ledgerSection,[tt('fin.date'),tt('fin.booking'),tt('fin.description'),tt('fin.party'),tt('fin.debit'),tt('fin.credit')]);
-      for(const e of ledger.entries)for(const x of e.lines){
+      // #1207 part E: shared filter panel over the ledger lines (counterparty, movement type, currency). The date range and the book stay the server filters above.
+      const lines=[];
+      for(const e of ledger.entries)for(const x of e.lines)lines.push({date:new Date(e.postedAt).toLocaleDateString('en-GB'),posted:String(e.postedAt??'').slice(0,10),bookingNo:e.bookingNo||'—',description:e.description||e.kind,kind:e.kind||'',party:x.party||x.partyKind||'',debit:x.debit,credit:x.credit,currency:e.currency});
+      const kindLabel=v=>{const k='fin.kind.'+v;const x=tt(k);return x===k?v:x};const kinds=[...new Set(lines.map(r=>r.kind).filter(Boolean))].map(v=>[v,kindLabel(v)]);
+      const wrapper=make('div',undefined,ledgerSection);wrapper.className='lf-layout';
+      const l=table(make('div',undefined,wrapper),[tt('fin.date'),tt('fin.booking'),tt('fin.description'),tt('fin.party'),tt('fin.debit'),tt('fin.credit')]);
+      const draw=rows=>{l.replaceChildren();for(const r of rows){
         const tr=make('tr',undefined,l);
-        cell(tr,new Date(e.postedAt).toLocaleDateString('en-GB'));
-        cell(tr,e.bookingNo||'—');cell(tr,e.description||e.kind);
-        cell(tr,x.party||x.partyKind);
-        financialCell(tr,x.debit,e.currency);financialCell(tr,x.credit,e.currency);
-      }
+        cell(tr,r.date);cell(tr,r.bookingNo);cell(tr,r.description);cell(tr,r.party);
+        financialCell(tr,r.debit,r.currency);financialCell(tr,r.credit,r.currency);
+      }};
+      const panel=listFilter({id:'fin',userId:session.user?.id??'me',
+        fields:[{key:'party',label:tt('fin.party'),type:'text'},{key:'kind',label:tt('lf.movementType'),type:'select',options:kinds},{key:'currency',label:tt('fin.currency'),type:'text'}],
+        search:r=>`${r.bookingNo} ${r.description} ${r.party}`,
+        csv:{name:'ledger-filtered.csv',columns:[{key:'posted',label:tt('fin.date')},{key:'bookingNo',label:tt('fin.booking')},{key:'description',label:tt('fin.description')},{key:'party',label:tt('fin.party')},{key:'debit',label:tt('fin.debit')},{key:'credit',label:tt('fin.credit')},{key:'currency',label:tt('fin.currency')}]},
+        onChange:()=>{draw(panel.apply(lines));ledgerExport?.refresh()},ownDownload:!ledgerExport});
+      ledgerPanel=panel;wrapper.prepend(panel.el);draw(panel.apply(lines));ledgerExport?.refresh();
       if(!ledger.entries.length)make('p',tt('fin.noEntries'),ledgerSection);
     }catch(e){
       if(loadId!==latestLoad)return;

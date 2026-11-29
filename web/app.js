@@ -8,6 +8,7 @@ import {
   resetSession,
   errText,
 } from "./service.js";
+import { exportControl } from "./export-control.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
 import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
 import { crmPipeline, crmReminders } from "./crm.js";
@@ -37,6 +38,9 @@ import { reports, integrations, labelled, input } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
+import { queryLimits } from "./query-limits.js";
+import { listFilter } from "./list-filter.js";
+import { devRequestViews } from "./dev-requests.js";
 import { finance } from "./finance.js";
 import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
@@ -135,6 +139,7 @@ const navAgency = [
   ["bookings", "Reservations"],
   ["statement", "Account statement"],
   ["soon-balance", "Finance"],
+  ["my-requests", "Requests"], // #1131: any user sees what it asked for
   ["account", "Account"],
 ];
 const navAdmin = [
@@ -160,7 +165,7 @@ const navAdmin = [
 ];
 const operatorDepartments = [
   ["dashboard", "Panel"],
-  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "module-prices", "account", "ai-center", "audit-log", "soon-brand"]],
+  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "module-prices", "account", "ai-center", "dev-requests", "my-requests", "audit-log", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "tour-contracts", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
@@ -168,7 +173,7 @@ const operatorDepartments = [
   ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360", "announcements"]], // DMC Management (#896) first, then the CRM screens
   ["operations", "Operations", ["transfer-ops", "soon-tour"]],
   ["soon-flight", "Flight", [], "soon"],
-  ["integrations", "Integrations", ["integrations", "query-log"]],
+  ["integrations", "Integrations", ["integrations", "query-log", "query-limits"]],
   ["reports", "Reports", ["reports"]],
   ["soon-hr", "HR", [], "soon"],
 ];
@@ -180,7 +185,7 @@ const dmcDepartments = [
   ["finance", "Finance", ["finance", "statement", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
   ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
-  ["management", "Management", ["account", "ai-center", "audit-log", "announcements"]], // a DMC announces to its own sub-agencies from Management (no CRM needed)
+  ["management", "Management", ["account", "ai-center", "my-requests", "audit-log", "announcements"]], // a DMC announces to its own sub-agencies from Management (no CRM needed)
   ["reports", "Reports", ["reports"]],
 ];
 const dmcRouteModules = {
@@ -475,6 +480,12 @@ atlasBadge.className = "atlas-pending-badge";
 atlasBadge.hidden = true;
 atlasBadge.setAttribute("aria-hidden", "true");
 atlasTrigger.append(atlasBadge);
+const atlasDidBadge = document.createElement("span"); // #1127: how many automatic actions can still be undone (the feed's "can be undone" count)
+atlasDidBadge.className = "atlas-did-badge";
+atlasDidBadge.hidden = true;
+atlasDidBadge.dataset.testid = "atlas-did-badge";
+atlasDidBadge.setAttribute("aria-hidden", "true");
+atlasTrigger.append(atlasDidBadge);
 let atlasDrawer;
 let departmentDrawer;
 let capabilityCheck = 0;
@@ -518,6 +529,7 @@ async function refreshAgentCapabilities() {
     : []);
   renderAgentTriggers();
   atlasBadge.hidden = true;
+  atlasDidBadge.hidden = true;
   atlasTrigger.setAttribute("aria-label", "ATLAS");
   if (user?.role !== "system_admin" || !enabledAgents.has(atlas.id)) return;
   const approvals = await api("/api/ai/approvals?state=pending").catch(() => null);
@@ -528,6 +540,12 @@ async function refreshAgentCapabilities() {
   const critical = pending.some(item => item.risk === "high");
   atlasBadge.classList.toggle("critical", critical);
   if (pending.length) atlasTrigger.setAttribute("aria-label", `ATLAS · ${t("ai.pending")} · ${pending.length}`);
+  const did = await api("/api/ai/atlas/undo?state=available").catch(() => null); // 404 until the server of #1172 is merged: no badge
+  if (check !== capabilityCheck || session.user !== user) return;
+  const done = did?.items?.length ?? 0;
+  atlasDidBadge.hidden = done === 0;
+  atlasDidBadge.textContent = done > 99 ? "99+" : String(done);
+  if (done) atlasTrigger.setAttribute("aria-label", `${atlasTrigger.getAttribute("aria-label")} · ${t("atl.badge").replace("{n}", done)}`);
 }
 
 function assistantContext() {
@@ -599,7 +617,7 @@ async function showAuthenticatedApp() {
     // TODO(#405): Add DMC contract review and signing when the DMC-scoped read endpoint lands.
   }
   setAuth(true);
-  if (!dmcContractLanding) { void refreshAgentCapabilities(); if (session.user?.role !== "system_admin") void mountAnnouncementInbox({ api }); } // the header bell is the announcement box (S1-019)
+  if (!dmcContractLanding) { void refreshAgentCapabilities(); if (session.user?.role !== "system_admin") void mountAnnouncementInbox({ api }); } // the header bell is the receivers' announcement box (S1-019); the operator writes announcements and has no inbox, so it never asks a server that may not have the API yet (every page would log a 404)
   return openLocation();
 }
 function setAuth(ok) {
@@ -659,6 +677,7 @@ function adminNav() {
       ["platform-settings", t("l10n.companyDetails")],
       ["module-prices", t("nav.module-prices")],
       ["query-log", "Sorgu kayıtları"],
+      ["query-limits", t("nav.query-limits")],
       ["dmc-management", "DMC yönetimi"],
       ["integrations", "Entegrasyonlar"],
     );
@@ -669,6 +688,8 @@ function adminNav() {
   if (isOperator()) extra.push(["users-permissions", "Kullanıcılar ve yetkiler"]);
   if (isOperator() || isDmc()) extra.push(["statement", "Hesap ekstresi"], ["announcements", "Duyurular"]);
   if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"], ["support", "Destek"]);
+  if (isOperator()) extra.push(["dev-requests", t("nav.dev-requests")]); // #1131: owner side of the development request box
+  if (isOperator() || isDmc()) extra.push(["my-requests", t("nav.my-requests")]); // #1131: requester side, for any user (S1.20)
   // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
   if (isOperator() || (isDmc() && dmcModules.crm === true))
     extra.push(["crm-pipeline", "Satış hattı"], ["crm-reminders", "Hatırlatma kuralları"], ["crm-360", "Müşteri 360"]);
@@ -766,6 +787,9 @@ const NAV_ICONS = {
   finance: '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/>',
   reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   "platform-settings": '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  "dev-requests": '<path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/>',
+  "my-requests": '<path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/>',
+  "query-limits": '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="M3 8h18" stroke-dasharray="2 3"/>',
   "query-log": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   integrations: '<path d="M9 7V3m6 4V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/>',
   distribution: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6m-7.6 6 7.6 3.6"/>',
@@ -954,9 +978,9 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   try {
     if (detail) return await detail.render(record);
     if (id === "finance")
-      return await finance({ view, api, session, message, errText });
+      return await finance({ view, api, session, message, errText, download });
     if (id === "ai-center")
-      return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities });
+      return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities, go });
     if (id === "reports")
       return await reports({
         view,
@@ -966,20 +990,24 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
         message,
         errText,
         download,
+        session,
       });
+    if (id === "dev-requests" && isOperator()) return await devRequestViews({ api, message, go }).owner(view(), { canDecide: true, userId: session.user?.id ?? "me" });
+    if (id === "my-requests") return await devRequestViews({ api, message, go }).mine(view(), { userId: session.user?.id ?? "me", operator: isOperator() });
+    if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message, download });
     if (id === "query-log" && session.user?.role === "system_admin")
-      return await renderQueryLog({ root: view(), el, node, btn, api });
+      return await renderQueryLog({ root: view(), el, node, btn, api, download });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
-    if (id === "audit-log") return await renderAuditLog({ view, api, role: session.user?.role, go });
+    if (id === "audit-log") return await renderAuditLog({ view, api, role: session.user?.role, go, download });
     if (id === "dmc-management")
       return await renderDmcManagement({ view, api, go, openForm: (host) => openDmcForm({ api, el, node, card, view: host, field, go }) });
     if (id === "dmc-subagencies")
-      return await dmcSubagencies({ view, card, btn, api, message, errText });
+      return await dmcSubagencies({ view, card, btn, api, message, errText, download });
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
-    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
+    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message, download });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
     if (id === "crm-360") return await customer360Screen({ view, api, session, go });
     if (id === "support") return renderSupport({ view });
@@ -991,7 +1019,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "hotels") return await hotels();
     if (id === "transfer-contracts") return await transferContracts({ view, api, message });
     if (id === "tour-contracts") return await tourContracts({ view, api, message });
-    if (id === "transfer-ops") return await transferOps({ view, api, message, download });
+    if (id === "transfer-ops") return await transferOps({ view, api, message, download, session });
     if (id === "module-prices" && session.user?.role === "system_admin") return await moduleMatrix({ view, api, message, go });
     if (id === "users-permissions") return await usersPermissions({ view, api, session, message, go });
     if (id === "statement") return await statementScreen({ view, api, session, message, download });
@@ -1204,10 +1232,13 @@ function columnPicker(list, table, columns) {
     }
   }
 
-  const rows = Array.from(table.rows, (row) => [row, Array.from(row.cells)]);
+  // #1284 REJ-FIX: the filter redraws the rows, so the picker reads the table's CURRENT rows each time and keeps each row's full cell list
+  // (a row seen for the first time has all its cells); the screen calls picker.apply() after every redraw.
+  const allCells = new WeakMap();
   const render = () => {
-    for (const [row, cells] of rows) {
-      row.replaceChildren(...cells.filter((_, index) => !hidden.has(columns[index])));
+    for (const row of Array.from(table.rows)) {
+      if (!allCells.has(row)) allCells.set(row, Array.from(row.cells));
+      row.replaceChildren(...allCells.get(row).filter((_, index) => !hidden.has(columns[index])));
     }
   };
   const picker = el("details", { cls: "column-picker" }, [
@@ -1235,6 +1266,7 @@ function columnPicker(list, table, columns) {
     ]));
   }
   render();
+  picker.apply = render;
   return picker;
 }
 
@@ -1247,33 +1279,53 @@ async function bookings(filters) {
   const columns = ["booking", "hotel", "date", "status", "total", "actions"];
   for (const key of columns)
     head.append(node("th", key === "actions" ? "" : t("columns." + key)));
-  table.append(head);
-  for (const b of bookingRows) {
-    const tr = el("tr", { testid: "booking-row" });
-    for (const x of [
-      b.booking_no,
-      b.hotel_name || (b.kind === "transfer" ? t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") : ""),
-      dateTR(b.check_in),
-      statusTR[b.status] || b.status,
-      money(b.total, b.currency),
-    ])
-      tr.append(node("td", x));
-    tr.append(
-      el("td", {}, [
-        btn("Detay", () => bookingDetail(b.id), false, "booking-detail"),
-      ]),
-    );
-    table.append(tr);
-  }
+  const nameOf = (b) => b.hotel_name || (b.kind === "transfer" ? t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") : "");
+  let columnsPicker = null;
+  const draw = (rows) => {
+    table.replaceChildren(head);
+    for (const b of rows) {
+      const tr = el("tr", { testid: "booking-row" });
+      for (const x of [b.booking_no, nameOf(b), dateTR(b.check_in), statusTR[b.status] || b.status, money(b.total, b.currency)])
+        tr.append(node("td", x));
+      tr.append(el("td", {}, [btn("Detay", () => bookingDetail(b.id), false, "booking-detail")]));
+      table.append(tr);
+    }
+    columnsPicker?.apply(); // #1284: a hidden column stays hidden after the filter redraws
+  };
+  draw(bookingRows);
   list.append(table);
-  view().append(
-    card(
-      t("l10n.bookingRecords"),
-      bookingRows.length
-        ? wrap(columnPicker("bookings", table, columns), list)
-        : node("div", t("l10n.thereAreNoBookingsYet"), "empty"),
-    ),
-  );
+  if (!bookingRows.length) {
+    view().append(card(t("l10n.bookingRecords"), node("div", t("l10n.thereAreNoBookingsYet"), "empty")));
+    return;
+  }
+  // #1207 part E: the shared filter panel. Only fields the rows really carry filter here; the rest are marked "server filter missing".
+  const statuses = [...new Set(bookingRows.map((b) => b.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
+  let exporter = null;
+  const panel = listFilter({
+    id: "bk", pagination: "#1286", userId: session.user?.id ?? "me",
+    dateTypes: [{ key: "check_in", label: t("lf.checkIn") }, { key: "check_out", label: t("lf.checkOut") }, { key: "created_at", label: t("lf.booked") }],
+    fields: [
+      { key: "status", label: t("l10n.status"), type: "select", options: statuses },
+      { key: "hotel_name", label: t("columns.hotel"), type: "text", get: nameOf },
+      { key: "agency", label: t("lf.agency"), type: "text", get: (b) => `${b.seller ?? ""} ${b.buyer ?? ""}` },
+      { key: "region", label: t("lf.region"), type: "text", serverMissing: "#1286" },
+      { key: "supplier", label: t("lf.supplier"), type: "text", serverMissing: "#1286" },
+      { key: "payment", label: t("lf.payment"), type: "text", serverMissing: "#1286" },
+    ],
+    search: (b) => `${b.booking_no} ${nameOf(b)} ${b.seller ?? ""} ${b.buyer ?? ""}`,
+    csv: { name: "bookings.csv", columns: [
+      { key: "booking_no", label: t("columns.booking") }, { label: t("columns.hotel"), get: nameOf }, { label: t("columns.date"), get: (b) => String(b.check_in ?? "").slice(0, 10) },
+      { label: t("columns.status"), get: (b) => statusTR[b.status] || b.status }, { label: t("columns.total"), get: (b) => `${b.total} ${String(b.currency ?? "").trim()}`.trim() }] },
+    onChange: () => { draw(panel.apply(bookingRows)); exporter?.refresh(); },
+    ownDownload: isAgency(), // #889: the operator side has the shared Download control below; the agency keeps the panel Download
+  });
+  columnsPicker = columnPicker("bookings", table, columns);
+  const body = el("div", { cls: "lf-layout" }, [panel.el, wrap(columnsPicker, list)]);
+  draw(panel.apply(bookingRows));
+  // UI-EXPORT-1 (#889): Download of the bookings the server lists for these filters (status, check-in range). Only the operator side has the export route.
+  // #889 REJ-FIX (S1-115): with a panel filter the server cannot take, CSV = the rows on screen, Excel / PDF wait (note)
+  exporter = isAgency() ? null : exportControl({ path: bookingBase(), params: () => Object.fromEntries(filters ?? []), name: "bed4book-bookings", formats: ["xlsx", "csv", "pdf"], download, message, errText, testid: "bookings-export", local: { active: () => panel.isActive(), csv: () => panel.download() } });
+  view().append(card(t("l10n.bookingRecords"), exporter ? wrap(exporter, body) : body));
 }
 export function bookingDetail(id) {
   const params = new URLSearchParams(location.search);
@@ -2862,8 +2914,10 @@ async function hotels() {
     "hotel", "location", "status", "rooms", "ratePlans", "publications", "owner", "actions",
   ];
   for (const key of columns) head.append(node("th", t("columns." + key)));
-  table.append(head);
-  for (const h of items) {
+  let columnsPicker = null;
+  const draw = (rows) => {
+  table.replaceChildren(head);
+  for (const h of rows) {
     const tr = el("tr", { testid: "hotel-row-" + h.id });
     for (const x of [
       h.name,
@@ -2931,9 +2985,32 @@ async function hotels() {
     tr.append(actions);
     table.append(tr);
   }
+  columnsPicker?.apply(); // #1284: a hidden column stays hidden after the filter redraws
+  };
   list.append(table);
+  // #1207 part E: shared filter panel. Fields the list rows do not carry are marked "server filter missing".
+  const statuses = [...new Set(items.map((h) => h.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
+  const panel = listFilter({
+    id: "ht", pagination: "#1286", userId: session.user?.id ?? "me",
+    fields: [
+      { key: "location", label: t("lf.region"), type: "text" },
+      { key: "status", label: t("l10n.status"), type: "select", options: statuses },
+      { key: "owner", label: t("columns.owner"), type: "text", get: (h) => h.owner_agency_name || "" },
+      { key: "owner_type", label: t("lf.ownerType"), type: "text", serverMissing: "#1286" },
+      { key: "stars", label: t("lf.stars"), type: "text", serverMissing: "#1286" },
+      { key: "sale_target", label: t("lf.saleTarget"), type: "text", serverMissing: "#1286" },
+      { key: "contract_valid", label: t("lf.contractValid"), type: "text", serverMissing: "#1286" },
+      { key: "stop_sale", label: t("lf.stopSale"), type: "text", serverMissing: "#1286" },
+    ],
+    search: (h) => `${h.name} ${h.location ?? ""} ${h.owner_agency_name ?? ""}`,
+    csv: { name: "hotels.csv", columns: [
+      { key: "name", label: t("columns.hotel") }, { key: "location", label: t("columns.location") }, { label: t("columns.status"), get: (h) => statusTR[h.status] || h.status },
+      { key: "room_count", label: t("columns.rooms") }, { key: "rate_plan_count", label: t("columns.ratePlans") }, { label: t("columns.owner"), get: (h) => h.owner_agency_name || "" }] },
+    onChange: () => draw(panel.apply(items)),
+  });
+  draw(panel.apply(items));
   view().append(card("Oteller (" + items.length + ")",
-    wrap(columnPicker("hotels", table, columns), list),
+    el("div", { cls: "lf-layout" }, [panel.el, wrap((columnsPicker = columnPicker("hotels", table, columns)), list)]),
   ));
   if (
     ["system_admin", "back_office", "master_agency"].includes(
@@ -3421,7 +3498,9 @@ async function publicationEditor(hotelId, plan, publications) {
     const state = rows.find((x) => x.source === "market");
     const send = btn(t("own.marketOpenBtn"), () => {}, true, "market-open");
     send.type = "submit";
+    const closedNote = node("p", t("own.marketClosedNote"), "market-closed-note muted small"); closedNote.dataset.testid = "market-closed-note"; // S1-254: new sales stop, existing bookings stay
     form.append(node("h3", t("own.market")), node("p", t(state ? (state.active ? "own.marketOpen" : "own.marketClosed") : "own.marketNever"), "muted"),
+      ...(state && !state.active ? [closedNote] : []),
       el("label", {}, [node("span", t("own.margin")), margin]), send);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
