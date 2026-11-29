@@ -282,13 +282,14 @@ export type ContractHotel = {
   questions: (GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null })[];
 };
 export type QuestionAnswerType = "date_range" | "number" | "currency" | "choice";
-/** The confirm can only take an answer in the shape the question asks for. */
-const questionAnswerType = (code: string): QuestionAnswerType => {
+/** The confirm can only take an answer in the shape the question asks for. One shared list: the
+ *  reader's codes and the answer types the resolve route validates against. */
+export const questionAnswerType = (code: string): QuestionAnswerType => {
   switch (code) {
     case "MISSING_CURRENCY": return "currency";
-    case "BROKEN_DATE": case "MISSING_EB": return "date_range";
-    case "MISSING_MIN_STAY": case "PLACEHOLDER_PRICE": case "PERIODLESS_ALLOTMENT":
-    case "CAPACITY_UNREADABLE": return "number";
+    case "BROKEN_DATE": case "MISSING_EB": case "EARLY_BOOKING_MISSING": case "CLOSED_DAYS": return "date_range";
+    case "MISSING_MIN_STAY": case "PLACEHOLDER_PRICE": case "PERIODLESS_ALLOTMENT": case "ALLOTMENT_WITHOUT_PERIOD":
+    case "CAPACITY_UNREADABLE": case "MISSING_DOUBLE_PRICE": case "NO_ALLOTMENT": return "number";
     default: return "choice";
   }
 };
@@ -650,8 +651,9 @@ function readSheet(s: Sheet): ContractHotel | null {
       }
     };
 
-    // Some files put the first price line on the room-name row itself (serenity "(P.P)").
-    readPrices(h, "ROOM");
+    // Some files put the first price line on the room-name row itself. Serenity marks that line
+    // "(P.P)" (per person) and its "Double" row is 2× the cell, so the slug decides the doubling.
+    readPrices(h, /\(P\.?P\.?\)/i.test(rawName) ? "PP" : "ROOM");
 
     for (let r = h + 1; r < end; r++) {
       const label = labelAt(s, r);
@@ -741,10 +743,15 @@ export function readContract(file: Buffer): ContractFile {
 const occupantKey = (slug: string): string => {
   const v = slug.replace(/_+/g, " ").trim();
   if (v === "ROOM") return "room";
-  if (v === "DBL" || v === "DOUBLE") return "dbl";
-  if (v === "SGL" || v === "SINGLE" || v === "SNG") return "sgl";
-  if (/^(?:P ?P|PER PERSON)(?: IN(?: DBL| DOUBLE(?: ROOM)?)(?: PP)?)?$/.test(v)) return "pp_dbl";
-  if (/^(?:DBL|DOUBLE) EXB$/.test(v)) return "dbl_exb";
+  if (/^(?:DBL|DOUBLE)(?: ROOM)?$/.test(v)) return "dbl";
+  if (/^(?:SGL|SINGLE|SNG)(?: ROOM)?$/.test(v)) return "sgl";
+  if (/^TRIPLE ROOM$/.test(v)) return "pax3";
+  const unit = /^(\d+) ADULTS?(?: MINIMUM)?(?: UNITE| UNIT)(?: P.*)?$/.exec(v);
+  if (unit) return `pax${unit[1]}`;
+  if (/^PER PERSON IN (?:UNITE|UNIT)(?: RATE)?$/.test(v)) return "pp_unit";
+  // The per-person-in-double cell is the room price ÷ 2. A 24-char label cap can cut "ROOM" to "ROO".
+  if (/^(?:P ?P|PER PERSON)(?: IN (?:DBL|DOUBLE)(?: ROO?M?)?(?: PP)?)?$/.test(v)) return "pp_dbl";
+  if (/^(?:DBL|DOUBLE) EX_? ?BED$/.test(v)) return "dbl_exb";
   const pax = /^([234]) (?:PAX|AD|ADL)$/.exec(v);
   if (pax) return "pax" + pax[1];
   const family = /^(\d+) (?:AD|ADL|ADULT) \+ (\d+) (?:CHD|CHILD)$/.exec(v);
@@ -764,24 +771,36 @@ export function contractToGrid(file: ContractFile): GridPreview {
     rooms: h.rooms.map((r) => {
       const priced = r.periods.filter((p) => Object.keys(p.prices).length > 0);
       if (!priced.length) warnings.push({ sheet: r.source.sheet, row: 0, code: "ROOM_WITHOUT_PRICE", message: `${h.name}: ${r.name} has no price in the contract` });
-      return {
-        name: r.name, description: r.max_text ?? r.raw_name, max_text: r.max_text, capacity: r.capacity,
-        periods: priced.map((p) => {
+      let missingDouble = false;
+      const periods = priced.flatMap((p) => {
         const words: Record<string, number> = {};
         for (const [cellKey, price] of Object.entries(p.prices)) {
           const k = occupantKey(cellKey.split(":")[0] ?? "");
           if (words[k] === undefined) words[k] = price.amount;
         }
         const pp = words.pp_dbl !== undefined ? words.pp_dbl * 2 : undefined;
-        const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? Object.values(words)[0];
-        const prices: Record<string, number> = dbl === undefined ? {} : { ...words, dbl };
-        return {
+        // S1.36: no DBL / P.P × 2 / room / 2 PAX price means the period is not loaded. Taking the
+        // first other line (SGL, 3 PAX, 1 Adl + 1 Chd …) as the room price would invent one.
+        const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? words.pax3;
+        if (dbl === undefined) { missingDouble = true; return []; }
+        if (p.allotment == null && (p.status === "open" || p.status === "ask_and_sale")) {
+          warnings.push({ sheet: r.source.sheet, row: 0, code: "NO_ALLOTMENT", message: `${h.name}: ${r.name} ${p.from}..${p.to} has no allotment row` });
+        }
+        return [{
           from: p.from, to: p.to, extra_ranges: p.extra_ranges.map((x) => ({ from: x.from, to: x.to })),
           min_stay: p.min_stay, release_days: p.release_days,
           allotment: p.status === "open" || p.status === "ask_and_sale" ? p.allotment?.amount ?? 0 : 0,
-          prices,
-        };
-        }),
+          prices: { ...words, dbl },
+        }];
+      });
+      if (missingDouble) {
+        const cell = r.source.cell;
+        h.questions.push({ sheet: r.source.sheet, cell, id: `${r.source.sheet}!${cell}!MISSING_DOUBLE_PRICE`,
+          code: "MISSING_DOUBLE_PRICE", message: `${r.name}: no two-adult price in the contract`, answerType: "number", hotel: h.name, room: r.name });
+      }
+      return {
+        name: r.name, description: r.max_text ?? r.raw_name, max_text: r.max_text, capacity: r.capacity,
+        periods,
       };
     }),
   }));

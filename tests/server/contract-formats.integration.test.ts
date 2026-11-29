@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isSejourLayout, parseSheets, readContract, type ContractFile, type ContractHotel, type ContractPeriod, type GridPrice } from "../../server/contract-import/grid-reader";
+import { contractToGrid, isSejourLayout, parseSheets, questionAnswerType, readContract, type ContractFile, type ContractHotel, type ContractPeriod, type GridPrice } from "../../server/contract-import/grid-reader";
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "contract-formats");
 const cache = new Map<string, ReturnType<typeof parseSheets>>();
@@ -333,5 +333,47 @@ test("S1-377g the legacy SEJOUR reference (PENINSULA) takes the same reader and 
         for (const p of room.periods)
           for (const price of Object.values(p.prices)) assert.equal(typeof price.amount, "number", `${file}: price without amount`);
     }
+  }
+});
+
+test("S1-377h a room with only a SGL line writes no night and asks MISSING_DOUBLE_PRICE", () => {
+  const file: ContractFile = { hotels: [{ name: "Test Hotel", region: "", concept: "", currency: "EUR", market: "", sheet: "S",
+    periods: [{ from: "2027-01-01", to: "2027-01-02", header_cells: [], extra_ranges: [] }],
+    rooms: [{ name: "Single Only", raw_name: "Single Only", source: { sheet: "S", cell: "B7" }, count: null, area_m2: null,
+      max_text: null, capacity: null, sales_status: "open",
+      periods: [{ from: "2027-01-01", to: "2027-01-02", header_cells: [], extra_ranges: [], release_days: null, min_stay: null,
+        allotment: null, status: "open", prices: { "SGL:C": { sheet: "S", cell: "C8", amount: 50 } } }] }],
+    promotions: [], markets: { included: [], excluded: [] }, payment_terms: [], cancellation_terms: [], no_show: [],
+    not_in_contract: [], unread: [], questions: [] }], skipped: [], warnings: [] };
+  const grid = contractToGrid(file);
+  const room = (grid.hotels[0]?.rooms ?? []).find(r => r.name === "Single Only");
+  assert.equal(room, undefined, "a room with no two-adult price writes no night");
+  const q = file.hotels[0]!.questions.find(x => x.code === "MISSING_DOUBLE_PRICE");
+  assert.ok(q, "the missing double price is asked, not invented");
+  assert.equal(q!.cell, "B7", "the question names the room header");
+});
+
+test("S1-377i the serenity (P.P) header line is per person: Deluxe night = 2 × the cell, the Garden unit is not doubled", () => {
+  const contract = read("serenity-queen-2026.xlsx");
+  const grid = contractToGrid(contract);
+  const hotel = grid.hotels[0]!;
+  const deluxe = hotel.rooms.find(r => /Deluxe Room/i.test(r.name))!;
+  const garden = hotel.rooms.find(r => /Garden/i.test(r.name))!;
+  // C7 = 73 per person, C8 = 146 double; C16/C17 = 208.05 unit price for both.
+  assert.equal(deluxe.periods[0]!.prices.dbl, 146);
+  assert.equal(garden.periods[0]!.prices.dbl, 208.05);
+});
+
+test("S1-379 every question carries the answer type the resolve route validates", () => {
+  const codes = new Map<string, string>();
+  for (const file of ["rixos-premium-belek-s26.xlsx", "rixos-sungate-s26.xlsx", "granada-okurcalar-s26-middle-east.xlsx", "serenity-queen-2026.xlsx", "sejour-xanadu-w2122-sample.xlsx"]) {
+    for (const q of read(file).hotels.flatMap(h => h.questions)) {
+      assert.equal(q.answerType, questionAnswerType(q.code), `${file}: ${q.code}`);
+      codes.set(q.code, q.answerType);
+    }
+  }
+  // The reader's own codes must not fall through to "choice" with no choices.
+  for (const code of ["PLACEHOLDER_PRICE", "ALLOTMENT_WITHOUT_PERIOD", "CLOSED_DAYS", "EARLY_BOOKING_MISSING", "MISSING_DOUBLE_PRICE"]) {
+    assert.notEqual(questionAnswerType(code), "choice", code);
   }
 });
