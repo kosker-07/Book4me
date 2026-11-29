@@ -16,8 +16,9 @@ await new Promise((resolve, reject) => { server.once("error", reject); server.li
 const origin = "http://127.0.0.1:" + server.address().port;
 
 const calls = [];
-async function open(browser, { role = "master_agency", language = "en", width = 1440, path = "dashboard" } = {}) {
-  const context = await browser.newContext({ viewport: { width, height: 900 }, locale: language });
+let importItems = [{ id: "i0", file_name: "old.xlsx", status: "confirmed", created_at: "2026-11-20T10:00:00Z" }];
+async function open(browser, { role = "master_agency", language = "en", width = 1440, path = "dashboard", timezoneId } = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, locale: language, ...(timezoneId ? { timezoneId } : {}) });
   await context.addInitScript((l) => { try { localStorage.setItem("bed4book.language", l); localStorage.setItem("b4b-lang", l); } catch {} }, language);
   const page = await context.newPage();
   const profile = { id: "u", userId: "u", role, agencyId: role === "master_agency" ? "a1" : null, language };
@@ -26,7 +27,7 @@ async function open(browser, { role = "master_agency", language = "en", width = 
     const req = route.request(); if (req.method() !== "GET") calls.push({ method: req.method(), pathname, key: req.headers()["idempotency-key"], body: req.postData() && !req.postData().startsWith("PK") ? (() => { try { return JSON.parse(req.postData()); } catch { return null; } })() : null });
     if (pathname === "/api/transfers/import/preview") return route.fulfill({ status: 201, json: { importId: "imp1", contracts: [{ index: 0, currency: "EUR", productCount: 2, validFrom: "2026-12-01", validTo: "2027-03-31", products: [{ from: "AYT", to: "Belek", vehicleType: "Minibus", capacity: 8, priceMinor: 4500 }, { from: "AYT", to: "Kemer", vehicleType: "Sedan", capacity: 3, priceMinor: 3000 }] }], skipped: [{ sheet: "Prices", row: 7, code: "BAD_PRICE", message: "x" }], warnings: [] } });
     if (pathname === "/api/transfers/import/imp1/confirm") return route.fulfill({ json: { importId: "imp1" } });
-    if (pathname === "/api/transfers/imports") return route.fulfill({ json: { items: [{ id: "i0", file_name: "old.xlsx", status: "confirmed", created_at: "2026-11-20T10:00:00Z" }] } });
+    if (pathname === "/api/transfers/imports") return route.fulfill({ json: { items: importItems } });
     if (pathname === "/api/transfer/search") return route.fulfill({ json: { offers: [{ quoteId: "q1", from: "AYT", to: "Belek", vehicleType: "Minibus", serviceClass: "private", capacity: 8, currency: "EUR", total: "55.00", cancellationType: "cancellable" }] } });
     if (pathname === "/api/transfer/bookings" && req.method() === "POST") return route.fulfill({ status: 201, json: { id: "t1", bookingNo: "B4B-00000007", status: "confirmed", total: "55.00", currency: "EUR", transfer: { from: "AYT", to: "Belek", date: "2026-12-05", flightNumber: (() => { try { return JSON.parse(req.postData()).flight?.number ?? null; } catch { return null; } })(), flightAt: null } } });
     if (pathname === "/api/transfer/bookings/t1/flight") return route.fulfill({ json: { ok: true } });
@@ -83,10 +84,28 @@ try {
   await page.goto(origin + "/?page=bookings");
   await page.getByTestId("booking-detail").first().click();
   await expect(page.getByTestId("trf-flight-missing")).toBeVisible();
-  await page.getByTestId("trf-edit-number").fill("TK2412"); await page.getByTestId("trf-edit-at").fill("2026-12-05T14:30");
+  // CHANGED on purpose (#1059 REJ-FIX, S1-349 + flight time zone): the flight date and time are two fields (no datetime-local popup)
+  await page.getByTestId("trf-edit-number").fill("TK2412"); await page.getByTestId("trf-edit-date").fill("2026-12-05"); await page.getByTestId("trf-edit-time").fill("14:30");
   await page.getByTestId("trf-flight-save").click();
   await expect.poll(() => calls.some((c) => c.pathname === "/api/transfer/bookings/t1/flight")).toBe(true);
   expect(calls.find((c) => c.pathname === "/api/transfer/bookings/t1/flight").body.flightNumber).toBe("TK2412");
+  expect(calls.find((c) => c.pathname === "/api/transfer/bookings/t1/flight").body.flightAt).toBe("2026-12-05T14:30:00+03:00"); // airport-local wall time
+  // #1059 REJ-FIX: an agent in Berlin types 14:30 and 14:30 is sent (Istanbul wall time per the contract); a stored time shows as Istanbul time
+  { const p = await open(browser, { path: "search", timezoneId: "Europe/Berlin" });
+    const r = await p.evaluate(async () => { const m = await import("/transfer.js"); return { at: m.wallTimeIso("2026-12-05", "14:30"), shown: m.wallTime("2026-12-05T11:30:00Z"), bad: m.wallTimeIso("2026-12-05", "1430"),
+      csv: [m.csvSafe("=HYPERLINK(1)"), m.csvSafe("+1"), m.csvSafe("-2"), m.csvSafe("@x"), m.csvSafe("ok.xlsx")] }; });
+    expect(r.at).toBe("2026-12-05T14:30:00+03:00"); expect(r.shown).toBe("05.12.2026 14:30"); expect(r.bad).toBeNull();
+    expect(r.csv).toEqual(["'=HYPERLINK(1)", "'+1", "'-2", "'@x", "ok.xlsx"]); // S1-115 file safety
+    await p.close(); }
+  // #1059 REJ-FIX (S1-323): earlier uploads = compact table with search, status filter and 25-row paging
+  importItems = Array.from({ length: 30 }, (_, i) => ({ id: "i" + i, file_name: (i % 2 ? "rates-" : "=evil-") + i + ".xlsx", status: i % 3 ? "confirmed" : "failed", created_at: "2026-11-2" + (i % 9) + "T10:00:00Z" }));
+  { const p = await open(browser, { path: "transfer-contracts" });
+    await expect(p.getByTestId("trf-imports-row")).toHaveCount(25); await p.getByTestId("trf-imports-next").click(); await expect(p.getByTestId("trf-imports-row")).toHaveCount(5);
+    await p.getByTestId("trf-imports-status").selectOption("failed"); await expect(p.getByTestId("trf-imports-row")).toHaveCount(10); await expect(p.getByTestId("trf-imports-pager")).toBeHidden();
+    await p.getByTestId("trf-imports-q").fill("rates-3"); await expect(p.getByTestId("trf-imports-row")).toHaveCount(1);
+    expect(await p.locator('input[type="datetime-local"]').count()).toBe(0);
+    await p.close(); }
+  importItems = [{ id: "i0", file_name: "old.xlsx", status: "confirmed", created_at: "2026-11-20T10:00:00Z" }];
   // 4. languages, phone width
   for (const language of ["tr", "ar", "ru"]) {
     const p = await open(browser, { language, path: "transfer-contracts" });
