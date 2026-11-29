@@ -3,6 +3,12 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+// CHANGED on purpose (#1412 UI-COMPACT-1): plan actions live in the row "⋯" menu. The test opens the menu first and then clicks the same action; every assertion below is unchanged.
+const planAction = async (p, testid) => {
+  const menu = p.getByTestId(testid.replace(/^plan-[a-z]+-/, "plan-menu-")), item = p.getByTestId(testid);
+  await expect(async () => { if (!(await item.isVisible())) await menu.click(); await expect(item).toBeVisible({ timeout: 1000 }); }).toPass({ timeout: 10000 }); // retry: the page may still be re-rendering right after goto
+  await item.click();
+};
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -66,7 +72,7 @@ try {
   await expect(page.getByTestId("owner-readonly")).toContainText("your company");
   await expect(page.locator("select[name=ownerAgencyId]")).toHaveCount(0);
   await page.goto(origin + "/?page=hotel-detail&id=h1");
-  await page.getByTestId("plan-pubs-p1").click();
+  await planAction(page, "plan-pubs-p1");
   await expect(page.getByText("Deactivated for BED4BOOK").first()).toBeVisible(); // the row and the form both say it
   await expect(page.getByTestId("market-closed-note")).toContainText("existing bookings stay"); // S1-254 (added in the finishing PR)
   const market = page.getByTestId("market-form");
@@ -75,13 +81,13 @@ try {
   await page.getByTestId("market-open").click();
   await expect.poll(() => calls.find((c) => c.pathname === "/api/admin/publications")?.body).toEqual({ ratePlanId: "p1", agencyId: "b4b", platformMarginPercent: 7.5 });
   await page.goto(origin + "/?page=hotel-detail&id=h1");
-  await page.getByTestId("plan-pubs-p1").click();
+  await planAction(page, "plan-pubs-p1");
   const subs = page.locator("select[name=agencyId]");
   await expect(subs.locator("option")).toHaveText(["Sub One"]); // BED4BOOK is not in the sub-agency choice
   await page.close();
   // operator publication editor: only its own sub-agencies, no market form
   page = await open(browser, { role: "system_admin", path: "hotel-detail&id=h1" });
-  await page.getByTestId("plan-pubs-p1").click();
+  await planAction(page, "plan-pubs-p1");
   await expect(page.getByTestId("market-form")).toHaveCount(0);
   await page.close();
   // languages: no raw keys
@@ -93,7 +99,7 @@ try {
   // S1-254 note in every language (added after the review: it was asserted in English only)
   const noteIn = {};
   for (const language of ["en", "tr", "ar", "ru"]) {
-    const p3 = await open(browser, { role: "master_agency", language, path: "hotel-detail&id=h1" }); await p3.getByTestId("plan-pubs-p1").click();
+    const p3 = await open(browser, { role: "master_agency", language, path: "hotel-detail&id=h1" }); await planAction(p3, "plan-pubs-p1");
     const shown = (await p3.getByTestId("market-closed-note").innerText()).trim();
     const expected = await p3.evaluate(async () => (await import("/i18n.js")).t("own.marketClosedNote"));
     expect(expected).not.toBe("own.marketClosedNote"); expect(shown).toBe(expected); noteIn[language] = shown; await p3.close();
