@@ -190,7 +190,7 @@ export async function renderAuditLog({ view, api, role, go, download }) {
         ["colTime", "colUser", "colAction", "colRecordType", "colRecord", "colDetails"].map((k) => t("audit." + k)),
         items.map((item) => [item.created_at, item.actor_id, item.action, item.entity_type, item.entity_id ?? "",
           changes(item.before, item.after).map((r) => r.key + ": " + (r.secret ? t("audit.hidden") : show(r.before) + " → " + show(r.after))).join("; ")]))));
-      results.append(dl, table(items));
+      results.append(...(exporter ? [] : [dl]), table(items)); // #889: one Download per screen — the shared export control wins where it exists
       const prev = make("button", t("audit.prev"), "ghost sm");
       prev.type = "button";
       prev.disabled = state.offset <= 0;
