@@ -1233,7 +1233,7 @@ label.perm-check{flex-direction:row;align-items:center;justify-content:flex-star
 .perm-departments .perm-check span{text-align:start}
 
 /* UI-FIN-ANN (#887): account statement and announcements */
-.stmt-page,.ann-page{display:grid;gap:var(--space-4)}
+.stmt-page,.ann-page{display:grid;gap:var(--space-4);grid-template-columns:minmax(0,1fr)} /* #1324: the column never grows to its content (the statement result made the 390 px page 583 px wide on a slow device) */
 .stmt-form,.ann-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--space-3);align-items:end}
 .stmt-form label,.ann-form label{min-width:0}
 .stmt-form :is(input,select),.ann-form :is(input,select,textarea){width:100%;min-width:0;box-sizing:border-box}
