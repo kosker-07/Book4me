@@ -535,7 +535,7 @@ async function refreshAgentCapabilities() {
   const check = ++capabilityCheck;
   const user = session.user;
   // /api/ai/agents is operator-only (DMC and sub-agency would just get a 404 on every page)
-  const data = session.user?.role === "system_admin" ? await api("/api/ai/agents").catch(() => null) : null; // S1-191 (QA recheck #7/#8, staging-fix-2.e2e): system_admin only, any other role gets no agent list request
+  const data = ["system_admin", "back_office"].includes(session.user?.role) ? await api("/api/ai/agents").catch(() => null) : null; // S1-191 (tech-lead decision, #1210): the operator roles read the agent list (server/ai/center-routes.ts lets them); a DMC / sub-agency never asks (it would get a 404)
   if (check !== capabilityCheck || session.user !== user) return;
   enabledAgents = new Set(data?.configured === true
     ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)
@@ -1021,7 +1021,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
-    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
+    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message, download });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
     if (id === "crm-360") return await customer360Screen({ view, api, session, go });
     if (id === "support") return renderSupport({ view });

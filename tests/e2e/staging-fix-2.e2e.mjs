@@ -1,5 +1,5 @@
 // STAGING-FIX-1 follow-up (#830, Serhat's recheck #7 and #8): (7) the sub-agency / DMC menu is not mixed-language: a menu id without a department key uses its translated
-// page label, never the English literal; (8) GET /api/ai/agents is called only for system_admin (S1-191). API mocked.
+// page label, never the English literal; (8) GET /api/ai/agents is called by the operator roles (system_admin, back_office) only (S1-191, tech-lead order #1210). API mocked.
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
@@ -31,12 +31,14 @@ async function open(role, language, route = "dashboard") {
 }
 try {
   browser = await chromium.launch();
-  // (8) the agent list: system_admin only, 0 calls for every other role, over a few page loads
-  for (const role of ["sub_agency", "master_agency", "back_office"]) {
+  // (8) the agent list: the operator roles load it, the DMC and the sub-agency never ask, over a few page loads
+  // changed by tech-lead order, #1210 (REJECTED @e8c3cbea): back_office reads the list too (server/ai/center-routes.ts); only DMC / sub-agency make 0 calls
+  for (const role of ["sub_agency", "master_agency"]) {
     const { page, context, calls } = await open(role, "en-US"); await page.goto(origin + "/?page=account"); await page.waitForTimeout(700);
     expect(calls(), role + " makes no /api/ai/agents call").toBe(0); await context.close();
   }
   { const { context, calls } = await open("system_admin", "en-US"); expect(calls(), "system_admin still loads the agent list").toBeGreaterThan(0); await context.close(); }
+  { const { context, calls } = await open("back_office", "en-US"); expect(calls(), "back_office loads the agent list").toBeGreaterThan(0); await context.close(); } // changed by tech-lead order, #1210
   // (7) sub-agency menu per language: none of the English labels survives in TR / AR / RU
   const english = ["Account statement", "Reservations", "Hotel search", "My account", "My Products", "Finance", "Bookings"];
   for (const language of ["tr-TR", "ar", "ru"]) {
