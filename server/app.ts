@@ -36,6 +36,7 @@ import { exportFilters, exportFormat, exportRowCap, exportRows } from "./export"
 import { workspaceRouter } from "./workspace-routes";
 import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
+import { rateRelayRouter } from "./rateRelay/routes";
 import { crmRouter as crmPipelineRouter, startCrmStallWorker } from "./crm/pipeline";
 import { crmCaseRouter, startCrmCaseWorker } from "./crm/cases";
 import { startMailWorker } from "./mail/worker";
@@ -226,6 +227,7 @@ app.use(onboardingRouter);
 app.use(hotelbedsSmokeRouter);
 app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
+app.use(rateRelayRouter);
 app.use(crmPipelineRouter);
 app.use(crmCaseRouter);
 

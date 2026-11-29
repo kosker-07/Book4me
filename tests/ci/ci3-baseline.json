@@ -1589,6 +1589,74 @@
    ]
   ]
  },
+{
+ "id": "M131",
+ "what": "A bid becomes mutable: a DELETE route is exposed so a submitted bid can be withdrawn",
+ "expect": [
+  "RR-S1-03"
+ ],
+ "tests": [
+  "tests/server/rr2-bids.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/rateRelay/routes.ts",
+   "/** The source DMC locks the buyer record to a winning eligible bid. The winner is never named in the body. */",
+   "rateRelayRouter.delete(\"/api/rate-relay/requests/:id/bids/:bidId\", ...anyAgency, h(async (req, res) => {\n  await pool.query(\"DELETE FROM rate_relay_bids WHERE id = $1 AND request_id = $2\", [req.params.bidId, req.params.id]);\n  res.status(204).end();\n}));\n\n/** The source DMC locks the buyer record to a winning eligible bid. The winner is never named in the body. */"
+  ]
+ ]
+},
+{
+ "id": "M132",
+ "what": "Bid read skips the anonymiser: the source agency receives the bidding DMC's agency id",
+ "expect": [
+  "RR-S1-05"
+ ],
+ "tests": [
+  "tests/server/rr2-bids.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/rateRelay/routes.ts",
+   "  res.json({ items: rows.map(anonymise) });",
+   "  res.json({ items: rows.map((row) => ({ ...anonymise(row), bidderAgencyId: row.bidder_agency_id })) });"
+  ]
+ ]
+},
+{
+ "id": "M158",
+ "what": "Current cost is scaled with a float multiply instead of parseMinor, so cents drift and valid bookings are refused",
+ "expect": [
+  "RR-S1-02b"
+ ],
+ "tests": [
+  "tests/server/rr2-bids.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/rateRelay/routes.ts",
+   "    amountMinor: parseMinor(booking.total, costDigits), currency: String(booking.currency).trim(), digits: costDigits",
+   "    amountMinor: Number(booking.total) * 100, currency: String(booking.currency).trim(), digits: costDigits"
+  ]
+ ]
+},
+{
+ "id": "M159",
+ "what": "The lock accepts any eligible bid instead of only the lowest comparable valid one",
+ "expect": [
+  "RR-S1-07b"
+ ],
+ "tests": [
+  "tests/server/rr2-bids.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/rateRelay/bids.ts",
+   "    if (chosenEur !== lowestEur) return { status: \"not_lowest\" as const };",
+   "    if (false && chosenEur !== lowestEur) return { status: \"not_lowest\" as const };"
+  ]
+ ]
+},
  {
   "id": "M182",
   "what": "Hatırlatma kuralı uçlarındaki modül kapısını kaldır: kapalı CRM yeniden rol + tenant ile açılır",
