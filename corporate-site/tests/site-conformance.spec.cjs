@@ -12,13 +12,11 @@ const SITE = path.join(__dirname, '..');
 const BANNED = [/available now/i, /şimdi (kullanıma )?hazır/i, /\bBYOK\b/, /free (AI )?models?/i, /ücretsiz (yapay zek[aâ] )?model/i, /live GDS/i, /canlı GDS/i,
   /instant (ticketing|booking)/i, /anında bilet/i, /split payment/i, /stored cards?/i, /guaranteed (commission|margin)/i, /garantili (komisyon|marj)/i];
 const EXPECTED = {};
-const NEEDS_TASK = {
+const NEEDS_TASK = { // the two 'S1-242 four languages and RTL' rows pass since the #1551 REJ-FIX (TR / EN / AR / RU dropdown, AR rtl)
   '/|S1-241 one h1': 'home page has 5 h1 elements',
   '/|S1-241 hreflang + canonical': 'no hreflang, no canonical',
   '/ai-first-solutions.html|S1-241 hreflang + canonical': 'no hreflang, no canonical',
   'site|S1-241 sitemap.xml and robots.txt': 'no sitemap.xml, no robots.txt',
-  '/|S1-242 four languages and RTL': 'the site has TR / EN content only',
-  '/ai-first-solutions.html|S1-242 four languages and RTL': 'the site has TR / EN content only',
 };
 const rows = [];
 const record = (screen, check, ok, note = '') => rows.push({ screen, check, ok, note });
