@@ -1,0 +1,12 @@
+nohup: ignoring input
+AFFECTED: 2/2 [M164,M165]
+SELECT M164: full-sweep
+SELECT M165: full-sweep
+baseline: tests=707 pass=707 fail=0
+| Mutation | Geçici hata | Beklenen kırmızı | Gerçek kırmızı | Sonuç |
+|---|---|---|---|---|
+| M164 | Runtime drops the sources a tool read: an answer that used a booking carries no source link | S1-194a: | S1-194a:, S1-194a: an answer that read a booking carries the booking's source link, S1-194d:, S1-194d: a link written in the model's prose never becomes a source | YAKALANDI |
+| M165 | Cost indicator prices input tokens only: output tokens are billed as free, so today's cost is too low | S1-195b: | S1-195b:, S1-195b: the panel's cost indicator is the EUR value of today's runs at the agent's model price | YAKALANDI |
+
+all mutated files restored: git diff --quiet HEAD -- server/booking-transition.ts server/pricing.ts server/app.ts server/http.ts server/validation.ts server/admin-routes.ts server/eligibility.ts server/ai/center-routes.ts server/ai/tools/platform.ts server/quotes.ts server/ai/jobs.ts server/ai/store.ts server/ai/owner-notify.ts server/security.ts server/fx.ts server/dmc-routes.ts server/voucher.ts server/proforma.ts server/password-reset-routes.ts server/audit-read-routes.ts server/permissions.ts server/totp-routes.ts server/onboarding-routes.ts server/workspace-routes.ts server/payment-schedule.ts server/language-routes.ts server/suppliers/hotelbeds/content-sync.ts server/suppliers/hotelbeds/test-bookings.ts server/suppliers/recovery.ts server/suppliers/circuit-breaker.ts server/ai/approvals.ts server/cancel-penalty-routes.ts server/query-log.ts server/crm/pipeline.ts server/crm/reminders.ts server/ai/agents/runner.ts server/ai/runtime.ts → clean
+final run (no mutation): tests=707 pass=707 fail=0

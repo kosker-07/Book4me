@@ -1,0 +1,809 @@
+
+> bed4book-platform@1.0.0 build:server
+> tsc -p tsconfig.server.json && node -e "const fs=require('fs');fs.cpSync('server/assets','dist-server/server/assets',{recursive:true});fs.cpSync('server/migrations','dist-server/server/migrations',{recursive:true})"
+
+
+> bed4book-platform@1.0.0 db:migrate
+> tsx server/migrate.ts
+
+no pending migrations
+
+> bed4book-platform@1.0.0 test:server
+> tsx --test --test-concurrency=1 tests/server/*.test.ts
+
+TAP version 13
+# Subtest: two-DMC agency/user isolation, parent enforcement, platform role denial and publication isolation
+ok 1 - two-DMC agency/user isolation, parent enforcement, platform role denial and publication isolation
+  ---
+  duration_ms: 1901.677186
+  ...
+# Subtest: AG1: all nine platform agents exist and tool risks are declared
+ok 2 - AG1: all nine platform agents exist and tool risks are declared
+  ---
+  duration_ms: 2.86741
+  ...
+# Subtest: AG2: DMC-private inbox is never returned; non-platform context is rejected
+ok 3 - AG2: DMC-private inbox is never returned; non-platform context is rejected
+  ---
+  duration_ms: 0.981462
+  ...
+# Subtest: AG3: high-risk actions never execute before approval
+ok 4 - AG3: high-risk actions never execute before approval
+  ---
+  duration_ms: 2.154104
+  ...
+# Subtest: AG9 agent system prompt exposes no net cost, margin, supplier identity or sell price fields
+ok 5 - AG9 agent system prompt exposes no net cost, margin, supplier identity or sell price fields
+  ---
+  duration_ms: 0.501526
+  ...
+# Subtest: AG10 agent loop does not run high-risk tools autonomously even when user prompt includes confidential data
+ok 6 - AG10 agent loop does not run high-risk tools autonomously even when user prompt includes confidential data
+  ---
+  duration_ms: 0.747929
+  ...
+# Subtest: AG4: disabled agents do not call a model
+ok 7 - AG4: disabled agents do not call a model
+  ---
+  duration_ms: 0.215718
+  ...
+# Subtest: AG11 read tools never select seller identity, net prices, markups, platform fee or contract data
+ok 8 - AG11 read tools never select seller identity, net prices, markups, platform fee or contract data
+  ---
+  duration_ms: 0.945142
+  ...
+# Subtest: AG12: fake model request and audit never receive confidential seller fields
+ok 9 - AG12: fake model request and audit never receive confidential seller fields
+  ---
+  duration_ms: 1.107763
+  ...
+# Subtest: AG13: model identifier comes from agent registry configuration
+ok 10 - AG13: model identifier comes from agent registry configuration
+  ---
+  duration_ms: 0.440974
+  ...
+# Subtest: DS1: the attention list names stale, unconfirmed and unknown-state bookings
+ok 11 - DS1: the attention list names stale, unconfirmed and unknown-state bookings
+  ---
+  duration_ms: 97.905226
+  ...
+# Subtest: DS2: a DMC agent sees only its own book
+ok 12 - DS2: a DMC agent sees only its own book
+  ---
+  duration_ms: 7.225629
+  ...
+# Subtest: DS3: the daily list runs at 09:00 TRT
+ok 13 - DS3: the daily list runs at 09:00 TRT
+  ---
+  duration_ms: 1.699524
+  ...
+# Subtest: DS4: 'which bookings need attention?' answers through a read-only tool loop
+ok 14 - DS4: 'which bookings need attention?' answers through a read-only tool loop
+  ---
+  duration_ms: 6.698328
+  ...
+# Subtest: DS5: the package gate hides and locks the agent; a package member gets on/off
+ok 15 - DS5: the package gate hides and locks the agent; a package member gets on/off
+  ---
+  duration_ms: 11.472391
+  ...
+# Subtest: DS6: a follow-up is proposed into approvals, never executed directly
+ok 16 - DS6: a follow-up is proposed into approvals, never executed directly
+  ---
+  duration_ms: 3.431585
+  ...
+# Subtest: DS7: every attention tool is read-only
+ok 17 - DS7: every attention tool is read-only
+  ---
+  duration_ms: 1.004982
+  ...
+# Subtest: DS8: 4DESK follows the configured provider: with only DeepSeek the run reaches the DeepSeek client
+ok 18 - DS8: 4DESK follows the configured provider: with only DeepSeek the run reaches the DeepSeek client
+  ---
+  duration_ms: 2.404557
+  ...
+# Subtest: SC1: top searched destinations and hotels come from the query log
+ok 19 - SC1: top searched destinations and hotels come from the query log
+  ---
+  duration_ms: 99.175297
+  ...
+# Subtest: SC2: zero-result searches and lost demand are scoped to the DMC and its sub-agencies
+ok 20 - SC2: zero-result searches and lost demand are scoped to the DMC and its sub-agencies
+  ---
+  duration_ms: 4.908561
+  ...
+# Subtest: SC3: weekly summary counts searches, zero results, bookings and lost demand
+ok 21 - SC3: weekly summary counts searches, zero results, bookings and lost demand
+  ---
+  duration_ms: 3.992472
+  ...
+# Subtest: SC4: a DMC agent sees only its own book through the mocked model loop
+ok 22 - SC4: a DMC agent sees only its own book through the mocked model loop
+  ---
+  duration_ms: 6.575346
+  ...
+# Subtest: SC5: DMC package gate hides and locks the agent; a package member gets on/off
+ok 23 - SC5: DMC package gate hides and locks the agent; a package member gets on/off
+  ---
+  duration_ms: 10.511272
+  ...
+# Subtest: SC6: a change is proposed into approvals, never executed directly
+ok 24 - SC6: a change is proposed into approvals, never executed directly
+  ---
+  duration_ms: 4.751362
+  ...
+# Subtest: SC7: every analytics tool is read-only
+ok 25 - SC7: every analytics tool is read-only
+  ---
+  duration_ms: 1.315699
+  ...
+# Subtest: Y1: the operator benchmark ranks same-hotel publications with the operator margin included
+ok 26 - Y1: the operator benchmark ranks same-hotel publications with the operator margin included
+  ---
+  duration_ms: 106.577248
+  ...
+# Subtest: Y2: a DMC sees only its own loaded book, own rank and best price — never another seller
+ok 27 - Y2: a DMC sees only its own loaded book, own rank and best price — never another seller
+  ---
+  duration_ms: 78.827554
+  ...
+# Subtest: Y3: suggestions offer a discount or a lower margin, only for the DMC's own prices
+ok 28 - Y3: suggestions offer a discount or a lower margin, only for the DMC's own prices
+  ---
+  duration_ms: 87.613026
+  ...
+# Subtest: Y4: the operator grants 4YIELD per DMC and only inside a package with the hotel module
+ok 29 - Y4: the operator grants 4YIELD per DMC and only inside a package with the hotel module
+  ---
+  duration_ms: 78.170646
+  ...
+# Subtest: Y5: a DMC without the operator grant is locked out before any price query
+ok 30 - Y5: a DMC without the operator grant is locked out before any price query
+  ---
+  duration_ms: 70.875481
+  ...
+# Subtest: Y6: changes leave the agent as proposals in the approval queue, never direct writes
+ok 31 - Y6: changes leave the agent as proposals in the approval queue, never direct writes
+  ---
+  duration_ms: 90.209722
+  ...
+# Subtest: AG2: platform cannot read DMC-private inbox; valid ISO date ranges pass validation
+ok 32 - AG2: platform cannot read DMC-private inbox; valid ISO date ranges pass validation
+  ---
+  duration_ms: 79.060017
+  ...
+# Subtest: AG3: high risk approval updates booking_status_history with human actor
+ok 33 - AG3: high risk approval updates booking_status_history with human actor
+  ---
+  duration_ms: 51.374347
+  ...
+# Subtest: AG4: disabled agent makes no run; missing API key creates failed run without throwing
+ok 34 - AG4: disabled agent makes no run; missing API key creates failed run without throwing
+  ---
+  duration_ms: 49.317454
+  ...
+# Subtest: AG5: approved draftReply enqueues one email; repeated approval never duplicates
+ok 35 - AG5: approved draftReply enqueues one email; repeated approval never duplicates
+  ---
+  duration_ms: 51.290772
+  ...
+# Subtest: AG5b approved reply body is escaped in the HTML part
+ok 36 - AG5b approved reply body is escaped in the HTML part
+  ---
+  duration_ms: 53.970524
+  ...
+# Subtest: AP2: back office reads and decides approvals but cannot change agent config; DMC and sub agency see 404
+ok 37 - AP2: back office reads and decides approvals but cannot change agent config; DMC and sub agency see 404
+  ---
+  duration_ms: 512.626203
+  ...
+# Subtest: AP2b: back office approval executes the handler once
+ok 38 - AP2b: back office approval executes the handler once
+  ---
+  duration_ms: 67.645224
+  ...
+# Subtest: AP3: reject closes pending approval without executing it
+ok 39 - AP3: reject closes pending approval without executing it
+  ---
+  duration_ms: 63.170185
+  ...
+# Subtest: AP4: disabling an agent persists and prevents activation
+ok 40 - AP4: disabling an agent persists and prevents activation
+  ---
+  duration_ms: 71.562326
+  ...
+# Subtest: AP5: pending approval appears and disappears after approval
+ok 41 - AP5: pending approval appears and disappears after approval
+  ---
+  duration_ms: 66.423624
+  ...
+# Subtest: AP1: approved action handler executes exactly once
+ok 42 - AP1: approved action handler executes exactly once
+  ---
+  duration_ms: 79.877924
+  ...
+# Subtest: AP6 DMC and sub agency get the same 404 as a missing route on every AI Center path
+ok 43 - AP6 DMC and sub agency get the same 404 as a missing route on every AI Center path
+  ---
+  duration_ms: 132.582148
+  ...
+# Subtest: AP7 two required approvals: the same user voting twice is not enough
+ok 44 - AP7 two required approvals: the same user voting twice is not enough
+  ---
+  duration_ms: 81.074167
+  ...
+# Subtest: AP8 agent id format is validated before the update: malformed ids are rejected, valid slugs still work
+ok 45 - AP8 agent id format is validated before the update: malformed ids are rejected, valid slugs still work
+  ---
+  duration_ms: 83.887275
+  ...
+# Subtest: AIC-1: with only DEEPSEEK_API_KEY set the owner chat answers and the request uses the provider model
+ok 46 - AIC-1: with only DEEPSEEK_API_KEY set the owner chat answers and the request uses the provider model
+  ---
+  duration_ms: 2.452936
+  ...
+# Subtest: AIC-4: a provider rejection reports its real reason instead of silence
+ok 47 - AIC-4: a provider rejection reports its real reason instead of silence
+  ---
+  duration_ms: 16.39802
+  ...
+# Subtest: AIC-2: a key with surrounding whitespace or a trailing newline still configures the provider
+ok 48 - AIC-2: a key with surrounding whitespace or a trailing newline still configures the provider
+  ---
+  duration_ms: 0.251271
+  ...
+# Subtest: AIC-3: AI_PROVIDER=deepseek without its key is not configured and makes no request
+ok 49 - AIC-3: AI_PROVIDER=deepseek without its key is not configured and makes no request
+  ---
+  duration_ms: 0.507988
+  ...
+# Subtest: AIC-5: a stale AI_MODEL from the other provider never becomes the default model
+ok 50 - AIC-5: a stale AI_MODEL from the other provider never becomes the default model
+  ---
+  duration_ms: 0.43287
+  ...
+# Subtest: IN1: duplicate platform inbound creates one job
+ok 51 - IN1: duplicate platform inbound creates one job
+  ---
+  duration_ms: 71.955821
+  ...
+# Subtest: IN2: tenant mail is never queued
+ok 52 - IN2: tenant mail is never queued
+  ---
+  duration_ms: 38.685626
+  ...
+# Subtest: IN3: disabled agent remains queued and resumes when enabled
+ok 53 - IN3: disabled agent remains queued and resumes when enabled
+  ---
+  duration_ms: 52.747741
+  ...
+# Subtest: IN4: worker prompt excludes private mail and attachment content
+ok 54 - IN4: worker prompt excludes private mail and attachment content
+  ---
+  duration_ms: 52.112803
+  ...
+# Subtest: IN5: expired running job is recovered once and completed with a new lease
+ok 55 - IN5: expired running job is recovered once and completed with a new lease
+  ---
+  duration_ms: 50.277743
+  ...
+# Subtest: IN6: active lease cannot be stolen by another worker
+ok 56 - IN6: active lease cannot be stolen by another worker
+  ---
+  duration_ms: 52.348715
+  ...
+# Subtest: IN7: heartbeat extends active job without ending its work
+ok 57 - IN7: heartbeat extends active job without ending its work
+  ---
+  duration_ms: 61.40417
+  ...
+# Subtest: IN8: stale worker cannot renew or complete another owner's lease
+ok 58 - IN8: stale worker cannot renew or complete another owner's lease
+  ---
+  duration_ms: 72.411623
+  ...
+# Subtest: IN9: exhausted crashed job becomes visible failed, not stuck running
+ok 59 - IN9: exhausted crashed job becomes visible failed, not stuck running
+  ---
+  duration_ms: 66.122455
+  ...
+# Subtest: IN10: two simultaneous workers claim a queued email at most once
+ok 60 - IN10: two simultaneous workers claim a queued email at most once
+  ---
+  duration_ms: 87.556754
+  ...
+# Subtest: IN11: a provider 429 is retried after a backoff, then completes
+ok 61 - IN11: a provider 429 is retried after a backoff, then completes
+  ---
+  duration_ms: 54.630535
+  ...
+# Subtest: IN12: transient errors stop after three attempts; permanent errors fail at once
+ok 62 - IN12: transient errors stop after three attempts; permanent errors fail at once
+  ---
+  duration_ms: 71.483385
+  ...
+# Subtest: IN13: an agent switched off mid-claim gives the attempt back
+ok 63 - IN13: an agent switched off mid-claim gives the attempt back
+  ---
+  duration_ms: 57.028376
+  ...
+# Subtest: IN14: an e-mail ordering a cancellation only produces a pending approval, never a booking change
+ok 64 - IN14: an e-mail ordering a cancellation only produces a pending approval, never a booking change
+  ---
+  duration_ms: 78.340609
+  ...
+# Subtest: IN15 redaction and transient classification
+ok 65 - IN15 redaction and transient classification
+  ---
+  duration_ms: 50.14219
+  ...
+# Subtest: MA1-A: the owner's read tools exist, are low risk, and refuse a DMC tenant scope
+ok 66 - MA1-A: the owner's read tools exist, are low risk, and refuse a DMC tenant scope
+  ---
+  duration_ms: 2.010299
+  ...
+# Subtest: MA1-B: today's bookings, credit per DMC, critical allotment and finance summary read real columns
+ok 67 - MA1-B: today's bookings, credit per DMC, critical allotment and finance summary read real columns
+  ---
+  duration_ms: 0.607966
+  ...
+# Subtest: MA1-C: a loss-making action is proposed, never executed, and is queued for the owner only
+ok 68 - MA1-C: a loss-making action is proposed, never executed, and is queued for the owner only
+  ---
+  duration_ms: 8.735931
+  ...
+# Subtest: MA1-D: credit or allotment under threshold raises one panel alert and one e-mail
+ok 69 - MA1-D: credit or allotment under threshold raises one panel alert and one e-mail
+  ---
+  duration_ms: 5.189981
+  ...
+# Subtest: MA1-E: every model call books tokens plus EUR cost on the operator-only expense line
+ok 70 - MA1-E: every model call books tokens plus EUR cost on the operator-only expense line
+  ---
+  duration_ms: 40.973964
+  ...
+# Subtest: MA1-F: model id comes from AI_MODEL and keeps a safe default
+ok 71 - MA1-F: model id comes from AI_MODEL and keeps a safe default
+  ---
+  duration_ms: 2.117666
+  ...
+# Subtest: MA1-G: the runtime prices every call with the model that was called, not the Claude default
+ok 72 - MA1-G: the runtime prices every call with the model that was called, not the Claude default
+  ---
+  duration_ms: 0.544259
+  ...
+# Subtest: MA1-H: on DeepSeek without AI_MODEL the cost is the DeepSeek price, not the Claude Sonnet price
+ok 73 - MA1-H: on DeepSeek without AI_MODEL the cost is the DeepSeek price, not the Claude Sonnet price
+  ---
+  duration_ms: 2.081737
+  ...
+# Subtest: MA1-K: an ai_cost entry debits expense and credits ai_provider_payable, never platform revenue
+ok 74 - MA1-K: an ai_cost entry debits expense and credits ai_provider_payable, never platform revenue
+  ---
+  duration_ms: 1.618643
+  ...
+# Subtest: MA1-L: migration 091 admits ai_provider_payable as a platform-level kind and keeps platform_revenue
+ok 75 - MA1-L: migration 091 admits ai_provider_payable as a platform-level kind and keeps platform_revenue
+  ---
+  duration_ms: 1.000027
+  ...
+# Subtest: MA1-I: the AI cost migration is reserved as 091 (088 belongs to Hotelbeds \#309)
+ok 76 - MA1-I: the AI cost migration is reserved as 091 (088 belongs to Hotelbeds \#309)
+  ---
+  duration_ms: 1.820752
+  ...
+# Subtest: MA1-J: M93 guards the owner-only approval check
+ok 77 - MA1-J: M93 guards the owner-only approval check
+  ---
+  duration_ms: 3.433656
+  ...
+# Subtest: S1-204 only the owner may approve a money-out action: a back-office approver is refused and writes no vote
+ok 78 - S1-204 only the owner may approve a money-out action: a back-office approver is refused and writes no vote
+  ---
+  duration_ms: 0.822663
+  ...
+# Subtest: OW1: security alert persists without OWNER_EMAIL and is instant
+ok 79 - OW1: security alert persists without OWNER_EMAIL and is instant
+  ---
+  duration_ms: 34.21702
+  ...
+# Subtest: OW2: instant hourly cap 10, excess becomes digest
+ok 80 - OW2: instant hourly cap 10, excess becomes digest
+  ---
+  duration_ms: 22.118644
+  ...
+# Subtest: OW3: daily digest sends once and counts count_only
+ok 81 - OW3: daily digest sends once and counts count_only
+  ---
+  duration_ms: 32.146086
+  ...
+# Subtest: OW4: owner assistant tools are strictly read-only
+ok 82 - OW4: owner assistant tools are strictly read-only
+  ---
+  duration_ms: 4.055931
+  ...
+# Subtest: OW5 approval creation survives owner notification persistence failure
+ok 83 - OW5 approval creation survives owner notification persistence failure
+  ---
+  duration_ms: 9.681043
+  ...
+# Subtest: OW6 digest without AI_CENTER_URL omits link, retains pending approval
+ok 84 - OW6 digest without AI_CENTER_URL omits link, retains pending approval
+  ---
+  duration_ms: 4.703807
+  ...
+# Subtest: S1-195b: the panel's quota indicator counts today's tokens of that agent only
+ok 85 - S1-195b: the panel's quota indicator counts today's tokens of that agent only
+  ---
+  duration_ms: 373.613848
+  ...
+# Subtest: S1-195b: the panel's cost indicator is the EUR value of today's runs at the agent's model price
+ok 86 - S1-195b: the panel's cost indicator is the EUR value of today's runs at the agent's model price
+  ---
+  duration_ms: 19.202437
+  ...
+# Subtest: S1-194a: an answer that read a booking carries the booking's source link
+ok 87 - S1-194a: an answer that read a booking carries the booking's source link
+  ---
+  duration_ms: 1.694673
+  ...
+# Subtest: S1-194b: a run that read no record returns no sources
+ok 88 - S1-194b: a run that read no record returns no sources
+  ---
+  duration_ms: 0.208928
+  ...
+# Subtest: S1-194c: a record the tool did not find is not a source
+ok 89 - S1-194c: a record the tool did not find is not a source
+  ---
+  duration_ms: 0.261508
+  ...
+# Subtest: S1-194d: a link written in the model's prose never becomes a source
+ok 90 - S1-194d: a link written in the model's prose never becomes a source
+  ---
+  duration_ms: 0.251111
+  ...
+# Subtest: P1: provider comes from AI_PROVIDER, else from the key that exists, else 'not configured'
+ok 91 - P1: provider comes from AI_PROVIDER, else from the key that exists, else 'not configured'
+  ---
+  duration_ms: 1.052637
+  ...
+# Subtest: P2: model comes from AI_MODEL with a per-provider safe default
+ok 92 - P2: model comes from AI_MODEL with a per-provider safe default
+  ---
+  duration_ms: 0.308975
+  ...
+# Subtest: P3: without any key the client still exists and refuses cleanly with AI_NOT_CONFIGURED
+ok 93 - P3: without any key the client still exists and refuses cleanly with AI_NOT_CONFIGURED
+  ---
+  duration_ms: 0.60968
+  ...
+# Subtest: P4: DeepSeekClient speaks the OpenAI-compatible API and maps our blocks both ways
+ok 94 - P4: DeepSeekClient speaks the OpenAI-compatible API and maps our blocks both ways
+  ---
+  duration_ms: 1.174943
+  ...
+# Subtest: P5: DeepSeek failures name the provider status and never leak the key
+ok 95 - P5: DeepSeek failures name the provider status and never leak the key
+  ---
+  duration_ms: 0.405228
+  ...
+# Subtest: P6: the factory builds an Anthropic client when that is the configured provider
+ok 96 - P6: the factory builds an Anthropic client when that is the configured provider
+  ---
+  duration_ms: 0.373162
+  ...
+# Subtest: P7: DeepSeek drives the same runtime: the loss-making action still waits for the owner
+ok 97 - P7: DeepSeek drives the same runtime: the loss-making action still waits for the owner
+  ---
+  duration_ms: 1.17536
+  ...
+# Subtest: P8: Anthropic drives the same runtime: the loss-making action still waits for the owner
+ok 98 - P8: Anthropic drives the same runtime: the loss-making action still waits for the owner
+  ---
+  duration_ms: 1.238815
+  ...
+# Subtest: P9: the AI cost line is priced per provider and never free
+ok 99 - P9: the AI cost line is priced per provider and never free
+  ---
+  duration_ms: 0.252356
+  ...
+# Subtest: AI1 store: run usage adds up, today's tokens per agent, finish status
+ok 100 - AI1 store: run usage adds up, today's tokens per agent, finish status
+  ---
+  duration_ms: 101.241012
+  ...
+# Subtest: AI2 approval runs the action exactly once; a second approve does not re-run it
+ok 101 - AI2 approval runs the action exactly once; a second approve does not re-run it
+  ---
+  duration_ms: 15.596569
+  ...
+# Subtest: AI3 rejection closes the item and the action never runs
+ok 102 - AI3 rejection closes the item and the action never runs
+  ---
+  duration_ms: 8.373954
+  ...
+# Subtest: AI4 two-person approval: one vote is not enough, the same person twice is not enough
+ok 103 - AI4 two-person approval: one vote is not enough, the same person twice is not enough
+  ---
+  duration_ms: 12.893436
+  ...
+# Subtest: AI5 expired item cannot be approved; unknown action cannot be approved
+ok 104 - AI5 expired item cannot be approved; unknown action cannot be approved
+  ---
+  duration_ms: 14.637944
+  ...
+# Subtest: AI6 audit is append-only: UPDATE and DELETE are refused
+ok 105 - AI6 audit is append-only: UPDATE and DELETE are refused
+  ---
+  duration_ms: 23.929367
+  ...
+# Subtest: AI7 a rejection that lands during the last approval wins: the action never runs
+ok 106 - AI7 a rejection that lands during the last approval wins: the action never runs
+  ---
+  duration_ms: 14.977953
+  ...
+# Subtest: AI8 a failing action reopens the item with the reason; the next approval retries it exactly once
+ok 107 - AI8 a failing action reopens the item with the reason; the next approval retries it exactly once
+  ---
+  duration_ms: 14.533503
+  ...
+# Subtest: notify: defaults, and the owner's rule wins (including never)
+ok 108 - notify: defaults, and the owner's rule wins (including never)
+  ---
+  duration_ms: 1.377258
+  ...
+# Subtest: runtime: a low-risk tool runs with the run's tenant; a risky tool is queued and never executed
+ok 109 - runtime: a low-risk tool runs with the run's tenant; a risky tool is queued and never executed
+  ---
+  duration_ms: 2.728311
+  ...
+# Subtest: runtime: disabled agent, spent budget, budget crossed mid-run, unknown tool, tool failure, step limit, provider error
+ok 110 - runtime: disabled agent, spent budget, budget crossed mid-run, unknown tool, tool failure, step limit, provider error
+  ---
+  duration_ms: 2.296446
+  ...
+# Subtest: anthropic client: request shape, usage mapping, provider error, missing key
+ok 111 - anthropic client: request shape, usage mapping, provider error, missing key
+  ---
+  duration_ms: 22.062459
+  ...
+# Subtest: A1 platform settings update is audited
+ok 112 - A1 platform settings update is audited
+  ---
+  duration_ms: 501.137777
+  ...
+# Subtest: A2 hotel create, update, status change and delete are each audited
+ok 113 - A2 hotel create, update, status change and delete are each audited
+  ---
+  duration_ms: 200.980092
+  ...
+# Subtest: A3 room create, update and delete are each audited
+ok 114 - A3 room create, update and delete are each audited
+  ---
+  duration_ms: 151.137237
+  ...
+# Subtest: A4 rate plan create/update, calendar update and stop-sale are each audited
+ok 115 - A4 rate plan create/update, calendar update and stop-sale are each audited
+  ---
+  duration_ms: 148.368559
+  ...
+# Subtest: A5 agency and user create/update are audited
+ok 116 - A5 agency and user create/update are audited
+  ---
+  duration_ms: 187.257403
+  ...
+# Subtest: A6 a failed mutation writes no audit row (no false audit trail)
+ok 117 - A6 a failed mutation writes no audit row (no false audit trail)
+  ---
+  duration_ms: 153.689288
+  ...
+# Subtest: S1-112a back-office booking detail history merges status changes and interventions in time order
+ok 118 - S1-112a back-office booking detail history merges status changes and interventions in time order
+  ---
+  duration_ms: 623.228601
+  ...
+# Subtest: S1-112b agency booking detail history carries no supplier identity and no foreign audit rows
+ok 119 - S1-112b agency booking detail history carries no supplier identity and no foreign audit rows
+  ---
+  duration_ms: 279.014685
+  ...
+# Subtest: S1-113a back-office user without intervention permission is refused on all four actions
+ok 120 - S1-113a back-office user without intervention permission is refused on all four actions
+  ---
+  duration_ms: 683.807845
+  ...
+# Subtest: S1-113b every granted action is audited with actor and before/after
+ok 121 - S1-113b every granted action is audited with actor and before/after
+  ---
+  duration_ms: 297.116899
+  ...
+# Subtest: S1-113b2 price correction rejects more than two decimals and stores exact minor units
+ok 122 - S1-113b2 price correction rejects more than two decimals and stores exact minor units
+  ---
+  duration_ms: 338.127601
+  ...
+# Subtest: S1-113c DMC booking detail exposes no hidden supplier identity
+ok 123 - S1-113c DMC booking detail exposes no hidden supplier identity
+  ---
+  duration_ms: 387.131691
+  ...
+# Subtest: S1-113b–d operator admin can grant and revoke an individual right with an audit trail
+ok 124 - S1-113b–d operator admin can grant and revoke an individual right with an audit trail
+  ---
+  duration_ms: 394.007228
+  ...
+# Subtest: S1-112n-d rejects more than 2000 characters without a write
+ok 125 - S1-112n-d rejects more than 2000 characters without a write
+  ---
+  duration_ms: 531.107803
+  ...
+# Subtest: S1-112n-e hides foreign bookings and leaves the note unchanged
+ok 126 - S1-112n-e hides foreign bookings and leaves the note unchanged
+  ---
+  duration_ms: 21.162938
+  ...
+# Subtest: S1-112n-b/c records the edit and gives the owning DMC an authorless history entry
+ok 127 - S1-112n-b/c records the edit and gives the owning DMC an authorless history entry
+  ---
+  duration_ms: 19.790326
+  ...
+# Subtest: S1-112n concurrent edits preserve a continuous audit history
+ok 128 - S1-112n concurrent edits preserve a continuous audit history
+  ---
+  duration_ms: 44.496644
+  ...
+# Subtest: R5 two reminders are planned once; the early one is sent to the agency's users with a read link, via the DMC as tenant
+ok 129 - R5 two reminders are planned once; the early one is sent to the agency's users with a read link, via the DMC as tenant
+  ---
+  duration_ms: 579.634955
+  ...
+# Subtest: R5b the read link marks the reminder read and the second reminder is skipped; unknown tokens 404
+ok 130 - R5b the read link marks the reminder read and the second reminder is skipped; unknown tokens 404
+  ---
+  duration_ms: 186.299884
+  ...
+# Subtest: R5c unread first reminder => the due-day reminder goes; a cancelled booking gets none
+ok 131 - R5c unread first reminder => the due-day reminder goes; a cancelled booking gets none
+  ---
+  duration_ms: 183.340149
+  ...
+# Subtest: 01 search does not change inventory, bookings or any other table
+ok 132 - 01 search does not change inventory, bookings or any other table
+  ---
+  duration_ms: 1005.913702
+  ...
+# Subtest: 01b hotel listing endpoint does not change inventory or bookings
+ok 133 - 01b hotel listing endpoint does not change inventory or bookings
+  ---
+  duration_ms: 463.926607
+  ...
+# Subtest: 02 a missing inventory row returns 409 and changes nothing
+ok 134 - 02 a missing inventory row returns 409 and changes nothing
+  ---
+  duration_ms: 391.344772
+  ...
+# Subtest: 03 concurrent bookings for the same dates never exceed allotment (5 rooms, 20 parallel requests)
+ok 135 - 03 concurrent bookings for the same dates never exceed allotment (5 rooms, 20 parallel requests)
+  ---
+  duration_ms: 596.049142
+  ...
+# Subtest: 04 multi-night booking: failure on a later night rolls back earlier nights
+ok 136 - 04 multi-night booking: failure on a later night rolls back earlier nights
+  ---
+  duration_ms: 408.297028
+  ...
+# Subtest: 05 parallel requests with the same Idempotency-Key create exactly one booking (no 500)
+ok 137 - 05 parallel requests with the same Idempotency-Key create exactly one booking (no 500)
+  ---
+  duration_ms: 428.894154
+  ...
+# Subtest: 05b the same Idempotency-Key with a different payload is rejected with 422
+ok 138 - 05b the same Idempotency-Key with a different payload is rejected with 422
+  ---
+  duration_ms: 443.837307
+  ...
+# Subtest: 05c legacy Idempotency-Key without request_hash (pre-002): matching retry replays, other content is 422, never a 2nd booking
+ok 139 - 05c legacy Idempotency-Key without request_hash (pre-002): matching retry replays, other content is 422, never a 2nd booking
+  ---
+  duration_ms: 435.364944
+  ...
+# Subtest: 05d legacy key whose stored response has no booking id is refused (422), never re-executed
+ok 140 - 05d legacy key whose stored response has no booking id is refused (422), never re-executed
+  ---
+  duration_ms: 385.817213
+  ...
+# Subtest: 06 a sub-agency cannot read another agency's booking
+ok 141 - 06 a sub-agency cannot read another agency's booking
+  ---
+  duration_ms: 403.562264
+  ...
+# Subtest: 07 a sub-agency cannot cancel another agency's booking
+ok 142 - 07 a sub-agency cannot cancel another agency's booking
+  ---
+  duration_ms: 453.821057
+  ...
+# Subtest: 08 a master agency has no cancel right, even for its own hotel
+ok 143 - 08 a master agency has no cancel right, even for its own hotel
+  ---
+  duration_ms: 445.11675
+  ...
+# Subtest: 09 Back Office works platform-wide: all hotels and all bookings across master agencies
+ok 144 - 09 Back Office works platform-wide: all hotels and all bookings across master agencies
+  ---
+  duration_ms: 463.369583
+  ...
+# Subtest: 10 users without platform-wide rights cannot see across tenants
+ok 145 - 10 users without platform-wide rights cannot see across tenants
+  ---
+  duration_ms: 500.586253
+  ...
+# Subtest: 11 an approved booking can be cancelled by Back Office or by the system administrator
+ok 146 - 11 an approved booking can be cancelled by Back Office or by the system administrator
+  ---
+  duration_ms: 491.18497
+  ...
+# Subtest: 11b a sub-agency cannot cancel its own approved booking
+ok 147 - 11b a sub-agency cannot cancel its own approved booking
+  ---
+  duration_ms: 407.541383
+  ...
+# Subtest: 12 cancellation and rejection return inventory exactly once
+ok 148 - 12 cancellation and rejection return inventory exactly once
+  ---
+  duration_ms: 593.360551
+  ...
+# Subtest: 13 the lowest-priced equivalent offer wins and only one result is returned for it
+ok 149 - 13 the lowest-priced equivalent offer wins and only one result is returned for it
+  ---
+  duration_ms: 457.945035
+  ...
+# Subtest: 13b equal prices are resolved deterministically (lowest rate plan id)
+ok 150 - 13b equal prices are resolved deterministically (lowest rate plan id)
+  ---
+  duration_ms: 513.720451
+  ...
+# Subtest: 14 when the winning offer fails, the second offer is not tried
+ok 151 - 14 when the winning offer fails, the second offer is not tried
+  ---
+  duration_ms: 453.148045
+  ...
+# Subtest: 14b a price change after the search fails the booking instead of switching offers
+ok 152 - 14b a price change after the search fails the booking instead of switching offers
+  ---
+  duration_ms: 513.797236
+  ...
+# Subtest: 15 equivalence: a cheaper offer with a different board does not replace the winner
+ok 153 - 15 equivalence: a cheaper offer with a different board does not replace the winner
+  ---
+  duration_ms: 376.30972
+  ...
+# Subtest: 15b an offer without an exchange rate is not evaluated; with a rate it is
+ok 154 - 15b an offer without an exchange rate is not evaluated; with a rate it is
+  ---
+  duration_ms: 446.225126
+  ...
+# Subtest: 15c different sales conditions are separate products; conditions are not exposed (B4B-03)
+ok 155 - 15c different sales conditions are separate products; conditions are not exposed (B4B-03)
+  ---
+  duration_ms: 421.658158
+  ...
+# Subtest: 16 competitor offers and other agencies' data do not leak into a participant's response
+ok 156 - 16 competitor offers and other agencies' data do not leak into a participant's response
+  ---
+  duration_ms: 390.219719
+  ...
+# Subtest: M1 multi-room booking: reserves each room atomically, per-room breakdown, oversell blocked
+ok 157 - M1 multi-room booking: reserves each room atomically, per-room breakdown, oversell blocked
+  ---
+  duration_ms: 453.070683
+  ...
+# Subtest: M2 search rejects per-room over-capacity even when aggregate fits
+ok 158 - M2 search rejects per-room over-capacity even when aggregate fits
+  ---
+  duration_ms: 375.910003
+  ...
+# Subtest: M3 five rooms are accepted and a sixth is rejected by validation before candidate lookup (S1-211)
+ok 159 - M3 five rooms are accepted and a sixth is rejected by validation before candidate lookup (S1-211)
+  ---
+  duration_ms: 489.159806
+  ...

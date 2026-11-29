@@ -1,0 +1,12 @@
+nohup: ignoring input
+AFFECTED: 2/2 [M198,M199]
+SELECT M198: full-sweep
+SELECT M199: full-sweep
+baseline: tests=713 pass=713 fail=0
+| Mutation | Geçici hata | Beklenen kırmızı | Gerçek kırmızı | Sonuç |
+|---|---|---|---|---|
+| M198 | Bilinmeyen olanak metni filtre anahtarı yapılır (tahmin) | F5: unknown amenity text is dropped and duplicate keys collapse | — | HATA: M198: patch for server/search-filters.ts matches 0 times (expected exactly 1) — update the mutation |
+| M199 | Facet sayımları tüm sonuç kümesi yerine yalnızca dönen sayfayı sayar | F7: facets describe the whole filtered result set, not the returned page | F7, F7 facets describe the whole filtered result set, not the returned page | KAÇTI |
+
+all mutated files restored: git diff --quiet HEAD -- server/booking-transition.ts server/pricing.ts server/app.ts server/http.ts server/validation.ts server/admin-routes.ts server/eligibility.ts server/ai/center-routes.ts server/ai/tools/platform.ts server/quotes.ts server/ai/jobs.ts server/ai/store.ts server/ai/owner-notify.ts server/security.ts server/fx.ts server/dmc-routes.ts server/voucher.ts server/proforma.ts server/password-reset-routes.ts server/audit-read-routes.ts server/permissions.ts server/totp-routes.ts server/onboarding-routes.ts server/workspace-routes.ts server/payment-schedule.ts server/language-routes.ts server/suppliers/hotelbeds/content-sync.ts server/suppliers/hotelbeds/test-bookings.ts server/suppliers/recovery.ts server/suppliers/circuit-breaker.ts server/ai/approvals.ts server/cancel-penalty-routes.ts server/query-log.ts server/crm/pipeline.ts server/crm/reminders.ts server/ai/agents/runner.ts server/crm-routes.ts server/search-filters.ts → clean
+final run (no mutation): tests=713 pass=713 fail=0
