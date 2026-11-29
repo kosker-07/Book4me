@@ -25,7 +25,7 @@ export function customer360Panel({ api, account, open }) {
   (async () => {
     try {
       const data = await api("/api/crm/opportunities");
-      const mine = (data.items ?? []).filter((o) => o.accountAgencyId === account.id && o.stage !== "lost" && o.stage !== "active_customer");
+      const mine = (data.items ?? []).filter((o) => String(o.accountAgencyId) === String(account.id) && /* #959 review 2: ids compared as strings */ o.stage !== "lost" && o.stage !== "active_customer");
       if (!mine.length) { body.append(make("p", t("crm2.noOpps"), "crm-note")); return; }
       const ul = make("ul", undefined, "c360-list");
       for (const o of mine) { const li = make("li", undefined, "c360-opp"); li.dataset.testid = "c360-opp"; li.append(make("strong", o.name), make("span", " · " + t("crm.stage." + o.stage)), make("span", o.nextStep ? " · " + o.nextStep : "")); ul.append(li); }

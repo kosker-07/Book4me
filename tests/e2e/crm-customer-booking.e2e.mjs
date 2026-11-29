@@ -54,6 +54,15 @@ try {
   await page.goto(origin + "/?page=dmc-detail&id=acc1");
   await expect(page.getByTestId("crm-customer360")).toBeVisible();
   await expect(page.getByTestId("c360-open-crm")).toBeVisible();
+  // #959 review 1: leave the DMC screen while it still loads -> the CRM card never lands on the next screen
+  await page.route("**/api/operator/dmcs/acc1**", async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.fallback(); }); // the DMC screen loads /api/operator/dmcs/:id
+  await page.evaluate(() => { history.pushState(null, "", "/?page=dmc-detail&id=acc1"); dispatchEvent(new PopStateEvent("popstate")); });
+  await page.waitForTimeout(200);
+  await page.getByTestId("nav-dashboard").click();
+  await page.waitForTimeout(2200);
+  expect(new URL(page.url()).searchParams.get("page")).toBe("dashboard");
+  await expect(page.getByTestId("crm-customer360")).toHaveCount(0);
+  await page.unroute("**/api/operator/dmcs/acc1**");
   // booking: Cases block, "Open a case" is muted
   await page.goto(origin + "/?page=booking-detail&id=b1");
   await expect(page.getByTestId("booking-cases")).toBeVisible();

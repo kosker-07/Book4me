@@ -674,9 +674,13 @@ function navigation() {
 const detailRoutes = new Map([
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
   ["dmc-detail", { parent: "dmc-management", render: async (id) => {
+    const host = view(); // #959 review 1: the node of THIS page, captured before the await
     await dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go });
+    // the user may have left while the DMC loaded: never append the CRM card to another screen
+    const params = new URLSearchParams(location.search);
+    if (!host.isConnected || params.get("page") !== "dmc-detail" || params.get("id") !== String(id)) return;
     // UI-CRM-2: the account's CRM area (same component as Commercial -> Customer 360)
-    view().append(card(t("crm2.panelTitle"), customer360Panel({ api, account: { id }, open: () => go("crm-360", "pushState", null, new URLSearchParams({ account: id })) })));
+    host.append(card(t("crm2.panelTitle"), customer360Panel({ api, account: { id }, open: () => go("crm-360", "pushState", null, new URLSearchParams({ account: id })) })));
   } }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
