@@ -235,7 +235,16 @@ export async function renderDashboard({ view, api, go, download, errText, messag
       const data = await sales({ ...range, compare: "1" });
       if (!page.isConnected || current !== revision) return;
       const rows = data.current?.items ?? [], before = data.previous?.items ?? [];
+      // #807 REJ-FIX: the EUR total, the counted bookings and the change come from the SERVER totals (GET /api/reports/sales?compare=1 sends
+      // current.totals, previous.totals and delta); the browser only groups the rows by currency and buckets the chart. Rows without an EUR rate are
+      // named in a notice instead of being silently left out of the total.
       const now = summarize(rows), prev = summarize(before);
+      const tot = data.current?.totals, ptot = data.previous?.totals;
+      const has = (v) => v !== undefined && v !== null && Number.isFinite(Number(v));
+      if (has(tot?.totalEur)) now.eur = Number(tot.totalEur);
+      if (has(tot?.countedBookings)) now.counted = Number(tot.countedBookings);
+      now.missingRate = has(tot?.missingRate) ? Number(tot.missingRate) : rows.filter((r) => r.total_eur == null && r.status !== "cancelled" && r.status !== "rejected").length;
+      if (has(ptot?.totalEur)) prev.eur = Number(ptot.totalEur);
       const wrap = make("div", undefined, "dash-sales");
       const head = make("div", undefined, "dash-sales-head");
       const open = make("button", undefined, "dash-tile dash-tile-wide");
@@ -244,7 +253,7 @@ export async function renderDashboard({ view, api, go, download, errText, messag
       open.append(make("span", t("dash.salesEur"), "dash-tile-label"), make("span", money(now.eur, "EUR"), "dash-tile-count"),
         make("span", fill(t("dash.bookingsCount"), { n: now.counted }), "dash-tile-hint"));
       open.addEventListener("click", () => openList(range));
-      const change = now.eur - prev.eur;
+      const change = has(data.delta?.totalEur) ? Number(data.delta.totalEur) : now.eur - prev.eur;
       const delta = make("p", fill(t("dash.vsPrevious"), { change: (change > 0 ? "+" : "") + money(change, "EUR") }), "dash-delta" + (change < 0 ? " is-down" : ""));
       delta.dataset.testid = "dash-delta";
       head.append(open, delta);
@@ -253,6 +262,7 @@ export async function renderDashboard({ view, api, go, download, errText, messag
       for (const [currency, value] of now.byCurrency) currencies.append(make("li", money(value, currency)));
       head.append(currencies);
       wrap.append(head);
+      if (now.missingRate > 0) { const miss = make("p", fill(t("dash.missingRate"), { n: now.missingRate }), "dash-muted danger small"); miss.dataset.testid = "dash-missing-rate"; wrap.append(miss); }
       if (!now.counted) wrap.append(make("p", t("dash.noSales"), "dash-muted"));
       else {
         const days = Math.round((new Date(range.to) - new Date(range.from)) / 864e5) + 1;
