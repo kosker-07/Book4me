@@ -598,7 +598,7 @@ async function showAuthenticatedApp() {
     // TODO(#405): Add DMC contract review and signing when the DMC-scoped read endpoint lands.
   }
   setAuth(true);
-  if (!dmcContractLanding) { void refreshAgentCapabilities(); void mountAnnouncementInbox({ api }); } // the header bell is the announcement box (S1-019)
+  if (!dmcContractLanding) { void refreshAgentCapabilities(); if (session.user?.role !== "system_admin") void mountAnnouncementInbox({ api }); } // the header bell is the announcement box (S1-019)
   return openLocation();
 }
 function setAuth(ok) {
