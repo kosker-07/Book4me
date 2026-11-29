@@ -98,5 +98,7 @@ test('owner order 28 Nov 18:15: no Global partnership section, card, link or tex
   expect(await page.locator('body').innerText()).not.toMatch(/Global İş Ortakl|Global bağlant/i);
   expect(await page.locator('#v2-solutions a.v2-glass-link').count()).toBe(5); // the Cozumler cards without the Global one
   const contact = await page.locator('#contact').innerText(); expect(contact).toContain('founder@bed4book.com');
-  expect(contact.match(/[\w.+-]+@[\w-]+\.[\w.]+/g)).toEqual(['founder@bed4book.com']); expect(contact).not.toMatch(/\+?\d[\d\s().-]{7,}/);
+  // CHANGED on purpose (SITE-HOME-2 #1560, owner decision 29 Nov, S1.30 §5.8 / S1-366): the contact section now also shows the founder's phone and the site address;
+  // the 28 Nov rule (one e-mail only, no other address) still holds for e-mail
+  expect([...new Set(contact.match(/[\w.+-]+@[\w-]+\.[\w.]+/g))]).toEqual(['founder@bed4book.com']); expect(contact).toContain('+90 532 725 31 07');
 });
