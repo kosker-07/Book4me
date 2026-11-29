@@ -61,6 +61,31 @@ try {
       await context.close();
     }
   }
+  // #946 review F2: switch TR -> EN with the top-bar control on the report: the status filter options and the status cells follow (no reload)
+  {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "tr-TR" });
+    await context.addInitScript(() => { try { localStorage.setItem("bed4book.language", "tr"); localStorage.setItem("b4b-lang", "tr"); } catch {} });
+    const page = await context.newPage();
+    const profile = { userId: "u", id: "u", role: "system_admin", agencyId: null, language: "tr" };
+    await page.route("**/api/**", (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
+      if (pathname === "/api/me/language") return route.fulfill({ json: { language: JSON.parse(route.request().postData()).language } }); // the switch is saved first
+      if (pathname === "/api/me") return route.fulfill({ json: profile });
+      if (pathname === "/api/reports/sales") return route.fulfill({ json: { totals: { bookings: 1, countedBookings: 1, totalEur: "300.00", missingRate: 0 },
+        items: [{ booking_no: "B4B-1", status: "pending", check_in: "2027-05-01", check_out: "2027-05-04", hotel_name: "Rixos Lara", seller: "Demo DMC", buyer: "Demo DMC", total: "300.00", currency: "EUR", total_eur: "300.00" }] } });
+      return route.fulfill({ json: { items: [], totals: {}, modules: {} } });
+    });
+    await page.goto(origin + "/?page=reports");
+    const cell = page.getByTestId("report-table").locator("tr").nth(1).locator("td").nth(1);
+    await cell.waitFor(); if ((await cell.textContent()) !== "Bekliyor") failures.push("reports tr: status cell is " + (await cell.textContent()));
+    await page.locator("#userMenuToggle").click(); await page.getByTestId("lang-en").click(); await page.waitForTimeout(800); // the language sits in the top-bar user menu
+    const cellEn = page.getByTestId("report-table").locator("tr").nth(1).locator("td").nth(1); await cellEn.waitFor();
+    if ((await cellEn.textContent()) !== "Pending") failures.push("reports tr -> en: the status cell stayed '" + (await cellEn.textContent()) + "'");
+    const opts = await page.locator("#view select option").allTextContents();
+    if (!opts.includes("Pending") || opts.includes("Bekliyor")) failures.push("reports tr -> en: status options " + opts.join("/"));
+    await context.close();
+  }
 } finally { await browser.close(); server.close(); }
 if (failures.length) { console.error("mixed-language text found:\n" + failures.join("\n")); process.exit(1); }
 console.log("ok - " + SCREENS.length + " screens x 4 languages: no text in the wrong language");
