@@ -18,7 +18,7 @@ const server = createServer(async (request, response) => {
 await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
 const origin = "http://127.0.0.1:" + server.address().port;
 
-async function open(browser, { role = "system_admin", enrolRequired = true, missing = false, language = "en", width = 1440 } = {}) {
+async function open(browser, { role = "system_admin", enrolRequired = true, missing = false, challengeBody = null, enrolExpired = false, language = "en", width = 1440 } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, locale: language });
   await context.addInitScript((l) => { try { localStorage.setItem("bed4book.language", l); localStorage.setItem("b4b-lang", l); } catch {} }, language);
   const page = await context.newPage(); const calls = [];
@@ -29,8 +29,8 @@ async function open(browser, { role = "system_admin", enrolRequired = true, miss
     if (req.method() !== "GET") calls.push({ pathname, body });
     if (pathname === "/api/auth/session") return J({ ...profile, authenticated: true });
     if (pathname === "/api/me") return J(profile);
-    if (pathname === "/api/auth/2fa/challenge") return missing ? J({ error: "NOT_FOUND" }, 404) : J({ challenge: "ch-acc", enrolRequired });
-    if (pathname === "/api/auth/2fa/enrol") return J({ secret: "JBSWY3DPEHPK3PXP", otpauthUri: "otpauth://totp/BED4BOOK:a@example.test?secret=JBSWY3DPEHPK3PXP&issuer=BED4BOOK" });
+    if (pathname === "/api/auth/2fa/challenge") return missing ? J({ error: "NOT_FOUND" }, 404) : J(challengeBody ?? { challenge: "ch-acc", enrolRequired });
+    if (pathname === "/api/auth/2fa/enrol") return enrolExpired ? J({ error: "INVALID_2FA_CHALLENGE" }, 401) : J({ secret: "JBSWY3DPEHPK3PXP", otpauthUri: "otpauth://totp/BED4BOOK:a@example.test?secret=JBSWY3DPEHPK3PXP&issuer=BED4BOOK" });
     if (pathname === "/api/auth/2fa/verify") return body?.code === "654321" ? J({ token: "t2", tokenType: "Bearer", expiresIn: 28800, recoveryCodes: ["aaaa1111bbbb2222cccc3333", "dddd4444eeee5555ffff6666"] }) : J({ error: "INVALID_2FA_CODE" }, 401);
     return J({ items: [] });
   });
@@ -46,7 +46,7 @@ try {
   await page.getByTestId("otp-setup").click();
   await expect(page.getByTestId("otp-secret")).toContainText("JBSW Y3DP EHPK 3PXP");
   await expect(page.getByTestId("otp-back")).toHaveText("Cancel the setup");
-  await typeCode(page, "111111"); await expect(page.getByTestId("otp-error")).not.toHaveText("");
+  await typeCode(page, "111111"); await expect(page.getByTestId("otp-error")).toHaveText("The code is wrong. Check it and try again."); // #1592 review 3: the INVALID_2FA_CODE text itself
   await typeCode(page, "654321");
   await expect(page.getByTestId("otp-recovery-codes")).toContainText("aaaa1111bbbb2222cccc3333");
   await page.getByTestId("otp-continue").click();
@@ -58,7 +58,7 @@ try {
   // 2. cancel the setup: back to the start button, nothing more sent
   ({ page, calls, context } = await open(browser, { role: "master_agency" }));
   await page.getByTestId("otp-setup").click(); await page.getByTestId("otp-back").click();
-  await expect(page.getByTestId("otp-setup")).toBeVisible();
+  await expect(page.getByTestId("otp-setup")).toBeVisible(); await expect(page.getByTestId("otp-security-note")).toHaveCount(0); // plain Cancel stays silent
   assert.equal(calls.filter((c) => c.pathname === "/api/auth/2fa/verify").length, 0);
   await context.close();
   // 3. already on (back_office): said, no enrolment
@@ -66,6 +66,20 @@ try {
   await page.getByTestId("otp-setup").click();
   await expect(page.getByTestId("otp-security-note")).toContainText("already on");
   assert.equal(calls.filter((c) => c.pathname === "/api/auth/2fa/enrol").length, 0);
+  await context.close();
+  // 3b. #1592 review 1: a 200 without a challenge / enrolRequired never claims "already on": the generic error and the button back
+  for (const challengeBody of [{}, { challenge: "ch-acc" }, { enrolRequired: false }]) {
+    ({ page, context } = await open(browser, { challengeBody }));
+    await page.getByTestId("otp-setup").click();
+    await expect(page.getByTestId("otp-security-note")).toHaveText("That did not work. Try again."); await expect(page.getByTestId("otp-security")).not.toContainText("already on");
+    await expect(page.getByTestId("otp-setup")).toBeVisible();
+    await context.close();
+  }
+  // 3c. #1592 review 2: the challenge expires during the set-up: said, the button comes back
+  ({ page, context } = await open(browser, { enrolExpired: true }));
+  await page.getByTestId("otp-setup").click();
+  await expect(page.getByTestId("otp-security-note")).toHaveText("The set-up took too long and was stopped. Start it again.");
+  await expect(page.getByTestId("otp-setup")).toBeVisible();
   await context.close();
   // 4. a server without the route: not available, no raw error
   ({ page, context } = await open(browser, { missing: true }));

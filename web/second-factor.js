@@ -152,20 +152,24 @@ export function securityCard({ api, email }) {
   const card = make("section", undefined, "card otp-security"); card.dataset.testid = "otp-security";
   card.append(make("h2", t("otp.security")), make("p", t("otp.securityLead"), "crm-note"));
   const body = make("div"); card.append(body);
-  const note = (key) => { const p = make("p", t(key), "crm-note"); p.dataset.testid = "otp-security-note"; return p; };
-  const idle = () => {
+  // a failure stays on screen inline until the next try (ui-ux-pro-max "Persistent Error Messages"); results are a polite status
+  const note = (key) => { const p = make("p", t(key), "crm-note"); p.dataset.testid = "otp-security-note"; p.setAttribute("role", /error|Expired/.test(key) ? "alert" : "status"); return p; };
+  const idle = (noteKey) => {
     const start = make("button", t("otp.setUp"), "primary"); start.type = "button"; start.dataset.testid = "otp-setup";
     start.addEventListener("click", async () => {
       start.disabled = true;
       let first;
       try { first = await post(api, "/api/auth/2fa/challenge", {}); }
       catch (e) { body.replaceChildren(note(e?.status === 404 || e?.status === 405 ? "otp.notConnected" : "otp.error.generic")); if (!(e?.status === 404 || e?.status === 405)) body.append(start); start.disabled = false; return; }
-      if (!first?.enrolRequired) { body.replaceChildren(note("otp.isOn")); return; }
+      // a security state is only claimed from a well-formed answer: a challenge string and an explicit enrolRequired (#1592 review 1)
+      const wellFormed = typeof first?.challenge === "string" && first.challenge !== "" && typeof first?.enrolRequired === "boolean";
+      if (!wellFormed) { idle("otp.error.generic"); return; }
+      if (first.enrolRequired === false) { body.replaceChildren(note("otp.isOn")); return; }
       body.replaceChildren();
       try { await runSecondStep({ api, host: body, email, challenge: first.challenge, enrolRequired: true, backKey: "otp.cancelSetup" }); body.replaceChildren(note("otp.nowOn")); }
-      catch { idle(); }
+      catch (e) { idle(e?.code === "INVALID_2FA_CHALLENGE" ? "otp.setupExpired" : undefined); } // plain Cancel stays silent; an expired set-up says so (review 2)
     });
-    body.replaceChildren(start);
+    body.replaceChildren(...(noteKey ? [note(noteKey)] : []), start);
   };
   idle();
   return card;
