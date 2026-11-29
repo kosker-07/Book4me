@@ -1649,3 +1649,20 @@ table.list th,#view table th{font-size:12px}
 #view .scroll table.closed-rows{min-width:0;width:100%}
 #view tr.row-more[hidden]{display:none}
 .lf-bar .lf-actions{display:flex;gap:8px;align-items:center}
+/* S1-381 (#1577 step 3a): room checkboxes sit left of a short room-type label, in one compact wrapping row */
+#view .inv-rooms{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+#view .inv-rooms>legend{flex:0 0 100%}
+#view .inv-rooms>label{display:inline-flex;align-items:center;gap:6px;flex-direction:row;width:auto;margin:0;white-space:nowrap}
+#view .inv-rooms>label>input[type=checkbox]{width:16px;height:16px;margin:0;flex:0 0 auto}
+/* S1-382 (#1577 step 3b): form left, calendar right at <= 50 % of the content; taller cells (>= 3 lines), text wraps instead of being cut,
+   the full detail stays on hover (the cell title) */
+#view .inv-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:1000px){#view .inv-split{grid-template-columns:minmax(0,1fr)}}
+#view .inv-split>.inv-form{margin:0}
+#view .inv-cal .inv-grid{grid-template-columns:repeat(7,minmax(0,1fr))}
+#view .inv-cal .inv-cell{min-height:68px;align-content:start;overflow:hidden}
+#view .inv-cal .inv-cell span{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:break-word;display:block}
+#view .inv-split>.inv-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));align-items:end;gap:10px}
+#view .inv-split>.inv-form>label{min-width:0}
+#view .inv-split>.inv-form :is(input,select){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+#view .inv-split>.inv-form>:is(.crm-note,fieldset,.inv-rooms){grid-column:1/-1}

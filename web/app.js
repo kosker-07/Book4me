@@ -21,6 +21,7 @@ import { transferContracts, transferSearchPanel, transferFlightCard } from "./tr
 import { transferOps } from "./transfer-ops.js";
 import { inventoryTabs } from "./inventory.js";
 import { specialOfferSeal } from "./seal.js";
+import { roomType, roomLabel } from "./room-name.js";
 import { rowMenu } from "./row-menu.js";
 import { moduleMatrix } from "./module-prices.js";
 import { tourContracts, tourFilterPanel } from "./tours.js";
@@ -2621,7 +2622,7 @@ function renderOffers(initial = "") {
       const main = el("div", { cls: "offer-main" }, [
         head,
         node("p", String(o.hotel?.location || t("hs.noLocation")), "offer-loc"),
-        node("p", String(o.room?.name || ""), "offer-room"),
+        roomLabel(node("p", "", "offer-room"), o.room?.name || ""), // S1-381
         chips,
         meta,
         node("p", payText, "offer-pay"),
@@ -2726,7 +2727,7 @@ function offerDetail(o) {
     ...[specialOfferSeal(o)].filter(Boolean),
     node(
       "p",
-      "Oda: " + String(o.room?.name || "") + " · " + String(o.board || ""),
+      "Oda: " + roomType(o.room?.name || "") + " · " + String(o.board || ""),
     ),
     node(
       "p",
@@ -3192,7 +3193,7 @@ async function renderHotelDetail(id) {
     const body = el("tbody");
     for (const room of rooms) {
       const roomRow = el("tr", { cls: "hd-room-row", testid: "room-row-" + room.id }, [
-        cellText(room.name),
+        cellText(roomType(room.name)), // S1-381: room type only; the full contract text is the title below and in the edit form
         el("td", { text: String(room.max_adults), cls: "ncol" }),
         el("td", { text: String(room.max_children), cls: "ncol" }),
         el("td", {}, [statusChip(room.active)]),
@@ -3213,7 +3214,7 @@ async function renderHotelDetail(id) {
                 ),
                 btn("Sil", () => askRoomDelete(room), false, "room-delete-" + room.id),
               ],
-              { label: room.name + " · işlemler", testid: "room-menu-" + room.id },
+              { label: roomType(room.name) + " · işlemler", testid: "room-menu-" + room.id },
             ),
           ]),
         ]),
@@ -3408,7 +3409,7 @@ async function ratePlanCreate(hotelId, room) {
     (await api("/api/admin/hotels/" + hotelId + "/contracts")).items || [];
   view().append(
     editor(
-      "Yeni fiyat planı · " + room.name,
+      "Yeni fiyat planı · " + roomType(room.name),
       "/api/admin/rooms/" + room.id + "/rate-plans",
       "POST",
       [
@@ -3634,7 +3635,7 @@ function contractSummary(data, { deleteRule } = {}) {
   return el("div", { cls: "contract-view" }, [
     list,
     node("h3", t("cd.ratePlans") + " (" + plans.length + ")"),
-    plans.length ? table("contract-plans", [t("cd.room"), t("cd.board"), t("cd.currency"), t("l10n.status")], plans.map((p) => [p.room_name, p.board_name, String(p.currency ?? "").trim(), p.active ? t("status.active") : t("status.passive")])) : node("p", t("cd.noPlans"), "muted small"),
+    plans.length ? table("contract-plans", [t("cd.room"), t("cd.board"), t("cd.currency"), t("l10n.status")], plans.map((p) => [roomType(p.room_name), p.board_name, String(p.currency ?? "").trim(), p.active ? t("status.active") : t("status.passive")])) : node("p", t("cd.noPlans"), "muted small"),
     node("h3", t("cd.rules") + " (" + rules.length + ")"),
     rules.length ? withActions(table("contract-rules", [t("cd.ruleType"), t("cd.ruleTarget"), ...(deleteRule ? [t("pub.col.action")] : [])], rules.map((r) => [r.rule_type || r.ruleType, r.country_code || r.countryCode || r.market_group_id || r.marketGroupId || "", ...(deleteRule ? [""] : [])])), rules, deleteRule) : node("p", t("cd.noRules"), "muted small"),
   ]);

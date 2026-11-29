@@ -31,7 +31,7 @@ async function open(context, role, { stopSales = true } = {}) {
     if (pathname === "/api/dmc/permissions") return J({ modules: { hotel: true, reservations: true, finance: true } });
     if (pathname === "/api/admin/hotels") return J({ items: [{ id: HOTEL, name: "Test Hotel", location: "Antalya", status: "active", room_count: 2, rate_plan_count: 1, publication_count: 0 }] });
     if (pathname === "/api/admin/hotels/" + FOREIGN) return J({ error: "NOT_FOUND" }, 404);
-    if (pathname === "/api/admin/hotels/" + HOTEL) return J({ id: HOTEL, name: "Test Hotel", location: "Antalya", status: "active", rooms: [{ id: ROOM, name: "Standard", max_adults: 2, max_children: 1 }, { id: ROOM2, name: "Suite", max_adults: 3, max_children: 1 }], ratePlans: [{ id: PLAN, room_id: ROOM, board_name: "BB", currency: "EUR", active: true }], publications: [] });
+    if (pathname === "/api/admin/hotels/" + HOTEL) return J({ id: HOTEL, name: "Test Hotel", location: "Antalya", status: "active", rooms: [{ id: ROOM, name: "Standard", max_adults: 2, max_children: 1 }, { id: ROOM2, name: "Suite (Sea View, 2+1, Non Refundable)", max_adults: 3, max_children: 1 }], ratePlans: [{ id: PLAN, room_id: ROOM, board_name: "BB", currency: "EUR", active: true }], publications: [] });
     if (pathname === `/api/admin/rate-plans/${PLAN}/calendar`) {
       if (method === "PUT") { if (body.allotment < 2) return J({ error: "ALLOTMENT_BELOW_RESERVED" }, 409); days = [{ date: body.dateFrom, price: String(body.price), allotment: body.allotment, reserved: 0 }]; return J({ ok: true }); }
       return J({ items: days });
@@ -78,10 +78,16 @@ try {
     expect(calls.filter((c) => c.path.endsWith("/stop-sales")).length).toBe(0);
     await page.getByTestId("inv-stop-reason").fill("Renovation"); await page.getByTestId("inv-stop-save").click();
     await expect(page.getByTestId("inv-stop-ss1")).toContainText("Renovation");
+    // #1577 step 3c: the toast after "Close these nights" is the stop-sale text, never the campaign one
+    await expect(page.locator("#toast")).toContainText("Stop-sale created."); await expect(page.locator("#toast")).not.toContainText("Offer created");
     expect(calls.find((c) => c.path.endsWith("/stop-sales")).body.roomId).toBeNull();
     await page.getByTestId("inv-stop-all").uncheck(); await page.getByTestId("inv-stop-room-" + ROOM2).check();
     await page.getByTestId("inv-stop-reason").fill("Pipe leak"); await page.getByTestId("inv-stop-save").click();
     await expect(page.getByTestId("inv-stop-ss2")).toContainText("Suite");
+    // #1577 step 3a (S1-381): only the room type is shown; the full contract text is on hover
+    await expect(page.getByTestId("inv-stop-ss2")).not.toContainText("Sea View");
+    const roomLbl = page.getByTestId("inv-stop-room-" + ROOM2).locator("xpath=following-sibling::span");
+    await expect(roomLbl).toHaveText("Suite"); await expect(roomLbl).toHaveAttribute("title", "Suite (Sea View, 2+1, Non Refundable)");
     await page.getByTestId("inv-stop-lift-ss1").click(); await page.getByTestId("inv-stop-confirm-ss1").click();
     await expect(page.getByTestId("inv-stop-ss1")).toHaveCount(0); expect(calls.some((c) => c.method === "DELETE")).toBe(true);
     // SPO / EB: create, list, toggle passive (the "after #863" note is gone: #863 is merged)
