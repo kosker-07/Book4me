@@ -1,0 +1,40 @@
+/* Başvuru Paneli (#912 / #1214): a glass card on the current site (same dark glass as the other cards); fields are high-contrast (WCAG AA), the blur is decoration only and is lighter on phones. */
+#apply{padding-block:clamp(32px,5vw,64px)}
+#apply .wrap{max-width:960px}
+#apply .apply{--sp1:6px;--sp2:10px;--sp3:14px;--sp4:20px;--sp5:26px;padding:clamp(20px,3vw,36px);display:grid;gap:var(--sp4);max-width:880px;margin-inline:auto;background:var(--glass,rgba(29,31,40,.68));border:1px solid var(--glass-line,rgba(255,255,255,.17));border-radius:18px;box-shadow:var(--glass-shadow,0 18px 45px rgba(0,0,0,.2));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.apply-head{display:flex;flex-wrap:wrap;gap:var(--sp3);align-items:center;justify-content:space-between}
+.apply-head h2{margin:0}
+.apply-lang{display:flex;gap:var(--sp2)}
+.apply-langbtn{min-width:44px;min-height:44px;border-radius:10px;border:1px solid var(--glass-line,rgba(255,255,255,.17));background:transparent;color:#fff;font-weight:700;cursor:pointer}
+.apply-langbtn[aria-pressed=true]{background:#b40d18;border-color:transparent}
+.apply-lead{margin:0;color:var(--muted,#b6b8c2)}
+.apply-dots{display:flex;gap:var(--sp3);list-style:none;margin:0;padding:0}
+.apply-dots li{width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.25)}
+.apply-dots li.now{background:#d9101d;box-shadow:0 0 0 4px rgba(237,16,29,.25)}
+.apply-dots li.done{background:#fff}
+.apply-body{display:grid;gap:var(--sp4)}
+.apply-body h3{margin:0}
+.apply-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp4)}
+.apply-card{display:grid;gap:var(--sp2);padding:var(--sp5);cursor:pointer;position:relative;background:rgba(255,255,255,.05);border:1px solid var(--glass-line,rgba(255,255,255,.17));border-radius:14px}
+.apply-card input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.apply-card strong{font-size:1.05rem}
+.apply-card span{color:var(--muted,#b6b8c2);font-size:.9rem}
+.apply-card:hover,.apply-card:has(input:focus-visible),.apply-card:has(input:checked){border-color:#ff8b95}
+#apply fieldset{border:0;margin:0;padding:0;display:grid;gap:var(--sp2)}
+#apply legend{font-weight:700;margin-bottom:var(--sp2)}
+.apply-chips{display:flex;flex-wrap:wrap;gap:var(--sp2)}
+.apply-chip{display:inline-flex;align-items:center;min-height:44px;padding:0 var(--sp4);border:1px solid rgba(255,255,255,.4);border-radius:99px;background:#17191f;color:#fff;cursor:pointer}
+.apply-chip input{position:absolute;opacity:0}
+.apply-chip:has(input:checked){background:#b40d18;border-color:transparent}
+.apply-chip:has(input:focus-visible){outline:2px solid #ff8b95;outline-offset:2px}
+.apply-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp4)}
+.apply-fields label{display:grid;gap:var(--sp1);font-weight:600}
+.apply-fields :is(input,select){min-height:44px;padding:0 var(--sp3);border-radius:8px;border:1px solid rgba(255,255,255,.5);background:#101116;color:#fff;font:inherit;box-sizing:border-box;width:100%}
+.apply-fields :is(input,select):focus-visible{outline:2px solid #ff8b95;outline-offset:1px}
+.apply-error{min-height:1.2em;margin:0;color:#ffb3b9;font-weight:600}
+.apply-nav{display:flex;gap:var(--sp3);justify-content:flex-end}
+#apply .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,.4);color:#fff}
+#apply .btn.ghost:hover{border-color:#ff8b95}
+#apply .btn:disabled{opacity:.6;cursor:default}
+@media(max-width:700px){.apply-cards,.apply-fields{grid-template-columns:1fr}#apply .apply{-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}.apply-nav .btn{flex:1}}
+@media(prefers-reduced-motion:reduce){#apply *{transition:none!important;animation:none!important}}
