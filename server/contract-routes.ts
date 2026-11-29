@@ -1,18 +1,19 @@
 // Management API for nationality-based pricing: hotel contracts, nationality rules, market groups,
 // currencies and exchange rates.
 // Authorization (backend):
-//   contracts / nationality rules : system_admin and back_office platform-wide; master_agency own hotels only
+//   contracts / nationality rules : system_admin and back_office platform-wide; master_agency own hotels only;
+//                                   a sub-agency whose parent DMC has can_load_products writes as that parent (S1-347)
 //   market groups                 : system_admin and back_office write; master_agency read
 //   currencies                    : everyone with management access reads; system_admin activates/deactivates
 //   exchange rates                : system_admin and back_office write; management roles read
-//   sub_agency                    : no access
+//   sub_agency                    : a flagged sub-agency reads and writes within the parent DMC's scope (S1-347)
 // Every change is audited with before/after values. Changes never touch existing bookings: price, contract,
 // eligibility and FX of a booking are frozen in its snapshot.
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, authenticate, httpError, roles, uuidParam } from "./http";
-import { h, HOTEL_SQL, managers, ownedHotel, RATE_PLAN_SQL, rowJson } from "./admin-routes";
+import { h, HOTEL_SQL, managers, ownedHotel, productReaders, productWriters, RATE_PLAN_SQL, rowJson } from "./admin-routes";
 import { isCalendarDate, UUID_RE, validateRatePlanTerms } from "./validation";
 import { isCountryCode } from "./reference";
 import { evaluateContract, NationalityRule } from "./eligibility";
@@ -41,7 +42,7 @@ async function rulesOf(contractId: string): Promise<NationalityRule[]> {
 }
 
 // ---------------------------------------------------------------- contracts
-contractRouter.post("/api/admin/hotels/:id/contracts", ...managers, h(async (req, res) => {
+contractRouter.post("/api/admin/hotels/:id/contracts", ...productWriters, h(async (req, res) => {
   const hotelId = uuidParam(req), b = req.body || {};
   if (typeof b.code !== "string" || !CODE_RE.test(b.code) || typeof b.name !== "string" || !b.name.trim() || b.name.length > 200
       || typeof b.currency !== "string" || !optDate(b.validFrom) || !optDate(b.validTo)
@@ -61,7 +62,7 @@ contractRouter.post("/api/admin/hotels/:id/contracts", ...managers, h(async (req
   res.status(201).json(await rowJson(pool, "hotel_contracts", id));
 }));
 
-contractRouter.get("/api/admin/hotels/:id/contracts", ...managers, h(async (req, res) => {
+contractRouter.get("/api/admin/hotels/:id/contracts", ...productReaders, h(async (req, res) => {
   const hotelId = uuidParam(req);
   await ownedHotel(pool, req, HOTEL_SQL, hotelId);
   const items = (await pool.query(
@@ -71,7 +72,7 @@ contractRouter.get("/api/admin/hotels/:id/contracts", ...managers, h(async (req,
   res.json({ items });
 }));
 
-contractRouter.get("/api/admin/contracts/:id", ...managers, h(async (req, res) => {
+contractRouter.get("/api/admin/contracts/:id", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, CONTRACT_SQL, id);
   const contract = (await pool.query("SELECT * FROM hotel_contracts WHERE id = $1", [id])).rows[0];
@@ -81,7 +82,7 @@ contractRouter.get("/api/admin/contracts/:id", ...managers, h(async (req, res) =
   res.json({ ...contract, ratePlans, nationalityRules: await rulesOf(id) });
 }));
 
-contractRouter.patch("/api/admin/contracts/:id", ...managers, h(async (req, res) => {
+contractRouter.patch("/api/admin/contracts/:id", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   if ("currency" in b || "hotelId" in b || "code" in b) throw httpError(400, "IMMUTABLE_FIELD");
   if ((b.name !== undefined && (typeof b.name !== "string" || !b.name.trim())) || !optDate(b.validFrom) || !optDate(b.validTo)
@@ -106,7 +107,7 @@ contractRouter.patch("/api/admin/contracts/:id", ...managers, h(async (req, res)
 }));
 
 // Move a rate plan into this contract (same hotel and currency, enforced in the database as well).
-contractRouter.post("/api/admin/contracts/:id/rate-plans", ...managers, h(async (req, res) => {
+contractRouter.post("/api/admin/contracts/:id/rate-plans", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req), ratePlanId = req.body?.ratePlanId;
   if (typeof ratePlanId !== "string" || !UUID_RE.test(ratePlanId)) throw httpError(400, "RATE_PLAN_REQUIRED");
   const owner = await ownedHotel(pool, req, CONTRACT_SQL, id);
@@ -133,7 +134,7 @@ contractRouter.post("/api/admin/contracts/:id/rate-plans", ...managers, h(async 
 }));
 
 // ---------------------------------------------------------------- nationality rules
-contractRouter.post("/api/admin/contracts/:id/nationality-rules", ...managers, h(async (req, res) => {
+contractRouter.post("/api/admin/contracts/:id/nationality-rules", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   const country = typeof b.countryCode === "string" ? b.countryCode.trim().toUpperCase() : undefined;
   if (!["include", "exclude"].includes(b.ruleType) || (country === undefined) === (b.marketGroupId === undefined)
@@ -154,7 +155,7 @@ contractRouter.post("/api/admin/contracts/:id/nationality-rules", ...managers, h
   res.status(201).json({ id: ruleId, contractId: id, ruleType: b.ruleType, countryCode: country ?? null, marketGroupId: b.marketGroupId ?? null });
 }));
 
-contractRouter.delete("/api/admin/nationality-rules/:id", ...managers, h(async (req, res) => {
+contractRouter.delete("/api/admin/nationality-rules/:id", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req);
   const owner = await ownedHotel(pool, req, RULE_SQL, id);
   await withTransaction(async client => {
@@ -166,7 +167,7 @@ contractRouter.delete("/api/admin/nationality-rules/:id", ...managers, h(async (
 }));
 
 // Exclusion-first preview for the admin UI: which nationalities may book this contract, and why.
-contractRouter.get("/api/admin/contracts/:id/eligibility", ...managers, h(async (req, res) => {
+contractRouter.get("/api/admin/contracts/:id/eligibility", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, CONTRACT_SQL, id);
   const list = String(req.query.nationalities ?? "").split(",").map(x => x.trim().toUpperCase()).filter(Boolean);
