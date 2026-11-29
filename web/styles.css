@@ -1561,3 +1561,8 @@ table.compact .chip{min-height:18px;padding:0 7px}
 @media(max-width:400px){header.topbar.b4b-header{padding-inline:8px}header.b4b-header .topright,header.b4b-header #headerNav{gap:2px}.hdr-lang select{min-width:44px;padding-inline:4px 14px;background-position:right 2px center}header.b4b-header .icon-btn,header.b4b-header #userMenuToggle,header.b4b-header #menuToggle{width:34px;height:34px;min-width:34px}}
 /* UI-COMPACT-1 widened (#1412, S1-323): the small pager of a compact list */
 .lf-pager{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:6px}
+/* UI-INV-2 (#1543, S1-349): the converted date fields keep the day-first label overlay; the ISO text underneath is not painted */
+.b4b-date>input[data-date]{color:transparent;caret-color:transparent;min-width:150px;cursor:pointer}
+.b4b-day-picker{padding:10px}
+.b4b-day-picker .b4b-calendar-nav strong{font-size:13px}
+.b4b-day-clear{margin-top:6px}
