@@ -15,6 +15,47 @@ const code = (e) => e?.code || e?.message || "ERROR";
 const errorText = (e) => tr("inv.error." + code(e), t("inv.error.generic"));
 const SPO_TYPES = ["early_booking", "last_minute", "long_stay", "honeymoon", "discount"];
 
+// UI-INV-2 (#1543, owner 29 Nov): ONE compact month calendar for the three tabs. Small day cells (a mark function decides what a day shows; an empty day
+// stays empty, no "no data" text), Monday first, prev / next, click a day or drag over days to prefill the tab's range form.
+function monthCalendar({ prefix, mark, onPick, testids = {} }) {
+  const now = new Date(); let year = now.getFullYear(), month = now.getMonth();
+  const wrap = make("div", undefined, "inv-cal");
+  const nav = make("div", undefined, "inv-nav");
+  const prev = make("button", t("inv.prev")); prev.type = "button"; prev.className = "ghost sm"; prev.dataset.testid = testids.prev ?? prefix + "-prev";
+  const next = make("button", t("inv.next")); next.type = "button"; next.className = "ghost sm"; next.dataset.testid = testids.next ?? prefix + "-next";
+  const title = make("strong"); title.dataset.testid = testids.month ?? prefix + "-month";
+  nav.append(prev, title, next);
+  const scroller = make("div", undefined, "inv-scroll"); scroller.dataset.testid = testids.scroll ?? prefix + "-scroll";
+  wrap.append(nav, scroller);
+  let dragFrom = null;
+  const finish = (a, b) => { const [x, y] = a <= b ? [a, b] : [b, a]; onPick(x, y); };
+  document.addEventListener("mouseup", () => { dragFrom = null; });
+  const draw = () => {
+    title.textContent = new Date(year, month, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    scroller.replaceChildren();
+    const grid = make("div", undefined, "inv-grid"); grid.setAttribute("role", "grid");
+    const first = new Date(year, month, 1), days = new Date(year, month + 1, 0).getDate();
+    const lead = (first.getDay() + 6) % 7;
+    for (let i = 0; i < 7; i++) grid.append(make("div", new Date(2024, 0, 1 + i).toLocaleDateString(undefined, { weekday: "short" }), "inv-weekday")); // 1 Jan 2024 is a Monday
+    for (let i = 0; i < lead; i++) grid.append(make("div", undefined, "inv-cell is-empty"));
+    for (let d = 1; d <= days; d++) {
+      const key = iso(year, month, d), m = mark(key) ?? {};
+      const cell = make("button", undefined, "inv-cell" + (m.cls ? " " + m.cls : "")); cell.type = "button"; cell.dataset.testid = (testids.cell ?? prefix + "-cell-") + key; cell.dataset.date = key;
+      if (m.title) cell.title = m.title;
+      cell.append(make("b", d));
+      for (const [text, cls] of m.lines ?? []) cell.append(make("span", text, cls));
+      cell.addEventListener("mousedown", () => { dragFrom = key; });
+      cell.addEventListener("mouseenter", () => { if (dragFrom) finish(dragFrom, key); });
+      cell.addEventListener("click", () => { if (dragFrom && dragFrom !== key) return; finish(key, key); });
+      grid.append(cell);
+    }
+    scroller.append(grid);
+  };
+  prev.addEventListener("click", () => { month -= 1; if (month < 0) { month = 11; year -= 1; } draw(); });
+  next.addEventListener("click", () => { month += 1; if (month > 11) { month = 0; year += 1; } draw(); });
+  return { el: wrap, draw };
+}
+
 export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdmin, initialTab = null }) {
   const page = make("section", undefined, "inv-page card"); page.dataset.testid = "inventory";
   page.append(make("h2", t("inv.title")));
@@ -27,54 +68,37 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
   // ---------- Allotment and price calendar ----------
   async function calendar(root) {
     if (!plans.length) { root.append(make("p", t("inv.noPlans"), "crm-note")); return; }
-    const now = new Date(); let year = now.getFullYear(), month = now.getMonth();
     const roomSel = select(rooms.map((r) => [r.id, r.name]), "inv-room");
     const planSel = select([], "inv-plan");
     const fillPlans = () => { planSel.replaceChildren(); for (const p of plans.filter((x) => x.room_id === roomSel.value)) { const o = make("option", `${p.board_name} · ${p.currency}`); o.value = p.id; planSel.append(o); } };
     fillPlans();
     const pick = make("div", undefined, "inv-bar"); pick.append(field(t("inv.room"), roomSel), field(t("inv.plan"), planSel));
-    const nav = make("div", undefined, "inv-nav");
-    const prev = make("button", t("inv.prev")); prev.type = "button"; prev.className = "ghost"; prev.dataset.testid = "inv-prev";
-    const next = make("button", t("inv.next")); next.type = "button"; next.className = "ghost"; next.dataset.testid = "inv-next";
-    const title = make("strong"); title.dataset.testid = "inv-month";
-    nav.append(prev, title, next);
-    const scroller = make("div", undefined, "inv-scroll"); scroller.dataset.testid = "inv-calendar-scroll";
-    const form = make("form", undefined, "inv-form pkg-form"); form.dataset.testid = "inv-bulk";
+    const form = make("form", undefined, "inv-form inv-form-row pkg-form"); form.dataset.testid = "inv-bulk";
     const from = input("dateFrom", "date", "inv-from", today()), to = input("dateTo", "date", "inv-to", today());
     const price = input("price", "number", "inv-price", ""); price.step = "any"; price.min = "0";
     const allot = input("allotment", "number", "inv-allot", ""); allot.min = "0"; allot.step = "1";
-    // release days and min stay: the calendar API does not carry them (#965), so they are shown muted and never sent
+    // release days and min stay: the calendar API does not carry them yet (#1542 INV-CAL-API-1), so they are shown muted and never sent
     const release = input("release", "number", "inv-release"); release.disabled = true;
     const minStay = input("minStay", "number", "inv-minstay"); minStay.disabled = true;
-    const note = make("p", t("inv.notCarried"), "crm-note"); note.dataset.testid = "inv-not-carried";
+    const note = make("p", t("inv.notCarried") + " (#1542)", "crm-note"); note.dataset.testid = "inv-not-carried";
     const save = make("button", t("inv.save")); save.type = "submit"; save.className = "primary"; save.dataset.testid = "inv-save";
     form.append(field(t("inv.from"), from), field(t("inv.to"), to), field(t("inv.netPrice"), price), field(t("inv.allotment"), allot),
-      field(t("inv.release"), release, true), field(t("inv.minStay"), minStay, true), note, save);
-    root.append(pick, nav, scroller, form);
+      field(t("inv.release"), release, true), field(t("inv.minStay"), minStay, true), save, note);
     let items = [];
     const currency = () => plans.find((p) => p.id === planSel.value)?.currency ?? "";
-    const draw = () => {
-      title.textContent = new Date(year, month, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
-      scroller.replaceChildren();
-      const byDate = new Map(items.map((i) => [String(i.date).slice(0, 10), i]));
-      const grid = make("div", undefined, "inv-grid"); grid.setAttribute("role", "grid");
-      const first = new Date(year, month, 1), days = new Date(year, month + 1, 0).getDate();
-      const lead = (first.getDay() + 6) % 7; // week starts on Monday
-      for (let i = 0; i < 7; i++) grid.append(make("div", new Date(2024, 0, 1 + i).toLocaleDateString(undefined, { weekday: "short" }), "inv-weekday")); // 1 Jan 2024 is a Monday
-      for (let i = 0; i < lead; i++) grid.append(make("div", undefined, "inv-cell is-empty"));
-      for (let d = 1; d <= days; d++) {
-        const key = iso(year, month, d), row = byDate.get(key);
-        const cell = make("button", undefined, "inv-cell" + (row ? "" : " is-none")); cell.type = "button"; cell.dataset.testid = "inv-cell-" + key; cell.dataset.date = key;
-        cell.append(make("b", d));
-        if (row) {
-          const left = Math.max(0, Number(row.allotment) - Number(row.reserved ?? 0));
-          cell.append(make("span", `${Number(row.price)} ${currency()}`, "inv-price"), make("span", `${t("inv.allotShort")} ${row.allotment}`), make("span", `${t("inv.soldShort")} ${row.reserved ?? 0}`), make("span", `${t("inv.leftShort")} ${left}`, "inv-left"));
-        } else cell.append(make("span", t("inv.noData"), "inv-none"));
-        cell.addEventListener("click", () => { from.value = key; to.value = key; if (row) { price.value = row.price; allot.value = row.allotment; } form.scrollIntoView?.({ block: "nearest" }); });
-        grid.append(cell);
-      }
-      scroller.append(grid);
-    };
+    let byDate = new Map();
+    const cal = monthCalendar({ prefix: "inv", testids: { prev: "inv-prev", next: "inv-next", month: "inv-month", scroll: "inv-calendar-scroll", cell: "inv-cell-" },
+      mark: (key) => {
+        const row = byDate.get(key);
+        if (!row) return { cls: "is-none" };
+        const left = Math.max(0, Number(row.allotment) - Number(row.reserved ?? 0));
+        // owner 29 Nov: a small cell shows price · allotment · left (sold is in the tooltip)
+        return { lines: [[`${Number(row.price)} ${currency()}`, "inv-price"], [`${t("inv.allotShort")} ${row.allotment} · ${t("inv.leftShort")} ${left}`, "inv-left"]], title: `${t("inv.allotShort")} ${row.allotment} · ${t("inv.soldShort")} ${row.reserved ?? 0} · ${t("inv.leftShort")} ${left}` };
+      },
+      onPick: (a, b) => { from.value = a; to.value = b; const row = byDate.get(a); if (row && a === b) { price.value = row.price; allot.value = row.allotment; } } });
+    root.append(pick, form, cal.el);
+    const scroller = cal.el.querySelector(".inv-scroll");
+    const draw = () => { byDate = new Map(items.map((i) => [String(i.date).slice(0, 10), i])); cal.draw(); };
     const load = async () => {
       scroller.replaceChildren(make("p", t("inv.loading"), "crm-note"));
       try { items = (await api("/api/admin/rate-plans/" + encodeURIComponent(planSel.value) + "/calendar")).items ?? []; draw(); }
@@ -82,8 +106,6 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
     };
     roomSel.addEventListener("change", () => { fillPlans(); load(); });
     planSel.addEventListener("change", load);
-    prev.addEventListener("click", () => { month -= 1; if (month < 0) { month = 11; year -= 1; } draw(); });
-    next.addEventListener("click", () => { month += 1; if (month > 11) { month = 0; year += 1; } draw(); });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       try {
@@ -110,7 +132,7 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
     const save = make("button", t("inv.stop.create")); save.type = "submit"; save.className = "primary"; save.dataset.testid = "inv-stop-save";
     form.append(field(t("inv.from"), from), field(t("inv.to"), to), roomBox, field(t("inv.stop.reason"), reason), save);
     const active = make("ul", undefined, "inv-list"); active.dataset.testid = "inv-stop-list";
-    const render = () => {
+    let render = () => {
       active.replaceChildren();
       if (!list.length) { active.append(make("li", t("inv.stop.none"), "crm-note")); return; }
       for (const s of list) {
@@ -138,7 +160,15 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
         list.sort((a, b) => String(a.fromDate).localeCompare(String(b.fromDate))); reason.value = ""; message(t("inv.stop.created")); render();
       } catch (e) { say(e); render(); }
     });
-    root.append(form, make("h3", t("inv.stop.active")), active); render();
+    // UI-INV-2 (#1543 item 2): the same compact calendar shows the stopped days per room (S1-344 room x date); click or drag prefills the range
+    const stopsOn = (key) => list.filter((x) => String(x.fromDate) <= key && key <= String(x.toDate));
+    const cal = monthCalendar({ prefix: "inv-stop",
+      mark: (key) => { const on = stopsOn(key); if (!on.length) return {}; const names = on.some((x) => !x.roomId) ? t("inv.allRooms") : [...new Set(on.map((x) => roomName(x.roomId)))].join(", ");
+        return { cls: "is-stop", lines: [[t("inv.stop.short"), "inv-stop-mark"], [names, "inv-rooms-mark"]], title: names }; },
+      onPick: (a, b) => { from.value = a; to.value = b; } });
+    const redraw = render;
+    render = () => { redraw(); cal.draw(); };
+    root.append(form, cal.el, make("h3", t("inv.stop.active")), active); render();
   }
 
   // ---------- SPO / EB ----------
@@ -160,13 +190,13 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
     const amount = input("amount", "number", "inv-spo-amount"); amount.disabled = true;
     const combinable = input("combinable", "checkbox", "inv-spo-combinable"); combinable.disabled = true;
     const combLabel = make("label", undefined, "inv-muted"); combLabel.append(combinable, make("span", t("inv.spo.combinable")));
-    const note = make("p", t("inv.spo.notCarried"), "crm-note"); note.dataset.testid = "inv-spo-not-carried";
+    const note = make("p", t("inv.spo.notCarried") + " (#1542)", "crm-note"); note.dataset.testid = "inv-spo-not-carried";
     const save = make("button", t("inv.spo.create")); save.type = "submit"; save.className = "primary"; save.dataset.testid = "inv-spo-save";
     form.append(field(t("inv.spo.type"), type), field(t("inv.spo.pct"), pct), field(t("inv.spo.amount"), amount, true), field(t("inv.spo.minNights"), minNights),
       field(t("inv.spo.saleFrom"), saleFrom), field(t("inv.spo.saleTo"), saleTo), field(t("inv.spo.stayFrom"), stayFrom), field(t("inv.spo.stayTo"), stayTo),
       roomBox, combLabel, activeLabel, note, save);
     const ul = make("ul", undefined, "inv-list"); ul.dataset.testid = "inv-spo-list";
-    const render = () => {
+    let render = () => {
       ul.replaceChildren();
       if (!list.length) { ul.append(make("li", t("inv.spo.none"), "crm-note")); return; }
       for (const o of list) {
@@ -185,7 +215,21 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
         list.push(row); message(t("inv.spo.created")); render();
       } catch (e) { say(e); }
     });
-    root.append(form, make("h3", t("inv.spo.list")), ul);
+    // UI-INV-2 (#1543 item 2): the same calendar shows each offer's booking (sale) and stay windows as bands; click or drag prefills the stay window
+    const cal = monthCalendar({ prefix: "inv-spo",
+      mark: (key) => {
+        const live = list.filter((o) => o.active !== false);
+        const sale = live.filter((o) => String(o.saleFrom) <= key && key <= String(o.saleTo)), stay = live.filter((o) => String(o.stayFrom) <= key && key <= String(o.stayTo));
+        if (!sale.length && !stay.length) return {};
+        const lines = [];
+        if (sale.length) lines.push([t("inv.spo.saleShort") + " " + sale.map((o) => o.pct + "%").join(" "), "inv-band-sale"]);
+        if (stay.length) lines.push([t("inv.spo.stayShort") + " " + stay.map((o) => o.pct + "%").join(" "), "inv-band-stay"]);
+        return { cls: (sale.length ? " is-sale" : "") + (stay.length ? " is-stay" : ""), lines };
+      },
+      onPick: (a, b) => { stayFrom.value = a; stayTo.value = b; } });
+    const redraw = render;
+    render = () => { redraw(); cal.draw(); };
+    root.append(form, cal.el, make("h3", t("inv.spo.list")), ul);
     render();
   }
 

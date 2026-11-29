@@ -63,7 +63,8 @@ try {
     const { page, calls } = await open(context, role, { stopSales: true });
     // calendar tab: price, allotment, sold, left in the cell; bulk edit goes to the API; the API message is shown for a refused allotment
     const cell = page.getByTestId("inv-cell-" + ym + "-10");
-    await expect(cell).toContainText("120"); await expect(cell).toContainText("Sold 2"); await expect(cell).toContainText("Left 3");
+    // CHANGED on purpose (UI-INV-2 #1543, owner 29 Nov: "small day cells: price · allotment · left"): the sold count moved from the cell into its tooltip
+    await expect(cell).toContainText("120"); await expect(cell).toHaveAttribute("title", /Sold 2/); await expect(cell).toContainText("Left 3");
     await expect(page.getByTestId("inv-release")).toBeDisabled(); await expect(page.getByTestId("inv-minstay")).toBeDisabled(); await expect(page.getByTestId("inv-not-carried")).toBeVisible();
     await cell.click(); await expect(page.getByTestId("inv-from")).toHaveValue(ym + "-10");
     await page.getByTestId("inv-price").fill("150"); await page.getByTestId("inv-allot").fill("1"); await page.getByTestId("inv-save").click();
@@ -107,7 +108,8 @@ try {
     const { page } = await open(ctx, "system_admin");
     for (const tab of ["calendar", "stop", "spo"]) { await page.getByTestId("inv-tab-" + tab).click(); await page.waitForTimeout(250); await expect(page.getByTestId("inventory")).not.toContainText(/\binv\.[a-zA-Z]/); }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), language + " " + width).toBe(true);
-    if (width === 390) { await page.getByTestId("inv-tab-calendar").click(); const m = await page.getByTestId("inv-calendar-scroll").evaluate((e) => [e.scrollWidth, e.clientWidth]); expect(m[0]).toBeGreaterThan(m[1]); }
+    // CHANGED on purpose (UI-INV-2 #1543, owner 29 Nov "compact calendar"): the month used to scroll sideways inside its box at 390 px; the compact month now fits the phone width
+    if (width === 390) { await page.getByTestId("inv-tab-calendar").click(); const m = await page.getByTestId("inv-calendar-scroll").evaluate((e) => [e.scrollWidth, e.clientWidth]); expect(m[0]).toBeLessThanOrEqual(m[1] + 1); }
     await ctx.close();
   }
   console.log("ok - inventory tabs: calendar, stop-sale, SPO/EB, both roles, 4 languages, 390 px");
