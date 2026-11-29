@@ -26,6 +26,11 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
   form.append(question);
   const send=document.createElement('button');send.type='submit';send.textContent=t('ai.assistant.ask');form.append(send);
   const answer=document.createElement('p');answer.className='ai-chat-answer';answer.setAttribute('aria-live','polite');form.append(answer);
+  question.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    if (!send.disabled && question.value.trim()) form.requestSubmit();
+  });
   form.addEventListener('submit',async event=>{
     event.preventDefault();send.disabled=true;
     try{
@@ -33,8 +38,17 @@ export function ownerAssistantWidget({parent,api,message,errText,context,prompts
       const currentContext = typeof context === 'function' ? context() : context;
       if (currentContext) body.context = currentContext;
       const data=await api('/api/ai/assistant/ask',{method:'POST',body});
-      answer.textContent=data.answer || t(data.status === 'disabled' ? 'ai.assistant.disabled' :
-        data.status === 'failed' ? 'ai.assistant.notConfigured' : 'ai.assistant.noResponse');
+      if (data.answer) {
+        answer.textContent = data.answer;
+      } else if (data.status === 'disabled') {
+        answer.textContent = t('ai.assistant.disabled');
+      } else if (data.error === 'AI_NOT_CONFIGURED') {
+        answer.textContent = t('ai.assistant.notConfigured');
+      } else if (typeof data.error === 'string' && data.error.startsWith('AI_PROVIDER_')) {
+        answer.textContent = t('ai.assistant.providerError');
+      } else {
+        answer.textContent = t(data.status === 'failed' ? 'ai.assistant.failed' : 'ai.assistant.noResponse');
+      }
     }catch(e){message(errText(e))}
     finally{send.disabled=false}
   });
