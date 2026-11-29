@@ -8,9 +8,15 @@ import {
   resetSession,
   errText,
 } from "./service.js";
-import { t, setLanguage, getLanguage, hydrateLanguage } from "./i18n.js";
+import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
+import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
+import { crmPipeline, crmReminders, crmCustomer360 } from "./crm.js";
+import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
+import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
+import { renderDmcManagement } from "./dmc-management.js";
+import { renderDmcDocuments } from "./dmc-account.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations, labelled, input } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
@@ -18,9 +24,14 @@ import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
 import { runSecondStep } from "./second-factor.js";
-const applyLoginTranslations = () => {
+import { renderDashboard } from "./dashboard.js";
+const applyTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
     e.textContent = t(e.dataset.i18n);
+  for (const e of document.querySelectorAll("[data-i18n-label]"))
+    e.setAttribute("aria-label", t(e.dataset.i18nLabel));
+  for (const button of document.querySelectorAll("#userMenuPanel [data-language]"))
+    button.setAttribute("aria-pressed", String(button.dataset.language === getLanguage()));
 };
 setLanguage();
 const $ = (id) => document.getElementById(id),
@@ -78,12 +89,11 @@ const message = (s) => {
   t.textContent = s;
   show("toast", !!s);
 };
-const roleNames = {
-  system_admin: "Sistem yöneticisi",
-  back_office: "Operasyon",
-  master_agency: "Ana acente",
-  sub_agency: "Acente",
-};
+function roleName(role) {
+  const key = "role." + role;
+  const label = t(key);
+  return label === key ? role : label;
+}
 const dateTR = (s) =>
   typeof s === "string" && /^\d{4}-\d\d-\d\d/.test(s)
     ? s.slice(8, 10) + "." + s.slice(5, 7) + "." + s.slice(0, 4)
@@ -135,15 +145,15 @@ const operatorDepartments = [
   ["dashboard", "Panel"],
   ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "soon-brand"]],
   ["reservations", "Reservations", ["bookings", "search"]],
-  ["product-contracts", "Product & Contracts", ["hotels", "contract-import"]],
-  ["distribution-pricing", "Distribution & Pricing", ["distribution", "markets"]],
+  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
+  ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "currencies"]],
-  ["commercial", "Commercial", ["agencies"]],
+  ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360"]], // DMC Management (#896) first, then the CRM screens
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
-  ["soon-flight", "Flight"],
-  ["integrations", "Integrations"],
-  ["reports", "Reports"],
-  ["soon-hr", "HR"],
+  ["soon-flight", "Flight", [], "soon"],
+  ["integrations", "Integrations", ["integrations", "query-log"]],
+  ["reports", "Reports", ["reports"]],
+  ["soon-hr", "HR", [], "soon"],
 ];
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
@@ -151,9 +161,10 @@ const dmcDepartments = [
   ["reservations", "Reservations", ["bookings", "search"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
-  ["dmc-subagencies", "My Sub-agencies"],
+  ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
+  ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
   ["management", "Management", ["account", "ai-center"]],
-  ["reports", "Reports"],
+  ["reports", "Reports", ["reports"]],
 ];
 const dmcRouteModules = {
   hotels: "hotel",
@@ -164,6 +175,9 @@ const dmcRouteModules = {
   "soon-tour": "tour",
   finance: "finance",
   "dmc-approvals": "finance",
+  "crm-pipeline": "crm",
+  "crm-reminders": "crm",
+  "crm-360": "crm",
   reports: "reports",
 };
 let dmcModules = {};
@@ -468,21 +482,22 @@ function renderAgentTriggers() {
     departmentDrawer?.close();
     return;
   }
-  departmentTrigger.setAttribute("aria-label", "4" + agent.name);
+  departmentTrigger.setAttribute("aria-label", agent.name);
   departmentTrigger.innerHTML = agentIcon(agent, undefined, "department-agent-frame");
 }
 
 async function refreshAgentCapabilities() {
   const check = ++capabilityCheck;
   const user = session.user;
-  const data = await api("/api/ai/agents").catch(() => null);
+  // /api/ai/agents is operator-only (DMC and sub-agency would just get a 404 on every page)
+  const data = isOperator() ? await api("/api/ai/agents").catch(() => null) : null;
   if (check !== capabilityCheck || session.user !== user) return;
   enabledAgents = new Set(data?.configured === true
     ? (data.items ?? []).filter(item => item.enabled === true && item.locked !== true && item.state !== "locked").map(item => item.id)
     : []);
   renderAgentTriggers();
   atlasBadge.hidden = true;
-  atlasTrigger.setAttribute("aria-label", "4ATLAS");
+  atlasTrigger.setAttribute("aria-label", "ATLAS");
   if (user?.role !== "system_admin" || !enabledAgents.has(atlas.id)) return;
   const approvals = await api("/api/ai/approvals?state=pending").catch(() => null);
   if (check !== capabilityCheck || session.user !== user) return;
@@ -491,7 +506,7 @@ async function refreshAgentCapabilities() {
   atlasBadge.textContent = pending.length > 99 ? "99+" : String(pending.length);
   const critical = pending.some(item => item.risk === "high");
   atlasBadge.classList.toggle("critical", critical);
-  if (pending.length) atlasTrigger.setAttribute("aria-label", `4ATLAS · ${t("ai.pending")} · ${pending.length}`);
+  if (pending.length) atlasTrigger.setAttribute("aria-label", `ATLAS · ${t("ai.pending")} · ${pending.length}`);
 }
 
 function assistantContext() {
@@ -560,27 +575,35 @@ async function showAuthenticatedApp() {
         return;
       }
     }
+    // TODO(#405): Add DMC contract review and signing when the DMC-scoped read endpoint lands.
   }
   setAuth(true);
   if (!dmcContractLanding) void refreshAgentCapabilities();
   return openLocation();
 }
 function setAuth(ok) {
+  document.body.classList.toggle("app-stage", !!ok && !dmcContractLanding);
+  document.body.classList.toggle("dmc-landing", !!ok && dmcContractLanding); // a closed DMC sees the completion screen alone, no menu column
+  applyTranslations();
   document.body.classList.toggle("department-session", !!ok && departments().length > 0);
   show("login", !ok);
   show("app", ok);
-  show("logout", ok);
+  show("userMenu", ok);
+  if (!ok) {
+    hydrateLanguage();
+    $("userMenuPanel").hidden = true;
+    $("userMenuToggle").setAttribute("aria-expanded", "false");
+    $("userMenuStatus").textContent = "";
+  }
+  applyTranslations();
   show("headerNav", ok && !dmcContractLanding);
   $("menuToggle").classList.toggle("hidden", !ok || dmcContractLanding);
-  $("userBadge").textContent = ok
-    ? roleNames[session.user.role] || session.user.role
-    : "";
   if (ok && !dmcContractLanding) nav();
   else {
     capabilityCheck++;
     enabledAgents.clear();
     atlasBadge.hidden = true;
-    atlasTrigger.setAttribute("aria-label", "4ATLAS");
+    atlasTrigger.setAttribute("aria-label", "ATLAS");
     renderAgentTriggers();
   }
 }
@@ -588,12 +611,7 @@ const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
 const isDmc = () => session.user?.role === "master_agency";
 const departments = () => {
-  if (isOperator()) {
-    if (session.user.role !== "system_admin") return operatorDepartments;
-    return operatorDepartments.map((department) =>
-      department[0] === "reports" ? [...department, ["reports", "query-log"]] : department,
-    );
-  }
+  if (isOperator()) return operatorDepartments;
   if (isAgency()) {
     return navAgency.filter(([id]) => id !== "soon-my-products" || canLoadProducts);
   }
@@ -603,7 +621,7 @@ const departments = () => {
       return !module || dmcModules[module] === true;
     };
     return dmcDepartments
-      .map(([id, label, routes]) => [id, label, routes?.filter(enabled)])
+      .map(([id, label, routes, soon]) => [id, label, routes?.filter(enabled), soon])
       .filter(([id, , routes]) => routes ? routes.length > 0 : enabled(id));
   }
   return [];
@@ -615,6 +633,7 @@ function adminNav() {
     extra.push(
       ["platform-settings", "Şirket bilgileri"],
       ["query-log", "Sorgu kayıtları"],
+      ["dmc-management", "DMC yönetimi"],
       ["integrations", "Entegrasyonlar"],
     );
   if (isOperator())
@@ -622,6 +641,9 @@ function adminNav() {
       ["distribution", "Pazar yeri dağıtımı"],
     );
   if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"]);
+  // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
+  if (isOperator() || (isDmc() && dmcModules.crm === true))
+    extra.push(["crm-pipeline", "Satış hattı"], ["crm-reminders", "Hatırlatma kuralları"], ["crm-360", "Müşteri 360"]);
   if (isDmc())
     extra.push(
       ["dmc-subagencies", "Alt acentelerim"],
@@ -629,19 +651,27 @@ function adminNav() {
     );
   return [...navAdmin.slice(0, 7), ...extra, ...navAdmin.slice(7)];
 }
+// Items that only say "Yakında" do nothing: they are not shown (owner report 25 Nov). Groups left empty disappear with them.
+const placeholder = (items, id) => /Yakında/.test(items.get(id) ?? "");
 function navigation() {
-  const items = new Map(isAgency() ? navAgency : adminNav());
+  const all = new Map(isAgency() ? navAgency : adminNav());
+  const items = new Map([...all].filter(([id]) => !placeholder(all, id)));
+  // Departments the specification defines (S1.2) stay in the menu even when none of their screens is built yet:
+  // they are shown muted and not clickable ("soon"); no dead placeholder screens are reachable.
   const groups = departments()
-    .filter(([id]) => id !== "integrations" || items.has(id))
-    .map(([id, label, routes]) => [
-      id,
-      label,
-      routes?.filter((route) => items.has(route)),
-    ]);
+    .filter(([id, , routes, soon]) => soon || (!placeholder(all, id) && (routes || items.has(id))))
+    .map(([id, label, routes, soon]) => {
+      const kept = routes?.filter((route) => items.has(route));
+      const onlyPlaceholders = Boolean(routes?.length) && !kept.length && routes.every((route) => placeholder(all, route));
+      return [id, label, kept, soon || onlyPlaceholders ? "soon" : undefined];
+    })
+    .filter(([, , routes, soon]) => soon || !routes || routes.length > 0);
   return { items, groups };
 }
 const detailRoutes = new Map([
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
+  ["dmc-detail", { parent: "dmc-management", render: (id) =>
+    dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go }) }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
@@ -652,7 +682,9 @@ function openLocation() {
     delete title.dataset.screenId;
     delete title.dataset.recordId;
     clear();
-    return renderDmcContractSign({ view: view(), api, el, fail });
+    // #896: the contract, then the account steps (gates and the four documents) on the same closed-panel screen
+    const host = view();
+    return renderDmcContractSign({ view: host, api, el, fail }).then(() => renderDmcDocuments({ view: host, api, agencyId: session.user?.agencyId }));
   }
   const params = new URLSearchParams(location.search);
   const requested = params.get("page");
@@ -662,6 +694,7 @@ function openLocation() {
   const { items, groups } = navigation();
   const allowed = groups.length
     ? groups.some(([id, , routes]) => routes ? routes.includes(route) : id === route)
+      || ((isOperator() || isDmc()) && isDepartmentRoute(route) && groups.some(([id]) => id === departmentOfRoute(route)))
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
@@ -669,15 +702,69 @@ function openLocation() {
     route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
 }
 function navLabel(id, fallback) {
-  const key = "nav." + id;
+  const key = id.startsWith("nav.") || id.startsWith("department.") ? id : "nav." + id;
   const label = t(key);
   return label === key ? fallback : label;
 }
+const NAV_ICONS = {
+  "dmc-management": '<path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6M3 21h18"/>',
+  "crm-pipeline": '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="6" rx="1.5"/>',
+  "crm-reminders": '<path d="M6 17h12l-1.5-2V11a4.5 4.5 0 0 0-9 0v4L6 17zM10 20a2 2 0 0 0 4 0"/>',
+  "crm-360": '<circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5"/>',
+  commercial: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  flight: '<path d="M2 16l20-6-20-6 3 6-3 6zM5 10h8"/>',
+  hr: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17.5" cy="9" r="2.4"/><path d="M16.5 14.2c2.6.2 4.5 2.2 4.5 4.8"/>',
+  dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  bookings: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  hotels: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 11h4a1 1 0 0 1 1 1v9M2 21h20M8 8h3M8 12h3M8 16h3"/>',
+  "contract-import": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-6m-3 3 3-3 3 3"/>',
+  markets: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  agencies: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+  currencies: '<circle cx="12" cy="12" r="9"/><path d="M14.8 9a3.2 3.2 0 0 0-5.6 1c0 3 5.6 1.5 5.6 4.5a3.2 3.2 0 0 1-5.6 1M12 6.5v1.2m0 8.6v1.2"/>',
+  account: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
+  finance: '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/>',
+  reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  "platform-settings": '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  "query-log": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  integrations: '<path d="M9 7V3m6 4V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/>',
+  distribution: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6m-7.6 6 7.6 3.6"/>',
+  "ai-center": '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+  "dmc-subagencies": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+  "dmc-approvals": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  "my-products": '<path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>',
+  management: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+  reservations: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  "product-contracts": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  "distribution-pricing": '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6m-7.6 6 7.6 3.6"/>',
+  operations: '<path d="M3 16V6a1 1 0 0 1 1-1h10v11M14 9h4l3 3v4h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>',
+};
+function navIcon(id) {
+  const holder = node("span", undefined, "nav-ico");
+  holder.setAttribute("aria-hidden", "true");
+  const key = id.replace(/^soon-/, "");
+  holder.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+    + (NAV_ICONS[id] ?? NAV_ICONS[key] ?? '<circle cx="12" cy="12" r="2.5"/>') + "</svg>";
+  return holder;
+}
 function navButton(id, label, testid = "nav-" + id) {
-  const button = btn(label, () => go(id), false, testid);
+  const button = btn("", () => go(id), false, testid);
+  button.replaceChildren(navIcon(id), node("span", label, "nav-label"));
+  button.title = label;
   button.classList.toggle("active", id === page);
   if (id === page) button.setAttribute("aria-current", "page");
   return button;
+}
+function departmentScreen(department) {
+  const { items } = navigation();
+  renderDepartmentLanding({
+    view,
+    department,
+    available: (route) => items.has(route),
+    open: (route) => go(route),
+    isSystemAdmin: session.user?.role === "system_admin",
+    dmc: isDmc(),
+  });
 }
 function nav() {
   const root = $("navItems");
@@ -690,8 +777,54 @@ function nav() {
     for (const [id, label] of items) root.append(navButton(id, navLabel(id, label)));
     return;
   }
+  // the first department that lists a route is its home (Management for agencies); the same route elsewhere is only a shortcut
+  const homeOf = new Map();
+  for (const [id, , routes] of groups) for (const route of routes ?? []) if (!homeOf.has(route)) homeOf.set(route, id);
 
-  for (const [id, label, routes] of groups) {
+  for (const [id, label, routes, soon] of groups) {
+    if (soon && (isOperator() || isDmc())) {
+      // a department without a built screen still has its landing page (the list of its modules)
+      const landing = "department-" + id;
+      const pendingV1 = v1Modules(id, isDmc());
+      if (pendingV1.length) {
+        // V1 module without a screen (Transfers): shown dimmed as the first entry of its department
+        const testid = "nav-department-" + id;
+        const group = el("details", { cls: "nav-department", testid });
+        const summary = node("summary");
+        const groupLabel = navLabel("department." + id, label);
+        summary.append(navIcon(id), node("span", groupLabel, "nav-label"));
+        summary.classList.toggle("active", page === landing);
+        group.open = page === landing || document.body.classList.contains("sidebar-rail");
+        summary.addEventListener("click", (event) => { event.preventDefault(); if (page === landing) group.open = !group.open; else go(landing); });
+        group.append(summary);
+        for (const module of pendingV1) {
+          const row = el("div", { cls: "nav-pending", testid: "nav-pending-" + module.id });
+          row.setAttribute("aria-disabled", "true");
+          row.title = t("dept.v1Soon");
+          row.append(node("span", t("mod." + module.id), "nav-label"), node("span", " · " + t("dept.v1Soon"), "sr-only"));
+          group.append(row);
+        }
+        root.append(group);
+        continue;
+      }
+      const row = btn("", () => go(landing), false, "nav-department-" + id);
+      row.classList.add("nav-department-link");
+      row.replaceChildren(navIcon(id), node("span", navLabel("department." + id, label), "nav-label"));
+      row.classList.toggle("active", page === landing);
+      if (page === landing) row.setAttribute("aria-current", "page");
+      root.append(row);
+      continue;
+    }
+    if (soon) {
+      const row = el("div", { cls: "nav-department nav-soon-dept", testid: "nav-department-" + id });
+      row.setAttribute("aria-disabled", "true");
+      const rowLabel = navLabel("department." + id, label);
+      row.title = t("nav.notConnected");
+      // not hover-only: the explanation is also real text for keyboard, touch and screen reader users
+      row.append(navIcon(id), node("span", rowLabel, "nav-label"), node("span", " · " + t("nav.notConnected"), "sr-only"));
+      root.append(row);
+      continue;
+    }
     if (!routes) {
       const labelKey = id === "dashboard" && isOperator() ? id : "department." + id;
       root.append(navButton(id, navLabel(labelKey, label)));
@@ -699,14 +832,30 @@ function nav() {
     }
     const testid = "nav-department-" + id;
     const group = el("details", { cls: "nav-department", testid });
-    const summary = node("summary", navLabel("department." + id, label));
-    const active = routes.includes(page);
+    const summary = node("summary");
+    const groupLabel = navLabel("department." + id, label);
+    summary.append(navIcon(id), node("span", groupLabel, "nav-label"));
+    summary.title = groupLabel;
+    const landing = "department-" + id;
+    const active = routes.some((route) => route === page && homeOf.get(route) === id) || page === landing;
     summary.classList.toggle("active", active);
-    group.open = active || expanded.has(testid);
+    group.open = active || expanded.has(testid) || document.body.classList.contains("sidebar-rail");
+    if (isOperator() || isDmc()) {
+      // operator and DMC: the department row opens its landing page; on the landing page itself it folds / unfolds the group
+      summary.addEventListener("click", (event) => {
+        event.preventDefault();
+        if (page === landing) group.open = !group.open;
+        else go(landing);
+      });
+    }
     group.append(summary);
     for (const route of routes) {
+      const shared = homeOf.get(route) !== id; // a route listed in two departments is highlighted only where it lives
       const testid = id === "commercial" ? "nav-commercial-" + route : undefined;
-      group.append(navButton(route, navLabel(route, items.get(route)), testid));
+      const text = navLabel(route, items.get(route));
+      const row = navButton(route, text, testid);
+      if (shared) { row.classList.remove("active"); row.removeAttribute("aria-current"); }
+      group.append(row);
     }
     root.append(group);
   }
@@ -731,8 +880,12 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   }
   if (url.href !== location.href) history[historyMethod](null, "", url);
   page = id;
-  $("sidebar").classList.remove("open");
-  $("menuToggle").setAttribute("aria-expanded", "false");
+  // tapping a department row on a phone opens its group inside the drawer (the landing page renders behind it); any other
+  // navigation closes the drawer
+  if (!isDepartmentRoute(id)) {
+    $("sidebar").classList.remove("open");
+    $("menuToggle").setAttribute("aria-expanded", "false");
+  }
   nav();
   clear();
   const titleElement = $("pageTitle");
@@ -744,18 +897,16 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     { voucher: "Voucher ve proforma", support: "Destek" }[id] ||
     id;
   const department = departments().find(([route]) => route === id)?.[1];
-  const title = department
-    ? navLabel("department." + id, department)
-    : navLabel(id, fallbackTitle);
+  const landing = isDepartmentRoute(id) ? departmentOfRoute(id) : null;
+  const title = landing
+    ? navLabel("department." + landing, departments().find(([route]) => route === landing)?.[1] ?? landing)
+    : department
+      ? navLabel("department." + id, department)
+      : navLabel(id, fallbackTitle);
   departmentDrawer?.close();
   setAssistantContext(route, record);
   renderAgentTriggers();
   titleElement.textContent = title;
-  const headerKey = id === "soon-balance" || id === "finance" ? "balance" : id;
-  document.querySelectorAll("[data-go]").forEach((el) => {
-    if (el.dataset.go === headerKey) el.setAttribute("aria-current", "page");
-    else el.removeAttribute("aria-current");
-  });
   try {
     if (detail) return await detail.render(record);
     if (id === "finance")
@@ -776,10 +927,16 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
       return await renderQueryLog({ root: view(), el, node, btn, api });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
+    if (id === "dmc-management")
+      return await renderDmcManagement({ view, api, go, openForm: (host) => openDmcForm({ api, el, node, card, view: host, field, go }) });
     if (id === "dmc-subagencies")
       return await dmcSubagencies({ view, card, btn, api, message, errText });
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
+    if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
+    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message, download });
+    if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
+    if (id === "crm-360") return crmCustomer360({ view });
     if (id.startsWith("soon-")) return soon(title);
     if (id === "account") return account();
     if (id === "search") return search();
@@ -865,14 +1022,27 @@ $("menuToggle").onclick = () => {
   const open = $("sidebar").classList.toggle("open");
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
-applyLoginTranslations();
-document.getElementById("headerNav")?.addEventListener("click", (event) => {
-  const trigger = event.target.closest("[data-go]");
-  if (!trigger || !session.user) return;
-  const dest = trigger.dataset.go;
-  if (dest === "balance") return go(isAgency() ? "soon-balance" : "finance");
-  return go(dest);
-});
+applyTranslations();
+const languageButtons = [...$("userMenuPanel").querySelectorAll("[data-language]")];
+for (const button of languageButtons) {
+  button.addEventListener("click", async () => {
+    if (button.dataset.language === getLanguage()) return;
+    const status = $("userMenuStatus");
+    status.textContent = "";
+    for (const choice of languageButtons) choice.disabled = true;
+    try {
+      await saveLanguage(button.dataset.language, api);
+      applyTranslations();
+      await openLocation();
+    } catch (error) {
+      if (error.status === 401) fail(error);
+      else status.textContent = t("top.languageError");
+    } finally {
+      for (const choice of languageButtons) choice.disabled = false;
+      if (!$("userMenuPanel").hidden && document.activeElement === document.body) button.focus();
+    }
+  });
+}
 $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
   message("");
@@ -942,90 +1112,21 @@ function bookingFilters(source) {
 const withFilters = (path, filters) => filters?.size ? path + "?" + filters : path;
 
 async function dashboard() {
-  const from = input("from", "date");
-  const to = input("to", "date");
-  const period = el("div", { cls: "fields" }, [
-    labelled(t("dashboard.checkInFrom"), from),
-    labelled(t("dashboard.checkInTo"), to),
-  ]);
-  const periodFilters = () => {
-    const filters = new URLSearchParams();
-    if (from.value) filters.set("from", from.value);
-    if (to.value) filters.set("to", to.value);
-    return filters;
-  };
-  const exportCsv = btn(t("dashboard.csv"), async () => {
-    if (!validPeriod()) return;
-    try {
-      await download(withFilters("/api/reports/sales.csv", periodFilters()), "bed4book-sales.csv");
-    } catch (err) {
-      message(errText(err));
-    }
-  }, false, "dashboard-csv");
-  const validPeriod = () => {
-    const valid = !from.value || !to.value || from.value <= to.value;
-    to.setCustomValidity(valid ? "" : t("dashboard.invalidPeriod"));
-    return to.reportValidity();
-  };
-  const grid = el("div", { cls: "grid" });
-  const statuses = new Set();
-  let revision = 0;
-
-  async function refresh() {
-    const current = ++revision;
-    grid.replaceChildren();
-    if (!validPeriod()) return;
-    const filters = periodFilters();
-    try {
-      const data = await api(withFilters(bookingBase(), filters));
-      if (!grid.isConnected || current !== revision) return;
-      const rows = Array.isArray(data.items) ? data.items : [];
-      for (const row of rows) statuses.add(row.status);
-      const makeTile = (status, label, count) => {
-        const scoped = new URLSearchParams(filters);
-        if (status) scoped.set("status", status);
-        const delta = node("span", "", "dash-delta small");
-        const tile = el("button", {
-          cls: "card dash-tile", type: "button", testid: "dash-metric-" + (status || "all"),
-          onClick: () => go("bookings", "pushState", null, scoped),
-        }, [node("span", label, "eyebrow"), node("span", count, "metric"), delta]);
-        if (filters.has("from") && filters.has("to")) {
-          const comparison = new URLSearchParams(scoped);
-          comparison.set("compare", "1");
-          api(withFilters("/api/reports/sales", comparison)).then((report) => {
-            const change = report.delta?.bookings;
-            if (Number.isFinite(change)) {
-              delta.textContent = t("dashboard.previousPeriod") + ": " + (change > 0 ? "+" : "") + change;
-              delta.classList.toggle("danger", change < 0);
-            }
-          }).catch((err) => {
-            if (tile.isConnected && current === revision) message(errText(err));
-          });
-        }
-        return tile;
-      };
-      grid.replaceChildren(
-        makeTile(null, t("dashboard.listed"), rows.length),
-        ...Array.from(statuses, (status) =>
-          makeTile(status, t("booking.status." + status), rows.filter((row) => row.status === status).length)),
-      );
-    } catch (err) {
-      if (grid.isConnected && current === revision) {
-        grid.replaceChildren();
-        message(errText(err));
-      }
-    }
-  }
-
-  from.addEventListener("change", refresh);
-  to.addEventListener("change", refresh);
-  view().append(card(t("dashboard.title"), wrap(
-    period,
-    el("div", { cls: "actions" }, [exportCsv]),
-    grid,
-    node("p", t("dashboard.listLimit"), "muted small"),
-  )));
-  await refresh();
+  // a shortcut exists only for what the menu offers this user (same rule openLocation applies), so a switched-off DMC module has none
+  const { groups } = navigation();
+  const offered = new Set(groups.flatMap(([id, , routes, soon]) => soon ? [] : routes ?? [id]));
+  await renderDashboard({
+    view, api, go, download, errText, message,
+    can: (route) => offered.has(route),
+    openAtlas: () => openAtlas(),
+    atlasAvailable: () => !atlasTrigger.hidden,
+    watchAtlas: (callback) => {
+      const observer = new MutationObserver(callback);
+      observer.observe(atlasTrigger, { attributes: true, attributeFilter: ["hidden"] });
+      return () => observer.disconnect();
+    },
+    role: session.user?.role,
+  });
 }
 function columnPicker(list, table, columns) {
   const user = session.user;
@@ -1905,22 +2006,6 @@ function compactProductPanel(kind, label, fields) {
       form.append(control);
     }
   }
-  const filters = document.createElement("div");
-  filters.className = "compact-product-filters";
-  filters.setAttribute("aria-label", label + " filtreleri");
-  const filterDefinitions = kind === "transfer"
-    ? [["Araç tipi", "vehicle", ["Sedan", "Minivan", "Minibüs"]], ["Transfer tipi", "transferType", ["Tek yön", "Gidiş-dönüş"]]]
-    : kind === "tours"
-      ? [["Tur tipi", "tourType", ["Özel", "Grup"]], ["Dil", "language", ["Türkçe", "English", "العربية", "Русский"]]]
-      : [["Kabin", "cabin", ["Ekonomi", "Premium Ekonomi", "Business", "First"]], ["Aktarma", "stops", ["Aktarmasız", "En fazla 1 aktarma"]]];
-  for (const [caption, name, choices] of filterDefinitions) {
-    const select = document.createElement("select");
-    select.name = kind + "-" + name;
-    select.setAttribute("aria-label", caption);
-    select.append(new Option(caption + ": Tümü", ""));
-    for (const choice of choices) select.append(new Option(choice, choice));
-    filters.append(select);
-  }
   const searchButton = document.createElement("button");
   searchButton.type = "submit";
   searchButton.className = "primary";
@@ -1928,7 +2013,7 @@ function compactProductPanel(kind, label, fields) {
   form.append(searchButton);
   const row = document.createElement("div");
   row.className = "compact-product-row pkg-search-row";
-  row.append(form, filters);
+  row.append(form);
   const results = document.createElement("div");
   results.className = "compact-product-results";
   results.setAttribute("role", "status");
@@ -1940,19 +2025,26 @@ function compactProductPanel(kind, label, fields) {
   panel.append(row, results);
   return panel;
 }
+// Flights is shown only where Flight is switched on: operators always, a DMC when its Flight module is on, a sub-agency when the API says so.
+function flightVisible() {
+  if (isOperator()) return true;
+  if (isDmc()) return dmcModules.flight === true;
+  return session.user?.modules?.flight === true;
+}
 function productTabs(hotelPanel) {
   const tabs = document.createElement("div");
   tabs.className = "product-tabs";
   tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "Ürün türü");
+  tabs.setAttribute("aria-label", t("hs.tab.aria"));
   const panels = document.createElement("div");
+  // Owner decision 26 Nov (replaces spec S1.16): Hotels | Flights | Packages | Transfer | Tours. Hotels stays the default.
   const items = [
-    ["hotels", "Oteller", hotelPanel],
-    ["packages", "Paketler", packagesPanel()],
-    ["transfer", "Transfer", compactProductPanel("transfer", "Transfer", [["Alış noktası", "pickup"], ["Bırakış noktası", "dropoff"], ["Tarih", "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
-    ["tours", "Turlar", compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
-    ["flights", "Uçuşlar", compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
-  ];
+    ["hotels", t("hs.tab.hotels"), hotelPanel],
+    ["flights", t("hs.tab.flights"), compactProductPanel("flights", "Uçuşlar", [["Kalkış", "origin", "search"], ["Varış", "destination", "search"], ["Gidiş", "departure", "date"], ["Dönüş", "return", "date"], ["Yolcu", "passengers", "number"]])],
+    ["packages", t("hs.tab.packages"), packagesPanel()],
+    ["transfer", t("hs.tab.transfer"), compactProductPanel("transfer", "Transfer", [["Alış noktası", "pickup"], ["Bırakış noktası", "dropoff"], ["Tarih", "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
+    ["tours", t("hs.tab.tours"), compactProductPanel("tours", "Turlar", [["Bölge / Tur", "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
+  ].filter(([id]) => id !== "flights" || flightVisible());
   const built = items.map(([id, label, panel]) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -1977,16 +2069,28 @@ function productTabs(hotelPanel) {
     body.setAttribute("aria-labelledby", button.id);
     if (id !== "hotels") body.classList.add("hidden");
     button.setAttribute("aria-selected", id === "hotels" ? "true" : "false");
+    button.tabIndex = id === "hotels" ? 0 : -1;
     button.addEventListener("click", () => {
       for (const item of built) {
         const on = item.id === id;
         item.button.setAttribute("aria-selected", on ? "true" : "false");
+        item.button.tabIndex = on ? 0 : -1;
         item.body.classList.toggle("hidden", !on);
       }
     });
     tabs.append(button);
     panels.append(body);
     return { id, button, body };
+  });
+  // keyboard order follows the visual order; the arrows mirror in right-to-left (ui-ux-pro-max: keep tab order aligned with visual order)
+  tabs.addEventListener("keydown", (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key] * (document.documentElement.dir === "rtl" ? -1 : 1);
+    const current = built.findIndex((item) => item.button === document.activeElement);
+    if (current < 0 || (!step && event.key !== "Home" && event.key !== "End")) return;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? built.length - 1 : (current + step + built.length) % built.length;
+    event.preventDefault();
+    built[next].button.focus();
+    built[next].button.click();
   });
   return el("div", {}, [tabs, panels]);
 }
@@ -2144,6 +2248,7 @@ async function loadMoreOffers() {
   renderOffers("");
 }
 
+let filterMemo = null;
 function renderOffers(initial = "") {
   const root = $("searchResults");
   root.replaceChildren();
@@ -2160,55 +2265,47 @@ function renderOffers(initial = "") {
     "filter-location",
   );
   bar.append(location);
+  // Filters and sort live in the URL and survive a new search for the same destination ("" = load more / same search).
+  const destination = initial.trim().toLocaleLowerCase("tr");
+  if (initial !== "" && filterMemo && filterMemo.destination !== destination) filterMemo = null;
+  const state = filterMemo?.state ?? fromParams(new URLSearchParams(window.location.search));
+  filterMemo = { destination: initial === "" ? filterMemo?.destination ?? destination : destination, state };
+  const factsList = offers.map(factsOf);
+  const factsOfOffer = new Map(offers.map((o, i) => [o, factsList[i]]));
   const sort = el("select", { testid: "sort-select" });
-  for (const [v, key] of [
-    ["low", "hs.sort.low"],
-    ["high", "hs.sort.high"],
-    ["name", "hs.sort.name"],
-  ])
-    sort.append(el("option", { value: v, text: t(key) }));
+  const sortOptions = [["rec", "hs.sort.rec"], ["low", "hs.sort.low"], ["high", "hs.sort.high"]];
+  if (factsList.some((f) => f.star !== null)) sortOptions.push(["stars", "hs.sort.stars"]);
+  sortOptions.push(["name", "hs.sort.name"]);
+  if (factsList.some((f) => f.dist !== null)) sortOptions.push(["distance", "hs.sort.distance"]);
+  for (const [v, key] of sortOptions) sort.append(el("option", { value: v, text: t(key) }));
+  if (!sortOptions.some(([v]) => v === state.sort)) state.sort = "rec";
+  sort.value = state.sort;
+  sort.addEventListener("change", () => { state.sort = sort.value; paint(); });
   bar.append(el("label", {}, [node("span", t("hs.sort")), sort]));
-  const cats = [
-      ...new Set(
-        offers
-          .map((o) => o.hotel?.category)
-          .filter((x) => x !== null && x !== undefined),
-      ),
-    ],
-    boards = [...new Set(offers.map((o) => o.board).filter(Boolean))];
-  const makeSelect = (label, values, testid) => {
-    const s = el("select", { testid });
-    s.append(el("option", { value: "", text: t("hs.all") }));
-    for (const v of values)
-      s.append(el("option", { value: String(v), text: String(v) }));
-    bar.append(el("label", {}, [node("span", label), s]));
-    return s;
-  };
-  const category = cats.length
-      ? makeSelect(t("hs.category"), cats, "filter-category")
-      : null,
-    board = boards.length
-      ? makeSelect(t("hs.board"), boards, "filter-board")
-      : null;
-  const amounts = offers.map((o) => Number(o.total)).filter(Number.isFinite);
-  let maxPrice = null;
-  const currencies = [...new Set(offers.map((o) => o.currency))];
-  if (amounts.length && currencies.length === 1) {
-    const f = field(
-      t("hs.maxPrice") + " (" + currencies[0] + ")",
-      "price",
-      "number",
-      "",
-      "filter-price",
-    );
-    maxPrice = f.querySelector("input");
-    maxPrice.min = 0;
-    bar.append(f);
-  }
+  const toggle = el("button", { type: "button", cls: "ghost filter-toggle", testid: "filter-toggle" });
+  toggle.setAttribute("aria-expanded", "false");
+  bar.append(toggle);
+  const chips = el("div", { cls: "filter-chips" });
+  chips.setAttribute("role", "group");
+  chips.setAttribute("aria-label", t("hs.f.active"));
   const list = el("div");
-  root.append(bar, list);
+  let panel;
+  const backdrop = el("div", { cls: "filter-backdrop" });
+  const setSheet = (open) => {
+    panel.aside.classList.toggle("open", open);
+    backdrop.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    if (open) panel.aside.querySelector("input,button")?.focus();
+    else if (document.activeElement && panel.aside.contains(document.activeElement)) toggle.focus();
+  };
+  let visible = offers.length;
+  panel = createFilterPanel({ offers, state, money, onChange: () => paint(), onClose: () => setSheet(false), resultCount: () => visible });
+  backdrop.addEventListener("click", () => setSheet(false));
+  panel.aside.addEventListener("keydown", (event) => { if (event.key === "Escape" && panel.aside.classList.contains("open")) { event.stopPropagation(); setSheet(false); } });
+  toggle.addEventListener("click", () => setSheet(!panel.aside.classList.contains("open")));
+  const main = el("div", { cls: "results-main" }, [bar, chips, list]);
   if (searchPagination?.hasMore)
-    root.append(
+    main.append(
       btn(
         t("hs.more"),
         async () => {
@@ -2222,6 +2319,7 @@ function renderOffers(initial = "") {
         "search-load-more",
       ),
     );
+  root.append(el("div", { cls: "results-layout" }, [panel.aside, main]), backdrop);
   const unspecified = (x) =>
     x === null || x === undefined ? t("hs.unspecified") : policy(x);
   const tag = (text, title) => {
@@ -2234,34 +2332,57 @@ function renderOffers(initial = "") {
     return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0;
   };
   const part = (text) => node("bdi", text);
+  function renderChips() {
+    chips.replaceChildren();
+    const items = [];
+    const unit = [...new Set(offers.map((o) => o.currency).filter(Boolean))].length === 1 ? offers[0]?.currency : "";
+    if (state.min !== "" || state.max !== "") items.push([(state.min || "0") + " – " + (state.max || "∞") + " " + unit, () => { state.min = ""; state.max = ""; }]);
+    if (state.free) items.push([t("hs.f.free"), () => { state.free = false; }]);
+    for (const key of state.boards) items.push([factsList.find((f) => f.boardKey === key)?.boardLabel || key, () => state.boards.delete(key)]);
+    for (const n of [...state.stars].sort((x, y) => y - x)) items.push(["★".repeat(n), () => state.stars.delete(n)]);
+    for (const v of state.types) items.push([v, () => state.types.delete(v)]);
+    for (const key of state.amenities) items.push([t("hs.am." + key), () => state.amenities.delete(key)]);
+    if (state.dist !== "") items.push([t("hs.f.distance") + " ≤ " + state.dist, () => { state.dist = ""; }]);
+    for (const [text, remove] of items) {
+      const chip = el("button", { type: "button", cls: "filter-chip", testid: "filter-chip" }, [node("span", text), node("span", "×")]);
+      chip.setAttribute("aria-label", tf("hs.f.remove", { x: text }));
+      chip.addEventListener("click", () => { remove(); paint(); });
+      chips.append(chip);
+    }
+    if (items.length) {
+      chips.append(btn(t("hs.f.clear"), () => { resetState(state); paint(); }, false, "filter-clear"));
+    }
+    chips.hidden = !items.length;
+    toggle.textContent = t("hs.f.open") + (items.length ? " (" + items.length + ")" : "");
+  }
+  function syncUrl() {
+    const url = new URL(window.location.href);
+    for (const key of FILTER_PARAMS) url.searchParams.delete(key);
+    for (const [key, value] of toParams(state)) url.searchParams.set(key, value);
+    window.history.replaceState(window.history.state, "", url);
+  }
   function paint() {
     list.replaceChildren();
     const q = location
       .querySelector("input")
       .value.trim()
       .toLocaleLowerCase("tr");
-    const filtered = offers.filter(
-      (o) =>
-        (String(o.hotel?.name || "") + " " + String(o.hotel?.location || ""))
-          .toLocaleLowerCase("tr")
-          .includes(q) &&
-        (!category ||
-          !category.value ||
-          String(o.hotel?.category) === category.value) &&
-        (!board || !board.value || String(o.board) === board.value) &&
-        (!maxPrice ||
-          !maxPrice.value ||
-          Number(o.total) <= Number(maxPrice.value)),
+    const filtered = sortOffers(
+      offers.filter(
+        (o) =>
+          (String(o.hotel?.name || "") + " " + String(o.hotel?.location || ""))
+            .toLocaleLowerCase("tr")
+            .includes(q) && matches(factsOfOffer.get(o), state, null),
+      ),
+      factsOfOffer,
+      state.sort,
     );
-    filtered.sort((a, b) =>
-      a.currency !== b.currency
-        ? String(a.currency).localeCompare(String(b.currency))
-        : sort.value === "name"
-          ? String(a.hotel?.name).localeCompare(String(b.hotel?.name), "tr")
-          : (Number(a.total) - Number(b.total)) *
-            (sort.value === "high" ? -1 : 1),
-    );
-    count.textContent = tf("hs.count", { n: filtered.length });
+    visible = filtered.length;
+    sort.value = state.sort;
+    count.textContent = tf("hs.countOf", { n: filtered.length, total: offers.length });
+    panel.update();
+    renderChips();
+    syncUrl();
     if (!filtered.length) {
       list.append(
         el("div", { cls: "card empty" }, [
@@ -2289,8 +2410,18 @@ function renderOffers(initial = "") {
       if (o.board) chips.append(tag(String(o.board)));
       if (!rating && o.hotel?.category !== null && o.hotel?.category !== undefined)
         chips.append(tag(t("hs.category") + ": " + String(o.hotel.category)));
-      const cancel = unspecified(o.cancellationPolicy);
-      chips.append(tag(tf("hs.cancel", { x: cancel }), cancel));
+      const facts = factsOfOffer.get(o);
+      const cancel =
+        facts.freeDays === null
+          ? unspecified(o.cancellationPolicy)
+          : facts.freeDays > 0
+            ? tf("hs.cancel.freeUntil", { n: facts.freeDays })
+            : t("hs.cancel.none");
+      chips.append(tag(cancel));
+      const dueDays = o.paymentTerms?.dueDaysBeforeCheckIn;
+      const payText = Number.isInteger(dueDays) && dueDays >= 0
+        ? tf("hs.pay.due", { n: dueDays })
+        : tf("hs.payment", { x: unspecified(o.paymentTerms) });
       const meta = el("p", { cls: "offer-meta" });
       const bits = [
         dateTR(o.checkIn) + " – " + dateTR(o.checkOut),
@@ -2309,11 +2440,7 @@ function renderOffers(initial = "") {
         node("p", String(o.room?.name || ""), "offer-room"),
         chips,
         meta,
-        node(
-          "p",
-          tf("hs.payment", { x: unspecified(o.paymentTerms) }),
-          "offer-pay",
-        ),
+        node("p", payText, "offer-pay"),
       ]);
       const price = el("div", { cls: "offer-side" }, [
         node("div", money(o.total, o.currency), "price"),
@@ -2340,8 +2467,7 @@ function renderOffers(initial = "") {
       );
     }
   }
-  for (const inp of bar.querySelectorAll("input,select"))
-    inp.addEventListener("input", paint);
+  location.querySelector("input").addEventListener("input", paint);
   paint();
 }
 function policy(x) {
@@ -3434,6 +3560,75 @@ async function currencies() {
     ),
   );
 }
+// Every table.list gets a real thead and per-cell data-labels, so the stacked layout (<=640px, `table.list.stacked`)
+// keeps its column names on every list screen (bookings, finance, agencies, ...), not only on some of them.
+function labelStackedTables() {
+  for (const table of document.querySelectorAll("#view table.list")) {
+    let head = table.tHead?.rows[0] ?? [...table.rows].find((row) => row.querySelector("th") && !row.querySelector("td"));
+    if (!head) continue;
+    if (!table.tHead) table.createTHead().append(head);
+    const names = [...head.cells].map((cell) => cell.textContent.trim());
+    for (const row of table.rows) {
+      if (row.parentElement.tagName === "THEAD") continue;
+      [...row.cells].forEach((cell, index) => {
+        const name = names[index] ?? "";
+        if (cell.dataset.label !== name) cell.dataset.label = name;
+        cell.classList.toggle("no-label", !name);
+      });
+    }
+    table.classList.add("stacked");
+  }
+}
+const stackedHost = document.getElementById("view");
+if (stackedHost) new MutationObserver(() => requestAnimationFrame(labelStackedTables)).observe(stackedHost, { childList: true, subtree: true });
+// List pages (#721): real thead/tbody grid, compact row buttons, status chips.
+const hasPermission = (name) => Array.isArray(session.user?.permissions) && session.user.permissions.includes(name);
+const rowBtn = (label, fn, kind = "") =>
+  el("button", { text: label, cls: ("ghost sm " + kind).trim(), type: "button", onClick: fn });
+const statusChip = (active) =>
+  el("span", { cls: "chip " + (active ? "chip-ok" : "chip-off"), text: t(active ? "status.active" : "status.passive") });
+// data-label lets the narrow layout (<=640px) stack each row as label/value pairs.
+function labelRow(tr, keys) {
+  [...tr.children].forEach((td, index) => { td.dataset.label = t(keys[index]); });
+}
+const AGENCY_COLS = ["agencies.col.agency", "agencies.col.type", "agencies.col.dmc", "agencies.col.status", "agencies.col.actions"];
+const USER_COLS = ["agencies.col.email", "agencies.col.role", "agencies.col.agencyOf", "agencies.col.status", "agencies.col.actions"];
+function tableHead(keys) {
+  const tr = el("tr");
+  for (const key of keys) {
+    const th = node("th", t(key));
+    th.scope = "col";
+    if (key === "agencies.col.actions") th.className = "col-actions";
+    tr.append(th);
+  }
+  return el("thead", {}, [tr]);
+}
+// "Sil" is rendered only when the API grants the permission (session.user.permissions). The server side does not exist
+// yet, so today this returns [] for everyone; nothing is faked.
+function deleteAction(permission, name, path) {
+  if (!hasPermission(permission)) return [];
+  return [rowBtn(t("action.delete"), () => {
+    const dialog = el("dialog", { cls: "confirm-dialog" }, [
+      node("p", t("agencies.confirmDelete").replace("{name}", name)),
+      el("div", { cls: "row-actions" }, [
+        rowBtn(t("action.cancel"), () => dialog.close()),
+        rowBtn(t("action.delete"), async () => {
+          try {
+            await api(path, { method: "DELETE" });
+            dialog.close();
+            await go("agencies");
+          } catch (e) {
+            dialog.close();
+            fail(e);
+          }
+        }, "danger"),
+      ]),
+    ]);
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+  }, "danger")];
+}
 async function agencies() {
   if (
     !["system_admin", "back_office", "master_agency"].includes(
@@ -3457,22 +3652,22 @@ async function agencies() {
   const agencyNames = new Map(agencyRows.map((a) => [a.id, a.name]));
   const agencyList = el("div", { cls: "scroll" }),
     agencyTable = el("table", { cls: "list" });
-  const agencyHead = el("tr");
-  for (const x of ["Acente", "Tür", "Bağlı olduğu DMC", "Durum", "İşlem"])
-    agencyHead.append(node("th", x));
-  agencyTable.append(agencyHead);
+  agencyTable.append(tableHead(AGENCY_COLS));
+  const agencyBody = el("tbody");
+  agencyTable.append(agencyBody);
   for (const a of agencyRows) {
     const tr = el("tr");
+    const typeKey = "agencies.type." + a.type;
     for (const x of [
       a.name,
-      a.type,
-      a.type === "sub" ? a.parent_agency_name || "DMC atanmamış" : "—",
-      a.active ? "Aktif" : "Pasif",
+      t(typeKey) === typeKey ? a.type : t(typeKey),
+      a.type === "sub" ? a.parent_agency_name || t("agencies.noDmc") : "—",
     ])
       tr.append(node("td", x));
+    tr.append(el("td", {}, [statusChip(a.active)]));
     tr.append(
-      el("td", {}, [
-        btn("Düzenle", () => {
+      el("td", { cls: "col-actions" }, [el("div", { cls: "row-actions" }, [
+        rowBtn(t("action.edit"), () => {
           clear();
           view().append(
             editor(
@@ -3540,7 +3735,7 @@ async function agencies() {
             ),
           );
         }),
-        btn(a.active ? "Pasifleştir" : "Etkinleştir", async () => {
+        rowBtn(t(a.active ? "action.deactivate" : "action.activate"), async () => {
           try {
             await api("/api/admin/agencies/" + encodeURIComponent(a.id), {
               method: "PATCH",
@@ -3550,10 +3745,12 @@ async function agencies() {
           } catch (e) {
             fail(e);
           }
-        }),
-      ]),
+        }, a.active ? "danger" : ""),
+        ...deleteAction("agencies.delete", a.name, "/api/admin/agencies/" + encodeURIComponent(a.id)),
+      ])]),
     );
-    agencyTable.append(tr);
+    labelRow(tr, AGENCY_COLS);
+    agencyBody.append(tr);
   }
   agencyList.append(agencyTable);
   view().append(
@@ -3565,23 +3762,22 @@ async function agencies() {
     ),
   );
   const userList = el("div", { cls: "scroll" }),
-    userTable = el("table", { cls: "list" }),
-    userHead = el("tr");
-  for (const x of ["E-posta", "Rol", "Acente", "Durum", "İşlem"])
-    userHead.append(node("th", x));
-  userTable.append(userHead);
+    userTable = el("table", { cls: "list" });
+  userTable.append(tableHead(USER_COLS));
+  const userBody = el("tbody");
+  userTable.append(userBody);
   for (const u of userRows) {
     const tr = el("tr");
     for (const x of [
       u.email,
-      roleNames[u.role] || u.role,
-      agencyNames.get(u.agency_id) || "Platform",
-      u.active ? "Aktif" : "Pasif",
+      roleName(u.role),
+      agencyNames.get(u.agency_id) || t("agencies.platform"),
     ])
       tr.append(node("td", x));
+    tr.append(el("td", {}, [statusChip(u.active)]));
     tr.append(
-      el("td", {}, [
-        btn("Düzenle", async () => {
+      el("td", { cls: "col-actions" }, [el("div", { cls: "row-actions" }, [
+        rowBtn(t("action.edit"), async () => {
           clear();
           view().append(
             editor(
@@ -3615,9 +3811,11 @@ async function agencies() {
             }
           }
         }),
-      ]),
+        ...deleteAction("users.delete", u.email, "/api/admin/users/" + encodeURIComponent(u.id)),
+      ])]),
     );
-    userTable.append(tr);
+    labelRow(tr, USER_COLS);
+    userBody.append(tr);
   }
   userList.append(userTable);
   view().append(
@@ -3678,7 +3876,7 @@ async function agencies() {
         ...(session.user.role === "system_admin"
           ? ["system_admin", "back_office", "master_agency", "sub_agency"]
           : ["master_agency", "sub_agency"]
-        ).map((role) => el("option", { value: role, text: roleNames[role] })),
+        ).map((role) => el("option", { value: role, text: roleName(role) })),
       ]),
     ]),
     el("label", {}, [
@@ -3734,3 +3932,22 @@ window.addEventListener("popstate", () => {
 restoreSession().then((ok) => {
   if (ok) return showAuthenticatedApp();
 });
+
+// Collapsible icon rail for the sidebar (desktop width). The choice is kept in this browser only.
+(() => {
+  const toggle = $("sidebarCollapse");
+  if (!toggle) return;
+  const apply = (rail) => {
+    document.body.classList.toggle("sidebar-rail", rail);
+    toggle.setAttribute("aria-pressed", String(rail));
+    if (rail) for (const group of document.querySelectorAll("#navItems details")) group.open = true;
+  };
+  let saved = false;
+  try { saved = localStorage.getItem("b4b-sidebar") === "rail"; } catch {}
+  apply(saved);
+  toggle.addEventListener("click", () => {
+    const rail = !document.body.classList.contains("sidebar-rail");
+    try { localStorage.setItem("b4b-sidebar", rail ? "rail" : "open"); } catch {}
+    apply(rail);
+  });
+})();

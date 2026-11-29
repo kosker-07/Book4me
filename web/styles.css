@@ -445,16 +445,29 @@ body.department-session .b4b-nav-link{display:none}
   inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) auto;
   z-index: 40;
   box-sizing: border-box;
-  width: min(360px, calc(100% - 24px));
-  height: min(480px, calc(100dvh - 24px));
-  padding: 12px;
+  /* owner 26 Nov: readable answers. At least 480 px wide x 70 % of the screen; expanded 720 x 85 %; a full-screen sheet on a phone */
+  width: min(480px, calc(100% - 24px));
+  height: min(70dvh, calc(100dvh - 24px));
+  padding: 16px;
   border: 1px solid var(--glass-border);
   border-radius: 16px;
   box-shadow: var(--glass-shadow);
 }
 .ai-chat-drawer.ai-chat-floating.expanded {
-  width: min(640px, calc(100% - 24px));
-  height: min(680px, calc(100dvh - 24px));
+  width: min(720px, calc(100% - 24px));
+  height: min(85dvh, calc(100dvh - 24px));
+}
+@media (max-width: 600px) {
+  .ai-chat-drawer.ai-chat-floating,
+  .ai-chat-drawer.ai-chat-floating.expanded {
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    border-width: 0;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .ai-chat-drawer.ai-chat-floating .ai-chat-expand { display: none; } /* a sheet is already full size */
 }
 .ai-chat-floating .ai-chat-expand { display: inline-block; }
 .ai-chat-floating header { flex-wrap: wrap; }
@@ -509,9 +522,6 @@ body.department-session .b4b-nav-link{display:none}
 .query-log-checkbox input{width:1rem;min-height:1rem;accent-color:var(--red)}
 .query-log-table th,.query-log-table td{text-align:start;white-space:nowrap}
 
-.dash-tile { text-align: start; }
-.dash-tile > span { display: block; }
-.dash-tile:hover { border-color: var(--focus); }
 @media (prefers-reduced-transparency: reduce){.v2-glass,.card,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.notice,.toast,.ghost,.icon-btn,.lang-btn{background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media(prefers-reduced-motion:reduce){.v2-glass{transition:none}.v2-glass:hover{transform:none}}
 
@@ -533,6 +543,20 @@ body.department-session .b4b-nav-link{display:none}
 .product-tabs [role="tab"][aria-selected="true"]{border-color:#ed101d;background:#ed101d;color:#fff;-webkit-backdrop-filter:none;backdrop-filter:none}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card,.ghost,.icon-btn,.lang-btn,.theme-picker select,.product-tabs [role="tab"],.v2-glass,.flight-strip,.pkg-form,.pkg-card,.pkg-results aside,.compact-product-form,.compact-product-filters,.hotel-search-toolbar details,.notice,.toast{background:var(--card)}}
 
+/* #830 STAGING-FIX-1 (ui-ux-pro-max: no horizontal page scroll, a wide table scrolls inside its card; answer text 65-75ch, >=16px on phones) */
+#view .card{min-width:0}
+.scroll{max-width:100%;overflow-x:auto}
+.scroll table{min-width:max-content}
+.ai-chat-answer{max-width:70ch;line-height:1.5;overflow-wrap:anywhere}
+.ai-chat-answer>*:first-child{margin-top:0}.ai-chat-answer>*:last-child{margin-bottom:0}
+.ai-chat-answer h3,.ai-chat-answer h4{margin:var(--space-3,12px) 0 var(--space-2,8px);font-size:1rem}
+.ai-chat-answer ul,.ai-chat-answer ol{margin:var(--space-2,8px) 0;padding-inline-start:1.25em}
+.ai-chat-answer code{padding:1px 5px;border-radius:5px;background:rgba(127,127,127,.2);font-size:.92em}
+.ai-chat-answer .md-table-wrap{max-width:100%;overflow-x:auto;margin:var(--space-2,8px) 0}
+.ai-chat-answer table{border-collapse:collapse;font-size:.92em}
+.ai-chat-answer th,.ai-chat-answer td{padding:6px 10px;border:1px solid var(--line,#35333a);text-align:start;white-space:nowrap}
+.ai-chat-answer th{font-weight:650}
+@media(max-width:850px){.ai-chat-answer{font-size:1rem}}
 /* UI-R1 (#709) hotel search screen: design tokens + compact layout. Plain CSS, no new dependency.
    Token names follow PR #597 (space/radius/text scale). Red stays reserved for the primary action and the price. */
 :root{
@@ -626,34 +650,518 @@ html[data-theme="light"] #view.hs-stage{--glass-shadow:inset 0 1px 0 var(--glass
   #view.hs-stage #product-hotels>.card:first-child,#view.hs-stage #searchResults .card,#view.hs-stage #searchResults .filters-bar{background:var(--glass-solid)}
 }
 #view.hs-stage *{text-shadow:none}
-/* language switch: plain text row under the menu (concepts have no language buttons at the top of the sidebar); the active language carries the logo red as an underline. html[lang] is set by setLanguage. */
-@media(min-width:851px){.sidebar{display:flex;flex-direction:column}}
-.sidebar .lang-switch{order:2;display:flex;gap:2px;margin:var(--space-4) var(--space-3) var(--space-3);padding:0;border:0;border-radius:0;background:transparent}
-.sidebar .lang-switch .lang-btn{min-width:0;padding:var(--space-2);border:0;border-radius:var(--radius-2);background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--muted);font-size:var(--text-6);font-weight:600;letter-spacing:.04em}
-.sidebar .lang-switch .lang-btn:hover{color:var(--body-text);transform:none;border-color:transparent}
-html[lang="en"] .lang-switch [data-testid="lang-en"],html[lang="tr"] .lang-switch [data-testid="lang-tr"],html[lang="ar"] .lang-switch [data-testid="lang-ar"],html[lang="ru"] .lang-switch [data-testid="lang-ru"]{color:var(--body-text);box-shadow:inset 0 -2px 0 var(--red)}
-
-/* UI-R1c (#709): the owner concepts put dark glass over a full-bleed stage; the owner wants one colour that is a mix of anthracite grey and
-   the logo red (no ribbons). Search screen only (body.hs-page is set by search() and removed by clear()); the header artwork is untouched.
-   Desktop: behind sidebar and content. Mobile: behind the content only, so the sidebar drawer keeps its stacking. */
-@media(min-width:851px){
-  body.hs-page .layout{position:relative;isolation:isolate}
-  body.hs-page .layout::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--stage-bg)}
-  body.hs-page .sidebar{background:linear-gradient(160deg,rgba(255,255,255,.22),rgba(255,255,255,.05) 38%,rgba(255,255,255,.02)),var(--sidebar-base);border-right:1px solid var(--menu-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset -1px 0 0 rgba(255,255,255,.12),inset 0 -40px 60px rgba(227,6,19,.10),0 24px 54px rgba(0,0,0,.40);-webkit-backdrop-filter:blur(28px) saturate(2);backdrop-filter:blur(28px) saturate(2)}
-  body.hs-page .sidebar button:not(.lang-btn),body.hs-page .sidebar .nav-department summary{background:var(--menu-fill);border:1px solid var(--menu-edge);border-radius:var(--radius-5);box-shadow:var(--menu-shadow)}
-  body.hs-page .sidebar button.active,body.hs-page .sidebar button:hover{background:linear-gradient(160deg,rgba(255,255,255,.36),rgba(227,6,19,.28));color:var(--body-text);border-left:3px solid var(--red)}
-  html[data-theme="light"] body.hs-page .sidebar button.active,html[data-theme="light"] body.hs-page .sidebar button:hover{background:linear-gradient(160deg,rgba(255,255,255,.95),rgba(227,6,19,.16))}
+/* UI-R2 (#716): app shell. One anthracite-and-red stage behind the glass on every app screen, a glass sidebar with a quiet list
+   (group label, light hover, one accent for the active item, line icons), a collapsible icon rail, a compact header and floating
+   glass panels. Stage colour: owner wants a mix of anthracite grey and the logo red (no ribbons). */
+:root{
+  --header-h:92px;--header-h-scrolled:68px;--rail-w:72px;
+  --sidebar-base:rgba(26,9,13,.40);
+  --nav-hover:rgba(255,255,255,.09);--nav-active:rgba(255,255,255,.15);
+  --menu-fill:linear-gradient(160deg,rgba(255,255,255,.26),rgba(255,255,255,.07) 55%,rgba(255,255,255,.02));
+  --menu-edge:rgba(255,255,255,.34);--menu-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -10px 16px rgba(0,0,0,.20),0 8px 18px rgba(0,0,0,.30);
 }
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){body.hs-page .sidebar{background:var(--glass-solid)}}
-@media(max-width:850px){#view.hs-stage{background:var(--stage-bg)}}
-
-/* UI-R2 (#709): stronger liquid glass in the menus. The sidebar panel keeps its blur; menu items and product tabs get the glass look
-   (bright top edge, inner and outer shadow, gradient) without any backdrop-filter: small controls get no blur. */
-body.hs-page{--sidebar-base:rgba(26,9,13,.40);--menu-fill:linear-gradient(160deg,rgba(255,255,255,.26),rgba(255,255,255,.07) 55%,rgba(255,255,255,.02));--menu-edge:rgba(255,255,255,.34);--menu-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -10px 16px rgba(0,0,0,.20),0 8px 18px rgba(0,0,0,.30)}
-html[data-theme="light"] body.hs-page{--sidebar-base:rgba(255,255,255,.34);--menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));--menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16)}
-@media(prefers-color-scheme:light){html:not([data-theme]) body.hs-page,html[data-theme="auto"] body.hs-page{--sidebar-base:rgba(255,255,255,.34);--menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));--menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16)}}
+html[data-theme="light"]{
+  --sidebar-base:rgba(255,255,255,.34);--nav-hover:rgba(20,24,34,.07);--nav-active:rgba(227,6,19,.11);
+  --menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));
+  --menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16);
+}
+@media(prefers-color-scheme:light){html:not([data-theme]),html[data-theme="auto"]{
+  --sidebar-base:rgba(255,255,255,.34);--nav-hover:rgba(20,24,34,.07);--nav-active:rgba(227,6,19,.11);
+  --menu-fill:linear-gradient(160deg,rgba(255,255,255,.94),rgba(255,255,255,.52) 60%,rgba(255,255,255,.32));
+  --menu-edge:rgba(255,255,255,.95);--menu-shadow:inset 0 1px 0 #fff,inset 0 -10px 16px rgba(227,6,19,.07),0 8px 18px rgba(70,10,24,.16);
+}}
+@media(max-width:850px){:root{--header-h:76px;--header-h-scrolled:60px}}
+/* compact header: the logo artwork is unchanged, only its box is smaller; panels are no longer clipped */
+header.topbar.b4b-header{height:var(--header-h);min-height:var(--header-h);overflow:visible}
+header.topbar.b4b-header.scrolled{height:var(--header-h-scrolled);min-height:var(--header-h-scrolled)}
+.layout{min-height:calc(100vh - var(--header-h))}
+/* stage behind everything below the header */
+body.app-stage .layout{position:relative;isolation:isolate}
+body.app-stage .layout::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--stage-bg)}
+/* sidebar: glass panel */
+body.app-stage .sidebar{background:linear-gradient(160deg,rgba(255,255,255,.22),rgba(255,255,255,.05) 40%,rgba(255,255,255,.02)),var(--sidebar-base);border-inline-end:1px solid var(--menu-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -40px 60px rgba(227,6,19,.08),0 24px 54px rgba(0,0,0,.38);-webkit-backdrop-filter:blur(28px) saturate(2);backdrop-filter:blur(28px) saturate(2)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){body.app-stage .sidebar{background:var(--glass-solid)}}
+/* sidebar: quiet list (flat rows on the glass; no border, gradient or text-shadow) */
+@media(min-width:851px){.sidebar{display:flex;flex-direction:column}}
+@media(max-width:850px){.sidebar.open{display:flex;flex-direction:column}}
+.sidebar #navItems{display:flex;flex-direction:column;gap:2px;padding:var(--space-2) var(--space-3) var(--space-4)}
+.sidebar #navItems button,.sidebar #navItems summary{display:flex;align-items:center;justify-content:flex-start;gap:var(--space-3);width:100%;min-height:40px;margin:0;padding:0 var(--space-3);border:0;border-inline-start:3px solid transparent;border-radius:var(--radius-3);background:transparent;box-shadow:none;text-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--body-text);font-size:var(--text-4);font-weight:500;text-align:start;transform:none;height:auto}
+.sidebar #navItems button:hover,.sidebar #navItems summary:hover{background:var(--nav-hover);color:var(--body-text)}
+.sidebar #navItems button.active{background:var(--nav-active);border-inline-start-color:var(--red);font-weight:650;color:var(--body-text)}
+.sidebar #navItems summary{margin-top:var(--space-3);color:var(--muted);font-size:var(--text-5);font-weight:700;letter-spacing:.02em;cursor:pointer;list-style:none}
+.sidebar #navItems summary.active{color:var(--body-text)}
+.sidebar #navItems summary::-webkit-details-marker{display:none}
+.sidebar #navItems summary::after{content:"";margin-inline-start:auto;width:7px;height:7px;border-inline-end:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);opacity:.7}
+.sidebar #navItems details[open]>summary::after{transform:rotate(-135deg)}
+.sidebar #navItems summary .nav-ico{display:none}
+.sidebar .nav-ico{display:inline-flex;flex:0 0 auto}
+.sidebar .nav-label{min-width:0;overflow-wrap:anywhere;line-height:1.25;padding-block:8px}
+.sidebar-collapse{display:none}
+@media(min-width:851px){
+  .sidebar .sidebar-collapse{display:inline-flex;align-items:center;justify-content:center;align-self:flex-end;width:36px;min-height:36px;margin:var(--space-3) var(--space-3) 0;padding:0;border:0;border-radius:var(--radius-3);background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--muted);cursor:pointer}
+  .sidebar .sidebar-collapse:hover{background:var(--nav-hover);color:var(--body-text);transform:none}
+  .sidebar-collapse svg{transition:none}
+  body.sidebar-rail .sidebar-collapse svg{transform:scaleX(-1)}
+  html[dir="rtl"] .sidebar-collapse svg{transform:scaleX(-1)}
+  html[dir="rtl"] body.sidebar-rail .sidebar-collapse svg{transform:none}
+  /* icon rail */
+  body.sidebar-rail .sidebar{width:var(--rail-w);min-width:var(--rail-w);flex:0 0 var(--rail-w);overflow:visible}
+  body.sidebar-rail .sidebar .sidebar-collapse{align-self:center;margin-inline:0}
+  body.sidebar-rail .sidebar #navItems{padding-inline:var(--space-2);align-items:center}
+  body.sidebar-rail .sidebar #navItems summary{display:none}
+  body.sidebar-rail .sidebar #navItems .nav-label{display:none}
+  body.sidebar-rail .sidebar #navItems button{width:44px;justify-content:center;padding:0;border-inline-start-width:0}
+  body.sidebar-rail .sidebar #navItems button.active{box-shadow:inset 3px 0 0 var(--red)}
+  html[dir="rtl"] body.sidebar-rail .sidebar #navItems button.active{box-shadow:inset -3px 0 0 var(--red)}
+}
+/* floating panels: fixed to the viewport (header.js places them under their button), glass, above all page content */
+.header-pop,#userMenuPanel.header-pop{position:fixed;top:0;left:0;right:auto;inset-inline:auto;z-index:60;width:min(340px,calc(100vw - 16px));background:var(--glass-fill);border:1px solid var(--glass-edge);border-radius:var(--radius-6);box-shadow:inset 0 1px 0 var(--glass-edge),0 22px 48px rgba(0,0,0,.42);-webkit-backdrop-filter:blur(22px) saturate(1.8);backdrop-filter:blur(22px) saturate(1.8);text-shadow:none}
+#userMenuPanel.header-pop{width:max-content;min-width:220px;max-width:calc(100vw - 16px)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.header-pop,#userMenuPanel.header-pop{background:var(--glass-solid)}}
+/* language list in the user menu: each language in its own name, the active one marked */
+.user-menu-panel .lang-switch{display:flex;flex-direction:column;gap:2px;padding:0;margin:0 0 var(--space-2)}
+.user-menu-panel .lang-switch .lang-btn{display:flex;align-items:center;justify-content:flex-start;width:100%;min-width:0;text-align:start;border:0;border-radius:var(--radius-3);background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--body-text);font-size:var(--text-4);font-weight:500}
+.user-menu-panel .lang-switch .lang-btn:hover{background:var(--nav-hover);transform:none}
+.user-menu-panel .lang-switch .lang-btn[aria-pressed="true"]{background:var(--nav-active);font-weight:650}
+.user-menu-panel .lang-switch .lang-btn[aria-pressed="true"]::after{content:"✓";margin-inline-start:auto;color:var(--red)}
+/* the mobile drawer is an overlay: keep the glass but make it opaque enough to read over the page */
+@media(max-width:850px){
+  body.app-stage .sidebar{--sidebar-base:rgba(24,9,12,.94)}
+  html[data-theme="light"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.94)}
+}
+@media(max-width:850px) and (prefers-color-scheme:light){html:not([data-theme]) body.app-stage .sidebar,html[data-theme="auto"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.94)}}
+/* ATLAS / agent window (#716): a rounded glass window under the header, icon + name as the title */
+.ai-window-title{display:flex;align-items:center;gap:var(--space-3);margin:0;font-size:var(--text-3);letter-spacing:.04em}
+.ai-window-mark{width:32px;height:32px;border-radius:9px;flex:0 0 auto;box-shadow:0 0 0 1px var(--glass-edge,rgba(255,255,255,.2)),0 0 14px rgba(227,6,19,.35)}
+/* #716: the floating ATLAS window keeps the theme-aware glass and bottom-right placement from GL8 (tests/e2e/ai-center-grid.e2e.mjs); only its title changed (icon + name). */
+/* ui-ux-pro-max: touch targets >= 44px on coarse pointers */
+@media(pointer:coarse){.sidebar .sidebar-collapse{width:44px;min-height:44px}.sidebar #navItems button,.sidebar #navItems summary{min-height:44px}.user-menu-panel .lang-switch .lang-btn{min-height:44px}}
+/* product tabs on the search screen keep the glass look without blur (small controls) */
 body.hs-page .product-tabs [role="tab"]:not([aria-selected="true"]){background:var(--menu-fill);border:1px solid var(--menu-edge);box-shadow:var(--menu-shadow)}
 body.hs-page .product-tabs [role="tab"][aria-selected="true"]{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -8px 14px rgba(0,0,0,.25),0 8px 18px rgba(227,6,19,.35)}
+.user-menu-panel {
+  inset-inline: auto 0;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+}
+.user-menu-panel .lang-switch {
+  padding: 0;
+}
+.user-menu-panel .theme-picker {
+  justify-content: space-between;
+  margin-block: 10px;
+}
+.user-menu-panel .lang-btn,
+.user-menu-panel .theme-picker select,
+.user-menu-panel #logout,
+#userMenuToggle {
+  min-height: 40px;
+}
+.user-menu-panel .lang-btn[aria-pressed="true"] {
+  border-color: var(--red);
+}
+#userMenuStatus:empty {
+  display: none;
+}
+
+/* UI-R3 (#721): list pages. Real table grid, compact row buttons, status chips, dense cards. Reference page: ?page=agencies */
+:root{--chip-ok-fg:#8be8a6;--chip-ok-bg:rgba(60,200,110,.16);--chip-off-fg:#d6d3da;--chip-off-bg:rgba(255,255,255,.1);--row-hover:rgba(255,255,255,.06)}
+html[data-theme="light"]{--chip-ok-fg:#0f6b34;--chip-ok-bg:rgba(20,140,70,.12);--chip-off-fg:#4a4650;--chip-off-bg:rgba(0,0,0,.07);--row-hover:rgba(0,0,0,.04)}
+@media(prefers-color-scheme:light){html:not([data-theme]){--chip-ok-fg:#0f6b34;--chip-ok-bg:rgba(20,140,70,.12);--chip-off-fg:#4a4650;--chip-off-bg:rgba(0,0,0,.07);--row-hover:rgba(0,0,0,.04)}}
+table.list{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--text-4);text-shadow:none}
+table.list :is(th,td){padding:9px 14px;text-align:start;vertical-align:middle;border-bottom:1px solid var(--line);text-shadow:none}
+table.list th{font-size:var(--text-5);font-weight:650;letter-spacing:.02em;color:var(--muted);white-space:nowrap}
+table.list tbody tr:last-child td{border-bottom:0}
+table.list tbody tr:hover{background:var(--row-hover)}
+table.list :is(th,td).col-actions{text-align:end;white-space:nowrap;width:1%}
+.row-actions{display:inline-flex;gap:var(--space-2);justify-content:flex-end;flex-wrap:nowrap}
+button.sm{min-height:32px;padding:0 12px;font-size:var(--text-5);font-weight:550;border-radius:var(--radius-3);box-shadow:none;text-shadow:none;transform:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+button.sm.danger{color:var(--danger-text);border-color:currentColor;background:transparent}
+button.sm.danger:hover{background:rgba(227,6,19,.14)}
+.chip{display:inline-flex;align-items:center;min-height:24px;padding:0 10px;border-radius:999px;font-size:var(--text-5);font-weight:600;white-space:nowrap}
+.chip-ok{color:var(--chip-ok-fg);background:var(--chip-ok-bg)}
+.chip-off{color:var(--chip-off-fg);background:var(--chip-off-bg)}
+.card:has(>.scroll>table.list){padding:var(--space-4) var(--space-4) var(--space-2);border-width:1px;box-shadow:var(--glass-shadow,none)}
+.card:has(>.scroll>table.list)>h2{margin:0 0 var(--space-2);font-size:var(--text-3)}
+.confirm-dialog{border:1px solid var(--glass-edge,var(--line));border-radius:var(--radius-5);background:var(--card);color:var(--body-text);padding:var(--space-5);max-width:min(420px,calc(100vw - 32px))}
+.confirm-dialog::backdrop{background:rgba(0,0,0,.5)}
+.confirm-dialog p{margin:0 0 var(--space-4)}
+@media(pointer:coarse){button.sm{min-height:44px}}
+@media(max-width:640px){
+  table.list.stacked thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  table.list.stacked,table.list.stacked tbody,table.list.stacked tr,table.list.stacked td{display:block;width:100%}
+  table.list.stacked tr{padding:var(--space-2) 0;border-bottom:1px solid var(--line)}
+  table.list.stacked tbody tr:last-child{border-bottom:0}
+  table.list.stacked td{display:flex;justify-content:space-between;gap:var(--space-4);padding:6px 4px;border:0;text-align:end;overflow-wrap:break-word}
+  table.list.stacked td::before{content:attr(data-label);color:var(--muted);font-size:var(--text-5);font-weight:600;text-align:start;flex:0 0 30%}
+  table.list.stacked td.no-label::before,table.list.stacked td.col-actions::before{display:none}
+  table.list.stacked td.no-label,table.list.stacked td.col-actions{width:100%;justify-content:flex-start}
+  table.list.stacked td:first-child,table.list.stacked td:last-child{padding-inline:4px}
+  .row-actions{flex-wrap:wrap}
+}
+table.list :is(th,td):first-child{padding-inline-start:0}
+table.list :is(th,td):last-child{padding-inline-end:0}
+@media(max-width:640px){table.list td:first-child,table.list td:last-child{padding-inline:4px}}
+
+/* UI-R4 (#723): AI Center. Glass tab container, compact agent cards with one switch, aligned lists, labelled settings. */
+.tabs[role="tablist"]{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;margin:0 0 var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:999px;background:var(--glass-fill,rgba(255,255,255,.06));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.tabs[role="tablist"] button[role="tab"]{min-height:36px;padding:0 16px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-size:var(--text-4);font-weight:600;box-shadow:none;text-shadow:none;transform:none;-webkit-backdrop-filter:none;backdrop-filter:none;cursor:pointer}
+.tabs[role="tablist"] button[role="tab"]:hover{color:var(--body-text);background:var(--row-hover)}
+.tabs[role="tablist"] button[role="tab"][aria-selected="true"]{color:#fff;background:linear-gradient(180deg,#e8212f,#b80b17);box-shadow:0 2px 10px rgba(227,6,19,.35)}
+@media(pointer:coarse){.tabs[role="tablist"] button[role="tab"]{min-height:44px}}
+.ai-agent-grid{gap:var(--space-3);align-items:stretch}
+.ai-agent-card.card{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:var(--space-3);aspect-ratio:auto;text-align:start;padding:var(--space-4);background:var(--glass-fill,rgba(255,255,255,.06));border:1px solid var(--glass-edge,var(--line));box-shadow:var(--glass-shadow,none);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.ai-agent-head{display:flex;align-items:center;gap:var(--space-3);min-width:0}
+.ai-agent-art{width:52px;flex:0 0 52px}
+.ai-agent-identity{min-width:0}
+.ai-agent-title{position:static;transform:none;margin:0;color:var(--body-text);font:700 var(--text-3)/1.2 system-ui,-apple-system,Segoe UI,Arial,sans-serif;white-space:normal;text-shadow:none}
+.ai-agent-role{margin:2px 0 0;color:var(--muted);font-weight:400;font-size:var(--text-5);line-height:1.35;white-space:normal;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
+.ai-agent-reason{color:var(--muted);font-size:var(--text-5)}
+.ai-agent-meta{display:grid;gap:4px;margin:0;font-size:var(--text-5)}
+.ai-agent-meta>div{display:flex;justify-content:space-between;gap:var(--space-3)}
+.ai-agent-meta dt{color:var(--muted)}
+.ai-agent-meta dd{margin:0;font-variant-numeric:tabular-nums;text-align:end}
+.ai-agent-state{align-self:flex-start}
+.ai-switch{position:relative;z-index:1;display:inline-flex;align-items:center;gap:var(--space-2);align-self:flex-start;min-height:32px;padding:0;border:0;background:transparent;color:var(--body-text);font-size:var(--text-5);font-weight:600;box-shadow:none;cursor:pointer}
+.ai-switch-track{position:relative;width:38px;height:22px;border-radius:999px;background:var(--chip-off-bg,rgba(255,255,255,.14));border:1px solid var(--glass-edge,var(--line))}
+.ai-switch-track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.ai-switch[data-state="on"] .ai-switch-track{background:#d4101d;border-color:#d4101d}
+.ai-switch[data-state="on"] .ai-switch-track::after{inset-inline-start:18px}
+.ai-switch:focus-visible{outline:2px solid var(--focus,#ff8b95);outline-offset:3px;border-radius:999px}
+@media(pointer:coarse){.ai-switch{min-height:44px}}
+.ai-panel{display:grid;gap:var(--space-3);max-width:900px}
+.ai-empty{margin:0;padding:var(--space-4);color:var(--muted)}
+.ai-item,.ai-rule-form,.ai-settings-group{display:grid;gap:var(--space-2);margin:0;padding:var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:var(--radius-5);background:var(--glass-fill,rgba(255,255,255,.06));box-shadow:var(--glass-shadow,none);text-shadow:none}
+.ai-item-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}
+.ai-item-text{margin:0}
+.ai-item-meta{margin:0;color:var(--muted);font-size:var(--text-5)}
+.ai-risk-chip.ai-risk-high{color:var(--danger-text);background:rgba(227,6,19,.14)}
+.ai-risk-chip.ai-risk-medium{color:var(--chip-off-fg);background:var(--chip-off-bg)}
+.ai-risk-chip.ai-risk-low{color:var(--chip-ok-fg);background:var(--chip-ok-bg)}
+.ai-run-toggle{width:100%;padding:0;border:0;background:transparent;color:inherit;font-size:var(--text-4);text-align:start;box-shadow:none;cursor:pointer}
+.ai-run-toggle[data-status="failed"]{color:var(--danger-text)}
+.ai-run-steps{margin:var(--space-2) 0 0;padding-inline-start:var(--space-5);color:var(--muted);font-size:var(--text-5)}
+.ai-field{display:grid;gap:4px;color:var(--muted);font-size:var(--text-5);font-weight:600}
+.ai-field input:not([type="checkbox"]),.ai-field select{width:100%;min-height:38px}
+.ai-settings-group .ai-field.ai-field-check{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:var(--space-2);color:var(--body-text)}
+.ai-settings-group .ai-field-check input[type="checkbox"]{width:20px;height:20px;min-height:0;margin:0;flex:0 0 auto}
+.ai-settings-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--space-3)}
+.ai-settings-group legend{padding:0 var(--space-2);font-weight:700;color:var(--body-text)}
+.ai-settings-sub{margin:0;color:var(--muted);font-size:var(--text-5)}
+.ai-settings-bar{position:sticky;bottom:0;display:flex;align-items:center;justify-content:flex-end;gap:var(--space-3);margin-top:var(--space-3);padding:var(--space-3) var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:var(--radius-5);background:var(--glass-fill,rgba(255,255,255,.06));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.ai-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--space-3)}
+.ai-rule-form h3{margin:0}
+.ai-rule-form button[type="submit"]{justify-self:start}
+.ai-inline-form{display:grid;gap:var(--space-2);padding-top:var(--space-2);border-top:1px solid var(--line)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.tabs[role="tablist"],.ai-agent-card.card,.ai-settings-bar{background:var(--glass-solid,#241a1d)}}
+/* #716 follow-up: departments from spec S1.2 that have no built screen yet stay visible, muted and not clickable. */
+.sidebar #navItems .nav-soon-dept{display:flex;align-items:center;gap:var(--space-3);min-height:40px;padding:0 var(--space-3);margin-top:var(--space-3);border-radius:var(--radius-3);color:var(--muted);opacity:.5;cursor:not-allowed;font-size:var(--text-5);font-weight:700;letter-spacing:.02em}
+.sidebar #navItems .nav-soon-dept .nav-ico{display:none}
+body.sidebar-rail .sidebar #navItems .nav-soon-dept .nav-ico{display:inline-flex}
+.sidebar #navItems .nav-soon-dept .nav-label{padding-block:8px}
+
+/* Liquid glass v2 (#716 follow-up, owner 25 Nov: "liquid glass istedigim gibi degil"). Closer to concept 04/05:
+   anthracite stage with the logo red only as dust glows (so the blur has something to refract), glass surfaces that float
+   (rounded, edge highlight, soft depth). Large surfaces only; text stays flat and sharp (no text-shadow). */
+body.app-stage{
+  --glass:rgba(30,32,40,.50);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.18),rgba(255,255,255,0) 52%),linear-gradient(135deg,rgba(255,255,255,.07),rgba(255,255,255,.015));
+  --glass-blur:26px;
+  --glass-border:rgba(255,255,255,.22);
+  --glass-shadow:inset 0 1px 0 rgba(255,255,255,.42),inset 0 0 0 1px rgba(255,255,255,.04),inset 0 -26px 40px rgba(0,0,0,.18),0 26px 56px rgba(0,0,0,.46);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.40),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.20),transparent 70%),radial-gradient(24% 22% at 58% 46%,rgba(255,80,90,.12),transparent 72%),radial-gradient(18% 16% at 30% 82%,rgba(227,6,19,.14),transparent 72%),linear-gradient(145deg,#26272d 0%,#1a1b20 52%,#202026 100%);
+}
+html[data-theme="light"] body.app-stage{
+  --glass:rgba(255,255,255,.58);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.85),rgba(255,255,255,0) 55%),linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.2));
+  --glass-border:rgba(255,255,255,.9);
+  --glass-shadow:inset 0 1px 0 #fff,inset 0 -22px 34px rgba(227,6,19,.06),0 22px 48px rgba(70,10,24,.18);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.26),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.12),transparent 70%),linear-gradient(145deg,#eceef2 0%,#f0e6e9 55%,#f4d7db 100%);
+}
+@media(prefers-color-scheme:light){html:not([data-theme]) body.app-stage,html[data-theme="auto"] body.app-stage{
+  --glass:rgba(255,255,255,.58);
+  --glass-bg:radial-gradient(130% 110% at 0% 0%,rgba(255,255,255,.85),rgba(255,255,255,0) 55%),linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.2));
+  --glass-border:rgba(255,255,255,.9);
+  --glass-shadow:inset 0 1px 0 #fff,inset 0 -22px 34px rgba(227,6,19,.06),0 22px 48px rgba(70,10,24,.18);
+  --stage-bg:radial-gradient(36% 34% at 88% 94%,rgba(227,6,19,.26),transparent 72%),radial-gradient(28% 26% at 8% 10%,rgba(227,6,19,.12),transparent 70%),linear-gradient(145deg,#eceef2 0%,#f0e6e9 55%,#f4d7db 100%);
+}}
+body.app-stage .card,body.app-stage .v2-glass{border-radius:22px}
+/* floating glass sidebar on wide screens */
+@media(min-width:851px){
+  body.app-stage .layout{padding:12px 12px 12px 0;gap:0}
+  body.app-stage .sidebar{margin:0 0 0 12px;border:1px solid var(--glass-border);border-radius:24px;height:calc(100dvh - var(--header-h) - 24px);position:sticky;top:calc(var(--header-h-scrolled) + 12px);align-self:flex-start;overflow-y:auto;box-shadow:var(--glass-shadow)}
+}
+@media(prefers-reduced-transparency:reduce){body.app-stage .sidebar{background:var(--glass-solid);-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* #716 owner feedback 2 ("departmanlar yok"): departments are real menu rows again (icon + name + chevron), like concept 04, and all of
+   them fit in the first screen (1440x900) without scrolling the sidebar. Muted ones keep the same row, dimmed. */
+.sidebar #navItems{gap:1px;padding-block:var(--space-1) var(--space-3)}
+.sidebar #navItems summary,.sidebar #navItems .nav-soon-dept{margin-top:0;min-height:36px;color:var(--body-text);font-size:var(--text-4);font-weight:600;letter-spacing:0;text-transform:none}
+.sidebar #navItems summary .nav-ico,.sidebar #navItems .nav-soon-dept .nav-ico{display:inline-flex}
+.sidebar #navItems summary.active{background:var(--nav-active)}
+.sidebar #navItems .nav-soon-dept{opacity:.5}
+.sidebar #navItems button{min-height:34px}
+.sidebar .nav-department button{padding-inline-start:44px}
+.sidebar .sidebar-collapse{margin-block:var(--space-2) 0}
+.sidebar #navItems summary .nav-label,.sidebar #navItems .nav-soon-dept .nav-label{overflow-wrap:normal;word-break:normal;font-size:var(--text-4);line-height:1.2}
+.sidebar #navItems summary{padding-inline:var(--space-2) var(--space-3);gap:var(--space-2)}
+/* ui-ux-pro-max (glassmorphism: blur 10-20px; compact labels stay on one line, no hover-only explanation) */
+body.app-stage{--glass-blur:20px}
+@media(min-width:1100px){.sidebar{width:272px}}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+.sidebar #navItems .nav-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar #navItems button .nav-label{white-space:normal}
+.sidebar #navItems summary .nav-label,.sidebar #navItems .nav-soon-dept .nav-label{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:normal}
+
+/* Department areas (#756 rebuild). Design basis: docs/design/design-system/bed4book (ui-ux-pro-max, persisted) + docs/design/shell-research.md.
+   Dense 8-point grid, glass cards, one action per card, calm motion with a reduced-motion path in the same block (design-motion: Emil primary). */
+.dept-landing{display:grid;gap:var(--space-5);max-width:1200px}
+.dept-fact{margin:0;font-size:var(--text-3);font-weight:650;color:var(--body-text)}
+.dept-block h2{margin:0 0 var(--space-3);font-size:var(--text-4);font-weight:650;color:var(--muted);letter-spacing:.02em}
+.dept-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:var(--space-3)}
+.dept-card{display:flex;flex-direction:column;justify-content:space-between;gap:var(--space-3);min-height:104px;padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,20px));backdrop-filter:blur(var(--glass-blur,20px));text-shadow:none}
+.dept-card h3{margin:0;font-size:var(--text-4);font-weight:650;line-height:1.3}
+.dept-card button{align-self:flex-start;min-height:36px}
+.dept-card.is-pending{opacity:.7}
+.dept-state{margin:0;color:var(--muted);font-size:var(--text-5)}
+@media(pointer:coarse){.dept-card button{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){
+  .dept-card{animation:dept-in .16s cubic-bezier(.2,.8,.2,1) both;transition:background-color .12s ease}
+  .dept-card:not(.is-pending):hover{background-color:var(--row-hover,rgba(255,255,255,.06))}
+  .header-pop:not([hidden]),.user-menu-panel:not([hidden]){animation:pop-in .14s cubic-bezier(.2,.8,.2,1) both;transform-origin:top right}
+  [dir="rtl"] .header-pop:not([hidden]),[dir="rtl"] .user-menu-panel:not([hidden]){transform-origin:top left}
+}
+@keyframes dept-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes pop-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+.sidebar #navItems .nav-department-link{font-weight:600}
+.dept-card.is-proposal{border-style:dashed;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;opacity:.85}
+.dept-proposals>.dept-state{margin:0 0 var(--space-3)}
+/* DASH-R1 (#732) - motion (design-motion-principles frequency gate): the start page opens many times a day, so blocks do not animate in; only 120 ms colour feedback on hover. */
+/* DASH-R1 (#732) - start page: needs action, arrivals, sales vs previous period. Glass tokens of #709, plain SVG, no library. */
+.dash{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--space-4);align-items:start}
+.dash>*{grid-column:1/-1;min-width:0}
+.dash-block{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,20px));backdrop-filter:blur(var(--glass-blur,20px))}
+.dash-block>h2{margin:0;font-size:var(--text-3);font-weight:650}
+.dash-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3)}
+.dash-presets{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.dash-preset{min-height:36px;padding:0 var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:999px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.dash-preset[aria-pressed="true"]{background:var(--nav-active,rgba(255,255,255,.15));font-weight:650;border-color:var(--focus)}
+.dash-preset:hover{background:var(--nav-hover,rgba(255,255,255,.09))}
+.dash-custom{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.dash-custom[hidden]{display:none}
+.dash-bar>.ghost{margin-inline-start:auto}
+.dash-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--space-3)}
+.dash-tile{display:flex;flex-direction:column;gap:var(--space-1);align-items:flex-start;min-height:88px;padding:var(--space-3) var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:16px;background:rgba(255,255,255,.04);color:inherit;font:inherit;text-align:start;cursor:pointer}
+.dash-tile:hover{border-color:var(--focus);background:var(--row-hover,rgba(255,255,255,.06))}
+.dash-tile-label{font-size:var(--text-5);color:var(--muted);font-weight:600}
+.dash-tile-count{font-size:var(--text-1);font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.dash-tile-hint{font-size:var(--text-6);color:var(--muted)}
+.dash-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
+.dash-error{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;color:var(--danger-text,#ff9aa2);font-size:var(--text-5)}
+.dash-sales{display:flex;flex-direction:column;gap:var(--space-4)}
+.dash-sales-head{display:grid;grid-template-columns:minmax(200px,260px) 1fr;gap:var(--space-4);align-items:center}
+.dash-delta{margin:0;font-size:var(--text-4);color:var(--muted)}
+.dash-delta.is-down{color:var(--danger-text,#ff9aa2)}
+.dash-currencies{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:0;padding:0;list-style:none;grid-column:1/-1}
+.dash-currencies li{padding:var(--space-1) var(--space-3);border:1px solid var(--glass-border,var(--line));border-radius:999px;font-size:var(--text-5);font-variant-numeric:tabular-nums}
+.dash-figure{margin:0}
+.dash-chart{display:block;width:100%;height:auto;direction:ltr} /* time runs left to right, also in RTL */
+.dash-axis{stroke:var(--glass-border,rgba(255,255,255,.25));stroke-width:1}
+.dash-axis-top{stroke-dasharray:2 4}
+.dash-axis-label{fill:var(--muted);font-size:11px}
+.dash-line{fill:none;stroke-linejoin:round;stroke-linecap:round}
+.dash-line-current{stroke:currentColor;stroke-width:2.5}
+.dash-line-previous{stroke:var(--muted);stroke-width:2;stroke-dasharray:6 5}
+.dash-legend{display:flex;gap:var(--space-4);margin:var(--space-2) 0 0;font-size:var(--text-5);color:var(--muted)}
+.dash-legend span::before{content:"";display:inline-block;width:22px;margin-inline-end:var(--space-2);vertical-align:middle;border-top:2.5px solid currentColor}
+.dash-legend .is-previous::before{border-top:2px dashed var(--muted)}
+.dash-table summary{cursor:pointer;font-size:var(--text-5);color:var(--muted)}
+.dash-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:var(--space-4)}
+.dash-two .dash-card{min-width:0}
+.dash-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+@media(min-width:1100px){
+  .dash-needs{grid-column:span 5}
+  .dash-arrivals{grid-column:span 7}
+}
+@media(max-width:640px){
+  .dash-sales-head{grid-template-columns:1fr}
+  .dash-bar>.ghost{margin-inline-start:0}
+  .dash-presets{width:100%}
+  .dash-preset{flex:1 1 auto}
+}
+@media(pointer:coarse){.dash-preset{min-height:44px}.dash-actions .ghost{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){
+  .dash-tile,.dash-preset{transition:background-color .12s ease,border-color .12s ease}
+}
+.dash-block[hidden]{display:none}
+.dash-field{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5);color:var(--muted)}
+.ai-answer-label{margin:0 0 var(--space-2,8px);color:var(--muted);font-size:var(--text-5,.8rem);font-weight:650;letter-spacing:.02em}
+.scroll table tbody tr:hover{background:var(--row-hover,rgba(255,255,255,.06))}
+@media(prefers-reduced-motion:no-preference){.scroll table tbody tr{transition:background-color .12s ease}}
+@media(max-width:640px){.scroll table.list.stacked{min-width:0}}
+/* #723 agent chat: thread scrolls, the composer stays visible under a long answer; every agent message carries that agent's icon */
+.ai-chat-drawer[open]{display:flex;flex-direction:column}
+.ai-chat{display:flex;flex-direction:column;gap:var(--space-3,12px);flex:1 1 auto;min-height:0;max-height:calc(100dvh - 150px)}
+.ai-thread{display:flex;flex-direction:column;gap:var(--space-3,12px);flex:1 1 auto;min-height:96px;overflow-y:auto;padding-inline-end:var(--space-1,4px);overscroll-behavior:contain}
+.ai-thread:empty{display:none}
+.ai-msg{display:flex;flex-direction:column;gap:var(--space-2,8px);min-width:0}
+.ai-msg p{margin:0}
+.ai-msg-user{align-self:flex-end;max-width:88%;padding:var(--space-2,8px) var(--space-3,12px);border-radius:16px;background:var(--nav-active,rgba(255,255,255,.15));overflow-wrap:anywhere}
+.ai-msg-agent{align-self:stretch}
+.ai-msg-who{display:flex;align-items:center;gap:var(--space-2,8px);font-size:var(--text-5,.8rem);font-weight:650;color:var(--muted)}
+.ai-msg-mark{width:24px;height:24px;flex:0 0 auto}
+.ai-msg-mark svg{display:block;width:100%;height:auto}
+.ai-chat-sending{color:var(--muted);font-size:var(--text-5,.8rem)}
+.ai-chat-error{display:flex;flex-wrap:wrap;gap:var(--space-3,12px);align-items:center;padding:var(--space-3,12px);border:1px solid var(--danger-text,#ff9aa2);border-radius:12px;color:var(--danger-text,#ff9aa2)}
+.ai-chat-error p{flex:1 1 200px}
+.ai-composer{display:flex;flex-direction:column;gap:var(--space-2,8px);flex:0 0 auto}
+.ai-composer-row{display:flex;gap:var(--space-2,8px);align-items:flex-end}
+.ai-composer-row textarea{flex:1 1 auto;min-width:0;max-height:9rem;resize:vertical}
+.ai-chat-hint{margin:0;color:var(--muted);font-size:var(--text-6,.75rem)}
+.ai-chat.has-thread .ai-prompt-chips{display:none}
+
+/* CRM-UI-1 (#859). Design basis: docs/design/design-system/bed4book/pages/crm.md + crm-pipeline.md (ui-ux-pro-max, persisted).
+   Dense board, glass cards, stalled = text badge + border (never colour alone), motion only 160ms card in / 140ms dialog in (reduced-motion: none). */
+.crm-page{display:grid;gap:var(--space-4);max-width:1400px}
+.crm-note{margin:0;color:var(--muted);font-size:var(--text-4)}
+.crm-live{margin:0;min-height:1.2em;color:var(--muted);font-size:var(--text-5)}
+.crm-empty{margin:0;padding:var(--space-4);color:var(--muted)}
+.crm-add{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow)}
+.crm-field{display:grid;gap:4px;min-width:200px;flex:1 1 200px;font-size:var(--text-5);font-weight:600;color:var(--muted)}
+.crm-field input,.crm-field select,.crm-field textarea{width:100%;min-height:38px}
+.crm-hint{font-weight:400;color:var(--muted)}
+.crm-error{min-height:1.1em;color:var(--danger-text);font-weight:500}
+.crm-add>button[type="submit"]{align-self:flex-end;min-height:38px}
+.crm-board{display:grid;grid-template-columns:repeat(6,minmax(220px,1fr));gap:var(--space-3);overflow-x:auto;padding-bottom:var(--space-2)}
+.crm-column{display:grid;align-content:start;gap:var(--space-2);min-width:0}
+.crm-column h2{margin:0;font-size:var(--text-4);font-weight:650;color:var(--muted)}
+.crm-cards{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2)}
+.crm-card{display:grid;gap:4px;padding:var(--space-3);border:1px solid var(--glass-border,var(--line));border-radius:16px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);text-shadow:none;overflow-wrap:anywhere}
+.crm-card h3{margin:0;font-size:var(--text-4)}
+.crm-card p{margin:0}
+.crm-account,.crm-meta{color:var(--muted);font-size:var(--text-5)}
+.crm-card.is-stalled{border-color:var(--danger-text);border-width:2px}
+.crm-badge{display:inline-block;justify-self:start;padding:2px 10px;border-radius:999px;background:rgba(227,6,19,.16);color:var(--danger-text);font-size:var(--text-5);font-weight:700}
+.crm-rules{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2)}
+.crm-rule{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:16px;background:var(--glass-bg),var(--glass)}
+.crm-rule .row-actions{margin-inline-start:auto;align-items:center}
+.crm-fields{margin:0;padding-inline-start:1.25em;display:grid;gap:4px;color:var(--muted)}
+.crm-soon{opacity:.85}
+.crm-dialog{min-width:min(420px,calc(100vw - 32px))}
+.crm-dialog h2{margin:0 0 var(--space-3);font-size:var(--text-3)}
+@media(max-width:850px){.crm-board{grid-template-columns:minmax(0,1fr);overflow-x:visible}}
+@media(pointer:coarse){.crm-card .row-actions button{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){
+  .crm-card{animation:dept-in .16s cubic-bezier(.2,.8,.2,1) both}
+  .crm-dialog[open]{animation:pop-in .14s cubic-bezier(.2,.8,.2,1) both;transform-origin:center}
+}
+
+/* CRM: self-contained button / row / switch / dialog styles (the shared ones live in other open PRs, so nothing here depends on them) */
+.crm-page .row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+.crm-page button.sm,.crm-dialog button.sm{min-height:32px;padding:0 10px;font-size:var(--text-5);font-weight:550;border-radius:var(--radius-3);box-shadow:none;text-shadow:none;transform:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.crm-page button.sm.danger,.crm-dialog button.sm.danger{color:var(--danger-text);border-color:currentColor;background:transparent}
+.crm-page .ai-switch{position:relative;display:inline-flex;align-items:center;gap:var(--space-2);min-height:32px;padding:0;border:0;background:transparent;color:var(--body-text);font-size:var(--text-5);font-weight:600;box-shadow:none;cursor:pointer}
+.crm-page .ai-switch-track{position:relative;width:38px;height:22px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid var(--glass-border,var(--line))}
+.crm-page .ai-switch-track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.crm-page .ai-switch[data-state="on"] .ai-switch-track{background:#d4101d;border-color:#d4101d}
+.crm-page .ai-switch[data-state="on"] .ai-switch-track::after{inset-inline-start:18px}
+.crm-dialog{border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--card);color:var(--body-text);padding:var(--space-5)}
+.crm-dialog::backdrop{background:rgba(0,0,0,.5)}
+.crm-dialog .crm-field{min-width:0}
+.crm-board{grid-template-columns:repeat(6,minmax(170px,1fr))}
+.crm-card .row-actions button{flex:0 1 auto}
+@media(max-width:850px){.crm-board{grid-template-columns:minmax(0,1fr)}}
+/* SEARCH-F2 (#730): filter panel (glass), chips, mobile bottom sheet. Logical properties keep it mirrored in RTL. */
+#searchResults .results-layout{display:grid;grid-template-columns:minmax(240px,280px) minmax(0,1fr);gap:var(--space-4);align-items:start}
+#searchResults .results-main{min-width:0}
+.filter-panel{position:sticky;top:calc(var(--header-h-scrolled,68px) + var(--space-3));display:grid;gap:var(--space-3);max-height:calc(100dvh - var(--header-h-scrolled,68px) - var(--space-5));overflow-y:auto;padding:var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:var(--radius-5);background:var(--glass-fill,rgba(255,255,255,.06));box-shadow:var(--glass-shadow,none);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);text-shadow:none}
+.filter-panel-head{display:flex;align-items:center;gap:var(--space-2)}
+.filter-panel-head h2{margin:0;margin-inline-end:auto;font-size:var(--text-3)}
+.filter-close,.filter-panel-foot,.filter-toggle,.filter-backdrop{display:none}
+.filter-group{display:grid;gap:var(--space-2);margin:0;padding:0 0 var(--space-3);border:0;border-bottom:1px solid var(--line)}
+.filter-group:last-of-type{border-bottom:0;padding-bottom:0}
+.filter-group legend{padding:0;margin-bottom:var(--space-2);font-size:var(--text-5);font-weight:700;color:var(--muted);letter-spacing:.02em}
+.filter-options{display:grid;gap:2px}
+.filter-option{display:flex;align-items:center;gap:var(--space-2);min-height:32px;padding:2px 0;font-size:var(--text-4);color:var(--body-text);cursor:pointer}
+.filter-option input{width:18px;height:18px;min-height:0;margin:0;flex:0 0 auto}
+.filter-option .filter-label{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.filter-option .filter-count{color:var(--muted);font-size:var(--text-5);font-variant-numeric:tabular-nums}
+.filter-option.is-disabled{opacity:.5;cursor:not-allowed}
+.filter-range{display:flex;align-items:center;gap:var(--space-2)}
+.filter-range input{min-width:0;width:100%;min-height:36px}
+.filter-more{justify-self:start;padding:4px 0;border:0;background:transparent;color:var(--body-text);font-size:var(--text-5);font-weight:600;text-decoration:underline;box-shadow:none;cursor:pointer}
+.filter-chips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:0 0 var(--space-3)}
+.filter-chips[hidden]{display:none}
+.filter-chip{display:inline-flex;align-items:center;gap:var(--space-2);min-height:32px;padding:0 12px;border:1px solid var(--glass-edge,var(--line));border-radius:999px;background:var(--glass-fill,rgba(255,255,255,.08));color:var(--body-text);font-size:var(--text-5);font-weight:600;box-shadow:none;cursor:pointer}
+.filter-chip:hover{background:var(--row-hover,rgba(255,255,255,.12))}
+@media(max-width:850px){
+  #searchResults .results-layout{grid-template-columns:minmax(0,1fr)}
+  .filter-toggle{display:inline-flex;align-items:center;min-height:44px}
+  .filter-panel{position:fixed;inset:auto 0 0 0;z-index:60;max-height:85dvh;border-radius:var(--radius-6) var(--radius-6) 0 0;transform:translateY(105%);visibility:hidden;background:var(--glass-solid,#241a1d);padding-bottom:0}
+  .filter-panel.open{transform:none;visibility:visible}
+  .filter-close{display:inline-flex}
+  .filter-panel-foot{display:block;position:sticky;bottom:0;margin:0 calc(var(--space-4) * -1);padding:var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom,0px));background:var(--glass-solid,#241a1d);border-top:1px solid var(--line)}
+  .filter-panel-foot .filter-apply{width:100%;min-height:44px}
+  .filter-backdrop.open{display:block;position:fixed;inset:0;z-index:59;background:rgba(0,0,0,.5)}
+  .filter-option{min-height:44px}
+  .filter-chip{min-height:44px}
+}
+@media(prefers-reduced-motion:no-preference){@media(max-width:850px){.filter-panel{transition:transform .22s ease,visibility .22s}}}
+.filter-panel .filter-option{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:var(--space-2);text-align:start;margin:0}
+.filter-panel .filter-option input[type="checkbox"]{width:18px;height:18px;min-height:0;margin:0;padding:0;flex:0 0 auto}
+.filter-panel .filter-option .filter-label{text-align:start}
+.filter-panel .filter-group legend{float:none;width:auto}
+.filter-panel .filter-range input{text-align:start}
+.filter-panel .filter-option[hidden]{display:none}
+
+/* UI-ONB-1 (#896) DMC management: glass blocks, gate state in words (never colour alone), tables scroll in their own container */
+.dmcm{display:flex;flex-direction:column;gap:var(--space-4)}
+.dmcm-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3)}
+.dmcm-lead{margin:0;color:var(--muted);max-width:60ch}
+.dmcm-block,.dmcm-form{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,20px));backdrop-filter:blur(var(--glass-blur,20px))}
+.dmcm-form[hidden]{display:none}
+.dmcm-block>h2{margin:0;font-size:var(--text-3)}
+.dmcm-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
+.dmcm-error{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;color:var(--danger-text,#ff9aa2)}
+.dmca{max-inline-size:52rem;margin-block-start:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
+.dmca h2,.dmca h3{margin:0}
+.dmca-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
+.dmca-gates{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--space-2)}
+.dmca-gates li{display:flex;gap:var(--space-2);align-items:baseline}
+.dmca-mark{inline-size:1.2em;font-weight:700}
+.dmca-docs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:var(--space-3)}
+.dmca-slot{display:flex;flex-direction:column;gap:var(--space-2);min-inline-size:0;padding:var(--space-3);border:1px solid var(--glass-border,var(--line));border-radius:16px}
+.dmca-slot label{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5)}
+.dmca-status{margin:0;font-size:var(--text-5)}
+.dmca-error{margin:0;color:var(--danger-text,#ff9aa2);font-size:var(--text-5)}
+.dmc-landing #sidebar{display:none}
+.dmc-landing #app.layout{display:block}
+.dmc-landing main,.dmc-landing #view{margin-inline:auto}
+.dmcd{display:flex;flex-direction:column;gap:var(--space-4)}
+.dmcd ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-2)}
+.dmcd ol li{display:flex;gap:var(--space-2);align-items:baseline}
+.dmcd .dmc-mark{inline-size:1.2em;font-weight:700}
+.dmcd form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--space-3);align-items:end}
+.dmcd form>button[type=submit],.dmcd form>p,.dmcd form>fieldset{grid-column:1/-1}
+.dmcd input[type=checkbox]{inline-size:20px;block-size:20px;min-block-size:0}
+.dmcd fieldset{border:1px solid var(--glass-border,var(--line));border-radius:16px;padding:var(--space-3);min-inline-size:0}
+.dmcd dl{display:grid;grid-template-columns:max-content 1fr;gap:var(--space-1) var(--space-4);margin:0}
+.dmcd dd{margin:0;overflow-wrap:anywhere}
+.dmcd fieldset{display:flex;flex-wrap:wrap;gap:var(--space-3) var(--space-5)}
+.dmcd fieldset legend{padding-inline:var(--space-2)}
+.dmcd fieldset label{display:flex;flex-direction:row;align-items:center;gap:var(--space-2)}
+/* #723 x #647: the base keeps one long answer inside the floating window; here the conversation thread is the scroller, the composer stays put,
+   and one huge answer scrolls inside its own box so earlier messages remain reachable */
+.ai-chat-floating > form.card.ai-chat > .ai-thread{flex:1 1 auto;min-height:96px;overflow-y:auto}
+.ai-chat-floating > form.card.ai-chat > .ai-composer{flex:none}
+.ai-chat-floating > form.card.ai-chat{flex:1 1 auto;min-height:0;max-height:none}
+.ai-chat-floating > form.card.ai-chat > .ai-thread{container-type:size}
+/* one scroll only: the thread. The answer grows with its text (no inner scroll); a comfortable measure and spacing */
+.ai-chat-floating .ai-thread .ai-chat-answer{flex:none;min-height:0;max-height:none;overflow:visible;white-space:pre-wrap;max-width:68ch;font-size:1rem;line-height:1.6}
+.ai-chat-floating .ai-thread .ai-chat-answer :is(p,ul,ol,table){margin-block:0 var(--space-3,12px)}
+.ai-chat-floating .ai-thread .ai-chat-answer :is(p,h3,h4,ul,ol){white-space:normal}
+/* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
+.sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
 
 /* UI-OTP-1 minimum (#891): login second step and first-time enrolment */
 #loginForm[hidden],.otp-step [hidden]{display:none}
