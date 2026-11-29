@@ -1,5 +1,7 @@
 // The session lives in an HttpOnly cookie set by the server; this page never holds the token itself.
 export const session = { user: null };
+// Read-only passthrough of the API's permission list (UI flags only; the server stays the authority).
+const permissionList = (me) => (Array.isArray(me?.permissions) ? me.permissions.filter((x) => typeof x === "string") : undefined);
 const errors = {
   DISTRIBUTION_RULE_EXISTS:
     "Bu satıcı, alıcı ve otel için zaten bir kural var. Mevcut kuralı düzenleyin.",
@@ -124,7 +126,7 @@ export async function signIn(email, password) {
     const me = await api("/api/me");
     if (me.role !== data.user.role)
       throw new Error("Rol doğrulaması başarısız");
-    session.user = { ...data.user, role: me.role, agencyId: me.agencyId };
+    session.user = { ...data.user, role: me.role, agencyId: me.agencyId, permissions: permissionList(me) };
     return session.user;
   } catch (e) {
     resetSession();
@@ -147,7 +149,7 @@ export async function restoreSession() {
       resetSession();
       return false;
     }
-    session.user = { id: me.userId, role: me.role, agencyId: me.agencyId };
+    session.user = { id: me.userId, role: me.role, agencyId: me.agencyId, permissions: permissionList(me) };
     return true;
   } catch {
     resetSession();
