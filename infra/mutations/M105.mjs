@@ -10,7 +10,7 @@ export default {
   ],
   "edits": [
     [
-      "server/app.ts",
+      "server/search-flex.ts",
       "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
       "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
     ]

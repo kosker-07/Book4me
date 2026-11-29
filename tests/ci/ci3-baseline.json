@@ -107,8 +107,8 @@
     "edits": [
       [
         "server/app.ts",
-        "    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });",
-        "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length } });"
+        "    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },",
+        "    await pool.query(\"UPDATE inventory_daily SET reserved = reserved + 1 WHERE reserved < allotment\");\n    res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },"
       ]
     ]
   },
@@ -268,7 +268,7 @@
     "edits": [
       [
         "server/admin-routes.ts",
-        "  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");",
+        "  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");",
         ""
       ]
     ]
@@ -383,9 +383,9 @@
     ],
     "edits": [
       [
-        "server/app.ts",
-        "        return e.eligible;   // ineligible contracts never compete and are never shown",
-        "        return true;"
+        "server/search-flex.ts",
+        "      return e.eligible;   // ineligible contracts never compete and are never shown",
+        "      return true;"
       ]
     ]
   },
@@ -790,8 +790,8 @@
     "edits": [
       [
         "server/admin-routes.ts",
-        "if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");",
-        "if (false && !isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");"
+        "if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");",
+        "if (false && !isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");"
       ]
     ]
   },
@@ -1512,7 +1512,7 @@
     ],
     "edits": [
       [
-        "server/app.ts",
+        "server/search-flex.ts",
         "  if (nights > (maxStayNights ?? DEFAULT_MAX_STAY_NIGHTS)) return \"MAX_STAY\";",
         "  if (nights > DEFAULT_MAX_STAY_NIGHTS) return \"MAX_STAY\";"
       ]
@@ -1627,6 +1627,40 @@
     ]
   },
   {
+    "id": "M198",
+    "what": "Bilinmeyen olanak metni filtre anahtarı yapılır (tahmin)",
+    "expect": [
+      "F5 unknown amenity text is dropped and duplicate keys collapse"
+    ],
+    "tests": [
+      "tests/server/search-filters.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/search-filters.ts",
+        "    if (key) keys.add(key);",
+        "    if (key) keys.add(key); else keys.add(norm(text));"
+      ]
+    ]
+  },
+  {
+    "id": "M199",
+    "what": "Facet sayımları tüm sonuç kümesi yerine yalnızca dönen sayfayı sayar",
+    "expect": [
+      "F7 facets describe the whole filtered result set, not the returned page"
+    ],
+    "tests": [
+      "tests/server/search-filters.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/app.ts",
+        "    const facetWinners = filteredWinners.slice();",
+        "    const facetWinners = filteredWinners.slice(start, start + limit);"
+      ]
+    ]
+  },
+  {
     "id": "M258",
     "what": "Operatör yüklemesi gövdedeki ownerAgencyId değerini kullanır",
     "expect": [
@@ -1700,36 +1734,36 @@
     ]
   },
   {
-    "id": "M321",
-    "what": "Router walks the provider list most-expensive first, so a paid DMC run starts on the dearest provider (S2 A4)",
+    "id": "M319",
+    "what": "Supplier minute cap ignored: the search calls the supplier again after the cap is reached (S4-050)",
     "expect": [
-      "S2-A4-AC01 router uses only enabled paid providers, cheapest first"
+      "S4-050a"
     ],
     "tests": [
-      "tests/server/ai-router.integration.test.ts"
+      "tests/server/supplier-query-limits.integration.test.ts"
     ],
     "edits": [
       [
-        "server/ai/router.ts",
-        "    .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));",
-        "    .sort((a, b) => b.costRank - a.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));"
+        "server/suppliers/limits.ts",
+        "     WHERE supplier_query_usage_minute.count < $3\n",
+        ""
       ]
     ]
   },
   {
-    "id": "M322",
-    "what": "Router ignores the DMC max tier, so a capped DMC run escalates onto a more expensive provider (S2 A4)",
+    "id": "M320",
+    "what": "Supplier region deny list ignored: a denied destination still reaches the supplier (S4-051)",
     "expect": [
-      "S2-A4-AC02b the DMC max tier is never exceeded"
+      "S4-051a"
     ],
     "tests": [
-      "tests/server/ai-router.integration.test.ts"
+      "tests/server/supplier-query-limits.integration.test.ts"
     ],
     "edits": [
       [
-        "server/ai/router.ts",
-        "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap)",
-        "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from)"
+        "server/suppliers/limits.ts",
+        "if (region && limits.denyRegions.includes(region)) return { allowed: false, limits, reason: \"REGION_DENIED\" };",
+        ""
       ]
     ]
   },
@@ -1785,36 +1819,36 @@
     ]
   },
   {
-    "id": "M377",
-    "what": "A run with no eligible provider is recorded as failed again: the queue branch is dropped, so the operator is never alerted",
+    "id": "M122",
+    "what": "Approval gate bypassed: a medium/high-risk agent action runs instead of becoming a proposal",
     "expect": [
-      "S2-A4-T06"
+      "S1-206b: a proposal tool never executes; the runtime queues it instead"
     ],
     "tests": [
-      "tests/server/ai-router.integration.test.ts"
+      "tests/server/ma1-approval-guard.integration.test.ts"
     ],
     "edits": [
       [
         "server/ai/runtime.ts",
-        "    if (e instanceof NoProviderError) {",
-        "    if (e instanceof NoProviderError && false) {"
+        "        if (tool.risk !== \"low\") {",
+        "        if (false && tool.risk !== \"low\") {"
       ]
     ]
   },
   {
-    "id": "M380",
-    "what": "A job with no eligible provider is counted as a terminal failure: the queued_no_provider branch is dropped, so it never waits for a provider to be enabled",
+    "id": "M123",
+    "what": "Channel audit lost: a conversation turn is recorded but no audit row names actor, channel and agent",
     "expect": [
-      "S2-A4-T06b"
+      "S1-207b: both channels write audit entries with actor, channel and agent"
     ],
     "tests": [
-      "tests/server/ai-inbound.integration.test.ts"
+      "tests/server/ma1-approval-guard.integration.test.ts"
     ],
     "edits": [
       [
-        "server/ai/jobs.ts",
-        "    }else if(result.status===\"queued_no_provider\"){",
-        "    }else if(result.status===\"queued_no_provider\" && false){"
+        "server/ai/conversations.ts",
+        "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.turn',$4)\",",
+        "    \"INSERT INTO ai_audit(run_id, agent_id, tenant_id, action, detail) VALUES ($1,$2,$3,'conversation.audit_skipped',$4)\","
       ]
     ]
   },
@@ -1853,36 +1887,127 @@
     ]
   },
   {
-    "id": "M198",
-    "what": "Bilinmeyen olanak metni filtre anahtarı yapılır (tahmin)",
+    "id": "M321",
+    "what": "Router walks the provider list most-expensive first, so a paid DMC run starts on the dearest provider (S2 A4)",
     "expect": [
-      "F5 unknown amenity text is dropped and duplicate keys collapse"
+      "S2-A4-AC01 router uses only enabled paid providers, cheapest first"
     ],
     "tests": [
-      "tests/server/search-filters.integration.test.ts"
+      "tests/server/ai-router.integration.test.ts"
     ],
     "edits": [
       [
-        "server/search-filters.ts",
-        "    if (key) keys.add(key);",
-        "    if (key) keys.add(key); else keys.add(norm(text));"
+        "server/ai/router.ts",
+        "    .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));",
+        "    .sort((a, b) => b.costRank - a.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));"
       ]
     ]
   },
   {
-    "id": "M199",
-    "what": "Facet sayımları tüm sonuç kümesi yerine yalnızca dönen sayfayı sayar",
+    "id": "M322",
+    "what": "Router ignores the DMC max tier, so a capped DMC run escalates onto a more expensive provider (S2 A4)",
     "expect": [
-      "F7 facets describe the whole filtered result set, not the returned page"
+      "S2-A4-AC02b the DMC max tier is never exceeded"
     ],
     "tests": [
-      "tests/server/search-filters.integration.test.ts"
+      "tests/server/ai-router.integration.test.ts"
     ],
     "edits": [
       [
-        "server/app.ts",
-        "    const facetWinners = filteredWinners.slice();",
-        "    const facetWinners = filteredWinners.slice(start, start + limit);"
+        "server/ai/router.ts",
+        "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap)",
+        "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from)"
+      ]
+    ]
+  },
+  {
+    "id": "M382",
+    "what": "S1-347 product write falls back to the child agency when the parent link is gone",
+    "expect": [
+      "S1-347j revoked flag between guard and owner lookup → 403, no row under the child or the parent",
+      "S1-347k a sub-agency with no parent is denied on import list/confirm, never scoped to the child id"
+    ],
+    "tests": [
+      "tests/server/prod-perm.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/admin-routes.ts",
+        "    if (!parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");\n    const cached = (req as CachedProductOwner).productOwnerAgencyId;\n    if (cached !== undefined && cached !== parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");",
+        "    if (!parent) return req.auth!.agencyId as string;"
+      ]
+    ]
+  },
+  {
+    "id": "M102",
+    "what": "Identity masking disabled: a buyer and a seller on the same case see each other's name and agency id",
+    "expect": [
+      "S1-187"
+    ],
+    "tests": [
+      "tests/server/crm4a-cases.test.ts"
+    ],
+    "edits": [
+      [
+        "server/crm/cases.ts",
+        "  const mask = !operator && !sameTenant;",
+        "  const mask = false;"
+      ]
+    ]
+  },
+  {
+    "id": "M295",
+    "what": "Case escalation writes are no longer atomic: the level row commits before the timeline entry and the audit row, so a failing audit leaves the level marked as escalated",
+    "expect": [
+      "S1-185e"
+    ],
+    "tests": [
+      "tests/server/crm4a-cases.test.ts"
+    ],
+    "edits": [
+      [
+        "server/crm/cases.ts",
+        "      const done = await withTransaction<Escalation | null>(async client => {",
+        "      const done = await (async (client: any) => {"
+      ],
+      [
+        "server/crm/cases.ts",
+        "      });\n      if (done) out.push(done);",
+        "      })(db);\n      if (done) out.push(done);"
+      ]
+    ]
+  },
+  {
+    "id": "M377",
+    "what": "A run with no eligible provider is recorded as failed again: the queue branch is dropped, so the operator is never alerted",
+    "expect": [
+      "S2-A4-T06"
+    ],
+    "tests": [
+      "tests/server/ai-router.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/ai/runtime.ts",
+        "    if (e instanceof NoProviderError) {",
+        "    if (e instanceof NoProviderError && false) {"
+      ]
+    ]
+  },
+  {
+    "id": "M380",
+    "what": "A job with no eligible provider is counted as a terminal failure: the queued_no_provider branch is dropped, so it never waits for a provider to be enabled",
+    "expect": [
+      "S2-A4-T06b"
+    ],
+    "tests": [
+      "tests/server/ai-inbound.integration.test.ts"
+    ],
+    "edits": [
+      [
+        "server/ai/jobs.ts",
+        "    }else if(result.status===\"queued_no_provider\"){",
+        "    }else if(result.status===\"queued_no_provider\" && false){"
       ]
     ]
   }
