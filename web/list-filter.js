@@ -172,7 +172,9 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
   const clear = make("button", { type: "button", cls: "ghost", text: t("lf.clear"), testid: "lf-clear" });
   clear.addEventListener("click", () => { values = emptyValues(); if (dateTypes.length) values.dateType = dateTypes[0].key; sync(); changed(); });
   const dl = make("button", { type: "button", cls: "primary", text: t("lf.download"), testid: "lf-download" }); dl.hidden = !csv;
-  barMain.append(countLine, make("div", { cls: "lf-actions" }, [dl, clear])); // Download (primary) first in its own group, then Clear all aside.append(note); // S1-371: no muted pagination note naming a task
+  barMain.append(countLine, make("div", { cls: "lf-actions" }, [dl, clear])); // Download (primary) first in its own group, then Clear all
+  // the "list cut at 500 rows" note is user information (not a developer note): it stays visible under the bar, outside the closed popover (#1583 review)
+  aside.append(note); // S1-371: no muted pagination note naming a task
 
   let shown = [];
   function sync() {
