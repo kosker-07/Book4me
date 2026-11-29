@@ -38,6 +38,7 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { queryLimits } from "./query-limits.js";
+import { listFilter } from "./list-filter.js";
 import { finance } from "./finance.js";
 import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
@@ -600,7 +601,7 @@ async function showAuthenticatedApp() {
     // TODO(#405): Add DMC contract review and signing when the DMC-scoped read endpoint lands.
   }
   setAuth(true);
-  if (!dmcContractLanding) { void refreshAgentCapabilities(); void mountAnnouncementInbox({ api }); } // the header bell is the announcement box (S1-019)
+  if (!dmcContractLanding) { void refreshAgentCapabilities(); if (session.user?.role !== "system_admin") void mountAnnouncementInbox({ api }); } // the header bell is the receivers' announcement box (S1-019); the operator writes announcements and has no inbox, so it never asks a server that may not have the API yet (every page would log a 404)
   return openLocation();
 }
 function setAuth(ok) {
@@ -969,6 +970,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
         message,
         errText,
         download,
+        session,
       });
     if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message });
     if (id === "query-log" && session.user?.role === "system_admin")
@@ -995,7 +997,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "hotels") return await hotels();
     if (id === "transfer-contracts") return await transferContracts({ view, api, message });
     if (id === "tour-contracts") return await tourContracts({ view, api, message });
-    if (id === "transfer-ops") return await transferOps({ view, api, message, download });
+    if (id === "transfer-ops") return await transferOps({ view, api, message, download, session });
     if (id === "module-prices" && session.user?.role === "system_admin") return await moduleMatrix({ view, api, message, go });
     if (id === "users-permissions") return await usersPermissions({ view, api, session, message, go });
     if (id === "statement") return await statementScreen({ view, api, session, message, download });
@@ -1208,10 +1210,13 @@ function columnPicker(list, table, columns) {
     }
   }
 
-  const rows = Array.from(table.rows, (row) => [row, Array.from(row.cells)]);
+  // #1284 REJ-FIX: the filter redraws the rows, so the picker reads the table's CURRENT rows each time and keeps each row's full cell list
+  // (a row seen for the first time has all its cells); the screen calls picker.apply() after every redraw.
+  const allCells = new WeakMap();
   const render = () => {
-    for (const [row, cells] of rows) {
-      row.replaceChildren(...cells.filter((_, index) => !hidden.has(columns[index])));
+    for (const row of Array.from(table.rows)) {
+      if (!allCells.has(row)) allCells.set(row, Array.from(row.cells));
+      row.replaceChildren(...allCells.get(row).filter((_, index) => !hidden.has(columns[index])));
     }
   };
   const picker = el("details", { cls: "column-picker" }, [
@@ -1239,6 +1244,7 @@ function columnPicker(list, table, columns) {
     ]));
   }
   render();
+  picker.apply = render;
   return picker;
 }
 
@@ -1251,33 +1257,48 @@ async function bookings(filters) {
   const columns = ["booking", "hotel", "date", "status", "total", "actions"];
   for (const key of columns)
     head.append(node("th", key === "actions" ? "" : t("columns." + key)));
-  table.append(head);
-  for (const b of bookingRows) {
-    const tr = el("tr", { testid: "booking-row" });
-    for (const x of [
-      b.booking_no,
-      b.hotel_name || (b.kind === "transfer" ? t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") : ""),
-      dateTR(b.check_in),
-      statusTR[b.status] || b.status,
-      money(b.total, b.currency),
-    ])
-      tr.append(node("td", x));
-    tr.append(
-      el("td", {}, [
-        btn("Detay", () => bookingDetail(b.id), false, "booking-detail"),
-      ]),
-    );
-    table.append(tr);
-  }
+  const nameOf = (b) => b.hotel_name || (b.kind === "transfer" ? t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") : "");
+  let columnsPicker = null;
+  const draw = (rows) => {
+    table.replaceChildren(head);
+    for (const b of rows) {
+      const tr = el("tr", { testid: "booking-row" });
+      for (const x of [b.booking_no, nameOf(b), dateTR(b.check_in), statusTR[b.status] || b.status, money(b.total, b.currency)])
+        tr.append(node("td", x));
+      tr.append(el("td", {}, [btn("Detay", () => bookingDetail(b.id), false, "booking-detail")]));
+      table.append(tr);
+    }
+    columnsPicker?.apply(); // #1284: a hidden column stays hidden after the filter redraws
+  };
+  draw(bookingRows);
   list.append(table);
-  view().append(
-    card(
-      t("l10n.bookingRecords"),
-      bookingRows.length
-        ? wrap(columnPicker("bookings", table, columns), list)
-        : node("div", t("l10n.thereAreNoBookingsYet"), "empty"),
-    ),
-  );
+  if (!bookingRows.length) {
+    view().append(card(t("l10n.bookingRecords"), node("div", t("l10n.thereAreNoBookingsYet"), "empty")));
+    return;
+  }
+  // #1207 part E: the shared filter panel. Only fields the rows really carry filter here; the rest are marked "server filter missing".
+  const statuses = [...new Set(bookingRows.map((b) => b.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
+  const panel = listFilter({
+    id: "bk", userId: session.user?.id ?? "me",
+    dateTypes: [{ key: "check_in", label: t("lf.checkIn") }, { key: "check_out", label: t("lf.checkOut") }, { key: "created_at", label: t("lf.booked") }],
+    fields: [
+      { key: "status", label: t("l10n.status"), type: "select", options: statuses },
+      { key: "hotel_name", label: t("columns.hotel"), type: "text", get: nameOf },
+      { key: "agency", label: t("lf.agency"), type: "text", get: (b) => `${b.seller ?? ""} ${b.buyer ?? ""}` },
+      { key: "region", label: t("lf.region"), type: "text", serverMissing: "#1286" },
+      { key: "supplier", label: t("lf.supplier"), type: "text", serverMissing: "#1286" },
+      { key: "payment", label: t("lf.payment"), type: "text", serverMissing: "#1286" },
+    ],
+    search: (b) => `${b.booking_no} ${nameOf(b)} ${b.seller ?? ""} ${b.buyer ?? ""}`,
+    csv: { name: "bookings.csv", columns: [
+      { key: "booking_no", label: t("columns.booking") }, { label: t("columns.hotel"), get: nameOf }, { label: t("columns.date"), get: (b) => String(b.check_in ?? "").slice(0, 10) },
+      { label: t("columns.status"), get: (b) => statusTR[b.status] || b.status }, { label: t("columns.total"), get: (b) => `${b.total} ${String(b.currency ?? "").trim()}`.trim() }] },
+    onChange: () => draw(panel.apply(bookingRows)),
+  });
+  columnsPicker = columnPicker("bookings", table, columns);
+  const body = el("div", { cls: "lf-layout" }, [panel.el, wrap(columnsPicker, list)]);
+  draw(panel.apply(bookingRows));
+  view().append(card(t("l10n.bookingRecords"), body));
 }
 export function bookingDetail(id) {
   const params = new URLSearchParams(location.search);
@@ -2866,8 +2887,10 @@ async function hotels() {
     "hotel", "location", "status", "rooms", "ratePlans", "publications", "owner", "actions",
   ];
   for (const key of columns) head.append(node("th", t("columns." + key)));
-  table.append(head);
-  for (const h of items) {
+  let columnsPicker = null;
+  const draw = (rows) => {
+  table.replaceChildren(head);
+  for (const h of rows) {
     const tr = el("tr", { testid: "hotel-row-" + h.id });
     for (const x of [
       h.name,
@@ -2935,9 +2958,32 @@ async function hotels() {
     tr.append(actions);
     table.append(tr);
   }
+  columnsPicker?.apply(); // #1284: a hidden column stays hidden after the filter redraws
+  };
   list.append(table);
+  // #1207 part E: shared filter panel. Fields the list rows do not carry are marked "server filter missing".
+  const statuses = [...new Set(items.map((h) => h.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
+  const panel = listFilter({
+    id: "ht", userId: session.user?.id ?? "me",
+    fields: [
+      { key: "location", label: t("lf.region"), type: "text" },
+      { key: "status", label: t("l10n.status"), type: "select", options: statuses },
+      { key: "owner", label: t("columns.owner"), type: "text", get: (h) => h.owner_agency_name || "" },
+      { key: "owner_type", label: t("lf.ownerType"), type: "text", serverMissing: "#1286" },
+      { key: "stars", label: t("lf.stars"), type: "text", serverMissing: "#1286" },
+      { key: "sale_target", label: t("lf.saleTarget"), type: "text", serverMissing: "#1286" },
+      { key: "contract_valid", label: t("lf.contractValid"), type: "text", serverMissing: "#1286" },
+      { key: "stop_sale", label: t("lf.stopSale"), type: "text", serverMissing: "#1286" },
+    ],
+    search: (h) => `${h.name} ${h.location ?? ""} ${h.owner_agency_name ?? ""}`,
+    csv: { name: "hotels.csv", columns: [
+      { key: "name", label: t("columns.hotel") }, { key: "location", label: t("columns.location") }, { label: t("columns.status"), get: (h) => statusTR[h.status] || h.status },
+      { key: "room_count", label: t("columns.rooms") }, { key: "rate_plan_count", label: t("columns.ratePlans") }, { label: t("columns.owner"), get: (h) => h.owner_agency_name || "" }] },
+    onChange: () => draw(panel.apply(items)),
+  });
+  draw(panel.apply(items));
   view().append(card("Oteller (" + items.length + ")",
-    wrap(columnPicker("hotels", table, columns), list),
+    el("div", { cls: "lf-layout" }, [panel.el, wrap((columnsPicker = columnPicker("hotels", table, columns)), list)]),
   ));
   if (
     ["system_admin", "back_office", "master_agency"].includes(
