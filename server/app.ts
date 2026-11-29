@@ -502,6 +502,11 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     let dateOptions: DateOption[] | undefined;
     if (flexDays > 0) {
       const flexStart = performance.now();
+      // PERF-FLEX-2: rules and special offers do not depend on the shift dates, so they load once per request:
+      // every shift claims its contract/hotel ids against these sets and only the first shift to see a new id
+      // queries for it (the claim is synchronous, so parallel shifts cannot double-load the same id).
+      const checkedContracts = new Set(rows.map(r => r.contract_id));
+      const checkedHotels = new Set(rows.map(r => r.hotel_id));
       dateOptions = await flexDateOptions({
         requested: { checkIn: stay.checkIn, checkOut: stay.checkOut, nights: nightsBetween(stay.checkIn, stay.checkOut).length,
                      offerCount: filteredWinners.length, ...cheapestTotal(filteredWinners, rows) },
@@ -509,9 +514,17 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         pricing: { stay, occupancy, nationalities, fxComparison },
         loadShift: async (shiftIn, shiftOut) => {
           const shiftRows = agencyId ? await loadCandidates(pool, agencyId, shiftIn, shiftOut, stay.rooms) : [];
-          const shiftRules = rulesByContract(await loadRules(pool, [...new Set(shiftRows.map(r => r.contract_id))]));
-          const shiftOffers = await loadSpecialOffers(pool, [...new Set(shiftRows.map(r => r.hotel_id))]);
-          return { rows: shiftRows, rulesFor: shiftRules, specialOffers: shiftOffers };
+          const contractIds = [...new Set(shiftRows.map(r => r.contract_id))];
+          const hotelIds = [...new Set(shiftRows.map(r => r.hotel_id))];
+          const missingContracts = contractIds.filter(id => !checkedContracts.has(id));
+          const missingHotels = hotelIds.filter(id => !checkedHotels.has(id));
+          for (const id of contractIds) checkedContracts.add(id);
+          for (const id of hotelIds) checkedHotels.add(id);
+          if (missingContracts.length)
+            for (const [contractId, list] of rulesByContract(await loadRules(pool, missingContracts))) rulesFor.set(contractId, list);
+          if (missingHotels.length)
+            for (const [hotelId, list] of await loadSpecialOffers(pool, missingHotels)) specialOffers.set(hotelId, list);
+          return { rows: shiftRows, rulesFor, specialOffers };
         }
       });
       timings.flex = performance.now() - flexStart;

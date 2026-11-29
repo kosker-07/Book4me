@@ -166,6 +166,46 @@ test("SRCH-3.2-flex-f a special offer on a shifted date prices the same as a nor
     assert.equal(Number(option.minTotal), minTotal(normal.results), `flex total for ${option.checkIn}`);
   }
 });
+// SRCH-3.2-flex-q1/q2 (PERF-FLEX-2): the flex window may not multiply DB round trips. Rules and special offers
+// do not depend on the shift dates, so every shift issues only its own candidates query.
+
+test("SRCH-3.2-flex-q1 flexDays 3 issues at most N candidate queries", { skip }, async () => {
+  const w = await world();
+  const checkIn = "2031-06-10", checkOut = "2031-06-12";
+  const counts: { sql: string }[] = [];
+  const realQuery = pool.query.bind(pool);
+  pool.query = (async (config: any, params?: unknown) => {
+    counts.push({ sql: typeof config === "string" ? config : config.text });
+    return realQuery(config, params);
+  }) as any;
+  try {
+    await searchOk(w.t.sub!, stayBody(checkIn, checkOut, { flexDays: 3 }));
+  } finally { pool.query = realQuery; }
+  const candidates = counts.filter(c => c.sql.includes("effective_agency_sales")).length;
+  // 7 shifts (requested + 6 flexed): one candidates query each; rules and offers are loaded once, not per shift.
+  assert.ok(candidates <= 7, `expected at most 7 candidate queries, got ${candidates}`);
+  const rules = counts.filter(c => c.sql.includes("contract_nationality_rules")).length;
+  const offers = counts.filter(c => c.sql.includes("special_offers")).length;
+  assert.ok(rules <= 1, `rules must be loaded at most once for the whole flex window, got ${rules}`);
+  assert.ok(offers <= 1, `special offers must be loaded at most once for the whole flex window, got ${offers}`);
+});
+
+test("SRCH-3.2-flex-q2 shift with a special offer only valid on that date still prices it", { skip }, async () => {
+  const w = await world();
+  // The offer covers the 2031-06-13 night only; only shifted stays reach it, the requested dates do not.
+  const offerId = randomUUID();
+  await pool.query(`INSERT INTO special_offers(id,hotel_id,type,pct,min_nights,stay_from,stay_to,sale_from,sale_to,active)
+    VALUES ($1,(SELECT id FROM hotels WHERE name = 'FLEX HOTEL'),'early_booking',10,1,$2,$3,$4,$5,true)`,
+    [offerId, "2031-06-13", "2031-06-13", addDays(today(), -1), addDays(today(), 1)]);
+  const checkIn = "2031-06-10", checkOut = "2031-06-12";
+  const flex = await searchOk(w.t.sub!, stayBody(checkIn, checkOut, { flexDays: 3 }));
+  const byDate = new Map(flex.dateOptions.map((o: any) => [o.checkIn, o]));
+  assert.equal(Number(byDate.get("2031-06-13")!.minTotal), 190, "the shifted date that reaches the offer night carries the offer price");
+  assert.equal(Number(byDate.get("2031-06-10")!.minTotal), 200, "the requested dates stay at 200");
+  const offeredStay = await searchOk(w.t.sub!, stayBody("2031-06-13", "2031-06-15"));
+  assert.deepEqual(offeredStay.results.map((o: any) => o.total), ["190.00"], "a normal search of that date applies the offer");
+  assert.equal(offeredStay.results[0].specialOffer?.id, offerId);
+});
 
 test("SRCH-3.2-flex-b shifts that start in the past are left out", { skip }, async () => {
   const from = addDays(today(), -1);
