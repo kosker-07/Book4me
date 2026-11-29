@@ -10,6 +10,7 @@ import {
 } from "./service.js";
 import { exportControl } from "./export-control.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
+import { ownAccessCard } from "./users-permissions.js";
 import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
 import { crmPipeline, crmReminders } from "./crm.js";
 import { customer360Panel, customer360Screen } from "./customer360.js";
@@ -620,6 +621,10 @@ async function showAuthenticatedApp() {
     const profile = await api("/api/me");
     hydrateLanguage(profile.language);
     canLoadProducts = isAgency() && profile.canLoadProducts === true;
+    // UI-PROFILE-1 (#1544): /api/me (#985) carries the operator's departments and visible modules; after a page reload the session alone does not,
+    // so the menu (S1-014 / S1-321) and the profile read them from here too. Name / e-mail are taken only when the server sends them.
+    if (session.user && Array.isArray(profile.departments)) Object.assign(session.user, { departments: profile.departments, modules: Array.isArray(profile.modules) ? profile.modules : [] });
+    if (session.user) for (const k of ["name", "email"]) if (typeof profile[k] === "string" && profile[k]) session.user[k] = profile[k];
   } catch (error) {
     if (error.status === 401) {
       fail(error);
@@ -677,6 +682,8 @@ const departments = () => {
   if (isOperator()) {
     // S1-014: a back_office user sees only the departments it is a member of (from /api/me); an unassigned department is not shown.
     const own = session.user?.role === "back_office" && Array.isArray(session.user?.departments) ? new Set(session.user.departments) : null;
+    // UI-PROFILE-1 (#1544, S1-321): page-level filtering waits for the server: /api/me (#985) sends module names in each department template's own
+    // vocabulary, with no page mapping, so pages are filtered by department membership only (never guessed); the pages are listed in the PR
     return own ? operatorDepartments.filter(([id]) => id === "dashboard" || own.has(id.replace(/^soon-/, ""))) : operatorDepartments;
   }
   if (isAgency()) {
@@ -774,6 +781,15 @@ function openLocation() {
       || ((isOperator() || isDmc()) && isDepartmentRoute(route) && groups.some(([id]) => id === departmentOfRoute(route)))
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
+  // UI-PROFILE-1 (#1544, owner 29 Nov: every user has a profile in Hesabım): the account page is open to every signed-in user, whatever the departments
+  if (route === "account" && session.user) return go("account", "replaceState");
+  // UI-PROFILE-1 (#1544, S1-321): an operator page the user has no permission for says "no access" at its own address (the menu does not offer it)
+  if (!allowed && isOperator() && operatorDepartments.some(([, , routes]) => routes?.includes(route))) {
+    page = route; nav(); clear();
+    $("pageTitle").textContent = t("profile.noAccessTitle");
+    view().append(el("section", { cls: "card", testid: "no-access" }, [node("h2", t("profile.noAccessTitle")), node("p", t("profile.noAccess"), "muted")]));
+    return;
+  }
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
   return go(requested, "replaceState", recordId,
     route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
@@ -1134,6 +1150,8 @@ function soon(name) {
     ),
   );
 }
+// UI-PROFILE-1 (#1544): the profile is one click away for every user, from the header user menu
+$("userMenuProfile")?.addEventListener("click", () => { $("userMenuPanel").hidden = true; $("userMenuToggle")?.setAttribute("aria-expanded", "false"); go("account"); });
 $("menuToggle").onclick = () => {
   const open = $("sidebar").classList.toggle("open");
   $("menuToggle").setAttribute("aria-expanded", String(open));
@@ -1223,7 +1241,23 @@ async function account() {
       fail(err);
     }
   };
-  view().append(card(t("l10n.accountSecurity"), form), securityCard({ api, message }));
+  view().append(profileCard(), card(t("l10n.accountSecurity"), form), securityCard({ api, message }));
+}
+// UI-PROFILE-1 (#1544, owner decision 29 Nov): the profile shows ONLY identity (name, e-mail, role), language, department(s) and the user's own effective
+// permissions, read-only. /api/me (#985) carries role, language, departments and visible modules; name and e-mail come from the sign-in answer when the
+// server sends them there, otherwise the field says the server does not send it yet (never guessed).
+function profileCard() {
+  const user = session.user ?? {};
+  const facts = el("dl", { cls: "contract-facts", testid: "profile-facts" });
+  const missing = t("profile.notSent");
+  const languageName = (() => { try { return new Intl.DisplayNames([getLanguage()], { type: "language" }).of(getLanguage()); } catch { return getLanguage(); } })();
+  for (const [label, value, testid] of [[t("profile.name"), user.name || user.fullName, "profile-name"], [t("profile.email"), user.email, "profile-email"],
+    [t("profile.role"), roleName(user.role), "profile-role"], [t("profile.language"), languageName, "profile-language"]]) {
+    const dd = node("dd", value || missing, value ? undefined : "muted small"); dd.dataset.testid = testid;
+    facts.append(node("dt", label), dd);
+  }
+  const access = ownAccessCard(session); access.classList.remove("card");
+  return el("section", { cls: "card", testid: "profile" }, [node("h2", t("profile.title")), facts, access]);
 }
 function bookingFilters(source) {
   const filters = new URLSearchParams();
