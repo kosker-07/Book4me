@@ -36,7 +36,8 @@ try {
     await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-f-currency").fill("usd"); await expect(page.getByTestId("lf-count")).toContainText("1 of 3");
     expect(ledgerCalls).toBe(1); // the panel refines the loaded lines, no new request
     await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-q").fill("supplier");
-    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
+    // CHANGED on purpose (#889 REJ-FIX, lead review @21872561): ONE Download control per screen; with the panel filter on, its CSV gives the rows on screen (assertions below unchanged)
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("fin-ledger-export").getByTestId("export-csv").click()]);
     const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n").length).toBe(2); expect(text).toContain("Supplier X"); expect(text).not.toContain("Agency B");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "finance " + width).toBe(true); await ctx.close();
   }

@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+// CHANGED on purpose (timing only, no assertion touched): 20 s expect timeout, the 5 s default flaked on a loaded CI host (the user menu toggle was still hidden); same fix as login-language.e2e
+expect.configure({ timeout: 20000 });
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };

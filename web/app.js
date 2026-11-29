@@ -8,6 +8,7 @@ import {
   resetSession,
   errText,
 } from "./service.js";
+import { exportControl } from "./export-control.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
 import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
 import { crmPipeline, crmReminders } from "./crm.js";
@@ -977,7 +978,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   try {
     if (detail) return await detail.render(record);
     if (id === "finance")
-      return await finance({ view, api, session, message, errText });
+      return await finance({ view, api, session, message, errText, download });
     if (id === "ai-center")
       return await aiCenter({ view, api, message, session, errText, onAgentChange: refreshAgentCapabilities, go });
     if (id === "reports")
@@ -995,18 +996,18 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "my-requests") return await devRequestViews({ api, message, go }).mine(view(), { userId: session.user?.id ?? "me", operator: isOperator() });
     if (id === "query-limits" && session.user?.role === "system_admin") return await queryLimits({ view, api, message });
     if (id === "query-log" && session.user?.role === "system_admin")
-      return await renderQueryLog({ root: view(), el, node, btn, api });
+      return await renderQueryLog({ root: view(), el, node, btn, api, download });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
-    if (id === "audit-log") return await renderAuditLog({ view, api, role: session.user?.role, go });
+    if (id === "audit-log") return await renderAuditLog({ view, api, role: session.user?.role, go, download });
     if (id === "dmc-management")
       return await renderDmcManagement({ view, api, go, openForm: (host) => openDmcForm({ api, el, node, card, view: host, field, go }) });
     if (id === "dmc-subagencies")
-      return await dmcSubagencies({ view, card, btn, api, message, errText });
+      return await dmcSubagencies({ view, card, btn, api, message, errText, download });
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
-    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
+    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message, download });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
     if (id === "crm-360") return await customer360Screen({ view, api, session, go });
     if (id === "support") return renderSupport({ view });
@@ -1299,6 +1300,7 @@ async function bookings(filters) {
   }
   // #1207 part E: the shared filter panel. Only fields the rows really carry filter here; the rest are marked "server filter missing".
   const statuses = [...new Set(bookingRows.map((b) => b.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
+  let exporter = null;
   const panel = listFilter({
     id: "bk", pagination: "#1286", userId: session.user?.id ?? "me",
     dateTypes: [{ key: "check_in", label: t("lf.checkIn") }, { key: "check_out", label: t("lf.checkOut") }, { key: "created_at", label: t("lf.booked") }],
@@ -1314,12 +1316,16 @@ async function bookings(filters) {
     csv: { name: "bookings.csv", columns: [
       { key: "booking_no", label: t("columns.booking") }, { label: t("columns.hotel"), get: nameOf }, { label: t("columns.date"), get: (b) => String(b.check_in ?? "").slice(0, 10) },
       { label: t("columns.status"), get: (b) => statusTR[b.status] || b.status }, { label: t("columns.total"), get: (b) => `${b.total} ${String(b.currency ?? "").trim()}`.trim() }] },
-    onChange: () => draw(panel.apply(bookingRows)),
+    onChange: () => { draw(panel.apply(bookingRows)); exporter?.refresh(); },
+    ownDownload: isAgency(), // #889: the operator side has the shared Download control below; the agency keeps the panel Download
   });
   columnsPicker = columnPicker("bookings", table, columns);
   const body = el("div", { cls: "lf-layout" }, [panel.el, wrap(columnsPicker, list)]);
   draw(panel.apply(bookingRows));
-  view().append(card(t("l10n.bookingRecords"), body));
+  // UI-EXPORT-1 (#889): Download of the bookings the server lists for these filters (status, check-in range). Only the operator side has the export route.
+  // #889 REJ-FIX (S1-115): with a panel filter the server cannot take, CSV = the rows on screen, Excel / PDF wait (note)
+  exporter = isAgency() ? null : exportControl({ path: bookingBase(), params: () => Object.fromEntries(filters ?? []), name: "bed4book-bookings", formats: ["xlsx", "csv", "pdf"], download, message, errText, testid: "bookings-export", local: { active: () => panel.isActive(), csv: () => panel.download() } });
+  view().append(card(t("l10n.bookingRecords"), exporter ? wrap(exporter, body) : body));
 }
 export function bookingDetail(id) {
   const params = new URLSearchParams(location.search);

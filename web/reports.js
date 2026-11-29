@@ -1,3 +1,4 @@
+import {exportControl} from './export-control.js';
 import { getLanguage, t } from "./i18n.js";
 import { listFilter } from "./list-filter.js";
 // Sales report (filters, EUR totals, CSV) and, for system_admin, the integration registry. No inline styles.
@@ -27,7 +28,7 @@ export async function reports(ctx){
   const drawOut=()=>{out.replaceChildren();const rows=panel.apply(last.items);render(out,{...last,items:rows},panel.isActive());};
   const run=async()=>{message('');out.replaceChildren();try{last=await api('/api/reports/sales'+qs());drawOut()}catch(e){message(e.code==='INVALID_REPORT_FILTER'?'Filtre geçersiz.':errText(e))}};
   const actions=node('div',undefined,'actions');
-  actions.append(btn(t("l10n.showReport"),run,true,'report-run'),btn('CSV indir',async()=>{try{await download('/api/reports/sales.csv'+qs(),'bed4book-sales.csv')}catch(e){message(errText(e))}},false,'report-csv'));
+  actions.append(btn(t("l10n.showReport"),run,true,'report-run'),exportControl({path:'/api/reports/sales',params:()=>({from:from.value,to:to.value,status:status.value}),name:'bed4book-sales',formats:['xlsx','csv','pdf'],download,message,errText,testid:'report-export'})); // UI-EXPORT-1 (#889): the shared control replaces the one-off CSV button (same filters, server export layer)
   const box=node('div');box.append(filters,actions);
   const layout=node('div',undefined,'lf-layout');layout.append(panel.el,out);
   view().append(card(t("l10n.salesReport"),box),layout);

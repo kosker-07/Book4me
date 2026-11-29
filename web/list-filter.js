@@ -89,7 +89,7 @@ export function downloadCsv(name, text) {
 }
 
 // the panel. `onChange(values)` after every edit; `count(n)` updates the result line. Saved filters live in localStorage per user + screen (no API yet: noted in the PR).
-export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onChange, csv, search, pagination, location = window.location }) {
+export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onChange, csv, search, pagination, location = window.location, ownDownload = true }) {
   const prefix = id;
   const storeKey = `b4b-filters:${userId}:${id}`;
   let values = fromParams(location.search, prefix, fields);
@@ -160,7 +160,7 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
   const note = make("p", { cls: "muted lf-note", testid: "lf-note" }); note.hidden = true;
   const clear = make("button", { type: "button", cls: "ghost", text: t("lf.clear"), testid: "lf-clear" });
   clear.addEventListener("click", () => { values = emptyValues(); if (dateTypes.length) values.dateType = dateTypes[0].key; sync(); changed(); });
-  const dl = make("button", { type: "button", cls: "primary", text: t("lf.download"), testid: "lf-download" }); dl.hidden = !csv;
+  const dl = make("button", { type: "button", cls: "primary", text: t("lf.download"), testid: "lf-download" }); dl.hidden = !csv || !ownDownload; // #889: a screen with the shared Download control shows only that one
   const pager = pagination ? make("p", { cls: "muted lf-note", text: t("lf.paginationMuted").replace("{task}", pagination), testid: "lf-pagination" }) : null; // no pagination contract on the list endpoint: muted, naming the server task
   aside.append(make("div", { cls: "lf-foot" }, [countLine, note, ...(pager ? [pager] : []), dl, clear]));
 
@@ -184,9 +184,10 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
     countLine.textContent = t("lf.count").replace("{n}", shown.length).replace("{total}", rows.length);
     return shown;
   }
-  dl.addEventListener("click", () => { if (csv) downloadCsv(csv.name ?? id + ".csv", toCsv(shown, csv.columns)); });
+  const downloadShown = () => { if (csv) downloadCsv(csv.name ?? id + ".csv", toCsv(shown, csv.columns)); };
+  dl.addEventListener("click", downloadShown);
   sync();
-  return { el: aside, apply, get values() { return values; }, get shown() { return shown; }, isActive: () => isActive(values) };
+  return { el: aside, apply, get values() { return values; }, get shown() { return shown; }, isActive: () => isActive(values), download: downloadShown };
 }
 
 // For screens that keep their OWN server-side filter bar (the transfer and tour boards, #1207 E decision (a)): only the missing S1-111 / S1-115 pieces.
