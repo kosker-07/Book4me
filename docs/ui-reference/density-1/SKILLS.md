@@ -19,3 +19,14 @@ The "15 rows fit 1440 × 900 without scrolling" part of S1-368 is asserted with 
 ## Tests
 New `tests/e2e/density.e2e.mjs` (own CI step): text, title, row, control and side-menu sizes on 10 list pages, operator + DMC; fails on the old styles. Full web workflow locally on a fresh server + DB: 73 / 73 steps green.
 Screenshots: `before-` / `after-{bookings,hotels}-{1440,390}`.
+
+## Step 2 (S1-369 / S1-370)
+
+| Skill | Query / lens | Applied |
+|---|---|---|
+| ui-ux-pro-max | `data table search pagination` (Responsive / Table Handling) | hotel list closed rows: name + status; ▸ opens the facts under the row; actions in one ⋯ menu; the table fits its card (no max-content width) |
+| ui-ux-pro-max | progressive disclosure (Forms: "Overwhelm upfront" to avoid) | filters = one search row + a "Filters" popover + removable chips; no fixed left panel; 15 rows fit at 1440 x 900 |
+| design-motion-principles | frequency gate (productivity tool, Emil lens) | popover and row details open instantly, no animation |
+| taste-skill | no developer notes on screen | server-missing filter fields and the pagination task note are not shown (S1-371) |
+
+Before / after step 2 (1440, 390): `before-step2-*.png`, `after-step2-*.png` (hotels, bookings).
