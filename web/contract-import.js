@@ -38,7 +38,7 @@ function termsForm(){
 
 function previewTable(hotels,checks){
   const wrap=node('div',undefined,'scroll'),table=node('table',undefined,'list');table.dataset.testid='import-preview';
-  const head=node('tr');for(const hx of['','Otel','Bölge','Konsept','Para','Oda','Gece',t("l10n.priceRange"),'Uyarılar'])head.append(node('th',hx));
+  const head=node('tr');for(const hx of['',t('ci.col.hotel'),t('ci.col.region'),t('ci.col.concept'),t('ci.col.currency'),t('ci.col.rooms'),t('ci.col.nights'),t("l10n.priceRange"),t('ci.col.issues')])head.append(node('th',hx));
   const thead=node('thead');thead.append(head);table.append(thead);const body=node('tbody');
   for(const h of hotels){
     const tr=node('tr'),cb=document.createElement('input');cb.type='checkbox';cb.checked=h.rooms.length>0;cb.disabled=!h.rooms.length;cb.dataset.index=String(h.index);cb.setAttribute('aria-label',h.name+' seç');checks.push(cb);
@@ -79,7 +79,7 @@ function showPreview(ctx,root,data){
   const terms=termsForm();
   const save=btn('Onayla ve kaydet',async()=>{const hotels=checks.filter(c=>c.checked).map(c=>Number(c.dataset.index));if(!hotels.length)return message('En az bir otel seçin.');
     save.disabled=true;try{const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels}});
-      root.replaceChildren(card('Kaydedildi',done(r)));message('')}catch(e){say(ctx,e)}finally{save.disabled=false}},true,'import-confirm');
+      root.replaceChildren(card(t('ci.saved'),done(r)));message('')}catch(e){say(ctx,e)}finally{save.disabled=false}},true,'import-confirm');
   root.append(card('Önizleme · '+data.hotels.length+' otel',(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped);return d})()),
     card('İptal ve ödeme koşulları (zorunlu, tüm fiyat planlarına uygulanır)',(()=>{const d=node('div');d.append(terms.box,save);return d})()));
 }
@@ -96,8 +96,8 @@ async function history(ctx){
   const {view,card,api}=ctx;
   let items=[];try{items=(await api('/api/contracts/imports')).items||[]}catch{return}
   if(!items.length)return;
-  const tbl=node('table',undefined,'list');const head=node('tr');for(const x of['Dosya',t("l10n.status"),t("l10n.date"),'Sonuç'])head.append(node('th',x));tbl.append(head);
+  const tbl=node('table',undefined,'list');tbl.dataset.testid='import-history';const head=node('tr');for(const x of[t('ci.file'),t("l10n.status"),t("l10n.date"),t('ci.result')])head.append(node('th',x));tbl.append(head);
   for(const i of items.slice(0,20)){const tr=node('tr');const name=i.file_name;
-    tr.append(node('td',name||'—'),node('td',i.status==='confirmed'?'Kaydedildi':'Önizleme'),node('td',dateTR(String(i.created_at))),node('td',i.result?i.result.hotels.length+' otel':'—'));tbl.append(tr)}
-  const w=node('div',undefined,'scroll');w.append(tbl);view().append(card('Son yüklemeler',w));
+    tr.append(node('td',name||'—'),node('td',i.status==='confirmed'?t('ci.saved'):t('ci.preview')),node('td',dateTR(String(i.created_at))),node('td',i.result?t('ci.hotelsN').replace('{n}',i.result.hotels.length):'—'));tbl.append(tr)}
+  const w=node('div',undefined,'scroll');w.append(tbl);view().append(card(t('ci.recent'),w));
 }
