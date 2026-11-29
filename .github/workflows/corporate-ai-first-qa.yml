@@ -67,7 +67,6 @@ jobs:
           cat "$SITE_LOG"
           exit 1
       - name: Run bilingual browser tests
-        env:
         run: |
           export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$SITE_PORT"
           set -euo pipefail
