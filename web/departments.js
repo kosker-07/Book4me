@@ -12,7 +12,7 @@ export const DEPARTMENT_MODULES = {
     { id: "modprice", route: "module-prices", adminOnly: true },
     { id: "brand", route: null },
     { id: "aicenter", route: "ai-center" },
-    { id: "aipkg", route: null }, // AI module settings / usage per DMC: screen of #1200
+    { id: "aipkg", route: "ai-center" }, // AI module settings / usage per DMC: screen of #1200
     { id: "audit", route: "audit-log" },
     { id: "account", route: "account" },
   ],

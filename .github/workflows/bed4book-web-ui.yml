@@ -177,6 +177,24 @@ jobs:
         run: node tests/e2e/customer-markup.e2e.mjs
       - name: "Query limits: suppliers, usage bar, history (#1195)"
         run: node tests/e2e/query-limits-ui.e2e.mjs
+      - name: "AI package: per-DMC settings, usage, providers, own quota (#1200)"
+        run: node tests/e2e/ai-package-ui.e2e.mjs
+      - name: "List filter: component, bookings, sales report, hotels, imports, finance (#1207 part E)"
+        run: |
+          node tests/e2e/list-filter.e2e.mjs
+          node tests/e2e/list-filter-bookings.e2e.mjs
+          node tests/e2e/list-filter-reports.e2e.mjs
+          node tests/e2e/export-control.e2e.mjs
+          node tests/e2e/export-panel.e2e.mjs
+          node tests/e2e/list-filter-hotels.e2e.mjs
+          node tests/e2e/list-filter-imports.e2e.mjs
+          node tests/e2e/list-filter-finance.e2e.mjs
+          node tests/e2e/list-filter-boards.e2e.mjs
+          node tests/e2e/listfilter-fix.e2e.mjs
+      - name: "ATLAS auto: feed + undo, policy, emergency stop (#1127)"
+        run: node tests/e2e/atlas-auto-ui.e2e.mjs
+      - name: "Development requests: requester list, owner decisions (#1131)"
+        run: node tests/e2e/dev-requests-ui.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)

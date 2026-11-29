@@ -1421,3 +1421,58 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
 .ql-diff{margin:0 0 4px}.ql-old{opacity:.7;text-decoration:line-through}.ql-new{font-weight:700}
 @media(max-width:600px){.ql-fields{grid-template-columns:1fr}}
 .ql-supplier>.primary{justify-self:start}.ql-supplier .mk-error{margin:0}
+
+/* UI-AI-PKG (#1200): package / usage / provider panels in the AI Center */
+.aip-head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:0 0 12px}
+.aip-dmc{margin:0 0 14px;display:grid;gap:12px}.aip-dmc h3{margin:0}
+.aip-quota{display:grid;grid-template-columns:minmax(120px,220px) 1fr;gap:10px;align-items:center;margin:0 0 6px}
+.aip-price{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;align-self:end}
+.aip-filter{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0 0 14px}.aip-filter>label{display:grid;gap:4px;min-width:150px}
+.aip-alerts ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.aip-own{margin:0 0 14px;display:grid;gap:8px}.aip-own h3{margin:0}
+.aip-billable{margin:0;font-weight:700}
+@media(max-width:600px){.aip-quota{grid-template-columns:1fr}.aip-filter>label{min-width:0;flex:1 1 100%}}
+.aip-dmc>.primary{justify-self:start}
+
+/* UI-DEPT-2 part E (#1207): shared list / report filter panel (same look as the search filter panel) */
+.list-filter{display:grid;gap:12px;align-content:start}
+.list-filter .lf-label{display:grid;gap:4px;font-weight:600;font-size:13px}
+.list-filter .lf-check{display:flex;flex-direction:row;align-items:center;gap:10px;min-height:44px}
+.list-filter .lf-check input{width:20px;height:20px;min-width:0;padding:0;margin:0}
+.list-filter .lf-dates,.list-filter .lf-fields,.list-filter .lf-saved{display:grid;gap:10px}
+.list-filter .lf-saved-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.list-filter .lf-saved-list li{display:flex;gap:6px;align-items:center}
+.list-filter .lf-saved-list li>button:first-child{flex:1;text-align:start}
+.list-filter .lf-count{margin:0;font-weight:700}.list-filter .lf-note{margin:0;font-size:12px}
+.list-filter .lf-foot{display:grid;gap:8px}
+.lf-layout{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:900px){.lf-layout{grid-template-columns:1fr}}
+.lf-panel{position:sticky;top:calc(var(--header-h-scrolled,68px) + var(--space-3));max-height:calc(100dvh - var(--header-h-scrolled,68px) - var(--space-5));overflow-y:auto;padding:var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:var(--radius-5);background:var(--glass-fill,rgba(255,255,255,.06));box-shadow:var(--glass-shadow,none);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);text-shadow:none}
+.lf-head{display:flex;align-items:center;gap:var(--space-2)}.lf-head h2{margin:0;font-size:var(--text-3)}
+@media(max-width:900px){.lf-panel{position:static;max-height:none}}
+
+/* UI-ATLAS-AUTO (#1127): ATLAS did feed, policy, emergency stop */
+:root{--red-pressed:#b40d18}
+.atl-state{margin:0 0 12px;padding:8px 12px;border-radius:8px;font-weight:700;border:1px solid var(--glass-edge,var(--line));background:var(--glass-fill,rgba(255,255,255,.06))}
+.atl-state[data-state=off]{border-color:var(--red)}
+.atl-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0 0 10px}.atl-bar>label{display:grid;gap:4px;min-width:180px}
+.atl-muted{opacity:.8}
+.atl-undo{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.atl-class,.atl-never{margin:0 0 14px;display:grid;gap:10px}.atl-class h3,.atl-never h3,.atl-stop h3{margin:0}.atl-class>.primary{justify-self:start}
+.atl-never ul{margin:0;padding-inline-start:20px}
+.atl-stop{margin:24px 0 0;border:2px solid var(--red);display:grid;gap:10px}
+.atl-stop-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.atl-stop-actions button.danger{background:var(--red-pressed);color:#fff;border:1px solid var(--red-pressed);min-height:44px;padding:0 18px;font-weight:700}
+@media(max-width:600px){.atl-bar>label{min-width:0;flex:1 1 100%}}
+
+/* UI-DEV-REQ (#1131): requester list and owner list */
+.dr-report{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 0 12px}.dr-modules{list-style:none;display:flex;flex-wrap:wrap;gap:6px 14px;margin:0;padding:0}
+.dr-actions{display:grid;gap:6px;min-width:120px}.dr-reason-box{display:grid;gap:4px;font-weight:600;font-size:13px}.dr-reason-box textarea{width:100%}
+.market-closed-note{grid-column:1/-1;margin:0}
+.lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+.lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+.atlas-did-badge{position:absolute;inset-block-end:-4px;inset-inline-start:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--red-pressed);color:#fff;font-size:11px;font-weight:800;line-height:20px;text-align:center;border:2px solid #0b0d12}
+/* UI-EXPORT-1 (#889): the shared Download control. Tokens only, no colours; it wraps on a phone. */
+.export-control{display:inline-flex;align-items:center;flex-wrap:wrap;gap:var(--space-2,6px)}
+.export-control .export-btn{min-height:var(--d-btn-h,28px);padding:0 var(--space-3,10px)}
+.export-control .export-label{margin-inline-end:2px}

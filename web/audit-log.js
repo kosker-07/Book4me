@@ -2,6 +2,7 @@
 // Filters: from / to, user, action, record type; paging (limit <= 100, offset). The API has no CSV, no user names and no department column, so none is shown
 // (gaps on #753). Before / after is shown for every entry that has it (S1-017); secret-looking fields are never shown, only that they exist.
 import { t, getLanguage } from "./i18n.js";
+import { exportControl } from "./export-control.js";
 
 const make = (tag, text, cls) => {
   const node = document.createElement(tag);
@@ -32,7 +33,7 @@ export function changes(before, after) {
   return rows;
 }
 
-export async function renderAuditLog({ view, api, role, go }) {
+export async function renderAuditLog({ view, api, role, go, download }) {
   const endpoint = role === "master_agency" ? "/api/dmc/audit" : "/api/admin/audit";
   const root = view();
   const page = make("section", undefined, "audit");
@@ -67,7 +68,9 @@ export async function renderAuditLog({ view, api, role, go }) {
   const results = make("div", undefined, "audit-results");
   const pager = make("nav", undefined, "audit-pager");
   pager.setAttribute("aria-label", t("audit.pages"));
-  page.append(form, status, results, pager);
+  // UI-EXPORT-1 (#889): Download of every row the applied filters match (the server ignores the screen paging for a file; over the cap it answers 413)
+  const exporter = download ? exportControl({ path: endpoint, params: () => ({ from: state.from, to: state.to, actor: state.actor, action: state.action, entity: state.entity }), name: "bed4book-audit", formats: ["xlsx", "csv", "pdf"], download, message: (m) => { status.textContent = m; }, testid: "audit-export" }) : null;
+  page.append(form, ...(exporter ? [exporter] : []), status, results, pager);
 
   const formatter = () => new Intl.DateTimeFormat(getLanguage(), { dateStyle: "medium", timeStyle: "medium" });
   const params = () => {
