@@ -14,6 +14,7 @@ const server = createServer(async (req, res) => {
       '/styles.css': 'styles.css',
       '/owner-assistant.js': 'owner-assistant.js',
       '/markdown-lite.js': 'markdown-lite.js',
+      '/service.js': 'service.js', // owner-assistant.js imports the app's download() since #1142 (served file list only; no assertion changed)
       '/assets/bed4book-ai-icon.png': 'assets/bed4book-ai-icon.png',
     };
     if (path === '/') {
