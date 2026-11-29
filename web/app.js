@@ -791,6 +791,9 @@ function openLocation() {
     view().append(el("section", { cls: "card", testid: "no-access" }, [node("h2", t("profile.noAccessTitle")), node("p", t("profile.noAccess"), "muted")]));
     return;
   }
+  // #1133 review 1 (S1-321): opening users and permissions without the right shows the page's own no-access state (usersPermissions gates itself),
+  // instead of silently landing on the dashboard
+  if (!allowed && route === "users-permissions" && !detail) return go(route, "replaceState");
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
   return go(requested, "replaceState", recordId,
     route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);

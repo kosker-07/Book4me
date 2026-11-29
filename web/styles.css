@@ -1637,3 +1637,7 @@ table.list th,#view table th{font-size:12px}
 #view label>input:not([type=checkbox]):not([type=radio]),#view label>select{max-width:420px}
 /* #1583 review 3: the touch rules re-stated after the size block, so no #view rule above beats them on a touch screen */
 @media(pointer:coarse){#view button.sm,#view .tabs[role="tablist"] button[role="tab"],#view .dept-card button,#view .crm-card .row-actions button,#view .dash-preset,#view .dash-actions .ghost{min-height:44px}}
+/* #1133 review 2: the user list tools (search, count, Download) and the pager */
+.perm-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 8px}.perm-tools input[type=search]{flex:1 1 220px;max-width:360px}
+.perm-pager{display:flex;align-items:center;gap:8px;margin-top:8px}
+.perm-pager[hidden]{display:none}

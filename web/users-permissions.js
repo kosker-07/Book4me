@@ -10,12 +10,25 @@ const make = (tag, text, cls) => { const n = document.createElement(tag); if (te
 const field = (label, control) => { const l = make("label"); l.append(make("span", label), control); return l; };
 const tr = (prefix, key, fallback) => { const k = prefix + key; const v = t(k); return v === k ? (fallback ?? key) : v; };
 export const departmentLabel = (id) => tr("perm.dept.", id, id);
+// #1133 review 4: a known module is named in the user's language; an id the admin added stays as typed (fallback)
+export const moduleLabel = (id) => tr("perm.module.", id, id);
+// #1133 review 1 (S1-321): the page opens for system_admin (edit) and for a back_office member of Management (read-only own view); everyone else gets
+// the no-access state. A back_office session without a department list is treated like the menu does (all departments shown).
+export const canOpenUsersPermissions = (user) => user?.role === "system_admin" ||
+  (user?.role === "back_office" && (!Array.isArray(user.departments) || user.departments.includes("management")));
+const PAGE_SIZE = 25;
+const csvCell = (v) => { const x = String(v ?? ""); return /[",\r\n;]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
 const code = (e) => e?.code || e?.message || "ERROR";
 
 export async function usersPermissions({ view, api, session, message, go }) {
   const page = make("section", undefined, "perm-page"); page.dataset.testid = "users-permissions";
   view().append(page);
   const say = (e) => message(tr("perm.error.", code(e), t("perm.error.generic")));
+  if (!canOpenUsersPermissions(session.user)) {
+    const box = make("section", undefined, "card empty-state"); box.dataset.testid = "no-access";
+    box.append(make("h2", t("perm.noAccessTitle")), make("p", t("perm.noAccess"), "crm-note"));
+    page.append(box); return;
+  }
   if (session.user?.role !== "system_admin") { readOnly(page, session); return; }
 
   const tabs = make("div", undefined, "product-tabs"); tabs.setAttribute("role", "tablist");
@@ -55,17 +68,51 @@ export async function usersPermissions({ view, api, session, message, go }) {
     const panel = make("div"); panel.dataset.testid = "perm-user-panel";
     root.append(head, list, panel);
     if (!users.length) { list.append(make("p", t("perm.noUsers"), "crm-note")); return; }
-    const table = make("table", undefined, "list"); const hr = make("tr");
-    for (const c of ["email", "status", ""]) hr.append(make("th", c ? t("perm.col." + c) : ""));
-    table.append(hr);
-    for (const u of users) {
-      const tr_ = make("tr"); tr_.dataset.testid = "perm-user-row";
-      const open = make("button", t("perm.manage"), "ghost sm"); open.type = "button"; open.dataset.testid = "perm-manage-" + u.id;
-      open.addEventListener("click", () => manage(u));
-      const c = make("td"); c.append(open);
-      tr_.append(make("td", u.email), make("td", t(u.active ? "perm.active" : "perm.inactive")), c); table.append(tr_);
-    }
-    const scroll = make("div", undefined, "scroll"); scroll.append(table); list.append(scroll);
+    // #1133 review 2 (S1-323 / S1-115): the user list carries each user's departments, a search, paging and Download (the file = the rows on screen)
+    const depsOf = new Map();
+    await Promise.all(users.map(async (u) => { try { depsOf.set(u.id, (await api("/api/admin/operator/users/" + encodeURIComponent(u.id))).departments ?? []); } catch { depsOf.set(u.id, null); } }));
+    const depText = (u) => { const d = depsOf.get(u.id); return d === null ? "—" : d.length ? d.map(departmentLabel).join(", ") : t("perm.noneAssignedShort"); };
+    const tools = make("div", undefined, "perm-tools");
+    const q = make("input"); q.type = "search"; q.dataset.testid = "perm-users-search"; q.setAttribute("aria-label", t("perm.search")); q.placeholder = t("perm.search"); q.autocomplete = "off";
+    const count = make("span", undefined, "muted"); count.dataset.testid = "perm-users-count"; count.setAttribute("aria-live", "polite");
+    const dl = make("button", t("perm.download"), "ghost sm"); dl.type = "button"; dl.dataset.testid = "perm-users-download";
+    tools.append(q, count, dl);
+    const pager = make("div", undefined, "perm-pager"); pager.dataset.testid = "perm-users-pager";
+    const prev = make("button", t("perm.prev"), "ghost sm"); prev.type = "button"; prev.dataset.testid = "perm-users-prev";
+    const next = make("button", t("perm.next"), "ghost sm"); next.type = "button"; next.dataset.testid = "perm-users-next";
+    const where = make("span", undefined, "muted"); where.dataset.testid = "perm-users-page";
+    pager.append(prev, where, next);
+    const table = make("table", undefined, "list");
+    const scroll = make("div", undefined, "scroll"); scroll.append(table);
+    list.append(tools, scroll, pager);
+    let pageNo = 0, onScreen = [];
+    const matches = () => { const s = q.value.trim().toLocaleLowerCase(); return s ? users.filter((u) => (u.email + " " + depText(u)).toLocaleLowerCase().includes(s)) : users; };
+    const drawList = () => {
+      const all = matches(); const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE)); pageNo = Math.min(pageNo, pages - 1);
+      onScreen = all.slice(pageNo * PAGE_SIZE, (pageNo + 1) * PAGE_SIZE);
+      const hr = make("tr"); for (const c of ["email", "departments", "status", ""]) hr.append(make("th", c ? t("perm.col." + c) : ""));
+      table.replaceChildren(hr);
+      for (const u of onScreen) {
+        const tr_ = make("tr"); tr_.dataset.testid = "perm-user-row";
+        const open = make("button", t("perm.manage"), "ghost sm"); open.type = "button"; open.dataset.testid = "perm-manage-" + u.id;
+        open.addEventListener("click", () => manage(u));
+        const c = make("td"); c.append(open);
+        const dc = make("td", depText(u)); dc.dataset.testid = "perm-user-departments";
+        tr_.append(make("td", u.email), dc, make("td", t(u.active ? "perm.active" : "perm.inactive")), c); table.append(tr_);
+      }
+      count.textContent = t("perm.count").replace("{n}", all.length).replace("{total}", users.length);
+      where.textContent = t("perm.page").replace("{n}", pageNo + 1).replace("{total}", pages);
+      prev.disabled = pageNo === 0; next.disabled = pageNo >= pages - 1; pager.hidden = pages < 2;
+    };
+    q.addEventListener("input", () => { pageNo = 0; drawList(); });
+    prev.addEventListener("click", () => { pageNo--; drawList(); });
+    next.addEventListener("click", () => { pageNo++; drawList(); });
+    dl.addEventListener("click", () => {
+      const lines = [[t("perm.col.email"), t("perm.col.departments"), t("perm.col.status")], ...onScreen.map((u) => [u.email, depText(u), t(u.active ? "perm.active" : "perm.inactive")])];
+      const blob = new Blob(["\ufeff" + lines.map((r) => r.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "operator-users.csv"; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    drawList();
 
     async function manage(user) {
       panel.replaceChildren(make("h2", user.email));
@@ -107,12 +154,12 @@ export async function usersPermissions({ view, api, session, message, go }) {
         for (const a of OPERATOR_ACTIONS) h.append(make("th", t("perm.action." + a)));
         table.append(h);
         for (const m of mods) {
-          const row = make("tr"); row.append(make("td", m));
+          const row = make("tr"); row.append(make("td", moduleLabel(m)));
           for (const a of OPERATOR_ACTIONS) {
             const k = [d, m, a].join("\u0000");
             const cell = make("td", undefined, "perm-cell"); cell.dataset.testid = `perm-cell-${d}-${m}-${a}`;
             const state = make("span", undefined, "perm-state");
-            const sel = make("select"); sel.setAttribute("aria-label", `${m} ${t("perm.action." + a)}: ${t("perm.override")}`);
+            const sel = make("select"); sel.setAttribute("aria-label", `${moduleLabel(m)} ${t("perm.action." + a)}: ${t("perm.override")}`);
             for (const [v, label] of [["", t("perm.ov.default")], ["grant", t("perm.ov.grant")], ["revoke", t("perm.ov.revoke")]]) { const o = make("option", label); o.value = v; sel.append(o); }
             sel.value = overrideOf.get(k) ?? ""; selects.set(k, { sel, d, m, a });
             const draw = () => { const e = effective({ member: true, template: tpl.has(k), override: sel.value }); state.textContent = t("perm.state." + e); cell.dataset.state = e; };
@@ -126,6 +173,9 @@ export async function usersPermissions({ view, api, session, message, go }) {
       const saveOv = make("button", t("perm.saveOverrides"), "primary"); saveOv.type = "button"; saveOv.dataset.testid = "perm-save-overrides";
       saveOv.addEventListener("click", async () => {
         const overrides = [...selects.values()].filter((x) => x.sel.value).map((x) => ({ department: x.d, module: x.m, action: x.a, allowed: x.sel.value === "grant" }));
+        // #1133 review 3: the server PUT replaces ALL of the user's overrides; one in a department the user is not a member of right now has no select
+        // on screen, so it is carried over unchanged instead of being dropped
+        for (const x of detail.items ?? []) if (!member.has(x.department)) overrides.push({ department: x.department, module: x.module, action: x.action, allowed: !!x.allowed });
         try { await api("/api/admin/operator/users/" + encodeURIComponent(user.id) + "/overrides", { method: "PUT", body: { overrides } }); await manage(user); }
         catch (e) { say(e); }
       });
@@ -155,8 +205,8 @@ export async function usersPermissions({ view, api, session, message, go }) {
       table.append(h);
       const boxes = new Map();
       const addRow = (m) => {
-        const row = make("tr"); row.append(make("td", m));
-        for (const a of OPERATOR_ACTIONS) { const c = make("td"); const box = make("input"); box.type = "checkbox"; box.checked = state.get(m + "\u0000" + a) === true; box.dataset.testid = `perm-tpl-${m}-${a}`; box.setAttribute("aria-label", `${m} ${t("perm.action." + a)}`); boxes.set(m + "\u0000" + a, box); c.append(box); row.append(c); }
+        const row = make("tr"); row.append(make("td", moduleLabel(m)));
+        for (const a of OPERATOR_ACTIONS) { const c = make("td"); const box = make("input"); box.type = "checkbox"; box.checked = state.get(m + "\u0000" + a) === true; box.dataset.testid = `perm-tpl-${m}-${a}`; box.setAttribute("aria-label", `${moduleLabel(m)} ${t("perm.action." + a)}`); boxes.set(m + "\u0000" + a, box); c.append(box); row.append(c); }
         table.append(row);
       };
       [...mods].sort().forEach(addRow);
@@ -198,7 +248,7 @@ export function ownAccessCard(session) {
   const mods = Array.isArray(user.modules) ? user.modules : [];
   box.append(make("h3", t("perm.yourModules")));
   if (!mods.length) box.append(make("p", t("perm.noModules"), "crm-note"));
-  else { const ul = make("ul"); for (const m of mods) ul.append(make("li", m)); box.append(ul); }
+  else { const ul = make("ul"); for (const m of mods) ul.append(make("li", moduleLabel(m))); box.append(ul); }
   page.append(box);
   return box;
 }

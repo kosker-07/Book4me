@@ -118,5 +118,41 @@ try {
   await expect(phone.getByTestId("perm-effective")).toBeVisible();
   // CHANGED on purpose (timing only, same assertion): measured once it flaked on a loaded CI host (layout not settled yet); now polled until it settles, the 390 px rule itself is unchanged
   await expect.poll(() => phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-  console.log("ok - users and permissions: assign, effective with revoke wins, templates, form, read-only, menu by department");
+  await phone.close();
+  // 7. #1133 review 1 (S1-321): DMC, sub-agency and a back_office user without Management get the no-access state, never the page
+  for (const who of [{ role: "master_agency" }, { role: "sub_agency" }, { role: "back_office", departments: ["finance"], modules: ["finance"] }]) {
+    const p = await open(browser, { ...who, path: "users-permissions" });
+    await expect(p.getByTestId("no-access")).toBeVisible();
+    await expect(p.getByTestId("perm-own")).toHaveCount(0); await expect(p.getByTestId("perm-tab-users")).toHaveCount(0);
+    await p.close();
+  }
+  // 8. #1133 review 2 (S1-323 / S1-115): departments column, search, Download = the rows on screen
+  page = await open(browser, { path: "users-permissions" });
+  await expect(page.getByTestId("perm-user-departments")).toHaveText("Finance");
+  await expect(page.getByTestId("perm-users-count")).toContainText("1 of 1");
+  await expect(page.getByTestId("perm-users-pager")).toBeHidden(); // one page: no pager
+  await page.getByTestId("perm-users-search").fill("nobody"); await expect(page.getByTestId("perm-user-row")).toHaveCount(0);
+  await page.getByTestId("perm-users-search").fill("finance"); await expect(page.getByTestId("perm-user-row")).toHaveCount(1); // the departments are searchable
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("perm-users-download").click()]);
+  const csv = (await readFile(await file.path(), "utf8")).replace("\ufeff", "").split("\r\n");
+  expect(csv.length).toBe(2); expect(csv[1]).toContain("ops@example.test"); expect(csv[1]).toContain("Finance");
+  await page.close();
+  // 9. #1133 review 3: an override in a department the user is not a member of now is carried over on Save (the PUT replaces all overrides)
+  page = await open(browser, { path: "users-permissions" });
+  await page.route("**/api/admin/operator/users/u1", (route) => route.request().method() === "GET" ? route.fulfill({ json: { userId: "u1", departments: ["finance"],
+    items: [{ department: "finance", module: "ledger", action: "view", allowed: false }, { department: "hr", module: "staff", action: "export", allowed: true }] } }) : route.fallback());
+  calls.length = 0;
+  await page.getByTestId("perm-manage-u1").click();
+  await page.getByTestId("perm-save-overrides").click();
+  await expect.poll(() => calls.find((c) => c.pathname.endsWith("/users/u1/overrides"))?.body?.overrides).toEqual([
+    { department: "finance", module: "ledger", action: "view", allowed: false }, { department: "hr", module: "staff", action: "export", allowed: true }]);
+  await page.close();
+  // 10. #1133 review 4: a known module is named in the language (Turkish "Finans"); an admin-added id stays as typed
+  page = await open(browser, { language: "tr", path: "users-permissions" });
+  await page.route("**/api/admin/operator/departments", (route) => route.fulfill({ json: { departments: [], items: [...TEMPLATE, { department: "finance", module: "finance", action: "view", allowed: true }] } }));
+  await page.getByTestId("perm-manage-u1").click();
+  await expect(page.getByTestId("perm-grid-finance")).toContainText("Finans");
+  await expect(page.getByTestId("perm-grid-finance")).toContainText("ledger");
+  await page.close();
+  console.log("ok - users and permissions: assign, effective with revoke wins, templates, form, read-only, menu by department, page gate, list tools, overrides kept, module names");
 } finally { await browser?.close(); server.close(); }
