@@ -22,25 +22,31 @@ const rateA = "1a3f0000-0000-4000-8000-000000000031";
 const inv1 = "1a3f0000-0000-4000-8000-000000000061";
 const inv2 = "1a3f0000-0000-4000-8000-000000000062";
 const bookingS = "1a3f0000-0000-4000-8000-000000000041";
+const bookingQ = "1a3f0000-0000-4000-8000-000000000042";
 const userS1 = "1a3f0000-0000-4000-8000-000000000051";
 const userS2 = "1a3f0000-0000-4000-8000-000000000052";
 const userB1 = "1a3f0000-0000-4000-8000-000000000053";
 
 const actions = () => import("../../server/ai/assistant-actions");
-const proposePrice = (value: number) => ({
-  actorId: userS1, tenantId: subS, scope: "read_action", kind: "booking_price",
-  bookingId: bookingS, value, reason: "guest asked for a discount",
+const proposePrice = (value: number, { bookingId = bookingS, tenantId = subS, actorId = userS1 } = {}) => ({
+  actorId, tenantId, scope: "read_action", kind: "booking_price",
+  bookingId, value, reason: "guest asked for a discount",
 });
 
-const adjustEntries = async () => (await db.query(
+const adjustEntries = async (booking = bookingS) => (await db.query(
   `SELECT e.id, e.book_owner_id, e.description FROM ledger_entries e
-    WHERE e.booking_id=$1 AND e.kind='booking_price_adjust' ORDER BY e.posted_at, e.id`, [bookingS])).rows;
-const total = async () => Number((await db.query("SELECT total FROM bookings WHERE id=$1", [bookingS])).rows[0].total);
+    WHERE e.booking_id=$1 AND e.kind='booking_price_adjust' ORDER BY e.posted_at, e.id`, [booking])).rows;
+const total = async (booking = bookingS) => Number((await db.query("SELECT total FROM bookings WHERE id=$1", [booking])).rows[0].total);
 /** What the sub-agency still owes its DMC in the DMC's own book. */
 const receivable = async () => Number((await db.query(
   `SELECT coalesce(sum(l.debit - l.credit),0) AS n FROM ledger_entries e JOIN ledger_lines l ON l.entry_id=e.id
     WHERE e.booking_id=$1 AND e.book_owner_id=$2 AND e.kind IN ('booking','booking_price_adjust')
       AND l.party_kind='sub' AND l.party_agency_id=$3`, [bookingS, dmcA, subS])).rows[0].n);
+/** What the buyer DMC still owes the seller DMC in the operator book. */
+const dmcBalance = async (booking = bookingQ) => Number((await db.query(
+  `SELECT coalesce(sum(l.debit - l.credit),0) AS n FROM ledger_entries e JOIN ledger_lines l ON l.entry_id=e.id
+    WHERE e.booking_id=$1 AND e.book_owner_id IS NULL AND e.kind IN ('booking','booking_price_adjust')
+      AND l.party_kind='dmc' AND l.party_agency_id=$2`, [booking, dmcB])).rows[0].n);
 const auditCount = async () => Number((await db.query(
   "SELECT count(*) AS n FROM audit_logs WHERE entity_id=$1 AND action='assistant:booking_price'", [bookingS])).rows[0].n);
 
@@ -155,4 +161,51 @@ test("S1-174l migration 129 keeps the ledger kinds added earlier (ai_cost, booki
   for (const kind of ["booking", "reversal", "ai_cost", "booking_cancel_penalty", "booking_price_adjust"]) {
     assert.match(def, new RegExp(`'${kind}'`), `kind ${kind} must stay allowed`);
   }
+});
+
+test("S1-174m a second price change adjusts from the posted adjust lines, not from the original sale (sub branch)", async () => {
+  const { proposeAssistantAction, decideAssistantAction } = await actions();
+  const approve = async (value: number) => {
+    const { approvalId } = await proposeAssistantAction(db, proposePrice(value) as any);
+    const res = await decideAssistantAction(db, { approvalId, userId: userS1, tenantId: subS, role: "sub_agency", decision: "approve" });
+    assert.equal(res?.state, "approved");
+  };
+  assert.equal(await receivable(), 240);
+  await approve(100);
+  assert.equal(await total(), 100);
+  await approve(120);
+  assert.equal(await total(), 120, "the second approval applies the second price");
+  const entries = await adjustEntries();
+  assert.deepEqual(entries.map(e => e.book_owner_id), [dmcA, dmcA], "one entry per price change, both in the DMC book");
+  const amounts = [];
+  for (const entry of entries) {
+    const line = (await db.query(
+      `SELECT (l.debit - l.credit)::float AS n FROM ledger_lines l
+        WHERE l.entry_id=$1 AND l.party_kind='sub' AND l.party_agency_id=$2`, [entry.id, subS])).rows[0];
+    amounts.push(Number(line.n));
+  }
+  assert.deepEqual(amounts, [-140, 20], "the second change moves the receivable by 120-100 only");
+  assert.equal(await receivable(), 120, "the receivable equals the newest total, not 100 + (120-100) twice");
+});
+
+test("S1-174m the second price change also adjusts from the posted lines in the operator book (marketplace branch)", async () => {
+  const { proposeAssistantAction, decideAssistantAction } = await actions();
+  // A marketplace sale by DMC B: the operator book carries the buyer DMC's receivable to the seller DMC.
+  await db.query(`INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name)
+    VALUES($1,'AI3-P-2',$2,$3,$4,'2026-12-01','2026-12-03',1,240,'EUR','pending','Grace','Hopper')`, [bookingQ, dmcB, hotelA, rateA]);
+  await db.query(`INSERT INTO booking_nights(booking_id,stay_date,inventory_id,rooms,net_price,sell_price,currency,marketplace_buyer_cost) VALUES
+    ($1,'2026-12-01',$2,1,100,120,'EUR',110),($1,'2026-12-02',$3,1,100,120,'EUR',110)`, [bookingQ, inv1, inv2]);
+  await db.query("UPDATE bookings SET status='approved' WHERE id=$1", [bookingQ]);
+  assert.equal(await dmcBalance(), 220, "the operator book posts the marketplace buyer cost");
+  assert.equal(await total(bookingQ), 240);
+  const approveQ = async (value: number) => {
+    const { approvalId } = await proposeAssistantAction(db, proposePrice(value, { bookingId: bookingQ, tenantId: dmcB, actorId: userB1 }) as any);
+    const res = await decideAssistantAction(db, { approvalId, userId: userB1, tenantId: dmcB, role: "master_agency", decision: "approve" });
+    assert.equal(res?.state, "approved");
+  };
+  await approveQ(100);
+  await approveQ(120);
+  assert.equal(await total(bookingQ), 120);
+  assert.equal((await adjustEntries(bookingQ)).length, 2, "both changes posted their entry in the operator book");
+  assert.equal(await dmcBalance(), 120, "the marketplace receivable follows the newest price, without double counting");
 });
