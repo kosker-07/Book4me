@@ -148,7 +148,8 @@ export async function tourContracts({ view, api, message }) {
 
 // #1207 C: the filter panel of the Turlar search tab. The tour search endpoint (#1189) names no offer fields yet, so the controls are shown muted and never filter anything.
 export function tourFilterPanel() {
-  const box = make("form", undefined, "tour-filters pkg-form inv-muted"); box.dataset.testid = "tour-filters"; box.addEventListener("submit", (e) => e.preventDefault());
+  // #1210 CI fix: the muted filter controls send nothing, so they are a labelled group, not a second <form> in the Tours tab (one form per search panel)
+  const box = make("div", undefined, "tour-filters pkg-form inv-muted"); box.dataset.testid = "tour-filters"; box.setAttribute("role", "group"); box.setAttribute("aria-label", t("hs.f.open"));
   const select = (testid, label) => { const sel = make("select"); sel.dataset.testid = testid; sel.disabled = true; sel.append(make("option", t("trf.filter.all"))); return field(label, sel); };
   const price = input("maxPrice", "number", "tour-filter-price"); price.disabled = true;
   box.append(select("tour-filter-duration", t("tour.filter.duration")), select("tour-filter-language", t("tour.filter.language")), field(t("trf.filter.maxPrice"), price),
