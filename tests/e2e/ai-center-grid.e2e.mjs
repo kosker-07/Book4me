@@ -18,6 +18,7 @@ const server = createServer(async (req, res) => {
       '/query-limits.js': 'query-limits.js', // ... which reuse the usage bar
       '/atlas-auto.js': 'atlas-auto.js', // CHANGED on purpose (#1127): ai-center.js imports the ATLAS panels
       '/list-filter.js': 'list-filter.js', // ... which reuse the CSV download of the shared filter
+      '/export-control.js': 'export-control.js', // CHANGED on purpose (#1222 REJ-FIX): query-limits.js History uses the shared Download control (served file list only, no assertion)
       '/assets/bed4book-ai-icon.png': 'assets/bed4book-ai-icon.png',
     };
     if (path === '/') {
