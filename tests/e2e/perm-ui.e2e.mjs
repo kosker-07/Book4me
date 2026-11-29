@@ -87,6 +87,7 @@ try {
   await page.close();
   // 4. new operator user form: departments required, sent as departments[]
   page = await open(browser, { path: "agencies" });
+  // CHANGED on purpose (UI-S130-1 #1541, S1.30 §2): the create-user screen left the menu; it is opened from Users and permissions and stays reachable by its link
   await expect(page.getByTestId("user-departments")).toBeHidden();
   await page.locator("#view select[name=role]").selectOption("back_office");
   await expect(page.getByTestId("user-departments")).toBeVisible();

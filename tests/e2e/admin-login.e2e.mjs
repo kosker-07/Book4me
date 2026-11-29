@@ -47,6 +47,8 @@ async function signIn(page, email, password) {
 }
 
 async function openAdminPage(page, id) {
+  // CHANGED on purpose (UI-S130-1 #1541, S1.30 §2): "agencies" left the menu; its screen is opened from Users and permissions (same page checked)
+  if (id === "agencies") { await openAdminPage(page, "users-permissions"); await page.getByTestId("perm-open-create-users").click(); return; }
   const item = page.getByTestId("nav-" + id);
   const group = page.locator("details:not([open])").filter({ has: item });
   const summary = group.locator("summary");

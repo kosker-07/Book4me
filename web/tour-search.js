@@ -28,12 +28,22 @@ export function attachTourSearch({ panel, api, message, openBooking }) {
   const disabledFilters = panel.querySelector('[data-testid="tour-filters"]');
   form.dataset.testid = "tour-search";
   const val = (name) => form.querySelector(`[name="tours-${name}"]`);
+  // UI-S130-1 (#1541, lead 29 Nov): the tour language is a search field (the API takes `language`); one select, language names in the screen language
+  if (!val("language")) {
+    const names = (() => { try { return new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "language" }); } catch { return null; } })();
+    const select = make("select"); select.name = "tours-language"; select.dataset.testid = "tsr-search-language";
+    const any = make("option", t("tsr.languageAny")); any.value = ""; select.append(any);
+    for (const code of ["en", "tr", "de", "ru", "ar", "fr"]) { const o = make("option", names?.of(code) ?? code.toUpperCase()); o.value = code; o.lang = code; select.append(o); }
+    const submit = form.querySelector('button[type="submit"]');
+    const wrap = field(t("tsr.language"), select);
+    if (submit) submit.before(wrap); else form.append(wrap);
+  }
 
   form.addEventListener("submit", async () => { // runs after the compact panel's own "not connected" text, and replaces it
     message("");
     const adults = Number(val("guests")?.value) || 0, kids = Number(val("children")?.value) || 0;
     const childAges = []; for (let i = 0; i < kids; i++) childAges.push(Number(form.querySelector(`[name="tours-child-age-${i}"]`)?.value));
-    const body = { date: val("date")?.value ?? "", region: (val("destination")?.value ?? "").trim() || undefined, adults, childAges, infants: 0 };
+    const body = { date: val("date")?.value ?? "", region: (val("destination")?.value ?? "").trim() || undefined, language: val("language")?.value || undefined, adults, childAges, infants: 0 };
     results.replaceChildren(make("p", t("aip.loading"), "crm-note"));
     let data;
     try { data = await api("/api/agency/tours/search", { method: "POST", body }); }

@@ -69,15 +69,15 @@ try {
 
   const toggle = header.getByTestId("user-menu-toggle");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(header.getByTestId(languageChoices)).toHaveCount(4);
-  await expect(header.getByTestId("lang-en")).toBeHidden();
+  // CHANGED on purpose (UI-S130-1 #1541, owner decision 29 Nov, S1-348): ONE language dropdown in the top bar replaces the four buttons in the user menu
+  await expect(header.getByTestId(languageChoices)).toHaveCount(0);
+  await expect(header.getByTestId("hdr-lang")).toHaveCount(1);
+  await expect(header.getByTestId("hdr-lang")).toBeVisible();
   await expect(header.locator("#themeMode")).toBeHidden();
   await expect(header.getByTestId("logout-button")).toBeHidden();
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  for (const language of ["en", "tr", "ar", "ru"]) {
-    await expect(header.getByTestId("lang-" + language)).toBeVisible();
-  }
+  await expect(header.locator("#userMenuPanel [data-language]"), "CHANGED on purpose (S1-348): no language list in the user menu").toHaveCount(0);
   await expect(header.locator("#themeMode")).toBeVisible();
   await expect(header.locator("#themeMode option")).toHaveCount(3);
   await expect(header.getByTestId("logout-button")).toBeVisible();
@@ -85,13 +85,15 @@ try {
   await page.keyboard.press("Escape");
   await expect(toggle).toBeFocused();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Tab");
-  await expect(header.getByTestId("lang-en")).toBeFocused();
-  await header.getByTestId("lang-ar").click();
+  // CHANGED on purpose (S1-348): the language is chosen in the top-bar dropdown; the user menu still opens from the keyboard and keeps focus inside it
+  await header.getByTestId("hdr-lang").selectOption("ar");
   await expect(page.locator("html")).toHaveAttribute("lang", "ar");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  await expect(header.getByTestId("lang-ar")).toHaveAttribute("aria-pressed", "true");
+  await expect(header.getByTestId("hdr-lang")).toHaveValue("ar");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => !!document.activeElement?.closest("#userMenuPanel")), "focus moves into the open user menu").toBe(true);
   const panel = header.locator("#userMenuPanel");
   const box = await panel.boundingBox();
   expect(box.x, "UI-1b Arabic menu stays in the tablet viewport").toBeGreaterThanOrEqual(0);

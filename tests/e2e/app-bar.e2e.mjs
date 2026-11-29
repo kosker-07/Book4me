@@ -48,10 +48,10 @@ try {
     const col = await page.evaluate(() => getComputedStyle(document.querySelector("#pageTitle")).color.match(/[\d.]+/g).slice(0, 3).map(Number)); expect(ratio(col, [18, 10, 13]), theme + " title contrast").toBeGreaterThan(4.5);
     await ctx.close();
   }
-  { // language pills on the right: desktop only; a click switches the language; the user menu keeps its own list (phones)
-    const { page, ctx } = await open("dark", 1440); await expect(page.getByTestId("hdr-lang-en")).toHaveAttribute("aria-pressed", "true");
-    await page.getByTestId("hdr-lang-tr").click(); await expect(page.locator("#pageTitle")).toContainText("Yönetim"); await expect(page.getByTestId("hdr-lang-tr")).toHaveAttribute("aria-pressed", "true"); await ctx.close();
-    const phone = await open("dark", 390); await expect(phone.page.locator("#headerLang")).toBeHidden(); await phone.page.locator("#userMenuToggle").click(); await expect(phone.page.getByTestId("lang-tr")).toBeVisible(); await phone.ctx.close();
+  { // CHANGED on purpose (UI-S130-1 #1541, owner decision 29 Nov, S1-348): ONE language dropdown in the top bar at every width (it replaces the pills and the phone user-menu list); a change switches the language
+    const { page, ctx } = await open("dark", 1440); await expect(page.getByTestId("hdr-lang")).toHaveValue("en");
+    await page.getByTestId("hdr-lang").selectOption("tr"); await expect(page.locator("#pageTitle")).toContainText("Yönetim"); await expect(page.getByTestId("hdr-lang")).toHaveValue("tr"); await ctx.close();
+    const phone = await open("dark", 390); await expect(phone.page.getByTestId("hdr-lang")).toBeVisible(); await phone.page.locator("#userMenuToggle").click(); await expect(phone.page.locator("#userMenuPanel [data-language]")).toHaveCount(0); await phone.ctx.close();
   }
   { // the old light / pink stage is gone: the glass cards are light only inside the light theme and carry dark text
     const { page, ctx } = await open("light", 1440, "department-management");

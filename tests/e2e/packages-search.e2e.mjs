@@ -131,17 +131,15 @@ await run("S1-160d language order and RTL", { viewport: { width: 1440, height: 9
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
   // Language switcher order EN/TR/AR/RU
-  await page.getByTestId("user-menu-toggle").click();
-  const langs = page.locator("[data-testid^=lang-]");
-  const order = await langs.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-testid") || n.textContent));
-  assert.deepEqual(order.slice(0, 4), ["lang-en", "lang-tr", "lang-ar", "lang-ru"]);
-  await page.getByTestId("lang-ar").click();
+  // CHANGED on purpose (UI-S130-1 #1541, owner decision 29 Nov, S1-348): one dropdown in the top bar, listed TR / EN / AR / RU as the task says (it replaces the EN-first user-menu list)
+  const order = await page.getByTestId("hdr-lang").locator("option").evaluateAll(nodes => nodes.map(n => n.value));
+  assert.deepEqual(order, ["tr", "en", "ar", "ru"]);
+  await page.getByTestId("hdr-lang").selectOption("ar");
   await page.locator("html[dir=rtl]").waitFor();
   assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
   // the language is saved on the account (#756): put it back to Turkish, the language these real-server checks run in (tr-TR);
   // later steps (compact-five-tabs) expect Turkish labels
-  if (!(await page.getByTestId("lang-tr").isVisible())) await page.getByTestId("user-menu-toggle").click(); // the menu may still be open
-  await page.getByTestId("lang-tr").click();
+  await page.getByTestId("hdr-lang").selectOption("tr"); // CHANGED on purpose (S1-348): same switch back through the dropdown
   await page.locator("html[dir=ltr]").waitFor();
   await page.waitForTimeout(300);
 });
