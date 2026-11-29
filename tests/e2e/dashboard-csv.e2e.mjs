@@ -51,8 +51,9 @@ for (const role of ["master_agency", "system_admin"]) {
   test("S1-114-UI1 " + role + " exports the Panel date range", async (t) => {
     const page = await openPanel(t, role);
     await page.getByTestId("dash-preset-custom").click(); // #732: presets first, the two date inputs sit behind "Custom"
-    const from = page.locator('input[name="from"][type="date"]');
-    const to = page.locator('input[name="to"][type="date"]');
+    // CHANGED on purpose (UI-INV-2 #1543, S1-349): the date fields open the bed4book calendar, so they are text fields marked data-date (value still ISO)
+    const from = page.locator('input[name="from"][data-date]');
+    const to = page.locator('input[name="to"][data-date]');
     assert.ok(await from.evaluate((input) => input.labels?.[0]?.textContent.trim()));
     assert.ok(await to.evaluate((input) => input.labels?.[0]?.textContent.trim()));
     await from.fill("2027-01-01");

@@ -190,6 +190,8 @@ jobs:
           node tests/e2e/hotel-fix-1.e2e.mjs
           node tests/e2e/s130-menu.e2e.mjs
           node tests/e2e/compact-lists.e2e.mjs
+          node tests/e2e/date-picker.e2e.mjs
+          node tests/e2e/inv-calendar.e2e.mjs
           node tests/e2e/spec-conformance.e2e.mjs
           node tests/e2e/list-filter-hotels.e2e.mjs
           node tests/e2e/list-filter-imports.e2e.mjs
