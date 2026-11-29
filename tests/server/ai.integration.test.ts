@@ -42,7 +42,7 @@ const row = async (id: string) => (await pool.query("SELECT state, result FROM a
 test("AI1 store: run usage adds up, today's tokens per agent, finish status", { skip }, async () => {
   const agentId = await seedAgent(), store = pgRunStore(pool);
   const r1 = await store.startRun(agentId, null, "t"), r2 = await store.startRun(agentId, null, "t");
-  await store.addUsage(r1, 100, 50); await store.addUsage(r1, 10, 5); await store.addUsage(r2, 1, 1);
+  await store.addUsage(r1, 100, 50, undefined, 1); await store.addUsage(r1, 10, 5, undefined, 2); await store.addUsage(r2, 1, 1, undefined, 1);
   assert.equal(await store.tokensUsedToday(agentId), 167);
   assert.equal(await store.tokensUsedToday(await seedAgent()), 0);
   await store.finishRun(r1, "failed", "boom");

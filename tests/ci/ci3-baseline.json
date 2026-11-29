@@ -1944,4 +1944,141 @@
   ]
  ]
 }
+,
+{
+ "id": "M323",
+ "what": "Kullanım kaydı idempotent değil: aynı anahtarla yeniden deneme kaydı iki kez yazar (S2-A2)",
+ "expect": [
+  "A2-T04 a retried meter write is not counted twice"
+ ],
+ "tests": [
+  "tests/server/ai-pkg-meter.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/package.ts",
+   "     ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`",
+   "     RETURNING id`"
+  ]
+ ]
+},
+{
+ "id": "M324",
+ "what": "%100 kota dolmuş sayılmaz: kota bittiği hâlde model çağrısı sürer (S2-A2)",
+ "expect": [
+  "A2-T03 a spent quota stops the run before any model call"
+ ],
+ "tests": [
+  "tests/server/ai-pkg-meter.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/package.ts",
+   "  return pct >= 100;",
+   "  return false;"
+  ]
+ ]
+},
+{
+ "id": "M339",
+ "what": "Başarısız koşu iki kez sayılır: çağrı satırları varken sonuç satırı koşu toplamını kopyalar (S2-A2)",
+ "expect": [
+  "A2-T08 a failed run after two calls counts the calls only, never the run total twice"
+ ],
+ "tests": [
+  "tests/server/ai-pkg-meter.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/store.ts",
+   "CASE WHEN ${calls} OR NOT ${reported} THEN NULL ELSE r.input_tokens END,",
+   "CASE WHEN NOT ${reported} THEN NULL ELSE r.input_tokens END,"
+  ]
+ ]
+},
+{
+ "id": "M321",
+ "what": "Router walks the provider list most-expensive first, so a paid DMC run starts on the dearest provider (S2 A4)",
+ "expect": [
+  "S2-A4-AC01 router uses only enabled paid providers, cheapest first"
+ ],
+ "tests": [
+  "tests/server/ai-router.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/router.ts",
+   "    .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));",
+   "    .sort((a, b) => b.costRank - a.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));"
+  ]
+ ]
+},
+{
+ "id": "M322",
+ "what": "Router ignores the DMC max tier, so a capped DMC run escalates onto a more expensive provider (S2 A4)",
+ "expect": [
+  "S2-A4-AC02b the DMC max tier is never exceeded"
+ ],
+ "tests": [
+  "tests/server/ai-router.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/router.ts",
+   "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap)",
+   "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from)"
+  ]
+ ]
+},
+{
+ "id": "M385",
+ "what": "Router gives every attempt the same call number, so a fallback overwrites the timed-out call and only one provider call is ever metered (S2 A2+A4 join)",
+ "expect": [
+  "A2-T04c a router fallback and its late reply take their own call numbers"
+ ],
+ "tests": [
+  "tests/server/ai-pkg-meter.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/router.ts",
+   "          if (attempt.callNo === undefined) attempt.callNo = nextCallNo++;",
+   "          if (attempt.callNo === undefined) attempt.callNo = nextCallNo;"
+  ]
+ ]
+},
+{
+ "id": "M383",
+ "what": "Retry guard disabled: a replayed model call writes its tokens and provider cost twice (S2-A2)",
+ "expect": [
+  "A2-T04b a retried call through the real store is counted once"
+ ],
+ "tests": [
+  "tests/server/ai-pkg-meter.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/store.ts",
+   "      if (!claimed) return;",
+   "      if (!claimed && false) return;"
+  ]
+ ]
+},
+{
+ "id": "M387",
+ "what": "Reservation check dropped: parallel runs all get the month and call the provider after the quota is spent (S2-A2)",
+ "expect": [
+  "A2-T09 five parallel runs with room for one call reserve the month once, one provider call"
+ ],
+ "tests": [
+  "tests/server/ai-pkg-meter.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/package.ts",
+   "    if (remaining <= 0) return { granted: false, reservationId: null };",
+   "    if (remaining <= 0 && false) return { granted: false, reservationId: null };"
+  ]
+ ]
+}
 ]
