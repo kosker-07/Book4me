@@ -1217,7 +1217,7 @@ body.app-stage{--glass-blur:20px}
 .tops-bar input[type=checkbox]{width:auto;min-height:0;justify-self:start}
 
 /* UI-PERM-1 (#883): users and permissions */
-.perm-page{display:grid;gap:var(--space-4)}
+.perm-page{display:grid;gap:var(--space-4);grid-template-columns:minmax(0,1fr)} /* #1418: the column never grows to its content (a wide note / table made the 390 px page 577 px wide for a frame) */
 .perm-head{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
 .perm-departments{border:1px solid var(--line);border-radius:var(--radius-4,12px);padding:var(--space-3);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--space-2)}
 .perm-departments legend{padding-inline:var(--space-2);font-weight:650}
