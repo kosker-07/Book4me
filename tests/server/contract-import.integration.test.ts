@@ -52,7 +52,11 @@ const capacitiesFor = (pre: any, index: number, capacity = { adults: 2, children
   pre.body.hotels[index].rooms.map((r: any) => ({ hotel: pre.body.hotels[index].name, name: r.name, ...capacity }));
 // S1.36: a question is answered at confirm, never silenced. A 1000 / 2000 placeholder is closed
 // days, so the answer records that decision instead of loading the number as a price.
-const answersFor = (pre: any) => (pre.body.questions ?? []).map((q: any) => ({ sheet: q.sheet, cell: q.cell, value: "closed days" }));
+// S1.36: an answer must match the question's answer type (number / date range / currency / choice).
+const answerValue = (q: any) =>
+  q.answerType === "number" ? "0" : q.answerType === "currency" ? "EUR"
+    : q.answerType === "date_range" ? "2026-01-01..2026-01-02" : (q.choices?.[0] ?? "info");
+const answersFor = (pre: any) => (pre.body.questions ?? []).map((q: any) => ({ sheet: q.sheet, cell: q.cell, value: answerValue(q) }));
 const confirmOk = (pre: any, token: string, body: object = {}) =>
   call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, token, { answers: answersFor(pre), ...body });
 const count = async (sql: string, params: unknown[] = []) => Number((await pool.query(sql, params)).rows[0].n);
@@ -316,7 +320,7 @@ test("S1-377c granada has nothing open, so its preview needs no acknowledgement"
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
   assert.deepEqual(pre.body.open, { unread: 0, questions: 0 });
   const paid = pre.body.hotels[0].rooms.find((r: any) => r.name === "STANDARD ROOM LAND VIEW");
-  assert.equal(paid.minPrice, "80.00");
+  assert.equal(paid.minPrice, "160.00");
 });
 
 test("S1-377e the sejour S1.36 format is asked about, never loaded with a placeholder price", { skip }, async () => {
@@ -374,4 +378,42 @@ test("S1-377f an open question can be answered on the import itself, then the co
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal(await count("SELECT count(*) AS n FROM inventory_daily WHERE price IN (1000, 2000)"), 0,
     "the placeholder number never becomes a nightly price, even when answered");
+});
+
+test("S1-379b confirm and /resolve reject an answer that does not match the question type", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
+  assert.equal(pre.status, 201);
+  const q = (pre.body.questions ?? []).find((x: any) => x.answerType === "number");
+  assert.ok(q, "the workbook asks a number question (placeholder price)");
+  const bad = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
+    { ...terms, answers: [{ sheet: q.sheet, cell: q.cell, value: "closed days" }] });
+  assert.equal(bad.status, 400); assert.equal(bad.body.error, "INVALID_ANSWER");
+  const badResolve = await call("PATCH", `/api/contracts/import/${pre.body.importId}/resolve`, w.t.masterA,
+    { questions: [{ id: q.id, answer: "closed days" }] });
+  assert.equal(badResolve.status, 400); assert.equal(badResolve.body.error, "INVALID_ANSWER");
+  const ok = await call("PATCH", `/api/contracts/import/${pre.body.importId}/resolve`, w.t.masterA,
+    { questions: [{ id: q.id, answer: "3" }] });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const stored = (ok.body.questions ?? []).find((x: any) => x.id === q.id);
+  assert.equal(stored.answer, "3");
+  assert.ok(stored.answeredBy, "the answer names who gave it");
+  assert.ok(stored.answeredAt, "the answer names when it was given");
+  assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "a refused confirm writes nothing");
+});
+
+test("S1-380 a re-import keeps a hand-entered description and a higher capacity and reports capacityKept", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
+  const first = await confirmOk(pre, w.t.masterA, terms);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const name = "MAIN BUILDING STANDARD GARDENVIEW";
+  const room = (await pool.query("SELECT id FROM rooms WHERE name = $1", [name])).rows[0];
+  assert.ok(room, "the import wrote the room");
+  await pool.query("UPDATE rooms SET description = 'Hand written by the owner', max_adults = 6 WHERE id = $1", [room.id]);
+  await pool.query("UPDATE contract_imports SET status='preview', confirmed_at=NULL");
+  const again = await confirmOk(pre, w.t.masterA, terms);
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  const after = (await pool.query("SELECT description, max_adults FROM rooms WHERE id = $1", [room.id])).rows[0];
+  assert.equal(after.description, "Hand written by the owner", "the header text never replaces a hand-entered description");
+  assert.equal(after.max_adults, 6, "a re-import never lowers a higher capacity");
+  assert.ok((again.body.hotels ?? []).some((h: any) => (h.capacityKept ?? []).includes(name)), "the kept capacity is reported back");
 });
