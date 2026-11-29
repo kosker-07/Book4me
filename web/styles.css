@@ -1728,3 +1728,18 @@ header.topbar.b4b-header{background-image:url("./assets/header-waves.svg"),linea
 #view .search-one-row>.search-more>summary::-webkit-details-marker{display:none}
 #view .search-one-row>.search-more>label{position:absolute;inset-inline-end:0;top:calc(100% + 4px);z-index:30;white-space:nowrap;padding:8px 10px;background:var(--card,#17191f);border:1px solid var(--line,#35333a);border-radius:9px;display:flex;flex-direction:row;gap:8px;align-items:center;font-size:13px}
 #view .search-one-row>.search-more>label input{width:auto;height:auto;margin:0}
+/* #1589 item 7 (owner 29 Nov 22:25 TRT, S1.34 one-line filters): the open filter panel is ONE compact opaque row under the search box that pushes
+   the list down (no overlay, nothing from the list above it); 32 px fields, 13 px labels side by side; saved filters behind one small control */
+#view .lf-bar .lf-pop,.lf-bar .lf-pop{position:static;width:auto;max-width:100%;max-height:none;overflow:visible;display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 12px;padding:6px 10px;border-radius:10px;background:var(--card-solid,#fff);color:var(--text,#1c2030);border:1px solid var(--line,#d6d8de);box-shadow:none;isolation:isolate;z-index:auto}
+#view .lf-bar .lf-pop[hidden],.lf-bar .lf-pop[hidden]{display:none}
+.lf-bar .lf-pop .filter-group{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.lf-bar .lf-pop .filter-group>legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.lf-bar .lf-pop .lf-fields,.lf-bar .lf-pop .lf-dates{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.lf-bar .lf-pop .lf-label{display:flex;flex-direction:column;gap:2px;margin:0;font-size:13px;min-width:0}
+.lf-bar .lf-pop .lf-label>span{font-size:13px;line-height:1.2}
+.lf-bar .lf-pop .lf-label input:not([type=checkbox]),.lf-bar .lf-pop .lf-label select{height:32px;min-height:32px;padding:0 8px;font-size:13px;width:auto;min-width:120px;max-width:220px}
+.lf-bar .lf-pop .lf-check{flex-direction:row;align-items:center}
+.lf-bar .lf-pop .lf-saved-box{position:relative}
+.lf-bar .lf-pop .lf-saved-box>summary{list-style:none;display:inline-flex;align-items:center;height:32px;padding:0 10px;border:1px solid var(--line,#d6d8de);border-radius:8px;cursor:pointer;font-size:13px}
+.lf-bar .lf-pop .lf-saved-box>summary::-webkit-details-marker{display:none}
+.lf-bar .lf-pop .lf-saved-box[open]>.lf-saved{position:absolute;inset-inline-end:0;top:calc(100% + 4px);z-index:45;display:grid;gap:6px;min-width:240px;padding:8px;background:var(--card-solid,#fff);border:1px solid var(--line,#d6d8de);border-radius:8px;box-shadow:0 10px 24px rgba(0,0,0,.18)}

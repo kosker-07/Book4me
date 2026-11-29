@@ -166,8 +166,13 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
     const n = name.value.trim(); if (!n) return;
     writeSaved([...readSaved().filter((x) => x.name !== n), { name: n, values: JSON.parse(JSON.stringify(values)) }]); name.value = ""; drawSaved();
   });
+  // #1589 item 7 (owner 29 Nov 22:25 TRT): saved filters, the name and Save sit behind ONE small closed control, so the open panel stays one row
+  const savedBox = make("details", { cls: "lf-saved-box" });
+  const savedOpen = make("summary", { text: t("lf.save"), testid: "lf-saved-open" }); savedOpen.className = "ghost sm";
   saved.append(labelled(t("lf.saveName"), name), saveBtn, savedList);
-  group("saved", t("lf.saved"), saved); drawSaved();
+  savedBox.append(savedOpen, saved);
+  savedBox.addEventListener("keydown", (e) => { if (e.key === "Escape" && savedBox.open) { e.stopPropagation(); savedBox.open = false; savedOpen.focus(); } });
+  group("saved", t("lf.saved"), savedBox); drawSaved();
 
   // foot: count, clear-all, download
   const countLine = make("p", { cls: "lf-count", testid: "lf-count" }); countLine.setAttribute("aria-live", "polite");
