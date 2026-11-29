@@ -1160,122 +1160,22 @@ body.app-stage{--glass-blur:20px}
 .ai-chat-floating .ai-thread .ai-chat-answer{flex:none;min-height:0;max-height:none;overflow:visible;white-space:pre-wrap;max-width:68ch;font-size:1rem;line-height:1.6}
 .ai-chat-floating .ai-thread .ai-chat-answer :is(p,ul,ol,table){margin-block:0 var(--space-3,12px)}
 .ai-chat-floating .ai-thread .ai-chat-answer :is(p,h3,h4,ul,ol){white-space:normal}
-
-/* UI-AUDIT-1 (#884) audit log: filters above a stacked table that scrolls in its own container; before / after is a disclosure (keyboard native) */
-.audit{display:flex;flex-direction:column;gap:var(--space-4)}
-.audit-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
-.audit-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:var(--space-3);align-items:end;padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,20px));backdrop-filter:blur(var(--glass-blur,20px))}
-.audit-field{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5);color:var(--muted)}
-.audit-actions{grid-column:1/-1;display:flex;gap:var(--space-2);flex-wrap:wrap}
-.audit-results{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow)}
-.audit code{font-size:var(--text-5);overflow-wrap:anywhere}
-.audit-diff summary{cursor:pointer}
-.audit-diff .scroll{margin-block-start:var(--space-2)}
-.audit-pager{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}
-.audit-empty,.audit-error{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center}
-.audit-error{color:var(--danger-text,#ff9aa2)}
 /* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
 .sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
 
-/* UI-CRM-2 (#944): customer 360 on the account, booking cases, support list */
-.c360 .c360-list{margin:var(--space-2) 0 0;padding-inline-start:1.2em}
-.c360-opps,.c360-timeline{margin-top:var(--space-4)}
-.c360-pick{display:flex;flex-direction:column;gap:var(--space-1);max-width:320px;margin-bottom:var(--space-4);font-size:var(--text-5)}
-.support-bar{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:end;margin:var(--space-3) 0}
-.support-bar label{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5)}
-.cases-card .crm-note{margin-top:var(--space-2)}
-
-/* UI-TRF-1 (#905): transfer loading, search results, booking */
-.trf-page{display:grid;gap:var(--space-3);max-width:960px}
-.trf-results{margin-top:var(--space-4);display:grid;gap:var(--space-3)}
-.trf-skipped ul{margin:var(--space-2) 0 0;padding-inline-start:1.2em}
-.trf-history{margin-top:var(--space-4)}
-.trf-booking .pkg-form,[data-testid="trf-flight-card"] .pkg-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--space-3);align-items:end}
-.trf-booking .pkg-form label,[data-testid="trf-flight-card"] .pkg-form label{min-width:0}
-.trf-booking .pkg-form :is(input,select),[data-testid="trf-flight-card"] .pkg-form :is(input,select){width:100%;min-width:0;box-sizing:border-box}
-.trf-booking .pkg-form button,[data-testid="trf-flight-card"] .pkg-form button{white-space:nowrap;justify-self:start}
-.trf-booking .pkg-form .crm-note{grid-column:1/-1}
-
-/* UI-TRF-2 (#906): transfer operations panel */
-.tops-page{display:grid;gap:var(--space-4)}
-.tops-bar,.tops-inline{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:var(--space-3);align-items:end}
-.tops-bar label,.tops-inline label{min-width:0}
-.tops-bar :is(input,select),.tops-inline :is(input,select){width:100%;min-width:0;box-sizing:border-box}
-.tops-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:var(--space-4)}
-.tops-col h3{margin:var(--space-3) 0 var(--space-2);font-size:var(--text-4)}
-.tops-job{display:grid;gap:var(--space-2);margin-bottom:var(--space-3)}
-.tops-status{display:flex;flex-wrap:wrap;gap:var(--space-2)}
-.tops-capacity{display:grid;gap:var(--space-2)}
-.tops-cap-row{display:grid;grid-template-columns:auto auto 1fr;gap:var(--space-3);align-items:center}
-.tops-cap-row.is-over strong{color:var(--danger,#ff6b6b)}
-.tops-meter{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
-.tops-meter span{display:block;height:100%;background:var(--accent,#d6001c)}
-.tops-downloads{display:flex;flex-wrap:wrap;gap:var(--space-3)}
-.tops-page .product-tabs{flex-wrap:wrap}
-.tops-fold>summary{cursor:pointer;font-weight:600;padding:var(--space-1) 0}
-.tops-fold[open]>summary{margin-bottom:var(--space-2)}
-.tops-bar input[type=checkbox]{width:auto;min-height:0;justify-self:start}
-
-/* UI-PERM-1 (#883): users and permissions */
-.perm-page{display:grid;gap:var(--space-4)}
-.perm-head{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
-.perm-departments{border:1px solid var(--line);border-radius:var(--radius-4,12px);padding:var(--space-3);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--space-2)}
-.perm-departments legend{padding-inline:var(--space-2);font-weight:650}
-.perm-check{display:flex;align-items:center;gap:var(--space-2)}
-.perm-check input{width:auto}
-.perm-cell{white-space:nowrap}
-.perm-cell .perm-state{display:block;font-weight:600}
-.perm-cell[data-state=revoked] .perm-state{text-decoration:underline wavy}
-.perm-cell select{max-width:9rem}
-.perm-dept-grid h4{margin:var(--space-3) 0 var(--space-2)}
-.perm-departments[hidden]{display:none}
-label.perm-check{flex-direction:row;align-items:center;justify-content:flex-start}
-.perm-departments .perm-check span{text-align:start}
-
-/* UI-FIN-ANN (#887): account statement and announcements */
-.stmt-page,.ann-page{display:grid;gap:var(--space-4)}
-.stmt-form,.ann-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--space-3);align-items:end}
-.stmt-form label,.ann-form label{min-width:0}
-.stmt-form :is(input,select),.ann-form :is(input,select,textarea){width:100%;min-width:0;box-sizing:border-box}
-.ann-lang{grid-column:1/-1;border:1px solid var(--line);border-radius:var(--radius-4,12px);padding:var(--space-3);display:grid;gap:var(--space-2)}
-.ann-lang legend{padding-inline:var(--space-2);font-weight:650}
-.ann-form label[hidden]{display:none}
-.stmt-downloads{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-top:var(--space-3)}
-.stmt-closing td,.stmt-opening td{font-weight:650}
-#bellBtn{position:relative}
-.ann-badge{position:absolute;inset-block-start:-4px;inset-inline-end:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:99px;background:#d6001c;color:#fff;font-size:.7rem;font-weight:700;display:grid;place-items:center;line-height:1}
-.ann-inbox{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-3);max-height:60vh;overflow:auto}
-.ann-entry{display:grid;gap:var(--space-1)}
-.ann-entry.is-unread strong::before{content:"● ";color:#ff5966}
-.ann-entry p{margin:0}
-.ann-banner{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;padding:var(--space-3);margin-bottom:var(--space-3);border:1px solid #ff5966;border-radius:var(--radius-4,12px);background:rgba(214,0,28,.12)}
-.stmt-page table td:nth-child(n+4),.stmt-page table th:nth-child(n+4){text-align:end;font-variant-numeric:tabular-nums}
-
-/* UI-ATLAS-EXPORT (#1122): download card in the chat thread */
-.ai-file-card{display:grid;grid-template-columns:auto 1fr;gap:var(--space-2) var(--space-3);align-items:center;padding:var(--space-3);margin-top:var(--space-2);border:1px solid var(--line);border-radius:var(--radius-4,12px);background:rgba(127,127,127,.08)}
-.ai-file-icon{display:grid;place-items:center;width:44px;height:52px;border-radius:8px;font-size:.78rem;font-weight:800;color:#fff;background:#b50924}
-.ai-file-icon.ai-file-xlsx{background:#1a7f4b}
-.ai-file-info{display:grid;gap:2px;min-width:0}
-.ai-file-info strong{overflow-wrap:anywhere}
-.ai-file-meta{font-size:.85rem;color:var(--muted)}
-.ai-file-card .ai-file-download,.ai-file-card .ai-file-expired{grid-column:1/-1;margin:0}
-.ai-file-card .ai-file-download{justify-self:start;text-decoration:none}
-@media(min-width:601px){.ai-file-card .ai-file-download,.ai-file-card .ai-file-expired{grid-column:2}}
-
-/* UI-OTP-1 (#891): login second step and Account -> Security */
-#loginForm[hidden]{display:none}
-.otp-step{display:grid;gap:var(--space-3)}
-.otp-boxes{display:flex;gap:var(--space-2);justify-content:center;direction:ltr}
+/* UI-OTP-1 minimum (#891): login second step and first-time enrolment */
+#loginForm[hidden],.otp-step [hidden]{display:none}
+.otp-step{display:grid;gap:var(--space-3,12px)}
+.otp-boxes{display:flex;gap:var(--space-2,8px);justify-content:center;direction:ltr}
 .otp-boxes input{width:2.75rem;height:3.25rem;padding:0;text-align:center;font-size:1.4rem;font-variant-numeric:tabular-nums;box-sizing:border-box}
-.otp-error{min-height:1.2em;margin:0;color:var(--danger,#ff8a94);font-weight:600}
-.otp-links{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.otp-error{min-height:1.2em;margin:0;color:#ff8a94;font-weight:600}
+.otp-links{display:flex;flex-wrap:wrap;gap:var(--space-2,8px)}
 .otp-lead{margin:0}
-.otp-security .otp-boxes{justify-content:flex-start}
-.otp-codes ul{list-style:none;padding:0;margin:var(--space-2) 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--space-2)}
-.otp-code{font-family:ui-monospace,monospace;padding:var(--space-2);border:1px dashed var(--line);border-radius:8px;text-align:center}
+.otp-qr{justify-self:center;max-width:100%;height:auto;border-radius:8px;background:#fff}
+.otp-secret{margin:0;text-align:center;overflow-wrap:anywhere}
+.otp-codes-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--space-2,8px)}
+.otp-code{font-family:ui-monospace,monospace;padding:var(--space-2,8px);border:1px dashed rgba(127,127,127,.5);border-radius:8px;text-align:center}
 @media(max-width:400px){.otp-boxes{gap:6px}.otp-boxes input{width:2.4rem;height:3rem}}
-
-.otp-step [hidden]{display:none}
 
 /* #912: login card extras (remember me, forgot password, apply link) */
 .login-row{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
