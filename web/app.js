@@ -2658,7 +2658,7 @@ function roomOptionsTable(options) {
     const cancel = days === null ? policy(o.cancellationPolicy, o.currency) : days > 0 ? tf("hs.cancel.freeUntil", { n: days }) : t("hs.cancel.none"); // #1558: supplier terms as text
     const cust = isAgency() ? priceLines(o, { currency: o.currency, money, hideNet: hideNet().get() }) : null;
     const tr = el("tr", { testid: "room-option" });
-    tr.append(roomLabel(node("td", ""), o.room?.name || "—"), // S1-381 node("td", o.board || "—"), node("td", cancel), node("td", cust ? cust.main : money(o.total, o.currency)));
+    tr.append(roomLabel(node("td", ""), o.room?.name || "—"), node("td", o.board || "—"), node("td", cancel), node("td", cust ? cust.main : money(o.total, o.currency))); // S1-381: room type only
     const actions = el("td", { cls: "actions" });
     actions.append(btn(t("hs.detail"), () => offerDetail(o), false, "result-detail"), btn(t("hs.book"), () => bookingForm(o), true, "book-button"));
     tr.append(actions); body.append(tr);
