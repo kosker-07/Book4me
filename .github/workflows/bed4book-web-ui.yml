@@ -252,6 +252,8 @@ jobs:
         run: node tests/e2e/header-line.e2e.mjs
       - name: "Country picker: names in the screen language, ISO-2 sent (#1589 item 4)"
         run: node tests/e2e/country-picker.e2e.mjs
+      - name: "Hotel search: one row, guests one closed field, Hotelbeds switch behind ⋯ (#1589 item 5)"
+        run: node tests/e2e/search-form-row.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)
         run: node tests/e2e/mobile-audit.e2e.mjs
       - name: S1.16 Packages search browser checks (S1-160a..d)

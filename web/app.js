@@ -1936,7 +1936,9 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
   const guests = document.createElement("details");
   guests.open = expanded;
   const guestLabel = document.createElement("summary");
+  const oneField = prefix === "search"; // #1589 item 5 (hotel search): one closed field showing "1 oda · 2 yetişkin · 0 çocuk"; the package form keeps its box
   guestLabel.textContent = "Misafirler & Oda";
+  if (oneField) { guestLabel.dataset.testid = "search-guests"; guestLabel.setAttribute("aria-label", t("hs.guestsRooms")); }
   const list = document.createElement("div");
   const add = document.createElement("button");
   add.type = "button";
@@ -2010,7 +2012,7 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
     add.disabled = maxed;
     const adults=rooms.reduce((sum,r)=>sum+r.adults,0);
     const children=rooms.reduce((sum,r)=>sum+r.ages.length,0);
-    guestLabel.textContent = "Misafirler & Oda";
+    if (oneField) guestLabel.textContent = t("l10n.roomsSummary").replace("{rooms}", rooms.length).replace("{adults}", adults).replace("{children}", children);
     note.textContent = t("l10n.roomsSummary").replace("{rooms}", rooms.length).replace("{adults}", adults).replace("{children}", children) + (maxed ? " · " + t("l10n.maxFiveRooms") : "");
   }
   add.addEventListener("click", () => {
@@ -2018,9 +2020,13 @@ function stayRoomPicker(rooms, prefix, expanded = false) {
     rooms.push({ adults: 2, ages: [] });
     renderRooms();
   });
-  guests.append(guestLabel, list, add, note);
+  if (oneField) { const panel = document.createElement("div"); panel.className = "guests-panel"; panel.append(list, add, note); guests.append(guestLabel, panel); } // #1589 item 5: one box that opens in place
+  else guests.append(guestLabel, list, add, note);
   guests.className = "compact-room-details";
   guests.addEventListener("invalid", () => { guests.open = true; }, true);
+  // #1589 item 5: the panel opens in place and closes like the date field: Escape (focus back on the field) or a click outside
+  if (oneField) guests.addEventListener("keydown", (e) => { if (e.key === "Escape" && guests.open) { e.preventDefault(); e.stopPropagation(); guests.open = false; guestLabel.focus(); } });
+  if (oneField) document.addEventListener("pointerdown", (e) => { if (guests.open && !guests.contains(e.target)) guests.open = false; });
   renderRooms();
   return guests;
 }
@@ -2279,7 +2285,8 @@ function search() {
     ),
     dates = field(t("hs.dates"), "stay", "text", "", "search-dates");
   const stay = dates.querySelector("input");
-  fields.append(loc, dates, residenceCountryField("search-residence"));
+  const residence = residenceCountryField("search-residence");
+  fields.append(loc, dates);
   loc.querySelector("input").placeholder = t("hs.locationHint");
   attachSearchSuggestions(loc.querySelector("input"), "destination");
   // UI-HOTEL-FIX-1 (#1540 item 2): Back from a hotel restores the last search of this session (form values, results, filters, scroll)
@@ -2303,16 +2310,24 @@ function search() {
   });
   form.classList.add("hotel-compact-form");
   // #1577 step 6: "Residence country" and "Nationality" are the same kind of control: two plain short fields side by side (no folded nationality box)
-  fields.append(natRoot);
-  form.append(el("div", { cls: "hotel-search-toolbar" }, [fields, roomDetails, submit]));
+  // #1589 item 5 (owner 29 Nov 22:05 TRT): one row: location · dates · guests · nationality · residence · search (the Hotelbeds switch behind ⋯)
+  const guestsField = el("div", { cls: "guests-field" }, [node("span", t("hs.guestsRooms")), roomDetails]);
+  const toolbar = el("div", { cls: "hotel-search-toolbar search-one-row" }, [loc, dates.closest(".b4b-date-anchor") ?? dates, guestsField, natRoot, residence, submit]); // the date field moves with its calendar anchor
+  form.append(toolbar);
   const mk = isAgency() ? markupControls({ api, hideNet: hideNet(), onToggle: () => { if (offers.length) renderOffers(lastSearchLocation); } }) : null; // sub-agency only
   if (mk) form.append(mk.node);
   const canSearchHotelbeds = session.user?.role === "system_admin";
   if (canSearchHotelbeds) {
-    form.append(el("label", { cls: "hotelbeds-test-toggle" }, [
+    // #1589 item 5 (S1.34: no developer switches on the screen): the operator's Hotelbeds test switch sits behind "⋯"; nobody else gets it
+    const more = el("details", { cls: "search-more" });
+    const moreSummary = node("summary", "⋯"); moreSummary.dataset.testid = "search-more"; moreSummary.setAttribute("aria-label", t("hs.moreOptions"));
+    more.append(moreSummary, el("label", { cls: "hotelbeds-test-toggle" }, [
       el("input", { type: "checkbox", name: "supplier_test", value: "hotelbeds" }),
       node("span", t("hotelbeds.searchToggle")),
     ]));
+    more.addEventListener("keydown", (e) => { if (e.key === "Escape" && more.open) { e.preventDefault(); more.open = false; moreSummary.focus(); } });
+    document.addEventListener("pointerdown", (e) => { if (more.open && !more.contains(e.target)) more.open = false; });
+    toolbar.insertBefore(more, submit);
   }
   form.onsubmit = async (e) => {
     e.preventDefault();
