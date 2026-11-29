@@ -40,7 +40,7 @@ export function factsOf(offer) {
   };
 }
 
-export const emptyState = () => ({ min: "", max: "", free: false, boards: new Set(), stars: new Set(), types: new Set(), amenities: new Set(), dist: "", sort: "rec" });
+export const emptyState = () => ({ min: "", max: "", free: false, boards: new Set(), stars: new Set(), types: new Set(), amenities: new Set(), dist: "", sort: "low" }); // #1577 step 6 (S1.32 §3): the default order is the lowest total first
 // Clears the filters in place: the panel holds references to these Sets, so they must not be replaced.
 export function resetState(st) {
   st.min = ""; st.max = ""; st.free = false; st.dist = "";
@@ -85,7 +85,7 @@ export function fromParams(p) {
   list(PARAM.star).map(Number).filter((x) => x >= 1 && x <= 5).forEach((x) => st.stars.add(x));
   list(PARAM.type).forEach((x) => st.types.add(x));
   list(PARAM.am).filter((x) => AMENITY_ORDER.includes(x)).forEach((x) => st.amenities.add(x));
-  st.sort = ["rec", "low", "high", "stars", "name", "distance"].includes(p.get(PARAM.sort)) ? p.get(PARAM.sort) : "rec";
+  st.sort = ["rec", "low", "high", "stars", "name", "distance"].includes(p.get(PARAM.sort)) ? p.get(PARAM.sort) : "low";
   return st;
 }
 export const FILTER_PARAMS = Object.values(PARAM);

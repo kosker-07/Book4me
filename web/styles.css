@@ -1666,3 +1666,4 @@ table.list th,#view table th{font-size:12px}
 #view .inv-split>.inv-form>label{min-width:0}
 #view .inv-split>.inv-form :is(input,select){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
 #view .inv-split>.inv-form>:is(.crm-note,fieldset,.inv-rooms){grid-column:1/-1}
+#natRoot,#natRoot>.fields{display:contents} /* #1577 step 6: nationality sits beside residence country as the same plain field */
