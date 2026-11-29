@@ -165,6 +165,8 @@ jobs:
         run: node tests/e2e/dashboard-r1.e2e.mjs
       - name: "Dashboard CSV and drill-down E2E (was not run in CI before #732)"
         run: node tests/e2e/dashboard-csv.e2e.mjs
+      - name: "First-load timing on this runner (CI-WEB-FLAKE-1 #1595, measurement)"
+        run: node tests/e2e/first-load-timing.mjs
       - name: Search product tabs E2E (owner order 26 Nov)
         run: node tests/e2e/search-tabs.e2e.mjs
       - name: Search filter panel E2E (#730)
