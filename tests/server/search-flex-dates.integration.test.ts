@@ -190,6 +190,37 @@ test("SRCH-3.2-flex-q1 flexDays 3 issues at most N candidate queries", { skip },
   assert.ok(offers <= 1, `special offers must be loaded at most once for the whole flex window, got ${offers}`);
 });
 
+test("SRCH-3.2-flex-q3 flexDays 3 prices the whole window with one widened candidates query", { skip }, async () => {
+  const w = await world();
+  const checkIn = "2031-06-10", checkOut = "2031-06-12";
+  const counts: { sql: string }[] = [];
+  const realQuery = pool.query.bind(pool);
+  pool.query = (async (config: any, params?: unknown) => {
+    counts.push({ sql: typeof config === "string" ? config : config.text });
+    return realQuery(config, params);
+  }) as any;
+  try {
+    await searchOk(w.t.sub!, stayBody(checkIn, checkOut, { flexDays: 3 }));
+  } finally { pool.query = realQuery; }
+  const candidates = counts.filter(c => c.sql.includes("effective_agency_sales")).length;
+  // The requested dates make one candidates query and the whole flex window makes exactly one more, however
+  // many shifts there are (PERF-FLEX-2) — instead of one query per shift (7 for flexDays 3).
+  assert.equal(candidates, 2, `expected the requested + one widened candidates query, got ${candidates}`);
+  assert.ok(counts.some(c => c.sql.includes("generate_series")), "the widened query drives every shift from one plan");
+});
+
+test("SRCH-3.2-flex-q4 min stay is read from each shift's own arrival night, not the widened window", { skip }, async () => {
+  const w = await world();
+  // min_stay 3 on 2031-06-09 (arrival date of shift -1): that shift is blocked, the requested dates are not.
+  await pool.query("UPDATE inventory_daily SET min_stay = 3 WHERE rate_plan_id = $1 AND stay_date = $2", [w.plan, "2031-06-09"]);
+  const checkIn = "2031-06-10", checkOut = "2031-06-12";
+  const flex = await searchOk(w.t.sub!, stayBody(checkIn, checkOut, { flexDays: 1 }));
+  const byDate = new Map(flex.dateOptions.map((o: any) => [o.checkIn, o]));
+  assert.equal(byDate.get("2031-06-09")!.offerCount, 0, "the shift whose own arrival requires 3 nights sells nothing");
+  assert.equal(Number(byDate.get("2031-06-10")!.minTotal), 200, "the requested dates are unaffected");
+  assert.equal(byDate.get("2031-06-11")!.offerCount, 1, "the +1 shift is unaffected");
+});
+
 test("SRCH-3.2-flex-q2 shift with a special offer only valid on that date still prices it", { skip }, async () => {
   const w = await world();
   // The offer covers the 2031-06-13 night only; only shifted stays reach it, the requested dates do not.
