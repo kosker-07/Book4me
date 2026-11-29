@@ -1673,3 +1673,14 @@ table.list th,#view table th{font-size:12px}
 header.topbar.b4b-header{background-image:linear-gradient(to right,transparent 0,transparent calc(var(--header-h) * 2.387 - 34px),#09090c calc(var(--header-h) * 2.387 + 6px)),url("./assets/header-unified.svg");background-repeat:no-repeat,no-repeat;background-size:100% 100%,auto 100%;background-position:left top,left center}
 header.b4b-header .b4b-siri-wave{top:auto;bottom:0;height:14px;inset-inline:0}
 @media(max-width:850px){header.b4b-header .b4b-siri-wave{height:10px}}
+/* UI-CONTRACT-PREVIEW-1 (#1582, S1.36, compact S1.34): per hotel closed room rows with their prices (source cell on hover), notes, the not-read list
+   and the questions; Confirm under them */
+#view .cp-preview{display:grid;gap:12px}
+#view .cp-hotel h3{margin:0 0 6px;font-size:15px}
+#view .cp-prices td,#view .cp-prices th{font-size:12px}
+#view .cp-amount[data-source]{text-decoration:underline dotted;text-underline-offset:3px;cursor:help;font-variant-numeric:tabular-nums}
+#view .cp-terms h4{margin:8px 0 4px;font-size:13px}#view .cp-list{margin:0;padding-inline-start:18px;font-size:13px}#view .cp-list li[data-source]{cursor:help}
+#view .cp-answer{display:flex;flex-wrap:wrap;gap:6px}#view .cp-answer input,#view .cp-answer select{max-width:180px}
+#view .cp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px}#view .cp-open{margin:0}
+#view .cp-pick{display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:8px}
+#view .cp-unread select{width:auto;max-width:220px}

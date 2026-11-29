@@ -228,6 +228,8 @@ jobs:
         run: node tests/e2e/chat-hint-ids.e2e.mjs
       - name: "S1.34 density: sizes on every list page (#1577)"
         run: node tests/e2e/density.e2e.mjs
+      - name: "S1.36 contract import preview: prices with source cells, not-read list, questions (#1582)"
+        run: node tests/e2e/contract-preview-ui.e2e.mjs
       - name: Long ATLAS answer scrolls inside the chat window (owner 24 Nov, was not run in CI)
         run: node tests/e2e/atlas-chat-scroll.e2e.mjs
       - name: AI agents icons and chat E2E (#723)
