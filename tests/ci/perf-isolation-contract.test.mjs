@@ -37,6 +37,15 @@ test("the 500 ms budget and the sample count are unchanged", () => {
   assert.match(perfSmoke, /pct\(searchMs, 95\) > LIMIT_MS/, "the single FAIL verdict must stay in place");
 });
 
+test("CI-23-T9: perf smoke also measures search with flexDays=3 (S1-215)", () => {
+  assert.match(perfSmoke, /PERF_SEARCH_FLEX_P95_MS \|\| 1500/, "the flex budget defaults to 1500 ms");
+  assert.match(perfSmoke, /flexDays:\s*3/, "the flex loop must request the widest window");
+  assert.match(perfSmoke, /\.\.\.stay\(/, "the flex loop must reuse the same stays (same seed, same n)");
+  assert.match(perfSmoke, /search\+flex3/, "the flex measurement must print its own line");
+  assert.match(perfSmoke, /S1-215/, "the flex line must name criterion S1-215");
+  assert.match(perfSmoke, /pct\(flexMs, 95\) > FLEX_LIMIT_MS/, "the flex budget must fail the run on its own");
+});
+
 test("the nightly perf job and the concurrency block keep working", () => {
   assert.ok(workflow.jobs?.perf, "the nightly perf job must stay");
   assert.ok((workflow.jobs.perf.steps ?? []).some(step => /perf-booking-p95\.ts/.test(step.run ?? "")), "nightly J6 gate must stay");
