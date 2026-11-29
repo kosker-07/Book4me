@@ -69,6 +69,13 @@ try {
   await page.getByTestId("stmt-download-csv").click(); await csv;
   const pdf = page.waitForRequest((r) => r.url().includes("format=pdf"));
   await page.getByTestId("stmt-download-pdf").click(); await pdf;
+  // #1140 review 6: statement dates day-first (EN 01/11/2026), never raw ISO
+  await expect(page.getByTestId("stmt-row").first().locator("td").first()).toHaveText("01/11/2026");
+  // #1140 review 3 (S1-115): a date changed without Show does not change the file: it keeps the query of the rows on screen
+  await page.getByTestId("stmt-from").fill("2026-10-01");
+  const kept = page.waitForRequest((r) => r.url().includes("format=csv"));
+  await page.getByTestId("stmt-download-csv").click();
+  const keptUrl = (await kept).url(); expect(keptUrl).toContain("from=2026-11-01"); expect(keptUrl).not.toContain("from=2026-10-01");
   await page.close();
   // 2. sub-agency: its own statement only, no party picker, no party in the request
   requests.length = 0;
@@ -86,9 +93,22 @@ try {
   await expect(page.locator("#toast")).toContainText("Choose who receives it");
   await page.getByTestId("ann-chosen").selectOption("p1");
   await page.getByTestId("ann-importance").selectOption("important");
+  // #1140 review 2 (S1-349): publish = a date field + a 24 h time text (no datetime-local); sent as one ISO instant
+  await expect(page.locator("#view input[type=datetime-local]")).toHaveCount(0);
+  await page.getByTestId("ann-publish").fill("2026-12-01"); await page.getByTestId("ann-publish-time").fill("09:30");
   await page.getByTestId("ann-send").click();
+  await expect.poll(() => calls.filter((c) => c.method === "POST" && c.pathname === "/api/announcements").pop()?.body?.publishAt).toBe(await page.evaluate(() => new Date("2026-12-01T09:30:00").toISOString()));
   await expect.poll(() => calls.find((c) => c.method === "POST" && c.pathname === "/api/announcements")?.body).toMatchObject({ title: { en: "Rates update" }, body: { en: "New winter rates." }, audienceType: "agency_list", audienceIds: ["p1"], importance: "important" });
   await expect(page.getByTestId("ann-item")).toContainText("Winter rates");
+  // #1140 review 4 (S1-323): Sent is a compact table with search, audience / importance filters and Download = the rows on screen
+  await expect(page.getByTestId("ann-sent-table")).toBeVisible();
+  await page.getByTestId("ann-sent-importance").selectOption("important"); await expect(page.getByTestId("ann-item")).toHaveCount(0);
+  await page.getByTestId("ann-sent-importance").selectOption(""); await page.getByTestId("ann-sent-audience").selectOption("all_sub"); await expect(page.getByTestId("ann-item")).toHaveCount(1);
+  await page.getByTestId("ann-sent-search").fill("nothing like it"); await expect(page.getByTestId("ann-item")).toHaveCount(0);
+  await page.getByTestId("ann-sent-search").fill("winter"); await expect(page.getByTestId("ann-item")).toHaveCount(1);
+  const [sentFile] = await Promise.all([page.waitForEvent("download"), page.getByTestId("ann-sent-download").click()]);
+  const sentCsv = (await readFile(await sentFile.path(), "utf8")).replace("\ufeff", "").split("\r\n");
+  expect(sentCsv.length).toBe(2); expect(sentCsv[1]).toContain("Winter rates");
   await page.getByTestId("ann-archive-s1").click();
   await expect.poll(() => calls.some((c) => c.pathname === "/api/announcements/s1/archive")).toBe(true);
   await page.close();
@@ -109,6 +129,26 @@ try {
   await expect.poll(() => calls.some((c) => c.pathname === "/api/announcements/a1/read")).toBe(true);
   await expect(page.getByTestId("ann-badge")).toHaveCount(0);
   await expect(page.getByTestId("ann-banner")).toHaveCount(0);
+  await page.close();
+  // 7. #1140 review 5 (S1-321): a sub-agency opening announcements (also by address) gets the no-access state
+  page = await open(browser, { role: "sub_agency", path: "announcements" });
+  await expect(page.getByTestId("no-access")).toBeVisible(); await expect(page.getByTestId("ann-form")).toHaveCount(0);
+  await page.close();
+  // 8. #1140 review F2: the Sent file holds every row of the filter (not one page of 25); a mistyped time is refused, never sent as 00:00
+  page = await open(browser, { role: "system_admin", path: "dashboard" });
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: "m" + i, titleText: "Notice " + i, bodyText: "", audienceType: i < 27 ? "all_sub" : "all_dmc", importance: "normal", publishAt: "2026-11-25T08:00:00Z", expiresAt: null }));
+  await page.route("**/api/announcements/sent", (route) => route.fulfill({ json: { items: many } }));
+  await page.goto(page.url().replace(/page=[^&]+/, "page=announcements"));
+  await page.getByTestId("ann-sent-audience").selectOption("all_sub");
+  await expect(page.getByTestId("ann-item")).toHaveCount(25); // one page on screen
+  const [manyFile] = await Promise.all([page.waitForEvent("download"), page.getByTestId("ann-sent-download").click()]);
+  expect((await readFile(await manyFile.path(), "utf8")).replace("\ufeff", "").split("\r\n").length).toBe(28); // header + all 27 matching rows
+  const posts = calls.filter((c) => c.method === "POST" && c.pathname === "/api/announcements").length;
+  await page.getByTestId("ann-title-en").fill("Timed"); await page.getByTestId("ann-body-en").fill("Body");
+  await page.getByTestId("ann-publish").fill("2026-12-01"); await page.getByTestId("ann-publish-time").fill("9:30");
+  await page.getByTestId("ann-send").click();
+  await expect(page.locator("#toast")).toContainText("hh:mm");
+  expect(calls.filter((c) => c.method === "POST" && c.pathname === "/api/announcements").length).toBe(posts);
   await page.close();
   // 6. languages and phone width
   for (const language of ["tr", "ar", "ru"]) {

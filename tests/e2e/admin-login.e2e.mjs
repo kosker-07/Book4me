@@ -17,20 +17,12 @@ const ADMIN_PAGES = ["dashboard", "bookings", "hotels", "contract-import", "mark
 
 function watchErrors(page, allowConsole) {
   const errors = [];
-  // CHANGED on purpose (#887): after login the header bell reads /api/announcements once. A server without the announcement service (ANN-1 not merged yet)
-  // answers 404 and the browser logs it as a console error: exactly those 404 logs are tolerated, one per 404 answer of that path; every other 404 still fails.
-  let missingAnnouncements = 0;
-  const logged404 = [];
-  page.on("response", r => { if (r.status() === 404 && new URL(r.url()).pathname === "/api/announcements") missingAnnouncements += 1; });
   page.on("pageerror", e => errors.push("pageerror: " + e.message));
   page.on("console", m => {
     if (m.type() !== "error" || (allowConsole && allowConsole.test(m.text()))) return;
-    if (/status of 404/.test(m.text())) { logged404.push("console: " + m.text()); return; }
     errors.push("console: " + m.text());
   });
   page.on("requestfailed", r => errors.push("requestfailed: " + r.url()));
-  // returns a fresh array (the property below must not leak into deepEqual)
-  Object.defineProperty(errors, "settle", { enumerable: false, value: () => [...errors, ...logged404.slice(missingAnnouncements)] });
   return errors;
 }
 
@@ -62,7 +54,7 @@ async function run(name, contextOptions, body, allowConsole) {
   const errors = watchErrors(page, allowConsole);
   try {
     await body(page);
-    assert.deepEqual(errors.settle(), [], `${name}: browser errors`);
+    assert.deepEqual(errors, [], `${name}: browser errors`);
     console.log(`ok - ${name}`);
   } catch (e) {
     await page.screenshot({ path: `e2e-${name.replace(/\W+/g, "-")}.png`, fullPage: true }).catch(() => {});
