@@ -18,7 +18,8 @@ const iso = (date) => {
 };
 const addDays = (date, n) => { const d = new Date(date); d.setDate(d.getDate() + n); return d; };
 const COUNTED = (row) => row.status !== "cancelled" && row.status !== "rejected";
-const money = (value, currency) => new Intl.NumberFormat(document.documentElement.lang || undefined, { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
+// #1559: a value without a currency code is never formatted with a guessed currency
+const money = (value, currency) => typeof currency === "string" && /^[A-Z]{3}$/.test(currency) ? new Intl.NumberFormat(document.documentElement.lang || undefined, { style: "currency", currency, maximumFractionDigits: 0 }).format(value) : "—";
 
 export const PRESETS = ["today", "last7", "last30", "month", "custom"];
 export function presetRange(preset, now = new Date()) {
