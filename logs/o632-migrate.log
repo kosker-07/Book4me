@@ -1,6 +1,0 @@
-
-> bed4book-platform@1.0.0 db:migrate
-> tsx server/migrate.ts
-
-no pending migrations
-MIGRATE_EXIT=0
