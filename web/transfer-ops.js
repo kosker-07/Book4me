@@ -3,14 +3,46 @@
 // so the supplier is typed per job and the suppliers screen is shown muted.
 import { t } from "./i18n.js";
 import { boardTools } from "./list-filter.js";
+import { AIRPORT_TZ, wallTimeIso, csvButton } from "./transfer.js";
 
 const make = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = String(text); if (cls) n.className = cls; return n; };
 const field = (label, control) => { const l = make("label"); l.append(make("span", label), control); return l; };
 const input = (name, type = "text", testid) => { const i = make("input"); i.name = name; i.type = type; if (testid) i.dataset.testid = testid; return i; };
 const select = (options, testid) => { const s = make("select"); if (testid) s.dataset.testid = testid; for (const [v, label] of options) { const o = make("option", label); o.value = v; s.append(o); } return s; };
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-const hhmm = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-const toIso = (local) => new Date(local).toISOString();
+// #1116 REJ-FIX (time zone): pick-up and flight times are airport-local (Europe/Istanbul per the feature/trf-sale-1 contract): shown and sent as that
+// wall time whatever the dispatcher's browser zone; date and time are separate fields (no datetime-local popup, S1-349)
+const hhmm = (iso) => { const d = new Date(iso); return iso && !Number.isNaN(d.getTime()) ? new Intl.DateTimeFormat("en-GB", { timeZone: AIRPORT_TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(d) : ""; };
+const dayOf = (iso) => { const d = new Date(iso); return iso && !Number.isNaN(d.getTime()) ? new Intl.DateTimeFormat("en-CA", { timeZone: AIRPORT_TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d) : ""; };
+const timeInput = (name, testid) => { const i = input(name, "text", testid); i.inputMode = "numeric"; i.placeholder = "HH:MM"; i.pattern = "[0-2][0-9]:[0-5][0-9]"; i.maxLength = 5; i.autocomplete = "off"; return i; };
+// #1116 REJ-FIX (S1-323 / S1-115): a resource list = compact table with search, 25-row paging and a Download of the matching rows
+function listBlock(items, cols, { testid, label, cell, file }) {
+  const PAGE = 25; let page = 0;
+  const box = make("div", undefined, "tops-list"); box.dataset.testid = testid + "-list";
+  const q = input("q", "search", testid + "-q"); q.placeholder = t("tops.search");
+  const count = make("p", "", "muted small"); count.dataset.testid = testid + "-count";
+  const table = make("table", undefined, "list compact"); const head = make("tr"); for (const c of cols) head.append(make("th", t("tops.col." + c)));
+  const pager = make("div", undefined, "trf-pager"); pager.dataset.testid = testid + "-pager";
+  const text = (it) => cols.map((c) => cell(it, c)).join(" ").toLocaleLowerCase();
+  let dl = null;
+  const draw = () => {
+    const rows = items.filter((it) => text(it).includes(q.value.trim().toLocaleLowerCase())); const pages = Math.max(1, Math.ceil(rows.length / PAGE)); page = Math.min(page, pages - 1);
+    table.replaceChildren(head);
+    for (const it of rows.slice(page * PAGE, (page + 1) * PAGE)) { const r = make("tr"); r.dataset.testid = testid + "-row"; for (const c of cols) r.append(make("td", cell(it, c))); table.append(r); }
+    count.textContent = t("tops.count").replace("{n}", rows.length).replace("{total}", items.length);
+    pager.replaceChildren();
+    const prev = make("button", t("trf.prev"), "ghost sm"); prev.type = "button"; prev.dataset.testid = testid + "-prev"; prev.disabled = page === 0; prev.addEventListener("click", () => { page--; draw(); });
+    const next = make("button", t("trf.next"), "ghost sm"); next.type = "button"; next.dataset.testid = testid + "-next"; next.disabled = page >= pages - 1; next.addEventListener("click", () => { page++; draw(); });
+    pager.append(prev, make("span", t("trf.page").replace("{n}", page + 1).replace("{total}", pages), "muted small"), next); pager.hidden = pages < 2;
+    const fresh = csvButton(rows.map((it) => cols.map((c) => cell(it, c))), cols.map((c) => t("tops.col." + c)), file); fresh.dataset.testid = testid + "-download";
+    if (dl) dl.replaceWith(fresh); dl = fresh;
+  };
+  q.addEventListener("input", () => { page = 0; draw(); });
+  draw();
+  const scroll = make("div", undefined, "scroll"); scroll.append(table);
+  box.append(field(label, q), count, scroll, pager, dl);
+  return box;
+}
 const code = (e) => e?.code || e?.message || "ERROR";
 const tr = (prefix, key, fallback) => { const k = prefix + key; const v = t(k); return v === k ? (fallback ?? key) : v; };
 
@@ -107,9 +139,11 @@ export async function transferOps({ view, api, message, download, session }) {
       const rule = j.pickupSource === "manual" ? t("tops.pickupManual") : (mins !== null ? t("tops.pickupRule").replace("{n}", mins) : t("tops.pickupNone"));
       const pick = make("p", t("tops.pickup") + ": " + (j.pickupAt ? hhmm(j.pickupAt) : "—") + " · " + rule); pick.dataset.testid = "tops-pickup"; card.append(pick);
       if (j.pickupReview) { const b = make("span", t("tops.review"), "crm-badge"); b.dataset.testid = "tops-review"; pick.append(" ", b); }
-      const pf = make("form", undefined, "pkg-form tops-inline"); const pt = input("pickupAt", "datetime-local", "tops-pickup-edit"); pt.required = true;
-      const ps = make("button", t("tops.pickupSave"), "ghost sm"); ps.type = "submit"; pf.append(field(t("tops.pickupEdit"), pt), ps);
-      pf.addEventListener("submit", async (e) => { e.preventDefault(); try { await api("/api/transfer-ops/jobs/" + j.id, { method: "PATCH", body: { pickupAt: toIso(pt.value) } }); await load(); } catch (err) { say(err); } });
+      const pf = make("form", undefined, "pkg-form tops-inline"); const pd = input("pickupDate", "date", "tops-pickup-date"); pd.value = dayOf(j.pickupAt ?? j.flightAt) || j.serviceDate || date.value; const pt = timeInput("pickupTime", "tops-pickup-edit"); pt.required = pd.required = true;
+      if (j.pickupAt) pt.value = hhmm(j.pickupAt);
+      const ps = make("button", t("tops.pickupSave"), "ghost sm"); ps.type = "submit"; pf.append(field(t("tops.date"), pd), field(t("tops.pickupEdit"), pt), ps);
+      pf.addEventListener("submit", async (e) => { e.preventDefault(); const at = wallTimeIso(pd.value, pt.value.trim()); if (!at) { message(t("trf.error.FLIGHT_TIME")); return; }
+        try { await api("/api/transfer-ops/jobs/" + j.id, { method: "PATCH", body: { pickupAt: at } }); await load(); } catch (err) { say(err); } });
       // on a phone the two forms are folded away (the board stays short at the airport); on a wide screen they are open
       const fold = (label, form) => { const d = make("details", undefined, "tops-fold"); d.open = window.matchMedia("(min-width: 700px)").matches; d.append(make("summary", label), form); return d; };
       card.append(fold(t("tops.pickupEdit"), pf));
@@ -151,17 +185,16 @@ export async function transferOps({ view, api, message, download, session }) {
   // ---------- Resources ----------
   async function resources(root) {
     const ok = await loadResources(); if (!ok) { root.append(notConnected()); }
-    const list = (items, cols) => { const tb = make("table", undefined, "list"); const h = make("tr"); for (const c of cols) h.append(make("th", t("tops.col." + c))); tb.append(h);
-      for (const it of items) { const r = make("tr"); for (const c of cols) r.append(make("td", c === "role" ? tr("tops.role.", it.role) : it[c] ?? "")); tb.append(r); } const s = make("div", undefined, "scroll"); s.append(tb); return s; };
+    const cell = (it, c) => (c === "role" ? tr("tops.role.", it.role) : String(it[c] ?? ""));
     const vsec = make("section"); vsec.dataset.testid = "tops-vehicles"; vsec.append(make("h2", t("tops.vehicles")));
-    const vl = make("div"); vl.append(list(vehicles, ["plate", "vehicleType", "capacity"]));
+    const vl = make("div"); vl.append(listBlock(vehicles, ["plate", "vehicleType", "capacity"], { testid: "tops-veh", label: t("tops.search"), cell, file: "vehicles.csv" }));
     const vf = make("form", undefined, "pkg-form"); const plate = input("plate", "text", "tops-plate"), vtype = input("vehicleType"), cap = input("capacity", "number", "tops-capacity-input"); cap.min = "1";
     for (const c of [plate, vtype, cap]) c.required = true;
     const vb = make("button", t("tops.add"), "primary"); vb.type = "submit"; vf.append(field(t("tops.col.plate"), plate), field(t("tops.col.vehicleType"), vtype), field(t("tops.col.capacity"), cap), vb);
     vf.addEventListener("submit", async (e) => { e.preventDefault(); try { await api("/api/transfer-ops/vehicles", { method: "POST", body: { plate: plate.value.trim(), vehicleType: vtype.value.trim(), capacity: Number(cap.value) } }); vf.reset(); render("resources"); } catch (err) { say(err); } });
     vsec.append(vl, vf);
     const csec = make("section"); csec.dataset.testid = "tops-crew"; csec.append(make("h2", t("tops.crew")));
-    csec.append(list(crew, ["role", "name", "phone"]));
+    csec.append(listBlock(crew, ["role", "name", "phone"], { testid: "tops-crewlist", label: t("tops.search"), cell, file: "drivers-greeters.csv" }));
     const cf = make("form", undefined, "pkg-form"); const role = select([["driver", t("tops.role.driver")], ["greeter", t("tops.role.greeter")]], "tops-role"), cname = input("name", "text", "tops-crew-name"), cphone = input("phone", "tel"); cname.required = true;
     const cb = make("button", t("tops.add"), "primary"); cb.type = "submit"; cf.append(field(t("tops.col.role"), role), field(t("tops.col.name"), cname), field(t("tops.col.phone"), cphone), cb);
     cf.addEventListener("submit", async (e) => { e.preventDefault(); try { await api("/api/transfer-ops/crew", { method: "POST", body: { role: role.value, name: cname.value.trim(), phone: cphone.value.trim() } }); cf.reset(); render("resources"); } catch (err) { say(err); } });
@@ -176,9 +209,7 @@ export async function transferOps({ view, api, message, download, session }) {
     const listBox = make("div"); listBox.dataset.testid = "tops-pickup-times"; root.append(listBox);
     async function draw() {
       try { const items = (await api("/api/transfer-ops/pickup-times")).items ?? [];
-        listBox.replaceChildren(); const tb = make("table", undefined, "list"); const h = make("tr"); for (const c of ["airport", "region", "minutes"]) h.append(make("th", t("tops.col." + c))); tb.append(h);
-        for (const i of items) { const r = make("tr"); r.append(make("td", i.airport), make("td", i.region), make("td", i.minutesBefore)); tb.append(r); }
-        const s = make("div", undefined, "scroll"); s.append(tb); listBox.append(s);
+        listBox.replaceChildren(listBlock(items, ["airport", "region", "minutes"], { testid: "tops-pt", label: t("tops.search"), cell: (i, c) => String(c === "minutes" ? i.minutesBefore ?? "" : i[c] ?? ""), file: "pickup-times.csv" }));
       } catch { listBox.replaceChildren(notConnected()); }
     }
     const f = make("form", undefined, "pkg-form"); const ap = input("airport", "text", "tops-pt-airport"), rg = input("region", "text", "tops-pt-region"), mn = input("minutesBefore", "number", "tops-pt-minutes"); mn.min = "0"; mn.max = "720";
@@ -194,20 +225,23 @@ export async function transferOps({ view, api, message, download, session }) {
     const direction = select([["arrival", t("trf.dir.arrival")], ["departure", t("trf.dir.departure")], ["inter_hotel", t("tops.interHotel")]], "tops-nj-direction");
     const from = input("fromPoint"), to = input("toPoint"), date = input("serviceDate", "date", "tops-nj-date"), adults = input("adults", "number", "tops-nj-adults");
     const airport = input("airport"), hotel = input("hotelName"), region = input("region"), guest = input("guestName", "text", "tops-nj-guest"), phone = input("guestPhone", "tel"), note = input("note");
-    const fno = input("flightNumber"), fat = input("flightAt", "datetime-local"), pick = input("pickupAt", "datetime-local");
+    const children = input("children", "number", "tops-nj-children"), infants = input("infants", "number", "tops-nj-infants"); children.value = infants.value = "0"; children.min = infants.min = "0";
+    const fno = input("flightNumber", "text", "tops-nj-flight-number"), fat = timeInput("flightTime", "tops-nj-flight-time"), pick = timeInput("pickupTime", "tops-nj-pickup-time");
     date.value = today(); adults.value = "1"; adults.min = "1";
     for (const c of [from, to, date, adults, guest]) c.required = true;
     const send = make("button", t("tops.create"), "primary"); send.type = "submit"; send.dataset.testid = "tops-nj-send";
-    f.append(field(t("tops.direction"), direction), field(t("tops.from"), from), field(t("tops.to"), to), field(t("tops.date"), date), field(t("trf.search.adults"), adults), field(t("tops.airport"), airport),
+    f.append(field(t("tops.direction"), direction), field(t("tops.from"), from), field(t("tops.to"), to), field(t("tops.date"), date), field(t("trf.search.adults"), adults), field(t("tops.children"), children), field(t("tops.infants"), infants), field(t("tops.airport"), airport),
       field(t("tops.hotel"), hotel), field(t("tops.region"), region), field(t("tops.guest"), guest), field(t("trf.booking.phone"), phone), field(t("tops.note"), note),
-      field(t("trf.booking.flightNo"), fno), field(t("trf.booking.flightAt"), fat), field(t("tops.pickupEdit"), pick), send);
+      field(t("trf.booking.flightNo"), fno), field(t("trf.booking.flightTime"), fat), field(t("tops.pickupEdit"), pick), send);
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (Boolean(fno.value.trim()) !== Boolean(fat.value)) { message(t("trf.error.FLIGHT_PAIR_REQUIRED")); return; }
-      const bodyData = { direction: direction.value, fromPoint: from.value.trim(), toPoint: to.value.trim(), serviceDate: date.value, pax: { adults: Number(adults.value), children: 0, infants: 0 },
+      if (Boolean(fno.value.trim()) !== Boolean(fat.value.trim())) { message(t("trf.error.FLIGHT_PAIR_REQUIRED")); return; }
+      const flightAt = fat.value.trim() ? wallTimeIso(date.value, fat.value.trim()) : null, pickupAt = pick.value.trim() ? wallTimeIso(date.value, pick.value.trim()) : null;
+      if ((fat.value.trim() && !flightAt) || (pick.value.trim() && !pickupAt)) { message(t("trf.error.FLIGHT_TIME")); return; }
+      const bodyData = { direction: direction.value, fromPoint: from.value.trim(), toPoint: to.value.trim(), serviceDate: date.value, pax: { adults: Number(adults.value), children: Number(children.value || 0), infants: Number(infants.value || 0) },
         airport: airport.value.trim(), hotelName: hotel.value.trim(), region: region.value.trim(), guestName: guest.value.trim(), guestPhone: phone.value.trim(), note: note.value.trim() };
-      if (fno.value.trim()) { bodyData.flightNumber = fno.value.trim(); bodyData.flightAt = toIso(fat.value); }
-      if (pick.value) bodyData.pickupAt = toIso(pick.value);
+      if (fno.value.trim()) { bodyData.flightNumber = fno.value.trim(); bodyData.flightAt = flightAt; } // airport-local wall time on the service date
+      if (pickupAt) bodyData.pickupAt = pickupAt;
       try { await api("/api/transfer-ops/jobs", { method: "POST", body: bodyData }); message(""); root.querySelector("[data-testid=tops-created]")?.remove(); const ok = make("p", t("tops.created"), "crm-note"); ok.dataset.testid = "tops-created"; root.append(ok); f.reset(); date.value = today(); adults.value = "1"; }
       catch (err) { say(err); }
     });
