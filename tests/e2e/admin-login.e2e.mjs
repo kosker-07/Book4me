@@ -183,9 +183,15 @@ await run("excel contract import preview and confirm", { viewport: { width: 1280
     const mine = (list.items || []).find(i => i.status === "preview");
     if (!mine) return { error: "the preview is not listed as an open import" };
     const imp = await (await get("/api/contracts/import/" + mine.id)).json();
+    // Each answer must arrive in the shape the question asked for (S1.36): a placeholder price is a
+    // number, a closed-day or early-booking question is a date range, a missing currency is ISO-3.
+    const answerFor = q => q.answerType === "number" ? "150"
+      : q.answerType === "currency" ? "EUR"
+      : q.answerType === "date_range" ? "2026-01-05..2026-01-07"
+      : (Array.isArray(q.choices) && typeof q.choices[0] === "string" ? q.choices[0] : "closed days");
     const body = {
       unread: (imp.unread || []).filter(u => u.resolution == null).map(u => ({ id: u.id, resolution: "not_loaded" })),
-      questions: (imp.questions || []).filter(q => q.answer == null).map(q => ({ id: q.id, answer: "closed days" }))
+      questions: (imp.questions || []).filter(q => q.answer == null).map(q => ({ id: q.id, answer: answerFor(q) }))
     };
     const r = await get("/api/contracts/import/" + mine.id + "/resolve", { method: "PATCH",
       headers: { "Content-Type": "application/json", "X-Requested-With": "bed4book" }, body: JSON.stringify(body) });
