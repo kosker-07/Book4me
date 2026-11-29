@@ -14,6 +14,9 @@ import { crmPipeline, crmReminders, crmCustomer360 } from "./crm.js";
 import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
+import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
+import { renderDmcManagement } from "./dmc-management.js";
+import { renderDmcDocuments } from "./dmc-account.js";
 import { dmcSubagencies, dmcApprovals } from "./dmc-panel.js";
 import { reports, integrations, labelled, input } from "./reports.js";
 import { aiCenter, createAgentDrawer } from "./ai-center.js";
@@ -144,7 +147,7 @@ const operatorDepartments = [
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "currencies"]],
-  ["commercial", "Commercial", ["agencies", "crm-pipeline", "crm-reminders", "crm-360"]], // DMC Management first, then the CRM screens
+  ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360"]], // DMC Management (#896) first, then the CRM screens
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["soon-flight", "Flight", [], "soon"],
   ["integrations", "Integrations", ["integrations", "query-log"]],
@@ -571,6 +574,7 @@ async function showAuthenticatedApp() {
         return;
       }
     }
+    // TODO(#405): Add DMC contract review and signing when the DMC-scoped read endpoint lands.
   }
   setAuth(true);
   if (!dmcContractLanding) void refreshAgentCapabilities();
@@ -578,6 +582,7 @@ async function showAuthenticatedApp() {
 }
 function setAuth(ok) {
   document.body.classList.toggle("app-stage", !!ok && !dmcContractLanding);
+  document.body.classList.toggle("dmc-landing", !!ok && dmcContractLanding); // a closed DMC sees the completion screen alone, no menu column
   applyTranslations();
   document.body.classList.toggle("department-session", !!ok && departments().length > 0);
   show("login", !ok);
@@ -627,6 +632,7 @@ function adminNav() {
     extra.push(
       ["platform-settings", "Şirket bilgileri"],
       ["query-log", "Sorgu kayıtları"],
+      ["dmc-management", "DMC yönetimi"],
       ["integrations", "Entegrasyonlar"],
     );
   if (isOperator())
@@ -663,6 +669,8 @@ function navigation() {
 }
 const detailRoutes = new Map([
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
+  ["dmc-detail", { parent: "dmc-management", render: (id) =>
+    dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go }) }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
@@ -673,7 +681,9 @@ function openLocation() {
     delete title.dataset.screenId;
     delete title.dataset.recordId;
     clear();
-    return renderDmcContractSign({ view: view(), api, el, fail });
+    // #896: the contract, then the account steps (gates and the four documents) on the same closed-panel screen
+    const host = view();
+    return renderDmcContractSign({ view: host, api, el, fail }).then(() => renderDmcDocuments({ view: host, api, agencyId: session.user?.agencyId }));
   }
   const params = new URLSearchParams(location.search);
   const requested = params.get("page");
@@ -696,6 +706,7 @@ function navLabel(id, fallback) {
   return label === key ? fallback : label;
 }
 const NAV_ICONS = {
+  "dmc-management": '<path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6M3 21h18"/>',
   "crm-pipeline": '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="6" rx="1.5"/>',
   "crm-reminders": '<path d="M6 17h12l-1.5-2V11a4.5 4.5 0 0 0-9 0v4L6 17zM10 20a2 2 0 0 0 4 0"/>',
   "crm-360": '<circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5"/>',
@@ -840,7 +851,7 @@ function nav() {
     for (const route of routes) {
       const shared = homeOf.get(route) !== id; // a route listed in two departments is highlighted only where it lives
       const testid = id === "commercial" ? "nav-commercial-" + route : undefined;
-      const text = id === "commercial" && route === "agencies" ? t("mod.dmcmgmt") : navLabel(route, items.get(route));
+      const text = navLabel(route, items.get(route));
       const row = navButton(route, text, testid);
       if (shared) { row.classList.remove("active"); row.removeAttribute("aria-current"); }
       group.append(row);
@@ -915,6 +926,8 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
       return await renderQueryLog({ root: view(), el, node, btn, api });
     if (id === "integrations")
       return await integrations({ view, card, btn, api, message, errText });
+    if (id === "dmc-management")
+      return await renderDmcManagement({ view, api, go, openForm: (host) => openDmcForm({ api, el, node, card, view: host, field, go }) });
     if (id === "dmc-subagencies")
       return await dmcSubagencies({ view, card, btn, api, message, errText });
     if (id === "dmc-approvals")

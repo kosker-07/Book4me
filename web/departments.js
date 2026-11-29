@@ -51,7 +51,7 @@ export const DEPARTMENT_MODULES = {
     { id: "refunds", route: null },
   ],
   commercial: [
-    { id: "dmcmgmt", route: "agencies" },
+    { id: "dmcmgmt", route: "dmc-management", adminOnly: true },
     { id: "licenses", route: null },
     { id: "legal", route: null },
     { id: "crmpipeline", route: "crm-pipeline" },

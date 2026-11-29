@@ -67,11 +67,11 @@ try {
   // Commercial holds CRM (S1.21): the pipeline, the reminder rules and the customer 360 panel are built on the CRM API; nothing is faked
   await page.getByTestId("nav-department-commercial").locator("summary").click();
   for (const name of ["CRM sales pipeline", "CRM reminder rules", "Customer 360 and satisfaction"]) await expect(page.locator(".dept-card h3", { hasText: name })).toBeVisible();
-  // #756 fix (tech lead 26 Nov): Commercial is a real, clickable department; its DMC Management module opens the agencies screen
+  // #756 fix (tech lead 26 Nov) + #896: Commercial is a real department; its DMC Management module opens the DMC management screen
   await expect(page.getByTestId("nav-department-commercial"), "Commercial is not a muted row").not.toHaveClass(/nav-soon-dept/);
-  await expect(page.getByTestId("nav-commercial-agencies")).toBeVisible();
+  await expect(page.getByTestId("nav-commercial-dmc-management")).toBeVisible();
   await page.getByRole("button", { name: "Open DMC management" }).click();
-  await expect(page.locator("#pageTitle")).toHaveText("Agencies and users");
+  await expect(page.locator("#pageTitle")).toHaveText("DMC management");
   await page.getByTestId("nav-department-commercial").click();
   // a connected module opens its screen
   await page.getByTestId("nav-department-product-contracts").locator("summary").click();
