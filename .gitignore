@@ -3,4 +3,6 @@ dist-server/
 .env
 .env.*
 !.env.example
+
+# local test/CI logs (never commit)
 logs/

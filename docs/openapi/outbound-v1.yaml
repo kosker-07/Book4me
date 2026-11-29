@@ -1,0 +1,456 @@
+openapi: 3.1.0
+info:
+  title: BED4BOOK outbound API v1
+  version: 1.0.0-draft
+  summary: Read-only hotel search and quote, plus booking of a signed quote, for API customers.
+  description: |
+    Draft, generated from the code on the OUT2b head (PR #581, `server/outbound-api.ts` and
+    `server/app.ts`, 25 Nov 2026). Not from the spec text. Every operation here exists in code.
+
+    Ground rules the code enforces and this document repeats:
+    - Auth is a per-key secret: `Authorization: ApiKey <keyId>:<secret>`. Not an OAuth token.
+    - One fixed 60 s rate window per key; the limit is a column on the key row.
+    - Hidden identity: responses carry no DMC, supplier, contract or net price. The price already
+      carries the customer markup.
+    - `POST /search` only signs quotes. It never reserves inventory.
+    - `POST /bookings` is the only write, needs `Idempotency-Key`, and a sandbox key returns the
+      normal response without taking stock.
+    - Error body is `{ code, message, retryable, requestId, details? }`. There is no `errors[]`
+      array and no RFC 9457 problem+json.
+
+    Paths that the S4.8 spec or `docs/api/bed4book-api-v1.openapi.yaml` mention but that do not
+    exist in code are listed under `x-missing-paths` at the end. They are not invented here.
+  contact:
+    name: BED4BOOK
+servers:
+  - url: https://agent.bed4book.com/api/v1
+    description: Staging (also serves /ready and /health outside /api/v1)
+security:
+  - ApiKey: []
+tags:
+  - name: search
+  - name: quotes
+  - name: bookings
+paths:
+  /search:
+    post:
+      tags: [search]
+      operationId: searchAvailability
+      summary: Search the products this API customer opened
+      description: |
+        Returns priced offers for the stay. Only hotels linked to the customer through
+        `api_customer_products` are visible, and only when the hotel contract is active for the
+        stay, every night has enough allotment, and the arrival night passes min-stay and release
+        rules. Offers that fail any rule are dropped, not flagged.
+
+        Paging applies after winner selection: `pagination.total` counts the winners, and a
+        `quoteId` is signed for every offer on the returned page only.
+      parameters:
+        - $ref: "#/components/parameters/ApiKeyId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SearchRequest"
+      responses:
+        "200":
+          description: Offers for the requested page.
+          headers:
+            X-Api-Key-Id:
+              $ref: "#/components/headers/XApiKeyId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResponse"
+        "400":
+          description: Invalid pagination or invalid search fields.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                pagination:
+                  value: { code: INVALID_PAGINATION, message: The pagination request is invalid., retryable: false, requestId: 0b0e, details: { fields: { limit: INTEGER_1_TO_100 } } }
+                validation:
+                  value: { code: VALIDATION_FAILED, message: The search request is invalid., retryable: false, requestId: 0b0f, details: { fields: { checkIn: MUST_NOT_BE_IN_PAST } } }
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Unexpected"
+  /quotes/{quoteId}:
+    get:
+      tags: [quotes]
+      operationId: getQuote
+      summary: Read a signed quote
+      description: |
+        The quote token is opaque and signed; it carries the customer id, so a token from another
+        customer answers 404, not 403. `expiresAt` is the price validity time (30 min at base),
+        not an inventory hold.
+      parameters:
+        - $ref: "#/components/parameters/ApiKeyId"
+        - name: quoteId
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: Quote is valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quote"
+        "404":
+          description: Unknown quote, or a quote that belongs to another customer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                not_found:
+                  value: { code: QUOTE_NOT_FOUND, message: The quote was not found., retryable: false, requestId: 0b10 }
+        "410":
+          description: The quote expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                expired:
+                  value: { code: QUOTE_EXPIRED, message: The quote has expired., retryable: false, requestId: 0b11 }
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Unexpected"
+  /bookings:
+    post:
+      tags: [bookings]
+      operationId: createBooking
+      summary: Book a signed quote
+      description: |
+        The only write in v1. `Idempotency-Key` is required and scoped per API customer agency.
+        A replay with the same body returns the stored response with the stored status; the same
+        key with a different body answers 422 `IDEMPOTENCY_KEY_REUSED`.
+
+        When the customer's credit limit is exceeded the booking is created with status
+        `awaiting_credit_approval` and the response carries `approval`. A sandbox key skips the
+        credit check, the inventory reservation and the ledger, and only writes a status-history
+        note.
+      parameters:
+        - $ref: "#/components/parameters/ApiKeyId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Opaque, at most 128 characters, unique per booking intent.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingRequest"
+      responses:
+        "201":
+          description: Booking created, or the stored response of an earlier identical request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "400":
+          description: IDEMPOTENCY_KEY_REQUIRED, or VALIDATION_FAILED with field details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                no_key:
+                  value: { code: IDEMPOTENCY_KEY_REQUIRED, message: The Idempotency-Key header is required., retryable: false, requestId: 0b12 }
+                fields:
+                  value: { code: VALIDATION_FAILED, message: The booking request is invalid., retryable: false, requestId: 0b13, details: { fields: { guest.email: REQUIRED } } }
+        "404":
+          description: QUOTE_NOT_FOUND. The quote is unknown, expired-and-purged, or belongs to another customer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            QUOTE_NATIONALITY_MISMATCH, PRICE_CHANGED (currency, rate plan, FX or total moved since
+            the quote), or OCCUPANCY_EXCEEDS_CAPACITY.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                price_changed:
+                  value: { code: PRICE_CHANGED, message: PRICE_CHANGED, retryable: false, requestId: 0b14 }
+                nationality:
+                  value: { code: QUOTE_NATIONALITY_MISMATCH, message: The guest nationality does not match the quote., retryable: false, requestId: 0b15 }
+        "410":
+          description: QUOTE_EXPIRED. The quote is older than its validity window; search again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: IDEMPOTENCY_KEY_REUSED. The key was used with a different body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Unexpected"
+components:
+  securitySchemes:
+    ApiKey:
+      type: http
+      scheme: ApiKey
+      description: |
+        `Authorization: ApiKey <keyId>:<secret>`. The secret is compared as a SHA-256 hash in
+        constant time. Key id goes back in `X-Api-Key-Id`.
+  parameters:
+    ApiKeyId:
+      name: X-Api-Key-Id
+      in: header
+      required: false
+      description: Read-only echo of the key id, set by the server. Clients do not send it.
+      schema: { type: string }
+  headers:
+    XApiKeyId:
+      description: The key id that authenticated the call.
+      schema: { type: string }
+    RetryAfter:
+      description: Seconds until the rate window frees a slot.
+      schema: { type: integer, minimum: 1 }
+  responses:
+    InvalidApiKey:
+      description: Missing, malformed, unknown or revoked key.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            invalid:
+              value: { code: INVALID_API_KEY, message: A valid API key is required., retryable: false, requestId: 0b16 }
+    RateLimited:
+      description: The per-key window (60 s) is full.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            limited:
+              value: { code: RATE_LIMITED, message: Rate limit exceeded for this key., retryable: true, requestId: 0b17 }
+    Unexpected:
+      description: Unhandled server error. Same error envelope, no stack trace.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    SearchRequest:
+      type: object
+      required: [checkIn, checkOut, rooms, adults, children, roomOccupancies]
+      additionalProperties: true
+      properties:
+        checkIn: { type: string, format: date, description: Today or later. }
+        checkOut: { type: string, format: date, description: 1 to 60 nights after checkIn. }
+        rooms: { type: integer, minimum: 1, maximum: 5 }
+        adults: { type: integer, minimum: 1 }
+        children: { type: integer, minimum: 0 }
+        childAges:
+          type: array
+          items: { type: integer, minimum: 0 }
+        roomOccupancies:
+          type: array
+          description: Exactly one entry per room.
+          minItems: 1
+          maxItems: 5
+          items: { $ref: "#/components/schemas/Occupancy" }
+        nationalities:
+          type: array
+          items: { type: string, pattern: "^[A-Z]{2}$" }
+        paymentCurrency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          description: ISO 4217 code. Must be an active currency; otherwise VALIDATION_FAILED with UNSUPPORTED_CURRENCY.
+        page: { type: integer, minimum: 1, default: 1 }
+        limit: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    Occupancy:
+      type: object
+      required: [adults, children]
+      properties:
+        adults: { type: integer, minimum: 1 }
+        children: { type: integer, minimum: 0 }
+        childAges:
+          type: array
+          items: { type: integer, minimum: 0 }
+    SearchResponse:
+      type: object
+      required: [offers, pagination]
+      properties:
+        offers:
+          type: array
+          items: { $ref: "#/components/schemas/Offer" }
+        pagination:
+          type: object
+          required: [page, limit, total, hasMore]
+          properties:
+            page: { type: integer }
+            limit: { type: integer }
+            total: { type: integer, description: Number of winning offers before paging. }
+            hasMore: { type: boolean }
+    Offer:
+      type: object
+      description: One hotel x room x board combination. Hotel and room repeat across offers; the rate plan decides the price.
+      required: [quoteId, expiresAt]
+      additionalProperties: true
+      properties:
+        quoteId: { type: string, description: Signed token, opaque to clients. }
+        expiresAt: { type: string, format: date-time, description: Price validity, not an inventory hold. }
+        hotel: { $ref: "#/components/schemas/HotelSummary" }
+        room: { $ref: "#/components/schemas/RoomSummary" }
+        board: { type: string }
+        cancellationPolicy: { type: object, additionalProperties: true }
+        paymentTerms: { type: object, additionalProperties: true }
+        salesConditions: { type: object, additionalProperties: true }
+        price: { $ref: "#/components/schemas/Price" }
+    HotelSummary:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        location: { type: [string, "null"] }
+        category: { type: [string, "null"] }
+        groupKey: { type: [string, "null"], description: Groups offers of the same hotel group when the anchor is sold out. }
+    RoomSummary:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        roomKey: { type: [string, "null"], description: Normalised name, used to keep one room from repeating across boards. }
+        maxAdults: { type: integer }
+        maxChildren: { type: integer }
+    Price:
+      type: object
+      required: [currency, total]
+      properties:
+        currency: { type: string }
+        total: { type: string, description: Decimal string in the offer currency, markup included. }
+        perNight:
+          type: array
+          items:
+            type: object
+            properties:
+              date: { type: string, format: date }
+              price: { type: string }
+        payment:
+          type: object
+          type: [object, "null"]
+          properties:
+            currency: { type: string }
+            total: { type: string }
+    Quote:
+      type: object
+      required: [quoteId, status, expiresAt, price]
+      properties:
+        quoteId: { type: string }
+        status: { type: string, const: valid }
+        expiresAt: { type: string, format: date-time }
+        price:
+          type: object
+          properties:
+            total: { type: string }
+            currency: { type: string }
+            payment:
+              type: object
+              properties:
+                currency: { type: string }
+                total: { type: string }
+    BookingRequest:
+      type: object
+      required: [quoteId, guest]
+      properties:
+        quoteId: { type: string }
+        guest: { $ref: "#/components/schemas/Guest" }
+        otherGuests:
+          type: array
+          description: Optional. An empty array is accepted; the lead guest is enough.
+          items: { $ref: "#/components/schemas/Guest" }
+    Guest:
+      type: object
+      required: [firstName, lastName, email, phone, nationality]
+      properties:
+        firstName: { type: string }
+        lastName: { type: string }
+        email: { type: string, format: email }
+        phone: { type: string }
+        nationality: { type: string, pattern: "^[A-Z]{2}$", description: Must match the quote nationalities, else 409. }
+        operationNote: { type: string }
+    Booking:
+      type: object
+      required: [id, bookingNo, status, total, currency]
+      properties:
+        id: { type: string, format: uuid }
+        bookingNo: { type: string, pattern: "^B4B-[0-9]{8}$" }
+        status:
+          type: string
+          enum: [pending, awaiting_credit_approval]
+        total: { type: string }
+        currency: { type: string }
+        payment:
+          type: object
+          properties:
+            currency: { type: string }
+            total: { type: string }
+        approval:
+          type: object
+          description: Present only when the credit limit was exceeded.
+          properties:
+            id: { type: string, format: uuid }
+            state: { type: string, const: pending }
+    Error:
+      type: object
+      required: [code, message, retryable, requestId]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        retryable: { type: boolean, description: True for 429 and transient failures. A 409 is never retryable. }
+        requestId: { type: string }
+        details:
+          type: object
+          additionalProperties: true
+          description: Field map for VALIDATION_FAILED, under details.fields.
+x-missing-paths:
+  description: |
+    Present in the spec or in the earlier contract draft, absent in code on PR #581 head. Each one
+    is a real build item, not a documentation gap.
+  paths:
+    /content/hotels:
+      x-status: missing
+      note: No content route in server/outbound-api.ts.
+    /content/hotels/{hotelId}:
+      x-status: missing
+      note: Same.
+    /quotes/{quoteId} (DELETE):
+      x-status: missing
+      note: No cancel operation. A quote is dropped by expiry only.
+    /bookings (GET):
+      x-status: missing
+      note: No list route. Customers read bookings in the UI, not through the API.
+    /bookings/{bookingId}:
+      x-status: missing
+      note: No read-by-id route.
+    /bookings/{bookingId}/cancel:
+      x-status: missing
+      note: No cancel route. Cancellation is a UI action at base.

@@ -43,6 +43,8 @@ jobs:
             '
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
+          retention-days: 3
           name: corporate-browser-screenshots
           path: corporate-qa-results/

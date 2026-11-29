@@ -1,0 +1,46 @@
+name: CI-12 stale-run janitor
+
+# CI-12 (#532): cancel zombie workflow runs so the queue stops looking saturated.
+# Cancels (a) runs queued longer than the budget, (b) older runs of the same PR/branch when a
+# newer head exists, (c) runs of deleted branches. Never cancels base-branch, schedule (nightly)
+# or workflow_dispatch runs. Dry-run by default; real cancellation needs DRY_RUN=false.
+on:
+  schedule:
+    - cron: '*/30 * * * *' # every 30 minutes
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Log the plan only (true) or actually cancel (false)"
+        required: false
+        default: "true"
+        type: string
+      max_queued_hours:
+        description: "Cancel runs queued longer than this many hours"
+        required: false
+        default: "2"
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ci-12-stale-run-janitor
+  cancel-in-progress: false
+
+jobs:
+  janitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Plan and cancel stale runs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'true' }}
+          MAX_QUEUED_HOURS: ${{ github.event.inputs.max_queued_hours || '2' }}
+          BASE_BRANCHES: main,claude/clever-thompson-awnwcc
+        run: node scripts/ci-stale-run-janitor.mjs

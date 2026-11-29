@@ -2,7 +2,7 @@ export default {
  "id": "M123",
  "what": "Channel audit lost: a conversation turn is recorded but no audit row names actor, channel and agent",
  "expect": [
-  "S1-207b"
+  "S1-207b: both channels write audit entries with actor, channel and agent"
  ],
  "tests": [
   "tests/server/ma1-approval-guard.integration.test.ts"

@@ -43,33 +43,43 @@ jobs:
         run: |
           npm install --no-save @playwright/test@1.56.1 @axe-core/playwright@4.11.0
           npx playwright install chromium
+      # Self-hosted runners share this machine: each job takes a FREE port and serves ITS OWN checkout (never a fixed port that another job may
+      # own, stop or serve from another tree), and stops only its own server at the end (lead order 29 Nov, #1553 ERR_CONNECTION_REFUSED).
+      - name: Pick a free port for this job
+        run: |
+          PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
+          echo "SITE_PORT=$PORT" >> "$GITHUB_ENV"
+          echo "SITE_LOG=$RUNNER_TEMP/b4b-corporate-http.log" >> "$GITHUB_ENV"
+          echo "Preview port: $PORT"
       - name: Start local static preview
-        run: nohup python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/b4b-corporate-http.log 2>&1 < /dev/null &
+        run: |
+          nohup python3 -m http.server "$SITE_PORT" --bind 127.0.0.1 > "$SITE_LOG" 2>&1 < /dev/null &
+          echo "SITE_PID=$!" >> "$GITHUB_ENV"
       - name: Wait for local preview server
         run: |
           for attempt in $(seq 1 30); do
-            if curl --fail --silent --output /dev/null http://127.0.0.1:8765/ai-first-solutions.html; then
+            if curl --fail --silent --output /dev/null "http://127.0.0.1:$SITE_PORT/ai-first-solutions.html"; then
               echo 'Preview server ready'
               exit 0
             fi
             sleep 1
           done
-          cat /tmp/b4b-corporate-http.log
+          cat "$SITE_LOG"
           exit 1
       - name: Run bilingual browser tests
-        env:
-          PLAYWRIGHT_BASE_URL: http://127.0.0.1:8765
         run: |
+          export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$SITE_PORT"
           set -euo pipefail
           check_server() {
-            if ! curl --fail --silent --output /dev/null http://127.0.0.1:8765/ai-first-solutions.html; then
+            if ! curl --fail --silent --output /dev/null "http://127.0.0.1:$SITE_PORT/ai-first-solutions.html"; then
               echo 'Preview server unavailable; restarting before test group'
-              nohup python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/b4b-corporate-http.log 2>&1 < /dev/null &
+              nohup python3 -m http.server "$SITE_PORT" --bind 127.0.0.1 > "$SITE_LOG" 2>&1 < /dev/null &
+              echo "SITE_PID=$!" >> "$GITHUB_ENV"
               for attempt in $(seq 1 30); do
-                if curl --fail --silent --output /dev/null http://127.0.0.1:8765/ai-first-solutions.html; then return 0; fi
+                if curl --fail --silent --output /dev/null "http://127.0.0.1:$SITE_PORT/ai-first-solutions.html"; then return 0; fi
                 sleep 1
               done
-              cat /tmp/b4b-corporate-http.log
+              cat "$SITE_LOG"
               return 1
             fi
           }
@@ -77,6 +87,11 @@ jobs:
           npx playwright test tests/ai-first-browser.spec.cjs --project desktop-chromium --workers 1 --reporter line
           check_server
           npx playwright test tests/ai-first-browser.spec.cjs --project mobile-chromium --workers 1 --reporter line
+      - name: Stop this job's preview server
+        if: always()
+        run: |
+          # only the server this job started (its own pid); never another job's
+          if [ -n "${SITE_PID:-}" ] && kill -0 "$SITE_PID" 2>/dev/null; then kill "$SITE_PID" || true; fi
       - name: Record browser test result
         if: always()
         run: |
@@ -85,31 +100,36 @@ jobs:
       - name: Upload visual evidence
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
+          retention-days: 3
           name: corporate-ai-first-visual-evidence
           path: corporate-site/visual-evidence/
           if-no-files-found: warn
-          retention-days: 14
       - name: Upload performance evidence
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
+          retention-days: 3
           name: corporate-ai-first-performance-evidence
           path: corporate-site/performance-evidence/
           if-no-files-found: warn
-          retention-days: 14
       - name: Upload accessibility evidence
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
+          retention-days: 3
           name: corporate-ai-first-accessibility-evidence
           path: corporate-site/accessibility-evidence/
           if-no-files-found: warn
-          retention-days: 14
       - name: Upload browser report on failure
         if: failure()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
+          retention-days: 3
           name: corporate-ai-first-browser-failures
           path: |
             corporate-site/test-results
