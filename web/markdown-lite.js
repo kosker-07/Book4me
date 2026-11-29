@@ -28,6 +28,7 @@ export function renderMarkdown(source) {
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
+    if (/^\s*#{1,6}\s*$/.test(line)) { i++; continue; } // #807 REJ-FIX: an empty heading ("## ", "#") is skipped, never a stuck loop
     const heading = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
     if (heading) {
       const node = make(heading[1].length <= 2 ? "h3" : "h4");
@@ -65,8 +66,9 @@ export function renderMarkdown(source) {
     }
     const paragraph = make("p");
     let first = true;
-    while (i < lines.length && lines[i].trim() && !/^(#{1,6})\s+/.test(lines[i]) && !bullet.test(lines[i]) && !numbered.test(lines[i])
-      && !(isRow(lines[i]) && i + 1 < lines.length && isSeparator(lines[i + 1]))) {
+    // #807 REJ-FIX: the paragraph always takes its first line, so every pass of the outer loop consumes at least one line (no infinite loop)
+    while (i < lines.length && lines[i].trim() && (first || (!/^(#{1,6})\s+/.test(lines[i]) && !bullet.test(lines[i]) && !numbered.test(lines[i])
+      && !(isRow(lines[i]) && i + 1 < lines.length && isSeparator(lines[i + 1]))))) {
       if (!first) paragraph.append(make("br"), document.createTextNode("\n")); // the line break stays in the text too (copy / paste, line counts)
       inline(paragraph, lines[i].trim());
       first = false;
