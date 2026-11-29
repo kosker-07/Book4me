@@ -90,8 +90,6 @@ const EXPECTED = {
   "system_admin|crm-pipeline|search, filters, table (or empty state)": "#1412",
   "system_admin|crm-reminders|Download on the list": "#889",
   "system_admin|crm-reminders|search, filters, table (or empty state)": "#1412",
-  "system_admin|currencies|Download on the list": "#889",
-  "system_admin|currencies|search, filters, table (or empty state)": "#1412",
   "system_admin|dev-requests|Download on the list": "#889",
   "system_admin|dev-requests|search, filters, table (or empty state)": "#1412",
   "system_admin|dmc-management|Download on the list": "#889",

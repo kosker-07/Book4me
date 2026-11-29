@@ -3475,46 +3475,37 @@ async function publicationEditor(hotelId, plan, publications) {
   clear();
   view().append(btn("Otele dön", () => hotelDetail(hotelId)));
   const rows = publications.filter((x) => x.source === "market" || x.rate_plan_id === plan.id);
+  // UI-COMPACT-1 widened (#1412, S1-323): the publications of a plan are ONE compact table (no card per publication); the actions keep their test ids
+  const pubTable = el("table", { cls: "list compact", testid: "publications-table" });
+  const pubHead = el("tr");
+  for (const key of ["target", "status", "markup", "action"]) pubHead.append(node("th", t("pub.col." + key)));
+  pubTable.append(el("thead", {}, [pubHead]));
+  const pubBody = el("tbody");
   for (const pub of rows) {
     const market = pub.source === "market";
-    view().append(
-      card(
-        market ? t("own.market") : pub.agency_name,
-        el("div", { cls: "actions" }, [
-          node(
-            "p",
-            market
-              ? t(pub.active ? "own.marketOpen" : "own.marketClosed")
-              : (pub.active ? "Aktif" : "Pasif") + " · " + pub.markup_type + " " + pub.markup_value,
-          ),
-          btn(pub.active ? "Yayını kapat" : "Yayını aç", () =>
-            askInline("Yayın durumu değiştirilsin mi?", async () => {
-              await api("/api/admin/publications/" + pub.id, {
-                method: "PATCH",
-                body: { active: !pub.active },
-              });
-              await hotelDetail(hotelId);
-            }),
-            false,
-            market ? "market-toggle" : undefined,
-          ),
-          ...(market ? [] : [btn(
-            "Sil",
-            () =>
-              askInline("Yayın silinsin mi?", async () => {
-                await api(
-                  "/api/admin/publications/" + encodeURIComponent(pub.id),
-                  { method: "DELETE" },
-                );
-                await hotelDetail(hotelId);
-              }),
-            false,
-            "pub-delete-" + pub.id,
-          )]),
-        ]),
-      ),
+    const tr = el("tr", { testid: "publication-row" });
+    tr.append(
+      node("td", market ? t("own.market") : pub.agency_name),
+      node("td", market ? t(pub.active ? "own.marketOpen" : "own.marketClosed") : pub.active ? t("status.active") : t("status.passive")),
+      node("td", market ? "—" : pub.markup_type + " " + pub.markup_value),
     );
+    const actions = el("td", { cls: "actions" });
+    actions.append(btn(pub.active ? "Yayını kapat" : "Yayını aç", () =>
+      askInline("Yayın durumu değiştirilsin mi?", async () => {
+        await api("/api/admin/publications/" + pub.id, { method: "PATCH", body: { active: !pub.active } });
+        await hotelDetail(hotelId);
+      }), false, market ? "market-toggle" : undefined));
+    if (!market) actions.append(btn("Sil", () =>
+      askInline("Yayın silinsin mi?", async () => {
+        await api("/api/admin/publications/" + encodeURIComponent(pub.id), { method: "DELETE" });
+        await hotelDetail(hotelId);
+      }), false, "pub-delete-" + pub.id));
+    tr.append(actions);
+    pubBody.append(tr);
   }
+  pubTable.append(pubBody);
+  if (rows.length) view().append(card(t("pub.title"), el("div", { cls: "scroll" }, [pubTable])));
+
   const targets = (
     await api(
       "/api/admin/publication-agencies?ratePlanId=" +
@@ -3579,7 +3570,7 @@ function contractDetail(id) {
   return go("contract-detail", "pushState", id);
 }
 // compact read view of one contract: facts as a definition list, then the rate plans and the nationality / market rules as small tables
-function contractSummary(data) {
+function contractSummary(data, { deleteRule } = {}) {
   const none = "—";
   const date = (v) => (v ? String(v).slice(0, 10) : t("cd.open"));
   const status = { active: t("status.active"), inactive: t("status.passive"), draft: t("booking.status.draft") }[data.status] ?? data.status ?? none;
@@ -3600,12 +3591,18 @@ function contractSummary(data) {
     tbl.append(body); return el("div", { cls: "scroll" }, [tbl]);
   };
   const plans = data.ratePlans ?? [], rules = data.nationalityRules ?? [];
+  // the last cell of each rule row holds its delete button (when the screen allows it)
+  const withActions = (wrap, list, action) => {
+    if (!action) return wrap;
+    wrap.querySelectorAll("tbody tr").forEach((tr, i) => { const cell = tr.lastElementChild; cell.textContent = ""; const b = el("button", { type: "button", cls: "ghost sm", text: "Kuralı sil", testid: "rule-delete-" + list[i].id }); b.addEventListener("click", () => action(list[i])); cell.append(b); });
+    return wrap;
+  };
   return el("div", { cls: "contract-view" }, [
     list,
     node("h3", t("cd.ratePlans") + " (" + plans.length + ")"),
     plans.length ? table("contract-plans", [t("cd.room"), t("cd.board"), t("cd.currency"), t("l10n.status")], plans.map((p) => [p.room_name, p.board_name, String(p.currency ?? "").trim(), p.active ? t("status.active") : t("status.passive")])) : node("p", t("cd.noPlans"), "muted small"),
     node("h3", t("cd.rules") + " (" + rules.length + ")"),
-    rules.length ? table("contract-rules", [t("cd.ruleType"), t("cd.ruleTarget")], rules.map((r) => [r.rule_type || r.ruleType, r.country_code || r.countryCode || r.market_group_id || r.marketGroupId || ""])) : node("p", t("cd.noRules"), "muted small"),
+    rules.length ? withActions(table("contract-rules", [t("cd.ruleType"), t("cd.ruleTarget"), ...(deleteRule ? [t("pub.col.action")] : [])], rules.map((r) => [r.rule_type || r.ruleType, r.country_code || r.countryCode || r.market_group_id || r.marketGroupId || "", ...(deleteRule ? [""] : [])])), rules, deleteRule) : node("p", t("cd.noRules"), "muted small"),
   ]);
 }
 async function renderContractDetail(id) {
@@ -3613,33 +3610,11 @@ async function renderContractDetail(id) {
   const data = await api(endpoint);
   clear();
   // UI-HOTEL-FIX-1 (#1540 item 3): a compact read view, never JSON on a screen
-  view().append(card(t("cd.title"), contractSummary(data)));
-  for (const rule of data.nationalityRules || [])
-    view().append(
-      card(
-        "Milliyet kuralı",
-        el("div", {}, [
-          node(
-            "p",
-            (rule.rule_type || rule.ruleType) +
-              " · " +
-              (rule.country_code ||
-                rule.countryCode ||
-                rule.market_group_id ||
-                rule.marketGroupId ||
-                ""),
-          ),
-          btn("Kuralı sil", () =>
-            askInline("Milliyet kuralı silinsin mi?", async () => {
-              await api("/api/admin/nationality-rules/" + rule.id, {
-                method: "DELETE",
-              });
-              await contractDetail(id);
-            }),
-          ),
-        ]),
-      ),
-    );
+  view().append(card(t("cd.title"), contractSummary(data, { deleteRule: (rule) => askInline("Milliyet kuralı silinsin mi?", async () => {
+    await api("/api/admin/nationality-rules/" + rule.id, { method: "DELETE" });
+    await contractDetail(id);
+  }) }))); // UI-COMPACT-1 widened (#1412): the rules are rows of the contract view's table, each with its delete action; no card per rule
+
   view().append(
     editor(
       "Kontrat düzenle",
@@ -3751,66 +3726,70 @@ async function markets() {
     ),
   );
 }
+// UI-COMPACT-1 widened (#1412, owner 29 Nov 01:46: "3 kelime için koca satırlar; hepsini minimize et"; S1.30 §4.3-4.4, S1-323): currencies are ONE compact
+// table (code, name, status, latest EUR rate, source, action) with search, a status filter, paging and Download; adding a rate stays one small form.
+const PAGE_SIZE = 25;
 async function currencies() {
-  const [cs, fx] = await Promise.all([
-    api("/api/admin/currencies"),
-    api("/api/admin/fx-rates"),
-  ]);
+  const [cs, fx] = await Promise.all([api("/api/admin/currencies"), api("/api/admin/fx-rates")]);
   const currencyRows = cs.items || [];
-  for (const x of currencyRows)
-    view().append(
-      card(
-        x.code + " · " + x.name,
-        el("div", {}, [
-          node("p", x.active ? "Aktif" : "Pasif"),
-          btn(x.active ? "Pasifleştir" : "Etkinleştir", () =>
-            askInline("Para birimi durumu değiştirilsin mi?", async () => {
-              await api("/api/admin/currencies/" + x.code, {
-                method: "PATCH",
-                body: { active: !x.active },
-              });
-              await go("currencies");
-            }),
-          ),
-        ]),
-      ),
-    );
-  view().append(
-    card(
-      t("l10n.currentRates"),
-      el(
-        "div",
-        {},
-        (fx.items || []).map((x) =>
-          node(
-            "p",
-            x.currency + " · EUR/birim " + x.eur_per_unit + " · " + x.source,
-          ),
-        ),
-      ),
-    ),
-  );
+  const latest = new Map();
+  for (const r of fx.items || []) if (!latest.has(r.currency)) latest.set(r.currency, r); // the API lists the newest rate first
+  const statusText = (x) => (x.active ? t("status.active") : t("status.passive"));
+  const rateOf = (x) => latest.get(x.code)?.eur_per_unit ?? (x.code === "EUR" ? "1" : "");
+  const table = el("table", { cls: "list compact", testid: "currencies-table" });
+  const head = el("tr");
+  for (const key of ["code", "name", "status", "rate", "source", "action"]) head.append(node("th", t("cur.col." + key)));
+  table.append(el("thead", {}, [head]));
+  const body = el("tbody");
+  table.append(body);
+  let page = 0, shown = [];
+  const pager = el("div", { cls: "lf-pager", testid: "currencies-pager" });
+  const prev = el("button", { type: "button", cls: "ghost sm", text: "‹", testid: "currencies-prev" });
+  const next = el("button", { type: "button", cls: "ghost sm", text: "›", testid: "currencies-next" });
+  const count = node("span", "", "muted small");
+  pager.append(prev, count, next);
+  const draw = () => {
+    const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
+    page = Math.min(page, pages - 1);
+    body.replaceChildren();
+    for (const x of shown.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)) {
+      const tr = el("tr", { testid: "currency-row" });
+      const action = el("button", { type: "button", cls: "ghost sm", text: x.active ? t("cur.deactivate") : t("cur.activate"), testid: "currency-toggle-" + x.code });
+      action.addEventListener("click", () => askInline(t("cur.confirm"), async () => {
+        await api("/api/admin/currencies/" + x.code, { method: "PATCH", body: { active: !x.active } });
+        await go("currencies");
+      }));
+      for (const value of [x.code, x.name, statusText(x), rateOf(x), latest.get(x.code)?.source ?? ""]) tr.append(node("td", value === "" ? "—" : value));
+      const cell = el("td"); cell.append(action); tr.append(cell);
+      body.append(tr);
+    }
+    count.textContent = t("cur.page").replace("{page}", String(page + 1)).replace("{pages}", String(pages)).replace("{n}", String(shown.length));
+    prev.disabled = page === 0; next.disabled = page >= pages - 1;
+  };
+  prev.addEventListener("click", () => { page -= 1; draw(); });
+  next.addEventListener("click", () => { page += 1; draw(); });
+  const panel = listFilter({
+    id: "cur", userId: session.user?.id ?? "me",
+    fields: [{ key: "active", label: t("cur.col.status"), type: "select", options: [["true", t("status.active")], ["false", t("status.passive")]], match: (x, v) => String(!!x.active) === v }],
+    search: (x) => `${x.code} ${x.name}`,
+    csv: { name: "bed4book-currencies.csv", columns: [{ key: "code", label: t("cur.col.code") }, { key: "name", label: t("cur.col.name") }, { label: t("cur.col.status"), get: statusText }, { label: t("cur.col.rate"), get: rateOf }, { label: t("cur.col.source"), get: (x) => latest.get(x.code)?.source ?? "" }] },
+    onChange: () => { page = 0; shown = panel.apply(currencyRows); draw(); },
+  });
+  shown = panel.apply(currencyRows);
+  draw();
+  view().append(card(t("cur.title"), el("div", { cls: "lf-layout" }, [panel.el, el("div", {}, [el("div", { cls: "scroll" }, [table]), pager])])));
   view().append(
     editor(
-      "Kur gir",
+      t("cur.addRate"),
       "/api/admin/fx-rates",
       "POST",
       [
-        choice(
-          "Para birimi",
-          "currency",
-          currencyRows
-            .filter((x) => x.code !== "EUR")
-            .map((x) => [x.code, x.code]),
-        ),
-        ["EUR / birim", "eurPerUnit", "number", 1],
-        ["Kaynak", "source"],
+        choice(t("cur.col.code"), "currency", currencyRows.filter((x) => x.code !== "EUR").map((x) => [x.code, x.code])),
+        [t("cur.col.rate"), "eurPerUnit", "number", 1],
+        [t("cur.col.source"), "source"],
       ],
       () => go("currencies"),
-      (raw) => ({
-        source: raw.source,
-        rates: [{ currency: raw.currency, eurPerUnit: Number(raw.eurPerUnit) }],
-      }),
+      (raw) => ({ source: raw.source, rates: [{ currency: raw.currency, eurPerUnit: Number(raw.eurPerUnit) }] }),
     ),
   );
 }
