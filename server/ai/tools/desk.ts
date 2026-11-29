@@ -84,7 +84,7 @@ const attentionSql = (tenantId: string | null, now: string): Sql => ({
   params: [DESK_AGENT_ID, now, tenantId],
 });
 
-const attentionRows = async (db: Db, tenantId: string | null, now: string): Promise<any[]> => {
+export const attentionRows = async (db: Db, tenantId: string | null, now: string): Promise<any[]> => {
   const q = attentionSql(tenantId, now);
   return (await db.query(q.sql, q.params)).rows;
 };

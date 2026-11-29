@@ -48,6 +48,7 @@ import { checkSupplierQuery, deliverDayWarning, hotelAllowed } from "./suppliers
 import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
 import { startAiWorker } from "./ai/jobs";
+import { startDeskDailyWorker } from "./ai/agents/4desk";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
 import { renderVoucher } from "./voucher";
@@ -1677,6 +1678,7 @@ if (require.main === module) {
     startMailWorker();
     startOwnerDigestWorker();
     startAiWorker();
+    startDeskDailyWorker();
     startReminderWorker(pool);
     startCrmReminderWorker(pool);
     startHotelbedsTestBookingWorker();

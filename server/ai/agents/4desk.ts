@@ -6,7 +6,9 @@ import type { Db } from "../store";
 import { pgRunStore } from "../store";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
-import { deskTools, DESK_AGENT_ID, DESK_TOOL_RISKS } from "../tools/desk";
+import { attentionRows, deskTools, DESK_AGENT_ID, DESK_TOOL_RISKS } from "../tools/desk";
+import { recordOwnerNotification } from "../owner-notify";
+import { pool } from "../../db";
 
 export { DESK_AGENT_ID };
 
@@ -18,6 +20,71 @@ export function deskDailySchedule(now: Date): { cron: string; timezone: string; 
   if (next.getTime() <= now.getTime()) next.setUTCDate(next.getUTCDate() + 1);
   return { cron: "0 9 * * *", timezone: "Europe/Istanbul", nextRunAt: next.toISOString() };
 }
+
+export interface DeskDailyList {
+  day: string;
+  scope: string;
+  eventKey: string;
+  created: boolean;
+  total: number;
+  byReason: Record<string, number>;
+  bookingIds: string[];
+}
+
+const istanbulDay = (d: Date): string => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Istanbul", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(d);
+  const part = (name: string) => parts.find(p => p.type === name)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+};
+
+/** Read-only daily sweep. It builds the list of problem bookings for one scope and writes exactly one
+ *  panel alert per scope per Istanbul day. The event key makes a second sweep a no-op. */
+export async function runDeskDailyList(
+  db: Db,
+  options: { now?: Date; tenantId?: string | null } = {},
+): Promise<DeskDailyList> {
+  const now = options.now ?? new Date();
+  const tenantId = options.tenantId ?? null;
+  const day = istanbulDay(now);
+  const scope = tenantId ?? "platform";
+  const eventKey = tenantId ? `desk:${tenantId}:${day}` : `desk:platform:${day}`;
+
+  const rows = await attentionRows(db, tenantId, now.toISOString());
+  const byReason: Record<string, number> = {};
+  for (const row of rows) {
+    for (const reason of (row.reasons ?? []) as string[]) byReason[reason] = (byReason[reason] ?? 0) + 1;
+  }
+  const classes = Object.keys(byReason).sort();
+  const summary = classes.length
+    ? `4DESK: ${rows.length} booking(s) need follow-up — ` + classes.map(c => `${c} ${byReason[c]}`).join(", ")
+    : "4DESK: no booking needs follow-up today";
+  const { stored } = await recordOwnerNotification(
+    db, eventKey, { kind: "alert", function: "reservations" }, summary, now);
+
+  return {
+    day, scope, eventKey, created: stored, total: rows.length, byReason,
+    bookingIds: rows.map(r => String(r.booking_id)),
+  };
+}
+
+let deskTimer: NodeJS.Timeout | null = null;
+let lastDeskDay = "";
+/** Runs the platform sweep once per Istanbul day after 09:00 (06:00 UTC). A DMC list is produced on
+ *  demand from its own scope; the panel alert is the operator's daily list. */
+export function startDeskDailyWorker(intervalMs = 60_000, db: Db = pool): void {
+  if (deskTimer || process.env.AI_WORKER === "off") return;
+  deskTimer = setInterval(() => {
+    const now = new Date();
+    const day = istanbulDay(now);
+    if (lastDeskDay === day || now.getUTCHours() < 6) return;
+    void runDeskDailyList(db, { now }).then(() => { lastDeskDay = day; })
+      .catch(error => console.error("desk daily list", error));
+  }, intervalMs);
+  deskTimer.unref();
+}
+
 
 /** The AI Center card state. The operator sees the platform agent; a DMC only when its package grants
  *  the `agent` module. A sub-agency never owns an agent, so it always sees the upgrade lock. */
