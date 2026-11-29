@@ -79,7 +79,10 @@ try {
     await page.goto(origin + "/?page=reports");
     const cell = page.getByTestId("report-table").locator("tr").nth(1).locator("td").nth(1);
     await cell.waitFor(); if ((await cell.textContent()) !== "Bekliyor") failures.push("reports tr: status cell is " + (await cell.textContent()));
-    await page.locator("#userMenuToggle").click(); await page.getByTestId("lang-en").click(); await page.waitForTimeout(800); // the language sits in the top-bar user menu
+    // the top-bar language control: one dropdown on this line (#1541, S1-348), the user-menu buttons on older lines
+    if (await page.getByTestId("hdr-lang").count()) await page.getByTestId("hdr-lang").selectOption("en");
+    else { await page.locator("#userMenuToggle").click(); await page.getByTestId("lang-en").click(); }
+    await page.waitForTimeout(800);
     const cellEn = page.getByTestId("report-table").locator("tr").nth(1).locator("td").nth(1); await cellEn.waitFor();
     if ((await cellEn.textContent()) !== "Pending") failures.push("reports tr -> en: the status cell stayed '" + (await cellEn.textContent()) + "'");
     const opts = await page.locator("#view select option").allTextContents();
