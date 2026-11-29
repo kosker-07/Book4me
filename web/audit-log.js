@@ -33,7 +33,7 @@ export function changes(before, after) {
   return rows;
 }
 
-export async function renderAuditLog({ view, api, role, go, download, message }) {
+export async function renderAuditLog({ view, api, role, go, download }) {
   const endpoint = role === "master_agency" ? "/api/dmc/audit" : "/api/admin/audit";
   const root = view();
   const page = make("section", undefined, "audit");

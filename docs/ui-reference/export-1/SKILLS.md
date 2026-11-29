@@ -20,3 +20,16 @@ Honest note: the skills were consulted after the first draft of the code (the or
 ## Tests
 `tests/e2e/export-control.e2e.mjs` (new, registered in the web workflow): the file request carries date range + status + format and nothing else, empty filters are left out, 413 and 403 notes, the control's strings come from i18n in en / tr / ar (RTL) / ru, no sideways scroll at 1440 and 390 px.
 Screenshots: `before-sales-report-1440|390.png`, `after-sales-report-1440|390.png`.
+
+## REJ-FIX (lead review @21872561)
+1. **S1-115 rows = screen:** `exportControl` takes `local: { active, csv }` from the screen's browser-side filter panel. While a panel filter is on, **CSV downloads exactly the rows on screen** and **Excel / PDF are disabled with a one-line note** in four languages (`exp.panelOnly`: they follow the server filters, which cannot take the panel filter until #1316 / #1343). Clearing the panel filter gives the server file back. Bookings (operator) and the finance ledger; finance balances have no panel filter.
+2. **One Download control per screen:** `listFilter({ ownDownload })` hides the panel's own "Download filtered rows" where the shared control is present (bookings operator, finance ledger); screens without the shared control keep the panel Download (the agency bookings view, imports, hotels...).
+3. `renderAuditLog` no longer takes the unused `message` parameter.
+
+Tests: new `tests/e2e/export-panel.e2e.mjs` (one control; panel filter → CSV holds exactly the row on screen, no server export asked; Excel / PDF disabled + note; cleared → enabled). **CHANGED on purpose (marked):** `list-filter-bookings` and `list-filter-finance` download through the shared control's CSV (their file-row assertions unchanged); `tests/ui-flow.js` asserts the finance page's whole button set with no exclusion filter. Screenshots: `before-rejfix-` / `after-rejfix-bookings-panel-filter-{1440,390}`.
+
+| Screen | Spec IDs | Test file |
+|---|---|---|
+| Bookings (operator), panel filter + Download | S1-115 | `export-panel.e2e.mjs`, `list-filter-bookings.e2e.mjs` |
+| Finance ledger, panel filter + Download | S1-115 | `list-filter-finance.e2e.mjs`, `tests/ui-flow.js` |
+| Reports, audit log, query log, CRM, sub-agencies | S1-115..117 | `export-control.e2e.mjs`, `audit-log.e2e.mjs` |

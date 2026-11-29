@@ -45,7 +45,8 @@ try {
     for (const k of ["region", "supplier", "payment"]) { await expect(page.getByTestId("lf-missing-" + k)).toContainText("#1286"); await expect(page.getByTestId("lf-missing-" + k)).toBeVisible(); await expect(page.getByTestId("lf-f-" + k)).toBeDisabled(); }
     expect(page.url()).not.toContain("bk.q");
     await page.waitForLoadState("networkidle"); await page.getByTestId("lf-q").fill("BK-3"); await expect.poll(() => page.url()).toContain("bk.q=BK-3");
-    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
+    // CHANGED on purpose (#889 REJ-FIX, lead review @21872561): ONE Download control per screen; with the panel filter on, its CSV gives the rows on screen (assertions below unchanged)
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("bookings-export").getByTestId("export-csv").click()]);
     const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n").length).toBe(2); expect(text).toContain("BK-3"); expect(text).not.toContain("BK-1");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), role + " " + width).toBe(true);
     await expect(page.locator("#view")).not.toContainText(/\blf\.[a-zA-Z]/); await ctx.close();
