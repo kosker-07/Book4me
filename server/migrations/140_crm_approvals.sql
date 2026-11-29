@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS crm_approvals (
   account_agency_id uuid REFERENCES agencies(id) ON DELETE SET NULL,
   action text NOT NULL,
   amount numeric(14,2),
-  currency text,
+  currency text CHECK (currency IS NULL OR currency ~ '^[A-Z]{3}$'),
   note text,
   payload jsonb NOT NULL DEFAULT '{}'::jsonb,
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS crm_approvals (
   decided_by uuid REFERENCES users(id) ON DELETE SET NULL,
   decided_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT crm_approvals_book_id CHECK ((book = 'operator') = (book_id IS NULL))
+  CONSTRAINT crm_approvals_book_id CHECK ((book = 'operator') = (book_id IS NULL)),
+  CONSTRAINT crm_approvals_decided CHECK ((status = 'pending') = (decided_at IS NULL))
 );
 
 CREATE INDEX IF NOT EXISTS crm_approvals_pending ON crm_approvals(book, book_id, status, created_at)

@@ -6,19 +6,21 @@ import { Router } from "express";
 import { pool, withTransaction } from "../db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "../http";
 import { h } from "../admin-routes";
-import { crmAllowed } from "./pipeline";
+import { crmAllowed, accountBook } from "./pipeline";
 import { Book, canApprove, requiresApproval } from "../crm-approval";
+import { UUID_RE } from "../validation";
 
 export const crmApprovalsRouter = Router();
 
 const access = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
+// payload is included so the approver can see the booking reference
 const COLUMNS = `id, book, book_id, account_agency_id, action, amount, currency, note,
-                 status, requested_by, decided_by, decided_at, created_at`;
+                 payload, status, requested_by, decided_by, decided_at, created_at`;
 
 const publicItem = (r: any) => ({
   id: r.id, book: r.book, bookId: r.book_id, accountAgencyId: r.account_agency_id,
   action: r.action, amount: r.amount === null ? null : Number(r.amount), currency: r.currency,
-  note: r.note, status: r.status, requestedBy: r.requested_by, decidedBy: r.decided_by,
+  note: r.note, payload: r.payload, status: r.status, requestedBy: r.requested_by, decidedBy: r.decided_by,
   decidedAt: r.decided_at, createdAt: r.created_at
 });
 
@@ -26,32 +28,6 @@ const requireCrmModule = async (req: AuthedRequest) => {
   if (isPlatformWide(req.auth!.role)) return;
   if (!(await crmAllowed(req.auth!.agencyId, req.auth!.role, req.auth!.sub)))
     throw httpError(403, "CRM_NOT_ENABLED");
-};
-
-/** The book a resolution touches: the operator book, or the DMC that owns the account. */
-async function bookOf(req: AuthedRequest, accountAgencyId: string | null): Promise<{ book: Book; bookId: string | null }> {
-  if (!accountAgencyId) {
-    if (!isPlatformWide(req.auth!.role)) return { book: "dmc", bookId: req.auth!.agencyId };
-    return { book: "operator", bookId: null };
-  }
-  const row = (await pool.query("SELECT id, type, parent_agency_id FROM agencies WHERE id = $1", [accountAgencyId])).rows[0];
-  if (!row) throw httpError(404, "NOT_FOUND");
-  const bookId = row.type === "sub" ? row.parent_agency_id : row.id;
-  if (!bookId) throw httpError(400, "ACCOUNT_WITHOUT_BOOK");
-  // A DMC only reaches accounts on its own book.
-  if (!isPlatformWide(req.auth!.role) && bookId !== req.auth!.agencyId) throw httpError(404, "NOT_FOUND");
-  return { book: isPlatformWide(req.auth!.role) ? "operator" : "dmc", bookId: isPlatformWide(req.auth!.role) ? null : bookId };
-}
-
-/** Reads one request the caller may see; anything else is a 404. */
-async function visibleRequest(client: { query: (...a: any[]) => Promise<any> }, req: AuthedRequest, id: string, lock = false) {
-  const operator = isPlatformWide(req.auth!.role);
-  const row = (await client.query(
-    `SELECT ${COLUMNS} FROM crm_approvals
-      WHERE id = $1 AND ($2::boolean OR (book = 'dmc' AND book_id = $3))${lock ? " FOR UPDATE" : ""}`,
-    [id, operator, req.auth!.agencyId])).rows[0];
-  if (!row) throw httpError(404, "NOT_FOUND");
-  return row;
 }
 
 crmApprovalsRouter.get("/api/crm/approvals", ...access, h(async (req, res) => {
@@ -73,13 +49,46 @@ crmApprovalsRouter.post("/api/crm/approvals", ...access, h(async (req, res) => {
   const b = req.body ?? {};
   const action = typeof b.action === "string" ? b.action.trim() : "";
   if (!action) throw httpError(400, "ACTION_REQUIRED");
-  const amount = b.amount === undefined || b.amount === null ? null : Number(b.amount);
-  if (amount !== null && !(Number.isFinite(amount) && amount >= 0)) throw httpError(400, "INVALID_AMOUNT");
+  
+  // Amount validation: accept only finite number or numeric string
+  let amount: number | null = null;
+  if (b.amount !== undefined && b.amount !== null) {
+    const parsed = typeof b.amount === "string" ? Number(b.amount) : b.amount;
+    if (!Number.isFinite(parsed)) throw httpError(400, "INVALID_AMOUNT");
+    amount = parsed;
+  }
+  if (amount !== null && amount < 0) throw httpError(400, "INVALID_AMOUNT");
+  
   const currency = typeof b.currency === "string" ? b.currency.toUpperCase().slice(0, 3) : null;
   const note = typeof b.note === "string" ? b.note.slice(0, 2000) : null;
-  const accountAgencyId = typeof b.accountAgencyId === "string" ? b.accountAgencyId : null;
+  
+  // UUID guard for accountAgencyId
+  let accountAgencyId: string | null = null;
+  if (b.accountAgencyId !== undefined && b.accountAgencyId !== null) {
+    if (typeof b.accountAgencyId !== "string" || !UUID_RE.test(b.accountAgencyId)) {
+      throw httpError(400, "INVALID_ACCOUNT");
+    }
+    accountAgencyId = b.accountAgencyId;
+  }
+  
   const payload = b.payload && typeof b.payload === "object" ? b.payload : {};
-  const { book, bookId } = await bookOf(req, accountAgencyId);
+  
+  // Use accountBook from pipeline.ts so the book always follows the account's ledger
+  const bookInfo = accountAgencyId ? await accountBook(accountAgencyId) : { book: null as string | null };
+  let book: Book;
+  let bookId: string | null;
+  
+  if (!accountAgencyId) {
+    if (!isPlatformWide(req.auth!.role)) { book = "dmc"; bookId = req.auth!.agencyId; }
+    else { book = "operator"; bookId = null; }
+  } else if (!bookInfo) {
+    throw httpError(404, "NOT_FOUND");
+  } else {
+    book = isPlatformWide(req.auth!.role) ? "operator" : "dmc";
+    bookId = isPlatformWide(req.auth!.role) ? null : bookInfo.book;
+    // A DMC only reaches accounts on its own book
+    if (!isPlatformWide(req.auth!.role) && bookId !== req.auth!.agencyId) throw httpError(404, "NOT_FOUND");
+  }
 
   if (!requiresApproval(action, book)) {
     await audit(pool, req.auth!.sub, book === "dmc" ? bookId : null, "crm.resolution_applied",
@@ -87,6 +96,10 @@ crmApprovalsRouter.post("/api/crm/approvals", ...access, h(async (req, res) => {
     res.json({ status: "applied", action, book });
     return;
   }
+
+  // For money-out actions, require amount > 0 and a 3-letter currency
+  if (amount === null || amount <= 0) throw httpError(400, "INVALID_AMOUNT");
+  if (!currency || currency.length !== 3) throw httpError(400, "INVALID_CURRENCY");
 
   const row = await withTransaction(async (client) => {
     const inserted = (await client.query(
@@ -118,6 +131,17 @@ const decide = (status: "approved" | "rejected") => h(async (req, res) => {
   });
   res.json(publicItem(result));
 });
+
+/** Reads one request the caller may see; anything else is a 404. */
+async function visibleRequest(client: { query: (...a: any[]) => Promise<any> }, req: AuthedRequest, id: string, lock = false) {
+  const operator = isPlatformWide(req.auth!.role);
+  const row = (await client.query(
+    `SELECT ${COLUMNS} FROM crm_approvals
+      WHERE id = $1 AND ($2::boolean OR (book = 'dmc' AND book_id = $3))${lock ? " FOR UPDATE" : ""}`,
+    [id, operator, req.auth!.agencyId])).rows[0];
+  if (!row) throw httpError(404, "NOT_FOUND");
+  return row;
+}
 
 crmApprovalsRouter.post("/api/crm/approvals/:id/approve", ...access, decide("approved"));
 crmApprovalsRouter.post("/api/crm/approvals/:id/reject", ...access, decide("rejected"));
