@@ -1,5 +1,6 @@
 import { t } from "./i18n.js";
 import { listFilter } from "./list-filter.js";
+import { contractReadPreview, isReadPreview } from "./contract-preview.js";
 // Excel contract import screen: choose file -> preview (nothing saved) -> terms + hotel selection -> confirm.
 // No inline styles (CSP style-src 'self'); uses the existing card/list/chip/danger classes.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
@@ -73,6 +74,7 @@ export async function contractImport(ctx){
 }
 
 function showPreview(ctx,root,data){
+  if(isReadPreview(data))return showReadPreview(ctx,root,data); // S1.36 reader (#1580): prices with source cells, unread + questions to resolve
   const {card,btn,api,message}=ctx,checks=[];
   const skipped=data.skipped?.length?node('p','Okunmayan sayfalar: '+data.skipped.map(s=>s.sheet).join(', '),'muted small'):node('span');
   const terms=termsForm();
@@ -81,6 +83,27 @@ function showPreview(ctx,root,data){
       root.replaceChildren(card(t('ci.saved'),done(r)));message('')}catch(e){say(ctx,e)}finally{save.disabled=false}},true,'import-confirm');
   root.append(card(t('ci.preview')+' · '+t('ci.hotelsN').replace('{n}',data.hotels.length),(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped);return d})()),
     card('İptal ve ödeme koşulları (zorunlu, tüm fiyat planlarına uygulanır)',(()=>{const d=node('div');d.append(terms.box,save);return d})()));
+}
+
+// #1582 (S1.36 items 2-4): Confirm stays disabled until the unread list and the questions are resolved (saved on the server); the server refuses
+// a confirm with anything open (400 IMPORT_UNRESOLVED) and that reason is shown too
+function showReadPreview(ctx,root,data){
+  const {card,btn,api,message}=ctx;
+  root.replaceChildren();
+  const checks=[];
+  const pick=node('div',undefined,'cp-pick');pick.dataset.testid='cp-pick';
+  (data.hotels||[]).forEach((h,i)=>{const l=node('label','', 'perm-check');const cb=document.createElement('input');cb.type='checkbox';cb.checked=true;cb.dataset.index=String(h.index??i);
+    cb.setAttribute('aria-label',(h.name||'')+' '+t('cp.select'));checks.push(cb);l.append(cb,node('span',h.name||'—'));pick.append(l)});
+  const terms=termsForm();
+  const save=btn(t('cp.confirm'),async()=>{const hotels=checks.filter(c=>c.checked).map(c=>Number(c.dataset.index));if(!hotels.length)return message(t('cp.pickOne'));
+    save.disabled=true;try{const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels}});
+      root.replaceChildren(card(t('ci.saved'),done(r)));message('')}catch(e){message(e.code==='IMPORT_UNRESOLVED'?t('cp.unresolved'):(errorText[e.code]||ctx.errText(e)));save.disabled=false}},true,'import-confirm');
+  const why=node('p','', 'muted small');why.dataset.testid='cp-confirm-why';
+  const gate=open=>{save.disabled=open>0;why.textContent=open>0?t('cp.confirmBlocked'):'';};
+  const preview=contractReadPreview({data,api,message,gate,errText:e=>errorText[e.code]||ctx.errText(e),onSaved:next=>showReadPreview(ctx,root,{...next,importId:next.importId??data.importId})});
+  root.append(card(t('ci.preview')+' · '+t('ci.hotelsN').replace('{n}',(data.hotels||[]).length),preview),
+    card(t('cp.termsTitle'),(()=>{const d=node('div');d.append(pick,terms.box,save,why);return d})()));
+  gate((data.unread||[]).filter(u=>u.resolution!=='info'&&u.resolution!=='not_loaded').length+(data.questions||[]).filter(q=>q.answer===null||q.answer===undefined||q.answer==='').length);
 }
 
 function done(r){
