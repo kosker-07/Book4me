@@ -2,7 +2,7 @@
 // Read-only analytics for a DMC's own book (and its sub-agencies). Any commercial change is proposed into
 // the approval queue and waits for a human. Run configuration comes from PostgreSQL, never from a caller.
 import type { ModelClient } from "../model";
-import { createModelClient } from "../model";
+import { AnthropicClient } from "../model";
 import type { Agent, AgentTool, RunResult } from "../runtime";
 import { runAgent } from "../runtime";
 import type { Db } from "../store";
@@ -67,8 +67,10 @@ export async function runScoutAgent(
     model: String(row.model),
     dailyTokenBudget: Number(row.daily_token_budget),
   }, scoutTools(db));
-  const model: ModelClient = options.model
-    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
+  const apiKey = options.apiKey ?? process.env.ANTHROPIC_API_KEY ?? "";
+  const model: ModelClient = options.model ?? (apiKey
+    ? new AnthropicClient(apiKey)
+    : { complete: async () => { throw new Error("AI_NOT_CONFIGURED"); } });
   return runAgent({ store: pgRunStore(db), model }, agent, {
     tenantId, trigger: input.trigger, prompt: input.prompt,
   });
