@@ -297,6 +297,86 @@ test("S1-182: closing the CRM module also blocks single-opportunity reads", { sk
     "opening the toggle reopens reads");
 });
 
+test("S1-182: an opportunity stores its deal value and currency and returns them", { skip }, async () => {
+  const token = await login("crm-admin-a@test.local");
+  const mark = await auditMark();
+  const created = await create(token, { value: 12500.5, currency: "EUR" });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.value, 12500.5, "the create response carries the amount as a number");
+  assert.equal(created.body.currency, "EUR");
+  const row = (await pool.query("SELECT value, currency FROM crm_opportunities WHERE id=$1", [created.body.id])).rows[0];
+  assert.equal(Number(row.value), 12500.5, "numeric(14,2) stores two decimals");
+  assert.equal(row.currency, "EUR");
+  const read = await call("GET", `/api/crm/opportunities/${created.body.id}`, undefined, token);
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assert.equal(read.body.value, 12500.5);
+  assert.equal(read.body.currency, "EUR");
+  const list = await call("GET", "/api/crm/opportunities", undefined, token);
+  const card = list.body.items.find((o: any) => o.id === created.body.id);
+  assert.equal(card.value, 12500.5, "the pipeline card carries the amount (S1-182)");
+  assert.equal(card.currency, "EUR");
+  const createdAudit = (await auditsSince(mark)).find((a: any) => a.action === "crm.opportunity_created");
+  assert.equal(createdAudit.after.value, 12500.5, "the created audit row records the amount");
+  assert.equal(createdAudit.after.currency, "EUR");
+  // The amount is tenant data: another DMC's read answers 404 and never leaks it.
+  const tokenB = await login("crm-admin-b@test.local");
+  const foreign = await call("GET", `/api/crm/opportunities/${created.body.id}`, undefined, tokenB);
+  assert.equal(foreign.status, 404, JSON.stringify(foreign.body));
+  assert.equal(foreign.body.value, undefined, "another DMC's response carries no value");
+  assert.equal((await call("GET", "/api/crm/opportunities", undefined, tokenB)).body.items.length, 0);
+});
+
+test("S1-182: a negative, non-numeric or over-range value and an unknown currency are refused", { skip }, async () => {
+  const token = await login("crm-admin-a@test.local");
+  const mark = await auditMark();
+  for (const over of [
+    { value: -1 }, { value: "12500" }, { value: 1.5, currency: "EURO" }, { value: 1.5, currency: "XYZ" },
+    { value: 1_000_000_000_000 }, { value: null, currency: "not-a-code" }
+  ]) {
+    const r = await create(token, over);
+    assert.equal(r.status, 400, JSON.stringify(over) + " -> " + JSON.stringify(r.body));
+    assert.equal(r.body.error, "INVALID_OPPORTUNITY");
+  }
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM crm_opportunities")).rows[0].n, 0,
+    "a refused amount writes nothing");
+  assert.deepEqual(await auditsSince(mark), [], "a refused amount writes no audit row");
+
+  const created = await create(token, { value: 500, currency: "TRY" });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.id;
+  const before = (await pool.query("SELECT value, currency FROM crm_opportunities WHERE id=$1", [id])).rows[0];
+  for (const patch of [{ value: -0.01 }, { currency: "EURO" }, { currency: "XYZ" }, { value: "lots" }]) {
+    const r = await call("PATCH", `/api/crm/opportunities/${id}`, patch, token);
+    assert.equal(r.status, 400, JSON.stringify(patch) + " -> " + JSON.stringify(r.body));
+  }
+  const afterRow = (await pool.query("SELECT value, currency FROM crm_opportunities WHERE id=$1", [id])).rows[0];
+  assert.deepEqual(afterRow, before, "a refused value patch changes nothing");
+});
+
+test("S1-182: a value/currency change is audited with before and after, and null clears it", { skip }, async () => {
+  const token = await login("crm-admin-a@test.local");
+  const created = await create(token, { value: 1000, currency: "EUR" });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.id;
+  const mark = await auditMark();
+  const patched = await call("PATCH", `/api/crm/opportunities/${id}`, { value: 1750.25, currency: "USD" }, token);
+  assert.equal(patched.status, 200, JSON.stringify(patched.body));
+  assert.equal(patched.body.value, 1750.25);
+  assert.equal(patched.body.currency, "USD");
+  const audits = await auditsSince(mark);
+  assert.equal(audits.length, 1, JSON.stringify(audits.map((a: any) => a.action)));
+  assert.equal(audits[0].before.value, 1000);
+  assert.equal(audits[0].before.currency, "EUR");
+  assert.equal(audits[0].after.value, 1750.25);
+  assert.equal(audits[0].after.currency, "USD");
+
+  const cleared = await call("PATCH", `/api/crm/opportunities/${id}`, { value: null }, token);
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+  assert.equal(cleared.body.value, null);
+  const row = (await pool.query("SELECT value FROM crm_opportunities WHERE id=$1", [id])).rows[0];
+  assert.equal(row.value, null, "a null value clears the amount");
+});
+
 async function auditMark() {
   return Number((await pool.query("SELECT coalesce(max(id),0) AS m FROM audit_logs")).rows[0].m);
 }

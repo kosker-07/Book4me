@@ -1643,9 +1643,9 @@
    ]
   ]
  },
- {
+{
   "id": "M232",
-  "what": "Para çıkışı çözümü onay kuyruğuna girmeden doğrudan uygulanır",
+  "what": "Para çıkışı çözümü onay kuyruğuna girmeden doğrudan uygular",
   "expect": [
    "S1-189a: a money-out request stays pending and changes nothing",
    "S1-189b: the DMC admin approves on its own book; the operator owner approves the operator book",
@@ -1694,6 +1694,23 @@
     "server/crm/approvals.ts",
     "    if (!canApprove(req.auth!, row.book as Book, row.book_id)) throw httpError(403, \"NOT_APPROVER\");",
     "    if (false) throw httpError(403, \"NOT_APPROVER\");"
+   ]
+  ]
+ },
+ {
+  "id": "M234",
+  "what": "The value >= 0 check disappears: an opportunity is created or patched with a negative deal amount",
+  "expect": [
+   "S1-182: a negative, non-numeric or over-range value and an unknown currency are refused"
+  ],
+  "tests": [
+   "tests/server/crm2-pipeline.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/pipeline.ts",
+    "const isValue = (v: unknown): v is number =>\n  typeof v === \"number\" && Number.isFinite(v) && v >= 0 && v <= MAX_VALUE;",
+    "const isValue = (v: unknown): v is number =>\n  typeof v === \"number\" && Number.isFinite(v) && v <= MAX_VALUE;"
    ]
   ]
  }
