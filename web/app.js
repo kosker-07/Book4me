@@ -1250,7 +1250,7 @@ async function account() {
 function profileCard() {
   const user = session.user ?? {};
   const facts = el("dl", { cls: "contract-facts", testid: "profile-facts" });
-  const missing = t("profile.notSent");
+  const missing = "—"; // S1-371 (#1577 step 4): an empty value is "—", never a developer note
   const languageName = (() => { try { return new Intl.DisplayNames([getLanguage()], { type: "language" }).of(getLanguage()); } catch { return getLanguage(); } })();
   for (const [label, value, testid] of [[t("profile.name"), user.name || user.fullName, "profile-name"], [t("profile.email"), user.email, "profile-email"],
     [t("profile.role"), roleName(user.role), "profile-role"], [t("profile.language"), languageName, "profile-language"]]) {

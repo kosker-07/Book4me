@@ -65,7 +65,7 @@ try {
     const cell = page.getByTestId("inv-cell-" + ym + "-10");
     // CHANGED on purpose (UI-INV-2 #1543, owner 29 Nov: "small day cells: price · allotment · left"): the sold count moved from the cell into its tooltip
     await expect(cell).toContainText("120"); await expect(cell).toHaveAttribute("title", /Sold 2/); await expect(cell).toContainText("Left 3");
-    await expect(page.getByTestId("inv-release")).toBeDisabled(); await expect(page.getByTestId("inv-minstay")).toBeDisabled(); await expect(page.getByTestId("inv-not-carried")).toBeVisible();
+    await expect(page.getByTestId("inv-release")).toBeDisabled(); await expect(page.getByTestId("inv-minstay")).toBeDisabled(); await expect(page.getByTestId("inv-not-carried")).toBeVisible(); await expect(page.getByTestId("inventory")).not.toContainText(/#\d{3,}/); // S1-371 (#1577 step 4): the muted fields say "coming soon", no task number
     await cell.click(); await expect(page.getByTestId("inv-from")).toHaveValue(ym + "-10");
     await page.getByTestId("inv-price").fill("150"); await page.getByTestId("inv-allot").fill("1"); await page.getByTestId("inv-save").click();
     await expect(page.locator("body")).toContainText("cannot be lower than the nights already reserved");
