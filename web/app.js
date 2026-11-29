@@ -1365,6 +1365,7 @@ async function bookings(filters) {
   }
   // #1207 part E: the shared filter panel. Only fields the rows really carry filter here; the rest are marked "server filter missing".
   const statuses = [...new Set(bookingRows.map((b) => b.status).filter(Boolean))].map((v) => [v, statusTR[v] || v]);
+  let exporter = null;
   const panel = listFilter({
     id: "bk", pagination: "#1286", userId: session.user?.id ?? "me",
     dateTypes: [{ key: "check_in", label: t("lf.checkIn") }, { key: "check_out", label: t("lf.checkOut") }, { key: "created_at", label: t("lf.booked") }],
@@ -1380,12 +1381,14 @@ async function bookings(filters) {
     csv: { name: "bookings.csv", columns: [
       { key: "booking_no", label: t("columns.booking") }, { label: t("columns.hotel"), get: nameOf }, { label: t("columns.date"), get: (b) => String(b.check_in ?? "").slice(0, 10) },
       { label: t("columns.status"), get: (b) => statusTR[b.status] || b.status }, { label: t("columns.total"), get: (b) => `${b.total} ${String(b.currency ?? "").trim()}`.trim() }] },
-    onChange: () => draw(panel.apply(bookingRows)),
+    onChange: () => { draw(panel.apply(bookingRows)); exporter?.refresh(); },
+    ownDownload: isAgency(), // #889: the operator side has the shared Download control below; the agency keeps the panel Download
   });
   const body = el("div", { cls: "lf-layout" }, [panel.el, wrap(columnPicker("bookings", table, columns), list)]);
   draw(panel.apply(bookingRows));
   // UI-EXPORT-1 (#889): Download of the bookings the server lists for these filters (status, check-in range). Only the operator side has the export route.
-  const exporter = isAgency() ? null : exportControl({ path: bookingBase(), params: () => Object.fromEntries(filters ?? []), name: "bed4book-bookings", formats: ["xlsx", "csv", "pdf"], download, message, errText, testid: "bookings-export" });
+  // #889 REJ-FIX (S1-115): with a panel filter the server cannot take, CSV = the rows on screen, Excel / PDF wait (note)
+  exporter = isAgency() ? null : exportControl({ path: bookingBase(), params: () => Object.fromEntries(filters ?? []), name: "bed4book-bookings", formats: ["xlsx", "csv", "pdf"], download, message, errText, testid: "bookings-export", local: { active: () => panel.isActive(), csv: () => panel.download() } });
   view().append(card(t("l10n.bookingRecords"), exporter ? wrap(exporter, body) : body));
 }
 export function bookingDetail(id) {

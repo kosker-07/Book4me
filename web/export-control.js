@@ -21,8 +21,11 @@ export function exportQuery(params = {}, format) {
  *  name     file name without extension
  *  formats  ["xlsx","csv"] by default; reports add "pdf"
  *  download (url, filename) => Promise, the app's authenticated downloader
+ *  local    optional { active: () => bool, csv: () => void }: the screen's browser-side filter panel. While a panel filter the server cannot
+ *           take is active, CSV downloads exactly the rows on screen and Excel / PDF are disabled with a one-line note (#889 REJ-FIX, S1-115).
+ *           The screen calls box.refresh() when its panel changes.
  */
-export function exportControl({ path, params = () => ({}), name = "bed4book-export", formats = ["xlsx", "csv"], download, message = () => {}, errText = (e) => String(e?.message ?? e), testid = "export-control" }) {
+export function exportControl({ path, params = () => ({}), name = "bed4book-export", formats = ["xlsx", "csv"], download, message = () => {}, errText = (e) => String(e?.message ?? e), testid = "export-control", local = null }) {
   const box = document.createElement("div");
   box.className = "export-control"; box.dataset.testid = testid; box.setAttribute("role", "group"); box.setAttribute("aria-label", t("exp.download"));
   const label = document.createElement("span"); label.className = "export-label muted small"; label.textContent = t("exp.download");
@@ -31,6 +34,7 @@ export function exportControl({ path, params = () => ({}), name = "bed4book-expo
     const b = document.createElement("button");
     b.type = "button"; b.className = "ghost export-btn"; b.dataset.testid = "export-" + f; b.textContent = t("exp." + f);
     b.addEventListener("click", async () => {
+      if (local?.active()) { if (f === "csv") local.csv(); return; } // the rows on screen, never the wider server file
       b.disabled = true; message("");
       try { await download(path + "?" + exportQuery(params(), f), name + "." + EXT[f]); }
       catch (e) {
@@ -40,5 +44,13 @@ export function exportControl({ path, params = () => ({}), name = "bed4book-expo
     });
     box.append(b);
   }
+  const note = document.createElement("small"); note.className = "muted export-note"; note.dataset.testid = testid + "-note"; note.hidden = true;
+  box.append(note);
+  box.refresh = () => {
+    const on = !!local?.active();
+    for (const b of box.querySelectorAll("button.export-btn")) if (b.dataset.testid !== "export-csv") b.disabled = on;
+    note.hidden = !on; note.textContent = on ? t("exp.panelOnly") : "";
+  };
+  box.refresh();
   return box;
 }
