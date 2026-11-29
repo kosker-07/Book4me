@@ -13,7 +13,7 @@ ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedR
     const question=req.body?.question;
     if(typeof question!=="string"||!question.trim()||question.length>4000)
       return res.status(400).json({error:"INVALID_QUESTION"});
-    const result=await runPlatformAgent(pool,"owner-assistant",{trigger:"owner_question",prompt:question.trim()});
+    const result=await runPlatformAgent(pool,"owner-assistant",{trigger:"owner_question",prompt:question.trim(),actor:{sub:req.auth.sub,role:req.auth.role,agencyId:req.auth.agencyId??null}});
     if(result.runId)
       await recordConversationTurn(pool,{agentId:"owner-assistant",tenantId:null,actor:req.auth.sub,
         channel:"chat",runId:result.runId,text:question.trim()});

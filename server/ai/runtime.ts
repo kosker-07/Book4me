@@ -4,7 +4,7 @@
 import type { Block, Message, ModelClient, ToolSpec } from "./model";
 
 export type Risk = "low" | "medium" | "high";
-export interface ToolContext { tenantId: string | null; runId: string; agentId: string }
+export interface ToolContext { tenantId: string | null; runId: string; agentId: string; actor?: { sub: string; role: string; agencyId: string | null } }
 export interface AgentTool extends ToolSpec { risk: Risk; validate?: (input: any) => void; summarize?: (input: any) => string; amountEur?: (input: any) => number | undefined; ownerOnly?: (input: any) => boolean | Promise<boolean>; run: (input: any, ctx: ToolContext) => Promise<string> }
 export interface Agent { id: string; model: string; system: string; enabled: boolean; dailyTokenBudget: number; tools: AgentTool[] }
 export interface RunStore {
@@ -21,12 +21,12 @@ export interface RunResult { runId: string | null; status: RunStatus | "disabled
 
 export const MAX_STEPS = 8;
 
-export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
+export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string; actor?: { sub: string; role: string; agencyId: string | null } }): Promise<RunResult> {
   if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
   const { store, model } = deps;
   let used = await store.tokensUsedToday(agent.id);
   const runId = await store.startRun(agent.id, input.tenantId, input.trigger);
-  const ctx: ToolContext = { tenantId: input.tenantId, runId, agentId: agent.id };
+  const ctx: ToolContext = { tenantId: input.tenantId, runId, agentId: agent.id, ...(input.actor ? { actor: input.actor } : {}) };
   const log = (action: string, detail: Record<string, unknown>) => store.audit({ runId, agentId: agent.id, tenantId: input.tenantId, action, detail });
   const approvals: string[] = [];
   const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); return { runId, status, text, approvals, ...(error ? { error } : {}) }; };
