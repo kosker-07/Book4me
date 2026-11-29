@@ -94,16 +94,28 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
   const storeKey = `b4b-filters:${userId}:${id}`;
   let values = fromParams(location.search, prefix, fields);
   if (!values.dateType && dateTypes.length) values.dateType = dateTypes[0].key;
-  const aside = make("aside", { cls: "lf-panel list-filter", testid: "list-filter-" + id });
-  aside.setAttribute("aria-label", t("lf.title"));
-  aside.append(make("div", { cls: "lf-head" }, [make("h2", { text: t("lf.title") })]));
+  // UI-DENSITY-1 step 2 (#1577, S1.34 / S1-370): no fixed left panel. ONE row above the list: search, a "Filters" button that opens a popover
+  // (dates, the screen's fields, saved filters), removable chips for every active filter, the count, Download and Clear all.
+  const aside = make("div", { cls: "lf-panel list-filter lf-bar", testid: "list-filter-" + id });
+  aside.setAttribute("role", "search"); aside.setAttribute("aria-label", t("lf.title"));
+  const pop = make("div", { cls: "lf-pop", testid: "lf-pop" }); pop.hidden = true; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", t("lf.title"));
+  const openBtn = make("button", { type: "button", cls: "ghost lf-open", testid: "lf-open" }); openBtn.setAttribute("aria-expanded", "false"); openBtn.setAttribute("aria-haspopup", "dialog");
+  const chips = make("div", { cls: "lf-chips", testid: "lf-chips" });
+  const setOpen = (open) => { pop.hidden = !open; openBtn.setAttribute("aria-expanded", String(open)); if (open) pop.querySelector("input, select, button")?.focus({ preventScroll: true }); };
+  openBtn.addEventListener("click", (e) => { e.stopPropagation(); setOpen(pop.hidden); });
+  pop.addEventListener("click", (e) => e.stopPropagation());
+  pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { setOpen(false); openBtn.focus(); } });
+  // a click anywhere outside the popover (the bar's own buttons included) closes it; the date picker floats outside it and does not count
+  document.addEventListener("click", (e) => { if (!pop.hidden && !pop.contains(e.target) && e.target !== openBtn && !e.target.closest?.(".b4b-day-picker")) setOpen(false); }, true);
+  const barMain = make("div", { cls: "lf-bar-main" });
+  aside.append(barMain, chips, pop);
   const controls = {};
-  const group = (gid, title, body) => { const box = make("fieldset", { cls: "filter-group", testid: "lf-group-" + gid }, [make("legend", { text: title }), body]); aside.append(box); return box; };
+  const group = (gid, title, body) => { const box = make("fieldset", { cls: "filter-group", testid: "lf-group-" + gid }, [make("legend", { text: title }), body]); pop.append(box); return box; };
   const labelled = (text, el) => { const l = make("label", { cls: "lf-label" }); l.append(make("span", { text }), el); return l; };
 
   // free text
   const q = make("input", { type: "search", testid: "lf-q" }); q.autocomplete = "off"; q.addEventListener("input", () => { values.q = q.value; changed(); });
-  q.setAttribute("aria-label", t("lf.text")); group("q", t("lf.text"), q); controls.q = q; // the legend is the label: no doubled text
+  q.setAttribute("aria-label", t("lf.text")); q.placeholder = t("lf.text"); barMain.append(q, openBtn); controls.q = q;
   // date range (+ type when the screen has several date types)
   if (dateTypes.length) {
     const body = make("div", { cls: "lf-dates" });
@@ -116,7 +128,7 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
   }
   // the screen's own fields
   const fieldBox = make("div", { cls: "lf-fields" });
-  for (const f of fields) {
+  for (const f of fields.filter((x) => !x.serverMissing)) { // S1-371: a field the server cannot filter yet is not shown (no task numbers, no dev notes)
     let el;
     if (f.type === "select") { el = make("select", { testid: "lf-f-" + f.key }); const any = make("option", { text: t("lf.any") }); any.value = ""; el.append(any); for (const [v, label] of f.options ?? []) { const o = make("option", { text: label }); o.value = v; el.append(o); } }
     else if (f.type === "bool") { el = make("input", { type: "checkbox", testid: "lf-f-" + f.key }); }
@@ -125,7 +137,6 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
     controls[f.key] = el;
     const row = labelled(f.label, el);
     if (f.type === "bool") row.classList.add("lf-check");
-    if (f.serverMissing) { el.disabled = true; row.append(make("small", { cls: "muted lf-missing", text: t("lf.serverMissing") + (typeof f.serverMissing === "string" ? " (" + f.serverMissing + ")" : ""), testid: "lf-missing-" + f.key })); }
     fieldBox.append(row);
   }
   if (fields.length) group("fields", t("lf.fields"), fieldBox);
@@ -161,20 +172,33 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
   const clear = make("button", { type: "button", cls: "ghost", text: t("lf.clear"), testid: "lf-clear" });
   clear.addEventListener("click", () => { values = emptyValues(); if (dateTypes.length) values.dateType = dateTypes[0].key; sync(); changed(); });
   const dl = make("button", { type: "button", cls: "primary", text: t("lf.download"), testid: "lf-download" }); dl.hidden = !csv || !ownDownload; // #889: a screen with the shared Download control shows only that one
-  const pager = pagination ? make("p", { cls: "muted lf-note", text: t("lf.paginationMuted").replace("{task}", pagination), testid: "lf-pagination" }) : null; // no pagination contract on the list endpoint: muted, naming the server task
-  aside.append(make("div", { cls: "lf-foot" }, [countLine, note, ...(pager ? [pager] : []), dl, clear]));
+  barMain.append(countLine, make("div", { cls: "lf-actions" }, [dl, clear])); // Download (primary) first in its own group, then Clear all
+  // the "list cut at 500 rows" note is user information (not a developer note): it stays visible under the bar, outside the closed popover (#1583 review)
+  aside.append(note); // S1-371: no muted pagination note naming a task
 
   let shown = [];
   function sync() {
     q.value = values.q; if (controls.from) { controls.from.value = values.from; controls.to.value = values.to; if (controls.dt) controls.dt.value = values.dateType; }
-    for (const f of fields) { const el = controls[f.key]; const v = values.fields[f.key]; if (f.type === "bool") el.checked = !!v; else el.value = v ?? ""; }
+    for (const f of fields) { const el = controls[f.key]; if (!el) continue; const v = values.fields[f.key]; if (f.type === "bool") el.checked = !!v; else el.value = v ?? ""; }
   }
   function changed() {
     const p = toParams(values, prefix); const keep = new URLSearchParams(location.search);
     for (const k of [...keep.keys()]) if (k.startsWith(prefix + ".")) keep.delete(k);
     for (const [k, v] of p) keep.set(k, v);
     try { const qs = keep.toString(); history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch { /* sandboxed frame: the panel still works without URL state */ }
+    drawChips();
     onChange?.(values);
+  }
+  // removable chips for every active filter (the search text stays in its box); the Filters button shows how many are on
+  function drawChips() {
+    chips.replaceChildren(); let n = 0;
+    const add = (text, clearIt) => { n++; const c = make("button", { type: "button", cls: "filter-chip", testid: "lf-chip" }); c.append(make("span", { text }), make("span", { text: " ×" }));
+      c.setAttribute("aria-label", t("lf.removeFilter").replace("{x}", text)); c.addEventListener("click", () => { clearIt(); sync(); changed(); }); chips.append(c); };
+    if (values.from || values.to) add((dateTypes.find((d) => d.key === values.dateType)?.label ?? t("lf.date")) + ": " + (values.from || "…") + " – " + (values.to || "…"), () => { values.from = ""; values.to = ""; });
+    for (const f of fields) { const v = values.fields[f.key]; if (v === undefined || v === "" || v === false || v === null) continue;
+      const shown = f.type === "select" ? (f.options ?? []).find(([k]) => k === v)?.[1] ?? v : f.type === "bool" ? "✓" : v;
+      add(f.label + ": " + shown, () => { delete values.fields[f.key]; }); }
+    chips.hidden = !n; openBtn.textContent = t("lf.title") + (n ? " (" + n + ")" : "");
   }
   // the screen hands the full rows once; the panel filters, counts and keeps the filtered rows for download
   function apply(rows) {
@@ -186,7 +210,7 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
   }
   const downloadShown = () => { if (csv) downloadCsv(csv.name ?? id + ".csv", toCsv(shown, csv.columns)); };
   dl.addEventListener("click", downloadShown);
-  sync();
+  sync(); drawChips();
   return { el: aside, apply, get values() { return values; }, get shown() { return shown; }, isActive: () => isActive(values), download: downloadShown };
 }
 

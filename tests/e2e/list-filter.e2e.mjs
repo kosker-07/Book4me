@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+// CHANGED on purpose (S1.34 / S1-370, #1577): the filter fields sit in the "Filters" popover of the one-row filter bar, so a step opens it first (no assertion changed)
+const openFilters = async (pg) => { if (await pg.getByTestId("lf-pop").first().isHidden()) await pg.getByTestId("lf-open").first().click(); };
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
@@ -45,26 +47,27 @@ try {
   { const { page, ctx } = await open("en");
     const out = page.getByTestId("out"); await expect(out).toHaveText("A1,A2,A3,=cmd"); await expect(page.getByTestId("lf-count")).toHaveText("4 of 4 rows");
     await page.getByTestId("lf-q").fill("rixos"); await expect(out).toHaveText("A1,A3"); await expect(page.getByTestId("lf-count")).toHaveText("2 of 4 rows");
-    await page.getByTestId("lf-f-status").selectOption("confirmed"); await page.getByTestId("lf-f-paid").check(); await expect(out).toHaveText("A1");
+    await openFilters(page); await page.getByTestId("lf-f-status").selectOption("confirmed"); await openFilters(page); await page.getByTestId("lf-f-paid").check(); await expect(out).toHaveText("A1");
     // URL state: the view can be shared
     expect(page.url()).toContain("res.q=rixos"); expect(page.url()).toContain("res.f.status=confirmed");
     await page.getByTestId("lf-clear").click(); await expect(out).toHaveText("A1,A2,A3,=cmd"); expect(page.url()).not.toContain("res.q");
     // date range with the date type: check-in vs booking
-    await page.getByTestId("lf-datetype").selectOption("checkin"); await page.getByTestId("lf-from").fill("2026-12-01"); await page.getByTestId("lf-to").fill("2026-12-15"); await expect(out).toHaveText("A1,=cmd");
-    await page.getByTestId("lf-datetype").selectOption("booked"); await expect(out).toHaveText("");
+    await openFilters(page); await page.getByTestId("lf-datetype").selectOption("checkin"); await openFilters(page); await page.getByTestId("lf-from").fill("2026-12-01"); await openFilters(page); await page.getByTestId("lf-to").fill("2026-12-15"); await expect(out).toHaveText("A1,=cmd");
+    await openFilters(page); await page.getByTestId("lf-datetype").selectOption("booked"); await expect(out).toHaveText("");
     await page.getByTestId("lf-clear").click();
     // a server-missing field is shown, marked, disabled, and never filters on the client
-    await expect(page.getByTestId("lf-missing-supplier")).toContainText("server filter missing"); await expect(page.getByTestId("lf-f-supplier")).toBeDisabled();
+    // CHANGED on purpose (S1.34 / S1-371, #1577): a field the server cannot filter yet is not shown at all (no task number, no developer note)
+    await expect(page.getByTestId("lf-missing-supplier")).toHaveCount(0); await expect(page.getByTestId("lf-f-supplier")).toHaveCount(0);
     // saved filters per user: save, clear, reload from storage, delete
-    await page.getByTestId("lf-f-status").selectOption("cancelled"); await page.getByTestId("lf-save-name").fill("Cancelled ones"); await page.getByTestId("lf-save").click();
+    await openFilters(page); await page.getByTestId("lf-f-status").selectOption("cancelled"); await openFilters(page); await page.getByTestId("lf-save-name").fill("Cancelled ones"); await openFilters(page); await page.getByTestId("lf-save").click();
     await page.getByTestId("lf-clear").click(); await expect(out).toHaveText("A1,A2,A3,=cmd");
-    await page.getByTestId("lf-saved-use").click(); await expect(out).toHaveText("A2"); expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k === "b4b-filters:u1:res"))).toBe(true);
+    await openFilters(page); await page.getByTestId("lf-saved-use").click(); await expect(out).toHaveText("A2"); expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k === "b4b-filters:u1:res"))).toBe(true);
     // download exports the FILTERED rows, formula-safe
     await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-q").fill("rixos"); const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
     const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n")).toEqual(["Id,Hotel", "A1,Rixos", "A3,Rixos"]);
     await page.getByTestId("lf-q").fill("formula"); const [dl2] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
     expect((await (await import("node:fs/promises")).readFile(await dl2.path(), "utf8")).includes("'=cmd")).toBe(true);
-    await page.getByTestId("lf-saved-del").click().catch(() => {}); await ctx.close(); }
+    await openFilters(page); await page.getByTestId("lf-saved-del").click().catch(() => {}); await ctx.close(); }
   { // the shared link restores the filter
     const { page, ctx } = await open("en", 1440, "?res.f.status=cancelled"); await expect(page.getByTestId("out")).toHaveText("A2"); await expect(page.getByTestId("lf-f-status")).toHaveValue("cancelled"); await ctx.close(); }
   { // more than 500 rows: no silent client filtering

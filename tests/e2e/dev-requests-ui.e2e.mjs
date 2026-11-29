@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect as baseExpect } from "playwright/test";
+// CHANGED on purpose (S1.34 / S1-370, #1577): the filter fields sit in the "Filters" popover of the one-row filter bar, so a step opens it first (no assertion changed)
+const openFilters = async (pg) => { if (await pg.getByTestId("lf-pop").first().isHidden()) await pg.getByTestId("lf-open").first().click(); };
 const expect = baseExpect.configure({ timeout: 20000 }); // the CI hosts run at load 20-38: 5 s was not enough for the page scripts to start (timeout only, no assertion changed)
 
 const webRoot = new URL("../../web/", import.meta.url);
@@ -70,7 +72,7 @@ try {
     expect(calls.at(-1)).toEqual({ method: "POST", path: `/api/ai/dev-requests/${R1}/decision`, body: { decision: "reject", reason: "Out of scope for V1" } });
     await expect(page.getByTestId("dr-approve")).toHaveCount(0); // nothing pending any more: the others are decided
     // filters + download of the filtered rows
-    await page.getByTestId("lf-f-module").selectOption("reports"); await expect(rows).toHaveCount(2); await page.getByTestId("lf-f-state").selectOption("rejected"); await expect(rows).toHaveCount(1);
+    await openFilters(page); await page.getByTestId("lf-f-module").selectOption("reports"); await expect(rows).toHaveCount(2); await openFilters(page); await page.getByTestId("lf-f-state").selectOption("rejected"); await expect(rows).toHaveCount(1);
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
     const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n").length).toBe(2); expect(text).toContain("Export to PDF"); expect(text).not.toContain("Weekly digest"); expect(text).toContain("owner@example.test"); expect(text).not.toContain(",u1"); expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}T/); /* e-mail, not the id; formatted date */
     await page.close(); }

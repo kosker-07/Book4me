@@ -21,6 +21,7 @@ import { transferContracts, transferSearchPanel, transferFlightCard } from "./tr
 import { transferOps } from "./transfer-ops.js";
 import { inventoryTabs } from "./inventory.js";
 import { specialOfferSeal } from "./seal.js";
+import { roomType, roomLabel } from "./room-name.js";
 import { rowMenu } from "./row-menu.js";
 import { moduleMatrix } from "./module-prices.js";
 import { tourContracts, tourFilterPanel } from "./tours.js";
@@ -2617,7 +2618,7 @@ function renderOffers(initial = "") {
     head.append(node("h2", o.hotel?.name || t("hs.unknownHotel")));
     { const seal = specialOfferSeal(o); if (seal) head.append(seal); } // S1-259: only the API flag decides
     if (rating) { const st = node("span", "★".repeat(rating), "offer-stars"); st.setAttribute("role", "img"); st.setAttribute("aria-label", tf("hs.stars", { n: rating })); head.append(st); }
-    const cheapest = node("p", [o.room?.name, o.board].filter(Boolean).join(" · "), "offer-room");
+    const cheapest = node("p", [o.room?.name ? roomType(o.room.name) : "", o.board].filter(Boolean).join(" · "), "offer-room"); // S1-381
     const main = el("div", { cls: "offer-main" }, [head, node("p", String(o.hotel?.location || t("hs.noLocation")), "offer-loc"), cheapest,
       node("p", tf("hs.optionsN", { n: options.length }), "small muted")]);
     const cust = isAgency() ? priceLines(o, { currency: o.currency, money, hideNet: hideNet().get() }) : null;
@@ -2657,7 +2658,7 @@ function roomOptionsTable(options) {
     const cancel = days === null ? policy(o.cancellationPolicy, o.currency) : days > 0 ? tf("hs.cancel.freeUntil", { n: days }) : t("hs.cancel.none"); // #1558: supplier terms as text
     const cust = isAgency() ? priceLines(o, { currency: o.currency, money, hideNet: hideNet().get() }) : null;
     const tr = el("tr", { testid: "room-option" });
-    tr.append(node("td", o.room?.name || "—"), node("td", o.board || "—"), node("td", cancel), node("td", cust ? cust.main : money(o.total, o.currency)));
+    tr.append(roomLabel(node("td", ""), o.room?.name || "—"), // S1-381 node("td", o.board || "—"), node("td", cancel), node("td", cust ? cust.main : money(o.total, o.currency)));
     const actions = el("td", { cls: "actions" });
     actions.append(btn(t("hs.detail"), () => offerDetail(o), false, "result-detail"), btn(t("hs.book"), () => bookingForm(o), true, "book-button"));
     tr.append(actions); body.append(tr);
@@ -2763,7 +2764,7 @@ function offerDetail(o) {
     ...[specialOfferSeal(o)].filter(Boolean),
     node(
       "p",
-      "Oda: " + String(o.room?.name || "") + " · " + String(o.board || ""),
+      "Oda: " + roomType(o.room?.name || "") + " · " + String(o.board || ""),
     ),
     node(
       "p",
@@ -3062,84 +3063,42 @@ async function hotels() {
     items = data.items || [];
   clear();
   const list = el("div", { cls: "scroll" }),
-    table = el("table", { cls: "list" }),
+    table = el("table", { cls: "list closed-rows" }), // S1-369: closed rows fit the card; no max-content width (details wrap under the row)
     head = el("tr");
-  const columns = [
-    "hotel", "location", "status", "rooms", "ratePlans", "publications", "owner", "actions",
-  ];
-  for (const key of columns) head.append(node("th", t("columns." + key)));
-  let columnsPicker = null;
+  // UI-DENSITY-1 step 2 (#1577, S1.34 / S1-369): the closed row is the hotel's name + status only; the rest (area, rooms, rate plans, publications,
+  // owner) opens under the row (▸); the name opens the hotel (it keeps the old "Yönet" test id); activate / deactivate / delete sit in one "⋯" menu,
+  // delete asks first and the server refuses a hotel with bookings or links (HOTEL_NOT_EMPTY, the reason is shown).
+  const columns = ["hotel", "status", "actions"];
+  for (const key of columns) head.append(node("th", key === "actions" ? "" : t("columns." + key)));
   const draw = (rows) => {
   table.replaceChildren(head);
   for (const h of rows) {
-    const tr = el("tr", { testid: "hotel-row-" + h.id });
-    for (const x of [
-      h.name,
-      h.location,
-      statusTR[h.status] || h.status,
-      h.room_count,
-      h.rate_plan_count,
-      h.publication_count,
-      h.owner_agency_name || "",
-    ])
-      tr.append(node("td", x));
+    const tr = el("tr", { testid: "hotel-row-" + h.id, cls: "row-closed" });
+    const more = el("tr", { cls: "row-more", testid: "hotel-more-" + h.id }); more.hidden = true;
+    const facts = el("dl", { cls: "row-facts" });
+    for (const [label, value] of [[t("columns.location"), h.location], [t("columns.rooms"), h.room_count], [t("columns.ratePlans"), h.rate_plan_count],
+      [t("columns.publications"), h.publication_count], [t("columns.owner"), h.owner_agency_name]]) facts.append(el("div", { cls: "row-fact" }, [node("dt", label), node("dd", value === null || value === undefined || value === "" ? "—" : String(value))]));
+    more.append(el("td", { colspan: "3" }, [facts]));
+    const caret = el("button", { type: "button", cls: "ghost sm row-caret", testid: "hotel-expand-" + h.id, text: "▸" });
+    caret.setAttribute("aria-expanded", "false"); caret.setAttribute("aria-label", t("lf.more"));
+    caret.addEventListener("click", () => { more.hidden = !more.hidden; caret.setAttribute("aria-expanded", String(!more.hidden)); caret.textContent = more.hidden ? "▸" : "▾"; });
+    const name = el("button", { type: "button", cls: "linklike row-name", testid: "hotel-manage-" + h.id, text: h.name });
+    name.title = h.name; name.addEventListener("click", () => hotelDetail(h.id));
+    tr.append(el("td", {}, [el("div", { cls: "row-id" }, [caret, name])]), node("td", statusTR[h.status] || h.status)); // flex inside the cell: a flex td breaks the table layout
     const active = h.status === "active";
-    const toggle = btn(
-      t(active ? "hotel.deactivate" : "hotel.activate"),
-      async () => {
-        toggle.disabled = true;
-        message("");
-        try {
-          await api("/api/admin/hotels/" + encodeURIComponent(h.id), {
-            method: "PATCH",
-            body: { status: active ? "inactive" : "active" },
-          });
-        } catch (error) {
-          hotelStatusError(error);
-          return;
-        } finally {
-          toggle.disabled = false;
-        }
-        try {
-          await hotels();
-        } catch (error) {
-          fail(error);
-        }
-      },
-      false,
-      "hotel-" + (active ? "deactivate" : "activate") + "-" + h.id,
-    );
-    const actions = el("td", {}, [
-      btn("Yönet", () => hotelDetail(h.id), false, "hotel-manage-" + h.id),
-      toggle,
-      btn(
-        "Sil",
-        () =>
-          askInline(
-            "Otel silinsin mi? Yalnızca boş ve taslak/pasif otel silinebilir.",
-            async () => {
-              try {
-                await api("/api/admin/hotels/" + encodeURIComponent(h.id), {
-                  method: "DELETE",
-                });
-                await hotels();
-              } catch (e) {
-                if (e.code === "HOTEL_NOT_EMPTY") {
-                  message(hotelDeleteReason(e));
-                  return;
-                }
-                throw e;
-              }
-            },
-          ),
-        false,
-        "hotel-delete-" + h.id,
-      ),
-    ]);
-    tr.append(actions);
-    table.append(tr);
+    const toggle = btn(t(active ? "hotel.deactivate" : "hotel.activate"), async () => {
+      message("");
+      try { await api("/api/admin/hotels/" + encodeURIComponent(h.id), { method: "PATCH", body: { status: active ? "inactive" : "active" } }); }
+      catch (error) { hotelStatusError(error); return; }
+      try { await hotels(); } catch (error) { fail(error); }
+    }, false, "hotel-" + (active ? "deactivate" : "activate") + "-" + h.id);
+    const del = btn("Sil", () => askInline("Otel silinsin mi? Yalnızca boş ve taslak/pasif otel silinebilir.", async () => {
+      try { await api("/api/admin/hotels/" + encodeURIComponent(h.id), { method: "DELETE" }); await hotels(); }
+      catch (e) { if (e.code === "HOTEL_NOT_EMPTY") { message(hotelDeleteReason(e)); return; } throw e; }
+    }), false, "hotel-delete-" + h.id);
+    tr.append(el("td", { cls: "row-menu-cell" }, [rowMenu([toggle, del], { label: t("lf.actions"), testid: "hotel-menu-" + h.id })])); // not ".actions": that class makes the cell a flex box with margins
+    table.append(tr, more);
   }
-  columnsPicker?.apply(); // #1284: a hidden column stays hidden after the filter redraws
   };
   list.append(table);
   // #1207 part E: shared filter panel. Fields the list rows do not carry are marked "server filter missing".
@@ -3164,7 +3123,7 @@ async function hotels() {
   });
   draw(panel.apply(items));
   view().append(card("Oteller (" + items.length + ")",
-    el("div", { cls: "lf-layout" }, [panel.el, wrap((columnsPicker = columnPicker("hotels", table, columns)), list)]),
+    el("div", { cls: "lf-layout" }, [panel.el, list]),
   ));
   if (
     ["system_admin", "back_office", "master_agency"].includes(
@@ -3271,7 +3230,7 @@ async function renderHotelDetail(id) {
     const body = el("tbody");
     for (const room of rooms) {
       const roomRow = el("tr", { cls: "hd-room-row", testid: "room-row-" + room.id }, [
-        cellText(room.name),
+        cellText(roomType(room.name)), // S1-381: room type only; the full contract text is the title below and in the edit form
         el("td", { text: String(room.max_adults), cls: "ncol" }),
         el("td", { text: String(room.max_children), cls: "ncol" }),
         el("td", {}, [statusChip(room.active)]),
@@ -3292,7 +3251,7 @@ async function renderHotelDetail(id) {
                 ),
                 btn("Sil", () => askRoomDelete(room), false, "room-delete-" + room.id),
               ],
-              { label: room.name + " · işlemler", testid: "room-menu-" + room.id },
+              { label: roomType(room.name) + " · işlemler", testid: "room-menu-" + room.id },
             ),
           ]),
         ]),
@@ -3487,7 +3446,7 @@ async function ratePlanCreate(hotelId, room) {
     (await api("/api/admin/hotels/" + hotelId + "/contracts")).items || [];
   view().append(
     editor(
-      "Yeni fiyat planı · " + room.name,
+      "Yeni fiyat planı · " + roomType(room.name),
       "/api/admin/rooms/" + room.id + "/rate-plans",
       "POST",
       [
@@ -3713,7 +3672,7 @@ function contractSummary(data, { deleteRule } = {}) {
   return el("div", { cls: "contract-view" }, [
     list,
     node("h3", t("cd.ratePlans") + " (" + plans.length + ")"),
-    plans.length ? table("contract-plans", [t("cd.room"), t("cd.board"), t("cd.currency"), t("l10n.status")], plans.map((p) => [p.room_name, p.board_name, String(p.currency ?? "").trim(), p.active ? t("status.active") : t("status.passive")])) : node("p", t("cd.noPlans"), "muted small"),
+    plans.length ? table("contract-plans", [t("cd.room"), t("cd.board"), t("cd.currency"), t("l10n.status")], plans.map((p) => [roomType(p.room_name), p.board_name, String(p.currency ?? "").trim(), p.active ? t("status.active") : t("status.passive")])) : node("p", t("cd.noPlans"), "muted small"),
     node("h3", t("cd.rules") + " (" + rules.length + ")"),
     rules.length ? withActions(table("contract-rules", [t("cd.ruleType"), t("cd.ruleTarget"), ...(deleteRule ? [t("pub.col.action")] : [])], rules.map((r) => [r.rule_type || r.ruleType, r.country_code || r.countryCode || r.market_group_id || r.marketGroupId || "", ...(deleteRule ? [""] : [])])), rules, deleteRule) : node("p", t("cd.noRules"), "muted small"),
   ]);

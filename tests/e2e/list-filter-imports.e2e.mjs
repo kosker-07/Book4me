@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+// CHANGED on purpose (S1.34 / S1-370, #1577): the filter fields sit in the "Filters" popover of the one-row filter bar, so a step opens it first (no assertion changed)
+const openFilters = async (pg) => { if (await pg.getByTestId("lf-pop").first().isHidden()) await pg.getByTestId("lf-open").first().click(); };
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -31,10 +33,11 @@ try {
       if (pathname === "/api/contracts/imports") return J({ items }); return J({ items: [] }); });
     await page.goto(origin + "/?page=contract-import");
     const rows = page.getByTestId("import-row"); await expect(rows).toHaveCount(3);
-    await page.getByTestId("lf-f-status").selectOption("confirmed"); await expect(rows).toHaveCount(2);
-    await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-f-hotel").fill("calista"); await expect(rows).toHaveCount(1);
-    await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-from").fill("2026-11-15"); await page.getByTestId("lf-to").fill("2026-11-30"); await expect(rows).toHaveCount(2);
-    await expect(page.getByTestId("lf-missing-exceptions")).toContainText("#1286"); await expect(page.getByTestId("lf-missing-exceptions")).toBeVisible(); await expect(page.getByTestId("import-history")).not.toContainText(/Kaydedildi|Önizleme/); // no hard-coded Turkish in an English page await expect(page.getByTestId("lf-f-exceptions")).toBeDisabled();
+    await openFilters(page); await page.getByTestId("lf-f-status").selectOption("confirmed"); await expect(rows).toHaveCount(2);
+    await page.getByTestId("lf-clear").click(); await openFilters(page); await page.getByTestId("lf-f-hotel").fill("calista"); await expect(rows).toHaveCount(1);
+    await page.getByTestId("lf-clear").click(); await openFilters(page); await page.getByTestId("lf-from").fill("2026-11-15"); await openFilters(page); await page.getByTestId("lf-to").fill("2026-11-30"); await expect(rows).toHaveCount(2);
+    // CHANGED on purpose (S1.34 / S1-371, #1577): a field the server cannot filter yet is not shown at all (no task number, no developer note)
+    await expect(page.getByTestId("lf-missing-exceptions")).toHaveCount(0); await expect(page.getByTestId("lf-f-exceptions")).toHaveCount(0); await expect(page.getByTestId("import-history")).not.toContainText(/Kaydedildi|Önizleme/); // no hard-coded Turkish in an English page
     await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-q").fill("bodrum");
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
     const text = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("﻿", ""); expect(text.split("\r\n").length).toBe(2); expect(text).toContain("bodrum.xlsx"); expect(text).not.toContain("rixos");

@@ -1645,3 +1645,47 @@ table.list th,#view table th{font-size:12px}
 /* #1140: the Sent table must not widen the page grid (same rule as #1210); only its .scroll box scrolls at 390 px */
 .stmt-page,.ann-page{grid-template-columns:minmax(0,1fr)}.stmt-page>*,.ann-page>*{min-width:0}
 .perm-tools select{width:auto;flex:0 1 200px;min-width:0}
+/* S1.34 / S1-369 (#1577 step 2): closed list rows; details open under the row */
+#view tr.row-more>td{padding:6px 8px 8px 36px;background:rgba(255,255,255,.03)}
+#view .row-facts{display:flex;flex-wrap:wrap;gap:4px 24px;margin:0}#view .row-fact{min-width:0} /* flex, not an auto-fill grid: that asks the table for a huge width */
+#view .row-facts dt{font-size:11px;color:var(--muted)}#view .row-facts dd{margin:0 0 4px;font-size:13px}
+#view .row-id{display:flex;align-items:center;gap:6px;max-width:520px}
+#view .row-caret{width:24px;min-width:24px;padding:0}@media(pointer:fine){#view .row-caret{height:24px}}
+#view .linklike{background:none;border:0;padding:0;color:inherit;font:inherit;font-weight:600;cursor:pointer;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:460px;height:auto;min-height:0}
+#view .linklike:hover,#view .linklike:focus-visible{text-decoration:underline}
+/* S1.34 / S1-370 (#1577 step 2): the filter is one row above the list (search + Filters popover + chips), no fixed left panel */
+.lf-layout,#view .lf-layout{display:block}
+#view .lf-bar,.lf-bar{position:relative;top:auto;display:grid;gap:6px;padding:0;border:0;background:none;box-shadow:none;max-height:none;overflow:visible;margin:0 0 8px}
+.lf-bar .lf-bar-main{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.lf-bar .lf-bar-main input[type=search]{flex:1 1 240px;max-width:420px}
+.lf-bar .lf-count{margin:0 0 0 auto;font-size:12px;color:var(--muted)}
+.lf-bar .lf-chips{display:flex;flex-wrap:wrap;gap:6px}
+.lf-bar .lf-chips .filter-chip{height:24px;padding:0 8px;font-size:12px;border-radius:12px}
+.lf-bar .lf-pop{position:absolute;top:calc(100% + 4px);left:0;z-index:40;width:min(560px,calc(100vw - 32px));max-height:min(70vh,560px);overflow:auto;display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--glass-solid,#17191f);border:1px solid var(--glass-line,var(--line));box-shadow:0 18px 48px rgba(0,0,0,.45)}
+.lf-bar .lf-pop .filter-group{margin:0;padding:0;border:0}
+.lf-bar .lf-pop .lf-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.lf-bar .lf-pop[hidden],.lf-bar .lf-chips[hidden]{display:none}
+#view tr.row-closed>td{vertical-align:middle}#view tr.row-closed .rowmenu{vertical-align:middle;display:inline-flex}
+#view td.row-menu-cell{width:1%;white-space:nowrap;text-align:end}
+/* S1-370 / S1-368 (#1577 step 2): the audit log filter is one row (fields + Apply / Clear), so 15 rows fit at 1440 x 900 */
+@media(min-width:1100px){#view .audit-filters{grid-template-columns:repeat(5,minmax(0,1fr)) auto;padding:8px 12px}#view .audit-actions{grid-column:auto;flex-wrap:nowrap}}
+#view .scroll table.closed-rows{min-width:0;width:100%}
+#view tr.row-more[hidden]{display:none}
+.lf-bar .lf-actions{display:flex;gap:8px;align-items:center}
+/* S1-381 (#1577 step 3a): room checkboxes sit left of a short room-type label, in one compact wrapping row */
+#view .inv-rooms{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+#view .inv-rooms>legend{flex:0 0 100%}
+#view .inv-rooms>label{display:inline-flex;align-items:center;gap:6px;flex-direction:row;width:auto;margin:0;white-space:nowrap}
+#view .inv-rooms>label>input[type=checkbox]{width:16px;height:16px;margin:0;flex:0 0 auto}
+/* S1-382 (#1577 step 3b): form left, calendar right at <= 50 % of the content; taller cells (>= 3 lines), text wraps instead of being cut,
+   the full detail stays on hover (the cell title) */
+#view .inv-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:1000px){#view .inv-split{grid-template-columns:minmax(0,1fr)}}
+#view .inv-split>.inv-form{margin:0}
+#view .inv-cal .inv-grid{grid-template-columns:repeat(7,minmax(0,1fr))}
+#view .inv-cal .inv-cell{min-height:68px;align-content:start;overflow:hidden}
+#view .inv-cal .inv-cell span{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:break-word;display:block}
+#view .inv-split>.inv-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));align-items:end;gap:10px}
+#view .inv-split>.inv-form>label{min-width:0}
+#view .inv-split>.inv-form :is(input,select){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+#view .inv-split>.inv-form>:is(.crm-note,fieldset,.inv-rooms){grid-column:1/-1}

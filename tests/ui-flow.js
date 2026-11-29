@@ -78,6 +78,8 @@ async function financeFlow(browser) {
       }
       expected[expected.length - 1][3] = "2026-01-01";
       assert.deepEqual(requests.map(JSON.stringify).sort(), expected.map(JSON.stringify).sort());
+      // CHANGED on purpose (S1.34 / S1-370, #1577 step 2): the filter is one row; "Filters" only opens the popover (dates, fields, saved filters), so
+      // "Save this filter" sits in that closed popover and is not a visible button here. The set stays read-only: no button writes ledger data.
       // CHANGED on purpose (#1412 / list-filter, S1-115): the finance filter bar also has "Save this filter", "Download filtered rows" and "Clear all" (none of them writes ledger data). Read-only is asserted by the exact button set plus no inputs in the table (next line).
       // CHANGED on purpose (UI-EXPORT-1 #889): the balances and the ledger now carry the shared Download control (Excel / CSV / PDF through the server export layer). Those are read-only downloads, so they are
       // set apart by their own test ids and the rest of the page must still be exactly the same read-only set as before.
@@ -85,7 +87,9 @@ async function financeFlow(browser) {
       assert.equal(await view.locator('[data-testid="fin-balances-export"] button, [data-testid="fin-ledger-export"] button').count(), 6);
       // CHANGED on purpose (#889 REJ-FIX, lead review @21872561): ONE Download control per screen. The panel's own "Download filtered rows" is gone on finance
       // (the shared control's CSV gives the rows on screen while a panel filter is on), so the whole page's button set is asserted, with no exclusion filter.
-      assert.deepEqual((await view.getByRole("button").evaluateAll(buttons => buttons.map(b => (b.textContent || "").trim()))).sort(), ["Filter", "Save this filter", "Clear all", ...EXPORT_LABELS, ...EXPORT_LABELS].sort());
+      // CHANGED on purpose (S1.34 / S1-370, #1577 step 2): the filter is one row; "Filters" only opens the popover, so "Save this filter" sits in that closed
+      // popover and is not a visible button here. Still no ledger-writing button.
+      assert.deepEqual((await view.getByRole("button").evaluateAll(buttons => buttons.map(b => (b.textContent || "").trim()))).sort(), ["Filter", "Filters", "Clear all", ...EXPORT_LABELS, ...EXPORT_LABELS].sort());
       assert.equal(await view.locator("table input, table select, table [contenteditable]").count(), 0);
       assert.equal(await view.locator("section").first().getByText("25.00 EUR", { exact: true }).count(), 2);
       console.log("✓ Finance is read-only for " + role);
