@@ -34,7 +34,7 @@ export function devRequestViews({ api, message, go }) {
     let items;
     try { items = await load(); }
     catch (e) { root.replaceChildren(title(), tid(make("p", e?.status === 404 ? t("dr.notConnected") : errorText(e), "crm-note"), "dr-muted")); return; }
-    if (operator) items = items.filter((r) => r.requested_by === userId); // the operator's screen for everything is "Development requests"; here only what this user asked
+    if (operator) items = items.filter((r) => String(r.requested_by) === String(userId)); // the operator's screen for everything is "Development requests"; here only what this user asked
     root.replaceChildren(title(), make("p", t("dr.myIntro"), "crm-note"));
     if (!items.length) { root.append(tid(make("p", t("dr.noMine"), "crm-note"), "dr-empty")); return; }
     const table = tid(make("table", undefined, "list"), "dr-mine"); const head = make("tr");
