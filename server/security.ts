@@ -35,6 +35,8 @@ export interface SessionClaims {
   exp: number;
   /** Browser sessions only: absolute end (epoch seconds). Present = idle-renewed session; exp never passes it. */
   max?: number;
+  /** Epoch seconds of the last TOTP/recovery verification; only a command session carries it (S2 A3a T08). */
+  second_factor?: number;
 }
 
 export function issueSession(claims: Omit<SessionClaims, "exp">, secret: string, now = Date.now()): string {

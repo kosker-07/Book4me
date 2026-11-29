@@ -31,8 +31,8 @@ totpRouter.post("/api/auth/2fa/challenge",authenticate,roles("system_admin","bac
 totpRouter.post("/api/auth/2fa/enrol",handler(async(req,res)=>{const u=await getUser(req);if(u.totp_enabled)throw httpError(409,"2FA_ALREADY_ENABLED");const secret=b32(randomBytes(20));await pool.query("UPDATE users SET totp_secret_enc=$2 WHERE id=$1 AND NOT totp_enabled",[u.id,enc(secret)]);await audit(pool,u.id,u.agency_id,"auth.2fa_enrol_started","user",u.id);res.json({secret,otpauthUri:`otpauth://totp/${encodeURIComponent("BED4BOOK:"+u.email)}?secret=${secret}&issuer=BED4BOOK&algorithm=SHA1&digits=6&period=30`})}));
 totpRouter.post("/api/auth/2fa/verify",handler(async(req,res)=>{const u=await getUser(req);await throttle(u.id);const code=String(req.body?.code||"");const ok=!!u.totp_secret_enc&&valid(dec(u.totp_secret_enc),code);await record(u.id,ok);if(!ok)throw httpError(401,"INVALID_2FA_CODE");const recovery=Array.from({length:8},()=>randomBytes(12).toString("hex"));if(!u.totp_enabled){await pool.query("UPDATE users SET totp_enabled=true,totp_recovery_hashes=$2::jsonb WHERE id=$1",[u.id,JSON.stringify(recovery.map(hash))]);await audit(pool,u.id,u.agency_id,"auth.2fa_enabled","user",u.id)}
  await audit(pool,u.id,u.agency_id,"auth.login","user",u.id);
- const token=issueSession({sub:u.id,role:u.role,agencyId:u.agency_id,ver:u.token_version},sessionSecret());
- setSessionCookie(req,res,issueSession({sub:u.id,role:u.role,agencyId:u.agency_id,ver:u.token_version,max:Math.floor(Date.now()/1000)+BROWSER_SESSION_MAX_SECONDS},sessionSecret()));
+ const token=issueSession({sub:u.id,role:u.role,agencyId:u.agency_id,ver:u.token_version,second_factor:Math.floor(Date.now()/1000)},sessionSecret());
+ setSessionCookie(req,res,issueSession({sub:u.id,role:u.role,agencyId:u.agency_id,ver:u.token_version,second_factor:Math.floor(Date.now()/1000),max:Math.floor(Date.now()/1000)+BROWSER_SESSION_MAX_SECONDS},sessionSecret()));
  res.json({token,tokenType:"Bearer",expiresIn:28800,...(!u.totp_enabled?{recoveryCodes:recovery}:{})});
 }));
 totpRouter.post("/api/auth/2fa/recover",handler(async(req,res)=>{
@@ -50,8 +50,8 @@ totpRouter.post("/api/auth/2fa/recover",handler(async(req,res)=>{
  await record(u.id,consumed);
  if(!consumed)throw httpError(401,"INVALID_RECOVERY_CODE");
  await audit(pool,u.id,u.agency_id,"auth.2fa_recovery_used","user",u.id);await audit(pool,u.id,u.agency_id,"auth.login","user",u.id);
- const token=issueSession({sub:u.id,role:u.role,agencyId:u.agency_id,ver:u.token_version},sessionSecret());
+ const token=issueSession({sub:u.id,role:u.role,agencyId:u.agency_id,ver:u.token_version,second_factor:Math.floor(Date.now()/1000)},sessionSecret());
  // Same browser session as /verify: the recovery path must leave the operator signed in, not just hand back a token.
- setSessionCookie(req,res,issueSession({sub:u.id,role:u.role,agencyId:u.agency_id,ver:u.token_version,max:Math.floor(Date.now()/1000)+BROWSER_SESSION_MAX_SECONDS},sessionSecret()));
+ setSessionCookie(req,res,issueSession({sub:u.id,role:u.role,agencyId:u.agency_id,ver:u.token_version,second_factor:Math.floor(Date.now()/1000),max:Math.floor(Date.now()/1000)+BROWSER_SESSION_MAX_SECONDS},sessionSecret()));
  res.json({token,tokenType:"Bearer",expiresIn:28800})}));
 totpRouter.post("/api/admin/users/:id/2fa/disable",authenticate,roles("system_admin"),handler(async(req,res)=>{const id=String(req.params.id||"");if(!/^[0-9a-f-]{36}$/i.test(id))throw httpError(404,"NOT_FOUND");await withTransaction(async db=>{const u=(await db.query("UPDATE users SET totp_enabled=false,totp_secret_enc=NULL,totp_recovery_hashes='[]'::jsonb,token_version=token_version+1 WHERE id=$1 AND role IN ('system_admin','back_office','master_agency') RETURNING id,agency_id",[id])).rows[0];if(!u)throw httpError(404,"NOT_FOUND");await audit(db,req.auth!.sub,req.auth!.agencyId,"auth.2fa_disabled","user",id,{targetAgencyId:u.agency_id})});res.json({ok:true,sessionsRevoked:true})}));
