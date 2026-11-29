@@ -48,13 +48,10 @@ type ContractAnswer = { sheet: string; cell: string; value: string };
 type OpenQuestion = { sheet: string; cell: string; code?: string; answerType?: string; choices?: string[] };
 /** An answer must arrive in the shape the question asked for (number / date range / ISO currency /
  *  one of the listed choices); anything else is 400 INVALID_ANSWER, never stored. A number answers a
- *  price, an allotment, a capacity or a min stay, so it is a positive amount: 0 and negatives are
- *  refused instead of written into the contract. */
+ *  price, an allotment, a capacity or a min stay, so its sign is never taken: 0 is a real value
+ *  (closed days, no allotment), a negative is not. */
 export const validAnswerValue = (type: string | undefined, value: string, choices?: string[]): boolean => {
-  if (type === "number") {
-    const n = Number(value.replace(",", "."));
-    return /^\d+(?:[.,]\d+)?$/.test(value) && Number.isFinite(n) && n > 0;
-  }
+  if (type === "number") return /^\d+(?:[.,]\d+)?$/.test(value);
   if (type === "currency") return /^[A-Z]{3}$/.test(value);
   if (type === "date_range") {
     const m = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/.exec(value);

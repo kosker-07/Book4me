@@ -409,11 +409,11 @@ test("S1-379 every question carries the answer type the resolve route validates"
   }
 });
 
-test("S1-379b a number answer is a plain positive amount, never zero, negative or a formula", () => {
-  for (const bad of ["0", "0.00", "-5", "-0.01", "", "1e3", "12.3.4", "about 5"]) {
+test("S1-379b a number answer is a plain unsigned amount, never a negative or a formula", () => {
+  for (const bad of ["-5", "-0.01", "+5", "", "1e3", "12.3.4", "about 5"]) {
     assert.equal(validAnswerValue("number", bad), false, bad);
   }
-  for (const good of ["1", "160", "160.00", "160,50"]) {
+  for (const good of ["0", "1", "160", "160.00", "160,50"]) {
     assert.equal(validAnswerValue("number", good), true, good);
   }
   assert.equal(validAnswerValue("currency", "TRY"), true);
