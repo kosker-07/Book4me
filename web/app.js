@@ -713,6 +713,9 @@ function openLocation() {
       || ((isOperator() || isDmc()) && isDepartmentRoute(route) && groups.some(([id]) => id === departmentOfRoute(route)))
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
+  // #1133 review 1 (S1-321): opening users and permissions without the right shows the page's own no-access state (usersPermissions gates itself),
+  // instead of silently landing on the dashboard
+  if (!allowed && route === "users-permissions" && !detail) return go(route, "replaceState");
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
   return go(requested, "replaceState", recordId,
     route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
