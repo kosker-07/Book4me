@@ -933,7 +933,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
-    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
+    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message, download });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
     if (id === "crm-360") return crmCustomer360({ view });
     if (id.startsWith("soon-")) return soon(title);
