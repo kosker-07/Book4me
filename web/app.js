@@ -2956,7 +2956,8 @@ function editor(
     if (verdict?.ask) return askInline(verdict.ask, () => send(raw));
     await send(raw);
   };
-  return card(title, form);
+  const box = card(title, form); box.classList.add("form-card"); // #1589 (S1.34): a small create form is as wide as its fields need
+  return box;
 }
 function interventionRightsEditor(path, rights) {
   const form = el("form");

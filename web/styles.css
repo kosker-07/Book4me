@@ -1685,3 +1685,12 @@ header.b4b-header .b4b-siri-wave{top:auto;bottom:0;height:14px;inset-inline:0}
 #view .cp-pick{display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:8px}
 #view .cp-unread select{width:auto;max-width:220px}
 #view .cp-src{color:var(--muted);font-size:11px;white-space:nowrap}
+/* #1589 (owner 29 Nov 22:00): the chosen range on the inventory calendars is marked before saving */
+#view .inv-cal .inv-cell.is-picked{outline:2px solid var(--red,#e30613);outline-offset:-2px}
+/* #1589 item 2 (S1.34): a closed-row list is as wide as its content (status next to the name, "⋯" after it), not stretched over the screen */
+#view .scroll table.closed-rows{width:max-content;min-width:min(100%,420px);max-width:100%}
+#view .scroll table.closed-rows td:first-child{min-width:240px}
+/* #1589 item 3 (S1.34): a small form card is as wide as its fields need (cap 560 px); list / table / calendar cards keep their own width */
+#view section.card.form-card{max-width:560px}
+#view section.card:has(section.form-card):not(:has(table, .scroll, .lf-bar, .inv-split)){max-width:600px}
+#view .inv-form.pkg-form{max-width:560px}

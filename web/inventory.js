@@ -32,7 +32,11 @@ function monthCalendar({ prefix, mark, onPick, testids = {} }) {
   const scroller = make("div", undefined, "inv-scroll"); scroller.dataset.testid = testids.scroll ?? prefix + "-scroll";
   wrap.append(nav, scroller);
   let dragFrom = null;
-  const finish = (a, b) => { const [x, y] = a <= b ? [a, b] : [b, a]; onPick(x, y); };
+  // #1589 (owner 29 Nov, S1-349): a range is click + click (first = start, second = end, an earlier second click swaps) or a drag; the chosen
+  // range is marked on the calendar before saving
+  let pickStart = null, picked = null;
+  const paintPicked = () => { for (const c of scroller.querySelectorAll(".inv-cell[data-date]")) c.classList.toggle("is-picked", !!picked && c.dataset.date >= picked[0] && c.dataset.date <= picked[1]); };
+  const finish = (a, b) => { const [x, y] = a <= b ? [a, b] : [b, a]; picked = [x, y]; onPick(x, y); paintPicked(); };
   const draw = () => {
     title.textContent = new Date(year, month, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
     scroller.replaceChildren();
@@ -48,11 +52,13 @@ function monthCalendar({ prefix, mark, onPick, testids = {} }) {
       cell.append(make("b", d));
       for (const [text, cls] of m.lines ?? []) cell.append(make("span", text, cls));
       cell.addEventListener("mousedown", () => { dragFrom = key; endDrag = () => { dragFrom = null; }; });
-      cell.addEventListener("mouseenter", () => { if (dragFrom) finish(dragFrom, key); });
-      cell.addEventListener("click", () => { if (dragFrom && dragFrom !== key) return; finish(key, key); });
+      cell.addEventListener("mouseenter", () => { if (dragFrom && dragFrom !== key) { pickStart = null; finish(dragFrom, key); } });
+      cell.addEventListener("click", () => { if (dragFrom && dragFrom !== key) return;
+        if (pickStart === null) { pickStart = key; finish(key, key); } else { finish(pickStart, key); pickStart = null; } });
       grid.append(cell);
     }
     scroller.append(grid);
+    paintPicked();
   };
   prev.addEventListener("click", () => { month -= 1; if (month < 0) { month = 11; year -= 1; } draw(); });
   next.addEventListener("click", () => { month += 1; if (month > 11) { month = 0; year += 1; } draw(); });
@@ -128,7 +134,7 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
     try { list = (await api("/api/admin/hotels/" + encodeURIComponent(hotelId) + "/stop-sales")).items ?? []; }
     catch (e) { const p = make("p", t(e?.status === 404 || e?.status === 405 ? "inv.stop.notConnected" : "inv.error.generic"), "crm-note"); p.dataset.testid = "inv-stop-muted"; root.append(p); root.classList.add("inv-muted"); return; }
     const form = make("form", undefined, "inv-form pkg-form"); form.dataset.testid = "inv-stop-form";
-    const from = input("fromDate", "date", "inv-stop-from", today()), to = input("toDate", "date", "inv-stop-to", today());
+    const from = input("stopFrom", "date", "inv-stop-from", today()), to = input("stopTo", "date", "inv-stop-to", today()); // #1589: names end in from / to -> one range calendar (the POST keys stay fromDate / toDate)
     const reason = input("reason", "text", "inv-stop-reason"); reason.required = true; reason.maxLength = 500;
     const roomBox = make("fieldset", undefined, "inv-rooms"); roomBox.append(make("legend", t("inv.stop.rooms")));
     const allRooms = input("allRooms", "checkbox", "inv-stop-all"); allRooms.checked = true;

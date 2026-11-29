@@ -118,5 +118,34 @@ try {
     if (width === 390) { await page.getByTestId("inv-tab-calendar").click(); const m = await page.getByTestId("inv-calendar-scroll").evaluate((e) => [e.scrollWidth, e.clientWidth]); expect(m[0]).toBeLessThanOrEqual(m[1] + 1); }
     await ctx.close();
   }
+  // #1589 (owner 29 Nov 22:00, S1-349 / S1-344): a range is click + click on every tab; the stop-sale range is ONE stop-sale, not its two end days
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
+    await ctx.addInitScript(() => { try { localStorage.setItem("bed4book.language", "en"); localStorage.setItem("b4b-lang", "en"); } catch {} });
+    const { page, calls } = await open(ctx, "system_admin", { stopSales: true });
+    // allotment tab: first click = start, second click = end
+    await page.getByTestId("inv-cell-" + ym + "-05").click(); await page.getByTestId("inv-cell-" + ym + "-08").click();
+    await expect(page.getByTestId("inv-from")).toHaveValue(ym + "-05"); await expect(page.getByTestId("inv-to")).toHaveValue(ym + "-08");
+    // stop-sale: the date pair opens ONE calendar in range mode
+    await page.getByTestId("inv-tab-stop").click();
+    await page.getByTestId("inv-stop-from").click();
+    await expect(page.getByTestId("day-picker")).toHaveCount(1); await expect(page.getByTestId("day-picker")).toHaveAttribute("data-mode", "range");
+    await page.keyboard.press("Escape");
+    // click 18, click 30: From 18, To 30, the days between are marked before saving, ONE POST, all 13 days show Stop
+    await page.getByTestId("inv-stop-cell-" + ym + "-18").click(); await page.getByTestId("inv-stop-cell-" + ym + "-30").click();
+    await expect(page.getByTestId("inv-stop-from")).toHaveValue(ym + "-18"); await expect(page.getByTestId("inv-stop-to")).toHaveValue(ym + "-30");
+    await expect(page.getByTestId("inv-stop-cell-" + ym + "-24")).toHaveClass(/is-picked/);
+    const before = calls.filter((c) => c.path.endsWith("/stop-sales")).length;
+    await page.getByTestId("inv-stop-reason").fill("Renovation"); await page.getByTestId("inv-stop-save").click();
+    await expect.poll(() => calls.filter((c) => c.path.endsWith("/stop-sales")).length).toBe(before + 1);
+    const post = calls.filter((c) => c.path.endsWith("/stop-sales")).pop().body;
+    expect(post.fromDate).toBe(ym + "-18"); expect(post.toDate).toBe(ym + "-30");
+    for (let d = 18; d <= 30; d++) await expect(page.getByTestId("inv-stop-cell-" + ym + "-" + String(d).padStart(2, "0"))).toHaveClass(/is-stop/);
+    // SPO / EB: the same click + click sets the stay window
+    await page.getByTestId("inv-tab-spo").click();
+    await page.getByTestId("inv-spo-cell-" + ym + "-20").click(); await page.getByTestId("inv-spo-cell-" + ym + "-22").click();
+    await expect(page.getByTestId("inv-spo-stay-from")).toHaveValue(ym + "-20"); await expect(page.getByTestId("inv-spo-stay-to")).toHaveValue(ym + "-22");
+    await ctx.close();
+  }
   console.log("ok - inventory tabs: calendar, stop-sale, SPO/EB, both roles, 4 languages, 390 px");
 } finally { await browser?.close(); server.close(); }
