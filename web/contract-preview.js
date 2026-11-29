@@ -9,6 +9,9 @@ import { t } from "./i18n.js";
 const node = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined && text !== null) n.textContent = String(text); if (cls) n.className = cls; return n; };
 export const sourceText = (s) => (s && s.sheet && s.cell ? s.sheet + "!" + s.cell : "");
 const withSource = (el, s) => { const txt = sourceText(s); if (txt) { el.title = t("cp.source") + ": " + txt; el.dataset.source = txt; } return el; };
+// #1587 review 2 (S1-376): the source cell is also VISIBLE text (touch and keyboard users cannot hover); the title stays
+const srcTag = (s) => { const txt = sourceText(s); if (!txt) return null; const n = node("small", txt, "cp-src mono"); n.dataset.testid = "cp-src"; return n; };
+const withVisibleSource = (el, s) => { withSource(el, s); const tag = srcTag(s); if (tag) el.append(" ", tag); return el; };
 const dayFirst = (iso) => (typeof iso === "string" && /^\d{4}-\d\d-\d\d/.test(iso) ? iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4) : "—");
 const tr = (key, fallback) => { const v = t(key); return v === key ? fallback : v; };
 
@@ -36,7 +39,7 @@ function roomsTable(hotel) {
     const cap = room.capacity ?? {};
     const capText = [cap.maxAdults, cap.maxChildren, cap.maxInfants].some((v) => v === null) ? t("cp.capacityUnread")
       : cap.maxAdults === undefined ? "—" : `${cap.maxAdults} + ${cap.maxChildren ?? 0} + ${cap.maxInfants ?? 0}`;
-    const capCell = withSource(node("td", capText), cap.source);
+    const capCell = withVisibleSource(node("td", capText), cap.source);
     const prices = room.prices ?? [];
     row.append(c0, node("td", room.header?.roomCount ?? "—"), capCell, node("td", t("cp.pricesN").replace("{n}", prices.length)));
     const inner = node("table", undefined, "list cp-prices");
@@ -44,7 +47,9 @@ function roomsTable(hotel) {
     inner.append(ih);
     for (const p of prices) {
       const pr = node("tr"); pr.dataset.testid = "cp-price";
-      const amount = withSource(node("td", (p.amount ?? "—") + " " + (p.currency ?? ""), "cp-amount"), p.source); amount.dataset.testid = "cp-amount";
+      const amount = node("td", undefined, "cp-amount-cell");
+      const value = withSource(node("span", (p.amount ?? "—") + " " + (p.currency ?? ""), "cp-amount"), p.source); value.dataset.testid = "cp-amount";
+      amount.append(value); const tag = srcTag(p.source); if (tag) amount.append(" ", tag);
       pr.append(node("td", dayFirst(p.from) + " – " + dayFirst(p.to)), node("td", p.combination?.label ?? "—"), amount);
       inner.append(pr);
     }
@@ -66,7 +71,7 @@ function termsBlock(hotel) {
     if (!items?.length) return;
     box.append(node("h4", title));
     const ul = node("ul", undefined, "cp-list");
-    for (const it of items) ul.append(withSource(node("li", text(it)), it.source));
+    for (const it of items) ul.append(withVisibleSource(node("li", text(it)), it.source));
     box.append(ul);
   };
   list(t("cp.notes"), terms.notes, (n) => n.text ?? n.note ?? n.label ?? "—");
@@ -92,7 +97,8 @@ function unreadBlock(data, picks) {
   for (const u of data.unread) {
     const row = node("tr"); row.dataset.testid = "cp-unread-row";
     const sel = document.createElement("select"); sel.dataset.testid = "cp-unread-" + u.id; sel.setAttribute("aria-label", t("cp.col.resolution") + " " + u.sheet + "!" + u.cell);
-    for (const [v, k] of [["", "cp.res.open"], ["info", "cp.res.info"], ["not_loaded", "cp.res.notLoaded"]]) { const o = node("option", t(k)); o.value = v; sel.append(o); }
+    // #1587 review 3: once the server holds a resolution, "open" is not offered (re-opening is not in the #1580 contract); before that it is the empty choice
+    for (const [v, k] of [...(u.resolution ? [] : [["", "cp.res.open"]]), ["info", "cp.res.info"], ["not_loaded", "cp.res.notLoaded"]]) { const o = node("option", t(k)); o.value = v; sel.append(o); }
     sel.value = u.resolution ?? "";
     sel.addEventListener("change", () => { picks.unread.set(u.id, sel.value || null); picks.changed(); });
     const cell = node("td"); cell.append(sel);
@@ -108,8 +114,8 @@ function answerControl(q, picks) {
   const set = (v) => { picks.questions.set(q.id, v); picks.changed(); };
   const box = node("div", undefined, "cp-answer"); box.dataset.testid = "cp-answer-" + q.id;
   if (q.answerType === "date_range") {
-    const from = document.createElement("input"); from.type = "date"; from.name = "cp-from-" + q.id; from.setAttribute("aria-label", t("cp.from"));
-    const to = document.createElement("input"); to.type = "date"; to.name = "cp-to-" + q.id; to.setAttribute("aria-label", t("cp.to"));
+    const from = document.createElement("input"); from.type = "date"; from.name = "cp-" + q.id + "-from"; /* #1587 review 1 (S1-349): ends in -from so date-fields.js pairs it with -to as ONE range calendar */ from.setAttribute("aria-label", t("cp.from"));
+    const to = document.createElement("input"); to.type = "date"; to.name = "cp-" + q.id + "-to"; to.setAttribute("aria-label", t("cp.to"));
     if (q.answer?.from) from.value = q.answer.from; if (q.answer?.to) to.value = q.answer.to;
     const upd = () => set(from.value && to.value && from.value <= to.value ? { from: from.value, to: to.value } : null);
     from.addEventListener("change", upd); to.addEventListener("change", upd); box.append(from, to);
@@ -149,7 +155,7 @@ function questionsBlock(data, picks) {
 }
 
 // The whole S1.36 preview. `onSaved(newData)` re-renders with the server's answer; `gate(open)` enables / disables Confirm.
-export function contractReadPreview({ data, api, message, onSaved, gate }) {
+export function contractReadPreview({ data, api, message, onSaved, gate, errText = (e) => e?.code || "ERROR" }) {
   const root = node("div", undefined, "cp-preview"); root.dataset.testid = "cp-preview";
   for (const h of data.hotels ?? []) {
     const sec = node("section", undefined, "cp-hotel"); sec.dataset.testid = "cp-hotel";
@@ -181,7 +187,7 @@ export function contractReadPreview({ data, api, message, onSaved, gate }) {
       questions: [...picks.questions].filter(([, a]) => a !== null && a !== undefined).map(([id, answer]) => ({ id, answer })) };
     save.disabled = true;
     try { const next = await api("/api/contracts/import/" + encodeURIComponent(data.importId) + "/resolve", { method: "PATCH", body }); message(""); onSaved(next); }
-    catch (e) { message(e.code === "IMPORT_UNRESOLVED" ? t("cp.unresolved") : (e.message || "ERROR")); draw(); }
+    catch (e) { message(e.code === "IMPORT_UNRESOLVED" ? t("cp.unresolved") : errText(e)); draw(); } // #1587 review 3 (S1-371): no raw message
   });
   const bar = node("div", undefined, "cp-bar"); bar.append(status, save);
   root.append(bar);

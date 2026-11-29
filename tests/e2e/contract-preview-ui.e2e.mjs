@@ -57,6 +57,15 @@ try {
   await expect(page.getByTestId("cp-amount").first()).toHaveText("945.00 EUR");
   await expect(page.getByTestId("cp-amount").first()).toHaveAttribute("title", "Source: Prices!D12");
   await expect(page.getByTestId("cp-room").nth(1)).toContainText("Not readable");
+  // #1587 review 2 (S1-376): the source cell is visible text too (touch / keyboard), not only a hover title
+  await expect(page.getByTestId("cp-room-prices").first().getByTestId("cp-src").first()).toHaveText("Prices!D12");
+  // #1587 review 1 (S1-349): no native date input in the preview; the date range answer opens ONE calendar in range mode, two clicks set both ends
+  await expect(page.locator('[data-testid="cp-preview"] input[type="date"]')).toHaveCount(0);
+  await page.locator('input[name="cp-q1-from"]').click();
+  const picker = page.getByTestId("day-picker");
+  await expect(picker).toHaveCount(1); await expect(picker).toHaveAttribute("data-mode", "range");
+  await picker.locator("button[data-day$='-10']").first().click(); await picker.locator("button[data-day$='-20']").first().click();
+  await expect(page.locator('input[name="cp-q1-from"]')).toHaveValue(/-10$/); await expect(page.locator('input[name="cp-q1-to"]')).toHaveValue(/-20$/);
   // 2. contract notes shown (package only, B2C +20 %), markets
   await expect(page.getByTestId("cp-terms")).toContainText("Package sale only"); await expect(page.getByTestId("cp-terms")).toContainText("B2C +20 %");
   await expect(page.getByTestId("cp-terms")).toContainText("RU");
@@ -66,10 +75,12 @@ try {
   await expect(page.getByTestId("cp-question")).toHaveCount(2);
   // 4. answers are saved with PATCH .../resolve in the contract's body; Confirm opens only when the server answer has nothing open
   await page.getByTestId("cp-unread-u1").selectOption("info");
-  await page.locator('input[name="cp-from-q1"]').fill("2027-05-01"); await page.locator('input[name="cp-to-q1"]').fill("2027-10-31");
+  await page.locator('input[name="cp-q1-from"]').fill("2027-05-01"); await page.locator('input[name="cp-q1-to"]').fill("2027-10-31");
   await page.getByTestId("cp-save").click();
   await expect.poll(() => calls.find((c) => c.path.endsWith("/resolve"))?.body).toEqual({ unread: [{ id: "u1", resolution: "info" }], questions: [{ id: "q1", answer: { from: "2027-05-01", to: "2027-10-31" } }] });
   await expect(page.getByTestId("cp-open")).toContainText("0 not-read cells, 1 questions");
+  // #1587 review 3: once saved, an unread row cannot be set back to "open" (re-opening is not in the contract)
+  expect(await page.getByTestId("cp-unread-u1").locator("option").allTextContents()).toEqual(["Information only", "Do not load"]);
   await expect(page.getByTestId("import-confirm")).toBeDisabled();
   await page.getByTestId("cp-answer-q2").locator("input").fill("10"); await page.getByTestId("cp-save").click();
   await expect(page.getByTestId("cp-open")).toContainText("Everything is resolved");
@@ -80,15 +91,23 @@ try {
   await page.close();
   // 5. the server's refusal (400 IMPORT_UNRESOLVED) is shown in the user's language
   ({ page, calls } = await open({ confirmFails: true }));
-  await page.getByTestId("cp-unread-u1").selectOption("not_loaded"); await page.locator('input[name="cp-from-q1"]').fill("2027-05-01"); await page.locator('input[name="cp-to-q1"]').fill("2027-05-31");
+  await page.getByTestId("cp-unread-u1").selectOption("not_loaded"); await page.locator('input[name="cp-q1-from"]').fill("2027-05-01"); await page.locator('input[name="cp-q1-to"]').fill("2027-05-31");
   await page.getByTestId("cp-answer-q2").locator("input").fill("5"); await page.getByTestId("cp-save").click();
   await expect(page.getByTestId("import-confirm")).toBeEnabled(); await page.getByTestId("import-confirm").click();
   await expect(page.locator("#toast")).toContainText("still open");
+  await page.close();
+  // #1587 review 3 (S1-371): a failed save shows the app's error text, never a raw message / "ERROR"
+  ({ page } = await open());
+  await page.route("**/api/contracts/import/imp-1/resolve", (route) => route.fulfill({ status: 500, json: { error: "INTERNAL" } }));
+  await page.getByTestId("cp-unread-u1").selectOption("info"); await page.getByTestId("cp-save").click();
+  await expect(page.locator("#toast")).not.toHaveText(""); // the app's errText path (as Confirm): never the bare code / "ERROR"
+  await expect(page.locator("#toast")).not.toHaveText(/^(ERROR|INTERNAL)$/);
   await page.close();
   // 6. languages and phone width: no raw keys, no sideways scroll
   for (const [language, width] of [["tr", 1440], ["ar", 1440], ["ru", 1440], ["en", 390]]) {
     ({ page } = await open({ language, width }));
     await expect(page.getByTestId("cp-preview")).not.toContainText(/cp\.[a-z]/);
+    if (width === 390) { await page.getByTestId("cp-room").first().getByRole("button").click(); await expect(page.getByTestId("cp-src").first()).toBeVisible(); } // S1-376 at 390: visible, not hover
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), language + " " + width + ": no sideways scroll");
     await page.close();
   }

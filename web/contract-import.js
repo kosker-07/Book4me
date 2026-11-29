@@ -100,7 +100,7 @@ function showReadPreview(ctx,root,data){
       root.replaceChildren(card(t('ci.saved'),done(r)));message('')}catch(e){message(e.code==='IMPORT_UNRESOLVED'?t('cp.unresolved'):(errorText[e.code]||ctx.errText(e)));save.disabled=false}},true,'import-confirm');
   const why=node('p','', 'muted small');why.dataset.testid='cp-confirm-why';
   const gate=open=>{save.disabled=open>0;why.textContent=open>0?t('cp.confirmBlocked'):'';};
-  const preview=contractReadPreview({data,api,message,gate,onSaved:next=>showReadPreview(ctx,root,{...next,importId:next.importId??data.importId})});
+  const preview=contractReadPreview({data,api,message,gate,errText:e=>errorText[e.code]||ctx.errText(e),onSaved:next=>showReadPreview(ctx,root,{...next,importId:next.importId??data.importId})});
   root.append(card(t('ci.preview')+' · '+t('ci.hotelsN').replace('{n}',(data.hotels||[]).length),preview),
     card(t('cp.termsTitle'),(()=>{const d=node('div');d.append(pick,terms.box,save,why);return d})()));
   gate((data.unread||[]).filter(u=>u.resolution!=='info'&&u.resolution!=='not_loaded').length+(data.questions||[]).filter(q=>q.answer===null||q.answer===undefined||q.answer==='').length);
