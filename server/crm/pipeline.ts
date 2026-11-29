@@ -16,10 +16,13 @@ import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, u
 import { h } from "../admin-routes";
 import { fromRow, PERMISSION_SQL } from "../permissions";
 import { UUID_RE } from "../validation";
+import { exportFilters, exportFormat, exportRowCap, exportRows } from "../export";
 
 export const crmRouter = Router();
 
 const readAccess = [authenticate, roles("master_agency", "system_admin", "back_office")] as const;
+
+const CRM_EXPORT_COLUMNS = ["id", "agencyId", "accountAgencyId", "name", "stage", "ownerId", "nextStep", "stageSince", "lostReason", "lostNote", "stageDays", "stalled"];
 const dmcAccess = [authenticate, roles("master_agency")] as const;
 const operatorAccess = [authenticate, roles("system_admin", "back_office")] as const;
 
@@ -97,11 +100,15 @@ crmRouter.get("/api/crm/opportunities", ...readAccess, h(async (req, res) => {
     throw httpError(403, "CRM_NOT_ENABLED");
   const settings = new Map((await pool.query("SELECT agency_id, stall_days FROM crm_settings")).rows
     .map((r: any) => [r.agency_id, Number(r.stall_days)]));
+  const q = req.query as Record<string, unknown>, format = exportFormat(q);
+  const capSql = format ? ` LIMIT ${exportRowCap() + 1}` : "";
   const rows = (await pool.query(operator
-    ? `${ITEM_SQL} ORDER BY created_at, id`
-    : `${ITEM_SQL} WHERE agency_id = $1 ORDER BY created_at, id`,
+    ? `${ITEM_SQL} ORDER BY created_at, id${capSql}`
+    : `${ITEM_SQL} WHERE agency_id = $1 ORDER BY created_at, id${capSql}`,
     operator ? [] : [req.auth!.agencyId])).rows;
-  res.json({ items: rows.map(r => publicItem(r, settings.get(r.agency_id) ?? DEFAULT_STALL_DAYS)) });
+  const items = rows.map(r => publicItem(r, settings.get(r.agency_id) ?? DEFAULT_STALL_DAYS));
+  if (format) return exportRows(req, res, { name: "crm-opportunities", columns: CRM_EXPORT_COLUMNS, rows: items, format, filters: exportFilters(q) });
+  res.json({ items });
 }));
 
 crmRouter.get("/api/crm/opportunities/:id", ...readAccess, h(async (req, res) => {
