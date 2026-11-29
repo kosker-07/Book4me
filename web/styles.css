@@ -1707,3 +1707,4 @@ header.b4b-header .b4b-siri-wave{top:auto;bottom:0;height:14px;inset-inline:0}
 #view .cp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px}#view .cp-open{margin:0}
 #view .cp-pick{display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:8px}
 #view .cp-unread select{width:auto;max-width:220px}
+#view .cp-src{color:var(--muted);font-size:11px;white-space:nowrap}
