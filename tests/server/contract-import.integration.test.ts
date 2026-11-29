@@ -54,7 +54,7 @@ const capacitiesFor = (pre: any, index: number, capacity = { adults: 2, children
 // days, so the answer records that decision instead of loading the number as a price.
 // S1.36: an answer must match the question's answer type (number / date range / currency / choice).
 const answerValue = (q: any) =>
-  q.answerType === "number" ? "0" : q.answerType === "currency" ? "EUR"
+  q.answerType === "number" ? "1" : q.answerType === "currency" ? "EUR"
     : q.answerType === "date_range" ? "2026-01-01..2026-01-02" : (q.choices?.[0] ?? "info");
 const answersFor = (pre: any) => (pre.body.questions ?? []).map((q: any) => ({ sheet: q.sheet, cell: q.cell, value: answerValue(q) }));
 const confirmOk = (pre: any, token: string, body: object = {}) =>
@@ -365,7 +365,7 @@ test("S1-377f an open question can be answered on the import itself, then the co
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, FIVE[3]!);
   assert.equal(pre.status, 201, JSON.stringify(pre.body));
   assert.ok(pre.body.open.questions > 0, "the sejour placeholder cells are questions");
-  const answers = (pre.body.questions as any[]).map((q) => ({ id: q.id, answer: q.answerType === "number" ? "0" : "2026-01-10..2026-02-10" }));
+  const answers = (pre.body.questions as any[]).map((q) => ({ id: q.id, answer: q.answerType === "number" ? "1" : "2026-01-10..2026-02-10" }));
   const patched = await call("PATCH", `/api/contracts/import/${pre.body.importId}/resolve`, w.t.masterA, { questions: answers });
   assert.equal(patched.status, 200, JSON.stringify(patched.body));
   assert.equal(patched.body.open.questions, 0, "every answer is recorded on the import");

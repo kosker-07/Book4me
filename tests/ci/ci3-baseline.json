@@ -2202,5 +2202,39 @@
    "    unread, questions, open: { unread: 0, questions: 0 } });"
   ]
  ]
-}
+},
+ {
+  "id": "M417",
+  "what": "S1-377h a period with no two-adult line takes the first other line as the room price",
+  "expect": [
+   "S1-377h"
+  ],
+  "tests": [
+   "tests/server/contract-formats.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import/grid-reader.ts",
+    "          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate;",
+    "          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate ?? Object.values(words)[0];"
+   ]
+  ]
+ },
+ {
+  "id": "M418",
+  "what": "S1-379b a number answer accepts zero and negatives again",
+  "expect": [
+   "S1-379b"
+  ],
+  "tests": [
+   "tests/server/contract-formats.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/contract-import-routes.ts",
+    "  if (type === \"number\") {\n    const n = Number(value.replace(\",\", \".\"));\n    return /^\\d+(?:[.,]\\d+)?$/.test(value) && Number.isFinite(n) && n > 0;\n  }",
+    "  if (type === \"number\") return /^-?\\d+(?:[.,]\\d+)?$/.test(value);"
+   ]
+  ]
+ }
 ]

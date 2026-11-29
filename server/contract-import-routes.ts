@@ -47,9 +47,14 @@ function summarize(plans: HotelPlan[]) {
 type ContractAnswer = { sheet: string; cell: string; value: string };
 type OpenQuestion = { sheet: string; cell: string; code?: string; answerType?: string; choices?: string[] };
 /** An answer must arrive in the shape the question asked for (number / date range / ISO currency /
- *  one of the listed choices); anything else is 400 INVALID_ANSWER, never stored. */
-const validAnswerValue = (type: string | undefined, value: string, choices?: string[]): boolean => {
-  if (type === "number") return /^-?\d+(?:[.,]\d+)?$/.test(value);
+ *  one of the listed choices); anything else is 400 INVALID_ANSWER, never stored. A number answers a
+ *  price, an allotment, a capacity or a min stay, so it is a positive amount: 0 and negatives are
+ *  refused instead of written into the contract. */
+export const validAnswerValue = (type: string | undefined, value: string, choices?: string[]): boolean => {
+  if (type === "number") {
+    const n = Number(value.replace(",", "."));
+    return /^\d+(?:[.,]\d+)?$/.test(value) && Number.isFinite(n) && n > 0;
+  }
   if (type === "currency") return /^[A-Z]{3}$/.test(value);
   if (type === "date_range") {
     const m = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/.exec(value);
@@ -127,7 +132,9 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
       if (contract.hotels.length) {
         grid = contractToGrid(contract);
         unread = contract.hotels.flatMap((h) => h.unread);
-        questions = contract.hotels.flatMap((h) => h.questions);
+        // The grid carries the questions the adapter had to ask; the reader's own list is copied
+        // into it unchanged, so nothing is asked twice.
+        questions = grid.hotels.flatMap((h) => h.questions ?? []);
       }
     }
   }

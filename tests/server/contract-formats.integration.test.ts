@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { contractToGrid, isSejourLayout, parseSheets, questionAnswerType, readContract, type ContractFile, type ContractHotel, type ContractPeriod, type GridPrice } from "../../server/contract-import/grid-reader";
+import { validAnswerValue } from "../../server/contract-import-routes";
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "contract-formats");
 const cache = new Map<string, ReturnType<typeof parseSheets>>();
@@ -348,9 +349,39 @@ test("S1-377h a room with only a SGL line writes no night and asks MISSING_DOUBL
   const grid = contractToGrid(file);
   const room = (grid.hotels[0]?.rooms ?? []).find(r => r.name === "Single Only");
   assert.equal(room, undefined, "a room with no two-adult price writes no night");
-  const q = file.hotels[0]!.questions.find(x => x.code === "MISSING_DOUBLE_PRICE");
+  const q = (grid.hotels[0]?.questions ?? []).find(x => x.code === "MISSING_DOUBLE_PRICE");
   assert.ok(q, "the missing double price is asked, not invented");
   assert.equal(q!.cell, "B7", "the question names the room header");
+  // The question belongs to the adapter's result: the reader's own list is never edited, so a
+  // second preview of the same file asks once and the preview's open count stays stable.
+  assert.equal(file.hotels[0]!.questions.length, 0, "contractToGrid does not push into the reader's hotel");
+  const again = contractToGrid(file);
+  assert.equal((again.hotels[0]?.questions ?? []).filter(x => x.code === "MISSING_DOUBLE_PRICE").length, 1);
+});
+
+const roomFile = (prices: Record<string, number>): ContractFile => ({ hotels: [{ name: "Test Hotel", region: "", concept: "", currency: "EUR", market: "", sheet: "S",
+  periods: [{ from: "2027-01-01", to: "2027-01-02", header_cells: [], extra_ranges: [] }],
+  rooms: [{ name: "Only Room", raw_name: "Only Room", source: { sheet: "S", cell: "B7" }, count: null, area_m2: null,
+    max_text: null, capacity: null, sales_status: "open",
+    periods: [{ from: "2027-01-01", to: "2027-01-02", header_cells: [], extra_ranges: [], release_days: null, min_stay: null,
+      allotment: { sheet: "S", cell: "C9", amount: 2 }, status: "open",
+      prices: Object.fromEntries(Object.entries(prices).map(([k, amount]) => [`${k}:C`, { sheet: "S", cell: "C8", amount }])) }] }],
+  promotions: [], markets: { included: [], excluded: [] }, payment_terms: [], cancellation_terms: [], no_show: [],
+  not_in_contract: [], unread: [], questions: [] }], skipped: [], warnings: [] });
+
+test("S1-377j a three-adult line is not a two-adult price", () => {
+  const grid = contractToGrid(roomFile({ "TRIPLE ROOM": 216 }));
+  assert.equal((grid.hotels[0]?.rooms ?? []).find(r => r.name === "Only Room"), undefined, "a TRIPLE ROOM line is not the double price");
+  assert.ok((grid.hotels[0]?.questions ?? []).some(q => q.code === "MISSING_DOUBLE_PRICE"));
+});
+
+test("S1-377k a unit rate is the unit's own price and still prices its minimum occupancy", () => {
+  const grid = contractToGrid(roomFile({ "PER PERSON IN UNITE RATE": 208.05, "3 ADULTS MINIMUM UNITE PRICES": 420 }));
+  const room = (grid.hotels[0]?.rooms ?? []).find(r => r.name === "Only Room");
+  assert.ok(room, "a unit-rate row is a price, not an invented one");
+  assert.equal(room!.periods[0]!.prices.dbl, 420, "the unit's own rate is the base price");
+  assert.equal(room!.periods[0]!.prices.pax3, 420, "the unit's minimum occupancy sells at the same rate");
+  assert.equal(room!.periods[0]!.prices.pp_unit, 208.05, "a per-person-in-unit cell is kept as written");
 });
 
 test("S1-377i the serenity (P.P) header line is per person: Deluxe night = 2 × the cell, the Garden unit is not doubled", () => {
@@ -376,4 +407,15 @@ test("S1-379 every question carries the answer type the resolve route validates"
   for (const code of ["PLACEHOLDER_PRICE", "ALLOTMENT_WITHOUT_PERIOD", "CLOSED_DAYS", "EARLY_BOOKING_MISSING", "MISSING_DOUBLE_PRICE"]) {
     assert.notEqual(questionAnswerType(code), "choice", code);
   }
+});
+
+test("S1-379b a number answer is a plain positive amount, never zero, negative or a formula", () => {
+  for (const bad of ["0", "0.00", "-5", "-0.01", "", "1e3", "12.3.4", "about 5"]) {
+    assert.equal(validAnswerValue("number", bad), false, bad);
+  }
+  for (const good of ["1", "160", "160.00", "160,50"]) {
+    assert.equal(validAnswerValue("number", good), true, good);
+  }
+  assert.equal(validAnswerValue("currency", "TRY"), true);
+  assert.equal(validAnswerValue("date_range", "2027-01-01..2027-01-09"), true);
 });

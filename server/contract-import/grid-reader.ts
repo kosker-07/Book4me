@@ -14,7 +14,8 @@ export type GridPeriod = GridDateRange & {
 };
 export type RoomCapacity = { adults: number; children: number; infants: number };
 export type GridRoom = { name: string; description: string; periods: GridPeriod[]; max_text: string | null; capacity: RoomCapacity | null };
-export type GridHotel = { name: string; region: string; concept: string; currency: string; market: string; sheet: string; notes: string[]; rooms: GridRoom[] };
+export type GridQuestion = GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null };
+export type GridHotel = { name: string; region: string; concept: string; currency: string; market: string; sheet: string; notes: string[]; rooms: GridRoom[]; questions?: GridQuestion[] };
 export type GridPreview = { hotels: GridHotel[]; skipped: {sheet:string;reason:string}[]; warnings: GridWarning[] };
 type Sheet = { name:string; rows:Map<number,Map<number,string>> };
 type SheetPeriod = Omit<GridPeriod, "allotment" | "prices"> & { col: number };
@@ -746,8 +747,10 @@ const occupantKey = (slug: string): string => {
   if (/^(?:DBL|DOUBLE)(?: ROOM)?$/.test(v)) return "dbl";
   if (/^(?:SGL|SINGLE|SNG)(?: ROOM)?$/.test(v)) return "sgl";
   if (/^TRIPLE ROOM$/.test(v)) return "pax3";
+  // A unit's rate is the price of the whole unit for its minimum occupancy, not a 3-adult room
+  // price: it keeps its own key so it can serve as the base price, never as a "TRIPLE ROOM" line.
   const unit = /^(\d+) ADULTS?(?: MINIMUM)?(?: UNITE| UNIT)(?: P.*)?$/.exec(v);
-  if (unit) return `pax${unit[1]}`;
+  if (unit) return `unit${unit[1]}`;
   if (/^PER PERSON IN (?:UNITE|UNIT)(?: RATE)?$/.test(v)) return "pp_unit";
   // The per-person-in-double cell is the room price ÷ 2. A 24-char label cap can cut "ROOM" to "ROO".
   if (/^(?:P ?P|PER PERSON)(?: IN (?:DBL|DOUBLE)(?: ROO?M?)?(?: PP)?)?$/.test(v)) return "pp_dbl";
@@ -765,44 +768,58 @@ const occupantKey = (slug: string): string => {
 export function contractToGrid(file: ContractFile): GridPreview {
   const warnings: GridWarning[] = [...file.warnings];
   const name = (s: string) => (s.split(/\s{3,}|\r?\n/)[0] ?? s).replace(/\s+/g, " ").trim().slice(0, 200);
-  const hotels: GridHotel[] = file.hotels.map((h) => ({
-    name: name(h.name), region: h.region, concept: h.concept, currency: h.currency, market: h.market, sheet: h.sheet,
-    notes: [...h.not_in_contract.map((x) => `not_in_contract:${x}`), ...h.questions.slice(0, 100).map((q) => `${q.code} ${q.message}`)],
-    rooms: h.rooms.map((r) => {
-      const priced = r.periods.filter((p) => Object.keys(p.prices).length > 0);
-      if (!priced.length) warnings.push({ sheet: r.source.sheet, row: 0, code: "ROOM_WITHOUT_PRICE", message: `${h.name}: ${r.name} has no price in the contract` });
-      let missingDouble = false;
-      const periods = priced.flatMap((p) => {
-        const words: Record<string, number> = {};
-        for (const [cellKey, price] of Object.entries(p.prices)) {
-          const k = occupantKey(cellKey.split(":")[0] ?? "");
-          if (words[k] === undefined) words[k] = price.amount;
+  const hotels: GridHotel[] = file.hotels.map((h) => {
+    const asked: GridQuestion[] = [];
+    const rooms = h.rooms.map((r) => {
+        const priced = r.periods.filter((p) => Object.keys(p.prices).length > 0);
+        if (!priced.length) warnings.push({ sheet: r.source.sheet, row: 0, code: "ROOM_WITHOUT_PRICE", message: `${h.name}: ${r.name} has no price in the contract` });
+        let missingDouble = false;
+        const periods = priced.flatMap((p) => {
+          const words: Record<string, number> = {};
+          for (const [cellKey, price] of Object.entries(p.prices)) {
+            const k = occupantKey(cellKey.split(":")[0] ?? "");
+            if (words[k] === undefined) words[k] = price.amount;
+            // A unit's minimum-occupancy rate is also the price for that many adults.
+            const unit = /^unit(\d+)$/.exec(k);
+            if (unit && words[`pax${unit[1]}`] === undefined) words[`pax${unit[1]}`] = price.amount;
+          }
+          const pp = words.pp_dbl !== undefined ? words.pp_dbl * 2 : undefined;
+          // S1.36: no DBL / P.P × 2 / room / 2 PAX price means the period is not loaded. Taking the
+          // first other line (SGL, 3 PAX, 1 Adl + 1 Chd …) as the room price would invent one. A
+          // unit-rate row is the unit's own price, so it may serve as the base.
+          const unitRate = Object.entries(words).filter(([k]) => /^unit\d+$/.test(k))
+            .sort((a, b) => Number(a[0].slice(4)) - Number(b[0].slice(4)))[0]?.[1];
+          const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate;
+          if (dbl === undefined) { missingDouble = true; return []; }
+          if (p.allotment == null && (p.status === "open" || p.status === "ask_and_sale")) {
+            warnings.push({ sheet: r.source.sheet, row: 0, code: "NO_ALLOTMENT", message: `${h.name}: ${r.name} ${p.from}..${p.to} has no allotment row` });
+          }
+          return [{
+            from: p.from, to: p.to, extra_ranges: p.extra_ranges.map((x) => ({ from: x.from, to: x.to })),
+            min_stay: p.min_stay, release_days: p.release_days,
+            allotment: p.status === "open" || p.status === "ask_and_sale" ? p.allotment?.amount ?? 0 : 0,
+            prices: { ...words, dbl },
+          }];
+        });
+        if (missingDouble) {
+          const cell = r.source.cell;
+          // The question is part of this call's result, never pushed into the reader's own hotel:
+          // a second contractToGrid on the same file must ask once, not twice.
+          asked.push({ sheet: r.source.sheet, cell, id: `${r.source.sheet}!${cell}!MISSING_DOUBLE_PRICE`,
+            code: "MISSING_DOUBLE_PRICE", message: `${r.name}: no two-adult price in the contract`, answerType: "number", hotel: h.name, room: r.name });
         }
-        const pp = words.pp_dbl !== undefined ? words.pp_dbl * 2 : undefined;
-        // S1.36: no DBL / P.P × 2 / room / 2 PAX price means the period is not loaded. Taking the
-        // first other line (SGL, 3 PAX, 1 Adl + 1 Chd …) as the room price would invent one.
-        const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? words.pax3;
-        if (dbl === undefined) { missingDouble = true; return []; }
-        if (p.allotment == null && (p.status === "open" || p.status === "ask_and_sale")) {
-          warnings.push({ sheet: r.source.sheet, row: 0, code: "NO_ALLOTMENT", message: `${h.name}: ${r.name} ${p.from}..${p.to} has no allotment row` });
-        }
-        return [{
-          from: p.from, to: p.to, extra_ranges: p.extra_ranges.map((x) => ({ from: x.from, to: x.to })),
-          min_stay: p.min_stay, release_days: p.release_days,
-          allotment: p.status === "open" || p.status === "ask_and_sale" ? p.allotment?.amount ?? 0 : 0,
-          prices: { ...words, dbl },
-        }];
-      });
-      if (missingDouble) {
-        const cell = r.source.cell;
-        h.questions.push({ sheet: r.source.sheet, cell, id: `${r.source.sheet}!${cell}!MISSING_DOUBLE_PRICE`,
-          code: "MISSING_DOUBLE_PRICE", message: `${r.name}: no two-adult price in the contract`, answerType: "number", hotel: h.name, room: r.name });
-      }
-      return {
-        name: r.name, description: r.max_text ?? r.raw_name, max_text: r.max_text, capacity: r.capacity,
-        periods,
-      };
-    }),
-  }));
-  return { hotels: hotels.filter((h) => h.rooms.some((r) => r.periods.length > 0)), skipped: file.skipped, warnings };
+        return {
+          name: r.name, description: r.max_text ?? r.raw_name, max_text: r.max_text, capacity: r.capacity,
+          periods,
+        };
+    });
+    return {
+      name: name(h.name), region: h.region, concept: h.concept, currency: h.currency, market: h.market, sheet: h.sheet,
+      notes: [...h.not_in_contract.map((x) => `not_in_contract:${x}`), ...h.questions.slice(0, 100).map((q) => `${q.code} ${q.message}`)],
+      questions: [...h.questions, ...asked], rooms: rooms.filter((r) => r.periods.length > 0),
+    };
+  });
+  // A hotel whose rooms all failed to price still keeps its questions: the import must stay open
+  // until they are answered, so it cannot be dropped with the unpriced rooms.
+  return { hotels: hotels.filter((h) => h.rooms.some((r) => r.periods.length > 0) || (h.questions ?? []).length > 0), skipped: file.skipped, warnings };
 }
