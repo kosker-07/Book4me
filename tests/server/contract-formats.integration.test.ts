@@ -74,6 +74,8 @@ function assertPeriods(
 }
 
 const lower = (v: string) => v.toLocaleLowerCase("tr");
+// The board concept is an English term inside a Turkish sheet: fold it ASCII, never Turkic.
+const fold = (v: string) => v.toLowerCase();
 
 test("S1-376 rixos-premium: 8 periods, 10 rooms, every combination price with its cell", () => {
   const file = "rixos-premium-belek-s26.xlsx";
@@ -215,7 +217,7 @@ test("S1-376 serenity: 14 periods, no currency / min stay in the contract, KONTE
   const file = "serenity-queen-2026.xlsx";
   const hotel = one(read(file), "serenity");
   assert.match(hotel.name.toUpperCase(), /^SERENITY QUEEN HOTEL/);
-  assert.match(lower(hotel.concept), /uai|ultra all inclusive/);
+  assert.match(fold(hotel.concept), /uai|ultra all inclusive/);
   assertPeriods(hotel.periods, [
     ["2026-03-17", "2026-03-31", ["C3", "C4"]],
     ["2026-04-01", "2026-04-15", ["D3", "D4"]],
@@ -263,7 +265,7 @@ test("S1-376 sejour: 6 periods with extra ranges, placeholders are questions not
   assert.equal(hotel.sheet, "EURO");
   assert.match(hotel.name.toUpperCase(), /^XANADU RESORT HOTEL/);
   assert.match(hotel.region.toUpperCase(), /BELEK/);
-  assert.match(lower(hotel.concept), /ultra all inclusive/);
+  assert.match(fold(hotel.concept), /ultra all inclusive/);
   assert.equal(hotel.currency, "EUR");
   assertPeriods(hotel.periods, [
     ["2021-11-01", "2021-11-19", ["C15", "D15"]],

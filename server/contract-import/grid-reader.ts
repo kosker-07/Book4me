@@ -519,7 +519,13 @@ function hotelIdentity(s: Sheet, periods: BasePeriod[], headerRow: number) {
       if (/HARİÇ|HARIC|EXCLUDED?/i.test(v)) excluded.push(v);
     }
   }
-  if (!market) market = included.find(v => /PAZAR|MARKET/i.test(v)) ?? "";
+  // A market is a short value, never a section label ("HARİÇ PAZARLAR:") or a heading sentence.
+  const isMarketValue = (v: string) => {
+    const t = v.trim();
+    return t.length > 0 && t.length <= 60 && !/[:：]$/.test(t) && !/HARİÇ|HARIC|EXCLUDED?|EXCEPT/i.test(t)
+      && !/^(tek\s+yetkili|yetkili|pazarlar?|markets?)\b/i.test(t);
+  };
+  if (!market) market = included.find(v => /PAZAR|MARKET/i.test(v) && isMarketValue(v)) ?? "";
 
   const promotions: { text: string; source: GridSource }[] = [];
   for (const r of ids) {
@@ -531,7 +537,7 @@ function hotelIdentity(s: Sheet, periods: BasePeriod[], headerRow: number) {
     }
   }
 
-  return { name: (name.split(/\r?\n/)[0] ?? name).trim(), region: region.trim(), concept: concept.trim().toLowerCase(), currency, market, promotions, markets: { included, excluded } };
+  return { name: (name.split(/\r?\n/)[0] ?? name).trim(), region: region.trim(), concept: concept.trim(), currency, market, promotions, markets: { included, excluded } };
 }
 
 function readSheet(s: Sheet): ContractHotel | null {
