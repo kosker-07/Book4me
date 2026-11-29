@@ -120,3 +120,9 @@
 - **S4-029** sorgu bulamazsa `FAILED` + operatör kuyruğu; defter kaydı açılmaz.
 - **S4-048** test ortamında uçtan uca: status → arama → (gerekirse) CheckRate → rezervasyon → iptal başarılı; çağrılar loglanır.
 
+## S4.15 Sorgu sınırları — tedarikçi ve müşteri (owner kararı, 27 Kasım 2026)
+**Amaç:** Tedarikçilere (Hotelbeds vb.) giden ve müşterilerden (API / XML ile bağlanan acente ve DMC'ler, S4.3) gelen sorgu yükü operatör tarafından kontrol edilir; ATLAS bu ayarları owner komutuyla değiştirebilir (S2 A3a 2b).
+**Tedarikçi tarafı (giden):** tedarikçi başına dakikalık ve günlük azami sorgu; sorgulanacak bölge / otel listesi (izin veya hariç); "önce önbellek" modu (S4.7 önbelleği varsa canlı sorgu atılmaz, rezervasyon öncesi canlı doğrulama S4-022 aynen); sınıra gelince o tedarikçi aramada atlanır, kendi ürünlerimiz etkilenmez (S4.7).
+**Müşteri tarafı (gelen):** müşteri hesabı başına dakikalık ve günlük azami arama; **arama / satış oranı** (look-to-book) eşiği; eşik aşılınca seçilen davranış: yavaşlatma, yalnız önbellekten cevap veya geçici durdurma. Sınır aşımında müşteriye standart hata kodu (`429 RATE_LIMITED`) ve tekrar deneme süresi döner; panel kullanıcılarının normal araması bu sınırdan etkilenmez.
+**Yönetim:** Ayarlar operatör panelinde Integrations altında tutulur; her değişiklik (kim / ATLAS, eski → yeni değer) denetime yazılır. Günlük kullanım ve sınıra yaklaşma (%80) uyarısı owner'a ve ATLAS'a gider. Değerler kodda sabit değildir.
+**Test ID:** S4-050 tedarikçi dakikalık / günlük sınırı aşılınca o tedarikçi atlanır, kendi ürünler döner; S4-051 bölge / otel listesi dışına tedarikçi sorgusu atılmaz; S4-052 önce önbellek modunda canlı sorgu atılmaz, rezervasyon öncesi canlı doğrulama yapılır; S4-053 müşteri sınırı aşılınca 429 ve tekrar deneme süresi; S4-054 look-to-book eşiği aşılınca seçilen davranış uygulanır; S4-055 ayar değişikliği denetime yazılır, %80 uyarısı owner'a ve ATLAS'a gider.
