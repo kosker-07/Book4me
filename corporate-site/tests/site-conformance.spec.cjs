@@ -51,6 +51,36 @@ for (const p of PAGES) {
   });
 }
 
+// S1-372 (#1577 step 7, owner 29 Nov): the bar stays 109 px (77 px at <= 850 px) and the red wave lives only in a band on its bottom edge
+// (26 px, 18 px at <= 850 px): no box of the logo, the menu links, the language dropdown or the B2B button reaches into that band; TR and AR (RTL).
+test('/: S1-372 header wave band', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-chromium', 'the widths are set inside the test');
+  for (const lang of ['tr', 'ar']) for (const [width, barH, band] of [[1440, 109, 26], [390, 77, 18]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/'); await page.waitForTimeout(500);
+    if (lang !== 'tr') { await page.getByTestId('site-lang').selectOption(lang); await page.waitForTimeout(400); }
+    const m = await page.evaluate((bandH) => {
+      const header = document.querySelector('header').getBoundingClientRect();
+      const seen = (e) => { for (let n = e; n && n !== document.body; n = n.parentElement) { const c = getComputedStyle(n); if (c.display === 'none' || c.visibility === 'hidden' || Number(c.opacity) === 0) return false;
+        if (n.tagName === 'DETAILS' && !n.open && !e.closest('summary')) return false; } return true; }; // the content of a closed <details> menu is not painted
+      const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && seen(e); }; // a closed (transparent) dropdown is not shown
+      const boxes = [...document.querySelectorAll('header img.brand-logo, header nav a, header .nav > a:not([aria-label]), header [data-testid="site-lang"], header .btn, header button')]
+        .filter(shown).filter((e) => e.getBoundingClientRect().top < header.bottom) // controls IN the bar (a closed dropdown / phone menu below it is not the bar)
+        .map((e) => ({ what: (e.getAttribute('data-testid') || e.className || e.tagName) + ' ' + (e.textContent || '').trim().slice(0, 20), bottom: e.getBoundingClientRect().bottom }));
+      const bandTop = header.bottom - bandH;
+      // the wave itself: the ribbons are covered above the band (header ::after ends exactly at the band) and the wave background is band-high
+      const hdr = document.querySelector('header'), cover = getComputedStyle(hdr, '::after'), bg = getComputedStyle(hdr).backgroundSize + ' ' + getComputedStyle(hdr.querySelector('.nav'), '::before').backgroundSize;
+      const waveInBand = (!hdr.querySelector('.b4b-inline-ribbon') || (cover.content !== 'none' && Math.round(parseFloat(cover.bottom)) === bandH)) && new RegExp('\\b' + bandH + 'px\\b').test(bg);
+      return { waveInBand, height: Math.round(header.height), dir: document.documentElement.dir || 'ltr', into: boxes.filter((b) => b.bottom > bandTop + 0.5).map((b) => b.what + ' @' + Math.round(b.bottom)) };
+    }, band);
+    const where = `${lang} ${width}px`;
+    record('/', `S1-372 bar height ${barH} px (${where})`, m.height === barH, String(m.height));
+    record('/', `S1-372 no control in the wave band (${where})`, m.into.length === 0, m.into.join(', '));
+    record('/', `S1-372 the wave only in the bottom band (${where})`, m.waveInBand, '');
+    if (lang === 'ar') record('/', `S1-372 RTL (${where})`, m.dir === 'rtl', m.dir);
+  }
+});
+
 test('site: S1-241 sitemap and robots, then the table', async ({}, info) => {
   test.skip(info.project.name !== 'desktop-chromium', 'the table is written from the desktop run');
   record('site', 'S1-241 sitemap.xml and robots.txt', fs.existsSync(path.join(SITE, 'sitemap.xml')) && fs.existsSync(path.join(SITE, 'robots.txt')));
