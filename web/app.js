@@ -539,7 +539,7 @@ function openAtlas(restore = false) {
     parent: document.body, id: "header-atlas-drawer", api, message, errText, floating: true,
   });
   atlasDrawer.open(atlas, atlasTrigger, {
-    context: assistantContext, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts"], storageKey, restore,
+    context: assistantContext, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts", "ai.prompt.ATLAS.salesExcel", "ai.prompt.ATLAS.arrivalsPdf"], storageKey, restore,
   });
 }
 atlasTrigger.setAttribute("aria-expanded", "false");
