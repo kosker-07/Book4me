@@ -1595,3 +1595,7 @@ table.compact .chip{min-height:18px;padding:0 7px}
 #searchResults .offer.hotel-card .offer-head{justify-content:flex-start}
 #searchResults .offer.hotel-card .hotel-rooms{grid-column:1/-1}
 @media(max-width:640px){#searchResults .offer.hotel-card{grid-template-columns:72px minmax(0,1fr)}#searchResults .offer.hotel-card .offer-side{grid-column:1/-1;justify-items:start;text-align:start}}
+/* #1210 CI fix (S1-323, 390 px): the statement / announcements grid had an implicit "auto" column, so its scroll box could grow to the table's width
+   and the page scrolled sideways at phone width (2 of 4 runs, depending on when the result table landed); the column and its items may shrink */
+.stmt-page,.ann-page{grid-template-columns:minmax(0,1fr)}
+.stmt-page>*,.ann-page>*{min-width:0}
