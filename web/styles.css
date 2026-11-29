@@ -1606,12 +1606,19 @@ body{font-size:13px}
 table.list td,table.list th,.list td,.list th,#view table td,#view table th{padding:var(--d-cell-y) 8px;line-height:1.35;font-size:13px}
 table.list th,#view table th{font-size:12px}
 #view table tr{height:auto}
-#view table td .ghost,#view table td button,#view table td .sm{min-height:0;height:24px;padding:0 8px;font-size:12px;line-height:22px}
+/* control and row heights apply to a fine pointer only (S1-368 is measured on desktop); a touch screen keeps every 44 px rule of this file (#1583 review) */
+@media(pointer:fine){
 #view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view select,#view button:not(.icon-btn){max-height:32px;min-height:0;font-size:13px}
 #view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view select{height:var(--d-control-h);padding-block:0;box-sizing:border-box}
 #view button:not(.icon-btn){padding-block:0;height:auto;min-height:28px}
+/* after the button rule and with :not(.icon-btn), so a plain row button is 24 px too (row <= 32 px) */
+#view table td :is(.ghost,.sm,button):not(.icon-btn){min-height:0;height:24px;padding:0 8px;font-size:12px;line-height:22px}
+}
+#view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view select,#view button:not(.icon-btn){font-size:13px}
 #view .card,#view .v2-glass{padding:var(--d-card-pad)}
 #view .card+.card,#view section+section{margin-top:var(--d-card-gap)}
 #view :is(.grid,.pkg-form,.lf-layout,.stmt-page,.ann-page,form){gap:min(var(--space-3,12px),12px)}
 /* a short field is not stretched over the whole page width */
 #view label>input:not([type=checkbox]):not([type=radio]),#view label>select{max-width:420px}
+/* #1583 review 3: the touch rules re-stated after the size block, so no #view rule above beats them on a touch screen */
+@media(pointer:coarse){#view button.sm,#view .tabs[role="tablist"] button[role="tab"],#view .dept-card button,#view .crm-card .row-actions button,#view .dash-preset,#view .dash-actions .ghost{min-height:44px}}

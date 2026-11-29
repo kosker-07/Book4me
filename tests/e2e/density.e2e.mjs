@@ -7,7 +7,8 @@ import { chromium } from "playwright";
 
 const origin = "http://density.test";
 const rows = (n) => Array.from({ length: n }, (_, i) => ({ id: "b" + i, booking_no: "R-" + i, status: "confirmed", check_in: "2026-12-1" + (i % 9), hotel_name: "Hotel " + i, name: "Hotel " + i,
-  location: "Antalya", seller: "Demo", buyer: "Agency", total: "900.00", currency: "EUR", code: "C" + i, active: true }));
+  location: "Antalya", seller: "Demo", buyer: "Agency", total: "900.00", currency: "EUR", code: "C" + i, active: true,
+  role: "back_office", email: "u" + i + "@example.test", created_at: "2026-11-2" + (i % 9) + "T10:00:00Z", action: "update", entity_type: "booking", entity_id: "b" + i }));
 const LISTS = { system_admin: ["bookings", "hotels", "currencies", "audit-log", "finance", "reports", "users-permissions"], master_agency: ["bookings", "hotels", "statement"] };
 const browser = await chromium.launch();
 const problems = [];
@@ -18,24 +19,40 @@ try {
     await page.route("**/*", (r) => { const u = new URL(r.request().url()); if (u.origin !== origin) return r.abort();
       if (u.pathname === "/api/auth/session") return r.fulfill({ json: { authenticated: true, userId: "u", role, agencyId: role === "master_agency" ? "d1" : null, language: "tr" } });
       if (u.pathname === "/api/dmc/permissions") return r.fulfill({ json: { modules: { hotel: true, reservations: true, finance: true } } });
-      if (u.pathname.startsWith("/api/")) return r.fulfill({ json: { items: rows(15), total: 15, rows: rows(15) } });
+      if (u.pathname.startsWith("/api/")) return r.fulfill({ json: { items: rows(15), total: 15, rows: rows(15), totals: { bookings: 15, countedBookings: 15, totalEur: "13500.00" } } });
       return r.fulfill({ path: fileURLToPath(new URL("../../web" + (u.pathname === "/" ? "/index.html" : u.pathname), import.meta.url)) }); });
     await page.goto(origin + "/?page=" + route); await page.waitForTimeout(1200);
     const m = await page.evaluate(() => {
       const shown = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent && e.getBoundingClientRect().height > 0);
       const max = (els) => Math.max(0, ...els.map((e) => Math.round(e.getBoundingClientRect().height)));
       const cell = document.querySelector("#view td");
-      return { text: cell ? parseFloat(getComputedStyle(cell).fontSize) : 13, title: parseFloat(getComputedStyle(document.getElementById("pageTitle")).fontSize),
-        row: max(shown("#view table tbody tr")), control: max(shown("#view input:not([type=checkbox]):not([type=radio]):not([type=range]), #view select, #view button")),
+      return { listed: shown("#view table tr:has(td)").length, text: cell ? parseFloat(getComputedStyle(cell).fontSize) : 13, title: parseFloat(getComputedStyle(document.getElementById("pageTitle")).fontSize),
+        row: max(shown("#view table tr:has(td)")), control: max(shown("#view input:not([type=checkbox]):not([type=radio]):not([type=range]), #view select, #view button")),
         side: Math.round(document.querySelector(".sidebar")?.getBoundingClientRect().width ?? 0) };
     });
     const where = role + " " + route;
+    // #1583 review 4: the page must have rendered its list before anything is measured (an empty page would pass every size check)
+    if (m.listed < 10) problems.push(`${where}: only ${m.listed} list rows rendered (>= 10 before measuring)`);
     if (m.text !== 13) problems.push(`${where}: table text ${m.text}px (13)`);
     if (m.title > 18) problems.push(`${where}: page title ${m.title}px (<= 18)`);
     if (m.row > 32) problems.push(`${where}: table row ${m.row}px (<= 32)`);
     if (m.control > 32) problems.push(`${where}: control ${m.control}px (<= 32)`);
     if (m.side > 220) problems.push(`${where}: side menu ${m.side}px (<= 220)`);
     await page.close();
+  }
+  // #1583 review 3: the size block is for a fine pointer; on a 390 px touch screen the existing 44 px touch rules still hold (button.sm, S1.25 touch)
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    await page.route("**/*", (r) => { const u = new URL(r.request().url()); if (u.origin !== origin) return r.abort();
+      if (u.pathname === "/api/auth/session") return r.fulfill({ json: { authenticated: true, userId: "u", role: "system_admin", language: "tr" } });
+      if (u.pathname.startsWith("/api/")) return r.fulfill({ json: { items: rows(15), total: 15, rows: rows(15), totals: { bookings: 15, countedBookings: 15, totalEur: "13500.00" } } });
+      return r.fulfill({ path: fileURLToPath(new URL("../../web" + (u.pathname === "/" ? "/index.html" : u.pathname), import.meta.url)) }); });
+    await page.goto(origin + "/?page=bookings"); await page.waitForTimeout(1200);
+    const small = await page.evaluate(() => [...document.querySelectorAll("#view button.sm")].filter((e) => e.offsetParent).map((e) => Math.round(e.getBoundingClientRect().height)));
+    if (!small.length) problems.push("390 touch: no button.sm rendered on bookings");
+    else if (Math.min(...small) < 44) problems.push(`390 touch: button.sm ${Math.min(...small)}px (>= 44 on a touch screen)`);
+    await ctx.close();
   }
   assert.deepEqual(problems, [], "S1-368 sizes");
   console.log("ok - S1-368 sizes on every list page (operator + DMC): text 13, title <= 18, row <= 32, controls <= 32, side menu <= 220");
