@@ -10,6 +10,8 @@ Runtime dependency: issue **#294** (closed) and PR **#485** MA1 (merged).
 Base measured: `claude/clever-thompson-awnwcc` @ **`a2b742e`** (24 Nov 2026).
 
 Lane: analysis only. This document changes no `server/` or `web/` file.
+Naming: visible display names carry no `4` (owner decision, 25 Nov 2026, #813). Internal ids
+(`4desk`, `4yield`, ...) are unchanged and always written as code.
 
 Status legend:
 
@@ -25,8 +27,8 @@ Status legend:
 
 ## 1. Headline
 
-Five of the eight named agents have no working path at base `a2b742e`. Only 4ATLAS and 4SCOUT are
-complete, and 4DESK is half-landed: the agent module and its migration exist, but the agent is
+Five of the eight named agents have no working path at base `a2b742e`. Only ATLAS and SCOUT are
+complete, and DESK is half-landed: the agent module and its migration exist, but the agent is
 absent from `PLATFORM_AGENTS` and from `TOOL_MAP`, so the runtime cannot dispatch it.
 
 Worse than the missing agents is a **naming split** in the UI. `web/ai-agent-icons.js` maps the eight
@@ -56,16 +58,16 @@ it. "Issue" is the open task that owns the remaining work.
 
 | # | Agent | UI id expected | Seeded id at base | Status | Evidence | Issue |
 |---|---|---|---|---|---|---|
-| AG1 | **4ATLAS** management assistant | `owner-assistant` | `owner-assistant` (033) | **BASE** | `server/ai/agents/registry.ts` (first entry), `server/ai/tools/platform.ts`, `tests/server/ai-ma1.test.ts` (22 tests), `tests/server/ai-owner.integration.test.ts`, `tests/server/agent-platform.test.ts` | #294 closed, #485 merged |
-| AG2 | **4GUARD** allotment + credit guard | `4guard` | none | **PR** | PR **#350** (draft, `feature/jarvis-l-ag2-4guard` @ `5b69ade`): `server/ai/agents/4guard.ts`, `server/ai/tools/guard.ts`, `094_ai_4guard.sql`, `tests/server/ai-agent-4guard.test.ts` | #330 (PR #350) |
-| AG3 | **4DESK** reservations follow-up | `4desk` | `4desk` (101) | **PARTIAL** | On base: `server/ai/agents/4desk.ts`, `server/ai/tools/desk.ts` (`DESK_AGENT_ID = "4desk"`), `101_ai_agent_4desk.sql`, `tests/server/ai-agent-4desk.test.ts`. **Not** in `PLATFORM_AGENTS` nor `TOOL_MAP`, so `runPlatformAgent("4desk")` throws `UNKNOWN_AGENT` (`server/ai/agents/runner.ts:14`). Daily list on PR **#544** (`feature/ag3-4desk-daily-list`): `tests/server/ag3-desk-agent.integration.test.ts` | #331 closed, #533 closed, #544 open |
-| AG4 | **4LEDGER** finance | `4ledger` | none | **PR** | PR **#445** (`feature/ag4-4ledger` @ `23c1a97`): `server/ai/agents/4ledger.ts`, `server/ai/tools/ledger.ts`, `127_ai_agent_4ledger.sql`, `tests/server/ai-agent-4ledger.test.ts` (317 lines) | #332 open |
-| AG5 | **4LINK** supplier monitor | `4link` | none | **MISSING** | No agent file, no tool file, no migration. Source table `supplier_call_log` does not exist at base (no migration creates it). `web/ai-agent-icons.js` maps LINK to legacy `integrations` | #333 open (queued) |
-| AG6 | **4SCOUT** search analytics | `4scout` | `4scout` (095) | **BASE** | `server/ai/agents/4scout.ts`, `server/ai/tools/scout.ts`, `095_ai_agent_4scout.sql`, `tests/server/ai-agent-4scout.test.ts`, PR #471 fixed DeepSeek-only provider; source table `query_log` exists (`093_query_log.sql`) | #334 closed |
-| AG7 | **4YIELD** price + margin suggestions | `4yield` | `4yield` (096) | **BASE** | `server/ai/agents/4yield.ts`, `server/ai/tools/yield.ts`, `096_ai_4yield.sql` (also `ai_agent_grants`), `tests/server/ai-agent-4yield.test.ts`. **Not** in `PLATFORM_AGENTS`/`TOOL_MAP` either — same dispatch gap as 4DESK; grants lookup at `4yield.ts:191` | #335 closed |
-| AG8 | **4CARE** CRM | `4care` | none | **PR** | PRs **#564** (slice A), **#565** (slice B), **#590** (slice C, `feature/ag8-4care-c` @ `131_ai_agent_4care.sql`). Depends on Phase 8c CRM1–CRM5 | #568 open |
+| AG1 | **ATLAS** management assistant | `owner-assistant` | `owner-assistant` (033) | **BASE** | `server/ai/agents/registry.ts` (first entry), `server/ai/tools/platform.ts`, `tests/server/ai-ma1.test.ts` (22 tests), `tests/server/ai-owner.integration.test.ts`, `tests/server/agent-platform.test.ts` | #294 closed, #485 merged |
+| AG2 | **GUARD** allotment + credit guard | `4guard` | none | **PR** | PR **#350** (draft, `feature/jarvis-l-ag2-4guard` @ `5b69ade`): `server/ai/agents/4guard.ts`, `server/ai/tools/guard.ts`, `094_ai_4guard.sql`, `tests/server/ai-agent-4guard.test.ts` | #330 (PR #350) |
+| AG3 | **DESK** reservations follow-up | `4desk` | `4desk` (101) | **PARTIAL** | On base: `server/ai/agents/4desk.ts`, `server/ai/tools/desk.ts` (`DESK_AGENT_ID = "4desk"`), `101_ai_agent_4desk.sql`, `tests/server/ai-agent-4desk.test.ts`. **Not** in `PLATFORM_AGENTS` nor `TOOL_MAP`, so `runPlatformAgent("4desk")` throws `UNKNOWN_AGENT` (`server/ai/agents/runner.ts:14`). Daily list on PR **#544** (`feature/ag3-4desk-daily-list`): `tests/server/ag3-desk-agent.integration.test.ts` | #331 closed, #533 closed, #544 open |
+| AG4 | **LEDGER** finance | `4ledger` | none | **PR** | PR **#445** (`feature/ag4-4ledger` @ `23c1a97`): `server/ai/agents/4ledger.ts`, `server/ai/tools/ledger.ts`, `127_ai_agent_4ledger.sql`, `tests/server/ai-agent-4ledger.test.ts` (317 lines) | #332 open |
+| AG5 | **LINK** supplier monitor | `4link` | none | **MISSING** | No agent file, no tool file, no migration. Source table `supplier_call_log` does not exist at base (no migration creates it). `web/ai-agent-icons.js` maps LINK to legacy `integrations` | #333 open (queued) |
+| AG6 | **SCOUT** search analytics | `4scout` | `4scout` (095) | **BASE** | `server/ai/agents/4scout.ts`, `server/ai/tools/scout.ts`, `095_ai_agent_4scout.sql`, `tests/server/ai-agent-4scout.test.ts`, PR #471 fixed DeepSeek-only provider; source table `query_log` exists (`093_query_log.sql`) | #334 closed |
+| AG7 | **YIELD** price + margin suggestions | `4yield` | `4yield` (096) | **BASE** | `server/ai/agents/4yield.ts`, `server/ai/tools/yield.ts`, `096_ai_4yield.sql` (also `ai_agent_grants`), `tests/server/ai-agent-4yield.test.ts`. **Not** in `PLATFORM_AGENTS`/`TOOL_MAP` either — same dispatch gap as DESK; grants lookup at `4yield.ts:191` | #335 closed |
+| AG8 | **CARE** CRM | `4care` | none | **PR** | PRs **#564** (slice A), **#565** (slice B), **#590** (slice C, `feature/ag8-4care-c` @ `131_ai_agent_4care.sql`). Depends on Phase 8c CRM1–CRM5 | #568 open |
 
-### 2.1 Dispatch gap shared by 4DESK and 4YIELD
+### 2.1 Dispatch gap shared by DESK and YIELD
 
 `server/ai/agents/registry.ts` declares `PLATFORM_AGENTS` with nine ids (`owner-assistant`,
 `reservations`, `accounting`, `contracts`, `support`, `pricing`, `operations`, `integrations`,
@@ -75,7 +77,7 @@ it. "Issue" is the open task that owns the remaining work.
 `server/ai/agents/tools-map.ts` declares `TOOL_MAP` the same way. `toolsForAgent` throws
 `UNKNOWN_AGENT` for any id outside that record other than `4yield`, which has its own branch.
 
-Consequence: the AI Center card for 4DESK or 4SCOUT cannot start a run through the platform
+Consequence: the AI Center card for DESK or SCOUT cannot start a run through the platform
 runner. Any fix must add them to both `PLATFORM_AGENTS` and `TOOL_MAP`, and every entry must keep
 the byte-exact `TOOL_RISKS` value (the guard in `makePlatformAgent` throws `INVALID_TOOL_RISK`).
 
@@ -83,21 +85,21 @@ the byte-exact `TOOL_RISKS` value (the guard in `makePlatformAgent` throws `INVA
 
 | Card | Mapped id at base | Correct target | Gap |
 |---|---|---|---|
-| 4ATLAS | `owner-assistant` | `owner-assistant` | none |
-| 4GUARD | `4guard` | `4guard` | agent missing at base (PR #350) |
-| 4YIELD | `pricing` | `4yield` | **wrong agent** |
-| 4DESK | `reservations` | `4desk` | **wrong agent** |
-| 4LEDGER | `accounting` | `4ledger` | **wrong agent** |
-| 4LINK | `integrations` | `4link` | **wrong agent** + agent missing |
-| 4SCOUT | `4scout` | `4scout` | none |
-| 4CARE | *(no id)* | `4care` | no id, no agent at base |
+| ATLAS | `owner-assistant` | `owner-assistant` | none |
+| GUARD | `4guard` | `4guard` | agent missing at base (PR #350) |
+| YIELD | `pricing` | `4yield` | **wrong agent** |
+| DESK | `reservations` | `4desk` | **wrong agent** |
+| LEDGER | `accounting` | `4ledger` | **wrong agent** |
+| LINK | `integrations` | `4link` | **wrong agent** + agent missing |
+| SCOUT | `4scout` | `4scout` | none |
+| CARE | *(no id)* | `4care` | no id, no agent at base |
 
 `web/ai-center.js:102` renders `ai.comingSoon` for every agent except `owner-assistant`, so the
 drawer already has the "Coming soon" branch #296 step 2 asks for. The problem is the id it is
 called with.
 
 Note for step 2 of #296: `tests/e2e/ai-center-grid.e2e.mjs` asserts `cards.count() === 8` and
-expects the 4ATLAS card to show `On`, `Pending approvals · 1`, `Tokens today · 1,234` and
+expects the ATLAS card to show `On`, `Pending approvals · 1`, `Tokens today · 1,234` and
 `Cost today · —`. Any id remap must keep those eight cards in the grid.
 
 ---
@@ -203,11 +205,11 @@ Each line names the owner issue and whether it is docs-only.
 1. **Fix the UI id map** (`web/ai-agent-icons.js`): YIELD→`4yield`, DESK→`4desk`, LEDGER→`4ledger`,
    LINK→`4link`, CARE→`4care`. Without this, every later agent lands behind the wrong card.
    Code change, AI Center/UI lane, #296.
-2. **Register 4DESK and 4YIELD in `PLATFORM_AGENTS` + `TOOL_MAP`** so the runner can dispatch them.
+2. **Register DESK and YIELD (`4desk`, `4yield`) in `PLATFORM_AGENTS` + `TOOL_MAP`** so the runner can dispatch them.
    Code, AG3/AG7 lane.
-3. **Merge AG2 4GUARD** (PR #350, green except queue-skipped jobs) and **AG4 4LEDGER** (PR #445).
-4. **Build AG5 4LINK** (#333). This needs `supplier_call_log` first — it does not exist at base.
-5. **Finish AG8 4CARE** (#568, three stacked PRs) after Phase 8c CRM1–CRM5.
+3. **Merge AG2 GUARD** (PR #350, green except queue-skipped jobs) and **AG4 LEDGER** (PR #445).
+4. **Build AG5 LINK** (#333). This needs `supplier_call_log` first — it does not exist at base.
+5. **Finish AG8 CARE** (#568, three stacked PRs) after Phase 8c CRM1–CRM5.
 6. **Add the `ai` package module row** (A1) plus per-DMC monthly quota, maximum tier and price
    columns, with the operator route and audit. Code, AI platform lane.
 7. **Align quota alerts to 80/100 per DMC** (A2) and add a usage idempotency key.

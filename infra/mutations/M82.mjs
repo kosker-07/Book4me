@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/app.ts",
-      "  const result = await db.query(LOAD_CANDIDATES_SQL, [agencyId, checkIn, checkOut, rooms, nights]);",
-      "  const result = await db.query(LOAD_CANDIDATES_SQL + \" \", [agencyId, checkIn, checkOut, rooms, nights]);"
+      "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL,",
+      "    name: \"b4b_load_candidates\", text: LOAD_CANDIDATES_SQL + \" \","
     ]
   ]
 };
