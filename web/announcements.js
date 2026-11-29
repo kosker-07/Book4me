@@ -13,11 +13,13 @@ const csvCell = (v) => { const x = String(v ?? ""); return /[",\r\n;]/.test(x) ?
 // #1140 review 2 (S1-349): a date field (the bed4book calendar converts it on the line, web/date-fields.js) + a 24 h time text, never datetime-local
 const dateTime = (id) => {
   const date = make("input"); date.type = "date"; date.dataset.testid = id;
-  const time = make("input"); time.type = "text"; time.inputMode = "numeric"; time.maxLength = 5; time.placeholder = "00:00"; time.pattern = "([01]\\d|2[0-3]):[0-5]\\d"; time.dataset.testid = id + "-time";
+  const time = make("input"); time.type = "text"; time.inputMode = "numeric"; time.maxLength = 5; time.placeholder = "00:00"; time.dataset.testid = id + "-time";
   time.setAttribute("aria-label", t("ann.time"));
   const box = make("div", undefined, "ann-when"); box.append(date, time);
-  const iso = () => { if (!date.value) return null; const hm = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time.value.trim()) ? time.value.trim() : "00:00"; return new Date(date.value + "T" + hm + ":00").toISOString(); };
-  return { box, date, time, iso };
+  // #1140 review F2-2: an empty time means 00:00; a time typed wrong (e.g. 9:30) is refused, never sent as midnight
+  const timeOk = () => !time.value.trim() || /^([01]\d|2[0-3]):[0-5]\d$/.test(time.value.trim());
+  const iso = () => { if (!date.value) return null; const hm = time.value.trim() || "00:00"; return new Date(date.value + "T" + hm + ":00").toISOString(); };
+  return { box, date, time, iso, timeOk };
 };
 const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "");
 
@@ -72,6 +74,7 @@ export async function announcementsScreen({ view, api, session, message }) {
     const payload = { title, body, audienceType: audience.value, importance: importance.value };
     if (audience.value === "agency_list") { payload.audienceIds = [...chosen.selectedOptions].map((o) => o.value); if (!payload.audienceIds.length) { message(t("ann.error.AUDIENCE_REQUIRED")); return; } }
     if (audience.value === "dmc_subs") payload.audienceDmcId = dmc ? session.user.agencyId : dmcPick.value;
+    if (!publishAt.timeOk() || !expiresAt.timeOk()) { message(t("ann.error.BAD_TIME")); (publishAt.timeOk() ? expiresAt : publishAt).time.focus(); return; }
     if (publishAt.iso()) payload.publishAt = publishAt.iso();
     if (expiresAt.iso()) payload.expiresAt = expiresAt.iso();
     if (emailCopy.checked) payload.emailCopy = true;
@@ -95,7 +98,7 @@ export async function announcementsScreen({ view, api, session, message }) {
   const prev = make("button", t("perm.prev"), "ghost sm"); prev.type = "button"; prev.dataset.testid = "ann-sent-prev";
   const next = make("button", t("perm.next"), "ghost sm"); next.type = "button"; next.dataset.testid = "ann-sent-next";
   const where = make("span", undefined, "muted"); pager.append(prev, where, next);
-  let items = [], pageNo = 0, onScreen = [];
+  let items = [], pageNo = 0, onScreen = [], filtered = [];
   const titleOf = (a) => a.titleText || a.title?.en || "";
   const audText = (a) => tr("ann.aud.type.", a.audienceType, a.audienceType);
   const rowCells = (a) => [titleOf(a), audText(a), t("ann.imp." + a.importance), when(a.publishAt), a.expiresAt ? when(a.expiresAt) : "—"];
@@ -103,7 +106,7 @@ export async function announcementsScreen({ view, api, session, message }) {
     const s = q.value.trim().toLocaleLowerCase();
     const all = items.filter((a) => (!fAud.value || a.audienceType === fAud.value) && (!fImp.value || a.importance === fImp.value) && (!s || (titleOf(a) + " " + (a.bodyText ?? "")).toLocaleLowerCase().includes(s)));
     const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE)); pageNo = Math.min(pageNo, pages - 1);
-    onScreen = all.slice(pageNo * PAGE_SIZE, (pageNo + 1) * PAGE_SIZE);
+    filtered = all; onScreen = all.slice(pageNo * PAGE_SIZE, (pageNo + 1) * PAGE_SIZE);
     const h = make("tr"); for (const c of ["title", "audience", "importance", "publishAt", "expiresAt", ""]) h.append(make("th", c ? t(c === "title" ? "ann.title" : c === "audience" ? "ann.audience" : c === "importance" ? "ann.importance" : "ann." + c) : ""));
     table.replaceChildren(h);
     for (const a of onScreen) {
@@ -120,7 +123,7 @@ export async function announcementsScreen({ view, api, session, message }) {
   for (const c of [q, fAud, fImp]) c.addEventListener(c === q ? "input" : "change", () => { pageNo = 0; drawTable(); });
   prev.addEventListener("click", () => { pageNo--; drawTable(); }); next.addEventListener("click", () => { pageNo++; drawTable(); });
   dl.addEventListener("click", () => {
-    const lines = [[t("ann.title"), t("ann.audience"), t("ann.importance"), t("ann.publishAt"), t("ann.expiresAt")], ...onScreen.map(rowCells)];
+    const lines = [[t("ann.title"), t("ann.audience"), t("ann.importance"), t("ann.publishAt"), t("ann.expiresAt")], ...filtered.map(rowCells)]; // #1140 review F2-1 (S1-115): every row of the screen's filter, not only this page
     const blob = new Blob(["\ufeff" + lines.map((r) => r.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "announcements-sent.csv"; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });

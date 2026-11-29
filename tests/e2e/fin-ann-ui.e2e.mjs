@@ -134,6 +134,22 @@ try {
   page = await open(browser, { role: "sub_agency", path: "announcements" });
   await expect(page.getByTestId("no-access")).toBeVisible(); await expect(page.getByTestId("ann-form")).toHaveCount(0);
   await page.close();
+  // 8. #1140 review F2: the Sent file holds every row of the filter (not one page of 25); a mistyped time is refused, never sent as 00:00
+  page = await open(browser, { role: "system_admin", path: "dashboard" });
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: "m" + i, titleText: "Notice " + i, bodyText: "", audienceType: i < 27 ? "all_sub" : "all_dmc", importance: "normal", publishAt: "2026-11-25T08:00:00Z", expiresAt: null }));
+  await page.route("**/api/announcements/sent", (route) => route.fulfill({ json: { items: many } }));
+  await page.goto(page.url().replace(/page=[^&]+/, "page=announcements"));
+  await page.getByTestId("ann-sent-audience").selectOption("all_sub");
+  await expect(page.getByTestId("ann-item")).toHaveCount(25); // one page on screen
+  const [manyFile] = await Promise.all([page.waitForEvent("download"), page.getByTestId("ann-sent-download").click()]);
+  expect((await readFile(await manyFile.path(), "utf8")).replace("\ufeff", "").split("\r\n").length).toBe(28); // header + all 27 matching rows
+  const posts = calls.filter((c) => c.method === "POST" && c.pathname === "/api/announcements").length;
+  await page.getByTestId("ann-title-en").fill("Timed"); await page.getByTestId("ann-body-en").fill("Body");
+  await page.getByTestId("ann-publish").fill("2026-12-01"); await page.getByTestId("ann-publish-time").fill("9:30");
+  await page.getByTestId("ann-send").click();
+  await expect(page.locator("#toast")).toContainText("hh:mm");
+  expect(calls.filter((c) => c.method === "POST" && c.pathname === "/api/announcements").length).toBe(posts);
+  await page.close();
   // 6. languages and phone width
   for (const language of ["tr", "ar", "ru"]) {
     for (const path of ["statement", "announcements"]) {
