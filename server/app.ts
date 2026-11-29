@@ -47,6 +47,7 @@ import { HOTELBEDS_SEARCH_TIMEOUT_MS, searchHotelbedsOffers, type SupplierOfferV
 import { checkSupplierQuery, deliverDayWarning, hotelAllowed } from "./suppliers/limits";
 import { hotelbedsTestBookingRouter } from "./suppliers/hotelbeds/test-booking-routes";
 import { startHotelbedsTestBookingWorker } from "./suppliers/hotelbeds/test-bookings";
+import { startHotelbedsContentSyncWorker } from "./suppliers/hotelbeds/content-sync";
 import { startAiWorker } from "./ai/jobs";
 import { registerPlatformApprovalHandlers } from "./ai/tools/handlers";
 import { markRead, startReminderWorker } from "./booking-reminders";
@@ -1680,6 +1681,7 @@ if (require.main === module) {
     startReminderWorker(pool);
     startCrmReminderWorker(pool);
     startHotelbedsTestBookingWorker();
+    startHotelbedsContentSyncWorker();
     startCrmStallWorker(pool);
     startCrmCaseWorker(pool);
   });

@@ -2,7 +2,10 @@
 // Paged /hotel-content-api/1.0/hotels, 1000 hotels per page, incremental via lastUpdateTime = the newest
 // supplier_hotels.last_update already stored. Storage is supplier-only: no mapping to our hotels (the
 // Hotelbeds test environment forbids mapping). Missing credentials disable the job instead of retrying.
+// HB-CERT #499 G-05: startHotelbedsContentSyncWorker schedules the sync weekly and server/app.ts calls it,
+// so cert item 5 ("content persisted on our side, refreshed at least weekly") actually runs.
 import { gunzipSync } from "node:zlib";
+import { pool } from "../../db";
 import { HotelbedsError, HOTELBEDS_TEST_BASE_URL, hotelbedsSignature, type FetchLike } from "./client";
 
 const SUPPLIER = "hotelbeds";
@@ -237,3 +240,54 @@ export function createHotelbedsContentSync(options: ContentSyncOptions) {
 }
 
 export type HotelbedsContentSync = ReturnType<typeof createHotelbedsContentSync>;
+
+/** Cert item 5: "refreshed at least weekly". One week is the maximum, not a suggestion. */
+export const CONTENT_SYNC_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface ContentSyncWorkerDeps {
+  env?: ContentSyncEnv;
+  sql?: ContentSyncSql;
+  fetch?: FetchLike;
+  now?: () => number;
+  destinations?: string[];
+  baseUrl?: string;
+}
+
+let workerTimer: NodeJS.Timeout | null = null;
+
+/**
+ * HB-CERT #499 G-05: run the content sync once at startup and then every week.
+ * process.env.HOTELBEDS_CONTENT_SYNC = "off" keeps it idle without a code change; a second
+ * call is a no-op so an imported app never stacks timers. The timer is unref'ed, so the
+ * worker alone never keeps a process alive.
+ */
+export function startHotelbedsContentSyncWorker(
+  intervalMs = CONTENT_SYNC_INTERVAL_MS,
+  deps: ContentSyncWorkerDeps = {},
+): void {
+  if (workerTimer || process.env.HOTELBEDS_CONTENT_SYNC === "off") return;
+  const sync = createHotelbedsContentSync({
+    env: deps.env ?? process.env,
+    sql: deps.sql ?? pool,
+    fetch: deps.fetch ?? ((url, init) => fetch(url, init)),
+    now: deps.now,
+    destinations: deps.destinations,
+    baseUrl: deps.baseUrl,
+  });
+  const tick = () => {
+    sync.run().then(
+      (result) => console.log("hotelbeds content sync", JSON.stringify(result)),
+      // A failed run must not cancel the following one; the next tick retries the whole page set.
+      (error) => console.error("hotelbeds content sync worker", (error as Error)?.message ?? error),
+    );
+  };
+  tick();
+  workerTimer = setInterval(tick, intervalMs);
+  workerTimer.unref();
+}
+
+/** Test hook: forget the timer so a later start() can register a new one. */
+export function stopHotelbedsContentSyncWorker(): void {
+  if (workerTimer) clearInterval(workerTimer);
+  workerTimer = null;
+}
