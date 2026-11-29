@@ -1176,3 +1176,17 @@ body.app-stage{--glass-blur:20px}
 .audit-error{color:var(--danger-text,#ff9aa2)}
 /* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
 .sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
+
+/* UI-OTP-1 minimum (#891): login second step and first-time enrolment */
+#loginForm[hidden],.otp-step [hidden]{display:none}
+.otp-step{display:grid;gap:var(--space-3,12px)}
+.otp-boxes{display:flex;gap:var(--space-2,8px);justify-content:center;direction:ltr}
+.otp-boxes input{width:2.75rem;height:3.25rem;padding:0;text-align:center;font-size:1.4rem;font-variant-numeric:tabular-nums;box-sizing:border-box}
+.otp-error{min-height:1.2em;margin:0;color:#ff8a94;font-weight:600}
+.otp-links{display:flex;flex-wrap:wrap;gap:var(--space-2,8px)}
+.otp-lead{margin:0}
+.otp-qr{justify-self:center;max-width:100%;height:auto;border-radius:8px;background:#fff}
+.otp-secret{margin:0;text-align:center;overflow-wrap:anywhere}
+.otp-codes-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--space-2,8px)}
+.otp-code{font-family:ui-monospace,monospace;padding:var(--space-2,8px);border:1px dashed rgba(127,127,127,.5);border-radius:8px;text-align:center}
+@media(max-width:400px){.otp-boxes{gap:6px}.otp-boxes input{width:2.4rem;height:3rem}}
