@@ -268,7 +268,7 @@
   "edits": [
    [
     "server/admin-routes.ts",
-    "  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");",
+    "  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");",
     ""
    ]
   ]
@@ -790,8 +790,8 @@
   "edits": [
    [
     "server/admin-routes.ts",
-    "if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");",
-    "if (false && !isPlatformWide(req.auth!.role) && row.owner_agency_id !== req.auth!.agencyId) throw httpError(404, \"NOT_FOUND\");"
+    "if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");",
+    "if (false && !isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");"
    ]
   ]
  },
@@ -1715,24 +1715,58 @@
    "\n    const prev ="
   ]
  ]
- },
- {
-  "id": "M277",
-  "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
-  "expect": [
-   "S1-045b narrowing the scope is effective at once and closes the dropped service"
-  ],
-  "tests": [
-   "tests/server/dmc-contract-amend.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/onboarding-routes.ts",
-    "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
-    ""
-   ]
+},
+{
+ "id": "M277",
+ "what": "Sözleşme kapsamı daraltılınca acente hizmetleri güncellenmez (S1-045b)",
+ "expect": [
+  "S1-045b narrowing the scope is effective at once and closes the dropped service"
+ ],
+ "tests": [
+  "tests/server/dmc-contract-amend.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    await client.query(\"UPDATE agencies SET contract_services=$2 WHERE id=$1\",\n      [agencyId, contract.services.map((s: string) => s.toLowerCase())]);\n",
+   ""
   ]
- },
+ ]
+},
+{
+ "id": "M319",
+ "what": "Supplier minute cap ignored: the search calls the supplier again after the cap is reached (S4-050)",
+ "expect": [
+  "S4-050a"
+ ],
+ "tests": [
+  "tests/server/supplier-query-limits.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/suppliers/limits.ts",
+   "     WHERE supplier_query_usage_minute.count < $3\n",
+   ""
+  ]
+ ]
+},
+{
+ "id": "M320",
+ "what": "Supplier region deny list ignored: a denied destination still reaches the supplier (S4-051)",
+ "expect": [
+  "S4-051a"
+ ],
+ "tests": [
+  "tests/server/supplier-query-limits.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/suppliers/limits.ts",
+   "if (region && limits.denyRegions.includes(region)) return { allowed: false, limits, reason: \"REGION_DENIED\" };",
+   ""
+  ]
+ ]
+},
  {
   "id": "M227",
   "what": "The stay window check is dropped: an offer discounts every night of the stay, not only the nights inside stay_from..stay_to",
@@ -1853,37 +1887,20 @@
  ]
 },
 {
- "id": "M327",
- "what": "Stored export file loses its owner binding: any signed-in user who guesses the link token downloads another user's report",
+ "id": "M382",
+ "what": "S1-347 product write falls back to the child agency when the parent link is gone",
  "expect": [
-  "S1-119c the link opens for the asking user only"
+  "S1-347j revoked flag between guard and owner lookup → 403, no row under the child or the parent",
+  "S1-347k a sub-agency with no parent is denied on import list/confirm, never scoped to the child id"
  ],
  "tests": [
-  "tests/server/atlas-export.integration.test.ts"
+  "tests/server/prod-perm.integration.test.ts"
  ],
  "edits": [
   [
-   "server/export-files.ts",
-   "  if (!row || row.user_id !== userId) throw httpError(404, \"NOT_FOUND\");",
-   "  if (!row) throw httpError(404, \"NOT_FOUND\");"
-  ]
- ]
-},
-{
- "id": "M328",
- "what": "Assistant report tool drops the role gate: a sub agency asks for the operator audit report and gets a file",
- "expect": [
-  "S1-119a a role without the export right gets the reason, no file, no audit row",
-  "S1-119b a foreign tenant asking for an operator report gets no file"
- ],
- "tests": [
-  "tests/server/atlas-export.integration.test.ts"
- ],
- "edits": [
-  [
-   "server/export-reports.ts",
-   "  if (!def.roles.includes(scope.role)) throw httpError(403, \"REPORT_FORBIDDEN\");\n",
-   ""
+   "server/admin-routes.ts",
+   "    if (!parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");\n    const cached = (req as CachedProductOwner).productOwnerAgencyId;\n    if (cached !== undefined && cached !== parent) throw httpError(403, \"PRODUCT_LOAD_REVOKED\");",
+   "    if (!parent) return req.auth!.agencyId as string;"
   ]
  ]
 }
@@ -1924,6 +1941,41 @@
    "server/crm/cases.ts",
    "      });\n      if (done) out.push(done);",
    "      })(db);\n      if (done) out.push(done);"
+  ]
+ ]
+},
+{
+ "id": "M327",
+ "what": "Stored export file loses its owner binding: any signed-in user who guesses the link token downloads another user's report",
+ "expect": [
+  "S1-119c the link opens for the asking user only"
+ ],
+ "tests": [
+  "tests/server/atlas-export.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/export-files.ts",
+   "  if (!row || row.user_id !== userId) throw httpError(404, \"NOT_FOUND\");",
+   "  if (!row) throw httpError(404, \"NOT_FOUND\");"
+  ]
+ ]
+},
+{
+ "id": "M328",
+ "what": "Assistant report tool drops the role gate: a sub agency asks for the operator audit report and gets a file",
+ "expect": [
+  "S1-119a a role without the export right gets the reason, no file, no audit row",
+  "S1-119b a foreign tenant asking for an operator report gets no file"
+ ],
+ "tests": [
+  "tests/server/atlas-export.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/export-reports.ts",
+   "  if (!def.roles.includes(scope.role)) throw httpError(403, \"REPORT_FORBIDDEN\");\n",
+   ""
   ]
  ]
 }
