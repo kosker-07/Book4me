@@ -144,9 +144,13 @@ try {
   await expect(page.getByTestId("crm-reminders")).toContainText("your own mail settings");
   await expect(page.getByTestId("crm-rule")).toHaveCount(1);
   // #807 REJ-FIX (S1-115): the reminder rules have a Download built in the page from the rows on screen
+  // #807 REJ-FIX: switch the rule off first, so the file must say "Inactive" like the screen (the old code wrote "On")
+  await page.getByTestId("crm-rule").first().getByRole("switch").click(); await expect(page.getByTestId("crm-rule").first().getByRole("switch")).toHaveAttribute("aria-checked", "false");
   { const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("crm-rules-download").click()]);
     const csv = (await (await import("node:fs/promises")).readFile(await dl.path(), "utf8")).replace("\ufeff", "").trim().split(/\r?\n/);
-    expect(csv.length).toBe(2); expect(csv[0]).toContain("When"); }
+    expect(csv.length).toBe(2); expect(csv[0]).toContain("When"); expect(csv[1]).toMatch(/"Inactive"/); }
+  await page.getByTestId("crm-rule").first().getByRole("switch").click(); await expect(page.getByTestId("crm-rule").first().getByRole("switch")).toHaveAttribute("aria-checked", "true"); // back on for the steps below
+  state.calls.length = Math.max(0, state.calls.length - 2); // the two switch calls above are not part of the later call checks
   await page.getByLabel(/^Days before/).fill("0");
   await page.getByRole("button", { name: "Add rule" }).click();
   await expect(page.locator(".crm-error").last()).toHaveText("The rule is not valid. Days must be between 1 and 365.");
