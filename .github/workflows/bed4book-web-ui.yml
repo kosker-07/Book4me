@@ -224,6 +224,8 @@ jobs:
         run: node tests/e2e/ai-center-grid.e2e.mjs
       - name: AI Center tabs E2E (#723)
         run: node tests/e2e/ai-center-tabs.e2e.mjs
+      - name: "Chat hint ids unique per window (#807 note)"
+        run: node tests/e2e/chat-hint-ids.e2e.mjs
       - name: Long ATLAS answer scrolls inside the chat window (owner 24 Nov, was not run in CI)
         run: node tests/e2e/atlas-chat-scroll.e2e.mjs
       - name: AI agents icons and chat E2E (#723)
