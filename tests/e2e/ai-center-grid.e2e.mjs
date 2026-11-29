@@ -16,6 +16,8 @@ const server = createServer(async (req, res) => {
       '/markdown-lite.js': 'markdown-lite.js',
       '/ai-package.js': 'ai-package.js', // CHANGED on purpose (#1200): ai-center.js imports the package panels
       '/query-limits.js': 'query-limits.js', // ... which reuse the usage bar
+      '/atlas-auto.js': 'atlas-auto.js', // CHANGED on purpose (#1127): ai-center.js imports the ATLAS panels
+      '/list-filter.js': 'list-filter.js', // ... which reuse the CSV download of the shared filter
       '/assets/bed4book-ai-icon.png': 'assets/bed4book-ai-icon.png',
     };
     if (path === '/') {

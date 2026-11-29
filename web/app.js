@@ -477,6 +477,12 @@ atlasBadge.className = "atlas-pending-badge";
 atlasBadge.hidden = true;
 atlasBadge.setAttribute("aria-hidden", "true");
 atlasTrigger.append(atlasBadge);
+const atlasDidBadge = document.createElement("span"); // #1127: how many automatic actions can still be undone (the feed's "can be undone" count)
+atlasDidBadge.className = "atlas-did-badge";
+atlasDidBadge.hidden = true;
+atlasDidBadge.dataset.testid = "atlas-did-badge";
+atlasDidBadge.setAttribute("aria-hidden", "true");
+atlasTrigger.append(atlasDidBadge);
 let atlasDrawer;
 let departmentDrawer;
 let capabilityCheck = 0;
@@ -520,6 +526,7 @@ async function refreshAgentCapabilities() {
     : []);
   renderAgentTriggers();
   atlasBadge.hidden = true;
+  atlasDidBadge.hidden = true;
   atlasTrigger.setAttribute("aria-label", "ATLAS");
   if (user?.role !== "system_admin" || !enabledAgents.has(atlas.id)) return;
   const approvals = await api("/api/ai/approvals?state=pending").catch(() => null);
@@ -530,6 +537,12 @@ async function refreshAgentCapabilities() {
   const critical = pending.some(item => item.risk === "high");
   atlasBadge.classList.toggle("critical", critical);
   if (pending.length) atlasTrigger.setAttribute("aria-label", `ATLAS · ${t("ai.pending")} · ${pending.length}`);
+  const did = await api("/api/ai/atlas/undo?state=available").catch(() => null); // 404 until the server of #1172 is merged: no badge
+  if (check !== capabilityCheck || session.user !== user) return;
+  const done = did?.items?.length ?? 0;
+  atlasDidBadge.hidden = done === 0;
+  atlasDidBadge.textContent = done > 99 ? "99+" : String(done);
+  if (done) atlasTrigger.setAttribute("aria-label", `${atlasTrigger.getAttribute("aria-label")} · ${t("atl.badge").replace("{n}", done)}`);
 }
 
 function assistantContext() {
