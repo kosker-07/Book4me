@@ -11,7 +11,7 @@ export const DEPARTMENT_MODULES = {
     { id: "settings", route: "platform-settings", adminOnly: true },
     { id: "brand", route: null },
     { id: "aicenter", route: "ai-center" },
-    { id: "audit", route: null },
+    { id: "audit", route: "audit-log" },
     { id: "account", route: "account" },
   ],
   reservations: [
