@@ -2596,7 +2596,7 @@ function renderOffers(initial = "") {
       const facts = factsOfOffer.get(o);
       const cancel =
         facts.freeDays === null
-          ? unspecified(o.cancellationPolicy)
+          ? (o.cancellationPolicy === null || o.cancellationPolicy === undefined ? t("hs.unspecified") : policy(o.cancellationPolicy, o.currency))
           : facts.freeDays > 0
             ? tf("hs.cancel.freeUntil", { n: facts.freeDays })
             : t("hs.cancel.none");
@@ -2660,12 +2660,50 @@ function renderOffers(initial = "") {
   location.querySelector("input").addEventListener("input", paint);
   paint();
 }
-function policy(x) {
-  return typeof x === "string"
-    ? x
-    : x === null || x === undefined
-      ? "Belirtilmemiş"
-      : JSON.stringify(x);
+// UI-SEARCH-FIX-2 (#1558, S1.32 §5, S1-359): a policy is never shown as JSON. Supplier cancellation terms ([{amount, from}, ...], Hotelbeds)
+// become one line in the user's language: "free until 28 Nov 23:59, then 139.99 EUR"; any other object becomes "key: value" text.
+function policy(x, currency) {
+  if (typeof x === "string") return x;
+  if (x === null || x === undefined) return t("hs.unspecified");
+  const cancel = cancelPolicyText(x, currency);
+  if (cancel) return cancel;
+  if (typeof x !== "object") return String(x);
+  return Object.entries(x).filter(([, v]) => v !== null && v !== undefined && typeof v !== "object").map(([k, v]) => k + ": " + v).join(" · ") || t("hs.unspecified");
+}
+// #1567 REJ-FIX: usable steps only (an amount that is missing / null is skipped, never shown as 0), in time order; each keeps the
+// supplier's own local date and time from the offset in "from" (never the browser's zone)
+function cancelSteps(x) {
+  const list = Array.isArray(x) ? x : Array.isArray(x?.cancellationPolicies) ? x.cancellationPolicies : null;
+  return (list || [])
+    .filter((c) => c && typeof c.from === "string" && c.amount !== null && c.amount !== undefined && String(c.amount).trim() !== "" && Number.isFinite(Number(c.amount)))
+    .map((c) => ({ ...c, at: new Date(c.from) }))
+    .filter((c) => !Number.isNaN(c.at.getTime()))
+    .sort((a, b) => a.at - b.at);
+}
+function supplierTime(from) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(from);
+  const when = m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : new Date(from).getTime();
+  return new Intl.DateTimeFormat(getLanguage(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }).format(when);
+}
+// the card: one line with the fee that applies now and the next step (S1.32 §5)
+function cancelPolicyText(x, currency) {
+  const steps = cancelSteps(x);
+  if (!steps.length) return null;
+  const fee = (c) => money(Number(c.amount), c.currency || currency || "");
+  const now = Date.now();
+  const next = steps.find((c) => c.at.getTime() > now);
+  const current = [...steps].reverse().find((c) => c.at.getTime() <= now);
+  if (!current) return tf("hs.cancel.untilThen", { date: supplierTime(next.from), amount: fee(next) });
+  return next ? tf("hs.cancel.nowNext", { amount: fee(current), next: fee(next), date: supplierTime(next.from) }) : tf("hs.cancel.fromNow", { amount: fee(current) });
+}
+// the detail: every step, so the highest fee is visible
+function cancelStepsList(x, currency) {
+  const steps = cancelSteps(x);
+  if (!steps.length) return null;
+  const list = el("ul", { cls: "cancel-steps", testid: "cancel-steps" });
+  if (steps[0].at.getTime() > Date.now()) list.append(node("li", tf("hs.cancel.freeUntilDate", { date: supplierTime(steps[0].from) })));
+  for (const c of steps) list.append(node("li", tf("hs.cancel.step", { date: supplierTime(c.from), amount: money(Number(c.amount), c.currency || currency || "") })));
+  return list;
 }
 // MARKUP-2: totals for a sub-agency show the customer price; the net total follows only while "Hide net price" is off
 function totalLines(o, currency) {
@@ -2692,8 +2730,9 @@ function offerDetail(o) {
     node(
       "p",
       "İptal ve ödeme koşulları: " +
-        termsText(o.cancellationPolicy, o.paymentTerms),
+        (termsValid(o.cancellationPolicy, o.paymentTerms) ? termsText(o.cancellationPolicy, o.paymentTerms) : cancelSteps(o.cancellationPolicy).length ? "" : policy(o.cancellationPolicy, o.currency)), // #1558: supplier terms as text
     ),
+    ...(termsValid(o.cancellationPolicy, o.paymentTerms) ? [] : [cancelStepsList(o.cancellationPolicy, o.currency)].filter(Boolean)), // #1567 REJ-FIX: every step on the detail
     ...totalLines(o, o.currency),
   ]);
   for (const n of o.nights || [])
