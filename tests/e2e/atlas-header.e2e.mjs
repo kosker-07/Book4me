@@ -236,7 +236,9 @@ try {
       ({ role, agents, status } = fixture);
       // #830 F4 (tech lead's task, a behaviour change and not a weakened test): a DMC never asks for the operator-only agent list,
       // so no request is expected for master_agency; the operator roles still do.
-      const asks = role !== 'master_agency';
+      // CHANGED on purpose (base merge into #1210 surfaced it): the line's app.js asks for /api/ai/agents for system_admin ONLY (S1-191, #830 follow-up,
+      // staging-fix-2.e2e "(8)"); this test still expected every operator role to ask. Only system_admin asks now.
+      const asks = role === 'system_admin';
       let agentCalls = 0;
       const count = request => { if (request.url().endsWith('/api/ai/agents')) agentCalls++; };
       page.on('request', count);
@@ -245,7 +247,7 @@ try {
       if (response) await (await response).finished();
       else await page.waitForTimeout(600);
       page.off('request', count);
-      assert.equal(agentCalls > 0, asks, role + ': /api/ai/agents is requested only by the operator roles');
+      assert.equal(agentCalls > 0, asks, role + ': /api/ai/agents is requested only by system_admin (S1-191)');
       await page.locator('#headerNav').waitFor();
       assert.ok(await trigger.isHidden());
     }
@@ -276,7 +278,7 @@ try {
     agents = { configured: true, items: enabled };
     await page.setViewportSize({ width: 1440, height: 900 });
     for (const [screenId, , label, question] of departmentScreens) {
-      role = screenId === 'integrations' ? 'system_admin' : 'back_office';
+      role = 'system_admin'; // CHANGED on purpose (S1-191): only system_admin gets the agent list, so the department agents are exercised as system_admin
       const context = await visit(screenId);
       await departmentTrigger.click({ timeout: 5000 });
       const chat = page.getByRole('dialog', { name: label });
@@ -303,7 +305,7 @@ try {
       { role: 'master_agency', agents: {}, status: 404 },
     ]) {
       ({ role, agents, status } = fixture);
-      await visit('bookings', role !== 'master_agency');
+      await visit('bookings', role === 'system_admin'); // CHANGED on purpose (S1-191): back_office and the DMC make no agent request
       assert.ok(await departmentTrigger.isHidden());
     }
     console.log('ATLAS header visibility and request context passed');
