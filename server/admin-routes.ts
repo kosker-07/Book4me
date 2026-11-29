@@ -510,11 +510,15 @@ adminRouter.delete("/api/admin/special-offers/:id", ...productWriters, h(async (
 
 // Daily net price and allotment for one or more inclusive date ranges (bulk upsert).
 adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async (req, res) => {
-  const id = uuidParam(req), { dateFrom, dateTo, price, allotment } = req.body || {};
+  const id = uuidParam(req), { dateFrom, dateTo, price, allotment, releaseDays, minStay } = req.body || {};
   const extra = req.body?.extra_ranges === undefined ? [] : req.body.extra_ranges;
   if (!Array.isArray(extra)) throw httpError(400, "INVALID_EXTRA_RANGE");
   if (!isCalendarDate(dateFrom) || !isCalendarDate(dateTo) || dateTo < dateFrom) throw httpError(400, "INVALID_DATE_RANGE");
   if (!Number.isInteger(allotment) || allotment < 0 || allotment > 10000) throw httpError(400, "INVALID_ALLOTMENT");
+  // S1-351: release / min stay are optional per write; omitted keeps the stored value (never resets).
+  if (releaseDays !== undefined && (typeof releaseDays !== "number" || !Number.isInteger(releaseDays) || releaseDays < 0 || releaseDays > 365)
+      || minStay !== undefined && (typeof minStay !== "number" || !Number.isInteger(minStay) || minStay < 0 || minStay > 60))
+    throw httpError(400, "INVALID_RELEASE_MIN_STAY");
   if (extra.length > 20) throw httpError(400, "TOO_MANY_EXTRA_RANGES", { max: 20 });
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, id);
   const digits = await currencyDigitsOfRatePlan(id);
@@ -564,22 +568,32 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
     const before = await auditRows();
 
     // Dates are generated inside SQL; the union of ranges is expanded and de-duplicated there.
+    // S1-351: release / min stay are written only when the request carries them; an omitted value keeps
+    // whatever the night already has, so a price-only edit never loosens a release / min stay.
+    const staySets = [
+      ...(releaseDays !== undefined ? ["release_days = EXCLUDED.release_days"] : []),
+      ...(minStay !== undefined ? ["min_stay = EXCLUDED.min_stay"] : [])
+    ];
+    const stayColumns = [...(releaseDays !== undefined ? ["release_days"] : []), ...(minStay !== undefined ? ["min_stay"] : [])];
+    // Parameter offset of the first stay column: $6 with occupancy prices, $5 without.
+    const stayParams = (offset: number) => stayColumns.map((_, i) => `$${offset + i}`).join(", ");
     const written = await client.query(
       combinations
-        ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices)
-           SELECT $1, d::date, $4::numeric, $5, $6::jsonb
+        ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices${stayColumns.length ? ", " + stayColumns.join(", ") : ""})
+           SELECT $1, d::date, $4::numeric, $5, $6::jsonb${stayColumns.length ? ", " + stayParams(7) : ""}
              FROM unnest($2::date[], $3::date[]) AS r(f, t)
            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
            ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment,
-             occupancy_prices = EXCLUDED.occupancy_prices
+             occupancy_prices = EXCLUDED.occupancy_prices${staySets.length ? ", " + staySets.join(", ") : ""}
            RETURNING stay_date`
-        : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
-           SELECT $1, d::date, $4::numeric, $5
+        : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment${stayColumns.length ? ", " + stayColumns.join(", ") : ""})
+           SELECT $1, d::date, $4::numeric, $5${stayColumns.length ? ", " + stayParams(6) : ""}
              FROM unnest($2::date[], $3::date[]) AS r(f, t)
            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment
+           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment${staySets.length ? ", " + staySets.join(", ") : ""}
            RETURNING stay_date`,
-      combinations ? [id, starts, ends, storedPrice, allotment, JSON.stringify(combinations.prices)] : [id, starts, ends, storedPrice, allotment]);
+      [...(combinations ? [id, starts, ends, storedPrice, allotment, JSON.stringify(combinations.prices)] : [id, starts, ends, storedPrice, allotment]),
+        ...(releaseDays !== undefined ? [releaseDays] : []), ...(minStay !== undefined ? [minStay] : [])]);
 
     // A bulk recompute audits its shape once (cell count + coefficients), not every generated amount.
     const combinations_summary = { cells: written.rowCount ?? 0, coefficients: coefficients ?? {} };
@@ -595,7 +609,7 @@ adminRouter.get("/api/admin/rate-plans/:id/calendar", ...supportManagers, h(asyn
   const id = uuidParam(req);
   await ownedHotel(pool, req, RATE_PLAN_SQL, id);
   const rows = (await pool.query(
-    "SELECT stay_date::text AS date, price, allotment, reserved FROM inventory_daily WHERE rate_plan_id = $1 ORDER BY stay_date LIMIT 1000", [id])).rows;
+    "SELECT stay_date::text AS date, price, allotment, reserved, release_days AS \"releaseDays\", min_stay AS \"minStay\" FROM inventory_daily WHERE rate_plan_id = $1 ORDER BY stay_date LIMIT 1000", [id])).rows;
   res.json({ items: rows });
 }));
 
