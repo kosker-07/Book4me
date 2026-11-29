@@ -194,6 +194,7 @@ jobs:
           node tests/e2e/inv-calendar.e2e.mjs
           node tests/e2e/profile.e2e.mjs
           node tests/e2e/search-fix-2.e2e.mjs
+          node tests/e2e/cancel-steps.e2e.mjs
           node tests/e2e/spec-conformance.e2e.mjs
           node tests/e2e/list-filter-hotels.e2e.mjs
           node tests/e2e/list-filter-imports.e2e.mjs

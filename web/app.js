@@ -2670,15 +2670,40 @@ function policy(x, currency) {
   if (typeof x !== "object") return String(x);
   return Object.entries(x).filter(([, v]) => v !== null && v !== undefined && typeof v !== "object").map(([k, v]) => k + ": " + v).join(" · ") || t("hs.unspecified");
 }
-function cancelPolicyText(x, currency) {
+// #1567 REJ-FIX: usable steps only (an amount that is missing / null is skipped, never shown as 0), in time order; each keeps the
+// supplier's own local date and time from the offset in "from" (never the browser's zone)
+function cancelSteps(x) {
   const list = Array.isArray(x) ? x : Array.isArray(x?.cancellationPolicies) ? x.cancellationPolicies : null;
-  const steps = (list || []).filter((c) => c && c.from && Number.isFinite(Number(c.amount))).sort((a, b) => String(a.from).localeCompare(String(b.from)));
+  return (list || [])
+    .filter((c) => c && typeof c.from === "string" && c.amount !== null && c.amount !== undefined && String(c.amount).trim() !== "" && Number.isFinite(Number(c.amount)))
+    .map((c) => ({ ...c, at: new Date(c.from) }))
+    .filter((c) => !Number.isNaN(c.at.getTime()))
+    .sort((a, b) => a.at - b.at);
+}
+function supplierTime(from) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(from);
+  const when = m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : new Date(from).getTime();
+  return new Intl.DateTimeFormat(getLanguage(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }).format(when);
+}
+// the card: one line with the fee that applies now and the next step (S1.32 §5)
+function cancelPolicyText(x, currency) {
+  const steps = cancelSteps(x);
   if (!steps.length) return null;
-  const when = new Date(steps[0].from);
-  if (Number.isNaN(when.getTime())) return null;
-  const date = new Intl.DateTimeFormat(getLanguage(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(when);
-  const amount = money(Number(steps[0].amount), steps[0].currency || currency || "");
-  return when.getTime() > Date.now() ? tf("hs.cancel.untilThen", { date, amount }) : tf("hs.cancel.fromNow", { amount });
+  const fee = (c) => money(Number(c.amount), c.currency || currency || "");
+  const now = Date.now();
+  const next = steps.find((c) => c.at.getTime() > now);
+  const current = [...steps].reverse().find((c) => c.at.getTime() <= now);
+  if (!current) return tf("hs.cancel.untilThen", { date: supplierTime(next.from), amount: fee(next) });
+  return next ? tf("hs.cancel.nowNext", { amount: fee(current), next: fee(next), date: supplierTime(next.from) }) : tf("hs.cancel.fromNow", { amount: fee(current) });
+}
+// the detail: every step, so the highest fee is visible
+function cancelStepsList(x, currency) {
+  const steps = cancelSteps(x);
+  if (!steps.length) return null;
+  const list = el("ul", { cls: "cancel-steps", testid: "cancel-steps" });
+  if (steps[0].at.getTime() > Date.now()) list.append(node("li", tf("hs.cancel.freeUntilDate", { date: supplierTime(steps[0].from) })));
+  for (const c of steps) list.append(node("li", tf("hs.cancel.step", { date: supplierTime(c.from), amount: money(Number(c.amount), c.currency || currency || "") })));
+  return list;
 }
 // MARKUP-2: totals for a sub-agency show the customer price; the net total follows only while "Hide net price" is off
 function totalLines(o, currency) {
@@ -2705,8 +2730,9 @@ function offerDetail(o) {
     node(
       "p",
       "İptal ve ödeme koşulları: " +
-        (termsValid(o.cancellationPolicy, o.paymentTerms) ? termsText(o.cancellationPolicy, o.paymentTerms) : policy(o.cancellationPolicy, o.currency)), // #1558: supplier terms as text
+        (termsValid(o.cancellationPolicy, o.paymentTerms) ? termsText(o.cancellationPolicy, o.paymentTerms) : cancelSteps(o.cancellationPolicy).length ? "" : policy(o.cancellationPolicy, o.currency)), // #1558: supplier terms as text
     ),
+    ...(termsValid(o.cancellationPolicy, o.paymentTerms) ? [] : [cancelStepsList(o.cancellationPolicy, o.currency)].filter(Boolean)), // #1567 REJ-FIX: every step on the detail
     ...totalLines(o, o.currency),
   ]);
   for (const n of o.nights || [])
