@@ -28,7 +28,7 @@ try {
       const cell = document.querySelector("#view td");
       const data = shown("#view table tr:has(td)");
       // S1-371 (#1577 step 4): no task number or developer text on the rendered page
-      const note = (document.querySelector("#view")?.innerText ?? "").match(/#\d{3,}|sunucu filtresi eksik|server filter missing|Sunucu henüz göndermiyor|not connected yet \(|henüz bağlı değil \(/i);
+      const note = (document.querySelector("#view")?.innerText ?? "").match(/#\d{3,}|sunucu filtresi eksik|server filter missing|Sunucu henüz göndermiyor|not connected yet \(|henüz bağlı değil \(|not in the API|API'de yok|has no API for|returned by the API|API tarafından döndürülen|için API yok/i); // + #1583 review 1 phrases
       return { note: note ? note[0] : "", listed: data.length, fifteenth: data.length >= 15 ? Math.round(data[14].getBoundingClientRect().bottom) : 9999, text: cell ? parseFloat(getComputedStyle(cell).fontSize) : 13, title: parseFloat(getComputedStyle(document.getElementById("pageTitle")).fontSize),
         row: max(shown("#view table tr:has(td)")), control: max(shown("#view input:not([type=checkbox]):not([type=radio]):not([type=range]), #view select, #view button")),
         side: Math.round(document.querySelector(".sidebar")?.getBoundingClientRect().width ?? 0) };

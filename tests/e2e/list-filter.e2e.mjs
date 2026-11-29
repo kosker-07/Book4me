@@ -68,6 +68,10 @@ try {
     await page.getByTestId("lf-q").fill("formula"); const [dl2] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);
     expect((await (await import("node:fs/promises")).readFile(await dl2.path(), "utf8")).includes("'=cmd")).toBe(true);
     await openFilters(page); await page.getByTestId("lf-saved-del").click().catch(() => {}); await ctx.close(); }
+  { // #1583 review 3: a hidden (server-missing) field's value in the URL makes no chip and is not applied
+    const { page, ctx } = await open("en", 1440, "?res.f.supplier=acme");
+    await expect(page.getByTestId("lf-chip")).toHaveCount(0); await expect(page.getByTestId("lf-open")).toHaveText("Filters");
+    await ctx.close(); }
   { // the shared link restores the filter
     const { page, ctx } = await open("en", 1440, "?res.f.status=cancelled"); await expect(page.getByTestId("out")).toHaveText("A2"); await expect(page.getByTestId("lf-f-status")).toHaveValue("cancelled"); await ctx.close(); }
   { // more than 500 rows: no silent client filtering

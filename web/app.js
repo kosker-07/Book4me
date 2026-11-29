@@ -2735,10 +2735,8 @@ function offerDetail(o) {
   const box = el("div", {}, [
     node("h2", o.hotel?.name || "Otel"),
     ...[specialOfferSeal(o)].filter(Boolean),
-    node(
-      "p",
-      "Oda: " + roomType(o.room?.name || "") + " · " + boardName(o.board || ""),
-    ),
+    (() => { const p = node("p", "Oda: " + roomType(o.room?.name || "") + " · " + boardName(o.board || "")); p.dataset.testid = "offer-detail-room";
+      if (o.room?.name && roomType(o.room.name) !== o.room.name) p.title = o.room.name; return p; })(), // S1-381: type only, the full contract text on hover
     node(
       "p",
       "İptal ve ödeme koşulları: " +

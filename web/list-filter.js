@@ -93,6 +93,9 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
   const prefix = id;
   const storeKey = `b4b-filters:${userId}:${id}`;
   let values = fromParams(location.search, prefix, fields);
+  // #1583 review 3: a field the user cannot see (serverMissing, hidden by S1-371) never carries a value from the URL or a saved filter: no chip, not applied
+  const dropHidden = () => { for (const f of fields) if (f.serverMissing) delete values.fields[f.key]; };
+  dropHidden();
   if (!values.dateType && dateTypes.length) values.dateType = dateTypes[0].key;
   // UI-DENSITY-1 step 2 (#1577, S1.34 / S1-370): no fixed left panel. ONE row above the list: search, a "Filters" button that opens a popover
   // (dates, the screen's fields, saved filters), removable chips for every active filter, the count, Download and Clear all.
@@ -153,7 +156,7 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
     for (const s of readSaved()) {
       const li = make("li", { testid: "lf-saved-item" });
       const use = make("button", { type: "button", cls: "ghost sm", text: s.name, testid: "lf-saved-use" });
-      use.addEventListener("click", () => { values = { ...emptyValues(), ...s.values, fields: { ...s.values.fields } }; sync(); changed(); });
+      use.addEventListener("click", () => { values = { ...emptyValues(), ...s.values, fields: { ...s.values.fields } }; dropHidden(); sync(); changed(); });
       const del = make("button", { type: "button", cls: "ghost sm", text: "×", testid: "lf-saved-del" }); del.setAttribute("aria-label", t("lf.delete").replace("{name}", s.name));
       del.addEventListener("click", () => { writeSaved(readSaved().filter((x) => x.name !== s.name)); drawSaved(); });
       li.append(use, del); savedList.append(li);
@@ -195,7 +198,7 @@ export function listFilter({ id, userId = "me", fields = [], dateTypes = [], onC
     const add = (text, clearIt) => { n++; const c = make("button", { type: "button", cls: "filter-chip", testid: "lf-chip" }); c.append(make("span", { text }), make("span", { text: " ×" }));
       c.setAttribute("aria-label", t("lf.removeFilter").replace("{x}", text)); c.addEventListener("click", () => { clearIt(); sync(); changed(); }); chips.append(c); };
     if (values.from || values.to) add((dateTypes.find((d) => d.key === values.dateType)?.label ?? t("lf.date")) + ": " + (values.from || "…") + " – " + (values.to || "…"), () => { values.from = ""; values.to = ""; });
-    for (const f of fields) { const v = values.fields[f.key]; if (v === undefined || v === "" || v === false || v === null) continue;
+    for (const f of fields) { if (f.serverMissing) continue; const v = values.fields[f.key]; if (v === undefined || v === "" || v === false || v === null) continue;
       const shown = f.type === "select" ? (f.options ?? []).find(([k]) => k === v)?.[1] ?? v : f.type === "bool" ? "✓" : v;
       add(f.label + ": " + shown, () => { delete values.fields[f.key]; }); }
     chips.hidden = !n; openBtn.textContent = t("lf.title") + (n ? " (" + n + ")" : "");
