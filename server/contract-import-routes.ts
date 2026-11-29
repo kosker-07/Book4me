@@ -1,13 +1,14 @@
 // Excel contract import. Step 1 (preview): upload the workbook as raw bytes, nothing is written except the stored
 // preview. Step 2 (confirm): with mandatory cancellation and payment terms, hotels/rooms/rate plans/contracts and
 // nightly inventory are created or updated in one transaction. The loader is the platform's own code (no AI).
-// Access: master_agency for its own DMC; system_admin/back_office as the BED4BOOK owner record (migration 153).
-// Neither the query nor the body selects an owner. Another owner's import answers exactly like a missing one (404).
+// Access: master_agency for its own DMC; a sub-agency whose parent DMC has can_load_products (S1-347);
+// system_admin/back_office as the BED4BOOK owner record (migration 153). The owner is always the parent DMC.
+// Neither the query nor the body selects an owner. Another DMC's import answers exactly like a missing one (404).
 import express, { Router } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
-import { h, managers, uploadOwnerAgencyId } from "./admin-routes";
+import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
 import { readGridPreview } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
@@ -20,8 +21,17 @@ const raw = express.raw({ type: () => true, limit: MAX_BYTES + 1 });
 
 const ownerFor = (req: AuthedRequest) => uploadOwnerAgencyId(req);
 
-const scope = (req: AuthedRequest) => isPlatformWide(req.auth!.role)
-  ? { sql: "true", params: [] as unknown[] } : { sql: "owner_agency_id = $2", params: [req.auth!.agencyId] };
+// S1-347: the list is scoped to the parent DMC; a sub-agency with no parent link is denied, never
+// scoped to its own id.
+const scope = async (req: AuthedRequest) => {
+  if (isPlatformWide(req.auth!.role)) return { sql: "true", params: [] as unknown[] };
+  if (req.auth!.role === "sub_agency") {
+    const parent = await productParentAgencyId(req);
+    if (!parent) throw httpError(403, "PRODUCT_LOAD_REVOKED");
+    return { sql: "owner_agency_id = $2", params: [parent] };
+  }
+  return { sql: "owner_agency_id = $2", params: [req.auth!.agencyId] };
+};
 
 function summarize(plans: HotelPlan[]) {
   return plans.map((p, index) => ({
@@ -32,7 +42,7 @@ function summarize(plans: HotelPlan[]) {
   }));
 }
 
-contractImportRouter.post("/api/contracts/import/preview", ...managers, raw, h(async (req, res) => {
+contractImportRouter.post("/api/contracts/import/preview", ...productWriters, raw, h(async (req, res) => {
   const owner = await ownerFor(req);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
@@ -92,10 +102,10 @@ function importWhere(scopeSql: string, scopeParams: unknown[], preds: ReturnType
   return { sql: [`(${scopeSql})`, ...preds.map(p => p(bind))].join(" AND "), params, nextIndex: params.length + 1 };
 }
 
-contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, res) => {
-  const platform = isPlatformWide(req.auth!.role);
-  const scopeSql = platform ? "true" : "owner_agency_id = $1";
-  const scopeParams: unknown[] = platform ? [] : [req.auth!.agencyId];
+contractImportRouter.get("/api/contracts/imports", ...productWriters, h(async (req, res) => {
+  const s = await scope(req);
+  const scopeSql = s.sql === "true" ? "true" : "owner_agency_id = $1";
+  const scopeParams: unknown[] = s.sql === "true" ? [] : s.params;
   // S1-111: filters and paging narrow the owner scope; no paging parameter keeps the old LIMIT 100.
   const paging = req.query.limit !== undefined || req.query.offset !== undefined || req.query.cursor !== undefined;
   const q = parseListQuery(req.query as Record<string, unknown>, paging ? IMPORT_LIST_SPEC : { ...IMPORT_LIST_SPEC, defaultLimit: 100 });
@@ -113,7 +123,7 @@ contractImportRouter.get("/api/contracts/imports", ...managers, h(async (req, re
   res.json(listPage(rows, total, q));
 }));
 
-contractImportRouter.post("/api/contracts/import/:id/confirm", ...managers, h(async (req, res) => {
+contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req), b = req.body || {};
   const imp = (await pool.query("SELECT * FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner])).rows[0];
   if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
