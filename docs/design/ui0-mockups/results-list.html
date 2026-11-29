@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UI-0 · Sonuc listesi (TR)</title>
+<!-- Spec #572 "Results", "States every screen must have", tables.
+     Reference mockup for #576 (UI-0). Static HTML/CSS, no web/ import. -->
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#f6f6f8;background:#0b0d12;
+ --bg:#0b0d12;--card:#17191f;--line:#35333a;--muted:#adb0ba;--red:#e30613;--red-dim:#3c101a;
+ --field:#0e1016;--chip-bg:#3a1620;--chip-line:#72313c;--chip-text:#ffb9c1;--ok-bg:#132a1c;--ok-line:#2e6b3f;--ok:#8fe0a8}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 100% 0,#44020d 0,transparent 40%),var(--bg);padding:26px 30px 48px}
+.wrap{max-width:1280px;margin:0 auto}
+.eyebrow{color:#a9aab4;font-size:10.5px;letter-spacing:2.4px;font-weight:700}
+h1{font-size:26px;letter-spacing:-.6px;margin:4px 0 18px}
+h2{font-size:15px;margin:0 0 4px}
+h3{font-size:13px;margin:14px 0 8px;color:#e9e9ef}
+p{color:var(--muted);font-size:12.5px;line-height:1.5;margin:6px 0}
+.card{background:linear-gradient(145deg,#1b1d24,#13151b);border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-bottom:14px}
+.badge{display:inline-block;font-size:11px;font-weight:700;border-radius:20px;padding:3px 9px;border:1px solid var(--chip-line);background:var(--chip-bg);color:var(--chip-text)}
+.badge.ok{background:var(--ok-bg);border-color:var(--ok-line);color:var(--ok)}
+.badge.warn{background:#2b2210;border-color:#7a5c1d;color:#f2ce7a}
+.badge.bad{background:#2a1318;border-color:#7a2833;color:#ff9aa6}
+button{font:inherit;cursor:pointer}
+.primary{border:0;background:linear-gradient(115deg,#f30d24,#b10018);color:#fff;padding:11px 18px;border-radius:10px;font-weight:800;font-size:13px}
+.ghost{background:#26272e;border:1px solid #49434c;color:#fff;border-radius:10px;padding:9px 13px;font-size:12.5px}
+.primary:disabled,.ghost:disabled{opacity:.5;cursor:not-allowed}
+input,select{min-height:42px;padding:9px 11px;border-radius:10px;background:var(--field);color:#fff;border:1px solid #48434d;font:inherit;font-size:13px;width:100%}
+:focus-visible{outline:3px solid #ff5966;outline-offset:2px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:12.5px;vertical-align:top}
+th{color:#a9aab4;font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.small{font-size:11.5px;color:var(--muted)}
+
+.hotel{display:grid;grid-template-columns:210px 1fr;gap:16px}
+.photo{height:150px;border-radius:12px;border:1px solid var(--line);background:#0f1116;display:grid;place-items:center;color:#5b5d68;font-size:11px;letter-spacing:2px}
+.price{font-size:27px;font-weight:850;color:#ff8993;line-height:1.1}
+.pricebox{text-align:right;min-width:200px}
+.skphoto{width:210px;height:110px;border-radius:12px;background:linear-gradient(90deg,#1b1d24,#23262f,#1b1d24)}
+.skline{height:12px;border-radius:6px;background:linear-gradient(90deg,#1b1d24,#23262f,#1b1d24);margin-bottom:9px}
+.w40{width:40%}.w55{width:55%}.w70{width:70%}
+@media(max-width:900px){.hotel{grid-template-columns:1fr}.photo{height:110px}.pricebox{text-align:left}}
+
+</style>
+</head>
+<body><div class="wrap">
+<p class="badge">UI-0 · PROPOSAL · not product code</p>
+
+<h1>Sonuclar · Antalya · 12-19 Ara 2026</h1>
+<div class="card" style="border-color:#7a5c1d;background:#231c0e;padding:12px 18px">
+  <div class="row between"><strong style="color:#f2ce7a;font-size:13px">TEST ORTAMI</strong>
+  <span class="small">Bu sonuclarin bir kismi test tedarikcisinden gelir. Gercek rezervasyon yapilamaz.</span></div>
+</div>
+<div class="card" style="padding:14px 18px">
+  <div class="row between">
+    <div class="row">
+      <input type="search" value="Otel / bolge filtrele" style="width:240px">
+      <select style="width:auto"><option>Pansiyon: Tumu</option><option>Her sey dahil</option></select>
+      <select style="width:auto"><option>Yildiz: Tumu</option><option>5 yildiz</option></select>
+      <select style="width:auto"><option>Bolge: Tumu</option><option>Lara</option></select>
+      <label class="row small" style="gap:6px"><input type="checkbox" style="width:auto;min-height:0"> Ucretsiz iptal</label>
+      <label class="row small" style="gap:6px"><input type="checkbox" style="width:auto;min-height:0"> Kampanya</label>
+    </div>
+    <div class="row">
+      <span class="small">Siralama</span>
+      <select style="width:auto"><option>Fiyat (artan)</option><option>Yildiz</option><option>Populerlik</option></select>
+      <button class="ghost" type="button">Yeni pencerede ac</button>
+    </div>
+  </div>
+  <p class="small" style="margin-bottom:0">42 otel · 137 teklif · 3 kaynak birlestirildi. Fiyatlar 15 dk gecerlidir (Q1).</p>
+</div>
+<article class="card">
+  <div class="hotel">
+    <div class="photo">FOTO</div>
+    <div>
+      <div class="row between" style="align-items:flex-start">
+        <div>
+          <h2>Titanic Deluxe Belek</h2>
+          <p class="small">***** · Belek · Sahile 180 m</p>
+          <div class="row" style="margin-top:8px">
+            <span class="badge ok">Ucretsiz iptal · 5 Ara'ya kadar</span>
+            <span class="badge">Erken rezervasyon</span>
+            <span class="badge warn">Son 3 oda</span>
+          </div>
+        </div>
+        <div class="pricebox">
+          <div class="small">7 gece · 2 yetiskin, 1 cocuk · toplam</div>
+          <div class="price">&euro;2.184</div>
+          <div class="small">Her sey dahil · DMC fiyati</div>
+          <button class="primary" type="button" style="margin-top:8px">Teklifleri gor (4)</button>
+        </div>
+      </div>
+      <details open style="margin-top:12px">
+        <summary class="small" style="cursor:pointer">Bu oteldeki 4 teklif</summary>
+        <table style="margin-top:8px">
+          <thead><tr><th>Oda</th><th>Pansiyon</th><th>Iptal</th><th>Odeme</th><th>Toplam</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>Deluxe Deniz Manzarasi</td><td>Her sey dahil</td><td><span class="badge ok">5 Ara'ya kadar ucretsiz</span></td><td>Konaklama sirasinda</td><td><b>&euro;2.184</b></td><td><button class="ghost" type="button">Sec</button></td></tr>
+            <tr><td>Deluxe Deniz Manzarasi</td><td>Yarim pansiyon</td><td><span class="badge ok">5 Ara'ya kadar ucretsiz</span></td><td>Konaklama sirasinda</td><td>&euro;1.960</td><td><button class="ghost" type="button">Sec</button></td></tr>
+            <tr><td>Standart Bahce</td><td>Her sey dahil</td><td><span class="badge bad">Iade edilemez</span></td><td>Hemen odeme</td><td>&euro;1.842</td><td><button class="ghost" type="button">Sec</button></td></tr>
+            <tr><td>Aile Suiti</td><td>Her sey dahil</td><td><span class="badge ok">5 Ara'ya kadar ucretsiz</span></td><td>Konaklama sirasinda</td><td>&euro;3.410</td><td><button class="ghost" type="button">Sec</button></td></tr>
+          </tbody>
+        </table>
+      </details>
+    </div>
+  </div>
+</article>
+<article class="card">
+  <div class="hotel">
+    <div class="photo">FOTO</div>
+    <div>
+      <div class="row between" style="align-items:flex-start">
+        <div><h2>Regnum Carya</h2><p class="small">***** · Kadriye · Sahile 90 m</p>
+        <div class="row" style="margin-top:8px"><span class="badge ok">Ucretsiz iptal · 2 Ara'ya kadar</span></div></div>
+        <div class="pricebox"><div class="small">7 gece · toplam</div><div class="price">&euro;2.760</div>
+        <div class="small">Her sey dahil · DMC fiyati</div>
+        <button class="primary" type="button" style="margin-top:8px">Teklifleri gor (2)</button></div>
+      </div>
+    </div>
+  </div>
+</article>
+<div class="card" aria-live="polite">
+  <div class="row"><div class="skphoto"></div><div style="flex:1"><div class="skline w40"></div><div class="skline w70"></div><div class="skline w55"></div></div></div>
+  <p class="small" style="margin:10px 0 0">2 otel daha yukleniyor... (yavas tedarikci sayfayi bekletmez)</p>
+</div>
+<div class="row" style="justify-content:center;margin-top:16px"><button class="ghost" type="button">Daha fazla goster</button></div>
+
+</div></body></html>

@@ -29,21 +29,22 @@ before(async () => {
 });
 after(async () => { if (!skip) { server.close(); await pool.end(); } });
 
-interface World { dmcA: string; dmcB: string; t: Record<"admin" | "masterA" | "masterB" | "subA", string> }
+interface World { dmcA: string; dmcB: string; platformOwner: string; t: Record<"admin" | "masterA" | "masterB" | "subA", string> }
 let w: World;
 beforeEach(async () => {
   if (skip) return;
   await pool.query("TRUNCATE contract_imports, agencies, users, hotels, rooms, rate_plans, inventory_daily, audit_logs CASCADE");
-  const dmcA = randomUUID(), dmcB = randomUUID(), subA = randomUUID();
+  const dmcA = randomUUID(), dmcB = randomUUID(), subA = randomUUID(), platformOwner = randomUUID();
   for (const [id, name, type, parent] of [[dmcA, "Alpha DMC", "master", null], [dmcB, "Bravo DMC", "master", null], [subA, "Alpha Sub", "sub", dmcA]])
     await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id) VALUES ($1,$2,$3,$4)", [id, name, type, parent]);
+  await pool.query("INSERT INTO agencies(id,name,type,parent_agency_id,is_platform_owner) VALUES ($1,'BED4BOOK','master',NULL,true)", [platformOwner]);
   const t = {} as World["t"];
   for (const [key, role, agency] of [["admin", "system_admin", null], ["masterA", "master_agency", dmcA], ["masterB", "master_agency", dmcB], ["subA", "sub_agency", subA]] as const) {
     const uid = randomUUID();
     await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES ($1,$2,$3,$4,$5)", [uid, `imp-${key}@test.local`, hashPassword("integration-password-1"), role, agency]);
     t[key] = issueSession({ sub: uid, role, agencyId: agency, ver: 0 }, process.env.SESSION_SECRET!);
   }
-  w = { dmcA, dmcB, t };
+  w = { dmcA, dmcB, platformOwner, t };
 });
 const terms = { cancellationPolicy: VALID_TERMS.cancellationPolicy, paymentTerms: VALID_TERMS.paymentTerms };
 const count = async (sql: string, params: unknown[] = []) => Number((await pool.query(sql, params)).rows[0].n);
@@ -87,7 +88,7 @@ test("X5 the same file cannot be imported twice by the same DMC; a confirmed pre
   assert.equal(other.status, 201, "another DMC may load the same hotel's contract");
 });
 
-test("X6 isolation and roles: another DMC gets 404 like a missing import; sub-agency 403; admin must name the DMC", { skip }, async () => {
+test("X6 isolation and roles: another DMC gets 404 like a missing import; sub-agency 403", { skip }, async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
   const foreign = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterB, terms);
   const missing = await call("POST", `/api/contracts/import/${randomUUID()}/confirm`, w.t.masterB, terms);
@@ -95,11 +96,37 @@ test("X6 isolation and roles: another DMC gets 404 like a missing import; sub-ag
   assert.equal(foreign.status, 404);
   assert.equal((await call("GET", "/api/contracts/imports", w.t.masterB)).body.items.length, 0);
   assert.equal((await call("POST", "/api/contracts/import/preview", w.t.subA, PENINSULA)).status, 403);
-  assert.equal((await call("POST", "/api/contracts/import/preview", w.t.admin, PENINSULA)).status, 400);
-  const byAdmin = await call("POST", `/api/contracts/import/preview?ownerAgencyId=${w.dmcB}`, w.t.admin, PENINSULA);
-  assert.equal(byAdmin.status, 201);
-  assert.equal((await call("POST", `/api/contracts/import/${byAdmin.body.importId}/confirm`, w.t.admin, terms)).status, 200);
-  assert.equal((await pool.query("SELECT owner_agency_id FROM hotels")).rows[0].owner_agency_id, w.dmcB);
+});
+
+test("S1-250 operator preview + confirm own the hotel as BED4BOOK; no ownerAgencyId is needed and a sent one is ignored", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.admin, PENINSULA);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  assert.equal((await pool.query("SELECT owner_agency_id FROM contract_imports WHERE id=$1", [pre.body.importId])).rows[0].owner_agency_id, w.platformOwner);
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.admin, { ...terms, ownerAgencyId: w.dmcB });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const hotels = (await pool.query("SELECT owner_agency_id FROM hotels")).rows;
+  assert.ok(hotels.length > 0);
+  assert.ok(hotels.every((h: any) => h.owner_agency_id === w.platformOwner), "the hotel belongs to BED4BOOK");
+  const byQuery = await call("POST", `/api/contracts/import/preview?ownerAgencyId=${w.dmcB}`, w.t.admin, CRYSTAL);
+  assert.equal(byQuery.status, 201, JSON.stringify(byQuery.body));
+  assert.equal((await pool.query("SELECT owner_agency_id FROM contract_imports WHERE id=$1", [byQuery.body.importId])).rows[0].owner_agency_id, w.platformOwner);
+});
+
+test("S1-251 DMC upload owns its own agency and ignores a foreign ownerAgencyId", { skip }, async () => {
+  const pre = await call("POST", `/api/contracts/import/preview?ownerAgencyId=${w.dmcB}`, w.t.masterA, PENINSULA);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  assert.equal((await pool.query("SELECT owner_agency_id FROM contract_imports WHERE id=$1", [pre.body.importId])).rows[0].owner_agency_id, w.dmcA);
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA, { ...terms, ownerAgencyId: w.dmcB });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal((await pool.query("SELECT owner_agency_id FROM hotels")).rows[0].owner_agency_id, w.dmcA);
+});
+
+test("S1-002 a foreign preview id answers 404 exactly like a missing one", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
+  const foreign = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.admin, terms);
+  const missing = await call("POST", `/api/contracts/import/${randomUUID()}/confirm`, w.t.admin, terms);
+  assert.deepEqual([foreign.status, foreign.body], [missing.status, missing.body]);
+  assert.equal(foreign.status, 404);
 });
 
 test("X7 validation: terms are mandatory, corrupt file 422, empty body 400, hotel selection", { skip }, async () => {

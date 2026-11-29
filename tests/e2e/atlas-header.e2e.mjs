@@ -178,7 +178,7 @@ try {
       assert.ok(await trigger.evaluate(el => {
         const icon = el.getBoundingClientRect();
         return icon.left >= 0 && icon.right <= document.documentElement.clientWidth &&
-          ['#globalSearchBtn', '#bellBtn', '#themeMode'].every(selector => {
+          ['#globalSearchBtn', '#bellBtn', '#userMenuToggle'].every(selector => {
             const other = document.querySelector(selector).getBoundingClientRect();
             return !other.width || icon.right <= other.left || icon.left >= other.right ||
               icon.bottom <= other.top || icon.top >= other.bottom;
@@ -221,6 +221,7 @@ try {
       return [style.backdropFilter, style.backgroundColor];
     }), ['none', 'rgb(23, 25, 31)']);
     await page.keyboard.press('Escape');
+    await page.getByTestId('user-menu-toggle').click();
     await page.getByTestId('logout-button').click();
     await trigger.waitFor({ state: 'hidden' });
 
