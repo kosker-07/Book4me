@@ -45,7 +45,7 @@ async function salesRows(req: AuthedRequest, f: Filters, cap = MAX_ROWS, tooLarg
         AND ($1::boolean OR h.owner_agency_id <> $2 OR b.status <> 'awaiting_credit_approval' OR a.parent_agency_id = $2)
         AND ($3::date IS NULL OR b.check_in >= $3::date) AND ($4::date IS NULL OR b.check_in <= $4::date)
         AND ($5::text IS NULL OR b.status = $5) AND ($6::uuid IS NULL OR b.hotel_id = $6)
-        AND ($7::uuid IS NULL OR b.agency_id = $7::uuid)
+        AND ($7::uuid IS NULL OR (b.agency_id = $7::uuid AND ($1::boolean OR a.id = $2 OR a.parent_agency_id = $2)))
         AND ($8::text IS NULL OR lower(btrim(h.location)) = lower($8::text))
         AND ($9::text IS NULL OR $9::text = CASE WHEN b.rate_plan_id IS NOT NULL THEN 'hotel' END)
         AND ($10::text IS NULL OR upper(btrim(b.currency)) = upper($10::text))
