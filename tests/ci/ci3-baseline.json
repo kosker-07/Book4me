@@ -2151,5 +2151,56 @@
    "    capacityMissing: p.rooms.filter(r => r.capacity).map(r => r.name),"
   ]
  ]
+},
+{
+ "id": "M417",
+ "what": "S1-377b the confirm no longer stops on a contract question the reader had to ask",
+ "expect": [
+  "S1-377b"
+ ],
+ "tests": [
+  "tests/server/contract-import.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/contract-import-routes.ts",
+   "  if (unreadRows.length || questionRows.length) {",
+   "  if (unreadRows.length) {"
+  ]
+ ]
+},
+{
+ "id": "M418",
+ "what": "S1-377d the confirm no longer stops on a cell the reader could not map",
+ "expect": [
+  "S1-377d"
+ ],
+ "tests": [
+  "tests/server/contract-import.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/contract-import-routes.ts",
+   "  if (unreadRows.length || questionRows.length) {",
+   "  if (questionRows.length) {"
+  ]
+ ]
+},
+{
+ "id": "M419",
+ "what": "S1-377b the preview reports nothing open, so an unresolved contract reads as ready",
+ "expect": [
+  "S1-377b"
+ ],
+ "tests": [
+  "tests/server/contract-import.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/contract-import-routes.ts",
+   "    unread, questions, open: { unread: unread.length, questions: questions.length } });",
+   "    unread, questions, open: { unread: 0, questions: 0 } });"
+  ]
+ ]
 }
 ]
