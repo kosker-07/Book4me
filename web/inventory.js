@@ -1,6 +1,7 @@
 // UI-INV-1 (#1185): the three inventory tabs inside the hotel detail: Allotment & price | Stop-sale | SPO / EB (spec S1.3 My Products, S1-021).
 // Every save goes through the API; nothing is priced here. Endpoints: PUT/GET /api/admin/rate-plans/:id/calendar, /api/admin/hotels/:id/special-offers (base),
 // /api/admin/hotels/:id/stop-sales (#292, not on base yet: a 404 shows the tab muted, "not connected yet"). The server decides ownership (a foreign hotel is a 404).
+import { roomType, roomLabel } from "./room-name.js";
 import { t } from "./i18n.js";
 
 const make = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = String(text); if (cls) n.className = cls; return n; };
@@ -58,6 +59,8 @@ function monthCalendar({ prefix, mark, onPick, testids = {} }) {
   return { el: wrap, draw };
 }
 
+// UI-DENSITY-1 step 3b (#1577, S1.34 / S1-382): the form and the month calendar sit side by side; the calendar takes at most half of the content width
+const split = (left, right) => { const box = document.createElement("div"); box.className = "inv-split"; box.append(left, right); return box; };
 export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdmin, initialTab = null }) {
   const page = make("section", undefined, "inv-page card"); page.dataset.testid = "inventory";
   page.append(make("h2", t("inv.title")));
@@ -65,12 +68,13 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
   const body = make("div", undefined, "inv-body");
   page.append(tabs, body);
   const say = (e) => message(errorText(e));
-  const roomName = (id) => rooms.find((r) => r.id === id)?.name ?? "";
+  const roomName = (id) => roomType(rooms.find((r) => r.id === id)?.name ?? ""); // S1-381: room type only; full text on hover
 
   // ---------- Allotment and price calendar ----------
   async function calendar(root) {
     if (!plans.length) { root.append(make("p", t("inv.noPlans"), "crm-note")); return; }
-    const roomSel = select(rooms.map((r) => [r.id, r.name]), "inv-room");
+    const roomSel = select(rooms.map((r) => [r.id, roomType(r.name)]), "inv-room");
+    [...roomSel.options].forEach((o, i) => { if (rooms[i] && rooms[i].name !== o.textContent) o.title = rooms[i].name; });
     const planSel = select([], "inv-plan");
     const fillPlans = () => { planSel.replaceChildren(); for (const p of plans.filter((x) => x.room_id === roomSel.value)) { const o = make("option", `${p.board_name} · ${p.currency}`); o.value = p.id; planSel.append(o); } };
     fillPlans();
@@ -82,7 +86,7 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
     // release days and min stay: the calendar API does not carry them yet (#1542 INV-CAL-API-1), so they are shown muted and never sent
     const release = input("release", "number", "inv-release"); release.disabled = true;
     const minStay = input("minStay", "number", "inv-minstay"); minStay.disabled = true;
-    const note = make("p", t("inv.notCarried") + " (#1542)", "crm-note"); note.dataset.testid = "inv-not-carried";
+    const note = make("p", t("inv.notCarried"), "crm-note"); note.dataset.testid = "inv-not-carried";
     const save = make("button", t("inv.save")); save.type = "submit"; save.className = "primary"; save.dataset.testid = "inv-save";
     form.append(field(t("inv.from"), from), field(t("inv.to"), to), field(t("inv.netPrice"), price), field(t("inv.allotment"), allot),
       field(t("inv.release"), release, true), field(t("inv.minStay"), minStay, true), save, note);
@@ -98,7 +102,7 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
         return { lines: [[`${Number(row.price)} ${currency()}`, "inv-price"], [`${t("inv.allotShort")} ${row.allotment} · ${t("inv.leftShort")} ${left}`, "inv-left"]], title: `${t("inv.allotShort")} ${row.allotment} · ${t("inv.soldShort")} ${row.reserved ?? 0} · ${t("inv.leftShort")} ${left}` };
       },
       onPick: (a, b) => { from.value = a; to.value = b; const row = byDate.get(a); if (row && a === b) { price.value = row.price; allot.value = row.allotment; } } });
-    root.append(pick, form, cal.el);
+    root.append(pick, split(form, cal.el));
     const scroller = cal.el.querySelector(".inv-scroll");
     const draw = () => { byDate = new Map(items.map((i) => [String(i.date).slice(0, 10), i])); cal.draw(); };
     const load = async () => {
@@ -129,7 +133,7 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
     const roomBox = make("fieldset", undefined, "inv-rooms"); roomBox.append(make("legend", t("inv.stop.rooms")));
     const allRooms = input("allRooms", "checkbox", "inv-stop-all"); allRooms.checked = true;
     const allLabel = make("label"); allLabel.append(allRooms, make("span", t("inv.allRooms"))); roomBox.append(allLabel);
-    const boxes = rooms.map((r) => { const c = input("room", "checkbox", "inv-stop-room-" + r.id); c.value = r.id; c.disabled = true; const l = make("label"); l.append(c, make("span", r.name)); roomBox.append(l); return c; });
+    const boxes = rooms.map((r) => { const c = input("room", "checkbox", "inv-stop-room-" + r.id); c.value = r.id; c.disabled = true; const l = make("label"); l.append(c, roomLabel(make("span"), r.name)); roomBox.append(l); return c; });
     allRooms.addEventListener("change", () => boxes.forEach((c) => { c.disabled = allRooms.checked; if (allRooms.checked) c.checked = false; }));
     const save = make("button", t("inv.stop.create")); save.type = "submit"; save.className = "primary"; save.dataset.testid = "inv-stop-save";
     form.append(field(t("inv.from"), from), field(t("inv.to"), to), roomBox, field(t("inv.stop.reason"), reason), save);
@@ -170,7 +174,7 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
       onPick: (a, b) => { from.value = a; to.value = b; } });
     const redraw = render;
     render = () => { redraw(); cal.draw(); };
-    root.append(form, cal.el, make("h3", t("inv.stop.active")), active); render();
+    root.append(split(form, cal.el), make("h3", t("inv.stop.active")), active); render();
   }
 
   // ---------- SPO / EB ----------
@@ -185,14 +189,14 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
     const stayFrom = input("stayFrom", "date", "inv-spo-stay-from", today()), stayTo = input("stayTo", "date", "inv-spo-stay-to", today());
     const saleFrom = input("saleFrom", "date", "inv-spo-sale-from", today()), saleTo = input("saleTo", "date", "inv-spo-sale-to", today());
     const roomBox = make("fieldset", undefined, "inv-rooms"); roomBox.append(make("legend", t("inv.spo.rooms")));
-    const boxes = rooms.map((r) => { const c = input("room", "checkbox", "inv-spo-room-" + r.id); c.value = r.id; c.checked = true; const l = make("label"); l.append(c, make("span", r.name)); roomBox.append(l); return c; });
+    const boxes = rooms.map((r) => { const c = input("room", "checkbox", "inv-spo-room-" + r.id); c.value = r.id; c.checked = true; const l = make("label"); l.append(c, roomLabel(make("span"), r.name)); roomBox.append(l); return c; });
     const active = input("active", "checkbox", "inv-spo-active"); active.checked = true;
     const activeLabel = make("label"); activeLabel.append(active, make("span", t("inv.spo.active")));
     // the API has a percent only, no amount, no combinable flag and no rate-plan list: shown muted, never sent
     const amount = input("amount", "number", "inv-spo-amount"); amount.disabled = true;
     const combinable = input("combinable", "checkbox", "inv-spo-combinable"); combinable.disabled = true;
     const combLabel = make("label", undefined, "inv-muted"); combLabel.append(combinable, make("span", t("inv.spo.combinable")));
-    const note = make("p", t("inv.spo.notCarried") + " (#1542)", "crm-note"); note.dataset.testid = "inv-spo-not-carried";
+    const note = make("p", t("inv.spo.notCarried"), "crm-note"); note.dataset.testid = "inv-spo-not-carried";
     const save = make("button", t("inv.spo.create")); save.type = "submit"; save.className = "primary"; save.dataset.testid = "inv-spo-save";
     form.append(field(t("inv.spo.type"), type), field(t("inv.spo.pct"), pct), field(t("inv.spo.amount"), amount, true), field(t("inv.spo.minNights"), minNights),
       field(t("inv.spo.saleFrom"), saleFrom), field(t("inv.spo.saleTo"), saleTo), field(t("inv.spo.stayFrom"), stayFrom), field(t("inv.spo.stayTo"), stayTo),
@@ -231,7 +235,7 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
       onPick: (a, b) => { stayFrom.value = a; stayTo.value = b; } });
     const redraw = render;
     render = () => { redraw(); cal.draw(); };
-    root.append(form, cal.el, make("h3", t("inv.spo.list")), ul);
+    root.append(split(form, cal.el), make("h3", t("inv.spo.list")), ul);
     render();
   }
 
@@ -245,7 +249,7 @@ export function inventoryTabs({ hotelId, rooms, plans, api, message, isSystemAdm
   };
   for (const [id, label] of TABS) {
     const b = make("button", label); b.type = "button"; b.setAttribute("role", "tab"); b.dataset.testid = "inv-tab-" + id; buttons.set(id, b);
-    b.addEventListener("click", () => show(id));
+    b.addEventListener("click", () => { message(""); show(id); }); // #1577 step 3c: a toast of one tab ("Offer created.") must not stay over another tab
     b.addEventListener("keydown", (e) => { const ids = [...buttons.keys()], i = ids.indexOf(id); const k = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (k) { const n = ids[(i + k + ids.length) % ids.length]; buttons.get(n).focus(); show(n); } });
     tabs.append(b);
   }

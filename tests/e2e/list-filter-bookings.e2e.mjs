@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+// CHANGED on purpose (S1.34 / S1-370, #1577): the filter fields sit in the "Filters" popover of the one-row filter bar, so a step opens it first (no assertion changed)
+const openFilters = async (pg) => { if (await pg.getByTestId("lf-pop").first().isHidden()) await pg.getByTestId("lf-open").first().click(); };
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -34,15 +36,17 @@ try {
     await page.goto(origin + "/?page=bookings");
     const rows = page.getByTestId("booking-row"); await expect(rows).toHaveCount(3); await expect(page.getByTestId("lf-count")).toContainText("3");
     await page.getByTestId("lf-q").fill("rixos"); await expect(rows).toHaveCount(2);
-    await page.getByTestId("lf-f-status").selectOption("confirmed"); await page.getByTestId("lf-f-agency").fill("agency a"); await expect(rows).toHaveCount(2);
-    await page.getByTestId("lf-q").fill(""); await page.getByTestId("lf-f-hotel_name").fill("calista"); await expect(rows).toHaveCount(0);
+    await openFilters(page); await page.getByTestId("lf-f-status").selectOption("confirmed"); await openFilters(page); await page.getByTestId("lf-f-agency").fill("agency a"); await expect(rows).toHaveCount(2);
+    await page.getByTestId("lf-q").fill(""); await openFilters(page); await page.getByTestId("lf-f-hotel_name").fill("calista"); await expect(rows).toHaveCount(0);
     await page.getByTestId("lf-clear").click(); await expect(rows).toHaveCount(3);
     // date type: check-in window vs booking date
-    await page.getByTestId("lf-from").fill("2026-12-01"); await page.getByTestId("lf-to").fill("2026-12-31"); await expect(rows).toHaveCount(2);
-    await page.getByTestId("lf-datetype").selectOption("created_at"); await expect(rows).toHaveCount(0);
+    await openFilters(page); await page.getByTestId("lf-from").fill("2026-12-01"); await openFilters(page); await page.getByTestId("lf-to").fill("2026-12-31"); await expect(rows).toHaveCount(2);
+    await openFilters(page); await page.getByTestId("lf-datetype").selectOption("created_at"); await expect(rows).toHaveCount(0);
     await page.getByTestId("lf-clear").click();
     // fields the rows do not carry are shown but marked, and never filter
-    for (const k of ["region", "supplier", "payment"]) { await expect(page.getByTestId("lf-missing-" + k)).toContainText("#1286"); await expect(page.getByTestId("lf-missing-" + k)).toBeVisible(); await expect(page.getByTestId("lf-f-" + k)).toBeDisabled(); }
+    // CHANGED on purpose (S1.34 / S1-371, #1577): a field the server cannot filter yet is not shown at all (no task number, no developer note)
+    for (const k of ["region", "supplier", "payment"]) { await expect(page.getByTestId("lf-missing-" + k)).toHaveCount(0); await expect(page.getByTestId("lf-f-" + k)).toHaveCount(0); }
+    await expect(page.locator("#view")).not.toContainText(/#\d{3,}/);
     expect(page.url()).not.toContain("bk.q");
     await page.waitForLoadState("networkidle"); await page.getByTestId("lf-q").fill("BK-3"); await expect.poll(() => page.url()).toContain("bk.q=BK-3");
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);

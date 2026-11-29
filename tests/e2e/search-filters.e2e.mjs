@@ -62,6 +62,10 @@ try {
   await expect(page.getByTestId("filter-group-dist")).toHaveCount(0);
   await expect(page.getByTestId("filter-group-type")).toHaveCount(0);
   await expect(count(page)).toHaveText("8 of 8 offers");
+  // #1577 step 6 (S1.32 §3, S1-373): the default order is the lowest total first; residence country and nationality are the same plain field kind
+  await expect(page.getByTestId("sort-select")).toHaveValue("low");
+  await expect(page.locator(".compact-nationality-details")).toHaveCount(0);
+  await expect(page.getByTestId("search-nationality-0")).toBeVisible(); await expect(page.getByTestId("search-residence")).toBeVisible();
   // price range
   await page.getByTestId("filter-price").fill("500");
   await expect(count(page)).toHaveText("5 of 8 offers");

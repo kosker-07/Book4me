@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+// CHANGED on purpose (S1.34 / S1-370, #1577): the filter fields sit in the "Filters" popover of the one-row filter bar, so a step opens it first (no assertion changed)
+const openFilters = async (pg) => { if (await pg.getByTestId("lf-pop").first().isHidden()) await pg.getByTestId("lf-open").first().click(); };
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -31,9 +33,9 @@ try {
       if (pathname === "/api/admin/agencies") return J({ items: [] }); return J({ items: [] }); });
     await page.goto(origin + "/?page=finance");
     const rows = page.locator("section.card tbody tr"); await expect(page.getByTestId("lf-count")).toContainText("3 of 3");
-    await page.getByTestId("lf-f-party").fill("agency"); await expect(page.getByTestId("lf-count")).toContainText("2 of 3");
-    await page.getByTestId("lf-f-kind").selectOption("refund"); await expect(page.getByTestId("lf-count")).toContainText("1 of 3");
-    await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-f-currency").fill("usd"); await expect(page.getByTestId("lf-count")).toContainText("1 of 3");
+    await openFilters(page); await page.getByTestId("lf-f-party").fill("agency"); await expect(page.getByTestId("lf-count")).toContainText("2 of 3");
+    await openFilters(page); await page.getByTestId("lf-f-kind").selectOption("refund"); await expect(page.getByTestId("lf-count")).toContainText("1 of 3");
+    await page.getByTestId("lf-clear").click(); await openFilters(page); await page.getByTestId("lf-f-currency").fill("usd"); await expect(page.getByTestId("lf-count")).toContainText("1 of 3");
     expect(ledgerCalls).toBe(1); // the panel refines the loaded lines, no new request
     await page.getByTestId("lf-clear").click(); await page.getByTestId("lf-q").fill("supplier");
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("lf-download").click()]);

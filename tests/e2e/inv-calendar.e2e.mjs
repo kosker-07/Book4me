@@ -85,6 +85,24 @@ try {
     await expect(page.getByTestId("inv-spo-stay-from")).toHaveValue(ym + "-20"); await expect(page.getByTestId("inv-spo-stay-to")).toHaveValue(ym + "-22");
     await page.getByTestId("inv-spo-pct").fill("10"); await page.getByTestId("inv-spo-save").click();
     await expect(page.getByTestId("inv-spo-cell-" + ym + "-21")).toHaveClass(/is-stay/);
+    // #1577 step 3c: the campaign toast of the SPO tab does not stay on the Stop-sale tab
+    await page.getByTestId("inv-tab-stop").click(); await expect(page.locator("#toast")).not.toContainText("Offer created");
+    // #1577 step 3b (S1-382), at 1440: on each of the three tabs the calendar is <= 50 % of the content width, beside the form, and no cell text is cut
+    for (const [tab, prefix] of [["inv-tab-calendar", "inv-calendar"], ["inv-tab-stop", "inv-stop"], ["inv-tab-spo", "inv-spo"]]) {
+      if (await page.getByTestId(tab).count()) await page.getByTestId(tab).click();
+      await page.locator(".inv-cal .inv-scroll:visible").first().waitFor(); // the tab draws its calendar after the click: measure the shown one
+      const m = await page.evaluate((pre) => {
+        const view = document.querySelector("#view").getBoundingClientRect().width;
+        const shown = (el) => el && el.offsetParent !== null;
+        const byId = document.querySelector(`[data-testid="${pre}-scroll"]`);
+        const scroll = shown(byId) ? byId : [...document.querySelectorAll(".inv-cal .inv-scroll")].find(shown);
+        const cal = scroll.closest(".inv-cal").getBoundingClientRect();
+        const cut = [...scroll.querySelectorAll(".inv-cell, .inv-cell span")].filter((c) => c.offsetParent && c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent.slice(0, 30));
+        return { ratio: cal.width / view, cut };
+      }, prefix);
+      if (m.ratio > 0.5 || m.ratio < 0.3) throw new Error(`${role} ${tab}: calendar is ${Math.round(m.ratio * 100)} % of the content (30-50 %: shown, at most half)`);
+      if (m.cut.length) throw new Error(`${role} ${tab}: cut cell text: ${m.cut.slice(0, 3).join(" | ")}`);
+    }
     // #1543 item 3: switching tabs re-renders the calendars, but the document mouseup listener is registered once for the module
     for (const tab of ["inv-tab-stop", "inv-tab-spo", "inv-tab-stop", "inv-tab-spo"]) await page.getByTestId(tab).click();
     const mouseups = await page.evaluate(() => window.__mouseups); if (mouseups > 1) throw new Error(role + ": " + mouseups + " document mouseup listeners after re-renders");

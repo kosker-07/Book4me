@@ -21,6 +21,7 @@ import { transferContracts, transferSearchPanel, transferFlightCard } from "./tr
 import { transferOps } from "./transfer-ops.js";
 import { inventoryTabs } from "./inventory.js";
 import { specialOfferSeal } from "./seal.js";
+import { roomType, roomLabel } from "./room-name.js";
 import { rowMenu } from "./row-menu.js";
 import { moduleMatrix } from "./module-prices.js";
 import { tourContracts, tourFilterPanel } from "./tours.js";
@@ -133,6 +134,12 @@ const dateTR = (s) =>
     : String(s ?? "");
 const money = (value, currency) =>
   String(value ?? "—") + " " + String(currency ?? "");
+// #1577 step 6 (S1-373): search results show numbers and money in the user's format (TR 301,17 EUR; EN 301.17 EUR) and board names, not codes
+const NUMBER_LOCALES = { tr: "tr-TR", en: "en-GB", ar: "ar-u-nu-latn", ru: "ru-RU" };
+const moneyLocal = (value, currency) => { const n = Number(value); if (value === null || value === undefined || value === "" || !Number.isFinite(n)) return "—";
+  return new Intl.NumberFormat(NUMBER_LOCALES[getLanguage()] ?? "en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n).replace(/[\u200e\u200f\u061c]/g, "") + " " + String(currency ?? ""); };
+const BOARD_CODES = ["RO", "BB", "HB", "FB", "AI", "UAI"];
+const boardName = (value) => { const code = String(value ?? "").trim().toUpperCase(); return BOARD_CODES.includes(code) ? t("board." + code) : String(value ?? ""); };
 const today = () => {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
@@ -1222,6 +1229,7 @@ async function account() {
   const form = el("form", {}, [
     field(t("l10n.currentPassword"), "currentPassword", "password"),
     field(t("l10n.newPasswordAtLeast12"), "newPassword", "password"),
+    field(t("account.newPasswordAgain"), "newPasswordAgain", "password"), // S1-350 (#1577 step 5): typed twice, checked here, never sent
     el("button", { text: t("l10n.changePassword"), cls: "primary", type: "submit" }),
   ]);
   form.onsubmit = async (e) => {
@@ -1229,10 +1237,11 @@ async function account() {
     const f = new FormData(form);
     if (String(f.get("newPassword")).length < 12)
       return message("Yeni şifre en az 12 karakter olmalı.");
+    if (f.get("newPassword") !== f.get("newPasswordAgain")) return message(t("account.passwordMismatch"));
     try {
       await api("/api/auth/change-password", {
         method: "POST",
-        body: Object.fromEntries(f),
+        body: { currentPassword: f.get("currentPassword"), newPassword: f.get("newPassword") },
       });
       await signOut();
       setAuth(false);
@@ -1249,7 +1258,7 @@ async function account() {
 function profileCard() {
   const user = session.user ?? {};
   const facts = el("dl", { cls: "contract-facts", testid: "profile-facts" });
-  const missing = t("profile.notSent");
+  const missing = "—"; // S1-371 (#1577 step 4): an empty value is "—", never a developer note
   const languageName = (() => { try { return new Intl.DisplayNames([getLanguage()], { type: "language" }).of(getLanguage()); } catch { return getLanguage(); } })();
   for (const [label, value, testid] of [[t("profile.name"), user.name || user.fullName, "profile-name"], [t("profile.email"), user.email, "profile-email"],
     [t("profile.role"), roleName(user.role), "profile-role"], [t("profile.language"), languageName, "profile-language"]]) {
@@ -2298,7 +2307,9 @@ function search() {
     testid: "search-submit",
   });
   form.classList.add("hotel-compact-form");
-  form.append(el("div", { cls: "hotel-search-toolbar" }, [fields, roomDetails, natDetails, submit]));
+  // #1577 step 6: "Residence country" and "Nationality" are the same kind of control: two plain short fields side by side (no folded nationality box)
+  fields.append(natRoot);
+  form.append(el("div", { cls: "hotel-search-toolbar" }, [fields, roomDetails, submit]));
   const mk = isAgency() ? markupControls({ api, hideNet: hideNet(), onToggle: () => { if (offers.length) renderOffers(lastSearchLocation); } }) : null; // sub-agency only
   if (mk) form.append(mk.node);
   const canSearchHotelbeds = session.user?.role === "system_admin";
@@ -2591,7 +2602,7 @@ function renderOffers(initial = "") {
         head.append(s);
       }
       const chips = el("div", { cls: "offer-chips" });
-      if (o.board) chips.append(tag(String(o.board)));
+      if (o.board) chips.append(tag(boardName(o.board)));
       if (!rating && o.hotel?.category !== null && o.hotel?.category !== undefined)
         chips.append(tag(t("hs.category") + ": " + String(o.hotel.category)));
       const facts = factsOfOffer.get(o);
@@ -2621,15 +2632,15 @@ function renderOffers(initial = "") {
       const main = el("div", { cls: "offer-main" }, [
         head,
         node("p", String(o.hotel?.location || t("hs.noLocation")), "offer-loc"),
-        node("p", String(o.room?.name || ""), "offer-room"),
+        roomLabel(node("p", "", "offer-room"), o.room?.name || ""), // S1-381
         chips,
         meta,
         node("p", payText, "offer-pay"),
       ]);
       // MARKUP-2: the customer price (API field) leads for a sub-agency; the net line and the profit % disappear while "Hide net price" is on
-      const cust = isAgency() ? priceLines(o, { currency: o.currency, money, hideNet: hideNet().get() }) : null;
+      const cust = isAgency() ? priceLines(o, { currency: o.currency, money: moneyLocal, hideNet: hideNet().get() }) : null; // S1-373
       const price = el("div", { cls: "offer-side" }, [
-        node("div", cust ? cust.main : money(o.total, o.currency), "price"),
+        node("div", cust ? cust.main : moneyLocal(o.total, o.currency), "price"),
       ]);
       if (cust) {
         const tag = node("p", t("mk.customerPrice"), "small muted"); tag.dataset.testid = "customer-price-label"; price.append(tag);
@@ -2641,7 +2652,7 @@ function renderOffers(initial = "") {
           );
         if (o.payment && o.payment.currency !== o.currency)
           price.append(
-            node("p", tf("hs.payAmount", { x: money(o.payment.total, o.payment.currency) }), "small muted"),
+            node("p", tf("hs.payAmount", { x: moneyLocal(o.payment.total, o.payment.currency) }), "small muted"),
           );
       }
       price.append(
@@ -2708,8 +2719,8 @@ function cancelStepsList(x, currency) {
 }
 // MARKUP-2: totals for a sub-agency show the customer price; the net total follows only while "Hide net price" is off
 function totalLines(o, currency) {
-  const cust = isAgency() ? priceLines(o, { currency, money, hideNet: hideNet().get() }) : null;
-  if (!cust) return [node("p", "Toplam: " + money(o.total, currency))];
+  const cust = isAgency() ? priceLines(o, { currency, money: moneyLocal, hideNet: hideNet().get() }) : null;
+  if (!cust) return [node("p", "Toplam: " + moneyLocal(o.total, currency))];
   const lines = [node("p", t("mk.customerPrice") + ": " + cust.main)]; lines[0].dataset.testid = "customer-total";
   if (cust.net !== null) { const net = node("p", t("mk.net") + ": " + cust.net + (cust.pct !== null ? " · " + tf("mk.profitPct", { p: cust.pct }) : "")); net.dataset.testid = "net-total"; lines.push(net); }
   return lines;
@@ -2724,10 +2735,8 @@ function offerDetail(o) {
   const box = el("div", {}, [
     node("h2", o.hotel?.name || "Otel"),
     ...[specialOfferSeal(o)].filter(Boolean),
-    node(
-      "p",
-      "Oda: " + String(o.room?.name || "") + " · " + String(o.board || ""),
-    ),
+    (() => { const p = node("p", "Oda: " + roomType(o.room?.name || "") + " · " + boardName(o.board || "")); p.dataset.testid = "offer-detail-room";
+      if (o.room?.name && roomType(o.room.name) !== o.room.name) p.title = o.room.name; return p; })(), // S1-381: type only, the full contract text on hover
     node(
       "p",
       "İptal ve ödeme koşulları: " +
@@ -3025,81 +3034,41 @@ async function hotels() {
     items = data.items || [];
   clear();
   const list = el("div", { cls: "scroll" }),
-    table = el("table", { cls: "list" }),
+    table = el("table", { cls: "list closed-rows" }), // S1-369: closed rows fit the card; no max-content width (details wrap under the row)
     head = el("tr");
-  const columns = [
-    "hotel", "location", "status", "rooms", "ratePlans", "publications", "owner", "actions",
-  ];
-  for (const key of columns) head.append(node("th", t("columns." + key)));
+  // UI-DENSITY-1 step 2 (#1577, S1.34 / S1-369): the closed row is the hotel's name + status only; the rest (area, rooms, rate plans, publications,
+  // owner) opens under the row (▸); the name opens the hotel (it keeps the old "Yönet" test id); activate / deactivate / delete sit in one "⋯" menu,
+  // delete asks first and the server refuses a hotel with bookings or links (HOTEL_NOT_EMPTY, the reason is shown).
+  const columns = ["hotel", "status", "actions"];
+  for (const key of columns) head.append(node("th", key === "actions" ? "" : t("columns." + key)));
   const draw = (rows) => {
   table.replaceChildren(head);
   for (const h of rows) {
-    const tr = el("tr", { testid: "hotel-row-" + h.id });
-    for (const x of [
-      h.name,
-      h.location,
-      statusTR[h.status] || h.status,
-      h.room_count,
-      h.rate_plan_count,
-      h.publication_count,
-      h.owner_agency_name || "",
-    ])
-      tr.append(node("td", x));
+    const tr = el("tr", { testid: "hotel-row-" + h.id, cls: "row-closed" });
+    const more = el("tr", { cls: "row-more", testid: "hotel-more-" + h.id }); more.hidden = true;
+    const facts = el("dl", { cls: "row-facts" });
+    for (const [label, value] of [[t("columns.location"), h.location], [t("columns.rooms"), h.room_count], [t("columns.ratePlans"), h.rate_plan_count],
+      [t("columns.publications"), h.publication_count], [t("columns.owner"), h.owner_agency_name]]) facts.append(el("div", { cls: "row-fact" }, [node("dt", label), node("dd", value === null || value === undefined || value === "" ? "—" : String(value))]));
+    more.append(el("td", { colspan: "3" }, [facts]));
+    const caret = el("button", { type: "button", cls: "ghost sm row-caret", testid: "hotel-expand-" + h.id, text: "▸" });
+    caret.setAttribute("aria-expanded", "false"); caret.setAttribute("aria-label", t("lf.more"));
+    caret.addEventListener("click", () => { more.hidden = !more.hidden; caret.setAttribute("aria-expanded", String(!more.hidden)); caret.textContent = more.hidden ? "▸" : "▾"; });
+    const name = el("button", { type: "button", cls: "linklike row-name", testid: "hotel-manage-" + h.id, text: h.name });
+    name.title = h.name; name.addEventListener("click", () => hotelDetail(h.id));
+    tr.append(el("td", {}, [el("div", { cls: "row-id" }, [caret, name])]), node("td", statusTR[h.status] || h.status)); // flex inside the cell: a flex td breaks the table layout
     const active = h.status === "active";
-    const toggle = btn(
-      t(active ? "hotel.deactivate" : "hotel.activate"),
-      async () => {
-        toggle.disabled = true;
-        message("");
-        try {
-          await api("/api/admin/hotels/" + encodeURIComponent(h.id), {
-            method: "PATCH",
-            body: { status: active ? "inactive" : "active" },
-          });
-        } catch (error) {
-          hotelStatusError(error);
-          return;
-        } finally {
-          toggle.disabled = false;
-        }
-        try {
-          await hotels();
-        } catch (error) {
-          fail(error);
-        }
-      },
-      false,
-      "hotel-" + (active ? "deactivate" : "activate") + "-" + h.id,
-    );
-    const actions = el("td", {}, [
-      btn("Yönet", () => hotelDetail(h.id), false, "hotel-manage-" + h.id),
-      toggle,
-      btn(
-        "Sil",
-        () =>
-          askInline(
-            "Otel silinsin mi? Yalnızca boş ve taslak/pasif otel silinebilir.",
-            async () => {
-              try {
-                await api("/api/admin/hotels/" + encodeURIComponent(h.id), {
-                  method: "DELETE",
-                });
-                await hotels();
-              } catch (e) {
-                if (e.code === "HOTEL_NOT_EMPTY") {
-                  message(hotelDeleteReason(e));
-                  return;
-                }
-                throw e;
-              }
-            },
-          ),
-        false,
-        "hotel-delete-" + h.id,
-      ),
-    ]);
-    tr.append(actions);
-    table.append(tr);
+    const toggle = btn(t(active ? "hotel.deactivate" : "hotel.activate"), async () => {
+      message("");
+      try { await api("/api/admin/hotels/" + encodeURIComponent(h.id), { method: "PATCH", body: { status: active ? "inactive" : "active" } }); }
+      catch (error) { hotelStatusError(error); return; }
+      try { await hotels(); } catch (error) { fail(error); }
+    }, false, "hotel-" + (active ? "deactivate" : "activate") + "-" + h.id);
+    const del = btn("Sil", () => askInline("Otel silinsin mi? Yalnızca boş ve taslak/pasif otel silinebilir.", async () => {
+      try { await api("/api/admin/hotels/" + encodeURIComponent(h.id), { method: "DELETE" }); await hotels(); }
+      catch (e) { if (e.code === "HOTEL_NOT_EMPTY") { message(hotelDeleteReason(e)); return; } throw e; }
+    }), false, "hotel-delete-" + h.id);
+    tr.append(el("td", { cls: "row-menu-cell" }, [rowMenu([toggle, del], { label: t("lf.actions"), testid: "hotel-menu-" + h.id })])); // not ".actions": that class makes the cell a flex box with margins
+    table.append(tr, more);
   }
   };
   list.append(table);
@@ -3125,7 +3094,7 @@ async function hotels() {
   });
   draw(panel.apply(items));
   view().append(card("Oteller (" + items.length + ")",
-    el("div", { cls: "lf-layout" }, [panel.el, wrap(columnPicker("hotels", table, columns), list)]),
+    el("div", { cls: "lf-layout" }, [panel.el, list]),
   ));
   if (
     ["system_admin", "back_office", "master_agency"].includes(
@@ -3232,7 +3201,7 @@ async function renderHotelDetail(id) {
     const body = el("tbody");
     for (const room of rooms) {
       const roomRow = el("tr", { cls: "hd-room-row", testid: "room-row-" + room.id }, [
-        cellText(room.name),
+        cellText(roomType(room.name)), // S1-381: room type only; the full contract text is the title below and in the edit form
         el("td", { text: String(room.max_adults), cls: "ncol" }),
         el("td", { text: String(room.max_children), cls: "ncol" }),
         el("td", {}, [statusChip(room.active)]),
@@ -3253,7 +3222,7 @@ async function renderHotelDetail(id) {
                 ),
                 btn("Sil", () => askRoomDelete(room), false, "room-delete-" + room.id),
               ],
-              { label: room.name + " · işlemler", testid: "room-menu-" + room.id },
+              { label: roomType(room.name) + " · işlemler", testid: "room-menu-" + room.id },
             ),
           ]),
         ]),
@@ -3448,7 +3417,7 @@ async function ratePlanCreate(hotelId, room) {
     (await api("/api/admin/hotels/" + hotelId + "/contracts")).items || [];
   view().append(
     editor(
-      "Yeni fiyat planı · " + room.name,
+      "Yeni fiyat planı · " + roomType(room.name),
       "/api/admin/rooms/" + room.id + "/rate-plans",
       "POST",
       [
@@ -3674,7 +3643,7 @@ function contractSummary(data, { deleteRule } = {}) {
   return el("div", { cls: "contract-view" }, [
     list,
     node("h3", t("cd.ratePlans") + " (" + plans.length + ")"),
-    plans.length ? table("contract-plans", [t("cd.room"), t("cd.board"), t("cd.currency"), t("l10n.status")], plans.map((p) => [p.room_name, p.board_name, String(p.currency ?? "").trim(), p.active ? t("status.active") : t("status.passive")])) : node("p", t("cd.noPlans"), "muted small"),
+    plans.length ? table("contract-plans", [t("cd.room"), t("cd.board"), t("cd.currency"), t("l10n.status")], plans.map((p) => [roomType(p.room_name), p.board_name, String(p.currency ?? "").trim(), p.active ? t("status.active") : t("status.passive")])) : node("p", t("cd.noPlans"), "muted small"),
     node("h3", t("cd.rules") + " (" + rules.length + ")"),
     rules.length ? withActions(table("contract-rules", [t("cd.ruleType"), t("cd.ruleTarget"), ...(deleteRule ? [t("pub.col.action")] : [])], rules.map((r) => [r.rule_type || r.ruleType, r.country_code || r.countryCode || r.market_group_id || r.marketGroupId || "", ...(deleteRule ? [""] : [])])), rules, deleteRule) : node("p", t("cd.noRules"), "muted small"),
   ]);

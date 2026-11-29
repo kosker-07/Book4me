@@ -147,6 +147,7 @@ try {
   // J2: a non-empty hotel must be refused with a readable reason, never silently cascaded.
   await page.getByTestId("nav-hotels").click();
   await page.waitForLoadState("networkidle");
+  await page.getByTestId("hotel-menu-" + hotelId).click(); // CHANGED on purpose (S1.34 / S1-369, #1577): row actions sit in one "⋯" menu
   await page.getByTestId("hotel-delete-" + hotelId).click();
   await page.locator("div.notice button").first().click();
   const refusal = page.getByTestId("error-message");
@@ -167,6 +168,7 @@ try {
   const emptyRow = page.locator('tr[data-testid^="hotel-row-"]').filter({ hasText: emptyName }).first();
   await emptyRow.waitFor({ state: "visible" });
   const emptyId = (await emptyRow.getAttribute("data-testid")).replace("hotel-row-", "");
+  await page.getByTestId("hotel-menu-" + emptyId).click(); // CHANGED on purpose (S1.34 / S1-369, #1577): row actions sit in one "⋯" menu
   await page.getByTestId("hotel-delete-" + emptyId).click();
   await page.locator("div.notice button").first().click();
   await page.locator(`tr[data-testid="hotel-row-${emptyId}"]`).waitFor({ state: "detached", timeout: 20000 });

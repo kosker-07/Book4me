@@ -52,7 +52,8 @@ try {
     await expect(page.getByTestId("atlas-did-badge")).toHaveText("1"); // the ATLAS icon shows how many automatic actions can still be undone (state=available)
     await page.getByRole("tab", { name: "ATLAS did" }).click();
     await expect(page.getByTestId("atl-row")).toHaveCount(3); await expect(page.getByTestId("atl-feed")).toContainText("Can be undone"); await expect(page.getByTestId("atl-feed")).toContainText("bookings depend on it"); /* CHANGED on purpose (#1127 review): the refusal code is readable text, never the raw code */ await expect(page.getByTestId("atl-feed")).not.toContainText("DEPENDENT_BOOKINGS"); await expect(page.getByTestId("atl-feed")).toContainText("Closed a stop-sale"); await expect(page.getByTestId("atl-feed")).not.toContainText("setStopSale"); await expect(page.getByTestId("atl-feed")).not.toContainText("1970");
-    await expect(page.locator("body")).toContainText("not in the API yet"); // before -> after and why stay muted
+    // CHANGED on purpose (S1-371, lead #1583 review 15:28Z names atl.detailsMissing): the same muted line, in user wording instead of "not in the API yet"
+    await expect(page.locator("body")).toContainText("What changed and why: coming soon."); // before -> after and why stay muted
     await expect(page.getByTestId("atl-undo")).toHaveCount(1); // only the available one
     // undo: confirm first; a refused undo shows the dependent bookings
     window_fail = true; await page.getByTestId("atl-undo").click(); await expect(page.getByTestId("atl-undo-confirm")).toBeVisible(); const before = calls.length; await page.getByTestId("atl-undo-cancel").click(); expect(calls.length).toBe(before);
