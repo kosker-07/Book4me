@@ -355,3 +355,23 @@ test("S1-377d a cell the reader could not map blocks the confirm with its own er
   assert.equal(refused.body.unread[0].cell, "Z9");
   assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0);
 });
+
+test("S1-377f an open question can be answered on the import itself, then the confirm goes through", { skip }, async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, FIVE[3]!);
+  assert.equal(pre.status, 201, JSON.stringify(pre.body));
+  assert.ok(pre.body.open.questions > 0, "the sejour placeholder cells are questions");
+  const answers = (pre.body.questions as any[]).map((q) => ({ id: q.id, answer: q.answerType === "number" ? "0" : "2026-01-10..2026-02-10" }));
+  const patched = await call("PATCH", `/api/contracts/import/${pre.body.importId}/resolve`, w.t.masterA, { questions: answers });
+  assert.equal(patched.status, 200, JSON.stringify(patched.body));
+  assert.equal(patched.body.open.questions, 0, "every answer is recorded on the import");
+  const got = await call("GET", `/api/contracts/import/${pre.body.importId}`, w.t.masterA);
+  assert.equal(got.status, 200, JSON.stringify(got.body));
+  assert.equal((got.body.questions as any[]).filter((q) => q.answer != null).length, answers.length);
+  const badId = await call("PATCH", `/api/contracts/import/${pre.body.importId}/resolve`, w.t.masterA, { questions: [{ id: "Sayfa1!Z99!NOPE", answer: "x" }] });
+  assert.equal(badId.status, 400, JSON.stringify(badId.body));
+  assert.equal(badId.body.error, "INVALID_ANSWER");
+  const ok = await confirmOk(pre, w.t.masterA, { ...terms, answers: [] });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(await count("SELECT count(*) AS n FROM inventory_daily WHERE price IN (1000, 2000)"), 0,
+    "the placeholder number never becomes a nightly price, even when answered");
+});

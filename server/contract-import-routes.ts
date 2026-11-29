@@ -80,6 +80,19 @@ function capacityFromBody(body: Record<string, unknown>): CapacityInput[] {
   });
 }
 
+// #1580 preview contract: an unread cell or a question keeps the import open until the user
+// answers it on the import itself (PATCH /resolve) or in the confirm body.
+type OpenCount = { unread: number; questions: number };
+const countOpen = (preview: { unread?: { resolution?: unknown }[]; questions?: { answer?: unknown }[] }): OpenCount => ({
+  unread: (preview.unread ?? []).filter((u) => u.resolution == null).length,
+  questions: (preview.questions ?? []).filter((q) => q.answer == null).length,
+});
+const importShape = (imp: { id: string; file_sha256: string; status: string; preview: any }) => ({
+  importId: imp.id, sha256: imp.file_sha256, status: imp.status,
+  ...imp.preview, open: countOpen(imp.preview),
+});
+const RESOLUTIONS = new Set(["info", "not_loaded"]);
+
 contractImportRouter.post("/api/contracts/import/preview", ...productWriters, raw, h(async (req, res) => {
   const owner = await ownerFor(req);
   const file = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
@@ -124,6 +137,47 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
     unread, questions, open: { unread: unread.length, questions: questions.length } });
 }));
 
+contractImportRouter.get("/api/contracts/import/:id", ...productWriters, h(async (req, res) => {
+  const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req);
+  const imp = (await pool.query("SELECT id, file_sha256, status, preview FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner])).rows[0];
+  if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
+  res.json(importShape(imp));
+}));
+
+contractImportRouter.patch("/api/contracts/import/:id/resolve", ...productWriters, h(async (req, res) => {
+  const id = uuidParam(req, "IMPORT_NOT_FOUND"), owner = await ownerFor(req), b = req.body || {};
+  const imp = (await pool.query("SELECT id, file_sha256, status, preview FROM contract_imports WHERE id = $1 AND owner_agency_id = $2", [id, owner])).rows[0];
+  if (!imp) throw httpError(404, "IMPORT_NOT_FOUND");
+  if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
+  const preview = imp.preview;
+  const unread: { id?: string; sheet: string; cell: string; resolution?: string | null }[] = preview.unread ?? [];
+  const questions: { id?: string; sheet: string; cell: string; code: string; answer?: string | null }[] = preview.questions ?? [];
+  if (b.unread !== undefined) {
+    if (!Array.isArray(b.unread)) throw httpError(400, "INVALID_RESOLUTION");
+    for (const row of b.unread) {
+      const r = (row ?? {}) as Record<string, unknown>;
+      const target = unread.find((u) => (u.id !== undefined && u.id === r.id) || `${u.sheet}!${u.cell}` === r.id);
+      if (!target) throw httpError(400, "INVALID_RESOLUTION", { id: r.id });
+      if (r.resolution !== null && r.resolution !== undefined && !RESOLUTIONS.has(String(r.resolution)))
+        throw httpError(400, "INVALID_RESOLUTION", { id: r.id });
+      target.resolution = r.resolution === undefined ? null : (r.resolution as string | null);
+    }
+  }
+  if (b.questions !== undefined) {
+    if (!Array.isArray(b.questions)) throw httpError(400, "INVALID_ANSWER");
+    for (const row of b.questions) {
+      const r = (row ?? {}) as Record<string, unknown>;
+      const target = questions.find((q) => (q.id !== undefined && q.id === r.id) || `${q.sheet}!${q.cell}` === r.id);
+      if (!target) throw httpError(400, "INVALID_ANSWER", { id: r.id });
+      const answer = typeof r.answer === "string" ? r.answer.trim() : "";
+      if (!answer || answer.length > 500) throw httpError(400, "INVALID_ANSWER", { id: r.id });
+      target.answer = answer;
+    }
+  }
+  await pool.query("UPDATE contract_imports SET preview = $2 WHERE id = $1", [id, JSON.stringify(preview)]);
+  res.json(importShape({ ...imp, preview }));
+}));
+
 contractImportRouter.get("/api/contracts/imports", ...productWriters, h(async (req, res) => {
   const s = await scope(req);
   const rows = (await pool.query(
@@ -141,8 +195,10 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   if (!validateRatePlanTerms(b.cancellationPolicy, b.paymentTerms, errors)) throw httpError(400, "INVALID_RATE_PLAN_TERMS", { fields: errors });
   // S1.36: a cell the reader could not map, or a question it had to ask, blocks the import.
   // Silence would either lose a contract line or invent one, so the confirm answers 400 with the list.
-  const unreadRows: { sheet: string; cell: string; value: string }[] = imp.preview.unread ?? [];
-  const questionRows: { sheet: string; cell: string; code: string; message: string }[] = imp.preview.questions ?? [];
+  const unreadRows: { sheet: string; cell: string; value: string; resolution?: string | null }[] =
+    (imp.preview.unread ?? []).filter((u: { resolution?: string | null }) => u.resolution == null);
+  const questionRows: { sheet: string; cell: string; code: string; message: string; answer?: string | null }[] =
+    (imp.preview.questions ?? []).filter((q: { answer?: string | null }) => q.answer == null);
   const answers = answersFromBody(b, questionRows);
   const answered = new Set(answers.map((a) => `${a.sheet}!${a.cell}`));
   const openQuestions = questionRows.filter((q) => !answered.has(`${q.sheet}!${String(q.cell).toUpperCase()}`));
