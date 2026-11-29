@@ -1479,6 +1479,7 @@ function bookingPayments(payments = []) {
   }
 
   const formatMinor = (amount, currency) => {
+    if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) return "—"; // #1559: never a guessed currency
     const format = new Intl.NumberFormat(getLanguage(), { style: "currency", currency });
     return format.format(amount / 10 ** format.resolvedOptions().maximumFractionDigits);
   };

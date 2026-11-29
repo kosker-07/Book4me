@@ -111,7 +111,7 @@ const EXPECTED = {
 };
 // failing rows whose fixing task does not exist yet ("role|route|check" -> what is wrong): reported for the tech lead
 const NEEDS_TASK = {
-  "sub_agency|statement|renders without a page error": "Currency code is required with currency style.",
+  // "sub_agency|statement|renders without a page error" fixed by UI-STMT-FIX-1 (#1559): now a pass
 };
 
 const rows = [];

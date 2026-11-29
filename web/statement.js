@@ -56,8 +56,10 @@ export async function statementScreen({ view, api, session, message, download })
     let data;
     try { data = await api("/api/finance/statement?" + query()); }
     catch (err) { if (code(err) === "NOT_FOUND") { out.append(make("p", t("stmt.notFound"), "crm-note")); return; } say(err); out.append(make("p", t("stmt.notConnected"), "crm-note")); return; }
-    const money = (v) => new Intl.NumberFormat(undefined, { style: "currency", currency: data.currency }).format(Number(v));
-    out.append(make("h2", data.party?.name + " · " + data.currency));
+    // UI-STMT-FIX-1 (#1559): an account without a currency yet (empty account) is never formatted with a guessed currency: balances show "—"
+    const cur = typeof data.currency === "string" && /^[A-Z]{3}$/.test(data.currency) ? data.currency : null;
+    const money = (v) => cur ? new Intl.NumberFormat(undefined, { style: "currency", currency: cur }).format(Number(v)) : "—";
+    out.append(make("h2", [data.party?.name, cur].filter(Boolean).join(" · ") || t("nav.statement")));
     const table = make("table", undefined, "list"); const head = make("tr");
     for (const c of ["date", "ref", "description", "debit", "credit", "balance"]) head.append(make("th", t("stmt.col." + c)));
     table.append(head);
@@ -77,7 +79,7 @@ export async function statementScreen({ view, api, session, message, download })
     const bar = make("div", undefined, "stmt-downloads");
     for (const fmt of ["csv", "pdf"]) {
       const b = make("button", t("stmt.download." + fmt), "ghost"); b.type = "button"; b.dataset.testid = "stmt-download-" + fmt;
-      b.addEventListener("click", async () => { try { await download("/api/finance/statement?" + query(fmt), "statement-" + data.currency + "." + fmt); } catch (err) { say(err); } });
+      b.addEventListener("click", async () => { try { await download("/api/finance/statement?" + query(fmt), "statement-" + (cur || "account") + "." + fmt); } catch (err) { say(err); } });
       bar.append(b);
     }
     out.append(bar);
