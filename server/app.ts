@@ -751,8 +751,25 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
   // Load compulsory event supplements for this hotel
   const supplements = await loadEventSupplements(client, [sale.hotelId], checkIn, checkOut);
   
+  const nightsList = nightsBetween(checkIn, checkOut);
+  // Calculate supplements per night (added after markup, consistent with search/quote)
+  const supplementPerNight = nightsList.map(night => {
+    let suppTotalMinor = 0;
+    for (const supp of supplements) {
+      const eventStart = supp.eventDate;
+      const eventEnd = supp.eventDateTo ?? supp.eventDate;
+      if (night >= eventStart && night <= eventEnd) {
+        for (const occ of (occupancies ?? [])) {
+          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges, sale.board);
+        }
+      }
+    }
+    return suppTotalMinor;
+  });
+  
   const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null }[] = [];
-  for (const date of nightsBetween(checkIn, checkOut)) {
+  for (let i = 0; i < nightsList.length; i++) {
+    const date = nightsList[i];
     const updated = await client.query(
       `UPDATE inventory_daily SET reserved = reserved + $3
         WHERE rate_plan_id = $1 AND stay_date = $2::date AND allotment - reserved >= $3
@@ -769,22 +786,17 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     }
     let netMinor = parseMinor(updated.rows[0].price, digits);
     
-    // Apply event supplements to this night's net price
-    for (const supp of supplements) {
-      const eventStart = supp.eventDate;
-      const eventEnd = supp.eventDateTo ?? supp.eventDate;
-      if (date >= eventStart && date <= eventEnd) {
-        for (const occ of (occupancies ?? [])) {
-          netMinor += roomSupplementTotal(supp, occ.adults, occ.childAges, sale.board);
-        }
-      }
-    }
-    
     const perRoom = nightNets(updated.rows[0], rooms, occupancies, digits);
-    nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date), perRoom });
+    // For classic pricing, sellMinor is per-room; for per-room pricing, it's sum of all rooms
+    const sellMinor = (perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date) * rooms);
+    
+    // Add supplement after markup (supplement is per night total for all rooms)
+    const totalSellMinor = sellMinor + supplementPerNight[i];
+    
+    nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: totalSellMinor, perRoom });
   }
   
-  const totalMinor = nights.reduce((s, n) => s + n.sellMinor * (n.perRoom ? 1 : rooms), 0);
+  const totalMinor = nights.reduce((s, n) => s + n.sellMinor, 0);
   if (totalMinor !== expectedTotalMinor) throw httpError(409, "PRICE_CHANGED");
   for (const night of nights) for (const [roomNo, n] of (night.perRoom
       ? night.perRoom.map((net, i) => [i + 1, { ...night, netMinor: net, sellMinor: saleNightMinor(net, priced, night.date), rooms: 1 }] as const)
@@ -831,22 +843,30 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
   const restricted = stayRestriction(rows[0], checkIn, checkOut);
   if (restricted) throw httpError(409, "STAY_RESTRICTED", { reason: restricted });
   
-  const baseTotal = rows.reduce((s: number, r: any) => {
-    let netMinor = parseMinor(r.price, sale.minorUnits);
-    
-    // Apply event supplements to this night's net price
+  const nights = nightsBetween(checkIn, checkOut);
+  // Calculate supplements per night
+  const supplementPerNight = nights.map(night => {
+    let suppTotalMinor = 0;
     for (const supp of supplements) {
       const eventStart = supp.eventDate;
       const eventEnd = supp.eventDateTo ?? supp.eventDate;
-      if (r.stay_date >= eventStart && r.stay_date <= eventEnd) {
+      if (night >= eventStart && night <= eventEnd) {
         for (const occ of (occupancies ?? [])) {
-          netMinor += roomSupplementTotal(supp, occ.adults, occ.childAges, sale.board);
+          suppTotalMinor += roomSupplementTotal(supp, occ.adults, occ.childAges, sale.board);
         }
       }
     }
+    return suppTotalMinor;
+  });
+  
+  const baseTotal = rows.reduce((s: number, r: any, i: number) => {
+    let netMinor = parseMinor(r.price, sale.minorUnits);
     
     const perRoom = nightNets(r, rooms, occupancies, sale.minorUnits);
-    return s + (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, priced, r.stay_date), 0) : saleNightMinor(netMinor, priced, r.stay_date) * rooms);
+    const sellMinor = (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, priced, r.stay_date), 0) : saleNightMinor(netMinor, priced, r.stay_date) * rooms);
+    
+    // Add supplement after markup (supplement is per night total for all rooms)
+    return s + sellMinor + supplementPerNight[i];
   }, 0);
   
   return baseTotal;

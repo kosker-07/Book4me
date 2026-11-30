@@ -113,13 +113,13 @@ export function calculateEventSupplementTotal(
   return { total, details };
 }
 
-/** Add event supplement prices to CandidateNight arrays (applied to net before markup) */
-export function applyEventSupplementsToNights(
+/** Calculate event supplement amounts per night (in minor units) */
+export function calculateNightlySupplements(
   nights: CandidateNight[],
   supplements: EventSupplement[],
   roomOccupancies: { adults: number; childAges: number[] }[],
   board: string
-): CandidateNight[] {
+): number[] {
   return nights.map(night => {
     let suppTotalMinor = 0;
     for (const supp of supplements) {
@@ -131,10 +131,6 @@ export function applyEventSupplementsToNights(
         }
       }
     }
-    const netMinor = parseMinor(night.netPrice, 2) + suppTotalMinor;
-    return {
-      ...night,
-      netPrice: formatMinor(netMinor, 2)
-    };
+    return suppTotalMinor;
   });
 }

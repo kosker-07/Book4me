@@ -95,7 +95,7 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
        SELECT id, 'New Year Gala Dinner', '2030-12-31'::date, true, 150.00, '{"0_5": 0, "6_11": 75.00, "12_17": 112.50}'::jsonb, '{}'
        FROM hotels WHERE owner_agency_id = $1`, [w.dmc]);
 
-    // Search for stay covering 2030-12-31
+    // Search for stay covering 2030-12-31 (3 nights: 2030-12-30, 31, 2031-01-01)
     const s = await search(w.t.sub);
     assert.equal(s.status, 200, s.raw);
     assert.ok(s.body.results.length > 0);
@@ -104,10 +104,10 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
     const winner = s.body.results[0];
     assert.ok(winner.quoteId);
 
-    // Total should include: 4 nights × (100 * 1.1) = 440 base + supplement for 1 night
+    // Total should include: 3 nights × (100 * 1.1) = 330 base + supplement for 1 night
     // Supplement: 2 adults × 150 = 300, 1 child age 5 (0_5 band = 0) = 0 → total 300
-    // Expected total: 440 + 300 = 740 (in EUR)
-    const expectedTotal = 4 * 110 + 300; // 440 + 300 = 740
+    // Expected total: 330 + 300 = 630 (in EUR)
+    const expectedTotal = 3 * 110 + 300; // 330 + 300 = 630
     // The quote total is in contract currency minor units
     // We verify by checking the booking can be made with this quote
     const b = await book(w.t.sub, winner.quoteId);
@@ -126,13 +126,13 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
     assert.equal(s.status, 200, s.raw);
     const winner = s.body.results[0];
 
-    // Stay is 4 nights, supplement on 1 night
-    // 4 nights base: 4 × 110 = 440
+    // Stay is 3 nights, supplement on 1 night (2030-12-31)
+    // 3 nights base: 3 × 110 = 330
     // Supplement: 2 adults × 100 = 200, child age 5 = 0
-    // Total: 640
+    // Total: 530
     const b = await book(w.t.sub, winner.quoteId);
     assert.equal(b.status, 201, b.raw);
-    assert.equal(parseFloat(b.body.total), 640);
+    assert.equal(parseFloat(b.body.total), 530);
   });
 
   test("multi-day event supplement applies to all nights in range", async () => {
@@ -146,12 +146,12 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
     assert.equal(s.status, 200, s.raw);
     const winner = s.body.results[0];
 
-    // 4 nights base: 440
-    // Supplement: 2 nights × (2 adults × 50 + child age 5 = 0) = 2 × 100 = 200
-    // Total: 640
+    // 3 nights base: 330
+    // Supplement: 2 nights (2030-12-31, 2031-01-01) × (2 adults × 50 + child age 5 = 0) = 2 × 100 = 200
+    // Total: 530
     const b = await book(w.t.sub, winner.quoteId);
     assert.equal(b.status, 201, b.raw);
-    assert.equal(parseFloat(b.body.total), 640);
+    assert.equal(parseFloat(b.body.total), 530);
   });
 
   test("optional supplement is NOT applied in search (only compulsory)", async () => {
@@ -166,10 +166,10 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
     const winner = s.body.results[0];
 
     // Optional supplements should NOT be in the search/quote price
-    // 4 nights base: 440
+    // 3 nights base: 330
     const b = await book(w.t.sub, winner.quoteId);
     assert.equal(b.status, 201, b.raw);
-    assert.equal(parseFloat(b.body.total), 440);
+    assert.equal(parseFloat(b.body.total), 330);
   });
 
   test("child age bands: 6-year-old pays child price, 12-year-old pays teen price", async () => {
@@ -196,10 +196,10 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
       ]
     });
     assert.equal(b.status, 201, b.raw);
-    // Base: 440
+    // Base: 330 (3 nights)
     // Supplement: 2 adults × 100 = 200, child age 6 = 50, child age 12 = 75 → 325
-    // Total: 765
-    assert.equal(parseFloat(b.body.total), 765);
+    // Total: 655
+    assert.equal(parseFloat(b.body.total), 655);
   });
 
   test("boardBasis filter: supplement only applies when board matches", async () => {
@@ -216,7 +216,7 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
 
     const b = await book(w.t.sub, winner.quoteId);
     assert.equal(b.status, 201, b.raw);
-    assert.equal(parseFloat(b.body.total), 440); // No supplement
+    assert.equal(parseFloat(b.body.total), 330); // No supplement
   });
 });
 
@@ -237,8 +237,8 @@ describe("S1-353: Quote signing includes supplement-inflated total", { skip }, (
     assert.equal(checked.ok, true);
     if (checked.ok) {
       // totalMinor should be in minor units (cents for EUR)
-      // Expected: 440 EUR = 44000 cents + 20000 cents (supplement) = 64000 cents
-      assert.equal(checked.quote.totalMinor, 64000);
+      // Expected: 330 EUR base = 33000 cents + 20000 cents (supplement) = 53000 cents
+      assert.equal(checked.quote.totalMinor, 53000);
       assert.equal(checked.quote.currency, "EUR");
       assert.equal(checked.quote.minorUnits, 2);
     }
