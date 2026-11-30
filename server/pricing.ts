@@ -42,6 +42,18 @@ export function nightlySellMinor(netMinor: number, markup: Markup, digits = 2): 
 /** Kept for existing callers: 2-decimal currencies. */
 export const nightlySellCents = (netCents: number, markup: Markup): number => nightlySellMinor(netCents, markup, 2);
 
+/** S1.24b: the price the agency's guest pays — the agency's own sell price plus its markup percentage,
+ *  half-up on the minor unit. Never part of credit, ledger or the platform charge (S1-273). */
+export function customerPriceMinor(sellMinor: number, pct: number): number {
+  return Math.round((sellMinor * (10000 + Math.round(pct * 100))) / 10000);
+}
+
+/** S1.270: 0–100, at most two decimals. Anything else is a client error, never a clamped value. */
+export function isCustomerMarkupPct(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100
+    && Math.abs(value * 100 - Math.round(value * 100)) < 1e-9;
+}
+
 export interface Occupancy { adults: number; children: number; childAges: number[] }
 
 /** roomNetPrices: per-room net when rooms are priced by occupancy; then the night's sell price covers all rooms. */
