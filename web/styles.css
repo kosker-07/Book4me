@@ -1160,6 +1160,20 @@ body.app-stage{--glass-blur:20px}
 .ai-chat-floating .ai-thread .ai-chat-answer{flex:none;min-height:0;max-height:none;overflow:visible;white-space:pre-wrap;max-width:68ch;font-size:1rem;line-height:1.6}
 .ai-chat-floating .ai-thread .ai-chat-answer :is(p,ul,ol,table){margin-block:0 var(--space-3,12px)}
 .ai-chat-floating .ai-thread .ai-chat-answer :is(p,h3,h4,ul,ol){white-space:normal}
+
+/* UI-AUDIT-1 (#884) audit log: filters above a stacked table that scrolls in its own container; before / after is a disclosure (keyboard native) */
+.audit{display:flex;flex-direction:column;gap:var(--space-4)}
+.audit-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
+.audit-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:var(--space-3);align-items:end;padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,20px));backdrop-filter:blur(var(--glass-blur,20px))}
+.audit-field{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5);color:var(--muted)}
+.audit-actions{grid-column:1/-1;display:flex;gap:var(--space-2);flex-wrap:wrap}
+.audit-results{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow)}
+.audit code{font-size:var(--text-5);overflow-wrap:anywhere}
+.audit-diff summary{cursor:pointer}
+.audit-diff .scroll{margin-block-start:var(--space-2)}
+.audit-pager{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}
+.audit-empty,.audit-error{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center}
+.audit-error{color:var(--danger-text,#ff9aa2)}
 /* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
 .sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
 

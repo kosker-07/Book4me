@@ -139,6 +139,10 @@ jobs:
         run: node tests/e2e/dmc-onboarding.e2e.mjs
       - name: DMC contract sign E2E (S1-042g)
         run: node tests/e2e/dmc-contract-sign.e2e.mjs
+      - name: "Audit log screen E2E (#884 - scope, filters, paging, before/after, secrets hidden)"
+        run: node tests/e2e/audit-log.e2e.mjs
+      - name: "Language check E2E (24 screens x 4 languages, no mixed-language text)"
+        run: node tests/e2e/screen-language.e2e.mjs
       - name: "DMC department pages E2E (muted spec modules, Transfers V1 first)"
         run: node tests/e2e/department-dmc.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
@@ -169,6 +173,8 @@ jobs:
         run: node tests/e2e/dashboard-r1.e2e.mjs
       - name: "Dashboard CSV and drill-down E2E (was not run in CI before #732)"
         run: node tests/e2e/dashboard-csv.e2e.mjs
+      - name: "First-load timing on this runner (CI-WEB-FLAKE-1 #1595, measurement)"
+        run: node tests/e2e/first-load-timing.mjs
       - name: Search product tabs E2E (owner order 26 Nov)
         run: node tests/e2e/search-tabs.e2e.mjs
       - name: Search filter panel E2E (#730)
