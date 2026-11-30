@@ -79,3 +79,15 @@ Hiçbir ekranda ham anahtar (`nav.…`), `[object Object]`, boş ekran, kırık 
 ## 6. Ekran görüntüleri
 
 `docs/qa/staging-check-login/screens/` (12 görüntü, e-postalar maskeli, parola alanı içeren giriş ekranı yok).
+
+## Update 30 Nov
+
+Re-walk on https://agent.bed4book.com/app/ with the three pilot logins (Claude-PC; no logins in this file; e-mail addresses masked).
+Nothing was created or changed in this walk.
+
+| # | Scenario | Role | Verdict | Finding | Screen | Spec |
+|---|---|---|---|---|---|---|
+| U1 | S19 ATLAS chat "Bugünün özeti" | operator | PASS | `POST /api/ai/assistant/ask` → 200; first answer **5.5 s** at 1440 TR and **5.4 s** at 390 EN ("Today's summary"); lists today's bookings, revenue, AI cost and approvals | `docs/qa/staging-check-login/screens/op-1440-tr-atlas-30nov.png` | S1-176b, S1-191..194 |
+| U2 | S01–S04, S09, S10 (DMC half) | DMC | BLOCKED | the pilot DMC has **no active contract / package**: `/api/dmc/permissions` gives all nine modules false (contract ∩ package ∩ role ∩ user ∩ operator toggle, `server/permissions.ts`); the menu shows only Panel, Management, My sub-agencies and product / booking pages land on the dashboard. Not unblocked on purpose (lead, #1196 section 6) | `docs/qa/staging-check-login/screens/dmc-1440-tr-menu-30nov.png` | S1-011, S1-052, S1.3 |
+| U3 | S11 Ledger | operator | FAIL | party names shown as raw codes (`ai_provider_payable`, `expense`); the date filters show `mm/dd/yyyy` on the Turkish screen; "Filtrele" is an unstyled browser button | `docs/qa/staging-check-login/screens/op-1440-tr-finance-30nov.png` | S1-094, S1-103, S1.8 |
+| U4 | S16 2FA | operator, DMC, sub-agency | FAIL (spec question) | none of the three pilot accounts is asked for a second factor at sign-in (operator is `system_admin`) | — | S1-122 |
