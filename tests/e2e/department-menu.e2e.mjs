@@ -46,18 +46,18 @@ const scenarios = [
     name: "S1-022 standard sub-agency",
     role: "sub_agency",
     canLoadProducts: false,
-    expected: ["Search", "Reservations", "Account statement" /* CHANGED on purpose (#887): own statement */, "Finance", "Account"],
+    expected: ["Search", "Reservations", "Finance", "Account"],
   },
   {
     name: "S1-022 sub-agency with the product-loading field absent",
     role: "sub_agency",
-    expected: ["Search", "Reservations", "Account statement" /* CHANGED on purpose (#887): own statement */, "Finance", "Account"],
+    expected: ["Search", "Reservations", "Finance", "Account"],
   },
   {
     name: "S1-022 sub-agency with product loading",
     role: "sub_agency",
     canLoadProducts: true,
-    expected: ["Search", "My Products", "Reservations", "Account statement" /* CHANGED on purpose (#887) */, "Finance", "Account"],
+    expected: ["Search", "My Products", "Reservations", "Finance", "Account"],
   },
 ];
 
@@ -107,9 +107,7 @@ for (const { name, role, canLoadProducts, modules, expected } of scenarios) {
         assert.equal(await page.getByTestId("nav-soon-tour").count(), 0);
         // CHANGED on purpose (tech lead 26 Nov, #756 follow-up items 2 and 4): Operations used to be one disabled row. It is now a DMC area with a landing page
         // and its first module, Transfers (V1), is the dimmed, non-clickable entry: the muted state moved from the department to the module that has no screen.
-        // CHANGED on purpose (#906): Transfers has its screen now. With the transfer module on it is a normal link; with it off it stays the dimmed entry.
-        if (modules.transfer === false) assert.equal(await page.getByTestId("nav-pending-transfers").getAttribute("aria-disabled"), "true");
-        else assert.equal(await page.getByTestId("nav-pending-transfers").count(), 0);
+        assert.equal(await page.getByTestId("nav-pending-transfers").getAttribute("aria-disabled"), "true");
         assert.equal(await page.getByTestId("nav-department-operations").count(), 1);
       }
 

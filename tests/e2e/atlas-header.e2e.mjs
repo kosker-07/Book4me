@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { chromium } from 'playwright';
+import { gotoReady } from './_ready.mjs'; // CI-WEB-FLAKE-1 (#1595)
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = createServer(async (req, res) => {
@@ -264,10 +265,25 @@ try {
     async function visit(screenId, asks = true) {
       const id = screenId.endsWith('-detail') ? recordId : undefined;
       // #830 F4: a DMC makes no /api/ai/agents request (asks = false), so there is no response to wait for
-      const response = asks ? page.waitForResponse(res => res.url().endsWith('/api/ai/agents')) : null;
-      await page.goto(base + '/?page=' + screenId + (id ? '&id=' + id : ''));
-      if (response) await (await response).finished();
-      else await page.waitForTimeout(600);
+      // CI-WEB-FLAKE-1 (#1595, lead yes with four conditions on #1597): the listeners are registered before goto; the wait keeps its 30 s bound
+      // and its URL predicate, and the response's status must be the one the fixture serves. On a miss the message says whether the session
+      // answered, whether the agents request left, whether a response came (status), plus the gotoReady report when the app was not ready.
+      const seen = { session: null, agentsSent: false, agentsStatus: null };
+      const onRequest = request => { if (request.url().endsWith('/api/ai/agents')) seen.agentsSent = true; };
+      const onResponse = res => { if (res.url().endsWith('/api/auth/session')) seen.session = res.status(); if (res.url().endsWith('/api/ai/agents')) seen.agentsStatus = res.status(); };
+      page.on('request', onRequest); page.on('response', onResponse);
+      const response = asks ? page.waitForResponse(res => res.url().endsWith('/api/ai/agents'), { timeout: 30000 }) : null;
+      try {
+        await gotoReady(page, base + '/?page=' + screenId + (id ? '&id=' + id : ''), { expect: 'app' });
+        if (response) {
+          const answered = await response;
+          await answered.finished();
+          assert.equal(answered.status(), status, screenId + ': /api/ai/agents answered with the fixture status');
+        } else await page.waitForTimeout(600);
+      } catch (error) {
+        error.message += `\n[atlas-header visit ${screenId} as ${role}] session answered: ${seen.session ?? 'no'} · agents request sent: ${seen.agentsSent ? 'yes' : 'no'} · agents response: ${seen.agentsStatus ?? 'none'}`;
+        throw error;
+      } finally { page.off('request', onRequest); page.off('response', onResponse); }
       await page.locator('#pageTitle').waitFor();
       return { screenId, ...(id ? { recordId: id } : {}) };
     }

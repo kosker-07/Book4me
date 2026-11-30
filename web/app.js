@@ -10,17 +10,9 @@ import {
 } from "./service.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
 import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
-import { crmPipeline, crmReminders } from "./crm.js";
-import { customer360Panel, customer360Screen } from "./customer360.js";
-import { renderSupport, casesCard } from "./support.js";
+import { crmPipeline, crmReminders, crmCustomer360 } from "./crm.js";
 import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
-import { transferContracts, transferSearchPanel, transferFlightCard } from "./transfer.js";
-import { transferOps } from "./transfer-ops.js";
-import { usersPermissions, OPERATOR_DEPARTMENT_IDS, departmentLabel } from "./users-permissions.js";
-import { statementScreen } from "./statement.js";
-import { announcementsScreen, mountAnnouncementInbox } from "./announcements.js";
-import { runSecondStep, securityCard } from "./second-factor.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
 import { openDmcForm, dmcOnboardingDetail } from "./dmc-onboarding.js";
 import { renderDmcManagement } from "./dmc-management.js";
@@ -32,6 +24,7 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
+import { runSecondStep } from "./second-factor.js";
 import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
@@ -127,7 +120,6 @@ const navAgency = [
   ["search", "Search"],
   ["soon-my-products", "My Products"],
   ["bookings", "Reservations"],
-  ["statement", "Account statement"],
   ["soon-balance", "Finance"],
   ["account", "Account"],
 ];
@@ -137,12 +129,11 @@ const navAdmin = [
   ["bookings", "Rezervasyonlar"],
   ["hotels", "Oteller"],
   ["contract-import", "Sözleşme yükle"],
-  ["transfer-contracts", "Transfer sözleşmesi yükle"],
   ["markets", "Pazarlar"],
   ["agencies", "Acenteler ve kullanıcılar"],
   ["currencies", "Para birimleri ve kurlar"],
   ["account", "Hesabım"],
-  ["transfer-ops", "Transfer operasyonu"],
+  ["soon-transfer", "Transfer · Yakında"],
   ["soon-tour", "Tur · Yakında"],
   ["soon-flight", "Uçak · Yakında"],
   ["finance", "Cari"],
@@ -153,13 +144,13 @@ const navAdmin = [
 ];
 const operatorDepartments = [
   ["dashboard", "Panel"],
-  ["management", "Management", ["agencies", "users-permissions", "platform-settings", "account", "ai-center", "audit-log", "soon-brand"]],
-  ["reservations", "Reservations", ["bookings", "search", "support"]],
-  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "transfer-contracts", "markets"]],
+  ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "audit-log", "soon-brand"]],
+  ["reservations", "Reservations", ["bookings", "search"]],
+  ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
-  ["finance", "Finance", ["finance", "statement", "currencies"]],
-  ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360", "announcements"]], // DMC Management (#896) first, then the CRM screens
-  ["operations", "Operations", ["transfer-ops", "soon-tour"]],
+  ["finance", "Finance", ["finance", "currencies"]],
+  ["commercial", "Commercial", ["dmc-management", "crm-pipeline", "crm-reminders", "crm-360"]], // DMC Management (#896) first, then the CRM screens
+  ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["soon-flight", "Flight", [], "soon"],
   ["integrations", "Integrations", ["integrations", "query-log"]],
   ["reports", "Reports", ["reports"]],
@@ -167,24 +158,21 @@ const operatorDepartments = [
 ];
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
-  ["my-products", "My Products", ["hotels", "contract-import", "transfer-contracts"]],
-  ["reservations", "Reservations", ["bookings", "search", "support"]],
-  ["operations", "Operations", ["transfer-ops", "soon-tour"]],
-  ["finance", "Finance", ["finance", "statement", "dmc-approvals"]],
+  ["my-products", "My Products", ["hotels", "contract-import"]],
+  ["reservations", "Reservations", ["bookings", "search"]],
+  ["operations", "Operations", ["soon-transfer", "soon-tour"]],
+  ["finance", "Finance", ["finance", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
   ["commercial", "Commercial", ["crm-pipeline", "crm-reminders", "crm-360"]],
-  ["management", "Management", ["account", "ai-center", "audit-log", "announcements"]], // a DMC announces to its own sub-agencies from Management (no CRM needed)
+  ["management", "Management", ["account", "ai-center", "audit-log"]],
   ["reports", "Reports", ["reports"]],
 ];
 const dmcRouteModules = {
   hotels: "hotel",
   "contract-import": "hotel",
-  "transfer-contracts": "transfer",
-  statement: "finance",
   bookings: "reservations",
   search: "reservations",
-  support: "reservations",
-  "transfer-ops": "transfer",
+  "soon-transfer": "transfer",
   "soon-tour": "tour",
   finance: "finance",
   "dmc-approvals": "finance",
@@ -455,7 +443,7 @@ const atlasTrigger = $("aiAssistBtn");
 const departmentTrigger = $("departmentAgentBtn");
 const screenAgents = new Map([
   ["bookings", "DESK"], ["booking-detail", "DESK"],
-  ["finance", "LEDGER"], ["soon-balance", "LEDGER"], ["statement", "LEDGER"],
+  ["finance", "LEDGER"], ["soon-balance", "LEDGER"],
   ["distribution", "YIELD"], ["hotels", "YIELD"], ["hotel-detail", "YIELD"],
   ["integrations", "LINK"], ["search", "SCOUT"],
   ["contract-detail", "GUARD"], ["dmc-approvals", "GUARD"],
@@ -540,7 +528,7 @@ function openAtlas(restore = false) {
     parent: document.body, id: "header-atlas-drawer", api, message, errText, floating: true,
   });
   atlasDrawer.open(atlas, atlasTrigger, {
-    context: assistantContext, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts", "ai.prompt.ATLAS.salesExcel", "ai.prompt.ATLAS.arrivalsPdf"], storageKey, restore,
+    context: assistantContext, prompts: ["ai.prompt.ATLAS", "ai.prompt.ATLAS.alerts"], storageKey, restore,
   });
 }
 atlasTrigger.setAttribute("aria-expanded", "false");
@@ -591,7 +579,7 @@ async function showAuthenticatedApp() {
     // TODO(#405): Add DMC contract review and signing when the DMC-scoped read endpoint lands.
   }
   setAuth(true);
-  if (!dmcContractLanding) { void refreshAgentCapabilities(); void mountAnnouncementInbox({ api }); } // the header bell is the announcement box (S1-019)
+  if (!dmcContractLanding) void refreshAgentCapabilities();
   return openLocation();
 }
 function setAuth(ok) {
@@ -624,11 +612,7 @@ const isOperator = () =>
   ["system_admin", "back_office"].includes(session.user?.role);
 const isDmc = () => session.user?.role === "master_agency";
 const departments = () => {
-  if (isOperator()) {
-    // S1-014: a back_office user sees only the departments it is a member of (from /api/me); an unassigned department is not shown.
-    const own = session.user?.role === "back_office" && Array.isArray(session.user?.departments) ? new Set(session.user.departments) : null;
-    return own ? operatorDepartments.filter(([id]) => id === "dashboard" || own.has(id.replace(/^soon-/, ""))) : operatorDepartments;
-  }
+  if (isOperator()) return operatorDepartments;
   if (isAgency()) {
     return navAgency.filter(([id]) => id !== "soon-my-products" || canLoadProducts);
   }
@@ -657,9 +641,7 @@ function adminNav() {
     extra.push(
       ["distribution", "Pazar yeri dağıtımı"],
     );
-  if (isOperator()) extra.push(["users-permissions", "Kullanıcılar ve yetkiler"]);
-  if (isOperator() || isDmc()) extra.push(["statement", "Hesap ekstresi"], ["announcements", "Duyurular"]);
-  if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"], ["support", "Destek"]);
+  if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"]);
   // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
   if (isOperator() || (isDmc() && dmcModules.crm === true))
     extra.push(["crm-pipeline", "Satış hattı"], ["crm-reminders", "Hatırlatma kuralları"], ["crm-360", "Müşteri 360"]);
@@ -689,11 +671,8 @@ function navigation() {
 }
 const detailRoutes = new Map([
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
-  ["dmc-detail", { parent: "dmc-management", render: async (id) => {
-    await dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go });
-    // UI-CRM-2: the account's CRM area (same component as Commercial -> Customer 360)
-    view().append(card(t("crm2.panelTitle"), customer360Panel({ api, account: { id }, open: () => go("crm-360", "pushState", null, new URLSearchParams({ account: id })) })));
-  } }],
+  ["dmc-detail", { parent: "dmc-management", render: (id) =>
+    dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go }) }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
@@ -729,7 +708,6 @@ function navLabel(id, fallback) {
   return label === key ? fallback : label;
 }
 const NAV_ICONS = {
-  support: '<path d="M4 13a8 8 0 0 1 16 0v4a2 2 0 0 1-2 2h-2v-6h4M4 13v4a2 2 0 0 0 2 2h2v-6H4"/>',
   "audit-log": '<path d="M6 3h9l3 3v15H6zM9 11h6M9 15h6M9 7h3"/>',
   "dmc-management": '<path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6M3 21h18"/>',
   "crm-pipeline": '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="6" rx="1.5"/>',
@@ -742,11 +720,6 @@ const NAV_ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   bookings: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   hotels: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 11h4a1 1 0 0 1 1 1v9M2 21h20M8 8h3M8 12h3M8 16h3"/>',
-  statement: '<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h8"/>',
-  announcements: '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
-  "users-permissions": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M16 11h6"/>',
-  "transfer-ops": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
-  "transfer-contracts": '<path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4h-2M3 13v4h2M3 13h18"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/>',
   "contract-import": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-6m-3 3 3-3 3 3"/>',
   markets: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   agencies: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
@@ -903,7 +876,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   url.searchParams.set("page", route);
   if (record === null) url.searchParams.delete("id");
   else url.searchParams.set("id", record);
-  for (const key of ["status", "from", "to", "account"]) {
+  for (const key of ["status", "from", "to"]) {
     if (filters?.has(key)) url.searchParams.set(key, filters.get(key));
     else url.searchParams.delete(key);
   }
@@ -964,21 +937,15 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (id === "dmc-approvals")
       return await dmcApprovals({ view, card, btn, api, message, errText });
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
-    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message });
+    if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message, download });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
-    if (id === "crm-360") return await customer360Screen({ view, api, session, go });
-    if (id === "support") return renderSupport({ view });
+    if (id === "crm-360") return crmCustomer360({ view });
     if (id.startsWith("soon-")) return soon(title);
     if (id === "account") return account();
     if (id === "search") return search();
     if (id === "bookings") return await bookings(filters);
     if (id === "dashboard") return await dashboard();
     if (id === "hotels") return await hotels();
-    if (id === "transfer-contracts") return await transferContracts({ view, api, message });
-    if (id === "transfer-ops") return await transferOps({ view, api, message, download });
-    if (id === "users-permissions") return await usersPermissions({ view, api, session, message, go });
-    if (id === "statement") return await statementScreen({ view, api, session, message, download });
-    if (id === "announcements") return await announcementsScreen({ view, api, session, message });
     if (id === "contract-import")
       return await contractImport({
         view,
@@ -1092,7 +1059,7 @@ $("loginForm").onsubmit = async (e) => {
   const form = e.currentTarget,
     f = new FormData(form);
   try {
-    // S1.12: when the server asks for a second factor, the login form gives way to the second step (app code or e-mail code)
+    // S1.12: when the server asks for a second factor, the login form gives way to the second step (code, recovery code, first-time enrolment)
     await signIn(f.get("email"), f.get("password"), (challenge) => {
       form.hidden = true;
       return runSecondStep({ api, host: form.parentElement, email: f.get("email"), ...challenge });
@@ -1142,7 +1109,7 @@ async function account() {
       fail(err);
     }
   };
-  view().append(card(t("l10n.accountSecurity"), form), securityCard({ api, message }));
+  view().append(card(t("l10n.accountSecurity"), form));
 }
 function bookingFilters(source) {
   const filters = new URLSearchParams();
@@ -1235,7 +1202,7 @@ async function bookings(filters) {
     const tr = el("tr", { testid: "booking-row" });
     for (const x of [
       b.booking_no,
-      b.hotel_name || (b.kind === "transfer" ? t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") : ""),
+      b.hotel_name,
       dateTR(b.check_in),
       statusTR[b.status] || b.status,
       money(b.total, b.currency),
@@ -1382,7 +1349,7 @@ async function renderBookingDetail(id) {
   clear();
   const d = el("div", {}, [
     node("p", "Rezervasyon: " + String(b.booking_no || b.id)),
-    b.kind === "transfer" ? node("p", t("trf.list.name").replace("{from}", b.from_point ?? "").replace("{to}", b.to_point ?? "") + (b.transfer_date ? " · " + dateTR(b.transfer_date) : "")) : node("p", "Otel: " + String(b.hotel_name || "")),
+    node("p", "Otel: " + String(b.hotel_name || "")),
     node("p", "Durum: " + (statusTR[b.status] || b.status)),
     node("p", "Konaklama: " + dateTR(b.check_in) + " – " + dateTR(b.check_out)),
     node("p", "Toplam: " + money(b.total, b.currency)),
@@ -1504,8 +1471,6 @@ async function renderBookingDetail(id) {
       ),
     ),
     bookingNotesCard(b, id),
-    ...(b.kind === "transfer" ? [transferFlightCard({ booking: b, api, message, reload: () => renderBookingDetail(id) })] : []),
-    casesCard(), // UI-CRM-2: the booking's cases (muted until the cases service is merged)
   );
 }
 async function pdf(id, type) {
@@ -2079,7 +2044,7 @@ function productTabs(hotelPanel) {
     ["hotels", t("hs.tab.hotels"), hotelPanel],
     ["flights", t("hs.tab.flights"), compactProductPanel("flights", t("hs.tab.flights"), [[t("l10n.departure"), "origin", "search"], [t("l10n.arrival"), "destination", "search"], [t("l10n.outbound"), "departure", "date"], [t("l10n.return"), "return", "date"], ["Yolcu", "passengers", "number"]])],
     ["packages", t("hs.tab.packages"), packagesPanel()],
-    ["transfer", t("hs.tab.transfer"), transferSearchPanel({ api, message, openBooking: (id) => bookingDetail(id) })],
+    ["transfer", t("hs.tab.transfer"), compactProductPanel("transfer", t("hs.tab.transfer"), [[t("l10n.pickUpPoint"), "pickup"], [t("l10n.dropOffPoint"), "dropoff"], [t("l10n.date"), "date", "date"], ["Saat", "time", "time"], ["Yolcu", "passengers", "number"]])],
     ["tours", t("hs.tab.tours"), compactProductPanel("tours", t("hs.tab.tours"), [[t("l10n.regionTour"), "destination", "search"], ["Tur tarihi", "date", "date"], ["Katılımcı", "guests", "number"]])],
   ].filter(([id]) => id !== "flights" || flightVisible());
   const built = items.map(([id, label, panel]) => {
@@ -2892,24 +2857,26 @@ async function hotels() {
       session.user?.role,
     )
   ) {
-    // S1.26 (S1-250): whoever loads a product owns it; the owner is shown, never chosen (BED4BOOK for the operator, the own company for a DMC)
-    const ownerText = node("p", t("own.owner") + ": " + t(isDmc() ? "own.ownerOwn" : "own.ownerBed4book"), "muted");
-    ownerText.dataset.testid = "owner-readonly";
+    const agencies = (await api("/api/admin/agencies")).items.filter(
+      (a) => a.type === "master",
+    );
     view().append(
       card(
         t("l10n.newHotel"),
-        wrap(
-          ownerText,
-          editor(
-            t("l10n.createNewHotel"),
-            "/api/admin/hotels",
-            "POST",
-            [
-              [t("l10n.hotelName2"), "name"],
-              ["Konum", "location"],
-            ],
-            () => hotels(),
-          ),
+        editor(
+          t("l10n.createNewHotel"),
+          "/api/admin/hotels",
+          "POST",
+          [
+            [t("l10n.hotelName2"), "name"],
+            ["Konum", "location"],
+            choice(
+              t("l10n.ownerMasterAgency"),
+              "ownerAgencyId",
+              agencies.map((a) => [a.id, a.name]),
+            ),
+          ],
+          () => hotels(),
         ),
       ),
     );
@@ -3309,18 +3276,18 @@ async function rateCalendar(hotelId, plan) {
 async function publicationEditor(hotelId, plan, publications) {
   clear();
   view().append(btn("Otele dön", () => hotelDetail(hotelId)));
-  const rows = publications.filter((x) => x.source === "market" || x.rate_plan_id === plan.id);
-  for (const pub of rows) {
-    const market = pub.source === "market";
+  for (const pub of publications.filter((x) => x.rate_plan_id === plan.id)) {
     view().append(
       card(
-        market ? t("own.market") : pub.agency_name,
+        pub.agency_name,
         el("div", { cls: "actions" }, [
           node(
             "p",
-            market
-              ? t(pub.active ? "own.marketOpen" : "own.marketClosed")
-              : (pub.active ? "Aktif" : "Pasif") + " · " + pub.markup_type + " " + pub.markup_value,
+            (pub.active ? "Aktif" : "Pasif") +
+              " · " +
+              pub.markup_type +
+              " " +
+              pub.markup_value,
           ),
           btn(pub.active ? "Yayını kapat" : "Yayını aç", () =>
             askInline("Yayın durumu değiştirilsin mi?", async () => {
@@ -3330,10 +3297,8 @@ async function publicationEditor(hotelId, plan, publications) {
               });
               await hotelDetail(hotelId);
             }),
-            false,
-            market ? "market-toggle" : undefined,
           ),
-          ...(market ? [] : [btn(
+          btn(
             "Sil",
             () =>
               askInline("Yayın silinsin mi?", async () => {
@@ -3345,53 +3310,27 @@ async function publicationEditor(hotelId, plan, publications) {
               }),
             false,
             "pub-delete-" + pub.id,
-          )]),
+          ),
         ]),
       ),
     );
   }
-  const targets = (
+  const agencies = (
     await api(
       "/api/admin/publication-agencies?ratePlanId=" +
         encodeURIComponent(plan.id),
     )
   ).items;
-  // S1.26 (S1-252..S1-254): a DMC sells to BED4BOOK (the market, one allow rule with a margin) and to its own sub-agencies (markup);
-  // the operator sells to the sub-agencies it opened itself. The server lists only legitimate targets; the BED4BOOK entry is the one that is not a sub-agency of this DMC.
-  let ownSubs = targets;
-  let market = null;
-  if (isDmc()) {
-    let mine = new Set();
-    try { mine = new Set(((await api("/api/dmc/subagencies")).items ?? []).map((x) => x.id)); } catch { /* keep: every target is shown as a sub-agency */ }
-    if (mine.size) { ownSubs = targets.filter((x) => mine.has(x.id)); market = targets.find((x) => !mine.has(x.id)) ?? null; }
-  }
-  if (market) {
-    const form = el("form", { testid: "market-form", cls: "pkg-form" });
-    const margin = el("input", { type: "number", name: "platformMarginPercent", min: "0", max: "100", step: "0.001", required: "true", testid: "market-margin" });
-    const state = rows.find((x) => x.source === "market");
-    const send = btn(t("own.marketOpenBtn"), () => {}, true, "market-open");
-    send.type = "submit";
-    form.append(node("h3", t("own.market")), node("p", t(state ? (state.active ? "own.marketOpen" : "own.marketClosed") : "own.marketNever"), "muted"),
-      el("label", {}, [node("span", t("own.margin")), margin]), send);
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      try {
-        await api("/api/admin/publications", { method: "POST", body: { ratePlanId: plan.id, agencyId: market.id, platformMarginPercent: Number(margin.value) } });
-        await hotelDetail(hotelId);
-      } catch (e) { fail(e); }
-    });
-    view().append(card(t("own.market"), form));
-  }
   view().append(
     editor(
-      t("own.ownSubs"),
+      "Acenteye yayınla",
       "/api/admin/publications",
       "POST",
       [
         choice(
           t("l10n.agency"),
           "agencyId",
-          ownSubs.map((x) => [x.id, x.name]),
+          agencies.map((x) => [x.id, x.name]),
         ),
         choice("Markup türü", "markupType", [
           ["percent", "Yüzde"],
@@ -3946,30 +3885,11 @@ async function agencies() {
         ),
       ]),
     ]),
-    // S1-018: a new operator starts with at least one department (server: DEPARTMENTS_REQUIRED)
-    el("fieldset", { testid: "user-departments", hidden: true, cls: "perm-departments" }, [
-      node("legend", t("perm.departments")),
-      ...OPERATOR_DEPARTMENT_IDS.map((d) => el("label", { cls: "perm-check" }, [
-        el("input", { type: "checkbox", name: "departments[]", value: d, testid: "user-dept-" + d }), node("span", departmentLabel(d)),
-      ])),
-    ]),
     el("button", { text: t("l10n.createUser"), cls: "primary", type: "submit" }),
   ]);
-  const deptBox = userForm.querySelector("[data-testid=user-departments]");
-  const roleSelect = userForm.querySelector("select[name=role]");
-  const syncDepartments = () => { deptBox.hidden = roleSelect.value !== "back_office"; };
-  roleSelect.addEventListener("change", syncDepartments);
-  syncDepartments();
   userForm.onsubmit = async (e) => {
     e.preventDefault();
-    const data = new FormData(userForm);
-    const departments = data.getAll("departments[]");
-    data.delete("departments[]");
-    const body = Object.fromEntries(data);
-    if (body.role === "back_office") {
-      if (!departments.length) return message(t("perm.error.DEPARTMENTS_REQUIRED"));
-      body.departments = departments;
-    }
+    const body = Object.fromEntries(new FormData(userForm));
     if (["system_admin", "back_office"].includes(body.role))
       delete body.agencyId;
     else if (!body.agencyId) return message("Bu rol için acente seçin.");

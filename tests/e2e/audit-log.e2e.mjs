@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -37,7 +38,7 @@ async function open(browser, { role = "system_admin", language = "en", width = 1
     if (pathname.endsWith("/audit")) { calls.push({ path: pathname, q: Object.fromEntries(searchParams) }); return respond(route, searchParams, calls); }
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto(origin + "/?page=audit-log");
+  await gotoReady(page, origin + "/?page=audit-log", { expect: "app" }); // signed-in fixture
   return { page, calls };
 }
 const paged = (route, q) => {
@@ -119,7 +120,34 @@ try {
     await expect(secret.locator(".audit-diff tbody tr").first()).toContainText("hidden");
     expect(await page.locator("body").innerText(), "secret values are never in the page").not.toMatch(/SECRET-(OLD|NEW)-HASH/);
     await expect(rows.nth(2).getByText("No details recorded")).toBeVisible();
-    await rows.nth(2).getByRole("button", { name: HOTEL.slice(0, 8) }).click();
+    await page.close();
+  }
+  // #909 review: a nested secret (object / array) is masked before printing; the Download holds the rows shown with the table's columns and no secret
+  {
+    const items = [
+      entry(1, { action: "agency.settings_updated", entity_type: "agency", before: { settings: { apiKey: "NESTED-KEY-OLD", lang: "tr" }, hooks: [{ token: "ARR-TOKEN-OLD" }] }, after: { settings: { apiKey: "NESTED-KEY-NEW", lang: "en" }, hooks: [{ token: "ARR-TOKEN-NEW" }] } }),
+      entry(2, { action: "user.password_reset", entity_type: "user", before: { passwordHash: "SECRET-OLD-HASH" }, after: { passwordHash: "SECRET-NEW-HASH" } }),
+    ];
+    const { page } = await open(browser, { respond: (route) => route.fulfill({ json: { items, total: 2, limit: 50, offset: 0 } }) });
+    const rows = page.getByTestId("audit-row");
+    await expect(rows).toHaveCount(2);
+    await rows.nth(0).getByText("2 fields changed").click();
+    await expect(rows.nth(0).locator(".audit-diff")).toContainText("lang");
+    expect(await page.locator("body").innerText(), "nested secrets are never in the page").not.toMatch(/NESTED-KEY|ARR-TOKEN/);
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("audit-download").click()]);
+    const csv = (await readFile(await file.path(), "utf8")).replace("\ufeff", "");
+    const lines = csv.trim().split("\r\n");
+    expect(lines.length).toBe(3); // header + the 2 rows shown
+    expect(lines[0]).toBe("Time,User,Action,Record type,Record,Before / after"); // = the table header
+    expect(csv).not.toMatch(/NESTED-KEY|ARR-TOKEN|SECRET-(OLD|NEW)-HASH/);
+    expect(csv).toContain("agency.settings_updated");
+    await page.close();
+  }
+  {
+    const items = [entry(3, { action: "hotel.updated", entity_type: "hotel", entity_id: HOTEL })];
+    const { page } = await open(browser, { respond: (route) => route.fulfill({ json: { items, total: 1, limit: 50, offset: 0 } }) });
+    const rows = page.getByTestId("audit-row");
+    await rows.nth(0).getByRole("button", { name: HOTEL.slice(0, 8) }).click();
     await page.waitForURL((url) => url.searchParams.get("page") === "hotel-detail" && url.searchParams.get("id") === HOTEL);
     await page.close();
   }
