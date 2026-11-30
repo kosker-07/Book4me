@@ -2007,6 +2007,41 @@
   ]
  ]
 },
+ {
+  "id": "M257",
+  "what": "Operatör plan yazımı READ COMMITTED çalışır: iki eşzamanlı düzenlemeden biri kaybolur ve 409 PLAN_CHANGED gelmez",
+  "expect": [
+   "AP-6: a concurrent package edit and service edit both survive"
+  ],
+  "tests": [
+   "tests/server/agency-plan.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "    await client.query(\"SET TRANSACTION ISOLATION LEVEL SERIALIZABLE\");\n",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "M293",
+  "what": "Plan rotası sözleşme kapsamını doğrulamaz: bilinmeyen bir modül sözleşmeye yazılır (400 INVALID_MODULES yerine 200)",
+  "expect": [
+   "AP-3: roles, target type and unknown ids fail closed"
+  ],
+  "tests": [
+   "tests/server/agency-plan.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "contractServices.some(m => !MODULES.includes(m as Module))",
+    "false"
+   ]
+  ]
+ }
+,
 {
  "id": "M382",
  "what": "S1-347 product write falls back to the child agency when the parent link is gone",
