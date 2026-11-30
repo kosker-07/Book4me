@@ -15,7 +15,7 @@ Lighthouse thresholds (S1-242) are not measured by this suite.
 | /ai-first-solutions.html | S1-240 one logo in the header | pass | 0 painted logo images |
 | /ai-first-solutions.html | S1-348 one language dropdown in the header | pass |  |
 | /ai-first-solutions.html | S1-241 title <= 60 | pass | 27 |
-| /ai-first-solutions.html | S1-241 description <= 155 | pass | 81 |
+| /ai-first-solutions.html | S1-241 description <= 155 | pass | 117 |
 | /ai-first-solutions.html | S1-241 one h1 | pass | 1 |
 | /ai-first-solutions.html | S1-241 hreflang + canonical | pass | 5 hreflang, 1 canonical |
 | /ai-first-solutions.html | S1-242 only allowed claims (audit restrictions) | pass |  |
