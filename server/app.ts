@@ -14,6 +14,7 @@ import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateFlexDays, 
 import { CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, fitsOccupancy, flexDateOptions, locationWinners, offersFromRows, RoomOcc, roomNets, stayRestriction, toCandidate, todayUtc } from "./search-flex";
 import { signQuote, verifyQuote } from "./quotes";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
+import { loadEventSupplements, calculateEventSupplementTotal, roomSupplementTotal } from "./event-supplement-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { offerFilters, searchFacets } from "./search-filters";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
@@ -627,6 +628,8 @@ interface Sale {
   source: string; platformMarginPercent: string; buyerMarkupPercent: string; platformFeePercent: string;
   /** S1 SPO: the offer pricing this sale's nights, resolved per stay. */
   specialOffer?: SpecialOffer | null;
+  /** Board basis of the rate plan (e.g., "BB", "HB", "FB", "AI") */
+  board: string;
 }
 
 /** All offers of these hotels in one query, keyed by hotel id. */
@@ -657,7 +660,8 @@ async function bestOfferFor(client: PoolClient, hotelId: string, roomId: string,
 /** The agency's active publication of exactly this rate plan, or 404. */
 async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: string): Promise<Sale> {
   const row = (await client.query(
-    `SELECT s.markup_type, s.markup_value::text AS markup_value, rp.currency, cur.minor_units, h.id AS hotel_id, r.id AS room_id, r.max_adults, r.max_children,
+    `SELECT s.markup_type, s.markup_value::text AS markup_value, rp.currency, cur.minor_units, rp.board_name,
+            h.id AS hotel_id, r.id AS room_id, r.max_adults, r.max_children,
             hc.id AS contract_id, hc.code AS contract_code, hc.name AS contract_name, hc.seller_legal_name, hc.max_stay_nights,
             s.source,
             CASE WHEN s.source = 'distribution_rule' THEN
@@ -686,7 +690,8 @@ async function publishedSale(client: PoolClient, agencyId: string, ratePlanId: s
     contractId: row.contract_id, contractCode: row.contract_code, contractName: row.contract_name, sellerLegalName: row.seller_legal_name,
     maxStayNights: row.max_stay_nights === null ? null : Number(row.max_stay_nights),
     source: row.source, platformMarginPercent: row.platform_margin_percent, buyerMarkupPercent: row.buyer_markup_percent,
-    platformFeePercent: row.platform_fee_percent
+    platformFeePercent: row.platform_fee_percent,
+    board: row.board_name
   };
 }
 
@@ -742,6 +747,10 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
   const digits = sale.minorUnits;
   const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
   const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
+  
+  // Load compulsory event supplements for this hotel
+  const supplements = await loadEventSupplements(client, [sale.hotelId], checkIn, checkOut);
+  
   const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null }[] = [];
   for (const date of nightsBetween(checkIn, checkOut)) {
     const updated = await client.query(
@@ -758,10 +767,23 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
       const reason = stayRestriction(updated.rows[0], checkIn, checkOut, sale.maxStayNights);
       if (reason) throw httpError(409, "STAY_RESTRICTED", { reason });
     }
-    const netMinor = parseMinor(updated.rows[0].price, digits);
+    let netMinor = parseMinor(updated.rows[0].price, digits);
+    
+    // Apply event supplements to this night's net price
+    for (const supp of supplements) {
+      const eventStart = supp.eventDate;
+      const eventEnd = supp.eventDateTo ?? supp.eventDate;
+      if (date >= eventStart && date <= eventEnd) {
+        for (const occ of (occupancies ?? [])) {
+          netMinor += roomSupplementTotal(supp, occ.adults, occ.childAges, sale.board);
+        }
+      }
+    }
+    
     const perRoom = nightNets(updated.rows[0], rooms, occupancies, digits);
     nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: perRoom ? perRoom.reduce((s, v) => s + saleNightMinor(v, priced, date), 0) : saleNightMinor(netMinor, priced, date), perRoom });
   }
+  
   const totalMinor = nights.reduce((s, n) => s + n.sellMinor * (n.perRoom ? 1 : rooms), 0);
   if (totalMinor !== expectedTotalMinor) throw httpError(409, "PRICE_CHANGED");
   for (const night of nights) for (const [roomNo, n] of (night.perRoom
@@ -793,6 +815,10 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
 async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn: string, checkOut: string, rooms: number, sale: Sale, occupancies?: RoomOcc[] | null) {
   const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
   const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
+  
+  // Load compulsory event supplements for this hotel
+  const supplements = await loadEventSupplements(client, [sale.hotelId], checkIn, checkOut);
+  
   const rows = (await client.query(
     `SELECT price::text AS price, stay_date::text AS stay_date, occupancy_prices, min_stay AS min, release_days AS rel FROM inventory_daily d
       WHERE d.rate_plan_id = $1 AND d.stay_date >= $2::date AND d.stay_date < $3::date
@@ -804,10 +830,26 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
   if (rows.length !== nightsBetween(checkIn, checkOut).length) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
   const restricted = stayRestriction(rows[0], checkIn, checkOut);
   if (restricted) throw httpError(409, "STAY_RESTRICTED", { reason: restricted });
-  return rows.reduce((s: number, r: any) => {
+  
+  const baseTotal = rows.reduce((s: number, r: any) => {
+    let netMinor = parseMinor(r.price, sale.minorUnits);
+    
+    // Apply event supplements to this night's net price
+    for (const supp of supplements) {
+      const eventStart = supp.eventDate;
+      const eventEnd = supp.eventDateTo ?? supp.eventDate;
+      if (r.stay_date >= eventStart && r.stay_date <= eventEnd) {
+        for (const occ of (occupancies ?? [])) {
+          netMinor += roomSupplementTotal(supp, occ.adults, occ.childAges, sale.board);
+        }
+      }
+    }
+    
     const perRoom = nightNets(r, rooms, occupancies, sale.minorUnits);
-    return s + (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, priced, r.stay_date), 0) : saleNightMinor(parseMinor(r.price, sale.minorUnits), priced, r.stay_date) * rooms);
+    return s + (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, priced, r.stay_date), 0) : saleNightMinor(netMinor, priced, r.stay_date) * rooms);
   }, 0);
+  
+  return baseTotal;
 }
 
 async function writeSnapshot(client: PoolClient, bookingId: string, sale: Sale, ratePlanId: string, nationalities: string[],

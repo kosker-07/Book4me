@@ -24,7 +24,7 @@ function getChildPrice(childPrices: Record<string, number>, age: number): number
 }
 
 /** Calculate total supplement for a room's occupants */
-function roomSupplementTotal(
+export function roomSupplementTotal(
   supp: EventSupplement,
   adults: number,
   childAges: number[],
@@ -38,7 +38,8 @@ function roomSupplementTotal(
   return total;
 }
 
-/** Load compulsory event supplements for given hotels and date range */
+/** Load compulsory event supplements for given hotels and date range.
+ * Prices are converted to minor units (e.g., cents for EUR) for consistent arithmetic. */
 export async function loadEventSupplements(
   db: { query: PoolClient["query"] },
   hotelIds: string[],
@@ -49,7 +50,7 @@ export async function loadEventSupplements(
   const rows = await db.query(
     `SELECT id, hotel_id AS "hotelId", name, event_date::text AS "eventDate",
             event_date_to::text AS "eventDateTo", is_compulsory AS "isCompulsory",
-            adult_price::float8 AS "adultPrice", child_prices AS "childPrices",
+            round(adult_price * 100)::int AS "adultPrice", child_prices AS "childPrices",
             board_basis AS "boardBasis"
        FROM event_supplements
       WHERE hotel_id = ANY($1::uuid[])
@@ -59,7 +60,16 @@ export async function loadEventSupplements(
       ORDER BY event_date, name`,
     [hotelIds, checkIn, checkOut]
   );
-  return rows.rows as EventSupplement[];
+  // Convert child_prices JSONB from major to minor units
+  const supplements = rows.rows as EventSupplement[];
+  for (const s of supplements) {
+    const childPricesMinor: Record<string, number> = {};
+    for (const [band, price] of Object.entries(s.childPrices)) {
+      childPricesMinor[band] = Math.round(Number(price) * 100);
+    }
+    s.childPrices = childPricesMinor;
+  }
+  return supplements;
 }
 
 /** Generate array of night dates for a stay */
