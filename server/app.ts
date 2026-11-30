@@ -334,26 +334,35 @@ const LOAD_CANDIDATES_FLEX_SQL =
        JOIN rooms r ON r.id = rp.room_id AND r.active
        JOIN hotels h ON h.id = r.hotel_id AND h.status = 'active'
        JOIN agencies oa ON oa.id = h.owner_agency_id AND oa.active
-      WHERE s0.agency_id = $1 AND s0.active )
-   SELECT s.*, off.shift,
-          json_agg(json_build_object('date', d.stay_date::text, 'price', d.price::text, 'occ', d.occupancy_prices, 'min', d.min_stay, 'rel', d.release_days) ORDER BY d.stay_date) AS nights
+      WHERE s0.agency_id = $1 AND s0.active ),
+    inv AS (
+      SELECT d.rate_plan_id, d.stay_date, d.price, d.occupancy_prices, d.min_stay, d.release_days,
+             off.shift
+      FROM inventory_daily d
+      JOIN s ON s.rate_plan_id = d.rate_plan_id
+      CROSS JOIN LATERAL generate_series(
+        GREATEST(-$6::int, (d.stay_date - $2::date) - $4::int + 1),
+        LEAST($6::int, d.stay_date - $2::date)
+      ) AS off(shift)
+      WHERE d.stay_date >= ($2::date - $6::int) AND d.stay_date < ($2::date + $6::int + $4::int)
+        AND d.allotment - d.reserved >= $5
+        AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss
+                         WHERE ss.hotel_id = s.hotel_id AND (ss.room_id IS NULL OR ss.room_id = s.room_id)
+                           AND d.stay_date BETWEEN ss.from_date AND ss.to_date)
+    ),
+    inv_grouped AS (
+      SELECT rate_plan_id, shift,
+             json_agg(json_build_object('date', stay_date::text, 'price', price::text, 'occ', occupancy_prices, 'min', min_stay, 'rel', release_days) ORDER BY stay_date) AS nights,
+             count(*) AS night_count
+      FROM inv
+      WHERE shift BETWEEN -$6::int AND $6::int
+      GROUP BY rate_plan_id, shift
+      HAVING count(*) = $4
+    )
+   SELECT s.*, off.shift, coalesce(ig.nights, '[]'::json) AS nights
      FROM s
      CROSS JOIN generate_series(-$6::int, $6::int) AS off(shift)
-     JOIN LATERAL (
-       SELECT d.stay_date, d.price, d.occupancy_prices, d.min_stay, d.release_days
-         FROM inventory_daily d
-        WHERE d.rate_plan_id = s.rate_plan_id
-          AND d.stay_date >= ($2::date + off.shift) AND d.stay_date < ($2::date + off.shift + $4::int)
-          AND d.allotment - d.reserved >= $5
-          AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss
-                           WHERE ss.hotel_id = s.hotel_id AND (ss.room_id IS NULL OR ss.room_id = s.room_id)
-                             AND d.stay_date BETWEEN ss.from_date AND ss.to_date)
-     ) d ON true
-    GROUP BY s.rate_plan_id, s.board_name, s.currency, s.minor_units, s.cancellation_policy, s.payment_terms, s.sales_conditions,
-             s.contract_id, s.contract_max_stay_nights, s.room_id, s.room_name, s.room_key, s.max_adults, s.max_children,
-             s.hotel_id, s.hotel_name, s.hotel_group_key, s.location, s.category, s.amenities,
-             s.markup_type, s.markup_value, s.source, s.platform_margin_percent, s.buyer_markup_percent, s.platform_fee_percent, off.shift
-   HAVING count(*) = $4`;
+     LEFT JOIN inv_grouped ig ON ig.rate_plan_id = s.rate_plan_id AND ig.shift = off.shift`;
 
 /** Runs LOAD_CANDIDATES_FLEX_SQL and slices the result into one CandidateRow[] per shift offset -flexDays..+flexDays.
  *  A shifted arrival before today is not offered (that slot stays empty), so shift indices line up with
