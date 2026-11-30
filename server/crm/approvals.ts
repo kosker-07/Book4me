@@ -140,11 +140,13 @@ const decide = (status: "approved" | "rejected") => h(async (req, res) => {
       await audit(client, req.auth!.sub, row.book === "dmc" ? row.book_id : null, "crm.resolution_applied",
         "crm_resolution", row.book_id ?? "operator", {
           targetAgencyId: row.account_agency_id,
-          action: row.action,
-          amount: row.amount === null ? null : Number(row.amount),
-          currency: row.currency,
-          note: row.note,
-          payload: row.payload
+          after: {
+            action: row.action,
+            amount: row.amount === null ? null : Number(row.amount),
+            currency: row.currency,
+            note: row.note,
+            payload: row.payload
+          }
         });
     }
 

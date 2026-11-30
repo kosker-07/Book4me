@@ -67,7 +67,7 @@ function maxValueForCurrency(currency: string | null): number {
 
 /** Validates a value against currency-specific precision rules. */
 const isValue = (v: unknown, currency?: string | null): v is number =>
-  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= maxValueForCurrency(currency) && hasValidDecimals(v, currency);
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= maxValueForCurrency(currency ?? null) && hasValidDecimals(v, currency ?? null);
 
 const isCurrency = (v: unknown): v is string =>
   typeof v === "string" && Object.prototype.hasOwnProperty.call(CURRENCIES, v);
