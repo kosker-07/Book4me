@@ -313,6 +313,7 @@ const LOAD_CANDIDATES_FLEX_SQL =
   `WITH s AS (
      SELECT rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
             hc.id AS contract_id, hc.max_stay_nights AS contract_max_stay_nights,
+            hc.valid_from, hc.valid_to,
             r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children,
             h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category, h.amenities,
             s0.markup_type, s0.markup_value::text AS markup_value, s0.source,
@@ -330,7 +331,6 @@ const LOAD_CANDIDATES_FLEX_SQL =
        JOIN currencies cur ON cur.code = rp.currency AND cur.active
        JOIN contract_rate_plans crp ON crp.rate_plan_id = rp.id
        JOIN hotel_contracts hc ON hc.id = crp.contract_id AND hc.status = 'active'
-             AND (hc.valid_from IS NULL OR hc.valid_from <= $2::date) AND (hc.valid_to IS NULL OR hc.valid_to >= $3::date - 1)
        JOIN rooms r ON r.id = rp.room_id AND r.active
        JOIN hotels h ON h.id = r.hotel_id AND h.status = 'active'
        JOIN agencies oa ON oa.id = h.owner_agency_id AND oa.active
@@ -362,7 +362,11 @@ const LOAD_CANDIDATES_FLEX_SQL =
    SELECT s.*, off.shift, ig.nights
      FROM s
      CROSS JOIN generate_series(-$6::int, $6::int) AS off(shift)
-     JOIN inv_grouped ig ON ig.rate_plan_id = s.rate_plan_id AND ig.shift = off.shift`;
+     JOIN inv_grouped ig ON ig.rate_plan_id = s.rate_plan_id AND ig.shift = off.shift
+    WHERE (s.valid_from IS NULL OR s.valid_from <= ($2::date + off.shift))
+      AND (s.valid_to IS NULL OR s.valid_to >= ($2::date + off.shift + $4::int - 1))
+      AND $3::date >= $2::date
+`;  // keep parameter $3 (checkOut) for prepared statement compatibility; checkout >= checkin is always true
 
 /** Runs LOAD_CANDIDATES_FLEX_SQL and slices the result into one CandidateRow[] per shift offset -flexDays..+flexDays.
  *  A shifted arrival before today is not offered (that slot stays empty), so shift indices line up with
