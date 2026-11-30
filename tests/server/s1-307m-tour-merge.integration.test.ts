@@ -195,3 +195,24 @@ test("S1-307m-f no fee, booking totals and the ledger stay unchanged", { skip },
   assert.deepEqual(afterRows, before, "totals, currency and status unchanged");
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM ledger_entries")).rows[0].n, ledgerBefore);
 });
+
+test("S1-307m-g a source departure not in planned or guide_assigned is refused", { skip }, async () => {
+  // Put the source into "started" status
+  await pool.query("UPDATE tour_departures SET ops_status = 'started' WHERE id = $1", [w.dep]);
+  const r = await call("POST", `/api/tour-ops/departures/${w.dep}/merge-below-min`, w.t.dmc, { targetDepartureId: w.targetDep });
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  assert.equal(r.body.error, "INVALID_STATUS");
+  assert.equal((await depRow(w.dep)).ops_status, "started");
+  assert.equal((await bookingDep(w.bookingA)).departure_id, w.dep);
+});
+
+test("S1-307m-h a target departure in closed status is refused", { skip }, async () => {
+  // Put the target into "cancelled" status
+  await pool.query("UPDATE tour_departures SET ops_status = 'cancelled' WHERE id = $1", [w.targetDep]);
+  const r = await call("POST", `/api/tour-ops/departures/${w.dep}/merge-below-min`, w.t.dmc, { targetDepartureId: w.targetDep });
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  assert.equal(r.body.error, "INVALID_TARGET");
+  assert.equal(r.body.reason, "target_closed");
+  assert.equal((await depRow(w.dep)).ops_status, "planned");
+  assert.equal((await bookingDep(w.bookingA)).departure_id, w.dep);
+});

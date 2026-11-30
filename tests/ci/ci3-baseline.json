@@ -2226,5 +2226,39 @@
    "      WHERE id = $1 AND sale_open AND booked + $2 <= capacity`, [departureId, seats]);"
   ]
  ]
+},
+{
+ "id": "M396",
+ "what": "The merge accepts a source departure that is not in planned or guide_assigned (S1-307m-g)",
+ "expect": [
+  "S1-307m-g"
+ ],
+ "tests": [
+  "tests/server/s1-307m-tour-merge.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-ops.ts",
+   "  const dep = await departureOr404(db, opts.departureId, opts.owner);\n  const from = dep.status as TourOpsStatus;\n  if (from !== \"planned\" && from !== \"guide_assigned\") throw httpError(409, \"INVALID_STATUS\", { status: from });\n  const target = await departureOr404(db, opts.targetDepartureId, opts.owner);",
+   "  const dep = await departureOr404(db, opts.departureId, opts.owner);\n  const from = dep.status as TourOpsStatus;\n  if (false) throw httpError(409, \"INVALID_STATUS\", { status: from });\n  const target = await departureOr404(db, opts.targetDepartureId, opts.owner);"
+  ]
+ ]
+},
+{
+ "id": "M397",
+ "what": "The merge accepts a target departure in closed status (cancelled/started/completed/no_show) (S1-307m-h)",
+ "expect": [
+  "S1-307m-h"
+ ],
+ "tests": [
+  "tests/server/s1-307m-tour-merge.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/tour-ops.ts",
+   "  if (target.tourId !== dep.tourId) throw httpError(409, \"INVALID_TARGET\", { reason: \"other_tour\" });\n  if ([\"cancelled\", \"started\", \"completed\", \"no_show\"].includes(String(target.status)))\n    throw httpError(409, \"INVALID_TARGET\", { reason: \"target_closed\", status: target.status });",
+   "  if (target.tourId !== dep.tourId) throw httpError(409, \"INVALID_TARGET\", { reason: \"other_tour\" });\n  if (false) throw httpError(409, \"INVALID_TARGET\", { reason: \"target_closed\", status: target.status });"
+  ]
+ ]
 }
 ]
