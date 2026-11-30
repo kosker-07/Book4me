@@ -1,0 +1,16 @@
+{
+  "name": "bed4book-corporate-site",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:debug": "playwright test --debug",
+    "test:report": "playwright show-report",
+    "build": "docker build -t bed4book-corporate-site .",
+    "serve": "docker run --rm -it -p 8765:8080 bed4book-corporate-site"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
+  }
+}
