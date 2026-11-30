@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { hashPassword } from "./security";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles, uuidParam } from "./http";
+import { revokeAgencyTrustedDevices, revokeTrustedDevices } from "./trusted-device";
 import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
 import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
 import { combinationPrices } from "./occupancy-pricing";
@@ -1111,6 +1112,8 @@ adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_
     const revoked = (await client.query(
       `UPDATE users SET token_version = token_version + 1
         WHERE agency_id = $1 OR agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $1)`, [id])).rowCount;
+    // S1-129k: a suspended agency revokes the 72 h trusted devices of its users and sub-agency users.
+    await revokeAgencyTrustedDevices(client, id);
     await audit(client, req.auth!.sub, id, "agency.suspended", "agency", id,
       { targetAgencyId: id, before, after: { ...before, active: false, reason, suspended_at: result.suspended_at, revokedSessions: revoked } });
     return result;
@@ -1213,6 +1216,8 @@ adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "m
       const stillThere = await client.query("SELECT 1 FROM users WHERE id = $1", [id]);
       throw httpError(stillThere.rowCount ? 409 : 404, stillThere.rowCount ? "CONCURRENT_UPDATE" : "NOT_FOUND");
     }
+    // S1-129k: a deactivation revokes the 72 h trusted devices together with the sessions.
+    if (!b.active && !nameOnly) await revokeTrustedDevices(client, id);
     await audit(client, req.auth!.sub, r.agency_id, nameOnly ? "user.updated" : b.active ? "user.activated" : "user.deactivated", "user", id,
       { targetAgencyId: r.agency_id, before, after: await rowJson(client, "users", id) });
     return r;
