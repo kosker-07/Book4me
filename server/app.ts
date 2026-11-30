@@ -310,36 +310,10 @@ export async function loadCandidates(db: { query: PoolClient["query"] }, agencyI
  *  plan. `s` re-exposes the projected columns so GROUP BY does not repeat the long CASE/margin expressions.
  *  Params are (agencyId, checkIn, checkOut, nights, rooms, flexDays). */
 const LOAD_CANDIDATES_FLEX_SQL =
-  `WITH s AS (
-     SELECT rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
-            hc.id AS contract_id, hc.max_stay_nights AS contract_max_stay_nights,
-            hc.valid_from, hc.valid_to,
-            r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children,
-            h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category, h.amenities,
-            s0.markup_type, s0.markup_value::text AS markup_value, s0.source,
-            CASE WHEN s0.source = 'distribution_rule' THEN
-              coalesce(marketplace_applicable_margin(h.owner_agency_id, coalesce(buyer.parent_agency_id, buyer.id), h.id), 0)::text
-              ELSE '0' END AS platform_margin_percent,
-            CASE WHEN s0.source = 'distribution_rule' THEN coalesce(parent.marketplace_markup_percent, buyer.marketplace_markup_percent)::text
-              ELSE '0' END AS buyer_markup_percent,
-            CASE WHEN s0.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id
-              THEN coalesce(parent.platform_fee_percent, 0)::text ELSE '0' END AS platform_fee_percent
-       FROM effective_agency_sales($1) s0
-       JOIN agencies buyer ON buyer.id = s0.agency_id AND buyer.active
-       LEFT JOIN agencies parent ON parent.id = buyer.parent_agency_id
-       JOIN rate_plans rp ON rp.id = s0.rate_plan_id AND rp.active
-       JOIN currencies cur ON cur.code = rp.currency AND cur.active
-       JOIN contract_rate_plans crp ON crp.rate_plan_id = rp.id
-       JOIN hotel_contracts hc ON hc.id = crp.contract_id AND hc.status = 'active'
-       JOIN rooms r ON r.id = rp.room_id AND r.active
-       JOIN hotels h ON h.id = r.hotel_id AND h.status = 'active'
-       JOIN agencies oa ON oa.id = h.owner_agency_id AND oa.active
-      WHERE s0.agency_id = $1 AND s0.active ),
-    inv AS (
+  `WITH inv AS (
       SELECT d.rate_plan_id, d.stay_date, d.price, d.occupancy_prices, d.min_stay, d.release_days,
              off.shift
       FROM inventory_daily d
-      JOIN s ON s.rate_plan_id = d.rate_plan_id
       CROSS JOIN LATERAL generate_series(
         GREATEST(-$6::int, (d.stay_date - $2::date) - $4::int + 1),
         LEAST($6::int, d.stay_date - $2::date)
@@ -347,7 +321,10 @@ const LOAD_CANDIDATES_FLEX_SQL =
       WHERE d.stay_date >= ($2::date - $6::int) AND d.stay_date < ($2::date + $6::int + $4::int)
         AND d.allotment - d.reserved >= $5
         AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss
-                         WHERE ss.hotel_id = s.hotel_id AND (ss.room_id IS NULL OR ss.room_id = s.room_id)
+                         JOIN rate_plans rp2 ON rp2.id = d.rate_plan_id
+                         JOIN rooms r2 ON r2.id = rp2.room_id
+                         JOIN hotels h2 ON h2.id = r2.hotel_id
+                         WHERE ss.hotel_id = h2.id AND (ss.room_id IS NULL OR ss.room_id = r2.id)
                            AND d.stay_date BETWEEN ss.from_date AND ss.to_date)
     ),
     inv_grouped AS (
@@ -358,14 +335,40 @@ const LOAD_CANDIDATES_FLEX_SQL =
       WHERE shift BETWEEN -$6::int AND $6::int
       GROUP BY rate_plan_id, shift
       HAVING count(*) = $4
+    ),
+    s AS (
+      SELECT ig.rate_plan_id, ig.shift, ig.nights,
+             rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
+             hc.id AS contract_id, hc.max_stay_nights AS contract_max_stay_nights,
+             hc.valid_from, hc.valid_to,
+             r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children,
+             h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category, h.amenities,
+             s0.markup_type, s0.markup_value::text AS markup_value, s0.source,
+             CASE WHEN s0.source = 'distribution_rule' THEN
+               coalesce(marketplace_applicable_margin(h.owner_agency_id, coalesce(buyer.parent_agency_id, buyer.id), h.id), 0)::text
+               ELSE '0' END AS platform_margin_percent,
+             CASE WHEN s0.source = 'distribution_rule' THEN coalesce(parent.marketplace_markup_percent, buyer.marketplace_markup_percent)::text
+               ELSE '0' END AS buyer_markup_percent,
+             CASE WHEN s0.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id
+               THEN coalesce(parent.platform_fee_percent, 0)::text ELSE '0' END AS platform_fee_percent
+      FROM inv_grouped ig
+      JOIN effective_agency_sales($1) s0 ON s0.rate_plan_id = ig.rate_plan_id
+      JOIN agencies buyer ON buyer.id = s0.agency_id AND buyer.active
+      LEFT JOIN agencies parent ON parent.id = buyer.parent_agency_id
+      JOIN rate_plans rp ON rp.id = ig.rate_plan_id AND rp.active
+      JOIN currencies cur ON cur.code = rp.currency AND cur.active
+      JOIN contract_rate_plans crp ON crp.rate_plan_id = rp.id
+      JOIN hotel_contracts hc ON hc.id = crp.contract_id AND hc.status = 'active'
+      JOIN rooms r ON r.id = rp.room_id AND r.active
+      JOIN hotels h ON h.id = r.hotel_id AND h.status = 'active'
+      JOIN agencies oa ON oa.id = h.owner_agency_id AND oa.active
+      WHERE s0.agency_id = $1 AND s0.active
+        AND (hc.valid_from IS NULL OR hc.valid_from <= ($2::date + ig.shift))
+        AND (hc.valid_to IS NULL OR hc.valid_to >= ($2::date + ig.shift + $4::int - 1))
     )
-   SELECT s.*, off.shift, ig.nights
+   SELECT *
      FROM s
-     CROSS JOIN generate_series(-$6::int, $6::int) AS off(shift)
-     JOIN inv_grouped ig ON ig.rate_plan_id = s.rate_plan_id AND ig.shift = off.shift
-    WHERE (s.valid_from IS NULL OR s.valid_from <= ($2::date + off.shift))
-      AND (s.valid_to IS NULL OR s.valid_to >= ($2::date + off.shift + $4::int - 1))
-      AND $3::date >= $2::date
+    WHERE $3::date >= $2::date
 `;  // keep parameter $3 (checkOut) for prepared statement compatibility; checkout >= checkin is always true
 
 /** Runs LOAD_CANDIDATES_FLEX_SQL and slices the result into one CandidateRow[] per shift offset -flexDays..+flexDays.
