@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+import { gotoReady, reloadReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const contentTypes = {
@@ -58,7 +59,7 @@ try {
         return route.fulfill({ json: {} });
     }
   });
-  await page.goto("http://127.0.0.1:" + server.address().port + "/?page=search");
+  await gotoReady(page, "http://127.0.0.1:" + server.address().port + "/?page=search");
   await expect(page.getByTestId("search-location"), "UI-1a fixture reached the signed-in app").toBeVisible();
 
   const header = page.locator("#appHeader");
@@ -96,7 +97,7 @@ try {
   const box = await panel.boundingBox();
   expect(box.x, "UI-1b Arabic menu stays in the tablet viewport").toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(1024);
-  await page.reload();
+  await reloadReady(page);
   await expect(toggle).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "ar");
   await toggle.click();
