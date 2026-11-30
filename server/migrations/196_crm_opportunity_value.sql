@@ -5,7 +5,7 @@
 -- The request layer also refuses a negative amount; this check is the last line of defence.
 -- Three-decimal currencies (KWD, BHD, OMR, JOD) need numeric(15,3); other columns unchanged.
 
--- Ensure value column has correct precision (15,3) for three-decimal currencies
+-- Ensure value column exists with correct precision (15,3) for three-decimal currencies
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'crm_opportunities' AND column_name = 'value') THEN
@@ -23,7 +23,7 @@ END $$;
 -- Add currency column if not exists
 ALTER TABLE crm_opportunities ADD COLUMN IF NOT EXISTS currency char(3);
 
--- Add constraints idempotently
+-- Add constraints idempotently (safe to re-run)
 ALTER TABLE crm_opportunities DROP CONSTRAINT IF EXISTS crm_opportunities_value_non_negative;
 ALTER TABLE crm_opportunities ADD CONSTRAINT crm_opportunities_value_non_negative
   CHECK (value IS NULL OR value >= 0);
