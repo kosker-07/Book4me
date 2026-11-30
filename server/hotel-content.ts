@@ -49,7 +49,8 @@ export async function loadUploaderHotelContent(
   
   if (!hotelResult.rowCount) return null;
   
-  const uploaderImages = (hotelResult.rows[0].images as string[]) ?? [];
+  const imagesRaw = hotelResult.rows[0].images;
+  const uploaderImages = Array.isArray(imagesRaw) ? imagesRaw : [];
   
   const images: HotelImage[] = uploaderImages.map(url => ({
     url,
@@ -81,7 +82,8 @@ export async function loadSupplierHotelContent(
   if (!result.rowCount) return null;
   
   const row = result.rows[0];
-  const supplierImages = (row.images as string[]) ?? [];
+  const imagesRaw = row.images;
+  const supplierImages = Array.isArray(imagesRaw) ? imagesRaw : [];
   
   const images: HotelImage[] = supplierImages.map(url => ({
     url,
@@ -117,7 +119,8 @@ export async function loadHotelContents(
   const result = new Map<string, HotelContent>();
   
   for (const row of hotelResults.rows) {
-    const uploaderImages = (row.images as string[]) ?? [];
+    const imagesRaw = row.images;
+    const uploaderImages = Array.isArray(imagesRaw) ? imagesRaw : [];
     const images: HotelImage[] = uploaderImages.map(url => ({
       url,
       source: "uploader" as const,
@@ -145,7 +148,8 @@ export async function getPhotolessHotels(
      FROM hotels h
      JOIN effective_agency_sales($1) s ON s.hotel_id = h.id
      WHERE s.agency_id = $1 AND s.active = true AND h.status = 'active'
-     AND (h.images IS NULL OR jsonb_array_length(h.images) = 0)
+     AND (h.images IS NULL OR (jsonb_typeof(h.images) = 'array' AND jsonb_array_length(h.images) = 0))
+     GROUP BY h.id, h.name
      ORDER BY h.name`,
     [agencyId]
   );
