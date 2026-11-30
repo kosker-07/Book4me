@@ -134,6 +134,20 @@ const decide = (status: "approved" | "rejected") => h(async (req, res) => {
       [row.id, status, req.auth!.sub, note])).rows[0];
     await audit(client, req.auth!.sub, row.book === "dmc" ? row.book_id : null, `crm.approval_${status}`,
       "crm_approval", row.id, { targetAgencyId: row.account_agency_id, before: publicItem(row), after: publicItem(updated) });
+
+    // When approved, execute the money-out resolution
+    if (status === "approved" && requiresApproval(row.action, row.book as Book)) {
+      await audit(client, req.auth!.sub, row.book === "dmc" ? row.book_id : null, "crm.resolution_applied",
+        "crm_resolution", row.book_id ?? "operator", {
+          targetAgencyId: row.account_agency_id,
+          action: row.action,
+          amount: row.amount === null ? null : Number(row.amount),
+          currency: row.currency,
+          note: row.note,
+          payload: row.payload
+        });
+    }
+
     return updated;
   });
   res.json(publicItem(result));

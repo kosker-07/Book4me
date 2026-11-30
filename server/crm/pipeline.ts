@@ -42,10 +42,33 @@ const DAY_MS = 86_400_000;
 
 const isStage = (v: unknown): v is Stage => typeof v === "string" && (STAGES as readonly string[]).includes(v);
 const isLostReason = (v: unknown): boolean => typeof v === "string" && (LOST_REASONS as readonly string[]).includes(v);
-/** S1-182: a deal amount fits numeric(14,2) and is never negative. NULL means "not known yet". */
-const MAX_VALUE = 999_999_999_999.99;
-const isValue = (v: unknown): v is number =>
-  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MAX_VALUE;
+/** S1-182: a deal amount fits the currency's precision and is never negative. NULL means "not known yet". */
+/** Maximum value for 2-decimal currencies: numeric(14,2) = 999_999_999_999.99 */
+/** Maximum value for 3-decimal currencies: numeric(15,3) = 9_999_999_999_999.999 */
+const MAX_VALUE_2_DEC = 999_999_999_999.99;
+const MAX_VALUE_3_DEC = 9_999_999_999_999.999;
+
+/** Validates that a value has no more decimal places than the currency allows. */
+function hasValidDecimals(value: number, currency: string | null): boolean {
+  if (currency === null || currency === undefined) return true; // validated elsewhere
+  const minorUnits = CURRENCIES[currency]?.minorUnits ?? 2;
+  const factor = Math.pow(10, minorUnits);
+  // Check if value has more decimal places than allowed by multiplying and checking for remainder
+  const scaled = value * factor;
+  return Number.isInteger(Math.round(scaled * 1e10) / 1e10); // handle floating point precision
+}
+
+/** Returns the max value allowed for a given currency based on its minor units. */
+function maxValueForCurrency(currency: string | null): number {
+  if (currency === null || currency === undefined) return MAX_VALUE_2_DEC;
+  const minorUnits = CURRENCIES[currency]?.minorUnits ?? 2;
+  return minorUnits === 3 ? MAX_VALUE_3_DEC : MAX_VALUE_2_DEC;
+}
+
+/** Validates a value against currency-specific precision rules. */
+const isValue = (v: unknown, currency?: string | null): v is number =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= maxValueForCurrency(currency) && hasValidDecimals(v, currency);
+
 const isCurrency = (v: unknown): v is string =>
   typeof v === "string" && Object.prototype.hasOwnProperty.call(CURRENCIES, v);
 
@@ -137,7 +160,7 @@ crmRouter.post("/api/crm/opportunities", ...dmcAccess, h(async (req, res) => {
       || (b.ownerId !== undefined && (typeof b.ownerId !== "string" || !UUID_RE.test(b.ownerId)))
       || (b.nextStep !== undefined && (typeof b.nextStep !== "string" || b.nextStep.length > 500))
       || (b.stage !== undefined && !isStage(b.stage))
-      || (b.value !== undefined && b.value !== null && !isValue(b.value))
+      || (b.value !== undefined && b.value !== null && !isValue(b.value, b.currency))
       || (b.currency !== undefined && b.currency !== null && !isCurrency(b.currency)))
     throw httpError(400, "INVALID_OPPORTUNITY");
   // value requires currency, currency without value is allowed (for future use)
@@ -178,12 +201,13 @@ crmRouter.patch("/api/crm/opportunities/:id", ...dmcAccess, h(async (req, res) =
   if (b.lostReason !== undefined && !isLostReason(b.lostReason)) throw httpError(400, "INVALID_OPPORTUNITY");
   if (b.lostNote !== undefined && (typeof b.lostNote !== "string" || b.lostNote.length > 2000))
     throw httpError(400, "INVALID_OPPORTUNITY");
-  if (b.value !== undefined && b.value !== null && !isValue(b.value)) throw httpError(400, "INVALID_OPPORTUNITY");
+  // Validate value against the resulting currency (which may come from body or current row)
+  const resultingCurrency = b.currency !== undefined ? b.currency : current.currency;
+  if (b.value !== undefined && b.value !== null && !isValue(b.value, resultingCurrency)) throw httpError(400, "INVALID_OPPORTUNITY");
   if (b.currency !== undefined && b.currency !== null && !isCurrency(b.currency))
     throw httpError(400, "INVALID_OPPORTUNITY");
   // value requires currency (both on create and patch)
   const resultingValue = b.value !== undefined ? b.value : current.value;
-  const resultingCurrency = b.currency !== undefined ? b.currency : current.currency;
   if (resultingValue !== null && resultingValue !== undefined && (resultingCurrency === null || resultingCurrency === undefined))
     throw httpError(400, "INVALID_OPPORTUNITY");
   // A lost reason/note only means something with stage:"lost"; without it the row would not change.
