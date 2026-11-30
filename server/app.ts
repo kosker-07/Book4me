@@ -359,10 +359,10 @@ const LOAD_CANDIDATES_FLEX_SQL =
       GROUP BY rate_plan_id, shift
       HAVING count(*) = $4
     )
-   SELECT s.*, off.shift, coalesce(ig.nights, '[]'::json) AS nights
+   SELECT s.*, off.shift, ig.nights
      FROM s
      CROSS JOIN generate_series(-$6::int, $6::int) AS off(shift)
-     LEFT JOIN inv_grouped ig ON ig.rate_plan_id = s.rate_plan_id AND ig.shift = off.shift`;
+     JOIN inv_grouped ig ON ig.rate_plan_id = s.rate_plan_id AND ig.shift = off.shift`;
 
 /** Runs LOAD_CANDIDATES_FLEX_SQL and slices the result into one CandidateRow[] per shift offset -flexDays..+flexDays.
  *  A shifted arrival before today is not offered (that slot stays empty), so shift indices line up with
