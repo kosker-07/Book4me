@@ -169,12 +169,16 @@ jobs:
         run: node tests/e2e/dashboard-r1.e2e.mjs
       - name: "Dashboard CSV and drill-down E2E (was not run in CI before #732)"
         run: node tests/e2e/dashboard-csv.e2e.mjs
+      - name: "First-load timing on this runner (CI-WEB-FLAKE-1 #1595, measurement)"
+        run: node tests/e2e/first-load-timing.mjs
       - name: Search product tabs E2E (owner order 26 Nov)
         run: node tests/e2e/search-tabs.e2e.mjs
       - name: Search filter panel E2E (#730)
         run: node tests/e2e/search-filters.e2e.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
         run: node tests/e2e/header-scroll-stability.e2e.mjs
+      - name: "Login second step and 2FA enrolment E2E (#891, trial of mandatory 2FA)"
+        run: node tests/e2e/otp-trial.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)
         run: node tests/e2e/mobile-audit.e2e.mjs
       - name: S1.16 Packages search browser checks (S1-160a..d)
