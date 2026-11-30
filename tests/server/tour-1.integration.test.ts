@@ -297,3 +297,90 @@ test("S1-302d a non-UUID owner filter answers 400, not a database error", async 
   assert.equal(r.status, 400);
   assert.equal(r.body.error, "INVALID_OWNER_AGENCY");
 });
+
+// S1-307 uploader column (added by #1470 / migration 194) must load from the form and Excel too.
+test("S1-300g a tour without a below-min fee stores 0", async () => {
+  if (skip) return;
+  const w = await seed();
+  const r = await request("POST", "/api/admin/tours", w.t.dmc, validTour());
+  assert.equal(r.status, 201);
+  const row = (await pool.query("SELECT below_min_fee_percent FROM tours WHERE name = 'Old Town Walk'")).rows[0];
+  assert.equal(Number(row.below_min_fee_percent), 0, "a missing fee defaults to 0");
+});
+
+test("S1-300h a form below-min fee above 100 answers 400 and writes nothing", async () => {
+  if (skip) return;
+  const w = await seed();
+  const r = await request("POST", "/api/admin/tours", w.t.dmc, validTour({ belowMinFeePercent: 150 }));
+  assert.equal(r.status, 400);
+  assert.equal(r.body.fields?.belowMinFeePercent, "0..100");
+  assert.equal(Number((await pool.query("SELECT count(*) FROM tours")).rows[0].count), 0);
+});
+
+const TOUR_HEADERS_FEE = [...TOUR_HEADERS, "below min fee %"];
+
+test("S1-301f an out-of-range below-min fee refuses the row and confirm publishes the valid one", async () => {
+  if (skip) return;
+  const w = await seed();
+  const file = workbook([
+    TOUR_HEADERS_FEE,
+    ["Fee Tour", "Antalya", "half_day", "180", "TR|EN", "2", "20", "2027-01-01", "2027-12-31", "EUR", "45", "0", "10"],
+    ["Bad Fee Tour", "Antalya", "full_day", "480", "EN", "1", "10", "2027-01-01", "2027-12-31", "EUR", "80", "0", "150"]
+  ]);
+  const preview = await upload("/api/admin/tours/import/preview", w.t.dmc, file);
+  assert.equal(preview.status, 201);
+  assert.equal(preview.body.tours[0].errors.length, 0);
+  assert.equal(preview.body.tours[1].errors?.[0]?.field, "belowMinFeePercent");
+  const r = await request("POST", `/api/admin/tours/import/${preview.body.importId}/confirm`, w.t.dmc, {});
+  assert.equal(r.status, 200);
+  const rows = (await pool.query("SELECT name, below_min_fee_percent FROM tours ORDER BY name")).rows;
+  assert.deepEqual(rows.map((x: any) => x.name), ["Fee Tour"], "the out-of-range row is never published");
+  assert.equal(Number(rows[0].below_min_fee_percent), 10);
+});
+
+test("S1-301g a sheet without the fee column loads the tour with 0", async () => {
+  if (skip) return;
+  const w = await seed();
+  const file = workbook([
+    TOUR_HEADERS,
+    ["No Fee Tour", "Antalya", "half_day", "180", "EN", "1", "10", "2027-01-01", "2027-12-31", "EUR", "45", "0"]
+  ]);
+  const preview = await upload("/api/admin/tours/import/preview", w.t.dmc, file);
+  assert.equal(preview.status, 201);
+  assert.equal(preview.body.tours[0].errors.length, 0);
+  const r = await request("POST", `/api/admin/tours/import/${preview.body.importId}/confirm`, w.t.dmc, {});
+  assert.equal(r.status, 200);
+  const row = (await pool.query("SELECT below_min_fee_percent FROM tours WHERE name = 'No Fee Tour'")).rows[0];
+  assert.equal(Number(row.below_min_fee_percent), 0);
+});
+
+// Excel stores a percent-formatted cell as a fraction (15 % -> 0.15) and marks the cell with a
+// style whose numFmtId is 9/10 or a custom code containing "%".
+const PERCENT_STYLES = '<styleSheet><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0%"/></numFmts>' +
+  '<cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="10" applyNumberFormat="1"/><xf numFmtId="164" applyNumberFormat="1"/></cellXfs></styleSheet>';
+function workbookWithStyles(sheetRows: string, styles: string): Buffer {
+  return Buffer.concat([
+    member("xl/worksheets/sheet1.xml", '<worksheet><sheetData>' + sheetRows + '</sheetData></worksheet>'),
+    member("xl/styles.xml", styles)
+  ]);
+}
+const headerRow = (n: number, values: string[]) => rawRow(n, values.map((v, i) => inline(String.fromCharCode(65 + i), n, v)).join(""));
+
+test("S1-301h a percent-formatted fee cell (15 %) loads as 15", async () => {
+  if (skip) return;
+  const w = await seed();
+  const feeCells = ["Percent Fee Tour", "Antalya", "half_day", "180", "TR|EN", "2", "20", "2027-01-01", "2027-12-31", "EUR", "45", "0"]
+    .map((v, i) => inline(String.fromCharCode(65 + i), 2, v)).join("") + '<c r="M2" s="1"><v>0.15</v></c>';
+  const custom = ["Custom Fee Tour", "Antalya", "half_day", "180", "TR|EN", "2", "20", "2027-01-01", "2027-12-31", "EUR", "45", "0"]
+    .map((v, i) => inline(String.fromCharCode(65 + i), 3, v)).join("") + '<c r="M3" s="2"><v>0.125</v></c>';
+  const file = workbookWithStyles(headerRow(1, TOUR_HEADERS_FEE) + rawRow(2, feeCells) + rawRow(3, custom), PERCENT_STYLES);
+  const preview = await upload("/api/admin/tours/import/preview", w.t.dmc, file);
+  assert.equal(preview.status, 201);
+  assert.equal(preview.body.tours.length, 2);
+  assert.equal(preview.body.tours[0].errors.length, 0);
+  assert.equal(preview.body.tours[1].errors.length, 0);
+  const r = await request("POST", `/api/admin/tours/import/${preview.body.importId}/confirm`, w.t.dmc, {});
+  assert.equal(r.status, 200);
+  const rows = (await pool.query("SELECT name, below_min_fee_percent FROM tours ORDER BY name")).rows;
+  assert.deepEqual(rows.map((x: any) => Number(x.below_min_fee_percent)), [12.5, 15]);
+});
