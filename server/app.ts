@@ -11,7 +11,7 @@ import { chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, nor
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateFlexDays, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
-import { CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, fitsOccupancy, flexDateOptions, locationWinners, offersFromRows, RoomOcc, roomNets, stayRestriction, toCandidate, todayUtc } from "./search-flex";
+import { addDays, CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, fitsOccupancy, flexDateOptions, locationWinners, offersFromRows, RoomOcc, roomNets, stayRestriction, toCandidate, todayUtc } from "./search-flex";
 import { signQuote, verifyQuote } from "./quotes";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
@@ -301,6 +301,83 @@ export async function loadCandidates(db: { query: PoolClient["query"] }, agencyI
   return result.rows as CandidateRow[];
 }
 
+/** PERF-FLEX-2: LOAD_CANDIDATES_SQL widened over every shift of the flex window in one round trip, instead of
+ *  one query per shift. Each row is a rate plan that has allotment for every night of one shift, with that
+ *  shift's own nights aggregated and a `shift` offset (-flexDays..+flexDays, 0 = requested dates). A
+ *  `generate_series` over the shift offsets drives a LATERAL that keeps only the nights inside that shift's
+ *  [arrival, arrival + nights) window, so each shift keeps its own arrival-night min_stay / release_days and its
+ *  own full-night requirement — it is exactly the per-shift LOAD_CANDIDATES_SQL, evaluated for every shift in one
+ *  plan. `s` re-exposes the projected columns so GROUP BY does not repeat the long CASE/margin expressions.
+ *  Params are (agencyId, checkIn, checkOut, nights, rooms, flexDays). */
+const LOAD_CANDIDATES_FLEX_SQL =
+  `WITH s AS (
+     SELECT rp.id AS rate_plan_id, rp.board_name, rp.currency, cur.minor_units, rp.cancellation_policy, rp.payment_terms, rp.sales_conditions,
+            hc.id AS contract_id, hc.max_stay_nights AS contract_max_stay_nights,
+            r.id AS room_id, r.name AS room_name, b4b_norm(r.name) AS room_key, r.max_adults, r.max_children,
+            h.id AS hotel_id, h.name AS hotel_name, h.group_key AS hotel_group_key, h.location, h.category, h.amenities,
+            s0.markup_type, s0.markup_value::text AS markup_value, s0.source,
+            CASE WHEN s0.source = 'distribution_rule' THEN
+              coalesce(marketplace_applicable_margin(h.owner_agency_id, coalesce(buyer.parent_agency_id, buyer.id), h.id), 0)::text
+              ELSE '0' END AS platform_margin_percent,
+            CASE WHEN s0.source = 'distribution_rule' THEN coalesce(parent.marketplace_markup_percent, buyer.marketplace_markup_percent)::text
+              ELSE '0' END AS buyer_markup_percent,
+            CASE WHEN s0.source = 'publication' AND h.owner_agency_id = buyer.parent_agency_id
+              THEN coalesce(parent.platform_fee_percent, 0)::text ELSE '0' END AS platform_fee_percent
+       FROM effective_agency_sales($1) s0
+       JOIN agencies buyer ON buyer.id = s0.agency_id AND buyer.active
+       LEFT JOIN agencies parent ON parent.id = buyer.parent_agency_id
+       JOIN rate_plans rp ON rp.id = s0.rate_plan_id AND rp.active
+       JOIN currencies cur ON cur.code = rp.currency AND cur.active
+       JOIN contract_rate_plans crp ON crp.rate_plan_id = rp.id
+       JOIN hotel_contracts hc ON hc.id = crp.contract_id AND hc.status = 'active'
+             AND (hc.valid_from IS NULL OR hc.valid_from <= $2::date) AND (hc.valid_to IS NULL OR hc.valid_to >= $3::date - 1)
+       JOIN rooms r ON r.id = rp.room_id AND r.active
+       JOIN hotels h ON h.id = r.hotel_id AND h.status = 'active'
+       JOIN agencies oa ON oa.id = h.owner_agency_id AND oa.active
+      WHERE s0.agency_id = $1 AND s0.active )
+   SELECT s.*, off.shift,
+          json_agg(json_build_object('date', d.stay_date::text, 'price', d.price::text, 'occ', d.occupancy_prices, 'min', d.min_stay, 'rel', d.release_days) ORDER BY d.stay_date) AS nights
+     FROM s
+     CROSS JOIN generate_series(-$6::int, $6::int) AS off(shift)
+     JOIN LATERAL (
+       SELECT d.stay_date, d.price, d.occupancy_prices, d.min_stay, d.release_days
+         FROM inventory_daily d
+        WHERE d.rate_plan_id = s.rate_plan_id
+          AND d.stay_date >= ($2::date + off.shift) AND d.stay_date < ($2::date + off.shift + $4::int)
+          AND d.allotment - d.reserved >= $5
+          AND NOT EXISTS (SELECT 1 FROM hotel_stop_sales ss
+                           WHERE ss.hotel_id = s.hotel_id AND (ss.room_id IS NULL OR ss.room_id = s.room_id)
+                             AND d.stay_date BETWEEN ss.from_date AND ss.to_date)
+     ) d ON true
+    GROUP BY s.rate_plan_id, s.board_name, s.currency, s.minor_units, s.cancellation_policy, s.payment_terms, s.sales_conditions,
+             s.contract_id, s.contract_max_stay_nights, s.room_id, s.room_name, s.room_key, s.max_adults, s.max_children,
+             s.hotel_id, s.hotel_name, s.hotel_group_key, s.location, s.category, s.amenities,
+             s.markup_type, s.markup_value, s.source, s.platform_margin_percent, s.buyer_markup_percent, s.platform_fee_percent, off.shift
+   HAVING count(*) = $4`;
+
+/** Runs LOAD_CANDIDATES_FLEX_SQL and slices the result into one CandidateRow[] per shift offset -flexDays..+flexDays.
+ *  A shifted arrival before today is not offered (that slot stays empty), so shift indices line up with
+ *  flexDateOptions()'s own -flexDays..+flexDays scale (PERF-FLEX-2). */
+export async function loadFlexCandidates(db: { query: PoolClient["query"] }, agencyId: string,
+    checkIn: string, checkOut: string, rooms: number, flexDays: number): Promise<CandidateRow[][]> {
+  const nights = nightsBetween(checkIn, checkOut).length;
+  const result = await db.query({
+    name: "b4b_load_flex_candidates", text: LOAD_CANDIDATES_FLEX_SQL,
+    values: [agencyId, checkIn, checkOut, nights, rooms, flexDays]
+  });
+  const today = todayUtc();
+  const shifts: CandidateRow[][] = Array.from({ length: flexDays * 2 + 1 }, () => []);
+  for (const row of result.rows as (CandidateRow & { shift: number })[]) {
+    const shift = Number(row.shift);
+    const index = shift + flexDays;
+    const { shift: _shift, ...candidate } = row;
+    if (!Number.isInteger(shift) || index < 0 || index >= shifts.length) continue;
+    if (addDays(checkIn, shift) < today) continue;   // a past arrival is not part of the offered window
+    shifts[index]!.push(candidate as CandidateRow);
+  }
+  return shifts;
+}
+
 /** Nationality rules of the given contracts, with market-group members resolved. */
 async function loadRules(db: { query: PoolClient["query"] }, contractIds: string[]): Promise<NationalityRule[]> {
   if (!contractIds.length) return [];
@@ -504,17 +581,25 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     let dateOptions: DateOption[] | undefined;
     if (flexDays > 0) {
       const flexStart = performance.now();
+      // PERF-FLEX-2: one widened candidates query covers the requested dates and every shift, instead of one
+      // query per shift. Rules and special offers do not depend on the dates either: the ids the widened query
+      // found beyond the requested dates' rows are loaded once here, so the whole flex window costs one
+      // candidates query plus at most those first-seen rules/offer ids.
+      const flexShifts = agencyId ? await loadFlexCandidates(pool, agencyId, stay.checkIn, stay.checkOut, stay.rooms, flexDays) : [];
+      const checkedContracts = new Set(rows.map(r => r.contract_id));
+      const checkedHotels = new Set(rows.map(r => r.hotel_id));
+      const missingContracts = [...new Set(flexShifts.flat().map(r => r.contract_id).filter(id => !checkedContracts.has(id)))];
+      const missingHotels = [...new Set(flexShifts.flat().map(r => r.hotel_id).filter(id => !checkedHotels.has(id)))];
+      if (missingContracts.length)
+        for (const [contractId, list] of rulesByContract(await loadRules(pool, missingContracts))) rulesFor.set(contractId, list);
+      if (missingHotels.length)
+        for (const [hotelId, list] of await loadSpecialOffers(pool, missingHotels)) specialOffers.set(hotelId, list);
       dateOptions = await flexDateOptions({
         requested: { checkIn: stay.checkIn, checkOut: stay.checkOut, nights: nightsBetween(stay.checkIn, stay.checkOut).length,
                      offerCount: filteredWinners.length, ...cheapestTotal(filteredWinners, rows) },
         flexDays, today: todayUtc(), locationQuery,
         pricing: { stay, occupancy, nationalities, fxComparison },
-        loadShift: async (shiftIn, shiftOut) => {
-          const shiftRows = agencyId ? await loadCandidates(pool, agencyId, shiftIn, shiftOut, stay.rooms) : [];
-          const shiftRules = rulesByContract(await loadRules(pool, [...new Set(shiftRows.map(r => r.contract_id))]));
-          const shiftOffers = await loadSpecialOffers(pool, [...new Set(shiftRows.map(r => r.hotel_id))]);
-          return { rows: shiftRows, rulesFor: shiftRules, specialOffers: shiftOffers };
-        }
+        preloadedShifts: flexShifts, rulesFor, specialOffers
       });
       timings.flex = performance.now() - flexStart;
     }

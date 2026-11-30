@@ -137,7 +137,14 @@ export interface FlexInput {
   flexDays: number;
   today: string;
   pricing: Omit<OffersInput, "rulesFor" | "stay" | "specialOffers" | "today"> & { stay: Omit<OffersInput["stay"], "checkIn" | "checkOut"> };
-  loadShift: (checkIn: string, checkOut: string) => Promise<{ rows: CandidateRow[]; rulesFor: Map<string, NationalityRule[]>; specialOffers: Map<string, SpecialOffer[]> }>;
+  /** PERF-FLEX-2: candidate rows per shift, from one widened-window query. Index 0 = shift -flexDays. When
+   *  given, loadShift is not called and the flex window issues no further DB round trips. */
+  preloadedShifts?: CandidateRow[][];
+  /** Rules and special offers for the preloaded shifts, already covering every id the widened query returned. */
+  rulesFor?: Map<string, NationalityRule[]>;
+  specialOffers?: Map<string, SpecialOffer[]>;
+  /** Called once per shift when preloadedShifts is not given. */
+  loadShift?: (checkIn: string, checkOut: string) => Promise<{ rows: CandidateRow[]; rulesFor: Map<string, NationalityRule[]>; specialOffers: Map<string, SpecialOffer[]> }>;
   /** Lowercased body.location; shifts answer the same filtered question as the requested dates. */
   locationQuery?: string;
 }
@@ -153,10 +160,21 @@ export async function flexDateOptions(input: FlexInput): Promise<DateOption[]> {
     const checkIn = addDays(input.requested.checkIn, d);
     if (checkIn >= input.today) shifts.push(checkIn);
   }
+  // Preloaded shifts are indexed -flexDays..+flexDays by offset from the requested check-in (requested = flexDays).
+  // Index by date offset, not by position in `shifts`: a past arrival is dropped from `shifts`, which would shift
+  // every later index.
+  const preloaded = (checkIn: string) => input.preloadedShifts?.[daysBetween(input.requested.checkIn, checkIn) + input.flexDays] ?? [];
   return Promise.all(shifts.map(async checkIn => {
     const checkOut = addDays(checkIn, nights);
     if (checkIn === input.requested.checkIn) return input.requested;   // the requested dates are never re-priced
-    const { rows, rulesFor, specialOffers } = await input.loadShift(checkIn, checkOut);
+    let rows: CandidateRow[], rulesFor: Map<string, NationalityRule[]>, specialOffers: Map<string, SpecialOffer[]>;
+    if (input.preloadedShifts) {
+      rows = preloaded(checkIn);
+      rulesFor = input.rulesFor!;
+      specialOffers = input.specialOffers!;
+    } else {
+      ({ rows, rulesFor, specialOffers } = await input.loadShift!(checkIn, checkOut));
+    }
     const { offers } = offersFromRows(rows, { ...input.pricing, stay: { ...input.pricing.stay, checkIn, checkOut }, rulesFor, specialOffers, today: input.today });
     const winners = locationWinners(chooseWinners(offers), new Map(rows.map(r => [r.rate_plan_id, r])), input.locationQuery);
     return { checkIn, checkOut, nights, offerCount: winners.length, ...cheapestTotal(winners, rows) };
