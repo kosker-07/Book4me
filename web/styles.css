@@ -79,7 +79,9 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 
 /* S1.16 step 4 — right-side header nav. Heights stay on .topbar (144/106/84 → 72). */
 .topbar > .nav{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;height:100%;min-width:0}
-.b4b-siri-wave{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+/* S1.34 / #1601: thin red wave line from corporate-site/header-waves.svg (same curve, same thickness, same red).
+   No canvas strip; the SVG sits at the bottom of the bar and never behind logo / language / buttons. */
+.topbar{background:#09090c url("./assets/header-waves.svg") center bottom/100% auto no-repeat,url("./assets/header-unified.svg") left center/auto 100% no-repeat}
 .topbar .nav > .logo-link,.topbar .nav > #menuToggle,.topbar .nav > .topright{position:relative;z-index:1}
 .b4b-nav{display:flex;gap:clamp(8px,1.2vw,16px);align-items:center;margin-left:auto;flex-wrap:wrap;justify-content:flex-end;padding:8px 8px 8px 18px;border-radius:14px;background:rgba(9,9,12,.55)}
 .b4b-nav-link{border:0;background:none;color:#f2f2f2;font:500 14px system-ui,-apple-system,Segoe UI,sans-serif;padding:6px 0;text-shadow:0 1px 4px #09090c}
@@ -92,7 +94,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   .b4b-nav-link{display:none}
   .b4b-nav{padding:6px;gap:8px}
 }
-@media(prefers-reduced-motion:reduce){.b4b-siri-wave{display:none}}
+/* No canvas wave; the SVG line is static and respects prefers-reduced-motion via CSS only */
 
 .lang-switch{display:flex;gap:6px;padding:0 8px 12px}
 .lang-btn{border:1px solid #2a2d36;background:#12141a;color:#f2f2f2;border-radius:10px;min-width:40px;padding:6px 8px;font-size:12px;font-weight:700}
@@ -951,11 +953,13 @@ body.app-stage{--glass-blur:20px}
 .dash-custom[hidden]{display:none}
 .dash-bar>.ghost{margin-inline-start:auto}
 .dash-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--space-3)}
-.dash-tile{display:flex;flex-direction:column;gap:var(--space-1);align-items:flex-start;min-height:88px;padding:var(--space-3) var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:16px;background:rgba(255,255,255,.04);color:inherit;font:inherit;text-align:start;cursor:pointer}
+/* S1.34 / #1601: tile min-height 120 px so the large count (text-1) never wraps and the small hint (text-6) at bottom stays visible.
+   Internal gap stays 4 px; padding 12/16 px; count uses text-1, label text-5, hint text-6. */
+.dash-tile{display:flex;flex-direction:column;gap:var(--space-1);align-items:flex-start;min-height:120px;padding:var(--space-3) var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:16px;background:rgba(255,255,255,.04);color:inherit;font:inherit;text-align:start;cursor:pointer}
 .dash-tile:hover{border-color:var(--focus);background:var(--row-hover,rgba(255,255,255,.06))}
 .dash-tile-label{font-size:var(--text-5);color:var(--muted);font-weight:600}
-.dash-tile-count{font-size:var(--text-1);font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
-.dash-tile-hint{font-size:var(--text-6);color:var(--muted)}
+.dash-tile-count{font-size:var(--text-1);font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.dash-tile-hint{font-size:var(--text-6);color:var(--muted);margin-top:auto}
 .dash-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
 .dash-error{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;color:var(--danger-text,#ff9aa2);font-size:var(--text-5)}
 .dash-sales{display:flex;flex-direction:column;gap:var(--space-4)}
