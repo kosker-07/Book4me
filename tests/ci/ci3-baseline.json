@@ -2132,5 +2132,22 @@
     "      ? \"UPDATE users SET active = $2, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name\""
    ]
   ]
+ },
+ {
+  "id": "M299",
+  "what": "Alert acknowledgement: a second ack overwrites the first instead of 409",
+  "expect": [
+   "CRM5-A3"
+  ],
+  "tests": [
+   "tests/server/crm-score-alerts.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/crm/scores.ts",
+    "        WHERE id = $1 AND state = 'open' RETURNING *",
+    "        WHERE id = $1 AND state = state RETURNING *"
+   ]
+  ]
  }
 ]
