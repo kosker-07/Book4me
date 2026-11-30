@@ -467,6 +467,32 @@ test("S1-115j agency bookings: csv and xlsx follow the same status filter as the
   assert.ok(xlsxText(xlsx.buf).includes(no));
 });
 
+test("S1-115j agency bookings: export never holds another agency's rows", async () => {
+  const w = await world();
+  // subA has 1 booking, subB has 1 booking (different agency)
+  const allA = await request("GET", "/api/agency/bookings", w.t.subA!);
+  const allB = await request("GET", "/api/agency/bookings", w.t.subB!);
+  assert.equal(allA.json.items.length, 1, "subA sees 1 booking");
+  assert.equal(allB.json.items.length, 1, "subB sees 1 booking");
+  assert.notEqual(allA.json.items[0].id, allB.json.items[0].id, "different bookings");
+
+  // subA exports CSV - should only see its own booking
+  const csvA = await request("GET", "/api/agency/bookings?format=csv", w.t.subA!);
+  assert.equal(csvA.status, 200);
+  const rowsA = csvRows(csvA.buf.toString("utf8"));
+  assert.equal(rowsA.length, 2, "header + 1 data row for subA");
+  assert.ok(rowsA[1].includes(allA.json.items[0].booking_no), "subA sees its own booking");
+  assert.ok(!rowsA[1].includes(allB.json.items[0].booking_no), "subA does not see subB booking");
+
+  // subB exports CSV - should only see its own booking
+  const csvB = await request("GET", "/api/agency/bookings?format=csv", w.t.subB!);
+  assert.equal(csvB.status, 200);
+  const rowsB = csvRows(csvB.buf.toString("utf8"));
+  assert.equal(rowsB.length, 2, "header + 1 data row for subB");
+  assert.ok(rowsB[1].includes(allB.json.items[0].booking_no), "subB sees its own booking");
+  assert.ok(!rowsB[1].includes(allA.json.items[0].booking_no), "subB does not see subA booking");
+});
+
 // ---------------------------------------------------------------- S1-117d: export audit for agency bookings
 test("S1-117d agency bookings export writes one export.downloaded audit row with format + filters", { skip }, async () => {
   const w = await world();
