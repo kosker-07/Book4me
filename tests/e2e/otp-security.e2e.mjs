@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -34,7 +35,7 @@ async function open(browser, { role = "system_admin", enrolRequired = true, miss
     if (pathname === "/api/auth/2fa/verify") return body?.code === "654321" ? J({ token: "t2", tokenType: "Bearer", expiresIn: 28800, recoveryCodes: ["aaaa1111bbbb2222cccc3333", "dddd4444eeee5555ffff6666"] }) : J({ error: "INVALID_2FA_CODE" }, 401);
     return J({ items: [] });
   });
-  await page.goto(origin + "/?page=account"); await page.locator("#view").waitFor();
+  await gotoReady(page, origin + "/?page=account"); await page.locator("#view").waitFor();
   return { page, calls, context };
 }
 const typeCode = async (page, code) => { for (const [i, d] of code.split("").entries()) await page.getByTestId("otp-box-" + i).fill(d); };
