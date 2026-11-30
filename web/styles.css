@@ -1206,3 +1206,7 @@ body.app-stage{--glass-blur:20px}
 .login-apply{margin:var(--space-4) 0 0;text-align:center}
 .login-apply a{color:var(--link,#ff8b95);font-weight:600}
 #loginForgotHelp[hidden]{display:none}
+
+/* #891 Account -> Security: the set-up inside the card keeps its own space and a smaller heading than the card title */
+.otp-security .otp-step{margin-top:var(--space-4,16px)}
+.otp-security .otp-step h2{font-size:var(--text-5,1.05rem);margin:0 0 var(--space-2,8px)}
