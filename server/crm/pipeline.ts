@@ -140,6 +140,9 @@ crmRouter.post("/api/crm/opportunities", ...dmcAccess, h(async (req, res) => {
       || (b.value !== undefined && b.value !== null && !isValue(b.value))
       || (b.currency !== undefined && b.currency !== null && !isCurrency(b.currency)))
     throw httpError(400, "INVALID_OPPORTUNITY");
+  // value requires currency, currency without value is allowed (for future use)
+  if (b.value !== undefined && b.value !== null && (b.currency === undefined || b.currency === null))
+    throw httpError(400, "INVALID_OPPORTUNITY");
   if (b.stage !== undefined && b.stage !== "lead") throw httpError(400, "INVALID_OPPORTUNITY", { reason: "STAGE_MUST_START_AT_LEAD" });
 
   const account = await accountBook(b.accountAgencyId);
@@ -177,6 +180,11 @@ crmRouter.patch("/api/crm/opportunities/:id", ...dmcAccess, h(async (req, res) =
     throw httpError(400, "INVALID_OPPORTUNITY");
   if (b.value !== undefined && b.value !== null && !isValue(b.value)) throw httpError(400, "INVALID_OPPORTUNITY");
   if (b.currency !== undefined && b.currency !== null && !isCurrency(b.currency))
+    throw httpError(400, "INVALID_OPPORTUNITY");
+  // value requires currency (both on create and patch)
+  const resultingValue = b.value !== undefined ? b.value : current.value;
+  const resultingCurrency = b.currency !== undefined ? b.currency : current.currency;
+  if (resultingValue !== null && resultingValue !== undefined && (resultingCurrency === null || resultingCurrency === undefined))
     throw httpError(400, "INVALID_OPPORTUNITY");
   // A lost reason/note only means something with stage:"lost"; without it the row would not change.
   if ((b.lostReason !== undefined || b.lostNote !== undefined) && b.stage !== "lost")

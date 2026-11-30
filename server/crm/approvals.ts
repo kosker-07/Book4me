@@ -9,6 +9,7 @@ import { h } from "../admin-routes";
 import { crmAllowed, accountBook } from "./pipeline";
 import { Book, canApprove, requiresApproval } from "../crm-approval";
 import { UUID_RE } from "../validation";
+import { CURRENCIES } from "../reference";
 
 export const crmApprovalsRouter = Router();
 
@@ -59,7 +60,12 @@ crmApprovalsRouter.post("/api/crm/approvals", ...access, h(async (req, res) => {
   }
   if (amount !== null && amount < 0) throw httpError(400, "INVALID_AMOUNT");
   
-  const currency = typeof b.currency === "string" ? b.currency.toUpperCase().slice(0, 3) : null;
+  let currency: string | null = null;
+  if (typeof b.currency === "string") {
+    const upper = b.currency.toUpperCase();
+    if (upper.length !== 3) throw httpError(400, "INVALID_CURRENCY");
+    currency = upper;
+  }
   const note = typeof b.note === "string" ? b.note.slice(0, 2000) : null;
   
   // UUID guard for accountAgencyId
@@ -97,9 +103,10 @@ crmApprovalsRouter.post("/api/crm/approvals", ...access, h(async (req, res) => {
     return;
   }
 
-  // For money-out actions, require amount > 0 and a 3-letter currency
+  // For money-out actions, require amount > 0 and a 3-letter currency from CURRENCIES
   if (amount === null || amount <= 0) throw httpError(400, "INVALID_AMOUNT");
   if (!currency || currency.length !== 3) throw httpError(400, "INVALID_CURRENCY");
+  if (!(currency in CURRENCIES)) throw httpError(400, "INVALID_CURRENCY");
 
   const row = await withTransaction(async (client) => {
     const inserted = (await client.query(
