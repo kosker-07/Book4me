@@ -1,5 +1,0 @@
-DATABASE_URL=postgres://bed4book:bed4book@localhost:55432/bed4book_test_serhat2
-ADMIN_URL=postgres://bed4book:bed4book@localhost:55432/postgres
-DATABASE_SSL=false
-SESSION_SECRET=crm360-secret-at-least-32-characters-long
-PGPORT=55432
