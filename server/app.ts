@@ -1084,10 +1084,13 @@ app.get("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgency
   try {
     const q = req.query as Record<string, unknown>;
     const format = exportFormat(q);
+    const f = bookingListFilters(q);
     const result = await pool.query(
       `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency, b.created_at, h.name AS hotel_name
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id
-        WHERE b.agency_id = $1 ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}`, [req.auth!.agencyId]);
+        WHERE b.agency_id = $1
+          AND ($2::text IS NULL OR b.status = $2)
+        ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}`, [req.auth!.agencyId, f.status]);
     if (format) return exportRows(req, res, { name: "agency-bookings", columns: AGENCY_BOOKINGS_EXPORT_COLUMNS, rows: result.rows, format, filters: exportFilters(q) });
     res.json({ items: result.rows });
   } catch (error) { next(error); }

@@ -449,7 +449,7 @@ test("S1-115j agency bookings: ?format=pdf renders a PDF table", { skip }, async
   assert.equal(pdf.buf.subarray(0, 4).toString("latin1"), "%PDF");
 });
 
-test("S1-115j agency bookings: csv and xlsx follow the same status filter as the JSON list", { skip }, async () => {
+test("S1-115j agency bookings: csv and xlsx follow the same status filter as the JSON list", async () => {
   const w = await world();
   const all = await request("GET", "/api/agency/bookings", w.t.subA!);
   assert.equal(all.json.items.length, 1);
