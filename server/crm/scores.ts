@@ -6,9 +6,8 @@
 // supplier score is 403, another DMC's score is 404, so the existence of another tenant's data is not leaked.
 // Scale is 1-5 per issue #381; docs/analysis/CRM5_surveys.md still says 0-10 NPS.
 import { Router } from "express";
-
 import { pool, withTransaction } from "../db";
-import { authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles } from "../http";
+import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles } from "../http";
 import { h } from "../admin-routes";
 import { tenantOf } from "../mail/outbox";
 import { UUID_RE } from "../validation";
@@ -194,4 +193,103 @@ scoresRouter.get("/api/crm/scores", ...scoresAccess, h(async (req: AuthedRequest
   const summary = await scoreSummary(pool as unknown as Db, kind, subjectId);
   if (!summary.responses) throw httpError(404, "SCORE_NOT_FOUND");
   res.json(summary);
+}));
+
+/** The stored alert's columns in the API shape. numeric arrives from pg as a string. */
+const publicAlert = (r: any) => ({
+  id: r.id, subjectKind: r.subject_kind, subjectId: r.subject_id, rule: r.rule,
+  score: Number(r.score), responses: r.responses,
+  periodKey: r.period_key === null || r.period_key === undefined ? null : String(r.period_key).slice(0, 10),
+  state: r.state, createdAt: r.created_at, ackBy: r.ack_by, ackAt: r.ack_at
+});
+
+const ALERT_STATES = ["open", "ack", "dismissed"] as const;
+
+/** An integer query parameter inside [min, max]; anything else is a 400, so the page size cannot grow past 100. */
+const intQuery = (value: unknown, fallback: number, min: number, max: number) => {
+  if (value === undefined || value === "") return fallback;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) throw httpError(400, "INVALID_ALERT_QUERY");
+  return n;
+};
+
+/**
+ * S1-188: the operator sees every low-score alert, newest first, filtered by state and subject and paged
+ * (limit <= 100). Alerts are cross-tenant, so this is the operator-only read side of `crm_score_alerts`;
+ * a DMC gets the S1-187 answer (403), never a tenant-filtered list.
+ */
+scoresRouter.get("/api/crm/score-alerts", ...scoresAccess, h(async (req: AuthedRequest, res) => {
+  if (!isPlatformWide(req.auth!.role)) throw httpError(403, "OPERATOR_ONLY");
+  const state = req.query.state === undefined ? null : String(req.query.state);
+  if (state !== null && !(ALERT_STATES as readonly string[]).includes(state)) throw httpError(400, "INVALID_ALERT_QUERY");
+  const kind = req.query.subjectKind === undefined ? null : String(req.query.subjectKind);
+  if (kind !== null && !isKind(kind)) throw httpError(400, "INVALID_ALERT_QUERY");
+  const limit = intQuery(req.query.limit, 50, 1, 100);
+  const offset = intQuery(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+
+  const where: string[] = [], params: unknown[] = [];
+  if (state !== null) { params.push(state); where.push(`state = $${params.length}`); }
+  if (kind !== null) { params.push(kind); where.push(`subject_kind = $${params.length}`); }
+  params.push(limit); const lim = params.length;
+  params.push(offset); const off = params.length;
+  const rows = (await pool.query(
+    `SELECT * FROM crm_score_alerts ${where.length ? "WHERE " + where.join(" AND ") : ""}
+      ORDER BY created_at DESC, id DESC LIMIT $${lim} OFFSET $${off}`, params)).rows;
+  res.json({ items: rows.map(publicAlert), limit, offset });
+}));
+
+/**
+ * S1-188: an operator acknowledges an open alert. The state predicate sits in the UPDATE, so two racing
+ * acks cannot both win; the caller that loses reads 409 and cannot overwrite the first ack's identity.
+ */
+scoresRouter.post("/api/crm/score-alerts/:id/ack", ...scoresAccess, h(async (req: AuthedRequest, res) => {
+  if (!isPlatformWide(req.auth!.role)) throw httpError(403, "OPERATOR_ONLY");
+  const id = String(req.params.id ?? "");
+  if (!UUID_RE.test(id)) throw httpError(404, "ALERT_NOT_FOUND");
+  const updated = await withTransaction(async client => {
+    const row = (await client.query(
+      `UPDATE crm_score_alerts SET state = 'ack', ack_by = $2, ack_at = now()
+        WHERE id = $1 AND state = 'open' RETURNING *`, [id, req.auth!.sub])).rows[0];
+    if (!row) {
+      const current = (await client.query("SELECT state FROM crm_score_alerts WHERE id = $1", [id])).rows[0];
+      if (!current) throw httpError(404, "ALERT_NOT_FOUND");
+      throw httpError(409, "ALERT_NOT_OPEN");
+    }
+    await audit(client, req.auth!.sub, null, "crm.score_alert_acknowledged", "crm_score_alert", id,
+      { before: { state: "open" }, after: { state: "ack" } });
+    return row;
+  });
+  res.json(publicAlert(updated));
+}));
+
+/** The three thresholds and their closed ranges. Anything outside is a 400, so a typo cannot disable alerts. */
+const SETTING_RANGES = { singleLow: [1, 5], windowDays: [7, 365], minResponsesPerPeriod: [1, 100] } as const;
+type SettingKey = keyof typeof SETTING_RANGES;
+
+/** S1-188 §7: the operator reads the live thresholds. */
+scoresRouter.get("/api/crm/score-settings", authenticate, roles("system_admin"), h(async (_req: AuthedRequest, res) => {
+  res.json(await scoreSettings(pool as unknown as Db));
+}));
+
+/**
+ * S1-188 §7: the system administrator changes the thresholds. A provided value is range-checked, an omitted
+ * one keeps its current value, and the change is audited with before/after so the old threshold is recoverable.
+ */
+scoresRouter.put("/api/crm/score-settings", authenticate, roles("system_admin"), h(async (req: AuthedRequest, res) => {
+  const body = req.body || {};
+  const keys = (Object.keys(SETTING_RANGES) as SettingKey[]).filter(k => body[k] !== undefined);
+  if (!keys.length) throw httpError(400, "INVALID_SCORE_SETTINGS");
+  for (const key of keys) {
+    const [min, max] = SETTING_RANGES[key];
+    if (!Number.isInteger(body[key]) || body[key] < min || body[key] > max) throw httpError(400, "INVALID_SCORE_SETTINGS");
+  }
+  const current = await scoreSettings(pool as unknown as Db);
+  const next = { ...current, ...Object.fromEntries(keys.map(k => [k, body[k]])) };
+  await withTransaction(async client => {
+    await client.query("UPDATE crm_score_settings SET thresholds = $1::jsonb, updated_at = now() WHERE id = 1",
+      [JSON.stringify(next)]);
+    await audit(client, req.auth!.sub, null, "crm.score_settings_updated", "crm_score_settings", "1",
+      { before: current, after: next });
+  });
+  res.json(next);
 }));
