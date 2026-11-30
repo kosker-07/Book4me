@@ -13,12 +13,12 @@ export const crmApprovalsRouter = Router();
 
 const access = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
 const COLUMNS = `id, book, book_id, account_agency_id, action, amount, currency, note,
-                 status, requested_by, decided_by, decided_at, created_at`;
+                 payload, status, requested_by, decided_by, decided_at, created_at`;
 
 const publicItem = (r: any) => ({
   id: r.id, book: r.book, bookId: r.book_id, accountAgencyId: r.account_agency_id,
   action: r.action, amount: r.amount === null ? null : Number(r.amount), currency: r.currency,
-  note: r.note, status: r.status, requestedBy: r.requested_by, decidedBy: r.decided_by,
+  note: r.note, payload: r.payload, status: r.status, requestedBy: r.requested_by, decidedBy: r.decided_by,
   decidedAt: r.decided_at, createdAt: r.created_at
 });
 
