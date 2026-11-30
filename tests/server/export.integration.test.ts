@@ -45,6 +45,7 @@ beforeEach(async () => {
 const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const checkIn = day(40), mid = day(41), checkOut = day(42);
 const COLS = ["booking_no", "status", "check_in", "check_out", "room_count", "created_at", "total", "currency", "hotel_name", "buyer", "seller", "total_eur"];
+const AGENCY_BOOKINGS_EXPORT_COLUMNS = ["id", "booking_no", "status", "check_in", "check_out", "room_count", "total", "currency", "created_at", "hotel_name"];
 
 /** DMC Alpha owns the hotel; Alpha Sub books it directly, Bravo Sub (DMC Bravo) books it through the marketplace. */
 async function world() {
@@ -411,4 +412,73 @@ test("S1-115n every export route refuses a set over the cap instead of cutting t
       assert.equal(r.json.error, "EXPORT_TOO_LARGE", path);
     }
   } finally { setExportRowCap(null); }
+});
+
+// ---------------------------------------------------------------- S1-115j: agency bookings export
+test("S1-115j agency bookings: ?format=csv returns the filtered rows of the JSON list", { skip }, async () => {
+  const w = await world();
+  const json = await request("GET", "/api/agency/bookings", w.t.subA!);
+  const csv = await request("GET", "/api/agency/bookings?format=csv", w.t.subA!);
+  assert.equal(csv.status, 200, JSON.stringify(csv.json));
+  assert.match(csv.type, /text\/csv/);
+  const rows = csvRows(csv.buf.toString("utf8"));
+  assert.deepEqual([...rows[0]!].sort(), [...AGENCY_BOOKINGS_EXPORT_COLUMNS].sort());
+  assert.deepEqual(rows.slice(1).map(r => r[rows[0]!.indexOf("booking_no")]).sort(), json.json.items.map((x: any) => x.booking_no).sort());
+  assert.equal(csv.headers.get("x-export-name"), "agency-bookings");
+  assert.equal(csv.headers.get("x-export-user"), "exp-subA@test.local");
+  assert.ok(csv.headers.get("x-export-created-at"));
+});
+
+test("S1-115j agency bookings: ?format=xlsx is a workbook with the same rows", { skip }, async () => {
+  const w = await world();
+  const json = await request("GET", "/api/agency/bookings", w.t.subA!);
+  const xlsx = await request("GET", "/api/agency/bookings?format=xlsx", w.t.subA!);
+  assert.equal(xlsx.status, 200, JSON.stringify(xlsx.json));
+  assert.match(xlsx.type, /spreadsheetml/);
+  assert.equal(xlsx.buf.subarray(0, 2).toString("latin1"), "PK");
+  const text = xlsxText(xlsx.buf);
+  for (const col of AGENCY_BOOKINGS_EXPORT_COLUMNS) assert.ok(text.includes(col), `xlsx header misses ${col}`);
+  for (const item of json.json.items) assert.ok(text.includes(String(item.booking_no)), `xlsx misses ${item.booking_no}`);
+});
+
+test("S1-115j agency bookings: ?format=pdf renders a PDF table", { skip }, async () => {
+  const w = await world();
+  const pdf = await request("GET", "/api/agency/bookings?format=pdf", w.t.subA!);
+  assert.equal(pdf.status, 200, JSON.stringify(pdf.json));
+  assert.match(pdf.type, /application\/pdf/);
+  assert.equal(pdf.buf.subarray(0, 4).toString("latin1"), "%PDF");
+});
+
+test("S1-115j agency bookings: csv and xlsx follow the same status filter as the JSON list", { skip }, async () => {
+  const w = await world();
+  const all = await request("GET", "/api/agency/bookings", w.t.subA!);
+  assert.equal(all.json.items.length, 1);
+  const no = all.json.items[0].booking_no;
+  await pool.query("UPDATE bookings SET status = 'cancelled' WHERE booking_no = $1", [no]);
+
+  const json = await request("GET", "/api/agency/bookings?status=approved", w.t.subA!);
+  const csv = await request("GET", "/api/agency/bookings?status=approved&format=csv", w.t.subA!);
+  assert.equal(csv.status, 200, JSON.stringify(csv.json));
+  const rows = csvRows(csv.buf.toString("utf8"));
+  assert.deepEqual(rows.slice(1).map(r => r[rows[0]!.indexOf("booking_no")]).sort(), json.json.items.map((x: any) => x.booking_no).sort());
+
+  const xlsx = await request("GET", "/api/agency/bookings?status=approved&format=xlsx", w.t.subA!);
+  assert.equal(xlsx.buf.subarray(0, 2).toString("latin1"), "PK");
+  assert.ok(xlsxText(xlsx.buf).includes(no));
+});
+
+// ---------------------------------------------------------------- S1-117d: export audit for agency bookings
+test("S1-117d agency bookings export writes one export.downloaded audit row with format + filters", { skip }, async () => {
+  const w = await world();
+  await request("GET", "/api/agency/bookings?format=csv", w.t.subA!);
+  await request("GET", "/api/agency/bookings?format=xlsx&status=approved", w.t.subA!);
+  const rows = await exportsOf();
+  assert.equal(rows.length, 2, JSON.stringify(rows));
+  assert.deepEqual(rows.map((r: any) => r.entity_type).sort(), ["agency-bookings", "agency-bookings"]);
+  assert.deepEqual(rows.map((r: any) => r.after?.format).sort(), ["csv", "xlsx"]);
+  assert.equal(rows[0].after?.user_email, "exp-subA@test.local");
+  const filtersCsv = rows.find((r: any) => r.after?.format === "csv")!.after.filters;
+  const filtersXlsx = rows.find((r: any) => r.after?.format === "xlsx")!.after.filters;
+  assert.equal(filtersCsv.status, undefined);
+  assert.equal(filtersXlsx.status, "approved");
 });

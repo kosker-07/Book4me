@@ -1077,13 +1077,18 @@ app.post("/api/dmc/credit-approvals/:id/reject", authenticate, creditApprovers, 
   } catch (error) { next(error); }
 });
 
-// Sub-agency: own bookings only.
+// Sub-agency: own bookings only. S1-115j: ?format=csv|xlsx|pdf mirrors the JSON list through exportRows.
+const AGENCY_BOOKINGS_EXPORT_COLUMNS = ["id", "booking_no", "status", "check_in", "check_out", "room_count", "total", "currency", "created_at", "hotel_name"];
+
 app.get("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
+    const q = req.query as Record<string, unknown>;
+    const format = exportFormat(q);
     const result = await pool.query(
       `SELECT b.id, b.booking_no, b.status, b.check_in::text, b.check_out::text, b.room_count, b.total, b.currency, b.created_at, h.name AS hotel_name
          FROM bookings b JOIN hotels h ON h.id = b.hotel_id
-        WHERE b.agency_id = $1 ORDER BY b.created_at DESC LIMIT 500`, [req.auth!.agencyId]);
+        WHERE b.agency_id = $1 ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}`, [req.auth!.agencyId]);
+    if (format) return exportRows(req, res, { name: "agency-bookings", columns: AGENCY_BOOKINGS_EXPORT_COLUMNS, rows: result.rows, format, filters: exportFilters(q) });
     res.json({ items: result.rows });
   } catch (error) { next(error); }
 });
