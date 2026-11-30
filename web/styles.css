@@ -81,7 +81,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 .topbar > .nav{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;height:100%;min-width:0}
 /* S1.34 / #1601: thin red wave line from corporate-site/header-waves.svg (same curve, same thickness, same red).
    No canvas strip; the SVG sits at the bottom of the bar and never behind logo / language / buttons. */
-.topbar{background:#09090c url("./assets/header-waves.svg") center bottom/100% auto no-repeat,url("./assets/header-unified.svg") left center/auto 100% no-repeat}
+.topbar{background:url("./assets/header-waves.svg") center bottom/100% auto no-repeat,url("./assets/header-unified.svg") left center/auto 100% no-repeat,#09090c}
 .topbar .nav > .logo-link,.topbar .nav > #menuToggle,.topbar .nav > .topright{position:relative;z-index:1}
 .b4b-nav{display:flex;gap:clamp(8px,1.2vw,16px);align-items:center;margin-left:auto;flex-wrap:wrap;justify-content:flex-end;padding:8px 8px 8px 18px;border-radius:14px;background:rgba(9,9,12,.55)}
 .b4b-nav-link{border:0;background:none;color:#f2f2f2;font:500 14px system-ui,-apple-system,Segoe UI,sans-serif;padding:6px 0;text-shadow:0 1px 4px #09090c}
@@ -1352,7 +1352,7 @@ label>.b4b-date,.fields .b4b-date{display:block}
    same 14 px / 600 type, red filled primary (#e30613, radius 10, 14 px bold), the app's actions on the right in that style. The app keeps Liquid Glass for cards. */
 :root{--header-h:109px;--header-h-scrolled:109px}
 @media(max-width:850px){:root{--header-h:77px;--header-h-scrolled:77px}}
-header.topbar.b4b-header{padding-inline:clamp(14px,3vw,43px);background-color:#09090c;border-bottom:1px solid rgba(255,23,40,.18);-webkit-backdrop-filter:none;backdrop-filter:none}
+header.topbar.b4b-header{padding-inline:clamp(14px,3vw,43px);background:url("./assets/header-waves.svg") center bottom/100% auto no-repeat,url("./assets/header-unified.svg") left center/auto 100% no-repeat,#09090c;border-bottom:1px solid rgba(255,23,40,.18);-webkit-backdrop-filter:none;backdrop-filter:none}
 header.b4b-header .logo-link{flex:0 0 260px;height:100%}
 @media(max-width:850px){header.b4b-header .logo-link{flex:0 0 170px;max-width:46vw}}
 header.b4b-header .topright{gap:10px}
