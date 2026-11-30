@@ -588,13 +588,13 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     });
     timings.signQuote = signingMs;
     timings.json = performance.now() - serializationStart - signingMs;
-    timings.total = performance.now() - profileStart;
-    if (profile) console.info("SEARCH_PROFILE", JSON.stringify({ ...timings, candidates: rows.length, winnerCount: winners.length, returned: results.length }));
     // Supplier offers are appended after our own winners; a skipped supplier only means no extra rows.
     const supplier = supplierSearch ? await supplierSearch : null;
     const supplierResults = supplier?.offers
       .filter(offer => !supplierGate || hotelAllowed(supplierGate.limits, offer.hotelCode))
       .map(offer => supplierOfferJson(offer, { agencyId, stay, nationalities })) ?? [];
+    // PERF-FLEX-2 (T1): where the time outside the profiled block goes (auth+validation vs facets+json).
+    const postStart = performance.now();
     const priceRange = shownPriceRange(shown);
     // SEARCH-F1: facets describe every offer this query can return, not only the current page.
     const facetWinners = filteredWinners.slice();
@@ -618,6 +618,9 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     });
     res.json({ results: [...results, ...supplierResults], facets, pagination: { page, limit, total: filteredWinners.length, hasMore: start + limit < filteredWinners.length },
       ...(dateOptions ? { dateOptions } : {}) });
+    timings.post = performance.now() - postStart;
+    timings.total = performance.now() - profileStart;
+    if (profile) console.info("SEARCH_PROFILE", JSON.stringify({ pre: profileStart - logStartedAt, ...timings, candidates: rows.length, winnerCount: winners.length, returned: results.length }));
   } catch (error) {
     recordQueryLog({
       id: logId, actorKind: logActorKind, agencyId: logAgencyId,
