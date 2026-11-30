@@ -15,6 +15,7 @@ import { pool, withTransaction } from "../db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "../http";
 import { h } from "../admin-routes";
 import { fromRow, PERMISSION_SQL } from "../permissions";
+import { CURRENCIES } from "../reference";
 import { UUID_RE } from "../validation";
 import { exportFilters, exportFormat, exportRowCap, exportRows } from "../export";
 
@@ -41,6 +42,35 @@ const DAY_MS = 86_400_000;
 
 const isStage = (v: unknown): v is Stage => typeof v === "string" && (STAGES as readonly string[]).includes(v);
 const isLostReason = (v: unknown): boolean => typeof v === "string" && (LOST_REASONS as readonly string[]).includes(v);
+/** S1-182: a deal amount fits the currency's precision and is never negative. NULL means "not known yet". */
+/** Maximum value for 2-decimal currencies: numeric(14,2) = 999_999_999_999.99 */
+/** Maximum value for 3-decimal currencies: numeric(15,3) = 9_999_999_999_999.999 */
+const MAX_VALUE_2_DEC = 999_999_999_999.99;
+const MAX_VALUE_3_DEC = 9_999_999_999_999.999;
+
+/** Validates that a value has no more decimal places than the currency allows. */
+function hasValidDecimals(value: number, currency: string | null): boolean {
+  if (currency === null || currency === undefined) return true; // validated elsewhere
+  const minorUnits = CURRENCIES[currency]?.minorUnits ?? 2;
+  const factor = Math.pow(10, minorUnits);
+  // Check if value has more decimal places than allowed by multiplying and checking for remainder
+  const scaled = value * factor;
+  return Number.isInteger(Math.round(scaled * 1e10) / 1e10); // handle floating point precision
+}
+
+/** Returns the max value allowed for a given currency based on its minor units. */
+function maxValueForCurrency(currency: string | null): number {
+  if (currency === null || currency === undefined) return MAX_VALUE_2_DEC;
+  const minorUnits = CURRENCIES[currency]?.minorUnits ?? 2;
+  return minorUnits === 3 ? MAX_VALUE_3_DEC : MAX_VALUE_2_DEC;
+}
+
+/** Validates a value against currency-specific precision rules. */
+const isValue = (v: unknown, currency?: string | null): v is number =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= maxValueForCurrency(currency ?? null) && hasValidDecimals(v, currency ?? null);
+
+const isCurrency = (v: unknown): v is string =>
+  typeof v === "string" && Object.prototype.hasOwnProperty.call(CURRENCIES, v);
 
 type Db = { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
 
@@ -52,7 +82,7 @@ export async function crmAllowed(agencyId: string | null, role: string, userId: 
 }
 
 const ITEM_SQL = `SELECT id, agency_id, account_agency_id, name, stage, owner_id, next_step,
-                         stage_since, lost_reason, lost_note, created_at, updated_at,
+                         value, currency, stage_since, lost_reason, lost_note, created_at, updated_at,
                          EXTRACT(EPOCH FROM (now() - stage_since)) / 86400 AS stage_days
                     FROM crm_opportunities`;
 
@@ -70,6 +100,7 @@ function publicItem(row: any, stallDays: number) {
   return {
     id: row.id, agencyId: row.agency_id, accountAgencyId: row.account_agency_id, name: row.name,
     stage: row.stage, ownerId: row.owner_id, nextStep: row.next_step, stageSince: row.stage_since,
+    value: row.value === null || row.value === undefined ? null : Number(row.value), currency: row.currency,
     lostReason: row.lost_reason, lostNote: row.lost_note,
     stageDays: days, stalled: open && days > stallDays
   };
@@ -77,12 +108,14 @@ function publicItem(row: any, stallDays: number) {
 
 const snapshot = (row: any) => ({
   agencyId: row.agency_id, accountAgencyId: row.account_agency_id, name: row.name, stage: row.stage,
-  ownerId: row.owner_id, nextStep: row.next_step, lostReason: row.lost_reason, lostNote: row.lost_note,
+  ownerId: row.owner_id, nextStep: row.next_step,
+  value: row.value === null || row.value === undefined ? null : Number(row.value), currency: row.currency,
+  lostReason: row.lost_reason, lostNote: row.lost_note,
   stageSince: row.stage_since
 });
 
 /** The account's book: its parent DMC for a sub-agency, or itself for a DMC. Null when unknown. */
-async function accountBook(accountAgencyId: string): Promise<{ book: string } | null> {
+export async function accountBook(accountAgencyId: string): Promise<{ book: string } | null> {
   const row = (await pool.query("SELECT id, type, parent_agency_id FROM agencies WHERE id = $1", [accountAgencyId])).rows[0];
   if (!row) return null;
   if (row.type === "sub") return row.parent_agency_id ? { book: row.parent_agency_id } : null;
@@ -126,7 +159,12 @@ crmRouter.post("/api/crm/opportunities", ...dmcAccess, h(async (req, res) => {
       || typeof b.accountAgencyId !== "string" || !UUID_RE.test(b.accountAgencyId)
       || (b.ownerId !== undefined && (typeof b.ownerId !== "string" || !UUID_RE.test(b.ownerId)))
       || (b.nextStep !== undefined && (typeof b.nextStep !== "string" || b.nextStep.length > 500))
-      || (b.stage !== undefined && !isStage(b.stage)))
+      || (b.stage !== undefined && !isStage(b.stage))
+      || (b.value !== undefined && b.value !== null && !isValue(b.value, b.currency))
+      || (b.currency !== undefined && b.currency !== null && !isCurrency(b.currency)))
+    throw httpError(400, "INVALID_OPPORTUNITY");
+  // value requires currency, currency without value is allowed (for future use)
+  if (b.value !== undefined && b.value !== null && (b.currency === undefined || b.currency === null))
     throw httpError(400, "INVALID_OPPORTUNITY");
   if (b.stage !== undefined && b.stage !== "lead") throw httpError(400, "INVALID_OPPORTUNITY", { reason: "STAGE_MUST_START_AT_LEAD" });
 
@@ -141,9 +179,10 @@ crmRouter.post("/api/crm/opportunities", ...dmcAccess, h(async (req, res) => {
 
   const row = await withTransaction(async client => {
     const inserted = (await client.query(
-      `INSERT INTO crm_opportunities(agency_id, account_agency_id, name, stage, owner_id, next_step, created_by)
-       VALUES ($1,$2,$3,'lead',$4,$5,$6) RETURNING *`,
-      [agencyId, b.accountAgencyId, b.name.trim(), ownerId, b.nextStep?.trim() || null, req.auth!.sub])).rows[0];
+      `INSERT INTO crm_opportunities(agency_id, account_agency_id, name, stage, owner_id, next_step, value, currency, created_by)
+       VALUES ($1,$2,$3,'lead',$4,$5,$6,$7,$8) RETURNING *`,
+      [agencyId, b.accountAgencyId, b.name.trim(), ownerId, b.nextStep?.trim() || null,
+        b.value ?? null, b.currency ?? null, req.auth!.sub])).rows[0];
     await audit(client as PoolClient, req.auth!.sub, agencyId, "crm.opportunity_created", "crm_opportunity", inserted.id,
       { after: snapshot(inserted) });
     return inserted;
@@ -162,12 +201,23 @@ crmRouter.patch("/api/crm/opportunities/:id", ...dmcAccess, h(async (req, res) =
   if (b.lostReason !== undefined && !isLostReason(b.lostReason)) throw httpError(400, "INVALID_OPPORTUNITY");
   if (b.lostNote !== undefined && (typeof b.lostNote !== "string" || b.lostNote.length > 2000))
     throw httpError(400, "INVALID_OPPORTUNITY");
+  // Validate value against the resulting currency (which may come from body or current row)
+  const resultingCurrency = b.currency !== undefined ? b.currency : current.currency;
+  if (b.value !== undefined && b.value !== null && !isValue(b.value, resultingCurrency)) throw httpError(400, "INVALID_OPPORTUNITY");
+  if (b.currency !== undefined && b.currency !== null && !isCurrency(b.currency))
+    throw httpError(400, "INVALID_OPPORTUNITY");
+  // value requires currency (both on create and patch)
+  const resultingValue = b.value !== undefined ? b.value : current.value;
+  if (resultingValue !== null && resultingValue !== undefined && (resultingCurrency === null || resultingCurrency === undefined))
+    throw httpError(400, "INVALID_OPPORTUNITY");
   // A lost reason/note only means something with stage:"lost"; without it the row would not change.
   if ((b.lostReason !== undefined || b.lostNote !== undefined) && b.stage !== "lost")
     throw httpError(400, "INVALID_OPPORTUNITY");
   // An empty body, or one that only repeats the current stage, would just bump updated_at and write a no-op audit row.
-  if (b.stage === undefined && b.nextStep === undefined) throw httpError(400, "INVALID_OPPORTUNITY");
-  if (b.stage !== undefined && b.stage === current.stage && b.nextStep === undefined)
+  if (b.stage === undefined && b.nextStep === undefined && b.value === undefined && b.currency === undefined)
+    throw httpError(400, "INVALID_OPPORTUNITY");
+  if (b.stage !== undefined && b.stage === current.stage && b.nextStep === undefined
+      && b.value === undefined && b.currency === undefined)
     throw httpError(400, "INVALID_OPPORTUNITY");
 
   const stageChanged = b.stage !== undefined && b.stage !== current.stage;
@@ -183,6 +233,8 @@ crmRouter.patch("/api/crm/opportunities/:id", ...dmcAccess, h(async (req, res) =
     const sets: string[] = [], values: unknown[] = [];
     const push = (col: string, value: unknown) => { values.push(value); sets.push(`${col} = $${values.length}`); };
     if (b.nextStep !== undefined) push("next_step", b.nextStep.trim() || null);
+    if (b.value !== undefined) push("value", b.value);
+    if (b.currency !== undefined) push("currency", b.currency);
     if (stageChanged) {
       push("stage", b.stage);
       sets.push("stage_since = now()");

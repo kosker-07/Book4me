@@ -38,6 +38,7 @@ import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
 import { crmRouter as crmPipelineRouter, startCrmStallWorker } from "./crm/pipeline";
 import { crmCaseRouter, startCrmCaseWorker } from "./crm/cases";
+import { crmApprovalsRouter } from "./crm/approvals";
 import { startMailWorker } from "./mail/worker";
 import { recordOwnerNotification, startOwnerDigestWorker } from "./ai/owner-notify";
 import { ownerAssistantRouter } from "./ai/owner-routes";
@@ -226,6 +227,7 @@ app.use(onboardingRouter);
 app.use(hotelbedsSmokeRouter);
 app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
+app.use(crmApprovalsRouter);
 app.use(crmPipelineRouter);
 app.use(crmCaseRouter);
 
