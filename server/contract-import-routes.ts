@@ -65,17 +65,41 @@ function answersFromBody(body: Record<string, unknown>, open: OpenQuestion[]): C
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) throw httpError(400, "INVALID_ANSWER");
   // Use full question ID (sheet!cell!code) to handle multiple questions on the same cell
-  const openCells = new Map(open.map((q) => [q.id, q]));
+  // Also support sheet+cell format (like /resolve does), but reject ambiguous matches
+  const openById = new Map(open.map((q) => [q.id, q]));
+  const openByCell = new Map<string, OpenQuestion[]>();
+  for (const q of open) {
+    const key = `${q.sheet}!${q.cell}`;
+    const arr = openByCell.get(key) ?? [];
+    arr.push(q);
+    openByCell.set(key, arr);
+  }
   const seen = new Set<string>();
   return raw.map((row) => {
     const r = (row ?? {}) as Record<string, unknown>;
     const id = typeof r.id === "string" ? r.id.trim() : "";
+    const sheet = typeof r.sheet === "string" ? r.sheet.trim() : "";
+    const cell = typeof r.cell === "string" ? r.cell.trim() : "";
     const value = typeof r.value === "string" ? r.value.trim() : "";
-    const question = openCells.get(id);
-    if (!question || seen.has(id) || !value || value.length > 500) throw httpError(400, "INVALID_ANSWER");
+    let question: OpenQuestion | undefined;
+    if (id) {
+      question = openById.get(id);
+    } else if (sheet && cell) {
+      const candidates = openByCell.get(`${sheet}!${cell}`);
+      if (candidates && candidates.length === 1) {
+        question = candidates[0];
+      } else if (candidates && candidates.length > 1) {
+        // Multiple questions on the same cell - ambiguous, reject
+        throw httpError(400, "INVALID_ANSWER", { id: `${sheet}!${cell}`, reason: "AMBIGUOUS_QUESTION" });
+      }
+    }
+    const matchedId = question?.id;
+    if (!question || (matchedId && seen.has(matchedId)) || !value || value.length > 500) {
+      throw httpError(400, "INVALID_ANSWER");
+    }
     const type = question.answerType ?? questionAnswerType(question.code ?? "");
-    if (!validAnswerValue(type, value, question.choices)) throw httpError(400, "INVALID_ANSWER", { id, answerType: type });
-    seen.add(id);
+    if (!validAnswerValue(type, value, question.choices)) throw httpError(400, "INVALID_ANSWER", { id: matchedId, answerType: type });
+    if (matchedId) seen.add(matchedId);
     return { sheet: question.sheet, cell: question.cell, value, id: question.id };
   });
 }
