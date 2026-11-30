@@ -17,6 +17,8 @@ sub-agency = sub_agency) · e-mails masked in every screenshot · no env / DB / 
 | 10 | Inventory: Stop-sale tab | operator | 1440 TR | PASS (screen) / FAIL (known) | tab, room types, reason, month calendar shown; start and end are two separate one-day fields (range fix = #1591, not on preview yet) | `docs/ui-reference/preview-hotel-qa-1/operator-inv-stopsale-1440.png` | S1-349 |
 | 11 | Inventory: SPO / EB tab | operator | 1440 TR | PASS (screen) | tab opens, no API error | `docs/ui-reference/preview-hotel-qa-1/operator-inv-spo-1440.png` | S1-351 |
 | 12 | Top bar | all | 1440 | FAIL (known) | the thick glowing bar instead of the live site's line — fixed in #1591, not on preview yet | (every shot) | S1-240 / S1-372 |
+| 13 | Search → results | sub-agency | 1440 TR | BLOCKED | 0 results for "Antalya" and for "Crystal" with the default dates (tomorrow + 3 nights, 1 room 2 adults, TR). The operator has 15 active hotels, so either none is open for sale to this sub-agency or there is no price / allotment on those dates — test data, not the screen; the search → book → voucher walk cannot run until one hotel is sellable to this account | `docs/ui-reference/preview-hotel-qa-1/agency-search-results-1440.png` | S1.26, S1-320…323 |
+| 14 | Agency screens load | sub-agency | 1440 TR | FAIL (server missing) | `GET /api/announcements` → 404 and `GET /api/agency/markup-settings` → 404 ("Cannot GET"); the screen stays usable, no message — the routes are not on the staging server | — | S1-115 / markup (route + task: lead) |
 
 Not a finding (my own mistake, corrected): opening `/?page=…` lands on the dashboard — the app lives at `/app/?page=…`; a page opened
 from the menu stays on reload.
