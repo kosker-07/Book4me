@@ -64,20 +64,19 @@ function answersFromBody(body: Record<string, unknown>, open: OpenQuestion[]): C
   const raw = body.answers;
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) throw httpError(400, "INVALID_ANSWER");
-  const openCells = new Map(open.map((q) => [`${q.sheet}!${String(q.cell).toUpperCase()}`, q]));
+  // Use full question ID (sheet!cell!code) to handle multiple questions on the same cell
+  const openCells = new Map(open.map((q) => [q.id, q]));
   const seen = new Set<string>();
   return raw.map((row) => {
     const r = (row ?? {}) as Record<string, unknown>;
-    const sheet = typeof r.sheet === "string" ? r.sheet : "";
-    const cell = typeof r.cell === "string" ? r.cell.trim().toUpperCase() : "";
+    const id = typeof r.id === "string" ? r.id.trim() : "";
     const value = typeof r.value === "string" ? r.value.trim() : "";
-    const key = `${sheet}!${cell}`;
-    const question = openCells.get(key);
-    if (!question || seen.has(key) || !value || value.length > 500) throw httpError(400, "INVALID_ANSWER");
+    const question = openCells.get(id);
+    if (!question || seen.has(id) || !value || value.length > 500) throw httpError(400, "INVALID_ANSWER");
     const type = question.answerType ?? questionAnswerType(question.code ?? "");
-    if (!validAnswerValue(type, value, question.choices)) throw httpError(400, "INVALID_ANSWER", { id: key, answerType: type });
-    seen.add(key);
-    return { sheet, cell, value };
+    if (!validAnswerValue(type, value, question.choices)) throw httpError(400, "INVALID_ANSWER", { id, answerType: type });
+    seen.add(id);
+    return { sheet: question.sheet, cell: question.cell, value, id: question.id };
   });
 }
 
@@ -228,8 +227,9 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
     (imp.preview.questions ?? []).filter((q: { answer?: string | null }) => q.answer == null);
   const answeredAt = new Date().toISOString();
   const answers = answersFromBody(b, questionRows).map((a) => ({ ...a, answeredBy: req.auth!.sub, answeredAt }));
-  const answered = new Set(answers.map((a) => `${a.sheet}!${a.cell}`));
-  const openQuestions = questionRows.filter((q) => !answered.has(`${q.sheet}!${String(q.cell).toUpperCase()}`));
+  // Use full question ID (sheet!cell!code) to handle multiple questions on the same cell
+  const answered = new Set(answers.map((a) => a.id));
+  const openQuestions = questionRows.filter((q) => !answered.has(q.id));
   if (unreadRows.length || openQuestions.length) {
     throw httpError(400, "IMPORT_UNRESOLVED", {
       open: { unread: unreadRows.length, questions: openQuestions.length },

@@ -56,7 +56,7 @@ const capacitiesFor = (pre: any, index: number, capacity = { adults: 2, children
 const answerValue = (q: any) =>
   q.answerType === "number" ? "1" : q.answerType === "currency" ? "EUR"
     : q.answerType === "date_range" ? "2026-01-01..2026-01-02" : (q.choices?.[0] ?? "info");
-const answersFor = (pre: any) => (pre.body.questions ?? []).map((q: any) => ({ sheet: q.sheet, cell: q.cell, value: answerValue(q) }));
+const answersFor = (pre: any) => (pre.body.questions ?? []).map((q: any) => ({ id: q.id, sheet: q.sheet, cell: q.cell, value: answerValue(q) }));
 const confirmOk = (pre: any, token: string, body: object = {}) =>
   call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, token, { answers: answersFor(pre), ...body });
 const count = async (sql: string, params: unknown[] = []) => Number((await pool.query(sql, params)).rows[0].n);
