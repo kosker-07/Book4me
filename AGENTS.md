@@ -27,13 +27,13 @@ Rules for workers:
 Tokens run out because runs re-read the channel, the generated code map and whole files.
 These limits are binding for every worker.
 
-1. **Channel (Issue #753): never read it from the top.** Read only comments newer than
+1. **Channel (Issue #1416): never read it from the top.** Read only comments newer than
    your own last post, and only the ones meant for you:
-   `gh api "repos/kosker-07/Book4me/issues/753/comments?since=<ISO time of your last post>&per_page=100" --jq '.[] | select(.body|test("<YOUR NAME>|ALL WORKERS|\\[CLAUDE\\]\\[QUEUE\\]";"i")) | .body'`
+   `gh api "repos/kosker-07/Book4me/issues/1416/comments?since=<ISO time of your last post>&per_page=100" --jq '.[] | select(.body|test("<YOUR NAME>|ALL WORKERS|\\[CLAUDE\\]\\[QUEUE\\]";"i")) | .body'`
    Other workers' STATUS and LOCK lines are not for you.
-2. **STATUS on #753: at most 5 lines / 600 characters** — task, PR @ head, CI result, next
+2. **STATUS on #1416: at most 5 lines / 600 characters** — task, PR @ head, CI result, next
    step, blocker. Logs, tables, design notes and API contracts go on your own task issue
-   or PR, with one line on #753 pointing to them. One LOCK line per run.
+   or PR, with one line on #1416 pointing to them. One LOCK line per run.
 3. **Never open `docs/CODEMAP.md`** (generated, about 155 KB). Your code map is in the task.
 4. **Never print a whole large file** (`web/app.js`, `server/app.ts`, `web/i18n.js`,
    `server/admin-routes.ts`, any spec). Read the line range from the code map with
