@@ -1,4 +1,5 @@
-import { Pool, PoolClient, types } from "pg";
+import { Pool, types } from "pg";
+type PoolClient = import("pg").PoolClient;
 
 // DATE (OID 1082) names a calendar day, not an instant. The default parser builds a JS Date at local
 // midnight, so serializing it as UTC shifts the day back on machines east of UTC. Keep the raw string.

@@ -90,6 +90,25 @@ test("F4 concurrent recovery with the same code succeeds exactly once",{skip},as
  assert.equal(reused.status,401,"a consumed code stays consumed");
  delete process.env.TOTP_ENFORCE;
 });
+// S1-046 the TOTP step must re-check the agency, exactly like the e-mail OTP step.
+test("S1-046 a closed agency cannot finish the TOTP step",{skip},async()=>{
+ process.env.TOTP_ENFORCE="true";
+ const {hashPassword}=await import("../../server/security");
+ const {totp}=await import("../../server/totp-routes");
+ const agency=randomUUID(),id=randomUUID(),mail=id+"@f4.local";
+ await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'F4 closed','master')",[agency]);
+ await pool.query("INSERT INTO users(id,email,password_hash,role,agency_id) VALUES($1,$2,$3,'master_agency',$4)",[id,mail,hashPassword("test-password-123"),agency]);
+ const login=await post("/api/auth/login",{email:mail,password:"test-password-123"});
+ assert.equal(login.body.twoFactorRequired,true);
+ const enrol=await post("/api/auth/2fa/enrol",{challenge:login.body.challenge});
+ assert.equal(enrol.status,200);
+ await pool.query("UPDATE agencies SET active=false WHERE id=$1",[agency]);
+ const verify=await post("/api/auth/2fa/verify",{challenge:login.body.challenge,code:totp(enrol.body.secret)});
+ assert.equal(verify.status,401,"a suspended agency ends the login");
+ assert.equal(verify.body.token,undefined,"no session for a closed agency");
+ await pool.query("UPDATE agencies SET active=true WHERE id=$1",[agency]);
+ delete process.env.TOTP_ENFORCE;
+});
 test("F4 recovery sets the browser session cookie like verify",{skip},async()=>{
  process.env.TOTP_ENFORCE="true";
  const {hashPassword}=await import("../../server/security");
