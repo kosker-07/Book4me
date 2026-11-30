@@ -14,7 +14,7 @@ import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateFlexDays, 
 import { CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, fitsOccupancy, flexDateOptions, locationWinners, offersFromRows, RoomOcc, roomNets, stayRestriction, toCandidate, todayUtc } from "./search-flex";
 import { signQuote, verifyQuote } from "./quotes";
 import { enqueueMail, tenantOf } from "./mail/outbox";
-import { bookingConfirmation } from "./mail/templates";
+import { bookingConfirmation, bookingReceived } from "./mail/templates";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { offerFilters, searchFacets } from "./search-filters";
@@ -978,11 +978,12 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
                          ...(customerPrice === null ? {} : { customerPrice, customerMarkupPct: quoteMarkup }) };
       // S1-276: a booking the agency sold at its own customer price sends the guest that price, never the net.
       // A booking at the plain net price sends no confirmation document.
+      // S1-273: a non-draft booking created as "pending" (no credit approval needed) sends "booking received", not "confirmed".
       if (customerPrice !== null && !asDraft && !awaitingApproval) {
         const hotelName = (await client.query("SELECT name FROM hotels WHERE id = $1", [sale.hotelId])).rows[0].name;
         await enqueueMail(client, {
           tenantId: await tenantOf(client, agencyId), kind: "booking_confirmation", to: guest.email,
-          mail: bookingConfirmation({ reference: bookingNo, guestName: `${guest.firstName} ${guest.lastName}`, hotelName,
+          mail: bookingReceived({ reference: bookingNo, guestName: `${guest.firstName} ${guest.lastName}`, hotelName,
             checkIn: q.checkIn, checkOut: q.checkOut, total: customerPrice, currency: q.currency }),
           idempotencyKey: `booking_confirmation:${bookingId}`
         });

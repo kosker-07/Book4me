@@ -26,6 +26,12 @@ export function bookingConfirmation(data: BookingMailData): Rendered {
   return { subject: `Booking confirmation ${data.reference}`, ...wrap("Booking confirmation", lines) };
 }
 
+export function bookingReceived(data: BookingMailData): Rendered {
+  assertSafeTemplateData(data);
+  const lines = [`Dear ${data.guestName},`, `Your booking ${data.reference} at ${data.hotelName} has been received.`, `Stay: ${data.checkIn} to ${data.checkOut}.`, `Total: ${data.total} ${data.currency}.`];
+  return { subject: `Booking received ${data.reference}`, ...wrap("Booking received", lines) };
+}
+
 export function voucherReady(data: { reference: string; guestName: string; hotelName: string }): Rendered {
   assertSafeTemplateData(data);
   return { subject: `Voucher ${data.reference}`, ...wrap("Your voucher is ready", [`Dear ${data.guestName},`, `The voucher for booking ${data.reference} at ${data.hotelName} is ready in your account.`]) };
