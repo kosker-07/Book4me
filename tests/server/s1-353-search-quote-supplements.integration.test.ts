@@ -187,7 +187,14 @@ describe("S1-353: Search applies compulsory event supplements to price chain", {
     assert.equal(s.status, 200, s.raw);
     const winner = s.body.results[0];
 
-    const b = await book(w.t.sub, winner.quoteId);
+    const b = await book(w.t.sub, winner.quoteId, randomUUID(), {
+      guest: { ...GUEST, children: 2, childAges: [6, 12] },
+      otherGuests: [
+        { firstName: "Ayşe", lastName: "Veli", type: "adult", nationality: "TR" },
+        { firstName: "Can", lastName: "Veli", type: "child", age: 6, nationality: "TR" },
+        { firstName: "Deniz", lastName: "Veli", type: "child", age: 12, nationality: "TR" }
+      ]
+    });
     assert.equal(b.status, 201, b.raw);
     // Base: 440
     // Supplement: 2 adults × 100 = 200, child age 6 = 50, child age 12 = 75 → 325
