@@ -1190,3 +1190,12 @@ body.app-stage{--glass-blur:20px}
 .otp-codes-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--space-2,8px)}
 .otp-code{font-family:ui-monospace,monospace;padding:var(--space-2,8px);border:1px dashed rgba(127,127,127,.5);border-radius:8px;text-align:center}
 @media(max-width:400px){.otp-boxes{gap:6px}.otp-boxes input{width:2.4rem;height:3rem}}
+
+/* #912: login card extras (remember me, forgot password, apply link) */
+.login-row{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
+.login-remember{display:flex;flex-direction:row;align-items:center;gap:var(--space-2);font-weight:500}
+.login-remember input{width:auto;min-height:0}
+.login-forgot{background:none;border:0;padding:var(--space-2) 0;min-height:44px;color:var(--link,#ff8b95);text-decoration:underline;cursor:pointer;font:inherit}
+.login-apply{margin:var(--space-4) 0 0;text-align:center}
+.login-apply a{color:var(--link,#ff8b95);font-weight:600}
+#loginForgotHelp[hidden]{display:none}

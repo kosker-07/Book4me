@@ -125,6 +125,10 @@ jobs:
           curl -fsS "$BASE_URL/ready" | grep -q '"database":"up"'
       - name: Browser checks (login, admin pages, mobile menu)
         run: node tests/e2e/admin-login.e2e.mjs
+      - name: "Login card: remember me, forgot password, apply link E2E (#912)"
+        run: node tests/e2e/login-card.e2e.mjs
+      - name: "Login Apply link points at the site's application panel (#1178)"
+        run: node corporate-site/tests/apply-anchor.test.cjs
       - name: Header user menu (language, theme, logout) E2E
         run: node tests/e2e/header-user-menu.e2e.mjs
       - name: "DMC onboarding screens E2E (#896 - list, gates, documents, closed-panel account screen)"
