@@ -6,8 +6,36 @@ import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { hashPassword } from "./security";
-import { revokeAgencyTrustedDevices, revokeTrustedDevices } from "./trusted-device";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles, uuidParam } from "./http";
+import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
+import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
+import { combinationPrices } from "./occupancy-pricing";
+import { revokeAgencyTrustedDevices, revokeTrustedDevices } from "./trusted-device";
+import { MODULES, Module } from "./permissions";
+import { platformOwnerAgency } from "./platform-owner";
+
+import { authenticateSupport } from "./support-mode";
+
+export const adminRouter = Router();
+
+export const managers = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
+export const supportManagers = [authenticateSupport, managers[1]] as const;
+
+/**
+ * S1-347 (S1.30 §2b.4): the parent DMC through which a sub-agency user may write products, or null when
+ * the sub-agency may not write at all. The parent owns the switch (074) and the scope (S1.26): a product
+ * loaded by a sub-agency lands on the parent DMC, never on the sub-agency itself.
+ */
+export async function productParentAgencyId(req: AuthedRequest): Promise<string | null> {
+  if (req.auth!.role !== "sub_agency" || !req.auth!.agencyId) return null;
+  const row = (await pool.query(
+    "SELECT parent_agency_id FROM agencies WHERE id = $1 AND can_load_products AND parent_agency_id IS NOT NULL",
+    [req.auth!.agencyId])).rows[0];
+  return (row?.parent_agency_id as string | undefined) ?? null;
+}
+
+/** S1-347: the request carries the guard's parent lookup, so the owner lookup can reject a revoke that raced it. */
+type CachedProductOwner = AuthedRequest & { productOwnerAgencyId?: string };
 
 /** Product write guard: the DMC admin on its own tenant, plus a sub-agency whose parent allowed loading. */
 export const productWriters = [authenticate, (req: AuthedRequest, res: Response, next: NextFunction) => {
