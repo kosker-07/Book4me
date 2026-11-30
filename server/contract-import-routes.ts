@@ -44,8 +44,8 @@ function summarize(plans: HotelPlan[]) {
 
 // S1.36: a question the reader had to ask is answered by the user at confirm. The answer names the
 // open cell and its value; the value is recorded, so the decision lives with the import.
-type ContractAnswer = { sheet: string; cell: string; value: string };
-type OpenQuestion = { sheet: string; cell: string; code?: string; answerType?: string; choices?: string[] };
+type ContractAnswer = { sheet: string; cell: string; value: string; id: string };
+type OpenQuestion = { sheet: string; cell: string; id: string; code?: string; answerType?: string; choices?: string[] };
 /** An answer must arrive in the shape the question asked for (number / date range / ISO currency /
  *  one of the listed choices); anything else is 400 INVALID_ANSWER, never stored. A number answers a
  *  price, an allotment, a capacity or a min stay, so its sign is never taken: 0 is a real value
@@ -223,7 +223,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   // Silence would either lose a contract line or invent one, so the confirm answers 400 with the list.
   const unreadRows: { sheet: string; cell: string; value: string; resolution?: string | null }[] =
     (imp.preview.unread ?? []).filter((u: { resolution?: string | null }) => u.resolution == null);
-  const questionRows: { sheet: string; cell: string; code: string; message: string; answer?: string | null; answerType?: string; choices?: string[] }[] =
+  const questionRows: { sheet: string; cell: string; id: string; code: string; message: string; answer?: string | null; answerType?: string; choices?: string[] }[] =
     (imp.preview.questions ?? []).filter((q: { answer?: string | null }) => q.answer == null);
   const answeredAt = new Date().toISOString();
   const answers = answersFromBody(b, questionRows).map((a) => ({ ...a, answeredBy: req.auth!.sub, answeredAt }));
