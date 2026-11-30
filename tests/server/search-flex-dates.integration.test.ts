@@ -228,7 +228,7 @@ test("SRCH-3.2-flex-q1 flexDays 3 issues one candidates query per shift and one 
   const orig = pool.query.bind(pool);
   pool.query = (...args: any[]) => {
     const first: any = args[0];
-    const text = typeof first === "string" ? first : (first?.text ?? "");
+    const text = typeof first === "string" ? first : String(first?.name ?? "") + (first?.text ?? "");
     if (text.includes("b4b_load_candidates")) counts.candidates++;
     if (text.includes("FROM contract_nationality_rules")) counts.rules++;
     if (text.includes("FROM special_offers s WHERE")) counts.offers++;
@@ -289,6 +289,7 @@ test("SRCH-3.2-flex-q4 per-shift stay restrictions still apply with the shared r
   for (const option of flex.dateOptions as any[]) {
     const normal = await searchOk(w.t.sub!, stayBody(option.checkIn, option.checkOut));
     assert.equal(option.offerCount, normal.results.length, `offer count for ${option.checkIn}`);
-    assert.equal(Number(option.minTotal), minTotal(normal.results), `cheapest total for ${option.checkIn}`);
+    if (normal.results.length === 0) assert.equal(option.minTotal, null, `cheapest total for ${option.checkIn}`);
+    else assert.equal(Number(option.minTotal), minTotal(normal.results), `cheapest total for ${option.checkIn}`);
   }
 });
