@@ -11,7 +11,7 @@ import { chooseWinners, convertMinor, formatMinor, Markup, nightlySellMinor, nor
 import { ContractEligibility, evaluateContract, NationalityRule, rulesByContract } from "./eligibility";
 import { comparisonRates, FxRate, loadFreshRates, loadCachedFreshRates } from "./fx";
 import { FieldErrors, isCalendarDate, nightsBetween, UUID_RE, validateFlexDays, validateGuest, validateNationalities, validateOccupancy, validateOtherGuests, validateStay } from "./validation";
-import { CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, fitsOccupancy, flexDateOptions, locationWinners, offersFromRows, RoomOcc, roomNets, stayRestriction, toCandidate, todayUtc } from "./search-flex";
+import { addDays, CandidateRow, cheapestTotal, DateOption, DEFAULT_MAX_STAY_NIGHTS, daysBetween, fitsOccupancy, flexDateOptions, locationWinners, offersFromRows, RoomOcc, roomNets, stayRestriction, toCandidate, todayUtc } from "./search-flex";
 import { signQuote, verifyQuote } from "./quotes";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
@@ -504,17 +504,38 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     let dateOptions: DateOption[] | undefined;
     if (flexDays > 0) {
       const flexStart = performance.now();
+      // PERF-FLEX-2 (SRCH-3.2-flex-q1): candidates stay one named query per shift, but the rules and
+      // special offers of the whole window are loaded once for the union of contract / hotel ids
+      // instead of per shift (flexDays 3 used to run 6 x 3 queries per search).
+      const flexNights = nightsBetween(stay.checkIn, stay.checkOut).length;
+      const flexToday = todayUtc();
+      const shiftIns: string[] = [];
+      for (let d = -flexDays; d <= flexDays; d++) {
+        const checkIn = addDays(stay.checkIn, d);
+        if (checkIn >= flexToday && checkIn !== stay.checkIn) shiftIns.push(checkIn);
+      }
+      const shiftRowsByCheckIn = new Map<string, CandidateRow[]>();
+      const flexContractIds = new Set<string>();
+      const flexHotelIds = new Set<string>();
+      await Promise.all(shiftIns.map(async checkIn => {
+        const shiftRows = agencyId ? await loadCandidates(pool, agencyId, checkIn, addDays(checkIn, flexNights), stay.rooms) : [];
+        shiftRowsByCheckIn.set(checkIn, shiftRows);
+        for (const r of shiftRows) { flexContractIds.add(r.contract_id); flexHotelIds.add(r.hotel_id); }
+      }));
+      const [flexRules, flexOffers] = await Promise.all([
+        loadRules(pool, [...flexContractIds]).then(rulesByContract),
+        loadSpecialOffers(pool, [...flexHotelIds])
+      ]);
       dateOptions = await flexDateOptions({
-        requested: { checkIn: stay.checkIn, checkOut: stay.checkOut, nights: nightsBetween(stay.checkIn, stay.checkOut).length,
+        requested: { checkIn: stay.checkIn, checkOut: stay.checkOut, nights: flexNights,
                      offerCount: filteredWinners.length, ...cheapestTotal(filteredWinners, rows) },
-        flexDays, today: todayUtc(), locationQuery,
+        flexDays, today: flexToday, locationQuery,
         pricing: { stay, occupancy, nationalities, fxComparison },
-        loadShift: async (shiftIn, shiftOut) => {
-          const shiftRows = agencyId ? await loadCandidates(pool, agencyId, shiftIn, shiftOut, stay.rooms) : [];
-          const shiftRules = rulesByContract(await loadRules(pool, [...new Set(shiftRows.map(r => r.contract_id))]));
-          const shiftOffers = await loadSpecialOffers(pool, [...new Set(shiftRows.map(r => r.hotel_id))]);
-          return { rows: shiftRows, rulesFor: shiftRules, specialOffers: shiftOffers };
-        }
+        loadShift: async (shiftIn) => ({
+          rows: shiftRowsByCheckIn.get(shiftIn) ?? [],
+          rulesFor: flexRules,
+          specialOffers: flexOffers
+        })
       });
       timings.flex = performance.now() - flexStart;
     }
