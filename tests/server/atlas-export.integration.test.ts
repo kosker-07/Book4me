@@ -239,3 +239,75 @@ test("S1-119g a new file prunes links that died over a day ago", { skip }, async
     } finally { setExportRowCap(null); }
   });
 
+  // ---------------------------------------------------------------- S1-118d/e, S1-119f/g: ATLAS-EXPORT-2 (#1585)
+  test("S1-118d ask response carries the file card", { skip }, async () => {
+    const w = await world();
+    const result = await request("POST", "/api/ai/assistant/ask", w.t.masterA!, {
+      question: "Give me the sales report for the last 30 days as Excel"
+    });
+    assert.equal(result.status, 200, JSON.stringify(result.json));
+    assert.ok(result.json.runId);
+    assert.equal(result.json.status, "done");
+    assert.ok(result.json.files, "response must have files array");
+    assert.equal(result.json.files.length, 1);
+    const file = result.json.files[0];
+    assert.ok(file.downloadUrl, "file card must have downloadUrl");
+    assert.ok(typeof file.rowCount === "number" && file.rowCount >= 2, "file card must have rowCount");
+    assert.ok(file.filters && typeof file.filters === "object", "file card must have filters");
+    assert.ok(file.expiresAt, "file card must have expiresAt");
+    assert.equal(file.format, "xlsx");
+  });
+
+  test("S1-118e an answer without an export has no files key", { skip }, async () => {
+    const w = await world();
+    const result = await request("POST", "/api/ai/assistant/ask", w.t.masterA!, {
+      question: "How many bookings do we have today?"
+    });
+    assert.equal(result.status, 200, JSON.stringify(result.json));
+    assert.ok(result.json.runId);
+    assert.equal(result.json.status, "done");
+    assert.ok(!result.json.files, "response must not have files key when no export was done");
+  });
+
+  test("S1-119f a refused export gives files absent and error REPORT_FORBIDDEN in the response", { skip }, async () => {
+    const w = await world();
+    const result = await request("POST", "/api/ai/assistant/ask", w.t.subA!, {
+      question: "Give me the sales report as Excel"
+    });
+    assert.equal(result.status, 200, JSON.stringify(result.json));
+    assert.ok(result.json.runId);
+    assert.equal(result.json.status, "done");
+    assert.equal(result.json.error, "REPORT_FORBIDDEN");
+    assert.ok(result.json.files === undefined || result.json.files === null || (Array.isArray(result.json.files) && result.json.files.length === 0), "refused export must not return files");
+    assert.ok(result.json.answer && result.json.answer.includes("yetkiniz yok"), "reason must reach the chat");
+    const audit = await exportsAudit();
+    assert.equal(audit.length, 0, "no audit row for refused export");
+    assert.equal((await exportFiles()).length, 0, "no file stored for refused export");
+  });
+
+  test("S1-119g only files created in this run are returned", { skip }, async () => {
+    const w = await world();
+    // First user creates a file
+    const card1 = await request("POST", "/api/ai/assistant/ask", w.t.masterA!, {
+      question: "Give me the sales report as Excel"
+    });
+    assert.equal(card1.status, 200);
+    assert.ok(card1.json.files && card1.json.files.length === 1);
+    const url1 = card1.json.files[0].downloadUrl;
+    // Second user asks for the same report
+    const card2 = await request("POST", "/api/ai/assistant/ask", w.t.masterB!, {
+      question: "Give me the sales report as Excel"
+    });
+    assert.equal(card2.status, 200);
+    assert.ok(card2.json.files && card2.json.files.length === 1);
+    const url2 = card2.json.files[0].downloadUrl;
+    // The URLs must be different (different user, different file)
+    assert.notEqual(url1, url2, "each user gets their own file");
+    // First user cannot download second user's file
+    const cross = await request("GET", url2, w.t.masterA!);
+    assert.equal(cross.status, 404, "user A cannot download user B's file");
+    // Second user cannot download first user's file
+    const cross2 = await request("GET", url1, w.t.masterB!);
+    assert.equal(cross2.status, 404, "user B cannot download user A's file");
+  });
+

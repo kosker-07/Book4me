@@ -7,6 +7,7 @@ export type Risk = "low" | "medium" | "high";
 export interface ToolContext { tenantId: string | null; runId: string; agentId: string; actor?: { sub: string; role: string; agencyId: string | null } }
 export interface AgentTool extends ToolSpec { risk: Risk; validate?: (input: any) => void; summarize?: (input: any) => string; amountEur?: (input: any) => number | undefined; ownerOnly?: (input: any) => boolean | Promise<boolean>; run: (input: any, ctx: ToolContext) => Promise<string> }
 export interface Agent { id: string; model: string; system: string; enabled: boolean; dailyTokenBudget: number; tools: AgentTool[] }
+export interface ExportCard { report: string; name: string; format: string; rowCount: number; empty: boolean; filters: Record<string, string>; createdAt: string; expiresAt: string; downloadUrl: string }
 export interface RunStore {
   tokensUsedToday(agentId: string): Promise<number>;
   startRun(agentId: string, tenantId: string | null, trigger: string): Promise<string>;
@@ -17,7 +18,7 @@ export interface RunStore {
   enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
 }
 export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded";
-export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string }
+export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string; files?: ExportCard[] }
 
 export const MAX_STEPS = 8;
 
@@ -29,7 +30,8 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
   const ctx: ToolContext = { tenantId: input.tenantId, runId, agentId: agent.id, ...(input.actor ? { actor: input.actor } : {}) };
   const log = (action: string, detail: Record<string, unknown>) => store.audit({ runId, agentId: agent.id, tenantId: input.tenantId, action, detail });
   const approvals: string[] = [];
-  const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); return { runId, status, text, approvals, ...(error ? { error } : {}) }; };
+  const exportCards: ExportCard[] = [];
+  const end = async (status: RunStatus, text: string, error?: string): Promise<RunResult> => { await store.finishRun(runId, status, error); await log("run." + status, error ? { error } : {}); return { runId, status, text, approvals, files: exportCards.length ? exportCards : undefined, ...(error ? { error } : {}) }; };
   if (used >= agent.dailyTokenBudget) return end("budget_exceeded", "");
 
   const specs: ToolSpec[] = agent.tools.map(t => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
@@ -69,6 +71,15 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
         try {
           const out = await tool.run(call.input, ctx);
           await log("tool.ran", { name: tool.name });
+          // Check if the tool returned an export card (exportReport tool returns JSON with downloadUrl)
+          try {
+            const parsed = JSON.parse(out);
+            if (parsed && typeof parsed === "object" && parsed.downloadUrl && parsed.format && typeof parsed.rowCount === "number") {
+              exportCards.push(parsed as ExportCard);
+            }
+          } catch {
+            // Not JSON or not an export card, ignore
+          }
           results.push({ type: "tool_result", tool_use_id: call.id, content: out.slice(0, 8000) });
         } catch (e) {
           await log("tool.failed", { name: tool.name, error: String((e as Error).message).slice(0, 300) });

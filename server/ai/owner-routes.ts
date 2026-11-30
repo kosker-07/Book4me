@@ -6,9 +6,9 @@ import {recordConversationTurn} from "./conversations";
 export const ownerAssistantRouter=Router();
 ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedRequest,res,next)=>{
   try{
-    if(req.auth?.role==="master_agency"||req.auth?.role==="sub_agency")
-      return res.status(404).json({error:"NOT_FOUND"});
-    if(req.auth?.role!=="system_admin")
+    // Allow system_admin, master_agency, and sub_agency - the tool handles authorization
+    const allowedRoles = ["system_admin", "master_agency", "sub_agency"];
+    if(!req.auth || !allowedRoles.includes(req.auth.role))
       return res.status(403).json({error:"FORBIDDEN"});
     const question=req.body?.question;
     if(typeof question!=="string"||!question.trim()||question.length>4000)
@@ -17,6 +17,6 @@ ownerAssistantRouter.post("/api/ai/assistant/ask",authenticate,async(req:AuthedR
     if(result.runId)
       await recordConversationTurn(pool,{agentId:"owner-assistant",tenantId:null,actor:req.auth.sub,
         channel:"chat",runId:result.runId,text:question.trim()});
-    res.json({runId:result.runId,status:result.status,answer:result.text,...(result.error?{error:result.error}:{})});
+    res.json({runId:result.runId,status:result.status,answer:result.text,...(result.files?{files:result.files}:{}),...(result.error?{error:result.error}:{})});
   }catch(e){next(e)}
 });
