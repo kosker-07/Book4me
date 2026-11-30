@@ -135,6 +135,23 @@ export async function loadHotelContents(
     });
   }
   
+  // Also include hotels with object-shaped images (treat as photoless)
+  const photolessResult = await db.query(
+    `SELECT id FROM hotels
+     WHERE id = ANY($1)
+     AND jsonb_typeof(images) = 'object'`,
+    [hotelIds]
+  );
+  
+  for (const row of photolessResult.rows) {
+    result.set(row.id, {
+      hotelId: row.id,
+      images: [],
+      address: { address: null, latitude: null, longitude: null, source: null },
+      photoless: true
+    });
+  }
+  
   return result;
 }
 
@@ -148,7 +165,11 @@ export async function getPhotolessHotels(
      FROM hotels h
      JOIN effective_agency_sales($1) s ON s.hotel_id = h.id
      WHERE s.agency_id = $1 AND s.active = true AND h.status = 'active'
-     AND (h.images IS NULL OR (jsonb_typeof(h.images) = 'array' AND jsonb_array_length(h.images) = 0))
+     AND (
+       h.images IS NULL
+       OR (jsonb_typeof(h.images) = 'array' AND jsonb_array_length(h.images) = 0)
+       OR jsonb_typeof(h.images) = 'object'
+     )
      GROUP BY h.id, h.name
      ORDER BY h.name`,
     [agencyId]
