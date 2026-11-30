@@ -373,6 +373,7 @@ export const dictionaries = {
     "hotelbeds.running": "Test in progress",
     "hotelbeds.testEnvironment": "TEST ENVIRONMENT",
     "hotelbeds.searchToggle": "Show Hotelbeds test results",
+<<<<<<< Updated upstream
     "hs.title": "Hotel search",
     "hs.location": "Location / hotel",
     "hs.locationHint": "Filters the results",
@@ -454,6 +455,8 @@ export const dictionaries = {
     "hs.payment": "Payment terms: {x}",
     "hs.perNight": "≈ {x} / night",
     "hs.payAmount": "Pay in {x}",
+=======
+>>>>>>> Stashed changes
     "hotelbeds.openBooking": "Make test booking",
     "hotelbeds.openBookings": "Open Hotelbeds test bookings",
     "hotelbeds.noBookings": "No open test bookings.",
@@ -1222,6 +1225,7 @@ export const dictionaries = {
     "hotelbeds.running": "Test sürüyor",
     "hotelbeds.testEnvironment": "TEST ORTAMI",
     "hotelbeds.searchToggle": "Hotelbeds test sonuçlarını göster",
+<<<<<<< Updated upstream
     "hs.title": "Otel arama",
     "hs.location": "Lokasyon / otel adı",
     "hs.locationHint": "Sonuçlarda filtrelenir",
@@ -1303,6 +1307,8 @@ export const dictionaries = {
     "hs.payment": "Ödeme koşulu: {x}",
     "hs.perNight": "≈ {x} / gece",
     "hs.payAmount": "Ödeme: {x}",
+=======
+>>>>>>> Stashed changes
     "hotelbeds.openBooking": "Test rezervasyonu yap",
     "hotelbeds.openBookings": "Açık Hotelbeds test rezervasyonları",
     "hotelbeds.noBookings": "Açık test rezervasyonu yok.",
@@ -2071,6 +2077,7 @@ export const dictionaries = {
     "hotelbeds.running": "الاختبار قيد التنفيذ",
     "hotelbeds.testEnvironment": "بيئة الاختبار",
     "hotelbeds.searchToggle": "عرض نتائج اختبار Hotelbeds",
+<<<<<<< Updated upstream
     "hs.title": "البحث عن فنادق",
     "hs.location": "الموقع / اسم الفندق",
     "hs.locationHint": "تصفية النتائج",
@@ -2152,6 +2159,8 @@ export const dictionaries = {
     "hs.payment": "شروط الدفع: {x}",
     "hs.perNight": "≈ {x} / ليلة",
     "hs.payAmount": "الدفع: {x}",
+=======
+>>>>>>> Stashed changes
     "hotelbeds.openBooking": "إنشاء حجز تجريبي",
     "hotelbeds.openBookings": "حجوزات Hotelbeds التجريبية المفتوحة",
     "hotelbeds.noBookings": "لا توجد حجوزات تجريبية مفتوحة.",
@@ -2947,6 +2956,7 @@ export const dictionaries = {
     "hotelbeds.running": "Выполняется проверка",
     "hotelbeds.testEnvironment": "ТЕСТОВАЯ СРЕДА",
     "hotelbeds.searchToggle": "Показать тестовые результаты Hotelbeds",
+<<<<<<< Updated upstream
     "hs.title": "Поиск отелей",
     "hs.location": "Место / отель",
     "hs.locationHint": "Фильтр результатов",
@@ -3028,6 +3038,8 @@ export const dictionaries = {
     "hs.payment": "Условия оплаты: {x}",
     "hs.perNight": "≈ {x} / ночь",
     "hs.payAmount": "К оплате: {x}",
+=======
+>>>>>>> Stashed changes
     "hotelbeds.openBooking": "Создать тестовое бронирование",
     "hotelbeds.openBookings": "Открытые тестовые бронирования Hotelbeds",
     "hotelbeds.noBookings": "Открытых тестовых бронирований нет.",
