@@ -12,8 +12,8 @@ export default {
   "edits": [
     [
       "server/crm/pipeline.ts",
-      "const isValue = (v: unknown): v is number =>\n  typeof v === \"number\" && Number.isFinite(v) && v >= 0 && v <= MAX_VALUE;",
-      "const isValue = (v: unknown): v is number =>\n  typeof v === \"number\" && Number.isFinite(v) && v <= MAX_VALUE;"
+      "const isValue = (v: unknown, currency?: string | null): v is number =>\n  typeof v === \"number\" && Number.isFinite(v) && v >= 0 && v <= maxValueForCurrency(currency) && hasValidDecimals(v, currency);",
+      "const isValue = (v: unknown, currency?: string | null): v is number =>\n  typeof v === \"number\" && Number.isFinite(v) && v <= maxValueForCurrency(currency) && hasValidDecimals(v, currency);"
     ]
   ]
 };
