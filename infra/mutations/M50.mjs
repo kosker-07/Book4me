@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/app.ts",
-      "if (process.env.TOTP_ENFORCE === \"true\" && [\"system_admin\",\"back_office\",\"master_agency\"].includes(user.role)) {",
-      "if (false) {"
+      "    if (process.env.TOTP_ENFORCE === \"true\") {",
+      "    if (false) {"
     ]
   ]
 };

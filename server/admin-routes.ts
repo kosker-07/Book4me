@@ -6,35 +6,8 @@ import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { pool, withTransaction } from "./db";
 import { hashPassword } from "./security";
+import { revokeAgencyTrustedDevices, revokeTrustedDevices } from "./trusted-device";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, Role, roles, uuidParam } from "./http";
-import { isCalendarDate, nightsBetween, UUID_RE, validateRatePlanTerms } from "./validation";
-import { formatMinor, normalizeDecimal, parseMinor } from "./pricing";
-import { combinationPrices } from "./occupancy-pricing";
-import { MODULES, Module } from "./permissions";
-import { platformOwnerAgency } from "./platform-owner";
-
-import { authenticateSupport } from "./support-mode";
-
-export const adminRouter = Router();
-
-export const managers = [authenticate, roles("system_admin", "back_office", "master_agency")] as const;
-export const supportManagers = [authenticateSupport, managers[1]] as const;
-
-/**
- * S1-347 (S1.30 §2b.4): the parent DMC through which a sub-agency user may write products, or null when
- * the sub-agency may not write at all. The parent owns the switch (074) and the scope (S1.26): a product
- * loaded by a sub-agency lands on the parent DMC, never on the sub-agency itself.
- */
-export async function productParentAgencyId(req: AuthedRequest): Promise<string | null> {
-  if (req.auth!.role !== "sub_agency" || !req.auth!.agencyId) return null;
-  const row = (await pool.query(
-    "SELECT parent_agency_id FROM agencies WHERE id = $1 AND can_load_products AND parent_agency_id IS NOT NULL",
-    [req.auth!.agencyId])).rows[0];
-  return (row?.parent_agency_id as string | undefined) ?? null;
-}
-
-/** S1-347: the request carries the guard's parent lookup, so the owner lookup can reject a revoke that raced it. */
-type CachedProductOwner = AuthedRequest & { productOwnerAgencyId?: string };
 
 /** Product write guard: the DMC admin on its own tenant, plus a sub-agency whose parent allowed loading. */
 export const productWriters = [authenticate, (req: AuthedRequest, res: Response, next: NextFunction) => {
@@ -1111,6 +1084,8 @@ adminRouter.post("/api/admin/agencies/:id/suspend", authenticate, roles("system_
     const revoked = (await client.query(
       `UPDATE users SET token_version = token_version + 1
         WHERE agency_id = $1 OR agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $1)`, [id])).rowCount;
+    // S1-129k: the 72 h trusted devices must die with the sessions, in the same transaction.
+    await revokeAgencyTrustedDevices(client, id);
     await audit(client, req.auth!.sub, id, "agency.suspended", "agency", id,
       { targetAgencyId: id, before, after: { ...before, active: false, reason, suspended_at: result.suspended_at, revokedSessions: revoked } });
     return result;
@@ -1213,6 +1188,8 @@ adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "m
       const stillThere = await client.query("SELECT 1 FROM users WHERE id = $1", [id]);
       throw httpError(stillThere.rowCount ? 409 : 404, stillThere.rowCount ? "CONCURRENT_UPDATE" : "NOT_FOUND");
     }
+    // S1-129k: a deactivation revokes the 72 h trusted devices together with the sessions.
+    if (!b.active && !nameOnly) await revokeTrustedDevices(client, id);
     await audit(client, req.auth!.sub, r.agency_id, nameOnly ? "user.updated" : b.active ? "user.activated" : "user.deactivated", "user", id,
       { targetAgencyId: r.agency_id, before, after: await rowJson(client, "users", id) });
     return r;
