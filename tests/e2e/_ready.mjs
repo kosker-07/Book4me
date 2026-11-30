@@ -13,6 +13,44 @@ const READY = (want) => {
   return want === "app" ? inApp : want === "login" ? atLogin : inApp || atLogin;
 };
 
+// #1595 next step (lead yes, 30 Nov 00:56Z): after a ready page, keep a small picture of what the screen shows (#view's first 200 chars, the
+// visible headings, the API calls still pending), refreshed every second while the page lives. When the test then fails (the process exits
+// with a non-zero code), the last picture of every watched page is printed, so a red says what the screen showed. Read-only: no assertion,
+// no timeout and no flow of the test changes; it never makes a test pass or fail.
+const watched = new Map(); // page -> { what, shot }
+let exitHook = false;
+function watch(page, what) {
+  const pending = new Set();
+  const short = (u) => u.replace(/^https?:\/\/[^/]+/, "");
+  const onReq = (r) => { if (short(r.url()).startsWith("/api/")) pending.add(r); };
+  const done = (r) => pending.delete(r);
+  page.on("request", onReq); page.on("requestfinished", done); page.on("requestfailed", done);
+  const entry = { what, shot: null };
+  watched.set(page, entry);
+  const tick = async () => {
+    while (!page.isClosed()) {
+      try {
+        const s = await page.evaluate(() => ({
+          url: location.pathname + location.search,
+          view: (document.getElementById("view")?.innerText ?? "").replace(/\s+/g, " ").slice(0, 200),
+          headings: [...document.querySelectorAll("h1, h2, [role=tablist], [role=tab]")].filter((e) => e.getClientRects().length).map((e) => (e.getAttribute("role") ? "[" + e.getAttribute("role") + "] " : "") + e.textContent.trim().slice(0, 40)).slice(0, 8),
+        }));
+        entry.shot = { ...s, pendingApi: [...pending].map((r) => short(r.url())).slice(0, 8), at: new Date().toISOString().slice(11, 19) };
+      } catch { /* navigation in flight or page closing: keep the last picture */ }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    page.off("request", onReq); page.off("requestfinished", done); page.off("requestfailed", done);
+  };
+  tick();
+  if (!exitHook) {
+    exitHook = true;
+    process.on("exit", (code) => {
+      if (!code) return;
+      for (const { what: w, shot } of watched.values()) if (shot) console.error(`[screen after ${w}] at ${shot.at}: ${JSON.stringify(shot)}`);
+    });
+  }
+}
+
 async function waitReady(page, what, navigate, { expect = "any", timeout = 30000 } = {}) {
   const errors = [], failed = [];
   const onError = (e) => errors.push(String(e?.message ?? e).slice(0, 200));
@@ -23,6 +61,7 @@ async function waitReady(page, what, navigate, { expect = "any", timeout = 30000
     await navigate();
     await page.waitForFunction(READY, expect, { timeout });
     if (process.env.READY_LOG) console.log(`ready (${expect}) ${Date.now() - t0} ms ${what}`);
+    watch(page, what);
   } catch (e) {
     const state = await page.evaluate(() => ({
       url: location.pathname + location.search, title: document.title,
