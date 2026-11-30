@@ -5,9 +5,9 @@ sub-agency = sub_agency) · e-mails masked in every screenshot · no env / DB / 
 
 | # | Step | Role | Width / lang | Result | What was seen | Screenshot | Spec |
 |---|---|---|---|---|---|---|---|
-| 1 | Sign in | operator | 1440 TR | PASS | signs in, no second factor asked, dashboard shown | `docs/ui-reference/preview-hotel-qa-1/operator-hotels-1440-tr.png`  | S1.12 |
-| 2 | Dashboard | operator | 1440 TR | FAIL | "İşlem bekleyenler" / "Girişler": the big "0" numbers run over the card's bottom edge and "Bekleyen yok" is cut; "Satışlar": "Bu dönemde satış yok." overlaps "0 rezervasyon" | `docs/ui-reference/preview-hotel-qa-1/operator-hotels-1440-tr.png` | S1.34 (text inside its box) |
-| 3 | Hotels list | operator | 1440 TR | PASS | 15 hotels, closed rows, filters, Download | `docs/ui-reference/preview-hotel-qa-1/operator-hotels-1440-tr.png` | S1-369, S1-115 |
+| 1 | Sign in | operator | 1440 TR | PASS | signs in, no second factor asked, dashboard shown | `docs/ui-reference/preview-hotel-qa-1/operator-dashboard-1440-tr.png`  | S1.12 |
+| 2 | Dashboard | operator | 1440 TR | FAIL | "İşlem bekleyenler" / "Girişler": the big "0" numbers run over the card's bottom edge and "Bekleyen yok" is cut; "Satışlar": "Bu dönemde satış yok." overlaps "0 rezervasyon" | `docs/ui-reference/preview-hotel-qa-1/operator-dashboard-1440-tr.png` | S1.34 (text inside its box) |
+| 3 | Hotels list | operator | 1440 TR | PASS | 15 hotels, closed rows, filters, Download | (list shot follows with the next step) | S1-369, S1-115 |
 | 4 | Contract upload page | operator | 1440 TR | PASS (page) | form shown; Excel import itself not yet run | `docs/ui-reference/preview-hotel-qa-1/operator-contract-import-1440-tr.png` | S1.36 |
 | 5 | Markets | operator | 1440 TR | FAIL | "Ülke kodları (virgülle)" — countries typed as codes (owner 29 Nov: never an ISO code by hand) | `docs/ui-reference/preview-hotel-qa-1/operator-markets-1440-tr.png` | owner 29 Nov, S1-371 |
 | 6 | Hotel search form | operator | 1440 TR | FAIL (known) | "Ailenin milliyeti (ISO ülke kodu)" typed by hand; guests box always open — fixed in #1591, not on preview yet | `docs/ui-reference/preview-hotel-qa-1/operator-search-1440-tr.png` | #1589 items 4/5 |
