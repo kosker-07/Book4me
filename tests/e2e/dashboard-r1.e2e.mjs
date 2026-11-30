@@ -17,7 +17,7 @@ before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
 async function open(t, { role = "system_admin", language = "en", width = 1440, atlas = true, modules = { reservations: true, reports: true } } = {}) {
-  const context = await browser.newContext({ viewport: { width, height: 900 }, locale: language });
+  const context = await browser.newContext({ viewport: { width, height: 900 }, locale: language, timezoneId: "UTC" });
   await context.addInitScript((l) => { try { localStorage.setItem("bed4book.language", l); localStorage.setItem("b4b-lang", l); } catch {} }, language);
   t.after(() => context.close());
   const page = await context.newPage();
