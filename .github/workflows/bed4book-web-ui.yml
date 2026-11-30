@@ -127,6 +127,8 @@ jobs:
         run: node tests/e2e/admin-login.e2e.mjs
       - name: "Login card: remember me, forgot password, apply link E2E (#912)"
         run: node tests/e2e/login-card.e2e.mjs
+      - name: "Layout positions: header, sidebar, user menu, title, primary action order (owner priority 3)"
+        run: node tests/e2e/layout-positions.e2e.mjs
       - name: "Login Apply link points at the site's application panel (#1178)"
         run: node corporate-site/tests/apply-anchor.test.cjs
       - name: "Account -> Security: authenticator set-up on the base 2FA routes E2E (#891)"

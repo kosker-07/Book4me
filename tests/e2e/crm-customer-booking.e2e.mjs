@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -31,7 +32,7 @@ async function open(browser, { role, language = "en", width = 1440, path = "dash
     if (pathname === "/api/ai/agents") return route.fulfill({ json: { configured: false, items: [] } });
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto(origin + "/?page=" + path);
+  await gotoReady(page, origin + "/?page=" + path);
   await page.locator("#sidebar").waitFor();
   return page;
 }
@@ -46,12 +47,12 @@ try {
   await expect(page.getByTestId("crm-customer360").locator(".crm-fields li")).toHaveCount(13);
   await expect(page.getByTestId("c360-timeline")).toBeVisible();
   // review of #959: an account with a NUMERIC id opened by URL must select it and keep the panel (ids are compared as strings)
-  await page.goto(origin + "/?page=crm-360&account=7");
+  await gotoReady(page, origin + "/?page=crm-360&account=7");
   await expect(page.getByTestId("c360-account")).toHaveValue("7");
   await expect(page.getByTestId("crm-customer360")).toBeVisible();
   await expect(page.getByTestId("c360-account").locator("option:checked")).toHaveText("Numeric Travel");
   // the same component on the account screen
-  await page.goto(origin + "/?page=dmc-detail&id=acc1");
+  await gotoReady(page, origin + "/?page=dmc-detail&id=acc1");
   await expect(page.getByTestId("crm-customer360")).toBeVisible();
   await expect(page.getByTestId("c360-open-crm")).toBeVisible();
   // #959 review 1: leave the DMC screen while it still loads -> the CRM card never lands on the next screen
@@ -64,14 +65,14 @@ try {
   await expect(page.getByTestId("crm-customer360")).toHaveCount(0);
   await page.unroute("**/api/operator/dmcs/acc1**");
   // booking: Cases block, "Open a case" is muted
-  await page.goto(origin + "/?page=booking-detail&id=b1");
+  await gotoReady(page, origin + "/?page=booking-detail&id=b1");
   await expect(page.getByTestId("booking-cases")).toBeVisible();
   await expect(page.getByTestId("case-open")).toBeDisabled();
   // Reservations -> Support
-  await page.goto(origin + "/?page=support");
+  await gotoReady(page, origin + "/?page=support");
   await expect(page.getByTestId("support")).toBeVisible();
   await expect(page.getByTestId("support-download")).toBeDisabled();
-  await page.goto(origin + "/?page=department-reservations");
+  await gotoReady(page, origin + "/?page=department-reservations");
   await expect(page.getByTestId("department-module-support").getByRole("button")).toHaveCount(1);
   // languages: no raw keys
   for (const language of ["tr", "ar", "ru"]) {
