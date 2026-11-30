@@ -81,7 +81,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 .topbar > .nav{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;height:100%;min-width:0}
 /* S1.34 / #1601: thin red wave line from corporate-site/header-waves.svg (same curve, same thickness, same red).
    No canvas strip; the SVG sits at the bottom of the bar and never behind logo / language / buttons. */
-.topbar{background:#09090c url("./assets/header-waves.svg") center bottom/100% auto no-repeat,url("./assets/header-unified.svg") left center/auto 100% no-repeat}
+.topbar{background:#09090c url("./assets/header-waves.svg") center bottom/100% 100% no-repeat,url("./assets/header-unified.svg") left center/auto 100% no-repeat}
 .topbar .nav > .logo-link,.topbar .nav > #menuToggle,.topbar .nav > .topright{position:relative;z-index:1}
 .b4b-nav{display:flex;gap:clamp(8px,1.2vw,16px);align-items:center;margin-left:auto;flex-wrap:wrap;justify-content:flex-end;padding:8px 8px 8px 18px;border-radius:14px;background:rgba(9,9,12,.55)}
 .b4b-nav-link{border:0;background:none;color:#f2f2f2;font:500 14px system-ui,-apple-system,Segoe UI,sans-serif;padding:6px 0;text-shadow:0 1px 4px #09090c}
@@ -1506,7 +1506,7 @@ header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{
    Smaller type, padding and control height come from these tokens; no page gets its own override. Target: 2-3x more rows on a 1440x900 screen. */
 :root{
   --space-2:6px;--space-3:8px;--space-4:12px;--space-5:14px;--space-6:18px;--space-7:24px;
-  --text-2:18px;--text-3:15px;--text-4:13px;--text-5:12px;--text-6:11px;
+  --text-1:clamp(20px,2.5vw,24px);--text-2:18px;--text-3:15px;--text-4:13px;--text-5:12px;--text-6:11px;
   --d-card-pad:10px 14px;--d-card-gap:8px;--d-control-h:32px;--d-btn-h:30px;--d-radius:12px;--d-cell-y:4px;
 }
 main h1{font-size:clamp(20px,2.2vw,24px);margin:2px 0 8px;letter-spacing:-.4px}
