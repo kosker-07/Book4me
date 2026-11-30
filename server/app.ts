@@ -483,7 +483,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const fxComparison = comparisonRates(fx);
     const byRatePlan = new Map(rows.map(r => [r.rate_plan_id, r]));
     // One pricing path: the requested dates and every flexed date price through offersFromRows.
-    const { offers, eligibilityOf } = offersFromRows(rows, { stay, occupancy, nationalities, fxComparison, rulesFor, specialOffers, today });
+    const { offers, eligibilityOf } = await offersFromRows(rows, { stay, occupancy, nationalities, fxComparison, rulesFor, specialOffers, today }, pool);
     // Winner selection runs across the full candidate set; pagination only limits serialization.
     timings.pricing = performance.now() - pricingStart;
     const winnerStart = performance.now();
@@ -514,7 +514,8 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           const shiftRules = rulesByContract(await loadRules(pool, [...new Set(shiftRows.map(r => r.contract_id))]));
           const shiftOffers = await loadSpecialOffers(pool, [...new Set(shiftRows.map(r => r.hotel_id))]);
           return { rows: shiftRows, rulesFor: shiftRules, specialOffers: shiftOffers };
-        }
+        },
+        db: pool
       });
       timings.flex = performance.now() - flexStart;
     }

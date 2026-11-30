@@ -539,6 +539,119 @@ adminRouter.delete("/api/admin/special-offers/:id", ...productWriters, h(async (
   res.json({ ok: true, id });
 }));
 
+
+// ---------------------------------------------------------------- event supplements (S1-352)
+const EVENT_SUPP_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id
+  FROM event_supplements s JOIN hotels h ON h.id = s.hotel_id WHERE s.id = $1`;
+const EVENT_SUPP_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.name, s.event_date::text AS "eventDate",
+    s.event_date_to::text AS "eventDateTo", s.is_compulsory AS "isCompulsory",
+    s.adult_price::float8 AS "adultPrice", s.child_prices AS "childPrices",
+    s.board_basis AS "boardBasis",
+    s.created_at::text AS "createdAt", s.updated_at::text AS "updatedAt"
+  FROM event_supplements s`;
+
+function eventSupplementBody(body: unknown) {
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    throw httpError(400, "INVALID_EVENT_SUPPLEMENT");
+  const allowed = new Set(["name", "eventDate", "eventDateTo", "isCompulsory", "adultPrice", "childPrices", "boardBasis"]);
+  if (Object.keys(body).some(key => !allowed.has(key)))
+    throw httpError(400, "INVALID_EVENT_SUPPLEMENT");
+  return body;
+}
+
+function validateEventSupplement(offer: Record<string, any>, isCreate: boolean) {
+  const { name, eventDate, eventDateTo, isCompulsory, adultPrice, childPrices, boardBasis } = offer;
+  if (isCreate) {
+    if (typeof name !== "string" || !name.trim()) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "name" });
+    if (!isCalendarDate(eventDate)) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "eventDate" });
+    if (typeof isCompulsory !== "boolean") throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "isCompulsory" });
+    if (typeof adultPrice !== "number" || !Number.isFinite(adultPrice) || adultPrice < 0) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "adultPrice" });
+  }
+  if (eventDateTo !== undefined && eventDateTo !== null && !isCalendarDate(eventDateTo)) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "eventDateTo" });
+  if (eventDateTo !== undefined && eventDate !== undefined && eventDateTo < eventDate) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "eventDateTo" });
+  if (childPrices !== undefined) {
+    if (!childPrices || typeof childPrices !== "object" || Array.isArray(childPrices)) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "childPrices" });
+    for (const [key, value] of Object.entries(childPrices)) {
+      if (!/^\d+_\d+$/.test(key)) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "childPrices", detail: "key format" });
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "childPrices", detail: "value" });
+    }
+  }
+  if (boardBasis !== undefined) {
+    if (!Array.isArray(boardBasis) || boardBasis.some(b => typeof b !== "string")) throw httpError(400, "INVALID_EVENT_SUPPLEMENT", { field: "boardBasis" });
+  }
+}
+
+async function ownedEventSupplementForWrite(client: PoolClient, req: AuthedRequest, id: string) {
+  const owner = await ownedHotel(client, req, EVENT_SUPP_SQL, id);
+  const result = await client.query("UPDATE event_supplements SET updated_at = updated_at WHERE id = $1", [id]);
+  if (!result.rowCount) throw httpError(404, "NOT_FOUND");
+  return owner;
+}
+
+adminRouter.get("/api/admin/hotels/:id/event-supplements", ...productReaders, h(async (req, res) => {
+  const hotelId = uuidParam(req);
+  await ownedHotel(pool, req, HOTEL_SQL, hotelId);
+  const { rows } = await pool.query(`${EVENT_SUPP_VIEW} WHERE s.hotel_id = $1 ORDER BY s.event_date, s.name`, [hotelId]);
+  res.json({ items: rows });
+}));
+
+adminRouter.post("/api/admin/hotels/:id/event-supplements", ...productWriters, h(async (req, res) => {
+  const hotelId = uuidParam(req), id = randomUUID();
+  const row = await withTransaction(async client => {
+    const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
+    const body = eventSupplementBody(req.body);
+    const offer = { isCompulsory: true, childPrices: {}, boardBasis: [], ...body };
+    validateEventSupplement(offer, true);
+    try {
+      await client.query(
+        `INSERT INTO event_supplements(id, hotel_id, name, event_date, event_date_to, is_compulsory, adult_price, child_prices, board_basis)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [id, hotelId, offer.name.trim(), offer.eventDate, offer.eventDateTo ?? null, offer.isCompulsory, offer.adultPrice, JSON.stringify(offer.childPrices), offer.boardBasis]);
+    } catch (error) {
+      if ((error as { constraint?: string }).constraint === "event_supplements_hotel_id_fkey")
+        throw httpError(404, "NOT_FOUND");
+      throw error;
+    }
+    const after = (await client.query(`${EVENT_SUPP_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "event_supplement.created", "event_supplement", id, { after });
+    return after;
+  });
+  res.status(201).json(row);
+}));
+
+adminRouter.patch("/api/admin/event-supplements/:id", ...productWriters, h(async (req, res) => {
+  const id = uuidParam(req);
+  const row = await withTransaction(async client => {
+    const owner = await ownedEventSupplementForWrite(client, req, id);
+    const body = eventSupplementBody(req.body) as Record<string, unknown>;
+    if (!Object.keys(body).length) throw httpError(400, "NO_FIELDS_TO_UPDATE");
+    const before = (await client.query(`${EVENT_SUPP_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    const offer = { ...before, ...body };
+    validateEventSupplement(offer, false);
+    const { sets, values } = patchSet(body, {
+      name: "name", eventDate: "event_date", eventDateTo: "event_date_to",
+      isCompulsory: "is_compulsory", adultPrice: "adult_price",
+      childPrices: "child_prices", boardBasis: "board_basis"
+    });
+    await client.query(`UPDATE event_supplements SET ${sets} WHERE id = $1`, [id, ...values]);
+    const after = (await client.query(`${EVENT_SUPP_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "event_supplement.updated", "event_supplement", id, { before, after });
+    return after;
+  });
+  res.json(row);
+}));
+
+adminRouter.delete("/api/admin/event-supplements/:id", ...productWriters, h(async (req, res) => {
+  const id = uuidParam(req);
+  await withTransaction(async client => {
+    const owner = await ownedEventSupplementForWrite(client, req, id);
+    const before = (await client.query(`${EVENT_SUPP_VIEW} WHERE s.id = $1`, [id])).rows[0];
+    await client.query("DELETE FROM event_supplements WHERE id = $1", [id]);
+    await audit(client, req.auth!.sub, owner.owner_agency_id, "event_supplement.deleted", "event_supplement", id, { before });
+  });
+  res.json({ ok: true, id });
+}));
+
 // Daily net price and allotment for one or more inclusive date ranges (bulk upsert).
 adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async (req, res) => {
   const id = uuidParam(req), { dateFrom, dateTo, price, allotment } = req.body || {};
