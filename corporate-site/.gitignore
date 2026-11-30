@@ -1,0 +1,5 @@
+
+# Playwright output is never committed (30 Nov: 3,998 artifact files reached #1619)
+test-results/
+playwright-report/
+blob-report/
