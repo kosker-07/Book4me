@@ -16,6 +16,7 @@ import { signQuote, verifyQuote } from "./quotes";
 import { applyOfferToNet, bestOffer, type SpecialOffer } from "./special-offer-pricing";
 import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from "./query-log";
 import { offerFilters, searchFacets } from "./search-filters";
+import { loadUploaderHotelContent, loadSupplierHotelContent, loadHotelContents, getPhotolessHotels, firstVerifiedImage, type HotelContent } from "./hotel-content";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
 import { adminRouter } from "./admin-routes";
 import { saleTargetParentId } from "./platform-owner";
@@ -241,6 +242,37 @@ app.get("/api/agency/hotels", authenticate, roles("sub_agency"), requireAgency, 
       [req.auth!.agencyId]
     );
     res.json({ items: result.rows });
+  } catch (error) { next(error); }
+});
+
+// S1.33 Hotel content read model V1 — uploader + supplier sources
+app.get("/api/agency/hotels/:id/content", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+  try {
+    const hotelId = uuidParam(req, "HOTEL_NOT_FOUND");
+    // Verify the hotel is published to this agency
+    const access = await pool.query(
+      `SELECT 1 FROM effective_agency_sales($1) s
+       JOIN hotels h ON h.id = s.hotel_id
+       WHERE s.agency_id = $1 AND s.active = true AND h.id = $2 AND h.status = 'active'`,
+      [req.auth!.agencyId, hotelId]
+    );
+    if (!access.rowCount) return res.status(404).json({ error: "HOTEL_NOT_FOUND" });
+
+    // Load uploader content
+    const uploaderContent = await loadUploaderHotelContent(pool, hotelId);
+    
+    // In V1, we don't have supplier-to-hotel mapping, so supplier content is not linked.
+    // Future versions can add mapping and combine sources.
+    
+    res.json(uploaderContent ?? { hotelId, images: [], address: { address: null, latitude: null, longitude: null, source: null }, photoless: true });
+  } catch (error) { next(error); }
+});
+
+// S1.33 Photoless hotels list (for S1-115 export)
+app.get("/api/agency/hotels/photoless", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+  try {
+    const hotelIds = await getPhotolessHotels(pool, req.auth!.agencyId!);
+    res.json({ items: hotelIds });
   } catch (error) { next(error); }
 });
 
@@ -520,6 +552,11 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     }
     const serializationStart = performance.now();
     let signingMs = 0;
+    
+    // Pre-load hotel content for all hotels in this page
+    const hotelIds = [...new Set(filteredWinners.slice(start, start + limit).map(w => byRatePlan.get(w.ratePlanId)!.hotel_id))];
+    const hotelContents = await loadHotelContents(pool, hotelIds);
+    
     const shown: ShownPrice[] = [];
     const results = filteredWinners.slice(start, start + limit).map(w => {
       const row = byRatePlan.get(w.ratePlanId)!, digits = row.minor_units, contractFx = fx.get(w.currency)!;
@@ -540,10 +577,23 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       signingMs += performance.now() - signStart;
       const filters = offerFilters({ board: row.board_name, category: row.category, amenities: row.amenities,
         cancellationPolicy: row.cancellation_policy, paymentTerms: row.payment_terms, checkIn: stay.checkIn });
+      const hotelContent = hotelContents.get(row.hotel_id);
+      const firstImage = hotelContent ? firstVerifiedImage(hotelContent.images) : null;
+      const photoless = hotelContent ? hotelContent.photoless : true;
       return {
         quoteId,
-        hotel: { id: row.hotel_id, name: row.hotel_name, location: row.location, category: row.category,
-                 star: filters.star, starLabel: filters.starLabel, propertyType: filters.propertyType, brand: filters.brand },
+        hotel: { 
+          id: row.hotel_id, 
+          name: row.hotel_name, 
+          location: row.location, 
+          category: row.category,
+          star: filters.star, 
+          starLabel: filters.starLabel, 
+          propertyType: filters.propertyType, 
+          brand: filters.brand,
+          image: firstImage,
+          photoless
+        },
         room: { name: row.room_name },
         board: row.board_name,
         boardCode: filters.boardCode,

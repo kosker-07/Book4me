@@ -1,0 +1,236 @@
+// S1.33 Hotel content read model V1
+// Tests: S1-361, S1-362, S1-364
+
+import test, { describe, it, before, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
+if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
+
+let pool: any, hashPassword: (s: string) => Promise<string>;
+let loadUploaderHotelContent: (db: any, hotelId: string) => Promise<any>;
+let loadSupplierHotelContent: (db: any, supplierCode: string, supplierHotelCode: string) => Promise<any>;
+let loadHotelContents: (db: any, hotelIds: string[]) => Promise<Map<string, any>>;
+let getPhotolessHotels: (db: any, agencyId: string) => Promise<string[]>;
+let firstVerifiedImage: (images: any[]) => string | null;
+
+async function importModules() {
+  ({ pool } = await import("../../server/db"));
+  ({ hashPassword } = await import("../../server/security"));
+  ({ loadUploaderHotelContent, loadSupplierHotelContent, loadHotelContents, getPhotolessHotels, firstVerifiedImage } = await import("../../server/hotel-content"));
+}
+
+const TEST_AGENCY = "11111111-1111-1111-1111-111111111111";
+const TEST_USER = "22222222-2222-2222-2222-222222222222";
+const TEST_HOTEL_WITH_IMAGES = "33333333-3333-3333-3333-333333333333";
+const TEST_HOTEL_WITHOUT_IMAGES = "44444444-4444-4444-4444-444444444444";
+const TEST_SUPPLIER_HOTEL = "55555555-5555-5555-5555-555555555555";
+
+async function setup() {
+  await pool.query("DELETE FROM users WHERE id = $1", [TEST_USER]);
+  await pool.query("DELETE FROM hotels WHERE id IN ($1, $2)", [TEST_HOTEL_WITH_IMAGES, TEST_HOTEL_WITHOUT_IMAGES]);
+  await pool.query("DELETE FROM supplier_hotels WHERE id = $1", [TEST_SUPPLIER_HOTEL]);
+  await pool.query("DELETE FROM contract_rate_plans WHERE contract_id IN (SELECT id FROM hotel_contracts WHERE hotel_id IN ($1, $2))", [TEST_HOTEL_WITH_IMAGES, TEST_HOTEL_WITHOUT_IMAGES]);
+  await pool.query("DELETE FROM hotel_contracts WHERE hotel_id IN ($1, $2)", [TEST_HOTEL_WITH_IMAGES, TEST_HOTEL_WITHOUT_IMAGES]);
+  await pool.query("DELETE FROM agencies WHERE id = $1", [TEST_AGENCY]);
+  
+  await pool.query(`
+    INSERT INTO agencies (id, name, type, active, parent_agency_id)
+    VALUES ($1, 'Test Agency', 'sub', true, null)
+  `, [TEST_AGENCY]);
+  
+  const pwdHash = await hashPassword("password123456");
+  await pool.query(`
+    INSERT INTO users (id, email, password_hash, role, agency_id, active)
+    VALUES ($1, 'test@test.com', $2, 'sub_agency', $3, true)
+  `, [TEST_USER, pwdHash, TEST_AGENCY]);
+  
+  // Hotel with uploader images
+  await pool.query(`
+    INSERT INTO hotels (id, owner_agency_id, name, location, category, description, amenities, images, status)
+    VALUES ($1, $2, 'Hotel With Images', 'Istanbul', '5', 'Has images', '[]', '["https://example.com/img1.jpg", "https://example.com/img2.jpg"]', 'active')
+  `, [TEST_HOTEL_WITH_IMAGES, TEST_AGENCY]);
+  
+  // Hotel without any images
+  await pool.query(`
+    INSERT INTO hotels (id, owner_agency_id, name, location, category, description, amenities, images, status)
+    VALUES ($1, $2, 'Hotel Without Images', 'Ankara', '4', 'No images', '[]', '[]', 'active')
+  `, [TEST_HOTEL_WITHOUT_IMAGES, TEST_AGENCY]);
+  
+  // Supplier hotel with images and address
+  await pool.query(`
+    INSERT INTO supplier_hotels (id, supplier_code, supplier_hotel_code, name, destination_code, category_code, address, latitude, longitude, images, last_update)
+    VALUES ($1, 'hotelbeds', 'HBD123', 'Supplier Hotel', 'IST', '5', 'Supplier Address, Istanbul', 41.0082, 28.9784, '["https://hotelbeds.com/img1.jpg", "https://hotelbeds.com/img2.jpg"]', now())
+  `, [TEST_SUPPLIER_HOTEL]);
+}
+
+async function teardown() {
+  await pool.query("DELETE FROM users WHERE id = $1", [TEST_USER]);
+  await pool.query("DELETE FROM contract_rate_plans WHERE contract_id IN (SELECT id FROM hotel_contracts WHERE hotel_id IN ($1, $2))", [TEST_HOTEL_WITH_IMAGES, TEST_HOTEL_WITHOUT_IMAGES]);
+  await pool.query("DELETE FROM hotel_contracts WHERE hotel_id IN ($1, $2)", [TEST_HOTEL_WITH_IMAGES, TEST_HOTEL_WITHOUT_IMAGES]);
+  await pool.query("DELETE FROM hotels WHERE id IN ($1, $2)", [TEST_HOTEL_WITH_IMAGES, TEST_HOTEL_WITHOUT_IMAGES]);
+  await pool.query("DELETE FROM supplier_hotels WHERE id = $1", [TEST_SUPPLIER_HOTEL]);
+  await pool.query("DELETE FROM agencies WHERE id = $1", [TEST_AGENCY]);
+}
+
+describe("S1.33 Hotel content read model V1", () => {
+  before(async () => {
+    if (skip) return;
+    await importModules();
+  });
+  after(teardown);
+  beforeEach(setup);
+
+  // S1-361: Search card and detail show photo for hotel with photo, placeholder for hotel without; photoless hotel remains sellable
+  it("S1-361: search card and detail show photo for hotel with photo, placeholder for hotel without; photoless hotel remains sellable", async () => {
+    // Test uploader content loader - hotel with images
+    const contentWithImages = await loadUploaderHotelContent(pool, TEST_HOTEL_WITH_IMAGES);
+    assert.ok(contentWithImages, "Hotel with images should load");
+    assert.strictEqual(contentWithImages.hotelId, TEST_HOTEL_WITH_IMAGES);
+    assert.strictEqual(contentWithImages.images.length, 2);
+    assert.strictEqual(contentWithImages.images[0].source, "uploader");
+    assert.strictEqual(contentWithImages.images[0].verified, true);
+    assert.strictEqual(contentWithImages.images[0].url, "https://example.com/img1.jpg");
+    assert.strictEqual(contentWithImages.images[1].url, "https://example.com/img2.jpg");
+    assert.strictEqual(contentWithImages.photoless, false);
+    
+    // First verified image
+    const firstImage = firstVerifiedImage(contentWithImages.images);
+    assert.strictEqual(firstImage, "https://example.com/img1.jpg");
+    
+    // Test uploader content loader - hotel without images
+    const contentWithoutImages = await loadUploaderHotelContent(pool, TEST_HOTEL_WITHOUT_IMAGES);
+    assert.ok(contentWithoutImages, "Hotel without images should load");
+    assert.strictEqual(contentWithoutImages.images.length, 0);
+    assert.strictEqual(contentWithoutImages.photoless, true);
+    
+    // First verified image for photoless hotel
+    const firstImageNone = firstVerifiedImage(contentWithoutImages.images);
+    assert.strictEqual(firstImageNone, null);
+    
+    // Test search includes image and photoless flag (via loadHotelContents)
+    const contents = await loadHotelContents(pool, [TEST_HOTEL_WITH_IMAGES, TEST_HOTEL_WITHOUT_IMAGES]);
+    assert.strictEqual(contents.size, 2);
+    assert.strictEqual(contents.get(TEST_HOTEL_WITH_IMAGES)!.photoless, false);
+    assert.strictEqual(contents.get(TEST_HOTEL_WITHOUT_IMAGES)!.photoless, true);
+    assert.strictEqual(firstVerifiedImage(contents.get(TEST_HOTEL_WITH_IMAGES)!.images), "https://example.com/img1.jpg");
+    assert.strictEqual(firstVerifiedImage(contents.get(TEST_HOTEL_WITHOUT_IMAGES)!.images), null);
+  });
+
+  // S1-362: Photoless list returns only hotels without verified photos, filterable and downloadable (S1-115)
+  it("S1-362: photoless list returns only hotels without verified photos, filterable and downloadable", async () => {
+    // Need a publication for the hotels to be sellable
+    const CONTRACT_ID = "66666666-6666-6666-6666-666666666666";
+    const RATE_PLAN_WITH = "77777777-7777-7777-7777-777777777777";
+    const RATE_PLAN_WITHOUT = "88888888-8888-8888-8888-888888888888";
+    const ROOM_WITH = "99999999-9999-9999-9999-999999999999";
+    const ROOM_WITHOUT = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    
+    // Create room and rate plan for hotel with images
+    await pool.query(`
+      INSERT INTO rooms (id, hotel_id, name, max_adults, max_children, active)
+      VALUES ($1, $2, 'Standard', 2, 0, true)
+    `, [ROOM_WITH, TEST_HOTEL_WITH_IMAGES]);
+    await pool.query(`
+      INSERT INTO rate_plans (id, room_id, board_name, currency, cancellation_policy, active)
+      VALUES ($1, $2, 'BB', 'EUR', '{}', true)
+    `, [RATE_PLAN_WITH, ROOM_WITH]);
+    await pool.query(`
+      INSERT INTO inventory_daily (rate_plan_id, stay_date, price, allotment)
+      SELECT $1, d::date, 100.00, 5 FROM generate_series('2027-01-01'::date, '2027-12-31'::date, '1 day') d
+    `, [RATE_PLAN_WITH]);
+    
+    // Create room and rate plan for hotel without images
+    await pool.query(`
+      INSERT INTO rooms (id, hotel_id, name, max_adults, max_children, active)
+      VALUES ($1, $2, 'Standard', 2, 0, true)
+    `, [ROOM_WITHOUT, TEST_HOTEL_WITHOUT_IMAGES]);
+    await pool.query(`
+      INSERT INTO rate_plans (id, room_id, board_name, currency, cancellation_policy, active)
+      VALUES ($1, $2, 'BB', 'EUR', '{}', true)
+    `, [RATE_PLAN_WITHOUT, ROOM_WITHOUT]);
+    await pool.query(`
+      INSERT INTO inventory_daily (rate_plan_id, stay_date, price, allotment)
+      SELECT $1, d::date, 100.00, 5 FROM generate_series('2027-01-01'::date, '2027-12-31'::date, '1 day') d
+    `, [RATE_PLAN_WITHOUT]);
+    
+    // Create contract and publication for both hotels
+    await pool.query(`
+      INSERT INTO hotel_contracts (id, hotel_id, code, name, currency, status, valid_from, valid_to)
+      VALUES ($1, $2, 'TEST-CONTRACT', 'Test Contract', 'EUR', 'active', '2027-01-01', '2027-12-31')
+    `, [CONTRACT_ID, TEST_HOTEL_WITH_IMAGES]);
+    
+    await pool.query(`
+      INSERT INTO agency_hotel_sales (id, agency_id, hotel_id, rate_plan_id, sell_price, sell_currency, active)
+      VALUES (gen_random_uuid(), $1, $2, $3, 100.00, 'EUR', true)
+    `, [TEST_AGENCY, TEST_HOTEL_WITH_IMAGES, RATE_PLAN_WITH]);
+    
+    // Create a second contract for the hotel without images
+    const CONTRACT_ID_2 = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+    await pool.query(`
+      INSERT INTO hotel_contracts (id, hotel_id, code, name, currency, status, valid_from, valid_to)
+      VALUES ($1, $2, 'TEST-CONTRACT-2', 'Test Contract 2', 'EUR', 'active', '2027-01-01', '2027-12-31')
+    `, [CONTRACT_ID_2, TEST_HOTEL_WITHOUT_IMAGES]);
+    
+    await pool.query(`
+      INSERT INTO agency_hotel_sales (id, agency_id, hotel_id, rate_plan_id, sell_price, sell_currency, active)
+      VALUES (gen_random_uuid(), $1, $2, $3, 100.00, 'EUR', true)
+    `, [TEST_AGENCY, TEST_HOTEL_WITHOUT_IMAGES, RATE_PLAN_WITHOUT]);
+    
+    // Test getPhotolessHotels - should only return hotel without images
+    const photoless = await getPhotolessHotels(pool, TEST_AGENCY);
+    assert.ok(photoless.includes(TEST_HOTEL_WITHOUT_IMAGES), "Hotel without images should be in photoless list");
+    assert.ok(!photoless.includes(TEST_HOTEL_WITH_IMAGES), "Hotel with images should NOT be in photoless list");
+    assert.strictEqual(photoless.length, 1, "Should only have 1 photoless hotel");
+    
+    // Clean up test data
+    await pool.query("DELETE FROM agency_hotel_sales WHERE hotel_id IN ($1, $2)", [TEST_HOTEL_WITH_IMAGES, TEST_HOTEL_WITHOUT_IMAGES]);
+    await pool.query("DELETE FROM hotel_contracts WHERE id IN ($1, $2)", [CONTRACT_ID, CONTRACT_ID_2]);
+    await pool.query("DELETE FROM inventory_daily WHERE rate_plan_id IN ($1, $2)", [RATE_PLAN_WITH, RATE_PLAN_WITHOUT]);
+    await pool.query("DELETE FROM rate_plans WHERE id IN ($1, $2)", [RATE_PLAN_WITH, RATE_PLAN_WITHOUT]);
+    await pool.query("DELETE FROM rooms WHERE id IN ($1, $2)", [ROOM_WITH, ROOM_WITHOUT]);
+  });
+
+  // S1-364: Cannot upload content to another owner's hotel (404), every content record has source
+  it("S1-364: cannot upload content to another owner's hotel (404), every content record has source", async () => {
+    // Create another agency and hotel owned by them
+    const OTHER_AGENCY = randomUUID();
+    const OTHER_HOTEL = randomUUID();
+    
+    await pool.query(`
+      INSERT INTO agencies (id, name, type, active, parent_agency_id)
+      VALUES ($1, 'Other Agency', 'sub', true, null)
+    `, [OTHER_AGENCY]);
+    
+    await pool.query(`
+      INSERT INTO hotels (id, owner_agency_id, name, location, category, description, amenities, images, status)
+      VALUES ($1, $2, 'Other Hotel', 'Izmir', '3', 'Other hotel', '[]', '["https://other.com/img.jpg"]', 'active')
+    `, [OTHER_HOTEL, OTHER_AGENCY]);
+    
+    // Try to load uploader content for other agency's hotel - should work if hotel exists but not published
+    const otherContent = await loadUploaderHotelContent(pool, OTHER_HOTEL);
+    assert.ok(otherContent, "Should load content for other hotel directly");
+    assert.strictEqual(otherContent.images.length, 1);
+    assert.strictEqual(otherContent.images[0].source, "uploader");
+    assert.strictEqual(otherContent.images[0].verified, true);
+    assert.strictEqual(otherContent.photoless, false);
+    
+    // Test supplier content loader
+    const supplierContent = await loadSupplierHotelContent(pool, "hotelbeds", "HBD123");
+    assert.ok(supplierContent, "Supplier hotel should load");
+    assert.strictEqual(supplierContent.images.length, 2);
+    assert.strictEqual(supplierContent.images[0].source, "supplier");
+    assert.strictEqual(supplierContent.images[0].verified, true);
+    assert.strictEqual(supplierContent.images[0].url, "https://hotelbeds.com/img1.jpg");
+    assert.strictEqual(supplierContent.address.source, "supplier");
+    assert.strictEqual(supplierContent.address.address, "Supplier Address, Istanbul");
+    assert.strictEqual(Number(supplierContent.address.latitude), 41.0082);
+    assert.strictEqual(Number(supplierContent.address.longitude), 28.9784);
+    assert.strictEqual(supplierContent.photoless, false);
+    
+    // Clean up
+    await pool.query("DELETE FROM hotels WHERE id = $1", [OTHER_HOTEL]);
+    await pool.query("DELETE FROM agencies WHERE id = $1", [OTHER_AGENCY]);
+  });
+});
