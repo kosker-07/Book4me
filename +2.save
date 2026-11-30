@@ -1,0 +1,12 @@
+in d.items(): if 'task:jarvis-d' in v.get('labels', []) and v.get('state') == 'OPEN': print(f'Issue #{k}: {v[\"title\"]}') print(f' Labels: {v[\"labels\"]}') print() " clear python3 << 'PYEOF' import urllib.request, json, os token = os.environ.get('GITHUB_TOKEN') url = "https://api.github.com/repos/kosker-07/Book4me/issues?labels=task:jarvis-d&state=open&per_page=10" req = urllib.request.Request(url, headers={'Authorization': f'token {token}'}) with urllib.request.urlopen(req) as response: data = json.loads(response.read().decode()) for item in data: labels = [l['name'] for l in item.get('labels', [])] if 'task:jarvis-d' in labels and item.get('state') == 'open': print(f"Issue #{item['number']}: {item['title']}") print(f" Labels: {labels}") print()
+PYEOF
+clear
+ps aux | head -20
+clear
+reset
+clear
+stty sane && reset
+clear
+echo "test"
+clear
+
