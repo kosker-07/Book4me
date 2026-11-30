@@ -28,7 +28,9 @@
           "star": null,
           "starLabel": null,
           "propertyType": null,
-          "brand": null
+          "brand": null,
+          "image": null,
+          "photoless": true
         },
         "room": {
           "name": "Double"
@@ -87,7 +89,9 @@
           "star": null,
           "starLabel": null,
           "propertyType": null,
-          "brand": null
+          "brand": null,
+          "image": null,
+          "photoless": true
         },
         "room": {
           "name": "Double"
@@ -146,7 +150,9 @@
           "star": null,
           "starLabel": null,
           "propertyType": null,
-          "brand": null
+          "brand": null,
+          "image": null,
+          "photoless": true
         },
         "room": {
           "name": "Double"
@@ -228,7 +234,9 @@
           "star": null,
           "starLabel": null,
           "propertyType": null,
-          "brand": null
+          "brand": null,
+          "image": null,
+          "photoless": true
         },
         "room": {
           "name": "Double"
@@ -283,7 +291,9 @@
           "star": null,
           "starLabel": null,
           "propertyType": null,
-          "brand": null
+          "brand": null,
+          "image": null,
+          "photoless": true
         },
         "room": {
           "name": "Double"
@@ -338,7 +348,9 @@
           "star": null,
           "starLabel": null,
           "propertyType": null,
-          "brand": null
+          "brand": null,
+          "image": null,
+          "photoless": true
         },
         "room": {
           "name": "Double"
