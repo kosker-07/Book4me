@@ -2114,8 +2114,8 @@
   "edits": [
    [
     "server/app.ts",
-    "        WHERE b.agency_id = $1 ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}", [req.auth!.agencyId]);",
-    "        WHERE 1=1 ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}", [req.auth!.agencyId]);"
+    "        WHERE b.agency_id = $1 ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}\", [req.auth!.agencyId]);",
+    "        WHERE 1=1 ORDER BY b.created_at DESC LIMIT ${format ? exportRowCap() + 1 : 500}\", [req.auth!.agencyId]);"
    ]
   ]
  }
