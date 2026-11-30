@@ -125,8 +125,68 @@ jobs:
           curl -fsS "$BASE_URL/ready" | grep -q '"database":"up"'
       - name: Browser checks (login, admin pages, mobile menu)
         run: node tests/e2e/admin-login.e2e.mjs
+      - name: "Login card: remember me, forgot password, apply link E2E (#912)"
+        run: node tests/e2e/login-card.e2e.mjs
+      - name: "Layout positions: header, sidebar, user menu, title, primary action order (owner priority 3)"
+        run: node tests/e2e/layout-positions.e2e.mjs
+      - name: "Login Apply link points at the site's application panel (#1178)"
+        run: node corporate-site/tests/apply-anchor.test.cjs
+      - name: "Account -> Security: authenticator set-up on the base 2FA routes E2E (#891)"
+        run: node tests/e2e/otp-security.e2e.mjs
+      - name: Header user menu (language, theme, logout) E2E
+        run: node tests/e2e/header-user-menu.e2e.mjs
+      - name: "DMC onboarding screens E2E (#896 - list, gates, documents, closed-panel account screen)"
+        env:
+          BASE_URL: ${{ env.BASE_URL }}/app/   # the real server mounts the web folder under /app (the test addresses the app root)
+        run: node tests/e2e/dmc-onboarding.e2e.mjs
+      - name: DMC contract sign E2E (S1-042g)
+        run: node tests/e2e/dmc-contract-sign.e2e.mjs
+      - name: "Audit log screen E2E (#884 - scope, filters, paging, before/after, secrets hidden)"
+        run: node tests/e2e/audit-log.e2e.mjs
+      - name: "Language check E2E (24 screens x 4 languages, no mixed-language text)"
+        run: node tests/e2e/screen-language.e2e.mjs
+      - name: "DMC department pages E2E (muted spec modules, Transfers V1 first)"
+        run: node tests/e2e/department-dmc.e2e.mjs
+      - name: "Customer 360, booking cases, support E2E (#944)"
+        run: node tests/e2e/crm-customer-booking.e2e.mjs
+      - name: Department landing pages E2E (#756 rebuild)
+        run: node tests/e2e/department-landing.e2e.mjs
+      - name: CRM pipeline and reminder rules E2E (#859)
+        run: node tests/e2e/crm-ui.e2e.mjs
+      - name: Shell language switch E2E (#716)
+        run: node tests/e2e/shell-language.e2e.mjs
+      - name: Operator and DMC menu localization E2E
+        run: node tests/e2e/operator-i18n.e2e.mjs
+      - name: List tables E2E (#721)
+        run: node tests/e2e/list-tables.e2e.mjs
+      - name: AI Center grid and drawer E2E (GL8)
+        run: node tests/e2e/ai-center-grid.e2e.mjs
+      - name: AI Center tabs E2E (#723)
+        run: node tests/e2e/ai-center-tabs.e2e.mjs
+      - name: "ATLAS answer markdown never hangs (#807)"
+        run: node tests/e2e/markdown-lite.e2e.mjs
+      - name: Long ATLAS answer scrolls inside the chat window (owner 24 Nov, was not run in CI)
+        run: node tests/e2e/atlas-chat-scroll.e2e.mjs
+      - name: AI agents icons and chat E2E (#723)
+        run: node tests/e2e/ai-agent-chat.e2e.mjs
+      - name: ATLAS and department agent header E2E (names without 4, #723)
+        run: node tests/e2e/atlas-header.e2e.mjs
+      - name: ATLAS answer markdown and role guard E2E (#830)
+        run: node tests/e2e/staging-fix-1.e2e.mjs
+      - name: "Dashboard E2E (#732 - drill-down, arrivals, sales, four languages, 390 px)"
+        run: node tests/e2e/dashboard-r1.e2e.mjs
+      - name: "Dashboard CSV and drill-down E2E (was not run in CI before #732)"
+        run: node tests/e2e/dashboard-csv.e2e.mjs
+      - name: "First-load timing on this runner (CI-WEB-FLAKE-1 #1595, measurement)"
+        run: node tests/e2e/first-load-timing.mjs
+      - name: Search product tabs E2E (owner order 26 Nov)
+        run: node tests/e2e/search-tabs.e2e.mjs
+      - name: Search filter panel E2E (#730)
+        run: node tests/e2e/search-filters.e2e.mjs
       - name: P0 header scroll stability E2E (#188, desktop + mobile)
         run: node tests/e2e/header-scroll-stability.e2e.mjs
+      - name: "Login second step and 2FA enrolment E2E (#891, trial of mandatory 2FA)"
+        run: node tests/e2e/otp-trial.e2e.mjs
       - name: J23 mobile 375x812 audit (observational; failures expected)
         run: node tests/e2e/mobile-audit.e2e.mjs
       - name: S1.16 Packages search browser checks (S1-160a..d)
