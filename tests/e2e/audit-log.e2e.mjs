@@ -38,7 +38,7 @@ async function open(browser, { role = "system_admin", language = "en", width = 1
     if (pathname.endsWith("/audit")) { calls.push({ path: pathname, q: Object.fromEntries(searchParams) }); return respond(route, searchParams, calls); }
     return route.fulfill({ json: { items: [] } });
   });
-  await gotoReady(page, origin + "/?page=audit-log");
+  await gotoReady(page, origin + "/?page=audit-log", { expect: "app" }); // signed-in fixture
   return { page, calls };
 }
 const paged = (route, q) => {
