@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -39,7 +40,7 @@ async function open({ role = "system_admin", language = "en", width = 1440, page
     if (pathname === "/api/ai/agents") return route.fulfill({ status: 404, json: {} });
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto(origin + "/?page=" + start);
+  await gotoReady(page, origin + "/?page=" + start);
   if (width > 850) await expect(page.locator("#sidebar")).toBeVisible();
   else await expect(page.locator("#menuToggle")).toBeVisible();
   return page;

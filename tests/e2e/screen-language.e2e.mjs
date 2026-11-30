@@ -3,6 +3,7 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -40,10 +41,10 @@ try {
           { id: "i2", file_name: "lara.xlsx", status: "preview", created_at: "2026-11-21T10:00:00Z", result: null }] } });
         return route.fulfill({ json: { items: [], totals: {}, modules: {} } });
       });
-      await page.goto(origin + "/?page=" + screen);
+      await gotoReady(page, origin + "/?page=" + screen);
       // a loaded host can leave #view hidden for a long time: say which screen it was, and load it once more before failing
       try { await page.locator("#view").waitFor({ timeout: 15000 }); }
-      catch { console.log("slow screen, loading again:", language, screen); await page.goto(origin + "/?page=" + screen); await page.locator("#view").waitFor({ timeout: 30000 }); }
+      catch { console.log("slow screen, loading again:", language, screen); await gotoReady(page, origin + "/?page=" + screen); await page.locator("#view").waitFor({ timeout: 30000 }); }
       await page.waitForTimeout(700);
       const texts = await page.evaluate(() => {
         const found = new Set(); const walker = document.createTreeWalker(document.querySelector("#view"), NodeFilter.SHOW_TEXT);
@@ -76,7 +77,7 @@ try {
         items: [{ booking_no: "B4B-1", status: "pending", check_in: "2027-05-01", check_out: "2027-05-04", hotel_name: "Rixos Lara", seller: "Demo DMC", buyer: "Demo DMC", total: "300.00", currency: "EUR", total_eur: "300.00" }] } });
       return route.fulfill({ json: { items: [], totals: {}, modules: {} } });
     });
-    await page.goto(origin + "/?page=reports");
+    await gotoReady(page, origin + "/?page=reports");
     const cell = page.getByTestId("report-table").locator("tr").nth(1).locator("td").nth(1);
     await cell.waitFor(); if ((await cell.textContent()) !== "Bekliyor") failures.push("reports tr: status cell is " + (await cell.textContent()));
     await page.locator("#userMenuToggle").click(); await page.getByTestId("lang-en").click(); await page.waitForTimeout(800); // the language sits in the top-bar user menu
