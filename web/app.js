@@ -10,7 +10,9 @@ import {
 } from "./service.js";
 import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
 import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
-import { crmPipeline, crmReminders, crmCustomer360 } from "./crm.js";
+import { crmPipeline, crmReminders } from "./crm.js";
+import { customer360Panel, customer360Screen } from "./customer360.js";
+import { renderSupport, casesCard } from "./support.js";
 import { createFilterPanel, resetState, fromParams, toParams, matches, sortOffers, factsOf, FILTER_PARAMS } from "./search-filters.js";
 import { contractImport } from "./contract-import.js";
 import { renderDmcContractSign } from "./dmc-contract-sign.js";
@@ -24,7 +26,7 @@ import { aiCenter, createAgentDrawer } from "./ai-center.js";
 import { agents as aiAgents, agentIcon } from "./ai-agent-icons.js";
 import { renderQueryLog } from "./query-log.js";
 import { finance } from "./finance.js";
-import { runSecondStep } from "./second-factor.js";
+import { runSecondStep, securityCard } from "./second-factor.js";
 import { renderDashboard } from "./dashboard.js";
 const applyTranslations = () => {
   for (const e of document.querySelectorAll("[data-i18n]"))
@@ -145,7 +147,7 @@ const navAdmin = [
 const operatorDepartments = [
   ["dashboard", "Panel"],
   ["management", "Management", ["agencies", "platform-settings", "account", "ai-center", "audit-log", "soon-brand"]],
-  ["reservations", "Reservations", ["bookings", "search"]],
+  ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["product-contracts", "Product & Contracts", ["hotels", "contract-import", "markets"]],
   ["distribution-pricing", "Distribution & Pricing", ["distribution"]],
   ["finance", "Finance", ["finance", "currencies"]],
@@ -159,7 +161,7 @@ const operatorDepartments = [
 const dmcDepartments = [
   ["dashboard", "Dashboard"],
   ["my-products", "My Products", ["hotels", "contract-import"]],
-  ["reservations", "Reservations", ["bookings", "search"]],
+  ["reservations", "Reservations", ["bookings", "search", "support"]],
   ["operations", "Operations", ["soon-transfer", "soon-tour"]],
   ["finance", "Finance", ["finance", "dmc-approvals"]],
   ["dmc-subagencies", "My Sub-agencies", ["dmc-subagencies"]],
@@ -172,6 +174,7 @@ const dmcRouteModules = {
   "contract-import": "hotel",
   bookings: "reservations",
   search: "reservations",
+  support: "reservations",
   "soon-transfer": "transfer",
   "soon-tour": "tour",
   finance: "finance",
@@ -641,7 +644,7 @@ function adminNav() {
     extra.push(
       ["distribution", "Pazar yeri dağıtımı"],
     );
-  if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"]);
+  if (isOperator() || isDmc()) extra.push(["ai-center", "AI Center"], ["audit-log", "Denetim kaydı"], ["support", "Destek"]);
   // CRM (S1.21): the operator always; a DMC only when the operator switched the module on (S1-190)
   if (isOperator() || (isDmc() && dmcModules.crm === true))
     extra.push(["crm-pipeline", "Satış hattı"], ["crm-reminders", "Hatırlatma kuralları"], ["crm-360", "Müşteri 360"]);
@@ -671,8 +674,15 @@ function navigation() {
 }
 const detailRoutes = new Map([
   ["booking-detail", { parent: "bookings", render: renderBookingDetail }],
-  ["dmc-detail", { parent: "dmc-management", render: (id) =>
-    dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go }) }],
+  ["dmc-detail", { parent: "dmc-management", render: async (id) => {
+    const host = view(); // #959 review 1: the node of THIS page, captured before the await
+    await dmcOnboardingDetail({ id, api, el, node, card, view, btn, field, go });
+    // the user may have left while the DMC loaded: never append the CRM card to another screen
+    const params = new URLSearchParams(location.search);
+    if (!host.isConnected || params.get("page") !== "dmc-detail" || params.get("id") !== String(id)) return;
+    // UI-CRM-2: the account's CRM area (same component as Commercial -> Customer 360)
+    host.append(card(t("crm2.panelTitle"), customer360Panel({ api, account: { id }, open: () => go("crm-360", "pushState", null, new URLSearchParams({ account: id })) })));
+  } }],
   ["hotel-detail", { parent: "hotels", render: renderHotelDetail }],
   ["contract-detail", { parent: "hotels", render: renderContractDetail }],
 ]);
@@ -699,8 +709,10 @@ function openLocation() {
     : items.has(route);
   const start = isAgency() ? "search" : "dashboard";
   if (!allowed || (detail && !recordId)) return go(start, "replaceState");
+  // Customer 360 keeps ?account= on a direct load (the link from the account screen and a bookmark both use it)
+  const keep = route === "crm-360" && params.has("account") ? new URLSearchParams({ account: params.get("account") }) : undefined;
   return go(requested, "replaceState", recordId,
-    route === "bookings" && !isAgency() ? bookingFilters(params) : undefined);
+    route === "bookings" && !isAgency() ? bookingFilters(params) : keep);
 }
 function navLabel(id, fallback) {
   const key = id.startsWith("nav.") || id.startsWith("department.") ? id : "nav." + id;
@@ -708,6 +720,7 @@ function navLabel(id, fallback) {
   return label === key ? fallback : label;
 }
 const NAV_ICONS = {
+  support: '<path d="M4 13a8 8 0 0 1 16 0v4a2 2 0 0 1-2 2h-2v-6h4M4 13v4a2 2 0 0 0 2 2h2v-6H4"/>',
   "audit-log": '<path d="M6 3h9l3 3v15H6zM9 11h6M9 15h6M9 7h3"/>',
   "dmc-management": '<path d="M3 21V8l9-5 9 5v13M9 21v-6h6v6M3 21h18"/>',
   "crm-pipeline": '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="6" rx="1.5"/>',
@@ -876,7 +889,7 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
   url.searchParams.set("page", route);
   if (record === null) url.searchParams.delete("id");
   else url.searchParams.set("id", record);
-  for (const key of ["status", "from", "to"]) {
+  for (const key of ["status", "from", "to", "account"]) {
     if (filters?.has(key)) url.searchParams.set(key, filters.get(key));
     else url.searchParams.delete(key);
   }
@@ -939,7 +952,8 @@ async function go(route, historyMethod = "pushState", recordId = null, filters) 
     if (isDepartmentRoute(id) && (isOperator() || isDmc())) return departmentScreen(departmentOfRoute(id));
     if (id === "crm-pipeline") return await crmPipeline({ view, api, session, message, download });
     if (id === "crm-reminders") return await crmReminders({ view, api, session, message });
-    if (id === "crm-360") return crmCustomer360({ view });
+    if (id === "crm-360") return await customer360Screen({ view, api, session, go });
+    if (id === "support") return renderSupport({ view });
     if (id.startsWith("soon-")) return soon(title);
     if (id === "account") return account();
     if (id === "search") return search();
@@ -1046,6 +1060,13 @@ for (const button of languageButtons) {
     }
   });
 }
+// "Remember me" keeps the e-mail address in this browser only (never the password); "Forgot password" explains who resets it (no self-service route exists)
+{
+  const form = $("loginForm"), remembered = (() => { try { return localStorage.getItem("b4b-remember-email") || ""; } catch { return ""; } })();
+  if (remembered) { form.elements.namedItem("email").value = remembered; form.elements.namedItem("remember").checked = true; }
+  const forgot = form.querySelector("[data-testid=login-forgot]"), help = $("loginForgotHelp");
+  forgot.addEventListener("click", () => { help.hidden = !help.hidden; forgot.setAttribute("aria-expanded", String(!help.hidden)); });
+}
 $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
   message("");
@@ -1058,6 +1079,7 @@ $("loginForm").onsubmit = async (e) => {
       return runSecondStep({ api, host: form.parentElement, email: f.get("email"), ...challenge });
     });
     form.hidden = false;
+    try { if (f.get("remember")) localStorage.setItem("b4b-remember-email", String(f.get("email"))); else localStorage.removeItem("b4b-remember-email"); } catch { /* storage blocked: nothing is remembered */ }
     form.reset();
     await showAuthenticatedApp();
   } catch (err) {
@@ -1102,6 +1124,8 @@ async function account() {
     }
   };
   view().append(card(t("l10n.accountSecurity"), form));
+  // #891 Account -> Security: the authenticator app for the roles the server asks it of (S1.12)
+  if (["system_admin", "back_office", "master_agency"].includes(session.user?.role)) view().append(securityCard({ api, email: session.user?.email }));
 }
 function bookingFilters(source) {
   const filters = new URLSearchParams();
@@ -1463,6 +1487,7 @@ async function renderBookingDetail(id) {
       ),
     ),
     bookingNotesCard(b, id),
+    casesCard(), // UI-CRM-2: the booking's cases (muted until the cases service is merged)
   );
 }
 async function pdf(id, type) {

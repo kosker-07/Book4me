@@ -43,7 +43,7 @@ function drawQr(canvas, uri, qrcode) {
 }
 
 // Resolves with the final login response; rejects with code CANCELLED (back to the password) or INVALID_2FA_CHALLENGE (the challenge expired).
-export function runSecondStep({ api, host, email, challenge, enrolRequired, methods, secondFactor }) {
+export function runSecondStep({ api, host, email, challenge, enrolRequired, methods, secondFactor, backKey = "otp.backToPassword" }) {
   return new Promise((resolve, reject) => {
     const emailAvailable = Array.isArray(methods) && methods.includes("email");
     const appAvailable = !enrolRequired;
@@ -53,7 +53,7 @@ export function runSecondStep({ api, host, email, challenge, enrolRequired, meth
     const cancel = (code = "CANCELLED") => { clearInterval(timer); panel.remove(); reject(Object.assign(new Error(code), { code })); };
     const failWith = (err) => (e) => { if (e?.code === "INVALID_2FA_CHALLENGE") cancel("INVALID_2FA_CHALLENGE"); else err.textContent = errorText(e); };
     const errorLine = () => { const p = make("p", "", "otp-error"); p.setAttribute("role", "alert"); p.dataset.testid = "otp-error"; return p; };
-    const backButton = () => { const b = make("button", t("otp.backToPassword"), "ghost sm"); b.type = "button"; b.dataset.testid = "otp-back"; b.addEventListener("click", () => cancel()); return b; };
+    const backButton = () => { const b = make("button", t(backKey), "ghost sm"); b.type = "button"; b.dataset.testid = "otp-back"; b.addEventListener("click", () => cancel()); return b; };
 
     // the six-digit code, used by the plain step and by the enrolment confirmation
     function codeForm(lead, label, onSubmit) {
@@ -142,4 +142,35 @@ export function runSecondStep({ api, host, email, challenge, enrolRequired, meth
     else if (enrolRequired) showEnrolment();
     else showCodeStep();
   });
+}
+
+// Account -> Security (#891, S1.12 / S1-122): with enforcement off an operator or DMC account switches the authenticator app on itself.
+// Base routes only: POST /api/auth/2fa/challenge (signed in; system_admin, back_office, master_agency) -> { challenge, enrolRequired },
+// then the same enrolment as the login (enrol -> QR + key -> verify -> recovery codes once). There is no status, reset or switch-off route:
+// an account that already has it is told so, and a reset goes through the administrator.
+export function securityCard({ api, email }) {
+  const card = make("section", undefined, "card otp-security"); card.dataset.testid = "otp-security";
+  card.append(make("h2", t("otp.security")), make("p", t("otp.securityLead"), "crm-note"));
+  const body = make("div"); card.append(body);
+  // a failure stays on screen inline until the next try (ui-ux-pro-max "Persistent Error Messages"); results are a polite status
+  const note = (key) => { const p = make("p", t(key), "crm-note"); p.dataset.testid = "otp-security-note"; p.setAttribute("role", /error|Expired/.test(key) ? "alert" : "status"); return p; };
+  const idle = (noteKey) => {
+    const start = make("button", t("otp.setUp"), "primary"); start.type = "button"; start.dataset.testid = "otp-setup";
+    start.addEventListener("click", async () => {
+      start.disabled = true;
+      let first;
+      try { first = await post(api, "/api/auth/2fa/challenge", {}); }
+      catch (e) { body.replaceChildren(note(e?.status === 404 || e?.status === 405 ? "otp.notConnected" : "otp.error.generic")); if (!(e?.status === 404 || e?.status === 405)) body.append(start); start.disabled = false; return; }
+      // a security state is only claimed from a well-formed answer: a challenge string and an explicit enrolRequired (#1592 review 1)
+      const wellFormed = typeof first?.challenge === "string" && first.challenge !== "" && typeof first?.enrolRequired === "boolean";
+      if (!wellFormed) { idle("otp.error.generic"); return; }
+      if (first.enrolRequired === false) { body.replaceChildren(note("otp.isOn")); return; }
+      body.replaceChildren();
+      try { await runSecondStep({ api, host: body, email, challenge: first.challenge, enrolRequired: true, backKey: "otp.cancelSetup" }); body.replaceChildren(note("otp.nowOn")); }
+      catch (e) { idle(e?.code === "INVALID_2FA_CHALLENGE" ? "otp.setupExpired" : undefined); } // plain Cancel stays silent; an expired set-up says so (review 2)
+    });
+    body.replaceChildren(...(noteKey ? [note(noteKey)] : []), start);
+  };
+  idle();
+  return card;
 }

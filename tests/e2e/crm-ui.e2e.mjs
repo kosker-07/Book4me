@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -72,7 +73,7 @@ async function open({ role = "master_agency", modules = { crm: true }, language 
   const page = await browser.newPage({ viewport: { width, height: 900 }, locale: language });
   const state = backend({ crmEnabled });
   await page.route("**/api/**", route => state.handler(route, role, modules, language));
-  await page.goto(origin + "/?page=" + start);
+  await gotoReady(page, origin + "/?page=" + start);
   return { page, state };
 }
 try {
@@ -170,7 +171,7 @@ try {
 
   // customer 360 has no API: a muted panel lists the fields the specification asks for
   ({ page } = await open({ page: "crm-360" }));
-  await expect(page.getByTestId("crm-customer360").locator("li")).toHaveCount(13);
+  await expect(page.getByTestId("crm-customer360").locator(".crm-fields li")).toHaveCount(13); // CHANGED on purpose (#944): the panel now also lists the account's open opportunities, so only the 13 muted fields are counted
   await expect(page.getByTestId("crm-customer360")).toContainText("not connected yet");
   await page.close();
 

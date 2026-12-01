@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -23,7 +24,7 @@ async function open(browser, { role, language = "en", width = 1440, path = "dash
   await page.route("**/api/**", (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/crm/opportunities") return route.fulfill({ json: { items: [{ id: "o1", name: "Winter allotment", accountAgencyId: "acc1", stage: "proposal", nextStep: "Send rates" }, { id: "o2", name: "Other", accountAgencyId: "acc2", stage: "lead" }] } });
-    if (pathname === "/api/admin/agencies") return route.fulfill({ json: { items: [{ id: "acc1", name: "Acme DMC", type: "master" }] } });
+    if (pathname === "/api/admin/agencies") return route.fulfill({ json: { items: [{ id: "acc1", name: "Acme DMC", type: "master" }, { id: 7, name: "Numeric Travel", type: "master" }] } });
     if (pathname.startsWith("/api/backoffice/bookings/b1")) return route.fulfill({ json: { id: "b1", booking_no: "BK-1", hotel_name: "H", status: "confirmed", check_in: "2026-12-01", check_out: "2026-12-03", total: 100, currency: "EUR", nights: [], history: [], payments: [] } });
     if (pathname === "/api/auth/session") return route.fulfill({ json: { ...profile, authenticated: true } });
     if (pathname === "/api/me") return route.fulfill({ json: profile });
@@ -31,7 +32,7 @@ async function open(browser, { role, language = "en", width = 1440, path = "dash
     if (pathname === "/api/ai/agents") return route.fulfill({ json: { configured: false, items: [] } });
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto(origin + "/?page=" + path);
+  await gotoReady(page, origin + "/?page=" + path);
   await page.locator("#sidebar").waitFor();
   return page;
 }
@@ -45,19 +46,33 @@ try {
   await expect(page.getByTestId("c360-opp")).toContainText("Winter allotment");
   await expect(page.getByTestId("crm-customer360").locator(".crm-fields li")).toHaveCount(13);
   await expect(page.getByTestId("c360-timeline")).toBeVisible();
+  // review of #959: an account with a NUMERIC id opened by URL must select it and keep the panel (ids are compared as strings)
+  await gotoReady(page, origin + "/?page=crm-360&account=7");
+  await expect(page.getByTestId("c360-account")).toHaveValue("7");
+  await expect(page.getByTestId("crm-customer360")).toBeVisible();
+  await expect(page.getByTestId("c360-account").locator("option:checked")).toHaveText("Numeric Travel");
   // the same component on the account screen
-  await page.goto(origin + "/?page=dmc-detail&id=acc1");
+  await gotoReady(page, origin + "/?page=dmc-detail&id=acc1");
   await expect(page.getByTestId("crm-customer360")).toBeVisible();
   await expect(page.getByTestId("c360-open-crm")).toBeVisible();
+  // #959 review 1: leave the DMC screen while it still loads -> the CRM card never lands on the next screen
+  await page.route("**/api/operator/dmcs/acc1**", async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.fallback(); }); // the DMC screen loads /api/operator/dmcs/:id
+  await page.evaluate(() => { history.pushState(null, "", "/?page=dmc-detail&id=acc1"); dispatchEvent(new PopStateEvent("popstate")); });
+  await page.waitForTimeout(200);
+  await page.getByTestId("nav-dashboard").click();
+  await page.waitForTimeout(2200);
+  expect(new URL(page.url()).searchParams.get("page")).toBe("dashboard");
+  await expect(page.getByTestId("crm-customer360")).toHaveCount(0);
+  await page.unroute("**/api/operator/dmcs/acc1**");
   // booking: Cases block, "Open a case" is muted
-  await page.goto(origin + "/?page=booking-detail&id=b1");
+  await gotoReady(page, origin + "/?page=booking-detail&id=b1");
   await expect(page.getByTestId("booking-cases")).toBeVisible();
   await expect(page.getByTestId("case-open")).toBeDisabled();
   // Reservations -> Support
-  await page.goto(origin + "/?page=support");
+  await gotoReady(page, origin + "/?page=support");
   await expect(page.getByTestId("support")).toBeVisible();
   await expect(page.getByTestId("support-download")).toBeDisabled();
-  await page.goto(origin + "/?page=department-reservations");
+  await gotoReady(page, origin + "/?page=department-reservations");
   await expect(page.getByTestId("department-module-support").getByRole("button")).toHaveCount(1);
   // languages: no raw keys
   for (const language of ["tr", "ar", "ru"]) {

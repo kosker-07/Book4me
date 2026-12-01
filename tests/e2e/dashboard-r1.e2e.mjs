@@ -5,6 +5,7 @@ import { resolve, sep } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const web = fileURLToPath(new URL("../../web", import.meta.url));
 const origin = "http://dashboard-r1.test";
@@ -42,7 +43,7 @@ async function open(t, { role = "system_admin", language = "en", width = 1440, a
     if (!file.startsWith(web + sep) || !(await stat(file).catch(() => null))?.isFile()) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({ path: file });
   });
-  await page.goto(origin + "/?page=dashboard");
+  await gotoReady(page, origin + "/?page=dashboard");
   await page.getByTestId("dashboard").waitFor();
   return { page, requests };
 }

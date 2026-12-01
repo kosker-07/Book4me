@@ -37,7 +37,7 @@ async function open({ role, language = "en", width = 1440, modules }) {
     if (pathname === "/api/ai/agents") return route.fulfill({ status: 404, json: {} });
     return route.fulfill({ json: { items: [] } });
   });
-  await gotoReady(page, origin + "/?page=search");
+  await gotoReady(page, origin + "/?page=search", { expect: "app" }); // signed-in fixture
   await expect(page.getByRole("tablist")).toBeVisible();
   return page;
 }
