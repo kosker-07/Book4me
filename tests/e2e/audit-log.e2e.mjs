@@ -4,7 +4,6 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
-import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -38,7 +37,7 @@ async function open(browser, { role = "system_admin", language = "en", width = 1
     if (pathname.endsWith("/audit")) { calls.push({ path: pathname, q: Object.fromEntries(searchParams) }); return respond(route, searchParams, calls); }
     return route.fulfill({ json: { items: [] } });
   });
-  await gotoReady(page, origin + "/?page=audit-log", { expect: "app" }); // signed-in fixture
+  await page.goto(origin + "/?page=audit-log");
   return { page, calls };
 }
 const paged = (route, q) => {

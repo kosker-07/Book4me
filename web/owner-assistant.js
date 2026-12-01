@@ -7,6 +7,42 @@ import { renderMarkdown } from './markdown-lite.js';
 // Keys: Enter sends, Shift+Enter adds a line; Enter while an IME composes (Turkish, Arabic ...) or while sending does nothing (ui-ux-pro-max "IME Composition Enter").
 // Every message carries the icon of the agent that speaks; the thread scrolls, the input stays visible under a long answer.
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+// UI-ATLAS-EXPORT (#1122, spec S1-118/119): an answer may carry a file reference (PDF / Excel report). The contract of ATLAS-EXPORT-1 is not merged:
+// read tolerantly from data.file | data.attachment | data.export; nothing new is shown when the answer has none (no fake file).
+export const fileRef = (data) => {
+  const f = data?.file ?? data?.attachment ?? data?.export;
+  if (!f || typeof f !== 'object') return null;
+  const url = f.url ?? f.link ?? f.href;
+  if (typeof url !== 'string' || !url) return null;
+  const format = String(f.format ?? f.type ?? (/\.xlsx?($|\?)/i.test(url) ? 'xlsx' : 'pdf')).toLowerCase().replace(/^excel$/, 'xlsx');
+  const expiresAt = f.expiresAt ?? f.expires_at ?? null;
+  return { url, format: format === 'xlsx' || format === 'xls' ? 'xlsx' : 'pdf', name: f.name ?? f.title ?? f.filename ?? '', filters: f.filters ?? f.filterSummary ?? f.summary ?? '',
+    rows: f.rows ?? f.rowCount ?? f.row_count ?? null, createdAt: f.createdAt ?? f.created_at ?? f.generatedAt ?? null, expiresAt,
+    expired: f.expired === true || (expiresAt && new Date(expiresAt).getTime() < Date.now()) };
+};
+const fileCard = (file) => {
+  const card = el('div', 'ai-file-card');
+  card.dataset.testid = 'ai-file-card';
+  const icon = el('span', 'ai-file-icon ai-file-' + file.format, file.format === 'xlsx' ? 'XLS' : 'PDF');
+  icon.setAttribute('aria-hidden', 'true');
+  const info = el('div', 'ai-file-info');
+  info.append(el('strong', undefined, file.name || t('ai.file.report')));
+  const meta = [file.filters ? String(file.filters) : '', t('ai.file.format.' + file.format), file.rows != null ? fill(t('ai.file.rows'), { n: file.rows }) : '',
+    file.createdAt ? new Date(file.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : ''].filter(Boolean).join(' · ');
+  info.append(el('span', 'ai-file-meta', meta));
+  card.append(icon, info);
+  if (file.expired) {
+    const gone = el('p', 'ai-file-expired', t('ai.file.expired'));
+    gone.dataset.testid = 'ai-file-expired';
+    card.append(gone);
+  } else {
+    const link = el('a', 'ghost ai-file-download', t('ai.file.download'));
+    link.href = file.url; link.rel = 'noopener'; link.setAttribute('download', '');
+    link.dataset.testid = 'ai-file-download';
+    card.append(link);
+  }
+  return card;
+};
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ''));
 
 export function ownerAssistantWidget({ parent, api, errText, context, prompts, title: heading, agent = agents[0] }) {
@@ -62,7 +98,8 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
       // base: each status has its own translated text; the model's answer is rendered as safe markdown (#830) and labelled beside it
       let shown = data.answer;
       if (!shown) {
-        if (data.status === 'disabled') shown = t('ai.assistant.disabled');
+        if (data.status === 'refused' || (typeof data.error === 'string' && data.error.startsWith('EXPORT_'))) { const k = 'ai.file.refused.' + data.error; shown = t(k) === k ? t('ai.file.refused') : t(k); } // reason in the user's language
+        else if (data.status === 'disabled') shown = t('ai.assistant.disabled');
         else if (data.error === 'AI_NOT_CONFIGURED') shown = t('ai.assistant.notConfigured');
         else if (typeof data.error === 'string' && data.error.startsWith('AI_PROVIDER_')) shown = t('ai.assistant.providerError');
         else shown = t(data.status === 'failed' ? 'ai.assistant.failed' : 'ai.assistant.noResponse');
@@ -74,6 +111,8 @@ export function ownerAssistantWidget({ parent, api, errText, context, prompts, t
         holder.append(el('p', 'ai-answer-label', t('ai.answer.label')), answer);
         reply.querySelector('.ai-chat-sending').replaceWith(holder);
       } else reply.querySelector('.ai-chat-sending').replaceWith(answer);
+      const file = fileRef(data);
+      if (file) reply.append(fileCard(file));
     } catch (error) {
       const failed = el('div', 'ai-chat-error');
       failed.setAttribute('role', 'alert');

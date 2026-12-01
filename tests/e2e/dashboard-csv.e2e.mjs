@@ -4,7 +4,6 @@ import { resolve, sep } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const web = fileURLToPath(new URL("../../web", import.meta.url));
 const origin = "http://dashboard-csv.test";
@@ -43,7 +42,7 @@ async function openPanel(t, role, mockApi) {
     }
     return route.fulfill({ path: file });
   });
-  await gotoReady(page, origin + "/?page=dashboard");
+  await page.goto(origin + "/?page=dashboard");
   await page.locator("#navItems button").first().waitFor({ state: "attached" });
   return page;
 }

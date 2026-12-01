@@ -4,7 +4,6 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
-import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -46,9 +45,9 @@ try {
         if (pathname === "/api/admin/agencies") return route.fulfill({ json: { items: [{ id: "a1", name: "Demo DMC", type: "master", active: true }] } });
         return route.fulfill({ json: { items: [], totals: {}, modules: {} } });
       });
-      await gotoReady(page, origin + "/?page=" + screen);
+      await page.goto(origin + "/?page=" + screen);
       try { await page.locator("#view").waitFor({ timeout: 15000 }); }
-      catch { console.log("slow screen, loading again:", language, width, screen); await gotoReady(page, origin + "/?page=" + screen); await page.locator("#view").waitFor({ timeout: 30000 }); }
+      catch { console.log("slow screen, loading again:", language, width, screen); await page.goto(origin + "/?page=" + screen); await page.locator("#view").waitFor({ timeout: 30000 }); }
       await page.waitForTimeout(600);
       const m = await measure(page);
       const key = JSON.stringify([m.header, m.user, m.bell, m.side, m.titleXY, m.viewXY]);

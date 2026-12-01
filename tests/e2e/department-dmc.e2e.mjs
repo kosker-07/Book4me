@@ -4,7 +4,6 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
-import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -30,7 +29,7 @@ async function open(browser, { role, language = "en", width = 1440, path = "dash
     if (pathname === "/api/ai/agents") return route.fulfill({ json: { configured: false, items: [] } });
     return route.fulfill({ json: { items: [] } });
   });
-  await gotoReady(page, origin + "/?page=" + path);
+  await page.goto(origin + "/?page=" + path);
   await page.locator("#sidebar").waitFor();
   return page;
 }
@@ -42,29 +41,25 @@ try {
   // DMC: every department is an area with a landing page and all its sub-modules
   {
     const page = await open(browser, { role: "master_agency" });
-    for (const [department, title, total] of [["my-products", "My Products", 6], ["reservations", "Reservations", 6], ["operations", "Operations", 6], ["finance", "Finance", 5], ["dmc-subagencies", "My Sub-agencies", 1], ["management", "Management", 5], ["reports", "Reports", 1]]) {
-      await gotoReady(page, origin + "/?page=department-" + department);
+    for (const [department, title, total] of [["my-products", "My Products", 14 /* CHANGED on purpose (#905): Transfer contract upload; CHANGED on purpose (#1191): Tour upload; CHANGED on purpose (#1207): the whole hotel product is listed */], ["reservations", "Reservations", 6], ["operations", "Operations", 6], ["finance", "Finance", 6 /* CHANGED on purpose (#1207): sub-agency credit limits and payment terms (S1.3) */], ["dmc-subagencies", "My Sub-agencies", 1], ["management", "Management", 7 /* CHANGED on purpose (#887): Announcements; CHANGED on purpose (#1207): brand and domain (S1.5) */], ["reports", "Reports", 1]]) {
+      await page.goto(origin + "/?page=department-" + department);
       await expect(page.getByTestId("department-landing"), department + " has a landing page").toBeVisible();
       await expect(page.locator("#pageTitle")).toHaveText(title);
       await expect(page.locator(".dept-card:not(.is-proposal)"), department + " lists all its modules").toHaveCount(total);
     }
-    await gotoReady(page, origin + "/?page=department-finance");
-    for (const id of ["collections", "statement", "payschedule"]) { await expect(card(page, id)).toHaveClass(/is-pending/); await expect(card(page, id).getByRole("button")).toHaveCount(0); }
+    await page.goto(origin + "/?page=department-finance");
+    for (const id of ["collections", "payschedule"]) { await expect(card(page, id)).toHaveClass(/is-pending/); await expect(card(page, id).getByRole("button")).toHaveCount(0); }
     await expect(card(page, "ledger").getByRole("button")).toHaveCount(1);
     await expect(card(page, "creditapprovals").getByRole("button")).toHaveCount(1);
-    await gotoReady(page, origin + "/?page=department-management");
+    await page.goto(origin + "/?page=department-management");
     for (const id of ["usersperms", "announcementsinbox"]) { await expect(card(page, id), id + " is listed, muted").toHaveClass(/is-pending/); await expect(card(page, id).getByRole("button")).toHaveCount(0); }
     await expect(card(page, "account").getByRole("button")).toHaveCount(1);
-    await gotoReady(page, origin + "/?page=department-operations");
-    await expect(page.locator(".dept-card.is-pending").first(), "Transfers (V1) comes first").toHaveAttribute("data-testid", "department-module-transfers");
-    await expect(card(page, "transfers")).toContainText("V1");
-    // the menu: Operations shows Transfers as a dimmed first entry, not a link
-    const pending = page.getByTestId("nav-pending-transfers");
-    await expect(pending).toBeVisible();
-    await expect(pending).toHaveAttribute("aria-disabled", "true");
-    expect(await pending.evaluate((n) => n.tagName !== "BUTTON" && n.tagName !== "A")).toBe(true);
+    await page.goto(origin + "/?page=department-operations");
+    // CHANGED on purpose (#906): Transfers has its screen (operations panel) now, so it is a link in Operations and no longer a dimmed entry
+    await expect(card(page, "transfers").getByRole("button")).toHaveCount(1);
+    await expect(page.getByTestId("nav-pending-transfers")).toHaveCount(0);
     // the department row opens its landing (the menu is no longer a flat list)
-    await gotoReady(page, origin + "/?page=dashboard");
+    await page.goto(origin + "/?page=dashboard");
     await page.getByTestId("nav-department-finance").locator("summary").click();
     await expect(page.getByTestId("department-landing")).toBeVisible();
     await page.close();
@@ -72,9 +67,10 @@ try {
   // operator: the same dimmed Transfers entry, the three new finance modules
   {
     const page = await open(browser, { role: "system_admin", path: "department-finance" });
-    for (const id of ["collections", "statement", "payschedule"]) await expect(card(page, id)).toHaveClass(/is-pending/);
-    await gotoReady(page, origin + "/?page=department-operations");
-    await expect(page.getByTestId("nav-pending-transfers")).toBeVisible();
+    for (const id of ["collections", "payschedule"]) await expect(card(page, id)).toHaveClass(/is-pending/); // CHANGED on purpose (#887): the Account statement is a screen
+    await expect(card(page, "statement").getByRole("button")).toHaveCount(1);
+    await page.goto(origin + "/?page=department-operations");
+    await expect(page.getByTestId("nav-pending-transfers")).toHaveCount(0); // CHANGED on purpose (#906)
     await page.close();
   }
   // four languages: no raw keys on the DMC landing pages; Arabic is right to left

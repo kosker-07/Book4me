@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright';
-import { gotoReady } from './_ready.mjs'; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const origin = 'http://operator-i18n.test';
 const webRoot = new URL('../../web/', import.meta.url);
@@ -70,6 +69,7 @@ async function withApp(language, width, role, screen, check) {
       '/api/auth/session': { authenticated: true, userId: 'fixture-user', role },
       '/api/me': { language },
       '/api/ai/agents': { items: [] },
+      '/api/announcements': { items: [] }, // CHANGED on purpose (#887): the header bell reads the announcements once after login
       '/api/backoffice/bookings': { items: [] },
       '/api/dmc/permissions': { modules: { hotel: true, finance: true } },
       '/api/dmc/subagencies': { items: [] },
@@ -92,7 +92,7 @@ async function withApp(language, width, role, screen, check) {
       if (pathname.startsWith('/api/')) unexpectedRequests.push(pathname);
       return route.fulfill({ status: 404 });
     });
-    await gotoReady(page, origin + '/?page=' + screen);
+    await page.goto(origin + '/?page=' + screen);
     await page.locator('#app').waitFor({ state: 'visible' });
     assert.equal(await page.locator('html').getAttribute('lang'), language);
     assert.equal(await page.locator('html').getAttribute('dir'), language === 'ar' ? 'rtl' : 'ltr');

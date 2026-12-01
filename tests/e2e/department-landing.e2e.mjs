@@ -3,7 +3,6 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
-import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -21,11 +20,11 @@ const origin = "http://127.0.0.1:" + server.address().port;
 
 // department id -> [English name, number of modules for system_admin (spec S1.2 lists), built modules]
 const departments = {
-  management: ["Management", 7, 5], reservations: ["Reservations", 6, 3] /* CHANGED on purpose (#944): Support is a screen now */, "product-contracts": ["Product & Contracts", 8, 3],
-  "distribution-pricing": ["Distribution & Pricing", 5, 1], finance: ["Finance", 9, 2], commercial: ["Commercial", 8, 4],
-  operations: ["Operations", 6, 0], "soon-flight": ["Flight", 7, 0], integrations: ["Integrations", 7, 2], reports: ["Reports", 7, 1], "soon-hr": ["HR", 4, 0],
+  management: ["Management", 9, 8] /* CHANGED on purpose (#883): Users and permissions is a screen; CHANGED on purpose (#1188): Module prices is an operator-only screen; CHANGED on purpose (#1207): AI module settings is listed (screen of #1200); CHANGED on purpose (#1200): its panels exist inside the AI Center, so it is connected */, reservations: ["Reservations", 6, 3] /* CHANGED on purpose (#944): Support is a screen now */, "product-contracts": ["Product & Contracts", 16, 12] /* CHANGED on purpose (#905): Transfer contract upload is a module; CHANGED on purpose (#1191): Tour upload is a module; CHANGED on purpose (#1207): Product holds the whole hotel product (rooms, rate plans, allotment, stop-sale, SPO, policies, cancellation, price list, publish), spec table in docs/ui-reference/dept-2/RESEARCH.md */,
+  "distribution-pricing": ["Distribution & Pricing", 5, 1], finance: ["Finance", 9, 3] /* CHANGED on purpose (#887): Account statement is a screen */, commercial: ["Commercial", 8, 5] /* CHANGED on purpose (#887): Announcements is a screen */,
+  operations: ["Operations", 6, 2] /* CHANGED on purpose (#906): Transfers is a screen; CHANGED on purpose (#1191): Tours is a screen */, "soon-flight": ["Flight", 7, 0], integrations: ["Integrations", 8, 3] /* CHANGED on purpose (#1207): query limits is listed; CHANGED on purpose (#1195): its screen exists, so it is connected */, reports: ["Reports", 7, 1], "soon-hr": ["HR", 4, 0],
 };
-const proposals = { management: 1, reservations: 1, "product-contracts": 2, finance: 4, integrations: 1, reports: 1 };
+const proposals = {}; // CHANGED on purpose (#1207, owner 27 Nov): the proposal cards are gone from the product UI (list kept in docs/ui-reference/dept-2/proposals.md)
 const finance = { tr: ["Finans", "Defter ve bakiyeler"], ar: ["المالية", "دفتر الأستاذ والأرصدة"], ru: ["Финансы", "Книга учёта и балансы"] };
 
 let browser;
@@ -40,7 +39,7 @@ async function open({ role = "system_admin", language = "en", width = 1440, page
     if (pathname === "/api/ai/agents") return route.fulfill({ status: 404, json: {} });
     return route.fulfill({ json: { items: [] } });
   });
-  await gotoReady(page, origin + "/?page=" + start);
+  await page.goto(origin + "/?page=" + start);
   if (width > 850) await expect(page.locator("#sidebar")).toBeVisible();
   else await expect(page.locator("#menuToggle")).toBeVisible();
   return page;

@@ -25,7 +25,7 @@ export function customer360Panel({ api, account, open }) {
   (async () => {
     try {
       const data = await api("/api/crm/opportunities");
-      const mine = (data.items ?? []).filter((o) => String(o.accountAgencyId) === String(account.id) && /* #959 review 2: ids compared as strings */ o.stage !== "lost" && o.stage !== "active_customer");
+      const mine = (data.items ?? []).filter((o) => o.accountAgencyId === account.id && o.stage !== "lost" && o.stage !== "active_customer");
       if (!mine.length) { body.append(make("p", t("crm2.noOpps"), "crm-note")); return; }
       const ul = make("ul", undefined, "c360-list");
       for (const o of mine) { const li = make("li", undefined, "c360-opp"); li.dataset.testid = "c360-opp"; li.append(make("strong", o.name), make("span", " · " + t("crm.stage." + o.stage)), make("span", o.nextStep ? " · " + o.nextStep : "")); ul.append(li); }
@@ -43,17 +43,17 @@ export async function customer360Screen({ view, api, session, go }) {
   let accounts = [];
   try {
     const data = await api(dmc ? "/api/dmc/subagencies" : "/api/admin/agencies");
-    accounts = (data.items ?? []).filter((a) => dmc || a.type === "master" || a.type === "sub").map((a) => ({ id: String(a.id), name: a.name })); // ids are compared as strings (a numeric id must not blank the panel)
+    accounts = (data.items ?? []).filter((a) => dmc || a.type === "master" || a.type === "sub").map((a) => ({ id: a.id, name: a.name }));
   } catch { /* the empty state below says so */ }
   if (!accounts.length) { page.append(make("p", t("crm2.noAccounts"), "crm-note")); page.append(customer360Panel({ api, account: { id: "", name: "" } })); return; }
   const label = make("label", undefined, "c360-pick"); label.append(make("span", t("crm2.pickAccount")));
   const select = make("select"); select.dataset.testid = "c360-account";
   for (const a of accounts) { const o = make("option", a.name); o.value = a.id; select.append(o); }
   const wanted = new URLSearchParams(location.search).get("account");
-  if (wanted && accounts.some((a) => String(a.id) === String(wanted))) select.value = String(wanted);
+  if (wanted && accounts.some((a) => a.id === wanted)) select.value = wanted;
   label.append(select); page.append(label);
   const holder = make("div"); page.append(holder);
-  const draw = () => holder.replaceChildren(customer360Panel({ api, account: accounts.find((a) => String(a.id) === String(select.value)) }));
+  const draw = () => holder.replaceChildren(customer360Panel({ api, account: accounts.find((a) => a.id === select.value) }));
   select.addEventListener("change", draw);
   draw();
 }

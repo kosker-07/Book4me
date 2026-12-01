@@ -8,7 +8,7 @@ export function renderSupport({ view }) {
   page.append(make("p", t("support.lead"), "crm-note"));
   const bar = make("div", undefined, "support-bar");
   for (const key of ["filterStatus", "filterType"]) { const l = make("label"); l.append(make("span", t("support." + key))); const s = make("select"); s.disabled = true; l.append(s); bar.append(l); }
-  const download = make("button", t("support.download"), "ghost sm"); download.type = "button"; download.disabled = true; download.dataset.testid = "support-download"; download.title = t("support.downloadWhy");
+  const download = make("button", t("support.download"), "ghost sm"); download.type = "button"; download.disabled = true; download.dataset.testid = "support-download"; download.title = t("cases.openWhy");
   bar.append(download); page.append(bar);
   const table = make("table", undefined, "list"); const head = make("tr");
   for (const key of ["colBooking", "colAccount", "colType", "colStatus", "colRemaining", "colCheckIn"]) head.append(make("th", t("support." + key)));

@@ -5,7 +5,6 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { chromium } from 'playwright';
-import { gotoReady } from './_ready.mjs'; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = createServer(async (req, res) => {
@@ -41,7 +40,7 @@ try {
       }
       return route.fulfill({ json: { items: [], modules: {} } });
     });
-    await gotoReady(page, base + '/?page=ai-center', { expect: 'app' }); // CI-WEB-FLAKE-1 (#1595): signed-in fixture
+    await page.goto(base + '/?page=ai-center');
     const trigger = page.locator('#aiAssistBtn');
     await trigger.click();
     const drawer = page.getByRole('dialog', { name: 'ATLAS' });

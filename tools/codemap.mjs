@@ -16,7 +16,7 @@ const SIZE_LIMIT = 150 * 1024;
 // Compact mode is the fallback when the full map would break the size budget. It keeps
 // path:line for every entry it shows and shortens only the per-file lists.
 const LIST_CAP = 20;
-const SHOWN_CAP = 10;
+const SHOWN_CAP = 5;
 const REF_CAP = 20;
 
 const rel = (p) => relative(ROOT, p).split("\\").join("/");

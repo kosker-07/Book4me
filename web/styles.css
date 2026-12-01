@@ -1184,19 +1184,98 @@ body.app-stage{--glass-blur:20px}
 .support-bar{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:end;margin:var(--space-3) 0}
 .support-bar label{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5)}
 .cases-card .crm-note{margin-top:var(--space-2)}
-/* UI-OTP-1 minimum (#891): login second step and first-time enrolment */
-#loginForm[hidden],.otp-step [hidden]{display:none}
-.otp-step{display:grid;gap:var(--space-3,12px)}
-.otp-boxes{display:flex;gap:var(--space-2,8px);justify-content:center;direction:ltr}
+
+/* UI-TRF-1 (#905): transfer loading, search results, booking */
+.trf-page{display:grid;gap:var(--space-3);max-width:960px}
+.trf-results{margin-top:var(--space-4);display:grid;gap:var(--space-3)}
+.trf-skipped ul{margin:var(--space-2) 0 0;padding-inline-start:1.2em}
+.trf-history{margin-top:var(--space-4)}
+.trf-booking .pkg-form,[data-testid="trf-flight-card"] .pkg-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--space-3);align-items:end}
+.trf-booking .pkg-form label,[data-testid="trf-flight-card"] .pkg-form label{min-width:0}
+.trf-booking .pkg-form :is(input,select),[data-testid="trf-flight-card"] .pkg-form :is(input,select){width:100%;min-width:0;box-sizing:border-box}
+.trf-booking .pkg-form button,[data-testid="trf-flight-card"] .pkg-form button{white-space:nowrap;justify-self:start}
+.trf-booking .pkg-form .crm-note{grid-column:1/-1}
+
+/* UI-TRF-2 (#906): transfer operations panel */
+.tops-page{display:grid;gap:var(--space-4)}
+.tops-bar,.tops-inline{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:var(--space-3);align-items:end}
+.tops-bar label,.tops-inline label{min-width:0}
+.tops-bar :is(input,select),.tops-inline :is(input,select){width:100%;min-width:0;box-sizing:border-box}
+.tops-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:var(--space-4)}
+.tops-col h3{margin:var(--space-3) 0 var(--space-2);font-size:var(--text-4)}
+.tops-job{display:grid;gap:var(--space-2);margin-bottom:var(--space-3)}
+.tops-status{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.tops-capacity{display:grid;gap:var(--space-2)}
+.tops-cap-row{display:grid;grid-template-columns:auto auto 1fr;gap:var(--space-3);align-items:center}
+.tops-cap-row.is-over strong{color:var(--danger,#ff6b6b)}
+.tops-meter{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.tops-meter span{display:block;height:100%;background:var(--accent,#d6001c)}
+.tops-downloads{display:flex;flex-wrap:wrap;gap:var(--space-3)}
+.tops-page .product-tabs{flex-wrap:wrap}
+.tops-fold>summary{cursor:pointer;font-weight:600;padding:var(--space-1) 0}
+.tops-fold[open]>summary{margin-bottom:var(--space-2)}
+.tops-bar input[type=checkbox]{width:auto;min-height:0;justify-self:start}
+
+/* UI-PERM-1 (#883): users and permissions */
+.perm-page{display:grid;gap:var(--space-4)}
+.perm-head{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
+.perm-departments{border:1px solid var(--line);border-radius:var(--radius-4,12px);padding:var(--space-3);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--space-2)}
+.perm-departments legend{padding-inline:var(--space-2);font-weight:650}
+.perm-check{display:flex;align-items:center;gap:var(--space-2)}
+.perm-check input{width:auto}
+.perm-cell{white-space:nowrap}
+.perm-cell .perm-state{display:block;font-weight:600}
+.perm-cell[data-state=revoked] .perm-state{text-decoration:underline wavy}
+.perm-cell select{max-width:9rem}
+.perm-dept-grid h4{margin:var(--space-3) 0 var(--space-2)}
+.perm-departments[hidden]{display:none}
+label.perm-check{flex-direction:row;align-items:center;justify-content:flex-start}
+.perm-departments .perm-check span{text-align:start}
+
+/* UI-FIN-ANN (#887): account statement and announcements */
+.stmt-page,.ann-page{display:grid;gap:var(--space-4);grid-template-columns:minmax(0,1fr)} /* #1324: the column never grows to its content (the statement result made the 390 px page 583 px wide on a slow device) */
+.stmt-form,.ann-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--space-3);align-items:end}
+.stmt-form label,.ann-form label{min-width:0}
+.stmt-form :is(input,select),.ann-form :is(input,select,textarea){width:100%;min-width:0;box-sizing:border-box}
+.ann-lang{grid-column:1/-1;border:1px solid var(--line);border-radius:var(--radius-4,12px);padding:var(--space-3);display:grid;gap:var(--space-2)}
+.ann-lang legend{padding-inline:var(--space-2);font-weight:650}
+.ann-form label[hidden]{display:none}
+.stmt-downloads{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-top:var(--space-3)}
+.stmt-closing td,.stmt-opening td{font-weight:650}
+#bellBtn{position:relative}
+.ann-badge{position:absolute;inset-block-start:-4px;inset-inline-end:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:99px;background:#d6001c;color:#fff;font-size:.7rem;font-weight:700;display:grid;place-items:center;line-height:1}
+.ann-inbox{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-3);max-height:60vh;overflow:auto}
+.ann-entry{display:grid;gap:var(--space-1)}
+.ann-entry.is-unread strong::before{content:"● ";color:#ff5966}
+.ann-entry p{margin:0}
+.ann-banner{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;padding:var(--space-3);margin-bottom:var(--space-3);border:1px solid #ff5966;border-radius:var(--radius-4,12px);background:rgba(214,0,28,.12)}
+.stmt-page table td:nth-child(n+4),.stmt-page table th:nth-child(n+4){text-align:end;font-variant-numeric:tabular-nums}
+
+/* UI-ATLAS-EXPORT (#1122): download card in the chat thread */
+.ai-file-card{display:grid;grid-template-columns:auto 1fr;gap:var(--space-2) var(--space-3);align-items:center;padding:var(--space-3);margin-top:var(--space-2);border:1px solid var(--line);border-radius:var(--radius-4,12px);background:rgba(127,127,127,.08)}
+.ai-file-icon{display:grid;place-items:center;width:44px;height:52px;border-radius:8px;font-size:.78rem;font-weight:800;color:#fff;background:#b50924}
+.ai-file-icon.ai-file-xlsx{background:#1a7f4b}
+.ai-file-info{display:grid;gap:2px;min-width:0}
+.ai-file-info strong{overflow-wrap:anywhere}
+.ai-file-meta{font-size:.85rem;color:var(--muted)}
+.ai-file-card .ai-file-download,.ai-file-card .ai-file-expired{grid-column:1/-1;margin:0}
+.ai-file-card .ai-file-download{justify-self:start;text-decoration:none}
+@media(min-width:601px){.ai-file-card .ai-file-download,.ai-file-card .ai-file-expired{grid-column:2}}
+
+/* UI-OTP-1 (#891): login second step and Account -> Security */
+#loginForm[hidden]{display:none}
+.otp-step{display:grid;gap:var(--space-3)}
+.otp-boxes{display:flex;gap:var(--space-2);justify-content:center;direction:ltr}
 .otp-boxes input{width:2.75rem;height:3.25rem;padding:0;text-align:center;font-size:1.4rem;font-variant-numeric:tabular-nums;box-sizing:border-box}
-.otp-error{min-height:1.2em;margin:0;color:#ff8a94;font-weight:600}
-.otp-links{display:flex;flex-wrap:wrap;gap:var(--space-2,8px)}
+.otp-error{min-height:1.2em;margin:0;color:var(--danger,#ff8a94);font-weight:600}
+.otp-links{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .otp-lead{margin:0}
-.otp-qr{justify-self:center;max-width:100%;height:auto;border-radius:8px;background:#fff}
-.otp-secret{margin:0;text-align:center;overflow-wrap:anywhere}
-.otp-codes-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--space-2,8px)}
-.otp-code{font-family:ui-monospace,monospace;padding:var(--space-2,8px);border:1px dashed rgba(127,127,127,.5);border-radius:8px;text-align:center}
+.otp-security .otp-boxes{justify-content:flex-start}
+.otp-codes ul{list-style:none;padding:0;margin:var(--space-2) 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--space-2)}
+.otp-code{font-family:ui-monospace,monospace;padding:var(--space-2);border:1px dashed var(--line);border-radius:8px;text-align:center}
 @media(max-width:400px){.otp-boxes{gap:6px}.otp-boxes input{width:2.4rem;height:3rem}}
+
+.otp-step [hidden]{display:none}
 
 /* #912: login card extras (remember me, forgot password, apply link) */
 .login-row{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
@@ -1207,6 +1286,201 @@ body.app-stage{--glass-blur:20px}
 .login-apply a{color:var(--link,#ff8b95);font-weight:600}
 #loginForgotHelp[hidden]{display:none}
 
-/* #891 Account -> Security: the set-up inside the card keeps its own space and a smaller heading than the card title */
-.otp-security .otp-step{margin-top:var(--space-4,16px)}
-.otp-security .otp-step h2{font-size:var(--text-5,1.05rem);margin:0 0 var(--space-2,8px)}
+/* UI-INV-1 (#1185): inventory tabs in the hotel detail */
+.inv-page{margin:0 0 16px}.inv-page h2{margin:0 0 12px}
+.inv-bar,.inv-form{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0 0 12px}
+.inv-form>label,.inv-bar>label{display:grid;gap:4px;min-width:150px}
+.inv-form .crm-note{flex:1 1 100%;margin:0}
+.inv-rooms{border:1px solid var(--glass-line,#2a2d36);border-radius:12px;padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 16px;flex:1 1 100%}
+.inv-rooms label{display:inline-flex;gap:6px;align-items:center}
+.inv-muted{opacity:.55}
+.inv-nav{display:flex;gap:12px;align-items:center;margin:0 0 8px}
+.inv-scroll{overflow-x:auto;max-width:100%;margin:0 0 12px}
+.inv-grid{display:grid;grid-template-columns:repeat(7,minmax(104px,1fr));gap:6px;min-width:728px}
+.inv-cell{display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-height:92px;padding:8px;border-radius:10px;border:1px solid var(--glass-line,#2a2d36);background:var(--glass-bg,#12141a);color:inherit;font-size:12px;text-align:start;cursor:pointer}
+.inv-cell.is-empty{visibility:hidden}.inv-cell.is-none{opacity:.5}
+.inv-cell b{font-size:14px}.inv-cell .inv-price{font-weight:600}.inv-cell .inv-left{color:#7ee0a0}
+.inv-cell:focus-visible{outline:2px solid #ef233c;outline-offset:2px}
+.inv-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.inv-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--glass-line,#2a2d36);border-radius:10px}
+@media(max-width:600px){.inv-form>label,.inv-bar>label{min-width:0;flex:1 1 100%}}
+.inv-weekday{font-size:12px;opacity:.7;padding:0 4px}
+
+/* UI-SEAL-1 (#1188): "Special Offer" seal, brand red on glass; text on a solid-enough fill for contrast */
+.special-offer-seal{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:linear-gradient(135deg,#ef233c,#b3142a);border:1px solid rgba(255,255,255,.28);box-shadow:0 4px 14px rgba(239,35,60,.28);white-space:nowrap}
+.special-offer-seal::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff;opacity:.9}
+
+/* UI-MODPRICE (#1188 part 2): module price matrix */
+.mp-page{margin:0 0 16px}.mp-page h3{margin:18px 0 8px}
+.mp-box{margin:8px 0 0}.mp-scroll{overflow-x:auto;max-width:100%;margin:0 0 12px}
+.mp-scroll table{min-width:720px}.mp-scroll input{min-width:96px;max-width:100%}.mp-scroll select{min-width:170px;max-width:100%}
+.mp-free{color:#7ee0a0;font-weight:600;white-space:nowrap}.mp-off{opacity:.6}.mp-audit{margin:8px 0 0}
+
+/* UI-TOUR-1 (#1191) part 1: tour loading, the twin of the transfer contract screen */
+.tour-page{margin:0 0 16px}.tour-page h2{margin:0 0 12px}
+.tour-form{display:grid;gap:14px}.tour-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end}.tour-fields>label{display:grid;gap:4px}.tour-fields input{max-width:100%}
+.tour-group{border:1px solid var(--glass-line,#2a2d36);border-radius:12px;padding:10px 12px;display:grid;gap:8px}
+.tour-line{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.tour-line input{min-width:110px;max-width:100%;flex:1 1 110px}
+.tour-bands{flex:1 1 100%;margin-inline-start:12px;display:grid;gap:6px}
+.tour-errors{border:1px solid #ef233c;border-radius:12px;padding:8px 12px;margin:8px 0}
+@media(max-width:600px){.tour-line input{min-width:0;flex:1 1 100%}}
+.tour-group>div+button,.tour-bands>button,.tour-form>.primary{justify-self:start;width:auto}
+.tour-fields>label:has(input[type=checkbox]){display:flex;gap:8px;align-items:center}
+.tour-fields input[type=checkbox]{width:auto;min-width:0}
+
+/* dates: the native input keeps its picker, the day-first label replaces the painted text (web/date-fields.js) */
+.b4b-date{position:relative;display:inline-block;max-width:100%}
+.b4b-date>input[type="date"]{color:transparent;min-width:150px}
+.b4b-date>input[type="date"]::-webkit-datetime-edit{color:transparent}
+.b4b-date>input[type="date"]:focus{color:transparent}
+.b4b-date::after{content:attr(data-text);position:absolute;inset-block:0;inset-inline:12px 40px;display:flex;align-items:center;pointer-events:none;color:var(--text,#f6f6f8);font:inherit;white-space:nowrap;overflow:hidden}
+.b4b-date.is-empty::after{opacity:.55}
+label>.b4b-date,.fields .b4b-date{display:block}
+
+/* #1207 C: filter bars of the Transfer and Turlar search tabs */
+.trf-filters,.tour-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:12px 0}
+.trf-filters>label,.tour-filters>label{display:grid;gap:4px;min-width:150px}
+.tour-filters .crm-note{flex:1 1 100%;margin:0}
+@media(max-width:600px){.trf-filters>label,.tour-filters>label{min-width:0;flex:1 1 100%}}
+
+/* ===== #1214 B: the corporate site's top bar and background, in the app (owner 27 Nov) =====
+   Same height (109 px, 77 px on a phone, no shrink on scroll), same logo box (260 / 170 px), same artwork and thin red wave line (header-unified.svg + the wave canvas),
+   same 14 px / 600 type, red filled primary (#e30613, radius 10, 14 px bold), the app's actions on the right in that style. The app keeps Liquid Glass for cards. */
+:root{--header-h:109px;--header-h-scrolled:109px}
+@media(max-width:850px){:root{--header-h:77px;--header-h-scrolled:77px}}
+header.topbar.b4b-header{padding-inline:clamp(14px,3vw,43px);background-color:#09090c;border-bottom:1px solid rgba(255,23,40,.18);-webkit-backdrop-filter:none;backdrop-filter:none}
+header.b4b-header .logo-link{flex:0 0 260px;height:100%}
+@media(max-width:850px){header.b4b-header .logo-link{flex:0 0 170px;max-width:46vw}}
+header.b4b-header .topright{gap:10px}
+header.b4b-header #headerNav{display:flex;align-items:center;gap:10px;background:none;padding:0;margin:0}
+header.b4b-header .icon-btn{width:48px;height:48px;border-radius:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.17);color:#fff;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+header.b4b-header .icon-btn:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4)}
+header.b4b-header #userMenuToggle{background:#e30613;border-color:#e30613;color:#fff}
+header.b4b-header #userMenuToggle:hover{background:#c60915;border-color:#c60915}
+.hdr-lang{display:flex;gap:6px}
+.hdr-lang-btn{height:40px;min-width:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.17);background:rgba(255,255,255,.06);color:#fff;font:600 14px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
+.hdr-lang-btn:hover{background:rgba(255,255,255,.14)}
+.hdr-lang-btn[aria-pressed="true"]{background:#b40d18;border-color:#b40d18}
+@media(max-width:850px){.hdr-lang{display:none}header.b4b-header .icon-btn{width:42px;height:42px}}
+/* background: the site's near-black ground with the deep-red hero glow, in BOTH themes (cards keep their Liquid Glass) */
+body.app-stage,html[data-theme="light"] body.app-stage,html[data-theme="dark"] body.app-stage{--stage-bg:radial-gradient(ellipse 60% 55% at 82% 60%,rgba(227,6,19,.30),transparent 70%),radial-gradient(ellipse 40% 40% at 6% 96%,rgba(227,6,19,.14),transparent 70%),linear-gradient(120deg,#09090c 30%,#1b080d)}
+@media(prefers-color-scheme:light){html:not([data-theme]) body.app-stage,html[data-theme="auto"] body.app-stage{--stage-bg:radial-gradient(ellipse 60% 55% at 82% 60%,rgba(227,6,19,.30),transparent 70%),radial-gradient(ellipse 40% 40% at 6% 96%,rgba(227,6,19,.14),transparent 70%),linear-gradient(120deg,#09090c 30%,#1b080d)}}
+body.app-stage{background:#09090c}
+
+/* light theme on the dark stage (#1214 B): text on the bare stage is light, every Liquid Glass surface keeps its own dark text. The glass list is generated from the
+   selectors of this file that paint var(--glass); docs/ui-reference/app-bar/SKILLS.md says how it was checked. */
+html[data-theme="light"] body.app-stage #view,html[data-theme="light"] body.app-stage #pageTitle{color:#f4f4f7;--muted:#c9cbd4}
+html[data-theme="light"] body.app-stage .ghost,html[data-theme="light"] body.app-stage .icon-btn,html[data-theme="light"] body.app-stage .lang-btn,html[data-theme="light"] body.app-stage .product-tabs [role="tab"],html[data-theme="light"] body.app-stage .v2-glass,html[data-theme="light"] body.app-stage .sidebar,html[data-theme="light"] body.app-stage .header-pop,html[data-theme="light"] body.app-stage .b4b-calendar,html[data-theme="light"] body.app-stage .b4b-suggestions,html[data-theme="light"] body.app-stage .card,html[data-theme="light"] body.app-stage .flight-strip,html[data-theme="light"] body.app-stage .pkg-form,html[data-theme="light"] body.app-stage .pkg-card,html[data-theme="light"] body.app-stage .pkg-results aside,html[data-theme="light"] body.app-stage .compact-product-form,html[data-theme="light"] body.app-stage .compact-product-filters,html[data-theme="light"] body.app-stage .hotel-search-toolbar details,html[data-theme="light"] body.app-stage .theme-picker select,html[data-theme="light"] body.app-stage .notice,html[data-theme="light"] body.app-stage .toast,html[data-theme="light"] body.app-stage #view.hs-stage #product-hotels>.card:first-child,html[data-theme="light"] body.app-stage #view.hs-stage #searchResults .card,html[data-theme="light"] body.app-stage #view.hs-stage #searchResults .filters-bar,html[data-theme="light"] body.app-stage #userMenuPanel.header-pop,html[data-theme="light"] body.app-stage .tabs[role="tablist"],html[data-theme="light"] body.app-stage .ai-agent-card.card,html[data-theme="light"] body.app-stage .ai-item,html[data-theme="light"] body.app-stage .ai-rule-form,html[data-theme="light"] body.app-stage .ai-settings-group,html[data-theme="light"] body.app-stage .ai-settings-bar,html[data-theme="light"] body.app-stage .dept-card,html[data-theme="light"] body.app-stage .dash-block,html[data-theme="light"] body.app-stage .crm-add,html[data-theme="light"] body.app-stage .crm-card,html[data-theme="light"] body.app-stage .crm-rule,html[data-theme="light"] body.app-stage .filter-panel,html[data-theme="light"] body.app-stage .filter-chip,html[data-theme="light"] body.app-stage .dmcm-block,html[data-theme="light"] body.app-stage .dmcm-form,html[data-theme="light"] body.app-stage .audit-filters,html[data-theme="light"] body.app-stage .audit-results,html[data-theme="light"] body.app-stage .inv-cell{color:#1c2030;--muted:#525b69}
+@media(prefers-color-scheme:light){html:not([data-theme]) body.app-stage #view,html:not([data-theme]) body.app-stage #pageTitle,html[data-theme="auto"] body.app-stage #view,html[data-theme="auto"] body.app-stage #pageTitle{color:#f4f4f7;--muted:#c9cbd4}
+html:not([data-theme]) body.app-stage .ghost,html:not([data-theme]) body.app-stage .icon-btn,html:not([data-theme]) body.app-stage .lang-btn,html:not([data-theme]) body.app-stage .product-tabs [role="tab"],html:not([data-theme]) body.app-stage .v2-glass,html:not([data-theme]) body.app-stage .sidebar,html:not([data-theme]) body.app-stage .header-pop,html:not([data-theme]) body.app-stage .b4b-calendar,html:not([data-theme]) body.app-stage .b4b-suggestions,html:not([data-theme]) body.app-stage .card,html:not([data-theme]) body.app-stage .flight-strip,html:not([data-theme]) body.app-stage .pkg-form,html:not([data-theme]) body.app-stage .pkg-card,html:not([data-theme]) body.app-stage .pkg-results aside,html:not([data-theme]) body.app-stage .compact-product-form,html:not([data-theme]) body.app-stage .compact-product-filters,html:not([data-theme]) body.app-stage .hotel-search-toolbar details,html:not([data-theme]) body.app-stage .theme-picker select,html:not([data-theme]) body.app-stage .notice,html:not([data-theme]) body.app-stage .toast,html:not([data-theme]) body.app-stage #view.hs-stage #product-hotels>.card:first-child,html:not([data-theme]) body.app-stage #view.hs-stage #searchResults .card,html:not([data-theme]) body.app-stage #view.hs-stage #searchResults .filters-bar,html:not([data-theme]) body.app-stage #userMenuPanel.header-pop,html:not([data-theme]) body.app-stage .tabs[role="tablist"],html:not([data-theme]) body.app-stage .ai-agent-card.card,html:not([data-theme]) body.app-stage .ai-item,html:not([data-theme]) body.app-stage .ai-rule-form,html:not([data-theme]) body.app-stage .ai-settings-group,html:not([data-theme]) body.app-stage .ai-settings-bar,html:not([data-theme]) body.app-stage .dept-card,html:not([data-theme]) body.app-stage .dash-block,html:not([data-theme]) body.app-stage .crm-add,html:not([data-theme]) body.app-stage .crm-card,html:not([data-theme]) body.app-stage .crm-rule,html:not([data-theme]) body.app-stage .filter-panel,html:not([data-theme]) body.app-stage .filter-chip,html:not([data-theme]) body.app-stage .dmcm-block,html:not([data-theme]) body.app-stage .dmcm-form,html:not([data-theme]) body.app-stage .audit-filters,html:not([data-theme]) body.app-stage .audit-results,html:not([data-theme]) body.app-stage .inv-cell,html[data-theme="auto"] body.app-stage .ghost,html[data-theme="auto"] body.app-stage .icon-btn,html[data-theme="auto"] body.app-stage .lang-btn,html[data-theme="auto"] body.app-stage .product-tabs [role="tab"],html[data-theme="auto"] body.app-stage .v2-glass,html[data-theme="auto"] body.app-stage .sidebar,html[data-theme="auto"] body.app-stage .header-pop,html[data-theme="auto"] body.app-stage .b4b-calendar,html[data-theme="auto"] body.app-stage .b4b-suggestions,html[data-theme="auto"] body.app-stage .card,html[data-theme="auto"] body.app-stage .flight-strip,html[data-theme="auto"] body.app-stage .pkg-form,html[data-theme="auto"] body.app-stage .pkg-card,html[data-theme="auto"] body.app-stage .pkg-results aside,html[data-theme="auto"] body.app-stage .compact-product-form,html[data-theme="auto"] body.app-stage .compact-product-filters,html[data-theme="auto"] body.app-stage .hotel-search-toolbar details,html[data-theme="auto"] body.app-stage .theme-picker select,html[data-theme="auto"] body.app-stage .notice,html[data-theme="auto"] body.app-stage .toast,html[data-theme="auto"] body.app-stage #view.hs-stage #product-hotels>.card:first-child,html[data-theme="auto"] body.app-stage #view.hs-stage #searchResults .card,html[data-theme="auto"] body.app-stage #view.hs-stage #searchResults .filters-bar,html[data-theme="auto"] body.app-stage #userMenuPanel.header-pop,html[data-theme="auto"] body.app-stage .tabs[role="tablist"],html[data-theme="auto"] body.app-stage .ai-agent-card.card,html[data-theme="auto"] body.app-stage .ai-item,html[data-theme="auto"] body.app-stage .ai-rule-form,html[data-theme="auto"] body.app-stage .ai-settings-group,html[data-theme="auto"] body.app-stage .ai-settings-bar,html[data-theme="auto"] body.app-stage .dept-card,html[data-theme="auto"] body.app-stage .dash-block,html[data-theme="auto"] body.app-stage .crm-add,html[data-theme="auto"] body.app-stage .crm-card,html[data-theme="auto"] body.app-stage .crm-rule,html[data-theme="auto"] body.app-stage .filter-panel,html[data-theme="auto"] body.app-stage .filter-chip,html[data-theme="auto"] body.app-stage .dmcm-block,html[data-theme="auto"] body.app-stage .dmcm-form,html[data-theme="auto"] body.app-stage .audit-filters,html[data-theme="auto"] body.app-stage .audit-results,html[data-theme="auto"] body.app-stage .inv-cell{color:#1c2030;--muted:#525b69}}
+
+/* headings and labels take the colour of their surface (light on the stage, dark inside glass) instead of a fixed light-theme colour */
+html[data-theme="light"] body.app-stage #view :is(h1,h2,h3,h4,legend,label,label>span,.dept-fact,th){color:inherit}
+@media(prefers-color-scheme:light){html:not([data-theme]) body.app-stage #view :is(h1,h2,h3,h4,legend,label,label>span,.dept-fact,th),html[data-theme="auto"] body.app-stage #view :is(h1,h2,h3,h4,legend,label,label>span,.dept-fact,th){color:inherit}}
+
+/* light theme glass on the dark stage: lighter glass so dark text keeps its contrast (the .58 value was made for a light stage) */
+html[data-theme="light"] body.app-stage{--glass:rgba(255,255,255,.90);--glass-bg:linear-gradient(135deg,rgba(255,255,255,.94),rgba(255,255,255,.80));--glass-border:rgba(255,255,255,.95)}
+@media(prefers-color-scheme:light){html:not([data-theme]) body.app-stage,html[data-theme="auto"] body.app-stage{--glass:rgba(255,255,255,.90);--glass-bg:linear-gradient(135deg,rgba(255,255,255,.94),rgba(255,255,255,.80));--glass-border:rgba(255,255,255,.95)}}
+
+/* header controls stay white in every theme (they sit on the dark bar); the light-theme sidebar is a light glass again so its dark text keeps contrast on the dark stage */
+html body.app-stage header.b4b-header .icon-btn,html body.app-stage header.b4b-header .hdr-lang-btn,html body.app-stage header.b4b-header #menuToggle{color:#fff}
+html[data-theme="light"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.90)}
+@media(prefers-color-scheme:light){html:not([data-theme]) body.app-stage .sidebar,html[data-theme="auto"] body.app-stage .sidebar{--sidebar-base:rgba(255,255,255,.90)}}
+
+/* MARKUP-2 (#1144): customer profit field and the hide-net switch */
+.mk-row{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin:10px 0 0}
+.mk-field{display:grid;gap:4px;font-size:12px;font-weight:600}
+.mk-field input{width:140px;height:44px}
+.mk-toggle{display:inline-flex;gap:8px;align-items:center;font-weight:600}
+.mk-error{color:#ff8993;font-size:13px;min-height:1em}
+.mk-soon{opacity:.6}
+.mk-row .mk-toggle{display:inline-flex;flex-direction:row;align-items:center;gap:10px;align-self:end;min-height:44px}
+.mk-row .mk-toggle input[type="checkbox"]{width:20px;height:20px;min-width:0;padding:0;margin:0}
+/* phones: logo + menu + search + bell + user fit on one line (390 px): smaller logo box and controls, no wrapping */
+header.b4b-header .nav,header.b4b-header .topright,header.b4b-header #headerNav{flex-wrap:nowrap}
+@media(max-width:480px){
+  header.topbar.b4b-header{padding-inline:12px}
+  header.b4b-header .logo-link{flex:0 0 138px;max-width:138px}
+  header.b4b-header .topright,header.b4b-header #headerNav{gap:6px}
+  header.b4b-header .icon-btn,header.b4b-header #menuToggle{width:38px;height:38px;min-width:38px}
+}
+
+/* UI-QUERY-LIMIT (#1195): supplier limits, usage bar with the 80 % mark, history diff */
+.ql-page{margin:0 0 16px}.ql-page h2{margin:0 0 8px}
+.ql-supplier{margin:0 0 14px;display:grid;gap:12px}.ql-supplier h3{margin:0;text-transform:capitalize}
+.ql-usage{display:grid;gap:6px}
+.ql-bar{position:relative;height:22px;border-radius:6px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);overflow:hidden}
+.ql-bar.is-empty{display:grid;place-items:center}
+.ql-fill{position:absolute;inset-block:0;inset-inline-start:0;background:#2e9f6b}.ql-fill.is-warn{background:#d8891b}.ql-fill.is-full{background:#e30613}
+.ql-mark{position:absolute;inset-block:0;inset-inline-start:80%;width:2px;background:#fff;opacity:.85}
+.ql-bar-text{position:relative;z-index:1;font-size:12px;font-weight:700;padding:0 8px;line-height:20px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.ql-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.ql-fields label{display:grid;gap:4px;font-weight:600;font-size:13px}
+.ql-fields .ql-cache{display:flex;flex-direction:row;align-items:center;gap:10px;align-self:end;min-height:44px}
+.ql-fields .ql-cache input{width:20px;height:20px;min-width:0;padding:0;margin:0}
+.ql-diff{margin:0 0 4px}.ql-old{opacity:.7;text-decoration:line-through}.ql-new{font-weight:700}
+@media(max-width:600px){.ql-fields{grid-template-columns:1fr}}
+.ql-supplier>.primary{justify-self:start}.ql-supplier .mk-error{margin:0}
+
+/* UI-AI-PKG (#1200): package / usage / provider panels in the AI Center */
+.aip-head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:0 0 12px}
+.aip-dmc{margin:0 0 14px;display:grid;gap:12px}.aip-dmc h3{margin:0}
+.aip-quota{display:grid;grid-template-columns:minmax(120px,220px) 1fr;gap:10px;align-items:center;margin:0 0 6px}
+.aip-price{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;align-self:end}
+.aip-filter{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0 0 14px}.aip-filter>label{display:grid;gap:4px;min-width:150px}
+.aip-alerts ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.aip-own{margin:0 0 14px;display:grid;gap:8px}.aip-own h3{margin:0}
+.aip-billable{margin:0;font-weight:700}
+@media(max-width:600px){.aip-quota{grid-template-columns:1fr}.aip-filter>label{min-width:0;flex:1 1 100%}}
+.aip-dmc>.primary{justify-self:start}
+
+/* UI-DEPT-2 part E (#1207): shared list / report filter panel (same look as the search filter panel) */
+.list-filter{display:grid;gap:12px;align-content:start}
+.list-filter .lf-label{display:grid;gap:4px;font-weight:600;font-size:13px}
+.list-filter .lf-check{display:flex;flex-direction:row;align-items:center;gap:10px;min-height:44px}
+.list-filter .lf-check input{width:20px;height:20px;min-width:0;padding:0;margin:0}
+.list-filter .lf-dates,.list-filter .lf-fields,.list-filter .lf-saved{display:grid;gap:10px}
+.list-filter .lf-saved-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.list-filter .lf-saved-list li{display:flex;gap:6px;align-items:center}
+.list-filter .lf-saved-list li>button:first-child{flex:1;text-align:start}
+.list-filter .lf-count{margin:0;font-weight:700}.list-filter .lf-note{margin:0;font-size:12px}
+.list-filter .lf-foot{display:grid;gap:8px}
+.lf-layout{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:900px){.lf-layout{grid-template-columns:1fr}}
+.lf-panel{position:sticky;top:calc(var(--header-h-scrolled,68px) + var(--space-3));max-height:calc(100dvh - var(--header-h-scrolled,68px) - var(--space-5));overflow-y:auto;padding:var(--space-4);border:1px solid var(--glass-edge,var(--line));border-radius:var(--radius-5);background:var(--glass-fill,rgba(255,255,255,.06));box-shadow:var(--glass-shadow,none);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);text-shadow:none}
+.lf-head{display:flex;align-items:center;gap:var(--space-2)}.lf-head h2{margin:0;font-size:var(--text-3)}
+@media(max-width:900px){.lf-panel{position:static;max-height:none}}
+
+/* UI-ATLAS-AUTO (#1127): ATLAS did feed, policy, emergency stop */
+:root{--red-pressed:#b40d18}
+.atl-state{margin:0 0 12px;padding:8px 12px;border-radius:8px;font-weight:700;border:1px solid var(--glass-edge,var(--line));background:var(--glass-fill,rgba(255,255,255,.06))}
+.atl-state[data-state=off]{border-color:var(--red)}
+.atl-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0 0 10px}.atl-bar>label{display:grid;gap:4px;min-width:180px}
+.atl-muted{opacity:.8}
+.atl-undo{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.atl-class,.atl-never{margin:0 0 14px;display:grid;gap:10px}.atl-class h3,.atl-never h3,.atl-stop h3{margin:0}.atl-class>.primary{justify-self:start}
+.atl-never ul{margin:0;padding-inline-start:20px}
+.atl-stop{margin:24px 0 0;border:2px solid var(--red);display:grid;gap:10px}
+.atl-stop-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.atl-stop-actions button.danger{background:var(--red-pressed);color:#fff;border:1px solid var(--red-pressed);min-height:44px;padding:0 18px;font-weight:700}
+@media(max-width:600px){.atl-bar>label{min-width:0;flex:1 1 100%}}
+[data-testid=market-closed-note]{grid-column:1/-1;margin:0}
+
+/* UI-DEV-REQ (#1131): requester list and owner list */
+.dr-report{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 0 12px}.dr-modules{list-style:none;display:flex;flex-wrap:wrap;gap:6px 14px;margin:0;padding:0}
+.dr-actions{display:grid;gap:6px;min-width:120px}.dr-reason-box{display:grid;gap:4px;font-weight:600;font-size:13px}.dr-reason-box textarea{width:100%}
+
+/* UI-TOUR-1 part 3 (#1191): tour operations board (twin of the transfer board) */
+.tro-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px}
+.tro-pickups{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:13px}
+.tro-hist{margin:6px 0 0;padding-inline-start:18px;font-size:12px}
+.tro-muted-note{margin:0 0 10px}
+
+/* UI-TOUR-1 part 2 (#1191): Turlar search results */
+.tsr-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}.tsr-offer{display:grid;gap:6px}.tsr-offer h4{margin:0}
+.tsr-price{margin:0;font-weight:800;font-size:18px}.tsr-summary{display:grid;gap:4px}.tsr-booking{margin-top:12px}
+.tsr-summary{grid-column:1/-1}
+.market-closed-note{grid-column:1/-1;margin:0}
+.lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+.lf-board-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.lf-board-tools input{max-width:200px}.lf-board-tools .lf-saved-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+.atlas-did-badge{position:absolute;inset-block-end:-4px;inset-inline-start:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--red-pressed);color:#fff;font-size:11px;font-weight:800;line-height:20px;text-align:center;border:2px solid #0b0d12}
