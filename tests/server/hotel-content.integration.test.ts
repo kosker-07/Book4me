@@ -334,7 +334,6 @@ describe("S1.33 Hotel content read model V1", { skip }, () => {
 
     const token = issueSession({ sub: TEST_USER, role: "sub_agency", agencyId: TEST_AGENCY, ver: 0 }, SECRET);
     const r = await req("/api/agency/hotels/photoless", token);
-    console.error("DEBUG photoless response:", JSON.stringify(r.body), "status:", r.status);
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     const ids = (r.body.items ?? []).map((x: any) => x.id);
     assert.ok(!ids.includes(FOREIGN_HOTEL), "Foreign photoless hotel should not appear in this agency's photoless list, got: " + JSON.stringify(ids));

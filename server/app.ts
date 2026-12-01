@@ -269,13 +269,12 @@ app.get("/api/agency/hotels/:id/content", authenticate, roles("sub_agency"), req
 });
 
 // S1.33 Photoless hotels list (for S1-115 export) — product-dept scope, paging, CSV download
-const PHOTOLESS_COND = `h.images IS NULL
+const PHOTOLESS_COND = `(h.images IS NULL
   OR (jsonb_typeof(h.images) = 'array' AND jsonb_array_length(h.images) = 0)
-  OR jsonb_typeof(h.images) = 'object'`;
+  OR jsonb_typeof(h.images) = 'object')`;
 app.get("/api/agency/hotels/photoless", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
-    const scopeAgencyId = await productReadScopeAgencyId(req);
-    console.error("DEBUG photoless scopeAgencyId:", scopeAgencyId, "auth.agencyId:", req.auth!.agencyId, "auth.role:", req.auth!.role);
+    const scopeAgencyId = req.auth!.agencyId;
     if (!scopeAgencyId) return res.status(403).json({ error: "PRODUCT_READ_REVOKED" });
 
     const format = exportFormat(req.query as Record<string, unknown>);
@@ -285,14 +284,12 @@ app.get("/api/agency/hotels/photoless", authenticate, roles("sub_agency"), requi
       throw httpError(400, "INVALID_PAGINATION");
 
     const cap = format ? exportRowCap() + 1 : limit;
-    console.error("DEBUG photoless SQL params:", [scopeAgencyId, cap, offset]);
     const rows = await pool.query(
       `SELECT h.id, h.name FROM hotels h
         WHERE h.owner_agency_id = $1 AND h.status = 'active' AND ${PHOTOLESS_COND}
         ORDER BY h.name LIMIT $2 OFFSET $3`,
       [scopeAgencyId, cap, offset]
     );
-    console.error("DEBUG photoless DB rows:", JSON.stringify(rows.rows), "DBURL:", process.env.DATABASE_URL);
     const items = rows.rows.map(r => ({ id: r.id, name: r.name }));
 
     if (format) {
