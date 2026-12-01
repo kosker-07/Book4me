@@ -18,6 +18,11 @@ const SIZE_LIMIT = 150 * 1024;
 const LIST_CAP = 20;
 const SHOWN_CAP = 10;
 const REF_CAP = 20;
+// Second, tighter compact step: applied only when the first compact render is still
+// over SIZE_LIMIT. Every kept entry still carries path:line.
+const TIGHTER_SHOWN_CAP = 3;
+const TIGHTER_REF_CAP = 6;
+const TIGHTER_FILE_CAP = 40;
 
 const rel = (p) => relative(ROOT, p).split("\\").join("/");
 
@@ -260,7 +265,7 @@ function workflows() {
 }
 
 // -------------------------------------------------------------------- render
-function build({ compact }) {
+function build({ compact, tighter }) {
   const routes = apiRoutes();
   const modules = serverModules();
   const { perFile: migs, tableIndex } = migrations();
@@ -268,6 +273,9 @@ function build({ compact }) {
   const src = topLevelDecls("src");
   const testRefs = tests();
   const wfs = workflows();
+
+  const shownCap = tighter ? TIGHTER_SHOWN_CAP : SHOWN_CAP;
+  const refCap = tighter ? TIGHTER_REF_CAP : REF_CAP;
 
   const sha = (() => {
     try { return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim(); }
@@ -296,9 +304,9 @@ function build({ compact }) {
   L.push("## Server modules", "", "Exported functions, consts, classes, types and interfaces.", "");
   for (const [file, exports] of [...modules.entries()].sort()) {
     const many = compact && exports.length > LIST_CAP;
-    const shown = many ? exports.slice(0, SHOWN_CAP) : exports;
+    const shown = many ? exports.slice(0, shownCap) : exports;
     const label = many
-      ? ` (${exports.length} exports — first ${SHOWN_CAP} shown, function list capped for size)`
+      ? ` (${exports.length} exports — first ${shownCap} shown, function list capped for size)`
       : exports.length ? ` (${exports.length})` : "";
     L.push(`### ${file}${label}`, "");
     if (!exports.length) L.push("- _no named exports_");
@@ -330,14 +338,20 @@ function build({ compact }) {
   // 4. Web UI + demo
   for (const [title, map] of [["Web UI (web/)", web], ["Demo app (src/)", src]]) {
     L.push(`## ${title}`, "", "Top-level declarations; view names where present.", "");
-    for (const [file, info] of [...map.entries()].sort()) {
+    const entries = [...map.entries()].sort();
+    const cappedFiles = tighter && entries.length > TIGHTER_FILE_CAP ? entries.slice(0, TIGHTER_FILE_CAP) : entries;
+    for (const [file, info] of cappedFiles) {
       const many = compact && info.decls.length > LIST_CAP;
-      const shown = many ? info.decls.slice(0, SHOWN_CAP) : info.decls;
-      const label = many ? ` (${info.decls.length} declarations — first ${SHOWN_CAP} shown)` : "";
+      const shown = many ? info.decls.slice(0, shownCap) : info.decls;
+      const label = many ? ` (${info.decls.length} declarations — first ${shownCap} shown)` : "";
       L.push(`### ${file}${label}`, "");
       if (info.views.length) L.push(`- views: ${info.views.join(", ")}`);
       for (const d of shown) L.push(`- \`${d.name}\` — ${file}:${d.line}`);
       if (!info.decls.length && !info.views.length) L.push("- _no top-level declarations_");
+      L.push("");
+    }
+    if (tighter && entries.length > TIGHTER_FILE_CAP) {
+      L.push(`- _${entries.length} files — first ${TIGHTER_FILE_CAP} shown (tighter compact step)_`);
       L.push("");
     }
   }
@@ -346,7 +360,7 @@ function build({ compact }) {
   L.push("## Tests", "", "Each test file → repository files it imports or names.", "");
   for (const [file, refs] of [...testRefs.entries()].sort()) {
     L.push(`### ${file}`, "");
-    const capped = compact && refs.length > REF_CAP ? refs.slice(0, REF_CAP) : refs;
+    const capped = compact && refs.length > refCap ? refs.slice(0, refCap) : refs;
     const hidden = refs.length - capped.length;
     L.push(refs.length
       ? `- references: ${capped.join(", ")}${hidden ? ` … (+${hidden} more)` : ""}`
@@ -391,6 +405,10 @@ try {
   let out = build({ compact: false });
   if (forceCompact || Buffer.byteLength(out.body) > SIZE_LIMIT) {
     out = build({ compact: true });
+    // Second, tighter compact step: only when the first compact render still exceeds SIZE_LIMIT.
+    if (!forceCompact && Buffer.byteLength(out.body) > SIZE_LIMIT) {
+      out = build({ compact: true, tighter: true });
+    }
     out.body = out.body.replace(
       "Every entry is `path:line`.",
       "Every entry is `path:line`. Compact mode: files with more than " + LIST_CAP + " exports or declarations show the first " +

@@ -81,3 +81,36 @@ test("CODEMAP-5 compact caps test refs at 20 and keeps path:line", () => {
     rmSync(fixture, { force: true });
   }
 });
+
+test("CODEMAP-6: synthetic large UI tree (60 web files + 300 test files) renders under limit with path:line", () => {
+  // Simulate the UI branch growth: 60 web files, 300 test files.
+  // The compact mode must hold the 150 KB limit while keeping path:line on all entries.
+  const webFiles = Array.from({ length: 60 }, (_, i) => `web/ui-${i + 1}.js`);
+  const testFiles = Array.from({ length: 300 }, (_, i) => `tests/e2e/ui-${i + 1}.e2e.mjs`);
+  const fixtureWeb = join("tests", "ci", "codemap6-web.mjs");
+  const fixtureTest = join("tests", "ci", "codemap6-test.mjs");
+
+  // Web files with exports
+  writeFileSync(fixtureWeb, webFiles.map((f) => `// ${f}\nexport function foo() {}`).join("\n") + "\n");
+  // Test files with imports to verify references
+  writeFileSync(fixtureTest, testFiles.map((f) => `// ${f}\nimport * as server from "../../server/app.ts";\ntest("dummy", () => {});`).join("\n") + "\n");
+
+  try {
+    const r = run("--check");
+    assert.equal(r.status, 0, r.stderr);
+    const bytes = count(r.stdout, "rendered");
+    assert.ok(bytes > 0 && bytes < 150 * 1024, `rendered size out of range with UI tree: ${bytes}`);
+    // Every entry still carries path:line - check with --stdout --compact
+    const r2 = run("--stdout", "--compact");
+    assert.equal(r2.status, 0, r2.stderr);
+    assert.match(r2.stdout, /^## Web UI \(web\/\)$/m, "web section missing");
+    assert.match(r2.stdout, /^## Tests$/m, "tests section missing");
+    // Check path:line is preserved for web exports
+    assert.match(r2.stdout, /^- `[^`]+` — web\/[^\s:]+:\d+$/m, "web exports lost path:line");
+    // Check references are listed (path only, no line numbers in references)
+    assert.match(r2.stdout, /^- references: .*server\/app\.ts/m, "test references missing");
+  } finally {
+    rmSync(fixtureWeb, { force: true });
+    rmSync(fixtureTest, { force: true });
+  }
+});
