@@ -149,6 +149,62 @@ jobs:
         run: node tests/e2e/department-dmc.e2e.mjs
       - name: "Customer 360, booking cases, support E2E (#944)"
         run: node tests/e2e/crm-customer-booking.e2e.mjs
+- name: "Transfer loading, search, booking and flight info E2E (#905)"
+        run: node tests/e2e/transfer-ui.e2e.mjs
+      - name: "Transfer operations panel E2E (#906)"
+        run: node tests/e2e/transfer-ops-ui.e2e.mjs
+      - name: "Owner shown not chosen, open for sale targets E2E (#898)"
+        run: node tests/e2e/own-sale-ui.e2e.mjs
+      - name: "Users and permissions E2E (#883)"
+        run: node tests/e2e/perm-ui.e2e.mjs
+      - name: "Account statement and announcements E2E (#887)"
+        run: node tests/e2e/fin-ann-ui.e2e.mjs
+      - name: "ATLAS file download card E2E (#1122)"
+        run: node tests/e2e/atlas-export-ui.e2e.mjs
+      - name: "Login second step and security method E2E (#891)"
+        run: node tests/e2e/otp-ui.e2e.mjs
+      - name: "Login card: remember me, forgot password, apply link E2E (#912)"
+        run: node tests/e2e/login-card.e2e.mjs
+      - name: "Layout positions: header, sidebar, user menu, title, primary action order (owner priority 3)"
+        run: node tests/e2e/layout-positions.e2e.mjs
+      - name: "Inventory tabs: allotment & price, stop-sale, SPO / EB E2E (#1185)"
+        run: node tests/e2e/inventory-ui.e2e.mjs
+      - name: "Special Offer seal: API flag only (#1188)"
+        run: node tests/e2e/seal-ui.e2e.mjs
+      - name: "Module prices: package matrix and DMC override (#1188 part 2)"
+        run: node tests/e2e/module-prices-ui.e2e.mjs
+      - name: "Staging fix follow-up: agent list system_admin only, sub-agency menu language (#830)"
+        run: node tests/e2e/staging-fix-2.e2e.mjs
+      - name: "Tour loading: list, form, Excel with row errors (#1191 part 1)"
+        run: node tests/e2e/tour-load-ui.e2e.mjs
+      - name: "Department pages, filters, day-first dates (#1207)"
+        run: node tests/e2e/dept-2.e2e.mjs
+      - name: "App top bar = site top bar, dark stage in both themes (#1214 B)"
+        run: node tests/e2e/app-bar.e2e.mjs
+      - name: "Customer markup: field, customer price, hide net (#1144)"
+        run: node tests/e2e/customer-markup.e2e.mjs
+      - name: "Query limits: suppliers, usage bar, history (#1195)"
+        run: node tests/e2e/query-limits-ui.e2e.mjs
+      - name: "AI package: per-DMC settings, usage, providers, own quota (#1200)"
+        run: node tests/e2e/ai-package-ui.e2e.mjs
+      - name: "List filter: component, bookings, sales report, hotels, imports, finance (#1207 part E)"
+        run: |
+          node tests/e2e/list-filter.e2e.mjs
+          node tests/e2e/list-filter-bookings.e2e.mjs
+          node tests/e2e/list-filter-reports.e2e.mjs
+          node tests/e2e/list-filter-hotels.e2e.mjs
+          node tests/e2e/list-filter-imports.e2e.mjs
+          node tests/e2e/list-filter-finance.e2e.mjs
+      - name: "ATLAS auto: feed + undo, policy, emergency stop (#1127)"
+        run: node tests/e2e/atlas-auto-ui.e2e.mjs
+      - name: "Development requests: requester list, owner decisions (#1131)"
+        run: node tests/e2e/dev-requests-ui.e2e.mjs
+      - name: "Tour operations: board, assign, status, guides, downloads (#1191 part 3)"
+        run: node tests/e2e/tour-ops-ui.e2e.mjs
+      - name: "Tour search: results, filters, booking (#1191 part 2)"
+        run: |
+          node tests/e2e/tour-search-ui.e2e.mjs
+          node tests/e2e/list-filter-boards.e2e.mjs
       - name: Department landing pages E2E (#756 rebuild)
         run: node tests/e2e/department-landing.e2e.mjs
       - name: CRM pipeline and reminder rules E2E (#859)
