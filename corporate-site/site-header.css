@@ -1,0 +1,132 @@
+html body header.site-header {
+  background: #09090c url("./header-waves.svg") bottom center / 100% 46px no-repeat !important;
+  border-bottom: 1px solid #ed101d40 !important;
+  color: white;
+}
+.b4b-sr {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+html[lang="ar"] body * { letter-spacing: 0 !important; }
+.site-header [hidden] { display: none !important; }
+.site-header details:not([open]) > :not(summary) { display: none !important; }
+.site-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(8px, 2vw, 24px);
+  width: min(100%, 1440px);
+  margin-inline: auto;
+  padding: 12px clamp(12px, 3vw, 48px) 24px;
+}
+.site-header-brand {
+  display: block;
+  flex: 0 1 clamp(150px, 22vw, 255px);
+  min-width: 0;
+}
+.site-header-brand img {
+  display: block;
+  width: 100%;
+  height: auto;
+  mask-image: linear-gradient(to right, transparent 16%, #000 20%, #000 81%, transparent 85%),
+    linear-gradient(to bottom, transparent 22%, #000 28%, #000 63%, transparent 70%);
+  mask-composite: intersect;
+  mix-blend-mode: lighten;
+}
+.site-header .b4b-menu {
+  display: flex !important;
+  align-items: center;
+  gap: clamp(6px, 1.15vw, 16px);
+  min-width: 0;
+}
+.site-header .b4b-menu > a { white-space: nowrap; }
+.site-header .b4b-menu .btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: #bd1422;
+  border: 1px solid #ed4753;
+  border-radius: 10px;
+  color: #fff;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  transform: none !important;
+}
+.site-header .b4b-menu a:not(.btn), .site-header .b4b-menu summary { text-shadow: none !important; }
+html body :is(.v2-hero, .intro) .btn:is(a, :hover, :focus-visible) {
+  box-shadow: 0 3px 10px #d7112130 !important;
+  text-shadow: none !important;
+}
+.site-header details { position: relative; }
+.site-header summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: 8px;
+  border: 1px solid #ffffff30;
+  border-radius: 10px;
+  color: white;
+  background: #211c24;
+}
+.site-header summary::-webkit-details-marker { display: none; }
+.site-header .site-language-panel, .site-header .b4b-dropdown {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  padding: 6px;
+  width: max-content;
+  max-width: min(15rem, 85vw);
+  border: 1px solid #ffffff38;
+  border-radius: 12px;
+  background: #18151df5;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 30px #0009;
+}
+.site-header .site-language-panel button, .site-header .b4b-dropdown a {
+  display: block;
+  min-height: 44px;
+  padding: 10px 12px;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: white;
+  text-align: start;
+  font: inherit;
+}
+.site-header .site-language-panel button { cursor: pointer; }
+.site-header .site-language-panel button:is(:hover, [aria-pressed="true"]),
+.site-header .b4b-dropdown a:hover { background: #ffffff17; }
+.site-header :is(a, button, summary):focus-visible { outline: 2px solid #ff8492; outline-offset: 3px; }
+.site-header .b4b-narrow { display: none !important; }
+.site-header .b4b-dropdown a { white-space: normal; }
+@media (max-width: 1024px) {
+  .site-header .b4b-menu > .b4b-wide, .site-header summary > .b4b-wide { display: none !important; }
+  .site-header .b4b-narrow { display: revert !important; }
+  .site-header .b4b-dropdown { inset-inline-start: 0; inset-inline-end: auto; max-width: min(13rem, 52vw); }
+}
+@media (max-width: 480px) {
+  .site-header .b4b-menu { gap: 4px; font-size: 12px; }
+  .site-header .b4b-menu .btn { padding-inline: 6px; }
+}
+
+.site-solutions .wrap { width: min(100%, 1320px); margin-inline: auto; padding-inline: clamp(16px, 4vw, 56px); }
+.site-solutions .layout { grid-template-columns: minmax(190px, 1fr) minmax(0, 3fr); gap: clamp(16px, 3vw, 32px); }
+.site-solutions .sidebar { position: static; max-height: none; overflow: visible; min-width: 0; }
+.site-solutions :is(.sidebar, .content) { overflow-wrap: anywhere; }
+.site-solutions img { max-width: 100%; }
+@media (max-width: 700px) {
+  .site-solutions .layout { grid-template-columns: minmax(0, 1fr); }
+  .site-solutions .sidebar .nav-items { grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); }
+}
