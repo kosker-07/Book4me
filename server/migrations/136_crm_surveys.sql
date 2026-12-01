@@ -26,9 +26,6 @@ CREATE TABLE IF NOT EXISTS survey_templates (
 
 -- One invitation per (booking, audience). The UNIQUE key is what makes the planner idempotent even
 -- when two workers race; `token` is the only credential the answer link carries, so it is unique too.
--- `expires_at` closes the answer link after 30 days so old submissions cannot change current scores.
--- PostgreSQL does not allow column references in DEFAULT expressions, so `expires_at` is added as a
--- plain column and backfilled separately; the planner sets it explicitly on insert.
 CREATE TABLE IF NOT EXISTS survey_invitations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   booking_id uuid NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
@@ -37,17 +34,12 @@ CREATE TABLE IF NOT EXISTS survey_invitations (
   token uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
   recipient_email text,
   send_on date NOT NULL,
-  expires_at date,
   state text NOT NULL DEFAULT 'scheduled' CHECK (state IN ('scheduled','sent','failed')),
   skip_reason text,
   sent_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (booking_id, audience)
 );
--- Add `expires_at` to existing tables created before this column existed (send_on + 30 days).
-ALTER TABLE survey_invitations ADD COLUMN IF NOT EXISTS expires_at date;
-UPDATE survey_invitations SET expires_at = (send_on + interval '30 days')::date WHERE expires_at IS NULL;
-ALTER TABLE survey_invitations ALTER COLUMN expires_at SET NOT NULL;
 CREATE INDEX IF NOT EXISTS survey_invitations_due_idx ON survey_invitations (state, send_on);
 
 -- One answer per invitation: the UNIQUE on invitation_id is what turns a second submit into a no-op

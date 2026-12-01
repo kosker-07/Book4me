@@ -22,16 +22,8 @@ const isKind = (v: unknown): v is SubjectKind => typeof v === "string" && (SUBJE
 /** The thresholds are data, in the one seeded row; the operator can change them without a deploy. */
 export async function scoreSettings(db: Db): Promise<{ singleLow: number; windowDays: number; minResponsesPerPeriod: number }> {
   const row = (await db.query("SELECT thresholds FROM crm_score_settings WHERE id = 1")).rows[0]?.thresholds ?? {};
-  return {
-    singleLow: numOrDefault(row.singleLow, 3),
-    windowDays: numOrDefault(row.windowDays, 90),
-    minResponsesPerPeriod: numOrDefault(row.minResponsesPerPeriod, 3)
-  };
-}
-
-/** Parse a possibly-missing setting value, falling back to a default. */
-function numOrDefault(v: unknown, fallback: number): number {
-  return Number.isFinite(Number(v)) ? Number(v) : fallback;
+  const num = (v: unknown, fallback: number) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+  return { singleLow: num(row.singleLow, 3), windowDays: num(row.windowDays, 90), minResponsesPerPeriod: num(row.minResponsesPerPeriod, 3) };
 }
 
 /**
@@ -176,12 +168,8 @@ scoresRouter.post("/s/:token/responses", h(async (req: AuthedRequest, res) => {
       || (body.commentConsent !== undefined && typeof body.commentConsent !== "boolean"))
     throw httpError(400, "INVALID_SURVEY_RESPONSE");
   const invitation = (await pool.query(
-    "SELECT id, booking_id, expires_at FROM survey_invitations WHERE token = $1", [token])).rows[0];
+    "SELECT id, booking_id FROM survey_invitations WHERE token = $1", [token])).rows[0];
   if (!invitation) throw httpError(404, "SURVEY_NOT_FOUND");
-  const expiresAt = invitation.expires_at === null || invitation.expires_at === undefined
-    ? null : String(invitation.expires_at).slice(0, 10);
-  if (expiresAt !== null && new Date().toISOString().slice(0, 10) > expiresAt)
-    throw httpError(410, "SURVEY_EXPIRED");
   const stored = await withTransaction(client => recordResponse(client as unknown as Db, invitation, body));
   if (!stored) throw httpError(409, "SURVEY_ALREADY_ANSWERED");
   res.status(201).json({ ok: true });
@@ -290,8 +278,6 @@ scoresRouter.get("/api/crm/score-settings", authenticate, roles("system_admin"),
 /**
  * S1-188 §7: the system administrator changes the thresholds. A provided value is range-checked, an omitted
  * one keeps its current value, and the change is audited with before/after so the old threshold is recoverable.
- * The current row is read inside an advisory-locked transaction so two concurrent partial updates cannot
- * overwrite each other: each transaction reads the latest stored value, merges its own change, and writes.
  */
 scoresRouter.put("/api/crm/score-settings", authenticate, roles("system_admin"), h(async (req: AuthedRequest, res) => {
   const body = req.body || {};
@@ -301,21 +287,13 @@ scoresRouter.put("/api/crm/score-settings", authenticate, roles("system_admin"),
     const [min, max] = SETTING_RANGES[key];
     if (!Number.isInteger(body[key]) || body[key] < min || body[key] > max) throw httpError(400, "INVALID_SCORE_SETTINGS");
   }
-  const { current, next } = await withTransaction(async client => {
-    // Advisory lock serializes concurrent updates so no request works off a stale snapshot.
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["crm_score_settings"]);
-    const row = (await client.query("SELECT thresholds FROM crm_score_settings WHERE id = 1")).rows[0];
-    const cur = {
-      singleLow: numOrDefault(row?.thresholds?.singleLow, 3),
-      windowDays: numOrDefault(row?.thresholds?.windowDays, 90),
-      minResponsesPerPeriod: numOrDefault(row?.thresholds?.minResponsesPerPeriod, 3)
-    };
-    const nxt = { ...cur, ...Object.fromEntries(keys.map(k => [k, body[k]])) };
+  const current = await scoreSettings(pool as unknown as Db);
+  const next = { ...current, ...Object.fromEntries(keys.map(k => [k, body[k]])) };
+  await withTransaction(async client => {
     await client.query("UPDATE crm_score_settings SET thresholds = $1::jsonb, updated_at = now() WHERE id = 1",
-      [JSON.stringify(nxt)]);
+      [JSON.stringify(next)]);
     await audit(client, req.auth!.sub, null, "crm.score_settings_updated", "crm_score_settings", "1",
-      { before: cur, after: nxt });
-    return { current: cur, next: nxt };
+      { before: current, after: next });
   });
   res.json(next);
 }));
