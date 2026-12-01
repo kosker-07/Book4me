@@ -1,9 +1,16 @@
 // Run against a local static server serving web/ at its root.
 import assert from "node:assert/strict";
+import { readFile, stat } from "node:fs/promises";
+import { resolve, sep } from "node:path";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright";
+import { fileURLToPath } from "node:url";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto
 
-const base = process.env.BASE_URL || "http://127.0.0.1:3999/";
+const __filename = fileURLToPath(import.meta.url);
+const web = resolve(__filename, "../../web");
+const origin = "http://header-search.test";
+const base = origin + "/app/";
 const profile = { authenticated: true, userId: "dmc-user", agencyId: "dmc-a", role: "master_agency", language: "en" };
 const bookings = ["dmc-a", "dmc-a", "dmc-b"].map((agency, index) => ({
   agency,
@@ -24,11 +31,12 @@ async function openSearch(t) {
   t.after(() => page.close());
   const queries = [];
   const details = [];
-  await page.route("**/api/**", async (route) => {
+  await page.route(origin + "/**", async (route) => {
     const url = new URL(route.request().url());
-    if (["/api/auth/session", "/api/me"].includes(url.pathname)) return route.fulfill({ json: profile });
-    if (url.pathname === "/api/dmc/permissions") return route.fulfill({ json: { modules: { reservations: true } } });
-    if (url.pathname === "/api/search") {
+    const { pathname } = url;
+    if (["/api/auth/session", "/api/me"].includes(pathname)) return route.fulfill({ json: profile });
+    if (pathname === "/api/dmc/permissions") return route.fulfill({ json: { modules: { reservations: true } } });
+    if (pathname === "/api/search") {
       const query = url.searchParams.get("q");
       queries.push(query);
       // Model the API contract. Server integration tests cover tenant enforcement.
@@ -37,13 +45,19 @@ async function openSearch(t) {
       ).map(({ booking }) => ({ ...booking, supplier_agency_id: "private-id", seller_legal_name: "Private Supplier" }));
       return route.fulfill({ json: { items, limit: 20 } });
     }
-    if (url.pathname === "/api/backoffice/bookings/booking-0") {
-      details.push(url.pathname);
+    if (pathname === "/api/backoffice/bookings/booking-0") {
+      details.push(pathname);
       return route.fulfill({ json: bookings[0].booking });
     }
-    return route.fulfill({ json: { items: [] } });
+    if (pathname.startsWith("/api/")) return route.fulfill({ json: { items: [] } });
+    const file = resolve(web, pathname === "/" ? "index.html" : "." + pathname);
+    if (!file.startsWith(web + sep) || !(await stat(file).catch(() => null))?.isFile()) {
+      return route.fulfill({ status: 404, body: "" });
+    }
+    return route.fulfill({ path: file });
   });
-  await page.goto(base);
+  await gotoReady(page, base);
+  await page.locator("#headerNav button").first().waitFor({ state: "attached" });
   await page.locator("#globalSearchBtn").click({ timeout: 3000 });
   return { page, queries, details, box: page.locator("#globalSearchBox"), input: page.locator("#globalSearchInput") };
 }
