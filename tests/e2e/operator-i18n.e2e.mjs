@@ -75,6 +75,7 @@ async function withApp(language, width, role, screen, check) {
       '/api/dmc/subagencies': { items: [] },
       '/api/admin/agencies': { items: [] },
       '/api/admin/users': { items: [] },
+      ...(role === 'master_agency' ? { '/api/announcements': { items: [] } } : {}),
     };
     await page.route(origin + '/**', async (route) => {
       const { pathname } = new URL(route.request().url());
