@@ -6,8 +6,9 @@ import { Router } from "express";
 import { pool, withTransaction } from "../db";
 import { audit, authenticate, AuthedRequest, httpError, isPlatformWide, roles, uuidParam } from "../http";
 import { h } from "../admin-routes";
-import { crmAllowed } from "./pipeline";
+import { crmAllowed, accountBook } from "./pipeline";
 import { Book, canApprove, requiresApproval } from "../crm-approval";
+import { UUID_RE } from "../validation";
 
 export const crmApprovalsRouter = Router();
 
@@ -26,7 +27,7 @@ const requireCrmModule = async (req: AuthedRequest) => {
   if (isPlatformWide(req.auth!.role)) return;
   if (!(await crmAllowed(req.auth!.agencyId, req.auth!.role, req.auth!.sub)))
     throw httpError(403, "CRM_NOT_ENABLED");
-};
+}
 
 /** The book a resolution touches: the operator book, or the DMC that owns the account. */
 async function bookOf(req: AuthedRequest, accountAgencyId: string | null): Promise<{ book: Book; bookId: string | null }> {
@@ -34,10 +35,10 @@ async function bookOf(req: AuthedRequest, accountAgencyId: string | null): Promi
     if (!isPlatformWide(req.auth!.role)) return { book: "dmc", bookId: req.auth!.agencyId };
     return { book: "operator", bookId: null };
   }
-  const row = (await pool.query("SELECT id, type, parent_agency_id FROM agencies WHERE id = $1", [accountAgencyId])).rows[0];
-  if (!row) throw httpError(404, "NOT_FOUND");
-  const bookId = row.type === "sub" ? row.parent_agency_id : row.id;
-  if (!bookId) throw httpError(400, "ACCOUNT_WITHOUT_BOOK");
+  if (!UUID_RE.test(accountAgencyId)) throw httpError(400, "INVALID_ACCOUNT");
+  const bookInfo = await accountBook(accountAgencyId);
+  if (!bookInfo) throw httpError(404, "NOT_FOUND");
+  const bookId = bookInfo.book;
   // A DMC only reaches accounts on its own book.
   if (!isPlatformWide(req.auth!.role) && bookId !== req.auth!.agencyId) throw httpError(404, "NOT_FOUND");
   return { book: isPlatformWide(req.auth!.role) ? "operator" : "dmc", bookId: isPlatformWide(req.auth!.role) ? null : bookId };
@@ -73,15 +74,38 @@ crmApprovalsRouter.post("/api/crm/approvals", ...access, h(async (req, res) => {
   const b = req.body ?? {};
   const action = typeof b.action === "string" ? b.action.trim() : "";
   if (!action) throw httpError(400, "ACTION_REQUIRED");
-  const amount = b.amount === undefined || b.amount === null ? null : Number(b.amount);
-  if (amount !== null && !(Number.isFinite(amount) && amount >= 0)) throw httpError(400, "INVALID_AMOUNT");
+
+  // Amount validation: accept only a finite number or a numeric string (not boolean, not empty string)
+  // For money-out actions, require amount > 0 and a 3-letter currency
+  let amount: number | null = null;
+  if (b.amount !== undefined && b.amount !== null) {
+    if (typeof b.amount === "boolean") throw httpError(400, "INVALID_AMOUNT");
+    if (typeof b.amount === "string") {
+      const trimmed = b.amount.trim();
+      if (trimmed === "") throw httpError(400, "INVALID_AMOUNT");
+      const num = Number(trimmed);
+      if (!Number.isFinite(num) || num < 0) throw httpError(400, "INVALID_AMOUNT");
+      amount = num;
+    } else if (typeof b.amount === "number") {
+      if (!Number.isFinite(b.amount) || b.amount < 0) throw httpError(400, "INVALID_AMOUNT");
+      amount = b.amount;
+    } else {
+      throw httpError(400, "INVALID_AMOUNT");
+    }
+  }
   const currency = typeof b.currency === "string" ? b.currency.toUpperCase().slice(0, 3) : null;
   const note = typeof b.note === "string" ? b.note.slice(0, 2000) : null;
   const accountAgencyId = typeof b.accountAgencyId === "string" ? b.accountAgencyId : null;
   const payload = b.payload && typeof b.payload === "object" ? b.payload : {};
   const { book, bookId } = await bookOf(req, accountAgencyId);
 
-  if (!requiresApproval(action, book)) {
+  const needsApproval = requiresApproval(action, book);
+  if (needsApproval) {
+    if (amount === null || amount <= 0) throw httpError(400, "INVALID_AMOUNT");
+    if (!currency || currency.length !== 3) throw httpError(400, "INVALID_CURRENCY");
+  }
+
+  if (!needsApproval) {
     await audit(pool, req.auth!.sub, book === "dmc" ? bookId : null, "crm.resolution_applied",
       "crm_resolution", bookId ?? "operator", { targetAgencyId: accountAgencyId, before: b.before, after: b.after });
     res.json({ status: "applied", action, book });

@@ -79,7 +79,7 @@ const snapshot = (row: any) => ({
 });
 
 /** The account's book: its parent DMC for a sub-agency, or itself for a DMC. Null when unknown. */
-async function accountBook(accountAgencyId: string): Promise<{ book: string } | null> {
+export async function accountBook(accountAgencyId: string): Promise<{ book: string } | null> {
   const row = (await pool.query("SELECT id, type, parent_agency_id FROM agencies WHERE id = $1", [accountAgencyId])).rows[0];
   if (!row) return null;
   if (row.type === "sub") return row.parent_agency_id ? { book: row.parent_agency_id } : null;
@@ -155,12 +155,27 @@ crmRouter.patch("/api/crm/opportunities/:id", ...dmcAccess, h(async (req, res) =
   if (b.lostReason !== undefined && !isLostReason(b.lostReason)) throw httpError(400, "INVALID_OPPORTUNITY");
   if (b.lostNote !== undefined && (typeof b.lostNote !== "string" || b.lostNote.length > 2000))
     throw httpError(400, "INVALID_OPPORTUNITY");
+  // value / currency validation — value requires currency; currency may not be set to null if value exists
+  if (b.value !== undefined) {
+    if (b.value !== null) {
+      if (typeof b.value !== "number" || !Number.isFinite(b.value) || b.value < 0) throw httpError(400, "INVALID_VALUE");
+      if (b.currency === undefined && current.currency === null) throw httpError(400, "CURRENCY_REQUIRED");
+    }
+  }
+  if (b.currency !== undefined) {
+    if (b.currency !== null) {
+      if (typeof b.currency !== "string" || b.currency.length !== 3) throw httpError(400, "INVALID_CURRENCY");
+    } else if (current.value !== null) {
+      throw httpError(400, "CURRENCY_REQUIRED");
+    }
+  }
   // A lost reason/note only means something with stage:"lost"; without it the row would not change.
   if ((b.lostReason !== undefined || b.lostNote !== undefined) && b.stage !== "lost")
     throw httpError(400, "INVALID_OPPORTUNITY");
   // An empty body, or one that only repeats the current stage, would just bump updated_at and write a no-op audit row.
-  if (b.stage === undefined && b.nextStep === undefined) throw httpError(400, "INVALID_OPPORTUNITY");
-  if (b.stage !== undefined && b.stage === current.stage && b.nextStep === undefined)
+  if (b.stage === undefined && b.nextStep === undefined && b.value === undefined && b.currency === undefined)
+    throw httpError(400, "INVALID_OPPORTUNITY");
+  if (b.stage !== undefined && b.stage === current.stage && b.nextStep === undefined && b.value === undefined && b.currency === undefined)
     throw httpError(400, "INVALID_OPPORTUNITY");
 
   const stageChanged = b.stage !== undefined && b.stage !== current.stage;
@@ -176,6 +191,8 @@ crmRouter.patch("/api/crm/opportunities/:id", ...dmcAccess, h(async (req, res) =
     const sets: string[] = [], values: unknown[] = [];
     const push = (col: string, value: unknown) => { values.push(value); sets.push(`${col} = $${values.length}`); };
     if (b.nextStep !== undefined) push("next_step", b.nextStep.trim() || null);
+    if (b.value !== undefined) push("value", b.value);
+    if (b.currency !== undefined) push("currency", b.currency);
     if (stageChanged) {
       push("stage", b.stage);
       sets.push("stage_since = now()");
