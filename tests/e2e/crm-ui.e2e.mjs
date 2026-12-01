@@ -3,7 +3,6 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
-import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -73,7 +72,7 @@ async function open({ role = "master_agency", modules = { crm: true }, language 
   const page = await browser.newPage({ viewport: { width, height: 900 }, locale: language });
   const state = backend({ crmEnabled });
   await page.route("**/api/**", route => state.handler(route, role, modules, language));
-  await gotoReady(page, origin + "/?page=" + start);
+  await page.goto(origin + "/?page=" + start);
   return { page, state };
 }
 try {

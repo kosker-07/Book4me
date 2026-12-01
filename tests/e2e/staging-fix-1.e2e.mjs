@@ -3,7 +3,6 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
-import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -54,7 +53,7 @@ try {
   for (const language of ["en", "tr"]) {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: language });
     await mock(page, { role: "system_admin", language });
-    await gotoReady(page, origin + "/?page=finance");
+    await page.goto(origin + "/?page=finance");
     await expect(page.locator("#view table").first()).toBeVisible();
     await expect(page.locator("#view table")).toHaveCount(2);
     const fit = await page.evaluate(() => ({ page: document.documentElement.scrollWidth - window.innerWidth, body: document.body.scrollWidth - window.innerWidth,
@@ -69,7 +68,7 @@ try {
   {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
     await mock(page, { role: "system_admin" });
-    await gotoReady(page, origin + "/?page=agencies");
+    await page.goto(origin + "/?page=agencies");
     const trigger = page.locator("#aiAssistBtn");
     await expect(trigger).toBeVisible();
     const drawer = page.locator("#header-atlas-drawer");

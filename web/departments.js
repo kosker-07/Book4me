@@ -7,10 +7,12 @@ import { t } from "./i18n.js";
 export const DEPARTMENT_MODULES = {
   management: [
     { id: "users", route: "agencies" },
-    { id: "permissions", route: null },
+    { id: "permissions", route: "users-permissions" },
     { id: "settings", route: "platform-settings", adminOnly: true },
+    { id: "modprice", route: "module-prices", adminOnly: true },
     { id: "brand", route: null },
     { id: "aicenter", route: "ai-center" },
+    { id: "aipkg", route: "ai-center" }, // AI module settings / usage per DMC: screen of #1200
     { id: "audit", route: "audit-log" },
     { id: "account", route: "account" },
   ],
@@ -24,11 +26,19 @@ export const DEPARTMENT_MODULES = {
   ],
   "product-contracts": [
     { id: "hotels", route: "hotels" },
-    { id: "rooms", route: null },
-    { id: "rateplans", route: null },
+    { id: "rooms", route: "hotels" }, // room types and meal plans are inside the hotel detail
+    { id: "rateplans", route: "hotels" },
     { id: "contractimport", route: "contract-import" },
     { id: "exceptions", route: null },
-    { id: "allotment", route: null },
+    { id: "allotment", route: "hotels", tab: "calendar" }, // opens the hotel list; the chosen hotel opens on this tab (#1197)
+    { id: "stopsale", route: "hotels", tab: "stop" },
+    { id: "spo", route: "hotels", tab: "spo" },
+    { id: "policies", route: null }, // min stay / child policy / supplements: not carried by the API yet
+    { id: "cancelpolicy", route: "hotels" },
+    { id: "pricelist", route: null },
+    { id: "publish", route: "hotels" }, // open for sale / publish (S1.26): the hotel detail holds the publications
+    { id: "transferload", route: "transfer-contracts" },
+    { id: "tourload", route: "tour-contracts" },
     { id: "contractmgmt", route: null },
     { id: "markets", route: "markets" },
   ],
@@ -42,7 +52,7 @@ export const DEPARTMENT_MODULES = {
   finance: [
     { id: "ledger", route: "finance" },
     { id: "collections", route: null },
-    { id: "statement", route: null },
+    { id: "statement", route: "statement" },
     { id: "payschedule", route: null },
     { id: "fx", route: "currencies" },
     { id: "credit", route: null },
@@ -58,11 +68,11 @@ export const DEPARTMENT_MODULES = {
     { id: "crmreminders", route: "crm-reminders" },
     { id: "crm360", route: "crm-360" },
     { id: "marketing", route: null },
-    { id: "announcements", route: null },
+    { id: "announcements", route: "announcements" },
   ],
   operations: [
-    { id: "transfers", route: null, v1: true },
-    { id: "tours", route: null },
+    { id: "transfers", route: "transfer-ops", v1: true },
+    { id: "tours", route: "tour-ops", v1: true },
     { id: "guiding", route: null },
     { id: "guestlists", route: null },
     { id: "suppliers", route: null },
@@ -90,6 +100,7 @@ export const DEPARTMENT_MODULES = {
     { id: "connmonitor", route: null },
     { id: "cacherules", route: null },
     { id: "querylog", route: "query-log", adminOnly: true },
+    { id: "querylimits", route: "query-limits", adminOnly: true }, // query limits (S4.15): screen of #1195
     { id: "channelxml", route: null },
   ],
   reports: [
@@ -109,11 +120,19 @@ export const DEPARTMENT_MODULES = {
 export const DMC_DEPARTMENT_MODULES = {
   "my-products": [
     { id: "hotels", route: "hotels" },
+    { id: "rooms", route: "hotels" },
+    { id: "rateplans", route: "hotels" },
     { id: "contractimport", route: "contract-import" },
-    { id: "rooms", route: null },
-    { id: "rateplans", route: null },
-    { id: "allotment", route: null },
     { id: "exceptions", route: null },
+    { id: "allotment", route: "hotels", tab: "calendar" },
+    { id: "stopsale", route: "hotels", tab: "stop" },
+    { id: "spo", route: "hotels", tab: "spo" },
+    { id: "policies", route: null },
+    { id: "cancelpolicy", route: "hotels" },
+    { id: "pricelist", route: null },
+    { id: "publish", route: "hotels" },
+    { id: "transferload", route: "transfer-contracts" },
+    { id: "tourload", route: "tour-contracts" },
   ],
   reservations: [
     { id: "bookings", route: "bookings" },
@@ -124,8 +143,8 @@ export const DMC_DEPARTMENT_MODULES = {
     { id: "rebooking", route: null },
   ],
   operations: [
-    { id: "transfers", route: null, v1: true },
-    { id: "tours", route: null },
+    { id: "transfers", route: "transfer-ops", v1: true },
+    { id: "tours", route: "tour-ops", v1: true },
     { id: "guiding", route: null },
     { id: "guestlists", route: null },
     { id: "suppliers", route: null },
@@ -135,8 +154,9 @@ export const DMC_DEPARTMENT_MODULES = {
     { id: "ledger", route: "finance" },
     { id: "creditapprovals", route: "dmc-approvals" },
     { id: "collections", route: null },
-    { id: "statement", route: null },
+    { id: "statement", route: "statement" },
     { id: "payschedule", route: null },
+    { id: "sublimits", route: null }, // sub-agency credit limits and payment terms (S1.3)
   ],
   "dmc-subagencies": [{ id: "subagencies", route: "dmc-subagencies" }],
   commercial: [
@@ -149,6 +169,8 @@ export const DMC_DEPARTMENT_MODULES = {
     { id: "aicenter", route: "ai-center" },
     { id: "audit", route: "audit-log" },
     { id: "usersperms", route: null },
+    { id: "brand", route: null }, // brand and domain (S1.5)
+    { id: "announcements", route: "announcements" },
     { id: "announcementsinbox", route: null },
   ],
   reports: [{ id: "reports", route: "reports" }],
@@ -158,14 +180,8 @@ export const v1Modules = (department, dmc = false) => ((dmc ? DMC_DEPARTMENT_MOD
 
 // Suggestions found in the research (docs/design/shell-research.md). They are NOT in the specification: they are listed apart,
 // clearly marked, never counted, never clickable, so the owner and the tech lead can decide which ones go into the spec.
-export const PROPOSED_MODULES = {
-  management: ["branches"],
-  reservations: ["supplierorders"],
-  "product-contracts": ["pricelists", "scheduledprice"],
-  finance: ["partnerpayments", "agentrewards", "suppliersettle", "accountingint"],
-  integrations: ["paymentgateways"],
-  reports: ["reportwizard"],
-};
+// The proposal cards were removed from the product UI (owner, 27 Nov): the list lives in docs/ui-reference/dept-2/proposals.md.
+export const PROPOSED_MODULES = {};
 
 export const isDepartmentRoute = (route) => typeof route === "string" && route.startsWith("department-");
 export const departmentOfRoute = (route) => route.slice("department-".length);
@@ -205,7 +221,7 @@ export function renderDepartmentLanding({ view, department, available, open, isS
         const button = make("button", fill(t("dept.open"), { name: t("mod." + module.id) }));
         button.type = "button";
         button.className = "ghost";
-        button.addEventListener("click", () => open(module.route));
+        button.addEventListener("click", () => open(module.route, module.tab));
         item.append(button);
       } else {
         item.append(make("p", t(module.v1 ? "dept.v1Soon" : "dept.notConnected"), "dept-state"));

@@ -1,4 +1,5 @@
 import { t } from "./i18n.js";
+import { listFilter } from "./list-filter.js";
 // Excel contract import screen: choose file -> preview (nothing saved) -> terms + hotel selection -> confirm.
 // No inline styles (CSP style-src 'self'); uses the existing card/list/chip/danger classes.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
@@ -8,9 +9,8 @@ const errorText={INVALID_XLSX:'Dosya okunamadı. Geçerli bir .xlsx sözleşme d
 const issueText={NO_ROOM_PRICE:'Çift kişilik oda fiyatı yok',INVALID_DATE_RANGE:'Geçersiz tarih aralığı',OVERLAPPING_PERIOD_LAST_WINS:'Dönemler çakışıyor, sonraki dönem geçerli',INVALID_CURRENCY:'Para birimi okunamadı',NO_HOTEL_NAME:'Otel adı okunamadı'};
 const dateTR=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d/.test(s)?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4):'—';
 
-async function upload(file,ownerAgencyId){
-  const q=ownerAgencyId?'?ownerAgencyId='+encodeURIComponent(ownerAgencyId):'';
-  const res=await fetch('/api/contracts/import/preview'+q,{method:'POST',body:file,cache:'no-store',credentials:'same-origin',
+async function upload(file){ // S1-250/251: the owner comes from who uploads; the server derives it (OWN-2, PR #1265), so no owner id is sent. Until #1265 is merged a platform user's preview answers 400 OWNER_AGENCY_REQUIRED on the current base.
+  const res=await fetch('/api/contracts/import/preview',{method:'POST',body:file,cache:'no-store',credentials:'same-origin',
     headers:{'Content-Type':'application/octet-stream','X-Requested-With':'bed4book','X-File-Name':encodeURIComponent(file.name).slice(0,200)}});
   let data={};try{data=await res.json()}catch{}
   if(!res.ok){const e=new Error(data.error||'HTTP_'+res.status);e.code=data.error||'HTTP_'+res.status;e.status=res.status;e.fields=data.fields;throw e}
@@ -38,7 +38,7 @@ function termsForm(){
 
 function previewTable(hotels,checks){
   const wrap=node('div',undefined,'scroll'),table=node('table',undefined,'list');table.dataset.testid='import-preview';
-  const head=node('tr');for(const hx of['',t('ci.col.hotel'),t('ci.col.region'),t('ci.col.concept'),t('ci.col.currency'),t('ci.col.rooms'),t('ci.col.nights'),t("l10n.priceRange"),t('ci.col.issues')])head.append(node('th',hx));
+  const head=node('tr');for(const hx of['','Otel','Bölge','Konsept','Para','Oda','Gece',t("l10n.priceRange"),'Uyarılar'])head.append(node('th',hx));
   const thead=node('thead');thead.append(head);table.append(thead);const body=node('tbody');
   for(const h of hotels){
     const tr=node('tr'),cb=document.createElement('input');cb.type='checkbox';cb.checked=h.rooms.length>0;cb.disabled=!h.rooms.length;cb.dataset.index=String(h.index);cb.setAttribute('aria-label',h.name+' seç');checks.push(cb);
@@ -61,14 +61,13 @@ export async function contractImport(ctx){
   const platform=['system_admin','back_office'].includes(session.user?.role);
   const form=node('form');form.dataset.testid='import-form';
   const file=input(t("l10n.contractFileXlsxAtMost"),'file','file','',{accept:'.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','data-testid':'import-file'});file.i.value='';
-  let owner=null;
-  if(platform){const agencies=((await api('/api/admin/agencies')).items||[]).filter(a=>a.type==='master');owner=select('DMC','ownerAgencyId',[['',t("l10n.select")],...agencies.map(a=>[a.id,a.name])],'');form.append(owner.l)}
+  // S1.26 (S1-250): the owner is derived from who loads the contract; it is shown, never chosen
+  const ownerText=node('p',t("own.owner")+': '+t(platform?"own.ownerBed4book":"own.ownerOwn"),'muted');ownerText.dataset.testid='owner-readonly';form.append(ownerText);
   form.append(file.l,node('p',t("l10n.aPreviewIsShownFirst"),'muted small'));
   const go=node('button',t("l10n.preview"),'primary');go.type='submit';go.dataset.testid='import-preview-btn';form.append(go);
   const result=node('div');
   form.onsubmit=async ev=>{ev.preventDefault();message('');result.replaceChildren();const f=file.i.files?.[0];if(!f)return message(errorText.FILE_REQUIRED);
-    if(platform&&!owner.i.value)return message(errorText.OWNER_AGENCY_REQUIRED);
-    go.disabled=true;try{showPreview(ctx,result,await upload(f,owner?.i.value))}catch(e){say(ctx,e)}finally{go.disabled=false}};
+    go.disabled=true;try{showPreview(ctx,result,await upload(f))}catch(e){say(ctx,e)}finally{go.disabled=false}};
   view().append(card(t("l10n.uploadContractExcel"),form),result);
   await history(ctx);
 }
@@ -80,7 +79,7 @@ function showPreview(ctx,root,data){
   const save=btn('Onayla ve kaydet',async()=>{const hotels=checks.filter(c=>c.checked).map(c=>Number(c.dataset.index));if(!hotels.length)return message('En az bir otel seçin.');
     save.disabled=true;try{const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels}});
       root.replaceChildren(card(t('ci.saved'),done(r)));message('')}catch(e){say(ctx,e)}finally{save.disabled=false}},true,'import-confirm');
-  root.append(card('Önizleme · '+data.hotels.length+' otel',(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped);return d})()),
+  root.append(card(t('ci.preview')+' · '+t('ci.hotelsN').replace('{n}',data.hotels.length),(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped);return d})()),
     card('İptal ve ödeme koşulları (zorunlu, tüm fiyat planlarına uygulanır)',(()=>{const d=node('div');d.append(terms.box,save);return d})()));
 }
 
@@ -96,8 +95,19 @@ async function history(ctx){
   const {view,card,api}=ctx;
   let items=[];try{items=(await api('/api/contracts/imports')).items||[]}catch{return}
   if(!items.length)return;
-  const tbl=node('table',undefined,'list');tbl.dataset.testid='import-history';const head=node('tr');for(const x of[t('ci.file'),t("l10n.status"),t("l10n.date"),t('ci.result')])head.append(node('th',x));tbl.append(head);
-  for(const i of items.slice(0,20)){const tr=node('tr');const name=i.file_name;
-    tr.append(node('td',name||'—'),node('td',i.status==='confirmed'?t('ci.saved'):t('ci.preview')),node('td',dateTR(String(i.created_at))),node('td',i.result?t('ci.hotelsN').replace('{n}',i.result.hotels.length):'—'));tbl.append(tr)}
-  const w=node('div',undefined,'scroll');w.append(tbl);view().append(card(t('ci.recent'),w));
+  const tbl=node('table',undefined,'list');tbl.dataset.testid='import-history';const head=node('tr');for(const x of[t('ci.file'),t("l10n.status"),t("l10n.date"),t('ci.result')])head.append(node('th',x));
+  const hotelsOf=i=>(i.result?.hotels??[]).map(h=>h.name??h.hotel_name??'').join(' ');
+  const draw=rows=>{tbl.replaceChildren(head);
+    for(const i of rows.slice(0,20)){const tr=node('tr');tr.dataset.testid='import-row';const name=i.file_name;
+      tr.append(node('td',name||'—'),node('td',i.status==='confirmed'?t('ci.saved'):t('ci.preview')),node('td',dateTR(String(i.created_at))),node('td',i.result?t('ci.hotelsN').replace('{n}',i.result.hotels.length):'—'));tbl.append(tr)}};
+  // #1207 part E: shared filter panel (hotel, period, status). Exception count is not on the list rows: marked "server filter missing".
+  const panel=listFilter({id:'imp',userId:ctx.session?.user?.id??'me',
+    dateTypes:[{key:'created_at',label:t('l10n.date')}],
+    fields:[{key:'status',label:t('l10n.status'),type:'select',options:[['confirmed',t('ci.saved')],['preview',t('ci.preview')]],match:(i,v)=>(i.status==='confirmed')===(v==='confirmed')},
+      {key:'hotel',label:t('lf.hotel'),type:'text',get:hotelsOf},{key:'exceptions',label:t('lf.exceptions'),type:'text',serverMissing:'#1286'}],
+    search:i=>`${i.file_name??''} ${hotelsOf(i)}`,
+    csv:{name:'contract-imports.csv',columns:[{key:'file_name',label:t('ci.file')},{label:t('l10n.status'),get:i=>i.status==='confirmed'?t('ci.saved'):t('ci.preview')},{label:t('l10n.date'),get:i=>String(i.created_at??'').slice(0,10)},{label:t('ci.result'),get:i=>i.result?t('ci.hotelsN').replace('{n}',i.result.hotels.length):''}]},
+    onChange:()=>draw(panel.apply(items))});
+  draw(panel.apply(items));
+  const w=node('div',undefined,'scroll');w.append(tbl);const lay=node('div',undefined,'lf-layout');lay.append(panel.el,w);view().append(card('Son yüklemeler',lay));
 }

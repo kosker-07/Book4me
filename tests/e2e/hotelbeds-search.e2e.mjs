@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const origin = "http://hotelbeds-search.test";
 const browser = await chromium.launch();
@@ -44,7 +43,7 @@ try {
       return route.fulfill({ path: fileURLToPath(new URL("../../web" + file, import.meta.url)) });
     });
 
-    await gotoReady(page, origin + "/?page=search");
+    await page.goto(origin + "/?page=search");
     const submit = page.getByTestId("search-submit");
     const toggle = page.getByRole("checkbox", { name: "Hotelbeds test sonuçlarını göster" });
     const cards = page.getByTestId("result-card");
