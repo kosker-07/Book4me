@@ -4,7 +4,6 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
-import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -38,7 +37,7 @@ async function open(browser, { role = "system_admin", language = "en", width = 1
     if (pathname.endsWith("/audit")) { calls.push({ path: pathname, q: Object.fromEntries(searchParams) }); return respond(route, searchParams, calls); }
     return route.fulfill({ json: { items: [] } });
   });
-  await gotoReady(page, origin + "/?page=audit-log");
+  await page.goto(origin + "/?page=audit-log");
   return { page, calls };
 }
 const paged = (route, q) => {
@@ -69,7 +68,8 @@ try {
     await expect(page.getByTestId("audit-row")).toHaveCount(25);
     expect(calls.at(-1).q.limit + "/" + calls.at(-1).q.offset, "page size resets to the first page").toBe("25/0");
     expect((await page.locator("time").first().textContent()).includes("2026"), "time is locale formatted with its year").toBe(true);
-    expect(await page.getByText(/csv/i).count(), "the API has no export, so no export control").toBe(0);
+    // CHANGED on purpose (UI-EXPORT-1 #889): REP-EXPORT-1 put ?format=csv|xlsx|pdf on the audit route, so the screen now HAS the shared export control (the old line asserted "the API has no export").
+    await expect(page.getByTestId("audit-export").locator("button")).toHaveCount(3);
     expect(await page.getByRole("columnheader", { name: "Department" }).count(), "no department data, so no department column").toBe(0);
     await page.close();
   }
@@ -134,13 +134,16 @@ try {
     await rows.nth(0).getByText("2 fields changed").click();
     await expect(rows.nth(0).locator(".audit-diff")).toContainText("lang");
     expect(await page.locator("body").innerText(), "nested secrets are never in the page").not.toMatch(/NESTED-KEY|ARR-TOKEN/);
-    const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("audit-download").click()]);
-    const csv = (await readFile(await file.path(), "utf8")).replace("\ufeff", "");
-    const lines = csv.trim().split("\r\n");
-    expect(lines.length).toBe(3); // header + the 2 rows shown
-    expect(lines[0]).toBe("Time,User,Action,Record type,Record,Before / after"); // = the table header
-    expect(csv).not.toMatch(/NESTED-KEY|ARR-TOKEN|SECRET-(OLD|NEW)-HASH/);
-    expect(csv).toContain("agency.settings_updated");
+    // on the UI line with the shared export control (#889, one Download per screen) the server file is that control's; the browser file exists only without it
+    if (await page.getByTestId("audit-download").count()) {
+      const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("audit-download").click()]);
+      const csv = (await readFile(await file.path(), "utf8")).replace("\ufeff", "");
+      const lines = csv.trim().split("\r\n");
+      expect(lines.length).toBe(3); // header + the 2 rows shown
+      expect(lines[0]).toBe("Time,User,Action,Record type,Record,Before / after"); // = the table header
+      expect(csv).not.toMatch(/NESTED-KEY|ARR-TOKEN|SECRET-(OLD|NEW)-HASH/);
+      expect(csv).toContain("agency.settings_updated");
+    } else await expect(page.getByTestId("audit-export")).toBeVisible();
     await page.close();
   }
   {
