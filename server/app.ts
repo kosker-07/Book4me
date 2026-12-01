@@ -326,9 +326,11 @@ const SEARCH_SPARES_SQL = `SELECT
        FROM special_offers s WHERE s.hotel_id = ANY($1::uuid[])) AS offers,
     (SELECT coalesce(json_agg(json_build_object('id', r.id, 'contract_id', r.contract_id, 'rule_type', r.rule_type,
             'country_code', r.country_code, 'market_group_id', r.market_group_id, 'group_code', g.code,
-            'members', (SELECT array_agg(mm.country_code ORDER BY mm.country_code) FROM market_group_members mm WHERE mm.group_id = r.market_group_id))), '[]'::json)
+            'members', m.members)), '[]'::json)
        FROM contract_nationality_rules r
        LEFT JOIN market_groups g ON g.id = r.market_group_id
+       LEFT JOIN LATERAL (SELECT coalesce(array_agg(mm.country_code ORDER BY mm.country_code), '{}') AS members
+                            FROM market_group_members mm WHERE mm.group_id = r.market_group_id) m ON true
       WHERE r.contract_id = ANY($2::uuid[])) AS rules`;
 
 async function loadSearchSpares(db: { query: PoolClient["query"] }, hotelIds: readonly string[], contractIds: readonly string[]) {
