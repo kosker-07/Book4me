@@ -135,23 +135,6 @@ export async function loadHotelContents(
     });
   }
   
-  // Also include hotels with object-shaped images (treat as photoless)
-  const photolessResult = await db.query(
-    `SELECT id FROM hotels
-     WHERE id = ANY($1)
-     AND jsonb_typeof(images) = 'object'`,
-    [hotelIds]
-  );
-  
-  for (const row of photolessResult.rows) {
-    result.set(row.id, {
-      hotelId: row.id,
-      images: [],
-      address: { address: null, latitude: null, longitude: null, source: null },
-      photoless: true
-    });
-  }
-  
   return result;
 }
 

@@ -18,7 +18,7 @@ import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from
 import { offerFilters, searchFacets } from "./search-filters";
 import { loadUploaderHotelContent, loadSupplierHotelContent, loadHotelContents, getPhotolessHotels, firstVerifiedImage, type HotelContent } from "./hotel-content";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
-import { adminRouter } from "./admin-routes";
+import { adminRouter, productReadScopeAgencyId } from "./admin-routes";
 import { saleTargetParentId } from "./platform-owner";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
@@ -268,11 +268,49 @@ app.get("/api/agency/hotels/:id/content", authenticate, roles("sub_agency"), req
   } catch (error) { next(error); }
 });
 
-// S1.33 Photoless hotels list (for S1-115 export)
+// S1.33 Photoless hotels list (for S1-115 export) — product-dept scope, paging, CSV download
+const PHOTOLESS_COND = `h.images IS NULL
+  OR (jsonb_typeof(h.images) = 'array' AND jsonb_array_length(h.images) = 0)
+  OR jsonb_typeof(h.images) = 'object'`;
 app.get("/api/agency/hotels/photoless", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
-    const hotelIds = await getPhotolessHotels(pool, req.auth!.agencyId!);
-    res.json({ items: hotelIds });
+    const scopeAgencyId = await productReadScopeAgencyId(req);
+    if (!scopeAgencyId) return res.status(403).json({ error: "PRODUCT_READ_REVOKED" });
+
+    const format = exportFormat(req.query as Record<string, unknown>);
+    const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);
+    if (!format && (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0 || offset > 1000000))
+      throw httpError(400, "INVALID_PAGINATION");
+
+    const cap = format ? exportRowCap() + 1 : limit;
+    const rows = await pool.query(
+      `SELECT h.id, h.name FROM hotels h
+       JOIN effective_agency_sales($1) s ON s.hotel_id = h.id
+       WHERE s.agency_id = $1 AND s.active = true AND h.status = 'active' AND ${PHOTOLESS_COND}
+       ORDER BY h.name LIMIT $2 OFFSET $3`,
+      [scopeAgencyId, cap, offset]
+    );
+    const items = rows.rows.map(r => r.id);
+
+    if (format) {
+      if (rows.rows.length > exportRowCap()) throw httpError(413, "EXPORT_TOO_LARGE");
+      return exportRows(req, res, {
+        name: "photoless-hotels",
+        columns: ["hotel_id", "hotel_name"],
+        rows: rows.rows.map(r => ({ hotel_id: r.id, hotel_name: r.name })),
+        format,
+        filters: exportFilters(req.query as Record<string, unknown>)
+      });
+    }
+
+    const totalRow = await pool.query(
+      `SELECT count(*)::int AS count FROM hotels h
+       JOIN effective_agency_sales($1) s ON s.hotel_id = h.id
+       WHERE s.agency_id = $1 AND s.active = true AND h.status = 'active' AND ${PHOTOLESS_COND}`,
+      [scopeAgencyId]
+    );
+    res.json({ items, total: totalRow.rows[0].count, limit, offset });
   } catch (error) { next(error); }
 });
 

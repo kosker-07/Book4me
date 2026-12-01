@@ -4,10 +4,12 @@
 import test, { describe, it, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { issueSession } from "../../server/security";
 
 const skip = !process.env.DATABASE_URL;
 
 let pool: any, hashPassword: (s: string) => Promise<string>;
+let server: any, base: string;
 let loadUploaderHotelContent: (db: any, hotelId: string) => Promise<any>;
 let loadSupplierHotelContent: (db: any, supplierCode: string, supplierHotelCode: string) => Promise<any>;
 let loadHotelContents: (db: any, hotelIds: string[]) => Promise<Map<string, any>>;
@@ -74,11 +76,25 @@ async function teardown() {
   await pool.query("DELETE FROM agencies WHERE id = $1", [TEST_AGENCY]);
 }
 
+const req = async (path: string, token: string, method = "GET", body?: unknown) => {
+  const r = await fetch(base + path, { method, headers: { "content-type": "application/json", authorization: "Bearer " + token }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const raw = await r.text();
+  let parsed: any = null;
+  try { parsed = raw ? JSON.parse(raw) : null; } catch { parsed = raw; }
+  return { status: r.status, body: parsed };
+};
+
 describe("S1.33 Hotel content read model V1", { skip }, () => {
   before(async () => {
     await importModules();
+    const { default: app } = await import("../../server/app");
+    server = app.listen(0);
+    base = "http://127.0.0.1:" + server.address().port;
   });
-  after(teardown);
+  after(async () => {
+    await new Promise<void>(r => server.close(() => r()));
+    await teardown();
+  });
   beforeEach(setup);
 
   // S1-361: Search card and detail show photo for hotel with photo, placeholder for hotel without; photoless hotel remains sellable
@@ -231,5 +247,15 @@ describe("S1.33 Hotel content read model V1", { skip }, () => {
     // Clean up
     await pool.query("DELETE FROM hotels WHERE id = $1", [OTHER_HOTEL]);
     await pool.query("DELETE FROM agencies WHERE id = $1", [OTHER_AGENCY]);
+  });
+
+  // S1-364b: content for a hotel not published to the agency returns HTTP 404 HOTEL_NOT_FOUND
+  it("S1-364b: content for a hotel not published to the agency returns HTTP 404 HOTEL_NOT_FOUND", async () => {
+    const secret = process.env.SESSION_SECRET || "test-secret";
+    const token = issueSession({ sub: TEST_USER, role: "sub_agency", agencyId: TEST_AGENCY, ver: 0 }, secret);
+    // TEST_HOTEL_WITH_IMAGES is active but NOT published to TEST_AGENCY (no agency_hotel_sales row)
+    const r = await req(`/api/agency/hotels/${TEST_HOTEL_WITH_IMAGES}/content`, token);
+    assert.strictEqual(r.status, 404);
+    assert.strictEqual(r.body.error, "HOTEL_NOT_FOUND");
   });
 });
