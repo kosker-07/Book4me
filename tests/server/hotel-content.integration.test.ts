@@ -15,11 +15,12 @@ let loadSupplierHotelContent: (db: any, supplierCode: string, supplierHotelCode:
 let loadHotelContents: (db: any, hotelIds: string[]) => Promise<Map<string, any>>;
 let getPhotolessHotels: (db: any, agencyId: string) => Promise<string[]>;
 let firstVerifiedImage: (images: any[]) => string | null;
+let toImageUrls: (imagesRaw: unknown) => string[];
 
 async function importModules() {
   ({ pool } = await import("../../server/db"));
   ({ hashPassword } = await import("../../server/security"));
-  ({ loadUploaderHotelContent, loadSupplierHotelContent, loadHotelContents, getPhotolessHotels, firstVerifiedImage } = await import("../../server/hotel-content"));
+  ({ loadUploaderHotelContent, loadSupplierHotelContent, loadHotelContents, getPhotolessHotels, firstVerifiedImage, toImageUrls } = await import("../../server/hotel-content"));
 }
 
 const SECRET = "test-secret-that-is-at-least-thirty-two-chars-long!";
@@ -45,9 +46,15 @@ async function setup() {
   await pool.query("DELETE FROM agencies WHERE id = $1", [TEST_AGENCY]);
   
   await pool.query(`
-    INSERT INTO agencies (id, name, type, active, parent_agency_id)
-    VALUES ($1, 'Test Agency', 'sub', true, null)
-  `, [TEST_AGENCY]);
+    INSERT INTO agencies (id, name, type, active, parent_agency_id, can_load_products)
+    VALUES ($1, 'Parent DMC', 'master', true, null, true)
+    ON CONFLICT (id) DO NOTHING
+  `, [PARENT_AGENCY]);
+  
+  await pool.query(`
+    INSERT INTO agencies (id, name, type, active, parent_agency_id, can_load_products)
+    VALUES ($1, 'Test Agency', 'sub', true, $2, true)
+  `, [TEST_AGENCY, PARENT_AGENCY]);
   
   const pwdHash = await hashPassword("password123456");
   await pool.query(`
@@ -81,6 +88,7 @@ async function teardown() {
   await pool.query("DELETE FROM hotels WHERE id IN ($1, $2)", [TEST_HOTEL_WITH_IMAGES, TEST_HOTEL_WITHOUT_IMAGES]);
   await pool.query("DELETE FROM supplier_hotels WHERE id = $1", [TEST_SUPPLIER_HOTEL]);
   await pool.query("DELETE FROM agencies WHERE id = $1", [TEST_AGENCY]);
+  await pool.query("DELETE FROM agencies WHERE id = $1", [PARENT_AGENCY]);
 }
 
 const req = async (path: string, token: string, method = "GET", body?: unknown) => {
@@ -264,5 +272,91 @@ describe("S1.33 Hotel content read model V1", { skip }, () => {
     const r = await req(`/api/agency/hotels/${TEST_HOTEL_WITH_IMAGES}/content`, token);
     assert.strictEqual(r.status, 404);
     assert.strictEqual(r.body.error, "HOTEL_NOT_FOUND");
+  });
+
+  // S1-361b: search payload shows hotel.image set for hotel with images, null for photoless; photoless still bookable
+  it("S1-361b: search card shows hotel.image set/null and photoless hotels remain bookable", async () => {
+    const CONTRACT_WITH = randomUUID();
+    const CONTRACT_WITHOUT = randomUUID();
+    const RP_WITH = randomUUID();
+    const RP_WITHOUT = randomUUID();
+    const ROOM_WITH = randomUUID();
+    const ROOM_WITHOUT = randomUUID();
+
+    await pool.query(`INSERT INTO rooms (id, hotel_id, name, max_adults, max_children, active) VALUES ($1, $2, 'Standard', 2, 0, true)`, [ROOM_WITH, TEST_HOTEL_WITH_IMAGES]);
+    // Insert default contract BEFORE rate plan so the attach trigger finds it instead of creating its own
+    await pool.query(`INSERT INTO hotel_contracts (id, hotel_id, code, name, currency, status, valid_from, valid_to, is_default) VALUES ($1, $2, 'C-WITH', 'Contract With', 'EUR', 'active', '2027-01-01', '2027-12-31', true)`, [CONTRACT_WITH, TEST_HOTEL_WITH_IMAGES]);
+    await pool.query(`INSERT INTO rate_plans (id, room_id, board_name, currency, cancellation_policy, active) VALUES ($1, $2, 'BB', 'EUR', '{}', true)`, [RP_WITH, ROOM_WITH]);
+    await pool.query(`INSERT INTO inventory_daily (rate_plan_id, stay_date, price, allotment) SELECT $1, d::date, 100.00, 5 FROM generate_series($2::date, $3::date, '1 day') d`, [RP_WITH, CHECK_IN, CHECK_OUT]);
+    await pool.query(`INSERT INTO agency_hotel_sales (id, agency_id, hotel_id, rate_plan_id, sell_price, sell_currency, active) VALUES (gen_random_uuid(), $1, $2, $3, 100.00, 'EUR', true)`, [TEST_AGENCY, TEST_HOTEL_WITH_IMAGES, RP_WITH]);
+
+    await pool.query(`INSERT INTO rooms (id, hotel_id, name, max_adults, max_children, active) VALUES ($1, $2, 'Standard', 2, 0, true)`, [ROOM_WITHOUT, TEST_HOTEL_WITHOUT_IMAGES]);
+    await pool.query(`INSERT INTO hotel_contracts (id, hotel_id, code, name, currency, status, valid_from, valid_to, is_default) VALUES ($1, $2, 'C-WITHOUT', 'Contract Without', 'EUR', 'active', '2027-01-01', '2027-12-31', true)`, [CONTRACT_WITHOUT, TEST_HOTEL_WITHOUT_IMAGES]);
+    await pool.query(`INSERT INTO rate_plans (id, room_id, board_name, currency, cancellation_policy, active) VALUES ($1, $2, 'BB', 'EUR', '{}', true)`, [RP_WITHOUT, ROOM_WITHOUT]);
+    await pool.query(`INSERT INTO inventory_daily (rate_plan_id, stay_date, price, allotment) SELECT $1, d::date, 100.00, 5 FROM generate_series($2::date, $3::date, '1 day') d`, [RP_WITHOUT, CHECK_IN, CHECK_OUT]);
+    await pool.query(`INSERT INTO agency_hotel_sales (id, agency_id, hotel_id, rate_plan_id, sell_price, sell_currency, active) VALUES (gen_random_uuid(), $1, $2, $3, 100.00, 'EUR', true)`, [TEST_AGENCY, TEST_HOTEL_WITHOUT_IMAGES, RP_WITHOUT]);
+
+    const token = issueSession({ sub: TEST_USER, role: "sub_agency", agencyId: TEST_AGENCY, ver: 0 }, SECRET);
+    const r = await req("/api/agency/searches", token, "POST", {
+      checkIn: CHECK_IN, checkOut: CHECK_OUT, rooms: 1, adults: 2, children: 0, childAges: [],
+      roomOccupancies: [{ adults: 2, children: 0, childAges: [] }],
+      nationalities: ["TR"]
+    });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    const results = r.body.results ?? [];
+    const withImages = results.find((x: any) => x.hotel.id === TEST_HOTEL_WITH_IMAGES);
+    const withoutImages = results.find((x: any) => x.hotel.id === TEST_HOTEL_WITHOUT_IMAGES);
+    assert.ok(withImages, "Hotel with images should appear in search results");
+    assert.ok(withoutImages, "Photoless hotel should still appear in search results");
+    assert.strictEqual(withImages.hotel.image, "https://example.com/img1.jpg");
+    assert.strictEqual(withoutImages.hotel.image, null);
+    assert.strictEqual(withoutImages.hotel.photoless, true);
+
+    await pool.query("DELETE FROM agency_hotel_sales WHERE hotel_id IN ($1, $2)", [TEST_HOTEL_WITH_IMAGES, TEST_HOTEL_WITHOUT_IMAGES]);
+    await pool.query("DELETE FROM contract_rate_plans WHERE contract_id IN ($1, $2)", [CONTRACT_WITH, CONTRACT_WITHOUT]);
+    await pool.query("DELETE FROM hotel_contracts WHERE id IN ($1, $2)", [CONTRACT_WITH, CONTRACT_WITHOUT]);
+    await pool.query("DELETE FROM inventory_daily WHERE rate_plan_id IN ($1, $2)", [RP_WITH, RP_WITHOUT]);
+    await pool.query("DELETE FROM rate_plans WHERE id IN ($1, $2)", [RP_WITH, RP_WITHOUT]);
+    await pool.query("DELETE FROM rooms WHERE id IN ($1, $2)", [ROOM_WITH, ROOM_WITHOUT]);
+  });
+
+  // S1-362b: foreign photoless hotel is absent from the photoless list (scope = owner agency)
+  it("S1-362b: foreign photoless hotel is absent from the photoless list", async () => {
+    const FOREIGN_AGENCY = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const FOREIGN_HOTEL = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+
+    // Clean up any leftover data from previous runs
+    await pool.query("DELETE FROM hotels WHERE id = $1", [FOREIGN_HOTEL]);
+    await pool.query("DELETE FROM agencies WHERE id = $1", [FOREIGN_AGENCY]);
+
+    await pool.query(`INSERT INTO agencies (id, name, type, active, parent_agency_id) VALUES ($1, 'Foreign Agency', 'sub', true, null)`, [FOREIGN_AGENCY]);
+    await pool.query(`INSERT INTO hotels (id, owner_agency_id, name, location, category, description, amenities, images, status) VALUES ($1, $2, 'Foreign Photoless Hotel', 'Izmir', '3', 'Foreign', '[]', '[]', 'active')`, [FOREIGN_HOTEL, FOREIGN_AGENCY]);
+
+    const token = issueSession({ sub: TEST_USER, role: "sub_agency", agencyId: TEST_AGENCY, ver: 0 }, SECRET);
+    const r = await req("/api/agency/hotels/photoless", token);
+    console.error("DEBUG photoless response:", JSON.stringify(r.body), "status:", r.status);
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    const ids = (r.body.items ?? []).map((x: any) => x.id);
+    assert.ok(!ids.includes(FOREIGN_HOTEL), "Foreign photoless hotel should not appear in this agency's photoless list, got: " + JSON.stringify(ids));
+    assert.ok(ids.includes(TEST_HOTEL_WITHOUT_IMAGES), "Own photoless hotel should appear");
+
+    await pool.query("DELETE FROM hotels WHERE id = $1", [FOREIGN_HOTEL]);
+    await pool.query("DELETE FROM agencies WHERE id = $1", [FOREIGN_AGENCY]);
+  });
+
+  // S1-361c: toImageUrls normalizes mixed image arrays (strings, {url} objects, skips junk)
+  it("S1-361c: toImageUrls normalizes mixed image arrays", async () => {
+    const cases: [unknown, string[]][] = [
+      [["a.jpg", "b.jpg"], ["a.jpg", "b.jpg"]],
+      [[{ url: "a.jpg" }, { url: "b.jpg" }], ["a.jpg", "b.jpg"]],
+      [["a.jpg", { url: "b.jpg" }, null, 42, { noUrl: true }, "c.jpg"], ["a.jpg", "b.jpg", "c.jpg"]],
+      [null, []],
+      ["not an array", []],
+      [[{ url: 123 }, { url: null }], []],
+      [[], []],
+    ];
+    for (const [input, expected] of cases) {
+      assert.deepStrictEqual(toImageUrls(input), expected);
+    }
   });
 });

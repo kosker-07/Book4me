@@ -37,6 +37,19 @@ export function hasVerifiedImage(images: HotelImage[]): boolean {
   return images.some(img => img.verified);
 }
 
+/** Normalize raw `images` jsonb into url strings: string items are kept, object items with a string `url`
+ *  are unwrapped, and everything else (null, non-array input, numbers, bare objects) is skipped. */
+export function toImageUrls(imagesRaw: unknown): string[] {
+  if (!Array.isArray(imagesRaw)) return [];
+  const urls: string[] = [];
+  for (const item of imagesRaw as unknown[]) {
+    if (typeof item === "string") urls.push(item);
+    else if (item && typeof item === "object" && !Array.isArray(item) && typeof (item as { url?: unknown }).url === "string")
+      urls.push((item as { url: string }).url);
+  }
+  return urls;
+}
+
 /** Load hotel content from uploader source (hotels table). */
 export async function loadUploaderHotelContent(
   db: { query: PoolClient["query"] },
@@ -50,9 +63,8 @@ export async function loadUploaderHotelContent(
   if (!hotelResult.rowCount) return null;
   
   const imagesRaw = hotelResult.rows[0].images;
-  const uploaderImages = Array.isArray(imagesRaw) ? imagesRaw : [];
-  
-  const images: HotelImage[] = uploaderImages.map(url => ({
+  const urls = toImageUrls(imagesRaw);
+  const images: HotelImage[] = urls.map(url => ({
     url,
     source: "uploader" as const,
     verified: true // Uploader images are considered verified
@@ -82,10 +94,8 @@ export async function loadSupplierHotelContent(
   if (!result.rowCount) return null;
   
   const row = result.rows[0];
-  const imagesRaw = row.images;
-  const supplierImages = Array.isArray(imagesRaw) ? imagesRaw : [];
-  
-  const images: HotelImage[] = supplierImages.map(url => ({
+  const urls = toImageUrls(row.images);
+  const images: HotelImage[] = urls.map(url => ({
     url,
     source: "supplier" as const,
     verified: true // Supplier images from Hotelbeds are considered verified
@@ -119,9 +129,8 @@ export async function loadHotelContents(
   const result = new Map<string, HotelContent>();
   
   for (const row of hotelResults.rows) {
-    const imagesRaw = row.images;
-    const uploaderImages = Array.isArray(imagesRaw) ? imagesRaw : [];
-    const images: HotelImage[] = uploaderImages.map(url => ({
+    const urls = toImageUrls(row.images);
+    const images: HotelImage[] = urls.map(url => ({
       url,
       source: "uploader" as const,
       verified: true
