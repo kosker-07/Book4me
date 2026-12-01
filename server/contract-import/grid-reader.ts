@@ -279,7 +279,7 @@ export type ContractHotel = {
   markets: { included: string[]; excluded: string[] };
   payment_terms: string[]; cancellation_terms: string[]; no_show: string[];
   not_in_contract: string[];
-  unread: (GridSource & { id: string; value: string; text: string; resolution: null })[];
+  unread: (GridSource & { id: string; value: string; text: string; resolution: null; hotel: string; room: string | null })[];
   questions: (GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null })[];
 };
 export type QuestionAnswerType = "date_range" | "number" | "currency" | "choice";
@@ -590,13 +590,15 @@ function readSheet(s: Sheet): ContractHotel | null {
   const lastRoomRow = headers[headers.length - 1]!;
 
   const rooms: ContractRoom[] = [];
-  const unread: (GridSource & { value: string })[] = [];
-  const questions: (GridSource & { code: string; message: string })[] = [];
+  const unread: (GridSource & { value: string; hotel: string; room: string })[] = [];
+  const questions: (GridSource & { code: string; message: string; hotel: string; room: string })[] = [];
   const qSeen = new Set<string>();
-  const addQuestion = (cellRef: string, code: string, message: string) => {
-    if (qSeen.has(cellRef + code)) return;
-    qSeen.add(cellRef + code);
-    questions.push({ sheet: s.name, cell: cellRef, code, message });
+  let currentRoomName = "";
+  const addQuestion = (cellRef: string, code: string, message: string, room?: string | null) => {
+    const key = cellRef + code;
+    if (qSeen.has(key)) return;
+    qSeen.add(key);
+    questions.push({ sheet: s.name, cell: cellRef, code, message, hotel: identity.name, room: room ?? currentRoomName ?? null });
   };
 
   headers.forEach((h, idx) => {
@@ -610,8 +612,10 @@ function readSheet(s: Sheet): ContractHotel | null {
     }
     const countMatch = /Nr\.?\s*of\.?\s*(\d+)/i.exec(rawName);
     const areaMatch = /(\d+)\s*m[²2]/i.exec(rawName);
+    const roomName = cleanRoomName(rawName);
+    currentRoomName = roomName;
     const room: ContractRoom = {
-      name: cleanRoomName(rawName),
+      name: roomName,
       raw_name: rawName,
       source: { sheet: s.name, cell: a1(1, h) },
       count: countMatch ? Number(countMatch[1]) : null,
@@ -640,11 +644,11 @@ function readSheet(s: Sheet): ContractHotel | null {
           if (isOnRequest(raw)) { target.status = "on_request"; continue; }
           const n = numberAt(s, r, c);
           if (n === null) {
-            if (!isStructural(raw) && raw.length <= 40) unread.push({ sheet: s.name, cell: a1(c, r), value: raw });
+            if (!isStructural(raw) && raw.length <= 40) unread.push({ sheet: s.name, cell: a1(c, r), value: raw, hotel: identity.name, room: currentRoomName });
             continue;
           }
           if (n === 1000 || n === 2000) {
-            addQuestion(a1(c, r), "PLACEHOLDER_PRICE", `PLACEHOLDER ${raw} (closed days, not a price)`);
+            addQuestion(a1(c, r), "PLACEHOLDER_PRICE", `PLACEHOLDER ${raw} (closed days, not a price)`, currentRoomName);
             continue;
           }
           target.prices[`${slug}:${colName(c)}`] = { sheet: s.name, cell: a1(c, r), amount: round2(raw) };
@@ -723,7 +727,6 @@ function readSheet(s: Sheet): ContractHotel | null {
     unread: unread.map(u => ({ ...u, id: `${u.sheet}!${u.cell}`, text: u.value, resolution: null })),
     questions: questions.map(q => ({
       ...q, id: `${q.sheet}!${q.cell}!${q.code}`, answerType: questionAnswerType(q.code),
-      hotel: identity.name, room: null,
     })),
   };
 }
@@ -770,6 +773,7 @@ export function contractToGrid(file: ContractFile): GridPreview {
   const name = (s: string) => (s.split(/\s{3,}|\r?\n/)[0] ?? s).replace(/\s+/g, " ").trim().slice(0, 200);
   const hotels: GridHotel[] = file.hotels.map((h) => {
     const asked: GridQuestion[] = [];
+    const roomsWithQuestions = new Set<string>();
     const rooms = h.rooms.map((r) => {
         const priced = r.periods.filter((p) => Object.keys(p.prices).length > 0);
         if (!priced.length) warnings.push({ sheet: r.source.sheet, row: 0, code: "ROOM_WITHOUT_PRICE", message: `${h.name}: ${r.name} has no price in the contract` });
@@ -807,6 +811,7 @@ export function contractToGrid(file: ContractFile): GridPreview {
           // a second contractToGrid on the same file must ask once, not twice.
           asked.push({ sheet: r.source.sheet, cell, id: `${r.source.sheet}!${cell}!MISSING_DOUBLE_PRICE`,
             code: "MISSING_DOUBLE_PRICE", message: `${r.name}: no two-adult price in the contract`, answerType: "number", hotel: h.name, room: r.name });
+          roomsWithQuestions.add(r.name);
         }
         return {
           name: r.name, description: r.max_text ?? r.raw_name, max_text: r.max_text, capacity: r.capacity,
@@ -816,7 +821,7 @@ export function contractToGrid(file: ContractFile): GridPreview {
     return {
       name: name(h.name), region: h.region, concept: h.concept, currency: h.currency, market: h.market, sheet: h.sheet,
       notes: [...h.not_in_contract.map((x) => `not_in_contract:${x}`), ...h.questions.slice(0, 100).map((q) => `${q.code} ${q.message}`)],
-      questions: [...h.questions, ...asked], rooms: rooms.filter((r) => r.periods.length > 0),
+      questions: [...h.questions, ...asked], rooms: rooms.filter((r) => r.periods.length > 0 || roomsWithQuestions.has(r.name)),
     };
   });
   // A hotel whose rooms all failed to price still keeps its questions: the import must stay open

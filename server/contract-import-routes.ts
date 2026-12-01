@@ -243,23 +243,6 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   if (imp.status === "confirmed") throw httpError(409, "ALREADY_CONFIRMED");
   const errors: Record<string, string> = {};
   if (!validateRatePlanTerms(b.cancellationPolicy, b.paymentTerms, errors)) throw httpError(400, "INVALID_RATE_PLAN_TERMS", { fields: errors });
-  // S1.36: a cell the reader could not map, or a question it had to ask, blocks the import.
-  // Silence would either lose a contract line or invent one, so the confirm answers 400 with the list.
-  const unreadRows: { sheet: string; cell: string; value: string; resolution?: string | null }[] =
-    (imp.preview.unread ?? []).filter((u: { resolution?: string | null }) => u.resolution == null);
-  const questionRows: { sheet: string; cell: string; id: string; code: string; message: string; answer?: string | null; answerType?: string; choices?: string[] }[] =
-    (imp.preview.questions ?? []).filter((q: { answer?: string | null }) => q.answer == null);
-  const answeredAt = new Date().toISOString();
-  const answers = answersFromBody(b, questionRows).map((a) => ({ ...a, answeredBy: req.auth!.sub, answeredAt }));
-  // Use full question ID (sheet!cell!code) to handle multiple questions on the same cell
-  const answered = new Set(answers.map((a) => a.id));
-  const openQuestions = questionRows.filter((q) => !answered.has(q.id));
-  if (unreadRows.length || openQuestions.length) {
-    throw httpError(400, "IMPORT_UNRESOLVED", {
-      open: { unread: unreadRows.length, questions: openQuestions.length },
-      unread: unreadRows.slice(0, 50), questions: openQuestions.slice(0, 50)
-    });
-  }
   const plans: HotelPlan[] = imp.preview.plans;
   const supplied = capacityFromBody(b);
   let selected: number[] = plans.map((_, i) => i);
@@ -267,6 +250,35 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
     if (!Array.isArray(b.hotels) || !b.hotels.length || b.hotels.some((i: unknown) => !Number.isInteger(i) || (i as number) < 0 || (i as number) >= plans.length))
       throw httpError(400, "INVALID_HOTEL_SELECTION");
     selected = [...new Set(b.hotels as number[])];
+  }
+  const selectedHotelNames = new Set(plans.filter((_, i) => selected.includes(i)).map(p => p.name));
+  
+  // S1.36: a cell the reader could not map, or a question it had to ask, blocks the import.
+  // Silence would either lose a contract line or invent one, so the confirm answers 400 with the list.
+  // Only check unread/question rows for selected hotels when b.hotels is specified.
+  const unreadRows: { sheet: string; cell: string; value: string; resolution?: string | null; hotel?: string; room?: string | null }[] =
+    (imp.preview.unread ?? []).filter((u: { resolution?: string | null }) => u.resolution == null);
+  const questionRows: { sheet: string; cell: string; id: string; code: string; message: string; answer?: string | null; answerType?: string; choices?: string[]; hotel?: string; room?: string | null }[] =
+    (imp.preview.questions ?? []).filter((q: { answer?: string | null }) => q.answer == null);
+  const answeredAt = new Date().toISOString();
+  const answers = answersFromBody(b, questionRows).map((a) => ({ ...a, answeredBy: req.auth!.sub, answeredAt }));
+  // Use full question ID (sheet!cell!code) to handle multiple questions on the same cell
+  const answered = new Set(answers.map((a) => a.id));
+  const openQuestions = questionRows.filter((q) => !answered.has(q.id));
+  
+  // Filter by selected hotels if b.hotels is specified
+  const relevantUnreadRows = b.hotels !== undefined 
+    ? unreadRows.filter(u => u.hotel && selectedHotelNames.has(u.hotel))
+    : unreadRows;
+  const relevantOpenQuestions = b.hotels !== undefined
+    ? openQuestions.filter(q => q.hotel && selectedHotelNames.has(q.hotel))
+    : openQuestions;
+  
+  if (relevantUnreadRows.length || relevantOpenQuestions.length) {
+    throw httpError(400, "IMPORT_UNRESOLVED", {
+      open: { unread: relevantUnreadRows.length, questions: relevantOpenQuestions.length },
+      unread: relevantUnreadRows.slice(0, 50), questions: relevantOpenQuestions.slice(0, 50)
+    });
   }
   const capacityFor = (hotel: string, room: string) => supplied.find(c => c.name === room && (c.hotel === undefined || c.hotel === hotel));
   const missing: { hotel: string; room: string }[] = [];
