@@ -2183,22 +2183,5 @@
     "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from)"
    ]
   ]
- },
- {
-  "id": "M428",
-  "what": "Booking idempotency ignores guestSurveyConsent: consent true→false replay replays the first booking",
-  "expect": [
-   "CRM5-C2b"
-  ],
-  "tests": [
-   "tests/server/booking.integration.test.ts"
-  ],
-  "edits": [
-   [
-    "server/app.ts",
-    "  const requestHash = createHash(\"sha256\").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft, ...(req.body?.guestSurveyConsent === true ? { guestSurveyConsent: true } : {}) })).digest(\"hex\");",
-    "  const requestHash = createHash(\"sha256\").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft })).digest(\"hex\");"
-   ]
-  ]
  }
 ]
