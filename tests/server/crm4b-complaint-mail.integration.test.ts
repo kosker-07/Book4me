@@ -57,17 +57,18 @@ async function world() {
 }
 
 async function booking(o: {
-  dmcA: string; dmcB: string; checkInDays: number; guestEmail: string; bookingNo?: string;
+  dmcA: string; dmcB: string; checkInDays: number; guestEmail: string; bookingNo?: string; hotelId?: string | null;
 }) {
   const h = randomUUID(), r = randomUUID(), p = randomUUID(), b = randomUUID();
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Beta Bay Hotel','Antalya','active')", [h, o.dmcB]);
   await pool.query("INSERT INTO rooms(id,hotel_id,name) VALUES ($1,$2,'Double')", [r, h]);
   await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,payment_terms) VALUES ($1,$2,'BB','EUR','{}'::jsonb)", [p, r]);
   const bookingNo = o.bookingNo ?? realBookingNo();
+  const hotelId = o.hotelId === undefined ? h : o.hotelId;
   await pool.query(
     `INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name,guest_email)
      VALUES ($1,$2,$3,$4,$5,$6::date,($6::date + 2),1,100,'EUR','approved','Ada','Yilmaz',$7)`,
-    [b, bookingNo, o.dmcA, h, p, day(o.checkInDays), o.guestEmail]);
+    [b, bookingNo, o.dmcA, hotelId, p, day(o.checkInDays), o.guestEmail]);
   return { id: b, bookingNo };
 }
 
@@ -171,4 +172,86 @@ test("S1-186g the same mail is processed once and returns the same case", { skip
   assert.equal(second.status, "case_exists", JSON.stringify(second));
   assert.equal(second.caseId, first.caseId);
   assert.equal((await caseRows()).length, 1);
+});
+
+test("S1-186h real-format B4B- reference in mixed case opens the case", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  assert.match(b.bookingNo, /^B4B-\d{8}$/, "test bookings use the production booking-number shape");
+  const mail = await inbox({
+    from: "ada@guest.test",
+    subject: `Re: ${b.bookingNo.toLowerCase()}`,
+    body: "The beach shuttle left without us."
+  });
+  const result = await routeComplaintMail(pool, mail);
+  assert.equal(result.status, "case_created", JSON.stringify(result));
+  assert.equal(result.matchKind, "reference");
+  assert.equal((await caseRows())[0].booking_id, b.id);
+});
+
+const inboundEvent = (o: { emailId: string; from: string; to: string; subject: string; messageId?: string }) => ({
+  type: "email.received",
+  data: { email_id: o.emailId, from: o.from, to: [o.to], subject: o.subject, message_id: o.messageId ?? "msg-" + o.emailId }
+});
+
+test("S1-186i handleInbound routes a platform support mail to the booking", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const emailId = "resend-" + randomUUID();
+  const deps = {
+    db: pool,
+    apiKey: "test-key",
+    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: the pool was closed.`, html: null, messageId: emailId, attachments: [] })
+  };
+  const out = await handleInbound(deps, null, inboundEvent({
+    emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: "Complaint"
+  }));
+  assert.equal(out.stored, true);
+  assert.equal(out.deduplicated, false);
+  const cases = await caseRows();
+  assert.equal(cases.length, 1, "the inbound mail became one case on the referenced booking");
+  assert.equal(cases[0].booking_id, b.id);
+});
+
+test("S1-186i2 a routing error never fails the webhook", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const emailId = "resend-" + randomUUID();
+  const failingDb = {
+    query: (sql: string, params?: any[]) => {
+      if (/\bcrm_(cases|mail_triage)\b/i.test(sql)) return Promise.reject(new Error("routing exploded"));
+      return pool.query(sql, params);
+    }
+  };
+  const deps = {
+    db: failingDb,
+    apiKey: "test-key",
+    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: complaint.`, html: null, messageId: emailId, attachments: [] })
+  };
+  const out = await handleInbound(deps, null, inboundEvent({
+    emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: "Complaint"
+  }));
+  assert.equal(out.stored, true, "the webhook still reports the mail as stored");
+  const inbox = await pool.query("SELECT id, body_status FROM email_inbox WHERE provider_email_id = $1", [emailId]);
+  assert.equal(inbox.rows.length, 1);
+  assert.equal(inbox.rows[0].body_status, "fetched", "a routing failure is not a body-fetch failure");
+});
+
+test("S1-186j a booking without a hotel goes to triage and never crashes", { skip }, async () => {
+  const w = await world();
+  await pool.query("ALTER TABLE bookings ALTER COLUMN hotel_id DROP NOT NULL");
+  try {
+    const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test", hotelId: null });
+    const mail = await inbox({ from: "ada@guest.test", subject: b.bookingNo, body: "Airport transfer never arrived." });
+    const result = await routeComplaintMail(pool, mail);
+    assert.equal(result.status, "triage", JSON.stringify(result));
+    assert.equal(result.reason, "no_owner");
+    assert.equal((await caseRows()).length, 0);
+    const [row] = await triageRows();
+    assert.equal(row.inbox_id, mail);
+    assert.deepEqual(row.candidates, [b.id]);
+  } finally {
+    await pool.query("DELETE FROM bookings WHERE hotel_id IS NULL");
+    await pool.query("ALTER TABLE bookings ALTER COLUMN hotel_id SET NOT NULL");
+  }
 });
