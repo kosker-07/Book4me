@@ -18,7 +18,7 @@ import { actorKindOf, linkQueryLogBooking, queryLogRouter, recordQueryLog } from
 import { offerFilters, searchFacets } from "./search-filters";
 import { loadUploaderHotelContent, toImageUrls } from "./hotel-content";
 import { audit, authenticate, AuthedRequest, clearSessionCookie, httpError, isPlatformWide, requireAgency, resolveSession, roles, sessionSecret, setSessionCookie, uuidParam } from "./http";
-import { adminRouter, productReadScopeAgencyId } from "./admin-routes";
+import { adminRouter, productReaders, productReadScopeAgencyId } from "./admin-routes";
 import { saleTargetParentId } from "./platform-owner";
 import { passwordResetRouter } from "./password-reset-routes";
 import { totpRouter,issueTotpChallenge } from "./totp-routes";
@@ -273,7 +273,7 @@ const PHOTOLESS_COND = `(h.images IS NULL
   OR (jsonb_typeof(h.images) = 'array' AND jsonb_array_length(h.images) = 0)
   OR jsonb_typeof(h.images) = 'object'
   OR jsonb_typeof(h.images) IN ('string','number','boolean'))`;
-app.get("/api/agency/hotels/photoless", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
+app.get("/api/agency/hotels/photoless", authenticate, ...productReaders, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
     const scopeAgencyId = req.auth!.agencyId;
     if (!scopeAgencyId) return res.status(403).json({ error: "PRODUCT_READ_REVOKED" });
