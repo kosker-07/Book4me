@@ -237,6 +237,18 @@ test("S1-186i2 a routing error never fails the webhook", { skip }, async () => {
   assert.equal(inbox.rows[0].body_status, "fetched", "a routing failure is not a body-fetch failure");
 });
 
+test("S1-186k a failed case-event write leaves no orphan case behind", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "ada@guest.test", subject: b.bookingNo, body: "Noise every night." });
+  const failingDb = {
+    query: (sql: string, params?: any[]) =>
+      /\bcrm_case_events\b/i.test(sql) ? Promise.reject(new Error("event write failed")) : pool.query(sql, params)
+  };
+  await assert.rejects(() => routeComplaintMail(failingDb, mail), /event write failed/);
+  assert.equal((await caseRows()).length, 0, "the case and its creation event are written together or not at all");
+});
+
 test("S1-186j a booking without a hotel goes to triage and never crashes", { skip }, async () => {
   const w = await world();
   await pool.query("ALTER TABLE bookings ALTER COLUMN hotel_id DROP NOT NULL");

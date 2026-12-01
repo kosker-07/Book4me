@@ -98,22 +98,24 @@ export async function routeComplaintMail(db: Db, inboxId: string): Promise<Route
   const subject = (mail.subject.trim() || "Customer complaint").slice(0, 200);
   const description = (mail.text_body ?? "").trim().slice(0, 4000) || null;
   const hours = Number(sla.hours);
-  const inserted = (await db.query(
-    `INSERT INTO crm_cases(agency_id, counterpart_agency_id, booking_id, subject, description, priority,
-                           sla_hours, due_at, origin_inbox_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7, now() + ($7::int * interval '1 hour'), $8)
-     ON CONFLICT (origin_inbox_id) WHERE origin_inbox_id IS NOT NULL DO NOTHING
-     RETURNING *`,
+  // Case and its creation event are one statement, so the event write cannot fail after the case exists.
+  const created = (await db.query(
+    `WITH c AS (
+       INSERT INTO crm_cases(agency_id, counterpart_agency_id, booking_id, subject, description, priority,
+                             sla_hours, due_at, origin_inbox_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7, now() + ($7::int * interval '1 hour'), $8)
+       ON CONFLICT (origin_inbox_id) WHERE origin_inbox_id IS NOT NULL DO NOTHING
+       RETURNING id, stage)
+     INSERT INTO crm_case_events(case_id, actor_id, kind, to_stage)
+     SELECT id, NULL, 'created', stage FROM c
+     RETURNING case_id`,
     [buyer, booking.owner_agency_id, booking.id, subject, description, priority, hours, inboxId])).rows[0];
 
-  if (!inserted) {
+  if (!created) {
     const raced = (await db.query("SELECT id FROM crm_cases WHERE origin_inbox_id = $1", [inboxId])).rows[0];
     return { status: "case_exists", caseId: raced.id };
   }
-  await db.query(
-    "INSERT INTO crm_case_events(case_id, actor_id, kind, to_stage) VALUES ($1,NULL,'created',$2)",
-    [inserted.id, inserted.stage]);
-  return { status: "case_created", caseId: inserted.id, matchKind: match.kind };
+  return { status: "case_created", caseId: created.case_id, matchKind: match.kind };
 }
 
 async function triage(db: Db, inboxId: string, reason: TriageReason, candidates: string[]): Promise<RouteResult> {
