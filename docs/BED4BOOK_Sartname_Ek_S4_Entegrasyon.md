@@ -150,6 +150,14 @@
 
 **9. Juniper bağlantısı** — (a) **alış:** Juniper kullanan tedarikçiden ürün almak için S4.2 adapter'ı (SOAP/XML, IP izin listesi, Juniper'ın rezervasyon akışı ve statik veri sertifikasyonu; otel adı, adresi ve kategorisi tedarikçinin verdiği gibi gösterilir); (b) **satış:** DMC ürününün Juniper kullanan müşteriye Juniper Extranet API'siyle gönderilmesi (fiyat, kontenjan, stop-sale, release, kısıtlama, teklif) ve oradaki rezervasyonların okunması. Her bağlantı ayrı ticari anlaşma gerektirir; anlaşma owner'dadır.
 
+**11. Kanal yöneticisi ve Juniper satışı için ek kurallar (Extranet API karşılaştırması; madde 6 ve 9b'ye ek)**
+- **Otel konfirmasyon numarası:** rezervasyonda ayrı alan; otel veya kanal yöneticisi yazar, voucher'da görünür, her yazım denetime girer.
+- **Değişen rezervasyonlar akışı:** dış sistem "şu andan beri değişenler" diye sorar; yeni, değişen ve iptal rezervasyon değişiklik zamanıyla döner. Gönderen yalnız kendi ürününün rezervasyonunu görür (S1.26).
+- **Fiyat modeli çevirisi:** bizim misafir kombinasyonu fiyatımız (S1.36) dış sistemin modeline (oda başı / kişi başı, ek yetişkin sırası, çocuk yaş grupları, bebek) yazılı bir kuralla çevrilir. Çevrilemeyen kombinasyon gönderilmez ve operatöre bildirilir; fiyat uydurulmaz.
+- **Gönderilen fiyat tipi:** dışarıya yalnız net (maliyet) mi, tavsiye satış fiyatı mı, ikisi mi gideceği bağlantı bazında owner kararıdır; varsayılan yalnız net. S4.2 "tedarikçinin tavsiye satış fiyatı kullanılmaz" kuralı alış tarafında aynen kalır.
+- **Teklif kuralları:** teklif önceliği, aynı güne uygulanabilecek azami teklif sayısı (varsayılan 2), teklifin geçerli olduğu rezervasyon tarihi aralığı ve giriş tarihi aralığı şartnameye yazılır ve aramada uygulanır.
+- **Güncelleme disiplini:** tek istekte tek kontrat; aynı kontrata eşzamanlı ikinci güncelleme reddedilir; kontrat tarihleri dışına güncelleme reddedilir.
+
 **10. Tur ve bilet için OCTO standardı** — S1.29 tur ürününün çıkış API'sinde OCTO biçimiyle de sunulması; talep olursa.
 
 **Kapsam dışı (bizde karşılığı yok, eklenmez):** araç kiralama, kruvaziyer, sigorta, vize ürünleri; Juniper'ın ödeme geçidi.
