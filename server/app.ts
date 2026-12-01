@@ -145,7 +145,7 @@ app.post("/api/auth/login", async (req, res, next) => {
     await pool.query("INSERT INTO login_attempts(email_lower, ip, success) VALUES ($1,$2,$3)", [email, ip, allowed]);
     if (!allowed) return res.status(401).json({ error: "INVALID_CREDENTIALS" });
     // S1-128: every role needs a second factor. S1-129: a browser verified within 72 h skips the step.
-    if (process.env.TOTP_ENFORCE === "true" && ["system_admin","back_office","master_agency"].includes(user.role)) {
+    if (process.env.TOTP_ENFORCE === "true" && ["system_admin","back_office","master_agency","sub_agency"].includes(user.role)) {
       if (!(await hasTrustedDevice(pool, req, user))) {
         await audit(pool, user.id, user.agency_id, "auth.password_verified", "user", user.id);
         return res.json({twoFactorRequired:true,enrolRequired:!user.totp_enabled,
