@@ -403,86 +403,54 @@ test("S1-379b confirm and /resolve reject an answer that does not match the ques
 });
 
 test("S1-379d confirm matches open questions by question id; two questions on one cell + one answer → 400", async () => {
-  // First, find a contract that has multiple questions on the same cell
-  // We'll create a test by checking PENINSULA for this scenario
+  // Create preview
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
   assert.equal(pre.status, 201);
+  const questions = pre.body.questions ?? [];
+  assert.ok(questions.length > 0, "at least one question exists");
 
-  // Check if there are multiple questions on the same cell
-  const byCell = new Map();
-  for (const q of pre.body.questions ?? []) {
-    const key = `${q.sheet}!${q.cell}`;
-    if (!byCell.has(key)) byCell.set(key, []);
-    byCell.get(key).push(q);
-  }
+  // Build the case: copy the first open question with another code (same sheet + cell)
+  const firstQ = questions[0];
+  const copyId = `${firstQ.sheet}!${firstQ.cell}!CODE2`;
+  const copyQ = { ...firstQ, id: copyId, code: "CODE2" };
+  await pool.query(`UPDATE contract_imports SET preview = jsonb_set(preview, '{questions}', (COALESCE((preview->'questions')::jsonb, '[]'::jsonb) || $1::jsonb)) WHERE id = $2`,
+    [JSON.stringify(copyQ), pre.body.importId]);
 
-  let ambiguousCell: string | null = null;
-  let ambiguousQuestions: any[] = [];
-  for (const [cell, qs] of byCell) {
-    if (qs.length > 1) {
-      ambiguousCell = cell;
-      ambiguousQuestions = qs;
-      break;
-    }
-  }
+  // (a) answers for every id except the copy → 400 IMPORT_UNRESOLVED, questions names the copy's id, hotels count 0
+  const allButCopy = questions.map((q: any) => ({ id: q.id, value: answerValue(q) }));
+  const bad1 = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
+    { ...terms, answers: allButCopy });
+  assert.equal(bad1.status, 400, "missing copy answer should fail");
+  assert.equal(bad1.body.error, "IMPORT_UNRESOLVED", "error should be IMPORT_UNRESOLVED: " + JSON.stringify(bad1.body));
+  assert.ok(bad1.body.questions, "should list open questions");
+  assert.ok(bad1.body.questions.some((oq: any) => oq.id === copyId), "should name the copy's id");
+  assert.equal(await count("SELECT count(*) AS n FROM hotels"), 0, "no hotels written");
 
-  // If the fixture doesn't naturally have multiple questions on same cell,
-  // we'll test the id-matching behavior with a single question
-  if (!ambiguousCell) {
-    // Just verify the id-based matching works correctly - answer ALL questions
-    const questions = pre.body.questions ?? [];
-    assert.ok(questions.length > 0, "at least one question exists");
-    
-    // Answer by full id for ALL questions (should work)
-    const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
-      { ...terms, answers: questions.map((q: any) => ({ id: q.id, value: answerValue(q) })) });
-    assert.equal(ok.status, 200, "answer by full id should work: " + JSON.stringify(ok.body));
-    
-    // Reset the import
-    await pool.query("UPDATE contract_imports SET status='preview', confirmed_at=NULL WHERE id=$1", [pre.body.importId]);
-    
-    // Answer by sheet+cell for ALL questions (should work since only one question per cell)
-    const ok2 = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
-      { ...terms, answers: questions.map((q: any) => ({ sheet: q.sheet, cell: q.cell, value: answerValue(q) })) });
-    assert.equal(ok2.status, 200, "answer by sheet+cell should work when unambiguous: " + JSON.stringify(ok2.body));
-  } else {
-    // Multiple questions on same cell found
-    console.log("Found ambiguous cell:", ambiguousCell, "with questions:", ambiguousQuestions.map(q => q.id));
-    
-    // Answer only one question by id → should fail with 400 IMPORT_UNRESOLVED
-    const bad = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
-      { ...terms, answers: [{ id: ambiguousQuestions[0].id, value: answerValue(ambiguousQuestions[0]) }] });
-    assert.equal(bad.status, 400, "one answer for multiple questions should fail");
-    assert.equal(bad.body.error, "IMPORT_UNRESOLVED", "error should be IMPORT_UNRESOLVED: " + JSON.stringify(bad.body));
-    // The response should mention the other open question
-    assert.ok(bad.body.questions, "should list open questions");
-    assert.ok(bad.body.questions.some((oq: any) => oq.id === ambiguousQuestions[1].id), "should name the other open question id");
-    
-    // Reset the import
-    await pool.query("UPDATE contract_imports SET status='preview', confirmed_at=NULL WHERE id=$1", [pre.body.importId]);
-    
-    // Answer both questions by id → should succeed (along with all other questions)
-    const allQuestions = pre.body.questions ?? [];
-    const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
-      { ...terms, answers: allQuestions.map((q: any) => ({ id: q.id, value: answerValue(q) })) });
-    assert.equal(ok.status, 200, "answering all by id should work: " + JSON.stringify(ok.body));
-    
-    // Reset the import again
-    await pool.query("UPDATE contract_imports SET status='preview', confirmed_at=NULL WHERE id=$1", [pre.body.importId]);
-    
-    // Answer with sheet+cell (ambiguous) → should fail with 400 INVALID_ANSWER
-    const bad2 = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
-      { ...terms, answers: [{ sheet: ambiguousQuestions[0].sheet, cell: ambiguousQuestions[0].cell, value: answerValue(ambiguousQuestions[0]) }] });
-    assert.equal(bad2.status, 400, "sheet+cell for ambiguous cell should fail");
-    assert.equal(bad2.body.error, "INVALID_ANSWER", "error should be INVALID_ANSWER: " + JSON.stringify(bad2.body));
-    assert.equal(bad2.body.reason, "AMBIGUOUS_QUESTION", "should have AMBIGUOUS_QUESTION reason");
-  }
+  // Reset the import
+  await pool.query("UPDATE contract_imports SET status='preview', confirmed_at=NULL WHERE id=$1", [pre.body.importId]);
+
+  // (b) that cell answered by sheet+cell → 400 INVALID_ANSWER reason AMBIGUOUS_QUESTION
+  const bad2 = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
+    { ...terms, answers: [{ sheet: firstQ.sheet, cell: firstQ.cell, value: answerValue(firstQ) }] });
+  assert.equal(bad2.status, 400, "sheet+cell for ambiguous cell should fail");
+  assert.equal(bad2.body.error, "INVALID_ANSWER", "error should be INVALID_ANSWER: " + JSON.stringify(bad2.body));
+  assert.equal(bad2.body.reason, "AMBIGUOUS_QUESTION", "should have AMBIGUOUS_QUESTION reason");
+
+  // Reset the import again
+  await pool.query("UPDATE contract_imports SET status='preview', confirmed_at=NULL WHERE id=$1", [pre.body.importId]);
+
+  // (c) every id answered → 200
+  const allAnswers = [...questions.map((q: any) => ({ id: q.id, value: answerValue(q) })), { id: copyId, value: answerValue(copyQ) }];
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
+    { ...terms, answers: allAnswers });
+  assert.equal(ok.status, 200, "answering all by id should work: " + JSON.stringify(ok.body));
 });
 
 test("S1-380 a re-import keeps a hand-entered description and a higher capacity and reports capacityKept", { skip }, async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
   const first = await confirmOk(pre, w.t.masterA, terms);
   assert.equal(first.status, 200, JSON.stringify(first.body));
+
   const name = "MAIN BUILDING STANDARD GARDENVIEW";
   const room = (await pool.query("SELECT id FROM rooms WHERE name = $1", [name])).rows[0];
   assert.ok(room, "the import wrote the room");
