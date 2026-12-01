@@ -320,26 +320,31 @@ describe("S1.33 Hotel content read model V1", { skip }, () => {
     await pool.query("DELETE FROM rooms WHERE id IN ($1, $2)", [ROOM_WITH, ROOM_WITHOUT]);
   });
 
-  // S1-362b: foreign photoless hotel is absent from the photoless list (scope = owner agency)
+  // S1-362b: foreign photoless hotel is absent from the photoless list (scope = parent DMC for sub_agency)
   it("S1-362b: foreign photoless hotel is absent from the photoless list", async () => {
     const FOREIGN_AGENCY = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
     const FOREIGN_HOTEL = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    const PARENT_OWNED_PHOTOLESS = "cccccccc-cccc-cccc-cccc-cccccccccccc";
 
     // Clean up any leftover data from previous runs
-    await pool.query("DELETE FROM hotels WHERE id = $1", [FOREIGN_HOTEL]);
+    await pool.query("DELETE FROM hotels WHERE id IN ($1, $2, $3)", [FOREIGN_HOTEL, PARENT_OWNED_PHOTOLESS, TEST_HOTEL_WITHOUT_IMAGES]);
     await pool.query("DELETE FROM agencies WHERE id = $1", [FOREIGN_AGENCY]);
 
+    // Foreign sub-agency has no parent → scope = its own id (no parent)
     await pool.query(`INSERT INTO agencies (id, name, type, active, parent_agency_id) VALUES ($1, 'Foreign Agency', 'sub', true, null)`, [FOREIGN_AGENCY]);
     await pool.query(`INSERT INTO hotels (id, owner_agency_id, name, location, category, description, amenities, images, status) VALUES ($1, $2, 'Foreign Photoless Hotel', 'Izmir', '3', 'Foreign', '[]', '[]', 'active')`, [FOREIGN_HOTEL, FOREIGN_AGENCY]);
+
+    // Parent-owned photoless hotel — visible to TEST_AGENCY (sub_agency scoped to PARENT_AGENCY)
+    await pool.query(`INSERT INTO hotels (id, owner_agency_id, name, location, category, description, amenities, images, status) VALUES ($1, $2, 'Parent-owned Photoless Hotel', 'Istanbul', '3', 'Parent', '[]', '[]', 'active')`, [PARENT_OWNED_PHOTOLESS, PARENT_AGENCY]);
 
     const token = issueSession({ sub: TEST_USER, role: "sub_agency", agencyId: TEST_AGENCY, ver: 0 }, SECRET);
     const r = await req("/api/agency/hotels/photoless", token);
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     const ids = (r.body.items ?? []).map((x: any) => x.id);
     assert.ok(!ids.includes(FOREIGN_HOTEL), "Foreign photoless hotel should not appear in this agency's photoless list, got: " + JSON.stringify(ids));
-    assert.ok(ids.includes(TEST_HOTEL_WITHOUT_IMAGES), "Own photoless hotel should appear");
+    assert.ok(ids.includes(PARENT_OWNED_PHOTOLESS), "Parent-owned photoless hotel should appear (sub_agency scoped to parent DMC)");
 
-    await pool.query("DELETE FROM hotels WHERE id = $1", [FOREIGN_HOTEL]);
+    await pool.query("DELETE FROM hotels WHERE id IN ($1, $2)", [FOREIGN_HOTEL, PARENT_OWNED_PHOTOLESS]);
     await pool.query("DELETE FROM agencies WHERE id = $1", [FOREIGN_AGENCY]);
   });
 

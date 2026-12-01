@@ -272,10 +272,15 @@ app.get("/api/agency/hotels/:id/content", authenticate, roles("sub_agency"), req
 const PHOTOLESS_COND = `(h.images IS NULL
   OR (jsonb_typeof(h.images) = 'array' AND jsonb_array_length(h.images) = 0)
   OR jsonb_typeof(h.images) = 'object'
-  OR jsonb_typeof(h.images) IN ('string','number','boolean'))`;
+  OR jsonb_typeof(h.images) IN ('string','number','boolean')
+  OR (jsonb_typeof(h.images) = 'array' AND NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(h.images) elem
+    WHERE jsonb_typeof(elem) = 'string'
+       OR (jsonb_typeof(elem) = 'object' AND jsonb_typeof(elem->'url') = 'string')
+  )))`;
 app.get("/api/agency/hotels/photoless", authenticate, ...productReaders, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
-    const scopeAgencyId = req.auth!.agencyId;
+    const scopeAgencyId = await productReadScopeAgencyId(req);
     if (!scopeAgencyId) return res.status(403).json({ error: "PRODUCT_READ_REVOKED" });
 
     const format = exportFormat(req.query as Record<string, unknown>);
