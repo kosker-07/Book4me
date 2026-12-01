@@ -23,6 +23,7 @@ const REF_CAP = 20;
 const TIGHTER_SHOWN_CAP = 3;
 const TIGHTER_REF_CAP = 6;
 const TIGHTER_FILE_CAP = 40;
+const TIGHTER_TABLE_CAP = 3; // cap tables listed per migration in tighter mode
 
 const rel = (p) => relative(ROOT, p).split("\\").join("/");
 
@@ -316,10 +317,14 @@ function build({ compact, tighter }) {
 
   // 3. DB
   L.push("## Database (server/migrations)", "", `${migs.size} migration files.`, "");
+  const tableCap = tighter ? TIGHTER_TABLE_CAP : Infinity;
   for (const [file, tables] of [...migs.entries()].sort()) {
+    const tableEntries = [...tables.entries()].sort();
+    const cappedTables = tableEntries.slice(0, tableCap);
+    const hiddenTables = tableEntries.length - tableCap;
     L.push(`### ${file}`, "");
     if (!tables.size) L.push("- _no schema changes detected_");
-    for (const [table, info] of [...tables.entries()].sort()) {
+    for (const [table, info] of cappedTables) {
       const cols = [...info.columns].sort();
       const alters = [...info.alters].sort();
       const parts = [];
@@ -327,6 +332,7 @@ function build({ compact, tighter }) {
       if (alters.length) parts.push(`other: ${alters.join(", ")}`);
       L.push(`- \`${table}\` — ${parts.join("; ") || "referenced"}`);
     }
+    if (hiddenTables > 0) L.push(`- _${hiddenTables} more tables in ${file} (tighter compact step)_`);
     L.push("");
   }
   L.push("### Table → migrations that touch it", "");
@@ -335,23 +341,18 @@ function build({ compact, tighter }) {
   }
   L.push("");
 
-  // 4. Web UI + demo
+  // 4. Web UI + demo — keep every file listed; tighter only caps declarations per file.
   for (const [title, map] of [["Web UI (web/)", web], ["Demo app (src/)", src]]) {
     L.push(`## ${title}`, "", "Top-level declarations; view names where present.", "");
     const entries = [...map.entries()].sort();
-    const cappedFiles = tighter && entries.length > TIGHTER_FILE_CAP ? entries.slice(0, TIGHTER_FILE_CAP) : entries;
-    for (const [file, info] of cappedFiles) {
-      const many = compact && info.decls.length > LIST_CAP;
+    for (const [file, info] of entries) {
+      const many = tighter ? info.decls.length > shownCap : compact && info.decls.length > LIST_CAP;
       const shown = many ? info.decls.slice(0, shownCap) : info.decls;
       const label = many ? ` (${info.decls.length} declarations — first ${shownCap} shown)` : "";
       L.push(`### ${file}${label}`, "");
       if (info.views.length) L.push(`- views: ${info.views.join(", ")}`);
       for (const d of shown) L.push(`- \`${d.name}\` — ${file}:${d.line}`);
       if (!info.decls.length && !info.views.length) L.push("- _no top-level declarations_");
-      L.push("");
-    }
-    if (tighter && entries.length > TIGHTER_FILE_CAP) {
-      L.push(`- _${entries.length} files — first ${TIGHTER_FILE_CAP} shown (tighter compact step)_`);
       L.push("");
     }
   }
@@ -403,16 +404,20 @@ const forceCompact = process.argv.includes("--compact");
 
 try {
   let out = build({ compact: false });
+  let tighterUsed = false;
   if (forceCompact || Buffer.byteLength(out.body) > SIZE_LIMIT) {
     out = build({ compact: true });
     // Second, tighter compact step: only when the first compact render still exceeds SIZE_LIMIT.
-    if (!forceCompact && Buffer.byteLength(out.body) > SIZE_LIMIT) {
+    if (Buffer.byteLength(out.body) > SIZE_LIMIT) {
       out = build({ compact: true, tighter: true });
+      tighterUsed = true;
     }
+    const shownCap = tighterUsed ? TIGHTER_SHOWN_CAP : SHOWN_CAP;
+    const refCap = tighterUsed ? TIGHTER_REF_CAP : REF_CAP;
     out.body = out.body.replace(
       "Every entry is `path:line`.",
       "Every entry is `path:line`. Compact mode: files with more than " + LIST_CAP + " exports or declarations show the first " +
-      SHOWN_CAP + ", and test reference lists stop at " + REF_CAP + "."
+      shownCap + ", and test reference lists stop at " + refCap + "."
     );
   }
   if (mode === "check") {

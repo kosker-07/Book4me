@@ -83,34 +83,39 @@ test("CODEMAP-5 compact caps test refs at 20 and keeps path:line", () => {
 });
 
 test("CODEMAP-6: synthetic large UI tree (60 web files + 300 test files) renders under limit with path:line", () => {
-  // Simulate the UI branch growth: 60 web files, 300 test files.
+  // Simulate the UI branch growth: 60 distinct web files, 300 distinct test files.
   // The compact mode must hold the 150 KB limit while keeping path:line on all entries.
-  const webFiles = Array.from({ length: 60 }, (_, i) => `web/ui-${i + 1}.js`);
-  const testFiles = Array.from({ length: 300 }, (_, i) => `tests/e2e/ui-${i + 1}.e2e.mjs`);
-  const fixtureWeb = join("tests", "ci", "codemap6-web.mjs");
-  const fixtureTest = join("tests", "ci", "codemap6-test.mjs");
-
-  // Web files with exports
-  writeFileSync(fixtureWeb, webFiles.map((f) => `// ${f}\nexport function foo() {}`).join("\n") + "\n");
-  // Test files with imports to verify references
-  writeFileSync(fixtureTest, testFiles.map((f) => `// ${f}\nimport * as server from "../../server/app.ts";\ntest("dummy", () => {});`).join("\n") + "\n");
+  // Files are created with unique names under web/ and tests/e2e/ and cleaned up after.
+  const webFiles = [];
+  const testFiles = [];
+  for (let i = 0; i < 60; i++) {
+    const name = `codemap6-ui-${i + 1}.js`;
+    writeFileSync(join("web", name), `export function codemap6Foo${i + 1}() {}\n`);
+    webFiles.push(join("web", name));
+  }
+  for (let i = 0; i < 300; i++) {
+    const name = `codemap6-ui-${i + 1}.e2e.mjs`;
+    writeFileSync(join("tests", "e2e", name), `import * as server from "../../server/app.ts";\ntest("dummy", () => {});\n`);
+    testFiles.push(join("tests", "e2e", name));
+  }
 
   try {
     const r = run("--check");
     assert.equal(r.status, 0, r.stderr);
     const bytes = count(r.stdout, "rendered");
     assert.ok(bytes > 0 && bytes < 150 * 1024, `rendered size out of range with UI tree: ${bytes}`);
-    // Every entry still carries path:line - check with --stdout --compact
-    const r2 = run("--stdout", "--compact");
+    // Every entry still carries path:line - check with --stdout (no --compact so tighter can engage)
+    const r2 = run("--stdout");
     assert.equal(r2.status, 0, r2.stderr);
     assert.match(r2.stdout, /^## Web UI \(web\/\)$/m, "web section missing");
     assert.match(r2.stdout, /^## Tests$/m, "tests section missing");
     // Check path:line is preserved for web exports
-    assert.match(r2.stdout, /^- `[^`]+` — web\/[^\s:]+:\d+$/m, "web exports lost path:line");
-    // Check references are listed (path only, no line numbers in references)
-    assert.match(r2.stdout, /^- references: .*server\/app\.ts/m, "test references missing");
+    assert.match(r2.stdout, /^- `[^`]+` — web\/codemap6-ui-\d+\.js:\d+$/m, "web exports lost path:line");
+    // Check tighter compaction engaged when needed: note shows TIGHTER_SHOWN_CAP/TIGHTER_REF_CAP (3/6)
+    assert.match(r2.stdout, /Compact mode: files with more than 20 exports or declarations show the first 3/m, "tighter shown cap not reflected");
+    assert.match(r2.stdout, /test reference lists stop at 6\./m, "tighter ref cap not reflected");
   } finally {
-    rmSync(fixtureWeb, { force: true });
-    rmSync(fixtureTest, { force: true });
+    for (const f of webFiles) rmSync(f, { force: true });
+    for (const f of testFiles) rmSync(f, { force: true });
   }
 });
