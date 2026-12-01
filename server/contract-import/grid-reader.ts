@@ -770,6 +770,7 @@ export function contractToGrid(file: ContractFile): GridPreview {
   const name = (s: string) => (s.split(/\s{3,}|\r?\n/)[0] ?? s).replace(/\s+/g, " ").trim().slice(0, 200);
   const hotels: GridHotel[] = file.hotels.map((h) => {
     const asked: GridQuestion[] = [];
+    const roomsWithMissingDouble: Set<string> = new Set();
     const rooms = h.rooms.map((r) => {
         const priced = r.periods.filter((p) => Object.keys(p.prices).length > 0);
         if (!priced.length) warnings.push({ sheet: r.source.sheet, row: 0, code: "ROOM_WITHOUT_PRICE", message: `${h.name}: ${r.name} has no price in the contract` });
@@ -807,6 +808,7 @@ export function contractToGrid(file: ContractFile): GridPreview {
           // a second contractToGrid on the same file must ask once, not twice.
           asked.push({ sheet: r.source.sheet, cell, id: `${r.source.sheet}!${cell}!MISSING_DOUBLE_PRICE`,
             code: "MISSING_DOUBLE_PRICE", message: `${r.name}: no two-adult price in the contract`, answerType: "number", hotel: h.name, room: r.name });
+          roomsWithMissingDouble.add(r.name);
         }
         return {
           name: r.name, description: r.max_text ?? r.raw_name, max_text: r.max_text, capacity: r.capacity,
@@ -816,7 +818,7 @@ export function contractToGrid(file: ContractFile): GridPreview {
     return {
       name: name(h.name), region: h.region, concept: h.concept, currency: h.currency, market: h.market, sheet: h.sheet,
       notes: [...h.not_in_contract.map((x) => `not_in_contract:${x}`), ...h.questions.slice(0, 100).map((q) => `${q.code} ${q.message}`)],
-      questions: [...h.questions, ...asked], rooms: rooms.filter((r) => r.periods.length > 0),
+      questions: [...h.questions, ...asked], rooms: rooms.filter((r) => r.periods.length > 0 || roomsWithMissingDouble.has(r.name)),
     };
   });
   // A hotel whose rooms all failed to price still keeps its questions: the import must stay open

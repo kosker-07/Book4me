@@ -81,7 +81,9 @@ export function planHotel(h: GridHotel): HotelPlan {
         if (overlap) plan.warnings.push({ room: room.name, from: r.from, to: r.to, code: "OVERLAPPING_PERIOD_LAST_WINS" });
       }
     }
-    if (!byDate.size) continue;
+    // S1-379e: a room with a MISSING_DOUBLE_PRICE question must be kept even if it has no valid periods
+    const hasMissingDouble = (h.questions ?? []).some((q: any) => q.code === "MISSING_DOUBLE_PRICE" && q.room === room.name);
+    if (!byDate.size && !hasMissingDouble) continue;
     const dates = [...byDate.keys()].sort();
     const at = (d: string) => byDate.get(d)!;
     plan.rooms.push({ name: room.name.trim(), description: room.description, dates, prices: dates.map(d => at(d).price.toFixed(2)), allotments: dates.map(d => at(d).allotment),
