@@ -271,7 +271,8 @@ app.get("/api/agency/hotels/:id/content", authenticate, roles("sub_agency"), req
 // S1.33 Photoless hotels list (for S1-115 export) — product-dept scope, paging, CSV download
 const PHOTOLESS_COND = `(h.images IS NULL
   OR (jsonb_typeof(h.images) = 'array' AND jsonb_array_length(h.images) = 0)
-  OR jsonb_typeof(h.images) = 'object')`;
+  OR jsonb_typeof(h.images) = 'object'
+  OR jsonb_typeof(h.images) IN ('string','number','boolean'))`;
 app.get("/api/agency/hotels/photoless", authenticate, roles("sub_agency"), requireAgency, async (req: AuthedRequest, res, next) => {
   try {
     const scopeAgencyId = req.auth!.agencyId;

@@ -156,13 +156,14 @@ export async function getPhotolessHotels(
     `SELECT h.id
      FROM hotels h
      JOIN effective_agency_sales($1) s ON s.hotel_id = h.id
-     WHERE s.agency_id = $1 AND s.active = true AND h.status = 'active'
-     AND (
-       h.images IS NULL
-       OR (jsonb_typeof(h.images) = 'array' AND jsonb_array_length(h.images) = 0)
-       OR jsonb_typeof(h.images) = 'object'
-     )
-     GROUP BY h.id, h.name
+      WHERE s.agency_id = $1 AND s.active = true AND h.status = 'active'
+      AND (
+        h.images IS NULL
+        OR (jsonb_typeof(h.images) = 'array' AND jsonb_array_length(h.images) = 0)
+        OR jsonb_typeof(h.images) = 'object'
+        OR jsonb_typeof(h.images) IN ('string','number','boolean')
+      )
+      GROUP BY h.id, h.name
      ORDER BY h.name`,
     [agencyId]
   );
