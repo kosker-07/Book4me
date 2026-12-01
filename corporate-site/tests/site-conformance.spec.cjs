@@ -1,3 +1,4 @@
+const { chooseLanguage } = require('./choose-language.cjs');
 // UI-CONFORM-1 (#1549, owner 29 Nov: the UI acceptance rule covers the corporate site too): S1-240 / S1-241 / S1-242 / S1-348 over every page.
 // Only rules the spec states (S1.30 §5, Test IDs S1-240..242, S1-348). A row that fails today is listed in EXPECTED with its fixing task, or in
 // NEEDS_TASK (no task yet: reported for the tech lead). Any other failing row fails the run; an EXPECTED row that passes fails it too (stale list).
@@ -28,7 +29,7 @@ for (const p of PAGES) {
       painted: [...document.querySelectorAll('header img')].filter((i) => getComputedStyle(i).display !== 'none' && Number(getComputedStyle(i).opacity) > 0 && i.getBoundingClientRect().width > 0).length,
       lang: document.querySelectorAll('[data-testid="site-lang"]').length, langInHeader: !!document.querySelector('header [data-testid="site-lang"]'),
       otherLang: document.querySelectorAll('[data-lang], .v2-langs, .pt-lang, [data-testid^="partner-lang-"]').length,
-      options: [...document.querySelectorAll('[data-testid="site-lang"] option')].map((o) => o.value),
+      options: [...document.querySelectorAll('[data-site-language]')].map((o) => o.dataset.siteLanguage),
       text: document.body.innerText,
     }));
     record(p, 'S1-240 one logo in the header', s.painted === 0 || s.painted === 1, s.painted + ' painted logo images');
@@ -39,7 +40,7 @@ for (const p of PAGES) {
     record(p, 'S1-241 hreflang + canonical', s.hreflang > 0 && s.canonical === 1, `${s.hreflang} hreflang, ${s.canonical} canonical`);
     // S1-242 claims in both languages
     const texts = [s.text];
-    if (s.options.length > 1) for (const l of s.options) { await page.getByTestId('site-lang').selectOption(l); await page.waitForTimeout(300); texts.push(await page.locator('body').innerText()); }
+    if (s.options.length > 1) for (const l of s.options) { await chooseLanguage(page, l); await page.waitForTimeout(300); texts.push(await page.locator('body').innerText()); }
     const hits = BANNED.filter((re) => texts.some((t) => re.test(t))).map(String);
     record(p, 'S1-242 only allowed claims (audit restrictions)', hits.length === 0, hits.join(' '));
     record(p, 'S1-242 four languages and RTL', ['tr', 'en', 'ar', 'ru'].every((l) => s.options.includes(l)), s.options.join('/'));

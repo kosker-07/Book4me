@@ -1,3 +1,4 @@
+const { chooseLanguage } = require('./choose-language.cjs');
 // SITE-HOME-2 (#1560, owner 29 Nov, S1.30 §5 items 6-9): S1-365 no unverifiable numbers and no ®, the original logo only; S1-366 contact section + footer
 // show phone, e-mail and site as links in TR / EN / AR (rtl) / RU (and they are not in the app); S1-367 the video area says "coming soon", no broken player.
 const { test, expect } = require('@playwright/test');
@@ -8,7 +9,7 @@ test('S1-365 / S1-366 / S1-367 home page', async ({ page }) => {
   test.setTimeout(120000); // four languages on the heavy globe page
   await page.goto('/'); await page.waitForTimeout(600);
   for (const lang of ['tr', 'en', 'ar', 'ru']) { // CHANGED on purpose (lead REJECTED #1566 @36db2ff6): S1-366 needs all four languages
-    await page.getByTestId('site-lang').selectOption(lang); await page.waitForTimeout(200);
+    await chooseLanguage(page, lang); await page.waitForTimeout(200);
     const text = await page.locator('body').innerText();
     expect(text, 'no ®').not.toContain('®');
     // S1-365: no counts of contracts / DMCs / hotels / countries (a number followed by one of those words)
