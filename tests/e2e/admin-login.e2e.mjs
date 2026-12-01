@@ -161,17 +161,12 @@ await run("theme system light dark persistence", { viewport: { width: 1280, heig
 await run("excel contract import preview and confirm", { viewport: { width: 1280, height: 900 } }, async page => {
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
-  const dmcName = "E2E Import DMC " + Date.now();
-  const created = await page.evaluate(async name => {
-    const r = await fetch("/api/admin/agencies", { method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-Requested-With": "bed4book" }, body: JSON.stringify({ name, type: "master" }) });
-    return r.status;
-  }, dmcName);
-  assert.equal(created, 201);
   await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-contract-import").click();
   await page.getByTestId("import-form").waitFor({ state: "visible" });
-  await page.locator("select[name=ownerAgencyId]").selectOption({ label: dmcName });
+  const importForm = page.getByTestId("import-form");
+  await importForm.getByTestId("owner-readonly").filter({ hasText: "BED4BOOK" }).waitFor();
+  assert.equal(await importForm.locator("select[name=ownerAgencyId]").count(), 0);
   await page.getByTestId("import-file").setInputFiles(fileURLToPath(new URL("../server/fixtures/SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx", import.meta.url)));
   await page.getByTestId("import-preview-btn").click();
   await page.getByTestId("import-preview").waitFor({ state: "visible" });

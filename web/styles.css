@@ -79,7 +79,6 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 
 /* S1.16 step 4 — right-side header nav. Heights stay on .topbar (144/106/84 → 72). */
 .topbar > .nav{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;height:100%;min-width:0}
-.b4b-siri-wave{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 .topbar .nav > .logo-link,.topbar .nav > #menuToggle,.topbar .nav > .topright{position:relative;z-index:1}
 .b4b-nav{display:flex;gap:clamp(8px,1.2vw,16px);align-items:center;margin-left:auto;flex-wrap:wrap;justify-content:flex-end;padding:8px 8px 8px 18px;border-radius:14px;background:rgba(9,9,12,.55)}
 .b4b-nav-link{border:0;background:none;color:#f2f2f2;font:500 14px system-ui,-apple-system,Segoe UI,sans-serif;padding:6px 0;text-shadow:0 1px 4px #09090c}
@@ -92,7 +91,6 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
   .b4b-nav-link{display:none}
   .b4b-nav{padding:6px;gap:8px}
 }
-@media(prefers-reduced-motion:reduce){.b4b-siri-wave{display:none}}
 
 .lang-switch{display:flex;gap:6px;padding:0 8px 12px}
 .lang-btn{border:1px solid #2a2d36;background:#12141a;color:#f2f2f2;border-radius:10px;min-width:40px;padding:6px 8px;font-size:12px;font-weight:700}
@@ -950,7 +948,7 @@ body.app-stage{--glass-blur:20px}
 .dash-custom{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .dash-custom[hidden]{display:none}
 .dash-bar>.ghost{margin-inline-start:auto}
-.dash-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--space-3)}
+.dash-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:var(--space-3)}
 .dash-tile{display:flex;flex-direction:column;gap:var(--space-1);align-items:flex-start;min-height:88px;padding:var(--space-3) var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:16px;background:rgba(255,255,255,.04);color:inherit;font:inherit;text-align:start;cursor:pointer}
 .dash-tile:hover{border-color:var(--focus);background:var(--row-hover,rgba(255,255,255,.06))}
 .dash-tile-label{font-size:var(--text-5);color:var(--muted);font-weight:600}
@@ -959,7 +957,7 @@ body.app-stage{--glass-blur:20px}
 .dash-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
 .dash-error{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;color:var(--danger-text,#ff9aa2);font-size:var(--text-5)}
 .dash-sales{display:flex;flex-direction:column;gap:var(--space-4)}
-.dash-sales-head{display:grid;grid-template-columns:minmax(200px,260px) 1fr;gap:var(--space-4);align-items:center}
+.dash-sales-head{display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:var(--space-4);align-items:stretch}
 .dash-delta{margin:0;font-size:var(--text-4);color:var(--muted)}
 .dash-delta.is-down{color:var(--danger-text,#ff9aa2)}
 .dash-currencies{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:0;padding:0;list-style:none;grid-column:1/-1}
@@ -980,8 +978,8 @@ body.app-stage{--glass-blur:20px}
 .dash-two .dash-card{min-width:0}
 .dash-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 @media(min-width:1100px){
-  .dash-needs{grid-column:span 5}
-  .dash-arrivals{grid-column:span 7}
+  .dash-needs{grid-column:span 5;align-self:stretch}
+  .dash-arrivals{grid-column:span 7;align-self:stretch}
 }
 @media(max-width:640px){
   .dash-sales-head{grid-template-columns:1fr}
@@ -1358,7 +1356,7 @@ label>.b4b-date,.fields .b4b-date{display:block}
 @media(max-width:600px){.trf-filters>label,.tour-filters>label{min-width:0;flex:1 1 100%}}
 
 /* ===== #1214 B: the corporate site's top bar and background, in the app (owner 27 Nov) =====
-   Same height (109 px, 77 px on a phone, no shrink on scroll), same logo box (260 / 170 px), same artwork and thin red wave line (header-unified.svg + the wave canvas),
+   Same height (109 px, 77 px on a phone, no shrink on scroll), same logo box (260 / 170 px), same artwork and thin red wave line,
    same 14 px / 600 type, red filled primary (#e30613, radius 10, 14 px bold), the app's actions on the right in that style. The app keeps Liquid Glass for cards. */
 :root{--header-h:109px;--header-h-scrolled:109px}
 @media(max-width:850px){:root{--header-h:77px;--header-h-scrolled:77px}}
@@ -1637,13 +1635,13 @@ table.list th,#view table th{font-size:12px}
 #view table tr{height:auto}
 /* control and row heights apply to a fine pointer only (S1-368 is measured on desktop); a touch screen keeps every 44 px rule of this file (#1583 review) */
 @media(pointer:fine){
-#view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view select,#view button:not(.icon-btn){max-height:32px;min-height:0;font-size:13px}
+#view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view select,#view button:not(.icon-btn,.dash-tile){max-height:32px;min-height:0;font-size:13px}
 #view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view select{height:var(--d-control-h);padding-block:0;box-sizing:border-box}
-#view button:not(.icon-btn){padding-block:0;height:auto;min-height:28px}
+#view button:not(.icon-btn,.dash-tile){padding-block:0;height:auto;min-height:28px}
 /* after the button rule and with :not(.icon-btn), so a plain row button is 24 px too (row <= 32 px) */
 #view table td :is(.ghost,.sm,button):not(.icon-btn){min-height:0;height:24px;padding:0 8px;font-size:12px;line-height:22px}
 }
-#view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view select,#view button:not(.icon-btn){font-size:13px}
+#view input:not([type=checkbox]):not([type=radio]):not([type=range]),#view select,#view button:not(.icon-btn,.dash-tile){font-size:13px}
 #view .card,#view .v2-glass{padding:var(--d-card-pad)}
 #view .card+.card,#view section+section{margin-top:var(--d-card-gap)}
 #view :is(.grid,.pkg-form,.lf-layout,.stmt-page,.ann-page,form){gap:min(var(--space-3,12px),12px)}
@@ -1704,12 +1702,11 @@ table.list th,#view table th{font-size:12px}
 #view .inv-split>.inv-form :is(input,select){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
 #view .inv-split>.inv-form>:is(.crm-note,fieldset,.inv-rooms){grid-column:1/-1}
 #natRoot,#natRoot>.fields{display:contents} /* #1577 step 6: nationality sits beside residence country as the same plain field */
-/* ===== S1-372 (#1577 step 7, owner 29 Nov 14:40): the top bar stays 109 px, but the red wave never runs behind the logo, the language
-   control or the buttons. The artwork stays the header's background (logo); a flat layer covers it from where its red line starts (the logo's end),
-   and the live wave canvas is a thin band on the bar's bottom edge. ===== */
+/* S1-372: the corporate wave occupies the bottom of the bar, below the controls and past the logo. */
 header.topbar.b4b-header{background-image:linear-gradient(to right,transparent 0,transparent calc(var(--header-h) * 2.387 - 34px),#09090c calc(var(--header-h) * 2.387 + 6px)),url("./assets/header-unified.svg");background-repeat:no-repeat,no-repeat;background-size:100% 100%,auto 100%;background-position:left top,left center}
-header.b4b-header .b4b-siri-wave{top:auto;bottom:0;height:14px;inset-inline:0}
-@media(max-width:850px){header.b4b-header .b4b-siri-wave{height:10px}}
+.b4b-header-wave{position:absolute;right:0;bottom:0;left:calc(260px + clamp(14px,3vw,43px));height:18px;background:url("./assets/header-waves.svg") center bottom/100% 300% no-repeat;pointer-events:none}
+@media(max-width:850px){.b4b-header-wave{left:calc(min(46vw,170px) + 26px);height:14px}}
+@media(max-width:480px){.b4b-header-wave{left:150px}}
 /* UI-CONTRACT-PREVIEW-1 (#1582, S1.36, compact S1.34): per hotel closed room rows with their prices (source cell on hover), notes, the not-read list
    and the questions; Confirm under them */
 #view .cp-preview{display:grid;gap:12px}

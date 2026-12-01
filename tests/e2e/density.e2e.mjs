@@ -29,10 +29,16 @@ try {
       const data = shown("#view table tr:has(td)");
       // S1-371 (#1577 step 4): no task number or developer text on the rendered page
       const note = (document.querySelector("#view")?.innerText ?? "").match(/#\d{3,}|sunucu filtresi eksik|server filter missing|Sunucu henüz göndermiyor|not connected yet \(|henüz bağlı değil \(|not in the API|API'de yok|has no API for|returned by the API|API tarafından döndürülen|için API yok/i); // + #1583 review 1 phrases
-      // S1-372 (#1577 step 7): the live wave is a band on the bar's bottom edge, below every header control
-      const hdr = document.querySelector("header.b4b-header")?.getBoundingClientRect(), wave = document.querySelector(".b4b-siri-wave")?.getBoundingClientRect();
+      // S1-372: the corporate wave stays below the controls and outside the logo.
+      const hdr = document.querySelector("header.b4b-header")?.getBoundingClientRect();
+      const artwork = document.querySelector(".b4b-header-wave");
+      const wave = artwork?.getBoundingClientRect();
+      const logo = document.querySelector("header.b4b-header .logo-link")?.getBoundingClientRect();
       const ctrls = [...document.querySelectorAll("header.b4b-header button, header.b4b-header select")].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect());
-      const waveBad = !hdr || !wave ? "" : wave.top < hdr.bottom - 20 ? `wave starts ${Math.round(hdr.bottom - wave.top)}px above the bar's bottom` : ctrls.some((c) => c.bottom > wave.top + 1 && c.right > wave.left && c.left < wave.right) ? "a header control reaches into the wave band" : "";
+      const waveBad = !hdr || !wave || !logo || !getComputedStyle(artwork).backgroundImage.includes("header-waves.svg") ? "corporate wave missing"
+        : wave.left < logo.right - 1 ? "wave reaches behind the logo"
+        : wave.top < hdr.bottom - 20 ? `wave starts ${Math.round(hdr.bottom - wave.top)}px above the bar's bottom`
+        : ctrls.some((c) => c.bottom > wave.top + 1 && c.right > wave.left && c.left < wave.right) ? "a header control reaches into the wave band" : "";
       return { waveBad, note: note ? note[0] : "", listed: data.length, fifteenth: data.length >= 15 ? Math.round(data[14].getBoundingClientRect().bottom) : 9999, text: cell ? parseFloat(getComputedStyle(cell).fontSize) : 13, title: parseFloat(getComputedStyle(document.getElementById("pageTitle")).fontSize),
         row: max(shown("#view table tr:has(td)")), control: max(shown("#view input:not([type=checkbox]):not([type=radio]):not([type=range]), #view select, #view button")),
         side: Math.round(document.querySelector(".sidebar")?.getBoundingClientRect().width ?? 0) };

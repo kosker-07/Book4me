@@ -50,15 +50,6 @@ try {
   await page.locator("#app").waitFor({ state: "visible" });
   await page.waitForLoadState("networkidle");
 
-  // A hotel must belong to a master agency; create one inside the signed-in session.
-  const dmcName = "E2E Hotel DMC " + Date.now();
-  const dmc = await page.evaluate(async name => {
-    const r = await fetch("/api/admin/agencies", { method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-Requested-With": "bed4book" }, body: JSON.stringify({ name, type: "master" }) });
-    return { status: r.status, body: await r.json() };
-  }, dmcName);
-  assert.equal(dmc.status, 201, "master agency created: " + JSON.stringify(dmc.body));
-
   // Hotels page → create a hotel through the form.
   await page.getByTestId("nav-department-product-contracts").locator("summary").click();
   await page.getByTestId("nav-hotels").click();
@@ -67,7 +58,8 @@ try {
   const hotelForm = cardWith("Yeni otel").locator("form");
   await hotelForm.locator('input[name="name"]').fill(hotelName);
   await hotelForm.locator('input[name="location"]').fill("İstanbul");
-  await hotelForm.locator('select[name="ownerAgencyId"]').selectOption({ label: dmcName });
+  await page.getByTestId("owner-readonly").filter({ hasText: "BED4BOOK" }).waitFor();
+  assert.equal(await hotelForm.locator('select[name="ownerAgencyId"]').count(), 0);
   await hotelForm.locator('button[type="submit"]').click();
   await page.waitForLoadState("networkidle");
 
@@ -163,7 +155,8 @@ try {
   const emptyName = "E2E Boş Otel " + Date.now();
   await emptyForm.locator('input[name="name"]').fill(emptyName);
   await emptyForm.locator('input[name="location"]').fill("Ankara");
-  await emptyForm.locator('select[name="ownerAgencyId"]').selectOption({ label: dmcName });
+  await page.getByTestId("owner-readonly").filter({ hasText: "BED4BOOK" }).waitFor();
+  assert.equal(await emptyForm.locator('select[name="ownerAgencyId"]').count(), 0);
   await emptyForm.locator('button[type="submit"]').click();
   const emptyRow = page.locator('tr[data-testid^="hotel-row-"]').filter({ hasText: emptyName }).first();
   await emptyRow.waitFor({ state: "visible" });

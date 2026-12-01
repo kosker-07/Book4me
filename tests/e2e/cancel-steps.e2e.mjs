@@ -36,6 +36,10 @@ try {
   await page.getByTestId("search-submit").click();
   const card = (name) => page.getByTestId("result-card").filter({ hasText: name });
   await expect(page.getByTestId("result-card")).toHaveCount(3);
+  for (const name of Object.keys(policies)) {
+    await card(name).getByTestId("hotel-select").click();
+    await expect(card(name).getByTestId("room-option")).toBeVisible();
+  }
   // first step still ahead: free until the FIRST date (sorted), supplier time 23:59 (Tokyo would show 07:59 the next day)
   const fut = await card("Future Hotel").innerText();
   assert.match(fut, /Dec 20|20 Dec/); assert.match(fut, /23:59/); assert.match(fut, /139\.99/); assert.doesNotMatch(fut, /07:59/);
