@@ -2,10 +2,10 @@ const { chooseLanguage } = require('./choose-language.cjs');
 // SITE-HEADER-FIX-1 (#1546, S1.30 §4.1-4.2, S1-322 / S1-348): every corporate-site page has ONE logo in the header and ONE language control, a dropdown in
 // the header with the four languages (TR, EN, AR, RU), the same control and order as the app top bar.
 const { test, expect } = require('@playwright/test');
-test('UI-1638: shared navigation and solutions layout fit all five widths in four languages', async ({ page }, info) => {
-  test.skip(info.project.name !== 'desktop-chromium');
-  for (const path of ['/', '/ai-first-solutions.html']) {
-    for (const width of [1920, 1366, 1024, 768, 390]) {
+for (const path of ['/', '/ai-first-solutions.html']) {
+  for (const width of [1920, 1366, 1024, 768, 390]) {
+    test(`UI-1638: ${path} at ${width}px in four languages`, async ({ page }, info) => {
+      test.skip(info.project.name !== 'desktop-chromium');
       await page.setViewportSize({ width, height: 900 });
       await page.goto(path);
       await expect(page.locator('.site-header .btn')).toBeVisible();
@@ -16,9 +16,9 @@ test('UI-1638: shared navigation and solutions layout fit all five widths in fou
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
       }
       if (path !== '/') await expect(page.locator('.sidebar')).toHaveCSS('overflow-y', 'visible');
-    }
+    });
   }
-});
+}
 for (const path of ['/', '/ai-first-solutions.html']) {
   test(`${path}: one logo and one language dropdown in the header`, async ({ page }) => {
     await page.goto(path); await page.waitForTimeout(600);
