@@ -15,7 +15,7 @@ let pool: any, server: Server, base: string;
 let dmc1: string, dmc2: string, platform: string;
 let tokenDmc1: string, tokenDmc2: string;
 let tokenSubOff: string, tokenSubOn: string, tokenSubNoParent: string;
-let subOnId: string, subNoParentId: string, subNoParentUser: string;
+let subOffId: string, subOnId: string, subForeignId: string, subNoParentId: string, subNoParentUser: string;
 let h1: string, h2: string, hPlatform: string, room1: string, plan1: string, contract1: string;
 
 async function api(method: string, path: string, token: string, body?: unknown) {
@@ -61,6 +61,8 @@ const calendar = (ratePlanId: string, token: string) => api("GET", `/api/admin/r
 const contractsList = (hotelId: string, token: string) => api("GET", `/api/admin/hotels/${hotelId}/contracts`, token);
 const contractRead = (id: string, token: string) => api("GET", `/api/admin/contracts/${id}`, token);
 const eligibility = (id: string, token: string) => api("GET", `/api/admin/contracts/${id}/eligibility?nationalities=DE`, token);
+const publicationAgencies = (ratePlanId: string, token: string) =>
+  api("GET", `/api/admin/publication-agencies?ratePlanId=${ratePlanId}`, token);
 
 before(async () => {
   if (skip) return;
@@ -77,7 +79,7 @@ beforeEach(async () => {
   await pool.query("TRUNCATE agencies, users, login_attempts CASCADE");
   platform = randomUUID(); dmc1 = randomUUID(); dmc2 = randomUUID();
   const subOff = randomUUID(), subOn = randomUUID(), subForeign = randomUUID();
-  subOnId = subOn;
+  subOffId = subOff; subOnId = subOn; subForeignId = subForeign;
   await pool.query("INSERT INTO agencies(id,name,type,is_platform_owner) VALUES($1,'BED4BOOK','master',true)", [platform]);
   await pool.query("INSERT INTO agencies(id,name,type) VALUES($1,'DMC One','master'),($2,'DMC Two','master')", [dmc1, dmc2]);
   await pool.query(`INSERT INTO agencies(id,name,type,parent_agency_id,can_load_products) VALUES
@@ -278,6 +280,33 @@ test("S1-347k a sub-agency with no parent is denied on import list/confirm, neve
   const row = (await pool.query("SELECT status, owner_agency_id FROM contract_imports WHERE id = $1", [importId])).rows[0];
   assert.equal(row.status, "preview", "confirm must not write");
   assert.equal(row.owner_agency_id, subNoParentId, "the row is never re-homed to another agency");
+});
+
+// ---------------------------------------------------------------- S1-347h
+test("S1-347h flagged sub lists its publish targets", { skip }, async () => {
+  const targets = await publicationAgencies(plan1, tokenSubOn);
+  assert.equal(targets.status, 200, JSON.stringify(targets.body));
+  assert.deepEqual(targets.body.items.map((row: any) => row.id).sort(), [subOffId, subOnId, platform].sort(),
+    "the publish-target list is the parent DMC's own active sub-agencies plus the BED4BOOK market");
+
+  assert.equal((await publicationAgencies(plan1, tokenSubOff)).status, 403,
+    "a sub-agency without can_load_products still gets 403");
+});
+
+// ---------------------------------------------------------------- S1-347i
+test("S1-347i inactive or non-master parent grants nothing", { skip }, async () => {
+  const { productParentAgencyId } = await import("../../server/admin-routes");
+  const subReq = { auth: { role: "sub_agency", agencyId: subOnId } } as any;
+
+  // The parent is active but not a master agency: it is not a valid load target.
+  await pool.query("UPDATE agencies SET type = 'sub' WHERE id = $1", [dmc1]);
+  assert.equal(await productParentAgencyId(subReq), null, "a non-master parent grants nothing");
+  assert.equal((await hotelsList(tokenSubOn)).status, 403, "non-master parent grants no product read");
+
+  // The parent is a master agency but inactive: it is not a valid load target either.
+  await pool.query("UPDATE agencies SET type = 'master', active = false WHERE id = $1", [dmc1]);
+  assert.equal(await productParentAgencyId(subReq), null, "an inactive parent grants nothing");
+  assert.equal((await hotelsList(tokenSubOn)).status, 403, "inactive parent grants no product read");
 });
 
 // ---------------------------------------------------------------- S1-347l
