@@ -301,25 +301,56 @@ export async function loadCandidates(db: { query: PoolClient["query"] }, agencyI
   return result.rows as CandidateRow[];
 }
 
-/**
- * PERF-FLEX-2 (T1): the agency's sellable hotel / contract ids, an undated superset of any candidate
- * window. Lets the search load special offers and nationality rules in parallel with the candidates
- * query instead of two more serial pool round trips after it.
- */
-async function loadSellableIds(db: { query: PoolClient["query"] }, agencyId: string) {
-  const rows = (await db.query(
-    `SELECT DISTINCT h.id AS hotel_id, hc.id AS contract_id
-       FROM effective_agency_sales($1) s
-       JOIN rate_plans rp ON rp.id = s.rate_plan_id AND rp.active
-       JOIN contract_rate_plans crp ON crp.rate_plan_id = rp.id
-       JOIN hotel_contracts hc ON hc.id = crp.contract_id AND hc.status = 'active'
-       JOIN rooms r ON r.id = rp.room_id AND r.active
-       JOIN hotels h ON h.id = r.hotel_id AND h.status = 'active'
-      WHERE s.agency_id = $1 AND s.active`, [agencyId])).rows as { hotel_id: string; contract_id: string }[];
-  return {
-    hotelIds: [...new Set(rows.map(r => r.hotel_id))],
-    contractIds: [...new Set(rows.map(r => r.contract_id))]
-  };
+/** PERF-FLEX-2 (T1): ONE statement for the special offers and nationality rules of the agency's
+ * undated sellable hotel / contract id superset. Column shapes mirror loadSpecialOffers / loadRules. */
+const SEARCH_SPARES_SQL = `WITH ids AS (
+    SELECT DISTINCT h.id AS hotel_id, hc.id AS contract_id
+      FROM effective_agency_sales($1) s
+      JOIN rate_plans rp ON rp.id = s.rate_plan_id AND rp.active
+      JOIN contract_rate_plans crp ON crp.rate_plan_id = rp.id
+      JOIN hotel_contracts hc ON hc.id = crp.contract_id AND hc.status = 'active'
+      JOIN rooms r ON r.id = rp.room_id AND r.active
+      JOIN hotels h ON h.id = r.hotel_id AND h.status = 'active'
+     WHERE s.agency_id = $1 AND s.active)
+  SELECT
+    (SELECT coalesce(json_agg(json_build_object('id', s.id, 'hotel_id', s.hotel_id, 'type', s.type, 'pct', s.pct::text,
+            'min_nights', s.min_nights, 'stay_from', s.stay_from::text, 'stay_to', s.stay_to::text,
+            'sale_from', s.sale_from::text, 'sale_to', s.sale_to::text, 'active', s.active,
+            'room_ids', ARRAY(SELECT sr.room_id FROM special_offer_rooms sr WHERE sr.special_offer_id = s.id))), '[]'::json)
+       FROM special_offers s WHERE s.hotel_id IN (SELECT hotel_id FROM ids)) AS offers,
+    (SELECT coalesce(json_agg(json_build_object('id', r.id, 'contract_id', r.contract_id, 'rule_type', r.rule_type,
+            'country_code', r.country_code, 'market_group_id', r.market_group_id, 'group_code', g.code,
+            'members', m.members)), '[]'::json)
+       FROM contract_nationality_rules r
+       LEFT JOIN market_groups g ON g.id = r.market_group_id
+       LEFT JOIN LATERAL (SELECT coalesce(array_agg(mm.country_code ORDER BY mm.country_code), '{}') AS members
+                            FROM market_group_members mm WHERE mm.group_id = r.market_group_id) m ON true
+      WHERE r.contract_id IN (SELECT contract_id FROM ids)) AS rules`;
+
+/** PERF-FLEX-2 (T1): special offers + nationality rules for the agency's undated sellable id superset,
+ *  in ONE named statement, so the search runs it in parallel with the candidates query instead of two
+ *  more serial pool round trips after it. Pricing looks offers and rules up by exact hotel / contract id,
+ *  so a superset changes no price (S1-344 / S1-345); the flex window still loads its own union. */
+async function loadSearchSpares(db: { query: PoolClient["query"] }, agencyId: string, timings: Record<string, number>) {
+  const t = performance.now();
+  // Named statement, like the candidates query: planned once per connection instead of on every search.
+  const { rows: [spare] } = await db.query({ name: "b4b_search_spares", text: SEARCH_SPARES_SQL, values: [agencyId] });
+  timings.specialOffers = performance.now() - t;
+  timings.rules = performance.now() - t;
+  const byHotel = new Map<string, SpecialOffer[]>();
+  for (const r of ((spare as any)?.offers ?? []) as any[]) {
+    const offer: SpecialOffer = { id: r.id, type: r.type, pct: r.pct, minNights: r.min_nights, stayFrom: r.stay_from, stayTo: r.stay_to,
+                                  saleFrom: r.sale_from, saleTo: r.sale_to, active: r.active, roomIds: r.room_ids };
+    const list = byHotel.get(r.hotel_id);
+    if (list) list.push(offer); else byHotel.set(r.hotel_id, [offer]);
+  }
+  const rules = (((spare as any)?.rules ?? []) as any[]).map(r => ({
+    id: r.id, contractId: r.contract_id, type: r.rule_type,
+    countryCode: r.country_code ? String(r.country_code).trim() : null,
+    marketGroupId: r.market_group_id, marketGroupCode: r.group_code,
+    members: ((r.members ?? []) as string[]).map(x => x.trim())
+  }));
+  return { offers: byHotel, rules: rulesByContract(rules) };
 }
 
 /** Nationality rules of the given contracts, with market-group members resolved. */
@@ -479,6 +510,14 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           audit: { actorId: req.auth!.sub, agencyId }
         })
       : null;
+    // PERF-FLEX-2 (T1): offers and rules load in ONE named statement (special offers + nationality rules
+    // of the agency's undated sellable id superset) in parallel with the candidates query, instead of two
+    // more serial pool round trips after it. A perf run now makes 3 transient pool queries per search
+    // (candidates, spares, fx) against base's 4, and none of them holds a checkout while waiting for
+    // another (no held-client deadlock under pool saturation). Pricing looks offers and rules up by exact
+    // hotel / contract id, so a superset changes no price (S1-344 / S1-345); the flex window still loads
+    // its own union (SRCH-3.2-flex-q1). FX stays on loadCachedFreshRates: cache path in production,
+    // uncached DB read under CI (tests need it).
     const [rows, fx, spares, payment] = await Promise.all([
       (async () => {
         const t = performance.now();
@@ -487,21 +526,9 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         return value;
       })(),
       (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })(),
-      // PERF-FLEX-2 (T1): offers and rules used to wait for candidates and then take two more serial pool
-      // round trips. They are now fetched from the agency's undated sellable id superset in parallel with
-      // the candidates query. Pricing looks offers and rules up by exact hotel / contract id, so a superset
-      // changes no price (S1-344 / S1-345); the flex window still loads its own union (SRCH-3.2-flex-q1).
-      (async () => {
-        const t = performance.now();
-        const ids = agencyId ? await loadSellableIds(pool, agencyId) : { hotelIds: [] as string[], contractIds: [] as string[] };
-        timings.ids = performance.now() - t;
-        const queriesStart = performance.now();
-        const [offers, rules] = await Promise.all([
-          loadSpecialOffers(pool, ids.hotelIds).then(v => { timings.specialOffers = performance.now() - queriesStart; return v; }),
-          loadRules(pool, ids.contractIds).then(v => { timings.rules = performance.now() - queriesStart; return rulesByContract(v); })
-        ]);
-        return { offers, rules };
-      })(),
+      agencyId
+        ? loadSearchSpares(pool, agencyId, timings)
+        : Promise.resolve({ offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() }),
       requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null)
     ]);
     const specialOffers = spares.offers, rulesFor = spares.rules;
