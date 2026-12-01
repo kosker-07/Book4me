@@ -292,6 +292,7 @@ app.get("/api/agency/hotels/photoless", authenticate, roles("sub_agency"), requi
         ORDER BY h.name LIMIT $2 OFFSET $3`,
       [scopeAgencyId, cap, offset]
     );
+    console.error("DEBUG photoless DB rows:", JSON.stringify(rows.rows), "DBURL:", process.env.DATABASE_URL);
     const items = rows.rows.map(r => ({ id: r.id, name: r.name }));
 
     if (format) {
