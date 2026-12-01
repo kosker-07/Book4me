@@ -589,9 +589,11 @@ function readSheet(s: Sheet): ContractHotel | null {
   if (!headers.length) return null;
   const lastRoomRow = headers[headers.length - 1]!;
 
+  const identity = hotelIdentity(s, base, found.headerRow);
+
   const rooms: ContractRoom[] = [];
-  const unread: (GridSource & { value: string; hotel: string; room: string })[] = [];
-  const questions: (GridSource & { code: string; message: string; hotel: string; room: string })[] = [];
+  const unread: (GridSource & { value: string; hotel: string; room: string | null })[] = [];
+  const questions: (GridSource & { code: string; message: string; hotel: string; room: string | null })[] = [];
   const qSeen = new Set<string>();
   let currentRoomName = "";
   const addQuestion = (cellRef: string, code: string, message: string, room?: string | null) => {
@@ -695,8 +697,6 @@ function readSheet(s: Sheet): ContractHotel | null {
       if (/HOTEL WILL BE CLOSED|KAPALI|CLOSED THESE DATES/i.test(v)) addQuestion(a1(c, r), "CLOSED_DAYS", v.slice(0, 200));
     }
   }
-
-  const identity = hotelIdentity(s, base, found.headerRow);
 
   const not_in_contract: string[] = [];
   if (!base.some(p => p.min_stay !== null)) not_in_contract.push("min_stay");
@@ -811,7 +811,6 @@ export function contractToGrid(file: ContractFile): GridPreview {
           // a second contractToGrid on the same file must ask once, not twice.
           asked.push({ sheet: r.source.sheet, cell, id: `${r.source.sheet}!${cell}!MISSING_DOUBLE_PRICE`,
             code: "MISSING_DOUBLE_PRICE", message: `${r.name}: no two-adult price in the contract`, answerType: "number", hotel: h.name, room: r.name });
-          roomsWithQuestions.add(r.name);
         }
         return {
           name: r.name, description: r.max_text ?? r.raw_name, max_text: r.max_text, capacity: r.capacity,
@@ -821,7 +820,7 @@ export function contractToGrid(file: ContractFile): GridPreview {
     return {
       name: name(h.name), region: h.region, concept: h.concept, currency: h.currency, market: h.market, sheet: h.sheet,
       notes: [...h.not_in_contract.map((x) => `not_in_contract:${x}`), ...h.questions.slice(0, 100).map((q) => `${q.code} ${q.message}`)],
-      questions: [...h.questions, ...asked], rooms: rooms.filter((r) => r.periods.length > 0 || roomsWithQuestions.has(r.name)),
+      questions: [...h.questions, ...asked], rooms: rooms.filter((r) => r.periods.length > 0),
     };
   });
   // A hotel whose rooms all failed to price still keeps its questions: the import must stay open

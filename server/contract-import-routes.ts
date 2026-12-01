@@ -140,8 +140,8 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
   if (!file.length) throw httpError(400, "FILE_REQUIRED");
   if (file.length > MAX_BYTES) throw httpError(413, "FILE_TOO_LARGE");
   let grid;
-  let unread: { sheet: string; cell: string; value: string }[] = [];
-  let questions: { sheet: string; cell: string; code: string; message: string }[] = [];
+  let unread: { sheet: string; cell: string; value: string; hotel: string; room: string | null }[] = [];
+  let questions: { sheet: string; cell: string; code: string; message: string; hotel: string; room: string | null }[] = [];
   try {
     // S1.36: one reader per layout. The five contract formats and the SEJOUR family that shares
     // their layout go through the layout-free reader; only a workbook none of those formats matches
@@ -256,9 +256,9 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   // S1.36: a cell the reader could not map, or a question it had to ask, blocks the import.
   // Silence would either lose a contract line or invent one, so the confirm answers 400 with the list.
   // Only check unread/question rows for selected hotels when b.hotels is specified.
-  const unreadRows: { sheet: string; cell: string; value: string; resolution?: string | null; hotel?: string; room?: string | null }[] =
+  const unreadRows: { sheet: string; cell: string; value: string; resolution?: string | null; hotel: string; room: string | null }[] =
     (imp.preview.unread ?? []).filter((u: { resolution?: string | null }) => u.resolution == null);
-  const questionRows: { sheet: string; cell: string; id: string; code: string; message: string; answer?: string | null; answerType?: string; choices?: string[]; hotel?: string; room?: string | null }[] =
+  const questionRows: { sheet: string; cell: string; id: string; code: string; message: string; answer?: string | null; answerType?: string; choices?: string[]; hotel: string; room: string | null }[] =
     (imp.preview.questions ?? []).filter((q: { answer?: string | null }) => q.answer == null);
   const answeredAt = new Date().toISOString();
   const answers = answersFromBody(b, questionRows).map((a) => ({ ...a, answeredBy: req.auth!.sub, answeredAt }));
