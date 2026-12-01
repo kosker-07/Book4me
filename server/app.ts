@@ -562,11 +562,16 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       const shiftRowsByCheckIn = new Map<string, CandidateRow[]>();
       const flexContractIds = new Set<string>();
       const flexHotelIds = new Set<string>();
-      await Promise.all(shiftIns.map(async checkIn => {
-        const shiftRows = agencyId ? await loadCandidates(pool, agencyId, checkIn, addDays(checkIn, flexNights), stay.rooms) : [];
-        shiftRowsByCheckIn.set(checkIn, shiftRows);
-        for (const r of shiftRows) { flexContractIds.add(r.contract_id); flexHotelIds.add(r.hotel_id); }
-      }));
+      // PERF-FLEX-2: use bounded concurrency (2 at a time) to reduce pool checkouts
+      const concurrency = 2;
+      for (let i = 0; i < shiftIns.length; i += concurrency) {
+        const chunk = shiftIns.slice(i, i + concurrency);
+        await Promise.all(chunk.map(async checkIn => {
+          const shiftRows = agencyId ? await loadCandidates(pool, agencyId, checkIn, addDays(checkIn, flexNights), stay.rooms) : [];
+          shiftRowsByCheckIn.set(checkIn, shiftRows);
+          for (const r of shiftRows) { flexContractIds.add(r.contract_id); flexHotelIds.add(r.hotel_id); }
+        }));
+      }
       const flexSpares = await loadSearchSpares(pool, [...flexHotelIds], [...flexContractIds]);
       const flexRules = flexSpares.rules;
       const flexOffers = flexSpares.offers;
