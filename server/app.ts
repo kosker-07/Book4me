@@ -509,24 +509,55 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const contractIds = [...new Set(rows.map(r => r.contract_id))];
     const offersStart = performance.now();
     const rulesStart = performance.now();
-    const [fx, payment, spares] = await Promise.all([
+    const [fx, payment] = await Promise.all([
       (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })(),
-      requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null),
-      (async () => {
-        const value = hotelIds.length || contractIds.length
-          ? await loadSearchSpares(pool, hotelIds, contractIds)
-          : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
-        timings.specialOffers = performance.now() - offersStart;
-        timings.rules = performance.now() - rulesStart;
-        return value;
-      })()
+      requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null)
     ]);
-    const specialOffers = spares.offers;
-    const rulesFor = spares.rules;
     if (payment && !fx.get(payment.code)) return res.status(409).json({ error: "FX_RATE_UNAVAILABLE", currency: payment.code });
     const pricingStart = performance.now();
     const fxComparison = comparisonRates(fx);
     const byRatePlan = new Map(rows.map(r => [r.rate_plan_id, r]));
+    
+    // PERF-FLEX-3: Collect all hotel/contract IDs (requested dates + flex shifts) before loading spares
+    let allHotelIds = new Set<string>(hotelIds);
+    let allContractIds = new Set<string>(contractIds);
+    let shiftRowsByCheckIn = new Map<string, CandidateRow[]>();
+    
+    // Search spec §3.2 (SRCH-3.2-flex): the requested dates keep this response; flexDays adds the -N..+N window.
+    let dateOptions: DateOption[] | undefined;
+    if (flexDays > 0) {
+      const flexStart = performance.now();
+      // PERF-FLEX-2 (SRCH-3.2-flex-q1): candidates stay one named query per shift, but the rules and
+      // special offers of the whole window are loaded once for the union of contract / hotel ids
+      // instead of per shift (flexDays 3 used to run 6 x 3 queries per search).
+      const flexNights = nightsBetween(stay.checkIn, stay.checkOut).length;
+      const flexToday = todayUtc();
+      const shiftIns: string[] = [];
+      for (let d = -flexDays; d <= flexDays; d++) {
+        const checkIn = addDays(stay.checkIn, d);
+        if (checkIn >= flexToday && checkIn !== stay.checkIn) shiftIns.push(checkIn);
+      }
+      // PERF-FLEX-2: use bounded concurrency (2 at a time) to reduce pool checkouts
+      const concurrency = 2;
+      for (let i = 0; i < shiftIns.length; i += concurrency) {
+        const chunk = shiftIns.slice(i, i + concurrency);
+        await Promise.all(chunk.map(async checkIn => {
+          const shiftRows = agencyId ? await loadCandidates(pool, agencyId, checkIn, addDays(checkIn, flexNights), stay.rooms) : [];
+          shiftRowsByCheckIn.set(checkIn, shiftRows);
+          for (const r of shiftRows) { allContractIds.add(r.contract_id); allHotelIds.add(r.hotel_id); }
+        }));
+      }
+      timings.flex = performance.now() - flexStart;
+    }
+    
+    // PERF-FLEX-3: Load spares once for the union of all hotel/contract IDs (requested + flex)
+    const spares = allHotelIds.size > 0 || allContractIds.size > 0
+      ? await loadSearchSpares(pool, [...allHotelIds], [...allContractIds])
+      : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
+    timings.specialOffers = performance.now() - offersStart;
+    timings.rules = performance.now() - rulesStart;
+    const specialOffers = spares.offers;
+    const rulesFor = spares.rules;
     // One pricing path: the requested dates and every flexed date price through offersFromRows.
     const { offers, eligibilityOf } = offersFromRows(rows, { stay, occupancy, nationalities, fxComparison, rulesFor, specialOffers, today });
     // Winner selection runs across the full candidate set; pagination only limits serialization.
@@ -545,36 +576,11 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       return res.status(400).json({ error: "INVALID_PAGINATION" });
     const page = pageRaw as number, limit = limitRaw as number;
     const start = (page - 1) * limit;
-    // Search spec §3.2 (SRCH-3.2-flex): the requested dates keep this response; flexDays adds the -N..+N window.
-    let dateOptions: DateOption[] | undefined;
+    
+    // Continue with flex path if needed
     if (flexDays > 0) {
-      const flexStart = performance.now();
-      // PERF-FLEX-2 (SRCH-3.2-flex-q1): candidates stay one named query per shift, but the rules and
-      // special offers of the whole window are loaded once for the union of contract / hotel ids
-      // instead of per shift (flexDays 3 used to run 6 x 3 queries per search).
       const flexNights = nightsBetween(stay.checkIn, stay.checkOut).length;
       const flexToday = todayUtc();
-      const shiftIns: string[] = [];
-      for (let d = -flexDays; d <= flexDays; d++) {
-        const checkIn = addDays(stay.checkIn, d);
-        if (checkIn >= flexToday && checkIn !== stay.checkIn) shiftIns.push(checkIn);
-      }
-      const shiftRowsByCheckIn = new Map<string, CandidateRow[]>();
-      const flexContractIds = new Set<string>();
-      const flexHotelIds = new Set<string>();
-      // PERF-FLEX-2: use bounded concurrency (2 at a time) to reduce pool checkouts
-      const concurrency = 2;
-      for (let i = 0; i < shiftIns.length; i += concurrency) {
-        const chunk = shiftIns.slice(i, i + concurrency);
-        await Promise.all(chunk.map(async checkIn => {
-          const shiftRows = agencyId ? await loadCandidates(pool, agencyId, checkIn, addDays(checkIn, flexNights), stay.rooms) : [];
-          shiftRowsByCheckIn.set(checkIn, shiftRows);
-          for (const r of shiftRows) { flexContractIds.add(r.contract_id); flexHotelIds.add(r.hotel_id); }
-        }));
-      }
-      const flexSpares = await loadSearchSpares(pool, [...flexHotelIds], [...flexContractIds]);
-      const flexRules = flexSpares.rules;
-      const flexOffers = flexSpares.offers;
       dateOptions = await flexDateOptions({
         requested: { checkIn: stay.checkIn, checkOut: stay.checkOut, nights: flexNights,
                      offerCount: filteredWinners.length, ...cheapestTotal(filteredWinners, rows) },
@@ -582,11 +588,10 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         pricing: { stay, occupancy, nationalities, fxComparison },
         loadShift: async (shiftIn) => ({
           rows: shiftRowsByCheckIn.get(shiftIn) ?? [],
-          rulesFor: flexRules,
-          specialOffers: flexOffers
+          rulesFor: spares.rules,
+          specialOffers: spares.offers
         })
       });
-      timings.flex = performance.now() - flexStart;
     }
     const serializationStart = performance.now();
     let signingMs = 0;
