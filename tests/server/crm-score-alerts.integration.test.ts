@@ -245,7 +245,7 @@ test("CRM5-A5 a settings change and an acknowledgement each append one audit row
 });
 
 // CRM5-A6 parallel answers for the same invitation: second answer is 409, no duplicate event or alert.
-test("CRM5-A6 parallel answers for the same invitation raise one alert, the rest get 409", { skip }, async () => {
+test("CRM5-A6 parallel answers for the same invitation raise one alert, the rest get 409", async () => {
   const surveys = await import("../../server/crm/surveys");
   const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
   const dayDate = (n: number) => new Date(Date.now() + n * 86400000);

@@ -271,7 +271,7 @@ test("S1-188-09 a score at the threshold raises one alert per subject per day; o
 
 // S1-188-10 — the persistence rule: enough low answers inside one UTC month raise one `persistent_low`
 // alert for that month, and a month that stays above the threshold raises none.
-test("S1-188-10 persistent low scores raise one persistent_low alert per subject per month", { skip }, async () => {
+test("S1-188-10 persistent low scores raise one persistent_low alert per subject per month", async () => {
   const w = await world();
   const prod = await hotel(w.dmcA);
   const { singleLow, minResponsesPerPeriod } = (await pool.query(
