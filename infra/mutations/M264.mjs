@@ -1,7 +1,7 @@
 // Mutation M264 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
   "id": "M264",
-  "what": "Beş yanlış deneme sınırı kaldırılır: kod yanlış denemelerden sonra da geçerli kalır",
+  "what": "Beş yanlış deneme sınırı kaldırır: kod yanlış denemelerden sonra da geçerli kalır",
   "expect": [
     "S1-127 the sixth wrong attempt invalidates the code"
   ],

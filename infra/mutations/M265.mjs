@@ -1,7 +1,7 @@
 // Mutation M265 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
   "id": "M265",
-  "what": "Tek kullanımlık koruması kaldırılır: kullanılmış kod ikinci kez de kabul edilir",
+  "what": "Tek kullanımlık koruması kaldırır: kullanılmış kod ikinci kez de kabul edilir",
   "expect": [
     "S1-127 a 6-digit code is mailed, valid 10 minutes, stored only as a hash and never returned"
   ],

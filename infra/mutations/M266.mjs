@@ -1,7 +1,7 @@
 // Mutation M266 — one file per ID (CI-3). Fields are data only; see infra/scripts/mutation-check.mjs.
 export default {
   "id": "M266",
-  "what": "60 saniyelik yeniden gönderme penceresi kaldırılır: art arda gönderim serbest kalır",
+  "what": "60 saniyelik yeniden gönderme penceresi kaldırır: art arda gönderim serbest kalır",
   "expect": [
     "S1-127 resend is limited to once per 60 s and five per hour"
   ],
