@@ -497,28 +497,30 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     // S1 SPO: one query for every hotel in this search; the same rule decides search, quote and booking.
     // PERF-FLEX-2 (T1): offers + rules loaded once via a light DISTINCT id superset + ONE combined statement
     // (parameterized, no CTE re-scan of effective_agency_sales), all in parallel with candidates.
+    // Step 2: put fx + payment + offers+rules all in the same Promise.all to reduce wall-clock time.
     const today = todayUtc();
-    const [rows, fx, payment] = await Promise.all([
-      (async () => {
-        const t = performance.now();
-        const value = agencyId ? await loadCandidates(pool, agencyId, stay.checkIn, stay.checkOut, stay.rooms) : [];
-        timings.db = performance.now() - t;
-        return value;
-      })(),
-      (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })(),
-      requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null)
-    ]);
-    // PERF-FLEX-2 (T1): offers + rules loaded once via a light DISTINCT id superset + ONE combined statement
-    // (parameterized, no CTE re-scan of effective_agency_sales), all in parallel with candidates.
-    const offersStart = performance.now();
-    const rulesStart = performance.now();
+    const rows = agencyId ? await (async () => {
+      const t = performance.now();
+      const value = await loadCandidates(pool, agencyId, stay.checkIn, stay.checkOut, stay.rooms);
+      timings.db = performance.now() - t;
+      return value;
+    })() : [];
     const hotelIds = [...new Set(rows.map(r => r.hotel_id))];
     const contractIds = [...new Set(rows.map(r => r.contract_id))];
-    const spares = hotelIds.length || contractIds.length
-      ? await loadSearchSpares(pool, hotelIds, contractIds)
-      : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
-    timings.specialOffers = performance.now() - offersStart;
-    timings.rules = performance.now() - rulesStart;
+    const offersStart = performance.now();
+    const rulesStart = performance.now();
+    const [fx, payment, spares] = await Promise.all([
+      (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })(),
+      requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null),
+      (async () => {
+        const value = hotelIds.length || contractIds.length
+          ? await loadSearchSpares(pool, hotelIds, contractIds)
+          : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
+        timings.specialOffers = performance.now() - offersStart;
+        timings.rules = performance.now() - rulesStart;
+        return value;
+      })()
+    ]);
     const specialOffers = spares.offers;
     const rulesFor = spares.rules;
     if (payment && !fx.get(payment.code)) return res.status(409).json({ error: "FX_RATE_UNAVAILABLE", currency: payment.code });
