@@ -19,18 +19,25 @@ process.env.CRM_CASE_WORKER = "off";
 
 let pool: any;
 let routeComplaintMail: (db: any, inboxId: string) => Promise<any>;
+let handleInbound: (deps: any, tenantId: string | null, event: any) => Promise<{ stored: boolean; deduplicated: boolean }>;
 
 before(async () => {
   if (skip) return;
   ({ pool } = await import("../../server/db"));
   ({ routeComplaintMail } = await import("../../server/crm/complaint-mail"));
+  ({ handleInbound } = await import("../../server/mail/inbound"));
 });
 after(async () => { if (!skip) await pool.end(); });
 beforeEach(async () => {
   if (skip) return;
-  await pool.query(`TRUNCATE crm_mail_triage, crm_case_escalations, crm_case_events, crm_cases, crm_case_sla,
+  await pool.query(`TRUNCATE ai_jobs, crm_mail_triage, crm_case_escalations, crm_case_events, crm_cases, crm_case_sla,
     email_inbox, bookings, rate_plans, rooms, hotels, audit_logs, agencies, users CASCADE`);
 });
+
+// Real booking numbers are `B4B-` + 8 digits (server/app.ts booking_no_seq). Uniqueness inside one test
+// matters, and the exact production shape is what the reference regex must match.
+let bookingSeq = 12345678;
+const realBookingNo = () => `B4B-${++bookingSeq}`;
 
 const dayDate = (n: number) => new Date(Date.now() + n * 86400000);
 const day = (n: number) => dayDate(n).toISOString().slice(0, 10);
@@ -56,7 +63,7 @@ async function booking(o: {
   await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Beta Bay Hotel','Antalya','active')", [h, o.dmcB]);
   await pool.query("INSERT INTO rooms(id,hotel_id,name) VALUES ($1,$2,'Double')", [r, h]);
   await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,payment_terms) VALUES ($1,$2,'BB','EUR','{}'::jsonb)", [p, r]);
-  const bookingNo = o.bookingNo ?? "B-" + b.slice(0, 8);
+  const bookingNo = o.bookingNo ?? realBookingNo();
   await pool.query(
     `INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name,guest_email)
      VALUES ($1,$2,$3,$4,$5,$6::date,($6::date + 2),1,100,'EUR','approved','Ada','Yilmaz',$7)`,
