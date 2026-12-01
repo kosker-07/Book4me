@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://www.bed4book.com/</loc>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://www.bed4book.com/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.bed4book.com/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://www.bed4book.com/?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://www.bed4book.com/?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.bed4book.com/"/>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://www.bed4book.com/ai-first-solutions.html</loc>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://www.bed4book.com/ai-first-solutions.html?lang=tr"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.bed4book.com/ai-first-solutions.html"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://www.bed4book.com/ai-first-solutions.html?lang=ar"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://www.bed4book.com/ai-first-solutions.html?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.bed4book.com/ai-first-solutions.html"/>
+    <priority>0.8</priority>
+  </url>
+</urlset>
