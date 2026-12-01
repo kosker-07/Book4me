@@ -10,7 +10,7 @@ import { pool, withTransaction } from "./db";
 import { audit, AuthedRequest, httpError, isPlatformWide, uuidParam } from "./http";
 import { h, productParentAgencyId, productWriters, uploadOwnerAgencyId } from "./admin-routes";
 import { validateRatePlanTerms } from "./validation";
-import { contractToGrid, isSejourLayout, questionAnswerType, readContract, readGridPreview } from "./contract-import/grid-reader";
+import { contractToGrid, isSejourLayout, questionAnswerType, readContract, readGridPreview, MarketRule } from "./contract-import/grid-reader";
 import { HotelPlan, MAX_ROWS_PER_IMPORT, MarketGroupRef, planHotel, resolveMarket, rowCount } from "./contract-import/plan";
 
 export const contractImportRouter = Router();
@@ -272,24 +272,25 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
          VALUES ($1,$2,$3,$4,$5,$6,$7,'active')
          ON CONFLICT (hotel_id, code) DO UPDATE SET updated_at = now() RETURNING id`,
         [hotel.id, code, (imp.file_name || "Excel import").slice(0, 200), p.currency, p.validFrom, p.validTo, ownerAgency?.name ?? ""])).rows[0];
-      let nationalityRule: Record<string, unknown> | null = null;
-      if (market.kind === "country" || market.kind === "group") {
-        const countryCode = market.kind === "country" ? market.countryCode : null;
-        const marketGroupId = market.kind === "group" ? market.marketGroupId : null;
-        // A later import of the same contract replaces the earlier market: keep exactly one include rule (Q4-T1b).
+
+      // Process all market rules (includes and excludes) from the parsed contract
+      for (const rule of p.markets ?? []) {
+        const countryCode = rule.countryCode;
+        const marketGroupId = rule.marketGroupId;
+        const ruleType = rule.type; // "include" or "exclude"
+        // A later import replaces the earlier rule of the same type and target
         await client.query(
-          `DELETE FROM contract_nationality_rules WHERE contract_id = $1 AND rule_type = 'include'
-             AND NOT (country_code IS NOT DISTINCT FROM $2::char(2) AND market_group_id IS NOT DISTINCT FROM $3::uuid)`,
-          [contract.id, countryCode, marketGroupId]);
+          `DELETE FROM contract_nationality_rules WHERE contract_id = $1 AND rule_type = $2
+             AND NOT (country_code IS NOT DISTINCT FROM $3::char(2) AND market_group_id IS NOT DISTINCT FROM $4::uuid)`,
+          [contract.id, ruleType, countryCode, marketGroupId]);
         const existing = await client.query(
-          `SELECT id FROM contract_nationality_rules WHERE contract_id = $1 AND rule_type = 'include'
-             AND country_code IS NOT DISTINCT FROM $2::char(2) AND market_group_id IS NOT DISTINCT FROM $3::uuid`,
-          [contract.id, countryCode, marketGroupId]);
+          `SELECT id FROM contract_nationality_rules WHERE contract_id = $1 AND rule_type = $2
+             AND country_code IS NOT DISTINCT FROM $3::char(2) AND market_group_id IS NOT DISTINCT FROM $4::uuid`,
+          [contract.id, ruleType, countryCode, marketGroupId]);
         const ruleId = existing.rows[0]?.id ?? (await client.query(
           `INSERT INTO contract_nationality_rules(id, contract_id, rule_type, country_code, market_group_id, created_by)
-           VALUES ($1,$2,'include',$3::char(2),$4::uuid,$5) RETURNING id`,
-          [randomUUID(), contract.id, countryCode, marketGroupId, req.auth!.sub])).rows[0].id;
-        nationalityRule = { id: ruleId, ruleType: "include", countryCode, marketGroupId, created: !existing.rowCount };
+           VALUES ($1,$2,$3,$4::char(2),$5::uuid,$6) RETURNING id`,
+          [randomUUID(), contract.id, ruleType, countryCode, marketGroupId, req.auth!.sub])).rows[0].id;
       }
       let nightsWritten = 0, ratePlans = 0;
       const capacityKept: string[] = [];
@@ -334,7 +335,7 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
         nightsWritten += r.dates.length;
       }
       hotels.push({ index, name: p.name, hotelId: hotel.id, createdHotel, contractId: contract.id, rooms: p.rooms.length, ratePlans, nights: nightsWritten,
-        market: p.market, nationalityRule, capacityKept });
+        market: p.market, nationalityRules: p.markets, capacityKept });
     }
     const out = { hotels, skipped, answers };
     await client.query("UPDATE contract_imports SET result = $2 WHERE id = $1", [id, JSON.stringify(out)]);

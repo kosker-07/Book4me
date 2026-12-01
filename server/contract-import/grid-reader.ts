@@ -15,7 +15,8 @@ export type GridPeriod = GridDateRange & {
 export type RoomCapacity = { adults: number; children: number; infants: number };
 export type GridRoom = { name: string; description: string; periods: GridPeriod[]; max_text: string | null; capacity: RoomCapacity | null };
 export type GridQuestion = GridSource & { id: string; code: string; message: string; answerType: QuestionAnswerType; hotel: string; room: string | null };
-export type GridHotel = { name: string; region: string; concept: string; currency: string; market: string; sheet: string; notes: string[]; rooms: GridRoom[]; questions?: GridQuestion[] };
+export type MarketRule = { type: "include" | "exclude"; countryCode: string | null; marketGroupId: string | null };
+export type GridHotel = { name: string; region: string; concept: string; currency: string; market: string; markets: MarketRule[]; sheet: string; notes: string[]; rooms: GridRoom[]; questions?: GridQuestion[] };
 export type GridPreview = { hotels: GridHotel[]; skipped: {sheet:string;reason:string}[]; warnings: GridWarning[] };
 type Sheet = { name:string; rows:Map<number,Map<number,string>> };
 type SheetPeriod = Omit<GridPeriod, "allotment" | "prices"> & { col: number };
@@ -540,6 +541,25 @@ function hotelIdentity(s: Sheet, periods: BasePeriod[], headerRow: number) {
   };
   if (!market) market = included.find(v => /PAZAR|MARKET/i.test(v) && isMarketValue(v)) ?? "";
 
+  // Convert to MarketRule format
+  const markets: MarketRule[] = [];
+  for (const v of included) {
+    if (isMarketValue(v)) {
+      const folded = v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+      if (folded.length === 2) {
+        markets.push({ type: "include", countryCode: folded, marketGroupId: null });
+      }
+    }
+  }
+  for (const v of excluded) {
+    if (isMarketValue(v)) {
+      const folded = v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+      if (folded.length === 2) {
+        markets.push({ type: "exclude", countryCode: folded, marketGroupId: null });
+      }
+    }
+  }
+
   const promotions: { text: string; source: GridSource }[] = [];
   for (const r of ids) {
     for (const [c, v] of s.rows.get(r) ?? []) {
@@ -550,7 +570,7 @@ function hotelIdentity(s: Sheet, periods: BasePeriod[], headerRow: number) {
     }
   }
 
-  return { name: (name.split(/\r?\n/)[0] ?? name).trim(), region: region.trim(), concept: concept.trim(), currency, market, promotions, markets: { included, excluded } };
+  return { name: (name.split(/\r?\n/)[0] ?? name).trim(), region: region.trim(), concept: concept.trim(), currency, market, promotions, markets };
 }
 
 function readSheet(s: Sheet): ContractHotel | null {

@@ -10,7 +10,8 @@ export const MAX_ROWS_PER_IMPORT = 300_000;
 export interface PlanIssue { room: string; from: string; to: string; code: string; message?: string }
 export interface RoomPlan { name: string; description: string; dates: string[]; prices: string[]; allotments: number[]; occupancy: (Record<string, number> | null)[];
   minStays: (number | null)[]; releases: (number | null)[]; occupancyPrices: Record<string, number>[]; capacity: RoomCapacity | null }
-export interface HotelPlan { name: string; region: string; concept: string; currency: string; market: string; rooms: RoomPlan[]; errors: PlanIssue[]; warnings: PlanIssue[]; validFrom: string | null; validTo: string | null }
+export interface MarketRule { type: "include" | "exclude"; countryCode: string | null; marketGroupId: string | null }
+export interface HotelPlan { name: string; region: string; concept: string; currency: string; market: string; markets: MarketRule[]; rooms: RoomPlan[]; errors: PlanIssue[]; warnings: PlanIssue[]; validFrom: string | null; validTo: string | null }
 
 // Q4 (docs/analysis/P5_hotel_product.md): the MARKET cell names exactly one target. A country code wins
 // over a market group with the same code, so the uploader uses the same precedence as eligibility.ts.
@@ -59,7 +60,7 @@ export function nights(from: string, to: string): string[] | null {
 
 export function planHotel(h: GridHotel): HotelPlan {
   const plan: HotelPlan = { name: h.name.trim(), region: h.region.trim(), concept: h.concept.trim(), currency: h.currency.trim().toUpperCase(),
-    market: (h.market ?? "").trim(), rooms: [], errors: [], warnings: [], validFrom: null, validTo: null };
+    market: (h.market ?? "").trim(), markets: h.markets ?? [], rooms: [], errors: [], warnings: [], validFrom: null, validTo: null };
   // A separator needs no market-group lookup: one cell names one target (Q4-T7).
   const multi = resolveMarket(plan.market, []);
   if (multi.kind === "error" && multi.code === "MARKET_MULTI") plan.errors.push({ room: "", from: "", to: "", code: multi.code, message: multi.message });
