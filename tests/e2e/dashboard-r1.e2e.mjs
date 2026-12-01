@@ -5,6 +5,7 @@ import { resolve, sep } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const web = fileURLToPath(new URL("../../web", import.meta.url));
 const origin = "http://dashboard-r1.test";
@@ -42,7 +43,7 @@ async function open(t, { role = "system_admin", language = "en", width = 1440, a
     if (!file.startsWith(web + sep) || !(await stat(file).catch(() => null))?.isFile()) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({ path: file });
   });
-  await page.goto(origin + "/?page=dashboard");
+  await gotoReady(page, origin + "/?page=dashboard");
   await page.getByTestId("dashboard").waitFor();
   return { page, requests };
 }
@@ -116,6 +117,10 @@ test("blocks without data are not drawn, the ATLAS teaser follows ATLAS, quick a
   assert.ok(await page.getByTestId("dash-quick-search").isVisible());
   const dmc = await open(t, { role: "master_agency", atlas: false, modules: {} });
   assert.equal(await dmc.page.getByTestId("dash-atlas").count(), 0);
+  // #894 review 4: the teaser follows ATLAS availability, not the role: a system_admin whose ATLAS is off gets no card either
+  const off = await open(t, { role: "system_admin", atlas: false });
+  await off.page.getByTestId("dash-quick-search").waitFor();
+  assert.equal(await off.page.getByTestId("dash-atlas").count(), 0);
   // a shortcut exists only for a route the same user can open from the menu
   const shown = await dmc.page.locator('[data-testid^="dash-quick-"]').evaluateAll((nodes) => nodes.map((n) => n.dataset.testid.replace("dash-quick-", "")));
   for (const route of ["search", "hotels", "finance"]) {

@@ -11,13 +11,13 @@ export const DEPARTMENT_MODULES = {
     { id: "settings", route: "platform-settings", adminOnly: true },
     { id: "brand", route: null },
     { id: "aicenter", route: "ai-center" },
-    { id: "audit", route: null },
+    { id: "audit", route: "audit-log" },
     { id: "account", route: "account" },
   ],
   reservations: [
     { id: "bookings", route: "bookings" },
     { id: "search", route: "search" },
-    { id: "support", route: null },
+    { id: "support", route: "support" },
     { id: "voucher", route: null },
     { id: "proforma", route: null },
     { id: "rebooking", route: null },
@@ -51,7 +51,7 @@ export const DEPARTMENT_MODULES = {
     { id: "refunds", route: null },
   ],
   commercial: [
-    { id: "dmcmgmt", route: "agencies" },
+    { id: "dmcmgmt", route: "dmc-management", adminOnly: true },
     { id: "licenses", route: null },
     { id: "legal", route: null },
     { id: "crmpipeline", route: "crm-pipeline" },
@@ -118,7 +118,7 @@ export const DMC_DEPARTMENT_MODULES = {
   reservations: [
     { id: "bookings", route: "bookings" },
     { id: "search", route: "search" },
-    { id: "support", route: null },
+    { id: "support", route: "support" },
     { id: "voucher", route: null },
     { id: "proforma", route: null },
     { id: "rebooking", route: null },

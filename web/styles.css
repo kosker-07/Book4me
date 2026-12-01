@@ -1114,6 +1114,42 @@ body.app-stage{--glass-blur:20px}
 .filter-panel .filter-range input{text-align:start}
 .filter-panel .filter-option[hidden]{display:none}
 
+/* UI-ONB-1 (#896) DMC management: glass blocks, gate state in words (never colour alone), tables scroll in their own container */
+.dmcm{display:flex;flex-direction:column;gap:var(--space-4)}
+.dmcm-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3)}
+.dmcm-lead{margin:0;color:var(--muted);max-width:60ch}
+.dmcm-block,.dmcm-form{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,20px));backdrop-filter:blur(var(--glass-blur,20px))}
+.dmcm-form[hidden]{display:none}
+.dmcm-block>h2{margin:0;font-size:var(--text-3)}
+.dmcm-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
+.dmcm-error{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;color:var(--danger-text,#ff9aa2)}
+.dmca{max-inline-size:52rem;margin-block-start:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
+.dmca h2,.dmca h3{margin:0}
+.dmca-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
+.dmca-gates{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--space-2)}
+.dmca-gates li{display:flex;gap:var(--space-2);align-items:baseline}
+.dmca-mark{inline-size:1.2em;font-weight:700}
+.dmca-docs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:var(--space-3)}
+.dmca-slot{display:flex;flex-direction:column;gap:var(--space-2);min-inline-size:0;padding:var(--space-3);border:1px solid var(--glass-border,var(--line));border-radius:16px}
+.dmca-slot label{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5)}
+.dmca-status{margin:0;font-size:var(--text-5)}
+.dmca-error{margin:0;color:var(--danger-text,#ff9aa2);font-size:var(--text-5)}
+.dmc-landing #sidebar{display:none}
+.dmc-landing #app.layout{display:block}
+.dmc-landing main,.dmc-landing #view{margin-inline:auto}
+.dmcd{display:flex;flex-direction:column;gap:var(--space-4)}
+.dmcd ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-2)}
+.dmcd ol li{display:flex;gap:var(--space-2);align-items:baseline}
+.dmcd .dmc-mark{inline-size:1.2em;font-weight:700}
+.dmcd form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--space-3);align-items:end}
+.dmcd form>button[type=submit],.dmcd form>p,.dmcd form>fieldset{grid-column:1/-1}
+.dmcd input[type=checkbox]{inline-size:20px;block-size:20px;min-block-size:0}
+.dmcd fieldset{border:1px solid var(--glass-border,var(--line));border-radius:16px;padding:var(--space-3);min-inline-size:0}
+.dmcd dl{display:grid;grid-template-columns:max-content 1fr;gap:var(--space-1) var(--space-4);margin:0}
+.dmcd dd{margin:0;overflow-wrap:anywhere}
+.dmcd fieldset{display:flex;flex-wrap:wrap;gap:var(--space-3) var(--space-5)}
+.dmcd fieldset legend{padding-inline:var(--space-2)}
+.dmcd fieldset label{display:flex;flex-direction:row;align-items:center;gap:var(--space-2)}
 /* #723 x #647: the base keeps one long answer inside the floating window; here the conversation thread is the scroller, the composer stays put,
    and one huge answer scrolls inside its own box so earlier messages remain reachable */
 .ai-chat-floating > form.card.ai-chat > .ai-thread{flex:1 1 auto;min-height:96px;overflow-y:auto}
@@ -1124,5 +1160,53 @@ body.app-stage{--glass-blur:20px}
 .ai-chat-floating .ai-thread .ai-chat-answer{flex:none;min-height:0;max-height:none;overflow:visible;white-space:pre-wrap;max-width:68ch;font-size:1rem;line-height:1.6}
 .ai-chat-floating .ai-thread .ai-chat-answer :is(p,ul,ol,table){margin-block:0 var(--space-3,12px)}
 .ai-chat-floating .ai-thread .ai-chat-answer :is(p,h3,h4,ul,ol){white-space:normal}
+
+/* UI-AUDIT-1 (#884) audit log: filters above a stacked table that scrolls in its own container; before / after is a disclosure (keyboard native) */
+.audit{display:flex;flex-direction:column;gap:var(--space-4)}
+.audit-muted{margin:0;color:var(--muted);font-size:var(--text-5)}
+.audit-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:var(--space-3);align-items:end;padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(var(--glass-blur,20px));backdrop-filter:blur(var(--glass-blur,20px))}
+.audit-field{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5);color:var(--muted)}
+.audit-actions{grid-column:1/-1;display:flex;gap:var(--space-2);flex-wrap:wrap}
+.audit-results{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--glass-border,var(--line));border-radius:22px;background:var(--glass-bg),var(--glass);box-shadow:var(--glass-shadow)}
+.audit code{font-size:var(--text-5);overflow-wrap:anywhere}
+.audit-diff summary{cursor:pointer}
+.audit-diff .scroll{margin-block-start:var(--space-2)}
+.audit-pager{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}
+.audit-empty,.audit-error{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center}
+.audit-error{color:var(--danger-text,#ff9aa2)}
 /* #756 follow-up: a V1 module without a screen is dimmed in the menu (not a link), with the reason as real text */
 .sidebar .nav-pending{display:flex;align-items:center;gap:var(--space-2);min-height:36px;padding:var(--space-2) var(--space-4);margin-inline-start:var(--space-4);opacity:.55;cursor:default;font-size:var(--text-4)}
+
+/* UI-CRM-2 (#944): customer 360 on the account, booking cases, support list */
+.c360 .c360-list{margin:var(--space-2) 0 0;padding-inline-start:1.2em}
+.c360-opps,.c360-timeline{margin-top:var(--space-4)}
+.c360-pick{display:flex;flex-direction:column;gap:var(--space-1);max-width:320px;margin-bottom:var(--space-4);font-size:var(--text-5)}
+.support-bar{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:end;margin:var(--space-3) 0}
+.support-bar label{display:flex;flex-direction:column;gap:var(--space-1);font-size:var(--text-5)}
+.cases-card .crm-note{margin-top:var(--space-2)}
+/* UI-OTP-1 minimum (#891): login second step and first-time enrolment */
+#loginForm[hidden],.otp-step [hidden]{display:none}
+.otp-step{display:grid;gap:var(--space-3,12px)}
+.otp-boxes{display:flex;gap:var(--space-2,8px);justify-content:center;direction:ltr}
+.otp-boxes input{width:2.75rem;height:3.25rem;padding:0;text-align:center;font-size:1.4rem;font-variant-numeric:tabular-nums;box-sizing:border-box}
+.otp-error{min-height:1.2em;margin:0;color:#ff8a94;font-weight:600}
+.otp-links{display:flex;flex-wrap:wrap;gap:var(--space-2,8px)}
+.otp-lead{margin:0}
+.otp-qr{justify-self:center;max-width:100%;height:auto;border-radius:8px;background:#fff}
+.otp-secret{margin:0;text-align:center;overflow-wrap:anywhere}
+.otp-codes-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--space-2,8px)}
+.otp-code{font-family:ui-monospace,monospace;padding:var(--space-2,8px);border:1px dashed rgba(127,127,127,.5);border-radius:8px;text-align:center}
+@media(max-width:400px){.otp-boxes{gap:6px}.otp-boxes input{width:2.4rem;height:3rem}}
+
+/* #912: login card extras (remember me, forgot password, apply link) */
+.login-row{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between}
+.login-remember{display:flex;flex-direction:row;align-items:center;gap:var(--space-2);font-weight:500}
+.login-remember input{width:auto;min-height:0}
+.login-forgot{background:none;border:0;padding:var(--space-2) 0;min-height:44px;color:var(--link,#ff8b95);text-decoration:underline;cursor:pointer;font:inherit}
+.login-apply{margin:var(--space-4) 0 0;text-align:center}
+.login-apply a{color:var(--link,#ff8b95);font-weight:600}
+#loginForgotHelp[hidden]{display:none}
+
+/* #891 Account -> Security: the set-up inside the card keeps its own space and a smaller heading than the card title */
+.otp-security .otp-step{margin-top:var(--space-4,16px)}
+.otp-security .otp-step h2{font-size:var(--text-5,1.05rem);margin:0 0 var(--space-2,8px)}
