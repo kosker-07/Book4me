@@ -301,7 +301,6 @@ export async function loadCandidates(db: { query: PoolClient["query"] }, agencyI
   return result.rows as CandidateRow[];
 }
 
-
 /** Nationality rules of the given contracts, with market-group members resolved. */
 async function loadRules(db: { query: PoolClient["query"] }, contractIds: string[]): Promise<NationalityRule[]> {
   if (!contractIds.length) return [];
