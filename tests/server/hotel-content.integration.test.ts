@@ -22,11 +22,18 @@ async function importModules() {
   ({ loadUploaderHotelContent, loadSupplierHotelContent, loadHotelContents, getPhotolessHotels, firstVerifiedImage } = await import("../../server/hotel-content"));
 }
 
+const SECRET = "test-secret-that-is-at-least-thirty-two-chars-long!";
+const PARENT_AGENCY = "66666666-6666-6666-6666-666666666666";
+
 const TEST_AGENCY = "11111111-1111-1111-1111-111111111111";
 const TEST_USER = "22222222-2222-2222-2222-222222222222";
 const TEST_HOTEL_WITH_IMAGES = "33333333-3333-3333-3333-333333333333";
 const TEST_HOTEL_WITHOUT_IMAGES = "44444444-4444-4444-4444-444444444444";
 const TEST_SUPPLIER_HOTEL = "55555555-5555-5555-5555-555555555555";
+
+const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+const CHECK_IN = day(40);
+const CHECK_OUT = day(42);
 
 async function setup() {
   await pool.query("DELETE FROM users WHERE id = $1", [TEST_USER]);
@@ -86,6 +93,7 @@ const req = async (path: string, token: string, method = "GET", body?: unknown) 
 
 describe("S1.33 Hotel content read model V1", { skip }, () => {
   before(async () => {
+    process.env.SESSION_SECRET = SECRET;
     await importModules();
     const { default: app } = await import("../../server/app");
     server = app.listen(0);
@@ -251,8 +259,7 @@ describe("S1.33 Hotel content read model V1", { skip }, () => {
 
   // S1-364b: content for a hotel not published to the agency returns HTTP 404 HOTEL_NOT_FOUND
   it("S1-364b: content for a hotel not published to the agency returns HTTP 404 HOTEL_NOT_FOUND", async () => {
-    const secret = process.env.SESSION_SECRET || "test-secret";
-    const token = issueSession({ sub: TEST_USER, role: "sub_agency", agencyId: TEST_AGENCY, ver: 0 }, secret);
+    const token = issueSession({ sub: TEST_USER, role: "sub_agency", agencyId: TEST_AGENCY, ver: 0 }, SECRET);
     // TEST_HOTEL_WITH_IMAGES is active but NOT published to TEST_AGENCY (no agency_hotel_sales row)
     const r = await req(`/api/agency/hotels/${TEST_HOTEL_WITH_IMAGES}/content`, token);
     assert.strictEqual(r.status, 404);

@@ -291,7 +291,7 @@ app.get("/api/agency/hotels/photoless", authenticate, roles("sub_agency"), requi
        ORDER BY h.name LIMIT $2 OFFSET $3`,
       [scopeAgencyId, cap, offset]
     );
-    const items = rows.rows.map(r => r.id);
+    const items = rows.rows.map(r => ({ id: r.id, name: r.name }));
 
     if (format) {
       if (rows.rows.length > exportRowCap()) throw httpError(413, "EXPORT_TOO_LARGE");
