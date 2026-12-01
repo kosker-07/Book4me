@@ -19,8 +19,8 @@ for(const language of ['en','tr']){
     await expect(page.locator('.solution img')).toBeVisible();
     await expect.poll(async()=>page.locator('.solution img').evaluate(el=>el.complete&&el.naturalWidth>0)).toBe(true);
     await expect(page.getByRole('link',{name:/B2B Login|B2B Giriş/}).first()).toHaveAttribute('href','https://agent.bed4book.com/app/');
-    await expect(page.locator('header .brand img')).toBeVisible();
-    await expect.poll(async()=>page.locator('header .brand img').evaluate(el=>el.complete&&el.naturalWidth>0)).toBe(true);
+    await expect(page.locator('header .site-header-brand img')).toBeVisible();
+    await expect.poll(async()=>page.locator('header .site-header-brand img').evaluate(el=>el.complete&&el.naturalWidth>0)).toBe(true);
     expect(errors).toEqual([]);
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
     expect(overflow).toBe(false);
@@ -39,7 +39,7 @@ test('category navigation, language and back link',async({page})=>{
 });
 test('existing homepage still links to AI-first solutions',async({page})=>{
  await page.goto('/index.html');
- await expect(page.locator('a[href="./ai-first-solutions.html"]')).toHaveCount(1);
+ await expect(page.locator('header a[href^="./ai-first-solutions.html?lang="]')).toHaveCount(1);
 });
 
 test('keyboard navigation exposes all product routes',async({page})=>{
@@ -69,7 +69,7 @@ test('semantic accessibility and broken local assets',async({page})=>{
  await expect(page.getByRole('main')).toHaveCount(1);
  await expect(page.getByRole('navigation',{name:'Product categories'})).toHaveCount(1);
  await expect(page.getByRole('link',{name:/Skip to content|İçeriğe geç/})).toHaveAttribute('href','#main');
- await expect(page.locator('header .brand img')).toHaveAttribute('alt','BED4BOOK');
+ await expect(page.locator('header .site-header-brand img')).toHaveAttribute('alt', /^bed4book/i);
  await expect(page.locator('.solution img')).toHaveAttribute('alt',/Hotel Wholesale/);
  await page.locator('.solution img').evaluate(el=>el.decode());
  expect(failed).toEqual([]);
