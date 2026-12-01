@@ -301,6 +301,62 @@ export async function loadCandidates(db: { query: PoolClient["query"] }, agencyI
   return result.rows as CandidateRow[];
 }
 
+/** PERF-FLEX-2 (T1): the agency's sellable hotel / contract ids, an undated superset of any candidate
+ *  window. Resolved once per search by a cheap DISTINCT, so the combined offers + rules statement does
+ *  not have to re-join effective_agency_sales (that CTE form doubled the db stage: median 98 -> 203 ms,
+ *  run 46556063380). */
+async function loadSellableIds(db: { query: PoolClient["query"] }, agencyId: string) {
+  const rows = (await db.query(
+    `SELECT DISTINCT h.id AS hotel_id, hc.id AS contract_id
+       FROM effective_agency_sales($1) s
+       JOIN rate_plans rp ON rp.id = s.rate_plan_id AND rp.active
+       JOIN contract_rate_plans crp ON crp.rate_plan_id = rp.id
+       JOIN hotel_contracts hc ON hc.id = crp.contract_id AND hc.status = 'active'
+       JOIN rooms r ON r.id = rp.room_id AND r.active
+       JOIN hotels h ON h.id = r.hotel_id AND h.status = 'active'
+      WHERE s.agency_id = $1 AND s.active`, [agencyId])).rows as { hotel_id: string; contract_id: string }[];
+  return {
+    hotelIds: [...new Set(rows.map(r => r.hotel_id))],
+    contractIds: [...new Set(rows.map(r => r.contract_id))]
+  };
+}
+
+/** PERF-FLEX-2 (T1): special offers + nationality rules in ONE named statement, run in parallel with the
+ *  candidates query (ids pre-resolved by loadSellableIds). Pricing looks both up by exact hotel / contract
+ *  id, so a superset changes no price (S1-344 / S1-345); the flex window still loads its own union. */
+const SEARCH_SPARES_SQL = `SELECT
+    (SELECT coalesce(json_agg(json_build_object('id', s.id, 'hotel_id', s.hotel_id, 'type', s.type, 'pct', s.pct::text,
+            'min_nights', s.min_nights, 'stay_from', s.stay_from::text, 'stay_to', s.stay_to::text,
+            'sale_from', s.sale_from::text, 'sale_to', s.sale_to::text, 'active', s.active,
+            'room_ids', ARRAY(SELECT sr.room_id FROM special_offer_rooms sr WHERE sr.special_offer_id = s.id))), '[]'::json)
+       FROM special_offers s WHERE s.hotel_id = ANY($1::uuid[])) AS offers,
+    (SELECT coalesce(json_agg(json_build_object('id', r.id, 'contract_id', r.contract_id, 'rule_type', r.rule_type,
+            'country_code', r.country_code, 'market_group_id', r.market_group_id, 'group_code', g.code,
+            'members', m.members)), '[]'::json)
+       FROM contract_nationality_rules r
+       LEFT JOIN market_groups g ON g.id = r.market_group_id
+       LEFT JOIN LATERAL (SELECT coalesce(array_agg(mm.country_code ORDER BY mm.country_code), '{}') AS members
+                            FROM market_group_members mm WHERE mm.group_id = r.market_group_id) m ON true
+      WHERE r.contract_id = ANY($2::uuid[])) AS rules`;
+
+async function loadSearchSpares(db: { query: PoolClient["query"] }, hotelIds: readonly string[], contractIds: readonly string[]) {
+  const { rows: [spare] } = await db.query({ name: "b4b_search_spares", text: SEARCH_SPARES_SQL, values: [hotelIds, contractIds] });
+  const byHotel = new Map<string, SpecialOffer[]>();
+  for (const r of ((spare as any)?.offers ?? []) as any[]) {
+    const offer: SpecialOffer = { id: r.id, type: r.type, pct: r.pct, minNights: r.min_nights, stayFrom: r.stay_from, stayTo: r.stay_to,
+                                  saleFrom: r.sale_from, saleTo: r.sale_to, active: r.active, roomIds: r.room_ids };
+    const list = byHotel.get(r.hotel_id);
+    if (list) list.push(offer); else byHotel.set(r.hotel_id, [offer]);
+  }
+  const rules = (((spare as any)?.rules ?? []) as any[]).map(r => ({
+    id: r.id, contractId: r.contract_id, type: r.rule_type,
+    countryCode: r.country_code ? String(r.country_code).trim() : null,
+    marketGroupId: r.market_group_id, marketGroupCode: r.group_code,
+    members: ((r.members ?? []) as string[]).map(x => x.trim())
+  }));
+  return { offers: byHotel, rules: rulesByContract(rules) };
+}
+
 /** Nationality rules of the given contracts, with market-group members resolved. */
 async function loadRules(db: { query: PoolClient["query"] }, contractIds: string[]): Promise<NationalityRule[]> {
   if (!contractIds.length) return [];
@@ -468,16 +524,23 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
       (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })()
     ]);
     // S1 SPO: one query for every hotel in this search; the same rule decides search, quote and booking.
-    // Offers, payment currency and rules do not depend on each other, so they share one round trip instead
-    // of three serial waits on a busy pool (SEARCH-PERF-1).
+    // PERF-FLEX-2 (T1): offers + rules loaded once via a light DISTINCT id superset + ONE combined statement
+    // (parameterized, no CTE re-scan of effective_agency_sales).
     const today = todayUtc();
-    const offersStart = performance.now();
-    const rulesStart = performance.now();
-    const [specialOffers, payment, rulesFor] = await Promise.all([
-      loadSpecialOffers(pool, [...new Set(rows.map(r => r.hotel_id))]).then(v => { timings.specialOffers = performance.now() - offersStart; return v; }),
-      requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null),
-      loadRules(pool, [...new Set(rows.map(r => r.contract_id))]).then(v => { timings.rules = performance.now() - rulesStart; return rulesByContract(v); })
+    const idsStart = performance.now();
+    const ids = agencyId ? await loadSellableIds(pool, agencyId) : { hotelIds: [] as string[], contractIds: [] as string[] };
+    timings.ids = performance.now() - idsStart;
+    const queriesStart = performance.now();
+    const spares = ids.hotelIds.length || ids.contractIds.length
+      ? await loadSearchSpares(pool, ids.hotelIds, ids.contractIds)
+      : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
+    timings.specialOffers = performance.now() - queriesStart;
+    timings.rules = performance.now() - queriesStart;
+    const [payment] = await Promise.all([
+      requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null)
     ]);
+    const specialOffers = spares.offers;
+    const rulesFor = spares.rules;
     if (payment && !fx.get(payment.code)) return res.status(409).json({ error: "FX_RATE_UNAVAILABLE", currency: payment.code });
     const pricingStart = performance.now();
     const fxComparison = comparisonRates(fx);
