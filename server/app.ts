@@ -37,6 +37,8 @@ import { workspaceRouter } from "./workspace-routes";
 import { mailRouter } from "./mail-routes";
 import { languageRouter } from "./language-routes";
 import { crmRouter as crmPipelineRouter, startCrmStallWorker } from "./crm/pipeline";
+import { scoresRouter } from "./crm/scores";
+import { startSurveyWorker } from "./crm/surveys";
 import { crmCaseRouter, startCrmCaseWorker } from "./crm/cases";
 import { startMailWorker } from "./mail/worker";
 import { recordOwnerNotification, startOwnerDigestWorker } from "./ai/owner-notify";
@@ -227,6 +229,7 @@ app.use(hotelbedsSmokeRouter);
 app.use(hotelbedsTestBookingRouter);
 app.use(languageRouter);
 app.use(crmPipelineRouter);
+app.use(scoresRouter);
 app.use(crmCaseRouter);
 
 // A sub-agency sees only hotels explicitly published to that agency.
@@ -850,6 +853,9 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   const otherGuests = occupancy ? validateOtherGuests(req.body?.otherGuests, occupancy, errors) : null;
   if (!req.body?.quoteId) errors.quoteId = "REQUIRED";
   if (req.body?.draft !== undefined && typeof req.body.draft !== "boolean") errors.draft = "BOOLEAN";
+  // The guest is asked for a survey only when the buyer explicitly says so; the flag is stored with the booking.
+  if (req.body?.guestSurveyConsent !== undefined && typeof req.body.guestSurveyConsent !== "boolean")
+    errors.guestSurveyConsent = "BOOLEAN";
   if (!guest || !occupancy || !otherGuests || Object.keys(errors).length) return res.status(400).json({ error: "VALIDATION_FAILED", fields: errors });
   const { adults, children, childAges } = occupancy;
   const asDraft = req.body.draft === true;
@@ -872,7 +878,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   if (nationalities.join(",") !== [...q.nationalities].sort().join(","))
     return res.status(409).json({ error: "QUOTE_NATIONALITY_MISMATCH" });
 
-  const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft })).digest("hex");
+  const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft, ...(req.body?.guestSurveyConsent === true ? { guestSurveyConsent: true } : {}) })).digest("hex");
   try {
     const result = await withTransaction(async client => {
       // Claim the idempotency key first. A concurrent request with the same key waits on the unique
@@ -923,10 +929,11 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       const quotedTotal = formatMinor(q.totalMinor, q.minorUnits);
       await client.query(
         `INSERT INTO bookings(id, booking_no, agency_id, hotel_id, rate_plan_id, check_in, check_out, room_count, total, quoted_total, currency, status,
-                              submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, guest_nationality, adults, children, child_ages, operation_note, room_occupancies)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb)`,
+                              submitted_at, guest_first_name, guest_last_name, guest_email, guest_phone, guest_nationality, adults, children, child_ages, operation_note, room_occupancies, guest_survey_consent)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11, CASE WHEN $11 = 'pending' THEN now() END, $12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22)`,
         [bookingId, bookingNo, agencyId, sale.hotelId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, quotedTotal, q.currency, status,
-         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies)]);
+         guest.firstName, guest.lastName, guest.email, guest.phone, guest.nationality, adults, children, childAges, guest.operationNote, JSON.stringify(q.roomOccupancies),
+         req.body?.guestSurveyConsent === true]);
       if (!asDraft && !awaitingApproval) await reserveNights(client, bookingId, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.totalMinor, q.roomOccupancies);
       else if ((await currentTotalMinor(client, q.ratePlanId, q.checkIn, q.checkOut, q.rooms, sale, q.roomOccupancies)) !== q.totalMinor) throw httpError(409, "PRICE_CHANGED");
       const guests = [{ firstName: guest.firstName, lastName: guest.lastName, type: "adult", age: null as number | null, nationality: guest.nationality, isLead: true },
@@ -1681,6 +1688,7 @@ if (require.main === module) {
     startCrmReminderWorker(pool);
     startHotelbedsTestBookingWorker();
     startCrmStallWorker(pool);
+    startSurveyWorker(pool);
     startCrmCaseWorker(pool);
   });
 }
