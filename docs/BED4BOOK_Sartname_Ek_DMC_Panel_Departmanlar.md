@@ -854,3 +854,42 @@ Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13
 - **S1-419** ekran: 4 dil + RTL, 390 px yatay kaydırma yok, 1.000 düğümlük ağaç 2 saniyede açılır.
 
 **Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** dal görünürlük filtresini kaldır → S1-415 kırmızı; iç not filtresini kaldır → S1-416 kırmızı; kanıt paketinde maskelemeyi kaldır → S1-417 kırmızı.
+
+## S1.40 Otel Extranet — otelin kendi paneli (owner kararı, 1 Aralık 2026; V1, Ürün aşaması)
+**Karar:** Oteller sisteme kendi kullanıcılarıyla girer ve kendi ürünlerini, rezervasyonlarını ve yazışmalarını yönetir. Extranet paneli ile kanal yöneticisi API'si (S4.16 madde 6) **aynı servisi** kullanır: hangi kanaldan gelirse gelsin aynı doğrulama, aynı sonuç, aynı denetim kaydı.
+
+**1. Kim girer:** otel kullanıcılarını **kontrat sahibi** davet eder: DMC kendi kontratlı otelleri için, operatör BED4BOOK'un doğrudan kontratlı otelleri için. Bir otel birden çok kontrat sahibiyle çalışıyorsa her ilişki ayrıdır; otel kullanıcısı her kontrat sahibiyle yalnız kendi kontratını görür, bir kontrat sahibinin koşullarını diğerinde göremez. Giriş aynı kimlik sistemiyle, **2FA zorunlu** (S1-127/128); otel rolü kendi içinde yönetici / kullanıcı ayrımına sahiptir; otel yöneticisi kendi personelini ekler (kontrat sahibine bildirim gider).
+
+**2. Otelin yapabildikleri:**
+- **Ürün:** fiyat, kontenjan, release, stop-sale, SPO / erken rezervasyon / teklif, kısıtlamalar, ekler ve konaklama vergisi (S4.16 madde 2–5) — kendi kontratlarının dönemleri içinde; bed4book takvimi (S1-349 / S1-351).
+- **Rezervasyonlar:** yalnız kendi otelinin rezervasyonları: misafir adları, tarih, oda, pansiyon, kişi, özel istek ve **kendi kontratındaki net fiyat**. Satış fiyatı, marj, markup, acente adı (kontrat sahibi açmadıkça) ve diğer kontrat sahiplerinin rezervasyonları görünmez. Sor-sat onay / ret, otel konfirmasyon numarası girişi (S4.16 madde 11), isim listesi indirme.
+- **Bekleyenler ve itiraz:** S1.38'de otel tarafına düşen süreler ve itirazlar; cevap ve kanıt buradan verilir.
+- **Yazışma:** kontrat sahibiyle Posta yazışması (S1.37) ve işlem ağacında yalnız kendi dalları (S1.39).
+- **İçerik:** otel fotoğrafı, adres, açıklama ve bildirim e-posta adresleri (S2 A10 madde 2) **öneri** olarak girilir; kontrat sahibi onaylar.
+
+**3. Uygulama modu (kontrat sahibi seçer, owner kararı):** her kontrat sahibi kendi otelleri için (genel ayar, otel bazında değiştirilebilir) üç moddan birini seçer:
+- **a) Stop-sale direkt:** stop-sale ve kontenjan düşüşü hemen uygulanır; fiyat, SPO / teklif, kontenjan artışı, kısıtlama, ek ve vergi kontrat sahibinin onayına düşer. **Varsayılan budur.**
+- **b) Hepsi direkt:** her değişiklik hemen uygulanır; kontrat sahibi bildirim alır ve tek tıkla geri alır.
+- **c) Hepsi onaylı:** her değişiklik öneri olur; kontrat sahibi onaylayınca uygulanır.
+Mod değişikliği denetime yazılır. Onay bekleyen değişiklik kontrat sahibinin Ürün departmanında "Bekleyenler"e (S1.38 madde 5) düşer; onay süresi S1.38 kuralına tabidir. Uygulanan her değişiklikte kaynak "Otel Extranet — <kullanıcı>" olarak görünür.
+
+**4. Kurallar:**
+- Otel kontrat dönemi dışına, geçmiş tarihe ve kontratında olmayan oda / pansiyona değişiklik yapamaz; mevcut rezervasyonlar bozulmaz (stop-sale / kontenjan düşüşünde S2 A10 madde 7 uyarısı).
+- Fiyat sıfır veya kontrat fiyatından tanımlı oranın üstünde düşük / yüksek girildiğinde mod ne olursa olsun onaya düşer (oran kontrat sahibinin ayarı).
+- Kontrat sahibi otel kullanıcısının erişimini anında kapatabilir; kapalı kullanıcı API anahtarı dahil hiçbir yoldan giremez.
+- Yapay zekâ: otel kullanıcısına V1'de yapay zekâ sunulmaz (AI modülü DMC'ye satılır, S2 ilke 1). Kontrat sahibinin ATLAS'ı ve Ürün yapay zekâsı otel değişikliklerini okur, özetler, onay bekleyenleri raporlar (A3a, A3b).
+- Ekran: S1.34 kompakt standart, 4 dil + RTL, 390 px yatay kaydırma yok, liste ekranlarında Download (S1-115, yalnız kendi verisi).
+
+**Test ID (her test görünen ve görünmemesi gereken veriyi birlikte doğrular; sıfır atlama):**
+- **S1-420** davet ve giriş: kontrat sahibinin davet ettiği otel kullanıcısı 2FA ile girer; davetsiz veya kapatılmış kullanıcı (API anahtarı dahil) giremez.
+- **S1-421** kapsam: otel kullanıcısı başka oteli, başka kontrat sahibinin kontratını / rezervasyonunu, satış fiyatını, marjı ve açılmamış acente adını göremez (ekran, API, arama, Download).
+- **S1-422** mod (a): stop-sale ve kontenjan düşüşü hemen uygulanır; fiyat ve SPO onaya düşer, onaysız satışa yansımaz.
+- **S1-423** mod (b): değişiklik hemen uygulanır, bildirim oluşur, geri alma eski hali döndürür.
+- **S1-424** mod (c): hiçbir değişiklik onaysız uygulanmaz.
+- **S1-425** sınır: fiyat sıfır / tanımlı oranın dışında değişiklik her modda onaya düşer; kontrat dönemi dışı, geçmiş tarih ve kontratta olmayan oda reddedilir.
+- **S1-426** Extranet ve kanal yöneticisi API'sinden yapılan aynı değişiklik aynı veritabanı durumunu ve aynı denetim alanlarını üretir (kaynak hariç).
+- **S1-427** sor-sat onayı ve konfirmasyon numarası otelden girilince rezervasyona işlenir, S1.38 süresi kapanır, işlem ağacında görünür.
+- **S1-428** içerik ve bildirim adresi önerisi onaysız yürürlüğe girmez.
+- **S1-429** ekran: 4 dil + RTL, 390 px, S1-320 / S1-321 / S1-323 / S1-349, Download yalnız kendi verisi.
+
+**Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** otel kapsam filtresini kaldır → S1-421 kırmızı; mod (a)'da fiyatı direkt uygula → S1-422 kırmızı; sınır kontrolünü kaldır → S1-425 kırmızı; kapatılmış kullanıcı kontrolünü kaldır → S1-420 kırmızı.
