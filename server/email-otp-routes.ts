@@ -106,7 +106,7 @@ emailOtpRouter.post("/api/auth/2fa/email/verify", handler(async (req, res) => {
     throw httpError(401, "INVALID_OTP_CODE");
   }
   // Single use is enforced by the UPDATE itself, so two concurrent verifies cannot both win.
-  const consumed = (await pool.query("UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 AND used_at IS NULL AND expires_at > now() RETURNING id", [c.id]))
+  const consumed = (await pool.query("UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id", [c.id]))
     .rowCount === 1;
   if (!consumed) throw httpError(401, "INVALID_OTP_CODE");
   // A user with no authenticator yet is e-mail first by default; the choice can be changed later.
@@ -135,7 +135,7 @@ emailOtpRouter.put("/api/auth/2fa/method", handler(async (req, res) => {
     throw httpError(429, "TOO_MANY_2FA_ATTEMPTS");
   let verified = false;
   if (c && sameHash(String(c.code_hash), sha(code))) {
-    verified = (await pool.query("UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 AND used_at IS NULL AND expires_at > now() RETURNING id", [c.id]))
+    verified = (await pool.query("UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id", [c.id]))
       .rowCount === 1;
     if (verified) await audit(pool, u.id, u.agency_id, "auth.otp_verified", "user", u.id);
   }
