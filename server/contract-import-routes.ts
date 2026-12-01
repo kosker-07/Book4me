@@ -136,8 +136,8 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
     }
   }
   catch (e) { const code = String((e as Error).message); throw httpError(422, code === "FILE_TOO_LARGE" ? code : "INVALID_XLSX"); }
-  const plans = grid.hotels.map(planHotel);
   const groups = (await pool.query("SELECT id, code, name FROM market_groups ORDER BY code")).rows as MarketGroupRef[];
+  const plans = grid.hotels.map(h => planHotel(h, groups));
   for (const p of plans) {
     const market = resolveMarket(p.market, groups);
     if (market.kind === "error" && market.code === "MARKET_UNKNOWN") p.errors.push({ room: "", from: "", to: "", code: market.code, message: market.message });
@@ -257,9 +257,21 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
     const lock = await client.query("UPDATE contract_imports SET status = 'confirmed', confirmed_at = now() WHERE id = $1 AND status = 'preview' RETURNING id", [id]);
     if (!lock.rowCount) throw httpError(409, "ALREADY_CONFIRMED");
     const groups = (await client.query("SELECT id, code, name FROM market_groups ORDER BY code")).rows as MarketGroupRef[];
+    // Re-resolve markets for selected plans against current market groups
+    const plansWithResolvedMarkets = selected.map(index => {
+      const p = plans[index]!;
+      const resolvedMarkets = (p.markets ?? []).map(rule => {
+        const resolved = resolveMarket(rule.countryCode ?? "", groups);
+        if (resolved.kind === "group") {
+          return { type: rule.type, countryCode: null, marketGroupId: resolved.marketGroupId };
+        }
+        return rule;
+      });
+      return { ...p, markets: resolvedMarkets };
+    });
     const hotels: unknown[] = [], skipped: unknown[] = [];
     for (const index of selected) {
-      const p = plans[index]!;
+      const p = plansWithResolvedMarkets[index]!;
       const market = resolveMarket(p.market, groups);
       if (market.kind === "error") { skipped.push({ index, name: p.name, reason: "INVALID_MARKET" }); continue; }
       if (p.errors.some(e => e.code === "INVALID_CURRENCY" || e.code === "NO_HOTEL_NAME") || !p.rooms.length) { skipped.push({ index, name: p.name, reason: "NOTHING_TO_IMPORT" }); continue; }

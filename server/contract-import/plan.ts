@@ -58,11 +58,19 @@ export function nights(from: string, to: string): string[] | null {
   return out;
 }
 
-export function planHotel(h: GridHotel): HotelPlan {
+export function planHotel(h: GridHotel, groups: readonly MarketGroupRef[] = []): HotelPlan {
+  // Resolve market rules against available market groups
+  const resolvedMarkets = (h.markets ?? []).map(rule => {
+    const resolved = resolveMarket(rule.countryCode ?? "", groups);
+    if (resolved.kind === "group") {
+      return { type: rule.type, countryCode: null, marketGroupId: resolved.marketGroupId };
+    }
+    return rule;
+  });
   const plan: HotelPlan = { name: h.name.trim(), region: h.region.trim(), concept: h.concept.trim(), currency: h.currency.trim().toUpperCase(),
-    market: (h.market ?? "").trim(), markets: h.markets ?? [], rooms: [], errors: [], warnings: [], validFrom: null, validTo: null };
+    market: (h.market ?? "").trim(), markets: resolvedMarkets, rooms: [], errors: [], warnings: [], validFrom: null, validTo: null };
   // A separator needs no market-group lookup: one cell names one target (Q4-T7).
-  const multi = resolveMarket(plan.market, []);
+  const multi = resolveMarket(plan.market, groups);
   if (multi.kind === "error" && multi.code === "MARKET_MULTI") plan.errors.push({ room: "", from: "", to: "", code: multi.code, message: multi.message });
   for (const room of h.rooms) {
     const byDate = new Map<string, { price: number; allotment: number; occupancy: Record<string, number>; minStay: number | null; release: number | null }>();

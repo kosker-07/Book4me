@@ -102,6 +102,7 @@ function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
  const ids=[...s.rows.keys()].sort((a,b)=>a-b);
  const blocks=ids.filter(r=>cell(s,r,1)!==""&&/ALLOTMENT/i.test(cell(s,r+1,1)));if(!blocks.length)return null;
  const first=blocks[0]??Infinity;let name="",region="",concept="",currency="EUR",market="";
+ const included: string[] = [], excluded: string[] = [];
  for(const r of ids.filter(r=>r<first)){
   const a=cell(s,r,1),b=cell(s,r,2);
   if(/^hotel\s*name/i.test(a))name=b;
@@ -109,6 +110,17 @@ function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
   if(/^concept/i.test(a))concept=b;
   if(/^currency/i.test(a))currency=currencyOf(b);
   if(/^market\b/i.test(a)&&b.trim()!=="")market=b;
+  // Also collect market rules from the header area (same as readSheet)
+  const row = s.rows.get(r);
+  if (row) {
+    for (const [c, v] of row) {
+      if (!/PAZAR|MARKET/i.test(v)) continue;
+      if (!included.includes(v)) included.push(v);
+      const nxt = row.get(c + 1);
+      if (nxt && !included.includes(nxt)) included.push(nxt);
+      if (/HARİÇ|HARIC|EXCLUDED?/i.test(v)) excluded.push(v);
+    }
+  }
  }
  if(!name)name=ids.filter(r=>r<first).map(r=>cell(s,r,1)).find(v=>/CRYSTAL/i.test(v))??s.name;
  const lines=name.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
@@ -234,7 +246,32 @@ function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
    if(p.prices.dbl===undefined&&p.prices.pax2===undefined&&p.prices.room===undefined)
     warnings.push({sheet:s.name,row:start,code:"NO_BASE_PRICE",message:room.name+": dbl/pax2/room fiyatı bulunamadı"});
   }rooms.push(room);
- }return {name,region,concept,currency,market:market.trim(),sheet:s.name,notes,rooms,markets: []};
+ }
+ // Preserve raw market value for plan.ts resolveMarket to handle (country codes and group names)
+ const isMarketValue = (v: string) => {
+   const t = v.trim();
+   return t.length > 0 && t.length <= 60 && !/[:：]$/.test(t) && !/HARİÇ|HARIC|EXCLUDED?|EXCEPT/i.test(t)
+     && !/^(tek\s+yetkili|yetkili|pazarlar?|markets?)\b/i.test(t);
+ };
+ if (!market) market = included.find(v => /PAZAR|MARKET/i.test(v) && isMarketValue(v)) ?? "";
+ // Store raw market values as MarketRule - countryCode holds the raw value (country code or group name)
+ // The plan.ts resolveMarket will resolve these against available market groups
+ const markets: MarketRule[] = [];
+ for (const v of included) {
+   if (isMarketValue(v)) {
+     const folded = v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+     // Store the raw folded value in countryCode; plan.ts will resolve it against market groups
+     markets.push({ type: "include", countryCode: folded, marketGroupId: null });
+   }
+ }
+ for (const v of excluded) {
+   if (isMarketValue(v)) {
+     const folded = v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+     // Store the raw folded value in countryCode; plan.ts will resolve it against market groups
+     markets.push({ type: "exclude", countryCode: folded, marketGroupId: null });
+   }
+ }
+ return {name,region,concept,currency,market:market.trim(),sheet:s.name,notes,rooms,markets};
 }
 export function readGridPreview(file:Buffer):GridPreview{
  const warnings:GridWarning[]=[],hotels:GridHotel[]=[],skipped:GridPreview["skipped"]=[];
