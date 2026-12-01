@@ -1,4 +1,4 @@
--- Migration 119 — CRM4b complaint-mail routing (S1-186, reserved 119 by #489).
+-- Migration 192 — CRM4b complaint-mail routing (S1-186).
 --
 -- An inbound complaint e-mail either becomes a CRM case on exactly one booking or lands on the operator
 -- triage list. The case remembers the inbox row it came from (origin_inbox_id) so the same mail can never
@@ -10,7 +10,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS crm_cases_origin_inbox_idx ON crm_cases(origin
 
 CREATE TABLE IF NOT EXISTS crm_mail_triage (
   inbox_id uuid PRIMARY KEY REFERENCES email_inbox(id) ON DELETE CASCADE,
-  reason text NOT NULL CHECK (reason IN ('unmatched', 'ambiguous', 'reference_not_authorized', 'sla_not_configured')),
+  reason text NOT NULL CHECK (reason IN ('unmatched', 'ambiguous', 'reference_not_authorized', 'sla_not_configured', 'no_owner')),
   candidates jsonb NOT NULL DEFAULT '[]'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );

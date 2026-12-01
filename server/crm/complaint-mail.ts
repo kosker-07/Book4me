@@ -10,12 +10,14 @@
 
 import type { Db } from "../mail/outbox";
 
-const BOOKING_NO_RE = /\bB-[A-Za-z0-9]{4,20}\b/i;
+// Real booking numbers are `B4B-` + 8 digits (server/app.ts, booking_no_seq). Mutant M403: widening this
+// back to a bare `B-` prefix makes a real reference never match (S1-186h fails).
+const BOOKING_NO_RE = /\bB4B-\d{8}\b/i;
 const URGENT_RE = /\b(urgent|urgently|asap|immediate(ly)?|acil|derhal)\b/i;
 const STAY_WINDOW_BEFORE_DAYS = 90;
 const STAY_WINDOW_AFTER_DAYS = 30;
 
-export type TriageReason = "unmatched" | "ambiguous" | "reference_not_authorized" | "sla_not_configured";
+export type TriageReason = "unmatched" | "ambiguous" | "reference_not_authorized" | "sla_not_configured" | "no_owner";
 export type RouteResult =
   | { status: "case_created"; caseId: string; matchKind: "reference" | "sender_dates" }
   | { status: "case_exists"; caseId: string }
@@ -82,8 +84,10 @@ export async function routeComplaintMail(db: Db, inboxId: string): Promise<Route
 
   const booking = (await db.query(
     `SELECT b.id, b.agency_id, b.guest_email, a.type AS agency_type, a.parent_agency_id, h.owner_agency_id
-       FROM bookings b JOIN agencies a ON a.id = b.agency_id JOIN hotels h ON h.id = b.hotel_id
+       FROM bookings b JOIN agencies a ON a.id = b.agency_id LEFT JOIN hotels h ON h.id = b.hotel_id
       WHERE b.id = $1`, [match.bookingId])).rows[0];
+  // A transfer or tour booking has no hotel, so there is no owner agency to own the case: an operator decides.
+  if (!booking || !booking.owner_agency_id) return triage(db, inboxId, "no_owner", [match.bookingId]);
   const buyer = buyerOf(booking);
   const priority = URGENT_RE.test(haystack) ? "high" : "normal";
   const sla = (await db.query(

@@ -6,6 +6,7 @@ import { queuePlatformInbox } from "../ai/jobs";
 import { functionForAddress } from "./addresses";
 import { fetchReceivedEmail, ReceivedEmail } from "./provider";
 import type { Db } from "./outbox";
+import { routeComplaintMail } from "../crm/complaint-mail";
 
 const ATTACHMENT_FUNCTIONS = new Set(["contracts", "accounting"]);
 export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -58,6 +59,15 @@ export async function handleInbound(deps: InboundDeps, tenantId: string | null, 
     }
   } catch {
     await deps.db.query("UPDATE email_inbox SET body_status = 'failed' WHERE id = $1", [row.id]);
+  }
+  // S1-186: a complaint to a tenant inbox or the platform support/reservations mailbox becomes a case on the
+  // right booking, or lands on triage. Routing must never fail the webhook: the mail is already stored.
+  if (tenantId || fn === "support" || fn === "reservations") {
+    try {
+      await routeComplaintMail(deps.db, row.id);
+    } catch (e) {
+      console.error("complaint-mail routing failed", row.id, (e as Error).message);
+    }
   }
   if (tenantId === null && fn === "security") {
     await recordOwnerNotification(deps.db,"security-email:"+row.id,{kind:"alert",function:"security"},
