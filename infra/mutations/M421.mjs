@@ -4,5 +4,5 @@ export default {
   "what": "S1-377d the confirm no longer stops on a cell the reader could not map",
   "expect": ["S1-377d"],
   "tests": ["tests/server/contract-import.integration.test.ts"],
-  "edits": [["server/contract-import-routes.ts", "  if (relevantUnreadRows.length || relevantOpenQuestions.length) {", "  if (relevantOpenQuestions.length) {"]]
+  "edits": [["server/contract-import-routes.ts", "  if (unreadRows.length || openQuestions.length) {", "  if (openQuestions.length) {"]]
 };
