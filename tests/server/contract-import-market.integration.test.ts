@@ -218,7 +218,11 @@ test("Q4-T1b a re-import with a new MARKET replaces the old include rule: one FR
   // The contract code is the upload hash, so this second upload re-imports the same contract with a new
   // market. The earlier upload record is dropped because one file hash may be confirmed only once.
   await pool.query("DELETE FROM contract_imports WHERE id = $1", [first.id]);
-  const preview = { ...first.preview, plans: first.preview.plans.map((p: any) => ({ ...p, market: "FR" })) };
+  const preview = { ...first.preview, plans: first.preview.plans.map((p: any) => ({
+    ...p,
+    market: "FR",
+    markets: [{ type: "include", countryCode: "FR", marketGroupId: null }]
+  })) };
   const second = (await pool.query(
     "INSERT INTO contract_imports(owner_agency_id, uploaded_by, file_name, file_sha256, preview) VALUES ($1,$2,$3,$4,$5) RETURNING id",
     [first.owner_agency_id, first.uploaded_by, "contract-fr.xlsx", first.file_sha256, JSON.stringify(preview)])).rows[0].id;

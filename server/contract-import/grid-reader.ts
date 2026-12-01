@@ -583,17 +583,13 @@ function hotelIdentity(s: Sheet, periods: BasePeriod[], headerRow: number) {
   for (const v of included) {
     if (isMarketValue(v)) {
       const folded = v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
-      if (folded.length === 2) {
-        markets.push({ type: "include", countryCode: folded, marketGroupId: null });
-      }
+      markets.push({ type: "include", countryCode: folded, marketGroupId: null });
     }
   }
   for (const v of excluded) {
     if (isMarketValue(v)) {
       const folded = v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
-      if (folded.length === 2) {
-        markets.push({ type: "exclude", countryCode: folded, marketGroupId: null });
-      }
+      markets.push({ type: "exclude", countryCode: folded, marketGroupId: null });
     }
   }
 
