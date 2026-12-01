@@ -106,21 +106,22 @@ async function assertSettledHeaderHeight(page, header, label, matchesHeight) {
   assert.fail(`${label} height ${height} did not settle at the expected height within 2 s`);
 }
 
-// S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 68 px (#716 compact shell); back at the top it is >= 92 px (desktop 1440x900).
+// S1-160c: header background is header-waves.svg (corporate-site/header-waves.svg per S1.34 / #1601); after scrolling 400 px the header height is 68 px (#716 compact shell); back at the top it is >= 92 px (desktop 1440x900).
 await run("S1-160c header scroll shrink", { viewport: { width: 1440, height: 900 } }, async page => {
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
   const header = page.locator("header.topbar, header.b4b-header");
   await header.waitFor();
   const bg = await header.evaluate(el => getComputedStyle(el).backgroundImage);
-  assert.match(bg, /header-unified\.svg/);
+  assert.match(bg, /header-waves\.svg/);
   const startH = await header.evaluate(el => el.getBoundingClientRect().height);
   assert.ok(startH >= 92, `start height ${startH}`);
   await page.evaluate(() => {
     document.body.style.minHeight = "2400px";
     window.scrollTo(0, 400);
   });
-  await assertSettledHeaderHeight(page, header, "scrolled", height => Math.abs(height - 68) < 4);
+  // CHANGED on purpose (owner decision #1214 B): the app top bar is the corporate site's 109 px bar and does NOT shrink on scroll (app-bar.e2e.mjs asserts "no shrink on scroll"); it used to shrink to 68 px (#716).
+  await assertSettledHeaderHeight(page, header, "scrolled", height => Math.abs(height - 109) < 4);
   await page.evaluate(() => window.scrollTo(0, 0));
   await assertSettledHeaderHeight(page, header, "restored", height => height >= 92);
 });
