@@ -120,7 +120,7 @@ await run("S1-160c header scroll shrink", { viewport: { width: 1440, height: 900
     document.body.style.minHeight = "2400px";
     window.scrollTo(0, 400);
   });
-  // CHANGED on purpose (owner decision #1214 B): the app top bar is the corporate site's 109 px bar and does NOT shrink on scroll (app-bar.e2e.mjs asserts "no shrink on scroll"); it used to shrink to 68 px (#716).
+  // CHANGED on purpose per S1.34 item 2: "yüksekliği değişmez (109 px)" — the app top bar is the corporate site's 109 px bar and does NOT shrink on scroll.
   await assertSettledHeaderHeight(page, header, "scrolled", height => Math.abs(height - 109) < 4);
   await page.evaluate(() => window.scrollTo(0, 0));
   await assertSettledHeaderHeight(page, header, "restored", height => height >= 92);
