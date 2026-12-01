@@ -878,7 +878,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
   if (nationalities.join(",") !== [...q.nationalities].sort().join(","))
     return res.status(409).json({ error: "QUOTE_NATIONALITY_MISMATCH" });
 
-  const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft })).digest("hex");
+  const requestHash = createHash("sha256").update(JSON.stringify({ quoteId: req.body.quoteId, guest: req.body.guest, otherGuests: req.body.otherGuests ?? null, operationNote: req.body.operationNote, draft: asDraft, ...(req.body?.guestSurveyConsent === true ? { guestSurveyConsent: true } : {}) })).digest("hex");
   try {
     const result = await withTransaction(async client => {
       // Claim the idempotency key first. A concurrent request with the same key waits on the unique

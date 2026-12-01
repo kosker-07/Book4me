@@ -68,12 +68,16 @@ async function raiseLowScoreAlert(db: Db, e: { subject_kind: SubjectKind; subjec
  * The persistence rule: a subject whose current UTC month holds at least `minResponsesPerPeriod` answers
  * and whose mean sits at or below the single-low threshold gets one `persistent_low` alert for that month.
  * event_key carries the month, so re-evaluating the month on every answer inserts nothing twice.
+ * An advisory lock on (subject_kind, subject_id) ensures parallel answers for the same subject cannot
+ * both count their responses and miss the alert.
  */
 async function raisePersistentAlert(db: Db, subject: { subject_kind: SubjectKind; subject_id: string },
                                     now: Date): Promise<boolean> {
   const { singleLow, minResponsesPerPeriod } = await scoreSettings(db);
   const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  // Advisory lock ensures serial evaluation per subject; hashtext produces a 32-bit int from the text.
+  await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`${subject.subject_kind}:${subject.subject_id}`]);
   const row = (await db.query(
     `SELECT count(*)::int AS responses, avg(score)::float8 AS average
        FROM crm_score_events
