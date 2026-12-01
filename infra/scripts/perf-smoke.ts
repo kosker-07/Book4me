@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 
 process.env.SESSION_SECRET ||= "perf-smoke-secret-at-least-32-characters";
-const HOTELS = Number(process.env.PERF_HOTELS || 200), NIGHTS = 60, SEARCHES = Number(process.env.PERF_SEARCHES || 200), CONCURRENCY = 10;
+const HOTELS = Number(process.env.PERF_HOTELS || 200), NIGHTS = 60, SEARCHES = Number(process.env.PERF_SEARCHES || 200), CONCURRENCY = Number(process.env.PERF_CONCURRENCY || 10);
 const LIMIT_MS = Number(process.env.PERF_SEARCH_P95_MS || 500);
 const FLEX_LIMIT_MS = Number(process.env.PERF_SEARCH_FLEX_P95_MS || 1500);
 
