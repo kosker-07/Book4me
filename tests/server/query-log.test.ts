@@ -53,24 +53,29 @@ beforeEach(async () => {
   await pool.query(`TRUNCATE query_log, agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales,
     bookings, booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates,
     fx_rate_history, login_attempts CASCADE`);
+  // S1.26: TRUNCATE removed the BED4BOOK owner record migration 153 seeds; restore it.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
   await pool.query("INSERT INTO users(email,password_hash,role) VALUES ('admin@querylog.local',$1,'system_admin')", [hashPassword(PW)]);
 });
 
 /** Admin, one DMC and one published sub-agency search target. */
 async function setup() {
   const admin = await login("admin@querylog.local");
-  const agency = async (name: string, type: string, parentAgencyId?: string) => {
-    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parentAgencyId ? { parentAgencyId } : {}) }, admin);
+  const agency = async (name: string, type: string, parentAgencyId?: string, actor = admin) => {
+    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parentAgencyId ? { parentAgencyId } : {}) }, actor);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     return r.body.id as string;
   };
   const dmcId = await agency("Query DMC", "master");
-  const subId = await agency("Query Sub", "sub", dmcId);
   const user = async (email: string, role: string, agencyId: string | null) => {
     const r = await call("POST", "/api/admin/users", { email, password: PW, role, agencyId }, admin);
     assert.equal(r.status, 201, JSON.stringify(r.body));
   };
   await user("dmc@querylog.local", "master_agency", dmcId);
+  // S1-257: the DMC opens its own sub-agency; the operator cannot parent one under a DMC.
+  const subId = await agency("Query Sub", "sub", undefined, await login("dmc@querylog.local"));
   await user("sub@querylog.local", "sub_agency", subId);
   return { admin, dmcId, subId, dmc: await login("dmc@querylog.local"), sub: await login("sub@querylog.local") };
 }

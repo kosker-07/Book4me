@@ -1,6 +1,7 @@
 // PostgreSQL implementation of the runtime's store.
 import type { RunStore } from "./runtime";
 import { recordOwnerNotification } from "./owner-notify";
+import { applyAtlasPolicy } from "./atlas-policy";
 import { aiCostEur, providerOfModel } from "./cost";
 import { aiConfig, resolveModelId } from "./model";
 export interface Db { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> }
@@ -20,10 +21,12 @@ export const pgRunStore = (db: Db): RunStore => ({
   async startRun(agentId, tenantId, trigger) {
     return (await db.query("INSERT INTO ai_runs(agent_id, tenant_id, trigger) VALUES ($1,$2,$3) RETURNING id", [agentId, tenantId, trigger])).rows[0].id;
   },
-  async addUsage(runId, input, output, calledModel) {
-    // Price with the model this call used and the provider the operator runs on; AI_MODEL is only a fallback.
+  async addUsage(runId, input, output, calledModel, calledProvider) {
+    // Price with the model and provider this call used; the operator setting and AI_MODEL are only fallbacks.
     const model = calledModel?.trim() || resolveModelId();
-    const provider = aiConfig().provider ?? providerOfModel(model);
+    const provider = calledProvider === "anthropic" || calledProvider === "deepseek"
+      ? calledProvider
+      : aiConfig().provider ?? providerOfModel(model);
     const cost = aiCostEur(model, input, output, provider);
     const insert = (q: Db["query"]) => async () => {
       await q("UPDATE ai_runs SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3 WHERE id = $1", [runId, input, output]);
@@ -61,7 +64,13 @@ export const pgRunStore = (db: Db): RunStore => ({
     const id = (await db.query(
       "INSERT INTO approval_queue(run_id, agent_id, tenant_id, action, payload, summary, risk, amount_eur, owner_only) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
       [a.runId, a.agentId, a.tenantId, a.action, JSON.stringify(a.payload), a.summary.slice(0, 500), a.risk, a.amountEur ?? null, a.ownerOnly === true])).rows[0].id;
+    let automatic = false;
     if (a.tenantId === null) {
+      // ATLAS may decide its own operator work under the owner's policy. A pending row still notifies the owner.
+      try { automatic = (await applyAtlasPolicy(db, id)).auto; }
+      catch (error) { console.error("ATLAS policy application failed", error); }
+    }
+    if (!automatic && a.tenantId === null) {
       try {
         await recordOwnerNotification(db,"approval:"+id,
           {kind:"approval",risk:a.risk,amountEur:a.amountEur},"AI approval pending: "+a.action);

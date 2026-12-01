@@ -39,8 +39,13 @@ test("publication agency selector: manager roles, tenant scope and sub-agency de
       }
       if (i === 3) continue;
       const data = await response.json() as { items: { id: string; name: string }[] };
-      assert.ok(data.items.some(a => a.id === subA), `${roles[i]} should see published sub-agency`);
-      assert.equal(data.items.some(a => a.id === subB), i !== 2, `${roles[i]} selector scope`);
+      // S1-253: the operator targets only the sub-agencies it opened itself, never a DMC's.
+      if (roles[i] === "back_office") {
+        assert.ok(!data.items.some(a => a.id === subA || a.id === subB), "back_office never targets a DMC sub-agency");
+      } else {
+        assert.ok(data.items.some(a => a.id === subA), `${roles[i]} should see published sub-agency`);
+        assert.equal(data.items.some(a => a.id === subB), i !== 2, `${roles[i]} selector scope`);
+      }
       assert.ok(data.items.every(a => Object.keys(a).sort().join(",") === "id,name"), "selector exposes only id/name");
     }
   } finally {
