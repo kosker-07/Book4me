@@ -198,9 +198,11 @@ app.get("/api/auth/session", async (req, res, next) => {
 
 app.get("/api/me", authenticate, async (req: AuthedRequest, res, next) => {
   try {
-    const result = await pool.query("SELECT language FROM users WHERE id = $1", [req.auth!.sub]);
+    const result = await pool.query("SELECT email, language, full_name FROM users WHERE id = $1", [req.auth!.sub]);
     if (!result.rowCount) return res.status(404).json({ error: "NOT_FOUND" });
-    res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId, language: result.rows[0].language });
+    const row = result.rows[0];
+    res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId, language: row.language,
+               email: row.email, name: row.full_name ?? null });
   } catch (error) { next(error); }
 });
 
@@ -217,11 +219,11 @@ app.use(dmcRouter);
 app.use(crmRouter);
 app.use(financeRouter);
 app.use(cancelPenaltyRouter);
+app.use(ownerAssistantRouter);
 app.use(aiCenterRouter);
 app.use(workspaceRouter);
 app.use(reportRouter);
 app.use(mailRouter);
-app.use(ownerAssistantRouter);
 app.use(onboardingRouter);
 app.use(hotelbedsSmokeRouter);
 app.use(hotelbedsTestBookingRouter);
