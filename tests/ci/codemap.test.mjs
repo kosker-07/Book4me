@@ -88,18 +88,18 @@ test("CODEMAP-6: synthetic large UI tree (60 web files + 300 test files) renders
   // Files are created with unique names under web/ and tests/e2e/ and cleaned up after.
   const webFiles = [];
   const testFiles = [];
-  for (let i = 0; i < 60; i++) {
-    const name = `codemap6-ui-${i + 1}.js`;
-    writeFileSync(join("web", name), `export function codemap6Foo${i + 1}() {}\n`);
-    webFiles.push(join("web", name));
-  }
-  for (let i = 0; i < 300; i++) {
-    const name = `codemap6-ui-${i + 1}.e2e.mjs`;
-    writeFileSync(join("tests", "e2e", name), `import * as server from "../../server/app.ts";\ntest("dummy", () => {});\n`);
-    testFiles.push(join("tests", "e2e", name));
-  }
-
   try {
+    for (let i = 0; i < 60; i++) {
+      const name = `codemap6-ui-${i + 1}.js`;
+      writeFileSync(join("web", name), `export function codemap6Foo${i + 1}() {}\n`);
+      webFiles.push(join("web", name));
+    }
+    for (let i = 0; i < 300; i++) {
+      const name = `codemap6-ui-${i + 1}.e2e.mjs`;
+      writeFileSync(join("tests", "e2e", name), `import * as server from "../../server/app.ts";\ntest("dummy", () => {});\n`);
+      testFiles.push(join("tests", "e2e", name));
+    }
+
     const r = run("--check");
     assert.equal(r.status, 0, r.stderr);
     const bytes = count(r.stdout, "rendered");

@@ -22,7 +22,6 @@ const REF_CAP = 20;
 // over SIZE_LIMIT. Every kept entry still carries path:line.
 const TIGHTER_SHOWN_CAP = 3;
 const TIGHTER_REF_CAP = 6;
-const TIGHTER_FILE_CAP = 40;
 const TIGHTER_TABLE_CAP = 3; // cap tables listed per migration in tighter mode
 
 const rel = (p) => relative(ROOT, p).split("\\").join("/");
