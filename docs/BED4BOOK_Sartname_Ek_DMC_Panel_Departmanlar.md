@@ -773,6 +773,7 @@ Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13
 - **S1-399** ekran: 4 dil + RTL, 390 px yatay kaydırma yok, S1-320 / S1-321 / S1-323 / S1-349 uyumu.
 
 **Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** departman yetki kontrolünü kaldır → S1-383 kırmızı; kiracı filtresini kaldır → S1-385 kırmızı; iç notu giden e-postaya ekle → S1-389 kırmızı; abonelik kontrolünü kaldır → S1-390 kırmızı; yapay zekâ taslağını otomatik gönder → S1-391 kırmızı; karantina filtresini kaldır → S1-392 kırmızı; HTML temizlemeyi kaldır → S1-393 kırmızı.
+
 ## S1.38 Sözleşme hizmet kuralları — cevap süreleri, teyit, itiraz: otomatik takip, uyarı ve bekleyenler (owner kararı, 1 Aralık 2026; V1, M3d)
 **Karar:** Taraflar arasındaki sözleşmelerde yazan hizmet kuralları (cevap ve teyit süreleri, bildirim süreleri, overbooking yükümlülüğü, şikâyet ve itiraz süreleri) sisteme **otomatik olarak** girer ve her olayda kendiliğinden işler: süre başlar, yaklaşınca uyarır, aşılınca yükseltir, "Bekleyenler" listesinde görünür. S1.21 vaka / SLA motoru, S1.37 Posta ve S2 A10 okuma kuralları yeniden kullanılır; paralel sistem kurulmaz. Hiçbir süre uydurulmaz (S1.36).
 
