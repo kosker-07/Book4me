@@ -46,6 +46,24 @@ for (const p of PAGES) {
   });
 }
 
+test('step3: ?lang=tr|en|ar|ru honoured on load (AR → dir="rtl")', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-chromium', 'the table is written from the desktop run');
+  await page.route('**', (route) => route.continue());
+  for (const p of PAGES) {
+    for (const l of ['tr', 'en', 'ar', 'ru']) {
+      await page.goto(p + '?lang=' + l);
+      await page.waitForLoadState('networkidle');
+      await page.evaluate(() => localStorage.clear());
+      await page.goto(p + '?lang=' + l);
+      await page.waitForLoadState('networkidle');
+      const dir = await page.evaluate(() => document.documentElement.dir);
+      const lang = await page.evaluate(() => document.documentElement.lang);
+      const title = await page.evaluate(() => document.title);
+      record(p + '?lang=' + l, 'S1-241 lang honoured on load', lang === l && dir === (l === 'ar' ? 'rtl' : 'ltr'), lang + '/' + dir + ' title=' + title.slice(0, 30));
+    }
+  }
+});
+
 test('site: S1-241 sitemap and robots, then the table', async ({}, info) => {
   test.skip(info.project.name !== 'desktop-chromium', 'the table is written from the desktop run');
   record('site', 'S1-241 sitemap.xml and robots.txt', fs.existsSync(path.join(SITE, 'sitemap.xml')) && fs.existsSync(path.join(SITE, 'robots.txt')));
