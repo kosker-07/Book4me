@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto
 
 const __filename = fileURLToPath(import.meta.url);
-const web = resolve(__filename, "../../web");
+const web = resolve(__filename, "../../../web");
 const origin = "http://header-search.test";
 const base = origin + "/app/";
 const profile = { authenticated: true, userId: "dmc-user", agencyId: "dmc-a", role: "master_agency", language: "en" };
@@ -50,7 +50,11 @@ async function openSearch(t) {
       return route.fulfill({ json: bookings[0].booking });
     }
     if (pathname.startsWith("/api/")) return route.fulfill({ json: { items: [] } });
-    const file = resolve(web, pathname === "/" ? "index.html" : "." + pathname);
+    // Serve static files from web/ root: strip leading /app/ if present
+    let filePath = pathname;
+    if (filePath.startsWith("/app/")) filePath = filePath.slice(4); // remove "/app"
+    if (filePath === "/") filePath = "/index.html";
+    const file = resolve(web, "." + filePath);
     if (!file.startsWith(web + sep) || !(await stat(file).catch(() => null))?.isFile()) {
       return route.fulfill({ status: 404, body: "" });
     }
