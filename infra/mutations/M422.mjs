@@ -4,5 +4,5 @@ export default {
   "what": "S1-377b the preview reports nothing open, so an unresolved contract reads as ready",
   "expect": ["S1-377b"],
   "tests": ["tests/server/contract-import.integration.test.ts"],
-  "edits": [["server/contract-import-routes.ts", "    unread, questions, open: { unread: unread.length, questions: questions.length } });", "    unread, questions, open: { unread: 0, questions: 0 } });"]]
+  "edits": [["server/contract-import-routes.ts", "      open: { unread: relevantUnreadRows.length, questions: relevantOpenQuestions.length },", "      open: { unread: 0, questions: 0 },"]]
 };

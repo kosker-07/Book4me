@@ -4,5 +4,5 @@ export default {
   "what": "S1-377b the confirm no longer stops on a contract question the reader had to ask",
   "expect": ["S1-377b"],
   "tests": ["tests/server/contract-import.integration.test.ts"],
-  "edits": [["server/contract-import-routes.ts", "  if (unreadRows.length || openQuestions.length) {", "  if (unreadRows.length) {"]]
+  "edits": [["server/contract-import-routes.ts", "  if (relevantUnreadRows.length || relevantOpenQuestions.length) {", "  if (relevantUnreadRows.length) {"]]
 };
