@@ -126,3 +126,30 @@
 **Müşteri tarafı (gelen):** müşteri hesabı başına dakikalık ve günlük azami arama; **arama / satış oranı** (look-to-book) eşiği; eşik aşılınca seçilen davranış: yavaşlatma, yalnız önbellekten cevap veya geçici durdurma. Sınır aşımında müşteriye standart hata kodu (`429 RATE_LIMITED`) ve tekrar deneme süresi döner; panel kullanıcılarının normal araması bu sınırdan etkilenmez.
 **Yönetim:** Ayarlar operatör panelinde Integrations altında tutulur; her değişiklik (kim / ATLAS, eski → yeni değer) denetime yazılır. Günlük kullanım ve sınıra yaklaşma (%80) uyarısı owner'a ve ATLAS'a gider. Değerler kodda sabit değildir.
 **Test ID:** S4-050 tedarikçi dakikalık / günlük sınırı aşılınca o tedarikçi atlanır, kendi ürünler döner; S4-051 bölge / otel listesi dışına tedarikçi sorgusu atılmaz; S4-052 önce önbellek modunda canlı sorgu atılmaz, rezervasyon öncesi canlı doğrulama yapılır; S4-053 müşteri sınırı aşılınca 429 ve tekrar deneme süresi; S4-054 look-to-book eşiği aşılınca seçilen davranış uygulanır; S4-055 ayar değişikliği denetime yazılır, %80 uyarısı owner'a ve ATLAS'a gider.
+
+## S4.16 Juniper karşılaştırması — V2'de yapılacak eksikler (owner kararı, 1 Aralık 2026)
+**Karar:** Juniper API belgeleri (api-edocs.ejuniper.com; Hotel, Hotel Push, Extranet, Data Management) şartnamemizle karşılaştırıldı. Aşağıdaki maddeler bizde yoktur ve **V2**'de yapılır; V1 kapsamına ve takvimine girmez. V1'de bu alanlarda mevcut kurallar aynen geçerlidir. Sıra ve tarih owner kararıdır; her madde için görev açılırken Test ID ve mutasyon numarası ayrılır.
+
+**Bizde olanlar (karşılaştırmada eksik çıkmadı):** kontenjan ve release, tarih × oda stop-sale, sor-sat, asgari konaklama, erken rezervasyon ve özel teklif, çocuk yaş aralıkları, pazar / hariç pazar kuralı, iptal koşulları, rezervasyon öncesi canlı fiyat kontrolü (S4.2), kur sabitleme, proforma ve fatura, zorunlu etkinlik eki (S1.31), çıkış API'si (S4.3), sorgu sınırları (S4.15).
+
+**1. Rezervasyon değişikliği** — onaylı rezervasyonda tarih, oda tipi, pansiyon ve kişi değişikliği iptal edip yeniden yapmadan yapılır. İki adım: (a) değişiklik teklifi yeni fiyatı, farkı ve doğan cezayı gösterir, hiçbir şey değiştirmez; (b) onayla uygulanır. Kontenjan, kredi ve defter farkı tek işlemde işlenir; müsaitlik yoksa eski rezervasyon aynen kalır. Dış tedarikçi ürününde tedarikçi desteklemiyorsa değişiklik kapalıdır. Çıkış API'sinde aynı iki adım sunulur.
+
+**2. Konaklama vergisi ve vergi kataloğu** — otelde ödenen veya fiyata dahil olan vergiler (konaklama vergisi, şehir vergisi) fiyattan ayrı kalem olarak tutulur: tutar veya yüzde, kişi / gece / konaklama başı, "fiyata dahil" veya "otelde ödenir". Aramada, voucher ve proformada adıyla görünür. "Otelde ödenir" kalemi satış toplamına, krediye ve deftere girmez.
+
+**3. Konaklama kısıtlamaları** — kontrat dönemi bazında: giriş yapılamayan hafta günleri, çıkış yapılamayan hafta günleri, dönem bazında azami konaklama (bugün yalnız genel 21 gece varsayılanı var). Kısıtlamaya takılan arama sonuç vermez ve nedeni arama durumunda görünür.
+
+**4. Teklif türleri** — bugünkü erken rezervasyon ve özel teklife ek olarak: ücretsiz gece (kal-öde; hangi gecenin ücretsiz sayılacağı kontrattan: en ucuz, ilk, son), ücretsiz çocuk, ücretsiz pansiyon yükseltme. Her teklifte **uygulama tabanı** seçilir: yalnız oda fiyatı, oda + pansiyon farkı, veya toplam. Birleştirme kuralı mevcut "birleşir / birleşmez" kuralıdır.
+
+**5. Genel ekler (süpleman)** — S1.31 etkinlik ekine ek olarak tarihe bağlı olmayan ekler: kısa konaklama eki, pansiyon eki, isteğe bağlı ek. Zorunlu / isteğe bağlı, gece başı / konaklama başı, tutar veya yüzde. Fiyat zincirine S1.31 madde 7 kuralıyla girer.
+
+**6. Kanal yöneticisi giriş API'si** — otelin veya DMC'nin kendi sistemi (kanal yöneticisi) fiyat, kontenjan, stop-sale, release, kısıtlama ve teklifi bize makineden gönderir; rezervasyonları (yeni, değişen, iptal) bizden okur ve otel konfirmasyon numarasını geri yazar. Gönderen yalnız kendi sahip olduğu ürünü günceller (S1.26); her güncelleme denetime yazılır; S1.36 "hiçbir şey uydurulmaz" kuralı geçerlidir: eşleşmeyen oda / pansiyon kodu güncellenmez, hata olarak döner.
+
+**7. Çıkış API'si ekleri (S4.3'e ek)** — (a) statik içerikte "şu tarihten sonra değişenler" filtresi; (b) fiyat ve müsaitlik takvimi (tarih aralığı için gün gün en düşük fiyat); (c) rezervasyon isteğinde müşterinin kabul ettiği **fiyat aralığı** (asgari / azami): fiyat bu aralıkta kaldıysa rezervasyon yapılır, dışına çıktıysa yapılmaz ve yeni fiyat döner; (d) müşterinin gönderdiği azami cevap süresi ve tek istekte azami otel sayısı; (e) cevap sıkıştırma; (f) doğrudan kontratlı ürünün fiyat ve kontenjanının zamanlanmış **dosya** olarak verilmesi (önbellek kuran müşteri için; rezervasyon yine canlı API'den, S4-022 canlı doğrulama aynen).
+
+**8. Rezervasyon yönetimi ekleri** — rezervasyona etiket (operatör tanımlı), elle düzeltme kalemi (tutar, neden, yapan; defterde ayrı kayıt, sahip onayı kuralları S1.4 ile aynı).
+
+**9. Juniper bağlantısı** — (a) **alış:** Juniper kullanan tedarikçiden ürün almak için S4.2 adapter'ı (SOAP/XML, IP izin listesi, Juniper'ın rezervasyon akışı ve statik veri sertifikasyonu; otel adı, adresi ve kategorisi tedarikçinin verdiği gibi gösterilir); (b) **satış:** DMC ürününün Juniper kullanan müşteriye Juniper Extranet API'siyle gönderilmesi (fiyat, kontenjan, stop-sale, release, kısıtlama, teklif) ve oradaki rezervasyonların okunması. Her bağlantı ayrı ticari anlaşma gerektirir; anlaşma owner'dadır.
+
+**10. Tur ve bilet için OCTO standardı** — S1.29 tur ürününün çıkış API'sinde OCTO biçimiyle de sunulması; talep olursa.
+
+**Kapsam dışı (bizde karşılığı yok, eklenmez):** araç kiralama, kruvaziyer, sigorta, vize ürünleri; Juniper'ın ödeme geçidi.
