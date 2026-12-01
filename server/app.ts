@@ -514,29 +514,30 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
           audit: { actorId: req.auth!.sub, agencyId }
         })
       : null;
-    const [rows, fx] = await Promise.all([
+    // S1 SPO: one query for every hotel in this search; the same rule decides search, quote and booking.
+    // PERF-FLEX-2 (T1): offers + rules loaded once via a light DISTINCT id superset + ONE combined statement
+    // (parameterized, no CTE re-scan of effective_agency_sales), all in parallel with candidates.
+    const today = todayUtc();
+    const [rows, fx, spares, payment] = await Promise.all([
       (async () => {
         const t = performance.now();
         const value = agencyId ? await loadCandidates(pool, agencyId, stay.checkIn, stay.checkOut, stay.rooms) : [];
         timings.db = performance.now() - t;
         return value;
       })(),
-      (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })()
-    ]);
-    // S1 SPO: one query for every hotel in this search; the same rule decides search, quote and booking.
-    // PERF-FLEX-2 (T1): offers + rules loaded once via a light DISTINCT id superset + ONE combined statement
-    // (parameterized, no CTE re-scan of effective_agency_sales).
-    const today = todayUtc();
-    const idsStart = performance.now();
-    const ids = agencyId ? await loadSellableIds(pool, agencyId) : { hotelIds: [] as string[], contractIds: [] as string[] };
-    timings.ids = performance.now() - idsStart;
-    const queriesStart = performance.now();
-    const spares = ids.hotelIds.length || ids.contractIds.length
-      ? await loadSearchSpares(pool, ids.hotelIds, ids.contractIds)
-      : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
-    timings.specialOffers = performance.now() - queriesStart;
-    timings.rules = performance.now() - queriesStart;
-    const [payment] = await Promise.all([
+      (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })(),
+      (async () => {
+        const idsStart = performance.now();
+        const ids = agencyId ? await loadSellableIds(pool, agencyId) : { hotelIds: [] as string[], contractIds: [] as string[] };
+        timings.ids = performance.now() - idsStart;
+        const queriesStart = performance.now();
+        const spares = ids.hotelIds.length || ids.contractIds.length
+          ? await loadSearchSpares(pool, ids.hotelIds, ids.contractIds)
+          : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
+        timings.specialOffers = performance.now() - queriesStart;
+        timings.rules = performance.now() - queriesStart;
+        return spares;
+      })(),
       requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null)
     ]);
     const specialOffers = spares.offers;
