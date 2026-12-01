@@ -234,7 +234,7 @@ function parse(s:Sheet,warnings:GridWarning[]):GridHotel|null{
    if(p.prices.dbl===undefined&&p.prices.pax2===undefined&&p.prices.room===undefined)
     warnings.push({sheet:s.name,row:start,code:"NO_BASE_PRICE",message:room.name+": dbl/pax2/room fiyatı bulunamadı"});
   }rooms.push(room);
- }return {name,region,concept,currency,market:market.trim(),sheet:s.name,notes,rooms};
+ }return {name,region,concept,currency,market:market.trim(),sheet:s.name,notes,rooms,markets: []};
 }
 export function readGridPreview(file:Buffer):GridPreview{
  const warnings:GridWarning[]=[],hotels:GridHotel[]=[],skipped:GridPreview["skipped"]=[];
@@ -277,7 +277,7 @@ export type ContractHotel = {
   periods: { from: string; to: string; header_cells: string[]; extra_ranges: { from: string; to: string; header_cells: string[] }[] }[];
   rooms: ContractRoom[];
   promotions: { text: string; source: GridSource }[];
-  markets: { included: string[]; excluded: string[] };
+  markets: MarketRule[];
   payment_terms: string[]; cancellation_terms: string[]; no_show: string[];
   not_in_contract: string[];
   unread: (GridSource & { id: string; value: string; text: string; resolution: null })[];
@@ -834,7 +834,7 @@ export function contractToGrid(file: ContractFile): GridPreview {
         };
     });
     return {
-      name: name(h.name), region: h.region, concept: h.concept, currency: h.currency, market: h.market, sheet: h.sheet,
+      name: name(h.name), region: h.region, concept: h.concept, currency: h.currency, market: h.market, markets: h.markets ?? [], sheet: h.sheet,
       notes: [...h.not_in_contract.map((x) => `not_in_contract:${x}`), ...h.questions.slice(0, 100).map((q) => `${q.code} ${q.message}`)],
       questions: [...h.questions, ...asked], rooms: rooms.filter((r) => r.periods.length > 0),
     };
