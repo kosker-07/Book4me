@@ -49,6 +49,32 @@ async function open(t, { role = "system_admin", language = "en", width = 1440, a
 const bookingRequest = (page) => page.waitForRequest((r) => new URL(r.url()).pathname === "/api/backoffice/bookings");
 
 let serverTotals = null; // #807 REJ-FIX: set by one test to send real server totals
+for (const width of [390, 768, 1366, 1440, 1920]) {
+  test(`UI-1601-a/b: header and dashboard fit at ${width}px`, async (t) => {
+    const { page } = await open(t, { width, language: width === 390 ? "ar" : "tr" });
+    await page.getByTestId("dash-need-pending").locator(".dash-tile-count").waitFor();
+    const layout = await page.evaluate(() => {
+      const header = document.querySelector("#appHeader").getBoundingClientRect();
+      const tiles = [...document.querySelectorAll(".dash-tile")];
+      const violations = tiles.flatMap((tile) => {
+        const frame = tile.getBoundingClientRect();
+        if (!frame.width || !frame.height) return [];
+        const text = [...tile.children].map((child) => child.getBoundingClientRect());
+        const outside = text.some((box) => box.top < frame.top || box.bottom > frame.bottom || box.left < frame.left || box.right > frame.right);
+        const overlap = text.some((box, i) => text.slice(i + 1).some((other) =>
+          box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top));
+        return outside || overlap ? [tile.textContent.trim()] : [];
+      });
+      return { tiles: tiles.length, violations, headerVisible: header.height > 0 && header.right <= innerWidth,
+        scrollWidth: document.documentElement.scrollWidth };
+    });
+    assert.ok(layout.headerVisible, "header is visible within the viewport");
+    assert.ok(layout.scrollWidth <= width, "page has no horizontal overflow");
+    assert.ok(layout.tiles >= 6, "dashboard tiles have rendered");
+    assert.deepEqual(layout.violations, [], "tile text stays inside its frame without overlap");
+  });
+}
+
 test("needs-action numbers show count and oldest age and open the filtered list", async (t) => {
   const { page } = await open(t);
   const pending = page.getByTestId("dash-need-pending");
