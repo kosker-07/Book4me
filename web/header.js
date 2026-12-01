@@ -36,8 +36,8 @@ window.addEventListener("resize", replaceOpenPanels);
 window.addEventListener("scroll", replaceOpenPanels, { passive: true });
 
 /* Header behaviour for /app. External file: /app CSP is script-src 'self'.
-   Do not rewrite web/assets/header-unified.svg — the CSS background already
-   references the restored corporate file (S1-160c). */
+   Do not rewrite web/assets/header-waves.svg — the CSS background already
+   references the corporate wave gradient (S1.34 / #1601). */
 (function () {
   const header = document.getElementById("appHeader");
   if (!header) return;
