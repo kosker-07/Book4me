@@ -238,8 +238,8 @@ test("SRCH-3.2-flex-q1 flexDays 3 issues one candidates query per shift and one 
     const flex = await searchOk(w.t.sub!, stayBody("2031-06-10", "2031-06-12", { flexDays: 3 }));
     assert.equal(flex.dateOptions.length, 7, "the requested date plus six shifts");
     assert.equal(counts.candidates, 7, "requested dates + 6 shifts, one candidate query each");
-    assert.equal(counts.rules, 2, "rules loaded once for the requested dates and once for the flex union");
-    assert.equal(counts.offers, 2, "special offers loaded once for the requested dates and once for the flex union");
+    assert.equal(counts.rules, 1, "rules loaded once for the union of requested and flex dates");
+    assert.equal(counts.offers, 1, "special offers loaded once for the union of requested and flex dates");
   } finally {
     pool.query = orig;
   }
