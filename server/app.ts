@@ -586,10 +586,9 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         shiftRowsByCheckIn.set(checkIn, shiftRows);
         for (const r of shiftRows) { flexContractIds.add(r.contract_id); flexHotelIds.add(r.hotel_id); }
       }));
-      const [flexRules, flexOffers] = await Promise.all([
-        loadRules(pool, [...flexContractIds]).then(rulesByContract),
-        loadSpecialOffers(pool, [...flexHotelIds])
-      ]);
+      const flexSpares = await loadSearchSpares(pool, [...flexHotelIds], [...flexContractIds]);
+      const flexRules = flexSpares.rules;
+      const flexOffers = flexSpares.offers;
       dateOptions = await flexDateOptions({
         requested: { checkIn: stay.checkIn, checkOut: stay.checkOut, nights: flexNights,
                      offerCount: filteredWinners.length, ...cheapestTotal(filteredWinners, rows) },
