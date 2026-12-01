@@ -702,3 +702,74 @@ Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13
 6. **Fiyatlama:** aramada ve rezervasyonda misafir kombinasyonuna karşılık gelen kontrat satırının fiyatı kullanılır (yalnız çift kişilik fiyat değil); kontratta olmayan kombinasyon satılmaz. Bebek kapasiteye sayılıyorsa ("Infants are included in the maximum capacity") öyle uygulanır.
 7. **İndirim sırası** kontrattaki kurala göre uygulanır (örn. Rixos: önce EB, sonra uzun konaklama veya balayından biri, kümülatif değil; Sejour: yüzde önce, tutar sonra; Turbo Bonus EB ile kademeli; gala ücreti indirime girmez).
 **Test ID:** S1-376 beş referans dosyanın her biri yüklenir; önizlemedeki her oda × dönem × kişi kombinasyonu fiyatı kontrattaki hücreyle birebir aynıdır ve kaynağı gösterilir; "okunmadı" listesi beklenen dosyadakiyle aynıdır; S1-377 kontratta olmayan alan varsayılanla doldurulmaz: Rixos EB "eksik", Serenity kontenjanı sorulur, bozuk tarih ve yer tutucu fiyat onayı engeller (400, hiçbir şey yazılmaz); S1-378 aramada 2 yetişkin + 1 çocuk + 1 bebek kontrattaki satırın fiyatıyla gelir, kontratta olmayan kombinasyon gelmez, close-out ve kapalı günler satılmaz; S1-379 pazar / hariç pazar kuralı uygulanır, diğer koşullar notta görünür; S1-380 indirimler kontrattaki sıra ve birleşme kuralıyla hesaplanır.
+
+## S1.37 Sistem içi e-posta (Posta) — departman ve kişisel kutular (owner kararı, 1 Aralık 2026; V1, M3d)
+**Karar:** Operatör ve her DMC için sistem içinde tam bir e-posta modülü ("Posta") kurulur. Otel, acente ve misafir yazışmasının tamamı burada, ilgili kayda bağlı ve kalıcı tutulur. Mevcut altyapı (gelen e-posta kaydı, ekler, giden kuyruk, DMC e-posta ayarı) genişletilir; paralel bir e-posta sistemi kurulmaz. Yapay zekâ işlemleri S2 A10'a, saklama S1.12'ye tabidir.
+
+**1. Kutular**
+- **Departman kutuları:** Kontrat, Rezervasyon, Muhasebe, Destek, Ticari / Satış, Operasyon (S1.30 departmanları; kiracı yeni departman kutusu ekleyebilir). Operatörde `@bed4book.com`, DMC'de DMC'nin kendi alan adı (DMC e-posta ayarı); platform adresleri hiçbir DMC yazışmasında kullanılmaz.
+- **Kişisel kutu:** her kullanıcıya bir adres (ör. `ad.soyad@` alan adı). Kullanıcı ayrıldığında kutusu silinmez, yöneticisine devredilir (denetimli).
+- **Yönlendirme:** DMC isterse mevcut dış kutusunu (Gmail, Outlook vb.) buraya yönlendirir; yönlendirilen e-posta asıl göndereniyle kaydedilir ve doğrulama sonucu (S2 A10 madde 2) korunur.
+
+**2. Yetki ve kapsam**
+- Departman kutusunu yalnız o departmanın üyeleri görür (S1.30 sayfa yetkisi, S1-321). Kişisel kutuyu yalnız sahibi görür; vekâlet yalnız açıkça verilirse, süreli ve denetimli olur.
+- Kiracı ayrımı kesindir: operatör DMC kutularını, DMC başka DMC'nin veya operatörün kutusunu göremez. Alt acentenin kutusu yoktur; alt acente yazışması DMC'nin kutusuna düşer.
+
+**3. E-posta programı**
+- Yeni e-posta, yanıtla, tümünü yanıtla, ilet; otomatik kaydedilen taslak; zamanlanmış gönderim; gönderimi 10 saniye içinde geri alma.
+- Zincir (konuşma) görünümü; klasör, etiket, yıldız, okundu / okunmadı, arşiv; çöp kutusu 30 gün sonra kalıcı silinir (S1.12 saklama süresinden önce silinemeyen kayıtlar hariç).
+- İmza (kullanıcı ve departman), şablonlar (TR / EN / AR / RU; rezervasyon no, otel, tarih gibi değişkenlerle), kişi rehberi (otel, acente ve misafir kişileri CRM ve kayıtlardan gelir, elle eklenir).
+- **Toplu gönderim:** yalnız rıza vermiş / sözleşmeli alıcı listesine; her e-postada abonelikten çıkma bağlantısı; günlük gönderim sınırı kiracı ayarıdır; çıkanlara bir daha gönderilmez.
+- Ekler: tek ek 15 MB (mevcut sınır); arama: gönderen, alıcı, konu, metin, ek adı, tarih, bağlı kayıt, etiket, durum.
+- Liste ekranları S1-115 Download kuralına tabidir; tek e-posta `.eml` olarak indirilir.
+
+**4. Kayda bağlama**
+- Otomatik: rezervasyon / voucher / proforma numarası, otelin bildirim adresi (S2 A10), acente veya misafir e-postası tanınırsa ilgili rezervasyon, otel, kontrat, acente ve CRM müşteri kaydına bağlanır. Belirsiz eşleşme önerilir, otomatik bağlanmaz.
+- Elle bağlama ve bağlantıyı kaldırma (denetimli). Her bağlı kayıtta **"Yazışmalar"** sekmesi kronolojik zinciri gösterir; rezervasyondan e-posta yazıldığında bağlantı kendiliğinden kurulur.
+
+**5. İş akışı**
+- Atama (kişiye), durum (açık / beklemede / bitti), öncelik; departman ayarıyla cevap süresi (SLA) ve gecikme uyarısı.
+- İç not ve kullanıcı anma (@ad) — dışarıya asla gitmez.
+- Aynı zincire iki kişi aynı anda yanıt yazıyorsa uyarı; gönderilmiş yanıt herkese görünür.
+- Departman panosunda: açık, bana atanmış, geciken, cevapsız sayıları.
+
+**6. Yapay zekâ (AI modülü açıksa, A1; kapalıysa Posta aynen çalışır)**
+- Her gelen e-postaya özet, tür (rezervasyon talebi, değişiklik, iptal, şikâyet, fatura, stop-sale / SPO / kontrat …) ve aciliyet.
+- **Yanıt taslağı:** yapay zekâ taslak hazırlar, insan düzenleyip gönderir; yapay zekâ kendiliğinden dışarıya e-posta göndermez. Taslakta S2 ilke 5 verileri (net fiyat, marj, gizli tedarikçi, başka DMC) yer alamaz.
+- A10 işlemleri (stop-sale, kontenjan, SPO, kontrat) e-postanın yanında görünür, buradan onaylanır veya geri alınır.
+- ATLAS kutularda bulup getirir ve rapor verir (A3a madde 1); yazma işini departman yapay zekâsına devreder (A3b). Kullanım A2'ye ölçülür.
+
+**7. Güvenlik**
+- Her gelen e-postada SPF / DKIM / DMARC sonucu görünür; benzer alan adı (ör. `bed4b00k.com`) ve görünen ad sahteciliği uyarısı.
+- Sağlayıcının spam / virüs işaretli e-postaları "Karantina"ya düşer; karantinadan çıkarmak denetimlidir. Tehlikeli ek türleri (çalıştırılabilir dosya) açılamaz.
+- Dışarıya yalnız doğrulanmış (SPF / DKIM kurulu) alan adından gönderilir; doğrulanmamış DMC alan adı gönderemez, panelde kurulum adımları gösterilir.
+- E-posta metni gösterilirken betik ve uzak içerik engellenir (uzak görsel kullanıcı izniyle yüklenir).
+- Gizli bilgi (şifre, kart numarası) e-posta metninde tanınırsa maskelenmiş gösterilir ve yapay zekâya gitmez.
+
+**8. Teslim ve kayıt**
+- Giden e-posta kuyruktan gönderilir, hata halinde tekrar denenir; teslim, geri dönen (bounce) ve hata durumu e-postanın yanında görünür. Okundu bilgisi toplanmaz.
+- Her gönderim, silme, taşıma, bağlama, atama, vekâlet ve karantinadan çıkarma denetime yazılır.
+- Saklama S1.12'ye göre; yasal saklama işaretli e-posta silinemez.
+
+**9. Ekran:** S1.34 kompakt standart, 4 dil + RTL, 390 px'te yatay kaydırma yok, bed4book takvimi (S1-349) tarih seçiminde. Menüde her departmanın kendi grubunda "Posta" ve üst barda okunmamış sayısı.
+
+**Test ID (her test hem doğru sonucu hem "başka hiçbir şeyin değişmediğini / görünmediğini" doğrular; sıfır atlama):**
+- **S1-383** departman kutusu yalnız o departman üyelerine görünür; başka departman kullanıcısı 403 alır ve kayıt dönmez.
+- **S1-384** kişisel kutu yalnız sahibine görünür; vekâlet verilince süresi içinde görünür, süre bitince görünmez; her erişim denetimde.
+- **S1-385** kiracı ayrımı: operatör DMC kutusunu, DMC-A DMC-B kutusunu göremez (liste, arama, ek indirme, `.eml`).
+- **S1-386** platform adresinden DMC yazışması gönderilemez; doğrulanmamış DMC alan adı gönderemez.
+- **S1-387** yanıt aynı zincire girer (In-Reply-To / References); ilet ekleri korur; taslak otomatik kaydedilir; geri alma 10 saniye içinde gönderimi durdurur.
+- **S1-388** otomatik bağlama: rezervasyon numaralı e-posta doğru rezervasyona bağlanır; belirsiz eşleşme bağlanmaz, öneri olur; kayıttaki "Yazışmalar" sekmesi zinciri gösterir.
+- **S1-389** atama, durum ve SLA: gecikmede uyarı oluşur; iç not dışarıya giden e-postada hiçbir biçimde yer almaz.
+- **S1-390** toplu gönderim yalnız izinli listeye gider; abonelikten çıkan alıcıya ikinci gönderim yapılmaz; günlük sınır aşılamaz.
+- **S1-391** yapay zekâ taslağı gönderilmeden dışarıya hiçbir e-posta çıkmaz; taslakta S2 ilke 5 verisi yoktur; AI modülü kapalı kiracıda Posta tam çalışır.
+- **S1-392** SPF / DKIM / DMARC sonucu görünür; benzer alan adı uyarısı; karantinadaki e-posta normal kutuda görünmez, çıkarma denetimde.
+- **S1-393** e-posta gösteriminde betik çalışmaz, uzak görsel izinsiz yüklenmez; çalıştırılabilir ek açılmaz.
+- **S1-394** maskelenen gizli bilgi ekranda ve yapay zekâ isteğinde görünmez.
+- **S1-395** teslim / bounce durumu görünür; hata kuyrukta tekrar denenir, e-posta kaybolmaz.
+- **S1-396** çöp kutusu 30 gün sonra temizlenir; S1.12 saklama veya yasal saklama altındaki e-posta silinmez.
+- **S1-397** arama tüm alanlarda çalışır ve yalnız yetkili kutuları tarar; liste Download (S1-115) ve `.eml` indirme.
+- **S1-398** ayrılan kullanıcının kutusu silinmez, yöneticiye devredilir; devir denetimde.
+- **S1-399** ekran: 4 dil + RTL, 390 px yatay kaydırma yok, S1-320 / S1-321 / S1-323 / S1-349 uyumu.
+
+**Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** departman yetki kontrolünü kaldır → S1-383 kırmızı; kiracı filtresini kaldır → S1-385 kırmızı; iç notu giden e-postaya ekle → S1-389 kırmızı; abonelik kontrolünü kaldır → S1-390 kırmızı; yapay zekâ taslağını otomatik gönder → S1-391 kırmızı; karantina filtresini kaldır → S1-392 kırmızı; HTML temizlemeyi kaldır → S1-393 kırmızı.
