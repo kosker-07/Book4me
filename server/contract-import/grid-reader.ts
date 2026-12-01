@@ -576,6 +576,44 @@ function hotelIdentity(s: Sheet, periods: BasePeriod[], headerRow: number) {
     return t.length > 0 && t.length <= 60 && !/[:：]$/.test(t) && !/HARİÇ|HARIC|EXCLUDED?|EXCEPT/i.test(t)
       && !/^(tek\s+yetkili|yetkili|pazarlar?|markets?)\b/i.test(t);
   };
+
+  // Handle sentence-style market descriptions (e.g., "ORTADOĞU, KUZEY AFRİKA, UZAK DOĞU, AVUSTRALYA, AMERİKA KITASI (İRAN / İSRAİL HARİÇ)")
+  const parseSentenceMarkets = (text: string) => {
+    const inc: string[] = [], exc: string[] = [];
+    // Remove leading numbering and "Bu fiyatlar..." prefix
+    let cleaned = text.replace(/^\d+\-\s*Bu fiyatlar\s*/i, '').replace(/\s*ülke pazarları için geçerlidir\s*/i, '');
+    // Split by parentheses for excluded markets
+    const parenMatch = cleaned.match(/^(.+?)\((.+?)\)$/);
+    if (parenMatch && parenMatch[1] && parenMatch[2]) {
+      cleaned = parenMatch[1].trim();
+      const excludedPart = parenMatch[2].trim();
+      // Extract excluded countries from "(İRAN / İSRAİL HARİÇ)"
+      const excMatch = excludedPart.match(/^(.+?)\s+HARİÇ/i);
+      if (excMatch && excMatch[1]) {
+        const exclText = excMatch[1].trim();
+        for (const c of exclText.split(/\s*\/\s*/)) {
+          const cc = c.trim().toUpperCase();
+          if (cc) exc.push(cc);
+        }
+      }
+    }
+    // Split included by comma
+    for (const c of cleaned.split(/[,，]/)) {
+      const cc = c.trim().toUpperCase();
+      if (cc) inc.push(cc);
+    }
+    return { included: inc, excluded: exc };
+  };
+
+  // Process any sentence-style market descriptions
+  for (const v of included) {
+    if (v.length > 60 && /ülke pazarları için/i.test(v)) {
+      const parsed = parseSentenceMarkets(v);
+      included.push(...parsed.included);
+      excluded.push(...parsed.excluded);
+    }
+  }
+
   if (!market) market = included.find(v => /PAZAR|MARKET/i.test(v) && isMarketValue(v)) ?? "";
 
   // Convert to MarketRule format
