@@ -1,3 +1,4 @@
+const { chooseLanguage } = require('./choose-language.cjs');
 // Run in corporate-site with: npx playwright test tests/ai-first-browser.spec.cjs
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs'),path=require('node:path');
@@ -11,15 +12,15 @@ for(const language of ['en','tr']){
    test(product.id+' detail, brand and workflow',async({page})=>{
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.goto('/ai-first-solutions.html#'+product.id);
-    await page.getByTestId('site-lang').selectOption(language); // CHANGED on purpose (SITE-HEADER-FIX-1 #1546, S1-348): one dropdown in the header replaces the EN / TR buttons
+    await chooseLanguage(page, language); // CHANGED on purpose (SITE-HEADER-FIX-1 #1546, S1-348): one dropdown in the header replaces the EN / TR buttons
     await expect(page.locator('html')).toHaveAttribute('lang',language);
     await expect(page.locator('.solution')).toHaveCount(1);
     await expect(page.locator('.solution h2')).toHaveText(product[language]);
     await expect(page.locator('.solution img')).toBeVisible();
     await expect.poll(async()=>page.locator('.solution img').evaluate(el=>el.complete&&el.naturalWidth>0)).toBe(true);
     await expect(page.getByRole('link',{name:/B2B Login|B2B Giriş/}).first()).toHaveAttribute('href','https://agent.bed4book.com/app/');
-    await expect(page.locator('header .brand img')).toBeVisible();
-    await expect.poll(async()=>page.locator('header .brand img').evaluate(el=>el.complete&&el.naturalWidth>0)).toBe(true);
+    await expect(page.locator('header .site-header-brand img')).toBeVisible();
+    await expect.poll(async()=>page.locator('header .site-header-brand img').evaluate(el=>el.complete&&el.naturalWidth>0)).toBe(true);
     expect(errors).toEqual([]);
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
     expect(overflow).toBe(false);
@@ -38,7 +39,7 @@ test('category navigation, language and back link',async({page})=>{
 });
 test('existing homepage still links to AI-first solutions',async({page})=>{
  await page.goto('/index.html');
- await expect(page.locator('a[href="./ai-first-solutions.html"]')).toHaveCount(1);
+ await expect(page.locator('header a[href^="./ai-first-solutions.html?lang="]')).toHaveCount(1);
 });
 
 test('keyboard navigation exposes all product routes',async({page})=>{
@@ -52,7 +53,7 @@ test('keyboard navigation exposes all product routes',async({page})=>{
 });
 test('language preference persists after navigation',async({page})=>{
  await page.goto('/ai-first-solutions.html');
- await page.getByTestId('site-lang').selectOption('tr'); // CHANGED on purpose (SITE-HEADER-FIX-1 #1546, S1-348): one dropdown in the header
+ await chooseLanguage(page, 'tr'); // CHANGED on purpose (SITE-HEADER-FIX-1 #1546, S1-348): one dropdown in the header
  await page.reload();
  await expect(page.locator('html')).toHaveAttribute('lang','tr');
  await page.locator('#nav a').last().click();
@@ -68,7 +69,7 @@ test('semantic accessibility and broken local assets',async({page})=>{
  await expect(page.getByRole('main')).toHaveCount(1);
  await expect(page.getByRole('navigation',{name:'Product categories'})).toHaveCount(1);
  await expect(page.getByRole('link',{name:/Skip to content|İçeriğe geç/})).toHaveAttribute('href','#main');
- await expect(page.locator('header .brand img')).toHaveAttribute('alt','BED4BOOK');
+ await expect(page.locator('header .site-header-brand img')).toHaveAttribute('alt', /^bed4book/i);
  await expect(page.locator('.solution img')).toHaveAttribute('alt',/Hotel Wholesale/);
  await page.locator('.solution img').evaluate(el=>el.decode());
  expect(failed).toEqual([]);
@@ -107,7 +108,7 @@ test('capture homepage visual evidence',async({page},testInfo)=>{
 test('capture solutions overview visual evidence',async({page},testInfo)=>{
  test.setTimeout(60000);
  await page.goto('/ai-first-solutions.html');
- await page.getByTestId('site-lang').selectOption('en'); // CHANGED on purpose (SITE-HEADER-FIX-1 #1546, S1-348): the dropdown
+ await chooseLanguage(page, 'en'); // CHANGED on purpose (SITE-HEADER-FIX-1 #1546, S1-348): the dropdown
  const out=evidenceDir(testInfo);
  fs.mkdirSync(out,{recursive:true});
  await page.screenshot({path:path.join(out,'01-solutions-overview.png'),fullPage:true,animations:'disabled',timeout:45000});
