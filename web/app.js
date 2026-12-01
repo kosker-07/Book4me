@@ -8,7 +8,7 @@ import {
   resetSession,
   errText,
 } from "./service.js";
-import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage } from "./i18n.js";
+import { t, setLanguage, getLanguage, hydrateLanguage, saveLanguage, supportedLanguages } from "./i18n.js";
 import { renderDepartmentLanding, isDepartmentRoute, departmentOfRoute, v1Modules } from "./departments.js";
 import { crmPipeline, crmReminders } from "./crm.js";
 import { customer360Panel, customer360Screen } from "./customer360.js";
@@ -50,10 +50,13 @@ const applyTranslations = () => {
     e.textContent = t(e.dataset.i18n);
   for (const e of document.querySelectorAll("[data-i18n-label]"))
     e.setAttribute("aria-label", t(e.dataset.i18nLabel));
-  for (const button of document.querySelectorAll("#userMenuPanel [data-language], #headerLang [data-language]"))
+  for (const button of document.querySelectorAll("#userMenuPanel [data-language], #headerLang [data-language], .login-lang [data-language]"))
     button.setAttribute("aria-pressed", String(button.dataset.language === getLanguage()));
 };
-setLanguage();
+// #1435: ?lang=tr|en|ar|ru is honoured before sign-in (an unsupported value falls back to the browser language); after sign-in the profile language wins
+const urlLanguage = (new URLSearchParams(location.search).get("lang") || "").toLowerCase();
+let preLoginLanguage = supportedLanguages.includes(urlLanguage) ? urlLanguage : null; // the choice made before sign-in (address or switch); null = the browser language
+setLanguage(preLoginLanguage ?? undefined);
 const $ = (id) => document.getElementById(id),
   node = (tag, text, cls) => {
     const n = document.createElement(tag);
@@ -604,6 +607,7 @@ async function showAuthenticatedApp() {
   dmcModules = {};
   dmcContractLanding = false;
   canLoadProducts = false;
+  preLoginLanguage = null; // from here the profile language governs
   hydrateLanguage();
   try {
     const profile = await api("/api/me");
@@ -642,7 +646,7 @@ function setAuth(ok) {
   show("app", ok);
   show("userMenu", ok);
   if (!ok) {
-    hydrateLanguage();
+    if (preLoginLanguage) setLanguage(preLoginLanguage); else hydrateLanguage();
     $("userMenuPanel").hidden = true;
     $("userMenuToggle").setAttribute("aria-expanded", "false");
     $("userMenuStatus").textContent = "";
@@ -1119,6 +1123,15 @@ $("menuToggle").onclick = () => {
   $("menuToggle").setAttribute("aria-expanded", String(open));
 };
 applyTranslations();
+// #1435: the pre-login language switch lives in the login card (the header pills are hidden until sign-in). Nothing is saved: there is no profile yet.
+for (const button of document.querySelectorAll(".login-lang [data-language]")) {
+  button.addEventListener("click", () => {
+    preLoginLanguage = button.dataset.language;
+    setLanguage(preLoginLanguage);
+    applyTranslations();
+    try { const url = new URL(location.href); url.searchParams.set("lang", button.dataset.language); history.replaceState(null, "", url); } catch { /* the address stays as it was */ }
+  });
+}
 const languageButtons = [...document.querySelectorAll("#userMenuPanel [data-language], #headerLang [data-language]")]; // the header pills (#1214 B) and the user menu share one handler
 for (const button of languageButtons) {
   button.addEventListener("click", async () => {
