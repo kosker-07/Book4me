@@ -825,3 +825,31 @@ Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13
 - **S1-412** ekranlar: 4 dil + RTL, 390 px yatay kaydırma yok, S1-320 / S1-321 / S1-323 / S1-349, Download S1-115.
 
 **Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** varsayılanı sözleşme kuralı gibi işaretle → S1-400 kırmızı; uyarı eşiğini kaldır → S1-402 kırmızı; saat dilimini UTC'ye sabitle → S1-403 kırmızı; onay süresi aşımında rezervasyonu iptal et → S1-404 kırmızı; para etkisini onaysız yaz → S1-409 kırmızı; kiracı filtresini kaldır → S1-411 kırmızı.
+
+## S1.39 İletişim ve işlem ağacı — misafir, acente / müşteri, DMC, operatör, otel / tedarikçi (owner kararı, 1 Aralık 2026; V1, M3d)
+**Karar:** Her rezervasyon, itiraz, vaka ve kontrat için taraflar arasında geçen bütün yazışma ve işlemler tek bir **ağaç** olarak gösterilir: kim, kime, ne zaman, neye cevaben, sonucu ne oldu. Kaynak veriler S1.37 Posta, S1.38 kurallar / süreler, S1.21 vakalar, S2 A10 işlemleri, rezervasyon durum geçmişi, onaylar ve defter kayıtlarıdır; ayrı bir kayıt deposu kurulmaz, ağaç bu kayıtların görünümüdür.
+
+**1. Düğümler:** e-posta (gelen / giden, ekler), iç not, rezervasyon durum değişikliği, değişiklik / iptal talebi ve cevabı, sor-sat onayı / reddi, otel konfirmasyon numarası, voucher / proforma / fatura gönderimi, S1.38 süre başlangıcı / uyarı / aşım, vaka ve itiraz aşamaları, S2 A10 yapay zekâ işlemi ve geri alma, onay / ret, defter kaydı (iade, tazminat, ceza).
+
+**2. Bağlar:** cevap (In-Reply-To), iletme, "şu talep üzerine" (talep → cevap → sonuç), "şu kural yüzünden" (süre → uyarı → yükseltme), "şu e-postadan" (A10 kaynağı). Bir dal kapanmadan (cevapsız talep, süresi işleyen kural) açık görünür.
+
+**3. Taraf şeritleri:** misafir, acente / müşteri, DMC, BED4BOOK operatör, otel / tedarikçi ayrı şeritlerde; her düğüm gönderen ve alan tarafla işaretlenir. Görünüm: ağaç (dallar açılır / kapanır) ve zaman çizelgesi; filtre: taraf, tür, açık dallar, gecikenler.
+
+**4. Görünürlük (kesin kural):** her kiracı ağacın yalnız kendi taraf olduğu dallarını görür.
+- Otel / tedarikçi tarafı acente fiyatını, marjı ve acente yazışmasını görmez; acente, DMC ↔ otel yazışmasını ve net fiyatı görmez (S2 ilke 5 verileri hiçbir dalda karşı tarafa açılmaz).
+- Operatör, DMC ↔ alt acente iç yazışmasını görmez; yalnız kendi taraf olduğu dalları görür (S1.38 madde 7).
+- Misafirin girişi yoktur; misafir yazışması satan tarafın dalında görünür (S1.21 madde 5).
+- İç notlar yalnız kendi kiracısının kullanıcılarına görünür.
+
+**5. Kullanım:** rezervasyon, vaka, itiraz ve kontrat ekranlarında "İşlem ağacı" sekmesi; S1.37 "Yazışmalar" sekmesi bu ağacın e-posta filtresidir. Ağaç ya da seçilen dal **kanıt paketi** olarak PDF + ekler (ZIP) indirilir (itirazlarda kullanılır; S1-115 kuralına tabi, maskeleme korunur). ATLAS ve departman yapay zekâsı ağacı okuyup özetler, açık dalları ve geciken cevapları listeler (A3a madde 1); ağacı değiştiremez.
+
+**Test ID (her test görünen dalları ve görünmemesi gereken dalları birlikte doğrular; sıfır atlama):**
+- **S1-413** rezervasyon ağacı Posta, durum geçmişi, S1.38 süreleri, A10 işlemleri ve defter kayıtlarını doğru bağlarla gösterir; düğüm sayısı kaynak kayıtlarla birebir tutar.
+- **S1-414** cevapsız talep ve süresi işleyen kural dalı "açık" görünür; cevap gelince kapanır.
+- **S1-415** görünürlük: otel kullanıcısı acente fiyatını / acente yazışmasını, acente DMC ↔ otel dalını ve net fiyatı, operatör DMC ↔ alt acente iç dalını, DMC-B DMC-A dalını göremez (ekran, API, arama ve kanıt paketi dahil).
+- **S1-416** iç not yalnız kendi kiracısına görünür; kanıt paketine karşı taraf için girmez.
+- **S1-417** kanıt paketi seçilen dalın düğümlerini ve eklerini içerir, maskeleme korunur, indirme denetime yazılır.
+- **S1-418** yapay zekâ ağacı okur ve özetler; ağaca yazma girişimi reddedilir ve denetime yazılır.
+- **S1-419** ekran: 4 dil + RTL, 390 px yatay kaydırma yok, 1.000 düğümlük ağaç 2 saniyede açılır.
+
+**Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** dal görünürlük filtresini kaldır → S1-415 kırmızı; iç not filtresini kaldır → S1-416 kırmızı; kanıt paketinde maskelemeyi kaldır → S1-417 kırmızı.
