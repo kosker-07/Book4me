@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/email-otp-routes.ts",
-      "const consumed = (await pool.query(\"UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 AND used_at IS NULL RETURNING id\", [c.id]))",
+      "const consumed = (await pool.query(\"UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 AND used_at IS NULL AND expires_at > now() RETURNING id\", [c.id]))",
       "const consumed = (await pool.query(\"UPDATE email_otp_challenges SET used_at=now() WHERE id=$1 RETURNING id\", [c.id]))"
     ]
   ]
