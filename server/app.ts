@@ -523,29 +523,12 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const contractIds = [...new Set(rows.map(r => r.contract_id))];
     const offersStart = performance.now();
     const rulesStart = performance.now();
-    // PERF-FLEX-2: Load fx, payment, and spares for requested dates in parallel
-    const [fx, payment, requestedSpares] = await Promise.all([
-      (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })(),
-      requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null),
-      (async () => {
-        const value = hotelIds.length > 0 || contractIds.length > 0
-          ? await loadSearchSpares(pool, hotelIds, contractIds)
-          : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
-        timings.specialOffers = performance.now() - offersStart;
-        timings.rules = performance.now() - rulesStart;
-        return value;
-      })()
-    ]);
-    if (payment && !fx.get(payment.code)) return res.status(409).json({ error: "FX_RATE_UNAVAILABLE", currency: payment.code });
-    const pricingStart = performance.now();
-    const fxComparison = comparisonRates(fx);
-    const byRatePlan = new Map(rows.map(r => [r.rate_plan_id, r]));
     
-    // PERF-FLEX-3: Collect all hotel/contract IDs (requested dates + flex shifts) before loading spares
+    // PERF-FLEX-3: Collect ALL hotel/contract IDs (requested + flex shifts) before loading spares
+    // to avoid a second pool checkout for flex-specific spares.
     let allHotelIds = new Set<string>(hotelIds);
     let allContractIds = new Set<string>(contractIds);
     let shiftRowsByCheckIn = new Map<string, CandidateRow[]>();
-    let spares = requestedSpares;
     
     // Search spec §3.2 (SRCH-3.2-flex): the requested dates keep this response; flexDays adds the -N..+N window.
     let dateOptions: DateOption[] | undefined;
@@ -572,19 +555,27 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         }));
       }
       timings.flex = performance.now() - flexStart;
-      
-      // PERF-FLEX-3: If flex shifts added new hotel/contract IDs, load additional spares and merge
-      const flexHotelIds = Array.from(allHotelIds).filter(h => !hotelIds.includes(h));
-      const flexContractIds = Array.from(allContractIds).filter(c => !contractIds.includes(c));
-      if (flexHotelIds.length > 0 || flexContractIds.length > 0) {
-        const flexSpares = await loadSearchSpares(pool, flexHotelIds, flexContractIds);
-        // Merge flex spares into requested spares
-        spares = {
-          offers: mergeMaps(spares.offers, flexSpares.offers),
-          rules: mergeMaps(spares.rules, flexSpares.rules)
-        };
-      }
     }
+    
+    // PERF-FLEX-3: Load fx, payment, and spares for ALL hotel/contract IDs (requested + flex) in parallel
+    const allHotelIdsArray = Array.from(allHotelIds);
+    const allContractIdsArray = Array.from(allContractIds);
+    const [fx, payment, spares] = await Promise.all([
+      (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })(),
+      requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null),
+      (async () => {
+        const value = allHotelIdsArray.length > 0 || allContractIdsArray.length > 0
+          ? await loadSearchSpares(pool, allHotelIdsArray, allContractIdsArray)
+          : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
+        timings.specialOffers = performance.now() - offersStart;
+        timings.rules = performance.now() - rulesStart;
+        return value;
+      })()
+    ]);
+    if (payment && !fx.get(payment.code)) return res.status(409).json({ error: "FX_RATE_UNAVAILABLE", currency: payment.code });
+    const pricingStart = performance.now();
+    const fxComparison = comparisonRates(fx);
+    const byRatePlan = new Map(rows.map(r => [r.rate_plan_id, r]));
     
     const specialOffers = spares.offers;
     const rulesFor = spares.rules;
