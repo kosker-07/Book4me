@@ -59,6 +59,20 @@ import { currentContext, requestContext } from "./context";
 import { supportRouter, trackSupportRequest } from "./support-mode";
 import { INTERVENTION_ACTIONS, INTERVENTION_SQL, canIntervene, isInterventionAction } from "./permissions";
 
+// Helper to merge two Maps
+function mergeMaps<K, V>(a: Map<K, V[]>, b: Map<K, V[]>): Map<K, V[]> {
+  const result = new Map<K, V[]>(a);
+  for (const [key, values] of b) {
+    const existing = result.get(key);
+    if (existing) {
+      result.set(key, [...existing, ...values]);
+    } else {
+      result.set(key, values);
+    }
+  }
+  return result;
+}
+
 registerPlatformApprovalHandlers();
 const app = express();
 app.disable("x-powered-by");
@@ -509,9 +523,18 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     const contractIds = [...new Set(rows.map(r => r.contract_id))];
     const offersStart = performance.now();
     const rulesStart = performance.now();
-    const [fx, payment] = await Promise.all([
+    // PERF-FLEX-2: Load fx, payment, and spares for requested dates in parallel
+    const [fx, payment, requestedSpares] = await Promise.all([
       (async () => { const t = performance.now(); const value = await loadCachedFreshRates(pool); timings.fx = performance.now() - t; return value; })(),
-      requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null)
+      requestedPayment ? activeCurrency(pool, requestedPayment) : Promise.resolve(null),
+      (async () => {
+        const value = hotelIds.length > 0 || contractIds.length > 0
+          ? await loadSearchSpares(pool, hotelIds, contractIds)
+          : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
+        timings.specialOffers = performance.now() - offersStart;
+        timings.rules = performance.now() - rulesStart;
+        return value;
+      })()
     ]);
     if (payment && !fx.get(payment.code)) return res.status(409).json({ error: "FX_RATE_UNAVAILABLE", currency: payment.code });
     const pricingStart = performance.now();
@@ -522,6 +545,7 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
     let allHotelIds = new Set<string>(hotelIds);
     let allContractIds = new Set<string>(contractIds);
     let shiftRowsByCheckIn = new Map<string, CandidateRow[]>();
+    let spares = requestedSpares;
     
     // Search spec §3.2 (SRCH-3.2-flex): the requested dates keep this response; flexDays adds the -N..+N window.
     let dateOptions: DateOption[] | undefined;
@@ -548,14 +572,20 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
         }));
       }
       timings.flex = performance.now() - flexStart;
+      
+      // PERF-FLEX-3: If flex shifts added new hotel/contract IDs, load additional spares and merge
+      const flexHotelIds = Array.from(allHotelIds).filter(h => !hotelIds.includes(h));
+      const flexContractIds = Array.from(allContractIds).filter(c => !contractIds.includes(c));
+      if (flexHotelIds.length > 0 || flexContractIds.length > 0) {
+        const flexSpares = await loadSearchSpares(pool, flexHotelIds, flexContractIds);
+        // Merge flex spares into requested spares
+        spares = {
+          offers: mergeMaps(spares.offers, flexSpares.offers),
+          rules: mergeMaps(spares.rules, flexSpares.rules)
+        };
+      }
     }
     
-    // PERF-FLEX-3: Load spares once for the union of all hotel/contract IDs (requested + flex)
-    const spares = allHotelIds.size > 0 || allContractIds.size > 0
-      ? await loadSearchSpares(pool, [...allHotelIds], [...allContractIds])
-      : { offers: new Map<string, SpecialOffer[]>(), rules: new Map<string, NationalityRule[]>() };
-    timings.specialOffers = performance.now() - offersStart;
-    timings.rules = performance.now() - rulesStart;
     const specialOffers = spares.offers;
     const rulesFor = spares.rules;
     // One pricing path: the requested dates and every flexed date price through offersFromRows.
