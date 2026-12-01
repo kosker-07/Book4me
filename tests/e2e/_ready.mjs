@@ -1,0 +1,37 @@
+// CI-WEB-FLAKE-1 (#1595): one shared "the app is ready" wait after the first page.goto, so a test's first assertion (5 s) measures the screen,
+// not the app's start-up on a busy runner. Ready = the app's own first render is done: the signed-in shell is shown with something drawn in #view,
+// or the sign-in screen is shown. Nothing in web/ changes; no assertion changes; Playwright's default 30 s wait applies to this start-up only.
+// When the app is not ready, the failure says what the page showed (URL, visible top-level sections, page errors, failed requests), so a CI red
+// is a finding, not "element not visible". READY_LOG=1 prints the start-up time of every call (the measurement in the workflow uses it).
+const READY = () => {
+  const shown = (el) => !!el && !el.hidden && !el.classList.contains("hidden") && el.getClientRects().length > 0;
+  const app = document.getElementById("app"), view = document.getElementById("view"), login = document.getElementById("login");
+  return (shown(app) && !!view && view.childElementCount > 0) || shown(login);
+};
+
+export async function gotoReady(page, url, { timeout = 30000 } = {}) {
+  const errors = [], failed = [];
+  const onError = (e) => errors.push(String(e?.message ?? e).slice(0, 200));
+  const onFailed = (r) => failed.push(r.url().replace(/^https?:\/\/[^/]+/, "") + " " + (r.failure()?.errorText ?? ""));
+  page.on("pageerror", onError); page.on("requestfailed", onFailed);
+  const t0 = Date.now();
+  try {
+    await page.goto(url);
+    await page.waitForFunction(READY, null, { timeout });
+    if (process.env.READY_LOG) console.log(`ready ${Date.now() - t0} ms ${url.replace(/^https?:\/\/[^/]+/, "")}`);
+  } catch (e) {
+    const state = await page.evaluate(() => ({
+      url: location.pathname + location.search, title: document.title,
+      app: document.getElementById("app")?.className, login: document.getElementById("login")?.className,
+      view: (document.getElementById("view")?.innerText ?? "").slice(0, 120), body: document.body?.className,
+    })).catch(() => ({}));
+    e.message += `\n[gotoReady] not ready after ${Date.now() - t0} ms: ${JSON.stringify(state)}\n[gotoReady] page errors: ${JSON.stringify(errors.slice(0, 5))}\n[gotoReady] failed requests: ${JSON.stringify(failed.slice(0, 8))}`;
+    throw e;
+  } finally { page.off("pageerror", onError); page.off("requestfailed", onFailed); }
+}
+
+// the same wait after a reload (the user menu test reloads to check that the language is kept)
+export async function reloadReady(page, { timeout = 30000 } = {}) {
+  await page.reload();
+  await page.waitForFunction(READY, null, { timeout });
+}

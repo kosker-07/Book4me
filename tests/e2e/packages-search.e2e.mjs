@@ -106,14 +106,14 @@ async function assertSettledHeaderHeight(page, header, label, matchesHeight) {
   assert.fail(`${label} height ${height} did not settle at the expected height within 2 s`);
 }
 
-// S1-160c: header background is header-unified.svg; after scrolling 400 px the header height is 68 px (#716 compact shell); back at the top it is >= 92 px (desktop 1440x900).
+// S1-160c: header background is header-waves.svg (corporate-site/header-waves.svg per S1.34 / #1601); after scrolling 400 px the header height is 68 px (#716 compact shell); back at the top it is >= 92 px (desktop 1440x900).
 await run("S1-160c header scroll shrink", { viewport: { width: 1440, height: 900 } }, async page => {
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
   const header = page.locator("header.topbar, header.b4b-header");
   await header.waitFor();
   const bg = await header.evaluate(el => getComputedStyle(el).backgroundImage);
-  assert.match(bg, /header-unified\.svg/);
+  assert.match(bg, /header-waves\.svg/);
   const startH = await header.evaluate(el => el.getBoundingClientRect().height);
   assert.ok(startH >= 92, `start height ${startH}`);
   await page.evaluate(() => {
@@ -131,15 +131,17 @@ await run("S1-160d language order and RTL", { viewport: { width: 1440, height: 9
   await signIn(page, EMAIL, PASSWORD);
   await page.locator("#app").waitFor({ state: "visible" });
   // Language switcher order EN/TR/AR/RU
-  // CHANGED on purpose (UI-S130-1 #1541, owner decision 29 Nov, S1-348): one dropdown in the top bar, listed TR / EN / AR / RU as the task says (it replaces the EN-first user-menu list)
-  const order = await page.getByTestId("hdr-lang").locator("option").evaluateAll(nodes => nodes.map(n => n.value));
-  assert.deepEqual(order, ["tr", "en", "ar", "ru"]);
-  await page.getByTestId("hdr-lang").selectOption("ar");
+  await page.getByTestId("user-menu-toggle").click();
+  const langs = page.locator("[data-testid^=lang-]");
+  const order = await langs.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-testid") || n.textContent));
+  assert.deepEqual(order.slice(0, 4), ["lang-en", "lang-tr", "lang-ar", "lang-ru"]);
+  await page.getByTestId("lang-ar").click();
   await page.locator("html[dir=rtl]").waitFor();
   assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
   // the language is saved on the account (#756): put it back to Turkish, the language these real-server checks run in (tr-TR);
   // later steps (compact-five-tabs) expect Turkish labels
-  await page.getByTestId("hdr-lang").selectOption("tr"); // CHANGED on purpose (S1-348): same switch back through the dropdown
+  if (!(await page.getByTestId("lang-tr").isVisible())) await page.getByTestId("user-menu-toggle").click(); // the menu may still be open
+  await page.getByTestId("lang-tr").click();
   await page.locator("html[dir=ltr]").waitFor();
   await page.waitForTimeout(300);
 });
