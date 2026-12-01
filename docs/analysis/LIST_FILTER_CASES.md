@@ -247,3 +247,121 @@ CSV writer. Either keep `{ items, totals }` with no `limit` (aggregates, not a p
 `web/list-filter.js` refuses to filter above 500 rows, so the server `total` is mandatory. No handler
 changed; "today" rows were read at base `88ab760f`, the parser contract follows `08bb2bb6`. Where base
 has no column for a proposed value (e.g. `ownerType`), the case records today's answer.
+
+## 11. Re-measured at PR #1343 @ `064fd9ba` (27 Nov 2026)
+
+Sections 1-10 were written against step 1 of `feat/list-filter-api-1` (`08bb2bb6`). Steps 2-4 have
+landed on the same branch since, so the contract in section 1 is now code plus tests. Case IDs stay as
+they are; this section records what the branch asserts today and corrects the rows that moved.
+
+### 11.1 Surface, roles and the legacy row cap
+
+| Surface | Route | Roles accepted | Spec | Rows when no paging parameter is sent | Tests |
+|---|---|---|---|---|---|
+| Agency bookings | `GET /api/agency/bookings` (`server/app.ts:1073`) | `sub_agency` + `requireAgency` | `BOOKING_LIST_SPEC` (`:1217`) | 500 (`:1229`) | LF1-01..LF1-07, LF1-11 |
+| Back-office bookings | `GET /api/backoffice/bookings` (`:1280`) | `system_admin`, `back_office`, `master_agency` (`:1209`) | same spec | 500 | LF1-08..LF1-12 |
+| Admin hotels | `GET /api/admin/hotels` (`server/admin-routes.ts:104`) | same three, plus support mode (`:21-22`) | `HOTEL_LIST_SPEC` (`server/hotel-list.ts:14`) | 5000 (`admin-routes.ts:103`) | LF1-13..LF1-16, LF1-18 |
+| Back-office hotels | `GET /api/backoffice/hotels` | same three | same spec | 1000 (`app.ts:1210`) | LF1-17, LF1-18 |
+| Contract imports | `GET /api/contracts/imports` (`server/contract-import-routes.ts:101`) | same three | `IMPORT_LIST_SPEC` (`:69`) | 100 (`:106-107`) | CI0..CI5 |
+| Parser | `parseListQuery` (`server/list-query.ts:48`) | - | - | - | LQ-1..LQ-10 |
+
+A legacy cap is a **default** limit, not a maximum: one explicit `limit`/`offset`/`cursor` parameter
+replaces it (`app.ts:1229`, `hotel-list.ts:29-31`, `contract-import-routes.ts:106`). LF1-13 asserts
+exactly that (`limit: 5000` with no parameter, `limit: 2` when asked).
+
+### 11.2 Parser behaviour that the case table has to assume
+
+- `texts` is new (`server/list-query.ts:17`, `:93-101`): free text, trimmed, 400 above 120 chars.
+  `region` and `openTo` are text parameters, not enums, because their value set is open (`openTo`
+  takes any agency UUID).
+- `from`/`to` are parsed on **every** list, whether or not a spec names them (`:66-68`): a malformed
+  date is 400 even on an endpoint whose spec has no date filter.
+- `q` is read only when the spec sets `q` (`:53`). Booking lists do not, so `?q=...` on a booking
+  list is accepted and ignored: 200, no filtering, no 400 even above 120 chars. The `q` row in
+  section 1 applies to the hotel, import and report lists only.
+- `cursor` wins over `offset` (`:51`); `nextCursor` is `offset + page length` while rows remain
+  (`listPage`, `:126-129`), so it is a number, not an opaque token.
+- `sort` accepts `-key` and `key:desc` (`:109-113`); anything outside the spec's allow-list is 400.
+- Flags accept `true/1/yes` and `false/0/no` (`:103-107`); every other word is 400.
+- Migration `176_list_filter_indexes.sql` adds `bookings_check_in_idx`, `bookings_check_out_idx`
+  and a partial `agency_hotel_sales_hotel_active_idx` for the `openTo=<agency>` predicate.
+
+### 11.3 Test fixture, which differs from the section 2 seed
+
+The branch's own fixture is four hotels: `Delta Otel` (draft, no contract), `Hotel One` (Antalya, 5
+stars, valid contract, published to Sub A), `Hotel Two` (Bodrum, 4 stars, expired contract,
+stop-sale, market rule) and `Hotel Three` (Antalya, 4 stars, no contract). Section 2 stays valid as a
+*shape*; do not copy its rows into a test.
+
+Rows that the implementation pins (LF1-14..LF1-17):
+
+| Case | Filter | Result on the fixture |
+|---|---|---|
+| Q1 | `q=one` / `q=DELTA` / `q=antalya` | case-insensitive, and `q` reads name **and** location |
+| R1 | `region=Antalya` / `region=antalya` | exact match, case-insensitive - a partial word matches nothing (`hotel-list.ts:47`) |
+| S1 | `stars=4` | reads the leading number of `category` (`:48`), so `4.5` is 400 at the parser |
+| T1 | `status=draft` / `status=draft,active` | one value and a comma list |
+| O1 | `ownerType=sub` | empty: every seeded hotel is owned by a master, so the column cannot separate |
+| C1 | `contractValid=false` | includes a hotel with **no** contract as well as an expired one |
+| P1 | `openTo=market` / `openTo=<Sub A>` / `openTo=everyone` | market rule / that publication / 400 |
+| B1 | back-office list as `dmc1` | three hotels; `stopSale=true` is empty because the stop-sale sits on a foreign hotel (`stopSale=true` as the platform returns it) |
+
+### 11.4 Corrections to sections 1-10
+
+- Section 4 row `AH4`: `contractValid=false` covers *missing* contracts as well as expired ones;
+  the earlier wording read as if only expired contracts counted.
+- Section 4 row `AH5` (`ownerType` cannot separate) is now a tested fact, not a caveat: LF1-14
+  asserts `ownerType=sub` is empty.
+- Section 10: the hotel, booking and import rows marked "server filter missing" are now `server`;
+  booking `region`, hotel `stars`/`sale_target` (`openTo`)/`contract_valid`/`stop_sale` and import
+  `exceptions` (`hasExceptions`) all filter server-side. `supplier` and `payment` remain missing.
+- Section 10 also has to add one row that no section covered: a DMC's back-office list excludes
+  `awaiting_credit_approval` rows in the WHERE clause (`app.ts:1206`), so `status=awaiting_credit_approval`
+  as a DMC returns an empty page although the row exists. Returned `total` follows the same scope.
+
+### 11.5 Untested behaviour at this head (no case may claim a test)
+
+| Gap | Why it matters |
+|---|---|
+| `limit=abc`, `limit=-1` | LF1-11 covers `0` and LF1-18 covers `201`; the parser rejects non-digits at `list-query.ts:43`, unasserted |
+| `q` on a booking list | accepted and ignored; a client that sends it believes it filtered |
+| unknown parameter names (`paymentState=paid`, `foo=1`) | ignored silently by every handler; no 400, no case |
+| `from` without `to`, and `sort=status` on imports | parser allows both; CI2 asserts only the pair |
+| `cursor` together with `offset` | LQ-3 unit-tests cursor precedence; no HTTP case does |
+| `limit=201` on imports and hotels | LF1-18 covers hotels; imports rely on the shared parser |
+
+## 12. Panel label map (UI #1284 @ `3fb8f9b2`, not merged)
+
+`web/i18n.js` carries **35** `lf.*` keys, all four languages, at that head: 33 at `a82a78af` plus
+`lf.ownerType` and `lf.totalsAllRows`, none removed. Every key below exists; the *control* column is
+what the panel renders today.
+
+| Server parameter | Screen | Panel key | Note |
+|---|---|---|---|
+| `q` | hotels, imports | `lf.text` | label only, no placeholders |
+| `region` | bookings, hotels | `lf.region` | - |
+| `stars` | hotels | `lf.stars` | numeric options 1..5 |
+| `status` | bookings, hotels, imports | **no key** | options come from the Turkish `statusTR` map (`web/app.js:2739`) |
+| `ownerType` | hotels | `lf.ownerType` | new at this head |
+| `contractValid` | hotels | `lf.contractValid` | - |
+| `stopSale` | hotels | `lf.stopSale` | - |
+| `openTo` | hotels | `lf.saleTarget` | "Open-for-sale target" |
+| `hotelId` | bookings, imports | `lf.hotel` | - |
+| `agencyId` | bookings | `lf.agency` | - |
+| `dateType`, `from`, `to` | bookings, imports | `lf.dateType`, `lf.from`, `lf.to` | `lf.date` is the group label |
+| `hasExceptions` | imports | `lf.exceptions` | - |
+| `limit`, `offset` | all | `lf.count`, `lf.overLimit` | `{n}` / `{total}` placeholders need a caller replace |
+
+**The gap to carry into #1284.** The only status keys at base are `booking.status.*` (six values, four
+languages, `web/i18n.js:89-94`). `active`, `inactive` and `draft` have no key at all, so every status
+select and status column renders from `statusTR`, which is Turkish-only (`web/app.js:1496`, `:1274`,
+`:2956`). `awaiting_credit_approval` is missing from that map, so the one status a DMC most needs to
+read prints as the raw code. Reusing `booking.status.*` plus two new keys for `active`/`inactive`
+closes it without touching the server.
+
+## 13. How to run these cases
+
+`tests/server/list-filter-1.integration.test.ts` and `list-filter-2.integration.test.ts` skip when
+`DATABASE_URL` is unset and **throw** under `CI` (`list-filter-1:11-13`), and every test truncates,
+so point them at a throwaway database. `list-query.test.ts` is pure and needs no database. Run
+`npm run test:server` once at the head, then only these three files while iterating.
