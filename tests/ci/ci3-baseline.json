@@ -1177,7 +1177,24 @@
     "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
    ]
   ]
- },
+},
+{
+ "id": "M72",
+ "what": "DMC credit available balance ignores the open exposure: available reports the full limit instead of limit minus exposure",
+ "expect": [
+  "S1-030b"
+ ],
+ "tests": [
+  "tests/server/dmc-credit.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "    available: row.credit_limit === null ? null : money(Number(row.credit_limit) - Number(exposure))",
+   "    available: row.credit_limit === null ? null : money(Number(row.credit_limit))"
+  ]
+ ]
+},
  {
   "id": "M74",
   "what": "S1.11 master agency scope no longer includes its sub-agencies",
@@ -1588,7 +1605,41 @@
     "  if (false && budget.halted) {"
    ]
   ]
- },
+},
+{
+ "id": "M186",
+ "what": "DMC credit read drops the system-operator check: any authenticated agent can read another agency's credit line",
+ "expect": [
+  "S1-030d"
+ ],
+ "tests": [
+  "tests/server/dmc-credit.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "onboardingRouter.get(\"/api/operator/dmcs/:id/credit\", authenticate, roles(\"system_admin\"), h(async (req, res) => {",
+   "onboardingRouter.get(\"/api/operator/dmcs/:id/credit\", authenticate, h(async (req, res) => {"
+  ]
+ ]
+},
+{
+ "id": "M187",
+ "what": "DMC credit row lookup drops the master-agency filter: a sub-agency id answers instead of 404, leaking a different tenant's credit line",
+ "expect": [
+  "S1-030e"
+ ],
+ "tests": [
+  "tests/server/dmc-credit.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/onboarding-routes.ts",
+   "     FROM agencies WHERE id=$1 AND type='master'`;",
+   "     FROM agencies WHERE id=$1`;"
+  ]
+ ]
+},
  {
   "id": "M182",
   "what": "Hatırlatma kuralı uçlarındaki modül kapısını kaldır: kapalı CRM yeniden rol + tenant ile açılır",
