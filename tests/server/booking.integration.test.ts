@@ -702,3 +702,14 @@ test("CRM5-C2 a consenting finished booking gets a guest invitation, a silent on
   assert.deepEqual(await audiences(consenting.body.id), ["buyer", "guest"], "consent from the booking create opens the guest audience");
   assert.deepEqual(await audiences(silent.body.id), ["buyer"], "without consent the guest is never asked");
 });
+
+// CRM5-C2 replay (M428): same Idempotency-Key with consent true→false is rejected with 422 IDEMPOTENCY_KEY_REUSED.
+test("CRM5-C2 replay consent true→false with the same Idempotency-Key is 422 IDEMPOTENCY_KEY_REUSED", { skip }, async () => {
+  const q = await winnerQuote(tok.a!), key = randomUUID();
+  const first = await book(tok.a!, q.quoteId, key, { guestSurveyConsent: true });
+  assert.equal(first.status, 201, first.raw);
+  const replay = await book(tok.a!, q.quoteId, key, { guestSurveyConsent: false });
+  assert.equal(replay.status, 422, replay.raw);
+  assert.equal(replay.body.error, "IDEMPOTENCY_KEY_REUSED");
+  assert.equal(await count("bookings"), 1);
+});

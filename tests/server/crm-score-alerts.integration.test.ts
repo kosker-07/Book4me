@@ -243,3 +243,40 @@ test("CRM5-A5 a settings change and an acknowledgement each append one audit row
     { action: "crm.score_alert_acknowledged", entity: "crm_score_alert", id });
   assert.equal(audit[1].after.state, "ack");
 });
+
+// CRM5-A6 parallel answers for the same invitation: second answer is 409, no duplicate event or alert.
+test("CRM5-A6 parallel answers for the same invitation raise one alert, the rest get 409", { skip }, async () => {
+  const surveys = await import("../../server/crm/surveys");
+  const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+  const dayDate = (n: number) => new Date(Date.now() + n * 86400000);
+  const agencyId = randomUUID();
+  const hotelId = randomUUID();
+  const roomId = randomUUID();
+  const ratePlanId = randomUUID();
+  await pool.query("INSERT INTO agencies(id,name,type) VALUES ($1,'Alert Agency','master')", [agencyId]);
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES ($1,$2,'Alert Hotel','Antalya','active')",
+    [hotelId, agencyId]);
+  await pool.query("INSERT INTO rooms(id,hotel_id,name) VALUES ($1,$2,'Double')", [roomId, hotelId]);
+  await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency,payment_terms) VALUES ($1,$2,'BB','EUR','{}'::jsonb)",
+    [ratePlanId, roomId]);
+  const bookingId = randomUUID();
+  await pool.query(
+    `INSERT INTO bookings(id,booking_no,agency_id,hotel_id,rate_plan_id,check_in,check_out,room_count,total,currency,status,guest_first_name,guest_last_name,adults,children,guest_survey_consent,guest_email)
+     VALUES ($1,$2,$3,$4,$5,($6::date - 2),$6::date,1,100,'EUR','approved','Guest','Test',2,0,false,'guest@example.test')`,
+    [bookingId, "B-ALERT-" + bookingId.slice(0, 8), agencyId, hotelId, ratePlanId, day(-1)]);
+  await pool.query("UPDATE crm_score_settings SET thresholds = $1::jsonb, updated_at = now() WHERE id = 1",
+    [JSON.stringify({ singleLow: 3, windowDays: 90, minResponsesPerPeriod: 5 })]);
+  await surveys.planSurveyInvitations(pool, dayDate(0));
+  await surveys.sendDueInvitations(pool, dayDate(0));
+  const { token } = (await pool.query("SELECT token FROM survey_invitations WHERE booking_id=$1 AND audience='buyer'", [bookingId])).rows[0];
+
+  const answers = Array.from({ length: 5 }, () =>
+    request("POST", `/s/${token}/responses`, null, { score: 1 }));
+  const results = await Promise.all(answers);
+  const ok = results.filter(r => r.status === 201).length;
+  const conflict = results.filter(r => r.status === 409).length;
+  assert.equal(ok, 1, "exactly one answer is stored");
+  assert.equal(conflict, 4, "the other four parallel answers are 409");
+  const row = await pool.query("SELECT count(*)::int AS n FROM crm_score_alerts WHERE subject_kind='hotel' AND subject_id=$1 AND rule='single_low'", [hotelId]);
+  assert.equal(row.rows[0].n, 1, "parallel answers raise exactly one single_low alert");
+});
