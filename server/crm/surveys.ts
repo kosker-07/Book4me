@@ -62,8 +62,8 @@ export async function planSurveyInvitations(db: Db, now: Date = new Date()): Pro
       const recipient = audience === "buyer" ? await buyerRecipient(db, b.agency_id) : b.guest_email ?? null;
       const templateId = (await templateFor(db, audience, lang))?.id ?? null;
       const inserted = (await db.query(
-        `INSERT INTO survey_invitations(booking_id, audience, template_id, recipient_email, send_on)
-         VALUES ($1,$2,$3,$4,$5::date)
+        `INSERT INTO survey_invitations(booking_id, audience, template_id, recipient_email, send_on, expires_at)
+         VALUES ($1,$2,$3,$4,$5::date, ($5::date + interval '30 days')::date)
          ON CONFLICT (booking_id, audience) DO NOTHING RETURNING id`,
         [b.id, audience, templateId, recipient, b.send_on])).rows[0];
       if (inserted) planned++;
