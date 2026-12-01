@@ -5,7 +5,7 @@ import { ratePlanTermsText } from "./rate-plan-terms";
 import PDFDocument from "pdfkit";
 import { existsSync } from "node:fs";
 import { join, resolve as pathResolve } from "node:path";
-import { t, docLangOf } from "./documents-i18n";
+import { t, docLangOf, statusLabel } from "./documents-i18n";
 
 const FONT_REGULAR = join(__dirname, "assets", "fonts", "DejaVuSans.ttf");
 const FONT_BOLD = join(__dirname, "assets", "fonts", "DejaVuSans-Bold.ttf");
@@ -81,7 +81,7 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
     doc.font("bold").fontSize(10).text(L("notTaxInvoice"));
     doc.moveDown(0.8);
 
-    const statusLabel = p.bookingStatus === "approved" ? L("statusApproved") : p.bookingStatus;
+    const status = statusLabel(lang, p.bookingStatus);
     const rows: [string, string][] = [
       [L("proformaNo"), `${p.number}${p.version > 1 ? `  (${L("proformaVersion", { v: String(p.version) })}${p.supersedesNumber ? L("proformaReplaces", { no: p.supersedesNumber }) : ""})` : ""}`],
       [L("issued"), `${trDate(p.issuedAt.toISOString())} ${p.issuedAt.toISOString().slice(11, 16)} UTC`],
@@ -93,15 +93,15 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
       ...(p.sellerEmail ? [[L("sellerEmail"), p.sellerEmail] as [string,string]] : []),
       [L("agency"), p.agencyName],
       [L("bookingNo"), p.bookingNo],
-      [L("status"), statusLabel],
+      [L("status"), status],
       [L("hotel"), `${p.hotelName}, ${p.hotelLocation}`],
       [L("stay"), `${trDate(p.checkIn)} – ${trDate(p.checkOut)} (${p.nights} ${L("nights")})`],
       [L("room"), `${p.roomName} × ${p.rooms} · ${p.board}`],
-      [L("cancellation"), ratePlanTermsText(p.cancellationPolicy, p.paymentTerms)],
+      [L("cancellation"), ratePlanTermsText(p.cancellationPolicy, p.paymentTerms, lang)],
       [L("perRoom"), p.roomOccupancies?.map((r, i) => {
         const roomLabel = L("roomNo", { n: String(i + 1) });
         return `${roomLabel}: ${r.adults} ${L("adult")}, ${r.children} ${L("child")}${r.children ? ` (${r.childAges.join(", ")})` : ""}`;
-      }).join("\n") || "Legacy booking"],
+      }).join("\n") || L("legacyBooking")],
       [L("guests"), p.guests.map(g => `${g.name} (${g.type === "child" ? `${L("child")} ${g.age}` : L("adult")}, ${g.nationality})`).join("\n")],
       [L("contractAmount"), `${p.contractAmount} ${p.contractCurrency}`],
       [L("paymentAmount"), `${p.paymentAmount} ${p.paymentCurrency}`]
@@ -120,7 +120,7 @@ export function renderProforma(p: ProformaData): Promise<Buffer> {
     doc.moveDown(2);
     doc.font("regular").fontSize(8)
       .text(L("proformaInfo"), 50)
-      .text("BED4BOOK · www.bed4book.com · founder@bed4book.com");
+      .text(L("footer"));
     doc.end();
   });
 }

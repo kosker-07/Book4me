@@ -6,7 +6,7 @@ import { ratePlanTermsText } from "./rate-plan-terms";
 import PDFDocument from "pdfkit";
 import { existsSync } from "node:fs";
 import { join, resolve as pathResolve } from "node:path";
-import { t, docLangOf } from "./documents-i18n";
+import { t, docLangOf, statusLabel } from "./documents-i18n";
 
 const FONT_REGULAR = join(__dirname, "assets", "fonts", "DejaVuSans.ttf");
 const FONT_BOLD = join(__dirname, "assets", "fonts", "DejaVuSans-Bold.ttf");
@@ -82,7 +82,7 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
       : `${v.adults} ${L("adult")}` + (v.children ? `, ${v.children} ${L("child")} (${(v.childAges || []).join(", ")})` : "");
     const rows: [string, string][] = [
       [L("bookingNo"), v.bookingNo],
-      [L("status"), v.status === "approved" ? L("statusApproved") : v.status],
+      [L("status"), statusLabel(lang, v.status)],
       [L("hotel"), v.hotelName],
       [L("location"), v.hotelLocation],
       [L("checkIn"), trDate(v.checkIn)],
@@ -90,13 +90,13 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
       [L("nights"), String(v.nights)],
       [L("room"), `${v.roomName} × ${v.rooms}`],
       [L("board"), v.board],
-      [L("cancellation"), ratePlanTermsText(v.cancellationPolicy, v.paymentTerms)],
+      [L("cancellation"), ratePlanTermsText(v.cancellationPolicy, v.paymentTerms, lang)],
       [L("guest"), v.guestName],
       [L("occupancy"), occupancy],
       [L("perRoom"), v.roomOccupancies?.map((r, i) => {
         const roomLabel = L("roomNo", { n: String(i + 1) });
         return `${roomLabel}: ${r.adults} ${L("adult")}, ${r.children} ${L("child")}${r.children ? ` (${r.childAges.join(", ")})` : ""}`;
-      }).join("\n") || "Eski rezervasyon / Legacy booking"],
+      }).join("\n") || L("legacyBooking")],
       [L("nationality"), v.nationality || "—"],
       [L("agency"), v.agencyName],
       [L("operationNote"), v.operationNote || "—"]
@@ -114,7 +114,7 @@ export function renderVoucher(v: VoucherData): Promise<Buffer> {
     doc.moveDown(2);
     doc.font("regular").fontSize(8).fillColor("#000000")
       .text(`${L("issued")}: ${v.issuedAt.toISOString().slice(0, 16).replace("T", " ")} UTC`, 50)
-      .text("BED4BOOK · www.bed4book.com · founder@bed4book.com");
+      .text(L("footer"));
     doc.end();
   });
 }
