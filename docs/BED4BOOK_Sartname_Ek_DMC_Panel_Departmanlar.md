@@ -773,3 +773,55 @@ Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13
 - **S1-399** ekran: 4 dil + RTL, 390 px yatay kaydırma yok, S1-320 / S1-321 / S1-323 / S1-349 uyumu.
 
 **Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** departman yetki kontrolünü kaldır → S1-383 kırmızı; kiracı filtresini kaldır → S1-385 kırmızı; iç notu giden e-postaya ekle → S1-389 kırmızı; abonelik kontrolünü kaldır → S1-390 kırmızı; yapay zekâ taslağını otomatik gönder → S1-391 kırmızı; karantina filtresini kaldır → S1-392 kırmızı; HTML temizlemeyi kaldır → S1-393 kırmızı.
+## S1.38 Sözleşme hizmet kuralları — cevap süreleri, teyit, itiraz: otomatik takip, uyarı ve bekleyenler (owner kararı, 1 Aralık 2026; V1, M3d)
+**Karar:** Taraflar arasındaki sözleşmelerde yazan hizmet kuralları (cevap ve teyit süreleri, bildirim süreleri, overbooking yükümlülüğü, şikâyet ve itiraz süreleri) sisteme **otomatik olarak** girer ve her olayda kendiliğinden işler: süre başlar, yaklaşınca uyarır, aşılınca yükseltir, "Bekleyenler" listesinde görünür. S1.21 vaka / SLA motoru, S1.37 Posta ve S2 A10 okuma kuralları yeniden kullanılır; paralel sistem kurulmaz. Hiçbir süre uydurulmaz (S1.36).
+
+**1. Taraf ilişkileri:** Otel ↔ DMC (otel kontratı); DMC ↔ BED4BOOK (platform sözleşmesi, S1.5); alt acente / müşteri ↔ DMC (acente sözleşmesi); BED4BOOK ↔ dış tedarikçi (S4.2); BED4BOOK ↔ API müşterisi (S4.3). Her kural bir taraf çiftine ve geçerlilik dönemine bağlıdır.
+
+**2. Kural kataloğu (en az):**
+- **Cevap süreleri:** sor-sat (on request) rezervasyonun onay / ret süresi; rezervasyon değişikliği ve iptal talebinin cevap süresi; genel soru / e-posta cevap süresi.
+- **Teyit:** otel konfirmasyon numarası en geç varıştan X gün önce (S4.16 madde 11); isim listesi (rooming list) son tarihi; varış öncesi yeniden teyit.
+- **Bildirim süreleri:** otelin stop-sale, kontenjan düşürme, fiyat değişikliği ve kontrat değişikliğini en az X gün önce bildirmesi; DMC'nin no-show bildirim süresi.
+- **Overbooking yükümlülüğü:** eşit / üst sınıf otele yerleştirme, transfer, ücretsiz gece veya tazminat koşulu.
+- **Şikâyet ve itiraz:** şikâyet / talep açma süresi (ör. çıkıştan sonra X gün), karşı tarafın cevap süresi, kanıt şartı, yükseltme basamakları; fatura itiraz süresi.
+- **Ödeme:** vade ve gecikme koşulu (S1.4 / finans kuralları aynen; burada yalnız takip ve uyarı).
+
+**3. Otomatik giriş:**
+- Kontrat dosyası S1.36 okuyucusuyla okunurken bu maddeler de okunur; e-postayla gelen sözleşme ve ekleri S2 A10 okuma kurallarıyla okunur (PDF sayfa kaynağıyla). Her kural kaynağıyla (dosya / sayfa / hücre / satır) saklanır.
+- Okunan kural önizlemede gösterilir ve sözleşme onayıyla birlikte onaylanır; belirsiz değer soru olur.
+- **Uydurulmaz:** sözleşmede yazmayan kural "sözleşmede yok" işaretlenir. Owner (operatörde) veya DMC yöneticisi (kendi ilişkilerinde) taraf türü başına **varsayılan** tanımlayabilir; varsayılandan gelen kural ekranda "varsayılan" diye ayrı gösterilir, sözleşmeden gelmiş gibi gösterilmez.
+- Elle ekleme / düzeltme yetkili tarafından yapılır ve denetime yazılır; sözleşme revizyonunda yeni kural eskisinin yerine geçer, eski kural geçmişte görünür.
+
+**4. Otomatik işleme:**
+- Olay olduğunda (sor-sat rezervasyon oluştu, değişiklik / iptal talebi gönderildi, Posta'ya karşı taraftan e-posta geldi veya gönderildi, vaka / itiraz açıldı, varış yaklaştı) ilgili kural bulunur ve **süre başlar**; bitiş anı otelin / tarafın saat dilimiyle hesaplanır.
+- **Uyarılar:** sürenin %50'si, %80'i ve aşımında (oranlar kiracı ayarı); sorumluya, sonra yöneticisine, sonra owner'a / DMC yöneticisine yükselir (S1.21 madde 4 ile aynı yol).
+- **Karşı tarafa hatırlatma:** süre yaklaşırken karşı tarafa şablonlu hatırlatma e-postası Posta'dan gider (kiracı ayarıyla açılır; deterministik şablon, yapay zekâ kendiliğinden göndermez).
+- **Aşım kaydı:** karşı tarafın aştığı her süre o tarafın performans kaydına yazılır (otel / tedarikçi / acente / DMC karnesi: zamanında cevap oranı, ortalama cevap süresi, aşım sayısı); S1.21 madde 5–6 ilişki sağlığına girer.
+- Sor-sat onayı süresinde gelmezse ne olacağı (otomatik ret, alternatif önerme, bekletme) sözleşmede veya varsayılanda yazdığı gibi uygulanır; yazmıyorsa yalnız yükseltme yapılır, rezervasyon kendiliğinden iptal edilmez.
+
+**5. Bekleyenler:** Her kiracı ve departman için "Bekleyenler" ekranı ve üst barda sayı: bizim cevap vermemiz gereken işler ve karşı taraftan beklediğimiz cevaplar ayrı listelerde; her satırda kural, kaynak, kalan süre, sorumlu, bağlı kayıt (rezervasyon / vaka / itiraz / e-posta). Filtre (taraf, otel, kural türü, geciken), S1-115 Download. Kişisel asistan ve ATLAS günlük özette bekleyenleri ve aşımları verir (A3a madde 1).
+
+**6. İtiraz (dispute) akışı:**
+- İtiraz bir rezervasyona, faturaya veya vakaya bağlı açılır; taraf, konu, istenen sonuç, kanıt (Posta e-postaları, dosyalar) ve uygulanan kural (açma süresi, cevap süresi) kaydedilir. Açma süresi geçmişse uyarı verilir ve kayıt "süre dışı" işaretlenir (açılması engellenmez, karar yetkiliye kalır).
+- Aşamalar: açıldı → karşı tarafa iletildi → cevap bekleniyor → değerlendiriliyor → karar → kapandı; her aşamanın süresi kuraldan gelir ve 4. maddeye göre işler.
+- Kararın para etkisi (iade, tazminat, ceza, fatura düzeltmesi) her zaman yetkili insan onayıyla deftere işlenir (S1.21 madde 8, S2 A3a madde 3).
+- Yapay zekâ itirazı özetler, kanıtları toplar ve yanıt taslağı hazırlar; insan gönderir (S1.37 madde 6).
+
+**7. Kapsam:** Her kiracı yalnız kendi taraf olduğu ilişkileri görür; operatör DMC ↔ alt acente ilişkisinin iç kurallarını göremez (yalnız DMC ↔ BED4BOOK ilişkisini görür).
+
+**Test ID (her test doğru sonucu ve başka hiçbir şeyin değişmediğini doğrular; sıfır atlama):**
+- **S1-400** referans kontratlardaki cevap / teyit / bildirim maddeleri kaynağıyla okunur; yazmayan kural "sözleşmede yok" olur, varsayılan "varsayılan" diye ayrı gösterilir.
+- **S1-401** e-postayla gelen PDF sözleşmedeki kural sayfa kaynağıyla önizlemeye düşer, onaysız kural etkin olmaz.
+- **S1-402** sor-sat rezervasyonda süre başlar; %50 / %80 / aşım uyarıları doğru zamanda, doğru kişiye; aşımda yükselme zinciri.
+- **S1-403** saat dilimi: bitiş anı tarafın saat dilimiyle hesaplanır (DST geçişi dahil).
+- **S1-404** sözleşmede onay süresi aşımında "otomatik ret" yazıyorsa ret uygulanır; yazmıyorsa rezervasyon iptal edilmez, yalnız yükselir.
+- **S1-405** karşı tarafa hatırlatma yalnız kiracı ayarı açıksa ve şablonla gider; yapay zekâ kendiliğinden göndermez.
+- **S1-406** aşımlar tarafın karnesine yazılır; karne sayıları olay kayıtlarıyla birebir tutar.
+- **S1-407** "Bekleyenler" iki listeyi (bizden / karşıdan) doğru ayırır; tamamlanan iş listeden düşer; üst bar sayısı listeyle aynı.
+- **S1-408** itiraz süresi dışında açılan itiraz "süre dışı" işaretlenir; aşamaların süreleri kuraldan gelir.
+- **S1-409** itiraz kararının para etkisi onaysız deftere yazılmaz; onayla tek kayıt oluşur (çift kayıt yok).
+- **S1-410** sözleşme revizyonu yeni kuralı etkinleştirir; açık süreler başladıkları andaki kurala göre biter, geçmiş korunur.
+- **S1-411** kapsam: DMC-A, DMC-B'nin kurallarını / bekleyenlerini / itirazlarını göremez; operatör DMC ↔ alt acente iç kuralını göremez.
+- **S1-412** ekranlar: 4 dil + RTL, 390 px yatay kaydırma yok, S1-320 / S1-321 / S1-323 / S1-349, Download S1-115.
+
+**Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** varsayılanı sözleşme kuralı gibi işaretle → S1-400 kırmızı; uyarı eşiğini kaldır → S1-402 kırmızı; saat dilimini UTC'ye sabitle → S1-403 kırmızı; onay süresi aşımında rezervasyonu iptal et → S1-404 kırmızı; para etkisini onaysız yaz → S1-409 kırmızı; kiracı filtresini kaldır → S1-411 kırmızı.
