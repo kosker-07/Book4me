@@ -844,7 +844,7 @@
   "edits": [
    [
     "server/app.ts",
-    "if (process.env.TOTP_ENFORCE === \"true\") {",
+    "if (process.env.TOTP_ENFORCE === \"true\" && [\"system_admin\",\"back_office\",\"master_agency\",\"sub_agency\"].includes(user.role)) {",
     "if (false) {"
    ]
   ]
@@ -2135,7 +2135,7 @@
  },
  {
   "id": "M264",
-  "what": "Beş yanlış deneme sınırı kaldırılır: kod yanlış denemelerden sonra da geçerli kalır",
+  "what": "Beş yanlış deneme sınırı kaldırır: kod yanlış denemelerden sonra da geçerli kalır",
   "expect": [
    "S1-127 the sixth wrong attempt invalidates the code"
   ],
@@ -2152,7 +2152,7 @@
  },
  {
   "id": "M265",
-  "what": "Tek kullanımlık koruması kaldırılır: kullanılmış kod ikinci kez de kabul edilir",
+  "what": "Tek kullanımlık koruması kaldırır: kullanılmış kod ikinci kez de kabul edilir",
   "expect": [
    "S1-127 a 6-digit code is mailed, valid 10 minutes, stored only as a hash and never returned"
   ],
@@ -2174,7 +2174,7 @@
  },
  {
   "id": "M266",
-  "what": "60 saniyelik yeniden gönderme penceresi kaldırılır: art arda gönderim serbest kalır",
+  "what": "60 saniyelik yeniden gönderme penceresi kaldırır: art arda gönderim serbest kalır",
   "expect": [
    "S1-127 resend is limited to once per 60 s and five per hour"
   ],
