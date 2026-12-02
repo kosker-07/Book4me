@@ -262,6 +262,24 @@ contractImportRouter.post("/api/contracts/import/:id/confirm", ...productWriters
   }
   const plans: HotelPlan[] = imp.preview.plans;
   const supplied = capacityFromBody(b);
+  // S1-379e: Apply MISSING_DOUBLE_PRICE answers to the plans before writing inventory
+  const questionsWithAnswers = (imp.preview.questions ?? []).filter((q: any) => q.answer != null && q.code === "MISSING_DOUBLE_PRICE");
+  for (const q of questionsWithAnswers) {
+    const answerValue = Number(q.answer);
+    if (!Number.isFinite(answerValue) || answerValue <= 0) continue;
+    // Find the room in the plans and replace 0 prices with the answered value
+    for (const p of plans) {
+      for (const r of p.rooms) {
+        if (r.name === q.room) {
+          // Replace 0 prices with the answered value (0 is the placeholder for missing dbl)
+          r.prices = r.prices.map((priceStr: string) => {
+            const price = parseFloat(priceStr);
+            return price === 0 ? answerValue.toFixed(2) : priceStr;
+          });
+        }
+      }
+    }
+  }
   let selected: number[] = plans.map((_, i) => i);
   if (b.hotels !== undefined) {
     if (!Array.isArray(b.hotels) || !b.hotels.length || b.hotels.some((i: unknown) => !Number.isInteger(i) || (i as number) < 0 || (i as number) >= plans.length))

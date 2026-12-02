@@ -791,15 +791,18 @@ export function contractToGrid(file: ContractFile): GridPreview {
           const unitRate = Object.entries(words).filter(([k]) => /^unit\d+$/.test(k))
             .sort((a, b) => Number(a[0].slice(4)) - Number(b[0].slice(4)))[0]?.[1];
           const dbl = words.dbl ?? pp ?? words.room ?? words.pax2 ?? unitRate;
-          if (dbl === undefined) { missingDouble = true; return []; }
+          if (dbl === undefined) { missingDouble = true; }
           if (p.allotment == null && (p.status === "open" || p.status === "ask_and_sale")) {
             warnings.push({ sheet: r.source.sheet, row: 0, code: "NO_ALLOTMENT", message: `${h.name}: ${r.name} ${p.from}..${p.to} has no allotment row` });
           }
+          // Keep the period even if dbl is undefined; the MISSING_DOUBLE_PRICE answer will supply it later
+          const prices = { ...words };
+          if (dbl !== undefined) prices.dbl = dbl;
           return [{
             from: p.from, to: p.to, extra_ranges: p.extra_ranges.map((x) => ({ from: x.from, to: x.to })),
             min_stay: p.min_stay, release_days: p.release_days,
             allotment: p.status === "open" || p.status === "ask_and_sale" ? p.allotment?.amount ?? 0 : 0,
-            prices: { ...words, dbl },
+            prices,
           }];
         });
         if (missingDouble) {
