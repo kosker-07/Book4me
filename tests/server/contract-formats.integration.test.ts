@@ -348,7 +348,8 @@ test("S1-377h a room with only a SGL line writes no night and asks MISSING_DOUBL
     not_in_contract: [], unread: [], questions: [] }], skipped: [], warnings: [] };
   const grid = contractToGrid(file);
   const room = (grid.hotels[0]?.rooms ?? []).find(r => r.name === "Single Only");
-  assert.equal(room, undefined, "a room with no two-adult price writes no night");
+  assert.ok(room, "the room is kept so it can be answered");
+  assert.equal(room!.periods.length, 0, "a room with no two-adult price writes no night");
   const q = (grid.hotels[0]?.questions ?? []).find(x => x.code === "MISSING_DOUBLE_PRICE");
   assert.ok(q, "the missing double price is asked, not invented");
   assert.equal(q!.cell, "B7", "the question names the room header");
@@ -371,7 +372,9 @@ const roomFile = (prices: Record<string, number>): ContractFile => ({ hotels: [{
 
 test("S1-377j a three-adult line is not a two-adult price", () => {
   const grid = contractToGrid(roomFile({ "TRIPLE ROOM": 216 }));
-  assert.equal((grid.hotels[0]?.rooms ?? []).find(r => r.name === "Only Room"), undefined, "a TRIPLE ROOM line is not the double price");
+  const room = (grid.hotels[0]?.rooms ?? []).find(r => r.name === "Only Room");
+  assert.ok(room, "the room is kept so it can be answered");
+  assert.equal(room!.periods.length, 0, "a TRIPLE ROOM line is not the double price");
   assert.ok((grid.hotels[0]?.questions ?? []).some(q => q.code === "MISSING_DOUBLE_PRICE"));
 });
 
