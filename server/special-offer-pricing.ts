@@ -64,15 +64,13 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
   const nonComb = eligible.filter(o => !o.combinable);
   const comb = eligible.filter(o => o.combinable);
 
-  let bestNonComb: SpecialOffer | null = null;
-  let bestNonCombSavings = 0;
-  for (const o of nonComb) {
-    const s = offerSavings(o, nightPrices, nights);
-    if (s > bestNonCombSavings || (s === bestNonCombSavings && bestNonComb && o.id < bestNonComb.id)) {
-      bestNonComb = o;
-      bestNonCombSavings = s;
-    }
-  }
+  const bestNonComb = nonComb.reduce<SpecialOffer | null>((cur, o) => {
+    if (!cur) return o;
+    const a = Number(o.pct), b = Number(cur.pct);
+    return a > b || (a === b && o.id < cur.id) ? o : cur;
+  }, null);
+
+  const bestNonCombSavings = bestNonComb ? offerSavings(bestNonComb, nightPrices, nights) : 0;
 
   let combSavings = 0;
   for (const o of comb) combSavings += offerSavings(o, nightPrices, nights);
