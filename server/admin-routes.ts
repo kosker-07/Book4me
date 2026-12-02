@@ -547,7 +547,7 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
   if (!isCalendarDate(dateFrom) || !isCalendarDate(dateTo) || dateTo < dateFrom) throw httpError(400, "INVALID_DATE_RANGE");
   const priceSent = typeof price !== "undefined";
   const allotmentSent = typeof allotment !== "undefined";
-  if (!priceSent && !allotmentSent) throw httpError(400, "MISSING_PRICE_AND_ALLOTMENT");
+  if (!priceSent && !allotmentSent) throw httpError(400, "NOTHING_TO_UPDATE");
   if (allotmentSent && (!Number.isInteger(allotment) || allotment < 0 || allotment > 10000))
     throw httpError(400, "INVALID_ALLOTMENT");
   if (extra.length > 20) throw httpError(400, "TOO_MANY_EXTRA_RANGES", { max: 20 });
@@ -610,25 +610,27 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
     const written = await client.query(
       combinations
         ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices)
-           SELECT $1, d::date, COALESCE($4::numeric, ex.price, 0), COALESCE($5, ex.allotment, 0), $6::jsonb
+           SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment), $6::jsonb
              FROM unnest($2::date[], $3::date[]) AS r(f, t)
            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
            LEFT JOIN LATERAL (
              SELECT price, allotment FROM inventory_daily
              WHERE rate_plan_id = $1 AND stay_date = d::date
            ) ex ON true
+           WHERE NOT (ex.price IS NULL AND $4 IS NULL)
            ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = COALESCE(EXCLUDED.price, inventory_daily.price),
              allotment = COALESCE(EXCLUDED.allotment, inventory_daily.allotment),
              occupancy_prices = EXCLUDED.occupancy_prices
            RETURNING stay_date`
         : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
-           SELECT $1, d::date, COALESCE($4::numeric, ex.price, 0), COALESCE($5, ex.allotment, 0)
+           SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment)
              FROM unnest($2::date[], $3::date[]) AS r(f, t)
            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
            LEFT JOIN LATERAL (
              SELECT price, allotment FROM inventory_daily
              WHERE rate_plan_id = $1 AND stay_date = d::date
            ) ex ON true
+           WHERE NOT (ex.price IS NULL AND $4 IS NULL)
            ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = COALESCE(EXCLUDED.price, inventory_daily.price),
              allotment = COALESCE(EXCLUDED.allotment, inventory_daily.allotment)
            RETURNING stay_date`,
@@ -638,7 +640,9 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
     const combinations_summary = { cells: written.rowCount ?? 0, coefficients: coefficients ?? {} };
     if (combinations) await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { after: { combinations: combinations_summary } });
     else await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { before, after: await auditRows() });
+    const daysWritten = written.rowCount ?? 0;
     return { ratePlanId: id, ranges, days: totalDays, price: storedPrice, allotment,
+      skippedNoPrice: totalDays - daysWritten,
       ...(combinations ? { combinations: combinations_summary } : {}) };
   });
   res.json(result);

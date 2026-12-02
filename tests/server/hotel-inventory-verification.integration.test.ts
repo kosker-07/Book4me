@@ -313,6 +313,56 @@ test("T05b calendar extra_ranges: multi-range upsert, caps, atomic refusal, full
   for (const expected of [d(10), d(11), d(12), d(20), d(21), d(30)]) assert.ok(auditedDates.has(expected), `audit covers ${expected}`);
 });
 
+// ================================================================ S1-021 — calendar partial updates (#1641)
+test("S1-021u calendar allotment-only update keeps price; new night without price skipped", { skip }, async () => {
+  const { t } = await setupTwoDMCs();
+  const hotelId = await createHotelViaApi(t.m1);
+  const roomId = await createRoomViaApi(t.m1, hotelId);
+  const ratePlanId = await createRatePlanViaApi(t.m1, roomId);
+  await setCalendar(t.m1, ratePlanId, D1, D3, 100, 5);
+  // allotment-only over D1..D4 (D4 is new, no existing inventory, no price sent)
+  const r = await call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: D1, dateTo: day(43), allotment: 2 }, t.m1);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.skippedNoPrice, 1, "D4 new night without price skipped");
+  const rows = (await pool.query("SELECT stay_date, price::text AS price, allotment FROM inventory_daily WHERE rate_plan_id=$1 ORDER BY stay_date", [ratePlanId])).rows;
+  assert.equal(rows.length, 3, "D4 not created");
+  for (const row of rows) {
+    assert.equal(row.price, "100.00", `price kept on ${row.date}`);
+    assert.equal(row.allotment, 2, `allotment updated on ${row.date}`);
+  }
+});
+
+test("S1-021v calendar price-only update keeps allotment and reserved", { skip }, async () => {
+  const { t } = await setupTwoDMCs();
+  const hotelId = await createHotelViaApi(t.m1);
+  const roomId = await createRoomViaApi(t.m1, hotelId);
+  const ratePlanId = await createRatePlanViaApi(t.m1, roomId);
+  await setCalendar(t.m1, ratePlanId, D1, D3, 100, 5);
+  await pool.query("UPDATE inventory_daily SET reserved = 2 WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, D1]);
+  // price-only: no allotment sent
+  const r = await call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: D1, dateTo: D3, price: 150 }, t.m1);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.skippedNoPrice, 0, "nothing skipped when price sent");
+  const d1 = (await pool.query("SELECT price::text AS price, allotment, reserved FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, D1])).rows[0];
+  assert.equal(d1.price, "150.00", "price updated");
+  assert.equal(d1.allotment, 5, "allotment kept");
+  assert.equal(d1.reserved, 2, "reserved kept");
+});
+
+test("S1-021w calendar neither price nor allotment → 400 NOTHING_TO_UPDATE, nothing written", { skip }, async () => {
+  const { t } = await setupTwoDMCs();
+  const hotelId = await createHotelViaApi(t.m1);
+  const roomId = await createRoomViaApi(t.m1, hotelId);
+  const ratePlanId = await createRatePlanViaApi(t.m1, roomId);
+  await setCalendar(t.m1, ratePlanId, D1, D3, 100, 5);
+  const before = (await pool.query("SELECT count(*)::int AS c FROM inventory_daily WHERE rate_plan_id=$1", [ratePlanId])).rows[0].c;
+  const r = await call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: D1, dateTo: D3 }, t.m1);
+  assert.equal(r.status, 400, JSON.stringify(r.body));
+  assert.equal(r.body.error, "NOTHING_TO_UPDATE");
+  const after = (await pool.query("SELECT count(*)::int AS c FROM inventory_daily WHERE rate_plan_id=$1", [ratePlanId])).rows[0].c;
+  assert.equal(after, before, "nothing written");
+});
+
 // ================================================================ T06 — Concurrent reservations
 test("T06 concurrent reservations: 100 requests vs 5 units, max 5 allocated", { skip }, async () => {
   const { t, M1, SA } = await setupTwoDMCs();
