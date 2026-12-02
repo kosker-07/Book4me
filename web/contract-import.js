@@ -1,4 +1,3 @@
-import { t } from "./i18n.js";
 // Excel contract import screen: choose file -> preview (nothing saved) -> terms + hotel selection -> confirm.
 // No inline styles (CSP style-src 'self'); uses the existing card/list/chip/danger classes.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
@@ -38,7 +37,7 @@ function termsForm(){
 
 function previewTable(hotels,checks){
   const wrap=node('div',undefined,'scroll'),table=node('table',undefined,'list');table.dataset.testid='import-preview';
-  const head=node('tr');for(const hx of['',t('ci.col.hotel'),t('ci.col.region'),t('ci.col.concept'),t('ci.col.currency'),t('ci.col.rooms'),t('ci.col.nights'),t("l10n.priceRange"),t('ci.col.issues')])head.append(node('th',hx));
+  const head=node('tr');for(const t of['','Otel','Bölge','Konsept','Para','Oda','Gece','Fiyat aralığı','Uyarılar'])head.append(node('th',t));
   const thead=node('thead');thead.append(head);table.append(thead);const body=node('tbody');
   for(const h of hotels){
     const tr=node('tr'),cb=document.createElement('input');cb.type='checkbox';cb.checked=h.rooms.length>0;cb.disabled=!h.rooms.length;cb.dataset.index=String(h.index);cb.setAttribute('aria-label',h.name+' seç');checks.push(cb);
@@ -60,16 +59,16 @@ export async function contractImport(ctx){
   const {view,card,btn,api,message,session}=ctx;
   const platform=['system_admin','back_office'].includes(session.user?.role);
   const form=node('form');form.dataset.testid='import-form';
-  const file=input(t("l10n.contractFileXlsxAtMost"),'file','file','',{accept:'.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','data-testid':'import-file'});file.i.value='';
+  const file=input('Sözleşme dosyası (.xlsx, en fazla 10 MB)','file','file','',{accept:'.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','data-testid':'import-file'});file.i.value='';
   let owner=null;
-  if(platform){const agencies=((await api('/api/admin/agencies')).items||[]).filter(a=>a.type==='master');owner=select('DMC','ownerAgencyId',[['',t("l10n.select")],...agencies.map(a=>[a.id,a.name])],'');form.append(owner.l)}
-  form.append(file.l,node('p',t("l10n.aPreviewIsShownFirst"),'muted small'));
-  const go=node('button',t("l10n.preview"),'primary');go.type='submit';go.dataset.testid='import-preview-btn';form.append(go);
+  if(platform){const agencies=((await api('/api/admin/agencies')).items||[]).filter(a=>a.type==='master');owner=select('DMC','ownerAgencyId',[['','Seçin'],...agencies.map(a=>[a.id,a.name])],'');form.append(owner.l)}
+  form.append(file.l,node('p','Önce önizleme gösterilir; onaylamadan hiçbir şey kaydedilmez. Fiyatlar çift kişilik oda fiyatıdır.','muted small'));
+  const go=node('button','Önizle','primary');go.type='submit';go.dataset.testid='import-preview-btn';form.append(go);
   const result=node('div');
   form.onsubmit=async ev=>{ev.preventDefault();message('');result.replaceChildren();const f=file.i.files?.[0];if(!f)return message(errorText.FILE_REQUIRED);
     if(platform&&!owner.i.value)return message(errorText.OWNER_AGENCY_REQUIRED);
     go.disabled=true;try{showPreview(ctx,result,await upload(f,owner?.i.value))}catch(e){say(ctx,e)}finally{go.disabled=false}};
-  view().append(card(t("l10n.uploadContractExcel"),form),result);
+  view().append(card('Sözleşme yükle (Excel)',form),result);
   await history(ctx);
 }
 
@@ -79,7 +78,7 @@ function showPreview(ctx,root,data){
   const terms=termsForm();
   const save=btn('Onayla ve kaydet',async()=>{const hotels=checks.filter(c=>c.checked).map(c=>Number(c.dataset.index));if(!hotels.length)return message('En az bir otel seçin.');
     save.disabled=true;try{const r=await api('/api/contracts/import/'+data.importId+'/confirm',{method:'POST',body:{...terms.value(),hotels}});
-      root.replaceChildren(card(t('ci.saved'),done(r)));message('')}catch(e){say(ctx,e)}finally{save.disabled=false}},true,'import-confirm');
+      root.replaceChildren(card('Kaydedildi',done(r)));message('')}catch(e){say(ctx,e)}finally{save.disabled=false}},true,'import-confirm');
   root.append(card('Önizleme · '+data.hotels.length+' otel',(()=>{const d=node('div');d.append(previewTable(data.hotels,checks),skipped);return d})()),
     card('İptal ve ödeme koşulları (zorunlu, tüm fiyat planlarına uygulanır)',(()=>{const d=node('div');d.append(terms.box,save);return d})()));
 }
@@ -96,8 +95,8 @@ async function history(ctx){
   const {view,card,api}=ctx;
   let items=[];try{items=(await api('/api/contracts/imports')).items||[]}catch{return}
   if(!items.length)return;
-  const tbl=node('table',undefined,'list');tbl.dataset.testid='import-history';const head=node('tr');for(const x of[t('ci.file'),t("l10n.status"),t("l10n.date"),t('ci.result')])head.append(node('th',x));tbl.append(head);
+  const t=node('table',undefined,'list');const head=node('tr');for(const x of['Dosya','Durum','Tarih','Sonuç'])head.append(node('th',x));t.append(head);
   for(const i of items.slice(0,20)){const tr=node('tr');const name=i.file_name;
-    tr.append(node('td',name||'—'),node('td',i.status==='confirmed'?t('ci.saved'):t('ci.preview')),node('td',dateTR(String(i.created_at))),node('td',i.result?t('ci.hotelsN').replace('{n}',i.result.hotels.length):'—'));tbl.append(tr)}
-  const w=node('div',undefined,'scroll');w.append(tbl);view().append(card(t('ci.recent'),w));
+    tr.append(node('td',name||'—'),node('td',i.status==='confirmed'?'Kaydedildi':'Önizleme'),node('td',dateTR(String(i.created_at))),node('td',i.result?i.result.hotels.length+' otel':'—'));t.append(tr)}
+  const w=node('div',undefined,'scroll');w.append(t);view().append(card('Son yüklemeler',w));
 }
