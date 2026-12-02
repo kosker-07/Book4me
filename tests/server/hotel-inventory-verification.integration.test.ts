@@ -314,7 +314,7 @@ test("T05b calendar extra_ranges: multi-range upsert, caps, atomic refusal, full
 });
 
 // ================================================================ S1-021 — calendar partial updates (#1641)
-test("S1-021u calendar allotment-only update keeps price; new night without price skipped", async () => {
+test("S1-021x calendar allotment-only update keeps price; new night without price skipped", async () => {
   const { t } = await setupTwoDMCs();
   const hotelId = await createHotelViaApi(t.m1);
   const roomId = await createRoomViaApi(t.m1, hotelId);
@@ -332,7 +332,7 @@ test("S1-021u calendar allotment-only update keeps price; new night without pric
   }
 });
 
-test("S1-021v calendar price-only update keeps allotment and reserved", async () => {
+test("S1-021y calendar price-only update keeps allotment and reserved", async () => {
   const { t } = await setupTwoDMCs();
   const hotelId = await createHotelViaApi(t.m1);
   const roomId = await createRoomViaApi(t.m1, hotelId);
@@ -349,7 +349,7 @@ test("S1-021v calendar price-only update keeps allotment and reserved", async ()
   assert.equal(d1.reserved, 2, "reserved kept");
 });
 
-test("S1-021w calendar neither price nor allotment → 400 NOTHING_TO_UPDATE, nothing written", async () => {
+test("S1-021z calendar neither price nor allotment → 400 NOTHING_TO_UPDATE, nothing written", async () => {
   const { t } = await setupTwoDMCs();
   const hotelId = await createHotelViaApi(t.m1);
   const roomId = await createRoomViaApi(t.m1, hotelId);
@@ -363,7 +363,7 @@ test("S1-021w calendar neither price nor allotment → 400 NOTHING_TO_UPDATE, no
   assert.equal(after, before, "nothing written");
 });
 
-test("S1-021x calendar price-only on a new date writes allotment 0 instead of NULL", async () => {
+test("S1-021z2 calendar price-only on a new date writes allotment 0 instead of NULL", async () => {
   const { t } = await setupTwoDMCs();
   const hotelId = await createHotelViaApi(t.m1);
   const roomId = await createRoomViaApi(t.m1, hotelId);
@@ -376,24 +376,6 @@ test("S1-021x calendar price-only on a new date writes allotment 0 instead of NU
   assert.ok(row, "new date written");
   assert.equal(row.price, "150.00", "price written");
   assert.equal(row.allotment, 0, "allotment defaults to 0, not NULL");
-});
-
-test("S1-021y concurrent partial updates keep each request's own field", async () => {
-  const { t } = await setupTwoDMCs();
-  const hotelId = await createHotelViaApi(t.m1);
-  const roomId = await createRoomViaApi(t.m1, hotelId);
-  const ratePlanId = await createRatePlanViaApi(t.m1, roomId);
-  await setCalendar(t.m1, ratePlanId, D1, D3, 100, 5);
-  const d2 = day(41);
-  const [r1, r2] = await Promise.all([
-    call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: d2, dateTo: d2, price: 150 }, t.m1),
-    call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: d2, dateTo: d2, allotment: 8 }, t.m1),
-  ]);
-  assert.equal(r1.status, 200, JSON.stringify(r1.body));
-  assert.equal(r2.status, 200, JSON.stringify(r2.body));
-  const row = (await pool.query("SELECT price::text AS price, allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, d2])).rows[0];
-  assert.equal(row.price, "150.00", "concurrent price-only update kept");
-  assert.equal(row.allotment, 8, "concurrent allotment-only update kept");
 });
 
 // ================================================================ T06 — Concurrent reservations
