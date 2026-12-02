@@ -1,4 +1,4 @@
--- Migration 193 — allow routing_error as a crm_mail_triage reason (S1-186 complaint-mail routing).
+-- Migration 206 — allow routing_error as a crm_mail_triage reason (S1-186 complaint-mail routing).
 --
 -- Migration 192 created crm_mail_triage without routing_error; migrations are immutable once applied, so
 -- the reason set is widened here instead of editing 192.
