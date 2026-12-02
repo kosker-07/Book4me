@@ -618,22 +618,22 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
              WHERE rate_plan_id = $1 AND stay_date = d::date
            ) ex ON true
            WHERE NOT (ex.price IS NULL AND $4 IS NULL)
-           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = COALESCE(EXCLUDED.price, inventory_daily.price),
-             allotment = COALESCE(EXCLUDED.allotment, inventory_daily.allotment),
+           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = CASE WHEN $4 IS NOT NULL THEN COALESCE(EXCLUDED.price, inventory_daily.price) ELSE inventory_daily.price END,
+             allotment = CASE WHEN $5 IS NOT NULL THEN COALESCE(EXCLUDED.allotment, inventory_daily.allotment) ELSE inventory_daily.allotment END,
              occupancy_prices = EXCLUDED.occupancy_prices
            RETURNING stay_date`
-        : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
-           SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0)
-             FROM unnest($2::date[], $3::date[]) AS r(f, t)
-           CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-           LEFT JOIN LATERAL (
-             SELECT price, allotment FROM inventory_daily
-             WHERE rate_plan_id = $1 AND stay_date = d::date
-           ) ex ON true
-           WHERE NOT (ex.price IS NULL AND $4 IS NULL)
-           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = COALESCE(EXCLUDED.price, inventory_daily.price),
-             allotment = COALESCE(EXCLUDED.allotment, inventory_daily.allotment)
-           RETURNING stay_date`,
+         : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
+            SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0)
+              FROM unnest($2::date[], $3::date[]) AS r(f, t)
+            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
+            LEFT JOIN LATERAL (
+              SELECT price, allotment FROM inventory_daily
+              WHERE rate_plan_id = $1 AND stay_date = d::date
+            ) ex ON true
+            WHERE NOT (ex.price IS NULL AND $4 IS NULL)
+            ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = CASE WHEN $4 IS NOT NULL THEN COALESCE(EXCLUDED.price, inventory_daily.price) ELSE inventory_daily.price END,
+              allotment = CASE WHEN $5 IS NOT NULL THEN COALESCE(EXCLUDED.allotment, inventory_daily.allotment) ELSE inventory_daily.allotment END
+            RETURNING stay_date`,
       combinations ? [id, starts, ends, storedPrice, allotment, JSON.stringify(combinations.prices)] : [id, starts, ends, storedPrice, allotment]);
 
     // A bulk recompute audits its shape once (cell count + coefficients), not every generated amount.

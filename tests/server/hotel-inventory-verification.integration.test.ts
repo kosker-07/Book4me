@@ -378,6 +378,24 @@ test("S1-021x calendar price-only on a new date writes allotment 0 instead of NU
   assert.equal(row.allotment, 0, "allotment defaults to 0, not NULL");
 });
 
+test("S1-021y concurrent partial updates keep each request's own field", async () => {
+  const { t } = await setupTwoDMCs();
+  const hotelId = await createHotelViaApi(t.m1);
+  const roomId = await createRoomViaApi(t.m1, hotelId);
+  const ratePlanId = await createRatePlanViaApi(t.m1, roomId);
+  await setCalendar(t.m1, ratePlanId, D1, D3, 100, 5);
+  const d2 = day(41);
+  const [r1, r2] = await Promise.all([
+    call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: d2, dateTo: d2, price: 150 }, t.m1),
+    call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: d2, dateTo: d2, allotment: 8 }, t.m1),
+  ]);
+  assert.equal(r1.status, 200, JSON.stringify(r1.body));
+  assert.equal(r2.status, 200, JSON.stringify(r2.body));
+  const row = (await pool.query("SELECT price::text AS price, allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, d2])).rows[0];
+  assert.equal(row.price, "150.00", "concurrent price-only update kept");
+  assert.equal(row.allotment, 8, "concurrent allotment-only update kept");
+});
+
 // ================================================================ T06 — Concurrent reservations
 test("T06 concurrent reservations: 100 requests vs 5 units, max 5 allocated", { skip }, async () => {
   const { t, M1, SA } = await setupTwoDMCs();
