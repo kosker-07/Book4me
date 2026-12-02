@@ -6,7 +6,7 @@ import { queuePlatformInbox } from "../ai/jobs";
 import { functionForAddress } from "./addresses";
 import { fetchReceivedEmail, ReceivedEmail } from "./provider";
 import type { Db } from "./outbox";
-import { routeComplaintMail } from "../crm/complaint-mail";
+import { routeComplaintMail, triage } from "../crm/complaint-mail";
 
 const ATTACHMENT_FUNCTIONS = new Set(["contracts", "accounting"]);
 export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -64,9 +64,12 @@ export async function handleInbound(deps: InboundDeps, tenantId: string | null, 
   // right booking, or lands on triage. Routing must never fail the webhook: the mail is already stored.
   if (tenantId || fn === "support" || fn === "reservations") {
     try {
-      await routeComplaintMail(deps.db, row.id);
+      await routeComplaintMail(deps.db, row.id, tenantId ?? null);
     } catch (e) {
       console.error("complaint-mail routing failed", row.id, (e as Error).message);
+      // A routing failure must never fail the webhook: record it on triage as a routing_error when
+      // possible, but never let the triage write itself propagate.
+      try { await triage(deps.db, row.id, "routing_error", []); } catch { /* best effort */ }
     }
   }
   if (tenantId === null && fn === "security") {

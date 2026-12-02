@@ -17,7 +17,7 @@ const URGENT_RE = /\b(urgent|urgently|asap|immediate(ly)?|acil|derhal)\b/i;
 const STAY_WINDOW_BEFORE_DAYS = 90;
 const STAY_WINDOW_AFTER_DAYS = 30;
 
-export type TriageReason = "unmatched" | "ambiguous" | "reference_not_authorized" | "sla_not_configured" | "no_owner";
+export type TriageReason = "unmatched" | "ambiguous" | "reference_not_authorized" | "sla_not_configured" | "no_owner" | "routing_error";
 export type RouteResult =
   | { status: "case_created"; caseId: string; matchKind: "reference" | "sender_dates" }
   | { status: "case_exists"; caseId: string }
@@ -34,7 +34,7 @@ const normalize = (s: string) => s.trim().toLowerCase();
 const buyerOf = (row: { agency_id: string; agency_type: string; parent_agency_id: string | null }) =>
   row.agency_type === "sub" ? row.parent_agency_id : row.agency_id;
 
-export async function routeComplaintMail(db: Db, inboxId: string): Promise<RouteResult> {
+export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: string | null): Promise<RouteResult> {
   const mail: MailRow | undefined = (await db.query(
     `SELECT id, from_address, subject, COALESCE(text_body, '') AS text_body, received_at
        FROM email_inbox WHERE id = $1`, [inboxId])).rows[0];
@@ -50,10 +50,15 @@ export async function routeComplaintMail(db: Db, inboxId: string): Promise<Route
   let match: { bookingId: string; kind: "reference" | "sender_dates" } | null = null;
 
   if (reference) {
-    const booking = (await db.query(
-      `SELECT b.id, b.booking_no, b.agency_id, b.guest_email, a.type AS agency_type, a.parent_agency_id
-         FROM bookings b JOIN agencies a ON a.id = b.agency_id
-        WHERE upper(b.booking_no) = upper($1)`, [reference])).rows[0];
+    const refParams: unknown[] = [reference];
+    let refSql = `SELECT b.id, b.booking_no, b.agency_id, b.guest_email, a.type AS agency_type, a.parent_agency_id
+       FROM bookings b JOIN agencies a ON a.id = b.agency_id
+      WHERE upper(b.booking_no) = upper($1)`;
+    if (tenantId) {
+      refParams.push(tenantId);
+      refSql += ` AND (b.agency_id = $${refParams.length} OR b.agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $${refParams.length}))`;
+    }
+    const booking = (await db.query(refSql, refParams)).rows[0];
     if (booking) {
       const buyer = buyerOf(booking);
       const entitled = booking.guest_email && normalize(booking.guest_email) === from
@@ -69,12 +74,16 @@ export async function routeComplaintMail(db: Db, inboxId: string): Promise<Route
   }
 
   if (!match) {
-    const candidates = (await db.query(
-      `SELECT id FROM bookings
-        WHERE lower(guest_email) = $1
-          AND check_in BETWEEN $2::date - $3::int AND $2::date + $4::int
-        ORDER BY check_in DESC`,
-      [from, mail.received_at, STAY_WINDOW_BEFORE_DAYS, STAY_WINDOW_AFTER_DAYS])).rows.map((r: { id: string }) => r.id);
+    const sdParams: unknown[] = [from, mail.received_at, STAY_WINDOW_BEFORE_DAYS, STAY_WINDOW_AFTER_DAYS];
+    let sdSql = `SELECT id FROM bookings
+      WHERE lower(guest_email) = $1
+        AND check_in BETWEEN $2::date - $3::int AND $2::date + $4::int
+      ORDER BY check_in DESC`;
+    if (tenantId) {
+      sdParams.push(tenantId);
+      sdSql += ` AND (agency_id = $${sdParams.length} OR agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $${sdParams.length}))`;
+    }
+    const candidates = (await db.query(sdSql, sdParams)).rows.map((r: { id: string }) => r.id);
     if (candidates.length === 0) return triage(db, inboxId, "unmatched", []);
     if (candidates.length > 1) return triage(db, inboxId, "ambiguous", candidates);
     const [candidate] = candidates;
@@ -118,7 +127,7 @@ export async function routeComplaintMail(db: Db, inboxId: string): Promise<Route
   return { status: "case_created", caseId: created.case_id, matchKind: match.kind };
 }
 
-async function triage(db: Db, inboxId: string, reason: TriageReason, candidates: string[]): Promise<RouteResult> {
+export async function triage(db: Db, inboxId: string, reason: TriageReason, candidates: string[]): Promise<RouteResult> {
   await db.query(
     `INSERT INTO crm_mail_triage(inbox_id, reason, candidates) VALUES ($1,$2,$3::jsonb)
      ON CONFLICT (inbox_id) DO NOTHING`,
