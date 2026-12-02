@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UI-0 · Rezervasyon (TR)</title>
+<!-- Spec #572 "Booking": lock, 15 s timeout, change approval, no auto supplier switch.
+     Reference mockup for #576 (UI-0). Static HTML/CSS, no web/ import. -->
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#f6f6f8;background:#0b0d12;
+ --bg:#0b0d12;--card:#17191f;--line:#35333a;--muted:#adb0ba;--red:#e30613;--red-dim:#3c101a;
+ --field:#0e1016;--chip-bg:#3a1620;--chip-line:#72313c;--chip-text:#ffb9c1;--ok-bg:#132a1c;--ok-line:#2e6b3f;--ok:#8fe0a8}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 100% 0,#44020d 0,transparent 40%),var(--bg);padding:26px 30px 48px}
+.wrap{max-width:1280px;margin:0 auto}
+.eyebrow{color:#a9aab4;font-size:10.5px;letter-spacing:2.4px;font-weight:700}
+h1{font-size:26px;letter-spacing:-.6px;margin:4px 0 18px}
+h2{font-size:15px;margin:0 0 4px}
+h3{font-size:13px;margin:14px 0 8px;color:#e9e9ef}
+p{color:var(--muted);font-size:12.5px;line-height:1.5;margin:6px 0}
+.card{background:linear-gradient(145deg,#1b1d24,#13151b);border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-bottom:14px}
+.badge{display:inline-block;font-size:11px;font-weight:700;border-radius:20px;padding:3px 9px;border:1px solid var(--chip-line);background:var(--chip-bg);color:var(--chip-text)}
+.badge.ok{background:var(--ok-bg);border-color:var(--ok-line);color:var(--ok)}
+.badge.warn{background:#2b2210;border-color:#7a5c1d;color:#f2ce7a}
+.badge.bad{background:#2a1318;border-color:#7a2833;color:#ff9aa6}
+button{font:inherit;cursor:pointer}
+.primary{border:0;background:linear-gradient(115deg,#f30d24,#b10018);color:#fff;padding:11px 18px;border-radius:10px;font-weight:800;font-size:13px}
+.ghost{background:#26272e;border:1px solid #49434c;color:#fff;border-radius:10px;padding:9px 13px;font-size:12.5px}
+.primary:disabled,.ghost:disabled{opacity:.5;cursor:not-allowed}
+input,select{min-height:42px;padding:9px 11px;border-radius:10px;background:var(--field);color:#fff;border:1px solid #48434d;font:inherit;font-size:13px;width:100%}
+:focus-visible{outline:3px solid #ff5966;outline-offset:2px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:12.5px;vertical-align:top}
+th{color:#a9aab4;font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.small{font-size:11.5px;color:var(--muted)}
+
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.f{margin-bottom:10px}
+.f label{display:block;font-size:11.5px;color:#e1e1e7;margin-bottom:5px}
+textarea{width:100%;background:var(--field);border:1px solid #48434d;border-radius:10px;color:#fff;font:inherit;font-size:13px;padding:9px 11px}
+.diff{display:flex;gap:14px;align-items:center;background:#111319;border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}
+.old{font-size:20px;font-weight:800;color:#a9aab4;text-decoration:line-through}
+.new{font-size:20px;font-weight:800;color:#ff8993}
+.arrow{color:#5b5d68;font-size:20px}
+@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+
+</style>
+</head>
+<body><div class="wrap">
+<p class="badge">UI-0 · PROPOSAL · not product code</p>
+
+<p class="eyebrow">REZERVASYONLAR · YENI REZERVASYON</p>
+<h1>Rezervasyon bilgileri</h1>
+<div class="card" style="border-color:#7a5c1d;background:#231c0e;padding:12px 18px">
+  <div class="row between"><strong style="color:#f2ce7a;font-size:13px">TEST ORTAMI</strong>
+  <span class="small">Test tedarikcisi kullaniliyor. Gercek rezervasyon olusmaz.</span></div>
+</div>
+<div class="grid2">
+  <section class="card">
+    <h2>Misafir</h2>
+    <div class="f"><label>Ad</label><input value="Ayse"></div>
+    <div class="f"><label>Soyad</label><input value="Kaya"></div>
+    <div class="f"><label>E-posta</label><input value="ayse@ornek.com"></div>
+    <div class="f"><label>Telefon</label><input value="+90 555 000 00 00"></div>
+    <div class="f"><label>Aile milliyeti</label><input value="TR" disabled><span class="small">Aramada secilen milliyet (TR) kullanilir.</span></div>
+    <div class="f"><label>Operasyon notu</label><textarea rows="2"></textarea></div>
+  </section>
+  <section class="card">
+    <h2>Ozet</h2>
+    <table>
+      <tr><td>Otel</td><td><b>Titanic Deluxe Belek</b></td></tr>
+      <tr><td>Oda</td><td>Deluxe Deniz Manzarasi</td></tr>
+      <tr><td>Pansiyon</td><td>Her sey dahil</td></tr>
+      <tr><td>Tarih</td><td>12 - 19 Ara 2026 · 7 gece</td></tr>
+      <tr><td>Iptal</td><td><span class="badge ok">5 Ara'ya kadar ucretsiz</span></td></tr>
+      <tr><td>Toplam</td><td><b>&euro;2.184</b></td></tr>
+    </table>
+    <h3>Fiyat veya kosul degisti (onay gerekli)</h3>
+    <div class="diff">
+      <div><span class="small">Onceki</span><div class="old">&euro;2.184</div><div class="small">Ucretsiz iptal · 5 Ara</div></div>
+      <div class="arrow">&rarr;</div>
+      <div><span class="small">Yeni</span><div class="new">&euro;2.301</div><div class="small">Ucretsiz iptal · 3 Ara <span class="badge bad">daha kotu kosul</span></div></div>
+    </div>
+    <p class="small">Fiyat degisti. Onaylamadan rezervasyon olusturulmaz; baska tedarikciye otomatik gecis yapilmaz.</p>
+    <div class="row"><button class="primary" type="button">Yeni fiyati onayla ve rezervasyon yap</button><button class="ghost" type="button">Aramaya don</button></div>
+  </section>
+</div>
+<div class="grid2" style="margin-top:14px">
+  <section class="card">
+    <h2>Kilitli buton · cift rezervasyon yok</h2>
+    <p class="small">Buton tiklaninca kilitlenir, 15 sn icinde yanit beklenir.</p>
+    <button class="primary" type="button" disabled>Rezervasyon olusturuluyor... (14 sn)</button>
+  </section>
+  <section class="card" style="border-color:#7a2833;background:#201015">
+    <h2 style="color:#ff9aa6">Durum bilinmiyor</h2>
+    <p class="small">15 sn icinde yanit gelmedi. Otomatik tekrar denenmedi. Rezervasyonlar ekranindan kontrol edin.</p>
+    <button class="ghost" type="button">Rezervasyonlari ac</button>
+  </section>
+</div>
+
+</div></body></html>

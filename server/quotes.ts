@@ -21,6 +21,8 @@ export interface QuotePayload {
   nationalities: string[];
   /** Matched rule id per nationality (null = general market), same order as `nationalities`. */
   ruleIds: (string | null)[];
+  /** S1 SPO: the special offer that priced this quote; absent when none applied. */
+  specialOfferId?: string;
   /** Total in the contract currency, minor units. */
   totalMinor: number;
   currency: string;

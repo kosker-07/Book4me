@@ -57,26 +57,31 @@ beforeEach(async () => {
   if (skip) return;
   await pool.query(`TRUNCATE agencies, users, hotels, rooms, rate_plans, inventory_daily, agency_hotel_sales, bookings,
     booking_status_history, booking_nights, audit_logs, idempotency_keys, fx_rates, login_attempts, vouchers, market_groups, fx_rate_history, proforma_counters CASCADE`);
+  // S1.26: TRUNCATE removed the BED4BOOK owner record migration 153 seeds; restore it.
+  await pool.query(`INSERT INTO agencies(name,type,parent_agency_id,active,is_platform_owner)
+    SELECT 'BED4BOOK','master',NULL,true,true
+    WHERE NOT EXISTS (SELECT 1 FROM agencies WHERE is_platform_owner)`);
   await pool.query("INSERT INTO users(email,password_hash,role,agency_id) VALUES ('admin@test.local',$1,'system_admin',NULL)", [hashPassword(PW)]);
 });
 
 // ================================================================ helpers
 async function setupTwoDMCs() {
   const admin = await token("admin@test.local");
-  const agency = async (name: string, type: string, parentAgencyId?: string) => {
-    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parentAgencyId ? { parentAgencyId } : {}) }, admin);
+  const agency = async (name: string, type: string, parentAgencyId?: string, actor = admin) => {
+    const r = await call("POST", "/api/admin/agencies", { name, type, ...(parentAgencyId ? { parentAgencyId } : {}) }, actor);
     assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.id as string;
   };
   const M1 = await agency("DMC-A Master", "master");
   const M2 = await agency("DMC-B Master", "master");
-  const SA = await agency("DMC-A Sub", "sub", M1);
-  const SB = await agency("DMC-B Sub", "sub", M2);
   const user = async (email: string, role: string, agencyId: string | null) => {
     const r = await call("POST", "/api/admin/users", { email, password: PW, role, agencyId }, admin);
     assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.id as string;
   };
   await user("m1@test.local", "master_agency", M1);
   await user("m2@test.local", "master_agency", M2);
+  // S1-257: a sub-agency hangs off BED4BOOK when the operator opens it, so each DMC opens its own buyer.
+  const SA = await agency("DMC-A Sub", "sub", undefined, await token("m1@test.local"));
+  const SB = await agency("DMC-B Sub", "sub", undefined, await token("m2@test.local"));
   await user("sa@test.local", "sub_agency", SA);
   await user("sb@test.local", "sub_agency", SB);
   await user("bo@test.local", "back_office", null);
@@ -306,6 +311,89 @@ test("T05b calendar extra_ranges: multi-range upsert, caps, atomic refusal, full
     "SELECT after FROM audit_logs WHERE action='calendar.updated' AND entity_id=$1 ORDER BY id DESC LIMIT 1", [ratePlanId])).rows[0];
   const auditedDates = new Set(audit.after.map((r: any) => r.date));
   for (const expected of [d(10), d(11), d(12), d(20), d(21), d(30)]) assert.ok(auditedDates.has(expected), `audit covers ${expected}`);
+});
+
+// ================================================================ S1-021 — calendar partial updates (#1641)
+test("S1-021x calendar allotment-only update keeps price; new night without price skipped", async () => {
+  const { t } = await setupTwoDMCs();
+  const hotelId = await createHotelViaApi(t.m1);
+  const roomId = await createRoomViaApi(t.m1, hotelId);
+  const ratePlanId = await createRatePlanViaApi(t.m1, roomId);
+  await setCalendar(t.m1, ratePlanId, D1, D3, 100, 5);
+  // allotment-only over D1..D4 (D4 is new, no existing inventory, no price sent)
+  const r = await call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: D1, dateTo: day(43), allotment: 2 }, t.m1);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.skippedNoPrice, 1, "D4 new night without price skipped");
+  const rows = (await pool.query("SELECT stay_date, price::text AS price, allotment FROM inventory_daily WHERE rate_plan_id=$1 ORDER BY stay_date", [ratePlanId])).rows;
+  assert.equal(rows.length, 3, "D4 not created");
+  for (const row of rows) {
+    assert.equal(row.price, "100.00", `price kept on ${row.date}`);
+    assert.equal(row.allotment, 2, `allotment updated on ${row.date}`);
+  }
+});
+
+test("S1-021y calendar price-only update keeps allotment and reserved", async () => {
+  const { t } = await setupTwoDMCs();
+  const hotelId = await createHotelViaApi(t.m1);
+  const roomId = await createRoomViaApi(t.m1, hotelId);
+  const ratePlanId = await createRatePlanViaApi(t.m1, roomId);
+  await setCalendar(t.m1, ratePlanId, D1, D3, 100, 5);
+  await pool.query("UPDATE inventory_daily SET reserved = 2 WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, D1]);
+  // price-only: no allotment sent
+  const r = await call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: D1, dateTo: D3, price: 150 }, t.m1);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.skippedNoPrice, 0, "nothing skipped when price sent");
+  const d1 = (await pool.query("SELECT price::text AS price, allotment, reserved FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, D1])).rows[0];
+  assert.equal(d1.price, "150.00", "price updated");
+  assert.equal(d1.allotment, 5, "allotment kept");
+  assert.equal(d1.reserved, 2, "reserved kept");
+});
+
+test("S1-021z calendar neither price nor allotment → 400 NOTHING_TO_UPDATE, nothing written", async () => {
+  const { t } = await setupTwoDMCs();
+  const hotelId = await createHotelViaApi(t.m1);
+  const roomId = await createRoomViaApi(t.m1, hotelId);
+  const ratePlanId = await createRatePlanViaApi(t.m1, roomId);
+  await setCalendar(t.m1, ratePlanId, D1, D3, 100, 5);
+  const before = (await pool.query("SELECT count(*)::int AS c FROM inventory_daily WHERE rate_plan_id=$1", [ratePlanId])).rows[0].c;
+  const r = await call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: D1, dateTo: D3 }, t.m1);
+  assert.equal(r.status, 400, JSON.stringify(r.body));
+  assert.equal(r.body.error, "NOTHING_TO_UPDATE");
+  const after = (await pool.query("SELECT count(*)::int AS c FROM inventory_daily WHERE rate_plan_id=$1", [ratePlanId])).rows[0].c;
+  assert.equal(after, before, "nothing written");
+});
+
+test("S1-021z2 calendar price-only on a new date writes allotment 0 instead of NULL", async () => {
+  const { t } = await setupTwoDMCs();
+  const hotelId = await createHotelViaApi(t.m1);
+  const roomId = await createRoomViaApi(t.m1, hotelId);
+  const ratePlanId = await createRatePlanViaApi(t.m1, roomId);
+  await setCalendar(t.m1, ratePlanId, D1, D3, 100, 5);
+  const d4 = day(43);
+  const r = await call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: d4, dateTo: d4, price: 150 }, t.m1);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const row = (await pool.query("SELECT price::text AS price, allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, d4])).rows[0];
+  assert.ok(row, "new date written");
+  assert.equal(row.price, "150.00", "price written");
+  assert.equal(row.allotment, 0, "allotment defaults to 0, not NULL");
+});
+
+test("S1-021z3 calendar concurrent partial updates keep each request's own field", async () => {
+  const { t } = await setupTwoDMCs();
+  const hotelId = await createHotelViaApi(t.m1);
+  const roomId = await createRoomViaApi(t.m1, hotelId);
+  const ratePlanId = await createRatePlanViaApi(t.m1, roomId);
+  await setCalendar(t.m1, ratePlanId, D1, D3, 100, 5);
+  const d2 = day(41);
+  const [r1, r2] = await Promise.all([
+    call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: d2, dateTo: d2, price: 150 }, t.m1),
+    call("PUT", `/api/admin/rate-plans/${ratePlanId}/calendar`, { dateFrom: d2, dateTo: d2, allotment: 8 }, t.m1),
+  ]);
+  assert.equal(r1.status, 200, JSON.stringify(r1.body));
+  assert.equal(r2.status, 200, JSON.stringify(r2.body));
+  const row = (await pool.query("SELECT price::text AS price, allotment FROM inventory_daily WHERE rate_plan_id=$1 AND stay_date=$2", [ratePlanId, d2])).rows[0];
+  assert.equal(row.price, "150.00", "concurrent price-only update kept");
+  assert.equal(row.allotment, 8, "concurrent allotment-only update kept");
 });
 
 // ================================================================ T06 — Concurrent reservations

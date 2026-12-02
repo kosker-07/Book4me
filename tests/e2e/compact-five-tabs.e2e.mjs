@@ -6,7 +6,8 @@ assert.ok(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD);
 const browser = await chromium.launch();
 try {
  for (const width of [1440, 390]) {
-  const page = await browser.newPage({viewport:{width,height:844}});
+  // tab labels are translated now (hs.tab.*): the assertions below are Turkish, so run in tr-TR like admin-login (J20)
+  const page = await browser.newPage({viewport:{width,height:844},locale:"tr-TR"});
   const errors=[];
   page.on("pageerror",e=>errors.push(e.stack || e.message));
   await page.goto(base+"/app/");
@@ -21,7 +22,9 @@ try {
   const dept=page.getByTestId("nav-department-reservations").locator("summary");
   if(await dept.isVisible()) await dept.click();
   await page.getByTestId("nav-search").click();
-  for(const [name,id] of [["Oteller","hotels"],["Paketler","packages"],["Transfer","transfer"],["Turlar","tours"],["Uçuşlar","flights"]]) {
+  // Owner decision 26 Nov (replaces spec S1.16): Hotels | Flights | Packages | Transfer | Tours; this is a spec change, not a weakened test.
+  assert.deepEqual(await page.getByRole("tab").allInnerTexts(),["Oteller","Uçuşlar","Paketler","Transfer","Turlar"],"product tab order");
+  for(const [name,id] of [["Oteller","hotels"],["Uçuşlar","flights"],["Paketler","packages"],["Transfer","transfer"],["Turlar","tours"]]) {
    await page.getByRole("tab",{name,exact:true}).click();
    const panel=page.locator("#product-"+id);
    assert.equal(await panel.isVisible(),true,name+" panel");
@@ -88,7 +91,8 @@ try {
    } else {
     const form=panel.locator("form");
     assert.ok(await form.locator("input").count()>=3);
-    assert.ok(await panel.locator(".compact-product-filters select").count()>=2);
+    // #730: no hard-coded filter selects for products without a service behind them; only the honest "not connected" state.
+    assert.equal(await panel.locator(".compact-product-filters select").count(),0);
     // Exercise actual browser validation and a user click, not a synthetic submit event.
     const required=await form.locator("input[required]").count();
     assert.ok(required>=1,"required fields exist");

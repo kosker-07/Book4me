@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="tr" data-theme="dark"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>UI-0 - Sidebar + header (TR)</title>
+<!-- Spec #572 section 2 language/theme/logout in the header user menu, section 3 sidebar order. Reference mockup for #576 (UI-0). Static HTML/
+.shell{display:grid;grid-template-columns:244px 1fr;border:1px solid var(--line);border-radius:18px;background:#0d0e13}
+aside{background:#101117;border-inline-end:1px solid var(--line);padding:16px 12px;border-radius:18px 0 0 18px}
+.brandmark{display:flex;align-items:center;gap:9px;padding:4px 10px 16px;font-weight:800}
+.brandmark .dot{width:9px;height:9px;border-radius:3px;background:var(--red)}
+aside nav a{display:block;padding:9px 12px;border-radius:9px;color:#c6c6cd;margin-bottom:3px;border-inline-start:3px solid transparent;font-size:12.5px}
+aside nav a.active{background:var(--red-dim);color:#fff;border-inline-start-color:var(--red)}
+.dept{padding:9px 12px 4px;color:#8f919c;font-size:10px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase}
+aside nav a.sub{padding-inline-start:22px}
+.maincol header{display:flex;align-items:center;justify-content:space-between;height:72px;padding:0 22px;border-bottom:1px solid var(--line);position:relative}
+.crumb{font-size:10px;letter-spacing:2.2px;color:#a9aab4;font-weight:700}
+.usermenu{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:7px 11px;position:relative}
+.avatar{width:28px;height:28px;border-radius:8px;background:var(--red-dim);border:1px solid var(--chip-line);display:grid;place-items:center;font-weight:800;font-size:11px;color:var(--chip-text)}
+.umtext{display:flex;flex-direction:column;line-height:1.15;font-size:12px}
+.umtext span{color:var(--muted);font-size:10.5px}
+.caret{color:var(--muted);font-size:11px}
+.dropdown{position:absolute;top:52px;inset-inline-end:0;width:250px;background:#161821;border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 18px 45px #0008;z-index:3}
+.ddlabel{font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#8f919c;margin:6px 0;font-weight:700}
+.langrow{display:flex;gap:5px;flex-wrap:wrap}
+.langrow button{flex:1;background:transparent;border:1px solid var(--line);color:#c6c6cd;border-radius:8px;padding:7px 0;font-size:11.5px}
+.langrow button.on{background:var(--red-dim);border-color:var(--chip-line);color:#fff;font-weight:700}
+hr{border:0;border-top:1px solid var(--line);margin:11px 0}
+.logout{width:100%;background:#2a1318;border:1px solid #7a2833;color:#ff9aa6;border-radius:9px;padding:9px 0;font-size:12px}
+.body{padding:22px}
+@media(max-width:1100px){.shell{grid-template-columns:72px 1fr}aside nav a,aside .dept,.brandmark{font-size:0}aside{overflow:hidden}}, no web/ import. -->
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#f6f6f8;
+--bg:#0b0d12;--card:#17191f;--line:#35333a;--muted:#adb0ba;--red:#e30613;--red-dim:#3c101a;
+--field:#0e1016;--chip-bg:#3a1620;--chip-line:#72313c;--chip-text:#ffb9c1;--ok-bg:#132a1c;--ok-line:#2e6b3f;--ok:#8fe0a8}
+*{box-sizing:border-box}body{margin:0;padding:26px 30px 48px;background:radial-gradient(ellipse at 100% 0,#44020d 0,transparent 40%),var(--bg)}
+.wrap{max-width:1280px;margin:0 auto}h1{font-size:26px;letter-spacing:-.6px;margin:4px 0 14px}
+h2{font-size:15px;margin:0 0 6px}h3{font-size:13px;margin:12px 0 6px}
+p{color:var(--muted);font-size:12.5px;line-height:1.5;margin:6px 0}
+.eyebrow{color:#a9aab4;font-size:10.5px;letter-spacing:2.4px;font-weight:700}
+.card{background:linear-gradient(145deg,#1b1d24,#13151b);border:1px solid var(--line);border-radius:18px;padding:16px 18px;margin-bottom:14px}
+.badge{display:inline-block;font-size:11px;font-weight:700;border-radius:20px;padding:3px 9px;border:1px solid var(--chip-line);background:var(--chip-bg);color:var(--chip-text)}
+.badge.ok{background:var(--ok-bg);border-color:var(--ok-line);color:var(--ok)}
+.badge.warn{background:#2b2210;border-color:#7a5c1d;color:#f2ce7a}
+button{font:inherit;cursor:pointer}
+.primary{border:0;background:linear-gradient(115deg,#f30d24,#b10018);color:#fff;padding:10px 16px;border-radius:10px;font-weight:800;font-size:13px}
+.ghost{background:#26272e;border:1px solid #49434c;color:#fff;border-radius:10px;padding:8px 12px;font-size:12.5px}
+input,select{min-height:40px;padding:8px 10px;border-radius:10px;background:var(--field);color:#fff;border:1px solid #48434d;font:inherit;font-size:13px;width:100%}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}
+.small{font-size:11.5px;color:var(--muted)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);font-size:12.5px}
+th{color:#a9aab4;font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase}
+
+.shell{display:grid;grid-template-columns:244px 1fr;border:1px solid var(--line);border-radius:18px;background:#0d0e13}
+aside{background:#101117;border-inline-end:1px solid var(--line);padding:16px 12px;border-radius:18px 0 0 18px}
+.brandmark{display:flex;align-items:center;gap:9px;padding:4px 10px 16px;font-weight:800}
+.brandmark .dot{width:9px;height:9px;border-radius:3px;background:var(--red)}
+aside nav a{display:block;padding:9px 12px;border-radius:9px;color:#c6c6cd;margin-bottom:3px;border-inline-start:3px solid transparent;font-size:12.5px}
+aside nav a.active{background:var(--red-dim);color:#fff;border-inline-start-color:var(--red)}
+.dept{padding:9px 12px 4px;color:#8f919c;font-size:10px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase}
+aside nav a.sub{padding-inline-start:22px}
+.maincol header{display:flex;align-items:center;justify-content:space-between;height:72px;padding:0 22px;border-bottom:1px solid var(--line);position:relative}
+.crumb{font-size:10px;letter-spacing:2.2px;color:#a9aab4;font-weight:700}
+.usermenu{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:7px 11px;position:relative}
+.avatar{width:28px;height:28px;border-radius:8px;background:var(--red-dim);border:1px solid var(--chip-line);display:grid;place-items:center;font-weight:800;font-size:11px;color:var(--chip-text)}
+.umtext{display:flex;flex-direction:column;line-height:1.15;font-size:12px}
+.umtext span{color:var(--muted);font-size:10.5px}
+.caret{color:var(--muted);font-size:11px}
+.dropdown{position:absolute;top:52px;inset-inline-end:0;width:250px;background:#161821;border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 18px 45px #0008;z-index:3}
+.ddlabel{font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#8f919c;margin:6px 0;font-weight:700}
+.langrow{display:flex;gap:5px;flex-wrap:wrap}
+.langrow button{flex:1;background:transparent;border:1px solid var(--line);color:#c6c6cd;border-radius:8px;padding:7px 0;font-size:11.5px}
+.langrow button.on{background:var(--red-dim);border-color:var(--chip-line);color:#fff;font-weight:700}
+hr{border:0;border-top:1px solid var(--line);margin:11px 0}
+.logout{width:100%;background:#2a1318;border:1px solid #7a2833;color:#ff9aa6;border-radius:9px;padding:9px 0;font-size:12px}
+.body{padding:22px}
+@media(max-width:1100px){.shell{grid-template-columns:72px 1fr}aside nav a,aside .dept,.brandmark{font-size:0}aside{overflow:hidden}}
+</style></head><body><div class="wrap">
+<p class="badge">UI-0 &middot; PROPOSAL &middot; not product code</p>
+
+<p class="eyebrow">NAVIGASYON</p><h1>Sidebar + header (TR)</h1>
+<p class="small">Dil, tema ve cikis <b>kullanici menusunde</b> (spec section 2). Sidebar yalnizca departman navigasyonu icerir.</p>
+<div class="shell"><aside>
+<div class="brandmark"><span class="dot"></span> BED4BOOK</div>
+<nav><a class="active">Panel</a>
+<div class="dept">Yonetim</div><a class="sub">Ajanlar ve kullanicilar</a><a class="sub">Sirket bilgileri</a><a class="sub">Hesabim</a><a class="sub">AI Center</a>
+<div class="dept">Urun</div><a class="sub">Otel kontratlari</a><a class="sub">Fiyat girisi</a>
+<div class="dept">Rezervasyonlar</div><a class="sub">Gelen rezervasyonlar</a><a class="sub">Arama</a><a class="sub">Destek</a>
+<div class="dept">Operasyon</div><a class="sub">Transferler</a><a class="sub">Turlar</a><a class="sub">Ucus saatleri</a><a class="sub">Rehberler</a>
+<div class="dept">Finans</div><a class="sub">Kurlar ve FX</a>
+<div class="dept">Ucuslar</div><div class="dept">Ticari</div><a class="sub">CRM</a></nav></aside>
+<div class="maincol"><header><div class="crumb">BED4BOOK &middot; HOTEL WHOLESALE PLATFORM</div>
+<div class="usermenu"><span class="avatar">AK</span><div class="umtext"><b>Ayse Kaya</b><span>DMC yoneticisi</span></div><span class="caret">&#9662;</span>
+<div class="dropdown"><div class="ddlabel">Dil</div>
+<div class="langrow"><button class="on">TR</button><button>EN</button><button>AR</button><button>RU</button></div>
+<div class="ddlabel">Tema</div><div class="langrow"><button class="on">Koyu</button><button>Acik</button><button>Sistem</button></div>
+<hr><button class="logout">Cikis yap</button></div></div></header>
+<div class="body"><h2>Panel</h2><p class="small">Header'da metin navigasyon linki yok; dil secici sidebar'dan kaldirildi (UI-1).</p></div></div></div>
+</div></body></html>

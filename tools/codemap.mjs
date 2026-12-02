@@ -13,7 +13,16 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "docs", "CODEMAP.md");
 const SIZE_LIMIT = 150 * 1024;
-const EXPORT_CAP = 45;
+// Compact mode is the fallback when the full map would break the size budget. It keeps
+// path:line for every entry it shows and shortens only the per-file lists.
+const LIST_CAP = 20;
+const SHOWN_CAP = 10;
+const REF_CAP = 20;
+// Second, tighter compact step: applied only when the first compact render is still
+// over SIZE_LIMIT. Every kept entry still carries path:line.
+const TIGHTER_SHOWN_CAP = 3;
+const TIGHTER_REF_CAP = 6;
+const TIGHTER_TABLE_CAP = 3; // cap tables listed per migration in tighter mode
 
 const rel = (p) => relative(ROOT, p).split("\\").join("/");
 
@@ -256,7 +265,7 @@ function workflows() {
 }
 
 // -------------------------------------------------------------------- render
-function build({ compact }) {
+function build({ compact, tighter }) {
   const routes = apiRoutes();
   const modules = serverModules();
   const { perFile: migs, tableIndex } = migrations();
@@ -264,6 +273,9 @@ function build({ compact }) {
   const src = topLevelDecls("src");
   const testRefs = tests();
   const wfs = workflows();
+
+  const shownCap = tighter ? TIGHTER_SHOWN_CAP : SHOWN_CAP;
+  const refCap = tighter ? TIGHTER_REF_CAP : REF_CAP;
 
   const sha = (() => {
     try { return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim(); }
@@ -291,10 +303,10 @@ function build({ compact }) {
   // 2. Server modules
   L.push("## Server modules", "", "Exported functions, consts, classes, types and interfaces.", "");
   for (const [file, exports] of [...modules.entries()].sort()) {
-    const many = compact && exports.length > EXPORT_CAP;
-    const shown = many ? exports.slice(0, 10) : exports;
+    const many = compact && exports.length > LIST_CAP;
+    const shown = many ? exports.slice(0, shownCap) : exports;
     const label = many
-      ? ` (${exports.length} exports — first 10 shown, function list capped for size)`
+      ? ` (${exports.length} exports — first ${shownCap} shown, function list capped for size)`
       : exports.length ? ` (${exports.length})` : "";
     L.push(`### ${file}${label}`, "");
     if (!exports.length) L.push("- _no named exports_");
@@ -304,10 +316,14 @@ function build({ compact }) {
 
   // 3. DB
   L.push("## Database (server/migrations)", "", `${migs.size} migration files.`, "");
+  const tableCap = tighter ? TIGHTER_TABLE_CAP : Infinity;
   for (const [file, tables] of [...migs.entries()].sort()) {
+    const tableEntries = [...tables.entries()].sort();
+    const cappedTables = tableEntries.slice(0, tableCap);
+    const hiddenTables = tableEntries.length - tableCap;
     L.push(`### ${file}`, "");
     if (!tables.size) L.push("- _no schema changes detected_");
-    for (const [table, info] of [...tables.entries()].sort()) {
+    for (const [table, info] of cappedTables) {
       const cols = [...info.columns].sort();
       const alters = [...info.alters].sort();
       const parts = [];
@@ -315,6 +331,7 @@ function build({ compact }) {
       if (alters.length) parts.push(`other: ${alters.join(", ")}`);
       L.push(`- \`${table}\` — ${parts.join("; ") || "referenced"}`);
     }
+    if (hiddenTables > 0) L.push(`- _${hiddenTables} more tables in ${file} (tighter compact step)_`);
     L.push("");
   }
   L.push("### Table → migrations that touch it", "");
@@ -323,13 +340,14 @@ function build({ compact }) {
   }
   L.push("");
 
-  // 4. Web UI + demo
+  // 4. Web UI + demo — keep every file listed; tighter only caps declarations per file.
   for (const [title, map] of [["Web UI (web/)", web], ["Demo app (src/)", src]]) {
     L.push(`## ${title}`, "", "Top-level declarations; view names where present.", "");
-    for (const [file, info] of [...map.entries()].sort()) {
-      const many = compact && info.decls.length > EXPORT_CAP;
-      const shown = many ? info.decls.slice(0, 10) : info.decls;
-      const label = many ? ` (${info.decls.length} declarations — first 10 shown)` : "";
+    const entries = [...map.entries()].sort();
+    for (const [file, info] of entries) {
+      const many = tighter ? info.decls.length > shownCap : compact && info.decls.length > LIST_CAP;
+      const shown = many ? info.decls.slice(0, shownCap) : info.decls;
+      const label = many ? ` (${info.decls.length} declarations — first ${shownCap} shown)` : "";
       L.push(`### ${file}${label}`, "");
       if (info.views.length) L.push(`- views: ${info.views.join(", ")}`);
       for (const d of shown) L.push(`- \`${d.name}\` — ${file}:${d.line}`);
@@ -342,7 +360,11 @@ function build({ compact }) {
   L.push("## Tests", "", "Each test file → repository files it imports or names.", "");
   for (const [file, refs] of [...testRefs.entries()].sort()) {
     L.push(`### ${file}`, "");
-    L.push(refs.length ? `- references: ${refs.join(", ")}` : "- _no repository imports_");
+    const capped = compact && refs.length > refCap ? refs.slice(0, refCap) : refs;
+    const hidden = refs.length - capped.length;
+    L.push(refs.length
+      ? `- references: ${capped.join(", ")}${hidden ? ` … (+${hidden} more)` : ""}`
+      : "- _no repository imports_");
     L.push("");
   }
 
@@ -373,15 +395,29 @@ function build({ compact }) {
   return { body, counts, sha, generated };
 }
 
-const mode = process.argv.includes("--check") ? "check" : "write";
+const mode = process.argv.includes("--check")
+  ? "check"
+  : process.argv.includes("--stdout") ? "stdout" : "write";
+// --compact forces the compact render even when the full map still fits; tests use it.
+const forceCompact = process.argv.includes("--compact");
 
 try {
   let out = build({ compact: false });
-  if (Buffer.byteLength(out.body) > SIZE_LIMIT) {
+  let tighterUsed = false;
+  if (forceCompact || Buffer.byteLength(out.body) > SIZE_LIMIT) {
     out = build({ compact: true });
+    // --compact is a test-only override requesting pure compact mode (REF_CAP=20);
+    // the tighter fallback is a production safety net and is not applied under it.
+    if (!forceCompact && Buffer.byteLength(out.body) > SIZE_LIMIT) {
+      out = build({ compact: true, tighter: true });
+      tighterUsed = true;
+    }
+    const shownCap = tighterUsed ? TIGHTER_SHOWN_CAP : SHOWN_CAP;
+    const refCap = tighterUsed ? TIGHTER_REF_CAP : REF_CAP;
     out.body = out.body.replace(
       "Every entry is `path:line`.",
-      "Every entry is `path:line`. Function lists for files with more than " + EXPORT_CAP + " exports are capped (first 10 shown)."
+      "Every entry is `path:line`. Compact mode: files with more than " + LIST_CAP + " exports or declarations show the first " +
+      shownCap + ", and test reference lists stop at " + refCap + "."
     );
   }
   if (mode === "check") {
@@ -392,11 +428,15 @@ try {
     console.log(`rendered=${out.body.length} bytes`);
     process.exit(0);
   }
-  mkdirSync(dirname(OUT), { recursive: true });
-  writeFileSync(OUT, out.body);
-  const c = out.counts;
-  console.log(`wrote ${rel(OUT)} (${out.body.length} bytes, sha ${out.sha})`);
-  console.log(`routes=${c.routes} modules=${c.modules} exports=${c.exports} migrations=${c.migrations} tables=${c.tables} tests=${c.tests}`);
+  if (mode === "stdout") {
+    process.stdout.write(out.body);
+  } else {
+    mkdirSync(dirname(OUT), { recursive: true });
+    writeFileSync(OUT, out.body);
+    const c = out.counts;
+    console.log(`wrote ${rel(OUT)} (${out.body.length} bytes, sha ${out.sha})`);
+    console.log(`routes=${c.routes} modules=${c.modules} exports=${c.exports} migrations=${c.migrations} tables=${c.tables} tests=${c.tests}`);
+  }
 } catch (err) {
   console.error("codemap failed:", err && err.stack ? err.stack : err);
   process.exit(1);

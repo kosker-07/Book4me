@@ -64,6 +64,8 @@ export interface Candidate {
   markup: Markup;
   platformFeePercent?: string | number;
   nights: CandidateNight[];
+  /** S1 SPO: the offer already applied to `nights`' nets; echoed to the buyer and signed into the quote. */
+  specialOffer?: { id: string; type: string; pct: number };
 }
 
 export interface PricedOffer extends Candidate {

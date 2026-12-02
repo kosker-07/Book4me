@@ -2,6 +2,7 @@
 // approval gate. Low-risk tools run directly; medium/high-risk tools are never executed by the agent, they are
 // queued for a human and the agent is told so. The model loop itself sits behind ModelClient.
 import type { Block, Message, ModelClient, ToolSpec } from "./model";
+import { NoProviderError } from "./router";
 
 export type Risk = "low" | "medium" | "high";
 export interface ToolContext { tenantId: string | null; runId: string; agentId: string }
@@ -10,18 +11,23 @@ export interface Agent { id: string; model: string; system: string; enabled: boo
 export interface RunStore {
   tokensUsedToday(agentId: string): Promise<number>;
   startRun(agentId: string, tenantId: string | null, trigger: string): Promise<string>;
-  // The model is the one this call actually used: the price depends on it, not on a global default.
-  addUsage(runId: string, input: number, output: number, model?: string): Promise<void>;
+  // The model and provider are the ones this call actually used: the price depends on them, not on a global default.
+  addUsage(runId: string, input: number, output: number, model?: string, provider?: string): Promise<void>;
   finishRun(runId: string, status: RunStatus, error?: string): Promise<void>;
   audit(entry: { runId: string; agentId: string; tenantId: string | null; action: string; detail: Record<string, unknown> }): Promise<void>;
   enqueueApproval(a: { runId: string; agentId: string; tenantId: string | null; action: string; payload: unknown; summary: string; risk: "medium" | "high"; amountEur?: number; ownerOnly?: boolean }): Promise<string>;
 }
-export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded";
+export type RunStatus = "done" | "failed" | "budget_exceeded" | "step_limit" | "platform_budget_exceeded" | "queued_no_provider";
 export interface RunResult { runId: string | null; status: RunStatus | "disabled"; text: string; approvals: string[]; /** Real failure reason (never silent): AI_NOT_CONFIGURED, AI_PROVIDER_<status>, ... */ error?: string }
 
 export const MAX_STEPS = 8;
 
-export async function runAgent(deps: { store: RunStore; model: ModelClient }, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
+export async function runAgent(deps: {
+  store: RunStore;
+  model: ModelClient;
+  /** Called when no provider is eligible: the run is queued and the owner is told once per day. */
+  onNoProvider?: (info: { runId: string; agentId: string; tenantId: string | null }) => void | Promise<void>;
+}, agent: Agent, input: { tenantId: string | null; trigger: string; prompt: string }): Promise<RunResult> {
   if (!agent.enabled) return { runId: null, status: "disabled", text: "", approvals: [] };
   const { store, model } = deps;
   let used = await store.tokensUsedToday(agent.id);
@@ -38,7 +44,7 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
       const reply = await model.complete({ model: agent.model, system: agent.system, messages, tools: specs, maxTokens: 2000 });
-      await store.addUsage(runId, reply.inputTokens, reply.outputTokens, reply.model ?? agent.model);
+      await store.addUsage(runId, reply.inputTokens, reply.outputTokens, reply.model ?? agent.model, reply.provider);
       // Re-read today's total (it includes other runs of this agent) and stop before any tool runs once it is spent.
       used = await store.tokensUsedToday(agent.id);
       text = reply.content.filter((b): b is Extract<Block, { type: "text" }> => b.type === "text").map(b => b.text).join("\n");
@@ -80,6 +86,13 @@ export async function runAgent(deps: { store: RunStore; model: ModelClient }, ag
     }
     return end("step_limit", text);
   } catch (e) {
+    // No eligible provider is a queue condition, not a failure: the job waits for an operator and the owner
+    // is alerted once per day. Every other error stays a failed run.
+    if (e instanceof NoProviderError) {
+      try { await deps.onNoProvider?.({ runId, agentId: agent.id, tenantId: input.tenantId }); }
+      catch (alertError) { console.warn("ai runtime: no-provider alert failed:", String((alertError as Error)?.message ?? alertError).slice(0, 300)); }
+      return end("queued_no_provider", text, "AI_NO_PROVIDER");
+    }
     return end("failed", text, String((e as Error).message).slice(0, 300));
   }
 }
