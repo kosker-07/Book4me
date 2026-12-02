@@ -14,6 +14,18 @@ let pool: any, server: Server, base: string, hashPassword: (s: string) => string
 const PENINSULA = readFileSync(path.join(__dirname, "fixtures", "SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx"));
 const CRYSTAL = readFileSync(path.join(__dirname, "fixtures", "S27 Crystal Hotels PriceList_Europe & UK(1).xlsx"));
 
+// S1-379e: generate PENINSULA_MISSING_DBL by blanking one double-price cell in PENINSULA
+const XLSX = require("xlsx");
+const generatePeninsulaMissingDbl = (): Buffer => {
+  const wb = XLSX.read(PENINSULA, { type: "buffer" });
+  const sheetName = wb.SheetNames[0];
+  const ws = wb.Sheets[sheetName];
+  // Blank cell F3 (row 3, column 5) - a double price cell
+  ws["F3"] = { t: "n", v: null };
+  return XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+};
+const PENINSULA_MISSING_DBL = generatePeninsulaMissingDbl();
+
 async function call(method: string, p: string, token: string, body?: Buffer | object) {
   const isFile = Buffer.isBuffer(body);
   const r = await fetch(base + p, { method, headers: { authorization: "Bearer " + token, "content-type": isFile ? "application/octet-stream" : "application/json", "x-file-name": "contract.xlsx" },
@@ -446,9 +458,10 @@ test("S1-379d confirm matches open questions by question id; two questions on on
   assert.equal(ok.status, 200, "answering all by id should work: " + JSON.stringify(ok.body));
 });
 
-test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", { skip: true }, async () => {
-  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
+test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA_MISSING_DBL);
   assert.equal(pre.status, 201);
+  console.log('Preview hotels:', pre.body.hotels.map((h: any) => ({name: h.name, rooms: h.rooms.length})));
   const questions = pre.body.questions ?? [];
   const missingDoubleQ = questions.find((q: any) => q.code === "MISSING_DOUBLE_PRICE");
   assert.ok(missingDoubleQ, "should have at least one MISSING_DOUBLE_PRICE question");
@@ -456,11 +469,15 @@ test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered
   const answers = questions.map((q: any) => ({ id: q.id, value: answerValue(q) }));
   const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
     { ...terms, answers });
+  console.log('Confirm response:', ok.status, JSON.stringify(ok.body).slice(0, 500));
   assert.equal(ok.status, 200, "answering MISSING_DOUBLE_PRICE should work: " + JSON.stringify(ok.body));
   
   const roomName = missingDoubleQ.room;
-  const room = (await pool.query("SELECT id FROM rooms WHERE name = $1", [roomName])).rows[0];
-  assert.ok(room, "the room should be written");
+  // Check all rooms in the database
+  const allRooms = (await pool.query("SELECT id, name FROM rooms")).rows;
+  console.log('All rooms:', allRooms.map(r=>r.name));
+  const room = allRooms.find((r: any) => r.name === roomName);
+  assert.ok(room, `the room ${roomName} should be written. Available rooms: ${allRooms.map(r=>r.name).join(', ')}`);
 });
 
 test("S1-380 a re-import keeps a hand-entered description and a higher capacity and reports capacityKept", { skip }, async () => {
