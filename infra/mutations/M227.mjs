@@ -11,7 +11,7 @@ export default {
   "edits": [
     [
       "server/special-offer-pricing.ts",
-      "  if (!inWindow(date, offer.stayFrom, offer.stayTo)) return netMinor;\n",
+      "    if (!inWindow(date, o.stayFrom, o.stayTo)) continue;\n",
       ""
     ]
   ]
