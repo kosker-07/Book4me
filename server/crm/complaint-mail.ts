@@ -17,7 +17,7 @@ const URGENT_RE = /\b(urgent|urgently|asap|immediate(ly)?|acil|derhal)\b/i;
 const STAY_WINDOW_BEFORE_DAYS = 90;
 const STAY_WINDOW_AFTER_DAYS = 30;
 
-export type TriageReason = "unmatched" | "ambiguous" | "reference_not_authorized" | "sla_not_configured" | "no_owner" | "routing_error";
+export type TriageReason = "unmatched" | "ambiguous" | "reference_not_authorized" | "sla_not_configured" | "no_owner" | "routing_error" | "sender_unverified";
 export type RouteResult =
   | { status: "case_created"; caseId: string; matchKind: "reference" | "sender_dates" }
   | { status: "case_exists"; caseId: string }
@@ -49,9 +49,9 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
 
   // Sender verification gate (S1-186o/p): an unverified sender is never linked automatically, on neither the
   // reference pass nor the sender+dates pass. The authenticated signal is persisted on email_inbox by
-  // handleInbound(); here it is enforced before either linking path can open a case.
+  // handleInbound() from Authentication-Results; here it is enforced before either linking path can open a case.
   if (!mail.sender_verified) {
-    return triage(db, inboxId, reference ? "reference_not_authorized" : "unmatched", [], mail.from_address);
+    return triage(db, inboxId, "sender_unverified", [], mail.from_address, mail.sender_verified);
   }
 
   let match: { bookingId: string; kind: "reference" | "sender_dates" } | null = null;
@@ -76,10 +76,10 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
               WHERE lower(u.email) = $1
                 AND (u.agency_id = $2 OR u.agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $2))`,
             [from, buyer])).rows[0];
-      if (!entitled) return triage(db, inboxId, "reference_not_authorized", [booking.id], mail.from_address);
+      if (!entitled) return triage(db, inboxId, "reference_not_authorized", [booking.id], mail.from_address, mail.sender_verified);
       match = { bookingId: booking.id, kind: "reference" };
     } else {
-      return triage(db, inboxId, "reference_not_authorized", [], mail.from_address);
+      return triage(db, inboxId, "reference_not_authorized", [], mail.from_address, mail.sender_verified);
     }
   }
 
@@ -95,10 +95,10 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
     }
     sdSql += ` ORDER BY b.check_in DESC`;
     const candidates = (await db.query(sdSql, sdParams)).rows.map((r: { id: string }) => r.id);
-    if (candidates.length === 0) return triage(db, inboxId, "unmatched", [], mail.from_address);
-    if (candidates.length > 1) return triage(db, inboxId, "ambiguous", candidates, mail.from_address);
+    if (candidates.length === 0) return triage(db, inboxId, "unmatched", [], mail.from_address, mail.sender_verified);
+    if (candidates.length > 1) return triage(db, inboxId, "ambiguous", candidates, mail.from_address, mail.sender_verified);
     const [candidate] = candidates;
-    if (!candidate) return triage(db, inboxId, "unmatched", [], mail.from_address);
+    if (!candidate) return triage(db, inboxId, "unmatched", [], mail.from_address, mail.sender_verified);
     match = { bookingId: candidate, kind: "sender_dates" };
   }
 
@@ -107,13 +107,13 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
        FROM bookings b JOIN agencies a ON a.id = b.agency_id LEFT JOIN hotels h ON h.id = b.hotel_id
       WHERE b.id = $1`, [match.bookingId])).rows[0];
   // A transfer or tour booking has no hotel, so there is no owner agency to own the case: an operator decides.
-  if (!booking || !booking.owner_agency_id) return triage(db, inboxId, "no_owner", [match.bookingId], mail.from_address);
+  if (!booking || !booking.owner_agency_id) return triage(db, inboxId, "no_owner", [match.bookingId], mail.from_address, mail.sender_verified);
   const buyer = buyerOf(booking);
   const priority = URGENT_RE.test(haystack) ? "high" : "normal";
   const sla = (await db.query(
     `SELECT hours FROM crm_case_sla WHERE priority = $1 AND (agency_id = $2 OR agency_id IS NULL)
       ORDER BY agency_id NULLS LAST LIMIT 1`, [priority, buyer])).rows[0];
-  if (!sla) return triage(db, inboxId, "sla_not_configured", [booking.id], mail.from_address);
+  if (!sla) return triage(db, inboxId, "sla_not_configured", [booking.id], mail.from_address, mail.sender_verified);
 
   const subject = (mail.subject.trim() || "Customer complaint").slice(0, 200);
   const description = (mail.text_body ?? "").trim().slice(0, 4000) || null;
@@ -138,18 +138,7 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
   return { status: "case_created", caseId: created.case_id, matchKind: match.kind };
 }
 
-export const senderIsVerified = async (db: Db, senderAddress: string): Promise<boolean> => {
-  const from = normalize(senderAddress);
-  const row = (await db.query(
-    `SELECT 1 FROM bookings b WHERE lower(b.guest_email) = $1
-      UNION
-      SELECT 1 FROM users u WHERE lower(u.email) = $1
-      LIMIT 1`, [from])).rows[0];
-  return !!row;
-};
-
-export async function triage(db: Db, inboxId: string, reason: TriageReason, candidates: string[], senderAddress?: string): Promise<RouteResult> {
-  const verified = senderAddress ? await senderIsVerified(db, senderAddress) : false;
+export async function triage(db: Db, inboxId: string, reason: TriageReason, candidates: string[], senderAddress?: string, verified = false): Promise<RouteResult> {
   await db.query(
     `INSERT INTO crm_mail_triage(inbox_id, reason, candidates, sender_address, sender_verified) VALUES ($1,$2,$3::jsonb,$4,$5)
      ON CONFLICT (inbox_id) DO NOTHING`,

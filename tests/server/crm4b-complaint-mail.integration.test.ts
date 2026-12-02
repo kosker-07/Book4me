@@ -128,7 +128,7 @@ test("S1-186c no reference: sender address plus stay dates match one booking", {
 test("S1-186d unmatched mail goes to triage and opens no case", { skip }, async () => {
   const w = await world();
   await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "stranger@elsewhere.test", subject: "Complaint", body: "Something went wrong." });
+  const mail = await inbox({ from: "stranger@elsewhere.test", subject: "Complaint", body: "Something went wrong.", verified: true });
   const result = await routeComplaintMail(pool, mail);
   assert.equal(result.status, "triage", JSON.stringify(result));
   assert.equal(result.reason, "unmatched");
@@ -156,7 +156,7 @@ test("S1-186e two possible bookings for the same sender and dates go to triage",
 test("S1-186f M130: a reference the sender is not entitled to is never linked", { skip }, async () => {
   const w = await world();
   const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "stranger@elsewhere.test", subject: `About ${b.bookingNo}`, body: "Refund please." });
+  const mail = await inbox({ from: "stranger@elsewhere.test", subject: `About ${b.bookingNo}`, body: "Refund please.", verified: true });
   const result = await routeComplaintMail(pool, mail);
   assert.equal(result.status, "triage", JSON.stringify(result));
   assert.equal(result.reason, "reference_not_authorized");
@@ -191,9 +191,9 @@ test("S1-186h real-format B4B- reference in mixed case opens the case", { skip }
   assert.equal((await caseRows())[0].booking_id, b.id);
 });
 
-const inboundEvent = (o: { emailId: string; from: string; to: string; subject: string; messageId?: string }) => ({
+const inboundEvent = (o: { emailId: string; from: string; to: string; subject: string; messageId?: string; authResults?: string }) => ({
   type: "email.received",
-  data: { email_id: o.emailId, from: o.from, to: [o.to], subject: o.subject, message_id: o.messageId ?? "msg-" + o.emailId }
+  data: { email_id: o.emailId, from: o.from, to: [o.to], subject: o.subject, message_id: o.messageId ?? "msg-" + o.emailId, authentication_results: o.authResults }
 });
 
 test("S1-186i handleInbound routes a platform support mail to the booking", { skip }, async () => {
@@ -206,7 +206,8 @@ test("S1-186i handleInbound routes a platform support mail to the booking", { sk
     fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: the pool was closed.`, html: null, messageId: emailId, attachments: [] })
   };
   const out = await handleInbound(deps, null, inboundEvent({
-    emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: "Complaint"
+    emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: "Complaint",
+    authResults: "dkim=pass header.d=guest.test; spf=pass smtp.mailfrom=guest.test"
   }));
   assert.equal(out.stored, true);
   assert.equal(out.deduplicated, false);
@@ -313,28 +314,26 @@ test("S1-186n explicit reference excluded by tenant scope goes to reference_not_
   assert.equal(row.reason, "reference_not_authorized");
 });
 
-test("S1-186o triage records sender_verified=true for a known guest sender", { skip }, async () => {
+test("S1-186o unverified sender with a valid reference is triaged, no case", { skip }, async () => {
   const w = await world();
-  await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 200, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "ada@guest.test", subject: "Complaint", body: "Something went wrong.", verified: true });
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "ada@guest.test", subject: `Complaint about stay ${b.bookingNo}`, body: "The room was not clean on arrival.", verified: false });
   const result = await routeComplaintMail(pool, mail);
   assert.equal(result.status, "triage", JSON.stringify(result));
-  assert.equal(result.reason, "unmatched", "dates are outside the stay window so nothing is auto-linked");
+  assert.equal(result.reason, "sender_unverified", "an unverified sender is never linked, even with a valid reference");
   const [row] = await triageRows();
   assert.equal(row.sender_address, "ada@guest.test");
-  assert.equal(row.sender_verified, true, "a known guest sender is verified on triage");
-  assert.equal((await caseRows()).length, 0);
+  assert.equal(row.sender_verified, false, "an unverified sender is not verified on triage");
+  assert.equal((await caseRows()).length, 0, "no case is opened for an unverified sender");
 });
 
-test("S1-186p triage records sender_verified=false for an unknown sender", { skip }, async () => {
+test("S1-186p verified sender with a valid reference is linked to a case", { skip }, async () => {
   const w = await world();
-  await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
-  const mail = await inbox({ from: "stranger@elsewhere.test", subject: "Complaint", body: "Something went wrong." });
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "ada@guest.test", subject: `Complaint about stay ${b.bookingNo}`, body: "The room was not clean on arrival.", verified: true });
   const result = await routeComplaintMail(pool, mail);
-  assert.equal(result.status, "triage", JSON.stringify(result));
-  assert.equal(result.reason, "unmatched");
-  const [row] = await triageRows();
-  assert.equal(row.sender_address, "stranger@elsewhere.test");
-  assert.equal(row.sender_verified, false, "a stranger sender is not verified on triage");
-  assert.equal((await caseRows()).length, 0);
+  assert.equal(result.status, "case_created", JSON.stringify(result));
+  assert.equal(result.matchKind, "reference");
+  assert.equal((await caseRows())[0].booking_id, b.id, "a verified sender opens a case on the referenced booking");
+  assert.equal((await triageRows()).length, 0);
 });
