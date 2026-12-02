@@ -13,18 +13,7 @@ process.env.SESSION_SECRET ||= "contract-import-integration-secret-at-least-32";
 let pool: any, server: Server, base: string, hashPassword: (s: string) => string, issueSession: (p: any, s: string) => string;
 const PENINSULA = readFileSync(path.join(__dirname, "fixtures", "SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx"));
 const CRYSTAL = readFileSync(path.join(__dirname, "fixtures", "S27 Crystal Hotels PriceList_Europe & UK(1).xlsx"));
-
-// S1-379e: generate PENINSULA_MISSING_DBL by blanking one double-price cell in PENINSULA
-const XLSX = require("xlsx");
-const generatePeninsulaMissingDbl = (): Buffer => {
-  const wb = XLSX.read(PENINSULA, { type: "buffer" });
-  const sheetName = wb.SheetNames[0];
-  const ws = wb.Sheets[sheetName];
-  // Blank cell F3 (row 3, column 5) - a double price cell
-  ws["F3"] = { t: "n", v: null };
-  return XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
-};
-const PENINSULA_MISSING_DBL = generatePeninsulaMissingDbl();
+const PENINSULA_MISSING_DBL = readFileSync(path.join(__dirname, "fixtures", "SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA_MISSING_DBL.xlsx"));
 
 async function call(method: string, p: string, token: string, body?: Buffer | object) {
   const isFile = Buffer.isBuffer(body);
