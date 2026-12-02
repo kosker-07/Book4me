@@ -61,7 +61,7 @@ contractImportRouter.post("/api/contracts/import/preview", ...productWriters, ra
     const market = resolveMarket(p.market, groups);
     if (market.kind === "error" && market.code === "MARKET_UNKNOWN") p.errors.push({ room: "", from: "", to: "", code: market.code, message: market.message });
   }
-  if (!plans.length) throw httpError(422, "NO_HOTELS_FOUND", { skipped: grid.skipped });
+  if (!plans.length && !eventSuppItems.length) throw httpError(422, "NO_HOTELS_FOUND", { skipped: grid.skipped });
   if (rowCount(plans) > MAX_ROWS_PER_IMPORT) throw httpError(413, "TOO_MANY_NIGHTS");
   const sha = createHash("sha256").update(file).digest("hex");
   const done = (await pool.query("SELECT id FROM contract_imports WHERE owner_agency_id = $1 AND file_sha256 = $2 AND status = 'confirmed'", [owner, sha])).rows[0];

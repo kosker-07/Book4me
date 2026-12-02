@@ -264,7 +264,7 @@ describe("S1-352 event supplements: Excel import preview + confirm", { skip }, (
     assert.equal(supp.rows[0].name, "Gala Dinner");
     assert.equal(Number(supp.rows[0].adult_price), 150);
     assert.equal(supp.rows[0].is_compulsory, true);
-    assert.deepEqual(JSON.parse(String(supp.rows[0].child_prices)), { "0_5": 0, "6_11": 75 });
+    assert.deepEqual(supp.rows[0].child_prices, { "0_5": 0, "6_11": 75 });
     assert.deepEqual(supp.rows[0].board_basis, ["BB", "HB"]);
   });
 
