@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+import { gotoReady } from "./_ready.mjs"; // CI-WEB-FLAKE-1 (#1595): wait for the app's first render after goto; assertions unchanged
 
 const webRoot = new URL("../../web/", import.meta.url);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -44,7 +45,7 @@ async function open({ offers, locale = "en-US", width = 1440, height = 900 }) {
     if (pathname === "/api/agency/searches") return route.fulfill({ json: { results: offers, pagination: { page: 1, limit: 50, total: offers.length, hasMore: false } } });
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto(origin + "/?page=search");
+  await gotoReady(page, origin + "/?page=search");
   await page.getByTestId("search-submit").click();
   await expect(page.getByTestId("result-card")).toHaveCount(offers.length);
   return page;

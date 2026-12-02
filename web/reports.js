@@ -2,34 +2,35 @@ import { getLanguage, t } from "./i18n.js";
 // Sales report (filters, EUR totals, CSV) and, for system_admin, the integration registry. No inline styles.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
 const dateTR=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d/.test(s)?s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4):'—';
-const statusTR={pending:'Bekliyor',approved:'Onaylı',rejected:'Reddedildi',cancelled:'İptal',draft:'Taslak',awaiting_credit_approval:'Kredi onayı bekliyor'};
+// #946 review F2: built at call time, never at module load — a language switch re-opens the page without reloading this module
+const statusTR=()=>({pending:t("rp.st.pending"),approved:t("l10n.approved"),rejected:t("rp.st.rejected"),cancelled:t("l10n.cancelled"),draft:t("rp.st.draft"),awaiting_credit_approval:t("l10n.awaitingCreditApproval")});
 export function labelled(text,el){const l=node('label');l.append(node('span',text),el);return l}
 export function input(name,type,value=''){const i=document.createElement('input');i.name=name;i.type=type;i.value=value;return i}
 
 export async function reports(ctx){
   const {view,card,btn,api,message,errText,download}=ctx;
   const from=input('from','date'),to=input('to','date'),status=document.createElement('select');status.name='status';
-  for(const[v,t]of[['','Tümü'],...Object.entries(statusTR)]){const o=node('option',t);o.value=v;status.append(o)}
-  const filters=node('div',undefined,'fields');filters.append(labelled('Giriş tarihi (başlangıç)',from),labelled('Giriş tarihi (bitiş)',to),labelled('Durum',status));
+  for(const[v,tx]of[['',t("l10n.all")],...Object.entries(statusTR())]){const o=node('option',tx);o.value=v;status.append(o)}
+  const filters=node('div',undefined,'fields');filters.append(labelled(t("l10n.checkInDateFrom"),from),labelled(t("l10n.checkInDateTo"),to),labelled(t("l10n.status"),status));
   const qs=()=>{const p=new URLSearchParams();if(from.value)p.set('from',from.value);if(to.value)p.set('to',to.value);if(status.value)p.set('status',status.value);const s=p.toString();return s?'?'+s:''};
   const out=node('div');
   const run=async()=>{message('');out.replaceChildren();try{const r=await api('/api/reports/sales'+qs());render(out,r)}catch(e){message(e.code==='INVALID_REPORT_FILTER'?'Filtre geçersiz.':errText(e))}};
   const actions=node('div',undefined,'actions');
-  actions.append(btn('Raporu göster',run,true,'report-run'),btn('CSV indir',async()=>{try{await download('/api/reports/sales.csv'+qs(),'bed4book-sales.csv')}catch(e){message(errText(e))}},false,'report-csv'));
+  actions.append(btn(t("l10n.showReport"),run,true,'report-run'),btn('CSV indir',async()=>{try{await download('/api/reports/sales.csv'+qs(),'bed4book-sales.csv')}catch(e){message(errText(e))}},false,'report-csv'));
   const box=node('div');box.append(filters,actions);
-  view().append(card('Satış raporu',box),out);
+  view().append(card(t("l10n.salesReport"),box),out);
   await run();
 }
 
 function render(root,r){
-  const t=r.totals,sum=node('div',undefined,'grid');
-  for(const[label,value]of[['Rezervasyon',t.bookings],['Sayılan (iptal/ret hariç)',t.countedBookings],['Toplam (EUR)',t.totalEur]]){const c=node('div',undefined,'card');c.append(node('div',label,'muted small'),node('div',value,'metric'));sum.append(c)}
+  const tot=r.totals,sum=node('div',undefined,'grid');
+  for(const[label,value]of[[t("l10n.booking"),tot.bookings],[t("l10n.countedExcludingCancelledRejected"),tot.countedBookings],[t("l10n.totalEur"),tot.totalEur]]){const c=node('div',undefined,'card');c.append(node('div',label,'muted small'),node('div',value,'metric'));sum.append(c)}
   root.append(sum);
-  if(t.missingRate)root.append(node('p',t.missingRate+' rezervasyonun kur bilgisi yok; EUR toplamına girmedi.','danger small'));
-  if(!r.items.length){root.append(node('p','Bu filtrelerle rezervasyon yok.','empty'));return}
+  if(tot.missingRate){const n=node('p',t('rp.missingRate').replace('{n}',tot.missingRate),'danger small');n.dataset.testid='report-missing-rate';root.append(n)} // #946 review 1: tot, not t (the i18n function)
+  if(!r.items.length){root.append(node('p',t("l10n.noBookingsMatchTheseFilters"),'empty'));return}
   const w=node('div',undefined,'scroll'),tb=node('table',undefined,'list');tb.dataset.testid='report-table';const head=node('tr');
-  for(const x of['No','Durum','Giriş','Çıkış','Otel','Satıcı','Alıcı','Tutar','EUR'])head.append(node('th',x));tb.append(head);
-  for(const b of r.items){const tr=node('tr');tr.append(node('td',b.booking_no),node('td',statusTR[b.status]||b.status),node('td',dateTR(b.check_in)),node('td',dateTR(b.check_out)),
+  for(const x of[t('rp.col.no'),t("l10n.status"),t('rp.col.checkIn'),t('rp.col.checkOut'),t('rp.col.hotel'),t('rp.col.seller'),t('rp.col.buyer'),t('rp.col.amount'),t('rp.col.eur')])head.append(node('th',x));tb.append(head);
+  for(const b of r.items){const tr=node('tr');tr.append(node('td',b.booking_no),node('td',statusTR()[b.status]||b.status),node('td',dateTR(b.check_in)),node('td',dateTR(b.check_out)),
     node('td',b.hotel_name),node('td',b.seller),node('td',b.buyer),node('td',b.total+' '+String(b.currency).trim()),node('td',b.total_eur??'—'));tb.append(tr)}
   w.append(tb);root.append(w);
 }

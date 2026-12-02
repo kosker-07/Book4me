@@ -16,6 +16,7 @@ test("AG1: all nine platform agents exist and tool risks are declared", () => {
   assert.equal(PLATFORM_AGENTS.length, 9);
   assert.equal(new Set(PLATFORM_AGENTS.map(a => a.id)).size, 9);
   const tools = platformTools({ query: async () => ({ rows: [] }) });
+  // The owner assistant also gets the ATLAS read tools (tools-map.ts), so their risks are declared here too.
   const atlas = atlasTools({ query: async () => ({ rows: [] }) });
   const declared = new Set([...tools.map(t => t.name), ...atlas.map(t => t.name), ...Object.keys(YIELD_TOOL_RISKS)]);
   assert.deepEqual(new Set(Object.keys(TOOL_RISKS)), declared);

@@ -6,6 +6,8 @@ import type { Db } from "../store";
 import { pgRunStore } from "../store";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
+import { routedAgentModel, assertModelOverrideAllowed } from "../router";
+import { raiseNoProviderAlert } from "../alerts";
 import { deskTools, DESK_AGENT_ID, DESK_TOOL_RISKS } from "../tools/desk";
 
 export { DESK_AGENT_ID };
@@ -61,6 +63,8 @@ export async function runDeskAgent(
   input: { trigger: string; prompt: string },
   options: { apiKey?: string; model?: ModelClient } = {},
 ): Promise<RunResult> {
+  // The override is a test seam; it bypasses the data-class filter, so production must never use it.
+  if (options.model || options.apiKey) assertModelOverrideAllowed();
   // The package gate runs before any model call: a locked or switched-off card never spends tokens.
   if (await deskCardState(db, tenantId) !== "on")
     return { runId: null, status: "disabled", text: "", approvals: [] };
@@ -72,7 +76,26 @@ export async function runDeskAgent(
     model: String(row.model),
     dailyTokenBudget: Number(row.daily_token_budget),
   }, deskTools(db));
+  const store = pgRunStore(db);
+  let runId: string | null = null;
+  // Every 4DESK agent goes through the one paid router; an explicit key/model stays an override.
+  // The agent row's model sets the run's tier cap: a DMC run never escalates above the tier it was configured for.
+  // A timed-out provider that answers late is still billed, so meter its tokens on the same run.
+  const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
+    // S2-A4-AC03: this entry point only ever sends guest messages to a provider cleared for that class.
+    dataClass: "guest-personal",
+    capModel: String(row.model),
+    onLateUsage: attempt => runId
+      ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
+      : Promise.resolve(),
+  });
   const model: ModelClient = options.model
-    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : createModelClient());
-  return runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
+  // Capture the run id at creation: a run that dies once its model calls are metered still keeps its route.
+  const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
+  try {
+    return await runAgent({ store: trackingStore, model, onNoProvider: () => raiseNoProviderAlert(db) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+  } finally {
+    if (routed) await routed.record(runId).catch(() => {});
+  }
 }

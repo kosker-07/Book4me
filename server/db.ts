@@ -15,11 +15,13 @@ export const pool = new Pool({
 
 export async function withTransaction<T>(
   work: (client: PoolClient) => Promise<T>,
-  agencyId?: string | null
+  agencyId?: string | null,
+  isolation?: "SERIALIZABLE"
 ): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    if (isolation) await client.query(`SET TRANSACTION ISOLATION LEVEL ${isolation}`);
     if (agencyId) await client.query("SELECT set_config('app.agency_id', $1, true)", [agencyId]);
     const result = await work(client);
     await client.query("COMMIT");

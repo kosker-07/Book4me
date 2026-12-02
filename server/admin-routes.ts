@@ -48,6 +48,32 @@ export const productWriters = [authenticate, (req: AuthedRequest, res: Response,
     },
     next);
 }] as const;
+/** Product read guard: the DMC admin on its own tenant, plus a sub-agency whose parent allowed loading. */
+export const productReaders = [authenticateSupport, (req: AuthedRequest, res: Response, next: NextFunction) => {
+  if (isPlatformWide(req.auth!.role) || req.auth!.role === "master_agency") return next();
+  productParentAgencyId(req).then(
+    parentId => {
+      if (!parentId) return res.status(403).json({ error: "FORBIDDEN" });
+      (req as CachedProductOwner).productOwnerAgencyId = parentId;
+      res.locals.productOwnerAgencyId = parentId;
+      next();
+    },
+    next);
+}] as const;
+
+/**
+ * S1-347 read scope: the agency whose products the caller may read. Reads re-read the parent like
+ * uploadOwnerAgencyId does, so a revoke that raced the guard fails closed instead of narrowing the read to
+ * the sub-agency's own id.
+ */
+export async function productReadScopeAgencyId(req: AuthedRequest): Promise<string | null> {
+  if (req.auth!.role !== "sub_agency") return req.auth!.agencyId ?? null;
+  const parent = await productParentAgencyId(req);
+  if (!parent) throw httpError(403, "PRODUCT_READ_REVOKED");
+  const cached = (req as CachedProductOwner).productOwnerAgencyId;
+  if (cached !== undefined && cached !== parent) throw httpError(403, "PRODUCT_READ_REVOKED");
+  return parent;
+}
 type Handler = (req: AuthedRequest, res: Response) => Promise<unknown>;
 export const h = (fn: Handler) => async (req: AuthedRequest, res: Response, next: NextFunction) => {
   try { await fn(req, res); } catch (error) { next(error); }
@@ -91,11 +117,14 @@ const CURRENCY_RE = /^[A-Z]{3}$/;
 export async function ownedHotel(db: { query: PoolClient["query"] }, req: AuthedRequest, sql: string, id: string) {
   const row = (await db.query(sql, [id])).rows[0];
   if (!row) throw httpError(404, "NOT_FOUND");
-  // S1-347: a sub-agency with no parent link is a non-writer, never scoped to its own id.
-  if (!isPlatformWide(req.auth!.role) && req.auth!.role === "sub_agency" && !(await productParentAgencyId(req)))
-    throw httpError(404, "NOT_FOUND");
-  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))
-    throw httpError(404, "NOT_FOUND");
+  if (!isPlatformWide(req.auth!.role)) {
+    // S1-347: one owner lookup, never the child id. A sub-agency is scoped to its parent DMC;
+    // productReadScopeAgencyId refuses a missing or raced parent (403) instead of falling back.
+    const scope = req.auth!.role === "sub_agency"
+      ? await productReadScopeAgencyId(req)
+      : req.auth!.agencyId;
+    if (row.owner_agency_id !== scope) throw httpError(404, "NOT_FOUND");
+  }
   return row as { owner_agency_id: string; hotel_id: string };
 }
 export const HOTEL_SQL = "SELECT id AS hotel_id, owner_agency_id FROM hotels WHERE id = $1";
@@ -131,7 +160,8 @@ function patchSet(fields: Record<string, unknown>, columns: Record<string, strin
 }
 
 // List hotels visible to the caller: platform-wide or owned by their agency.
-adminRouter.get("/api/admin/hotels", ...supportManagers, h(async (req, res) => {
+adminRouter.get("/api/admin/hotels", ...productReaders, h(async (req, res) => {
+  const scopeAgencyId = (await productReadScopeAgencyId(req)) ?? req.auth!.agencyId;
   const result = await pool.query(
     `SELECT h.id, h.name, h.location, h.category, h.status, h.created_at, h.updated_at,
             h.owner_agency_id, a.name AS owner_agency_name, a.type AS owner_agency_type,
@@ -142,7 +172,7 @@ adminRouter.get("/api/admin/hotels", ...supportManagers, h(async (req, res) => {
        FROM hotels h JOIN agencies a ON a.id = h.owner_agency_id
       WHERE $1::boolean OR h.owner_agency_id = $2
       ORDER BY h.name`,
-    [isPlatformWide(req.auth!.role), req.auth!.agencyId]
+    [isPlatformWide(req.auth!.role), scopeAgencyId]
   );
   res.json({ items: result.rows });
 }));
@@ -185,8 +215,9 @@ adminRouter.post("/api/admin/hotels", ...productWriters, h(async (req, res) => {
   res.status(201).json({ id, name: name.trim(), status: "draft" });
 }));
 
-adminRouter.get("/api/admin/hotels/:id", ...supportManagers, h(async (req, res) => {
+adminRouter.get("/api/admin/hotels/:id", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
+  const scopeAgencyId = await productReadScopeAgencyId(req);
   await ownedHotel(pool, req, HOTEL_SQL, id);
   const hotel = (await pool.query("SELECT * FROM hotels WHERE id = $1", [id])).rows[0];
   const rooms = (await pool.query("SELECT * FROM rooms WHERE hotel_id = $1 ORDER BY name", [id])).rows;
@@ -195,7 +226,7 @@ adminRouter.get("/api/admin/hotels/:id", ...supportManagers, h(async (req, res) 
   const publications = (await pool.query(
     `SELECT s.id, s.agency_id, a.name AS agency_name, s.rate_plan_id, s.markup_type, s.markup_value, s.active, 'publication'::text AS source
        FROM agency_hotel_sales s JOIN agencies a ON a.id = s.agency_id JOIN rate_plans rp ON rp.id = s.rate_plan_id
-       JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = $1 AND ($2::boolean OR a.parent_agency_id = $3)`, [id, isPlatformWide(req.auth!.role), req.auth!.agencyId])).rows;
+       JOIN rooms r ON r.id = rp.room_id WHERE r.hotel_id = $1 AND ($2::boolean OR a.parent_agency_id = $3)`, [id, isPlatformWide(req.auth!.role), scopeAgencyId])).rows;
   // S1-254: the market is a buyer too. A DMC product opened to the market is one allow rule; the owner sees it
   // next to its normal publications and can switch it off in place.
   const marketPublications = (await pool.query(
@@ -445,7 +476,7 @@ async function ownedSpecialOfferForWrite(client: PoolClient, req: AuthedRequest,
   return owner;
 }
 
-adminRouter.get("/api/admin/hotels/:id/special-offers", ...managers, h(async (req, res) => {
+adminRouter.get("/api/admin/hotels/:id/special-offers", ...productReaders, h(async (req, res) => {
   const hotelId = uuidParam(req);
   await ownedHotel(pool, req, HOTEL_SQL, hotelId);
   const { rows } = await pool.query(`${SPECIAL_OFFER_VIEW} WHERE s.hotel_id = $1 ORDER BY s.id`, [hotelId]);
@@ -514,25 +545,33 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
   const extra = req.body?.extra_ranges === undefined ? [] : req.body.extra_ranges;
   if (!Array.isArray(extra)) throw httpError(400, "INVALID_EXTRA_RANGE");
   if (!isCalendarDate(dateFrom) || !isCalendarDate(dateTo) || dateTo < dateFrom) throw httpError(400, "INVALID_DATE_RANGE");
-  if (!Number.isInteger(allotment) || allotment < 0 || allotment > 10000) throw httpError(400, "INVALID_ALLOTMENT");
+  const priceSent = typeof price !== "undefined";
+  const allotmentSent = typeof allotment !== "undefined";
+  if (!priceSent && !allotmentSent) throw httpError(400, "NOTHING_TO_UPDATE");
+  if (allotmentSent && (!Number.isInteger(allotment) || allotment < 0 || allotment > 10000))
+    throw httpError(400, "INVALID_ALLOTMENT");
   if (extra.length > 20) throw httpError(400, "TOO_MANY_EXTRA_RANGES", { max: 20 });
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, id);
-  const digits = await currencyDigitsOfRatePlan(id);
-  if (typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1e9 || !hasAtMostDecimals(price, digits))
-    throw httpError(400, "INVALID_PRICE", { maxDecimals: digits });
-  const storedPrice = formatMinor(parseMinor(price, digits), digits);
+  let digits: number | undefined;
+  if (priceSent) {
+    digits = await currencyDigitsOfRatePlan(id);
+    if (typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1e9 || !hasAtMostDecimals(price, digits))
+      throw httpError(400, "INVALID_PRICE", { maxDecimals: digits });
+  }
 
   // Optional bulk recompute (P5-G3): every occupancy key becomes base × coefficient on the same write.
   const recompute = req.body?.recomputeCombinations;
   let coefficients: Record<string, number> | null = null;
   if (recompute !== undefined && recompute !== null) {
+    if (!priceSent) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
     const keys = typeof recompute === "object" && !Array.isArray(recompute) ? Object.keys(recompute) : null;
     if (!keys || keys.length === 0 || keys.length > 50) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
     for (const v of Object.values(recompute))
       if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1000) throw httpError(400, "INVALID_RECOMPUTE_COMBINATIONS");
     coefficients = recompute as Record<string, number>;
   }
-  const combinations = coefficients ? combinationPrices(parseMinor(price, digits), coefficients, digits) : null;
+  const storedPrice = priceSent ? formatMinor(parseMinor(price!, digits!), digits!) : undefined;
+  const combinations = coefficients ? combinationPrices(parseMinor(price!, digits!), coefficients, digits!) : null;
   if (combinations?.unknown.length) throw httpError(400, "UNKNOWN_OCCUPANCY", { keys: combinations.unknown });
 
   const ranges: { dateFrom: string; dateTo: string }[] = [{ dateFrom, dateTo }];
@@ -547,51 +586,69 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
   const starts = ranges.map(r => r.dateFrom), ends = ranges.map(r => r.dateTo);
   const result = await withTransaction(async client => {
     // Reserved nights across every range must fit the new allotment before anything is written.
-    const below = await client.query(
-      `SELECT stay_date::text AS date, reserved FROM inventory_daily
-        WHERE rate_plan_id = $1 AND reserved > $4
-          AND EXISTS (SELECT 1 FROM unnest($2::date[], $3::date[]) AS r(f, t)
+    // Allotment only changes when it was sent; otherwise the stored allotment already covers reserved.
+    if (allotmentSent) {
+      const below = await client.query(
+        `SELECT stay_date::text AS date, reserved FROM inventory_daily
+          WHERE rate_plan_id = $1 AND reserved > $4
+            AND EXISTS (SELECT 1 FROM unnest($2::date[], $3::date[]) AS r(f, t)
                        WHERE inventory_daily.stay_date BETWEEN r.f AND r.t)
-        ORDER BY stay_date`, [id, starts, ends, allotment]);
-    if (below.rowCount) throw httpError(409, "ALLOTMENT_BELOW_RESERVED", { dates: below.rows });
+          ORDER BY stay_date`, [id, starts, ends, allotment!]);
+      if (below.rowCount) throw httpError(409, "ALLOTMENT_BELOW_RESERVED", { dates: below.rows });
+    }
 
     const auditRows = async () => (await client.query(
       `SELECT stay_date::text AS date, price::text AS price, allotment, reserved FROM inventory_daily
         WHERE rate_plan_id = $1
           AND EXISTS (SELECT 1 FROM unnest($2::date[], $3::date[]) AS r(f, t)
-                       WHERE inventory_daily.stay_date BETWEEN r.f AND r.t)
+                     WHERE inventory_daily.stay_date BETWEEN r.f AND r.t)
         ORDER BY stay_date`, [id, starts, ends])).rows;
     const before = await auditRows();
 
     // Dates are generated inside SQL; the union of ranges is expanded and de-duplicated there.
+    // Only the fields that were sent are overwritten; unsent fields keep their stored value.
     const written = await client.query(
       combinations
         ? `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment, occupancy_prices)
-           SELECT $1, d::date, $4::numeric, $5, $6::jsonb
+           SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0), $6::jsonb
              FROM unnest($2::date[], $3::date[]) AS r(f, t)
            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment,
+           LEFT JOIN LATERAL (
+             SELECT price, allotment FROM inventory_daily
+             WHERE rate_plan_id = $1 AND stay_date = d::date
+           ) ex ON true
+           WHERE NOT (ex.price IS NULL AND $4 IS NULL)
+           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = CASE WHEN $4 IS NOT NULL THEN COALESCE(EXCLUDED.price, inventory_daily.price) ELSE inventory_daily.price END,
+             allotment = CASE WHEN $5 IS NOT NULL THEN COALESCE(EXCLUDED.allotment, inventory_daily.allotment) ELSE inventory_daily.allotment END,
              occupancy_prices = EXCLUDED.occupancy_prices
            RETURNING stay_date`
-        : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
-           SELECT $1, d::date, $4::numeric, $5
-             FROM unnest($2::date[], $3::date[]) AS r(f, t)
-           CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
-           ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = EXCLUDED.price, allotment = EXCLUDED.allotment
-           RETURNING stay_date`,
+         : `INSERT INTO inventory_daily(rate_plan_id, stay_date, price, allotment)
+            SELECT $1, d::date, COALESCE($4::numeric, ex.price), COALESCE($5, ex.allotment, 0)
+              FROM unnest($2::date[], $3::date[]) AS r(f, t)
+            CROSS JOIN LATERAL generate_series(r.f::timestamp, r.t::timestamp, interval '1 day') AS d
+            LEFT JOIN LATERAL (
+              SELECT price, allotment FROM inventory_daily
+              WHERE rate_plan_id = $1 AND stay_date = d::date
+            ) ex ON true
+            WHERE NOT (ex.price IS NULL AND $4 IS NULL)
+            ON CONFLICT (rate_plan_id, stay_date) DO UPDATE SET price = CASE WHEN $4 IS NOT NULL THEN COALESCE(EXCLUDED.price, inventory_daily.price) ELSE inventory_daily.price END,
+              allotment = CASE WHEN $5 IS NOT NULL THEN COALESCE(EXCLUDED.allotment, inventory_daily.allotment) ELSE inventory_daily.allotment END
+            RETURNING stay_date`,
       combinations ? [id, starts, ends, storedPrice, allotment, JSON.stringify(combinations.prices)] : [id, starts, ends, storedPrice, allotment]);
 
     // A bulk recompute audits its shape once (cell count + coefficients), not every generated amount.
     const combinations_summary = { cells: written.rowCount ?? 0, coefficients: coefficients ?? {} };
     if (combinations) await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { after: { combinations: combinations_summary } });
     else await audit(client, req.auth!.sub, owner.owner_agency_id, "calendar.updated", "rate_plan", id, { before, after: await auditRows() });
+    const daysWritten = written.rowCount ?? 0;
     return { ratePlanId: id, ranges, days: totalDays, price: storedPrice, allotment,
+      skippedNoPrice: totalDays - daysWritten,
       ...(combinations ? { combinations: combinations_summary } : {}) };
   });
   res.json(result);
 }));
 
-adminRouter.get("/api/admin/rate-plans/:id/calendar", ...supportManagers, h(async (req, res) => {
+adminRouter.get("/api/admin/rate-plans/:id/calendar", ...productReaders, h(async (req, res) => {
   const id = uuidParam(req);
   await ownedHotel(pool, req, RATE_PLAN_SQL, id);
   const rows = (await pool.query(
@@ -704,7 +761,8 @@ adminRouter.post("/api/admin/publications", ...managers, h(async (req, res) => {
       const r = (await client.query(
         `INSERT INTO marketplace_distribution_rules(seller_agency_id, buyer_agency_id, hotel_id, effect, active, note, created_by, platform_margin_percent)
          VALUES ($1, NULL, $2, 'allow', true, '', $3, $4)
-         ON CONFLICT (seller_agency_id,
+         ON CONFLICT (coalesce(seller_agency_id, '00000000-0000-0000-0000-000000000000'::uuid),
+                      coalesce(supplier, ''),
                       coalesce(buyer_agency_id, '00000000-0000-0000-0000-000000000000'::uuid),
                       coalesce(hotel_id, '00000000-0000-0000-0000-000000000000'::uuid))
          DO UPDATE SET active = true, platform_margin_percent = EXCLUDED.platform_margin_percent, updated_at = now()
@@ -946,23 +1004,23 @@ adminRouter.get("/api/admin/agencies/:id", ...supportManagers, h(async (req, res
 
 adminRouter.get("/api/admin/users/:id", ...managers, h(async (req, res) => {
   const id = uuidParam(req);
-  const user = (await pool.query("SELECT id, email, role, agency_id, active FROM users WHERE id = $1", [id])).rows[0];
+  const user = (await pool.query("SELECT id, email, role, agency_id, active, full_name FROM users WHERE id = $1", [id])).rows[0];
   if (!user) throw httpError(404, "NOT_FOUND");
   if (req.auth!.role === "master_agency") {
     if (!user.agency_id) throw httpError(404, "NOT_FOUND");
     await hierarchyAgency(req, user.agency_id, true);
   }
-  res.json(user);
+  res.json({ id: user.id, email: user.email, role: user.role, agency_id: user.agency_id, active: user.active, fullName: user.full_name ?? null });
 }));
 
 adminRouter.get("/api/admin/users", ...managers, h(async (req, res) => {
   const result = await pool.query(
-    `SELECT u.id, u.email, u.role, u.agency_id, u.active FROM users u
+    `SELECT u.id, u.email, u.role, u.agency_id, u.active, u.full_name FROM users u
        LEFT JOIN agencies a ON a.id = u.agency_id
       WHERE $1::boolean OR u.agency_id = $2 OR a.parent_agency_id = $2
       ORDER BY u.email, u.id`,
     [isPlatformWide(req.auth!.role), req.auth!.agencyId]);
-  res.json({ items: result.rows });
+  res.json({ items: result.rows.map(({ full_name, ...u }: any) => ({ ...u, fullName: full_name ?? null })) });
 }));
 
 adminRouter.post("/api/admin/agencies", authenticate, roles("system_admin", "back_office", "master_agency"), h(async (req, res) => {
@@ -1107,8 +1165,19 @@ adminRouter.post("/api/admin/agencies/:id/resume", authenticate, roles("system_a
 }));
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** S1-350: optional display name. Trimmed; blank means "clear" (NULL); max 120 characters.
+ * null clears the name; any other non-string value is rejected (INVALID_FULL_NAME). */
+function parseFullName(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") throw httpError(400, "INVALID_FULL_NAME");
+  const trimmed = value.trim();
+  if (trimmed.length > 120) throw httpError(400, "INVALID_FULL_NAME");
+  return trimmed === "" ? null : trimmed;
+}
 adminRouter.post("/api/admin/users", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
   const { email, password, role, agencyId } = req.body || {};
+  const fullName = parseFullName(req.body?.fullName);
   if (typeof email !== "string" || !EMAIL_RE.test(email.trim()) || typeof password !== "string" || password.length < 12
       || !["system_admin", "back_office", "master_agency", "sub_agency"].includes(role)) throw httpError(400, "INVALID_USER");
   const platform = role === "system_admin" || role === "back_office";
@@ -1130,17 +1199,18 @@ adminRouter.post("/api/admin/users", authenticate, roles("system_admin", "master
   await withTransaction(async client => {
     const dup = await client.query("SELECT 1 FROM users WHERE lower(email) = lower($1)", [email.trim()]);
     if (dup.rowCount) throw httpError(409, "EMAIL_ALREADY_EXISTS");
-    await client.query("INSERT INTO users(id, email, password_hash, role, agency_id) VALUES ($1,$2,$3,$4,$5)",
-      [id, email.trim().toLowerCase(), hashPassword(password), role, platform ? null : agencyId]);
+    await client.query("INSERT INTO users(id, email, password_hash, role, agency_id, full_name) VALUES ($1,$2,$3,$4,$5,$6)",
+      [id, email.trim().toLowerCase(), hashPassword(password), role, platform ? null : agencyId, fullName ?? null]);
     await audit(client, req.auth!.sub, platform ? null : agencyId, "user.created", "user", id,
       { targetAgencyId: platform ? null : agencyId, after: await rowJson(client, "users", id) });
   });
-  res.status(201).json({ id, email: email.trim().toLowerCase(), role, agencyId: platform ? null : agencyId });
+  res.status(201).json({ id, email: email.trim().toLowerCase(), role, agencyId: platform ? null : agencyId, fullName: fullName ?? null });
 }));
 
 adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "master_agency"), h(async (req, res) => {
   const id = uuidParam(req), b = req.body || {};
   if (typeof b.active !== "boolean") throw httpError(400, "ACTIVE_REQUIRED");
+  const fullName = parseFullName(b.fullName);
   if (req.auth!.role === "master_agency") {
     const user = (await pool.query("SELECT agency_id, role FROM users WHERE id = $1", [id])).rows[0];
     if (!user) throw httpError(404, "NOT_FOUND");
@@ -1151,12 +1221,28 @@ adminRouter.patch("/api/admin/users/:id", authenticate, roles("system_admin", "m
   }
   const row = await withTransaction(async client => {
     const before = await rowJson(client, "users", id);
-    const r = (await client.query(
-      "UPDATE users SET active = $2, token_version = token_version + 1 WHERE id = $1 RETURNING id, email, role, agency_id, active", [id, b.active])).rows[0];
-    if (!r) throw httpError(404, "NOT_FOUND");
-    await audit(client, req.auth!.sub, r.agency_id, b.active ? "user.activated" : "user.deactivated", "user", id,
+    const current = (await client.query("SELECT active FROM users WHERE id = $1", [id])).rows[0];
+    if (!current) throw httpError(404, "NOT_FOUND");
+    const setFullName = fullName !== undefined;
+    // A name-only edit is not an activation: no token_version bump (the session stays valid),
+    // and the audit action is user.updated. Any active change keeps today's revoke behaviour.
+    const nameOnly = setFullName && b.active === current.active;
+    // The name-only branch never writes `active`: the status decision is taken by the UPDATE
+    // predicate, which Postgres re-evaluates on the locked row. An activation committed after the
+    // read above therefore cannot be undone by this edit (S1-350k); no explicit row lock is used.
+    const r = (await client.query(nameOnly
+      ? "UPDATE users SET full_name = $3 WHERE id = $1 AND active = $2 RETURNING id, email, role, agency_id, active, full_name"
+      : setFullName
+        ? "UPDATE users SET active = $2, token_version = token_version + 1, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name"
+        : "UPDATE users SET active = $2, token_version = token_version + 1 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name",
+      nameOnly ? [id, b.active, fullName] : setFullName ? [id, b.active, fullName] : [id, b.active])).rows[0];
+    if (!r) {
+      const stillThere = await client.query("SELECT 1 FROM users WHERE id = $1", [id]);
+      throw httpError(stillThere.rowCount ? 409 : 404, stillThere.rowCount ? "CONCURRENT_UPDATE" : "NOT_FOUND");
+    }
+    await audit(client, req.auth!.sub, r.agency_id, nameOnly ? "user.updated" : b.active ? "user.activated" : "user.deactivated", "user", id,
       { targetAgencyId: r.agency_id, before, after: await rowJson(client, "users", id) });
     return r;
   });
-  res.json(row);
+  res.json({ id: row.id, email: row.email, role: row.role, agency_id: row.agency_id, active: row.active, fullName: row.full_name ?? null });
 }));

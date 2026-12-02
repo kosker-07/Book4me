@@ -178,9 +178,9 @@ Tüm panellerde bildirim zili, tek global arama, **My Work**, kayıtlı filtrele
 **Test ID:** S1-118 ATLAS istenen raporu PDF ve Excel olarak verir; dosya aynı filtreyle ekrandaki indirmeyle birebir aynı satırları içerir, audit'e yazılır; S1-119 yetkisi olmayan kullanıcı veya yabancı tenant için dosya üretilmez (ret nedeni sohbette), bağlantı başka kullanıcıya açılmaz ve süresi dolunca çalışmaz.
 
 ## S1.12 Güvenlik, gizlilik ve üretim
-KVKK/GDPR için misafir verisine **veri kategorisi ve ülkeye göre tanımlanabilir saklama süreleri**, süre sonunda silme veya geri döndürülemez anonimleştirme, listelerde ve exportlarda alan bazlı maskeleme uygulanır; hukuki saklama yükümlülükleri ayrıca korunur. **İki adımlı doğrulama (2FA) her kullanıcı için zorunludur** (operatör, DMC ve alt acente kullanıcılarının hepsi; owner kararı, 26 Kasım 2026; önceki kural yalnız operatör ve DMC adminleriydi). Yöntem: uygulama tabanlı **TOTP** veya **e-posta OTP** (aşağıda). Şifre sıfırlama yalnız yetkili admin üzerinden: operatör → DMC admini; DMC admini → kendi kullanıcıları; bu aşamada e-posta reset akışı yoktur. Her panel kendi kapsamına göre audit ekranı görür; support oturumları yalnız operatör audit'inde görünür. Üretim veritabanında **PITR ve günlük/haftalık yedekleme** ile geri yükleme doğrulaması zorunludur. Oturum **1 saat hareketsizlikte** sonlanır; aktif kullanıcı sayfa yenilemesinde çıkış yapmaz.
+KVKK/GDPR için misafir verisine **veri kategorisi ve ülkeye göre tanımlanabilir saklama süreleri**, süre sonunda silme veya geri döndürülemez anonimleştirme, listelerde ve exportlarda alan bazlı maskeleme uygulanır; hukuki saklama yükümlülükleri ayrıca korunur. **Varsayılan misafir kimlik verisi saklama süresi check-out'tan itibaren 48 aydır** (1461 gün; sahip kararı 25.11.2026); süre sonunda misafir kimlik alanları geri döndürülemez biçimde anonimleştirilir, ülke bazlı kural varsayılanın yerine geçebilir, muhasebe kayıtları (ledger, proforma) bu süreden etkilenmez. **İki adımlı doğrulama (2FA) her kullanıcı için zorunludur** (operatör, DMC ve alt acente kullanıcılarının hepsi; owner kararı, 26 Kasım 2026; önceki kural yalnız operatör ve DMC adminleriydi). Yöntem: uygulama tabanlı **TOTP** veya **e-posta OTP** (aşağıda). Şifre sıfırlama yalnız yetkili admin üzerinden: operatör → DMC admini; DMC admini → kendi kullanıcıları; bu aşamada e-posta reset akışı yoktur. Her panel kendi kapsamına göre audit ekranı görür; support oturumları yalnız operatör audit'inde görünür. Üretim veritabanında **PITR ve günlük/haftalık yedekleme** ile geri yükleme doğrulaması zorunludur. Oturum **1 saat hareketsizlikte** sonlanır; aktif kullanıcı sayfa yenilemesinde çıkış yapmaz.
 
-**Kabul kriterleri:** KVKK/GDPR saklama/maskeleme; TOTP; hiyerarşik admin reset; audit izolasyonu; PITR ve yedek geri yükleme; 1 saat idle logout.
+**Kabul kriterleri:** KVKK/GDPR saklama/maskeleme (varsayılan 48 ay: 1460. günde veri durur, 1462. günde anonimleşir); TOTP; hiyerarşik admin reset; audit izolasyonu; PITR ve yedek geri yükleme; 1 saat idle logout.
 **E-posta ile tek kullanımlık kod (OTP) (owner kararı, 26 Kasım 2026):** Uygulama tabanlı TOTP'ye ek olarak ikinci doğrulama yöntemi **e-posta OTP**'dir. Kullanıcı 2FA yöntemini seçer: doğrulama uygulaması (TOTP) veya e-posta kodu; her kullanıcı için zorunlu 2FA ikisinden biriyle karşılanır; yöntem seçmemiş kullanıcı ilk girişte varsayılan olarak e-posta OTP ile doğrulanır ve ardından yöntemini seçer. Kural: 6 haneli kod, **10 dakika** geçerli, **tek kullanımlık**; en fazla 5 hatalı deneme, sonra kod geçersiz olur; yeni kod isteme 60 saniyede bir ve saatte en fazla 5 kez; kod veritabanında yalnız özet (hash) olarak tutulur, log'a ve API cevabına yazılmaz. E-posta kullanıcının arayüz dilinde gider (TR/EN/AR/RU), DMC kullanıcısı için DMC'nin kendi posta ayarı kullanılır (S1.21 kuralıyla). Gönderim, başarılı / başarısız doğrulama ve yöntem değişikliği audit'e yazılır. Kurtarma kodları her iki yöntemde geçerlidir; yöntemi yalnız kullanıcı (mevcut 2FA ile doğrulanmışken) veya yetkili admin sıfırlar. **72 saat cihaz güveni (owner kararı, 26 Kasım 2026):** İkinci adım başarıyla geçildikten sonra **aynı cihaz ve tarayıcıda 72 saat** boyunca yeni girişlerde ikinci adım tekrar istenmez; şifre her girişte istenir ve 1 saatlik hareketsizlik kuralı aynen geçerlidir. Güven bilgisi kullanıcıya ve cihaza bağlı, imzalı, `HttpOnly` / `Secure` bir çerezle tutulur; başka kullanıcıya veya cihaza geçmez. Şifre değişikliği, 2FA yöntemi değişikliği, "tüm oturumlardan çık", admin sıfırlaması, kullanıcı veya acentenin pasifleştirilmesi / askıya alınması bütün cihaz güvenlerini hemen geçersiz kılar. Kullanıcı Hesap → Güvenlik ekranında güvenilen cihazları görür ve kaldırabilir. Güven verme ve kaldırma audit'e yazılır.
 
 **Test ID:** S1-120 retention/anonimleştirme; S1-121 maskeleme; S1-122 TOTP; S1-123 reset yetkisi; S1-124 audit; S1-125 PITR/backup; S1-126 oturum. S1-127 e-posta OTP: 10 dakika, tek kullanım, 5 deneme ve yeniden gönderme sınırı, kod yalnız hash olarak saklanır; S1-128 her rol (operatör, DMC, alt acente) için 2FA zorunludur ve TOTP veya e-posta OTP ile karşılanır; 2FA'sız giriş reddedilir, S1-129 ikinci adımdan sonra aynı cihazda 72 saat ikinci adım istenmez, 72 saat sonunda veya şifre / yöntem değişikliği, tüm oturumlardan çıkış, admin sıfırlaması ve askıya almada yeniden istenir; güven başka cihaz veya kullanıcıya geçmez, yöntem değişikliği ve doğrulamalar audit'e yazılır.
@@ -624,6 +624,11 @@ Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13
 3. "Global bağlantı ağı" ve "Örnek iş akışı" bölümleri kaldırılır. "Yol haritası" kalır. "Hakkımızda" sayfanın en altına taşınır.
 4. "Ekosistem" metni yeniden yazılır; yalnız `AI_FIRST_COMMERCIAL_CLAIMS_AUDIT.md`'de izin verilen iddialar kullanılır (S1.25).
 5. Dil seçici yalnız üst çubukta ve tektir.
+6. **Sayı yok, özellik şeridi var (owner kararı, 29 Kasım 2026):** Hero altındaki şerit doğrulanamayan sayı (kontrat, DMC, otel, ülke adedi) göstermez; platformun özelliklerini anlatır (merkezi pazaryeri, akıllı dağıtım, kontrat ve fiyat yönetimi, API ve entegrasyon, yapay zekâ ve otomasyon, 7/24 operasyon). Bölge bazlı otel sayıları da kullanılmaz.
+7. **Tanıtım videosu alanı:** Ana sayfada bir video alanı bulunur; video gelene kadar oynatma düğmesi olmadan "yakında" olarak durur.
+8. **Marka:** Yalnız depodaki orijinal logo kullanılır; logo çeşitlemesi üretilmez. Marka tescilli olana kadar **® işareti hiçbir yerde kullanılmaz**.
+9. **İletişim bilgileri (yalnız kurumsal sitede; uygulamada gösterilmez):** İletişim bölümünde ve alt bilgide Isa Köşker — Founder, telefon +90 532 725 31 07, e-posta founder@bed4book.com, www.bed4book.com yer alır; telefon ve e-posta tıklanabilir bağlantıdır ve schema.org `Organization` verisine yazılır.
+**Test ID (madde 6–9):** S1-365 sitede doğrulanamayan sayı ve ® işareti yoktur, logo orijinal dosyadır; S1-366 iletişim bölümü ve alt bilgi dört dilde telefon, e-posta ve site adresini tıklanabilir gösterir, uygulama ekranlarında bu bilgiler yoktur; S1-367 video alanı video yokken "yakında" durumundadır ve bozuk oynatıcı göstermez.
 
 **Kabul kriterleri:** Menü bu bölümdeki departmanlara göre görünür; Oteller, otel sözleşmesi ve Pazarlar yalnız Ürün'dedir; hiçbir iş iki menüde yoktur; personel rol listesi yoktur; üst çubuk ve dil seçici kurumsal siteyle aynıdır; her menü sayfasında arama, filtre ve sayfalama vardır.
 **Test ID:** S1-348 dil seçici tek açılır listedir, üst çubuktadır, sayfada başka dil denetimi yoktur; S1-349 uygulamada tarayıcı tarih penceresi açan alan yoktur, takvim sonuç ve kartların üstünde açılır ve gün seçilebilir; S1-350 profil yalnız kimlik, dil, departman ve kendi yetkilerini gösterir, kullanıcı yetkisini değiştiremez; S1-351 takvimden girilen release günü ve minimum konaklama kaydedilir, okunur ve aramada sözleşmeden yüklenenle aynı kuralla uygulanır; stop-sale ve SPO / EB takvimde görünür; S1-320 operatör menüsü departman ve içerikleri (Ürün'de Oteller / otel sözleşmesi / Pazarlar; Rezervasyon'da Oteller yok; "Ürün ve Sözleşmeler" grubu yok; Charter ayrı ana başlık); S1-321 personel rol seçeneği yok, yetki departman ve sayfa izninden gelir, Yönetim'de acente / DMC kullanıcı yönetimi yok; S1-322 üst çubuk kurumsal siteyle aynı, tek dil seçici, dil sırası profil → tarayıcı → İngilizce; S1-323 her menü sayfasında arama, filtre ve sayfalama, kompakt tablo; S1-324 para birimleri yalnız Finans'ta, tek tablo ve tek panel; S1-325 Modül fiyatları ve satılabilir ürün fiyatlandırma Finans'ta; S1-326 Sözleşmeler ve Legal Ticari'de ve yalnız DMC / müşteri sözleşmeleri; S1-327 Benim ticari alanım kullanıcıya özel; S1-328 duyuru ATLAS ile dört dilde hazırlanır, owner onayıyla yayınlanır, elle ekran yedek; S1-329 DMC açma formu yalnız firma adı, e-posta, paket ister ve DMC e-posta ile kendi şifresini belirler; S1-330 DMC kendi kullanıcı, alt acente ve yükleme alanını yönetir, personel yetkisini DMC verir, başka DMC ve operatör verisi 404; S1-331 kurumsal site: form hero'nun üstünde, küre ortada, kaldırılan bölümler yok, Hakkımızda en altta; S1-332 transfer ve tur sözleşmesi yükleme yalnız Operasyon / DMC Operasyon alanında. S1-333 paket ve modül için aylık ve yıllık fiyat tanımlanır; Ticari satar, Finans seçilen döneme göre fatura keser ve tahsilatı deftere yazar; DMC yalnız kendi ücretini görür. S1-334 operatör indirim uygular ve audit'e yazılır; sözleşme müdahale edilmedikçe otomatik yenilenir; S1-335 yıllık ücret ödenmezse 10 gün ve 5 gün önce bildirim gider, ödeme tarihinde aynı gün kapanır, ödeme sonrası yeniden açma onay şartlarını baypas etmez; S1-338 operatör bir modül için ücretsiz dahil katmanlı paket tanımlar, kota ve fiyat kodsuz değişir; ücretsiz paket kısıtlarına uyar; S1-339 DMC kendi paketini, tüketimini ve üst paketleri görür, operatör Ticari'de tüketim ve yenileme listesini filtreyle görür, kota eşiğinde uyarı gider; aylık paket ödenmezse yalnız o paketin modülleri kapanır; üst pakete geçiş Ticari onayı olmadan uygulanmaz. S1-337 ödeme vadesinden 7 gün önce başlayarak her gün muhataba (kişi, şirket, DMC, alt acente) hatırlatma gider; iptal / kapanma doğuran kalemde iptal gününden önce uyarı gider; ödeme alınınca durur, audit'e yazılır, DMC bildirimi DMC'nin posta ayarıyla gider. S1-336 fiyat her para biriminde tanımlanır, ekranda para birimi seçicisi ve filtresi vardır.
@@ -640,3 +645,317 @@ Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13
 8. Envanter takviminde etkinlik günleri işaretli görünür (S1.30 madde 4.9).
 **Araştırma notu:** Tourpaq ve Clock PMS+ kılavuzları (kontrat düzeyinde, yaş bandına göre kişi başı, etkinlik gecesinde otelde olana uygulanır, zorunlu olan toplam fiyata dahil); bunlar yalnız referanstır.
 **Test ID:** S1-352 etkinlik eki form ve Excel ile yüklenir; zorunlu alan eksikse 400 ve hiçbir şey yazılmaz; başka sahibin oteli 404; S1-353 zorunlu ek yalnız etkinlik gecesini kapsayan konaklamada, yetişkin ve çocuk bandına göre kişi başı uygulanır (2 yetişkin + 2 farklı bantta çocuk = dört ayrı kişi fiyatı); marj ve markup otel fiyatıyla aynı zincirden geçer, SPO indirimi eke uygulanmaz; eksik çocuk bandı olan yükleme 400 döner; S1-354 zorunlu ek toplamda, dökümde, voucher ve proformada adıyla görünür; isteğe bağlı ek toplama girmez; S1-355 takvimde etkinlik günü işaretlidir.
+
+## S1.32 Otel arama sonuçları — otel bazında liste, oda seçenekleri otelin içinde, otel detayı (owner kararı, 29 Kasım 2026)
+**Karar:** Otel arama sonuç listesi oda bazında değil **otel bazında** gösterilir. V1 kapsamındadır (otel akışı). Tek kazanan fiyat kuralı (Arama Motoru şartnamesi §2.2) **değişmez** (owner teyidi, 29 Kasım 2026): aynı otel, aynı oda, aynı pansiyon ve aynı koşul birden çok DMC / tedarikçiden geliyorsa yalnız en düşük fiyatlı olan görünür; oda tipi, pansiyon veya koşulu farklı olanlar ayrı seçeneklerdir. Bu bölüm yalnız listenin biçimini belirler.
+1. **Otel başına tek kart:** Aynı otel (birden çok DMC'den gelse de, `group_key`) listede bir kez görünür; oda tipleri listede ayrı ayrı görünmez. Kart **kompakttır** (S1.30 madde 4.3): otel fotoğrafı (S1.33; yoksa yer tutucu), otel adı, yıldız / kategori, bölge, en düşük seçeneğin oda tipi ve pansiyonu, **toplam fiyat**, "Odayı Seç" düğmesi.
+2. **Kartta her zaman toplam fiyat görünür:** aramanın tamamı (bütün geceler, bütün odalar, bütün misafirler; zorunlu ekler dahil, S1.31) için o otelin aramaya ve seçili filtrelere uyan **en düşük** seçeneğinin toplamı. Kişi başı veya gecelik fiyat kartta gösterilmez. Üstü çizili eski fiyat ve indirim yüzdesi yalnız gerçek bir SPO / erken rezervasyon indirimi uygulanmışsa gösterilir.
+3. **Liste ve sıralama:** Aramaya ve filtrelere uyan **bütün oteller** listelenir; liste sayfalıdır (S1.30 madde 4.3) ve varsayılan sıra otelin en düşük toplam fiyatına göre artandır (eşitlikte deterministik). Gruplama, sıralama ve sayfalama sunucuda yapılır. Listenin üstündeki özet otel ve oda seçeneği sayısını verir ("128 otel · 923 oda seçeneği").
+4. **Ekran dili:** Bu ekranlarda satılabilir fiyatlar için "teklif" sözü kullanılmaz ("oda seçeneği" / "fiyat"); acente buradan doğrudan rezervasyon yapar.
+5. **Filtreler otel sayar:** Bir otelin en az bir oda seçeneği filtreye uyuyorsa otel listede kalır ve içinde yalnız uyan seçenekler görünür. Filtre seçeneklerinin yanındaki sayılar (pansiyon, yıldız vb.) otel sayısıdır. Aynı filtre iki kez etiket olarak eklenemez (büyük / küçük harf farkı ayrı filtre değildir).
+6. **"Odayı Seç" / tek tık — yerinde açılır:** Karta veya "Odayı Seç" düğmesine tek tıklanınca kart aşağı doğru açılır ve otelin oda seçenekleri minimal, sıkı bir tabloda görünür: oda tipi, pansiyon, iptal koşulu, toplam fiyat, "Rezervasyon yap". Seçenekler en düşükten yükseğe sıralıdır; otelin aramaya uyan bütün oda tipleri görünür. Bu adım rezervasyon ekranına götürmez.
+7. **Çift tık — ayrı sekmede detay sayfası:** Karta çift tıklanınca aynı otel **ayrı sekmede detay sayfasında** açılır (aynı oda seçenekleri tablosu, aynı arama ölçütleri; adres paylaşılabilir ve yenilemede aynı aramayı gösterir). Dokunmatik cihazlar ve keşfedilebilirlik için kartta ayrıca bir **"ayrı sayfada aç"** simgesi vardır; çift tık ile aynı sayfayı açar. Alt alan adları ertelendiği için detay sayfası şimdilik mevcut uygulamanın içinde bir sayfadır; alan adı taşımasında (M4b) ekran değişmez.
+8. **Rezervasyon akışı** her iki yerde aynıdır: oda tipini seç → "Rezervasyon yap" → misafir isimleri → rezervasyon (yeniden doğrulama ve fiyat farkı kuralı Arama Motoru §2.3'teki gibidir). Oda seçilmeden rezervasyon ekranına gidilmez.
+9. **İptal koşulu metni:** İptal koşulu hiçbir ekranda ham veri (JSON) olarak görünmez; kullanıcının dilinde tek satır okunur metindir ("28 Kas 23:59'a kadar ücretsiz, sonrası 139,99 EUR").
+**Kabul kriterleri:** Aynı otel listede bir kez görünür; liste en düşük toplam fiyata göre sıralı ve sayfalıdır; kartta toplam fiyat vardır; tek tık yerinde açar, çift tık ve simge detay sayfasını ayrı sekmede açar; iki yoldan da rezervasyon tamamlanır; ekranda JSON ve "teklif" sözü yoktur.
+**Test ID:** S1-356 arama yanıtı otel bazındadır: aynı otel (birden çok sahipten gelse de) bir kez gelir, toplam fiyata göre artan ve deterministik sıra, otel toplamı o otelin filtreye uyan en düşük seçeneğidir, sayfalama otel sayar, otel ve seçenek toplamları yanıttadır; tek kazanan kuralı değişmez (eşdeğer pahalı seçenek yanıtta yoktur); S1-357 otel içi liste: filtreye uyan bütün oda seçenekleri en düşükten yükseğe; filtre sayaçları otel sayar; tenant ve görünürlük kuralları değişmez (yabancı tenant seçeneği sayıya ve listeye girmez); S1-358 arayüz: kompakt otel kartı ve toplam fiyat, tek tık / "Odayı Seç" yerinde açılma, çift tık ve "ayrı sayfada aç" simgesi ayrı sekmede detay sayfası, yinelenen filtre etiketi yok, "teklif" sözü yok; S1-359 iptal koşulu arama, detay ve rezervasyon ekranlarında okunur metindir, JSON görünmez; S1-360 detay sayfasından ve yerinde açılan karttan rezervasyon aynı akışla tamamlanır (oda seçimi → misafir isimleri → rezervasyon).
+
+## S1.33 Otel içeriği — otel ve oda fotoğrafları, adres ve iletişim (owner kararı, 29 Kasım 2026)
+**Karar:** Her otelin fotoğrafları, oda fotoğrafları, adresi ve iletişim bilgisi sistemde tutulur ve arama kartında, otel detayında ve oda seçeneklerinde gösterilir. Doğrulanmamış içerik yayınlanmaz.
+1. **Kaynak sırası:** (a) tedarikçi içeriği: oteli satan tedarikçinin içerik servisinden gelen fotoğraf, adres ve koordinat (Hotelbeds içeriği; kendi otellerimizle eşleştirme yalnız canlı tedarikçi kontratından sonra, S4.5); (b) kontratı yükleyenin (operatör / DMC) kendi yüklediği fotoğraf ve bilgiler; (c) **yapay zekâ ile toplama:** sistem otelin resmi web sitesini bulur, aynı otel olduğunu ad + adres + konumla doğrular, otel ve oda fotoğraflarını, adres ve iletişim bilgisini **öneri** olarak hazırlar.
+2. **İnsan onayı zorunludur:** (c) ile bulunan içerik yayınlanmadan önce yetkili kullanıcıya (Ürün departmanı) kaynak adresiyle birlikte gösterilir; kullanıcı onaylarsa sistem yükler, reddederse hiçbir şey yüklenmez. Sistem doğrulayamadığı oteli hiç önermez.
+3. **"Fotoğrafsız" listesi:** Hiçbir kaynaktan doğrulanmış fotoğrafı olmayan otel "fotoğrafsız" olarak işaretlenir ve Ürün departmanında filtrelenebilir bir listede görünür; kullanıcı fotoğrafı kendisi bulup yükler. Fotoğrafsız otel satıştan kalkmaz; kartta yer tutucu görünür.
+4. **Kayıt:** Her fotoğraf ve bilginin kaynağı (tedarikçi / yükleyen / yapay zekâ önerisi + kaynak adresi), onaylayan kullanıcı ve zamanı saklanır; içerik sonradan kaldırılabilir. Fotoğraf kullanım hakkı yükleyenin / onaylayanın sorumluluğundadır; otelden gelen kaldırma talebi aynı gün uygulanır.
+5. **Sıra (V1 / sonrası):** V1: arama kartında ve detayda fotoğraf gösterimi, tedarikçi içeriği olan otellerde fotoğraf + adres, "fotoğrafsız" işareti ve listesi. Pilot sonrası: dosya yükleme ve saklama altyapısı, oda fotoğrafları, yapay zekâ ile toplama + onay ekranı.
+**Test ID:** S1-361 arama kartı ve detay, fotoğrafı olan otelde fotoğrafı, olmayanda yer tutucuyu gösterir; fotoğrafsız otel satılabilir kalır; S1-362 "fotoğrafsız" listesi yalnız doğrulanmış fotoğrafı olmayan otelleri verir, filtrelenir ve indirilebilir (S1-115); S1-363 yapay zekâ önerisi onaylanmadan hiçbir ekranda görünmez; ret hiçbir şey yazmaz; onay kaynağı, kullanıcıyı ve zamanı kaydeder; S1-364 başka sahibin oteline içerik yüklenemez (404), her içerik kaydında kaynak vardır.
+
+## S1.34 Sade ve yoğun ekran — ölçü standardı (owner kararı, 29 Kasım 2026)
+**Karar:** Ekranlar gereğinden büyük ve kalabalıktır; bütün arayüzler (operatör, DMC, alt acente, giriş sayfaları) aşağıdaki ölçülere ve sadelik kurallarına uyar. Bu bölüm S1.30 madde 4'ü tamamlar; tasarım skill'lerinin önerileri bu ölçüleri aşamaz (sıra: şartname → uygunluk testi → skill çıktısı). Önce ortak stil dosyasında bir kez uygulanır, sonra ekran ekran düzeltilir.
+1. **Ölçüler:** gövde ve tablo yazısı 13 px, sayfa başlığı en çok 18 px; tablo satırı en çok 32 px; giriş alanı, seçim kutusu ve düğme en çok 32 px yükseklik; kutu / panel iç boşluğu 8–12 px, öğeler arası boşluk en çok 12 px; yan menü açıkken en çok 220 px genişlikte ve simgelere daraltılabilir. Alanlar içeriğe göre genişlikte durur; tek bir kısa alan sayfanın bütün genişliğine yayılmaz.
+2. **Üst çubuk** S1.30 madde 4.1'deki gibi kurumsal siteyle aynıdır ve yüksekliği değişmez (109 px). **Kırmızı dalga çizgisi düğmelerin, dil seçicinin ve logonun arkasından geçmez;** çubuğun alt kenarında durur, düğme yazıları her zaman okunur. Kurumsal sitede de aynıdır.
+3. **Listelerde kapalı satır sadedir (bütün listeler):** kapalı satırda yalnız kaydın kimliği (ad / numara) ve durumu ile o listeye özgü en çok iki ana alan görünür (örn. rezervasyonda tarih ve tutar). **Otel listesinde kapalı satırda yalnız otel adı ve durum vardır.** Diğer bilgiler (odalar, fiyat planları, yayınlar, sahip acente vb.) satıra tıklanınca aynı satırın altında açılır. Sütun seçici (S1.11) kullanıcıya ek sütun açtırabilir; varsayılan görünüm bu kuraldır.
+4. **İşlemler tek menüdedir:** satır başına düğme dizisi yerine tek bir "⋯" menüsü vardır; silme ve pasifleştirme onay ister, rezervasyonu veya bağlı kaydı olan kayıt silinemez (yalnız pasifleştirilir).
+5. **Filtreler tek satırdadır:** kalıcı sol filtre paneli kullanılmaz; listenin üstünde tek satır arama, bir "Filtre" düğmesi (açılır panel) ve seçili filtrelerin silinebilir etiketleri bulunur.
+6. **Formlar kapalı başlar:** yeni kayıt formları (yeni oda, yeni kampanya, yeni kullanıcı vb.) sayfada sürekli açık durmaz; bir düğmeyle yan panelde veya pencerede açılır ve kaydedince kapanır. Varsayılan değerler anlamlıdır (örn. kampanyada başlangıç ve bitiş aynı gün olarak doldurulmaz).
+7. **Kullanıcıya iç not gösterilmez:** görev numarası (#…), "sunucu henüz göndermiyor", "API yalnızca…" gibi geliştirici notları hiçbir ekranda görünmez. Sunucusu hazır olmayan alan gizlenir veya "yakında" olarak pasif görünür; seçilip de kaydedilmeyen alan gösterilmez. Değeri olmayan alan "—" gösterir.
+8. **Dil ve biçim:** Stop-sale, SPO, EB, allotment, release gibi sektör terimleri olduğu gibi kalır; diğer bütün metinler kullanıcının dilindedir (örn. "Contract rate" değil, dildeki karşılığı). Pansiyon kodları dildeki adıyla gösterilir (BB → "Oda + Kahvaltı", RO → "Sadece Oda"); sayı ve para kullanıcının dil biçimindedir (TR: 301,17 EUR). Uzun adlar kesildiğinde üzerine gelince tamamı görünür.
+9. **Oda adı yalnız oda tipidir (owner kararı, 29 Kasım 2026):** ekranlarda (envanter sekmeleri, oda listesi, kampanya / stop-sale listeleri, arama ve voucher dahil) oda yalnız tip adıyla görünür, örn. "DUBLEX FAMILY ROOM LAND VIEW". Kontrattaki oda sayısı, m² ve "Can take additionally 2 infants…" gibi notlar adın parçası değildir; ayrı alanlarda saklanır (S1.35, S1.36) ve oda ayrıntısında gösterilir. Kontrattaki tam metin kaynağıyla birlikte kayıtta kalır.
+10. **Envanter takvimi okunur (owner kararı, 29 Kasım 2026):** Kontenjan & Fiyat, Stop-sale ve SPO / EB sekmelerindeki ay takvimi sağa doğru uzamaz: genişliği sınırlıdır (içerik alanının en çok yarısı kadar, form yanında durur), hücreler yukarıdan aşağı yeterince yüksektir ve içindeki bilgi kesilmeden okunur (fiyat, kontenjan / kalan, stop, kampanya etiketi — en az üç satır). Kesilen metin yoktur; hücreye gelince ayrıntının tamamı görünür.
+**Kabul kriterleri:** 1440 × 900 ekranda 15 satırlık bir liste, üst çubuk ve filtre satırıyla birlikte kaydırmadan sığar; hiçbir ekranda iç not veya görev numarası yoktur; otel listesi kapalı satırda yalnız ad ve durum gösterir.
+**Test ID:** S1-368 ortak ölçüler: her liste sayfasında tablo satırı ≤ 32 px, alan ve düğme ≤ 32 px, gövde yazısı 13 px, 1440 × 900'de 15 satırlık liste kaydırmasız sığar (operatör ve DMC); S1-369 kapalı satır kuralı: otel listesinde yalnız ad ve durum, tıklayınca ayrıntı aynı satırın altında açılır, işlemler tek "⋯" menüsünde, silme onay ister ve bağlı kaydı olan kayıt silinemez; S1-370 kalıcı sol filtre paneli yoktur, filtre tek satır + açılır panel + etiketlerdir; S1-371 hiçbir ekranda görev numarası (`#` + rakam) veya geliştirici notu yoktur, yeni kayıt formları kapalı başlar; S1-372 üst çubukta dalga çizgisi düğme, dil seçici ve logonun arkasından geçmez (uygulama ve kurumsal site, 1440 ve 390); S1-373 pansiyon adı, sayı ve para biçimi dile göredir, sektör terimleri sabittir; S1-381 hiçbir ekranda oda adında oda sayısı, m² veya kapasite notu yoktur (kontrat yüklemesinden gelen odalar dahil), tam kontrat metni oda ayrıntısındadır; S1-382 envanter takvimi üç sekmede de 1440 genişlikte içerik alanının yarısını aşmaz, hücre en az üç satır gösterir ve hiçbir hücre metni kesilmez (operatör ve DMC).
+
+## S1.35 Sözleşme yüklemede oda kapasitesi (owner kararı, 29 Kasım 2026)
+**Karar:** Sözleşme (Excel / PDF / form) ile açılan her odanın yetişkin, çocuk ve bebek kapasitesi sözleşmeden alınır. Bugüne kadar yükleme odayı yalnız adıyla açtığı için kapasite varsayılan değerde (2 yetişkin, 0 çocuk) kalıyor ve çocuklu aramada bu odalar hiç çıkmıyordu.
+1. Yükleyici kapasiteyi sözleşmenin oda tanımından ve doluluk fiyatlarından okur (örn. "2 bebek ücretsiz kalabilir", çocuklu doluluk fiyatı).
+2. **Okunamayan kapasite sorulur:** yükleme önizlemesinde kapasitesi okunamayan oda işaretlenir ve kullanıcı girmeden yükleme onaylanamaz; kapasite sessizce varsayılan değerle yazılmaz.
+3. Yeniden yüklemede sözleşmedeki kapasite odaya yazılır; elle düzeltilmiş kapasite kullanıcıya gösterilerek değiştirilir.
+4. Daha önce yüklenmiş odalar bir kez düzeltilir: kapasite import kaydındaki sözleşme verisinden yeniden hesaplanır; hesaplanamayan odalar Ürün departmanında "kapasite eksik" listesinde görünür.
+**Test ID:** S1-374 sözleşmede çocuk / bebek kabul eden oda çocuk kapasitesiyle açılır ve 2 yetişkin + 1 çocuk aramasında bulunur; S1-375 kapasitesi okunamayan oda önizlemede işaretlenir, kapasite girilmeden onay 400 döner ve hiçbir şey yazılmaz; eski odaların düzeltmesi tekrar çalıştırıldığında aynı sonucu verir.
+
+## S1.36 Kontrat Excel'leri olduğu gibi okunur — hiçbir şey atlanmaz, hiçbir şey uydurulmaz (owner kararı, 29 Kasım 2026)
+**Karar:** Otel kontratları otelin kendi Excel formatında yüklenir ve sistem bu formatları **olduğu gibi** okur. Sabit bir şablon beklenmez. Kontratta yazmayan hiçbir değer sistem tarafından üretilmez; okunamayan veya belirsiz her şey kullanıcıya sorulur. Referans formatlar `tests/fixtures/contract-formats/` altındadır (Rixos Premium Belek, Rixos Sungate, Granada Okurcalar, Serenity Queen, Sejour örneği; kişisel bilgiler çıkarılmıştır) ve beklenen okuma `docs/analysis/CONTRACT_FORMATS_1.md`'dedir. Bugünkü yükleyici bu beş formattan dördünü hiç okumamaktadır (oda altında "Allotment" satırı arar).
+1. **Okunan her şey:** otel, bölge, konsept / pansiyon, para birimi, dönemler (bir sütunda birden çok tarih aralığı dahil), oda tipleri ve oda sayısı / m², her dönem için fiyat (kişi başı, oda başı, unit) ve **listelenen her kişi kombinasyonu** (yetişkin + çocuk + bebek, yaş bantlarıyla), maksimum kapasite (kombinasyonlardan ve "Max 2+2 or 3+1" gibi metinlerden), kontenjan, release, minimum konaklama ve tarih istisnaları, kapalı / close-out / sor-sat (ASK&SALE, ON REQUEST) durumları, erken rezervasyon (satış dönemi, konaklama dönemi, oran, ödeme oranı ve tarihi), diğer indirimler (uzun konaklama, balayı, yaş, grup, Turbo Bonus, kickback vb.) ve birleşme / hesap sırası kuralları, etkinlik ekleri (S1.31), pazar ve hariç pazar, ödeme, iptal ve no-show koşulları, serbest notlar.
+2. **Kaynak izi:** her okunan değer sayfa ve hücre adresiyle saklanır; formüllü hücrede Excel'in hesapladığı değer alınır, para 2 ondalığa yuvarlanır (945,0000000001 → 945,00).
+3. **Atlanmaz:** önizlemede dolu olup hiçbir alana eşlenmeyen her hücre "okunmadı" listesinde görünür. Liste boşalmadan veya kullanıcı her satırı açıkça "bilgi / yüklenmeyecek" olarak işaretlemeden yükleme onaylanamaz.
+4. **Uydurulmaz, sorulur:** kontratta olmayan alan "kontratta yok" olarak işaretlenir ve varsayılan değerle doldurulmaz. Örnekler: Rixos dosyalarında EB maddesine atıf var ama oranı yok → kontrat EB'siz yüklenir, EB "eksik" işaretlenir ve sonradan eklenir (owner kararı); Serenity'de dönemi belirtilmemiş kontenjan → yükleme sırasında kullanıcıya sorulur (owner kararı); bozuk tarih (Excel 00:00) → hata, kullanıcı düzeltir; fiyat yerine yer tutucu (örn. otelin kapalı olduğu dönemde 2000) → fiyat olarak yüklenmez, not ile eşleşiyorsa kapalı gün, değilse sorulur.
+5. **Satış koşulları (owner kararı):** pazar ve hariç pazar kuralları sistemde uygulanır (S1.26 / pazar kuralları). "Yalnız paket satış", "B2C için %20 ekleme" gibi diğer koşullar kontratta ve satış ekranında not olarak görünür, sistem zorlamaz.
+6. **Fiyatlama:** aramada ve rezervasyonda misafir kombinasyonuna karşılık gelen kontrat satırının fiyatı kullanılır (yalnız çift kişilik fiyat değil); kontratta olmayan kombinasyon satılmaz. Bebek kapasiteye sayılıyorsa ("Infants are included in the maximum capacity") öyle uygulanır.
+7. **İndirim sırası** kontrattaki kurala göre uygulanır (örn. Rixos: önce EB, sonra uzun konaklama veya balayından biri, kümülatif değil; Sejour: yüzde önce, tutar sonra; Turbo Bonus EB ile kademeli; gala ücreti indirime girmez).
+**Test ID:** S1-376 beş referans dosyanın her biri yüklenir; önizlemedeki her oda × dönem × kişi kombinasyonu fiyatı kontrattaki hücreyle birebir aynıdır ve kaynağı gösterilir; "okunmadı" listesi beklenen dosyadakiyle aynıdır; S1-377 kontratta olmayan alan varsayılanla doldurulmaz: Rixos EB "eksik", Serenity kontenjanı sorulur, bozuk tarih ve yer tutucu fiyat onayı engeller (400, hiçbir şey yazılmaz); S1-378 aramada 2 yetişkin + 1 çocuk + 1 bebek kontrattaki satırın fiyatıyla gelir, kontratta olmayan kombinasyon gelmez, close-out ve kapalı günler satılmaz; S1-379 pazar / hariç pazar kuralı uygulanır, diğer koşullar notta görünür; S1-380 indirimler kontrattaki sıra ve birleşme kuralıyla hesaplanır.
+
+## S1.37 Sistem içi e-posta (Posta) — departman ve kişisel kutular (owner kararı, 1 Aralık 2026; V1, M3d)
+**Karar:** Operatör ve her DMC için sistem içinde tam bir e-posta modülü ("Posta") kurulur. Otel, acente ve misafir yazışmasının tamamı burada, ilgili kayda bağlı ve kalıcı tutulur. Mevcut altyapı (gelen e-posta kaydı, ekler, giden kuyruk, DMC e-posta ayarı) genişletilir; paralel bir e-posta sistemi kurulmaz. Yapay zekâ işlemleri S2 A10'a, saklama S1.12'ye tabidir.
+
+**1. Kutular**
+- **Departman kutuları:** Kontrat, Rezervasyon, Muhasebe, Destek, Ticari / Satış, Operasyon (S1.30 departmanları; kiracı yeni departman kutusu ekleyebilir). Operatörde `@bed4book.com`, DMC'de DMC'nin kendi alan adı (DMC e-posta ayarı); platform adresleri hiçbir DMC yazışmasında kullanılmaz.
+- **Kişisel kutu:** her kullanıcıya bir adres (ör. `ad.soyad@` alan adı). Kullanıcı ayrıldığında kutusu silinmez, yöneticisine devredilir (denetimli).
+- **Yönlendirme:** DMC isterse mevcut dış kutusunu (Gmail, Outlook vb.) buraya yönlendirir; yönlendirilen e-posta asıl göndereniyle kaydedilir ve doğrulama sonucu (S2 A10 madde 2) korunur.
+
+**2. Yetki ve kapsam**
+- Departman kutusunu yalnız o departmanın üyeleri görür (S1.30 sayfa yetkisi, S1-321). Kişisel kutuyu yalnız sahibi görür; vekâlet yalnız açıkça verilirse, süreli ve denetimli olur.
+- Kiracı ayrımı kesindir: operatör DMC kutularını, DMC başka DMC'nin veya operatörün kutusunu göremez. Alt acentenin kutusu yoktur; alt acente yazışması DMC'nin kutusuna düşer.
+
+**3. E-posta programı**
+- Yeni e-posta, yanıtla, tümünü yanıtla, ilet; otomatik kaydedilen taslak; zamanlanmış gönderim; gönderimi 10 saniye içinde geri alma.
+- Zincir (konuşma) görünümü; klasör, etiket, yıldız, okundu / okunmadı, arşiv; çöp kutusu 30 gün sonra kalıcı silinir (S1.12 saklama süresinden önce silinemeyen kayıtlar hariç).
+- İmza (kullanıcı ve departman), şablonlar (TR / EN / AR / RU; rezervasyon no, otel, tarih gibi değişkenlerle), kişi rehberi (otel, acente ve misafir kişileri CRM ve kayıtlardan gelir, elle eklenir).
+- **Toplu gönderim:** yalnız rıza vermiş / sözleşmeli alıcı listesine; her e-postada abonelikten çıkma bağlantısı; günlük gönderim sınırı kiracı ayarıdır; çıkanlara bir daha gönderilmez.
+- Ekler: tek ek 15 MB (mevcut sınır); arama: gönderen, alıcı, konu, metin, ek adı, tarih, bağlı kayıt, etiket, durum.
+- Liste ekranları S1-115 Download kuralına tabidir; tek e-posta `.eml` olarak indirilir.
+
+**4. Kayda bağlama**
+- Otomatik: rezervasyon / voucher / proforma numarası, otelin bildirim adresi (S2 A10), acente veya misafir e-postası tanınırsa ilgili rezervasyon, otel, kontrat, acente ve CRM müşteri kaydına bağlanır. Belirsiz eşleşme önerilir, otomatik bağlanmaz.
+- Elle bağlama ve bağlantıyı kaldırma (denetimli). Her bağlı kayıtta **"Yazışmalar"** sekmesi kronolojik zinciri gösterir; rezervasyondan e-posta yazıldığında bağlantı kendiliğinden kurulur.
+
+**5. İş akışı**
+- Atama (kişiye), durum (açık / beklemede / bitti), öncelik; departman ayarıyla cevap süresi (SLA) ve gecikme uyarısı.
+- İç not ve kullanıcı anma (@ad) — dışarıya asla gitmez.
+- Aynı zincire iki kişi aynı anda yanıt yazıyorsa uyarı; gönderilmiş yanıt herkese görünür.
+- Departman panosunda: açık, bana atanmış, geciken, cevapsız sayıları.
+
+**6. Yapay zekâ (AI modülü açıksa, A1; kapalıysa Posta aynen çalışır)**
+- Her gelen e-postaya özet, tür (rezervasyon talebi, değişiklik, iptal, şikâyet, fatura, stop-sale / SPO / kontrat …) ve aciliyet.
+- **Yanıt taslağı:** yapay zekâ taslak hazırlar, insan düzenleyip gönderir; yapay zekâ kendiliğinden dışarıya e-posta göndermez. Taslakta S2 ilke 5 verileri (net fiyat, marj, gizli tedarikçi, başka DMC) yer alamaz.
+- A10 işlemleri (stop-sale, kontenjan, SPO, kontrat) e-postanın yanında görünür, buradan onaylanır veya geri alınır.
+- ATLAS kutularda bulup getirir ve rapor verir (A3a madde 1); yazma işini departman yapay zekâsına devreder (A3b). Kullanım A2'ye ölçülür.
+
+**7. Güvenlik**
+- Her gelen e-postada SPF / DKIM / DMARC sonucu görünür; benzer alan adı (ör. `bed4b00k.com`) ve görünen ad sahteciliği uyarısı.
+- Sağlayıcının spam / virüs işaretli e-postaları "Karantina"ya düşer; karantinadan çıkarmak denetimlidir. Tehlikeli ek türleri (çalıştırılabilir dosya) açılamaz.
+- Dışarıya yalnız doğrulanmış (SPF / DKIM kurulu) alan adından gönderilir; doğrulanmamış DMC alan adı gönderemez, panelde kurulum adımları gösterilir.
+- E-posta metni gösterilirken betik ve uzak içerik engellenir (uzak görsel kullanıcı izniyle yüklenir).
+- Gizli bilgi (şifre, kart numarası) e-posta metninde tanınırsa maskelenmiş gösterilir ve yapay zekâya gitmez.
+
+**8. Teslim ve kayıt**
+- Giden e-posta kuyruktan gönderilir, hata halinde tekrar denenir; teslim, geri dönen (bounce) ve hata durumu e-postanın yanında görünür. Okundu bilgisi toplanmaz.
+- Her gönderim, silme, taşıma, bağlama, atama, vekâlet ve karantinadan çıkarma denetime yazılır.
+- Saklama S1.12'ye göre; yasal saklama işaretli e-posta silinemez.
+
+**9. Ekran:** S1.34 kompakt standart, 4 dil + RTL, 390 px'te yatay kaydırma yok, bed4book takvimi (S1-349) tarih seçiminde. Menüde her departmanın kendi grubunda "Posta" ve üst barda okunmamış sayısı.
+
+**Test ID (her test hem doğru sonucu hem "başka hiçbir şeyin değişmediğini / görünmediğini" doğrular; sıfır atlama):**
+- **S1-383** departman kutusu yalnız o departman üyelerine görünür; başka departman kullanıcısı 403 alır ve kayıt dönmez.
+- **S1-384** kişisel kutu yalnız sahibine görünür; vekâlet verilince süresi içinde görünür, süre bitince görünmez; her erişim denetimde.
+- **S1-385** kiracı ayrımı: operatör DMC kutusunu, DMC-A DMC-B kutusunu göremez (liste, arama, ek indirme, `.eml`).
+- **S1-386** platform adresinden DMC yazışması gönderilemez; doğrulanmamış DMC alan adı gönderemez.
+- **S1-387** yanıt aynı zincire girer (In-Reply-To / References); ilet ekleri korur; taslak otomatik kaydedilir; geri alma 10 saniye içinde gönderimi durdurur.
+- **S1-388** otomatik bağlama: rezervasyon numaralı e-posta doğru rezervasyona bağlanır; belirsiz eşleşme bağlanmaz, öneri olur; kayıttaki "Yazışmalar" sekmesi zinciri gösterir.
+- **S1-389** atama, durum ve SLA: gecikmede uyarı oluşur; iç not dışarıya giden e-postada hiçbir biçimde yer almaz.
+- **S1-390** toplu gönderim yalnız izinli listeye gider; abonelikten çıkan alıcıya ikinci gönderim yapılmaz; günlük sınır aşılamaz.
+- **S1-391** yapay zekâ taslağı gönderilmeden dışarıya hiçbir e-posta çıkmaz; taslakta S2 ilke 5 verisi yoktur; AI modülü kapalı kiracıda Posta tam çalışır.
+- **S1-392** SPF / DKIM / DMARC sonucu görünür; benzer alan adı uyarısı; karantinadaki e-posta normal kutuda görünmez, çıkarma denetimde.
+- **S1-393** e-posta gösteriminde betik çalışmaz, uzak görsel izinsiz yüklenmez; çalıştırılabilir ek açılmaz.
+- **S1-394** maskelenen gizli bilgi ekranda ve yapay zekâ isteğinde görünmez.
+- **S1-395** teslim / bounce durumu görünür; hata kuyrukta tekrar denenir, e-posta kaybolmaz.
+- **S1-396** çöp kutusu 30 gün sonra temizlenir; S1.12 saklama veya yasal saklama altındaki e-posta silinmez.
+- **S1-397** arama tüm alanlarda çalışır ve yalnız yetkili kutuları tarar; liste Download (S1-115) ve `.eml` indirme.
+- **S1-398** ayrılan kullanıcının kutusu silinmez, yöneticiye devredilir; devir denetimde.
+- **S1-399** ekran: 4 dil + RTL, 390 px yatay kaydırma yok, S1-320 / S1-321 / S1-323 / S1-349 uyumu.
+
+**Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** departman yetki kontrolünü kaldır → S1-383 kırmızı; kiracı filtresini kaldır → S1-385 kırmızı; iç notu giden e-postaya ekle → S1-389 kırmızı; abonelik kontrolünü kaldır → S1-390 kırmızı; yapay zekâ taslağını otomatik gönder → S1-391 kırmızı; karantina filtresini kaldır → S1-392 kırmızı; HTML temizlemeyi kaldır → S1-393 kırmızı.
+
+## S1.38 Sözleşme hizmet kuralları — cevap süreleri, teyit, itiraz: otomatik takip, uyarı ve bekleyenler (owner kararı, 1 Aralık 2026; V1, M3d)
+**Karar:** Taraflar arasındaki sözleşmelerde yazan hizmet kuralları (cevap ve teyit süreleri, bildirim süreleri, overbooking yükümlülüğü, şikâyet ve itiraz süreleri) sisteme **otomatik olarak** girer ve her olayda kendiliğinden işler: süre başlar, yaklaşınca uyarır, aşılınca yükseltir, "Bekleyenler" listesinde görünür. S1.21 vaka / SLA motoru, S1.37 Posta ve S2 A10 okuma kuralları yeniden kullanılır; paralel sistem kurulmaz. Hiçbir süre uydurulmaz (S1.36).
+
+**1. Taraf ilişkileri:** Otel ↔ DMC (otel kontratı); DMC ↔ BED4BOOK (platform sözleşmesi, S1.5); alt acente / müşteri ↔ DMC (acente sözleşmesi); BED4BOOK ↔ dış tedarikçi (S4.2); BED4BOOK ↔ API müşterisi (S4.3). Her kural bir taraf çiftine ve geçerlilik dönemine bağlıdır.
+
+**2. Kural kataloğu (en az):**
+- **Cevap süreleri:** sor-sat (on request) rezervasyonun onay / ret süresi; rezervasyon değişikliği ve iptal talebinin cevap süresi; genel soru / e-posta cevap süresi.
+- **Teyit:** otel konfirmasyon numarası en geç varıştan X gün önce (S4.16 madde 11); isim listesi (rooming list) son tarihi; varış öncesi yeniden teyit.
+- **Bildirim süreleri:** otelin stop-sale, kontenjan düşürme, fiyat değişikliği ve kontrat değişikliğini en az X gün önce bildirmesi; DMC'nin no-show bildirim süresi.
+- **Overbooking yükümlülüğü:** eşit / üst sınıf otele yerleştirme, transfer, ücretsiz gece veya tazminat koşulu.
+- **Şikâyet ve itiraz:** şikâyet / talep açma süresi (ör. çıkıştan sonra X gün), karşı tarafın cevap süresi, kanıt şartı, yükseltme basamakları; fatura itiraz süresi.
+- **Ödeme:** vade ve gecikme koşulu (S1.4 / finans kuralları aynen; burada yalnız takip ve uyarı).
+
+**3. Otomatik giriş:**
+- Kontrat dosyası S1.36 okuyucusuyla okunurken bu maddeler de okunur; e-postayla gelen sözleşme ve ekleri S2 A10 okuma kurallarıyla okunur (PDF sayfa kaynağıyla). Her kural kaynağıyla (dosya / sayfa / hücre / satır) saklanır.
+- Okunan kural önizlemede gösterilir ve sözleşme onayıyla birlikte onaylanır; belirsiz değer soru olur.
+- **Uydurulmaz:** sözleşmede yazmayan kural "sözleşmede yok" işaretlenir. Owner (operatörde) veya DMC yöneticisi (kendi ilişkilerinde) taraf türü başına **varsayılan** tanımlayabilir; varsayılandan gelen kural ekranda "varsayılan" diye ayrı gösterilir, sözleşmeden gelmiş gibi gösterilmez.
+- Elle ekleme / düzeltme yetkili tarafından yapılır ve denetime yazılır; sözleşme revizyonunda yeni kural eskisinin yerine geçer, eski kural geçmişte görünür.
+
+**4. Otomatik işleme:**
+- Olay olduğunda (sor-sat rezervasyon oluştu, değişiklik / iptal talebi gönderildi, Posta'ya karşı taraftan e-posta geldi veya gönderildi, vaka / itiraz açıldı, varış yaklaştı) ilgili kural bulunur ve **süre başlar**; bitiş anı otelin / tarafın saat dilimiyle hesaplanır.
+- **Uyarılar:** sürenin %50'si, %80'i ve aşımında (oranlar kiracı ayarı); sorumluya, sonra yöneticisine, sonra owner'a / DMC yöneticisine yükselir (S1.21 madde 4 ile aynı yol).
+- **Karşı tarafa hatırlatma:** süre yaklaşırken karşı tarafa şablonlu hatırlatma e-postası Posta'dan gider (kiracı ayarıyla açılır; deterministik şablon, yapay zekâ kendiliğinden göndermez).
+- **Aşım kaydı:** karşı tarafın aştığı her süre o tarafın performans kaydına yazılır (otel / tedarikçi / acente / DMC karnesi: zamanında cevap oranı, ortalama cevap süresi, aşım sayısı); S1.21 madde 5–6 ilişki sağlığına girer.
+- Sor-sat onayı süresinde gelmezse ne olacağı (otomatik ret, alternatif önerme, bekletme) sözleşmede veya varsayılanda yazdığı gibi uygulanır; yazmıyorsa yalnız yükseltme yapılır, rezervasyon kendiliğinden iptal edilmez.
+
+**5. Bekleyenler:** Her kiracı ve departman için "Bekleyenler" ekranı ve üst barda sayı: bizim cevap vermemiz gereken işler ve karşı taraftan beklediğimiz cevaplar ayrı listelerde; her satırda kural, kaynak, kalan süre, sorumlu, bağlı kayıt (rezervasyon / vaka / itiraz / e-posta). Filtre (taraf, otel, kural türü, geciken), S1-115 Download. Kişisel asistan ve ATLAS günlük özette bekleyenleri ve aşımları verir (A3a madde 1).
+
+**6. İtiraz (dispute) akışı:**
+- İtiraz bir rezervasyona, faturaya veya vakaya bağlı açılır; taraf, konu, istenen sonuç, kanıt (Posta e-postaları, dosyalar) ve uygulanan kural (açma süresi, cevap süresi) kaydedilir. Açma süresi geçmişse uyarı verilir ve kayıt "süre dışı" işaretlenir (açılması engellenmez, karar yetkiliye kalır).
+- Aşamalar: açıldı → karşı tarafa iletildi → cevap bekleniyor → değerlendiriliyor → karar → kapandı; her aşamanın süresi kuraldan gelir ve 4. maddeye göre işler.
+- Kararın para etkisi (iade, tazminat, ceza, fatura düzeltmesi) her zaman yetkili insan onayıyla deftere işlenir (S1.21 madde 8, S2 A3a madde 3).
+- Yapay zekâ itirazı özetler, kanıtları toplar ve yanıt taslağı hazırlar; insan gönderir (S1.37 madde 6).
+
+**7. Kapsam:** Her kiracı yalnız kendi taraf olduğu ilişkileri görür; operatör DMC ↔ alt acente ilişkisinin iç kurallarını göremez (yalnız DMC ↔ BED4BOOK ilişkisini görür).
+
+**Test ID (her test doğru sonucu ve başka hiçbir şeyin değişmediğini doğrular; sıfır atlama):**
+- **S1-400** referans kontratlardaki cevap / teyit / bildirim maddeleri kaynağıyla okunur; yazmayan kural "sözleşmede yok" olur, varsayılan "varsayılan" diye ayrı gösterilir.
+- **S1-401** e-postayla gelen PDF sözleşmedeki kural sayfa kaynağıyla önizlemeye düşer, onaysız kural etkin olmaz.
+- **S1-402** sor-sat rezervasyonda süre başlar; %50 / %80 / aşım uyarıları doğru zamanda, doğru kişiye; aşımda yükselme zinciri.
+- **S1-403** saat dilimi: bitiş anı tarafın saat dilimiyle hesaplanır (DST geçişi dahil).
+- **S1-404** sözleşmede onay süresi aşımında "otomatik ret" yazıyorsa ret uygulanır; yazmıyorsa rezervasyon iptal edilmez, yalnız yükselir.
+- **S1-405** karşı tarafa hatırlatma yalnız kiracı ayarı açıksa ve şablonla gider; yapay zekâ kendiliğinden göndermez.
+- **S1-406** aşımlar tarafın karnesine yazılır; karne sayıları olay kayıtlarıyla birebir tutar.
+- **S1-407** "Bekleyenler" iki listeyi (bizden / karşıdan) doğru ayırır; tamamlanan iş listeden düşer; üst bar sayısı listeyle aynı.
+- **S1-408** itiraz süresi dışında açılan itiraz "süre dışı" işaretlenir; aşamaların süreleri kuraldan gelir.
+- **S1-409** itiraz kararının para etkisi onaysız deftere yazılmaz; onayla tek kayıt oluşur (çift kayıt yok).
+- **S1-410** sözleşme revizyonu yeni kuralı etkinleştirir; açık süreler başladıkları andaki kurala göre biter, geçmiş korunur.
+- **S1-411** kapsam: DMC-A, DMC-B'nin kurallarını / bekleyenlerini / itirazlarını göremez; operatör DMC ↔ alt acente iç kuralını göremez.
+- **S1-412** ekranlar: 4 dil + RTL, 390 px yatay kaydırma yok, S1-320 / S1-321 / S1-323 / S1-349, Download S1-115.
+
+**Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** varsayılanı sözleşme kuralı gibi işaretle → S1-400 kırmızı; uyarı eşiğini kaldır → S1-402 kırmızı; saat dilimini UTC'ye sabitle → S1-403 kırmızı; onay süresi aşımında rezervasyonu iptal et → S1-404 kırmızı; para etkisini onaysız yaz → S1-409 kırmızı; kiracı filtresini kaldır → S1-411 kırmızı.
+
+## S1.39 İletişim ve işlem ağacı — misafir, acente / müşteri, DMC, operatör, otel / tedarikçi (owner kararı, 1 Aralık 2026; V1, M3d)
+**Karar:** Her rezervasyon, itiraz, vaka ve kontrat için taraflar arasında geçen bütün yazışma ve işlemler tek bir **ağaç** olarak gösterilir: kim, kime, ne zaman, neye cevaben, sonucu ne oldu. Kaynak veriler S1.37 Posta, S1.38 kurallar / süreler, S1.21 vakalar, S2 A10 işlemleri, rezervasyon durum geçmişi, onaylar ve defter kayıtlarıdır; ayrı bir kayıt deposu kurulmaz, ağaç bu kayıtların görünümüdür.
+
+**1. Düğümler:** e-posta (gelen / giden, ekler), iç not, rezervasyon durum değişikliği, değişiklik / iptal talebi ve cevabı, sor-sat onayı / reddi, otel konfirmasyon numarası, voucher / proforma / fatura gönderimi, S1.38 süre başlangıcı / uyarı / aşım, vaka ve itiraz aşamaları, S2 A10 yapay zekâ işlemi ve geri alma, onay / ret, defter kaydı (iade, tazminat, ceza).
+
+**2. Bağlar:** cevap (In-Reply-To), iletme, "şu talep üzerine" (talep → cevap → sonuç), "şu kural yüzünden" (süre → uyarı → yükseltme), "şu e-postadan" (A10 kaynağı). Bir dal kapanmadan (cevapsız talep, süresi işleyen kural) açık görünür.
+
+**3. Taraf şeritleri:** misafir, acente / müşteri, DMC, BED4BOOK operatör, otel / tedarikçi ayrı şeritlerde; her düğüm gönderen ve alan tarafla işaretlenir. Görünüm: ağaç (dallar açılır / kapanır) ve zaman çizelgesi; filtre: taraf, tür, açık dallar, gecikenler.
+
+**4. Görünürlük (kesin kural):** her kiracı ağacın yalnız kendi taraf olduğu dallarını görür.
+- Otel / tedarikçi tarafı acente fiyatını, marjı ve acente yazışmasını görmez; acente, DMC ↔ otel yazışmasını ve net fiyatı görmez (S2 ilke 5 verileri hiçbir dalda karşı tarafa açılmaz).
+- Operatör, DMC ↔ alt acente iç yazışmasını görmez; yalnız kendi taraf olduğu dalları görür (S1.38 madde 7).
+- Misafirin girişi yoktur; misafir yazışması satan tarafın dalında görünür (S1.21 madde 5).
+- İç notlar yalnız kendi kiracısının kullanıcılarına görünür.
+
+**5. Kullanım:** rezervasyon, vaka, itiraz ve kontrat ekranlarında "İşlem ağacı" sekmesi; S1.37 "Yazışmalar" sekmesi bu ağacın e-posta filtresidir. Ağaç ya da seçilen dal **kanıt paketi** olarak PDF + ekler (ZIP) indirilir (itirazlarda kullanılır; S1-115 kuralına tabi, maskeleme korunur). ATLAS ve departman yapay zekâsı ağacı okuyup özetler, açık dalları ve geciken cevapları listeler (A3a madde 1); ağacı değiştiremez.
+
+**Test ID (her test görünen dalları ve görünmemesi gereken dalları birlikte doğrular; sıfır atlama):**
+- **S1-413** rezervasyon ağacı Posta, durum geçmişi, S1.38 süreleri, A10 işlemleri ve defter kayıtlarını doğru bağlarla gösterir; düğüm sayısı kaynak kayıtlarla birebir tutar.
+- **S1-414** cevapsız talep ve süresi işleyen kural dalı "açık" görünür; cevap gelince kapanır.
+- **S1-415** görünürlük: otel kullanıcısı acente fiyatını / acente yazışmasını, acente DMC ↔ otel dalını ve net fiyatı, operatör DMC ↔ alt acente iç dalını, DMC-B DMC-A dalını göremez (ekran, API, arama ve kanıt paketi dahil).
+- **S1-416** iç not yalnız kendi kiracısına görünür; kanıt paketine karşı taraf için girmez.
+- **S1-417** kanıt paketi seçilen dalın düğümlerini ve eklerini içerir, maskeleme korunur, indirme denetime yazılır.
+- **S1-418** yapay zekâ ağacı okur ve özetler; ağaca yazma girişimi reddedilir ve denetime yazılır.
+- **S1-419** ekran: 4 dil + RTL, 390 px yatay kaydırma yok, 1.000 düğümlük ağaç 2 saniyede açılır.
+
+**Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** dal görünürlük filtresini kaldır → S1-415 kırmızı; iç not filtresini kaldır → S1-416 kırmızı; kanıt paketinde maskelemeyi kaldır → S1-417 kırmızı.
+
+## S1.40 Otel Extranet — otelin kendi paneli (owner kararı, 1 Aralık 2026; V1, Ürün aşaması)
+**Karar:** Oteller sisteme kendi kullanıcılarıyla girer ve kendi ürünlerini, rezervasyonlarını ve yazışmalarını yönetir. Extranet paneli ile kanal yöneticisi API'si (S4.16 madde 6) **aynı servisi** kullanır: hangi kanaldan gelirse gelsin aynı doğrulama, aynı sonuç, aynı denetim kaydı.
+
+**1. Kim girer:** otel kullanıcılarını **kontrat sahibi** davet eder: DMC kendi kontratlı otelleri için, operatör BED4BOOK'un doğrudan kontratlı otelleri için. Bir otel birden çok kontrat sahibiyle çalışıyorsa her ilişki ayrıdır; otel kullanıcısı her kontrat sahibiyle yalnız kendi kontratını görür, bir kontrat sahibinin koşullarını diğerinde göremez. Giriş aynı kimlik sistemiyle, **2FA zorunlu** (S1-127/128); otel rolü kendi içinde yönetici / kullanıcı ayrımına sahiptir; otel yöneticisi kendi personelini ekler (kontrat sahibine bildirim gider).
+
+**2. Otelin yapabildikleri:**
+- **Ürün:** fiyat, kontenjan, release, stop-sale, SPO / erken rezervasyon / teklif, kısıtlamalar, ekler ve konaklama vergisi (S4.16 madde 2–5) — kendi kontratlarının dönemleri içinde; bed4book takvimi (S1-349 / S1-351).
+- **Rezervasyonlar:** yalnız kendi otelinin rezervasyonları: misafir adları, tarih, oda, pansiyon, kişi, özel istek ve **kendi kontratındaki net fiyat**. Satış fiyatı, marj, markup, acente adı (kontrat sahibi açmadıkça) ve diğer kontrat sahiplerinin rezervasyonları görünmez. Sor-sat onay / ret, otel konfirmasyon numarası girişi (S4.16 madde 11), isim listesi indirme.
+- **Bekleyenler ve itiraz:** S1.38'de otel tarafına düşen süreler ve itirazlar; cevap ve kanıt buradan verilir.
+- **Yazışma:** kontrat sahibiyle Posta yazışması (S1.37) ve işlem ağacında yalnız kendi dalları (S1.39).
+- **İçerik:** otel fotoğrafı, adres, açıklama ve bildirim e-posta adresleri (S2 A10 madde 2) **öneri** olarak girilir; kontrat sahibi onaylar.
+
+**3. Uygulama modu (kontrat sahibi seçer, owner kararı):** her kontrat sahibi kendi otelleri için (genel ayar, otel bazında değiştirilebilir) üç moddan birini seçer:
+- **a) Stop-sale direkt:** stop-sale ve kontenjan düşüşü hemen uygulanır; fiyat, SPO / teklif, kontenjan artışı, kısıtlama, ek ve vergi kontrat sahibinin onayına düşer. **Varsayılan budur.**
+- **b) Hepsi direkt:** her değişiklik hemen uygulanır; kontrat sahibi bildirim alır ve tek tıkla geri alır.
+- **c) Hepsi onaylı:** her değişiklik öneri olur; kontrat sahibi onaylayınca uygulanır.
+Mod değişikliği denetime yazılır. Onay bekleyen değişiklik kontrat sahibinin Ürün departmanında "Bekleyenler"e (S1.38 madde 5) düşer; onay süresi S1.38 kuralına tabidir. Uygulanan her değişiklikte kaynak "Otel Extranet — <kullanıcı>" olarak görünür.
+
+**4. Kurallar:**
+- Otel kontrat dönemi dışına, geçmiş tarihe ve kontratında olmayan oda / pansiyona değişiklik yapamaz; mevcut rezervasyonlar bozulmaz (stop-sale / kontenjan düşüşünde S2 A10 madde 7 uyarısı).
+- Fiyat sıfır veya kontrat fiyatından tanımlı oranın üstünde düşük / yüksek girildiğinde mod ne olursa olsun onaya düşer (oran kontrat sahibinin ayarı).
+- Kontrat sahibi otel kullanıcısının erişimini anında kapatabilir; kapalı kullanıcı API anahtarı dahil hiçbir yoldan giremez.
+- Yapay zekâ: otel kullanıcısına V1'de yapay zekâ sunulmaz (AI modülü DMC'ye satılır, S2 ilke 1). Kontrat sahibinin ATLAS'ı ve Ürün yapay zekâsı otel değişikliklerini okur, özetler, onay bekleyenleri raporlar (A3a, A3b).
+- Ekran: S1.34 kompakt standart, 4 dil + RTL, 390 px yatay kaydırma yok, liste ekranlarında Download (S1-115, yalnız kendi verisi).
+
+**Test ID (her test görünen ve görünmemesi gereken veriyi birlikte doğrular; sıfır atlama):**
+- **S1-420** davet ve giriş: kontrat sahibinin davet ettiği otel kullanıcısı 2FA ile girer; davetsiz veya kapatılmış kullanıcı (API anahtarı dahil) giremez.
+- **S1-421** kapsam: otel kullanıcısı başka oteli, başka kontrat sahibinin kontratını / rezervasyonunu, satış fiyatını, marjı ve açılmamış acente adını göremez (ekran, API, arama, Download).
+- **S1-422** mod (a): stop-sale ve kontenjan düşüşü hemen uygulanır; fiyat ve SPO onaya düşer, onaysız satışa yansımaz.
+- **S1-423** mod (b): değişiklik hemen uygulanır, bildirim oluşur, geri alma eski hali döndürür.
+- **S1-424** mod (c): hiçbir değişiklik onaysız uygulanmaz.
+- **S1-425** sınır: fiyat sıfır / tanımlı oranın dışında değişiklik her modda onaya düşer; kontrat dönemi dışı, geçmiş tarih ve kontratta olmayan oda reddedilir.
+- **S1-426** Extranet ve kanal yöneticisi API'sinden yapılan aynı değişiklik aynı veritabanı durumunu ve aynı denetim alanlarını üretir (kaynak hariç).
+- **S1-427** sor-sat onayı ve konfirmasyon numarası otelden girilince rezervasyona işlenir, S1.38 süresi kapanır, işlem ağacında görünür.
+- **S1-428** içerik ve bildirim adresi önerisi onaysız yürürlüğe girmez.
+- **S1-429** ekran: 4 dil + RTL, 390 px, S1-320 / S1-321 / S1-323 / S1-349, Download yalnız kendi verisi.
+
+**Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** otel kapsam filtresini kaldır → S1-421 kırmızı; mod (a)'da fiyatı direkt uygula → S1-422 kırmızı; sınır kontrolünü kaldır → S1-425 kırmızı; kapatılmış kullanıcı kontrolünü kaldır → S1-420 kırmızı.
+
+## S1.41 Kontrat kontrolü — görünüm, sağlık kontrolü, karşılaştırma, onaylı yükleme hattı, sonradan gelen değişiklikler, non-refundable (owner kararı, 2 Aralık 2026; V1, Ürün aşaması)
+**Karar:** Kontrat yükleme ve sonrası tek bir kontrollü modele bağlanır: okunan her değer kaynağıyla tutulur, sistem kendi hatasını kendisi bulur, **satışı artıran veya fiyatı değiştiren hiçbir şey insan onayı olmadan satışa girmez**. Kural her otel, kontrat, oda tipi ve pansiyon için geçerlidir; otele özel kod yazılmaz (S1.36). S4.16 madde 3 (kısıtlamalar) ve madde 4 (teklif türleri) bu bölümün 5. maddesiyle uygulanır; ayrı kural yazılmaz.
+
+**1. Kontrat görünümü (kalıcı):** Otel → kontrat → pansiyon başına bir tablo: satırlar oda tipi ve kapasite ("max 3+1"), sütunlar dönemler, hücrelerde kontratın listelediği **her misafir kombinasyonunun** fiyatı (kişi başı / oda başı / unit, kontrattaki gibi). Yanında kontenjan ve türü, release, asgari / azami konaklama, giriş / çıkış kısıtları, stop-sale, ekler, EB / SPO / teklifler (kontrattaki sırayla), non-refundable katmanı, pazar kuralları, iptal koşulları, vergiler. Her değerin kaynağı görünür (dosya / sayfa / hücre, e-posta, otel teklifi veya elle değiştiren kullanıcı). Ürün departmanı okur; düzenleme 5. maddedeki yoldan yapılır. Operatör ve DMC panelinde aynı ekran (S1.34, 4 dil).
+
+**2. Sağlık kontrolü (dosya gerekmez, bütün kontratlar için sürekli):** kontrat dönemi içinde 0,00 veya eksik fiyat; fiyatı olup kontenjanı 0 olan veya kontenjanı olup fiyatı olmayan geceler; varsayılan kapasitede (2/0) kalmış odalar ve kapasitesi listelenen kombinasyonlarla çelişen odalar; pansiyonu bilinmeyen ("Contract rate") planlar; dönem boşluğu veya çakışması; kontratta olup aramada satılamayan kombinasyon; kaynağı olmayan değer; süresi geçmiş ama satışta görünen teklif. Liste otel ve kontrat başına, kontrat görünümünde ve Ürün "Bekleyenler"inde (S1.38) görünür. S1.35 "kapasite eksik" listesi bunun parçasıdır.
+
+**3. Dosyayla karşılaştırma (sağlama):** mevcut kontrat için otelin dosyası yüklenir; okuyucu **yazmadan** okur ve oda × pansiyon × dönem × kombinasyon başına fark raporu verir: fiyat farklı (sistem / dosya, hücreyle), dosyada var sistemde yok ve tersi, eksik oda / pansiyon / dönem / kombinasyon / yaş bandı, kapasite farkı, okunmayan hücreler. Satır satır "dosya değerini uygula" veya "reddet"; uygulanan satır 5. maddedeki onay kuralına tabidir ve denetime yazılır. Aynı dosyanın karşılaştırması boş rapor verir.
+
+**4. Onaylı yükleme hattı (yeni kontrat, yeni sezon, revizyon):** satılabilir tablolara son adımdan önce hiçbir şey yazılmaz.
+1. **Okuyucu** (S1.36) dosyayı olduğu gibi okur; her değer hücresiyle taslağa yazılır, okunmayanlar listelenir.
+2. **İkinci okuma — kodla, farklı yöntemle** (owner kararı, 2 Aralık): sayfa tablo / metin olarak bağımsız bir algoritmayla okunur; okuyucunun kurallarını kullanmaz. Yapay zekâ ikinci okuma yapmaz; net fiyat yapay zekâya gitmez (S2 ilke 5).
+3. **Çapraz kontrol:** 1 ve 2 hücre hücre karşılaştırılır; her uyuşmazlık bir satırdır (değer A, değer B, hücre).
+4. **Kural kontrolleri:** kapasite ↔ kombinasyonlar; her dönemde her kombinasyonun fiyatı; 0 / yer tutucu fiyat yok; dönem boşluk / çakışma yok; pansiyon bilinir; para birimi kontratla aynı; çocuk yaş bantları çakışmaz; atıf yapılan EB / SPO oranı var; kontenjan / release / asgari konaklama girilmiş veya sorulmuş.
+5. **Gidiş-dönüş:** taslak kontrat görünümünde çizilir ve kaynak hücrelerle karşılaştırılır: çizilen her fiyat bir hücreye, her fiyat hücresi bir çizime bağlanmalıdır.
+6. **Rapor:** Ürün yapay zekâsı sade dille özet yazar: ne okundu, bölüm bazında güven, her uyuşmazlık / bulgu / okunmayan hücre ve "kontratta yok → sorulur" soruları (S1.36-4). Yapay zekâya tutar gönderilmez; yalnız hücre adresi, etiket ve bulgu türü gider. AI kapalıysa rapor kodla üretilir, "yapay zekâ özeti yok" yazar.
+7. **İnsan onayı:** onaylayan (Ürün departmanı veya kontrat sahibi) taslağı kontrat görünümünde, sorunlu satırlar işaretli görür; soruları cevaplar, her satırı düzeltir veya kabul eder ve **Onayla**'ya basar. Kontrat ancak o zaman yazılır; denetimde onaylayanın adı ve kaynak hücreler bulunur. **Reddet** hiçbir şey yazmaz.
+**Engelleme:** açık uyuşmazlık, engelleyici kural bulgusu, cevapsız soru veya okunmayan hücre varken Onayla basılamaz; onaylayan her birini çözer veya "bilgi / yüklenmeyecek" işaretler. Revizyonda 3. adım canlı kontrata karşı da fark çıkarır ve yalnız onaylanan satırlar değişir. **Mevcut kontratlar** 2–6. adımlardan bir kez, hiçbir şey yazmadan geçer ve sonuç sağlık listesine düşer.
+
+**5. Kontrattan sonra gelen değişiklikler (aynı model, aynı görünüm):**
+- **Kaynaklar:** kontrat görünümündeki form, otelin e-postası veya dosyası (S2 A10), Otel Extranet / kanal yöneticisi (S1.40, S4.16-6). Hepsi bir **değişiklik kaydı** olur ve aynı kontrollerden geçer; kaynağı (e-posta, hücre, kullanıcı) saklanır.
+- **Uygulama kuralı (owner kararı, 2 Aralık):** satışı **azaltan** değişiklik — stop-sale, kontenjan düşüşü, giriş / çıkış kısıtı ekleme — **hemen** uygulanır (bildirim, denetim, tek tıkla geri alma). Satışı artıran veya fiyatı değiştiren her şey — fiyat, indirim / SPO / teklif, non-refundable, kontenjan artışı, kısıt kaldırma, ek — **Onayla**'dan önce aramaya yansımaz. Otel Extranet'te kontrat sahibinin seçtiği mod (S1.40-3) geçerlidir.
+- **Stop-sale:** otel, oda, pansiyon, pazar ve fiyat planı düzeyinde; tarih aralığı; girişe / çıkışa kapalı gün (S4.16-3).
+- **Teklifler:** hedefler — oda, pansiyon, pazar, fiyat planı (non-ref dahil), konaklama aralığı, satış aralığı, giriş öncesi gün sayısı, asgari / azami gece; değer — yüzde veya sabit tutar, ücretsiz gece (hangi gecenin ücretsiz olduğu kontrattan), ücretsiz çocuk, ücretsiz pansiyon yükseltme (S4.16-4); **birleşme** — tek başına / kümülatif / hangileriyle; **kontrattaki uygulama sırası** (S1.36-7); EB'de ödeme şartı varsa (ör. "X tarihine kadar ödeme") şart rezervasyona yazılır ve vadesinde takip edilir (S1.38).
+- Teklif, satış / konaklama bitiş tarihinde kendiliğinden sona erer.
+
+**6. Non-refundable (owner kararı, 2 Aralık):**
+- İki kaynaktan girilir: (a) bir fiyat planından türetilmiş: −% veya −tutar; (b) **otel teklifi**: oda × pansiyon × tarih aralığı için otelin yazdığı **sabit fiyat**, kaynağı "otel teklifi" (e-posta / dosya ve tarihleri), kontrat satırı değildir.
+- Hedefler 5. maddedeki gibi (oda, pansiyon, pazar, konaklama / satış aralığı).
+- **Görünüm anahtarı:** "indirim olarak göster" (eski fiyat / indirim rozeti) veya "düz fiyat olarak göster" (yalnız "iade edilmez" etiketi, eski fiyat yok, indirim ekranında görünmez).
+- Aramada iade edilebilir ve iade edilmez fiyat yan yana, açık etiketle görünür. Rezervasyon hangi fiyatın satıldığını, teklif kimliğini ve kaynağını saklar.
+- **Koşul:** iptal ve değişiklik yoktur, ceza %100'dür. Ödeme zamanı acentenin kredi kurallarına (S1.4) göre işler; kontrat veya teklif ön ödeme şartı yazıyorsa o şart rezervasyona yazılır ve takip edilir.
+
+**7. Kontrat modelinde bulunan diğer eksikler (owner kararı, 2 Aralık — V1'e alındı):**
+- **Pansiyon farkları:** HB → FB → AI gibi pansiyon ekleri ve yükseltme fiyatları kontrattaki gibi (kişi / gece, yaş bandı).
+- **Dönem ve oda bazında iptal koşulları:** yüksek sezon gibi dönemlere özel iptal / no-show koşulu; erken ayrılış kuralı (kontratta yazdığı gibi).
+- **Kontenjan türü:** garantili (kullanılmasa da ödenir), serbest satış (kontenjansız, kapanana kadar satılır), sor-sat; tür kontrat görünümünde ve aramada doğru davranır.
+- **Komisyonlu kontrat:** fiyatı net değil satış + komisyon yüzdesiyle veren kontratlarda net, kontrattaki kurala göre hesaplanır; görünümde kontrat değeri ve hesaplanan net birlikte, kaynağıyla görünür.
+- **Onaylı rezervasyon korunur:** fiyat, teklif, iptal koşulu veya kontrat değişikliği onaylanmış rezervasyonun fiyatını ve koşulunu değiştirmez; değişiklik yürürlük tarihiyle kaydedilir ve geçmiş sürüm faturalar ve itirazlar için saklanır.
+
+**Test ID (her test doğru sonucu ve başka hiçbir şeyin değişmediğini doğrular; sıfır atlama):**
+- **S1-430** beş referans dosyanın kontrat görünümü her oda × pansiyon × dönem × kombinasyonu hücresiyle birebir gösterir.
+- **S1-431** sağlık kontrolü staging'deki Crystal sorunlarını (2/0 kapasite, "Contract rate" pansiyon, sıfırlanmış plan, kaynaksız değer) listeler; sağlıklı kontrat boş liste verir.
+- **S1-432** aynı dosyanın karşılaştırması boş rapor; tek hücresi değişmiş dosya tam bir "fiyat farklı" satırı verir; "uygula"ya basılmadan hiçbir şey yazılmaz.
+- **S1-433** bir hücresi bilerek değiştirilmiş dosyada 3. adım tam o hücreyi bildirir; çözülene kadar Onayla engellidir.
+- **S1-434** Reddet hiçbir şey yazmaz; Onayla kontratı kaynak hücreleri ve onaylayanla yazar.
+- **S1-435** gidiş-dönüş: kaynağı olmayan çizim ve çizilmeyen fiyat hücresi bulgu olur.
+- **S1-436** yapay zekâya giden istekte tutar ve S2 ilke 5 verisi yoktur; AI kapalıyken hat kural kontrolleriyle yine engeller.
+- **S1-437** stop-sale (pansiyon / pazar / plan düzeyi) ve kontenjan düşüşü hemen uygulanır ve geri alınabilir; yalnız hedeflenen pansiyon kapanır, diğerleri satılır.
+- **S1-438** fiyat, teklif, kontenjan artışı ve kısıt kaldırma Onayla'dan önce aramayı değiştirmez.
+- **S1-439** birleşmeyen iki teklifte yalnız daha iyisi, kontrattaki sırayla uygulanır; kümülatif tekliflerde sıra kontrattaki gibidir.
+- **S1-440** ücretsiz gece, ücretsiz çocuk ve pansiyon yükseltme teklifleri kontrattaki kurala göre fiyatlanır.
+- **S1-441** non-ref −%10 (oda A, pansiyon AI, D tarihinden) → aramada D'den itibaren iki fiyat yan yana, öncesinde yok; rezervasyon "iade edilmez" ve koşulunu saklar; iptal %100 cezalıdır.
+- **S1-442** otel teklifi sabit fiyatlı non-ref + "düz fiyat olarak göster" → indirim rozeti ve eski fiyat yok, yalnız "iade edilmez" etiketi; rezervasyon teklif kimliğini ve kaynağını saklar; teklif bitiş tarihinde kendiliğinden kapanır.
+- **S1-443** "non-ref −%10" e-postası değişiklik kaydı olur, Onayla'ya kadar aramayı değiştirmez.
+- **S1-444** pansiyon farkları ve yükseltme fiyatı kontrattaki gibi hesaplanır.
+- **S1-445** dönem bazında iptal koşulu doğru döneme uygulanır; erken ayrılış kuralı kontrattaki gibi.
+- **S1-446** garantili, serbest satış ve sor-sat kontenjan türleri aramada ve rezervasyonda doğru davranır.
+- **S1-447** komisyonlu kontratta net, kontrat kuralına göre hesaplanır ve kaynağıyla görünür.
+- **S1-448** kontrat / fiyat / teklif / iptal değişikliği onaylı rezervasyonun fiyatını ve koşulunu değiştirmez; geçmiş sürüm saklanır.
+- **S1-449** ekranlar: 4 dil + RTL, 390 px yatay kaydırma yok, S1-320 / S1-321 / S1-323 / S1-349, Download S1-115.
+
+**Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** çapraz kontrol engelini kaldır → S1-433 kırmızı; Onayla'dan önce yaz → S1-434 / S1-438 kırmızı; yapay zekâya tutar gönder → S1-436 kırmızı; stop-sale'i pansiyon yerine otele uygula → S1-437 kırmızı; birleşme kuralını kaldır → S1-439 kırmızı; non-ref iptal cezasını kaldır → S1-441 kırmızı; onaylı rezervasyonu yeniden fiyatla → S1-448 kırmızı.
+
+**Uygulama sırası (owner onayı, 2 Aralık):** #1648 takvim düzeltmesi → sağlık kontrolü (2) → non-refundable (6) → okuyucu #1590 → kombinasyonla satış #1581 → kontrat görünümü (1) → onaylı yükleme hattı (4) → karşılaştırma (3) → değişiklikler (5) ve kontrat modeli eksikleri (7) → Crystal ve diğer kontratların yeni hattan yeniden yüklenmesi.
