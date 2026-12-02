@@ -219,3 +219,77 @@ test("SRCH-3.2-flex-d flexDays is validated and another tenant's inventory never
   assert.deepEqual(other.results.map((o: any) => o.hotel.name), ["OTHER HOTEL"]);
   assert.ok(other.dateOptions.every((o: any) => Number(o.minTotal) === 20), "tenant B sees only its own 10.00 per night");
 });
+
+// SRCH-3.2-flex-q1..q4 (PERF-FLEX-2): the flex window keeps one candidate query per shift and
+// loads rules + special offers once for the union of ids, without changing any price.
+test("SRCH-3.2-flex-q1 flexDays 3 issues one candidates query per shift and one rules / offers load for the window", { skip }, async () => {
+  const w = await world();
+  const counts = { candidates: 0, rules: 0, offers: 0 };
+  const orig = pool.query.bind(pool);
+  pool.query = (...args: any[]) => {
+    const first: any = args[0];
+    const text = typeof first === "string" ? first : String(first?.name ?? "") + (first?.text ?? "");
+    if (text.includes("b4b_load_candidates")) counts.candidates++;
+    if (text.includes("FROM contract_nationality_rules")) counts.rules++;
+    if (text.includes("FROM special_offers s WHERE")) counts.offers++;
+    return orig(...args);
+  };
+  try {
+    const flex = await searchOk(w.t.sub!, stayBody("2031-06-10", "2031-06-12", { flexDays: 3 }));
+    assert.equal(flex.dateOptions.length, 7, "the requested date plus six shifts");
+    assert.equal(counts.candidates, 7, "requested dates + 6 shifts, one candidate query each");
+    assert.equal(counts.rules, 1, "rules loaded once for the union of requested and flex dates");
+    assert.equal(counts.offers, 1, "special offers loaded once for the union of requested and flex dates");
+  } finally {
+    pool.query = orig;
+  }
+});
+
+test("SRCH-3.2-flex-q2 a special offer valid only on one shifted date still prices it, and only there", { skip }, async () => {
+  const w = await world();
+  const offerId = randomUUID();
+  await pool.query(`INSERT INTO special_offers(id,hotel_id,type,pct,min_nights,stay_from,stay_to,sale_from,sale_to,active)
+    VALUES ($1,(SELECT id FROM hotels WHERE name = 'FLEX HOTEL'),'early_booking',10,1,$2,$3,$4,$5,true)`,
+    [offerId, "2031-06-08", "2031-06-09", addDays(today(), -1), addDays(today(), 1)]);
+  const flex = await searchOk(w.t.sub!, stayBody("2031-06-10", "2031-06-12", { flexDays: 3 }));
+  const byDate = new Map<string, any>(flex.dateOptions.map((o: any) => [o.checkIn, o]));
+  assert.equal(Number(byDate.get("2031-06-08")!.minTotal), 180, "the stay fully inside the offer window is discounted");
+  for (const checkIn of ["2031-06-07", "2031-06-09", "2031-06-10", "2031-06-11", "2031-06-12", "2031-06-13"]) {
+    const normal = await searchOk(w.t.sub!, stayBody(checkIn, addDays(checkIn, 2)));
+    assert.equal(Number(byDate.get(checkIn)!.minTotal), minTotal(normal.results), `flex total for ${checkIn}`);
+    assert.equal(byDate.get(checkIn)!.offerCount, normal.results.length, `flex offer count for ${checkIn}`);
+  }
+});
+
+test("SRCH-3.2-flex-q3 a hotel that only has candidates on one shift still gets its offer from the union load", { skip }, async () => {
+  const w = await world();
+  // Allotment exists only for the 2031-06-11 and 2031-06-12 nights, so only the 06-11 shift sees the hotel.
+  await pool.query("UPDATE inventory_daily SET allotment = 0 WHERE rate_plan_id = $1 AND stay_date NOT IN ('2031-06-11','2031-06-12')", [w.plan]);
+  await pool.query(`INSERT INTO special_offers(id,hotel_id,type,pct,min_nights,stay_from,stay_to,sale_from,sale_to,active)
+    VALUES ($1,(SELECT id FROM hotels WHERE name = 'FLEX HOTEL'),'early_booking',10,1,'2031-06-11','2031-06-12',$2,$3,true)`,
+    [randomUUID(), addDays(today(), -1), addDays(today(), 1)]);
+  const flex = await searchOk(w.t.sub!, stayBody("2031-06-10", "2031-06-12", { flexDays: 3 }));
+  const byDate = new Map<string, any>(flex.dateOptions.map((o: any) => [o.checkIn, o]));
+  assert.equal(byDate.get("2031-06-11")!.offerCount, 1, "the shift whose rows contain the hotel prices it");
+  assert.equal(Number(byDate.get("2031-06-11")!.minTotal), 180, "the union-loaded offer is applied on that shift");
+  for (const checkIn of ["2031-06-07", "2031-06-08", "2031-06-09", "2031-06-12", "2031-06-13"]) {
+    assert.equal(byDate.get(checkIn)!.offerCount, 0, `${checkIn}: no allotment, no offers`);
+    assert.equal(byDate.get(checkIn)!.minTotal, null);
+  }
+});
+
+test("SRCH-3.2-flex-q4 per-shift stay restrictions still apply with the shared rules and offers", { skip }, async () => {
+  const w = await world();
+  await pool.query("UPDATE inventory_daily SET min_stay = 3 WHERE rate_plan_id = $1 AND stay_date = '2031-06-09'", [w.plan]);
+  await pool.query("UPDATE inventory_daily SET allotment = 0 WHERE rate_plan_id = $1 AND stay_date = '2031-06-12'", [w.plan]);
+  const flex = await searchOk(w.t.sub!, stayBody("2031-06-10", "2031-06-12", { flexDays: 3 }));
+  const byDate = new Map<string, any>(flex.dateOptions.map((o: any) => [o.checkIn, o]));
+  assert.equal(byDate.get("2031-06-09")!.offerCount, 0, "min stay on the arrival night blocks that shift");
+  assert.equal(byDate.get("2031-06-12")!.offerCount, 0, "no allotment on the arrival night blocks that shift");
+  for (const option of flex.dateOptions as any[]) {
+    const normal = await searchOk(w.t.sub!, stayBody(option.checkIn, option.checkOut));
+    assert.equal(option.offerCount, normal.results.length, `offer count for ${option.checkIn}`);
+    if (normal.results.length === 0) assert.equal(option.minTotal, null, `cheapest total for ${option.checkIn}`);
+    else assert.equal(Number(option.minTotal), minTotal(normal.results), `cheapest total for ${option.checkIn}`);
+  }
+});
