@@ -260,6 +260,48 @@ test("S1-186i3 explicit provider fail statuses fail closed: unverified, triaged,
   assert.equal((await caseRows()).length, 0);
 });
 
+test("S1-186i4 standalone SPF pass with failed alignment (DMARC fail) fails closed: unverified, triaged, no case", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const emailId = "resend-" + randomUUID();
+  const deps = {
+    db: pool,
+    apiKey: "test-key",
+    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: complaint.`, html: null, messageId: emailId, attachments: [], headers: {}, authentication: { spf: "pass", dkim: "fail", dmarc: "fail" } })
+  };
+  const out = await handleInbound(deps, null, inboundEvent({
+    emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: `Complaint about stay ${b.bookingNo}`
+  }));
+  assert.equal(out.stored, true);
+  const row = await pool.query("SELECT sender_verified FROM email_inbox WHERE provider_email_id = $1", [emailId]);
+  assert.equal(row.rows[0].sender_verified, false, "standalone SPF pass with failed alignment stays unverified");
+  const triage = await triageRows();
+  assert.equal(triage.length, 1);
+  assert.equal(triage[0].reason, "sender_unverified");
+  assert.equal((await caseRows()).length, 0, "no case is opened when alignment fails");
+});
+
+test("S1-186i5 standalone DKIM pass with failed alignment (DMARC fail) fails closed: unverified, triaged, no case", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const emailId = "resend-" + randomUUID();
+  const deps = {
+    db: pool,
+    apiKey: "test-key",
+    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: complaint.`, html: null, messageId: emailId, attachments: [], headers: {}, authentication: { spf: "fail", dkim: "pass", dmarc: "fail" } })
+  };
+  const out = await handleInbound(deps, null, inboundEvent({
+    emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: `Complaint about stay ${b.bookingNo}`
+  }));
+  assert.equal(out.stored, true);
+  const row = await pool.query("SELECT sender_verified FROM email_inbox WHERE provider_email_id = $1", [emailId]);
+  assert.equal(row.rows[0].sender_verified, false, "standalone DKIM pass with failed alignment stays unverified");
+  const triage = await triageRows();
+  assert.equal(triage.length, 1);
+  assert.equal(triage[0].reason, "sender_unverified");
+  assert.equal((await caseRows()).length, 0, "no case is opened when alignment fails");
+});
+
 test("S1-186i2 a routing error never fails the webhook", { skip }, async () => {
   const w = await world();
   const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });

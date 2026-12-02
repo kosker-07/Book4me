@@ -41,7 +41,7 @@ const defaultDownload = async (url: string): Promise<Buffer> => {
 // headers alone do not establish that trust.
 const senderVerifiedFromAuth = (auth: Authentication | undefined): boolean => {
   if (!auth) return false;
-  return auth.spf === "pass" || auth.dkim === "pass" || auth.dmarc === "pass";
+  return auth.dmarc === "pass";
 };
 
 export async function handleInbound(deps: InboundDeps, tenantId: string | null, event: InboundEvent): Promise<{ stored: boolean; deduplicated: boolean }> {
