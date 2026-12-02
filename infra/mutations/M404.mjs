@@ -11,8 +11,8 @@ export default {
   "edits": [
     [
       "server/admin-routes.ts",
-      "  const id = uuidParam(req), { dateFrom, dateTo, price, allotment } = req.body || {};",
-      "  const id = uuidParam(req), { dateFrom, dateTo, price, allotment, minStay: min_stay } = req.body || {};"
+      "  const id = uuidParam(req), { dateFrom, dateTo, price, allotment, releaseDays, minStay } = req.body || {};",
+      "  const id = uuidParam(req), { dateFrom, dateTo, price, allotment, minStay } = req.body || {};"
     ]
   ]
 };
