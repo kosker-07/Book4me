@@ -314,7 +314,7 @@ test("T05b calendar extra_ranges: multi-range upsert, caps, atomic refusal, full
 });
 
 // ================================================================ S1-021 — calendar partial updates (#1641)
-test("S1-021u calendar allotment-only update keeps price; new night without price skipped", { skip }, async () => {
+test("S1-021u calendar allotment-only update keeps price; new night without price skipped", async () => {
   const { t } = await setupTwoDMCs();
   const hotelId = await createHotelViaApi(t.m1);
   const roomId = await createRoomViaApi(t.m1, hotelId);
@@ -332,7 +332,7 @@ test("S1-021u calendar allotment-only update keeps price; new night without pric
   }
 });
 
-test("S1-021v calendar price-only update keeps allotment and reserved", { skip }, async () => {
+test("S1-021v calendar price-only update keeps allotment and reserved", async () => {
   const { t } = await setupTwoDMCs();
   const hotelId = await createHotelViaApi(t.m1);
   const roomId = await createRoomViaApi(t.m1, hotelId);
@@ -349,7 +349,7 @@ test("S1-021v calendar price-only update keeps allotment and reserved", { skip }
   assert.equal(d1.reserved, 2, "reserved kept");
 });
 
-test("S1-021w calendar neither price nor allotment → 400 NOTHING_TO_UPDATE, nothing written", { skip }, async () => {
+test("S1-021w calendar neither price nor allotment → 400 NOTHING_TO_UPDATE, nothing written", async () => {
   const { t } = await setupTwoDMCs();
   const hotelId = await createHotelViaApi(t.m1);
   const roomId = await createRoomViaApi(t.m1, hotelId);
