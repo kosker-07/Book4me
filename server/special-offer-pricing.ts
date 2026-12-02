@@ -4,9 +4,9 @@ export interface SpecialOffer {
   id: string;
   type: string;
   /** Percent off the net; numeric columns arrive as a decimal string. */
-  pct: number | string | null;
+  pct?: number | string | null;
   /** Fixed amount off the net in minor units; mutually exclusive with pct. */
-  amount: number | string | null;
+  amount?: number | string | null;
   /** Whether the offer can be combined with other offers. */
   combinable: boolean | null;
   minNights: number | string;

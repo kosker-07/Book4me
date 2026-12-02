@@ -444,8 +444,8 @@ function specialOfferBody(body: unknown) {
 
 function validateSpecialOffer(offer: Record<string, any>) {
   const { type, pct, amount, minNights, stayFrom, stayTo, saleFrom, saleTo, active, roomIds } = offer;
-  const pctPresent = 'pct' in offer;
-  const amountPresent = 'amount' in offer;
+  const pctPresent = typeof pct !== "undefined" && pct !== null;
+  const amountPresent = typeof amount !== "undefined" && amount !== null;
   const hasPct = pctPresent && Number.isFinite(pct) && pct > 0 && pct <= MAX_SPECIAL_OFFER_PERCENT;
   const hasAmount = amountPresent && Number.isFinite(amount) && amount > 0;
   if (!SPECIAL_OFFER_TYPES.has(type) || !(hasPct || hasAmount) || (pctPresent && amountPresent)
