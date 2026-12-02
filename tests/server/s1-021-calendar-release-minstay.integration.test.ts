@@ -179,7 +179,7 @@ test("S1-021t special offer fixed amount and combinable: accepted, exactly one o
   const results = search.body.results as any[];
   assert.equal(results.length, 1);
   console.log("DEBUG total:", results[0].total, "nights:", JSON.stringify(results[0].nights.map((n:any)=>[n.date,n.price])), "specialOffer:", JSON.stringify(results[0].specialOffer));
-  assert.equal(Number(results[0].total), 75 * 5, "fixed amount lowers the net before markup");
+  assert.equal(Number(results[0].total), 75 * 4, "fixed amount lowers the net before markup");
 });
 
 // ================================================================ S1-021u — foreign hotel stays 404, audit as today

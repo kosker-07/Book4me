@@ -397,7 +397,7 @@ const SPECIAL_OFFER_COLUMNS = {
 } as const;
 const SPECIAL_OFFER_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id
   FROM special_offers s JOIN hotels h ON h.id = s.hotel_id WHERE s.id = $1`;
-const SPECIAL_OFFER_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.type, s.pct::float8 AS pct, s.amount_minor::float8 AS amount,
+const SPECIAL_OFFER_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.type, s.pct::float8 AS pct, s.amount_minor::float8 / 100 AS amount,
     s.combinable,
     s.min_nights AS "minNights", s.stay_from::text AS "stayFrom", s.stay_to::text AS "stayTo",
     s.sale_from::text AS "saleFrom", s.sale_to::text AS "saleTo", s.active,
@@ -464,10 +464,15 @@ adminRouter.post("/api/admin/hotels/:id/special-offers", ...productWriters, h(as
     const offer = { minNights: 1, active: true, combinable: false, roomIds: [] as string[], ...specialOfferBody(req.body) };
     validateSpecialOffer(offer);
     try {
+      const insertValues = Object.keys(SPECIAL_OFFER_COLUMNS).map(key => {
+        const val = (offer as Record<string, unknown>)[key];
+        if (key === "amount" && val !== undefined && val !== null) return parseMinor(val as string | number, 2);
+        return val;
+      });
       await client.query(
         `INSERT INTO special_offers(id, hotel_id, type, pct, amount_minor, combinable, min_nights, stay_from, stay_to, sale_from, sale_to, active)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-        [id, hotelId, ...Object.keys(SPECIAL_OFFER_COLUMNS).map(key => (offer as Record<string, unknown>)[key])]);
+        [id, hotelId, ...insertValues]);
     } catch (error) {
       if ((error as { constraint?: string }).constraint === "special_offers_hotel_id_fkey")
         throw httpError(404, "NOT_FOUND");
@@ -492,6 +497,7 @@ adminRouter.patch("/api/admin/special-offers/:id", ...productWriters, h(async (r
     validateSpecialOffer(offer);
     if (body.roomIds !== undefined) await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
     if (Object.keys(SPECIAL_OFFER_COLUMNS).some(key => body[key] !== undefined)) {
+      if (body.amount !== undefined && body.amount !== null) body.amount = parseMinor(body.amount as string | number, 2);
       const { sets, values } = patchSet(body, SPECIAL_OFFER_COLUMNS);
       await client.query(`UPDATE special_offers SET ${sets} WHERE id = $1`, [id, ...values]);
     }
