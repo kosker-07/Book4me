@@ -41,7 +41,9 @@ async function bookOf(req: AuthedRequest, accountAgencyId: string | null): Promi
   const bookId = bookInfo.book;
   // A DMC only reaches accounts on its own book.
   if (!isPlatformWide(req.auth!.role) && bookId !== req.auth!.agencyId) throw httpError(404, "NOT_FOUND");
-  return { book: isPlatformWide(req.auth!.role) ? "operator" : "dmc", bookId: isPlatformWide(req.auth!.role) ? null : bookId };
+  // The account always resolves on its DMC's book, even for a platform-wide caller (S1-189);
+  // only an account-less platform-wide resolution lands on the operator book.
+  return { book: "dmc", bookId };
 }
 
 /** Reads one request the caller may see; anything else is a 404. */
@@ -93,7 +95,12 @@ crmApprovalsRouter.post("/api/crm/approvals", ...access, h(async (req, res) => {
       throw httpError(400, "INVALID_AMOUNT");
     }
   }
-  const currency = typeof b.currency === "string" ? b.currency.toUpperCase().slice(0, 3) : null;
+  let currency: string | null = null;
+  if (typeof b.currency === "string") {
+    const upper = b.currency.toUpperCase();
+    if (!/^[A-Z]{3}$/.test(upper)) throw httpError(400, "INVALID_CURRENCY");
+    currency = upper;
+  }
   const note = typeof b.note === "string" ? b.note.slice(0, 2000) : null;
   const accountAgencyId = typeof b.accountAgencyId === "string" ? b.accountAgencyId : null;
   const payload = b.payload && typeof b.payload === "object" ? b.payload : {};

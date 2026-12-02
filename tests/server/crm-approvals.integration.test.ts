@@ -69,8 +69,9 @@ beforeEach(async () => {
        ($1,'approvals-admin-a@test.local',$3,'master_agency',$4),
        ($2,'approvals-sub-a@test.local',$3,'sub_agency',$5),
        ($6,'approvals-admin-b@test.local',$3,'master_agency',$7),
-       ($8,'approvals-owner@test.local',$3,'system_admin',NULL)`,
-    [randomUUID(), randomUUID(), hash, ids.dmcA, ids.subA1, randomUUID(), ids.dmcB, randomUUID()]);
+       ($8,'approvals-owner@test.local',$3,'system_admin',NULL),
+       ($9,'approvals-backoffice@test.local',$3,'back_office',NULL)`,
+    [randomUUID(), randomUUID(), hash, ids.dmcA, ids.subA1, randomUUID(), ids.dmcB, randomUUID(), randomUUID()]);
 });
 const userId = async (email: string) => (await pool.query("SELECT id FROM users WHERE email=$1", [email])).rows[0].id;
 
@@ -215,4 +216,34 @@ test("S1-189h: the approver sees the payload on the request, the list and the de
   const approved = await call("POST", `/api/crm/approvals/${r.body.id}/approve`, {}, token);
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   assert.deepEqual(approved.body.payload, payload, "the decision response carries the payload");
+});
+
+test("S1-189i: a platform-wide caller files on the account's DMC book, so its admin approves", { skip }, async () => {
+  const backOfficeToken = await login("approvals-backoffice@test.local");
+  const r = await request(backOfficeToken);
+  assert.equal(r.status, 202, JSON.stringify(r.body));
+  assert.equal(r.body.book, "dmc", "a DMC sub-agency account always resolves on its DMC book");
+  assert.equal(r.body.bookId, ids.dmcA);
+  const ownerToken = await login("approvals-owner@test.local");
+  const ownerApprove = await call("POST", `/api/crm/approvals/${r.body.id}/approve`, {}, ownerToken);
+  assert.equal(ownerApprove.status, 403, "the operator owner is not the approver of a DMC book");
+  assert.equal(ownerApprove.body.error, "NOT_APPROVER");
+  const dmcToken = await login("approvals-admin-a@test.local");
+  const dmcApprove = await call("POST", `/api/crm/approvals/${r.body.id}/approve`, {}, dmcToken);
+  assert.equal(dmcApprove.status, 200, JSON.stringify(dmcApprove.body));
+  assert.equal((await pool.query("SELECT status FROM crm_approvals WHERE id=$1", [r.body.id])).rows[0].status, "approved");
+});
+
+test("S1-189j: a currency must be exactly three letters after upper-casing", { skip }, async () => {
+  const token = await login("approvals-admin-a@test.local");
+  for (const currency of ["EURO", "EU", "E1R", "EU R"]) {
+    const r = await request(token, { currency });
+    assert.equal(r.status, 400, `${JSON.stringify(currency)} must be refused`);
+    assert.equal(r.body.error, "INVALID_CURRENCY");
+  }
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM crm_approvals")).rows[0].n, 0,
+    "a refused currency writes nothing");
+  const lower = await request(token, { currency: "eur" });
+  assert.equal(lower.status, 202, JSON.stringify(lower.body));
+  assert.equal(lower.body.currency, "EUR", "a lower-case currency is upper-cased");
 });
