@@ -854,3 +854,108 @@ Hiçbir şartname modülü menüden kaldırılmaz veya gizlenmez (S1.22 madde 13
 - **S1-419** ekran: 4 dil + RTL, 390 px yatay kaydırma yok, 1.000 düğümlük ağaç 2 saniyede açılır.
 
 **Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** dal görünürlük filtresini kaldır → S1-415 kırmızı; iç not filtresini kaldır → S1-416 kırmızı; kanıt paketinde maskelemeyi kaldır → S1-417 kırmızı.
+
+## S1.40 Otel Extranet — otelin kendi paneli (owner kararı, 1 Aralık 2026; V1, Ürün aşaması)
+**Karar:** Oteller sisteme kendi kullanıcılarıyla girer ve kendi ürünlerini, rezervasyonlarını ve yazışmalarını yönetir. Extranet paneli ile kanal yöneticisi API'si (S4.16 madde 6) **aynı servisi** kullanır: hangi kanaldan gelirse gelsin aynı doğrulama, aynı sonuç, aynı denetim kaydı.
+
+**1. Kim girer:** otel kullanıcılarını **kontrat sahibi** davet eder: DMC kendi kontratlı otelleri için, operatör BED4BOOK'un doğrudan kontratlı otelleri için. Bir otel birden çok kontrat sahibiyle çalışıyorsa her ilişki ayrıdır; otel kullanıcısı her kontrat sahibiyle yalnız kendi kontratını görür, bir kontrat sahibinin koşullarını diğerinde göremez. Giriş aynı kimlik sistemiyle, **2FA zorunlu** (S1-127/128); otel rolü kendi içinde yönetici / kullanıcı ayrımına sahiptir; otel yöneticisi kendi personelini ekler (kontrat sahibine bildirim gider).
+
+**2. Otelin yapabildikleri:**
+- **Ürün:** fiyat, kontenjan, release, stop-sale, SPO / erken rezervasyon / teklif, kısıtlamalar, ekler ve konaklama vergisi (S4.16 madde 2–5) — kendi kontratlarının dönemleri içinde; bed4book takvimi (S1-349 / S1-351).
+- **Rezervasyonlar:** yalnız kendi otelinin rezervasyonları: misafir adları, tarih, oda, pansiyon, kişi, özel istek ve **kendi kontratındaki net fiyat**. Satış fiyatı, marj, markup, acente adı (kontrat sahibi açmadıkça) ve diğer kontrat sahiplerinin rezervasyonları görünmez. Sor-sat onay / ret, otel konfirmasyon numarası girişi (S4.16 madde 11), isim listesi indirme.
+- **Bekleyenler ve itiraz:** S1.38'de otel tarafına düşen süreler ve itirazlar; cevap ve kanıt buradan verilir.
+- **Yazışma:** kontrat sahibiyle Posta yazışması (S1.37) ve işlem ağacında yalnız kendi dalları (S1.39).
+- **İçerik:** otel fotoğrafı, adres, açıklama ve bildirim e-posta adresleri (S2 A10 madde 2) **öneri** olarak girilir; kontrat sahibi onaylar.
+
+**3. Uygulama modu (kontrat sahibi seçer, owner kararı):** her kontrat sahibi kendi otelleri için (genel ayar, otel bazında değiştirilebilir) üç moddan birini seçer:
+- **a) Stop-sale direkt:** stop-sale ve kontenjan düşüşü hemen uygulanır; fiyat, SPO / teklif, kontenjan artışı, kısıtlama, ek ve vergi kontrat sahibinin onayına düşer. **Varsayılan budur.**
+- **b) Hepsi direkt:** her değişiklik hemen uygulanır; kontrat sahibi bildirim alır ve tek tıkla geri alır.
+- **c) Hepsi onaylı:** her değişiklik öneri olur; kontrat sahibi onaylayınca uygulanır.
+Mod değişikliği denetime yazılır. Onay bekleyen değişiklik kontrat sahibinin Ürün departmanında "Bekleyenler"e (S1.38 madde 5) düşer; onay süresi S1.38 kuralına tabidir. Uygulanan her değişiklikte kaynak "Otel Extranet — <kullanıcı>" olarak görünür.
+
+**4. Kurallar:**
+- Otel kontrat dönemi dışına, geçmiş tarihe ve kontratında olmayan oda / pansiyona değişiklik yapamaz; mevcut rezervasyonlar bozulmaz (stop-sale / kontenjan düşüşünde S2 A10 madde 7 uyarısı).
+- Fiyat sıfır veya kontrat fiyatından tanımlı oranın üstünde düşük / yüksek girildiğinde mod ne olursa olsun onaya düşer (oran kontrat sahibinin ayarı).
+- Kontrat sahibi otel kullanıcısının erişimini anında kapatabilir; kapalı kullanıcı API anahtarı dahil hiçbir yoldan giremez.
+- Yapay zekâ: otel kullanıcısına V1'de yapay zekâ sunulmaz (AI modülü DMC'ye satılır, S2 ilke 1). Kontrat sahibinin ATLAS'ı ve Ürün yapay zekâsı otel değişikliklerini okur, özetler, onay bekleyenleri raporlar (A3a, A3b).
+- Ekran: S1.34 kompakt standart, 4 dil + RTL, 390 px yatay kaydırma yok, liste ekranlarında Download (S1-115, yalnız kendi verisi).
+
+**Test ID (her test görünen ve görünmemesi gereken veriyi birlikte doğrular; sıfır atlama):**
+- **S1-420** davet ve giriş: kontrat sahibinin davet ettiği otel kullanıcısı 2FA ile girer; davetsiz veya kapatılmış kullanıcı (API anahtarı dahil) giremez.
+- **S1-421** kapsam: otel kullanıcısı başka oteli, başka kontrat sahibinin kontratını / rezervasyonunu, satış fiyatını, marjı ve açılmamış acente adını göremez (ekran, API, arama, Download).
+- **S1-422** mod (a): stop-sale ve kontenjan düşüşü hemen uygulanır; fiyat ve SPO onaya düşer, onaysız satışa yansımaz.
+- **S1-423** mod (b): değişiklik hemen uygulanır, bildirim oluşur, geri alma eski hali döndürür.
+- **S1-424** mod (c): hiçbir değişiklik onaysız uygulanmaz.
+- **S1-425** sınır: fiyat sıfır / tanımlı oranın dışında değişiklik her modda onaya düşer; kontrat dönemi dışı, geçmiş tarih ve kontratta olmayan oda reddedilir.
+- **S1-426** Extranet ve kanal yöneticisi API'sinden yapılan aynı değişiklik aynı veritabanı durumunu ve aynı denetim alanlarını üretir (kaynak hariç).
+- **S1-427** sor-sat onayı ve konfirmasyon numarası otelden girilince rezervasyona işlenir, S1.38 süresi kapanır, işlem ağacında görünür.
+- **S1-428** içerik ve bildirim adresi önerisi onaysız yürürlüğe girmez.
+- **S1-429** ekran: 4 dil + RTL, 390 px, S1-320 / S1-321 / S1-323 / S1-349, Download yalnız kendi verisi.
+
+**Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** otel kapsam filtresini kaldır → S1-421 kırmızı; mod (a)'da fiyatı direkt uygula → S1-422 kırmızı; sınır kontrolünü kaldır → S1-425 kırmızı; kapatılmış kullanıcı kontrolünü kaldır → S1-420 kırmızı.
+
+## S1.41 Kontrat kontrolü — görünüm, sağlık kontrolü, karşılaştırma, onaylı yükleme hattı, sonradan gelen değişiklikler, non-refundable (owner kararı, 2 Aralık 2026; V1, Ürün aşaması)
+**Karar:** Kontrat yükleme ve sonrası tek bir kontrollü modele bağlanır: okunan her değer kaynağıyla tutulur, sistem kendi hatasını kendisi bulur, **satışı artıran veya fiyatı değiştiren hiçbir şey insan onayı olmadan satışa girmez**. Kural her otel, kontrat, oda tipi ve pansiyon için geçerlidir; otele özel kod yazılmaz (S1.36). S4.16 madde 3 (kısıtlamalar) ve madde 4 (teklif türleri) bu bölümün 5. maddesiyle uygulanır; ayrı kural yazılmaz.
+
+**1. Kontrat görünümü (kalıcı):** Otel → kontrat → pansiyon başına bir tablo: satırlar oda tipi ve kapasite ("max 3+1"), sütunlar dönemler, hücrelerde kontratın listelediği **her misafir kombinasyonunun** fiyatı (kişi başı / oda başı / unit, kontrattaki gibi). Yanında kontenjan ve türü, release, asgari / azami konaklama, giriş / çıkış kısıtları, stop-sale, ekler, EB / SPO / teklifler (kontrattaki sırayla), non-refundable katmanı, pazar kuralları, iptal koşulları, vergiler. Her değerin kaynağı görünür (dosya / sayfa / hücre, e-posta, otel teklifi veya elle değiştiren kullanıcı). Ürün departmanı okur; düzenleme 5. maddedeki yoldan yapılır. Operatör ve DMC panelinde aynı ekran (S1.34, 4 dil).
+
+**2. Sağlık kontrolü (dosya gerekmez, bütün kontratlar için sürekli):** kontrat dönemi içinde 0,00 veya eksik fiyat; fiyatı olup kontenjanı 0 olan veya kontenjanı olup fiyatı olmayan geceler; varsayılan kapasitede (2/0) kalmış odalar ve kapasitesi listelenen kombinasyonlarla çelişen odalar; pansiyonu bilinmeyen ("Contract rate") planlar; dönem boşluğu veya çakışması; kontratta olup aramada satılamayan kombinasyon; kaynağı olmayan değer; süresi geçmiş ama satışta görünen teklif. Liste otel ve kontrat başına, kontrat görünümünde ve Ürün "Bekleyenler"inde (S1.38) görünür. S1.35 "kapasite eksik" listesi bunun parçasıdır.
+
+**3. Dosyayla karşılaştırma (sağlama):** mevcut kontrat için otelin dosyası yüklenir; okuyucu **yazmadan** okur ve oda × pansiyon × dönem × kombinasyon başına fark raporu verir: fiyat farklı (sistem / dosya, hücreyle), dosyada var sistemde yok ve tersi, eksik oda / pansiyon / dönem / kombinasyon / yaş bandı, kapasite farkı, okunmayan hücreler. Satır satır "dosya değerini uygula" veya "reddet"; uygulanan satır 5. maddedeki onay kuralına tabidir ve denetime yazılır. Aynı dosyanın karşılaştırması boş rapor verir.
+
+**4. Onaylı yükleme hattı (yeni kontrat, yeni sezon, revizyon):** satılabilir tablolara son adımdan önce hiçbir şey yazılmaz.
+1. **Okuyucu** (S1.36) dosyayı olduğu gibi okur; her değer hücresiyle taslağa yazılır, okunmayanlar listelenir.
+2. **İkinci okuma — kodla, farklı yöntemle** (owner kararı, 2 Aralık): sayfa tablo / metin olarak bağımsız bir algoritmayla okunur; okuyucunun kurallarını kullanmaz. Yapay zekâ ikinci okuma yapmaz; net fiyat yapay zekâya gitmez (S2 ilke 5).
+3. **Çapraz kontrol:** 1 ve 2 hücre hücre karşılaştırılır; her uyuşmazlık bir satırdır (değer A, değer B, hücre).
+4. **Kural kontrolleri:** kapasite ↔ kombinasyonlar; her dönemde her kombinasyonun fiyatı; 0 / yer tutucu fiyat yok; dönem boşluk / çakışma yok; pansiyon bilinir; para birimi kontratla aynı; çocuk yaş bantları çakışmaz; atıf yapılan EB / SPO oranı var; kontenjan / release / asgari konaklama girilmiş veya sorulmuş.
+5. **Gidiş-dönüş:** taslak kontrat görünümünde çizilir ve kaynak hücrelerle karşılaştırılır: çizilen her fiyat bir hücreye, her fiyat hücresi bir çizime bağlanmalıdır.
+6. **Rapor:** Ürün yapay zekâsı sade dille özet yazar: ne okundu, bölüm bazında güven, her uyuşmazlık / bulgu / okunmayan hücre ve "kontratta yok → sorulur" soruları (S1.36-4). Yapay zekâya tutar gönderilmez; yalnız hücre adresi, etiket ve bulgu türü gider. AI kapalıysa rapor kodla üretilir, "yapay zekâ özeti yok" yazar.
+7. **İnsan onayı:** onaylayan (Ürün departmanı veya kontrat sahibi) taslağı kontrat görünümünde, sorunlu satırlar işaretli görür; soruları cevaplar, her satırı düzeltir veya kabul eder ve **Onayla**'ya basar. Kontrat ancak o zaman yazılır; denetimde onaylayanın adı ve kaynak hücreler bulunur. **Reddet** hiçbir şey yazmaz.
+**Engelleme:** açık uyuşmazlık, engelleyici kural bulgusu, cevapsız soru veya okunmayan hücre varken Onayla basılamaz; onaylayan her birini çözer veya "bilgi / yüklenmeyecek" işaretler. Revizyonda 3. adım canlı kontrata karşı da fark çıkarır ve yalnız onaylanan satırlar değişir. **Mevcut kontratlar** 2–6. adımlardan bir kez, hiçbir şey yazmadan geçer ve sonuç sağlık listesine düşer.
+
+**5. Kontrattan sonra gelen değişiklikler (aynı model, aynı görünüm):**
+- **Kaynaklar:** kontrat görünümündeki form, otelin e-postası veya dosyası (S2 A10), Otel Extranet / kanal yöneticisi (S1.40, S4.16-6). Hepsi bir **değişiklik kaydı** olur ve aynı kontrollerden geçer; kaynağı (e-posta, hücre, kullanıcı) saklanır.
+- **Uygulama kuralı (owner kararı, 2 Aralık):** satışı **azaltan** değişiklik — stop-sale, kontenjan düşüşü, giriş / çıkış kısıtı ekleme — **hemen** uygulanır (bildirim, denetim, tek tıkla geri alma). Satışı artıran veya fiyatı değiştiren her şey — fiyat, indirim / SPO / teklif, non-refundable, kontenjan artışı, kısıt kaldırma, ek — **Onayla**'dan önce aramaya yansımaz. Otel Extranet'te kontrat sahibinin seçtiği mod (S1.40-3) geçerlidir.
+- **Stop-sale:** otel, oda, pansiyon, pazar ve fiyat planı düzeyinde; tarih aralığı; girişe / çıkışa kapalı gün (S4.16-3).
+- **Teklifler:** hedefler — oda, pansiyon, pazar, fiyat planı (non-ref dahil), konaklama aralığı, satış aralığı, giriş öncesi gün sayısı, asgari / azami gece; değer — yüzde veya sabit tutar, ücretsiz gece (hangi gecenin ücretsiz olduğu kontrattan), ücretsiz çocuk, ücretsiz pansiyon yükseltme (S4.16-4); **birleşme** — tek başına / kümülatif / hangileriyle; **kontrattaki uygulama sırası** (S1.36-7); EB'de ödeme şartı varsa (ör. "X tarihine kadar ödeme") şart rezervasyona yazılır ve vadesinde takip edilir (S1.38).
+- Teklif, satış / konaklama bitiş tarihinde kendiliğinden sona erer.
+
+**6. Non-refundable (owner kararı, 2 Aralık):**
+- İki kaynaktan girilir: (a) bir fiyat planından türetilmiş: −% veya −tutar; (b) **otel teklifi**: oda × pansiyon × tarih aralığı için otelin yazdığı **sabit fiyat**, kaynağı "otel teklifi" (e-posta / dosya ve tarihleri), kontrat satırı değildir.
+- Hedefler 5. maddedeki gibi (oda, pansiyon, pazar, konaklama / satış aralığı).
+- **Görünüm anahtarı:** "indirim olarak göster" (eski fiyat / indirim rozeti) veya "düz fiyat olarak göster" (yalnız "iade edilmez" etiketi, eski fiyat yok, indirim ekranında görünmez).
+- Aramada iade edilebilir ve iade edilmez fiyat yan yana, açık etiketle görünür. Rezervasyon hangi fiyatın satıldığını, teklif kimliğini ve kaynağını saklar.
+- **Koşul:** iptal ve değişiklik yoktur, ceza %100'dür. Ödeme zamanı acentenin kredi kurallarına (S1.4) göre işler; kontrat veya teklif ön ödeme şartı yazıyorsa o şart rezervasyona yazılır ve takip edilir.
+
+**7. Kontrat modelinde bulunan diğer eksikler (owner kararı, 2 Aralık — V1'e alındı):**
+- **Pansiyon farkları:** HB → FB → AI gibi pansiyon ekleri ve yükseltme fiyatları kontrattaki gibi (kişi / gece, yaş bandı).
+- **Dönem ve oda bazında iptal koşulları:** yüksek sezon gibi dönemlere özel iptal / no-show koşulu; erken ayrılış kuralı (kontratta yazdığı gibi).
+- **Kontenjan türü:** garantili (kullanılmasa da ödenir), serbest satış (kontenjansız, kapanana kadar satılır), sor-sat; tür kontrat görünümünde ve aramada doğru davranır.
+- **Komisyonlu kontrat:** fiyatı net değil satış + komisyon yüzdesiyle veren kontratlarda net, kontrattaki kurala göre hesaplanır; görünümde kontrat değeri ve hesaplanan net birlikte, kaynağıyla görünür.
+- **Onaylı rezervasyon korunur:** fiyat, teklif, iptal koşulu veya kontrat değişikliği onaylanmış rezervasyonun fiyatını ve koşulunu değiştirmez; değişiklik yürürlük tarihiyle kaydedilir ve geçmiş sürüm faturalar ve itirazlar için saklanır.
+
+**Test ID (her test doğru sonucu ve başka hiçbir şeyin değişmediğini doğrular; sıfır atlama):**
+- **S1-430** beş referans dosyanın kontrat görünümü her oda × pansiyon × dönem × kombinasyonu hücresiyle birebir gösterir.
+- **S1-431** sağlık kontrolü staging'deki Crystal sorunlarını (2/0 kapasite, "Contract rate" pansiyon, sıfırlanmış plan, kaynaksız değer) listeler; sağlıklı kontrat boş liste verir.
+- **S1-432** aynı dosyanın karşılaştırması boş rapor; tek hücresi değişmiş dosya tam bir "fiyat farklı" satırı verir; "uygula"ya basılmadan hiçbir şey yazılmaz.
+- **S1-433** bir hücresi bilerek değiştirilmiş dosyada 3. adım tam o hücreyi bildirir; çözülene kadar Onayla engellidir.
+- **S1-434** Reddet hiçbir şey yazmaz; Onayla kontratı kaynak hücreleri ve onaylayanla yazar.
+- **S1-435** gidiş-dönüş: kaynağı olmayan çizim ve çizilmeyen fiyat hücresi bulgu olur.
+- **S1-436** yapay zekâya giden istekte tutar ve S2 ilke 5 verisi yoktur; AI kapalıyken hat kural kontrolleriyle yine engeller.
+- **S1-437** stop-sale (pansiyon / pazar / plan düzeyi) ve kontenjan düşüşü hemen uygulanır ve geri alınabilir; yalnız hedeflenen pansiyon kapanır, diğerleri satılır.
+- **S1-438** fiyat, teklif, kontenjan artışı ve kısıt kaldırma Onayla'dan önce aramayı değiştirmez.
+- **S1-439** birleşmeyen iki teklifte yalnız daha iyisi, kontrattaki sırayla uygulanır; kümülatif tekliflerde sıra kontrattaki gibidir.
+- **S1-440** ücretsiz gece, ücretsiz çocuk ve pansiyon yükseltme teklifleri kontrattaki kurala göre fiyatlanır.
+- **S1-441** non-ref −%10 (oda A, pansiyon AI, D tarihinden) → aramada D'den itibaren iki fiyat yan yana, öncesinde yok; rezervasyon "iade edilmez" ve koşulunu saklar; iptal %100 cezalıdır.
+- **S1-442** otel teklifi sabit fiyatlı non-ref + "düz fiyat olarak göster" → indirim rozeti ve eski fiyat yok, yalnız "iade edilmez" etiketi; rezervasyon teklif kimliğini ve kaynağını saklar; teklif bitiş tarihinde kendiliğinden kapanır.
+- **S1-443** "non-ref −%10" e-postası değişiklik kaydı olur, Onayla'ya kadar aramayı değiştirmez.
+- **S1-444** pansiyon farkları ve yükseltme fiyatı kontrattaki gibi hesaplanır.
+- **S1-445** dönem bazında iptal koşulu doğru döneme uygulanır; erken ayrılış kuralı kontrattaki gibi.
+- **S1-446** garantili, serbest satış ve sor-sat kontenjan türleri aramada ve rezervasyonda doğru davranır.
+- **S1-447** komisyonlu kontratta net, kontrat kuralına göre hesaplanır ve kaynağıyla görünür.
+- **S1-448** kontrat / fiyat / teklif / iptal değişikliği onaylı rezervasyonun fiyatını ve koşulunu değiştirmez; geçmiş sürüm saklanır.
+- **S1-449** ekranlar: 4 dil + RTL, 390 px yatay kaydırma yok, S1-320 / S1-321 / S1-323 / S1-349, Download S1-115.
+
+**Mutasyonlar (görev açılırken M numarası ayrılır; hepsi YAKALANDI olmadan birleştirme yok):** çapraz kontrol engelini kaldır → S1-433 kırmızı; Onayla'dan önce yaz → S1-434 / S1-438 kırmızı; yapay zekâya tutar gönder → S1-436 kırmızı; stop-sale'i pansiyon yerine otele uygula → S1-437 kırmızı; birleşme kuralını kaldır → S1-439 kırmızı; non-ref iptal cezasını kaldır → S1-441 kırmızı; onaylı rezervasyonu yeniden fiyatla → S1-448 kırmızı.
+
+**Uygulama sırası (owner onayı, 2 Aralık):** #1648 takvim düzeltmesi → sağlık kontrolü (2) → non-refundable (6) → okuyucu #1590 → kombinasyonla satış #1581 → kontrat görünümü (1) → onaylı yükleme hattı (4) → karşılaştırma (3) → değişiklikler (5) ve kontrat modeli eksikleri (7) → Crystal ve diğer kontratların yeni hattan yeniden yüklenmesi.
