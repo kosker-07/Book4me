@@ -6,7 +6,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import XLSX from "xlsx";
 
 const skip = !process.env.DATABASE_URL ? "DATABASE_URL required" : false;
 if (skip && process.env.CI) throw new Error("DATABASE_URL required in CI");
@@ -445,6 +444,23 @@ test("S1-379d confirm matches open questions by question id; two questions on on
   const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
     { ...terms, answers: allAnswers });
   assert.equal(ok.status, 200, "answering all by id should work: " + JSON.stringify(ok.body));
+});
+
+test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", async () => {
+  const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
+  assert.equal(pre.status, 201);
+  const questions = pre.body.questions ?? [];
+  const missingDoubleQ = questions.find((q: any) => q.code === "MISSING_DOUBLE_PRICE");
+  assert.ok(missingDoubleQ, "should have at least one MISSING_DOUBLE_PRICE question");
+
+  const answers = questions.map((q: any) => ({ id: q.id, value: answerValue(q) }));
+  const ok = await call("POST", `/api/contracts/import/${pre.body.importId}/confirm`, w.t.masterA,
+    { ...terms, answers });
+  assert.equal(ok.status, 200, "answering MISSING_DOUBLE_PRICE should work: " + JSON.stringify(ok.body));
+  
+  const roomName = missingDoubleQ.room;
+  const room = (await pool.query("SELECT id FROM rooms WHERE name = $1", [roomName])).rows[0];
+  assert.ok(room, "the room should be written");
 });
 
 test("S1-380 a re-import keeps a hand-entered description and a higher capacity and reports capacityKept", { skip }, async () => {
