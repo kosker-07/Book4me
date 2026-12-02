@@ -2,6 +2,7 @@
 // A rule opens (allow) or closes (deny) one seller DMC's inventory to the sub-agencies of another DMC —
 // all of the seller's hotels or one hotel, one buyer DMC or every other DMC. Rules are evaluated by the
 // effective_agency_sales function (migration 010); nothing here is ever visible to a DMC or a sub-agency.
+// HB-GRANT (#527): a platform-owned supplier product uses the same table with supplier set and no seller.
 import { Router } from "express";
 import type { PoolClient } from "pg";
 import { pool, withTransaction } from "./db";
@@ -18,10 +19,10 @@ const validPercent = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100 &&
   Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-7;
 
-const RULE_SQL = `SELECT d.id, d.seller_agency_id, s.name AS seller_name, d.buyer_agency_id, b.name AS buyer_name,
+const RULE_SQL = `SELECT d.id, d.supplier, d.seller_agency_id, s.name AS seller_name, d.buyer_agency_id, b.name AS buyer_name,
                          d.hotel_id, ht.name AS hotel_name, d.effect, d.active, d.platform_margin_percent::text AS platform_margin_percent, d.note, d.created_by, d.created_at, d.updated_at
                     FROM marketplace_distribution_rules d
-                    JOIN agencies s ON s.id = d.seller_agency_id
+                    LEFT JOIN agencies s ON s.id = d.seller_agency_id
                     LEFT JOIN agencies b ON b.id = d.buyer_agency_id
                     LEFT JOIN hotels ht ON ht.id = d.hotel_id`;
 
@@ -42,7 +43,12 @@ distributionRouter.get("/api/admin/distribution-rules", ...operators, h(async (_
 
 distributionRouter.post("/api/admin/distribution-rules", ...operators, h(async (req, res) => {
   const b = req.body || {};
-  if (typeof b.sellerAgencyId !== "string" || !UUID_RE.test(b.sellerAgencyId) || !EFFECTS.includes(b.effect)
+  // HB-GRANT: a supplier rule names the supplier instead of a seller DMC (platform-owned product).
+  const supplier = b.supplier === undefined || b.supplier === null || b.supplier === "" ? null : b.supplier;
+  if (supplier !== null && supplier !== "hotelbeds") throw httpError(400, "INVALID_DISTRIBUTION_RULE", { reason: "SUPPLIER" });
+  if (supplier !== null && b.sellerAgencyId !== undefined) throw httpError(400, "INVALID_DISTRIBUTION_RULE", { reason: "SELLER_OR_SUPPLIER" });
+  if (supplier === null && (typeof b.sellerAgencyId !== "string" || !UUID_RE.test(b.sellerAgencyId))) throw httpError(400, "INVALID_DISTRIBUTION_RULE");
+  if (!EFFECTS.includes(b.effect)
       || (b.platformMarginPercent !== undefined && !validPercent(b.platformMarginPercent))
       || (b.active !== undefined && typeof b.active !== "boolean")
       || (b.note !== undefined && (typeof b.note !== "string" || b.note.length > NOTE_MAX)))
@@ -52,13 +58,17 @@ distributionRouter.post("/api/admin/distribution-rules", ...operators, h(async (
   if (b.effect === "deny" && b.platformMarginPercent !== undefined)
     throw httpError(400, "INVALID_DISTRIBUTION_RULE");
   const buyerId = optionalId(b.buyerAgencyId, "BUYER"), hotelId = optionalId(b.hotelId, "HOTEL");
-  if (buyerId === b.sellerAgencyId) throw httpError(400, "BUYER_MUST_DIFFER_FROM_SELLER");
+  if (supplier !== null && hotelId !== null) throw httpError(400, "INVALID_DISTRIBUTION_RULE", { reason: "SUPPLIER_HAS_NO_HOTEL" });
+  if (supplier === null && buyerId === b.sellerAgencyId) throw httpError(400, "BUYER_MUST_DIFFER_FROM_SELLER");
 
-  const seller = (await pool.query("SELECT type FROM agencies WHERE id = $1", [b.sellerAgencyId])).rows[0];
-  if (!seller || seller.type !== "master") throw httpError(400, "SELLER_MUST_BE_MASTER");
+  if (supplier === null) {
+    const seller = (await pool.query("SELECT type FROM agencies WHERE id = $1", [b.sellerAgencyId])).rows[0];
+    if (!seller || seller.type !== "master") throw httpError(400, "SELLER_MUST_BE_MASTER");
+  }
   if (buyerId) {
     const buyer = (await pool.query("SELECT type FROM agencies WHERE id = $1", [buyerId])).rows[0];
-    if (!buyer || buyer.type !== "master") throw httpError(400, "BUYER_MUST_BE_MASTER");
+    // A supplier row may be opened to one sub-agency directly; a seller row still needs a master buyer.
+    if (!buyer || (supplier === null && buyer.type !== "master")) throw httpError(400, "BUYER_MUST_BE_MASTER");
   }
   if (hotelId) {
     const hotel = (await pool.query("SELECT owner_agency_id FROM hotels WHERE id = $1", [hotelId])).rows[0];
@@ -68,12 +78,12 @@ distributionRouter.post("/api/admin/distribution-rules", ...operators, h(async (
   try {
     const row = await withTransaction(async client => {
       const id = (await client.query(
-        `INSERT INTO marketplace_distribution_rules(seller_agency_id, buyer_agency_id, hotel_id, effect, active, note, created_by, platform_margin_percent)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-        [b.sellerAgencyId, buyerId, hotelId, b.effect, b.active ?? true, (b.note ?? "").trim(), req.auth!.sub, b.effect === "allow" ? b.platformMarginPercent : 0])).rows[0].id;
+        `INSERT INTO marketplace_distribution_rules(seller_agency_id, supplier, buyer_agency_id, hotel_id, effect, active, note, created_by, platform_margin_percent)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [b.sellerAgencyId ?? null, supplier, buyerId, hotelId, b.effect, b.active ?? true, (b.note ?? "").trim(), req.auth!.sub, b.effect === "allow" ? b.platformMarginPercent : 0])).rows[0].id;
       const after = await ruleById(client, id);
       await audit(client, req.auth!.sub, null, "distribution_rule.created", "distribution_rule", id,
-        { targetAgencyId: b.sellerAgencyId, after });
+        { targetAgencyId: b.sellerAgencyId ?? null, after });
       return after;
     });
     res.status(201).json(row);
@@ -103,7 +113,7 @@ distributionRouter.patch("/api/admin/distribution-rules/:id", ...operators, h(as
     values.push(b.note.trim()); sets.push(`note = $${values.length + 1}`);
   }
   // The scope (seller, buyer, hotel) is the rule's identity: delete and create instead of moving it.
-  if (b.sellerAgencyId !== undefined || b.buyerAgencyId !== undefined || b.hotelId !== undefined)
+  if (b.sellerAgencyId !== undefined || b.supplier !== undefined || b.buyerAgencyId !== undefined || b.hotelId !== undefined)
     throw httpError(400, "DISTRIBUTION_RULE_SCOPE_IS_FIXED");
   if (!sets.length) throw httpError(400, "NO_FIELDS_TO_UPDATE");
 
