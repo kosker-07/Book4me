@@ -66,6 +66,8 @@ export interface Candidate {
   nights: CandidateNight[];
   /** S1 SPO: the offer already applied to `nights`' nets; echoed to the buyer and signed into the quote. */
   specialOffer?: { id: string; type: string; pct: number };
+  /** Compulsory event supplement total per night (all rooms), in minor units; added to totalMinor outside the ×rooms multiplier, NOT SPO-discounted. */
+  nightSupplementMinor?: number[];
 }
 
 export interface PricedOffer extends Candidate {
@@ -112,7 +114,8 @@ export function priceCandidate(
   };
   const byRoom = c.nights.some(n => n.roomNetPrices);
   const nightSellMinor = c.nights.map(n => n.roomNetPrices ? n.roomNetPrices.reduce((s: number, v) => s + sellOf(v), 0) : sellOf(n.netPrice));
-  const totalMinor = nightSellMinor.reduce((s, v) => s + v, 0) * (byRoom ? 1 : rooms);
+  const supplementMinor = (c.nightSupplementMinor ?? []).map(s => sellOf(s));
+  const totalMinor = nightSellMinor.reduce((s: number, v: number) => s + v, 0) * (byRoom ? 1 : rooms) + supplementMinor.reduce((s: number, v: number) => s + v, 0);
   const rate = c.currency === "EUR" ? 1 : eurPerUnit.get(c.currency);
   const eurCents = rate === undefined || !(rate > 0) ? null : Math.round((totalMinor * rate * 100) / 10 ** digits);
   return { ...c, equivalenceKey: equivalenceKey(c, occupancy, checkIn, checkOut, rooms, nationalities), nightSellMinor, totalMinor, eurCents };

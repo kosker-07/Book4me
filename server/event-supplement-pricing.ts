@@ -45,13 +45,14 @@ export async function loadEventSupplements(
   db: { query: PoolClient["query"] },
   hotelIds: string[],
   checkIn: string,
-  checkOut: string
+  checkOut: string,
+  digits = 2
 ): Promise<EventSupplement[]> {
   if (!hotelIds.length) return [];
   const rows = await db.query(
     `SELECT id, hotel_id AS "hotelId", name, event_date::text AS "eventDate",
             event_date_to::text AS "eventDateTo", is_compulsory AS "isCompulsory",
-            round(adult_price * 100)::int AS "adultPrice", child_prices AS "childPrices",
+            adult_price::text AS "adultPrice", child_prices AS "childPrices",
             board_basis AS "boardBasis"
        FROM event_supplements
       WHERE hotel_id = ANY($1::uuid[])
@@ -61,15 +62,19 @@ export async function loadEventSupplements(
       ORDER BY event_date, name`,
     [hotelIds, checkIn, checkOut]
   );
-  // Convert child_prices JSONB from major to minor units
-  const supplements = rows.rows as EventSupplement[];
-  for (const s of supplements) {
-    const childPricesMinor: Record<string, number> = {};
-    for (const [band, price] of Object.entries(s.childPrices)) {
-      childPricesMinor[band] = Math.round(Number(price) * 100);
-    }
-    s.childPrices = childPricesMinor;
-  }
+  // Convert stored prices to minor units using the contract's digits (JPY/KWD are not 2-decimal)
+  const multiplier = 10 ** digits;
+  const supplements: EventSupplement[] = rows.rows.map((r: unknown) => {
+    const row = r as { id: string; hotelId: string; name: string; eventDate: string; eventDateTo: string | null; isCompulsory: boolean; adultPrice: string | null; childPrices: unknown; boardBasis: unknown };
+    const childPrices = (row.childPrices ?? {}) as Record<string, unknown>;
+    return {
+      id: row.id, hotelId: row.hotelId, name: row.name, eventDate: row.eventDate, eventDateTo: row.eventDateTo,
+      isCompulsory: row.isCompulsory,
+      adultPrice: parseMinor(String(row.adultPrice ?? 0), digits),
+      childPrices: Object.fromEntries(Object.entries(childPrices).map(([k, v]) => [k, Math.round(Number(v) * multiplier)])),
+      boardBasis: Array.isArray(row.boardBasis) ? row.boardBasis as string[] : [],
+    };
+  });
   return supplements;
 }
 

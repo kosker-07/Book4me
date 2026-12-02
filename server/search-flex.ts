@@ -113,7 +113,8 @@ export async function offersFromRows(
       if (perRoom.some(x => x === null)) return [];   // an occupancy the contract does not price is not sold
       const offer = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today);
       
-      // S1-352: Calculate event supplements per night (added before the pricing chain, flows through markup/fee like room price)
+      // S1-352: Calculate compulsory event supplements per night (added to total in priceCandidate, outside the
+      // ×rooms multiplier, NOT SPO-discounted — the offer only touches the room net).
       const suppForHotel = eventSupplements.filter(s => s.hotelId === r.hotel_id);
       const occs = stay.roomOccupancies.map(o => ({ adults: o.adults, childAges: o.childAges ?? [] }));
       const supplementPerNight = calculateNightlySupplements(
@@ -131,21 +132,14 @@ export async function offersFromRows(
           : formatMinor(net, r.minor_units);
       };
 
-      // Add supplements to net prices before the pricing chain so they flow through
-      // priceCandidate / priceMarketplaceChain (markup, platform fee, FX) like room prices.
       const byRoom = perRoom.some(x => Array.isArray(x));
-      const nightsWithSupp = r.nights.map((n, i) => {
-        const netMinor = parseMinor(n.price, r.minor_units) + Math.round((supplementPerNight[i] ?? 0) / stay.rooms);
+      candidate.nights = r.nights.map((n, i) => {
         if (byRoom && perRoom[i]) {
-          // Per-room pricing: add full supplement to first room's net; priceCandidate sums rooms, no ×rooms multiplier
-          const adjusted = [...perRoom[i]];
-          adjusted[0] = Number(adjusted[0]) + (supplementPerNight[i] ?? 0);
-          return { date: n.date, netPrice: chain(n.price, n.date), roomNetPrices: adjusted.map(v => chain(v, n.date)) };
+          return { date: n.date, netPrice: chain(n.price, n.date), roomNetPrices: perRoom[i].map((v: number) => chain(v, n.date)) };
         }
-        // Classic pricing: add supplement/rooms to net so priceCandidate's ×rooms multiplier yields the right total
-        return { date: n.date, netPrice: chain(formatMinor(netMinor, r.minor_units), n.date) };
+        return { date: n.date, netPrice: chain(n.price, n.date) };
       });
-      candidate.nights = nightsWithSupp;
+      candidate.nightSupplementMinor = supplementPerNight;
       if (r.source === "distribution_rule") candidate.markup = { type: "percent", value: "0" };
       if (offer) candidate.specialOffer = { id: offer.id, type: offer.type, pct: Number(offer.pct) };
 
