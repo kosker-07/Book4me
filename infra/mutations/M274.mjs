@@ -1,6 +1,6 @@
-// Mutation M234 — decision without the approver check: any user with the route role can approve any request
+// Mutation M274 — decision without the approver check: any user with the route role can approve any request
 export default {
-  "id": "M234",
+  "id": "M274",
   "what": "Onay kararı canApprove kontrolü olmadan verilir: yanlış onaycı talebi karara bağlar",
   "expect": [
     "S1-189b: the DMC admin approves on its own book; the operator owner approves the operator book"

@@ -180,3 +180,39 @@ test("S1-189e: the CRM module gate still answers 403 CRM_NOT_ENABLED for a close
   assert.equal(r.body.error, "CRM_NOT_ENABLED");
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM crm_approvals")).rows[0].n, 0, "nothing is written");
 });
+
+test("S1-189f: an empty or boolean amount is refused for a money-out request", { skip }, async () => {
+  const token = await login("approvals-admin-a@test.local");
+  for (const over of [{ amount: "" }, { amount: true }, { amount: "  " }]) {
+    const r = await request(token, over);
+    assert.equal(r.status, 400, JSON.stringify(over) + " -> " + JSON.stringify(r.body));
+    assert.equal(r.body.error, "INVALID_AMOUNT");
+  }
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM crm_approvals")).rows[0].n, 0,
+    "a refused amount writes no request");
+});
+
+test("S1-189g: a non-UUID accountAgencyId is refused with 400 INVALID_ACCOUNT", { skip }, async () => {
+  const token = await login("approvals-admin-a@test.local");
+  const r = await request(token, { accountAgencyId: "not-a-uuid" });
+  assert.equal(r.status, 400, JSON.stringify(r.body));
+  assert.equal(r.body.error, "INVALID_ACCOUNT");
+});
+
+test("S1-189h: the approver sees the stored payload in list and decide responses", { skip }, async () => {
+  const token = await login("approvals-admin-a@test.local");
+  const payload = { bookingId: ids.pkgA, reference: "BK-123", amountMinor: 48000 };
+  const created = await request(token, { payload });
+  assert.equal(created.status, 202, JSON.stringify(created.body));
+  assert.deepEqual(created.body.payload, payload, "the request response carries the payload");
+
+  const list = await call("GET", "/api/crm/approvals", undefined, token);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  const shown = (list.body.items as any[]).find(i => i.id === created.body.id);
+  assert.ok(shown, "the pending request is listed");
+  assert.deepEqual(shown.payload, payload, "the approver can see the booking reference");
+
+  const decided = await call("POST", `/api/crm/approvals/${created.body.id}/approve`, {}, token);
+  assert.equal(decided.status, 200, JSON.stringify(decided.body));
+  assert.deepEqual(decided.body.payload, payload, "the decide response keeps the payload");
+});

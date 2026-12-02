@@ -1,4 +1,4 @@
--- CRM approvals (S1.21 / S1-189): a refund, a compensation or a loss-making resolution waits for approval.
+-- Migration 195 — CRM approvals (S1.21 / S1-189): a refund, a compensation or a loss-making resolution waits for approval.
 -- book='operator' rows belong to the platform owner (book_id NULL); book='dmc' rows belong to that DMC.
 CREATE TABLE IF NOT EXISTS crm_approvals (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS crm_approvals (
   decided_by uuid REFERENCES users(id) ON DELETE SET NULL,
   decided_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT crm_approvals_book_id CHECK ((book = 'operator') = (book_id IS NULL))
+  CONSTRAINT crm_approvals_book_id CHECK ((book = 'operator') = (book_id IS NULL)),
+  CONSTRAINT crm_approvals_decided CHECK ((status = 'pending') = (decided_at IS NULL))
 );
 
 CREATE INDEX IF NOT EXISTS crm_approvals_pending ON crm_approvals(book, book_id, status, created_at)

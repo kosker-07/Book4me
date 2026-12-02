@@ -13,8 +13,8 @@ export default {
   "edits": [
     [
       "server/crm/approvals.ts",
-      "  if (!requiresApproval(action, book)) {",
-      "  if (true) {"
+      "  const needsApproval = requiresApproval(action, book);",
+      "  const needsApproval = false;"
     ]
   ]
 };
