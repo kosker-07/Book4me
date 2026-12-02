@@ -318,7 +318,7 @@ test("S1-374 capacity: rooms that accept children get the child capacity from th
 });
 
 test("S1-377g the legacy SEJOUR reference (PENINSULA) takes the same reader and the same gate as sejour-xanadu", () => {
-  const legacy = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures", "SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx"));
+  const legacy = readFileSync(join(DIR, "SEJOUR - SEJOUR KONTRAT EXCELI ORNEK FORMAT PENINSULA.xlsx"));
   assert.equal(isSejourLayout(legacy), true, "the reference workbook is the SEJOUR family");
   for (const [file, buf] of [["PENINSULA", legacy], ["sejour-xanadu", readFileSync(join(DIR, "sejour-xanadu-w2122-sample.xlsx"))]] as const) {
     const contract = readContract(buf);
