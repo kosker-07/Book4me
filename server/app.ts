@@ -615,12 +615,11 @@ app.post("/api/agency/searches", authenticate, roles("sub_agency", "system_admin
                      offerCount: filteredWinners.length, ...cheapestTotal(filteredWinners, rows) },
         flexDays, today: flexToday, locationQuery,
         pricing: { stay, occupancy, nationalities, fxComparison },
-        loadShift: async (shiftIn, shiftOut) => {
-          const shiftRows = agencyId ? await loadCandidates(pool, agencyId, shiftIn, shiftOut, stay.rooms) : [];
-          const shiftRules = rulesByContract(await loadRules(pool, [...new Set(shiftRows.map(r => r.contract_id))]));
-          const shiftOffers = await loadSpecialOffers(pool, [...new Set(shiftRows.map(r => r.hotel_id))]);
-          return { rows: shiftRows, rulesFor: shiftRules, specialOffers: shiftOffers };
-        },
+        loadShift: async (shiftIn) => ({
+          rows: shiftRowsByCheckIn.get(shiftIn) ?? [],
+          rulesFor: spares.rules,
+          specialOffers: spares.offers
+        }),
         db: pool
       });
     }
@@ -904,7 +903,7 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppNet = offer ? applyOfferToNet(supplementPerNight[i] ?? 0, date, offer) : (supplementPerNight[i] ?? 0);
+    const suppNet = supplementPerNight[i] ?? 0;
     const suppSell = nightlySellMinor(suppNet, sale.markup, digits) + platformFeeMinor(suppNet, sale.platformFeePercent, digits);
     
     nights.push({ date, inventoryId: updated.rows[0].id, netMinor, sellMinor: baseSell, perRoom, suppSell });
@@ -992,7 +991,7 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
     
     // Add supplement before markup so it flows through the pricing chain like room price
     const baseSell = sellMinor;
-    const suppNet = offer ? applyOfferToNet(supplementPerNight[i] ?? 0, r.stay_date, offer) : (supplementPerNight[i] ?? 0);
+    const suppNet = supplementPerNight[i] ?? 0;
     const suppSell = nightlySellMinor(suppNet, sale.markup, sale.minorUnits) + platformFeeMinor(suppNet, sale.platformFeePercent, sale.minorUnits);
     return s + baseSell + suppSell;
   }, 0);
@@ -1153,7 +1152,7 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
         await client.query(
           `INSERT INTO booking_guests(booking_id, guest_index, first_name, last_name, guest_type, age, nationality, is_lead) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
           [bookingId, i, g.firstName, g.lastName, g.type, g.age, g.nationality, g.isLead]);
-      const supp = await loadEventSupplements(client, [sale.hotelId], q.checkIn, q.checkOut, sale.minorUnits);
+      const supp = await loadEventSupplements(client, [sale.hotelId], q.checkIn, q.checkOut);
       const { total: suppTotalMinor, details: suppDetails } = calculateEventSupplementTotal(
         supp, q.checkIn, q.checkOut,
         q.roomOccupancies.map(r => ({ adults: r.adults, childAges: r.childAges ?? [] })), sale.board);
@@ -1420,7 +1419,7 @@ async function bookingDetail(bookingId: string, scopeSql: string, scopeParams: u
     `SELECT guest_index AS index, first_name, last_name, guest_type AS type, age, nationality, is_lead
        FROM booking_guests WHERE booking_id = $1 ORDER BY guest_index`, [bookingId])).rows;
   const snapshot = (await pool.query(
-    `SELECT contract_code, contract_name, seller_legal_name, nationalities, eligibility, contract_currency, total::text AS total,
+    `SELECT contract_code, contract_name, seller_legal_name, nationalities, eligibility, contract_currency, contract_minor_units, total::text AS total,
             eur_per_unit::text AS eur_per_unit, fx_source, fx_valid_at, payment_currency, payment_amount::text AS payment_amount,
             payment_eur_per_unit::text AS payment_eur_per_unit, rounding, created_at,
             event_supplement_total::text AS event_supplement_total, event_supplements
@@ -1815,7 +1814,9 @@ async function sendVoucher(req: AuthedRequest, res: Response, scopeSql: string, 
     nationality: b.guest_nationality, operationNote: b.operation_note, agencyName: (await visibleBooking(b, req)).agency_name,
     clientReference: b.client_reference, customerReference: b.customer_ref,
     issuedAt: new Date(), docLang: b.document_language,
-    eventSupplementTotalMinor: b.priceSnapshot?.event_supplement_total != null ? Number(b.priceSnapshot.event_supplement_total) : null,
+    eventSupplementTotalMinor: b.priceSnapshot?.event_supplement_total != null
+      ? parseMinor(String(b.priceSnapshot.event_supplement_total), Number(b.priceSnapshot?.contract_minor_units ?? 2))
+      : null,
     eventSupplements: b.priceSnapshot?.event_supplements ? JSON.parse(String(b.priceSnapshot.event_supplements)) : null
   });
   const sha256 = createHash("sha256").update(pdf).digest("hex");
@@ -1855,7 +1856,7 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
   const latest = (await pool.query("SELECT id, number, version, pdf, sha256 FROM proformas WHERE booking_id = $1 ORDER BY version DESC LIMIT 1", [bookingId])).rows[0];
   if (latest && reason === null) return { pdf: latest.pdf as Buffer, sha256: latest.sha256 as string, number: latest.number as string, created: false };
   const snap = (await pool.query(
-    `SELECT contract_code, seller_legal_name, contract_currency, total::text AS total, eur_per_unit::text AS eur_per_unit, fx_source, fx_valid_at,
+    `SELECT contract_code, seller_legal_name, contract_currency, contract_minor_units, total::text AS total, eur_per_unit::text AS eur_per_unit, fx_source, fx_valid_at,
             payment_currency, payment_amount::text AS payment_amount, payment_eur_per_unit::text AS payment_eur_per_unit
        FROM booking_price_snapshots WHERE booking_id = $1`, [bookingId])).rows[0];
   if (!snap) throw httpError(409, "PROFORMA_REQUIRES_PRICE_SNAPSHOT");
@@ -1888,7 +1889,9 @@ async function issueProforma(bookingId: string, actorId: string, scopeSql: strin
         fx: paymentCurrency === contractCurrency ? null : { contractEurPerUnit: snap.eur_per_unit, paymentEurPerUnit: snap.payment_eur_per_unit,
                                                           source: snap.fx_source, validAt: snap.fx_valid_at ? new Date(snap.fx_valid_at).toISOString() : null },
         docLang: b.document_language,
-        eventSupplementTotalMinor: snap.event_supplement_total != null ? Number(snap.event_supplement_total) : null,
+        eventSupplementTotalMinor: snap.event_supplement_total != null
+          ? parseMinor(String(snap.event_supplement_total), Number(snap.contract_minor_units ?? 2))
+          : null,
         eventSupplements: snap.event_supplements ? JSON.parse(String(snap.event_supplements)) : null
       });
       const sha256 = createHash("sha256").update(pdf).digest("hex");
