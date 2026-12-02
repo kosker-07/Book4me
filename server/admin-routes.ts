@@ -494,10 +494,12 @@ adminRouter.post("/api/admin/hotels/:id/special-offers", ...productWriters, h(as
     const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
     const offer = { minNights: 1, active: true, combinable: false, roomIds: [] as string[], ...specialOfferBody(req.body) };
     validateSpecialOffer(offer);
+    const ratePlan = (await client.query("SELECT c.minor_units FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN currencies c ON c.code = rp.currency WHERE r.hotel_id = $1 LIMIT 1", [hotelId])).rows[0];
+    const amountDigits = ratePlan ? Number(ratePlan.minor_units) : 2;
     try {
       const insertValues = Object.keys(SPECIAL_OFFER_COLUMNS).map(key => {
         const val = (offer as Record<string, unknown>)[key];
-        if (key === "amount" && val !== undefined && val !== null) return parseMinor(val as string | number, 2);
+        if (key === "amount" && val !== undefined && val !== null) return parseMinor(val as string | number, amountDigits);
         return val;
       });
       await client.query(
@@ -526,9 +528,11 @@ adminRouter.patch("/api/admin/special-offers/:id", ...productWriters, h(async (r
     const before = (await client.query(`${SPECIAL_OFFER_VIEW} WHERE s.id = $1`, [id])).rows[0];
     const offer = { ...before, ...body };
     validateSpecialOffer(offer);
+    const ratePlan = (await client.query("SELECT c.minor_units FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id JOIN currencies c ON c.code = rp.currency WHERE r.hotel_id = $1 LIMIT 1", [before.hotel_id])).rows[0];
+    const amountDigits = ratePlan ? Number(ratePlan.minor_units) : 2;
     if (body.roomIds !== undefined) await replaceSpecialOfferRooms(client, id, owner.hotel_id, offer.roomIds);
     if (Object.keys(SPECIAL_OFFER_COLUMNS).some(key => body[key] !== undefined)) {
-      if (body.amount !== undefined && body.amount !== null) body.amount = parseMinor(body.amount as string | number, 2);
+      if (body.amount !== undefined && body.amount !== null) body.amount = parseMinor(body.amount as string | number, amountDigits);
       const { sets, values } = patchSet(body, SPECIAL_OFFER_COLUMNS);
       await client.query(`UPDATE special_offers SET ${sets} WHERE id = $1`, [id, ...values]);
     }
@@ -565,7 +569,7 @@ adminRouter.put("/api/admin/rate-plans/:id/calendar", ...productWriters, h(async
     throw httpError(400, "INVALID_ALLOTMENT");
   // S1-351: release / min stay are optional per write; omitted keeps the stored value (never resets).
   if (releaseDays !== undefined && (typeof releaseDays !== "number" || !Number.isInteger(releaseDays) || releaseDays < 0 || releaseDays > 365)
-      || minStay !== undefined && (typeof minStay !== "number" || !Number.isInteger(minStay) || minStay < 0 || minStay > 60))
+      || minStay !== undefined && (typeof minStay !== "number" || !Number.isInteger(minStay) || minStay < 1 || minStay > 60))
     throw httpError(400, "INVALID_RELEASE_MIN_STAY");
   if (extra.length > 20) throw httpError(400, "TOO_MANY_EXTRA_RANGES", { max: 20 });
   const owner = await ownedHotel(pool, req, RATE_PLAN_SQL, id);

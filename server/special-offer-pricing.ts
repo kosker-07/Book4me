@@ -35,9 +35,21 @@ function inWindow(date: string, from: string | null, to: string | null): boolean
   return true;
 }
 
-/** The eligible offer with the highest actual savings at the room's net price; ties go to the lowest id. Null when none applies. */
+/** Total savings of one offer across all stay nights, in minor units. */
+function offerSavings(o: SpecialOffer, nightPrices: readonly number[], nights: readonly string[]): number {
+  let total = 0;
+  for (let i = 0; i < nights.length; i++) {
+    const net = nightPrices[i]!;
+    const discounted = applyOfferToNet(net, nights[i]!, o);
+    total += net - discounted;
+  }
+  return total;
+}
+
+/** The eligible offer(s) with the highest actual savings at the room's net prices; ties go to the lowest id.
+ *  Non-combinable offers compete one-at-a-time; combinable offers are stacked together. Null when none applies. */
 export function bestOffer(offers: readonly SpecialOffer[], roomId: string, checkIn: string, checkOut: string,
-                          today: string, netMinor: number): SpecialOffer | null {
+                          today: string, nightPrices: number[]): SpecialOffer[] | null {
   const nights = stayNights(checkIn, checkOut);
   const eligible = offers.filter(o => {
     if (o.active === false) return false;
@@ -47,31 +59,45 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
     if (nights.length < Number(o.minNights ?? 1)) return false;
     return nights.some(n => inWindow(n, o.stayFrom, o.stayTo));
   });
-  const savings = (o: SpecialOffer) => {
-    const pct = Number(o.pct ?? 0);
-    if (Number.isFinite(pct) && pct > 0) return Math.round(netMinor * pct / 100);
-    const amount = Number(o.amount ?? 0);
-    if (Number.isFinite(amount) && amount > 0) return amount;
-    return 0;
-  };
-  const best = eligible.reduce<SpecialOffer | null>((cur, o) => {
-    if (!cur) return o;
-    const a = savings(o), b = savings(cur);
-    return a > b || (a === b && o.id < cur.id) ? o : cur;
-  }, null);
-  return best;
+  if (!eligible.length) return null;
+
+  const nonComb = eligible.filter(o => !o.combinable);
+  const comb = eligible.filter(o => o.combinable);
+
+  let bestNonComb: SpecialOffer | null = null;
+  let bestNonCombSavings = 0;
+  for (const o of nonComb) {
+    const s = offerSavings(o, nightPrices, nights);
+    if (s > bestNonCombSavings || (s === bestNonCombSavings && bestNonComb && o.id < bestNonComb.id)) {
+      bestNonComb = o;
+      bestNonCombSavings = s;
+    }
+  }
+
+  let combSavings = 0;
+  for (const o of comb) combSavings += offerSavings(o, nightPrices, nights);
+
+  if (comb.length > 0 && combSavings > 0 && combSavings >= bestNonCombSavings) return comb;
+  if (bestNonComb) return [bestNonComb];
+  return null;
 }
 
-/** Discounted net of one night in minor units; nights outside stay_from..stay_to keep their net. */
-export function applyOfferToNet(netMinor: number, date: string, offer: Pick<SpecialOffer, "pct" | "amount" | "stayFrom" | "stayTo">): number {
-  if (!inWindow(date, offer.stayFrom, offer.stayTo)) return netMinor;
-  const pct = Number(offer.pct ?? 0);
-  if (Number.isFinite(pct) && pct > 0) {
-    return Math.max(0, Math.round((netMinor * (100 - pct)) / 100));
+/** Discounted net of one night in minor units; nights outside stay_from..stay_to keep their net.
+ *  Accepts a single offer or an array (combinable offers applied sequentially). */
+export function applyOfferToNet(netMinor: number, date: string, offers: SpecialOffer[] | SpecialOffer): number {
+  const list = Array.isArray(offers) ? offers : [offers];
+  let result = netMinor;
+  for (const o of list) {
+    if (!inWindow(date, o.stayFrom, o.stayTo)) continue;
+    const pct = Number(o.pct ?? 0);
+    if (Number.isFinite(pct) && pct > 0) {
+      result = Math.max(0, Math.round((result * (100 - pct)) / 100));
+      continue;
+    }
+    const amount = Number(o.amount ?? 0);
+    if (Number.isFinite(amount) && amount > 0) {
+      result = Math.max(0, result - amount);
+    }
   }
-  const amount = Number(offer.amount ?? 0);
-  if (Number.isFinite(amount) && amount > 0) {
-    return Math.max(0, netMinor - amount);
-  }
-  return netMinor;
+  return result;
 }
