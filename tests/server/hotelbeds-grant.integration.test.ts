@@ -361,15 +361,23 @@ test("HB-GRANT-8 the price chain applies as for any other product and the buyer 
     assert.equal(offer.nights.length, 2);
     const nightsMinor = offer.nights.reduce((sum: number, n: any) => sum + Math.round(Number(n.price) * 100), 0);
     assert.equal(nightsMinor, 25000, `${who}: the nightly split adds up to the total`);
-    // Same offer shape as any marketplace result: no supplier field, no net, no rateKey, and none of the
-    // raw Hotelbeds rate fields ever cross over.
-    const keys = Object.keys(offer).sort();
-    for (const leaked of ["supplier", "net", "rateKey", "rateClass", "netNet"]) {
-      assert.ok(!keys.includes(leaked), `${who}: the buyer offer has no ${leaked} field`);
-    }
-    for (const expected of ["adults", "board", "cancellationPolicy", "checkIn", "checkOut", "children",
-      "currency", "hotel", "nights", "quoteId", "recheck", "room", "rooms", "source", "total"]) {
-      assert.ok(keys.includes(expected), `${who}: the buyer offer keeps ${expected}`);
+    // Same offer shape as any marketplace result: the exact key set of the supplier offer is pinned,
+    // so an unexpected new field fails instead of slipping through an allow/deny list.
+    const expectedKeys = [
+      "adults", "amenities", "board", "boardCode", "cancellationPolicy", "checkIn", "checkOut",
+      "children", "currency", "distanceKm", "freeCancelUntil", "freeCancellation", "hotel", "nights",
+      "prepayBy", "prepaymentRequired", "quoteId", "recheck", "room", "rooms", "source", "total",
+    ];
+    assert.deepEqual(Object.keys(offer).sort(), expectedKeys, `${who}: exact supplier offer keys`);
+    // The supplier-only keys are the booking route and the occupancy echo; every other supplier key
+    // must also exist on an own-inventory offer of the same response (lead decision 2 Dec).
+    const ownOffer = (res.body.results as any[]).find((item) => item.source !== "supplier");
+    assert.ok(ownOffer, `${who}: an own-inventory offer to compare against`);
+    const ownKeys = new Set(Object.keys(ownOffer));
+    for (const key of expectedKeys) {
+      if (!["adults", "children", "recheck", "source"].includes(key)) {
+        assert.ok(ownKeys.has(key), `${who}: the own-inventory offer also has ${key}`);
+      }
     }
     assert.ok(!res.raw.toLowerCase().includes("hotelbeds"), `${who}: the supplier name never reaches a search response`);
     assert.ok(!res.raw.includes("\"net\"") && !res.raw.includes("rateKey"), `${who}: net and rateKey stay in the signed quote`);
