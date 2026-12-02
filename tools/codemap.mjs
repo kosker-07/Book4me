@@ -406,8 +406,9 @@ try {
   let tighterUsed = false;
   if (forceCompact || Buffer.byteLength(out.body) > SIZE_LIMIT) {
     out = build({ compact: true });
-    // Second, tighter compact step: only when the first compact render still exceeds SIZE_LIMIT.
-    if (Buffer.byteLength(out.body) > SIZE_LIMIT) {
+    // --compact is a test-only override requesting pure compact mode (REF_CAP=20);
+    // the tighter fallback is a production safety net and is not applied under it.
+    if (!forceCompact && Buffer.byteLength(out.body) > SIZE_LIMIT) {
       out = build({ compact: true, tighter: true });
       tighterUsed = true;
     }
