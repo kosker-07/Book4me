@@ -4,7 +4,11 @@ export interface SpecialOffer {
   id: string;
   type: string;
   /** Percent off the net; numeric columns arrive as a decimal string. */
-  pct: number | string;
+  pct: number | string | null;
+  /** Fixed amount off the net in minor units; mutually exclusive with pct. */
+  amount: number | string | null;
+  /** Whether the offer can be combined with other offers. */
+  combinable: boolean | null;
   minNights: number | string;
   stayFrom: string | null;
   stayTo: string | null;
@@ -45,16 +49,22 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
   });
   const best = eligible.reduce<SpecialOffer | null>((cur, o) => {
     if (!cur) return o;
-    const a = Number(o.pct), b = Number(cur.pct);
+    const a = Number(o.pct ?? 0) || Number(o.amount ?? 0), b = Number(cur.pct ?? 0) || Number(cur.amount ?? 0);
     return a > b || (a === b && o.id < cur.id) ? o : cur;
   }, null);
   return best;
 }
 
 /** Discounted net of one night in minor units; nights outside stay_from..stay_to keep their net. */
-export function applyOfferToNet(netMinor: number, date: string, offer: Pick<SpecialOffer, "pct" | "stayFrom" | "stayTo">): number {
+export function applyOfferToNet(netMinor: number, date: string, offer: Pick<SpecialOffer, "pct" | "amount" | "stayFrom" | "stayTo">): number {
   if (!inWindow(date, offer.stayFrom, offer.stayTo)) return netMinor;
-  const pct = Number(offer.pct);
-  if (!Number.isFinite(pct) || pct <= 0) return netMinor;
-  return Math.max(0, Math.round((netMinor * (100 - pct)) / 100));
+  const pct = Number(offer.pct ?? 0);
+  if (Number.isFinite(pct) && pct > 0) {
+    return Math.max(0, Math.round((netMinor * (100 - pct)) / 100));
+  }
+  const amount = Number(offer.amount ?? 0);
+  if (Number.isFinite(amount) && amount > 0) {
+    return Math.max(0, netMinor - amount);
+  }
+  return netMinor;
 }

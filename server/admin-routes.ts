@@ -392,12 +392,13 @@ adminRouter.patch("/api/admin/rate-plans/:id", ...productWriters, h(async (req, 
 const SPECIAL_OFFER_TYPES = new Set(["early_booking", "last_minute", "long_stay", "honeymoon", "discount"]);
 const MAX_SPECIAL_OFFER_PERCENT = 100;
 const SPECIAL_OFFER_COLUMNS = {
-  type: "type", pct: "pct", minNights: "min_nights", stayFrom: "stay_from", stayTo: "stay_to",
+  type: "type", pct: "pct", amount: "amount_minor", combinable: "combinable", minNights: "min_nights", stayFrom: "stay_from", stayTo: "stay_to",
   saleFrom: "sale_from", saleTo: "sale_to", active: "active",
 } as const;
 const SPECIAL_OFFER_SQL = `SELECT h.id AS hotel_id, h.owner_agency_id
   FROM special_offers s JOIN hotels h ON h.id = s.hotel_id WHERE s.id = $1`;
-const SPECIAL_OFFER_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.type, s.pct::float8 AS pct,
+const SPECIAL_OFFER_VIEW = `SELECT s.id, s.hotel_id AS "hotelId", s.type, s.pct::float8 AS pct, s.amount_minor::float8 AS amount,
+    s.combinable,
     s.min_nights AS "minNights", s.stay_from::text AS "stayFrom", s.stay_to::text AS "stayTo",
     s.sale_from::text AS "saleFrom", s.sale_to::text AS "saleTo", s.active,
     ARRAY(SELECT room_id FROM special_offer_rooms WHERE special_offer_id = s.id ORDER BY room_id) AS "roomIds"
@@ -411,8 +412,12 @@ function specialOfferBody(body: unknown) {
 }
 
 function validateSpecialOffer(offer: Record<string, any>) {
-  const { type, pct, minNights, stayFrom, stayTo, saleFrom, saleTo, active, roomIds } = offer;
-  if (!SPECIAL_OFFER_TYPES.has(type) || !Number.isFinite(pct) || pct <= 0 || pct > MAX_SPECIAL_OFFER_PERCENT
+  const { type, pct, amount, minNights, stayFrom, stayTo, saleFrom, saleTo, active, roomIds } = offer;
+  const pctPresent = 'pct' in offer;
+  const amountPresent = 'amount' in offer;
+  const hasPct = pctPresent && Number.isFinite(pct) && pct > 0 && pct <= MAX_SPECIAL_OFFER_PERCENT;
+  const hasAmount = amountPresent && Number.isFinite(amount) && amount > 0;
+  if (!SPECIAL_OFFER_TYPES.has(type) || !(hasPct || hasAmount) || (pctPresent && amountPresent)
       || !Number.isInteger(minNights) || minNights < 1 || minNights > 2147483647
       || !isCalendarDate(stayFrom) || !isCalendarDate(stayTo) || stayFrom > stayTo
       || !isCalendarDate(saleFrom) || !isCalendarDate(saleTo) || saleFrom > saleTo
@@ -456,12 +461,12 @@ adminRouter.post("/api/admin/hotels/:id/special-offers", ...productWriters, h(as
   const hotelId = uuidParam(req), id = randomUUID();
   const row = await withTransaction(async client => {
     const owner = await ownedHotel(client, req, HOTEL_SQL, hotelId);
-    const offer = { minNights: 1, active: true, roomIds: [] as string[], ...specialOfferBody(req.body) };
+    const offer = { minNights: 1, active: true, combinable: false, roomIds: [] as string[], ...specialOfferBody(req.body) };
     validateSpecialOffer(offer);
     try {
       await client.query(
-        `INSERT INTO special_offers(id, hotel_id, type, pct, min_nights, stay_from, stay_to, sale_from, sale_to, active)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO special_offers(id, hotel_id, type, pct, amount_minor, combinable, min_nights, stay_from, stay_to, sale_from, sale_to, active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [id, hotelId, ...Object.keys(SPECIAL_OFFER_COLUMNS).map(key => (offer as Record<string, unknown>)[key])]);
     } catch (error) {
       if ((error as { constraint?: string }).constraint === "special_offers_hotel_id_fkey")

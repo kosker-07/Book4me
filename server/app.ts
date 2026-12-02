@@ -631,13 +631,15 @@ async function loadSpecialOffers(db: { query: PoolClient["query"] }, hotelIds: r
   const byHotel = new Map<string, SpecialOffer[]>();
   if (!hotelIds.length) return byHotel;
   const rows = (await db.query(
-    `SELECT s.id, s.hotel_id, s.type, s.pct::text AS pct, s.min_nights, s.stay_from::text AS stay_from, s.stay_to::text AS stay_to,
+    `SELECT s.id, s.hotel_id, s.type, s.pct::text AS pct, s.amount_minor::text AS amount_minor, s.combinable,
+            s.min_nights, s.stay_from::text AS stay_from, s.stay_to::text AS stay_to,
             s.sale_from::text AS sale_from, s.sale_to::text AS sale_to, s.active,
             ARRAY(SELECT r.room_id FROM special_offer_rooms r WHERE r.special_offer_id = s.id) AS room_ids
        FROM special_offers s WHERE s.hotel_id = ANY($1::uuid[])`, [hotelIds])).rows;
   for (const r of rows) {
     const offer: SpecialOffer = {
-      id: r.id, type: r.type, pct: r.pct, minNights: r.min_nights, stayFrom: r.stay_from, stayTo: r.stay_to,
+      id: r.id, type: r.type, pct: r.pct, amount: r.amount_minor, combinable: r.combinable,
+      minNights: r.min_nights, stayFrom: r.stay_from, stayTo: r.stay_to,
       saleFrom: r.sale_from, saleTo: r.sale_to, active: r.active, roomIds: r.room_ids
     };
     const list = byHotel.get(r.hotel_id);
