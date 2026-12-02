@@ -203,9 +203,9 @@ test("S1-186i handleInbound routes a platform support mail to the booking", { sk
   const deps = {
     db: pool,
     apiKey: "test-key",
-    // CHANGED on purpose: mocks the real Resend Receiving API shape (body.authentication map with
-    // provider-computed SPF/DKIM results + From domain), per the verified provider contract.
-    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: the pool was closed.`, html: null, messageId: emailId, attachments: [], headers: {}, authentication: { dkim: { pass: true, domain: "guest.test" }, spf: { pass: true, domain: "guest.test" } } })
+    // CHANGED on purpose: mocks the documented Resend Receiving API shape (body.authentication with
+    // string SPF/DKIM/DMARC statuses, provider-computed and non-forgable), per the provider contract.
+    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: the pool was closed.`, html: null, messageId: emailId, attachments: [], headers: {}, authentication: { spf: "pass", dkim: "pass", dmarc: "pass" } })
   };
   const out = await handleInbound(deps, null, inboundEvent({
     emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: "Complaint"
@@ -215,6 +215,49 @@ test("S1-186i handleInbound routes a platform support mail to the booking", { sk
   const cases = await caseRows();
   assert.equal(cases.length, 1, "the inbound mail became one case on the referenced booking");
   assert.equal(cases[0].booking_id, b.id);
+});
+
+test("S1-186i2 missing provider authentication fails closed: unverified, triaged, no case", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const emailId = "resend-" + randomUUID();
+  const deps = {
+    db: pool,
+    apiKey: "test-key",
+    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: complaint.`, html: null, messageId: emailId, attachments: [], headers: {}, authentication: undefined })
+  };
+  const out = await handleInbound(deps, null, inboundEvent({
+    emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: `Complaint about stay ${b.bookingNo}`
+  }));
+  assert.equal(out.stored, true, "the mail is still stored");
+  const row = await pool.query("SELECT sender_verified FROM email_inbox WHERE provider_email_id = $1", [emailId]);
+  assert.equal(row.rows.length, 1);
+  assert.equal(row.rows[0].sender_verified, false, "missing provider authentication fails closed");
+  const triage = await triageRows();
+  assert.equal(triage.length, 1);
+  assert.equal(triage[0].reason, "sender_unverified");
+  assert.equal((await caseRows()).length, 0, "no case is opened without a provider-computed auth result");
+});
+
+test("S1-186i3 explicit provider fail statuses fail closed: unverified, triaged, no case", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const emailId = "resend-" + randomUUID();
+  const deps = {
+    db: pool,
+    apiKey: "test-key",
+    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: complaint.`, html: null, messageId: emailId, attachments: [], headers: {}, authentication: { spf: "fail", dkim: "fail", dmarc: "fail" } })
+  };
+  const out = await handleInbound(deps, null, inboundEvent({
+    emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: `Complaint about stay ${b.bookingNo}`
+  }));
+  assert.equal(out.stored, true);
+  const row = await pool.query("SELECT sender_verified FROM email_inbox WHERE provider_email_id = $1", [emailId]);
+  assert.equal(row.rows[0].sender_verified, false, "failing provider authentication stays unverified");
+  const triage = await triageRows();
+  assert.equal(triage.length, 1);
+  assert.equal(triage[0].reason, "sender_unverified");
+  assert.equal((await caseRows()).length, 0);
 });
 
 test("S1-186i2 a routing error never fails the webhook", { skip }, async () => {

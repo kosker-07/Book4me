@@ -43,11 +43,12 @@ export class ResendProvider implements MailProvider {
 export interface ReceivedEmail { text: string | null; html: string | null; messageId: string | null; attachments: ReceivedAttachment[]; headers: Record<string, string> }
 export interface ReceivedAttachment { filename: string; contentType: string; size: number; downloadUrl: string }
 
-// Provider-computed authentication results (Resend Receiving API: body.authentication). SPF/DKIM/DMARC
-// pass results carry the domain they passed for; From alignment (domain == From domain) is checked by
-// the consumer. Missing authentication -> fail closed (unverified).
-export interface AuthResult { pass: boolean; domain?: string }
-export interface Authentication { spf?: AuthResult; dkim?: AuthResult; dmarc?: AuthResult }
+// Provider-computed authentication results (Resend Receiving API: body.authentication). Resend documents
+// string statuses for SPF/DKIM/DMARC: 'pass' | 'fail' | 'gray' | 'processing_failed' | 'unknown'. Results
+// come from the receiving mail server, not the message headers, so the sender can't forge them. A passing
+// result is the provider-computed, From-aligned signal (DMARC pass implies alignment); missing or null
+// authentication -> fail closed (unverified).
+export interface Authentication { spf?: string; dkim?: string; dmarc?: string }
 
 export interface ReceivedEmail { text: string | null; html: string | null; messageId: string | null; attachments: ReceivedAttachment[]; headers: Record<string, string>; authentication: Authentication | undefined }
 
