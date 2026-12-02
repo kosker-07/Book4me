@@ -11,7 +11,7 @@ import { routeComplaintMail, triage } from "../crm/complaint-mail";
 const ATTACHMENT_FUNCTIONS = new Set(["contracts", "accounting"]);
 export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 
-export interface InboundEvent { type?: string; data?: { email_id?: string; from?: string; to?: string[]; subject?: string; message_id?: string; authentication_results?: string } }
+export interface InboundEvent { type?: string; data?: { email_id?: string; from?: string; to?: string[]; subject?: string; message_id?: string } }
 export interface InboundDeps { db: Db; apiKey: string; fetchEmail?: (apiKey: string, id: string) => Promise<ReceivedEmail>; download?: (url: string) => Promise<Buffer> }
 
 /** Streams the attachment and stops as soon as it passes the limit, so an oversized file is never held in memory. */
@@ -57,20 +57,22 @@ export async function handleInbound(deps: InboundDeps, tenantId: string | null, 
   const to = String(d.to[0]).toLowerCase();
   const fn = tenantId ? null : functionForAddress(to);
   const from = String(d.from).slice(0, 320);
-  // Authenticated sender signal (S1-186o/p): sender_verified is derived from the mail's
-  // Authentication-Results (dkim/spf pass, domain = From domain), not from a known-address lookup.
-  // A forged From address with no passing auth result stays unverified and is triaged instead of linked.
-  const verified = senderVerifiedFromAuth(d.authentication_results, from);
+  // S1-186o/p: the webhook payload (Resend email.received) carries no Authentication-Results, so the
+  // authenticated sender signal is established from the fetched email's headers instead. Insert
+  // unverified first; the signal is upgraded after the Receiving API round-trip, before routing.
   const row = (await deps.db.query(
     `INSERT INTO email_inbox(tenant_id, provider_email_id, message_id, to_address, from_address, subject, function_name, sender_verified)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id`,
-    [tenantId, d.email_id, d.message_id ?? null, to, from, String(d.subject ?? "").slice(0, 500), fn, verified])).rows[0];
+     VALUES ($1,$2,$3,$4,$5,$6,$7,false) ON CONFLICT DO NOTHING RETURNING id`,
+    [tenantId, d.email_id, d.message_id ?? null, to, from, String(d.subject ?? "").slice(0, 500), fn])).rows[0];
   if (!row) return { stored: true, deduplicated: true };
-  // Persist the authenticated sender signal on the inbound mail so routeComplaintMail can enforce it
-  // before either automatic linking path (S1-186o/p).
+  let verified = false;
   try {
     const email = await (deps.fetchEmail ?? fetchReceivedEmail)(deps.apiKey, d.email_id);
-    await deps.db.query("UPDATE email_inbox SET text_body = $2, html = $3, message_id = COALESCE(message_id, $4), body_status = 'fetched' WHERE id = $1", [row.id, email.text, email.html, email.messageId]);
+    // Provider-supported trusted signal: Authentication-Results from the fetched email's headers
+    // (dkim=pass or spf=pass whose domain equals the From domain). The webhook payload does not
+    // carry this field, so it is read from the Receiving API response here.
+    verified = senderVerifiedFromAuth(email.headers["authentication-results"], from);
+    await deps.db.query("UPDATE email_inbox SET sender_verified = $2, text_body = $3, html = $4, message_id = COALESCE(message_id, $5), body_status = 'fetched' WHERE id = $1", [row.id, verified, email.text, email.html, email.messageId]);
     if (tenantId || (fn && ATTACHMENT_FUNCTIONS.has(fn))) {
       for (const a of email.attachments) {
         if (a.size > MAX_ATTACHMENT_BYTES) continue;

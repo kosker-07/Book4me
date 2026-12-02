@@ -40,19 +40,24 @@ export class ResendProvider implements MailProvider {
   }
 }
 
-export interface ReceivedEmail { text: string | null; html: string | null; messageId: string | null; attachments: ReceivedAttachment[] }
+export interface ReceivedEmail { text: string | null; html: string | null; messageId: string | null; attachments: ReceivedAttachment[]; headers: Record<string, string> }
 export interface ReceivedAttachment { filename: string; contentType: string; size: number; downloadUrl: string }
 
 /** Webhooks carry metadata only; the body and attachment list are fetched with the Receiving API.
  *  Endpoint paths follow Resend's Receiving API; verify against the live API before production use. */
 export async function fetchReceivedEmail(apiKey: string, emailId: string, fetchImpl: FetchLike = fetch): Promise<ReceivedEmail> {
-  const headers = { authorization: `Bearer ${apiKey}` };
-  const response = await fetchImpl(`${RESEND_API}/emails/receiving/${encodeURIComponent(emailId)}`, { headers });
+  const authHeaders = { authorization: `Bearer ${apiKey}` };
+  const response = await fetchImpl(`${RESEND_API}/emails/receiving/${encodeURIComponent(emailId)}`, { headers: authHeaders });
   if (!response.ok) throw new MailProviderError(`RESEND_RECEIVE_${response.status}`, response.status >= 500 || response.status === 429);
   const body = await response.json() as any;
-  const list = await fetchImpl(`${RESEND_API}/emails/receiving/${encodeURIComponent(emailId)}/attachments`, { headers });
+  const respHeaders: Record<string, string> = {};
+  for (const h of (body?.headers ?? [])) {
+    if (h && typeof h.name === "string" && typeof h.value === "string")
+      respHeaders[String(h.name).toLowerCase()] = String(h.value);
+  }
+  const list = await fetchImpl(`${RESEND_API}/emails/receiving/${encodeURIComponent(emailId)}/attachments`, { headers: authHeaders });
   // A failed attachment listing must not look like "no attachments": the inbox row is marked failed instead.
-  if (!list.ok) throw new MailProviderError(`RESEND_ATTACHMENTS_${list.status}`, list.status >= 500 || list.status === 429);
+  if (!list.ok) throw new MailProviderError(`RESEND_ATTACHMENTS_${list.status}`, list.status >= 500 || response.status === 429);
   const attachments: ReceivedAttachment[] = [];
   {
     const parsed = await list.json() as any;
@@ -61,5 +66,5 @@ export async function fetchReceivedEmail(apiKey: string, emailId: string, fetchI
         attachments.push({ filename: a.filename, contentType: String(a.content_type || "application/octet-stream"), size: Number(a.size) || 0, downloadUrl: a.download_url });
     }
   }
-  return { text: typeof body.text === "string" ? body.text : null, html: typeof body.html === "string" ? body.html : null, messageId: typeof body.message_id === "string" ? body.message_id : null, attachments };
+  return { text: typeof body.text === "string" ? body.text : null, html: typeof body.html === "string" ? body.html : null, messageId: typeof body.message_id === "string" ? body.message_id : null, attachments, headers: respHeaders };
 }

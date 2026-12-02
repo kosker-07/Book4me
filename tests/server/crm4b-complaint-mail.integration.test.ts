@@ -191,9 +191,9 @@ test("S1-186h real-format B4B- reference in mixed case opens the case", { skip }
   assert.equal((await caseRows())[0].booking_id, b.id);
 });
 
-const inboundEvent = (o: { emailId: string; from: string; to: string; subject: string; messageId?: string; authResults?: string }) => ({
+const inboundEvent = (o: { emailId: string; from: string; to: string; subject: string; messageId?: string }) => ({
   type: "email.received",
-  data: { email_id: o.emailId, from: o.from, to: [o.to], subject: o.subject, message_id: o.messageId ?? "msg-" + o.emailId, authentication_results: o.authResults }
+  data: { email_id: o.emailId, from: o.from, to: [o.to], subject: o.subject, message_id: o.messageId ?? "msg-" + o.emailId }
 });
 
 test("S1-186i handleInbound routes a platform support mail to the booking", { skip }, async () => {
@@ -203,11 +203,10 @@ test("S1-186i handleInbound routes a platform support mail to the booking", { sk
   const deps = {
     db: pool,
     apiKey: "test-key",
-    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: the pool was closed.`, html: null, messageId: emailId, attachments: [] })
+    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: the pool was closed.`, html: null, messageId: emailId, attachments: [], headers: { "authentication-results": "dkim=pass header.d=guest.test; spf=pass smtp.mailfrom=guest.test" } })
   };
   const out = await handleInbound(deps, null, inboundEvent({
-    emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: "Complaint",
-    authResults: "dkim=pass header.d=guest.test; spf=pass smtp.mailfrom=guest.test"
+    emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: "Complaint"
   }));
   assert.equal(out.stored, true);
   assert.equal(out.deduplicated, false);
@@ -229,7 +228,7 @@ test("S1-186i2 a routing error never fails the webhook", { skip }, async () => {
   const deps = {
     db: failingDb,
     apiKey: "test-key",
-    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: complaint.`, html: null, messageId: emailId, attachments: [] })
+    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: complaint.`, html: null, messageId: emailId, attachments: [], headers: {} })
   };
   const out = await handleInbound(deps, null, inboundEvent({
     emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: "Complaint"
