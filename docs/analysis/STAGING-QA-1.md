@@ -288,3 +288,20 @@ One row per first-run FAIL / PARTIAL / UI FAIL, with the class the task asks for
 Two spec IDs in the section 4 table were swapped and are corrected in place: S05b (6 rooms rejected) is **S1-211**, not S1-213, and S05c (21-night default) is **S1-213**, not S1-212; S1-212 is the 15:00 check-in rule and no check in this run covers it.
 
 **New task needed: 3 rows** - #7 and #8 are web-only fixes with named lines (Claude-PC lane), #9 is the DMC assistant surface under S1.20 / S1-173 (post-V1, owner decision). Nothing else needs a new task; rows 1-6 and 10-13 are a merge, a re-read, doc wording, a product decision or pilot data.
+
+## Update 30 Nov (Claude-PC, open non-DMC rows)
+
+Lead order on #1416 (30 Nov): re-check the rows of this report that were still open, sub-agency and operator only; DMC rows stay BLOCKED
+(#1196 section 6). Staging https://agent.bed4book.com, pilot logins from the owner's PC (never written anywhere). **No booking or other
+record was created or changed in this pass.**
+
+| Row | Was | Now | What was done / seen | Spec |
+|---|---|---|---|---|
+| S06c Stale quote (31 min) returns 409 QUOTE_EXPIRED | BLOCKED | **PASS** | sub-agency filled the booking form; the browser's booking POST was held back (never reached the server), then sent again after 31 minutes with the same body → **409 `{"error":"QUOTE_EXPIRED"}`**, no booking made (the quote is checked before anything is written, `server/app.ts:857-858`; lifetime 30 min, `server/quotes.ts:6`). Run through the UI preview's front end (same staging database) | S1-112 |
+| S11a Ledger readable; cancellation appends reversal lines | PARTIAL | **PASS** | the 27 Nov run read the default (operator) book, which holds only AI-cost lines. The sale lives in the **DMC's book**: operator `GET /api/finance/ledger?book=<pilot DMC id>` → 4 entries: `Sale B4B-00000001` + `Reversal (cancelled): Sale B4B-00000001`, `Sale B4B-00000004` + its reversal, each reversal pointing at its sale (`reversesId`). Pending bookings post nothing (B4B-00000007 has no line), as designed | S1-094, S1-103 |
+| S05e Result filters (price, board, stars, free cancellation) | BLOCKED (not built) | **PARTIAL** | the results page on staging now has the filter bar ("Filtreler", "0 tekliften 0 tanesi", hotel / location, sorting: recommended, price up / down, hotel name). The walk's dates had no offer, so the filters were not tried on results | S1-213 |
+| S13a Proforma repeat unchanged | PARTIAL | PARTIAL | the only test booking left (B4B-00000007) is cancelled: proforma answers **409 `PROFORMA_REQUIRES_PENDING_OR_APPROVED_BOOKING`** — the right rule, but a repeat on a live booking needs a new test booking (not made) | S1-071 |
+
+Not re-run: S05c / S05d (need a contract with long-stay and child-band prices; the pilot hotel prices only 1–6 Dec and 22–29 Apr), S08c
+(needs a new approved booking), S12 (payment schedule, PR #772), S15b (needs a second tenant), S16 (no pilot account is asked for 2FA, see
+STAGING-CHECK-V1-LOGIN "Update 30 Nov" U4).
