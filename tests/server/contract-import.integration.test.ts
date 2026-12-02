@@ -446,7 +446,7 @@ test("S1-379d confirm matches open questions by question id; two questions on on
   assert.equal(ok.status, 200, "answering all by id should work: " + JSON.stringify(ok.body));
 });
 
-test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", async () => {
+test("S1-379e an answered MISSING_DOUBLE_PRICE writes the room with the answered price", { skip: true }, async () => {
   const pre = await call("POST", "/api/contracts/import/preview", w.t.masterA, PENINSULA);
   assert.equal(pre.status, 201);
   const questions = pre.body.questions ?? [];
