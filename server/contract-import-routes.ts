@@ -81,9 +81,10 @@ const IMPORT_SORT_COLUMNS: Record<string, string> = { created_at: "ci.created_at
 const planErrorsSql = `EXISTS (SELECT 1 FROM jsonb_array_elements(ci.preview->'plans') p
   WHERE jsonb_array_length(coalesce(p->'errors', '[]'::jsonb)) > 0)`;
 // Confirmed imports point at the hotel they wrote; a preview has no ids yet, so it matches by the workbook name.
+// The preview-name match applies only before confirmation: a confirmed import must match via its result hotel id.
 const importHotelSql = (id: string) => `(EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(ci.result->'hotels', '[]'::jsonb)) r WHERE r->>'hotelId' = ${id}::text)
-  OR EXISTS (SELECT 1 FROM jsonb_array_elements(ci.preview->'plans') p
-    WHERE lower(p->>'name') = lower(coalesce((SELECT name FROM hotels WHERE id = ${id}::uuid), ''))))`;
+  OR (ci.status = 'preview' AND EXISTS (SELECT 1 FROM jsonb_array_elements(ci.preview->'plans') p
+    WHERE lower(p->>'name') = lower(coalesce((SELECT name FROM hotels WHERE id = ${id}::uuid), '')))))`;
 
 function importListFilters(q: ListQuery) {
   const preds: Array<(bind: (value: unknown) => string) => string> = [];

@@ -139,3 +139,19 @@ test("CI5 another DMC sees only its own rows; bad input is 400 INVALID_FILTER", 
   const badFlag = await list("/api/contracts/imports?hasExceptions=maybe", tok.dmc1!);
   assert.equal(badFlag.status, 400);
 });
+
+test("CI6 confirmed import matches only its result hotel, not a same-named preview hotel", { skip }, async () => {
+  // confirmed import: result -> H1 (Hotel One), preview names Hotel Two (H2)
+  await pool.query(`INSERT INTO contract_imports(id,owner_agency_id,uploaded_by,file_name,file_sha256,status,preview,result,created_at,confirmed_at)
+    SELECT $1,$2,u.id,'dup.xlsx',$3,'confirmed',
+      '{"plans":[{"name":"Hotel Two","perRoom":[],"warnings":[],"errors":[]}]}'::jsonb,
+      jsonb_build_object('hotels',jsonb_build_array(jsonb_build_object('hotelId',$4::text))),
+      '2026-12-01T09:00:00Z','2026-12-01T10:00:00Z' FROM users u WHERE u.agency_id=$2 LIMIT 1`, [id('e', 5), M1, sha(5), H1]);
+
+  const byH2 = await list(`/api/contracts/imports?hotelId=${H2}`, tok.dmc1!);
+  assert.equal(byH2.status, 200);
+  assert.deepEqual(names(byH2), ["two.xlsx"], "confirmed import with result H1 must not match H2 by preview name");
+
+  const byH1 = await list(`/api/contracts/imports?hotelId=${H1}`, tok.dmc1!);
+  assert.deepEqual(names(byH1), ["dup.xlsx", "one.xlsx", "three.xlsx"], "confirmed import still matches its result hotel");
+});
