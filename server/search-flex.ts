@@ -100,7 +100,8 @@ export function offersFromRows(rows: CandidateRow[], input: OffersInput): { offe
       const candidate = toCandidate(r);
       const perRoom = r.nights.map(n => roomNets(n.occ, stay.roomOccupancies));
       if (perRoom.some(x => x === null)) return [];   // an occupancy the contract does not price is not sold
-      const offer = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today);
+      const netMinor = parseMinor(r.nights[0]!.price, r.minor_units);
+      const offer = bestOffer(specialOffers.get(r.hotel_id) ?? [], r.room_id, stay.checkIn, stay.checkOut, today, netMinor);
       // The offer lowers the net of the nights inside its stay window, before markup / platform fee.
       const chain = (v: string | number, date: string) => {
         const net = offer ? applyOfferToNet(parseMinor(v, r.minor_units), date, offer) : parseMinor(v, r.minor_units);

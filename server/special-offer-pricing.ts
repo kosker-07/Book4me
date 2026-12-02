@@ -35,9 +35,9 @@ function inWindow(date: string, from: string | null, to: string | null): boolean
   return true;
 }
 
-/** The eligible offer with the highest pct for this room and stay; ties go to the lowest id. Null when none applies. */
+/** The eligible offer with the highest actual savings at the room's net price; ties go to the lowest id. Null when none applies. */
 export function bestOffer(offers: readonly SpecialOffer[], roomId: string, checkIn: string, checkOut: string,
-                          today: string): SpecialOffer | null {
+                          today: string, netMinor: number): SpecialOffer | null {
   const nights = stayNights(checkIn, checkOut);
   const eligible = offers.filter(o => {
     if (o.active === false) return false;
@@ -47,9 +47,16 @@ export function bestOffer(offers: readonly SpecialOffer[], roomId: string, check
     if (nights.length < Number(o.minNights ?? 1)) return false;
     return nights.some(n => inWindow(n, o.stayFrom, o.stayTo));
   });
+  const savings = (o: SpecialOffer) => {
+    const pct = Number(o.pct ?? 0);
+    if (Number.isFinite(pct) && pct > 0) return Math.round(netMinor * pct / 100);
+    const amount = Number(o.amount ?? 0);
+    if (Number.isFinite(amount) && amount > 0) return amount;
+    return 0;
+  };
   const best = eligible.reduce<SpecialOffer | null>((cur, o) => {
     if (!cur) return o;
-    const a = Number(o.pct ?? 0) || Number(o.amount ?? 0), b = Number(cur.pct ?? 0) || Number(cur.amount ?? 0);
+    const a = savings(o), b = savings(cur);
     return a > b || (a === b && o.id < cur.id) ? o : cur;
   }, null);
   return best;

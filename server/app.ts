@@ -762,9 +762,10 @@ async function loadSpecialOffers(db: { query: PoolClient["query"] }, hotelIds: r
   return byHotel;
 }
 
-async function bestOfferFor(client: PoolClient, hotelId: string, roomId: string, checkIn: string, checkOut: string) {
+async function bestOfferFor(client: PoolClient, hotelId: string, roomId: string, checkIn: string, checkOut: string,
+                            netMinor: number) {
   const byHotel = await loadSpecialOffers(client, [hotelId]);
-  return bestOffer(byHotel.get(hotelId) ?? [], roomId, checkIn, checkOut, todayUtc());
+  return bestOffer(byHotel.get(hotelId) ?? [], roomId, checkIn, checkOut, todayUtc(), netMinor);
 }
 
 /** The agency's active publication of exactly this rate plan, or 404. */
@@ -853,7 +854,11 @@ function nightNets(row: { price: string; occupancy_prices: OccupancyPrices | nul
 async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: string, checkIn: string, checkOut: string,
                              rooms: number, sale: Sale, expectedTotalMinor: number, occupancies?: RoomOcc[] | null) {
   const digits = sale.minorUnits;
-  const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
+  const firstPrice = (await client.query(
+    `SELECT price::text AS price FROM inventory_daily WHERE rate_plan_id = $1 AND stay_date = $2::date`,
+    [ratePlanId, checkIn])).rows[0];
+  const netMinor = parseMinor(firstPrice.price, digits);
+  const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut, netMinor);
   const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
   const nights: { date: string; inventoryId: string; netMinor: number; sellMinor: number; perRoom: number[] | null }[] = [];
   for (const date of nightsBetween(checkIn, checkOut)) {
@@ -904,8 +909,6 @@ async function reserveNights(client: PoolClient, bookingId: string, ratePlanId: 
 
 /** The current price of the quoted nights without touching inventory (used for drafts). */
 async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn: string, checkOut: string, rooms: number, sale: Sale, occupancies?: RoomOcc[] | null) {
-  const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut);
-  const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
   const rows = (await client.query(
     `SELECT price::text AS price, stay_date::text AS stay_date, occupancy_prices, min_stay AS min, release_days AS rel FROM inventory_daily d
       WHERE d.rate_plan_id = $1 AND d.stay_date >= $2::date AND d.stay_date < $3::date
@@ -917,9 +920,13 @@ async function currentTotalMinor(client: PoolClient, ratePlanId: string, checkIn
   if (rows.length !== nightsBetween(checkIn, checkOut).length) throw httpError(409, "ALLOTMENT_UNAVAILABLE");
   const restricted = stayRestriction(rows[0], checkIn, checkOut);
   if (restricted) throw httpError(409, "STAY_RESTRICTED", { reason: restricted });
+  const digits = sale.minorUnits;
+  const netMinor = parseMinor(rows[0].price, digits);
+  const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, checkIn, checkOut, netMinor);
+  const priced = offer ? { ...sale, specialOffer: offer } : { ...sale, specialOffer: null };
   return rows.reduce((s: number, r: any) => {
-    const perRoom = nightNets(r, rooms, occupancies, sale.minorUnits);
-    return s + (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, priced, r.stay_date), 0) : saleNightMinor(parseMinor(r.price, sale.minorUnits), priced, r.stay_date) * rooms);
+    const perRoom = nightNets(r, rooms, occupancies, digits);
+    return s + (perRoom ? perRoom.reduce((t, v) => t + saleNightMinor(v, priced, r.stay_date), 0) : saleNightMinor(parseMinor(r.price, digits), priced, r.stay_date) * rooms);
   }, 0);
 }
 
@@ -1045,7 +1052,11 @@ app.post("/api/agency/bookings", authenticate, roles("sub_agency"), requireAgenc
       const sale = await publishedSale(client, agencyId, q.ratePlanId); // re-check only the quoted winner
       if (sale.currency !== q.currency || sale.minorUnits !== q.minorUnits) throw httpError(409, "PRICE_CHANGED");
       // S1 SPO: the offer that priced the quote must still be the best offer now; otherwise the price changed.
-      const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, q.checkIn, q.checkOut);
+      const firstNight = (await client.query(
+        `SELECT price::text AS price FROM inventory_daily WHERE rate_plan_id = $1 AND stay_date = $2::date LIMIT 1`,
+        [q.ratePlanId, q.checkIn])).rows[0];
+      const netMinor = parseMinor(firstNight.price, sale.minorUnits);
+      const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, q.checkIn, q.checkOut, netMinor);
       if ((offer?.id ?? null) !== (q.specialOfferId ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
       sale.specialOffer = offer;
       if (!q.roomOccupancies.every(room => room.adults <= sale.maxAdults && room.children <= sale.maxChildren)) throw httpError(409, "OCCUPANCY_EXCEEDS_CAPACITY");
@@ -1140,7 +1151,11 @@ app.post("/api/agency/bookings/:id/submit", authenticate, roles("sub_agency"), r
       await revalidateContract(client, sale, snap.contract_id, b.check_in, b.check_out, (snap.nationalities as string[]).map(x => x.trim()));
       await revalidateFx(client, sale.currency, snap.fx_rate_history_id === null ? null : Number(snap.fx_rate_history_id),
                          String(snap.payment_currency).trim(), snap.payment_fx_rate_history_id === null ? null : Number(snap.payment_fx_rate_history_id));
-      const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, b.check_in, b.check_out);
+      const firstNight = (await client.query(
+        `SELECT price::text AS price FROM inventory_daily WHERE rate_plan_id = $1 AND stay_date = $2::date LIMIT 1`,
+        [b.rate_plan_id, b.check_in])).rows[0];
+      const netMinor = parseMinor(firstNight.price, sale.minorUnits);
+      const offer = await bestOfferFor(client, sale.hotelId, sale.roomId, b.check_in, b.check_out, netMinor);
       if ((offer?.id ?? null) !== (snap.special_offer_id ?? null)) throw httpError(409, "PRICE_CHANGED", { reason: "SPECIAL_OFFER_CHANGED" });
       await reserveNights(client, bookingId, b.rate_plan_id, b.check_in, b.check_out, b.room_count, sale, parseMinor(b.quoted_total, sale.minorUnits), b.room_occupancies);
       await client.query("INSERT INTO booking_status_history(booking_id,from_status,to_status,actor_id,note) VALUES ($1,'draft','pending',$2,'Submitted by sub-agency')",
