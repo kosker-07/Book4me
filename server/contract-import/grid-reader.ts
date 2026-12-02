@@ -795,11 +795,13 @@ export function contractToGrid(file: ContractFile): GridPreview {
           if (p.allotment == null && (p.status === "open" || p.status === "ask_and_sale")) {
             warnings.push({ sheet: r.source.sheet, row: 0, code: "NO_ALLOTMENT", message: `${h.name}: ${r.name} ${p.from}..${p.to} has no allotment row` });
           }
+          // S1.36: no DBL / P.P × 2 / room / 2 PAX price means the period is not loaded
+          if (dbl === undefined) return [];
           return [{
             from: p.from, to: p.to, extra_ranges: p.extra_ranges.map((x) => ({ from: x.from, to: x.to })),
             min_stay: p.min_stay, release_days: p.release_days,
             allotment: p.status === "open" || p.status === "ask_and_sale" ? p.allotment?.amount ?? 0 : 0,
-            prices: { ...words, dbl: dbl ?? 0 },
+            prices: { ...words, dbl },
           }];
         });
         if (missingDouble) {
