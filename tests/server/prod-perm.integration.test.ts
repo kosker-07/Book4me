@@ -54,6 +54,13 @@ const movePlan = (id: string, ratePlanId: string, token: string) =>
     paymentTerms: { dueDaysBeforeCheckIn: 7 },
   });
 const imports = (token: string) => api("GET", "/api/contracts/imports", token);
+const hotelsList = (token: string) => api("GET", "/api/admin/hotels", token);
+const hotelRead = (id: string, token: string) => api("GET", `/api/admin/hotels/${id}`, token);
+const offersList = (hotelId: string, token: string) => api("GET", `/api/admin/hotels/${hotelId}/special-offers`, token);
+const calendar = (ratePlanId: string, token: string) => api("GET", `/api/admin/rate-plans/${ratePlanId}/calendar`, token);
+const contractsList = (hotelId: string, token: string) => api("GET", `/api/admin/hotels/${hotelId}/contracts`, token);
+const contractRead = (id: string, token: string) => api("GET", `/api/admin/contracts/${id}`, token);
+const eligibility = (id: string, token: string) => api("GET", `/api/admin/contracts/${id}/eligibility?nationalities=DE`, token);
 
 before(async () => {
   if (skip) return;
@@ -185,6 +192,60 @@ test("S1-344a flag on cannot touch BED4BOOK-owned hotel", { skip }, async () => 
   assert.equal(await count("SELECT count(*) AS n FROM hotel_contracts WHERE hotel_id = $1", [hPlatform]), platformBefore);
 });
 
+// ---------------------------------------------------------------- S1-347e
+test("S1-347e flag on: sub-agency reads what it loaded on the parent DMC", { skip }, async () => {
+  const loaded = await hotel("Loaded For Read", tokenSubOn);
+  assert.equal(loaded.status, 201, JSON.stringify(loaded.body));
+
+  const list = await hotelsList(tokenSubOn);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  assert.deepEqual(list.body.items.map((row: any) => row.id).sort(), [h1, loaded.body.id].sort(),
+    "the list is the parent DMC's scope only");
+
+  assert.equal((await hotelRead(h1, tokenSubOn)).status, 200, "parent DMC hotel detail");
+  assert.equal((await hotelRead(loaded.body.id, tokenSubOn)).status, 200, "the hotel the sub-agency loaded");
+  assert.equal((await offersList(h1, tokenSubOn)).status, 200);
+  assert.equal((await calendar(plan1, tokenSubOn)).status, 200);
+  assert.equal((await contractsList(h1, tokenSubOn)).status, 200);
+  assert.equal((await contractRead(contract1, tokenSubOn)).status, 200);
+  assert.equal((await eligibility(contract1, tokenSubOn)).status, 200);
+});
+
+// ---------------------------------------------------------------- S1-347f
+test("S1-347f flag off still answers 403 on every product read", { skip }, async () => {
+  assert.equal((await hotelsList(tokenSubOff)).status, 403);
+  assert.equal((await hotelRead(h1, tokenSubOff)).status, 403);
+  assert.equal((await offersList(h1, tokenSubOff)).status, 403);
+  assert.equal((await calendar(plan1, tokenSubOff)).status, 403);
+  assert.equal((await contractsList(h1, tokenSubOff)).status, 403);
+  assert.equal((await contractRead(contract1, tokenSubOff)).status, 403);
+  assert.equal((await eligibility(contract1, tokenSubOff)).status, 403);
+});
+
+// ---------------------------------------------------------------- S1-347g
+test("S1-347g flag on: foreign and BED4BOOK-owned records answer 404 on read", { skip }, async () => {
+  const foreignContract = randomUUID(), platformContract = randomUUID();
+  const plan2 = randomUUID(), planPlatform = randomUUID();
+  const room2 = randomUUID(), roomPlatform = randomUUID();
+  await pool.query("INSERT INTO rooms(id,hotel_id,name,max_adults,max_children) VALUES($1,$2,'Standard',2,0),($3,$4,'Standard',2,0)",
+    [room2, h2, roomPlatform, hPlatform]);
+  await pool.query("INSERT INTO rate_plans(id,room_id,board_name,currency) VALUES($1,$2,'BB','EUR'),($3,$4,'BB','EUR')",
+    [plan2, room2, planPlatform, roomPlatform]);
+  await pool.query("INSERT INTO hotel_contracts(id,hotel_id,code,name,currency) VALUES($1,$2,'C2','Foreign Contract','EUR'),($3,$4,'C3','Platform Contract','EUR')",
+    [foreignContract, h2, platformContract, hPlatform]);
+
+  assert.equal((await hotelRead(h2, tokenSubOn)).status, 404);
+  assert.equal((await hotelRead(hPlatform, tokenSubOn)).status, 404);
+  assert.equal((await offersList(h2, tokenSubOn)).status, 404);
+  assert.equal((await offersList(hPlatform, tokenSubOn)).status, 404);
+  assert.equal((await calendar(plan2, tokenSubOn)).status, 404);
+  assert.equal((await calendar(planPlatform, tokenSubOn)).status, 404);
+  assert.equal((await contractsList(h2, tokenSubOn)).status, 404);
+  assert.equal((await contractsList(hPlatform, tokenSubOn)).status, 404);
+  assert.equal((await contractRead(foreignContract, tokenSubOn)).status, 404);
+  assert.equal((await contractRead(platformContract, tokenSubOn)).status, 404);
+  assert.equal((await eligibility(foreignContract, tokenSubOn)).status, 404);
+});
 // ---------------------------------------------------------------- S1-347j
 test("S1-347j revoked flag between guard and owner lookup → 403, no row under the child or the parent", { skip }, async () => {
   const { uploadOwnerAgencyId } = await import("../../server/admin-routes");
@@ -217,5 +278,71 @@ test("S1-347k a sub-agency with no parent is denied on import list/confirm, neve
   const row = (await pool.query("SELECT status, owner_agency_id FROM contract_imports WHERE id = $1", [importId])).rows[0];
   assert.equal(row.status, "preview", "confirm must not write");
   assert.equal(row.owner_agency_id, subNoParentId, "the row is never re-homed to another agency");
+});
+
+// ---------------------------------------------------------------- S1-347l
+test("S1-347l parent revoked between read guard and handler → 403, never a child-scoped read", { skip }, async () => {
+  const { productReadScopeAgencyId } = await import("../../server/admin-routes");
+  // The read guard resolved and cached the parent; the parent link is gone before the handler's own lookup.
+  const stale = { auth: { sub: subNoParentUser, role: "sub_agency", agencyId: subOnId }, productOwnerAgencyId: dmc1 } as any;
+  await pool.query("UPDATE agencies SET parent_agency_id = NULL WHERE id = $1", [subOnId]);
+  await assert.rejects(productReadScopeAgencyId(stale),
+    (e: any) => e.status === 403 && e.message === "PRODUCT_READ_REVOKED");
+
+  // A hotel the sub-agency itself owns must never become the read scope of a revoked sub-agency.
+  const childHotel = randomUUID();
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'Child Owned','Antalya','active')",
+    [childHotel, subOnId]);
+  await pool.query("UPDATE agencies SET parent_agency_id = $1 WHERE id = $2", [dmc1, subOnId]);
+
+  const original = pool.query.bind(pool);
+  let lookups = 0;
+  pool.query = async (sql: any, params?: any) => {
+    if (typeof sql === "string" && sql.includes("parent_agency_id FROM agencies")) {
+      lookups += 1;
+      if (lookups === 2) await original("UPDATE agencies SET parent_agency_id = NULL WHERE id = $1", [subOnId]);
+    }
+    return original(sql, params);
+  };
+  try {
+    const list = await hotelsList(tokenSubOn);
+    assert.equal(lookups, 2, "the guard and the handler each look the parent up");
+    assert.equal(list.status, 403, JSON.stringify(list.body));
+  } finally {
+    pool.query = original;
+    await pool.query("UPDATE agencies SET parent_agency_id = $1 WHERE id = $2", [dmc1, subOnId]);
+  }
+});
+
+
+// ---------------------------------------------------------------- S1-347m
+test("S1-347m parent revoked on the handler's second owner lookup → 403/404 on GET /api/admin/contracts/:id, never a child-scoped 200", { skip }, async () => {
+  // A contract on a hotel the sub-agency itself owns must never become readable through the child id.
+  const childHotel = randomUUID();
+  const childContract = randomUUID();
+  await pool.query("INSERT INTO hotels(id,owner_agency_id,name,location,status) VALUES($1,$2,'Sub Owned Contract Hotel','Antalya','active')",
+    [childHotel, subOnId]);
+  await pool.query("INSERT INTO hotel_contracts(id,hotel_id,code,name,currency) VALUES($1,$2,'CS1','Child Contract','EUR')",
+    [childContract, childHotel]);
+
+  const original = pool.query.bind(pool);
+  let lookups = 0;
+  pool.query = async (sql: any, params?: any) => {
+    if (typeof sql === "string" && sql.includes("parent_agency_id FROM agencies")) {
+      lookups += 1;
+      // guard = 1st; the handler's first owner lookup = 2nd. Revoke before its second lookup.
+      if (lookups === 3) await original("UPDATE agencies SET parent_agency_id = NULL WHERE id = $1", [subOnId]);
+    }
+    return original(sql, params);
+  };
+  try {
+    const res = await contractRead(childContract, tokenSubOn);
+    assert.notEqual(res.status, 200, "a revoked sub-agency never reads a child-owned contract: " + JSON.stringify(res.body));
+    assert.ok(res.status === 403 || res.status === 404, JSON.stringify(res.body));
+    assert.equal(lookups, 2, "the read guard plus exactly one handler owner lookup; the fallback lookup is gone");
+  } finally {
+    pool.query = original;
+    await pool.query("UPDATE agencies SET parent_agency_id = $1 WHERE id = $2", [dmc1, subOnId]);
+  }
 });
 
