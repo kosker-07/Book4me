@@ -268,7 +268,7 @@
   "edits": [
    [
     "server/admin-routes.ts",
-    "  if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");",
+    "    const scope = req.auth!.role === \"sub_agency\"\n      ? await productReadScopeAgencyId(req)\n      : req.auth!.agencyId;\n    if (row.owner_agency_id !== scope) throw httpError(404, \"NOT_FOUND\");",
     ""
    ]
   ]
@@ -688,8 +688,8 @@
   "edits": [
    [
     "server/dmc-routes.ts",
-    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2",
-    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"
+    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur,payment_terms_days FROM agencies WHERE id=$1 AND type='sub' AND parent_agency_id=$2",
+    "SELECT id,name,active,parent_agency_id,can_load_products,credit_limit_eur::text AS credit_limit_eur,payment_terms_days FROM agencies WHERE id=$1 AND type='sub' AND ($2::uuid IS NOT NULL)"
    ]
   ]
  },
@@ -790,8 +790,8 @@
   "edits": [
    [
     "server/admin-routes.ts",
-    "if (!isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");",
-    "if (false && !isPlatformWide(req.auth!.role) && row.owner_agency_id !== (await productParentAgencyId(req) ?? req.auth!.agencyId))\n    throw httpError(404, \"NOT_FOUND\");"
+    "    if (row.owner_agency_id !== scope) throw httpError(404, \"NOT_FOUND\");",
+    "    if (false && row.owner_agency_id !== scope) throw httpError(404, \"NOT_FOUND\");"
    ]
   ]
  },
@@ -1173,8 +1173,8 @@
   "edits": [
    [
     "server/app.ts",
-    "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],",
-    "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: OWN_SUB.replace(\"$X\", \"$4\"), scopeParams: [dmcId],"
+    "        bookingId, to: \"rejected\", from: [\"awaiting_credit_approval\"], scopeSql: SUB_CREDIT_SCOPE(\"$4\"), scopeParams: [dmcId],",
+    "        bookingId, to: \"approved\", from: [\"awaiting_credit_approval\"], scopeSql: SUB_CREDIT_SCOPE(\"$4\"), scopeParams: [dmcId],"
    ]
   ]
  },
@@ -1590,6 +1590,40 @@
   ]
  },
  {
+  "id": "M176",
+  "what": "Operator (DMC) credit line ignored: only the sub-agency's own limit is compared",
+  "expect": [
+   "S1-032b"
+  ],
+  "tests": [
+   "tests/server/credit-chain-s1-030-035.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "  return (row?.own_over === true ? \"sub\" : row?.dmc_over === true ? \"dmc\" : null) as \"sub\" | \"dmc\" | null;",
+    "  return (row?.own_over === true ? \"sub\" : null) as \"sub\" | \"dmc\" | null;"
+   ]
+  ]
+ },
+ {
+  "id": "M177",
+  "what": "Credit limit not serialized: concurrent bookings both pass the same limit (no SERIALIZABLE, no retry)",
+  "expect": [
+   "S1-035b"
+  ],
+  "tests": [
+   "tests/server/credit-chain-s1-030-035.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    }, agencyId, \"SERIALIZABLE\");",
+    "    }, agencyId);"
+   ]
+  ]
+ },
+ {
   "id": "M182",
   "what": "Hatırlatma kuralı uçlarındaki modül kapısını kaldır: kapalı CRM yeniden rol + tenant ile açılır",
   "expect": [
@@ -1802,6 +1836,127 @@
   ]
  },
 {
+ "id": "M351",
+ "what": "DMC AI modülü kapalıyken kapsam kapısı kaldırılır (S1-20b)",
+ "expect": [
+  "S1-20b module off answers 404 NOT_FOUND before any model call"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/owner-routes.ts",
+   "      if(gate!==\"on\") return res.status(404).json({error:\"NOT_FOUND\"});",
+   "      if(false) return res.status(404).json({error:\"NOT_FOUND\"});"
+  ]
+ ]
+},
+{
+ "id": "M352",
+ "what": "Kapsam yüklemi genişletilir: her kiracı her rezervasyonu görür (S1-20c)",
+ "expect": [
+  "S1-20c sub-agency book scope hides another tenant even through a prompt-injection field"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/tools/tenant-assistant.ts",
+   "const BOOK_SCOPE = \"(b.agency_id=$1 OR h.owner_agency_id=$1)\";",
+   "const BOOK_SCOPE = \"(b.agency_id IS NOT NULL OR h.owner_agency_id=$1)\";"
+  ]
+ ]
+},
+{
+ "id": "M353",
+ "what": "Modül kapısı AND yerine OR ile açılır: paket kapalıyken operatör anahtarı modülü açar (ASSIST-T6/T7)",
+ "expect": [
+  "S1-20b module off answers 404 NOT_FOUND before any model call",
+  "ASSIST-T6 a package that excludes the module stays closed even with the toggle on",
+  "ASSIST-T7 an operator toggle set off closes a module the package includes"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/tenant.ts",
+   "  return permission && fromRow(permission) ? \"on\" : \"off\";",
+   "  return permission && (permission.package_enabled || permission.agency_toggle !== false) ? \"on\" : \"off\";"
+  ]
+ ]
+},
+{
+ "id": "M354",
+ "what": "Kiracısız bağlam joker sayılır: boş kiracı koruması kaldırılır (ASSIST-T8)",
+ "expect": [
+  "ASSIST-T8 a null-tenant context cannot read anything"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/tools/tenant-assistant.ts",
+   "  if (ctx.tenantId === null || ctx.tenantId === undefined || ctx.tenantId === \"\") throw new Error(\"TENANT_REQUIRED\");",
+   "  if (false) throw new Error(\"TENANT_REQUIRED\");"
+  ]
+ ]
+},
+{
+ "id": "M355",
+ "what": "Başka acentenin satışı sahibine fiyatıyla gösterilir: iade/maskeleme kaldırılır (ASSIST-T9)",
+ "expect": [
+  "ASSIST-T9 a row sold by another agency hides that seller's price and name"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/tools/tenant-assistant.ts",
+   "  CASE WHEN b.agency_id=$1 THEN b.total::text END AS total, b.currency,",
+   "  b.total::text AS total, b.currency,"
+  ]
+ ]
+},
+{
+ "id": "M373",
+ "what": "The reserved allowance leaves the remaining-quota math: parallel DMC/sub-agency runs share one allowance (ASSIST-T11)",
+ "expect": [
+  "ASSIST-T11 parallel DMC and sub-agency runs never exceed the shared quota"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/tenant.ts",
+   "    const remaining = Math.max(0, quota - Number(used?.n ?? 0) - Number(reserved?.n ?? 0));",
+   "    const remaining = Math.max(0, quota - Number(used?.n ?? 0));"
+  ]
+ ]
+},
+{
+ "id": "M375",
+ "what": "The run budget counts platform-wide spend of the agent id again, so a platform run starves a tenant run (ASSIST-T13)",
+ "expect": [
+  "ASSIST-T13 platform-wide spend of the agent id does not stop a tenant run"
+ ],
+ "tests": [
+  "tests/server/assist-tenant.integration.test.ts"
+ ],
+ "edits": [
+  [
+   "server/ai/agents/tenant.ts",
+   "    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });",
+   "    return await runAgent({ store: pgRunStore(db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });"
+  ]
+ ]
+},
+{
  "id": "M372",
  "what": "ATLAS findRecord riski TOOL_RISKS listesinden çıkarılınca owner assistant INVALID_TOOL_RISK ile kurulamaz",
  "expect": [
@@ -1886,6 +2041,41 @@
   ]
  ]
 },
+ {
+  "id": "M321",
+  "what": "Router walks the provider list most-expensive first, so a paid DMC run starts on the dearest provider (S2 A4)",
+  "expect": [
+   "S2-A4-AC01 router uses only enabled paid providers, cheapest first"
+  ],
+  "tests": [
+   "tests/server/ai-router.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/router.ts",
+    "    .sort((a, b) => a.costRank - b.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));",
+    "    .sort((a, b) => b.costRank - a.costRank || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));"
+   ]
+  ]
+ },
+ {
+  "id": "M322",
+  "what": "Router ignores the DMC max tier, so a capped DMC run escalates onto a more expensive provider (S2 A4)",
+  "expect": [
+   "S2-A4-AC02b the DMC max tier is never exceeded"
+  ],
+  "tests": [
+   "tests/server/ai-router.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/ai/router.ts",
+    "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from && p.tier <= cap)",
+    "    .filter(p => p.enabled && isPaidProvider(p.id) && p.tier >= from)"
+   ]
+  ]
+ }
+,
 {
  "id": "M382",
  "what": "S1-347 product write falls back to the child agency when the parent link is gone",
@@ -1943,5 +2133,40 @@
    "      })(db);\n      if (done) out.push(done);"
   ]
  ]
-}
+},
+ {
+  "id": "M411",
+  "what": "S1-350 /api/me stops sending the caller's own e-mail and full name",
+  "expect": [
+   "S1-350a /api/me returns the caller's own e-mail and name (null when empty)"
+  ],
+  "tests": [
+   "tests/server/s1-350-me-profile.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/app.ts",
+    "    res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId, language: row.language,\n               email: row.email, name: row.full_name ?? null });",
+    "    res.json({ userId: req.auth!.sub, role: req.auth!.role, agencyId: req.auth!.agencyId, language: row.language });"
+   ]
+  ]
+ },
+{
+  "id": "M413",
+  "what": "S1-350k the name-only PATCH resurrects the status write: it sets active again, so a concurrent activation is silently undone",
+  "expect": [
+   "S1-350k",
+   "S1-350k2"
+  ],
+  "tests": [
+   "tests/server/s1-350-me-profile.integration.test.ts"
+  ],
+  "edits": [
+   [
+    "server/admin-routes.ts",
+    "      ? \"UPDATE users SET full_name = $3 WHERE id = $1 AND active = $2 RETURNING id, email, role, agency_id, active, full_name\"",
+    "      ? \"UPDATE users SET active = $2, full_name = $3 WHERE id = $1 RETURNING id, email, role, agency_id, active, full_name\""
+   ]
+  ]
+ }
 ]
