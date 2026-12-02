@@ -203,7 +203,9 @@ test("S1-186i handleInbound routes a platform support mail to the booking", { sk
   const deps = {
     db: pool,
     apiKey: "test-key",
-    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: the pool was closed.`, html: null, messageId: emailId, attachments: [], headers: { "authentication-results": "dkim=pass header.d=guest.test; spf=pass smtp.mailfrom=guest.test" } })
+    // CHANGED on purpose: mocks the real Resend Receiving API shape (body.authentication map with
+    // provider-computed SPF/DKIM results + From domain), per the verified provider contract.
+    fetchEmail: async () => ({ text: `Booking ${b.bookingNo}: the pool was closed.`, html: null, messageId: emailId, attachments: [], headers: {}, authentication: { dkim: { pass: true, domain: "guest.test" }, spf: { pass: true, domain: "guest.test" } } })
   };
   const out = await handleInbound(deps, null, inboundEvent({
     emailId, from: "ada@guest.test", to: "support@bed4book.com", subject: "Complaint"

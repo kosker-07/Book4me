@@ -5,6 +5,7 @@ import { recordOwnerNotification } from "../ai/owner-notify";
 import { queuePlatformInbox } from "../ai/jobs";
 import { functionForAddress } from "./addresses";
 import { fetchReceivedEmail, ReceivedEmail } from "./provider";
+import type { Authentication, AuthResult } from "./provider";
 import type { Db } from "./outbox";
 import { routeComplaintMail, triage } from "../crm/complaint-mail";
 
@@ -37,18 +38,16 @@ const fromDomain = (address: string) => {
   return at >= 0 ? address.slice(at + 1).toLowerCase() : "";
 };
 
-// Authenticated sender signal (S1-186o/p): dkim=pass or spf=pass in Authentication-Results whose domain
-// equals the From domain proves the sender; anything else stays unverified.
-const senderVerifiedFromAuth = (authResults: string | undefined, fromAddress: string): boolean => {
+// Authenticated sender signal (S1-186o/p): the provider-computed SPF/DKIM/DMARC result from the
+// Receiving API (body.authentication) with From alignment proves the sender; dkim=pass or spf=pass
+// whose domain equals the From domain. Missing provider result -> fail closed (unverified). The webhook
+// payload and the raw message headers alone do not establish that trust.
+const senderVerifiedFromAuth = (auth: Authentication | undefined, fromAddress: string): boolean => {
   const domain = fromDomain(fromAddress);
-  if (!authResults || !domain) return false;
-  return authResults.split(";").some(segment => {
-    const seg = segment.trim().toLowerCase();
-    if (!/(?:dkim|spf)\s*=\s*pass/.test(seg)) return false;
-    const m = seg.match(/(?:header\.d|smtp\.mailfrom)\s*=\s*([^\s;]+)/);
-    const cap = m?.[1];
-    return cap !== undefined && cap.toLowerCase() === domain;
-  });
+  if (!auth || !domain) return false;
+  const aligned = (result: AuthResult | undefined): boolean =>
+    !!result && result.pass === true && !!result.domain && result.domain.toLowerCase() === domain;
+  return aligned(auth.dkim) || aligned(auth.spf);
 };
 
 export async function handleInbound(deps: InboundDeps, tenantId: string | null, event: InboundEvent): Promise<{ stored: boolean; deduplicated: boolean }> {
@@ -68,10 +67,9 @@ export async function handleInbound(deps: InboundDeps, tenantId: string | null, 
   let verified = false;
   try {
     const email = await (deps.fetchEmail ?? fetchReceivedEmail)(deps.apiKey, d.email_id);
-    // Provider-supported trusted signal: Authentication-Results from the fetched email's headers
-    // (dkim=pass or spf=pass whose domain equals the From domain). The webhook payload does not
-    // carry this field, so it is read from the Receiving API response here.
-    verified = senderVerifiedFromAuth(email.headers["authentication-results"], from);
+    // Provider-supported trusted signal: body.authentication (SPF/DKIM/DMARC pass with From alignment)
+    // from the Receiving API response. Fail closed when the provider result is missing.
+    verified = senderVerifiedFromAuth(email.authentication, from);
     await deps.db.query("UPDATE email_inbox SET sender_verified = $2, text_body = $3, html = $4, message_id = COALESCE(message_id, $5), body_status = 'fetched' WHERE id = $1", [row.id, verified, email.text, email.html, email.messageId]);
     if (tenantId || (fn && ATTACHMENT_FUNCTIONS.has(fn))) {
       for (const a of email.attachments) {
