@@ -267,3 +267,45 @@ test("S1-186j a booking without a hotel goes to triage and never crashes", { ski
     await pool.query("ALTER TABLE bookings ALTER COLUMN hotel_id SET NOT NULL");
   }
 });
+
+test("S1-186l hotel-owner tenant can route a case on its hotel's booking by reference", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const mail = await inbox({
+    from: "ada@guest.test",
+    subject: `Complaint about stay ${b.bookingNo}`,
+    body: "The room was not clean on arrival."
+  });
+  const result = await routeComplaintMail(pool, mail, w.dmcB);
+  assert.equal(result.status, "case_created", JSON.stringify(result));
+  assert.equal(result.matchKind, "reference");
+  const cases = await caseRows();
+  assert.equal(cases.length, 1);
+  assert.equal(cases[0].booking_id, b.id, "case is linked to the referenced booking");
+  assert.equal(cases[0].agency_id, w.dmcA, "the buyer DMC's book owns the case");
+  assert.equal(cases[0].counterpart_agency_id, w.dmcB, "the hotel owner is the counterpart");
+  assert.equal((await triageRows()).length, 0);
+});
+
+test("S1-186m hotel-owner tenant can route a case by sender and stay dates", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: -10, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "Ada@Guest.Test", subject: "Complaint", body: "Air conditioning did not work." });
+  const result = await routeComplaintMail(pool, mail, w.dmcB);
+  assert.equal(result.status, "case_created", JSON.stringify(result));
+  assert.equal(result.matchKind, "sender_dates");
+  assert.equal((await caseRows())[0].booking_id, b.id);
+  assert.equal((await triageRows()).length, 0);
+});
+
+test("S1-186n explicit reference excluded by tenant scope goes to reference_not_authorized triage", { skip }, async () => {
+  const w = await world();
+  const b = await booking({ dmcA: w.dmcA, dmcB: w.dmcB, checkInDays: 30, guestEmail: "ada@guest.test" });
+  const mail = await inbox({ from: "ada@guest.test", subject: `About ${b.bookingNo}`, body: "Refund please." });
+  const result = await routeComplaintMail(pool, mail, "00000000-0000-0000-0000-000000000000");
+  assert.equal(result.status, "triage", JSON.stringify(result));
+  assert.equal(result.reason, "reference_not_authorized");
+  assert.equal((await caseRows()).length, 0, "no case is opened when the reference is outside the tenant scope");
+  const [row] = await triageRows();
+  assert.equal(row.reason, "reference_not_authorized");
+});

@@ -51,12 +51,13 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
 
   if (reference) {
     const refParams: unknown[] = [reference];
-    let refSql = `SELECT b.id, b.booking_no, b.agency_id, b.guest_email, a.type AS agency_type, a.parent_agency_id
-       FROM bookings b JOIN agencies a ON a.id = b.agency_id
+    let refSql = `SELECT b.id, b.booking_no, b.agency_id, b.guest_email, a.type AS agency_type, a.parent_agency_id, h.owner_agency_id
+       FROM bookings b JOIN agencies a ON a.id = b.agency_id LEFT JOIN hotels h ON h.id = b.hotel_id
       WHERE upper(b.booking_no) = upper($1)`;
     if (tenantId) {
       refParams.push(tenantId);
-      refSql += ` AND (b.agency_id = $${refParams.length} OR b.agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $${refParams.length}))`;
+      refSql += ` AND (b.agency_id = $${refParams.length} OR b.agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $${refParams.length})
+                   OR h.owner_agency_id = $${refParams.length} OR h.owner_agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $${refParams.length}))`;
     }
     const booking = (await db.query(refSql, refParams)).rows[0];
     if (booking) {
@@ -70,19 +71,22 @@ export async function routeComplaintMail(db: Db, inboxId: string, tenantId?: str
             [from, buyer])).rows[0];
       if (!entitled) return triage(db, inboxId, "reference_not_authorized", [booking.id]);
       match = { bookingId: booking.id, kind: "reference" };
+    } else {
+      return triage(db, inboxId, "reference_not_authorized", []);
     }
   }
 
   if (!match) {
     const sdParams: unknown[] = [from, mail.received_at, STAY_WINDOW_BEFORE_DAYS, STAY_WINDOW_AFTER_DAYS];
-    let sdSql = `SELECT id FROM bookings
-      WHERE lower(guest_email) = $1
-        AND check_in BETWEEN $2::date - $3::int AND $2::date + $4::int
-      ORDER BY check_in DESC`;
+    let sdSql = `SELECT b.id FROM bookings b LEFT JOIN hotels h ON h.id = b.hotel_id
+      WHERE lower(b.guest_email) = $1
+        AND b.check_in BETWEEN $2::date - $3::int AND $2::date + $4::int`;
     if (tenantId) {
       sdParams.push(tenantId);
-      sdSql += ` AND (agency_id = $${sdParams.length} OR agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $${sdParams.length}))`;
+      sdSql += ` AND (b.agency_id = $${sdParams.length} OR b.agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $${sdParams.length})
+                   OR h.owner_agency_id = $${sdParams.length} OR h.owner_agency_id IN (SELECT id FROM agencies WHERE parent_agency_id = $${sdParams.length}))`;
     }
+    sdSql += ` ORDER BY b.check_in DESC`;
     const candidates = (await db.query(sdSql, sdParams)).rows.map((r: { id: string }) => r.id);
     if (candidates.length === 0) return triage(db, inboxId, "unmatched", []);
     if (candidates.length > 1) return triage(db, inboxId, "ambiguous", candidates);
