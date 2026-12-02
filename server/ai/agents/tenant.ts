@@ -7,8 +7,11 @@ import type { Db } from "../store";
 import { pgRunStore } from "../store";
 import type { ModelClient } from "../model";
 import { createModelClient } from "../model";
+import { routedAgentModel, assertModelOverrideAllowed } from "../router";
+import { raiseNoProviderAlert } from "../alerts";
 import { fromRow, PERMISSION_SQL } from "../../permissions";
 import { tenantTools, TENANT_TOOL_RISKS } from "../tools/tenant-assistant";
+import { dataClassForTools } from "./tools-map";
 
 export type TenantGate = "on" | "off" | "locked";
 
@@ -166,6 +169,8 @@ export async function runTenantAssistant(
   input: { trigger: string; prompt: string },
   options: { apiKey?: string; model?: ModelClient } = {},
 ): Promise<RunResult> {
+  // The override is a test seam; it bypasses the data-class filter, so production must never use it.
+  if (options.model || options.apiKey) assertModelOverrideAllowed();
   // The module and quota gates run before any model call: a locked card or a spent quota never costs tokens.
   if (await tenantAssistantGate(db, tenantId) !== "on")
     return { runId: null, status: "disabled", text: "", approvals: [] };
@@ -177,17 +182,31 @@ export async function runTenantAssistant(
   const claim = await reserveTenantQuota(db, tenantId, daily);
   if (claim.quota !== null && claim.budget <= 0)
     return { runId: null, status: "budget_exceeded", text: "", approvals: [] };
+  const tools = tenantTools(db);
   const agent = makeTenantAgent({
     enabled: true,
     model: String(row.model),
     dailyTokenBudget: claim.budget,
-  }, tenantTools(db));
+  }, tools);
+  const store = scopeStoreToRun(pgRunStore(db), db);
+  let runId: string | null = null;
+  // Every tenant run goes through the one paid router so a provider not cleared for its data class is
+  // never reached (S2-A4-AC03). The class comes from the tenant tool set, like a platform agent's.
+  const routed = options.model || options.apiKey ? null : routedAgentModel(db, {
+    dataClass: dataClassForTools(tools),
+    onLateUsage: attempt => runId
+      ? store.addUsage(runId, attempt.inputTokens ?? 0, attempt.outputTokens ?? 0, attempt.model, attempt.provider)
+      : Promise.resolve(),
+  });
   const model: ModelClient = options.model
-    ?? createModelClient({ ...process.env, ...(options.apiKey ? { ANTHROPIC_API_KEY: options.apiKey } : {}) });
+    ?? (options.apiKey ? createModelClient({ ...process.env, AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: options.apiKey }) : routed!.model);
+  // Capture the run id at creation so the route is stored even if the run later fails.
+  const trackingStore = { ...store, startRun: async (agentId: string, tenantId: string | null, trigger: string) => (runId = await store.startRun(agentId, tenantId, trigger)) };
   try {
-    return await runAgent({ store: scopeStoreToRun(pgRunStore(db), db), model }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
+    return await runAgent({ store: trackingStore, model, onNoProvider: () => raiseNoProviderAlert(db) }, agent, { tenantId, trigger: input.trigger, prompt: input.prompt });
   } finally {
     // The run's real tokens are committed in ai_runs by now; release the rest so the next run can use it.
     await releaseTenantQuota(db, claim.reservationId).catch(() => {});
+    if (routed) await routed.record(runId).catch(() => {});
   }
 }
