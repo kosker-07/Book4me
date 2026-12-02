@@ -59,3 +59,9 @@ Project context: SaaS dashboard / back office → **Primary Emil (restraint), Se
 | Loading | rare | static text "Loading…" (no spinner loop) |
 
 Rules kept from the skill's gotchas: only `transform`/`opacity`; never `scale(0)`, no bare `ease`; exits subtler than enters; no looping attention motion; **every animation has a `prefers-reduced-motion: reduce` path in the same CSS (animation/transition none)**.
+
+## #723 AI agents: icons and chat (owner spec 25-26 Nov)
+- ui-ux-pro-max `--persist --page ai-agent-chat` (`pages/ai-agent-chat.md`); UX searches: *IME Composition Enter* (cancel the handled Enter, ignore composing and repeats, keep Shift+Enter) -> Enter sends only outside an IME composition; *Persistent Error Messages* (keep the error visible until resolved, inline, not a toast) -> the translated error stays in the thread with a "Try again" button; *Disclaimer* (clearly label AI generated content) -> every answer is labelled; icon domain (Phosphor "regular" weight, decorative icons aria-hidden) -> eight stroke glyphs at one weight, icons aria-hidden because the name is visible.
+- Rejected: typing-dots indicator (looping attention motion; "Thinking…" is static text), streaming (the API returns whole answers), thumbs/regenerate (not in the spec).
+- Found in the render and changed: the starter chips and a 2-row input left ~150 px for the conversation in the floating window -> chips hide after the first question.
+- The owner's ATLAS icon is byte-identical to `web/assets/bed4book-ai-icon.png`; until now ALL agents used it (only the name differed). Now ATLAS keeps it and the other seven are plain SVG in the same frame (dark glass square, red neon edge, bottom wave, white spark) with one glyph each.
